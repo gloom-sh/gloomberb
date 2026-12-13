@@ -369,6 +369,9 @@ describe("a quote older than its venue's latest completed session", () => {
     const sunday = Date.parse("2026-10-25T05:35:00Z");
     expect(quoteSessionLabel(crude, sunday)).toBe("CLOSED");
     expect(quoteMarketStateLabel(crude, sunday)).toBe("CLOSED");
+    const vx: Quote = { ...crude, symbol: "VX1", listingExchangeName: "CFE", instrumentType: "FUTURE",
+      marketState: undefined, priceBasis: "points", futuresPriceKind: "settlement" };
+    expect(quoteSessionStateLabel(vx, sunday)).toBe("CLOSED");
     expect(quoteSessionStateLabel(crude, sunday)).toBe("CLOSED");
     expect(quoteSessionColor(crude, colors, sunday)).toBe(colors.textDim);
     expect(quoteDotMarketState(crude, sunday)).toBe("CLOSED");

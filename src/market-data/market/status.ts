@@ -88,6 +88,8 @@ function closeLabel(date: string): string {
 function quoteMarketState(quote: Quote | null | undefined, now = Date.now()): QuoteSessionState | undefined {
   if (!quote) return undefined;
   if (isQuoteOnMiddayBreak(quote, now)) return "LUNCH";
+  if (!quote.marketState && quote.priceBasis === "points" && (futuresWeekendClosure(quote.listingExchangeName || quote.exchangeName, now)
+    || isOutsideFuturesProductHours(quote, now))) return "CLOSED";
   if (!quote.marketState) return awaitingFirstDelayedPrint(quote, now) ? "REGULAR" : undefined;
   if (futuresWeekendClosure(quote.listingExchangeName || quote.exchangeName, now)) return "CLOSED";
   if (isOutsideFuturesProductHours(quote, now)) return "CLOSED";

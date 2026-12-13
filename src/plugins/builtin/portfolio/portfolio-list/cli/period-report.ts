@@ -1,3 +1,4 @@
+import { futuresListingPriceBasis } from "../../../../../utils/futures-generic";
 import type { ReportFreshness } from "../../../../../cli/pane-functions/freshness";
 import { cliFreshnessFooter } from "../../../../../cli/result";
 import { windowTextRows } from "../../../../../cli/row-window";
@@ -163,8 +164,14 @@ export async function showPeriodPnl({ ctx, portfolio, name, tickers, currency, w
   const money = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? "—"
     : colorBySign(formatAllocationMoney(value, currency, { signed: true }), value);
   // Padded to the currency's minor unit ($80.20, not $80.2), as `portfolio show` prints Last.
-  const price = (row: PeriodPnlRow, close: PeriodPnlRow["start"]) => close ? formatMarketPriceWithCurrency(close.price, row.currency,
-    withCurrencyMinorDigits({ assetCategory: bySymbol.get(row.symbol)?.metadata.assetCategory }, row.currency)) : "—";
+  const price = (row: PeriodPnlRow, close: PeriodPnlRow["start"]) => {
+    if (!close) return "—";
+    const ticker = bySymbol.get(row.symbol);
+    const priceBasis = ticker && isFuturesTicker(ticker) ? futuresListingPriceBasis(row.symbol, ticker.metadata.exchange) ?? undefined : undefined;
+    const value = formatMarketPriceWithCurrency(close.price, row.currency,
+      withCurrencyMinorDigits({ assetCategory: ticker?.metadata.assetCategory, priceBasis }, row.currency));
+    return priceBasis === "points" ? `${value} pts` : value;
+  };
   const quantity = (symbol: string) => {
     const ticker = bySymbol.get(symbol);
     const units = formatMarketQuantity(shares(symbol), { assetCategory: ticker?.metadata.assetCategory });

@@ -468,7 +468,7 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
     const display = quoteSessionFields(quote);
     const extended = getExtendedSessionDisplay(quote);
     const yieldIndex = isYieldIndexSymbol(result.target.symbol);
-    const volatilityPoints = isVolatilityPointsIndex(result.target.symbol);
+    const volatilityPoints = quote?.priceBasis === "points" || isVolatilityPointsIndex(result.target.symbol);
     // An index level is in points, not in the currency its members trade in.
     const indexPoints = isIndexLevel(quote?.instrumentType) || volatilityPoints;
     // Pad to two decimals so a column lines up, but never past the currency's minor unit (JPY has none).

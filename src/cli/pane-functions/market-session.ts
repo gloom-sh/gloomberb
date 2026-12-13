@@ -261,7 +261,7 @@ export function reportVenueSessionDates(observations: readonly SessionObservatio
     const last = (session.state === "open" && session.timeZone ? lastSessionOf(exchange, now) : undefined) ?? session.last;
     const closeDate = closeDateOf(observation, { ...session, last }, now);
     const date = closeDate
-      ?? (session.timeZone ? zonedDateKey(observation.time.time, session.timeZone) : new Date(observation.time.time).toISOString().slice(0, 10));
+      ?? (!observation.time.dateOnly && session.timeZone ? zonedDateKey(observation.time.time, session.timeZone) : new Date(observation.time.time).toISOString().slice(0, 10));
     return { market, date, close: closeDate != null };
   });
 }
