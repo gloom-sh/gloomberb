@@ -467,7 +467,7 @@ export function buildOverviewStats({
   const scheduled = scheduledDividend(dividend?.actions, today);
   if (scheduled) {
     for (const [label, day] of [["Ex-Dividend", scheduled.exDate], ["Record date", scheduled.recordDate], ["Next pay", scheduled.payDate]] as const) {
-      stats.push({ label, value: calendarDate(day, today ?? day), detail: [SCHEDULED_DIVIDEND], link: DIVIDENDS });
+      stats.push({ label, value: calendarDate(day, today ?? day), detail: [SCHEDULED_DIVIDEND, "Scheduled"], keepDetail: true, link: DIVIDENDS });
     }
   } else if (exDividendDate && ISO_DATE.test(exDividendDate)) {
     const days = today ? daysUntil(exDividendDate, today) : -1;
