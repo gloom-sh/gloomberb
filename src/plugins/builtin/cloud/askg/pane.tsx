@@ -48,6 +48,8 @@ import {
   usePaneAppConfig,
 } from "../../../../state/app/context";
 import { usePaneSession, usePaneSessionState } from "../../../../state/pane-session";
+import { scrollBoxByPageKey } from "../../../../state/pane-scroll-registry";
+import { usePaneScrollPosition } from "../../../../components/use-scrollbox-layout";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
 import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
@@ -922,6 +924,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const [exampleIndex, setExampleIndex] = useState<number | null>(null);
   const inputRef = useRef<TextareaRenderable | null>(null);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
+  usePaneScrollPosition(scrollRef, "askg:scroll", state.turns[0]?.id, "end");
   const takesRequests = fullView || !askFullViewOffered(config);
   const questionRequest = useSyncExternalStore(askgQuestionHandoff.subscribe, askgQuestionHandoff.getSnapshot);
   const attachmentRequest = useSyncExternalStore(askgAttachmentHandoff.subscribe, askgAttachmentHandoff.getSnapshot);
@@ -1460,15 +1463,14 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useEffect(() => {
     const previous = scrolledTurnsRef.current;
     scrolledTurnsRef.current = state.turns;
+    if (previous === state.turns) return;
     if (onlyFeedbackChanged(previous, state.turns)) {
       // What is kept of the conversation was read before the rating.
       const rated = controller.getState().conversationId;
       if (rated) askgConversationListStore.forgetTranscript(rated);
       return;
     }
-    const scroll = scrollRef.current;
-    if (!scroll?.viewport) return;
-    scroll.scrollTo({ x: 0, y: Math.max(0, scroll.scrollHeight - scroll.viewport.height) });
+    if (scrollRef.current) scrollBoxByPageKey(scrollRef.current, "end");
   }, [state.turns]);
 
   // A conversation the platform just opened belongs in the sidebar straight
@@ -1586,10 +1588,23 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const selectedRowRef = useCallback((node: BoxRenderable | null) => {
     selectedRowNodeRef.current = node;
   }, []);
+  const skipReveal = useRef(true);
   useEffect(() => {
-    if (!selectedId) return;
+    const skip = skipReveal.current;
+    skipReveal.current = false;
+    if (skip || !selectedId) return;
     return afterLayout(() => revealInScrollBox(scrollRef.current, selectedRowNodeRef.current));
   }, [expandedToolCallId, feedbackFollowUpTurnId, openGroups, selectedId]);
+  const scrollTimeline = useCallback((key: string) => {
+    if (key === "end" || key === "home") {
+      const next = key === "end" ? null : timelineIds[0] ?? null;
+      if (next !== selectedId) {
+        skipReveal.current = true;
+        setSelectedId(next);
+      }
+    }
+    if (scrollRef.current) scrollBoxByPageKey(scrollRef.current, key);
+  }, [selectedId, setSelectedId, timelineIds]);
 
   // Each read as the function, ticker and options that show its data.
   const registry = getSharedRegistry() ?? null;
@@ -1796,14 +1811,13 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const answer = targetTurn?.status === "complete" ? targetTurn.answer : null;
   const sources = answer !== null ? turnSources[sourcesTurnIndex] ?? NO_SOURCES : NO_SOURCES;
   const openableSources = useMemo(() => sources.filter((source) => source.target.kind === "pane"), [sources]);
-  const copyAnswer = useCallback(async () => {
+  const copyAnswer = useCallback(() => {
     if (answer === null) return;
-    try {
-      await rendererHost.copyText(answerText(answer, sources));
+    rendererHost.copyText(answerText(answer, sources)).then(() => {
       notify({ body: "Answer copied", type: "success" });
-    } catch (error) {
+    }).catch((error: unknown) => {
       notify({ body: errorMessage(error, "Could not copy this answer."), type: "error" });
-    }
+    });
   }, [answer, notify, rendererHost, sources]);
   const chooseAnswerSource = useCallback(async () => {
     if (openableSources.length === 1) {
@@ -1829,13 +1843,13 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // link (`createShare`), so it opens for whoever reads it. Made once per
   // source in this pane, by the words it opens, so copying again makes none anew.
   const sourceLinksRef = useRef(new Map<string, string>());
-  const copyAnswerRef = useRef<() => void>(() => {});
+  const copyWithLinksRef = useRef<() => void>(() => {});
   // One copy at a time: a second press while links are being made would make them twice.
   const copyingAnswerRef = useRef(false);
   const copyAnswerWithSourceLinks = useCallback(async () => {
     if (!cloudSession || cloudSession.signal.aborted) return;
     if (answer === null || openableSources.length === 0 || copyingAnswerRef.current) return;
-    if (!readyToShare(notify, () => copyAnswerRef.current(), "share an answer's sources")) return;
+    if (!readyToShare(notify, () => copyWithLinksRef.current(), "share an answer's sources")) return;
     copyingAnswerRef.current = true;
     const links = sourceLinksRef.current;
     try {
@@ -1905,7 +1919,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       copyingAnswerRef.current = false;
     }
   }, [answer, cloudSession, dialog, displayContext, notify, openableSources, registry, rendererHost, sources]);
-  copyAnswerRef.current = () => { void copyAnswerWithSourceLinks(); };
+  copyWithLinksRef.current = () => { void copyAnswerWithSourceLinks(); };
 
   // A second thumbs down on the same answer opens or closes its reasons, so
   // they are always one press away and never in the way. A thumbs down hands
@@ -2047,6 +2061,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       // The result table walks and opens its own rows.
       if (isPlainKey(event, "j", "k", "up", "down", "enter", "return", "home", "end", "pageup", "pagedown")) return;
     }
+    if (state.turns.length > 0 && isPlainKey(event, "home", "end", "pageup", "pagedown")) {
+      return run(() => scrollTimeline(event.name!));
+    }
     if (feedbackFollowUp) {
       if (isPlainKey(event, "escape")) return run(() => setFeedbackFollowUpTurnId(null));
       const reason = FEEDBACK_REASONS.find((entry) => isPlainKey(event, entry.key));
@@ -2125,6 +2142,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (retryableTurn) list.push({ id: "retry", key: "r", label: retryableTurn.status === "cancelled" ? " ask again" : "etry", title: "Ask Again", onPress: () => retryAndCompose(retryableTurn.id) });
     if (needsUpgrade) list.push({ id: "upgrade", key: UPGRADE_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade });
     if (!inputFocused) {
+      if (!resultActive && state.turns.length > 0) {
+        list.push({ id: "latest", key: "End", label: " latest", title: "Jump to Latest Answer", onPress: () => scrollTimeline("end") });
+      }
       if (resultActive) list.push({ id: "result-back", key: "Esc", label: "timeline", title: "Back to Timeline", onPress: () => setResultFocused(false) });
       if (selectedGroupTurn && !resultActive) {
         const open = openGroups.has(toolGroupId(selectedGroupTurn.id));
@@ -2194,7 +2214,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     }
     if (state.turns.length > 0 && !confirmation) list.push({ id: "new", key: "n", label: "ew", title: "New Conversation", onPress: newConversation });
     if (listRoom) list.push({ id: "conversations", key: "←", label: " conversations", title: "Conversations", onPress: focusSidebar });
-    if (!inputFocused && answer !== null) list.push({ id: "copy-answer", key: "C", label: "opy answer", title: "Copy Answer", onPress: () => void copyAnswer() });
+    if (!inputFocused && answer !== null) list.push({ id: "copy-answer", key: "C", label: "opy answer", title: "Copy Answer", onPress: copyAnswer });
     return list;
   }, [
     accountReady,
@@ -2231,6 +2251,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     retryAndCompose,
     retryableTurn,
     running,
+    scrollTimeline,
     selectedGroupTurn,
     selectedRow,
     shareAnswer,
@@ -2277,10 +2298,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           // The terminal cannot press a citation inside a line: the menu opens each.
           : [
             ...(answer !== null && (inputFocused || showSidebar)
-              ? [{ id: "copy-answer", label: "Copy Answer", onSelect: () => void copyAnswer() }]
+              ? [{ id: "copy-answer", label: "Copy Answer", onSelect: copyAnswer }]
               : []),
             ...(openableSources.length > 0
-              ? [{ id: "copy-answer-sources", label: "Copy Answer with Source Links", onSelect: () => copyAnswerRef.current() }]
+              ? [{ id: "copy-answer-sources", label: "Copy Answer with Source Links", onSelect: () => copyWithLinksRef.current() }]
               : []),
             ...openableSources.map((source, index): ContextMenuItem => ({
               id: `source-${index}`,
@@ -2534,7 +2555,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           </>
         )}
         conversation={(
-          <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={2}>
+          <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY stickyScroll stickyStart="bottom" focusable={false} paddingX={2}>
             <Box flexDirection="column" style={ASK_CONVERSATION_COLUMN_STYLE}>
               {openStateBody ?? turns}
             </Box>
@@ -2594,7 +2615,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         overflow="hidden"
         onMouseDown={() => setSidebarFocused(false)}
       >
-      <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY focusable={false} paddingX={1}>
+      <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY stickyScroll={state.turns.length > 0} stickyStart="bottom" focusable={false} paddingX={1}>
         {openStateBody ?? (state.turns.length === 0 ? (
           <ASKGWelcome
             examples={examples}
