@@ -14,6 +14,7 @@ import { QueryBar, type QueryBarFilter } from "./query-bar";
 import { Tabs } from "./tabs";
 import type { SelectControl } from "./select-button";
 import { OnboardingWizard } from "../onboarding/onboarding-wizard";
+import { FormFieldRow } from "../form-modal/field-row";
 import { PluginRegistry } from "../../plugins/registry";
 
 const tui = createOpenTuiTestHarness();
@@ -470,3 +471,51 @@ for (const { width, height, expectDescription } of [
     }
   });
 }
+
+test("FormFieldRow number fields accept leading minus only when allowNegative is set", async () => {
+  for (const allowNegative of [false, true]) {
+    let latest = "";
+    function Harness() {
+      const [value, setValue] = useState("");
+      return (
+        <FormFieldRow
+          field={{ id: "shares", label: "Shares", type: "number", ...(allowNegative ? { allowNegative: true } : {}) }}
+          value={value}
+          active
+          inputFocused
+          focusRequest={0}
+          pending={false}
+          desktop={false}
+          isLast
+          rowId="row-shares"
+          textareaRevision={0}
+          onFocus={() => {}}
+          onOpen={() => {}}
+          onChange={(next) => {
+            const text = String(next);
+            latest = text;
+            setValue(text);
+          }}
+          onSubmitField={() => {}}
+          onPicked={() => {}}
+          onSelectRef={() => {}}
+          remote={{ setValue: () => {}, submit: () => {} }}
+        />
+      );
+    }
+    const { root } = await tui.createRoot({ width: 50, height: 8 });
+    await act(async () => {
+      root.render(
+        <RemoteUiRegistryProvider>
+          <TestDialogProvider><Harness /></TestDialogProvider>
+        </RemoteUiRegistryProvider>,
+      );
+    });
+    await settleFrame(tui.setup(), 4);
+    await act(async () => {
+      await tui.setup().mockInput.typeText("-10");
+    });
+    await settleFrame(tui.setup(), 4);
+    expect(latest).toBe(allowNegative ? "-10" : "10");
+  }
+});

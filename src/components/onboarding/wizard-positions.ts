@@ -4,13 +4,13 @@ import {
   addTickerToPortfolio,
   adoptFirstPositionCurrency,
   hasOpenPortfolioPositions,
+  positionQuantityLabel,
   removeTickerFromPortfolio,
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
   validatePositionShares,
   type PositionQuantityLabel,
 } from "../../portfolio/mutations";
-import { isFuturesTicker } from "../../portfolio/futures-positions";
 import { loadFuturesEntrySize } from "../../portfolio/futures-terms";
 import { ambiguousQuantityProblem } from "../../portfolio/position-quantity";
 import { useAppDispatch, useAppSelector, useAppStateRef } from "../../state/app/context";
@@ -87,12 +87,12 @@ function instrumentCurrency(resolved: ResolvedTickerSearch, quote: Quote | null)
   return (quote?.currency || listed || "").trim();
 }
 
-/** Whether the typed listing is a future, by its saved record or what the search says it is. */
-function resolvedIsFuture(resolved: ResolvedTickerSearch, ticker: TickerRecord | null): boolean {
-  if (ticker) return isFuturesTicker(ticker);
+/** Whether the typed listing is held in contracts (a future or listed option). */
+function resolvedCountsContracts(resolved: ResolvedTickerSearch, ticker: TickerRecord | null): boolean {
+  if (ticker) return positionQuantityLabel(ticker) === "Contracts";
   return resolved.kind === "local"
-    ? isFuturesTicker(resolved.ticker)
-    : isFuturesTicker({ metadata: { ticker: resolved.symbol, assetCategory: resolved.result.type } });
+    ? positionQuantityLabel(resolved.ticker) === "Contracts"
+    : positionQuantityLabel({ metadata: { ticker: resolved.symbol, exchange: resolved.result.exchange, assetCategory: resolved.result.type } }) === "Contracts";
 }
 
 function resolvedName(resolved: ResolvedTickerSearch, ticker: TickerRecord | null): string {
@@ -198,7 +198,7 @@ export function useOnboardingPositions({
           quote: result.quote,
           currency: result.currency,
           duplicate: !!result.ticker?.metadata.portfolios.includes(portfolioId),
-          contracts: resolvedIsFuture(result.resolved, result.ticker),
+          contracts: resolvedCountsContracts(result.resolved, result.ticker),
         });
         if (!currencyEditedRef.current) {
           setDraft((current) => ({ ...current, currency: normalizeHeldCurrencyCode(result.currency) }));

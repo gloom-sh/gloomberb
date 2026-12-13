@@ -59,6 +59,8 @@ export interface BrokerConfigField {
   key: string;
   label: string;
   type: "text" | "password" | "file" | "select" | "number";
+  /** For `type: "number"`, lets the user enter negative values. */
+  allowNegative?: boolean;
   required: boolean;
   placeholder?: string;
   defaultValue?: string;

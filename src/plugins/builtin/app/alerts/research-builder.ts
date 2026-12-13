@@ -58,7 +58,7 @@ export const researchWizardFields: Field[] = RESEARCH_FORM_KINDS.flatMap(kind =>
     { key: "marketId", label: "Market", type: "text", placeholder: "hyperliquid:default:BTC", required: true },
     { key: "metric", label: "Metric", type: "select", defaultValue: "funding8h", options: [{ value: "funding8h", label: "Funding / 8h" }, { value: "oiChange24h", label: "OI change / 24h" }, { value: "premium", label: "Premium vs oracle" }, { value: "closedMarketPremium", label: "Closed-market premium" }] },
     { key: "direction", label: "Crossing", type: "select", defaultValue: "above", options: choices(["above", "below"]) },
-    { key: "threshold", label: "Threshold (%)", type: "number", defaultValue: "0.1" },
+    { key: "threshold", label: "Threshold (%)", type: "number", allowNegative: true, defaultValue: "0.1" },
   ] : kind === "iv_spike" ? [{key:"contract", label:"OCC contract", type:"text", placeholder:occContractExample(), required:true}]
     : kind === "macro_event" ? [{key:"event", label:"Release", type:"select", defaultValue:"cpi", options:MACRO_ALERT_EVENTS.map((value) => ({value, label:MACRO_EVENT_NAMES[value]}))}]
     // HIRE covers listings worldwide; a non-US one is written with its venue.
@@ -84,7 +84,7 @@ export const researchWizardFields: Field[] = RESEARCH_FORM_KINDS.flatMap(kind =>
     fields.push({key:"threshold",label:"Minimum premium ($)",type:"number",defaultValue:"1000000"});
     fields.push({key:"print",label:"Print type",type:"select",defaultValue:"any",options:[{label:"any print",value:"any"},{label:"sweeps only",value:"sweep"},{label:"blocks only",value:"block"}]});
   }
-  if (kind === "iv_level") fields.push({key:"threshold",label:"Level (IV %, RR vol pts)",type:"number",placeholder:"35",required:true});
+  if (kind === "iv_level") fields.push({key:"threshold",label:"Level (IV %, RR vol pts)",type:"number",allowNegative:true,placeholder:"35",required:true});
   if (kind === "unusual_volume" || kind === "short_interest_change" || kind === "iv_spike") fields.push({key:"threshold",label:kind === "unusual_volume" ? "Volume / prior 20-session average" : kind === "iv_spike" ? "IV rise (percentage points)" : "Settlement change (%)",type:"number",defaultValue:kind === "unusual_volume" ? "2" : kind === "iv_spike" ? "5" : "10"});
   // A Pro kind says so under its first field, before anything is saved: a free account saves it, and nothing checks it.
   const proNote = proRuleFormNote(kind);

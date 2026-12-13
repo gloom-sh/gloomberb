@@ -4,7 +4,7 @@ import type { InstrumentSearchResult } from "../../types/instrument";
 import type { TickerRecord } from "../../types/ticker";
 import { canonicalExchange, isSharedExchangeCode, isUsListingExchange, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../../utils/exchanges";
 import { getListingSymbol, listingSuffixConflictsWithExchange, listingSuffixVenue, tickerHasListingSuffix } from "../../sources/listing-symbols";
-import { parseOptionSymbol } from "../../utils/options";
+import { parseOptionSymbol, parseOptionTicker } from "../../utils/options";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { currencyPairSpelling } from "../../utils/currency-pair";
 import { exactCoinNameListing, typedCoinPairListing } from "../../utils/crypto-pair";
@@ -302,8 +302,8 @@ export async function searchTickerCandidates({
     providerResults,
     localLimit,
     totalLimit: limit,
-    // A search that hides contracts still shows them when asked: "AAPL OPT".
-    includeOptionContracts: includeOptionContracts || parseAssetClassQuery(query)?.code === "OPT",
+    // A search that hides contracts still shows them when asked: "AAPL OPT" or an explicit OCC contract symbol.
+    includeOptionContracts: includeOptionContracts || queryRequestsOptionContracts(query),
     homeVenue,
     exactCoinNames: allowCoinNames && !searchContext?.brokerId && !searchContext?.brokerInstanceId,
   });
@@ -371,12 +371,13 @@ export function buildTickerSearchCandidates({
   const results = coin && !providerResults.some((row) => row.symbol === coin.symbol && canonicalExchange(row.exchange) === "CCC")
     ? [...providerResults, { ...coin, providerId: "gloomberb-cloud", exchange: "CCC", type: "CRYPTOCURRENCY", currency: "USD" }]
     : providerResults;
-  const filteredProviderResults = includeOptionContracts
+  const showOptionContracts = includeOptionContracts || queryRequestsOptionContracts(query);
+  const filteredProviderResults = showOptionContracts
     ? results
     : results.filter((result) => !isOptionSearchResult(result));
   const providerHints = buildProviderHints(filteredProviderResults, tickers);
   const candidateOptions = {
-    includeOptionContracts,
+    includeOptionContracts: showOptionContracts,
     providerRanks: providerHints.ranks,
     providerPopularity: providerHints.popularity,
     providerListings: providerHints.listings,
@@ -1221,15 +1222,21 @@ function resolveLocalSearchName(ticker: TickerRecord, hint?: InstrumentSearchRes
   return ticker.metadata.name;
 }
 
+/** Whether a ticker search query explicitly asks for option contracts ("AAPL OPT" or an OCC symbol). */
+export function queryRequestsOptionContracts(query: string): boolean {
+  const trimmed = query.trim();
+  return parseAssetClassQuery(trimmed)?.code === "OPT" || parseOptionTicker(trimmed.toUpperCase()) != null;
+}
+
 function isOptionTickerRecord(ticker: TickerRecord): boolean {
   return isOptionType(ticker.metadata.assetCategory)
-    || parseOptionSymbol(ticker.metadata.ticker) != null
+    || parseOptionTicker(ticker.metadata.ticker) != null
     || (ticker.metadata.broker_contracts ?? []).some(isOptionBrokerContract);
 }
 
 function isOptionSearchResult(result: InstrumentSearchResult): boolean {
   return isOptionType(result.type)
-    || parseOptionSymbol(result.symbol) != null
+    || parseOptionTicker(result.symbol) != null
     || isOptionBrokerContract(result.brokerContract);
 }
 

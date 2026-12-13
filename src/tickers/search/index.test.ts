@@ -2131,4 +2131,28 @@ describe("ticker-search utilities", () => {
       expect(resolved?.kind === "local" ? resolved.ticker.metadata.exchange : resolved?.result.exchange, savedKey).toBe("SGX");
     }
   });
+
+  test("explicit OCC option contract queries bypass includeOptionContracts: false while stock queries still filter them out", async () => {
+    const occRow = makeSearchResult("AAPL261218C00300000", "AAPL Dec 2026 300.000 call", { exchange: "OPR", type: "OPTION" });
+    const stockRow = makeSearchResult("AAPL", "Apple Inc.", { exchange: "NASDAQ", type: "EQUITY" });
+    const dataProvider = makeDataProvider([stockRow, occRow]);
+
+    const stockResults = await searchTickerCandidates({
+      query: "AAPL",
+      tickers: new Map(),
+      dataProvider,
+      includeOptionContracts: false,
+    });
+    expect(stockResults.map((item) => item.symbol)).toEqual(["AAPL"]);
+
+    for (const query of ["AAPL261218C00300000", "aapl261218c00300000"]) {
+      const optionResults = await searchTickerCandidates({
+        query,
+        tickers: new Map(),
+        dataProvider,
+        includeOptionContracts: false,
+      });
+      expect(optionResults.map((item) => item.symbol)).toEqual(["AAPL261218C00300000"]);
+    }
+  });
 });

@@ -3,6 +3,7 @@ import {
   buildTickerSearchCandidates,
   createLocalTickerSearchCandidates,
   findExactTickerSearchMatch,
+  queryRequestsOptionContracts,
   type TickerSearchCandidate,
 } from "../../../../tickers/search";
 import { exactCoinNameListing, MAJOR_COIN_NAMES } from "../../../../utils/crypto-pair";
@@ -33,8 +34,11 @@ export function buildTickerSearchCacheKey(
   return [query.trim().toUpperCase(), brokerId || "", brokerInstanceId || ""].join("|");
 }
 
-export function createQuickLookTickerCandidates(tickers: Iterable<TickerRecord>): TickerSearchCandidate[] {
-  return createLocalTickerSearchCandidates(tickers, new Map(), QUICK_LOOK_TICKER_SEARCH_OPTIONS);
+export function createQuickLookTickerCandidates(tickers: Iterable<TickerRecord>, query?: string): TickerSearchCandidate[] {
+  const options = query && queryRequestsOptionContracts(query)
+    ? { includeOptionContracts: true }
+    : QUICK_LOOK_TICKER_SEARCH_OPTIONS;
+  return createLocalTickerSearchCandidates(tickers, new Map(), options);
 }
 
 /** Provider type or saved asset category, whichever classified the candidate. */

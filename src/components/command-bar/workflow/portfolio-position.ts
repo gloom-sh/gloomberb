@@ -117,9 +117,10 @@ function buildManualPortfolioPositionWorkflow(
     },
     {
       id: "shares",
-      // A future is held in contracts.
+      // A future or listed option is held in contracts.
       label: positionQuantityLabel(options.ticker),
       type: "number",
+      allowNegative: true,
       placeholder: "10",
       description: lotsHint ?? t("Negative for a short."),
       required: !options.positionOptional,

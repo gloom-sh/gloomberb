@@ -141,6 +141,8 @@ export interface PluginConfigField {
   key: string;
   label: string;
   type?: "text" | "password" | "number" | "select";
+  /** For `type: "number"`, lets the user enter negative values. */
+  allowNegative?: boolean;
   /** Shown under the field. Say where to get the value, not what the plugin does. */
   description?: string;
   placeholder?: string;

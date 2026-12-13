@@ -119,15 +119,22 @@ export function buildBrokerWorkflowRoute({
             options: normalizeFieldOptions(field.options),
             dependsOn,
           });
+        } else if (field.type === "number") {
+          fields.push({
+            id: fieldId,
+            label: field.label,
+            type: "number",
+            ...(field.allowNegative ? { allowNegative: true } : {}),
+            placeholder: field.placeholder,
+            description: field.placeholder,
+            required: field.required,
+            dependsOn,
+          });
         } else {
           fields.push({
             id: fieldId,
             label: field.label,
-            type: field.type === "number"
-              ? "number"
-              : field.type === "password"
-                ? "password"
-                : "text",
+            type: field.type === "password" ? "password" : "text",
             placeholder: field.placeholder,
             description: field.placeholder,
             required: field.required,

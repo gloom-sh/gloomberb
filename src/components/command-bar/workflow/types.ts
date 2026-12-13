@@ -26,7 +26,8 @@ interface CommandBarFieldBase {
 }
 
 export type CommandBarWorkflowField =
-  | (CommandBarFieldBase & { type: "text" | "password" | "number" | "textarea" })
+  | (CommandBarFieldBase & { type: "text" | "password" | "textarea" })
+  | (CommandBarFieldBase & { type: "number"; allowNegative?: boolean })
   | (CommandBarFieldBase & { type: "toggle" })
   | (CommandBarFieldBase & { type: "select"; options: CommandBarFieldOption[] })
   | (CommandBarFieldBase & { type: "multi-select" | "ordered-multi-select"; options: CommandBarFieldOption[] });

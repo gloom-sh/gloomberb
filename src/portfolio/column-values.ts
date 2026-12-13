@@ -46,7 +46,6 @@ import {
 } from "../market-data/market/status";
 import { formatOptionTicker } from "../utils/options";
 import { distributionHistory, forwardYieldMayHaveLapsed, lapsedDividend } from "../utils/forward-dividend";
-import { classifyInstrumentType } from "../tickers/instrument-kind";
 import { isIndexLevel, quoteVolumeCurrency, reportedQuoteVolume } from "../market-data/market/index-level";
 import { futuresQuoteFromSettle } from "../market-data/market/change-basis";
 import { perpetualDisplaySymbol, perpetualListing } from "../tickers/perpetual-listing";
@@ -68,6 +67,7 @@ import {
 import {
   getPortfolioPositionMetrics,
   getPortfolioQuoteDisplay,
+  isOptionTicker,
   optionContractSizeLabel,
   resolvePortfolioMarketValue,
   resolvePortfolioPositionPnl,
@@ -497,7 +497,7 @@ const UNPRICED = "n/a";
  * the venue being its exchange.
  */
 export function tickerDisplayName(ticker: TickerRecord): string {
-  if (classifyInstrumentType(ticker.metadata.assetCategory) === "option") return formatOptionTicker(ticker.metadata.ticker);
+  if (isOptionTicker(ticker)) return formatOptionTicker(ticker.metadata.ticker);
   const perpetual = perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
   return perpetual ? perpetualDisplaySymbol(perpetual) : ticker.metadata.ticker;
 }

@@ -10,6 +10,7 @@ import type {
 } from "../command-bar/workflow/types";
 import type { ReactNode } from "react";
 import { wrapTextLines } from "../../utils/text-wrap";
+import { positionQuantityLabel } from "../../portfolio/mutations";
 import { t } from "../../i18n";
 import type { DialogKeyHint } from "../ui/frame";
 
@@ -55,11 +56,23 @@ export function applyFormValue(route: FormRoute, fieldId: string, value: Command
   const values = { ...route.values, [fieldId]: value };
   const changedField = route.fields.find((field) => field.id === fieldId);
   for (const key of keysClearedByChange(changedField?.clearOnChange, route.values[fieldId], value)) values[key] = "";
-  const visible = getVisibleWorkflowFields(route.fields, values);
+  let fields = route.fields;
+  if (
+    fieldId === "ticker"
+    && typeof value === "string"
+    && value !== route.values.ticker
+    && (route.workflowId === "builtin:set-portfolio-position" || route.workflowId === "builtin:add-portfolio")
+  ) {
+    const nextLabel = positionQuantityLabel({ metadata: { ticker: value.trim().toUpperCase(), assetCategory: undefined } });
+    if (fields.some((field) => field.id === "shares" && field.label !== nextLabel)) {
+      fields = fields.map((field) => (field.id === "shares" ? { ...field, label: nextLabel } : field));
+    }
+  }
+  const visible = getVisibleWorkflowFields(fields, values);
   const activeFieldId = route.activeFieldId && visible.some((field) => field.id === route.activeFieldId)
     ? route.activeFieldId
-    : getFirstVisibleFieldId(route.fields, values);
-  return { ...route, values, activeFieldId, error: null };
+    : getFirstVisibleFieldId(fields, values);
+  return { ...route, fields, values, activeFieldId, error: null };
 }
 
 /** The stops of the focus ring: every visible field, then the primary button. */

@@ -16,6 +16,8 @@ import { resetBoardCoins } from "./board-coins";
 import { listLookups, RequestAllowance } from "../tickers/batched-lookups";
 import { resolveCompanyLogoSrc } from "../components/company-logo";
 import { parsePublicTickerKey } from "../utils/exchanges";
+import { tickerDisplayName } from "../portfolio/column-values";
+import { resolveOptionsTarget } from "../utils/options";
 
 const persistences: AppPersistence[] = [];
 
@@ -655,4 +657,41 @@ test("a code its venue renamed is the line the service sends with the code as it
   expect(results.map((result) => result.ticker ? `${result.ticker.metadata.ticker}:${result.ticker.metadata.exchange}` : result.error?.message))
     .toEqual(["ROP:SWX", "ROP:SWX"]);
   expect(results.map((result) => result.readAs)).toEqual(["Read ROG.SW as ROP:SWX (Roche Holding AG).", "Read ROG:SWX as ROP:SWX (Roche Holding AG)."]);
+});
+
+test("an OCC option resolved from its own quote keeps option classification, readable contract name, and underlying target", async () => {
+  const store = tickerStore();
+  const dataProvider = createTestDataProvider({
+    getQuote: async (symbol) => createTestQuote({
+      symbol,
+      name: symbol,
+      price: 39,
+      currency: "USD",
+      listingExchangeName: "OPR",
+      exchangeName: "OPR",
+      instrumentType: undefined,
+      lastUpdated: Date.now(),
+    }),
+  });
+  const resolved = await resolveCliTicker("AAPL261218C00300000", store, dataProvider);
+  expect(resolved.ticker.metadata).toMatchObject({
+    ticker: "AAPL261218C00300000",
+    assetCategory: "OPTION",
+    name: "AAPL 18 Dec '26 $300 Call",
+    exchange: "OPR",
+    currency: "USD",
+  });
+  expect(tickerDisplayName(resolved.ticker)).toBe("AAPL C $300 Dec'26");
+  expect(tickerDisplayName(createTestTicker("AAPL261218C00300000:OPTIONS", "AAPL261218C00300000", { exchange: "OPTIONS" }))).toBe("AAPL C $300 Dec'26");
+  expect(resolveOptionsTarget(resolved.ticker)).toMatchObject({
+    isOptionTicker: true,
+    effectiveTicker: "AAPL",
+    effectiveExchange: "",
+    parsedOption: { underlying: "AAPL", strike: 300, side: "C" },
+  });
+  expect(resolveOptionsTarget(createTestTicker("AAPL261218C00300000:OPTIONS", "AAPL261218C00300000", { exchange: "OPTIONS" }))).toMatchObject({
+    isOptionTicker: true,
+    effectiveTicker: "AAPL",
+    parsedOption: { underlying: "AAPL", strike: 300, side: "C" },
+  });
 });
