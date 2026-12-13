@@ -1,3 +1,4 @@
+import { SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import type { HeadlessBundleResult, HeadlessPaneColumn } from "../../../../types/headless";
 import { MISSING_VALUE, formatPercent } from "../../../../utils/format";
 import { NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
@@ -186,7 +187,8 @@ function rankDividendEntries(entries: readonly DividendRankingEntry[], now = new
         // The company's other listing the pay date is stated by, where this listing's sources state none.
         ...payDateListing(data, now) ? { payDateListing: payDateListing(data, now) } : {},
         frequency: metrics.paymentFrequency,
-        note: incompleteNote(entry),
+        note: metrics.scheduled && declaredPayDate(data, now) === metrics.scheduled.payDate
+          ? [SCHEDULED_DIVIDEND, incompleteNote(entry)].filter(Boolean).join(" · ") : incompleteNote(entry),
         yieldBasis: yieldBasis(entry),
         error: incompleteReason(entry),
       },
@@ -232,7 +234,7 @@ const RANKING_COLUMNS: HeadlessPaneColumn[] = [
   { key: "payDate", header: "Next pay", format: day, shrink: false, stackPriority: 2,
     // A date the company's other listing states names it in the table; an export keeps the date, JSON payDateListing.
     textFormat: (value, row) => `${day(value)}${typeof row.payDateListing === "string" && value ? ` ${carriedDateText(row.payDateListing)}` : ""}`,
-    description: "Pay date of the next declared distribution; past distributions carry ex-dates only. One the listing's own sources do not state is the company's other listing's, named in payDateListing." },
+    description: "Pay date of the next declared or scheduled distribution; past distributions carry ex-dates only. One the listing's own sources do not state is the company's other listing's, named in payDateListing." },
 ];
 
 /** Shown after the forward yield once a bond fund is ranked: its sponsor's SEC yield, and its date. */
@@ -320,7 +322,7 @@ export function projectDividendRanking(entries: readonly DividendRankingEntry[],
       yieldMethod: "Cash distributions with ex-dates in the preceding 12 months, one payment per period for a regular cadence, divided by the reference share price, in the listing's own currency.",
       payoutMethod: "Trailing twelve-month dividends over trailing twelve-month diluted EPS: the distributions paid in the last 12 months over the EPS the P/E is on, both in the quote's currency (the source's stated ratio where either cannot be read in it); N/M (not meaningful) when that EPS is zero or negative.",
       growthMethod: "Trailing twelve-month cash per share now against one and three years before; 3Y is a compound annual rate.",
-      payDateMethod: "Pay date of the next declared distribution; past distributions carry ex-dates only.",
+      payDateMethod: "Pay date of the next declared or scheduled distribution; past distributions carry ex-dates only.",
       ...bonds ? { secYieldMethod: `A bond fund's 30-day SEC yield as its sponsor publishes it, dated by secYieldAsOf, as a ratio like the other yields; its trailingYield and forwardYield are distribution yields, ${NOT_SEC_YIELD}.` } : {},
       ...tax ? {
         taxRates: tax.rates,

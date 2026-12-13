@@ -1,3 +1,4 @@
+import { zonedDateKey } from "./zoned-date-time";
 import type { CorporateActionsData, DeclaredDividendAction, DividendNoticeSource } from "../types/financials";
 import { formatDistributionAmount } from "./format";
 import { normalizedHttpUrl } from "./url";
@@ -63,4 +64,16 @@ export function declaredDividends(
 /** An omitted or stale declaration list cannot establish that an upcoming distribution is only a forecast. */
 export function readDividendDeclarations(actions: CorporateActionsData | null | undefined, now?: Date): DeclaredDividendAction[] | undefined {
   return actions?.stale !== true && Array.isArray(actions?.declaredDividends) ? declaredDividends(actions, now) : undefined;
+}
+
+export const SCHEDULED_DIVIDEND = "Scheduled by fund sponsor";
+
+/** Dates alone never enter the cash history or the forward-rate basis. */
+export function scheduledDividend(actions: CorporateActionsData | null | undefined, today = zonedDateKey(Date.now(), "America/New_York")) {
+  if (!Array.isArray(actions?.scheduledDividends)) return undefined;
+  return actions.scheduledDividends.find((row) => row?.kind === "scheduled"
+    && isoDate(row.exDate) && isoDate(row.recordDate) && isoDate(row.payDate)
+    && row.exDate >= today && row.recordDate >= row.exDate && row.payDate >= row.recordDate
+    && !actions.dividends.some((paid) => paid.exDate === row.exDate)
+    && !actions.declaredDividends?.some((declared) => declared.exDate >= today && declared.exDate <= row.exDate));
 }

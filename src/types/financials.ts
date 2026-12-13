@@ -530,6 +530,14 @@ export interface DividendAction {
   parts?: { amount: number; special: boolean; type: string; form: { url: string; publishedOn: string } }[];
 }
 
+/** Calendar dates only. The fund sponsor has not declared an amount. */
+export interface ScheduledDividendAction {
+  kind: "scheduled";
+  exDate: string;
+  recordDate: string;
+  payDate: string;
+}
+
 /** A distribution the issuer has declared and not yet paid, as the source states it. */
 export interface DeclaredDividendAction {
   exDate: string;
@@ -619,6 +627,7 @@ export interface CorporateActionsData {
   dividends: DividendAction[];
   /** Declared and unpaid, for the listings Gloom Cloud has them for; absent elsewhere and from older servers. */
   declaredDividends?: DeclaredDividendAction[];
+  scheduledDividends?: ScheduledDividendAction[];
   /**
    * What each paid row was declared as when the company declares in another currency than the listing
    * pays (BP's dollars beside its London pence), per ordinary share, keyed by the paid row's ex-date.

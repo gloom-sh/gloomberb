@@ -32,6 +32,7 @@ export function useOverviewDividend(
   symbol: string | null,
   exchange: string,
   fundamentals: TickerFinancials["fundamentals"] | undefined,
+  fund: boolean,
 ): OverviewDividendState {
   const dataProvider = useAssetData();
   const scope = useCloudDisplayScope();
@@ -39,7 +40,7 @@ export function useOverviewDividend(
   const trailing = measuresTrailingYield(fundamentals);
   const asOf = fundamentals?.exDividendDate;
   const readsDeclarations = forward && isFutureExDate(asOf);
-  const readsHistory = !!symbol && !!dataProvider?.getCorporateActions && (trailing || readsDeclarations || (forward && forwardDividendMayHaveLapsed(asOf)));
+  const readsHistory = !!symbol && !!dataProvider?.getCorporateActions && (fund || trailing || readsDeclarations || (forward && forwardDividendMayHaveLapsed(asOf)));
   const loader = useCallback(() => dataProvider!.getCorporateActions!(symbol!, exchange), [dataProvider, exchange, scope, symbol]);
   const cached = useMemo(() => readsHistory && scope !== null
     ? cachedValueForDisplay(dataProvider?.getCachedQuery?.("getCorporateActions", [symbol!, exchange]).getSnapshot().result)
@@ -47,9 +48,9 @@ export function useOverviewDividend(
   const resource = useAsyncResource(readsHistory ? loader : null, { initialData: () => cached });
   const actions = readsHistory ? resource.data ?? cached : null;
   if (trailing) return { pending: false, lapse: null, actions };
-  if (!forward) return CURRENT;
+  if (!forward) return fund ? { ...CURRENT, actions } : CURRENT;
   if (readsDeclarations) return { pending: false, lapse: null, actions };
   if (!readsHistory) return { pending: false, lapse: lapsedDividend(asOf, null) };
   if (!actions && resource.loading) return { pending: true, lapse: null };
-  return { pending: false, lapse: lapsedDividend(asOf, distributionHistory(actions)) };
+  return { pending: false, lapse: lapsedDividend(asOf, distributionHistory(actions)), actions };
 }

@@ -1,3 +1,4 @@
+import { SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import type {
   HeadlessBundleResult,
   HeadlessPaneContext,
@@ -166,14 +167,14 @@ const isoDay = (date: Date | null | undefined): string | null => date ? date.toI
 const PAYOUT_LABEL = `Payout (${PAYOUT_BASIS})`;
 
 /** A date, with the company's other listing it is stated by where it is not this one's: `2026-12-17 (from HSBA:LSE)`. */
-function dateEntry(label: string, date: Date | null, listing?: string) {
-  return { label, value: date, formatted: date ? `${date.toISOString().slice(0, 10)}${listing ? ` ${carriedDateText(listing)}` : ""}` : "—" };
+function dateEntry(label: string, date: Date | null, listing?: string, scheduled = false) {
+  return { label, value: date, formatted: date ? `${date.toISOString().slice(0, 10)}${scheduled ? ` (${SCHEDULED_DIVIDEND})` : listing ? ` ${carriedDateText(listing)}` : ""}` : "—" };
 }
 
 /** The next pay date, when it is the one stated beside the ex-date the forward rate is dated by. */
 function forwardPayDate(metrics: DividendData["metrics"]): Date | null {
   const exDate = metrics.nextExDividendDate?.toISOString().slice(0, 10);
-  return exDate != null && exDate === metrics.forwardRateAsOf ? metrics.nextPayDate : null;
+  return !metrics.scheduled && exDate != null && exDate === metrics.forwardRateAsOf ? metrics.nextPayDate : null;
 }
 
 function matchesType(payment: DividendPayment, type: string): boolean {
@@ -254,10 +255,13 @@ export function projectDividendYieldHeadless(
   const lastEx = isoDay(metrics.lastExDividendDate);
   const growthEntry = (label: string, value: number | null, payments: GrowthPayments | null | undefined, notMeaningful?: boolean) =>
     ({ label, value: roundedRatio(value), formatted: growthText(value, payments, notMeaningful) });
+  const scheduledPay = !!metrics.scheduled && isoDay(metrics.nextPayDate) === metrics.scheduled.payDate;
   const datesAndCash = [
     dateEntry("Last ex-dividend", metrics.lastExDividendDate),
-    dateEntry("Next ex-dividend", metrics.nextExDividendDate, metrics.nextExDividendDateListing),
-    metrics.nextPayDate ? dateEntry("Next pay", metrics.nextPayDate, metrics.nextPayDateListing) : { label: "Next pay", value: null, formatted: "Unavailable" },
+    dateEntry("Next ex-dividend", metrics.nextExDividendDate, metrics.nextExDividendDateListing, !!metrics.scheduled),
+    ...(metrics.scheduled ? [dateEntry("Record date", new Date(metrics.scheduled.recordDate), undefined, true)] : []),
+    ...(metrics.scheduled && !scheduledPay ? [dateEntry("Scheduled pay", new Date(metrics.scheduled.payDate), undefined, true)] : []),
+    metrics.nextPayDate ? dateEntry("Next pay", metrics.nextPayDate, metrics.nextPayDateListing, scheduledPay) : { label: "Next pay", value: null, formatted: "Unavailable" },
     ...(data.payments.length > 0 && metrics.trailingRate === 0
       ? [{ label: "Cash status", value: "No cash distributions reported in the past 12 months." }] : []),
   ];
@@ -375,7 +379,7 @@ export function projectDividendYieldHeadless(
       forwardRateAsOf: metrics.forwardRateAsOf,
       forwardRateEstimate: metrics.forwardEstimate ?? null,
       trailingRateEstimates: metrics.trailingEstimates ?? [],
-      nextPayDateStatus: metrics.nextPayDate ? "announced" : "unavailable",
+      nextPayDateStatus: scheduledPay ? "scheduled" : metrics.nextPayDate ? "announced" : "unavailable",
       // The company's other listing a date is stated by, where this listing's sources state none (0005:HKEX's pay date is HSBA:LSE's).
       nextPayDateListing: metrics.nextPayDateListing ?? null,
       nextExDividendDateListing: metrics.nextExDividendDateListing ?? null,
@@ -387,6 +391,7 @@ export function projectDividendYieldHeadless(
       forwardBasis: metrics.forwardBasis ?? null,
       // Declared and unpaid, apart from the paid history the table and every figure read.
       declaredDividends: data.declared ?? [],
+      ...(metrics.scheduled ? { scheduledDividends: [metrics.scheduled] } : {}),
       forwardRateMethod: "Indicated annual cash rate, the one fundamentals use: the latest regular distribution annualized, or once the next one is declared that one, dated by its ex-date (forwardRateAsOf; a date still ahead is the declared distribution's). When the trailing year's regular payments differ widely (the largest over 1.5 times the smallest; forwardBasis: uneven), their total instead, dated by the latest. Only when its currency units are comparable with the share price.",
       payoutMethod: "Trailing twelve-month dividends over trailing twelve-month diluted EPS: the distributions paid in the last 12 months over the EPS the P/E is on, both in the quote's currency (the source's stated ratio where either cannot be read in it); N/M (not meaningful) when that EPS is zero or negative.",
       paymentFrequencyMethod: "Cadence inferred from ex-dates in the last two years, unavailable when no cash was reported in the last year; not an announced payment schedule.",

@@ -6,7 +6,7 @@ import { ApiRequestError } from "../../api-client/errors";
 import type { FundMembersPayload } from "../../api-client/members";
 import { THEME_PERIODS } from "../../api-client/themes";
 import { getLoadablePlugins } from "../../plugins/catalog";
-import { buildEventRows, nextCatalystOf, nextCatalystQuery } from "../../plugins/builtin/equities/research/event-model";
+import { buildEventRows, buildNextUp, nextCatalystOf, nextCatalystQuery } from "../../plugins/builtin/equities/research/event-model";
 import { earningsQuarters } from "../../plugins/builtin/equities/research/event-charts";
 import { QUARTER_TEXT_COLUMNS, loadEventSources, quarterTextRows, supplementEventEarnings } from "../../plugins/builtin/equities/research/event-sources";
 import { historyRows } from "../../plugins/builtin/equities/earnings/history-model";
@@ -1720,4 +1720,19 @@ test("bare shot PF targets the first non-empty portfolio when default is empty a
   );
   expect(assessment.usable).toBe(true);
   expect(shotExitCode(assessment, false)).toBe(CLI_EXIT_CODES.ok);
+});
+
+test("fund events label scheduled dates without cash until the distribution is declared", () => {
+  const exDate = "2099-12-18";
+  const actions: CorporateActionsData = {
+    symbol: "TEST", splits: [], dividends: [], earnings: [],
+    scheduledDividends: [{ kind: "scheduled", exDate, recordDate: exDate, payDate: "2100-01-29" }],
+  };
+  const rows = () => buildEventRows(actions, null, null, "USD");
+  expect(rows()).toMatchObject([{ date: exDate, scheduled: true, recordDate: exDate, payDate: "2100-01-29", value: "—" }]);
+  expect(buildNextUp(rows(), { today: "2099-12-10", fund: true }).map(({ label, detail }) => [label, detail])).toEqual([
+    ["Next ex", "Scheduled by fund sponsor"], ["Record date", "Scheduled by fund sponsor"], ["Next pay", "Scheduled by fund sponsor"],
+  ]);
+  actions.declaredDividends = [{ exDate, amount: 1.25 }];
+  expect(rows()).toMatchObject([{ date: exDate, declared: true }]);
 });

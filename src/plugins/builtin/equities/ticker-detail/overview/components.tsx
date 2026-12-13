@@ -453,7 +453,14 @@ export function shownFundamentalsConversions(fields: readonly StatField[], width
 export function fundamentalsCurrencyGridColumns(fields: readonly StatField[], width: number, nativePaneChrome: boolean): number {
   const conversions = fields.filter((field) => field.conversion).length;
   for (let columns = fundamentalsGridColumns(width); columns > 1; columns -= 1) {
-    if (shownFundamentalsConversions(fields, width, nativePaneChrome, columns).length === conversions) return columns;
+    if (shownFundamentalsConversions(fields, width, nativePaneChrome, columns).length !== conversions) continue;
+    const widths = fundamentalsGridWidths(width, columns);
+    const fits = fields.every((field, index) => {
+      if (!field.keepDetail) return true;
+      const full = typeof field.detail === "string" ? field.detail : field.detail?.[0];
+      return shownStatDetail(field, widths[index % columns]!, nativePaneChrome) === full;
+    });
+    if (fits) return columns;
   }
   return 1;
 }

@@ -28,7 +28,7 @@ import { listingOwnsRow } from "../../../../utils/statement-scope";
 import { classifyInstrumentType } from "../../../../tickers/instrument-kind";
 import { isIndianEtfListing } from "../../../../market-data/fund-actions";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
-import { declaredDividendCash, declaredDividends } from "../../../../utils/declared-dividends";
+import { declaredDividendCash, declaredDividends, scheduledDividend, SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import { fiscalPeriodText, fiscalQuarterInYear, fiscalQuarterText, fiscalYearText } from "../earnings/fiscal-quarter";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
 import { isReasonCode, readableStatus } from "../../../../utils/reason-codes";
@@ -106,6 +106,8 @@ export interface EventRow extends FilingEpsDetails {
   annualRevenue?: number;
   /** A dividend row's: declared and not yet paid, kept apart from the paid history. */
   declared?: true;
+  scheduled?: true;
+  recordDate?: string;
   /** A dividend row's: a one-off beside the regular payments (the issuer's own forms say so of a paid one). */
   special?: true;
   /** A dividend row's payable date, YYYY-MM-DD, where the source states one. */
@@ -593,6 +595,22 @@ export function buildEventRows(
     });
   }
 
+  const scheduled = scheduledDividend(data);
+  if (scheduled) {
+    rows.push({
+      id: `div-scheduled:${scheduled.exDate}`,
+      date: scheduled.exDate,
+      status: "Dividend",
+      period: "",
+      detail: `${SCHEDULED_DIVIDEND}, record ${scheduled.recordDate}, payable ${scheduled.payDate}`,
+      scheduled: true,
+      recordDate: scheduled.recordDate,
+      payDate: scheduled.payDate,
+      value: MISSING_VALUE,
+      tone: "text",
+    });
+  }
+
   for (const split of data?.splits ?? []) {
     // A factor of whole share counts is a split, said in its terms (DBS's bonus issue: 11-for-10, 1 new share for
     // every 10 held), whatever its date. One in no share terms on a demerger's ex-date is that spin-off's price
@@ -624,7 +642,7 @@ export function buildEventRows(
 
 /** One figure of the summary over the events table, in the shape the kit's StatGrid takes. */
 export interface EventSummaryFigure {
-  id: "next-report" | "next-ex" | "last-ex" | "eps-estimate" | "revenue-estimate" | "next-catalyst" | "ttm-eps" | "ttm-revenue";
+  id: "next-report" | "next-ex" | "record" | "next-pay" | "last-ex" | "eps-estimate" | "revenue-estimate" | "next-catalyst" | "ttm-eps" | "ttm-revenue";
   label: string;
   value: string;
   detail?: string;
@@ -785,9 +803,14 @@ export function buildNextUp(rows: readonly EventRow[], options: NextUpOptions): 
   }
   const dividends = rows.filter((row) => row.status === "Dividend");
   const declared = dividends.filter((row) => row.declared && row.date >= today).sort((left, right) => left.date.localeCompare(right.date))[0];
-  const latestPaid = dividends.filter((row) => !row.declared).sort((left, right) => right.date.localeCompare(left.date))[0];
+  const scheduled = dividends.find((row) => row.scheduled && row.date >= today);
+  const latestPaid = dividends.filter((row) => !row.declared && !row.scheduled).sort((left, right) => right.date.localeCompare(left.date))[0];
   const stated = options.statedExDate && /^\d{4}-\d{2}-\d{2}$/.test(options.statedExDate) ? options.statedExDate : undefined;
-  if (declared) {
+  if (scheduled && (!declared || scheduled.date < declared.date)) {
+    figures.push({ id: "next-ex", label: "Next ex", value: date(scheduled.date), detail: SCHEDULED_DIVIDEND });
+    if (scheduled.recordDate) figures.push({ id: "record", label: "Record date", value: date(scheduled.recordDate), detail: SCHEDULED_DIVIDEND });
+    if (scheduled.payDate) figures.push({ id: "next-pay", label: "Next pay", value: date(scheduled.payDate), detail: SCHEDULED_DIVIDEND });
+  } else if (declared) {
     figures.push({ id: "next-ex", label: "Next ex", value: date(declared.date),
       ...detailForms([declared.value, declared.special ? "special" : null, daysAhead(today, declared.date)], [declared.value, daysAhead(today, declared.date)], [declared.value]) });
   } else if (stated && stated >= today && (!latestPaid || stated > latestPaid.date)) {
@@ -925,7 +948,7 @@ function sourceErrorText(error: string): string {
 
 function hasCorporateActionRows(data: CorporateActionsData): boolean {
   // A declared dividend is a row too: AIOK's $3.50 special with nothing paid yet.
-  return data.dividends.length > 0 || data.splits.length > 0 || data.earnings.length > 0 || declaredDividends(data).length > 0;
+  return data.dividends.length > 0 || data.splits.length > 0 || data.earnings.length > 0 || declaredDividends(data).length > 0 || !!scheduledDividend(data);
 }
 
 function hasAnalystEstimates(data: AnalystResearchData): boolean {

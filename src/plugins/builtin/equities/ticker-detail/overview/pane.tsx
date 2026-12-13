@@ -1,3 +1,4 @@
+import { classifyInstrumentType } from "../../../../../tickers/instrument-kind";
 import { PerpEquityRow } from "../../../crypto/perps/equity-row";
 import { PerpMarketsSection } from "../../../crypto/perps/markets-section";
 import { TickerNewsHeadlines } from "../../../markets/news/overview-headlines";
@@ -64,7 +65,9 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   const openResearchTab = useOpenResearchTab();
   const { createPaneFromTemplate } = usePluginAppActions();
   const openDescription = useOpenDescription();
-  const dividend = useOverviewDividend(ticker?.metadata.ticker ?? null, ticker?.metadata.exchange ?? "", financials?.fundamentals);
+  const instrumentType = financials?.quote?.instrumentType ?? ticker?.metadata.assetCategory;
+  const dividend = useOverviewDividend(ticker?.metadata.ticker ?? null, ticker?.metadata.exchange ?? "", financials?.fundamentals,
+    classifyInstrumentType(instrumentType) === "fund");
   // An A+H company's other line and the premium between them, beside the ADR row; the row opens that line's DES.
   const ah = useAhPair(ticker?.metadata.ticker ?? null, ticker?.metadata.exchange || financials?.quote?.listingExchangeName, financials?.quote);
   // A Hong Kong or Singapore line's board lot, the shares one lot trades in.
@@ -84,7 +87,6 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   }, [createPaneFromTemplate, openResearchTab, ticker]);
   // A headline opens its story in this pane's News view when it has one.
   const openNewsView = useCallback(() => !!openResearchTab?.(TICKER_NEWS_TAB_ID), [openResearchTab]);
-  const instrumentType = financials?.quote?.instrumentType ?? ticker?.metadata.assetCategory;
   const onContract = !!ticker && !!perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
   // Every verified trading line of this company on other venues (dual listings, ADRs/GDRs, Frankfurt, CEDEARs).
   const otherListings = useOtherListings(ticker, financials, onContract);

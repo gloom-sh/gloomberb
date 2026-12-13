@@ -1,3 +1,4 @@
+import { SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import { dayCell, formatDay } from "../../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../../utils/day-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -100,9 +101,10 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
   declared: DividendData["declared"], bond: FundBondFacts | null = null, convertedFrom?: string, convertedSubUnit?: string): StatItem[] {
   // The rates of a listing paid in a conversion of what its company declares say what they were converted from.
   const converted = convertedFrom ? { detail: convertedFromText(convertedFrom) } : {};
+  const scheduledPay = !!metrics.scheduled && metrics.nextPayDate?.toISOString().slice(0, 10) === metrics.scheduled.payDate;
   const exDate: StatItem[] = metrics.nextExDividendDate
     ? [{ id: "next-ex", label: "Next ex", value: formatDate(metrics.nextExDividendDate), essential: true,
-      ...metrics.nextExDividendDateListing ? { detail: `from ${metrics.nextExDividendDateListing}` } : {} }]
+      ...metrics.scheduled ? { detail: SCHEDULED_DIVIDEND } : metrics.nextExDividendDateListing ? { detail: `from ${metrics.nextExDividendDateListing}` } : {} }]
     : hasHistory ? [] : [{ id: "last-ex", label: "Last ex", value: formatDate(metrics.lastExDividendDate) }];
   const basis = metrics.lapse ? lastPaidNote(metrics.lapse)
     : metrics.forwardYield == null ? null
@@ -143,9 +145,13 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
       detail: PAYOUT_BASIS },
     { id: "cadence", essential: false, label: "Cadence", value: formatFrequency(metrics.paymentFrequency) },
     ...exDate,
+    ...(metrics.scheduled ? [{ id: "record", label: "Record date", value: formatDay(metrics.scheduled.recordDate),
+      essential: true, detail: SCHEDULED_DIVIDEND }] : []),
+    ...(metrics.scheduled && !scheduledPay ? [{ id: "scheduled-pay", label: "Scheduled pay", value: formatDay(metrics.scheduled.payDate),
+      essential: true, detail: SCHEDULED_DIVIDEND }] : []),
     // A pay date only the company's other listing states names it (from HSBA:LSE).
     { id: "next-pay", essential: true, label: "Next pay", value: metrics.nextPayDate ? formatDate(metrics.nextPayDate) : "Unavailable",
-      ...metrics.nextPayDate && metrics.nextPayDateListing ? { detail: `from ${metrics.nextPayDateListing}` } : {} },
+      ...scheduledPay ? { detail: SCHEDULED_DIVIDEND } : metrics.nextPayDate && metrics.nextPayDateListing ? { detail: `from ${metrics.nextPayDateListing}` } : {} },
   ];
 }
 

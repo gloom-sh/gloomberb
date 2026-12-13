@@ -160,6 +160,9 @@ test("dividend exports date each observation and keep cash at its stored precisi
       forwardRateAsOf: dates[0], payoutRatio: 0.5, payoutPeriodEnd: "2026-09-30", exDividendDate: null, dividendDate: null, currency: "USD",
     };
     const metrics = buildDividendMetrics(payments, summary, 60, { now });
+    const scheduled = { kind: "scheduled" as const, exDate: "2026-12-18", recordDate: "2026-12-18", payDate: "2027-01-29" };
+    const dated = buildDividendMetrics(payments, summary, 60, { now, scheduled });
+    expect(dated).toEqual({ ...metrics, scheduled, nextExDividendDate: new Date(scheduled.exDate), nextPayDate: new Date(scheduled.payDate) });
     expect(metrics.forwardRate).toBeCloseTo(latest * count, 10);
     expect(metrics).toMatchObject({ forwardRateAsOf: dates[0], payoutPeriodEnd: "2026-09-30" });
     expect(metrics.forwardYield).toBeCloseTo(latest * count / 60, 10);

@@ -9,7 +9,7 @@ import { cashDistribution, combinedPaymentTimes, dividendReferencePrice, dividen
 import { dividendQuotePriceMetadata } from "./reference-price";
 import { mapQuote } from "../../../../sources/gloomberb-cloud/normalizers";
 import { regularSessionValuationPrice } from "../../../../market-data/quotes/regular-session-valuation";
-import { dividendNoticeSource, readDividendDeclarations } from "../../../../utils/declared-dividends";
+import { dividendNoticeSource, readDividendDeclarations, scheduledDividend } from "../../../../utils/declared-dividends";
 import { atSourcePrecision, cashInMajorUnits } from "../../../../utils/dividend-cash";
 import { lapsedDividend, monthlyHistoryEnd } from "../../../../utils/forward-dividend";
 import type { DeclaredCash, DeclaredDividendAction, TickerFinancials } from "../../../../types/financials";
@@ -347,7 +347,7 @@ export async function fetchDividendData(
   } : quoteFields;
   const metricFields = actions && historyError && announcedFields ? { ...announcedFields, trailingAnnualDividendRate: null } : announcedFields;
   const token = isToken(symbol, exchange, quote?.instrumentType);
-  const built = buildDividendMetrics(payments, metricFields, price, { historyAvailable, summaryRatesComparable, declared });
+  const built = buildDividendMetrics(payments, metricFields, price, { historyAvailable, summaryRatesComparable, declared, scheduled: scheduledDividend(actions) });
   // A token's empty history is no 0.00% yield: it has none to measure.
   let metrics = token && payments.length === 0
     ? { ...built, trailingRate: null, forwardRate: null, trailingYield: null, forwardYield: null, forwardRateAsOf: null }
@@ -452,7 +452,7 @@ export function buildDividendMetrics(
   currentPrice: number | null,
   options: { historyAvailable?: boolean; summaryRatesComparable?: boolean; now?: Date;
     /** Declared, still owed distributions (declaredDividends): one keeps the dividend current. */
-    declared?: readonly DeclaredDividendAction[] } = {},
+    declared?: readonly DeclaredDividendAction[]; scheduled?: DividendMetrics["scheduled"] } = {},
 ): DividendMetrics {
   const now = options.now ?? new Date();
   const declared = options.declared ?? [];
@@ -477,6 +477,11 @@ export function buildDividendMetrics(
   const declaredExDates = declared.map((row) => Date.parse(row.exDate)).filter((time) => time > now.getTime());
   upcomingExDates.push(...declaredExDates);
   if (reportedExDate && reportedExDate > now) upcomingExDates.push(reportedExDate.getTime());
+  // Scheduled dates compete only for the next dates displayed. They cannot
+  // establish a payment, extend a history or date the forward rate.
+  const scheduled = options.scheduled && !upcomingExDates.some((time) => time < Date.parse(options.scheduled!.exDate))
+    ? options.scheduled : undefined;
+  if (scheduled) upcomingExDates.push(Date.parse(scheduled.exDate));
   const nextExDividendDate = upcomingExDates.length > 0 ? new Date(Math.min(...upcomingExDates)) : null;
 
   const reportedPayDate = reportedDividendDate(quoteFields?.dividendDate ?? null);
@@ -487,12 +492,13 @@ export function buildDividendMetrics(
     if (date >= today) paymentDates.push(date);
   }
   if (reportedPayDate && reportedPayDate >= today) paymentDates.push(reportedPayDate);
+  if (scheduled) paymentDates.push(new Date(scheduled.payDate));
   const nextPayDate = paymentDates.length ? new Date(Math.min(...paymentDates.map((date) => date.getTime()))) : null;
   // A date the summary carries from the company's other listing names it, where it is the one shown.
   const carriedFrom = (shown: Date | null, reported: Date | null, listing: string | undefined) =>
     listing && shown && reported && shown.getTime() === reported.getTime() ? listing : undefined;
-  const nextExDividendDateListing = carriedFrom(nextExDividendDate, reportedExDate, quoteFields?.exDividendDateListing);
-  const nextPayDateListing = carriedFrom(nextPayDate, reportedPayDate, quoteFields?.dividendDateListing);
+  const nextExDividendDateListing = scheduled ? undefined : carriedFrom(nextExDividendDate, reportedExDate, quoteFields?.exDividendDateListing);
+  const nextPayDateListing = scheduled && scheduled.payDate === nextPayDate?.toISOString().slice(0, 10) ? undefined : carriedFrom(nextPayDate, reportedPayDate, quoteFields?.dividendDateListing);
 
   // A dividend that has stopped has no forward rate, whatever is still stated for it.
   const historyEnd = options.historyAvailable !== false
@@ -549,6 +555,7 @@ export function buildDividendMetrics(
     ...(growth3Y?.notMeaningful ? { growth3YNotMeaningful: true } : {}),
     paymentFrequency,
     lastExDividendDate,
+    ...(scheduled ? { scheduled } : {}),
     nextExDividendDate,
     nextPayDate,
     ...nextExDividendDateListing ? { nextExDividendDateListing } : {},

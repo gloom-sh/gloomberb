@@ -21,6 +21,8 @@ export interface StatField {
   detail?: string | readonly string[];
   /** Descriptive context (a SIC title) that may be cut to fit instead. */
   clipDetail?: boolean;
+  /** A qualification the grid should keep when choosing its column count. */
+  keepDetail?: boolean;
   conversion?: { nativeValue: number; nativeCurrency: string; value: number; currency: string; fxRate: number; fxTime: string | null };
   link?: OverviewFunctionLink;
   /** A listing whose DES the figure opens (`1211:HKEX`), in place of a research function. */
