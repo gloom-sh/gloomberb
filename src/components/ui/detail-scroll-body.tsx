@@ -1,6 +1,7 @@
-import { forwardRef, useEffect, type ReactNode } from "react";
+import { forwardRef, type ReactNode } from "react";
 import { useForwardedScrollBoxRef } from "../../state/pane-scroll-registry";
 import { Box, ScrollBox, useUiCapabilities, type ScrollBoxRenderable } from "../../ui";
+import { usePaneScrollPosition } from "../use-scrollbox-layout";
 
 export interface DetailScrollBodyProps {
   /** Brings the body back to the top when it changes; pass the open item's id. */
@@ -23,10 +24,7 @@ export const DetailScrollBody = forwardRef<ScrollBoxRenderable, DetailScrollBody
     const scrollRef = useForwardedScrollBoxRef<ScrollBoxRenderable>(ref);
     const { nativePaneChrome } = useUiCapabilities();
 
-    useEffect(() => {
-      const scrollBox = scrollRef.current;
-      if (scrollBox) scrollBox.scrollTop = 0;
-    }, [resetScrollKey, scrollRef]);
+    usePaneScrollPosition(scrollRef, "detail:scroll", resetScrollKey);
 
     if (nativePaneChrome) {
       return (

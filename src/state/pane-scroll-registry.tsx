@@ -3,6 +3,7 @@ import { useImperativeHandle, useLayoutEffect, useRef, type ForwardedRef, type R
 import { useShortcut } from "../react/input";
 import { useNativeRenderer, type ScrollBoxRenderable } from "../ui/host";
 import { useAppSelector, useOptionalPaneInstanceId } from "./app/context";
+import { holdPaneSession } from "./pane-session";
 
 type ScrollDirection = "up" | "down";
 
@@ -114,6 +115,43 @@ function applyScrollTarget(scrollBox: ScrollBoxRenderable, target: ScrollTarget)
   }
 }
 
+interface ReadingPosition {
+  content: unknown;
+  top: number | "end";
+}
+
+export function holdPaneScroll(
+  paneId: string,
+  key: string,
+  content: unknown,
+  scrollBox: ScrollBoxRenderable,
+  initial: "start" | "end",
+) {
+  const { value, release } = holdPaneSession<{ saved?: ReadingPosition }>(paneId, key, () => ({}));
+  const target = value.saved && Object.is(value.saved.content, content)
+    ? value.saved.top
+    : initial === "end" ? "end" : 0;
+  let pending = true;
+  return {
+    restore() {
+      if (!pending || !scrollBox.viewport?.height || !scrollBox.scrollHeight) return;
+      const pixels = pixelRange(scrollBox);
+      const max = pixels?.max ?? maxScrollTop(scrollBox);
+      if (target !== 0 && max === 0) return;
+      const top = target === "end" ? max : Math.min(target, max);
+      pending = false;
+      applyScrollTarget(scrollBox, pixels ? { pixels: top } : { cells: top });
+    },
+    release() {
+      if (!pending && scrollBox.viewport?.height) {
+        const { top, max } = pixelRange(scrollBox) ?? { top: scrollBox.scrollTop, max: maxScrollTop(scrollBox) };
+        value.saved = { content, top: max > 0 && top >= max ? "end" : top };
+      }
+      release();
+    },
+  };
+}
+
 /** Moves a scroll box by whole lines, kept within its content. */
 export function scrollByLines(scrollBox: ScrollBoxRenderable, delta: number): void {
   const target = scrollTargetByDelta(scrollBox, delta);
@@ -144,6 +182,13 @@ function resolveKeyScrollAction(event: PaneScrollKeyEvent, bindings: ResolvedKey
         direction: "up",
         resolveTarget: (scrollBox) => scrollTargetByDelta(scrollBox, -arrowScrollLines(scrollBox)),
       };
+    default:
+      return pageScrollAction(name);
+  }
+}
+
+function pageScrollAction(name: string | undefined): PaneScrollAction | null {
+  switch (name) {
     case "pagedown":
       return {
         direction: "down",
@@ -167,6 +212,11 @@ function resolveKeyScrollAction(event: PaneScrollKeyEvent, bindings: ResolvedKey
     default:
       return null;
   }
+}
+
+export function scrollBoxByPageKey(scrollBox: ScrollBoxRenderable, name: string): void {
+  const target = pageScrollAction(name)?.resolveTarget(scrollBox);
+  if (target) applyScrollTarget(scrollBox, target);
 }
 
 function getEntryScore(entry: PaneScrollEntry, scrollBox: ScrollBoxRenderable): number {
