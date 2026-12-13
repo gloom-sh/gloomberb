@@ -180,7 +180,7 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
     },
     { id: "volatility", label: surfaceSource ? "Fit IV" : "Vol", value: effectiveDraft.volatility, valueText: surfaceSource && surface?.volatility == null ? MISSING_VALUE : undefined, percent: true, onValue: (value) => updateDraft({ volatility: Math.max(0, value), volSource: "input" }) },
     { id: "rate", label: "Rate", value: draft.rate, percent: true, allowNegative: true, onValue: (value) => updateDraft({ rate: value }) },
-    { id: "dividendYield", label: "Div yld", value: draft.dividendYield, percent: true, onValue: (value) => updateDraft({ dividendYield: value }) },
+    { id: "dividendYield", label: "Div yld", value: draft.dividendYield, percent: true, allowNegative: true, onValue: (value) => updateDraft({ dividendYield: value }) },
     {
       id: "marketPrice",
       label: draft.marketPriceSource === "mid" ? "Mid" : draft.marketPriceSource === "last" ? "Last" : draft.marketPrice > 0 ? "Input" : "Market",

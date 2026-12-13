@@ -3,12 +3,13 @@ import { useOptionsQuery, useResolvedEntryValue } from "../../../../../market-da
 import { formatMarketPriceWithCurrency } from "../../../../../market-data/market/format";
 import type { OptionContract } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
+import { parsePublicTickerKey } from "../../../../../utils/exchanges";
 import { formatCompact, formatNumber } from "../../../../../utils/format";
 import { expiryIsoDate, formatDaysToExpiry } from "../../../../../utils/option-expiry";
 import { resolveOptionsTarget, type ResolvedOptionsTarget } from "../../../../../utils/options";
 import type { StatField } from "./types";
 
-const contractKey = (symbol: string) => symbol.replace(/\s+/g, "").toUpperCase();
+const contractKey = (symbol: string) => parsePublicTickerKey(symbol).symbol.replace(/\s+/g, "").toUpperCase();
 
 /**
  * An option contract's own row of its chain, the same query OMON reads: it carries the open interest

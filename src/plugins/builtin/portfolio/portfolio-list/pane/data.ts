@@ -11,6 +11,7 @@ import { isQuoteStaleForCurrentSession } from "../../../../../market-data/quotes
 import { instrumentFromTicker, type TickerInstrumentOptions } from "../../../../../market-data/request-types";
 import { resolveQuoteAgeTimestamp } from "../../../../../market-data/quotes/time";
 import { compareSortValues } from "../../../../../utils/sort-values";
+import { isOptionTicker } from "../../../../../portfolio/position-metrics";
 import { getSortValue, type ColumnContext } from "../metrics";
 import { objectVersion } from "../../../../../utils/object-version";
 import { columnContextVersion } from "../cell-version";
@@ -112,7 +113,7 @@ export function needsVisibleSnapshotWarmup(
   financials: TickerFinancials | undefined,
   requirements: VisibleWarmupRequirements,
 ): boolean {
-  if (ticker.metadata.assetCategory === "OPT") return false;
+  if (isOptionTicker(ticker)) return false;
   if (!financials?.quote) return false;
   if (requirements.fundamentals && Object.keys(financials.fundamentals ?? {}).length === 0) return true;
   if (requirements.profile && !financials.profile) return true;

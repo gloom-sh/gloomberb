@@ -174,7 +174,7 @@ export function useCommandBarTickerSearchActions({
     limit?: number;
   }): ResultItem[] => {
     const items = query
-      ? rankTickerSearchItems(createQuickLookTickerCandidates(tickers.values()), query)
+      ? rankTickerSearchItems(createQuickLookTickerCandidates(tickers.values(), query), query)
       : createQuickLookTickerCandidates(tickers.values());
     return items
       .slice(0, options?.limit)

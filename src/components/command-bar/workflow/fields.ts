@@ -183,6 +183,21 @@ export function normalizeWizardFields(steps: WizardStep[]): {
       continue;
     }
 
+    if (type === "number") {
+      fields.push({
+        id: step.key,
+        label: step.label,
+        type,
+        ...(step.allowNegative ? { allowNegative: true } : {}),
+        placeholder: step.placeholder,
+        description: step.body?.[0],
+        required: step.required !== false,
+        dependsOn: wizardDependencies(step.dependsOn),
+        clearOnChange: step.clearOnChange,
+      });
+      continue;
+    }
+
     fields.push({
       id: step.key,
       label: step.label,

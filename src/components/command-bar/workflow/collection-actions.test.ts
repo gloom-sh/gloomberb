@@ -13,6 +13,8 @@ import { createCommandBarCollectionWorkflowActions } from "./collection-actions"
 import { createTestTicker } from "../../../test-support/ticker";
 import { buildAddToPortfolioWorkflow, buildSetPortfolioPositionWorkflow, openedListingMeta, readOpenedListingKey } from "./portfolio-position";
 import { buildSetPortfolioPositionRoute } from "./builtin";
+import { applyFormValue } from "../../form-modal/model";
+import { sanitizeNumberInput } from "../../ui/fields";
 import { loadFuturesContractTermsCached } from "../../../market-data/futures-contract";
 
 function ticker(symbol: string, portfolios: string[] = []): TickerRecord {
@@ -235,5 +237,51 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
     const metrics = getPortfolioPositionMetrics(record, "main", "GBP", { currency: "GBP", convert: (value, currency) => convertCurrency(value, currency, "GBP", fx) });
     expect(metrics.totalCost).toBeCloseTo(700, 9);
     expect(resolvePortfolioPositionPnl(metrics, 0.725).value).toBeCloseTo(25, 9);
+  });
+
+  test("negative number sanitization and position forms accept shorts and OCC option contracts", async () => {
+    expect(sanitizeNumberInput("-10.5", true, false)).toBe("10.5");
+    expect(sanitizeNumberInput("-", true, false)).toBe("");
+    expect(sanitizeNumberInput("-", true, true)).toBe("-");
+    expect(sanitizeNumberInput("-10.5", true, true)).toBe("-10.5");
+    expect(sanitizeNumberInput("--10-5", true, true)).toBe("-105");
+    expect(sanitizeNumberInput("10-", true, true)).toBe("10");
+    expect(sanitizeNumberInput("-10.5", false, true)).toBe("-105");
+
+    const config = createDefaultConfig(":memory:");
+    const stock = createTestTicker("TSLA", "Tesla, Inc.", { exchange: "NASDAQ" });
+    for (const form of [
+      buildSetPortfolioPositionWorkflow(config, { activeCollectionId: "main", activeTicker: stock })!,
+      buildAddToPortfolioWorkflow(config, { preferredPortfolioId: "main", ticker: stock })!,
+    ]) {
+      const sharesField = form.fields.find((field) => field.id === "shares");
+      const avgCostField = form.fields.find((field) => field.id === "avgCost");
+      const costFxField = form.fields.find((field) => field.id === "costFx");
+      expect(sharesField?.type === "number" && sharesField.allowNegative).toBe(true);
+      expect(avgCostField?.type === "number" && avgCostField.allowNegative).toBeFalsy();
+      expect(costFxField?.type === "number" && costFxField.allowNegative).toBeFalsy();
+    }
+
+    // Typing an OCC option symbol into Set Portfolio Position updates the quantity label to Contracts.
+    const route = buildSetPortfolioPositionRoute(config, { activeCollectionId: "main", activeTicker: stock })!;
+    expect(route.fields.find((field) => field.id === "shares")?.label).toBe("Shares");
+    const withOption = applyFormValue(route, "ticker", "AAPL261218C00300000");
+    expect(withOption.fields.find((field) => field.id === "shares")?.label).toBe("Contracts");
+    const backToStock = applyFormValue(withOption, "ticker", "TSLA");
+    expect(backToStock.fields.find((field) => field.id === "shares")?.label).toBe("Shares");
+
+    // Short equity and long/short OCC option positions persist and value with the standard 100x option multiplier.
+    const option = createTestTicker("AAPL261218C00300000", "AAPL Dec 2026 300.000 call", { exchange: "OPR", assetCategory: "OPTION" });
+    const { actions, saved } = createHarness(stock, { config, others: [option] });
+    await actions.setPortfolioPositionFromWorkflow({ portfolioId: "main", ticker: "TSLA", shares: "-10", avgCost: "250" });
+    expect(saved[0]!.metadata.positions).toEqual([{ portfolio: "main", shares: -10, avgCost: 250, currency: "USD", broker: "manual" }]);
+
+    await actions.setPortfolioPositionFromWorkflow({ portfolioId: "main", ticker: "AAPL261218C00300000", shares: "-2", avgCost: "5.5" });
+    const optionRecord = saved[1]!;
+    expect(optionRecord.metadata.positions).toEqual([{ portfolio: "main", shares: -2, avgCost: 5.5, currency: "USD", broker: "manual" }]);
+    const optionMetrics = getPortfolioPositionMetrics(optionRecord, "main", "USD");
+    expect(optionMetrics).toMatchObject({ isOption: true, hasShorts: true, totalShares: -2, multiplierHint: 100, signedCost: -1100 });
+    await expect(actions.setPortfolioPositionFromWorkflow({ portfolioId: "main", ticker: "AAPL261218C00300000", shares: "0", avgCost: "5.5" }))
+      .rejects.toThrow("Contracts cannot be 0");
   });
 });
