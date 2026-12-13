@@ -264,7 +264,7 @@ export function dividendYearDetail(year: DividendYear): string {
  */
 export function splitMarks(rows: readonly EventRow[]): SplitMark[] {
   const adjustedBefore = (date: string) => {
-    const paid = rows.filter((row) => row.status === "Dividend" && !row.declared && row.date < date);
+    const paid = rows.filter((row) => row.status === "Dividend" && !row.declared && !row.scheduled && row.date < date);
     const adjusted = paid.filter((row) => row.adjustedFor).length;
     return adjusted === 0 ? "" : adjusted === paid.length ? ", amounts before it adjusted" : ", some amounts before it adjusted";
   };

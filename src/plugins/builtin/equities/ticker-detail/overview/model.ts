@@ -39,7 +39,7 @@ import { formatChartLegendValue } from "../../../../../components/chart/composit
 import type { OverviewFunctionLink, PositionTableRow, StatField } from "./types";
 import type { OverviewDividendState } from "./dividend";
 import { forwardDividendNote, lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../../../../utils/forward-dividend";
-import { readDividendDeclarations } from "../../../../../utils/declared-dividends";
+import { readDividendDeclarations, scheduledDividend, SCHEDULED_DIVIDEND } from "../../../../../utils/declared-dividends";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue, resolvePortfolioPositionPnl, portfolioPnlPercent, signedPositionDirection } from "../../../../../portfolio/position-metrics";
 import { withPurchaseDateCostFx, type PurchaseDateCostFx } from "../../../../../portfolio/cost-fx";
 import { resolvePortfolioTotalsCurrency } from "../../../../../portfolio/totals-currency";
@@ -464,7 +464,12 @@ export function buildOverviewStats({
     }
   }
   const exDividendDate = lapse?.lastPaid ?? fundamentals?.exDividendDate;
-  if (exDividendDate && ISO_DATE.test(exDividendDate)) {
+  const scheduled = scheduledDividend(dividend?.actions, today);
+  if (scheduled) {
+    for (const [label, day] of [["Ex-Dividend", scheduled.exDate], ["Record date", scheduled.recordDate], ["Next pay", scheduled.payDate]] as const) {
+      stats.push({ label, value: calendarDate(day, today ?? day), detail: [SCHEDULED_DIVIDEND], link: DIVIDENDS });
+    }
+  } else if (exDividendDate && ISO_DATE.test(exDividendDate)) {
     const days = today ? daysUntil(exDividendDate, today) : -1;
     const now = today ? new Date(`${today}T00:00:00Z`) : undefined;
     const next = days > 0 && !lapse ? forwardDividendNote(exDividendDate, {

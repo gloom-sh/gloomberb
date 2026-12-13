@@ -1,6 +1,6 @@
 import type { DividendLapse } from "../../../../utils/forward-dividend";
 import type { DistributionCadence, TrailingPayments } from "../../../../utils/trailing-dividend";
-import type { DividendCashEstimate, DividendNoticeSource } from "../../../../types/financials";
+import type { ScheduledDividendAction, DividendCashEstimate, DividendNoticeSource } from "../../../../types/financials";
 
 export interface DividendPayment {
   exDate: Date;
@@ -64,6 +64,8 @@ export interface DividendMetrics {
   paymentFrequency: DistributionCadence | null;
   lastExDividendDate: Date | null;
   /** Announced ex-date after now, from the summary or a future-dated history record. */
+  /** Present only when the next ex-date comes from the fund sponsor. */
+  scheduled?: ScheduledDividendAction;
   nextExDividendDate: Date | null;
   nextPayDate: Date | null;
   /** The company's other listing (HSBA:LSE) nextExDividendDate is stated by, where this listing states none. */

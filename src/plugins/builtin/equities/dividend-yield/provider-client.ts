@@ -1,3 +1,4 @@
+import { scheduledDividend } from "../../../../utils/declared-dividends";
 import type { DataProvider } from "../../../../types/data-provider";
 import { regularSessionValuationPrice } from "../../../../market-data/quotes/regular-session-valuation";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
@@ -35,6 +36,7 @@ export async function fetchProviderDividendData(
     historyError = INCOMPLETE_DIVIDEND_HISTORY;
   }
   const historyAvailable = !historyError;
+  const scheduled = scheduledDividend(actions);
   const suppliedPrice = dividendReferencePrice(currentPrice, currentPriceCurrency, currency);
   // The regular session's price, as the quote headlines it: after the close, the close rather than an after-hours print.
   const price = suppliedPrice ?? dividendReferencePrice(regularSessionValuationPrice(quote), quote?.currency, currency);
@@ -45,8 +47,8 @@ export async function fetchProviderDividendData(
     fetchedAt: actions.fetchedAt,
     stale: actions.stale,
     ...(suppliedPrice == null && price != null && quote ? dividendQuotePriceMetadata(quote) : {}),
-    metrics: buildDividendMetrics(payments, null, price, { historyAvailable }),
+    metrics: buildDividendMetrics(payments, null, price, { historyAvailable, scheduled }),
     notes: ["Cash yield excludes taxes and reinvestment. SEC yield, tax components and future payments are not modeled.",
-      "This source supplies ex-dates; indicated annual rates and payment dates are unavailable."],
+      scheduled ? "Indicated annual rates are unavailable." : "This source supplies ex-dates; indicated annual rates and payment dates are unavailable."],
   };
 }
