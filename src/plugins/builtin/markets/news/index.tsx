@@ -27,7 +27,7 @@ import { tickerNewsHeadless } from "./headless";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import { TICKER_NEWS_TAB_ID, TICKER_NEWS_TEMPLATE_ID, tickerNewsQuery, tickerNewsStateKeys } from "./ticker-news";
 import { displayTickerKey } from "../../../../utils/exchanges";
-import { knownInstrumentOfTicker } from "../../../../tickers/instrument-coverage";
+import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import type { TickerRecord } from "../../../../types/ticker";
 
 const DEFAULT_SORT: NewsSortPreference = { columnId: "time", direction: "desc" };
@@ -39,20 +39,14 @@ export function tickerNewsEmptyCopy(
   unmutedCount: number,
 ) {
   const displaySymbol = displayTickerKey(ticker.metadata.ticker);
-  const notCoveredByCn = knownInstrumentOfTicker(ticker.metadata.ticker, ticker as TickerRecord)?.kind === "index";
   return newsListEmptyCopy({
     query,
     loadedCount,
     unmutedCount,
-    fallback: notCoveredByCn
-      ? {
-        title: `No news for ${displaySymbol}`,
-        hint: `${displaySymbol} is not covered by CN.`,
-      }
-      : {
-        title: `No news for ${displaySymbol}`,
-        hint: "Stories appear as sources publish them.",
-      },
+    fallback: {
+      title: `No news for ${displaySymbol}`,
+      hint: "Stories appear as sources publish them.",
+    },
   });
 }
 
@@ -139,6 +133,8 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
   // A receipt's or foreign line's stories are its company's, read from the home line.
   useCompanyDataFooter(newsState.companyFrom, !detailOpen);
 
+  useRemoteUiNode(ticker && newsState.phase === "ready" && !error && !loaded.length
+    ? { role: "report-empty-answer", label: "News", getMetadata: () => ({ text: `No news for ${symbol}` }) } : null);
   if (!ticker) {
     return (
       <Box paddingX={1} paddingY={1}>

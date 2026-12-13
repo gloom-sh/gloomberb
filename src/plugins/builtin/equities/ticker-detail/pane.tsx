@@ -254,7 +254,10 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const indexChain = useOptionsChainAnswer(indexChainAsked && !optionsAbroad ? defaultOptionsChainRequest(optionsTarget!) : null);
   const optionsOffer = optionsTabOffer(optionsTarget, { abroad: optionsAbroad, answer: indexChain });
   const hasOptionsChain = optionsOffer === true;
-  const allTabs = buildVisibleTickerResearchTabs(tickerResearchTabs, ticker, financials, {
+  // Index levels have no company feed. Keep explicit News and Buzz links
+  // readable (including reports), without offering a permanently empty tab.
+  const hideIndexNews = resolveTickerInstrumentKind(ticker, financials) === "index" && !/^(news|buzz)$/i.test(activeTabId);
+  const allTabs = buildVisibleTickerResearchTabs(hideIndexNews ? tickerResearchTabs.filter((tab) => tab.id !== "news") : tickerResearchTabs, ticker, financials, {
     config,
     hasOptionsChain,
     hasCrossListing: crossListing.hasPair || !!directoryPair.pair,

@@ -105,6 +105,9 @@ function projectNewsHeadless(
   return {
     asOf: now.toISOString(),
     items,
+    ...(args.symbols[0] && !items.length ? {
+      complete: true, unavailableSymbols: [], empty: `No news for ${args.symbols[0]}.`,
+    } : {}),
     // Dated by the newest story, held back for an account without real-time news.
     freshness: cloudNewsFreshness(response.access == null ? realtime : response.access === "realtime"),
     // A coin pair no story is filed under shows the stories that mention the coin, and says so.
