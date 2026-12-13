@@ -373,11 +373,11 @@ function QuickAddField(props: (CollectionQuickAddProps | {
       if (validationSeqRef.current === seq && total > 1) setValidation({ status: "checking", query, progress: { looked, total } });
     };
     const timeoutId = setTimeout(() => {
-      void validateInput(value, progress).then((result) => {
+      validateInput(value, progress).then((result) => {
         if (validationSeqRef.current === seq) {
           setValidation(result);
         }
-      });
+      }).catch(logFailure("portfolio-list.quick-add", "Check ticker failed"));
     }, QUICK_ADD_DEBOUNCE_MS);
 
     return () => clearTimeout(timeoutId);
@@ -609,6 +609,9 @@ function QuickAddField(props: (CollectionQuickAddProps | {
     hints: picking || inputFocused ? [] : [{ id: "add", key: QUICK_ADD_KEY, label: "dd", onPress: focusInput }],
   }), [focusInput, inputFocused, picking]);
 
+  const submit = (value?: string) => {
+    submitInput(value).catch(logFailure("portfolio-list.quick-add", "Submit ticker failed"));
+  };
   const field = (
     <InlineQuickAddRow
       value={inputValue}
@@ -622,7 +625,7 @@ function QuickAddField(props: (CollectionQuickAddProps | {
       onFocusRequest={focusInput}
       // As typed: a list is read in its case (Apple Inc is a name, AAPL MSFT symbols); a query is normalized.
       onChange={setInputValue}
-      onSubmit={(value) => { void submitInput(value); }}
+      onSubmit={submit}
       onFocus={() => setInputFocused(true)}
       onBlur={blurInput}
       onCancel={props.collectionKind === "pane" ? props.onCancel : () => {
@@ -647,7 +650,7 @@ function QuickAddField(props: (CollectionQuickAddProps | {
         {field}
         <Box height={1} />
         <DialogActions>
-          <Button label="Add" variant="primary" desktopShortcut="Enter" disabled={!inputValue.trim() || submitting} onPress={() => { void submitInput(); }} />
+          <Button label="Add" variant="primary" desktopShortcut="Enter" disabled={!inputValue.trim() || submitting} onPress={() => submit()} />
           <Button label="Cancel" variant="secondary" desktopShortcut="Esc" onPress={props.onCancel} />
         </DialogActions>
       </Box>

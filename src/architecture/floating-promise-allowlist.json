@@ -142,7 +142,6 @@
   "src/plugins/builtin/portfolio/portfolio-list/pane/index.tsx": ["void:removeSelectedTicker()"],
   "src/plugins/builtin/portfolio/portfolio-list/pane/streaming.ts": ["void:runBatch()","void:runWatchdog()","void:runWatchdog()"],
   "src/plugins/builtin/portfolio/portfolio-list/positions-import/dialog.tsx": ["void:submit()","void:submit()"],
-  "src/plugins/builtin/portfolio/portfolio-list/quick-add/index.tsx": ["void:submitInput()","void:validateInput().then()"],
   "src/plugins/builtin/shared/broker-reconnect.ts": ["void:reconnect()"],
   "src/plugins/builtin/shared/members-menu.tsx": ["void:choiceDialog().then()","void:choiceDialog().then()","void:textPromptDialog().then()"],
   "src/plugins/builtin/shared/ticker-choice.tsx": ["void:choiceDialog().then()"],
