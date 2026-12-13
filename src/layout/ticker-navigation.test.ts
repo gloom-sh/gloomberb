@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { findTitleTicker } from "../components/layout/pane/title";
 import {
   createPaneInstance,
   TICKER_RESEARCH_PANE_ID,
@@ -27,6 +28,24 @@ function createLayout(instances: PaneInstanceConfig[]): LayoutConfig {
     detached: [],
   };
 }
+
+describe("ticker search from a pane title", () => {
+  test.each([
+    ["OMON", "SPCX:XNAS", "SPCX:NASDAQ"],
+    ["FA", "0700:XHKG", "0700:HKEX"],
+    ["OMON", "BTC-USD:CCC", "BTC-USD"],
+    ["Chart:", "SPCX:XNAS", "SPCX:XNAS"],
+    ["OMON", "SPY", "SPY"],
+  ])("selects the whole displayed listing for %s %s", (command, key, label) => {
+    const title = `${command} ${label}`;
+    expect(findTitleTicker(title, key)).toEqual({ start: command.length + 1, end: title.length });
+  });
+
+  test("does not turn a partial ticker or a different listing into a control", () => {
+    expect(findTitleTicker("OMON SPCX:NASDAQ", "SPCX")).toBeNull();
+    expect(findTitleTicker("FA 0700:HKEX", "0700:XNAS")).toBeNull();
+  });
+});
 
 describe("ticker source activation", () => {
   test("focuses a bound follower unless the caller asks for a new pane", () => {
