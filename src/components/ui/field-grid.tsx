@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Box, Text, useUiCapabilities, type InputRenderable } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
+import { parseTypedNumber } from "../../utils/decimal-comma";
 import { formatNumber } from "../../utils/format";
 import { isPlainKey } from "../../utils/keyboard";
 import { useShortcut } from "../../react/input";
@@ -136,8 +137,8 @@ export function FieldGrid({
 }
 
 function parseNumber(value: string): number | null {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  const parsed = parseTypedNumber(value);
+  return parsed.kind === "number" ? parsed.value : null;
 }
 
 function formatInputNumber(value: number, percent = false): string {
