@@ -26,6 +26,14 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 - **Screening and backtesting (`EQS`, `SCAN`, `BT`, `PORT`, `MARS`):** fundamental/technical screener, live scanners, rule-based backtests, and portfolio risk/attribution.
 - **News and disclosures (`N`, `DISC`, `CATL`):** market and ticker news, Asia/global exchange filings, and upcoming catalysts.
 
+## Editing a pane’s ticker list
+
+In `ERN`, press `a` or choose **Add ticker** from the pane menu (`.`). Type a ticker, check the listing and press Enter. Press Esc to cancel. Press `d` to remove the selected ticker after confirmation. Edits affect only this pane. Use `,` → **Earnings Scope** → **Tickers** to replace the whole list.
+
+On the market board, the first add opens that company’s report history. Add a second ticker to see both on the board. Removing the last ticker returns to the market board. Press `y` for Analysts. `EVTS` keeps its market view and its `a` shortcut for Analysts.
+
+The same edit keys work in `QQ`, `RIPL`, `CORR`, `CSP`, multi-ticker `INS`, and the custom lists in `RRG`, `SIW` and `VCA`. In `RIPL`, remove the holding on the selected row. In `CORR`, remove the row ticker. `CORR` and multi-ticker `INS` keep at least two names, and `QQ` and `RRG` keep at least one.
+
 ## Watchlists, portfolios, and brokers
 
 - Add tickers to a watchlist (`AW AAPL` or press `a` in a watchlist pane; paste comma- or newline-separated lists directly).

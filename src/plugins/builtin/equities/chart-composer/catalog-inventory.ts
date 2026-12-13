@@ -4,7 +4,7 @@ import {
   listTimeSeriesFields,
 } from "../../../../time-series/field-catalog";
 import type { SeriesCatalogEntry, SeriesFrequency, SeriesInput, SeriesPlacement } from "../../../../series/types";
-import { parseOptionSymbol } from "../../../../utils/options";
+import { parseOptionSymbol, parseOptionTicker } from "../../../../utils/options";
 import { rankTickerMatches } from "../../../../utils/ticker-match-order";
 import { hasCompanyFields, type SeriesCatalogInstrument } from "./series-catalog";
 import { macroReleaseTopic } from "../../shared/macro-releases";
@@ -171,8 +171,8 @@ export function normalizeCatalogFilter(saved: string | null | undefined, rows: r
 }
 
 function isOptionInstrument(instrument: SeriesCatalogInstrument): boolean {
-  const category = instrument.assetCategory?.trim().toUpperCase();
-  return category === "OPT" || parseOptionSymbol(instrument.symbol) != null;
+  const category = instrument.assetCategory?.trim().toUpperCase() ?? "";
+  return category === "OPT" || category === "OPTION" || category === "OPTIONS" || category === "FOP" || parseOptionTicker(instrument.symbol) != null;
 }
 
 function isCatalogCryptoInstrument(instrument: SeriesCatalogInstrument): boolean {

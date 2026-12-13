@@ -2,6 +2,7 @@ import type { OptionsRequest } from "../market-data/request-types";
 import { isCoinWithoutOptions } from "../market-data/options-alternatives";
 import type { BrokerContractRef } from "../types/instrument";
 import type { TickerRecord } from "../types/ticker";
+import { parsePublicTickerKey } from "./exchanges";
 import { listingAbroadVenue } from "./sec";
 
 const MONTH_ABBREV = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -136,11 +137,16 @@ function buildOptionsCacheKey(
   ].join("|");
 }
 
+const OPTION_ASSET_CATEGORIES = new Set(["OPT", "OPTION", "OPTIONS", "FOP"]);
+
 export function resolveOptionsTarget(ticker: TickerRecord | null | undefined): ResolvedOptionsTarget | null {
   if (!ticker) return null;
 
-  const isOptionTicker = ticker.metadata.assetCategory === "OPT";
-  const parsedOption = isOptionTicker ? parseOptionTicker(ticker.metadata.ticker) : null;
+  const category = ticker.metadata.assetCategory?.trim().toUpperCase() ?? "";
+  const { symbol } = parsePublicTickerKey(ticker.metadata.ticker);
+  const parsedSymbol = parseOptionTicker(symbol);
+  const isOptionTicker = OPTION_ASSET_CATEGORIES.has(category) || (!category && parsedSymbol !== null);
+  const parsedOption = isOptionTicker ? parsedSymbol : null;
   const underlying = parsedOption?.underlying ?? ticker.metadata.ticker;
   // An index under another symbol than its options' (^GSPC) reads their chain (^SPX), which no venue of its own names.
   const effectiveTicker = underlying ? optionsChainSymbol(underlying) : underlying;
@@ -235,7 +241,7 @@ function parseOptionContract(symbol: string): { underlying: string; year: number
  * e.g. "UBER C $90 Aug'26"
  */
 export function formatOptionTicker(symbol: string): string {
-  const contract = parseOptionContract(symbol);
+  const contract = parseOptionContract(parsePublicTickerKey(symbol).symbol);
   if (!contract) return symbol;
   const month = MONTH_ABBREV[contract.month - 1]!;
   return `${contract.underlying} ${contract.side} $${formatOptionStrike(contract.strike)} ${month}'${String(contract.year).slice(2)}`;
@@ -243,7 +249,7 @@ export function formatOptionTicker(symbol: string): string {
 
 /** The name of an option contract written out: underlying, expiry day, strike and side, as the options chain dates it. */
 export function optionContractName(symbol: string): string | null {
-  const contract = parseOptionContract(symbol);
+  const contract = parseOptionContract(parsePublicTickerKey(symbol).symbol);
   if (!contract) return null;
   const expiry = formatExpDate(Date.UTC(contract.year, contract.month - 1, contract.day) / 1000);
   return `${contract.underlying} ${expiry} $${formatOptionStrike(contract.strike)} ${contract.side === "C" ? "Call" : "Put"}`;

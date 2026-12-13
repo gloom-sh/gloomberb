@@ -336,7 +336,7 @@ function TextFieldControl({
   );
 }
 
-function sanitizeNumberInput(value: string, allowDecimal: boolean, allowNegative: boolean): string {
+export function sanitizeNumberInput(value: string, allowDecimal: boolean, allowNegative: boolean): string {
   const allowed = allowDecimal ? /[0-9.-]/g : /[0-9-]/g;
   let next = (value.match(allowed) ?? []).join("");
 

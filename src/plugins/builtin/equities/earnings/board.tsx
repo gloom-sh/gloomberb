@@ -34,6 +34,7 @@ import { cachedMembers, loadMembers } from "../../markets/members/client";
 import { isBoardRowLoading, useQuoteBoard } from "../../shared/use-quote-board";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
+import { useEarningsTickerList } from "./ticker-list";
 import { loadEarningsHighlight } from "./highlight";
 import {
   addDays,
@@ -124,10 +125,12 @@ interface BoardData {
  * ERN without a ticker: the market's report days, largest companies first, with the implied move and
  * each company's average move.
  */
-export function EarningsBoard({ focused, width, height, scopedSymbols, highlight = null }: {
+export function EarningsBoard({ focused, width, height, editable, scopedSymbols, highlight = null }: {
   focused: boolean;
   width: number;
   height: number;
+  /** Only ERN owns a ticker list. EVTS and portfolio calendars share this board. */
+  editable: boolean;
   /** Named on the command bar; empty for the market board. */
   scopedSymbols: readonly string[];
   /** `EVTS <ticker>`: open on this company's report and select its row. */
@@ -392,7 +395,12 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
     stale: !!data?.stale || !!highlightedData?.stale,
     info: footerInfo,
   });
-  const symbol = open?.symbol ?? selectedReport?.symbol ?? null;
+  const report = open ?? selectedReport;
+  const symbol = report?.symbol ?? null;
+  // A report may cover multiple listings. Prefer its own line, then match the listing the user typed.
+  const member = report && (scopedSymbols.find((entry) => boardKey(entry) === boardKey(report.symbol))
+    ?? scopedSymbols.find((entry) => boardRowOf(report, entry)));
+  useEarningsTickerList(editable ? scopedSymbols : null, member, () => setOpenKey(null));
   // The desktop and the web only: the terminal's footer stays as it was.
   const alerts = desktop && getSharedRegistry()?.commands.has(ADD_EVENT_ALERT) === true;
   // On one of the person's lists, its names with a report to come each get a results-out earnings alert in one go,
@@ -439,7 +447,7 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
             { id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker(symbol) },
             { id: "estimates", key: "e", label: "stimates", onPress: () => createPaneFromTemplate("earnings-estimates-pane", { symbol }) },
             { id: "calls", key: "c", label: "alls", onPress: () => createPaneFromTemplate("earnings-calls-pane", { symbol }) },
-            { id: "analysts", key: "a", label: "nalysts", onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
+            { id: "analysts", key: editable ? "y" : "a", label: editable ? " analysts" : "nalysts", title: "Analysts", onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
             // ALRT's earnings alert, set to go off when the results are out.
             ...(alerts ? [{ id: "alert", key: "n", label: "otify", title: "Earnings alert", onPress: () => {
               if (!openEarningsAlert(symbol)) notify({ body: "Open this from the main window.", type: "info" });
@@ -451,9 +459,8 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
         disabled: listNames.length === 0, onPress: setListAlerts }] : []),
       ...(ownNames && !open ? [{ id: "add-to-calendar", key: "i", label: " add to calendar", title: ADD_TO_CALENDAR, onPress: addToCalendar }] : []),
     ],
-  }), [addToCalendar, alerts, createPaneFromTemplate, listAlerts, listNames.length, navigateTicker, notify, open, ownNames, setListAlerts, symbol]);
+  }), [addToCalendar, alerts, createPaneFromTemplate, editable, listAlerts, listNames.length, navigateTicker, notify, open, ownNames, setListAlerts, symbol]);
 
-  // t, e, c, a, n, s and i are footer hints, which bind their own keys.
   const refresh = useCallback(() => { highlightedReport.reload(); resource.reload(); }, [highlightedReport.reload, resource.reload]);
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
   usePaneRefreshKey(refresh, { focused, enabled: calendar && !open });

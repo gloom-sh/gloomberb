@@ -1,3 +1,5 @@
+import { useCustomTickerList } from "../../shared/pane-ticker-list";
+import { canonicalTickerKey } from "../../../../utils/exchanges";
 import { useCallback, useMemo, useState } from "react";
 import { Box } from "../../../../ui";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
@@ -191,6 +193,7 @@ export function RelativeRotationPane(props: PaneProps) {
     <RotationView
       key={`${rotationId(context.benchmark)}:${context.instruments.map(rotationId).join(",")}:${trail}`}
       {...props}
+      custom={scope === "custom"}
       benchmark={context.benchmark}
       instruments={context.instruments}
       trail={trail}
@@ -203,10 +206,12 @@ function RotationView({
   width,
   height,
   focused,
+  custom,
   benchmark,
   instruments,
   trail,
 }: PaneProps & {
+  custom: boolean;
   benchmark: RotationInstrument;
   instruments: RotationInstrument[];
   trail: number;
@@ -274,6 +279,12 @@ function RotationView({
   );
   // The first row stands selected until the user moves, so its trail and the cursor show.
   const selectedRowId = rows.find((row) => row.id === selectedId)?.id ?? rows[0]?.id ?? null;
+  const listed = (row: RotationInstrument) => canonicalTickerKey(row.symbol, row.exchange);
+  const member = instruments.find((row) => rotationId(row) === (openId ?? selectedRowId));
+  useCustomTickerList(custom ? {
+    symbols: instruments.map(listed), selected: member && listed(member), minimum: 1, maximum: ROTATION_LIMIT,
+    key: canonicalTickerKey,
+  } : null);
   usePaneTitle(`RRG vs ${benchmark.symbol}`);
   usePaneNoticeFooter({
     registrationId: "relative-rotation:notices",

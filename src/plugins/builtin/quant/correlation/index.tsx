@@ -7,11 +7,12 @@ import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
 import { usePluginAppActions, usePluginTickerActions } from "../../../runtime";
-import { useAppSelector, usePaneInstance, usePaneSettingValue } from "../../../../state/app/context";
+import { useAppSelector, usePaneInstance, usePaneSettingValue, useUpdateTickerListPane } from "../../../../state/app/context";
 import { useChartQueries } from "../../../../market-data/hooks";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { useShortcut } from "../../../../react/input";
 import { buildChartKey } from "../../../../market-data/selectors";
+import { usePaneTickerList } from "../../shared/pane-ticker-list";
 import { formatTickerListInput } from "../../../../tickers/list";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { logFailure } from "../../../../utils/log-failure";
@@ -176,6 +177,11 @@ function CorrelationMatrixPane({ focused, width, height }: PaneProps) {
     onOpenSymbol: openSymbol,
   });
   const { selection } = navigation;
+  const updateList = useUpdateTickerListPane();
+  usePaneTickerList(symbolsEditing || settings.symbolsError ? null : {
+    symbols, selected: selection?.[0], minimum: 2, maximum: MAX_CORRELATION_TICKERS,
+    save: (next) => updateList({ symbols: next }),
+  });
   const pair = selection && selection[0] !== selection[1] ? selection : null;
   const pairHistory = useMemo(() => pair ? buildMatrixPairHistory(
     seriesBySymbol.get(pair[0]), seriesBySymbol.get(pair[1]), settings.rangePreset,

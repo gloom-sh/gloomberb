@@ -28,6 +28,7 @@ function toWizardSteps(schema: readonly PluginConfigField[], values: Record<stri
     key: field.key,
     label: field.label,
     type: field.type ?? "text",
+    ...(field.allowNegative ? { allowNegative: true } : {}),
     required: field.required !== false,
     ...(field.placeholder ? { placeholder: field.placeholder } : {}),
     ...(field.options ? { options: field.options } : {}),

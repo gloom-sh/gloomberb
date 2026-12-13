@@ -1,3 +1,4 @@
+import { formatTickerListInput } from "./tickers/list";
 import {
   cloneLayout,
   clonePaneSettings,
@@ -24,6 +25,30 @@ export function updatePaneInstance(
 
   nextLayout.instances[index] = updater(nextLayout.instances[index]!);
   return nextLayout;
+}
+
+export function updateTickerListPane(
+  layout: LayoutConfig,
+  targetId: string,
+  options: {
+    title?: string;
+    symbols: readonly string[];
+    primarySymbol?: string;
+    settings?: Record<string, unknown>;
+  },
+): LayoutConfig {
+  const symbols = [...options.symbols];
+  return updatePaneInstance(layout, targetId, (instance) => ({
+    ...instance,
+    title: options.title ?? instance.title,
+    ...(options.primarySymbol ? { binding: { kind: "fixed", symbol: options.primarySymbol } as const } : {}),
+    settings: {
+      ...(instance.settings ?? {}),
+      symbols,
+      symbolsText: formatTickerListInput(symbols),
+      ...(options.settings ?? {}),
+    },
+  }));
 }
 
 export function setPaneSettings(

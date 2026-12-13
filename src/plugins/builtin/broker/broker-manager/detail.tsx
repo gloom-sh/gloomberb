@@ -83,22 +83,25 @@ function BrokerConfigFieldEditor({
     );
   }
 
-  const Field = field.type === "number" ? NumberField : TextField;
+  const commonProps = {
+    label: t(field.label),
+    active: focused,
+    value,
+    focused,
+    width,
+    placeholder: field.type === "password" && previousPassword ? t(PRESERVED_PASSWORD_HINT) : field.placeholder ? t(field.placeholder) : undefined,
+    // The placeholder already says it; a stored password's placeholder says "unchanged" instead.
+    hint: field.type === "password" && previousPassword && field.placeholder ? t(field.placeholder) : undefined,
+    onChange: (nextValue: string) => onChange(field.key, nextValue),
+    onSubmit,
+  };
   return (
     <Box ref={rowRef} onMouseDown={onFocus}>
-      <Field
-        label={t(field.label)}
-        active={focused}
-        value={value}
-        focused={focused}
-        width={width}
-        type={field.type === "password" ? "password" : "text"}
-        placeholder={field.type === "password" && previousPassword ? t(PRESERVED_PASSWORD_HINT) : field.placeholder ? t(field.placeholder) : undefined}
-        // The placeholder already says it; a stored password's placeholder says "unchanged" instead.
-        hint={field.type === "password" && previousPassword && field.placeholder ? t(field.placeholder) : undefined}
-        onChange={(nextValue) => onChange(field.key, nextValue)}
-        onSubmit={onSubmit}
-      />
+      {field.type === "number" ? (
+        <NumberField {...commonProps} allowNegative={field.allowNegative} />
+      ) : (
+        <TextField {...commonProps} type={field.type === "password" ? "password" : "text"} />
+      )}
     </Box>
   );
 }

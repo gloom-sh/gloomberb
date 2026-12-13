@@ -57,6 +57,7 @@ import { batchedListLookups, type ListLookupPlan } from "../tickers/batched-look
 import { coinElsewhereNote, savedListingCoinNote } from "./commands/crypto-hints";
 import { NotASymbolError, notASymbolError } from "./symbol-cells";
 import { kindFromListingSyntax } from "../tickers/instrument-kind";
+import { optionContractName, parseOptionTicker } from "../utils/options";
 import { classifyInstrumentKind, normalizeSearchText, normalizeTickerSymbol } from "../tickers/search/ranking";
 import { companyNameQueries, findFormerIssuerOfName, isCompanyNameInput, settledTerminalCode } from "../tickers/company-name-listing";
 import { unreadBloombergCode } from "../tickers/terminal-codes";
@@ -404,15 +405,19 @@ async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider
   if (!Number.isFinite(quote.price) || quote.price === 0 || !(quote.lastUpdated > 0)) return null;
   if (quote.delisting || noLongerTradingNote(listing.key, quote)) return null;
   if (UNLISTED_TYPES.has(quote.instrumentType?.trim().toUpperCase() ?? "")) return null;
+  const optionName = parseOptionTicker(listing.symbol) ? optionContractName(listing.symbol) : null;
+  const quotedName = quote.name?.trim();
   return {
     quote,
     result: {
       providerId: dataProvider.id,
       symbol: listing.symbol,
-      name: quote.name?.trim() || listing.symbol,
+      name: optionName && (!quotedName || quotedName.toUpperCase() === listing.symbol.toUpperCase())
+        ? optionName
+        : quotedName || listing.symbol,
       exchange,
       ...quote.currency ? { currency: quote.currency } : {},
-      type: quote.instrumentType || "",
+      type: quote.instrumentType || (optionName || exchange === "OPTIONS" || exchange === "OPR" || exchange === "OPRA" ? "OPTION" : ""),
     },
   };
 }
@@ -475,7 +480,7 @@ async function nameFromListingQuote(
       if ((!snapshotListingKey(quoted)?.exchange && !quote.delisting) || !matchesSnapshotListing(savedListingName(ticker), quoted)
         || !acceptsSnapshotIssuer(name || null)) return { ticker, quote: null };
     } else if (quoteExchange !== ownExchange || (!quoteExchange && !quote.delisting)) return { ticker, quote: null };
-    if (!name || name === metadata.name) return { ticker, quote };
+    if (!name || name === metadata.name || (isLowQualityTickerName(name, metadata.ticker) && !isLowQualityTickerName(metadata.name, metadata.ticker))) return { ticker, quote };
     const named: TickerRecord = { ...ticker, metadata: { ...metadata, name } };
     await store.saveTicker(named);
     return { ticker: named, quote };

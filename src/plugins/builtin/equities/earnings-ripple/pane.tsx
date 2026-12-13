@@ -1,3 +1,6 @@
+import { usePaneTickerList } from "../../shared/pane-ticker-list";
+import { useUpdatePaneSettings } from "../../../../state/app/context";
+import { formatTickerListInput } from "../../../../tickers/list";
 import { dayCell } from "../../../../components/ui/day-cell";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataTableView, EmptyState, PaneStatusBody, usePaneFooter, usePaneNoticeFooter, usePaneTabs,
@@ -140,7 +143,7 @@ export function EarningsRipplePane({ width, height, focused }: PaneProps) {
       .filter((ticker) => ticker.metadata.portfolios.length + ticker.metadata.watchlists.length > 0 && resolveTickerInstrumentKind(ticker) === "equity")
       .sort((a, b) => Number(b.metadata.portfolios.length > 0) - Number(a.metadata.portfolios.length > 0) || a.metadata.ticker.localeCompare(b.metadata.ticker))
       .flatMap((ticker) => rippleListing(ticker.metadata.ticker, ticker.metadata.exchange) ?? []))];
-    return { holdings: all.slice(0, RIPPLE_HOLDINGS_LIMIT), total: all.length, named: named.length > 0 };
+    return { holdings: all.slice(0, RIPPLE_HOLDINGS_LIMIT), total: all.length, named: named.length ? all : null };
   }, [symbolsText, tickers]);
   const holdings = scope.holdings;
   const holdingsKey = holdings.join(",");
@@ -165,6 +168,16 @@ export function EarningsRipplePane({ width, height, focused }: PaneProps) {
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null;
   const selectedSecond = secondRows.find((row) => row.id === selectedSecondId) ?? secondRows[0] ?? null;
   const current = secondHop ? selectedSecond : selected;
+  const updateSettings = useUpdatePaneSettings();
+  usePaneTickerList({
+    symbols: scope.named ?? [], maximum: RIPPLE_HOLDINGS_LIMIT,
+    key: (entry) => rippleListing(entry) ?? entry,
+    selected: current && scope.named?.find((symbol) => rippleListing(symbol) === current.holding),
+    save: (next) => {
+      const symbols = formatTickerListInput(next);
+      updateSettings({ symbols }, () => symbols ? `RIPL ${symbols}` : "Earnings Ripple");
+    },
+  });
   const failures = ripple.data?.failures ?? [];
   const truncated = ripple.data?.truncated ?? [];
   const locked = secondHop && (!session.hasProAccess || !!second?.locked);

@@ -9,7 +9,8 @@ import { firedAlertAction, firedRuleFromLog, openFiredRule } from "./fired-open"
 import { clearAlertFocus, getAlertFocus } from "./focus";
 import { clearCalendarReleaseRequest, getCalendarReleaseRequest } from "../../macro/econ/focus";
 import { eventRuleNextLevel, levelRuleNextLevel } from "./next-level";
-import { createResearchAlert } from "./research-builder";
+import { createResearchAlert, researchWizardFields } from "./research-builder";
+import { normalizeWizardFields } from "../../../../components/command-bar/workflow/fields";
 import { readResearchRule } from "./research-rules";
 import { alertsFiredSince, type VisitBaseline } from "../../../../app/since-last-visit/model";
 import { fitTerminalStrip } from "../../../../app/since-last-visit/terminal-fit";
@@ -657,5 +658,35 @@ describe("closed-market move guard, regular-only close readings, AH timestamps, 
     currentUser = null;
     expect(currentFiredLogKey(auth)).toBe(firedLogStateKey(null));
     expect(readFiredAlerts(resume.getState(firedLogStateKey(null)))).toEqual([]);
+  });
+
+  test("event alert wizard fields allow negative input only on signed thresholds", () => {
+    const { fields } = normalizeWizardFields(researchWizardFields);
+    const allowsNegative = (id: string) => {
+      const field = fields.find((entry) => entry.id === id);
+      return field?.type === "number" ? field.allowNegative === true : false;
+    };
+    expect(allowsNegative("perps_threshold:threshold")).toBe(true);
+    expect(allowsNegative("iv_level:threshold")).toBe(true);
+    expect(allowsNegative("earnings_date:leadDays")).toBe(false);
+    expect(allowsNegative("options_flow:threshold")).toBe(false);
+    expect(allowsNegative("iv_spike:threshold")).toBe(false);
+
+    const perps = createResearchAlert("perps_threshold", {
+      "perps_threshold:marketId": "hyperliquid:default:BTC",
+      "perps_threshold:metric": "funding8h",
+      "perps_threshold:direction": "below",
+      "perps_threshold:threshold": "-0.05",
+    });
+    expect(readResearchRule("perps_threshold", perps.value)?.threshold).toBeCloseTo(-0.0005, 8);
+
+    const rr = createResearchAlert("iv_level", {
+      "iv_level:symbol": "AAPL",
+      "iv_level:exchange": "US",
+      "iv_level:metric": "rr",
+      "iv_level:direction": "below",
+      "iv_level:threshold": "-4.5",
+    });
+    expect(readResearchRule("iv_level", rr.value)?.threshold).toBe(-4.5);
   });
 });

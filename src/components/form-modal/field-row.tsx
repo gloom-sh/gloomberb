@@ -205,6 +205,7 @@ export function FormFieldRow({
             remoteHidden
             value={coerceFieldString(value)}
             placeholder={placeholder}
+            allowNegative={field.allowNegative}
             focused={inputFocused}
             inputRef={inputRef}
             backgroundColor={inputBg}

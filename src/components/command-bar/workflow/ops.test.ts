@@ -1,7 +1,10 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { cloneLayout, createDefaultConfig, createPaneInstance, findPaneInstance, type LayoutConfig } from "../../../types/config";
 import { createInitialState, type AppState } from "../../../state/app/context";
-import { PANE_LOCK_SETTING_KEY } from "../../../pane-settings";
+import { appendPaneTicker } from "../../../tickers/list";
+import { boardKey } from "../../../plugins/builtin/equities/earnings/board-model";
+import { earningsTitle, scopedSymbolsFromSettings } from "../../../plugins/builtin/equities/earnings/model";
+import { PANE_LOCK_SETTING_KEY, updateTickerListPane } from "../../../pane-settings";
 import { createTestDataProvider } from "../../../test-support/data-provider";
 import { applyPaneSettingFieldValue, createPaneTemplateOrThrow, resolveTickerInput, resolveTickerInputOrThrow, resolveTickerListInput } from "./ops";
 import type { TickerRecord } from "../../../types/ticker";
@@ -52,6 +55,29 @@ function templateDeps(
     ...deps,
   };
 }
+
+test("editing a pane ticker list keeps the scope, title and settings together", () => {
+  const pane = createPaneInstance("earnings-calendar", { settings: { symbolsText: "aapl, msft", view: "table" } });
+  const layout = { ...createDefaultConfig(":memory:").layout, instances: [pane] };
+  const existing = scopedSymbolsFromSettings(pane.settings).symbols!;
+  const symbols = appendPaneTicker(existing, "nvda")!;
+  const edited = updateTickerListPane(layout, pane.instanceId, { symbols, title: earningsTitle(symbols) });
+  expect(edited.instances[0]).toMatchObject({
+    title: "ERN AAPL, MSFT, NVDA", settings: { symbols: ["AAPL", "MSFT", "NVDA"], symbolsText: "AAPL, MSFT, NVDA", view: "table" },
+  });
+  expect(scopedSymbolsFromSettings(edited.instances[0]?.settings).symbols).toEqual(symbols);
+  const empty = updateTickerListPane(edited, pane.instanceId, { symbols: [], title: earningsTitle([]) });
+  expect(empty.instances[0]).toMatchObject({ title: "Earnings Calendar", settings: { symbols: [], symbolsText: "", view: "table" } });
+  expect(appendPaneTicker(scopedSymbolsFromSettings(empty.instances[0]?.settings).symbols!, "AMD")).toEqual(["AMD"]);
+});
+
+test("pane adds check the listing before the limit and keep distinct venues", () => {
+  const symbols = ["AAPL", "0700.HK"];
+  expect(appendPaneTicker(symbols, "aapl", 2, boardKey)).toBeNull();
+  expect(appendPaneTicker(symbols, "0700:XHKG", 2, boardKey)).toBeNull();
+  expect(() => appendPaneTicker(symbols, "MSFT", 2, boardKey)).toThrow("2 tickers");
+  expect(appendPaneTicker(["SAN"], "SAN:EPA", 2, boardKey)).toEqual(["SAN", "SAN:EPA"]);
+});
 
 test("a list argument that names a watchlist, AI also a ticker, reads its symbols up to the function's maximum and says so", async () => {
   const state = createInitialState({ ...createDefaultConfig(":memory:"), watchlists: [{ id: "ai", name: "AI" }] });

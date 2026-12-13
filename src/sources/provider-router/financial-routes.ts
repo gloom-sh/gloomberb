@@ -7,7 +7,7 @@ import type {
   Quote,
   TickerFinancials,
 } from "../../types/financials";
-import { parseOptionSymbol } from "../../utils/options";
+import { parseOptionTicker } from "../../utils/options";
 import { isQuoteContributionStaleForCurrentSession, resolveTickerFinancialsQuoteState } from "../../market-data/quotes/resolution";
 import {
   listCachedResources,
@@ -136,8 +136,8 @@ export class ProviderRouterFinancialRoutes {
     context?: MarketDataRequestContext,
   ): Promise<TickerFinancials> {
     const isOptionTicker =
-      parseOptionSymbol(ticker) != null ||
-      parseOptionSymbol(context?.instrument?.localSymbol ?? "") != null ||
+      parseOptionTicker(ticker) != null ||
+      parseOptionTicker(context?.instrument?.localSymbol ?? "") != null ||
       context?.instrument?.secType === "OPT";
     const quoteOnlyFinancials = async (base?: TickerFinancials | null): Promise<TickerFinancials> => ({
       ...base,
