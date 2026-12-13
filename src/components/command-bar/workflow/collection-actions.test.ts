@@ -256,7 +256,7 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
     expect(sanitizeNumberInput("-10.5", true, true)).toBe("-10.5");
     expect(sanitizeNumberInput("--10-5", true, true)).toBe("-105");
     expect(sanitizeNumberInput("10-", true, true)).toBe("10");
-    expect(sanitizeNumberInput("-10.5", false, true)).toBe("-105");
+    expect(sanitizeNumberInput("-10.5", false, true)).toBe("-10.5");
 
     const config = createDefaultConfig(":memory:");
     const stock = createTestTicker("TSLA", "Tesla, Inc.", { exchange: "NASDAQ" });

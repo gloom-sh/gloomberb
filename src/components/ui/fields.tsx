@@ -336,12 +336,10 @@ function TextFieldControl({
   );
 }
 
-export function sanitizeNumberInput(value: string, allowDecimal: boolean, allowNegative: boolean): string {
-  // Keep the draft intact until validation. Even an integer field must see a
-  // decimal comma instead of silently turning 21,80 into 2180. A partial
-  // 1,234 can still become 1,234.5, so normalizing on each key is unsafe.
-  const allowed = allowDecimal ? /[0-9.,-]/g : /[0-9,-]/g;
-  let next = (value.match(allowed) ?? []).join("");
+export function sanitizeNumberInput(value: string, _allowDecimal: boolean, allowNegative: boolean): string {
+  // Integer fields must reject fractions at validation. Dropping either
+  // separator while editing would turn 1.5 or 1,5 into 15.
+  let next = (value.match(/[0-9.,-]/g) ?? []).join("");
   if (!allowNegative) next = next.replace(/-/g, "");
   if (allowNegative) next = next.replace(/(?!^)-/g, "");
 

@@ -17,7 +17,8 @@ import { screenRiskReversalNote, type RichCheapRow } from "../iv-history/model";
 import { formatPoints } from "../iv-history/format";
 import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, type ScenarioLoaderDependencies } from "./client";
 import { restoreSavedStrategies, scenarioVixExpiration, withScenarioLeg } from "./state";
-import { formatScenarioFieldNumber } from "./editor";
+import { formatScenarioFieldNumber, saveScenarioLeg } from "./editor";
+import { sanitizeNumberInput } from "../../../../components/ui/fields";
 import { scenarioHedgeBudget } from "./hedge";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
 import { scenarioFreshness, scenarioQuoteTimes, scenarioQuoteTimesLabel } from "./freshness";
@@ -90,6 +91,24 @@ test("VIX edits, seeded positions and saved strategies must keep a single matchi
     }
     expect(validatePosition(position([jan, other]))).toBeNull();
   }
+});
+
+test("the leg editor saves locale numbers as separate fields and never commits a fractional contract count", () => {
+  const draft = (text: string, decimal = true) => [...text].reduce((raw, key) => sanitizeNumberInput(raw + key, decimal, false), "");
+  const fields = { strike: draft("1.234,5"), expiration: "2027-01-20", price: draft("21,80"),
+    volatility: draft("92,02"), multiplier: draft("100", false), quantity: draft("2", false) };
+  const saved: ScenarioLeg[] = [];
+  const save = (changes: Partial<typeof fields>) => saveScenarioLeg("edited", "call", "sell", { ...fields, ...changes },
+    (leg) => { saved.push(leg); });
+  save({});
+  expect(saved[0]).toMatchObject({ id: "edited", quantity: -2, strike: 1234.5, price: 21.8, multiplier: 100 });
+  expect(saved[0]!.volatility).toBeCloseTo(.9202);
+  save({ price: draft("1,234.5") });
+  expect(saved[1]!.price).toBe(1234.5);
+  for (const fraction of ["1.5", "1,5"]) expect(() => save({ quantity: draft(fraction, false) })).toThrow("whole number");
+  expect(() => save({ price: draft("1,234") })).toThrow("could be");
+  expect(() => save({ multiplier: draft("10.5", false) })).toThrow("whole number");
+  expect(saved).toHaveLength(2);
 });
 
 describe("scenario aggregation", () => {

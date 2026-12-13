@@ -5,7 +5,8 @@ import { Box, ScrollBox } from "../../../../ui";
 import { useDialogState } from "../../../../ui/dialog";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { parseScenarioInputFields } from "./state";
-import { parseLegs, type ScenarioLeg, type ScenarioPosition, type ScenarioControls } from "./model";
+import { ambiguousNumberMessage, parseTypedNumber } from "../../../../utils/decimal-comma";
+import { parseScenarioLegFields, type ScenarioLeg, type ScenarioPosition, type ScenarioControls } from "./model";
 import { errorMessage } from "../../../../utils/errors";
 
 /** Format an editable numeric input without IEEE-754 float tails (e.g. 4.365538812785388 -> "4.37"). */
@@ -13,6 +14,27 @@ export function formatScenarioFieldNumber(value: number, maxDecimals: number): s
   if (!Number.isFinite(value)) return "";
   const rounded = Number(value.toFixed(maxDecimals));
   return Object.is(rounded, -0) ? "0" : String(rounded);
+}
+
+type LegFields = Record<"strike" | "expiration" | "quantity" | "price" | "volatility" | "multiplier", string>;
+
+/** Shared by Enter and the Save leg button. Only commit after every field validates. */
+export function saveScenarioLeg(id: string, side: ScenarioLeg["side"], direction: string, fields: LegFields,
+  onSave: (leg: ScenarioLeg) => void): void {
+  const numeric = (value: string, label: string) => {
+    const parsed = parseTypedNumber(value);
+    if (parsed.kind === "ambiguous") throw new Error(`${label} ${ambiguousNumberMessage(value, parsed)}`);
+    if (parsed.kind !== "number") throw new Error(`${label} must be a number.`);
+    return parsed.value;
+  };
+  const quantity = numeric(fields.quantity, "Contracts");
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new Error("Contracts must be a positive whole number.");
+  const multiplier = numeric(fields.multiplier, "Units per contract");
+  if (!Number.isSafeInteger(multiplier) || multiplier <= 0) throw new Error("Units per contract must be a positive whole number.");
+  const parsed = parseScenarioLegFields([side, String(numeric(fields.strike, "Strike")), fields.expiration.trim(),
+    String(direction === "sell" ? -quantity : quantity), String(numeric(fields.price, "Entry price")),
+    String(numeric(fields.volatility, "IV")), String(multiplier)]);
+  onSave({ ...parsed, id });
 }
 
 export function ScenarioLegEditor({ leg, focused, width, onSave, onCancel }: {
@@ -43,9 +65,7 @@ export function ScenarioLegEditor({ leg, focused, width, onSave, onCancel }: {
   useInputCapture(focused);
   const submit = () => {
     try {
-      const parsed = parseLegs([side, fields.strike, fields.expiration,
-        `${direction === "sell" ? "-" : ""}${fields.quantity}`, fields.price, fields.volatility, fields.multiplier].join(","))[0]!;
-      onSave({ ...parsed, id: leg.id });
+      saveScenarioLeg(leg.id, side, direction, fields, onSave);
     } catch (error) { setError(errorMessage(error)); }
   };
   useShortcut((event) => {

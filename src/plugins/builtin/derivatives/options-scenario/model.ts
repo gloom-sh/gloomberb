@@ -250,25 +250,27 @@ export function parseLegs(text: string): ScenarioLeg[] {
   if (typeof text !== "string" || !text.trim()) throw new Error("Add at least one option leg.");
   const entries = text.split(";");
   if (entries.length > MAX_SCENARIO_LEGS) throw new Error(`A position supports up to ${MAX_SCENARIO_LEGS} legs.`);
-  return entries.map((entry, index) => {
-    const fields = entry.split(",").map((field) => field.trim());
-    if (fields.length < 6 || fields.length > 7) throw new Error(`Leg ${index + 1} needs side,strike,date,quantity,price,iv[,multiplier].`);
-    const [side, strike, date, quantity, price, volatility, multiplier] = fields;
-    if (side !== "call" && side !== "put") throw new Error(`Leg ${index + 1}: Side must be call or put.`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date!)) throw new Error(`Leg ${index + 1}: Use an expiration date in YYYY-MM-DD form.`);
-    const expirationMs = Date.parse(`${date}T00:00:00.000Z`);
-    if (!validDate(expirationMs) || new Date(expirationMs).toISOString().slice(0, 10) !== date) {
-      throw new Error(`Leg ${index + 1}: Expiration date is invalid.`);
-    }
-    if (!/^[+-]?\d+$/.test(quantity!)) throw new Error(`Leg ${index + 1}: Quantity must be a nonzero integer.`);
-    const leg: ScenarioLeg = { id: `leg-${index + 1}`, side, strike: parseScenarioNumber(strike, "Strike"),
-      expiration: expirationMs / 1000, quantity: Number(quantity), price: parseScenarioNumber(price, "Entry price"),
-      volatility: parseScenarioNumber(volatility, "Volatility") / 100,
-      multiplier: multiplier === undefined ? 100 : parseScenarioNumber(multiplier, "Multiplier") };
-    const problem = legProblem(leg);
-    if (problem) throw new Error(`Leg ${index + 1}: ${problem}`);
-    return leg;
-  });
+  return entries.map((entry, index) => parseScenarioLegFields(entry.split(",").map((field) => field.trim()), index));
+}
+
+/** The editor passes separate fields so a locale decimal can never change the leg layout. */
+export function parseScenarioLegFields(fields: string[], index = 0): ScenarioLeg {
+  if (fields.length < 6 || fields.length > 7) throw new Error(`Leg ${index + 1} needs side,strike,date,quantity,price,iv[,multiplier].`);
+  const [side, strike, date, quantity, price, volatility, multiplier] = fields;
+  if (side !== "call" && side !== "put") throw new Error(`Leg ${index + 1}: Side must be call or put.`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date!)) throw new Error(`Leg ${index + 1}: Use an expiration date in YYYY-MM-DD form.`);
+  const expirationMs = Date.parse(`${date}T00:00:00.000Z`);
+  if (!validDate(expirationMs) || new Date(expirationMs).toISOString().slice(0, 10) !== date) {
+    throw new Error(`Leg ${index + 1}: Expiration date is invalid.`);
+  }
+  if (!/^[+-]?\d+$/.test(quantity!)) throw new Error(`Leg ${index + 1}: Quantity must be a nonzero integer.`);
+  const leg: ScenarioLeg = { id: `leg-${index + 1}`, side, strike: parseScenarioNumber(strike, "Strike"),
+    expiration: expirationMs / 1000, quantity: Number(quantity), price: parseScenarioNumber(price, "Entry price"),
+    volatility: parseScenarioNumber(volatility, "Volatility") / 100,
+    multiplier: multiplier === undefined ? 100 : parseScenarioNumber(multiplier, "Multiplier") };
+  const problem = legProblem(leg);
+  if (problem) throw new Error(`Leg ${index + 1}: ${problem}`);
+  return leg;
 }
 
 interface PreparedPosition { position: ScenarioPosition; closes: number[]; expiryDate: number }
