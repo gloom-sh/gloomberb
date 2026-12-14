@@ -4,6 +4,7 @@ import { createDefaultConfig, type ColumnConfig } from "../../../../types/config
 import type { Quote, TickerFinancials } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { blendHex, colors } from "../../../../theme/colors";
+import { fitPortfolioColumns } from "./table";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
 import { costBasisFxLabel, costBasisFxNotes, valuePortfolioPositions } from "./cli/render";
@@ -18,6 +19,7 @@ import {
   type ColumnContext,
 } from "./metrics";
 import { createTestTicker } from "../../../../test-support/ticker";
+import { sizeWeightedMove, summarizeHeatmapGroups } from "../../markets/market-heatmap/model";
 import { buildPortfolioHeatmapAssets } from "../../markets/market-heatmap/portfolio";
 import { overlayScreenerQuoteEntries } from "../../../../market-data/quotes/screener-live-quotes";
 import { buildQuoteKey } from "../../../../market-data/selectors";
@@ -1052,6 +1054,8 @@ test("a lira book's day move holds the dollar's move on the day for a dollar hol
   const context: ColumnContext = { ...defaultColumnContext, activeTab: "tarim", baseCurrency: "TRY", exchangeRates: rates, fxDayMoves: new Map([["USD", 1.001]]) };
   expect(getSortValue({ id: "day_pnl", label: "DAY", width: 10, align: "right" }, ticker, financials.get("NTR"), context)).toBeCloseTo(moved.dailyPnl, 6);
 
+  expect(getSortValue({ id: "day_pnl_pct", label: "DAY %", width: 10, align: "right" }, ticker, financials.get("NTR"), context)).toBeCloseTo(moved.dailyPnlPct, 6);
+
   // One ES contract (50 x the index), up 10 points: its contract value is no money held, so the dollar's move is not on it.
   const es = createTestTicker("ES=F", "E-mini S&P 500", { exchange: "CME", assetCategory: "FUTURE", portfolios: ["tarim"],
     positions: [{ portfolio: "tarim", shares: 1, avgCost: 6700, currency: "USD", broker: "manual", multiplier: 50 }] });
@@ -1292,4 +1296,31 @@ test("minor-unit costs (GBp, ZAc, ILA) keep their unit in PF, onboarding setup, 
     currency: "GBp",
     formatted: "755,000.00p",
   });
+});
+
+test("narrow books retain cash and totals, then the price timestamp", () => {
+  const columns = ["ticker", "price", "currency", "change_pct", "as_of", "shares", "avg_cost", "mkt_value", "day_pnl", "pnl", "pnl_pct"]
+    .map((id): ColumnConfig => ({ id, label: id, width: id === "as_of" ? 16 : 10, align: "right" }));
+  const shown = (width: number) => fitPortfolioColumns(columns, width).map(({ id }) => id);
+  for (const width of [44, 50, 70]) expect(shown(width)).toEqual(expect.arrayContaining(["ticker", "mkt_value", "pnl"]));
+  expect(shown(70)).toContain("as_of");
+});
+
+test("extended print and regular close rows use the same day basis as their totals", async () => {
+  const ticker = createTicker({ positions: [{ portfolio: "main", shares: 10, avgCost: 150, broker: "manual" }] });
+  const quote = createTestQuote({ price: 158.78, change: -10.11, changePercent: -5.9862,
+    previousClose: 168.89, previousCloseDate: "2026-11-10", regularClose: 173.73, regularCloseSessionDate: "2026-11-11",
+    changeSessionDate: "2026-11-11", marketState: "POSTPOST", listingExchangeName: "NASDAQ", lastUpdated: Date.parse("2026-11-12T00:59:59Z") });
+  for (const basis of ["latest-print", "regular-close"] as const) {
+    const valuation = await valuePortfolioPositions({ tickers: [ticker], quotes: new Map([["AAPL", quote]]), portfolioId: "main",
+      currency: "USD", baseCurrency: "USD", basis, toBase: async (value) => value });
+    expect(valuation.positions[0]?.row.dayChangePercent).toBeCloseTo(basis === "latest-print" ? -5.986 : 2.866, 2);
+  }
+});
+
+test("heatmap sectors use market capitalization independently of tile area", () => {
+  const assets = [90, 10].map((size, index) => ({ symbol: String(index), sector: "Tech", industry: "Software",
+    size, weight: 100 - size, hasChange: true, changePercent: index ? -5 : 1 }));
+  expect(sizeWeightedMove(assets)).toBeCloseTo(0.4);
+  expect(summarizeHeatmapGroups(assets, "sector").groups[0]?.move).toBeCloseTo(0.4);
 });

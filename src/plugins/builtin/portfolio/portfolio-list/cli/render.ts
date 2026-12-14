@@ -367,7 +367,7 @@ interface PortfolioPositionValue {
   quote: CollectionQuote | undefined;
   /** The live print, extended hours included. */
   activeQuote: ReturnType<typeof getActiveQuoteDisplay> | null;
-  /** Last and Chg as shown: the regular session's (collectionQuoteHeadline). */
+  /** The regular quote for exports and comparisons with extended prints. */
   headline: ActiveQuoteDisplay | null;
   /** A pre-market or after-hours print, from the close in `headline`. */
   extended: ExtendedSessionDisplay | null;
@@ -675,7 +675,8 @@ export async function valuePortfolioPositions({
         row: { symbol: ticker.metadata.ticker, ...listingColumns(ticker, quote), exchange: ticker.metadata.exchange,
           shares: metrics.totalShares, avgCost: known(position.avgCost), positionCurrency,
           priceBasis: position.priceBasis ?? null, quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : null, quotePriceBasis: quote?.priceBasis ?? null,
-          // Last as shown, the regular close after it; market value and P&L are at `valuationPrice`.
+          dayChange: dayMove?.change ?? null, dayChangePercent: valuationChangePercent(dayMove),
+          // Retain the regular quote separately from the price used for valuation.
           quotePrice: known(headline?.price), ...quoteMoveColumns(headline), ...extendedQuoteFields(extended), quoteCurrency,
           volume: reportedQuoteVolume(quote), quoteAsOf: quote ? quoteHeadlineTime(quote) : null,
           costBasis: known(direction * costBasisBase), marketValue,
@@ -719,6 +720,10 @@ async function positionDayMove(
   };
 }
 
+function valuationChangePercent(move: PortfolioPositionValue["dayMove"]): number | null {
+  return move?.previousValue ? (move.change / move.previousValue) * 100 : null;
+}
+
 /**
  * The holdings' move over the day of the prices they are valued at, in the
  * portfolio's currency, and that move against their value at the close
@@ -751,7 +756,7 @@ export function portfolioDayMove(
   }
   return {
     change,
-    changePercent: previousValue !== 0 ? (change / previousValue) * 100 : null,
+    changePercent: valuationChangePercent({ change, previousValue, fx }),
     basis: dayMoveBasisLabel(bases, prints, { now }),
     fx,
   };
@@ -1450,10 +1455,12 @@ async function showCollectionWithMarketData(
     const lines = valued.map(({ ticker, quote, headline, extended, position, metrics, pnl, row, valuation: priced, futures: contract }, index): string[][] => {
       const rawAsOf = valuationTimeText(priced.valuationAsOf, now, priced.valuationPriceKind);
       const asOf = asOfZone.kind === "mixed" ? withCellZoneLabel(rawAsOf, parseCellInstant(priced.valuationAsOf)) : rawAsOf;
-      const priceText = quote && headline
-        ? colorBySign(formatListPrice(headline.price, quote, ticker.metadata.assetCategory), headline.change)
+      const price = position ? priced.valuationPrice : headline?.price;
+      const move = position ? valuationChangePercent(valued[index]!.dayMove) : headline?.changePercent;
+      const priceText = quote && price != null
+        ? colorBySign(formatListPrice(price, quote, ticker.metadata.assetCategory), move ?? 0)
         : "—";
-      const changeText = headline ? colorBySign(formatPercentRaw(headline.changePercent), headline.change) : "—";
+      const changeText = move != null ? colorBySign(formatPercentRaw(move), move) : "—";
       const quoteCells = [priceText, changeText, ...extendedCells(extendedSessions, extended, quote, ticker.metadata.assetCategory)];
       const exported = positionsExport[index]!;
       const symbol = ticker.metadata.ticker;

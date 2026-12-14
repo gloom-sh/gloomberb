@@ -20,8 +20,7 @@ import { apiClient } from "../../../../../api-client";
 import { inflationMethodText, loadPeriodInflation, monthText, realReturn } from "../../../../../portfolio/real-return";
 import { loadPeriodPnl, periodBasisText, periodBoughtText, periodCurrencyParts, periodFxLabel, periodFxMarks, periodSharedDay, periodUnpricedText, type LoadedPeriodPnl } from "../period-pnl";
 
-const signedPercent = (value: number | null) => value == null || !Number.isFinite(value) ? "—"
-  : `${value > 0 ? "+" : value < 0 ? "-" : ""}${Math.abs(value).toFixed(2)}%`;
+import { formatPercentRaw } from "../../../../../utils/format";
 
 /** `Fri 23 Oct`, with the year when it is not this one. */
 const dayText = (day: string, year: number) => periodDayText(day, year);
@@ -71,8 +70,8 @@ export async function showPeriodPnl({ ctx, portfolio, name, tickers, currency, w
     : null;
   const realNote = !inflation ? null : "error" in inflation ? cliStyles.warning(`Real return: ${inflation.error}`)
     : deflated && inflation.fromMonth === inflation.toMonth
-      ? `Real: ${signedPercent(deflated.real * 100)}, the total itself: no ${inflation.source.label} month after ${monthText(inflation.fromMonth)} is out by the end.`
-    : deflated ? `Real: ${signedPercent(deflated.real * 100)} after ${inflation.source.label} ${signedPercent(inflation.inflation * 100)}, ${monthText(inflation.fromMonth)} to ${monthText(inflation.toMonth)}${inflation.latestPublished ? " (the latest published)" : ""}; ${inflationMethodText(inflation)}. (1 + total) / (1 + inflation) - 1.`
+      ? `Real: ${formatPercentRaw(deflated.real * 100)}, the total itself: no ${inflation.source.label} month after ${monthText(inflation.fromMonth)} is out by the end.`
+    : deflated ? `Real: ${formatPercentRaw(deflated.real * 100)} after ${inflation.source.label} ${formatPercentRaw(inflation.inflation * 100)}, ${monthText(inflation.fromMonth)} to ${monthText(inflation.toMonth)}${inflation.latestPublished ? " (the latest published)" : ""}; ${inflationMethodText(inflation)}. (1 + total) / (1 + inflation) - 1.`
       : cliStyles.warning("Real return: the total has no return to deflate.");
   const bySymbol = new Map(tickers.map((ticker) => [ticker.metadata.ticker, ticker]));
   const label = (symbol: string) => {
@@ -190,12 +189,12 @@ export async function showPeriodPnl({ ctx, portfolio, name, tickers, currency, w
     label(row.symbol), quantity(row.symbol),
     ...dated ? [row.start ? dayText(row.start.day, year) : "—"] : [], price(row, row.start),
     ...dated ? [row.end ? dayText(row.end.day, year) : "—"] : [], price(row, row.end),
-    row.changePercent == null ? "—" : colorBySign(signedPercent(row.changePercent), row.changePercent),
-    money(row.pnl), row.contribution == null ? "—" : colorBySign(signedPercent(row.contribution), row.contribution),
+    row.changePercent == null ? "—" : colorBySign(formatPercentRaw(row.changePercent), row.changePercent),
+    money(row.pnl), row.contribution == null ? "—" : colorBySign(formatPercentRaw(row.contribution), row.contribution),
   ]);
   const blank = (count: number) => Array.from({ length: count }, () => "");
   const lead = 3 + (dated ? 2 : 0) + 2;
-  const percent = (value: number | null) => value == null || !Number.isFinite(value) ? "—" : colorBySign(signedPercent(value), value);
+  const percent = (value: number | null) => value == null || !Number.isFinite(value) ? "—" : colorBySign(formatPercentRaw(value), value);
   // An FX line per currency, so the rows add up to the total and each currency's move reads on its own.
   for (const part of parts) if (!part.own) rows.push([periodFxLabel(part.currency), ...blank(lead - 1), money(part.fx), percent(part.fxContribution)]);
   rows.push([cliStyles.bold("TOTAL"), ...blank(lead - 1), cliStyles.bold(money(result.total)), percent(result.totalContribution)]);
