@@ -639,7 +639,7 @@
    "code": "N",
    "name": "News feed",
    "description": "Chronological firehose",
-   "detail": "Every story as it arrives, newest first, with source, tickers, sentiment, and importance score; filter by sentiment, minimum score, or Region for Asia-Pacific local press. Add News Feed adds your own RSS feed (desktop and terminal, not web).",
+   "detail": "Every story as it arrives, newest first, with source, tickers, sentiment, and importance score; filter by sentiment, minimum score, or Region for Asia-Pacific local press. Add News Feed adds your own RSS feed and Manage News Feeds lists, toggles, edits, or deletes feeds (desktop and terminal, not web).",
    "category": "news",
    "shot": "https://gloom.sh/screenshots/fn/N.png",
    "lesson": "/academy/macro-markets-and-news/news/news-feeds"

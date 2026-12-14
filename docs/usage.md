@@ -25,6 +25,7 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 - **Markets and macro (`MOST`, `WEI`, `GC`, `AUCT`, `TRACE`, `CTM`, `FXC`, `ECON`, `ECO`):** movers, global equity indices, Treasury yield curves and auctions, corporate bonds, futures curves, FX matrix, and economic calendar.
 - **Screening and backtesting (`EQS`, `SCAN`, `BT`, `PORT`, `MARS`):** fundamental/technical screener, live scanners, rule-based backtests, and portfolio risk/attribution.
 - **News and disclosures (`N`, `DISC`, `CATL`):** market and ticker news, Asia/global exchange filings, and upcoming catalysts.
+  - On desktop and terminal, `N` merges Gloom Cloud news with enabled RSS feeds. Run **Add News Feed** from the command bar to add a custom RSS or Atom feed, or **Manage News Feeds** (also available from **News Feed Settings**, `,`) to list default and custom feeds, enable or disable any feed, and edit or delete custom feeds.
 
 ## Editing a pane’s ticker list
 

@@ -69,6 +69,7 @@ import { restoreShellHiddenPanes } from "./visible-layout";
 import { AuthDialogHost } from "../../../account/auth-dialog";
 import { DeviceSignInDialogHost } from "../../../account/device-signin-dialog";
 import { McpConnectDialogHost } from "../../../plugins/builtin/cloud/mcp-connect/dialog";
+import { ManageNewsFeedsDialogHost } from "../../../plugins/builtin/markets/news/wire/manage-feeds-dialog";
 import { BrokerSignInDialogHost } from "../../../brokers/signed-in/sign-in-dialog";
 import { FeedbackDialogHost } from "../../feedback-dialog";
 import { FormModalHost } from "../../form-modal";
@@ -911,6 +912,7 @@ export function Shell({
       <BrokerSignInDialogHost />
       <AuthDialogHost />
       <McpConnectDialogHost />
+      <ManageNewsFeedsDialogHost />
       <FeedbackDialogHost />
       {dataProvider && tickerRepository && (
         <FormModalHost dataProvider={dataProvider} pluginRegistry={pluginRegistry} tickerRepository={tickerRepository} />

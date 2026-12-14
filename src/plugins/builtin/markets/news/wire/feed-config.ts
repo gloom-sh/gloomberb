@@ -10,6 +10,32 @@ const DISABLED_DEFAULT_FEED_IDS_KEY = "disabledDefaultFeedIds";
 
 const DEFAULT_FEED_IDS = new Set(DEFAULT_FEEDS.map((feed) => feed.id));
 const UNREADABLE_SETTINGS = "News feed settings could not be read. Saved settings were kept.";
+const MISSING_FEED = "News feed was not found.";
+
+export const NEWS_FEED_CATEGORIES = [
+  { label: "General", value: "general" },
+  { label: "Tech", value: "tech" },
+  { label: "Energy", value: "energy" },
+  { label: "Finance", value: "finance" },
+  { label: "Healthcare", value: "healthcare" },
+  { label: "Macro", value: "macro" },
+  { label: "Crypto", value: "crypto" },
+] as const;
+
+export interface ManagedNewsFeed {
+  id: string;
+  kind: "user" | "default";
+  feed: RssFeedConfig;
+  enabled: boolean;
+}
+
+export interface UserNewsFeedUpdateInput {
+  url?: string;
+  name?: string;
+  category?: string;
+  authority?: number;
+  enabled?: boolean;
+}
 
 export interface NewsFeedSettings {
   userFeeds: RssFeedConfig[];
@@ -182,6 +208,26 @@ export function getEnabledNewsFeeds(settings: Pick<NewsFeedSettings, "userFeeds"
   ];
 }
 
+export function listManagedNewsFeeds(
+  settings: Pick<NewsFeedSettings, "userFeeds" | "disabledDefaultFeedIds">,
+): ManagedNewsFeed[] {
+  const disabled = new Set(settings.disabledDefaultFeedIds);
+  return [
+    ...settings.userFeeds.map((feed): ManagedNewsFeed => ({
+      id: feed.id,
+      kind: "user",
+      feed,
+      enabled: feed.enabled,
+    })),
+    ...DEFAULT_FEEDS.map((feed): ManagedNewsFeed => ({
+      id: feed.id,
+      kind: "default",
+      feed,
+      enabled: feed.enabled && !disabled.has(feed.id),
+    })),
+  ];
+}
+
 export async function addUserNewsFeed(
   configState: PluginConfigState,
   input: UserNewsFeedInput,
@@ -197,4 +243,84 @@ export async function addUserNewsFeed(
     disabledDefaultFeedIds: settings.disabledDefaultFeedIds,
   });
   return feed;
+}
+
+export async function updateUserNewsFeed(
+  configState: PluginConfigState,
+  feedId: string,
+  input: UserNewsFeedUpdateInput,
+): Promise<RssFeedConfig> {
+  const settings = requireReadableSettings(configState);
+  const index = settings.userFeeds.findIndex((entry) => entry.id === feedId);
+  if (index < 0) throw new Error(MISSING_FEED);
+
+  const existing = settings.userFeeds[index]!;
+  const updated = createUserFeed({
+    id: existing.id,
+    url: input.url ?? existing.url,
+    name: input.name ?? existing.name,
+    category: input.category ?? existing.category,
+    authority: input.authority ?? existing.authority,
+    enabled: input.enabled ?? existing.enabled,
+  });
+  const nextUserFeeds = settings.userFeeds.map((entry, idx) => (idx === index ? updated : entry));
+  await saveNewsFeedSettings(configState, {
+    userFeeds: nextUserFeeds,
+    disabledDefaultFeedIds: settings.disabledDefaultFeedIds,
+  });
+  return updated;
+}
+
+export async function deleteUserNewsFeed(
+  configState: PluginConfigState,
+  feedId: string,
+): Promise<boolean> {
+  const settings = requireReadableSettings(configState);
+  const nextUserFeeds = settings.userFeeds.filter((entry) => entry.id !== feedId);
+  if (nextUserFeeds.length === settings.userFeeds.length) return false;
+  await saveNewsFeedSettings(configState, {
+    userFeeds: nextUserFeeds,
+    disabledDefaultFeedIds: settings.disabledDefaultFeedIds,
+  });
+  return true;
+}
+
+export async function setNewsFeedEnabled(
+  configState: PluginConfigState,
+  feedId: string,
+  enabled: boolean,
+): Promise<{ id: string; kind: "user" | "default"; enabled: boolean }> {
+  const settings = requireReadableSettings(configState);
+  if (DEFAULT_FEED_IDS.has(feedId)) {
+    const nextDisabled = enabled
+      ? settings.disabledDefaultFeedIds.filter((id) => id !== feedId)
+      : [...new Set([...settings.disabledDefaultFeedIds, feedId])];
+    await saveNewsFeedSettings(configState, {
+      userFeeds: settings.userFeeds,
+      disabledDefaultFeedIds: nextDisabled,
+    });
+    return { id: feedId, kind: "default", enabled };
+  }
+
+  const index = settings.userFeeds.findIndex((entry) => entry.id === feedId);
+  if (index < 0) throw new Error(MISSING_FEED);
+
+  const nextUserFeeds = settings.userFeeds.map((entry, idx) => (
+    idx === index ? { ...entry, enabled } : entry
+  ));
+  await saveNewsFeedSettings(configState, {
+    userFeeds: nextUserFeeds,
+    disabledDefaultFeedIds: settings.disabledDefaultFeedIds,
+  });
+  return { id: feedId, kind: "user", enabled };
+}
+
+export async function toggleNewsFeedEnabled(
+  configState: PluginConfigState,
+  feedId: string,
+): Promise<{ id: string; kind: "user" | "default"; enabled: boolean }> {
+  const settings = requireReadableSettings(configState);
+  const current = listManagedNewsFeeds(settings).find((entry) => entry.id === feedId);
+  if (!current) throw new Error(MISSING_FEED);
+  return setNewsFeedEnabled(configState, feedId, !current.enabled);
 }
