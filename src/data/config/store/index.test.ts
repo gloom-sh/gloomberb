@@ -167,7 +167,7 @@ test("a portfolio's cash, target weights and 13F import source survive a save an
   expect(bad).toEqual({ id: "bad", name: "Bad", currency: "USD" });
 });
 
-test("copies of one list heal on load into one tab each, keeping every group and every list made on purpose", async () => {
+test("copies of one list heal on load into one tab each, keeping every group, balance, target and list made on purpose", async () => {
   const dataDir = await createTempConfigDir();
   const team = "team:org_1:5847f6ae";
   // As a profile synced through builds that dropped a team list's team: the list once per sync,
@@ -188,6 +188,12 @@ test("copies of one list heal on load into one tab each, keeping every group and
       { id: "main", name: "Main Portfolio", currency: "USD" },
       { id: "team:org_1:paper", name: "Paper book", currency: "USD" },
       { id: "team:org_1:paper", name: "Paper book", currency: "USD" },
+      // Copies that set cash in different currencies and targets for different symbols keep them all.
+      { id: "book", name: "Book", currency: "USD", cash: { amount: 100, currency: "USD" }, targetWeights: { AAPL: 50 } },
+      { id: "book", name: "Book", currency: "USD", cash: { amount: 500, currency: "HKD" }, targetWeights: { MSFT: 30 } },
+      // Copies that disagree on a balance stay apart: neither amount is dropped.
+      { id: "twin", name: "Twin", currency: "USD", cash: { amount: 100, currency: "USD" } },
+      { id: "twin", name: "Twin", currency: "USD", cash: { amount: 200, currency: "USD" } },
     ],
   }));
 
@@ -202,14 +208,22 @@ test("copies of one list heal on load into one tab each, keeping every group and
   process.env.GLOOMBERB_HOME = dataDir;
   const loaded = await initDataDir(dataDir);
   expect(loaded.watchlists).toEqual(healed);
-  expect(loaded.portfolios).toEqual([
+  const healedPortfolios = [
     { id: "main", name: "Main Portfolio", currency: "USD" },
     { id: "team:org_1:paper", name: "Paper book", currency: "USD", teamId: "org_1" },
-  ]);
+    { id: "book", name: "Book", currency: "USD", cash: { amount: 100, currency: "USD" }, otherCash: [{ amount: 500, currency: "HKD" }],
+      targetWeights: { AAPL: 50, MSFT: 30 } },
+    { id: "twin", name: "Twin", currency: "USD", cash: { amount: 100, currency: "USD" } },
+    { id: "twin", name: "Twin", currency: "USD", cash: { amount: 200, currency: "USD" } },
+  ];
+  expect(loaded.portfolios).toEqual(healedPortfolios);
   // Saved healed at launch, so the next read and every program sharing the file see one tab.
-  const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as { watchlists: unknown[] };
+  const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as { watchlists: unknown[]; portfolios: unknown[] };
   expect(saved.watchlists).toEqual(healed);
-  expect(normalizeLoadedConfig(saved as Record<string, unknown>, dataDir).needsSave).toBe(false);
+  expect(saved.portfolios).toEqual(healedPortfolios);
+  const reloaded = normalizeLoadedConfig(saved as Record<string, unknown>, dataDir);
+  expect(reloaded.needsSave).toBe(false);
+  expect(reloaded.config.portfolios).toEqual(healedPortfolios);
 });
 
 test("the star prompt's record and off switch survive a save and reload, and junk is dropped", async () => {

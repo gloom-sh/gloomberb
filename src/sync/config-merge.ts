@@ -90,6 +90,19 @@ function publicConfigPayload(payload: Record<string, unknown>, scope: LocalOnlyS
   };
 }
 
+/**
+ * A synced value as this build loads it. An older build's last push may hold a team's list without its
+ * team, or once per sync it went through. This build heals both on load and pushes the team, so an
+ * upgrade alone differs from that push without any edit made here. Comparing healed copies tells
+ * that apart from a real local edit, which still differs once healed.
+ */
+function asLoaded(key: string, value: unknown): unknown {
+  if ((key !== "watchlists" && key !== "portfolios") || !Array.isArray(value)) return value;
+  return value.every((entry) => isRecord(entry) && typeof entry.id === "string")
+    ? mergeDuplicateCollections(value as Array<{ id: string }>)
+    : value;
+}
+
 export function mergeConfigPayload(
   config: AppConfig,
   payload: unknown,
@@ -115,7 +128,7 @@ export function mergeConfigPayload(
   const lastSynced = isRecord(lastSyncedPayload) ? lastSyncedPayload : null;
   const localPayload = collectCoreConfigPayload(config) as Record<string, unknown>;
   const matchesLastSynced = (key: string) => (
-    !lastSynced || valuesEqual(localPayload[key], lastSynced[key])
+    !lastSynced || valuesEqual(asLoaded(key, localPayload[key]), asLoaded(key, lastSynced[key]))
   );
   const canApply = <K extends keyof AppConfig>(key: K) => (
     valuesEqual(config[key], baselineConfig[key]) && matchesLastSynced(key as string)
