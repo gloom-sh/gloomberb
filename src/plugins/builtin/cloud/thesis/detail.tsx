@@ -5,7 +5,7 @@ import { useShortcut } from "../../../../react/input";
 import { colors } from "../../../../theme/colors";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { useDialog } from "../../../../ui/dialog";
-import { displayWidth, truncateToDisplayWidth } from "../../../../utils/format";
+import { displayWidth } from "../../../../utils/format";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { usePluginAppActions } from "../../../runtime";
 import { useCloudUpgradeAction } from "../../../cloud-ui";
@@ -14,46 +14,37 @@ import { teamStore } from "../../../../team/store";
 import * as flows from "./flows";
 import {
   catalystState,
-  daysSince,
   describeDays,
   daysUntil,
   healthLabel,
   healthTone,
-  latestReviewSummary,
   metricLabel,
   metricUnit,
   nextPillarStatus,
-  openSignals,
   pillarGlyph,
   reviewDue,
   signalTargetText,
   verdictTone,
 } from "./model";
+import {
+  ADD_NOUN,
+  addSectionFor,
+  buildDetailRows,
+  isSelectableRow,
+  relative,
+  settleSelection,
+  stepSelection,
+  wrap,
+  type AddableSection,
+  type DetailRow,
+  type DetailSection,
+} from "./detail-rows";
 import { promptChoice } from "./prompts";
 import { thesisStore } from "./store";
 import { ClippedText } from "../../../../components/ui/display";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { useSelectionFill } from "../../../../components/ui/selection-fill";
 import { logFailure } from "../../../../utils/log-failure";
-
-type Row =
-  | { kind: "heading"; id: string; label: string; section: Section }
-  | { kind: "pillar"; id: string; section: Section; item: CloudThesis["document"]["pillars"][number] }
-  | { kind: "kill"; id: string; section: Section; item: CloudThesis["document"]["killConditions"][number] }
-  | { kind: "catalyst"; id: string; section: Section; item: CloudThesis["document"]["catalysts"][number] }
-  | { kind: "signal"; id: string; section: Section; item: ThesisSignal }
-  | { kind: "text"; id: string; section: Section; text: string; dim?: boolean }
-  | { kind: "empty"; id: string; section: Section; text: string };
-
-type Section = "pillars" | "kills" | "catalysts" | "signals" | "review";
-
-const SECTION_LABEL: Record<Section, string> = {
-  pillars: "Pillars",
-  kills: "Kill conditions",
-  catalysts: "Catalysts",
-  signals: "Signals",
-  review: "Latest review",
-};
 
 /** A bound the way an analyst would say it: "≥ 70%", "≥ 120B", "≤ 2.5x". */
 function formatBound(metric: { key: string; op: string; value: number; unit?: string }): string {
@@ -65,87 +56,6 @@ function formatBound(metric: { key: string; op: string; value: number; unit?: st
       ? `${(metric.value / 1e6).toFixed(magnitude >= 1e8 ? 0 : 1).replace(/\.0$/, "")}M`
       : String(metric.value);
   return `${metric.op === ">=" ? "≥" : "≤"} ${value}${unit}`;
-}
-
-function relative(iso: string | null | undefined): string {
-  const days = daysSince(iso ?? null);
-  if (days === null) return "";
-  if (days === 0) return "today";
-  return `${days}d ago`;
-}
-
-/**
- * Word-wraps text into at most `maxLines` lines of `width` cells. Text that
- * does not fit ends the last line: the terminal cuts it there with an
- * ellipsis, the desktop and the web keep the rest of the text on that line
- * for CSS to end where its box does.
- */
-function wrap(text: string, width: number, maxLines: number, nativePaneChrome?: boolean): string[] {
-  const words = text.replace(/\s+/g, " ").trim().split(" ");
-  const lines: string[] = [];
-  const starts: number[] = [];
-  let current = "";
-  let start = 0;
-  for (const [index, word] of words.entries()) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (displayWidth(candidate) <= width) {
-      current = candidate;
-    } else {
-      if (current) {
-        lines.push(current);
-        starts.push(start);
-      }
-      current = word;
-      start = index;
-      if (lines.length === maxLines) break;
-    }
-  }
-  if (current && lines.length < maxLines) {
-    lines.push(current);
-    starts.push(start);
-  }
-  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) {
-    lines[maxLines - 1] = nativePaneChrome
-      ? words.slice(starts[maxLines - 1]).join(" ")
-      : truncateToDisplayWidth(`${lines[maxLines - 1]}…`, width);
-  }
-  return lines;
-}
-
-function buildRows(thesis: CloudThesis, signals: readonly ThesisSignal[], width: number, nativePaneChrome?: boolean): Row[] {
-  const document = thesis.document;
-  const rows: Row[] = [];
-  const open = openSignals(signals);
-  rows.push({ kind: "heading", id: "h:signals", label: `${SECTION_LABEL.signals}${open.length ? ` (${open.length} open)` : ""}`, section: "signals" });
-  if (open.length === 0) {
-    rows.push({ kind: "empty", id: "e:signals", section: "signals", text: "Nothing to rule on." });
-  }
-  for (const signal of open) rows.push({ kind: "signal", id: `s:${signal.id}`, section: "signals", item: signal });
-
-  rows.push({ kind: "heading", id: "h:pillars", label: SECTION_LABEL.pillars, section: "pillars" });
-  if (document.pillars.length === 0) rows.push({ kind: "empty", id: "e:pillars", section: "pillars", text: "No pillars yet." });
-  for (const pillar of document.pillars) rows.push({ kind: "pillar", id: `p:${pillar.id}`, section: "pillars", item: pillar });
-
-  rows.push({ kind: "heading", id: "h:kills", label: SECTION_LABEL.kills, section: "kills" });
-  if (document.killConditions.length === 0) rows.push({ kind: "empty", id: "e:kills", section: "kills", text: "No kill conditions. What would make you sell?" });
-  for (const condition of document.killConditions) rows.push({ kind: "kill", id: `k:${condition.id}`, section: "kills", item: condition });
-
-  rows.push({ kind: "heading", id: "h:catalysts", label: SECTION_LABEL.catalysts, section: "catalysts" });
-  if (document.catalysts.length === 0) rows.push({ kind: "empty", id: "e:catalysts", section: "catalysts", text: "No dated expectations." });
-  for (const catalyst of document.catalysts) rows.push({ kind: "catalyst", id: `c:${catalyst.id}`, section: "catalysts", item: catalyst });
-
-  const review = latestReviewSummary(signals);
-  if (review) {
-    rows.push({ kind: "heading", id: "h:review", label: `${SECTION_LABEL.review} (${relative(review.createdAt)})`, section: "review" });
-    for (const [index, line] of wrap(review.reason, width - 3, 6, nativePaneChrome).entries()) {
-      rows.push({ kind: "text", id: `r:${index}`, section: "review", text: line, dim: true });
-    }
-  }
-  return rows;
-}
-
-function isSelectable(row: Row): boolean {
-  return row.kind === "pillar" || row.kind === "kill" || row.kind === "catalyst" || row.kind === "signal";
 }
 
 /** The cells a row's left text has in the terminal beside its right text and a gap. */
@@ -199,38 +109,30 @@ export function ThesisDetail({ thesis, width, height, focused, footerId, onDelet
 
   // Two cells of padding plus the list scrollbar column.
   const contentWidth = Math.max(20, width - 3);
-  const rows = useMemo(() => buildRows(thesis, signals, contentWidth, nativePaneChrome), [contentWidth, nativePaneChrome, signals, thesis]);
+  const rows = useMemo(() => buildDetailRows(thesis, signals, contentWidth, nativePaneChrome), [contentWidth, nativePaneChrome, signals, thesis]);
   const selectedIndex = Math.max(0, rows.findIndex((row) => row.id === selectedId));
   const selectedRow = rows[selectedIndex] ?? null;
 
   // Until the person moves, the cursor follows the most urgent row, so the
   // open signal that arrives a beat after the document is what is selected.
   const userPicked = useRef(false);
+  // The section the cursor was last in, for when its row goes.
+  const selectedSection = useRef<DetailSection | null>(null);
   useEffect(() => {
     userPicked.current = false;
   }, [thesis.id]);
   useEffect(() => {
-    const first = rows.find(isSelectable);
-    if (!userPicked.current) {
-      if (first && first.id !== selectedId) setSelectedId(first.id);
-      return;
-    }
-    if (selectedId && rows.some((row) => row.id === selectedId && isSelectable(row))) return;
-    setSelectedId(first?.id ?? null);
+    const picked = rows.find((row) => row.id === selectedId);
+    if (picked) selectedSection.current = picked.section;
+    const next = settleSelection(rows, selectedId, { userPicked: userPicked.current, section: selectedSection.current });
+    if (next !== selectedId) setSelectedId(next);
   }, [rows, selectedId]);
 
-  const move = useCallback((delta: number) => {
+  const move = useCallback((delta: 1 | -1) => {
     userPicked.current = true;
-    let index = selectedIndex;
-    for (let step = 0; step < rows.length; step += 1) {
-      index += delta;
-      if (index < 0 || index >= rows.length) return;
-      if (isSelectable(rows[index]!)) {
-        setSelectedId(rows[index]!.id);
-        return;
-      }
-    }
-  }, [rows, selectedIndex]);
+    const next = stepSelection(rows, selectedRow?.id ?? null, delta);
+    if (next && next !== selectedRow?.id) setSelectedId(next);
+  }, [rows, selectedRow]);
 
   const run = useCallback(async (task: () => Promise<unknown>) => {
     if (busy) return;
@@ -243,35 +145,35 @@ export function ThesisDetail({ thesis, width, height, focused, footerId, onDelet
   }, [busy]);
 
   const current = () => thesisStore.get(thesis.id) ?? thesis;
-  const sectionOf = selectedRow?.section ?? "pillars";
+  const addSection = addSectionFor(selectedRow);
 
-  const addToSection = useCallback((section: Section) => run(async () => {
-    if (section === "kills") await flows.addKillCondition(ctx, current());
-    else if (section === "catalysts") await flows.addCatalyst(ctx, current());
-    else if (section === "pillars") await flows.addPillar(ctx, current());
-    else {
-      const which = await promptChoice(ctx.dialog, "Add", [
-        { id: "pillars", label: "Pillar", description: "A claim that must stay true." },
-        { id: "kills", label: "Kill condition", description: "What would make you sell." },
-        { id: "catalysts", label: "Catalyst", description: "A dated expectation." },
-      ]);
-      if (which === "pillars") await flows.addPillar(ctx, current());
-      if (which === "kills") await flows.addKillCondition(ctx, current());
-      if (which === "catalysts") await flows.addCatalyst(ctx, current());
-    }
-  }), [ctx, run]);
+  // Adds to the section, or asks which one where the row has none to add to (an open signal).
+  const addFlow = useCallback(async (section: AddableSection | null) => {
+    const which = section ?? await promptChoice(ctx.dialog, "Add", [
+      { id: "pillars", label: "Pillar", description: "A claim that must stay true." },
+      { id: "kills", label: "Kill condition", description: "What would make you sell." },
+      { id: "catalysts", label: "Catalyst", description: "A dated expectation." },
+    ]);
+    if (which === "pillars") await flows.addPillar(ctx, current());
+    else if (which === "kills") await flows.addKillCondition(ctx, current());
+    else if (which === "catalysts") await flows.addCatalyst(ctx, current());
+  }, [ctx, thesis]);
+  const addToSection = useCallback((section: AddableSection | null) => run(() => addFlow(section)), [addFlow, run]);
 
-  const activate = useCallback(() => run(async () => {
-    const row = selectedRow;
+  // A press hands over the row it landed on: the selection it also sets is not in yet.
+  const activate = useCallback((row: DetailRow | null) => run(async () => {
     if (!row) return;
-    if (row.kind === "pillar") await flows.editPillar(ctx, current(), row.item);
+    if (row.kind === "empty") {
+      const section = addSectionFor(row);
+      if (section) await addFlow(section);
+    } else if (row.kind === "pillar") await flows.editPillar(ctx, current(), row.item);
     else if (row.kind === "kill") await flows.editKillCondition(ctx, current(), row.item);
     else if (row.kind === "catalyst") await flows.editCatalyst(ctx, current(), row.item);
     else if (row.kind === "signal") {
       await flows.resolveSignal(ctx, current(), row.item);
       await reloadSignalsAndWait();
     }
-  }), [ctx, reloadSignalsAndWait, run, selectedRow]);
+  }), [addFlow, ctx, reloadSignalsAndWait, run]);
 
   const cycleStatus = useCallback(() => run(async () => {
     const row = selectedRow;
@@ -331,8 +233,8 @@ export function ThesisDetail({ thesis, width, height, focused, footerId, onDelet
     if (!focused || busy) return;
     if (isPlainKey(event, "j", "down")) move(1);
     else if (isPlainKey(event, "k", "up")) move(-1);
-    else if (isPlainKey(event, "return", "enter")) void activate();
-    else if (isPlainKey(event, "n")) void addToSection(sectionOf);
+    else if (isPlainKey(event, "return", "enter")) void activate(selectedRow);
+    else if (isPlainKey(event, "n")) void addToSection(addSection);
     else if (isPlainKey(event, "s")) void cycleStatus();
     else if (isPlainKey(event, "d")) void remove();
     else if (isPlainKey(event, "c")) void challengeSelected();
@@ -359,12 +261,19 @@ export function ThesisDetail({ thesis, width, height, focused, footerId, onDelet
       list.push({ id: "status", key: "s", label: selectedRow?.kind === "kill" && selectedRow.item.triggered ? " reset" : " fired", onPress: () => void cycleStatus() });
       list.push({ id: "remove", key: "d", label: "elete", onPress: () => void remove() });
     }
-    list.push({ id: "add", key: "n", label: "ew", onPress: () => void addToSection(sectionOf) });
+    // On an empty section's row the hint names what it adds.
+    list.push({
+      id: "add",
+      key: "n",
+      label: kind === "empty" && addSection ? `ew ${ADD_NOUN[addSection]}` : "ew",
+      ...(addSection ? { title: `New ${ADD_NOUN[addSection]}` } : {}),
+      onPress: () => void addToSection(addSection),
+    });
     if (isTeam) list.push({ id: "challenge", key: "c", label: "hallenge", onPress: () => void challengeSelected() });
     list.push({ id: "review", key: "v", label: plan.hasProAccess ? " review" : " review (Pro)", title: "Review", onPress: () => void review() });
     list.push({ id: "edit", key: "e", label: "dit", onPress: () => void editMenu() });
     return list;
-  }, [addToSection, challengeSelected, cycleStatus, editMenu, isTeam, openSource, plan.hasProAccess, remove, review, sectionOf, selectedRow]);
+  }, [addSection, addToSection, challengeSelected, cycleStatus, editMenu, isTeam, openSource, plan.hasProAccess, remove, review, selectedRow]);
 
   usePaneFooter(footerId, () => ({
     info: [
@@ -374,7 +283,7 @@ export function ThesisDetail({ thesis, width, height, focused, footerId, onDelet
     hints,
   }), [busy, hints, thesis.status]);
 
-  const items = useMemo<ListViewItem[]>(() => rows.map((row) => ({ id: row.id, label: row.id, disabled: !isSelectable(row) })), [rows]);
+  const items = useMemo<ListViewItem[]>(() => rows.map((row) => ({ id: row.id, label: row.id, disabled: !isSelectableRow(row) })), [rows]);
 
   const renderRow = useCallback((item: ListViewItem, state: { selected: boolean }) => {
     const row = rows.find((entry) => entry.id === item.id);
@@ -398,7 +307,7 @@ export function ThesisDetail({ thesis, width, height, focused, footerId, onDelet
     if (row.kind === "empty" || row.kind === "text") {
       return (
         <Box flexDirection="row" width={contentWidth}>
-          <ClippedText fg={colors.textDim} lead="   " text={row.text} width={contentWidth - 3} />
+          <ClippedText fg={state.selected ? dim : colors.textDim} lead="   " text={row.text} width={contentWidth - 3} />
         </Box>
       );
     }
@@ -533,12 +442,12 @@ export function ThesisDetail({ thesis, width, height, focused, footerId, onDelet
           selectedIndex={selectedIndex}
           onSelect={(index) => {
             const row = rows[index];
-            if (row && isSelectable(row)) {
+            if (row && isSelectableRow(row)) {
               userPicked.current = true;
               setSelectedId(row.id);
             }
           }}
-          onActivate={() => void activate()}
+          onActivate={(item) => void activate(rows.find((row) => row.id === item.id) ?? null)}
           renderRow={renderRow}
           scrollable
           surface="plain"

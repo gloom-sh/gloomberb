@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { AuthUser, CloudThesis } from "../../../../api-client";
 import type { PluginPersistence } from "../../../../types/plugin";
+import { addSectionFor, buildDetailRows, settleSelection, stepSelection, type DetailSection } from "./detail-rows";
+import { emptyDocument } from "./model";
 import { ThesisStore, type ThesisStoreClient } from "./store";
 
 function memoryPersistence(): PluginPersistence {
@@ -142,5 +144,74 @@ describe("ThesisStore account-scoped cache", () => {
     cold.attach(persistence);
     expect(cold.getSnapshot().theses).toEqual([]);
     cold.dispose();
+  });
+});
+
+describe("ThesisDetail rows", () => {
+  test("fills every empty section from the keyboard once another section has an item", () => {
+    let thesis = {
+      ...makeThesis("t-k", "NVDA", "acct-a"),
+      document: {
+        ...emptyDocument([{ symbol: "NVDA" }]),
+        pillars: [{ id: "p1", text: "Data center demand compounds", kind: "qualitative", status: "intact" }],
+      },
+    } as CloudThesis;
+    let rows = buildDetailRows(thesis, [], 80);
+    let selected = settleSelection(rows, null, { userPicked: false, section: null });
+    let section: DetailSection | null = null;
+    const row = () => rows.find((entry) => entry.id === selected) ?? null;
+    const relayout = () => {
+      rows = buildDetailRows(thesis, [], 80);
+      selected = settleSelection(rows, selected, { userPicked: true, section });
+    };
+    const press = (key: "j" | "k") => {
+      selected = stepSelection(rows, selected, key === "j" ? 1 : -1);
+      section = row()?.section ?? section;
+    };
+    // `n` adds to the selected row's section; the flow saves what this appends.
+    const pressN = (text: string) => {
+      const target = addSectionFor(row());
+      const document = thesis.document;
+      const id = `${target}-${document.pillars.length + document.killConditions.length + document.catalysts.length}`;
+      thesis = {
+        ...thesis,
+        document: target === "pillars"
+          ? { ...document, pillars: [...document.pillars, { id, text, kind: "qualitative", status: "unverified" }] }
+          : target === "kills"
+            ? { ...document, killConditions: [...document.killConditions, { id, text, triggered: false }] }
+            : target === "catalysts"
+              ? { ...document, catalysts: [...document.catalysts, { id, text, status: "pending" }] }
+              : document,
+      };
+      relayout();
+      return target;
+    };
+
+    expect(selected).toBe("p:p1");
+    expect(addSectionFor(row())).toBe("pillars");
+    // Nothing to rule on is not a row to add to.
+    press("k");
+    expect(selected).toBe("p:p1");
+
+    press("j");
+    expect(row()?.kind).toBe("empty");
+    expect(pressN("Gross margin under 65% two quarters running")).toBe("kills");
+    expect(selected).toBe("k:kills-1");
+
+    press("j");
+    expect(selected).toBe("e:catalysts");
+    expect(pressN("Q3 data center revenue above $30B")).toBe("catalysts");
+    expect(selected).toBe("c:catalysts-2");
+
+    expect(thesis.document.pillars.map((entry) => entry.text)).toEqual(["Data center demand compounds"]);
+    expect(thesis.document.killConditions.map((entry) => entry.text)).toEqual(["Gross margin under 65% two quarters running"]);
+    expect(thesis.document.catalysts.map((entry) => entry.text)).toEqual(["Q3 data center revenue above $30B"]);
+
+    // Deleting a section's last item leaves the cursor on its empty row, ready for the next one.
+    press("k");
+    expect(selected).toBe("k:kills-1");
+    thesis = { ...thesis, document: { ...thesis.document, killConditions: [] } };
+    relayout();
+    expect(selected).toBe("e:kills");
   });
 });
