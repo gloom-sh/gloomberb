@@ -111,7 +111,7 @@ import { DEFAULT_CLI_OPTIONS } from "./options";
 import { formatDistributionAmount } from "../utils/format";
 import { forwardDividendBasis } from "../utils/forward-dividend";
 import { dividendYearAmounts } from "../plugins/builtin/equities/research/event-charts";
-import { withBridgeAtMarketCap } from "../market-data/quotes/regular-session-valuation";
+import { atRegularSessionPrice, withBridgeAtMarketCap } from "../market-data/quotes/regular-session-valuation";
 import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
 import { buildDividendMetrics, toDividendPayment } from "../plugins/builtin/equities/dividend-yield/client";
 import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/equities/dividend-yield/headless";
@@ -122,6 +122,18 @@ import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
+
+test("a computed EV moves only by the change in its displayed equity value", () => {
+  const quote = createTestQuote({ currency: "USD", price: 99, regularClose: 100, regularChange: 1, listingExchangeName: "NASDAQ",
+    regularChangePercent: 1, regularCloseSessionDate: "2026-12-11", marketState: "POST", lastUpdated: Date.parse("2026-12-11T22:00:00Z") });
+  const result = atRegularSessionPrice({ quote, fundamentals: {
+    marketCapCurrency: "USD", marketCap: 1_000_000, sharesOutstanding: 10_000, enterpriseValue: 1_100_000,
+    enterpriseValueCheck: { status: "differs", currency: "USD", computed: 1_100_000, source: 900_000,
+      marketCap: 1_000_000, totalDebt: 200_000, cash: 100_000 },
+  } });
+  expect(result.fundamentals.enterpriseValue).toBe(1_100_000);
+  expect(result.fundamentals.enterpriseValueCheck.computed).toBe(result.fundamentals.marketCap + 100_000);
+});
 
 test("the enterprise value note reconciles to the same yen cap as the grid", () => {
   const cap = { value: 13.42e12, currency: "JPY", provenance: { kind: "quote" as const } };
