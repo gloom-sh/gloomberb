@@ -66,7 +66,7 @@ import { usePluginAppActions, usePluginConfigState, usePluginTickerActions } fro
 import { usePluginRenderContext } from "../../../runtime/context";
 import { getSharedMarketDataCoordinator } from "../../../../market-data/coordinator";
 import { resolveEntryData } from "../../../../market-data/selectors";
-import { usePlanAccess } from "../../../../api-client/plan-access";
+import { useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
 import { describePortfolioTab } from "../../portfolio/analytics/portfolio-selection";
 import {
@@ -97,6 +97,7 @@ import { answerSegments } from "./placed-blocks";
 import type { AppConfig } from "../../../../types/config";
 import { AnswerPane } from "./answer-pane";
 import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
+import { AnswerSignal } from "./answer-signal";
 import { AnswerFollowUps, followUpKey } from "./answer-follow-ups";
 import { openSharedPane } from "../../../../shares/open";
 import { createShare, openLiveShareUrl } from "../../../../shares/api";
@@ -134,7 +135,7 @@ import { askgFirstLookNames, askgNames, askgSignals, firstLookRequests, type ASK
 import { ASK_ASKED_NAMES_SETTING, askedInTitles, rememberAsked, storedAsked, turnSubjects, type AskedName } from "./asked";
 import { ASK_MARKET_INDEX, ASK_MARKET_NAMES } from "./market-names";
 import { useAccountWorkspaceOwner } from "../../../../sync/react";
-import { ASK_SIGNAL_FEED_SETTING, loadAskSignalFeed, type AskFeedCard } from "./signal-feed";
+import { ASK_SIGNAL_FEED_SETTING, loadAskSignalFeed, type AskFeedCard } from "../../shared/signals/signal-feed";
 import { ASK_POSITIONS_CARD_SETTING, AskFirstLook, type AskPositionsOffer } from "./first-look";
 import { AskDataExplainedDialog } from "./data-explained";
 import { brokerAddOffered, startBrokerAdd } from "../../broker/broker-manager/add-request";
@@ -596,6 +597,7 @@ function TurnView({
   catalog,
   openTicker,
   tools,
+  research,
   sources,
   followUps,
   displayContext,
@@ -625,6 +627,7 @@ function TurnView({
   openTicker: (symbol: string) => void;
   /** The turn's tool timeline. */
   tools: ReactNode;
+  research: ReactNode;
   /** What the answer cites, or the reads behind it when it cites none. */
   sources: readonly ASKGAnswerSource[];
   /** Questions to ask next: only the newest answer offers them. */
@@ -766,6 +769,7 @@ function TurnView({
           onOpen={onOpenSource}
         />
       ) : null}
+      {finished && research}
       {finished ? <AnswerFollowUps questions={followUps} width={width} onAsk={onAskFollowUp} /> : null}
       {rateable ? (
         <AnswerFeedback
@@ -823,11 +827,12 @@ export function ASKGPane(props: PaneProps) {
  * the keyboard. An answer stands for half an hour, so coming back to the tab does not ask again.
  */
 function useAskSignalFeed(body: string | null, reads: boolean, cloudSession: VerifiedCloudSession | null): readonly AskFeedCard[] {
-  const [answer, setAnswer] = useState<{ body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
+  const scope = useCloudDisplayScope();
+  const [answer, setAnswer] = useState<{ scope: string; body: string; at: number; cards: readonly AskFeedCard[] } | null>(null);
   const answerRef = useRef(answer);
   answerRef.current = answer;
   useEffect(() => {
-    if (!body || !cloudSession) {
+    if (!scope || !body || !cloudSession) {
       setAnswer(null);
       return;
     }
@@ -836,13 +841,12 @@ function useAskSignalFeed(body: string | null, reads: boolean, cloudSession: Ver
     const read = () => {
       if (cloudSession.signal.aborted) return;
       const held = answerRef.current;
-      if (held && held.body === body && Date.now() - held.at < SIGNAL_FEED_EVERY_MS) return;
+      if (held && held.scope === scope && held.body === body && Date.now() - held.at < SIGNAL_FEED_EVERY_MS) return;
       loadAskSignalFeed(body, abort.signal).then((cards) => {
-        if (!abort.signal.aborted) setAnswer({ body, at: Date.now(), cards });
+        if (!abort.signal.aborted) setAnswer({ scope, body, at: Date.now(), cards });
       }, (error: unknown) => {
         if (abort.signal.aborted) return;
-        // What was shown stays, and the next try waits as long as after an answer.
-        setAnswer({ body, at: Date.now(), cards: held?.body === body ? held.cards : NO_FEED });
+        setAnswer({ scope, body, at: Date.now(), cards: NO_FEED });
         logFailure("cloud.askg.first-look", "Reading the signals in the first look's names failed")(error);
       });
     };
@@ -852,8 +856,8 @@ function useAskSignalFeed(body: string | null, reads: boolean, cloudSession: Ver
       abort.abort();
       clearInterval(timer);
     };
-  }, [body, cloudSession, reads]);
-  return answer && answer.body === body ? answer.cards : NO_FEED;
+  }, [body, cloudSession, reads, scope]);
+  return answer && answer.scope === scope && answer.body === body ? answer.cards : NO_FEED;
 }
 
 function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneProps & { cloudSession: VerifiedCloudSession | null }) {
@@ -1061,6 +1065,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // conversation, the pane taking the keyboard again), not again with every tick: the Ask tab stays
   // mounted for hours, and a move worded in the morning is not the afternoon's.
   const firstLook = state.turns.length === 0;
+  const [dismissedResearch, dismissResearch] = useState<string>();
+  const thread = state.conversationId ?? state.turns[0]?.id;
   // The tab's first look also says what is happening in the person's names, so it looks again while it is up.
   const firstLookTick = useFirstLookClock(fullView && firstLook);
   // It reads the prices of the person's names itself, in one batch as a watchlist's first load is, so what it finds does not
@@ -2383,6 +2389,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           onUndo={(toolCallId) => void controller.undo(toolCallId)}
         />
       )}
+      research={signalFeedOn && thread && dismissedResearch !== thread && turn.id === lastTurnId && turn.status === "complete" && !turn.error
+        ? <AnswerSignal prompt={turn.prompt} sources={turnSources[index] ?? NO_SOURCES} width={contentWidth} onDismiss={() => dismissResearch(thread)} /> : null}
       sources={turnSources[index] ?? NO_SOURCES}
       followUps={turn.id === lastTurnId ? followUps : NO_FOLLOW_UPS}
       displayContext={displayContext}
@@ -2550,6 +2558,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
             <AskFirstLook
               names={firstLookOffer.names}
               signals={firstLookOffer.signals}
+              exhausted={quota === 0}
               starters={firstLookOffer.starters}
               activeStarter={inputFocused ? null : exampleIndex}
               onAsk={askAndCompose}

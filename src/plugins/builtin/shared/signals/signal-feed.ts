@@ -30,7 +30,22 @@ interface AskFeedMove {
   over: string;
 }
 
+type Tier = "free" | "plus" | "pro";
+type Proof = Array<{ label: string; value: string }>;
+interface Research {
+  context?: string;
+  family: string;
+  source: string;
+  observed: string;
+  expiresAt: string;
+  evidence: Proof;
+  history?: Proof;
+  note?: string;
+  action?: { kind: string; label: string; plan: Tier; params?: Record<string, string> };
+}
+
 export interface AskFeedCard {
+  research?: Research;
   id: string;
   /** The ticker of the person's own the card is shown for, as it was sent. */
   symbol: string;
@@ -142,21 +157,60 @@ export function feedRequestBody(tickers: Iterable<TickerRecord>): string | null 
   return out.length > 0 ? JSON.stringify({ tickers: out }) : null;
 }
 
-function isCard(value: unknown): value is AskFeedCard {
+export function isSignalCard(value: unknown): value is AskFeedCard {
   if (!value || typeof value !== "object") return false;
   const card = value as Partial<AskFeedCard>;
+  if (card.research) {
+    const { family, observed, expiresAt, source, evidence, history, action } = card.research;
+    if (!/^f[1-9][0-9]{0,17}$/.test(card.id ?? "") || typeof card.exchange !== "string"
+      || ![family, observed, expiresAt, source, card.day].every((v) => typeof v === "string" && v.length > 0)
+      || (card.research.context != null && typeof card.research.context !== "string")
+      || (card.research.note != null && typeof card.research.note !== "string")
+      || !Number.isFinite(Date.parse(observed)) || !Number.isFinite(Date.parse(expiresAt))
+      || !Array.isArray(evidence) || !evidence.length || (history != null && !Array.isArray(history))
+      || [...evidence, ...(history ?? [])].some((row) => typeof row?.label !== "string" || typeof row.value !== "string")
+      || (action && (typeof action.kind !== "string" || typeof action.label !== "string"
+        || !["free", "plus", "pro"].includes(action.plan)
+        || (action.params && (typeof action.params !== "object" || Array.isArray(action.params)
+          || Object.values(action.params).some((v) => typeof v !== "string")))))) return false;
+  }
+  if (card.about && ![card.about.name, card.about.symbol, card.about.exchange].every((v) => typeof v === "string")) return false;
   return typeof card.id === "string" && typeof card.symbol === "string" && typeof card.line === "string" && card.line.length > 0
     && typeof card.question === "string" && typeof card.rank === "number";
 }
 
 /** The cards for a request (`feedRequestBody`), strongest first. */
 export async function loadAskSignalFeed(body: string, signal: AbortSignal): Promise<AskFeedCard[]> {
-  const payload = await apiClient.requestJson<{ cards?: unknown }>("/cloud/signals/feed", {
+  return (await loadSignalPage(body, signal, "ask")).cards;
+}
+
+/** Pass only the existing quote-shaped ticker list, view and optional cursor.
+ * Never persist user-specific results or carry them across plan changes. */
+export async function loadSignalPage(body: string, signal: AbortSignal, view: "ask" | "ticker" | "history", before?: string, id?: string) {
+  const { tickers } = JSON.parse(body);
+  const payload = await apiClient.requestJson<{ cards?: unknown; next?: string }>("/cloud/signals/feed", {
     method: "POST",
-    body,
+    body: JSON.stringify({ tickers, view, before, id }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(FEED_TIMEOUT_MS)]),
   });
-  return Array.isArray(payload?.cards) ? payload.cards.filter(isCard) : [];
+  const cards = Array.isArray(payload?.cards) ? payload.cards.filter(isSignalCard).filter((card) =>
+    !card.research || view === "history" || Date.parse(card.research.expiresAt) > Date.now()) : [];
+  return { cards, next: payload.next };
+}
+
+export function signalRequest(symbol: string, exchange = "") {
+  return JSON.stringify({ tickers: [{ symbol, exchange }] });
+}
+
+export async function currentSignal(card: AskFeedCard, signal: AbortSignal, view: "ask" | "ticker") {
+  const result = await loadSignalPage(signalRequest(card.symbol, card.exchange), signal, view, undefined, card.id);
+  return result.cards.find((item) => item.id === card.id && item.research);
+}
+
+export function signalPrompt(card: AskFeedCard): string {
+  const research = card.research;
+  if (!research) return card.question;
+  return research.context ? card.question + "\n\n" + research.context : card.question;
 }
 
 /** The strongest card for each ticker that has one, by the `feedKey` of the name it was sent under (`feedTicker`). */
@@ -183,6 +237,7 @@ const RELATION_WORDS: Partial<Record<AskFeedCard["relation"], string>> = {
  */
 export function feedCardLine(card: AskFeedCard): string {
   const relation = card.about ? RELATION_WORDS[card.relation] : undefined;
+  if (card.about && card.research) return [relation, card.about.name, "·", card.line].filter(Boolean).join(" ");
   return relation && card.about ? `${relation} ${card.about.name}: ${card.line}` : card.line;
 }
 

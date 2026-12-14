@@ -208,6 +208,8 @@ export interface OptionalTickerPaneTemplateOptions {
   shortcut: string;
   instancePrefix?: string;
   emptyInstance?: PaneTemplateInstanceConfig;
+  /** Explicitly allowed view settings, distinct from the ordinary ticker window. */
+  viewSettings?: readonly string[];
   headless?: PaneTemplateDef["headless"];
   publicShare?: boolean;
 }
@@ -226,8 +228,13 @@ export function createOptionalTickerPaneTemplate(options: OptionalTickerPaneTemp
     createInstance: (_context, createOptions) => {
       const symbol = (createOptions?.symbol ?? createOptions?.arg ?? "").trim().toUpperCase();
       if (!symbol) return options.emptyInstance ?? { placement: "floating" };
+      const settings = Object.fromEntries((options.viewSettings ?? []).flatMap((key) => {
+        const value = createOptions?.values?.[key];
+        return typeof value === "string" && value.length <= 160 ? [[key, value]] : [];
+      }));
       return {
-        instanceId: `${prefix}:${encodeURIComponent(symbol).replace(/%/g, "~")}`,
+        instanceId: `${prefix}:${encodeURIComponent(symbol).replace(/%/g, "~")}` + (settings.signalId ? ":" + encodeURIComponent(settings.signalId) : ""),
+        ...(Object.keys(settings).length ? { settings } : {}),
         title: `${options.shortcut} ${symbol}`,
         binding: { kind: "fixed", symbol },
         placement: "floating",

@@ -53,6 +53,7 @@ export const jobsModule: PluginModule = {
       description,
       keywords: ["jobs", "hiring", "headcount", "careers", "openings", "roles", "recruiting", "layoffs", "workforce"],
       shortcut: "JOBS",
+      viewSettings: ["signalId"],
       instancePrefix: "jobs",
       emptyInstance: { instanceId: "jobs:home", title: "Hiring", placement: "floating" },
       headless: jobsHeadless,

@@ -7,7 +7,7 @@ import { createListenerSet } from "../../../../utils/listeners";
 import { logFailure } from "../../../../utils/log-failure";
 import { getCurrentPluginTarget } from "../../../current-target";
 import { requestASKGDataExplained } from "./pending-question";
-import { ASK_SIGNAL_FEED_SETTING, askSignalFeedOn } from "./signal-feed";
+import { ASK_SIGNAL_FEED_SETTING, askSignalFeedOn } from "../../shared/signals/signal-feed";
 
 /**
  * Ask as a full view of the desktop app: a tab before the layouts' that gives

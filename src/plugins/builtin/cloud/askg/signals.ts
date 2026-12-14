@@ -7,7 +7,7 @@ import { FOLLOWING } from "../../../../tickers/starter-symbols";
 import { shortCompanyName } from "../../../../tickers/company-name";
 import type { TickerRecord } from "../../../../types/ticker";
 import { formatCurrency } from "../../../../utils/format";
-import { feedByTicker, feedCardLine, feedCardMove, feedKey, feedRequestBody, feedTicker, type AskCardMove, type AskFeedCard } from "./signal-feed";
+import { feedByTicker, feedCardLine, feedCardMove, feedKey, feedRequestBody, feedTicker, type AskCardMove, type AskFeedCard } from "../../shared/signals/signal-feed";
 
 /**
  * What the first look says is happening in the names it reads: one that
@@ -42,6 +42,7 @@ export interface AskName {
 }
 
 export interface ASKGSignal {
+  card?: AskFeedCard;
   id: string;
   kind: "earnings" | "high" | "low" | "move" | "extended" | "data";
   symbol: string;
@@ -331,6 +332,7 @@ export function askgSignals({ names, quoteOf, nextEarningsOf, now, limit = 6, fe
     const signal: Found | null = card && (!priced || card.rank >= priced.weight)
       ? {
           kind: "data",
+          ...(card.research ? { card } : {}),
           line: apart ? apart.finding : feedCardLine(card),
           direction: card.direction,
           question: card.question,
@@ -354,8 +356,27 @@ export function askgSignals({ names, quoteOf, nextEarningsOf, now, limit = 6, fe
     });
   }
   const strongestFirst = (a: typeof found[number], b: typeof found[number]) => b.score - a.score || a.symbol.localeCompare(b.symbol);
-  const theirs = found.filter((signal) => signal.tie !== "market").sort(strongestFirst).slice(0, limit);
-  const markets = found.filter((signal) => signal.tie === "market").sort(strongestFirst).slice(0, Math.max(MARKET_ROOM, limit - theirs.length));
+  const seen = new Set<string>();
+  const choose = (market: boolean, room: number) => {
+    const ranked = found.filter((signal) => (signal.tie === "market") === market).sort(strongestFirst);
+    const chosen: typeof ranked = [];
+    const families = new Set<string>();
+    for (const repeat of [false, true]) {
+      for (const signal of ranked) {
+        if (chosen.length >= room) break;
+        const family = signal.card?.research?.family ?? signal.kind;
+        if (!repeat && families.has(family)) continue;
+        const symbols = [signal.symbol, signal.card?.about?.symbol].filter(Boolean).map((s) => s!.toUpperCase());
+        if (symbols.some((s) => seen.has(s))) continue;
+        symbols.forEach((s) => seen.add(s));
+        families.add(family);
+        chosen.push(signal);
+      }
+    }
+    return chosen;
+  };
+  const theirs = choose(false, limit);
+  const markets = choose(true, Math.max(MARKET_ROOM, limit - theirs.length));
   return [...theirs, ...markets].map(({ score: _score, ...signal }) => signal);
 }
 

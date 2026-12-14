@@ -4,6 +4,7 @@ import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Span, Text, TextAttributes } from "../../../../ui";
 import { ASK_CARD_STYLE, ASK_DATA_FACE, ASK_LABEL_STYLE } from "./full-view-layout";
+import { SignalPanel } from "../../shared/signals/signal-research";
 import type { ASKGSignal, AskTie } from "./signals";
 import type { AskStarter } from "./starters";
 
@@ -98,12 +99,25 @@ function PositionsCard({ offer }: { offer: AskPositionsOffer }) {
   );
 }
 
-function SignalCard({ signal, onAsk, onUnlock }: {
+function SignalCard({ signal, onAsk, onUnlock, exhausted }: {
+  exhausted: boolean;
   signal: ASKGSignal;
   onAsk: (question: string) => void;
   onUnlock: (plan: "plus" | "pro") => void;
 }) {
   const colors = useThemeColors();
+  if (signal.card?.research) return (
+    <Box flexDirection="column" data-gloom-role="askg-signal" style={{ ...CARD_STYLE, cursor: "auto", gap: "var(--gloom-space-sm)" }}>
+      <Box flexDirection="row" alignItems="center" gap={1}>
+        <CompanyLogoMark symbol={signal.symbol} name={signal.name ?? signal.symbol} />
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={NAME_STYLE}>{signal.name ?? signal.symbol}</Text>
+        {signal.name && <Text fg={colors.textMuted} style={ASK_DATA_FACE}>{signal.symbol}</Text>}
+        <Box flexGrow={1} />
+        {TIE_WORDS[signal.tie] && <Text fg={colors.textMuted} style={ASK_LABEL_STYLE}>{TIE_WORDS[signal.tie]}</Text>}
+      </Box>
+      <SignalPanel card={signal.card} surface="ask" width={42} onAsk={onAsk} exhausted={exhausted} />
+    </Box>
+  );
   const locked = signal.locked;
   const move = signal.move;
   return (
@@ -193,8 +207,9 @@ function StarterCard({ starter, active, onAsk }: { starter: AskStarter; active: 
 }
 
 /** One group of signal cards under its head; the first group on the page carries the live dot and what Ask sends. */
-function SignalGroup({ label, lead, signals, onAsk, onUnlock, onExplain }: {
+function SignalGroup({ label, lead, signals, onAsk, onUnlock, onExplain, exhausted }: {
   label: string;
+  exhausted: boolean;
   lead: boolean;
   signals: readonly ASKGSignal[];
   onAsk: (question: string) => void;
@@ -209,8 +224,8 @@ function SignalGroup({ label, lead, signals, onAsk, onUnlock, onExplain }: {
         <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>{label}</Text>
         {lead ? <IconButton icon="info" label="What Ask sends" hasPopup="dialog" color={colors.textMuted} onPress={onExplain} /> : null}
       </Box>
-      <Box style={GRID_STYLE}>
-        {signals.map((signal) => <SignalCard key={signal.id} signal={signal} onAsk={onAsk} onUnlock={onUnlock} />)}
+      <Box style={{ ...GRID_STYLE, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 36ch), 1fr))", alignItems: "start" }}>
+        {signals.map((signal) => <SignalCard exhausted={exhausted} key={signal.id} signal={signal} onAsk={onAsk} onUnlock={onUnlock} />)}
       </Box>
     </Box>
   );
@@ -221,6 +236,7 @@ export function AskFirstLook({
   signals,
   starters,
   activeStarter,
+  exhausted = false,
   onAsk,
   onAskAbout,
   onUnlock,
@@ -235,6 +251,7 @@ export function AskFirstLook({
   starters: readonly AskStarter[];
   /** The starter the keyboard is on, or null. */
   activeStarter: number | null;
+  exhausted?: boolean;
   onAsk: (question: string) => void;
   /** A name was pressed: its symbol. */
   onAskAbout: (symbol: string) => void;
@@ -274,10 +291,10 @@ export function AskFirstLook({
       {signals.length > 0 || positions ? (
         <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-signals" style={GROUPS_STYLE}>
           {own.length > 0 ? (
-            <SignalGroup label="In your names" lead signals={own} onAsk={onAsk} onUnlock={onUnlock} onExplain={onExplain} />
+            <SignalGroup exhausted={exhausted} label="In your names" lead signals={own} onAsk={onAsk} onUnlock={onUnlock} onExplain={onExplain} />
           ) : null}
           {market.length > 0 ? (
-            <SignalGroup label="In the market" lead={own.length === 0} signals={market} onAsk={onAsk} onUnlock={onUnlock} onExplain={onExplain} />
+            <SignalGroup exhausted={exhausted} label="In the market" lead={own.length === 0} signals={market} onAsk={onAsk} onUnlock={onUnlock} onExplain={onExplain} />
           ) : null}
           {positions ? <PositionsCard offer={positions} /> : null}
         </Box>
