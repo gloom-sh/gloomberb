@@ -28,6 +28,8 @@ interface CloudUpgradeOptions {
   recordIntent?: boolean;
   sheet?: boolean;
   onOpening?: () => void;
+  /** Sign-in or an in-app plan change already supplied the requested access. */
+  onEntitled?: () => void;
 }
 
 function recordUpgradeIntent(placement: string | undefined): void {
@@ -116,7 +118,7 @@ async function openCheckoutWithHandoff(
   await (await target).opened;
 }
 
-const CLOUD_UPGRADE_OPTION_KEYS: ReadonlyArray<keyof CloudUpgradeOptions> = ["plan", "placement", "interval", "recordIntent", "sheet", "onOpening"];
+const CLOUD_UPGRADE_OPTION_KEYS: ReadonlyArray<keyof CloudUpgradeOptions> = ["plan", "placement", "interval", "recordIntent", "sheet", "onOpening", "onEntitled"];
 
 function isCloudUpgradeOptions(value: unknown): value is CloudUpgradeOptions {
   return !!value && typeof value === "object" && CLOUD_UPGRADE_OPTION_KEYS.some((key) => key in value);
@@ -157,7 +159,10 @@ export async function runCloudUpgrade(context: CloudUpgradeActionContext, option
   if (checkout.sheet !== false && !apiClient.isSignedIn()) {
     if (isAuthDialogOpen()) return;
     const continueSignedIn = () => {
-      if (hasUpgradePlan(checkout.plan)) return;
+      if (hasUpgradePlan(checkout.plan)) {
+        checkout.onEntitled?.();
+        return;
+      }
       continueUpgrade({ ...checkout, recordIntent: false });
     };
     if (requestAuthDialog({
@@ -182,7 +187,7 @@ export async function runCloudUpgrade(context: CloudUpgradeActionContext, option
   }
   if (checkout.recordIntent !== false) recordUpgradeIntent(checkout.placement);
   if (resolvePlanAccess(apiClient.getCurrentUser()).tier === "plus") {
-    await promptMoveToPro(dialog, { viewportWidth: getViewportWidth() });
+    if (await promptMoveToPro(dialog, { viewportWidth: getViewportWidth() })) checkout.onEntitled?.();
     return;
   }
   if (isCloudUpgradeBlocked("checkout")) return;

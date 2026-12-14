@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { usePaneSettingValue } from "../../../../state/app/context";
+import { signalRequest } from "../../shared/signals/signal-feed";
+import { SignalProof, useSignalPage } from "../../shared/signals/signal-research";
 import { useAppendedPages } from "./pages";
 import type { CloudJobsMoverPayload, CloudJobsPosting, CloudJobsSummaryPayload } from "../../../../api-client/types";
 import {
@@ -86,7 +89,7 @@ const PENDING_POLL_MS = 20_000;
 const POSTINGS_PAGE = 100;
 const MOVERS_PAGE = 200;
 
-type DetailTab = "roles" | "locations" | "seniority" | "salary";
+type DetailTab = "signal" | "roles" | "locations" | "seniority" | "salary";
 
 function HiringProWall({ symbol, exchange, width, height }: { symbol: string | null; exchange?: string; width: number; height: number }) {
   return (
@@ -306,7 +309,13 @@ function CompanyView({
   const utcDay = useUtcDay();
   // Roles read under another line of the company (an H share's A share, a receipt's home line) say so, as HIRE does.
   useCompanyDataFooter(summary.companyFrom);
-  const [tab, setTab] = usePluginPaneState<DetailTab>("jobs:tab", "roles");
+  const [openingId] = usePaneSettingValue<string>("signalId", "");
+  const signalId = !embedded && /^f[1-9][0-9]{0,17}$/.test(openingId) ? openingId : undefined;
+  const tabs = useMemo(() => signalId ? [...DETAIL_TABS, { label: "Signal", value: "signal" as const }] : DETAIL_TABS, [signalId]);
+  const [storedTab, setTab] = usePluginPaneState<DetailTab>("jobs:tab", signalId ? "signal" : "roles");
+  const tab = !signalId && storedTab === "signal" ? "roles" : storedTab;
+  const page = useSignalPage(signalId && tab === "signal" ? signalRequest(summary.ticker) : null, "ticker", signalId);
+  const signal = page.cards.find((card) => card.research?.action?.kind === "jobs" && !card.about);
   const { sort, sortProps } = usePersistedTableSort<PostingSort>("jobs:sort", DEFAULT_POSTING_SORT, {
     firstDirection: (columnId) => (columnId === "title" || columnId === "location" || columnId === "function" ? "asc" : "desc"),
   });
@@ -342,9 +351,9 @@ function CompanyView({
   }, [rendererHost, selected]);
 
   const cycleTab = useCallback(() => {
-    const index = DETAIL_TABS.findIndex((entry) => entry.value === tab);
-    setTab(DETAIL_TABS[(index + 1) % DETAIL_TABS.length]!.value);
-  }, [setTab, tab]);
+    const index = tabs.findIndex((entry) => entry.value === tab);
+    setTab(tabs[(index + 1) % tabs.length]!.value);
+  }, [setTab, tab, tabs]);
 
   useShortcut((event) => {
     if (!focused) return;
@@ -464,7 +473,7 @@ function CompanyView({
       {signalsHeight ? <Signals summary={summary} /> : null}
       <Box height={1} paddingX={1} flexShrink={0}>
         <Tabs
-          tabs={DETAIL_TABS}
+          tabs={tabs}
           activeValue={tab}
           onSelect={(value) => setTab(value as DetailTab)}
           compact
@@ -496,7 +505,17 @@ function CompanyView({
         ) : (
           // The other sections are read, not navigated: they scroll as one body.
           <DetailScrollBody resetScrollKey={tab}>
-            {tab === "locations" ? (
+            {tab === "signal" ? (
+              signal?.research ? <Box flexDirection="column" gap={1} flexShrink={0}>
+                <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText>{signal.line}</Text>
+                <SignalProof rows={signal.research.evidence} width={width - 4} />
+                <Text wrapText fg={colors.textDim}>{signal.research.note}</Text>
+                {!!signal.research.history?.length && <>
+                  <SectionHeading title={signal.research.action?.params?.city ? "Recent job titles" : "Open roles by location and function"} />
+                  <SignalProof rows={signal.research.history} width={width - 4} />
+                </>}
+              </Box> : <Text fg={colors.textDim} wrapText>{page.pending ? "Checking the board…" : "This comparison is unavailable. Roles shows the current openings."}</Text>
+            ) : tab === "locations" ? (
               countryRows.length === 0
                 ? <Text fg={colors.textDim}>No locations in the postings collected so far.</Text>
                 : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.warning} showDelta flags />

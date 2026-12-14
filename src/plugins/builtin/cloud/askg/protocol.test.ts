@@ -10,7 +10,7 @@ import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
 import { createAnswerPaneReader, placeablePanes } from "./answer-panes";
 import { answerSegments, withoutBlockTags } from "./placed-blocks";
 import { askgFirstLookNames, askgSignals } from "./signals";
-import { feedRequestBody, type AskFeedCard } from "./signal-feed";
+import { feedRequestBody, isSignalCard, signalPrompt, type AskFeedCard } from "../../shared/signals/signal-feed";
 import {
   ASKG_PROTOCOL_VERSION,
   TOOL_NAME_PATTERN,
@@ -239,6 +239,21 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     id: `s${rank}`, symbol, exchange: "NASDAQ", about: null, relation: "direct", direction: "up", line: `${symbol} insiders bought.`,
     question: `What are ${symbol} insiders buying?`, locked: false, plan: "free", rank, day: "2026-12-04", ...more,
   });
+  // Only an explicit question and its fixed public context can enter the conversation.
+  const dated = card("HELD", 95, {
+    id: "f17", plan: "pro", research: {
+      family: "Hiring", observed: "2026-12-03", expiresAt: "2026-12-11T00:00:00Z",
+      context: "Board · 2026-12-03. Postings rose from 11 to 22.", source: "Careers",
+      evidence: [{ label: "Roles", value: "private breakdown" }],
+      history: [{ label: "Example", value: "private job title" }],
+      action: { plan: "pro", kind: "jobs", label: "See roles", params: { city: "private filter" } },
+    },
+  });
+  expect(isSignalCard(dated)).toBe(true);
+  expect(isSignalCard({ ...dated, research: { ...dated.research, evidence: [{}] } })).toBe(false);
+  expect(isSignalCard({ ...dated, research: { ...dated.research, action: { plan: "unknown" } } })).toBe(false);
+  expect(signalPrompt(dated)).toBe(dated.question + "\n\n" + dated.research!.context);
+  expect(signalPrompt(dated)).not.toContain("private");
   const withData = askgSignals({
     names: askgFirstLookNames({ account: names.slice(0, 3), now }),
     quoteOf: (entry) => quotes[entry.metadata.ticker] ?? null,

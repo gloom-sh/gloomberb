@@ -43,7 +43,7 @@ const SIGNALS_ON: readonly Line[] = [
   {
     fate: "sent",
     label: "Sent",
-    text: "The symbols and exchanges of what your account holds and watches, of the tickers you opened last and those you asked about in the last month, and of a fixed list of markets and large companies, to look up prices and data signals.",
+    text: "The symbols and exchanges of what your account holds and watches, of the tickers you opened last and those you asked about in the last month, and of a fixed list of markets and large companies, to look up prices and data signals. A company page or a cited company in an answer can also look up that company's signals.",
   },
   { fate: "not", label: "Not sent", text: "How much you hold, what you paid, what it is worth, or what your portfolios, watchlists and accounts are called." },
   { fate: "kept", label: "Kept", text: "The tickers your questions were about, for a month, with your settings." },
@@ -60,7 +60,7 @@ const QUESTIONS: readonly Line[] = [
   {
     fate: "sent",
     label: "Sent",
-    text: "Your question, the ticker on screen or the pane you attached, your About you note, and the names and IDs of portfolios and broker accounts linked to your signed-in account (for a broker account, its number).",
+    text: "Your question (including the dated summary if you ask from a signal), the ticker on screen or the pane you attached, your About you note, and the names and IDs of portfolios and broker accounts linked to your signed-in account (for a broker account, its number).",
   },
   { fate: "sent", label: "If needed", text: "What the answer has to read to reply, such as your holdings." },
   { fate: "sent", label: "Sent to", text: "Gloom, and the AI provider whose model writes the answer." },

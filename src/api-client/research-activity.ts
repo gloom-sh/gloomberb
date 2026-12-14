@@ -12,6 +12,11 @@ export type ResearchActivity =
   | "research_viewed"
   // A ticker research (DES) tab someone stayed on. Keep in sync with the server's list.
   | "research_tab_viewed"
+  | "signal_viewed"
+  | "signal_evidence"
+  | "signal_asked"
+  | "signal_upgrade"
+  | "signal_research"
   | "ticker_saved"
   | "pro_feature_used"
   | "upgrade_intent"

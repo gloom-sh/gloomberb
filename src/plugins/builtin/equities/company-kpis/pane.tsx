@@ -111,7 +111,8 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   const [openingMetric] = usePaneSettingValue("metric", "all");
   const [metric, setMetric] = usePluginPaneState<string>("company:metric", openingMetric);
   const [plotKey, setPlotKey] = usePluginPaneState<string>("company:plot", "");
-  const [selectedId, setSelected] = usePluginPaneState<string | null>(`company:selected:${tab}`, null);
+  const [openingRow] = usePaneSettingValue<string>("row", "");
+  const [selectedId, setSelected] = usePluginPaneState<string | null>(`company:selected:${tab}`, openingRow || null);
   const [openId, setOpen] = usePluginPaneState<string | null>("company:open", null);
   const [sourceId, setSource] = usePluginPaneState<string | null>("company:source", null);
   // KPIs: the Table lists one kind of period at a time (Quarterly, Annual), each with its own change.
@@ -131,7 +132,9 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   const plotOptions = useMemo(() => mode === "kpis"
     ? [...new Map(eligible.filter((row) => !isGuidance(row)).map((row) => [`${row.seriesKey}:${row.period.kind}`, { value: `${row.seriesKey}:${row.period.kind}`, label: `${desktop ? seriesName(row) : seriesLabel(row)} · ${row.period.kind}` }])).values()]
     : [...new Map(eligible.filter(isGuidance).map((row) => [guideGroupKey(row), { value: guideGroupKey(row), label: `${desktop ? seriesName(row) : seriesLabel(row)} · ${row.period.label}` }])).values()], [eligible, mode, desktop]);
-  const activePlot = plotOptions.some((option) => option.value === plotKey) ? plotKey : plotOptions[0]?.value ?? "";
+  const requested = eligible.find((row) => row.id === openingRow);
+  const targetPlot = requested ? (isGuidance(requested) ? guideGroupKey(requested) : `${requested.seriesKey}:${requested.period.kind}`) : null;
+  const activePlot = plotOptions.some((option) => option.value === plotKey) ? plotKey : targetPlot ?? plotOptions[0]?.value ?? "";
   const rows = useMemo(() => {
     const values = eligible.filter((row) => tab === "chart" ? (isGuidance(row) ? guideGroupKey(row) : `${row.seriesKey}:${row.period.kind}`) === activePlot
       : tab === "history" ? isGuidance(row) && !!row.actual

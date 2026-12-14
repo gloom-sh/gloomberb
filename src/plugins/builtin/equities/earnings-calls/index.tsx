@@ -53,6 +53,7 @@ export const earningsCallsModule: PluginModule = {
       description,
       keywords: ["earnings", "call", "calls", "transcript", "transcripts", "conference", "guidance", "qa", "ect"],
       shortcut: "CALLS",
+      viewSettings: ["signalId", "quarter", "reader", "find"],
       headless: earningsCallsHeadless,
     }),
   ],

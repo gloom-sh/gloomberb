@@ -1,3 +1,7 @@
+import { PageStackView } from "../../../../components";
+import { feedRequestBody } from "../../shared/signals/signal-feed";
+import { useSignalPage } from "../../shared/signals/signal-research";
+import { OverviewSignals, SignalList } from "./overview/signals";
 import { CompanyInsight } from "./overview/company-insight";
 import { useFreeQuoteDelay } from "../../../../api-client/plan-access";
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
@@ -675,7 +679,12 @@ function ResolvedOverviewTab({
     accountNames,
   });
 
-  return (
+  const signalRequest = !quote?.delisting && !optionTarget?.isOptionTicker && onOpenFunction ? feedRequestBody([ticker]) : null;
+  const { cards } = useSignalPage(signalRequest);
+  const [listRequest, setListRequest] = useState<string | null>(null);
+  const hasDirect = cards.some((card) => !card.about);
+  const listing = !!signalRequest && listRequest === signalRequest && hasDirect;
+  const overview = (
     <ScrollBox flexGrow={1} flexBasis={0} scrollY focusable={false}>
       <Box
         flexDirection="column"
@@ -824,6 +833,7 @@ function ResolvedOverviewTab({
         {showResearch && !concise && <Box flexDirection="row">
           <WatchCompany key={`watch:${ticker.metadata.ticker}`} ticker={ticker} width={contentWidth} />
         </Box>}
+        {hasDirect && <OverviewSignals key={signalRequest} width={contentWidth} cards={cards} openAll={() => setListRequest(signalRequest)} />}
         {showResearch && onOpenFunction && (
           <CompanyInsight key={`insight:${ticker.metadata.ticker}`} ticker={ticker} name={companyName}
             statements={financials?.annualStatements} onOpen={onOpenFunction} width={contentWidth} />
@@ -995,4 +1005,6 @@ function ResolvedOverviewTab({
       </Box>
     </ScrollBox>
   );
+  return <PageStackView focused={focused} detailOpen={listing} onBack={() => setListRequest(null)} detailTitle="All signals"
+    rootContent={overview} detailContent={listing ? <SignalList cards={cards} request={signalRequest} width={contentWidth} focused={focused} /> : null} />;
 }

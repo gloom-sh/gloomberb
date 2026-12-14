@@ -34,7 +34,7 @@ import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } f
 import { askgConversationListStore } from "./conversation-store";
 import { askProfile, ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, saveAskProfile } from "./profile";
 import { askAccountTickers, askHiddenBrokerScope } from "./broker-scope";
-import { feedRequestBody } from "./signal-feed";
+import { feedRequestBody } from "../../shared/signals/signal-feed";
 import { askgFirstLookNames, askgSignals, firstLookRequests } from "./signals";
 import { askedInTitles, rememberAsked, storedAsked, turnSubjects } from "./asked";
 import { ASK_MARKET_NAMES } from "./market-names";

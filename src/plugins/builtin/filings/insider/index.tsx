@@ -4,7 +4,7 @@ import type { PaneProps, PaneTemplateDef } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { InsiderSignalSide } from "../../../../api-client/insider-signals";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
-import { useAppDispatch, useAppSelector, useAppStateRef, usePaneInstance } from "../../../../state/app/context";
+import { useAppDispatch, useAppSelector, useAppStateRef, usePaneInstance, usePaneSettingValue } from "../../../../state/app/context";
 import { resolveTickerOpenTarget, tickerOpenFailureMessage } from "../../../../tickers/open-target";
 import { offerTickerListings, publishTickerOpenTarget } from "../../../../app/pane-runtime/ticker-open-target";
 import { getSharedRegistry } from "../../../registry";
@@ -313,10 +313,13 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
   const windowShown = Math.min(windowCount, INSIDER_WINDOW_CAP);
   const [visibleCount, setVisibleCount] = useState(FORM4_PAGE_SIZE);
   const shownCount = Math.max(visibleCount, windowShown);
-  const visibleForm4Filings = useMemo(
-    () => form4Filings.slice(0, shownCount),
-    [form4Filings, shownCount],
-  );
+  const [accession] = usePaneSettingValue<string>("accession", "");
+  const visibleForm4Filings = useMemo(() => {
+    const filings = form4Filings.slice(0, shownCount);
+    const target = accession && form4Filings.find((f) => f.accessionNumber === accession);
+    if (target && !filings.includes(target)) filings.push(target);
+    return filings;
+  }, [accession, form4Filings, shownCount]);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const loadNextPage = useCallback(
@@ -378,6 +381,15 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
   );
   const rows = useMemo(() => buildInsiderTableRows(shown), [shown]);
   const sortedRows = useMemo(() => sortStackItems(rows, sort, compareInsiderRows), [rows, sort]);
+  const openedAccession = useRef("");
+  useEffect(() => {
+    if (!accession || openedAccession.current === accession) return;
+    const target = sortedRows.find((row) => !row.entry.isLoading && row.entry.filing.accessionNumber === accession);
+    if (!target) return;
+    openedAccession.current = accession;
+    setSelectedId(target.id);
+    setOpenItemId(target.id);
+  }, [accession, setOpenItemId, setSelectedId, sortedRows]);
   // Form 4 amounts are dollars: a reader whose base currency is another one gets them named, as PF names a holding's.
   const baseCurrency = useAppSelector((state) => state.config.baseCurrency);
   const amountCurrency = baseCurrency.trim().toUpperCase() === FORM4_CURRENCY ? undefined : FORM4_CURRENCY;
@@ -860,9 +872,10 @@ const tickerTemplate = createTickerSurfacePaneTemplate({
   // Opened on one insider (a story's filings, `values.insider` as filed): a window of its own, filtered to them.
   settings: (_symbol, _context, options) => {
     const insider = options?.values?.insider?.trim();
-    return insider ? { insider } : undefined;
+    const accession = options?.values?.accession?.trim();
+    return accession ? { accession } : insider ? { insider } : undefined;
   },
-  viewKey: (_symbol, _context, options) => options?.values?.insider?.trim() || undefined,
+  viewKey: (_symbol, _context, options) => options?.values?.accession?.trim() || options?.values?.insider?.trim() || undefined,
 });
 
 /**
