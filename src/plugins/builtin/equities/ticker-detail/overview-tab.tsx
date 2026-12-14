@@ -534,10 +534,27 @@ function ResolvedOverviewTab({
   const identityVenue = delistedRoom !== null && delistedRoom - displayWidth(venueText) < 8 ? "" : venueText;
   const identityNameWidth = delistedRoom !== null ? delistedRoom - displayWidth(identityVenue) : companyNameWidth;
   const identityName = identityNameWidth >= 4 ? companyName : "";
-  const quoteStamp = [closeDate ? closeDayLabel(closeDate).replace(/^\w{3} /, "") : marketStateText, headlineDelay ? `${headlineDelay}m delay` : ""].filter(Boolean).join(" · ");
-  const shortSession = extendedLabelText === "After-Hours" ? "After hours" : extendedLabelText;
-  const after = extendedQuote ? `${shortSession} ${extendedPriceText} ${extendedMoves.at(-1)}` : "";
-  const quoteWrap = displayWidth(quoteStamp + after) + 2 > contentWidth;
+  // The compact quote's session line, packed from the left as the lines above it: what the headline is (its close's
+  // date, or the session it trades in), its delay, then the extended print, "11 Dec close · Pre-Market $690.65 +0.48%".
+  // A print that is the headline itself (overnight after a weekend) is not repeated, so the session is named once.
+  // The print takes the next line when the whole does not fit.
+  const extendedApart = extendedQuote && extendedQuote.price !== sessionQuote?.price ? extendedQuote : null;
+  const sessionLead = closeDate ? closeDayLabel(closeDate).replace(/^\w{3} /, "") : extendedApart ? "" : marketStateText;
+  const sessionGroups: Array<Array<{ text: string; fg: string }>> = [
+    sessionLead ? [{ text: sessionLead, fg: closeDate ? colors.textDim : quoteSessionColor(quote) }] : [],
+    headlineDelay ? [{ text: `${headlineDelay}m delay`, fg: colors.textDim }] : [],
+    extendedApart ? [
+      { text: extendedLabelText, fg: colors.textDim },
+      { text: `${extendedPriceText} ${extendedMoves.at(-1)}`, fg: priceColor(extendedApart.change ?? 0) },
+    ] : [],
+  ].filter((group) => group.length > 0);
+  const sessionSegments = (groups: typeof sessionGroups) =>
+    groups.flatMap((group, index) => index ? [{ text: "·", fg: colors.textDim }, ...group] : group);
+  const segmentCells = (segments: ReturnType<typeof sessionSegments>) =>
+    segments.reduce((sum, segment, index) => sum + (index ? 1 : 0) + displayWidth(segment.text), 0);
+  const sessionLines = sessionGroups.length > 1 && extendedApart && segmentCells(sessionSegments(sessionGroups)) > contentWidth
+    ? [sessionSegments(sessionGroups.slice(0, -1)), sessionSegments(sessionGroups.slice(-1))]
+    : sessionGroups.length > 0 ? [sessionSegments(sessionGroups)] : [];
   const hasDayRange = quote?.low != null && quote?.high != null && quote.high > quote.low;
   const yearRange = liveFiftyTwoWeekRange(quote);
   // A listing that no longer trades: its range is its last session's, years ago perhaps, never today's.
@@ -798,14 +815,13 @@ function ResolvedOverviewTab({
             </Box>
             {concise && <WatchCompany key={`watch:${ticker.metadata.ticker}`} ticker={ticker} width={contentWidth} />}
           </Box>
-          {concise && (quoteStamp || after) && (
-            <Box flexDirection={quoteWrap ? "column" : "row"} justifyContent="space-between"
-              style={nativePaneChrome ? { marginTop: "var(--gloom-space-xs)" } : undefined}>
-              {quoteStamp && <Text fg={colors.textDim}>{quoteStamp}</Text>}
-              {extendedQuote && <Box flexDirection="row" gap={1}>
-                <Text fg={colors.textDim}>{shortSession}</Text>
-                <Text fg={priceColor(extendedQuote.change ?? 0)}>{extendedPriceText} {extendedMoves.at(-1)}</Text>
-              </Box>}
+          {concise && sessionLines.length > 0 && (
+            <Box flexDirection="column" style={nativePaneChrome ? { marginTop: "var(--gloom-space-xs)" } : undefined}>
+              {sessionLines.map((segments, line) => (
+                <Box key={line} flexDirection="row" gap={1}>
+                  {segments.map((segment, index) => <Text key={index} flexShrink={0} fg={segment.fg}>{segment.text}</Text>)}
+                </Box>
+              ))}
             </Box>
           )}
           {quote && hasBidAsk && (
