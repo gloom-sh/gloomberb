@@ -13,11 +13,8 @@ import { CLOUD_QUOTE_DELAY_MINUTES, resolvePlanAccess } from "../../../api-clien
 import {
   NARROW_STATUS_BAR_COLUMNS,
   STATUS_WIDGET_COLUMNS,
-  useOtherStatusWidgetClaims,
   useStatusWidgetClaim,
-  useStatusWidgetRoom,
 } from "../../../components/layout/status-widget-space";
-import { displayWidth } from "../../../utils/format";
 
 const CLAIM_ID = "cloud-upgrade";
 
@@ -39,23 +36,12 @@ export function CloudUpgradeStatusWidget({ controller = chatController }: CloudU
   const commandBarKey = useCommandBarShortcut();
   const [access, setAccess] = useState(() => resolvePlanAccess(apiClient.getCurrentUser()));
   const delayed = !access.isTrialActive && !access.hasLiveAccess;
-  // The bar holds back its usual columns for the widgets' own text, which
-  // this one shares with the account chip beside it: half of them are its
-  // own. The note says "delayed" where the row has room for what it draws
-  // past that half, and claims it, else the button shows the mark alone. The desktop
-  // and the web say it on any bar wider than a phone's, the layout tabs
-  // giving way; on a phone the word would cut the layout tab in front.
-  const room = useStatusWidgetRoom();
+  // The terminal mark includes the word so screen readers can announce the delay.
   const { width: barColumns } = useViewport();
-  const othersClaimed = useOtherStatusWidgetClaims(CLAIM_ID);
   const word = t("delayed");
-  // The mark, the space before the word, the word and the space after the note.
-  const noteColumns = delayedMarkWidth(CLOUD_QUOTE_DELAY_MINUTES, false) + 1 + displayWidth(word) + 1;
-  const overflow = Math.max(0, noteColumns - STATUS_WIDGET_COLUMNS / 2);
-  const spelled = nativePaneChrome
-    ? barColumns >= NARROW_STATUS_BAR_COLUMNS
-    : room - STATUS_WIDGET_COLUMNS - othersClaimed >= overflow;
-  useStatusWidgetClaim(CLAIM_ID, delayed && spelled && !nativePaneChrome ? overflow : 0);
+  const overflow = Math.max(0, delayedMarkWidth(CLOUD_QUOTE_DELAY_MINUTES, false) + 1 - STATUS_WIDGET_COLUMNS / 2);
+  const spelled = nativePaneChrome && barColumns >= NARROW_STATUS_BAR_COLUMNS;
+  useStatusWidgetClaim(CLAIM_ID, delayed && !nativePaneChrome ? overflow : 0);
   useStateQuoteDelay(delayed);
 
   useEffect(

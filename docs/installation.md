@@ -46,6 +46,7 @@ It installs `gloom.exe`, without the old `gloomberb` name, in `%USERPROFILE%\.lo
 
 For the desktop app, [download the installer](https://github.com/gloom-sh/gloomberb/releases/latest/download/stable-win-x64-GloomSetup.exe). If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. If Smart App Control blocks it, use the browser version at [term.gloom.sh](https://term.gloom.sh) instead. It installs to `%LOCALAPPDATA%\com.vincelwt.gloomberb\stable\app`, adds `gloom` and `gloomberb` to your PATH, and uninstalls from **Settings > Apps**. An install from an earlier installer, in `%LOCALAPPDATA%\Programs\Gloom` or a folder you picked, moves there when it updates.
 
+- **Index tickers** start with a caret. In PowerShell, run `gloom quote '^GSPC'`. In Command Prompt (`cmd.exe`), run `gloom quote "^GSPC"` or escape the caret with `gloom quote ^^GSPC`.
 - **Charts:** Windows Terminal has no Kitty graphics, so terminal charts draw as text. The desktop app draws them in full.
 - **Git:** [some official plugins](../PLUGINS.md#official-plugins-that-need-git) install from GitHub and need [Git for Windows](https://git-scm.com/download/win). Without it Gloom starts without them, and `gloom doctor` names them.
 - **Versions:** Windows 11 on x64 is tested. ARM PCs run the x64 build through Windows' emulation, which CI only checks opens and stays open. Windows 10 is untested.

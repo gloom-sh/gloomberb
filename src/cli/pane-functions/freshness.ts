@@ -1207,7 +1207,7 @@ export function paneFooterLineVariants(
   const source = shown.sources?.length
     ? listText([...new Set(shown.sources.map(({ source: name }) => includeDefaultSource ? name : paneSourceName(name)).filter(Boolean))])
     : shown.source;
-  const date = footerDateText(shown);
+  const date = footerDateText(shown, includeDefaultSource);
   const lines = [
     [source, date, ...footerStateParts(shown, !!date, false)],
     [source, date, ...footerStateParts(shown, !!date, true)],
@@ -1230,8 +1230,8 @@ function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
     ...(["compact", "tight"] as const).map((asOf) => ({ ...shortest, asOf, schedule: "none" as const, basis: "none" as const }))];
 }
 
-/** Footer date string, or null when the data is from today (periodic series always show their period). */
-export function footerDateText(freshness: ReportFreshness): string | null {
+/** Captures keep today's date and time. Interactive footers omit today unless the observation is labelled. */
+export function footerDateText(freshness: ReportFreshness, capture = false): string | null {
   const { asOf, retrievedAt } = freshness;
   if (!asOf) return null;
   const period = freshness.periodicity;
@@ -1239,13 +1239,13 @@ export function footerDateText(freshness: ReportFreshness): string | null {
   if (freshness.sources?.length) {
     const newest = Math.max(...freshness.sources.map(({ asOf: at }) => parseInstant(at)).filter(Number.isFinite));
     const day = Number.isFinite(newest) ? readerDate(newest) : "";
-    return !day || onRetrievalDate(day, retrievedAt) ? null : observedDayText(day, retrievedAt);
+    return !day || (!capture && onRetrievalDate(day, retrievedAt)) ? null : observedDayText(day, retrievedAt);
   }
   const time = asOfAsDay(freshness, parseReportTime(asOf));
   if (!time) return null;
   const iso = new Date(time.time).toISOString();
   const day = freshness.asOfClose ?? (time.dateOnly ? iso.slice(0, 10) : readerDate(time.time));
-  if (onRetrievalDate(day, retrievedAt)) {
+  if (!capture && onRetrievalDate(day, retrievedAt)) {
     return freshness.asOfLabel ? `${freshness.asOfLabel} ${formatReaderClockLabel(time.time)}` : null;
   }
   if (datesObservation(freshness) && freshness.observation) return `${freshness.observation} ${asOf.slice(0, 10)}`;

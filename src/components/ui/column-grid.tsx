@@ -183,6 +183,8 @@ export function ColumnGrid({ columns, rows, width, role, header = false }: Colum
 
 export interface ColumnGridPairProps {
   label: string;
+  /** A complete short name for narrow cells. Keep the full label for reports and hover. */
+  shortLabel?: string;
   /** Cells, and on the desktop characters, the label takes. */
   labelWidth: number;
   /** The terminal's cells for label and value together. */
@@ -202,19 +204,20 @@ export interface ColumnGridPairProps {
  */
 export const ColumnGridPair = markPure(memo(ColumnGridPairView));
 
-function ColumnGridPairView({ label, labelWidth, width, value, valueColor, detail, url }: ColumnGridPairProps) {
+function ColumnGridPairView({ label, shortLabel, labelWidth, width, value, valueColor, detail, url }: ColumnGridPairProps) {
   // A link's menu entry is worded in the app's language.
   useAppLanguage();
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
   const color = valueColor ?? colors.text;
+  const shownLabel = truncateToDisplayWidth(shortLabel && displayWidth(label) > labelWidth ? shortLabel : label, labelWidth);
   if (!nativePaneChrome) {
     const valueWidth = Math.max(1, width - labelWidth);
     const shown = truncateToDisplayWidth(value, valueWidth);
     return (
       <>
         <Box width={labelWidth} overflow="hidden">
-          <Text fg={colors.textDim}>{label}</Text>
+          <Text fg={colors.textDim}>{shownLabel}</Text>
         </Box>
         <Box flexDirection="row" width={valueWidth} justifyContent="flex-end" overflow="hidden">
           {url ? <ExternalLinkText url={url} label={shown} color={color} /> : <Text fg={color}>{shown}</Text>}
@@ -229,10 +232,10 @@ function ColumnGridPairView({ label, labelWidth, width, value, valueColor, detai
     <>
       <Text
         fg={colors.textDim}
-        {...(displayWidth(label) > labelWidth ? { "data-gloom-clip": "box" } : {})}
+        title={label}
         style={{ flexGrow: 0, flexShrink: 0, flexBasis: `${labelWidth}ch`, display: "block" }}
       >
-        {label}
+        {shownLabel}
       </Text>
       <Box flexDirection="row" justifyContent="flex-end" flexGrow={1} flexShrink={1} flexBasis={0} {...(url ? { "data-gloom-clip": "box" } : {})}>
         {url

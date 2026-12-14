@@ -331,7 +331,7 @@ export function formatFinancialAmount(value: number, divisor: number): string {
 /**
  * A report column's header (`gloom fn FA`): the fiscal period as the pane's
  * column names it and the day it ends (`FY2026 2026-09-30 USD bn (SEC
- * date)`, `TTM Q3 FY26 2026-09-30 USD`), with a half in the quarterly list
+ * date)`, `TTM Q3 FY26 2026-09-30 USD (provider date)`), with a half in the quarterly list
  * named as one (`H1 FY26 2026-06-30`, or `6M 2026-06-30` off the fiscal
  * calendar), and a column Gloom Cloud filled
  * from the company's results announcements dated by them alone (fillDate):
