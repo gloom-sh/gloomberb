@@ -16,6 +16,11 @@ import { formatDaysInText } from "../../../../utils/day-format";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import type { SortDirection } from "../../../../utils/sort-values";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
+import { useQuoteEntries } from "../../../../market-data/hooks";
+import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
+import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
+import { useQuoteStreaming } from "../../../../state/hooks/quote-streaming";
+import type { QuoteSubscriptionTarget } from "../../../../types/data-provider";
 import { useTickerColumn } from "../../shared/column-fit";
 import { futuresSessionRefreshInterval } from "../../shared/futures-session";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
@@ -23,7 +28,7 @@ import { useQuoteBoard } from "../../shared/use-quote-board";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { paneSourceName } from "../../../../cli/pane-functions/freshness";
 import { getCachedFuturesCurve, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurve, loadFuturesCurveAsOf } from "./client";
-import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, type CurveContractChanges, type CurveSpot } from "./model";
+import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, isRealtimeCurveRoot, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, withLiveCurveQuotes, type CurveContractChanges, type CurveSpot, type LiveCurveQuote } from "./model";
 import { errorMessage } from "../../../../utils/errors";
 import { formatReaderTime } from "../../../../utils/utc-time";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
@@ -74,6 +79,8 @@ const BASIS_DROP_ORDER: DropOrder = ["percentile", "volume", "change1m", INTERES
 // Inside a week of expiry Vs Spot is the figure to read, so a curve with such a contract keeps it.
 const SHORT_DATED_DROP_ORDER = BASIS_DROP_ORDER.filter((id) => id !== "vsSpot");
 const NO_SYMBOLS: string[] = [];
+/** Maximum listed contracts streamed concurrently on a live futures curve (front months + selection). */
+const MAX_STREAMED_CURVE_CONTRACTS = 16;
 /** The spot's age is judged against the clock, so a quote that stops moving still goes stale on screen. */
 const SPOT_CLOCK_MS = 30_000;
 const signedPercent = (value: number | null) => value == null ? MISSING_VALUE : formatPercentRaw(value);
@@ -127,8 +134,40 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   const [selected, setSelected] = usePluginPaneState<string | null>("contract", null);
   const { sort, sortProps } = useTableSort<{ columnId: string; direction: SortDirection }>({ columnId: "expiry", direction: "asc" });
   const [horizon] = usePaneSettingValue("horizon", DEFAULT_CURVE_HORIZON);
+  const liveStreaming = useLiveStreamingSetting();
   // A pending date change must never relabel the previous curve as the new one.
-  const data = resource.data?.date === requestedDate ? resource.data.payload : null;
+  const loadedData = resource.data?.date === requestedDate ? resource.data.payload : null;
+  const streamContracts = !requestedDate && liveStreaming && loadedData != null
+    && loadedData.source !== "cboe" && isRealtimeCurveRoot(root);
+  const streamedContractSymbols = useMemo(() => {
+    if (!streamContracts || !loadedData) return NO_SYMBOLS;
+    const front = loadedData.contracts.slice(0, MAX_STREAMED_CURVE_CONTRACTS).map((row) => row.symbol);
+    if (selected && !front.includes(selected) && loadedData.contracts.some((row) => row.symbol === selected)) {
+      return [...front, selected];
+    }
+    return front;
+  }, [loadedData, selected, streamContracts]);
+  const contractTargets = useMemo<QuoteSubscriptionTarget[]>(() => streamedContractSymbols.map((symbol, index) => ({
+    symbol,
+    exchange: "",
+    surface: "screener",
+    visible: true,
+    selected: symbol === selected,
+    weight: symbol === selected ? 100 : Math.max(40, 80 - index * 2),
+  })), [selected, streamedContractSymbols]);
+  useQuoteStreaming(contractTargets, { enabled: streamContracts && contractTargets.length > 0 });
+  const contractInstruments = useMemo(() => streamedContractSymbols.map((symbol) => ({ symbol, exchange: "" })), [streamedContractSymbols]);
+  const contractEntries = useQuoteEntries(contractInstruments);
+  const { data, liveCount } = useMemo(() => {
+    if (!loadedData) return { data: null, liveCount: 0 };
+    if (!streamContracts || streamedContractSymbols.length === 0) return { data: loadedData, liveCount: 0 };
+    const liveQuotes = new Map<string, LiveCurveQuote>();
+    for (const symbol of streamedContractSymbols) {
+      const quote = resolveEntryData(contractEntries.get(buildQuoteKey({ symbol, exchange: "" })));
+      if (quote) liveQuotes.set(symbol, quote);
+    }
+    return withLiveCurveQuotes(loadedData, liveQuotes);
+  }, [contractEntries, loadedData, streamContracts, streamedContractSymbols]);
   usePaneTitle(ownsTitle ? curveTitle(root) : null);
   const curveTab = tab === "curve";
   // The Curve tab of a crypto root reads against spot; a past date has no spot history.
@@ -304,7 +343,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
       ...requestedDate ? [{ id: "latest", key: "c", label: "urrent", title: "Current Curve", onPress: () => selectDate("") }] : [],
     ],
     info: data ? [
-      ...splitDelayedStatus({ id: "source", parts: [{ text: `${curveSource ? `${curveSource} · ` : ""}${requestedDate ? "daily archive" : data.source === "cboe" ? "settlement" : delay > 0 ? `${delay}m delayed` : "dated quotes"} · ${unit ?? "units unavailable"} · ${newest?.includes("T") ? formatReaderTime(newest) : curveTimestamp(newest)}`, tone: "muted" }] }),
+      ...splitDelayedStatus({ id: "source", parts: [{ text: `${curveSource ? `${curveSource} · ` : ""}${requestedDate ? "daily archive" : data.source === "cboe" ? "settlement" : liveCount > 0 ? "real-time" : delay > 0 ? `${delay}m delayed` : "dated quotes"} · ${unit ?? "units unavailable"} · ${newest?.includes("T") ? formatReaderTime(newest) : curveTimestamp(newest)}`, tone: "muted" }] }),
       ...(staleCount ? [{ id: "stale", parts: [{ text: `${staleCount} of ${data.contracts.length} stale`, tone: "warning" as const }] }] : []),
       ...(footerSpot ? [spotSegment(footerSpot, root, clock)] : []),
     ] : [],

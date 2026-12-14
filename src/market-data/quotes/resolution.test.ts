@@ -830,3 +830,22 @@ test("a dormant stale quote with changeBasis none keeps change unset and suppres
   expect(isDormantStaleQuote(active, now)).toBe(false);
   expect(liveFiftyTwoWeekRange(active, undefined, now)).toEqual({ low: 65.0, high: 85.0 });
 });
+
+test("bare dated futures contracts match canonical venue-suffixed cloud quotes", async () => {
+  const { quoteMetadataMatchesTarget } = await import("./metadata");
+  expect(quoteMetadataMatchesTarget(
+    { symbol: "ESZ26.CME", listingExchangeName: "CME", source: { providerId: "gloomberb-cloud" } },
+    "ESZ26",
+    "",
+  )).toBe(true);
+  expect(quoteMetadataMatchesTarget(
+    { symbol: "ZQZ26.CBT", listingExchangeName: "CBT", source: { providerId: "gloomberb-cloud" } },
+    "ZQZ26",
+    "CBT",
+  )).toBe(true);
+  expect(quoteMetadataMatchesTarget(
+    { symbol: "ESZ26.CME", listingExchangeName: "CME", source: { providerId: "gloomberb-cloud" } },
+    "ESZ26",
+    "NASDAQ",
+  )).toBe(false);
+});
