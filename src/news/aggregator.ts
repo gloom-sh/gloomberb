@@ -3,12 +3,13 @@ import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
 import type { NewsCapability } from "../capabilities";
 import { recoversDataRequests, type ConnectionHealthRegistry } from "../core/connection-health";
-import type { NewsAccess, NewsArticle, NewsQuery, NewsQueryState } from "./types";
+import type { NewsAccess, NewsArticle, NewsFeed, NewsPage, NewsQuery, NewsQueryState } from "./types";
 import { isAppVisible, subscribeAppVisibility } from "../state/app/activity";
 import {
   DEFAULT_GLOBAL_QUERY,
   MAX_ARTICLES,
   buildNewsQueryKey,
+  combineNewsAccess,
   createIdleNewsQueryState,
   dedupeNewsArticles,
   filterNewsArticlesForQuery,
@@ -77,15 +78,10 @@ interface NewsQueryEntry {
   loadMoreGeneration: number;
   /** The session generation the stories on screen were read under. */
   generation: number;
+  /** Bumped on explicit feed reloads so older in-flight reads cannot overwrite newer config. */
+  requestSeq: number;
   refs: number;
   lastAccessedAt: number;
-}
-
-/** Held back beats live: one source the service held back is enough to say the list is not the live wire. */
-function combineNewsAccess(values: ReadonlyArray<NewsAccess | null | undefined>): NewsAccess | null {
-  if (values.includes("delayed")) return "delayed";
-  if (values.includes("realtime")) return "realtime";
-  return null;
 }
 
 const HIDDEN_QUERY_STATE = createIdleNewsQueryState();
@@ -326,6 +322,47 @@ export class NewsService {
     return this.refreshQueryAndWait(normalizeNewsQuery(query), true);
   }
 
+  /** Reads a single fresh page across enabled sources without merging prior query state. */
+  async fetchPage(query: NewsQuery): Promise<NewsPage> {
+    return (await this.readFreshPage(query)) ?? {
+      articles: [],
+      error: null,
+      nextCursor: null,
+      access: null,
+      companyFrom: null,
+    };
+  }
+
+  /**
+   * Reads a single fresh page while omitting named capability source ids (for example Gloom Cloud
+   * when the desktop view reads Cloud itself). Returns null when no remaining source supports the query.
+   */
+  async fetchPageExcluding(query: NewsQuery, excludeSourceIds: readonly string[]): Promise<NewsPage | null> {
+    return this.readFreshPage(query, excludeSourceIds);
+  }
+
+  /** Drops accumulated stories for `feed` and refreshes active queries so feed edits take effect at once. */
+  reloadFeed(feed: NewsFeed): void {
+    let droppedInactive = false;
+    for (const [key, entry] of this.queries) {
+      if (normalizeNewsFeed(entry.query) !== feed) continue;
+      if (entry.refs === 0 && entry.inFlight === null) {
+        this.queries.delete(key);
+        droppedInactive = true;
+        continue;
+      }
+      entry.requestSeq += 1;
+      entry.generation = -1;
+      entry.inFlight = null;
+      entry.loadMoreInFlight = null;
+      if (entry.refs > 0) this.refreshQuery(entry.query, true);
+    }
+    if (droppedInactive) {
+      this.rebuildArticlePool();
+      this.notify();
+    }
+  }
+
   /** Asks for the next page. A failed page clears `loadingMore`; anything else is logged. */
   loadMore(query: NewsQuery): void {
     this.loadMoreAndWait(query).catch(logFailure("news.aggregator", "Loading more news failed"));
@@ -344,7 +381,9 @@ export class NewsService {
     }
 
     const generation = this.sessionGeneration;
-    const request = (async () => {
+    const requestSeq = entry.requestSeq;
+    let request!: Promise<void>;
+    request = (async () => {
       entry.state = { ...entry.state, loadingMore: true };
       this.notify();
       try {
@@ -354,7 +393,7 @@ export class NewsService {
         });
         if (this.polling) this.handleSessionChange();
         // An older page from another session must not join the list the new session read.
-        if (generation !== this.sessionGeneration || entry.generation !== generation) {
+        if (generation !== this.sessionGeneration || entry.generation !== generation || requestSeq !== entry.requestSeq) {
           entry.state = { ...entry.state, loadingMore: false };
           this.notify();
           return;
@@ -374,7 +413,7 @@ export class NewsService {
         entry.state = { ...entry.state, loadingMore: false };
         this.notify();
       } finally {
-        entry.loadMoreInFlight = null;
+        if (entry.loadMoreInFlight === request) entry.loadMoreInFlight = null;
       }
     })();
     entry.loadMoreInFlight = request;
@@ -453,6 +492,7 @@ export class NewsService {
     if (this.polling) this.handleSessionChange();
     const entry = this.getOrCreateQueryEntry(query);
     const generation = this.sessionGeneration;
+    const requestSeq = entry.requestSeq;
     // A read that went out under an older session answers for that session: a new one goes out beside it.
     if (entry.inFlight && entry.inFlightGeneration === generation) return entry.inFlight;
 
@@ -468,11 +508,12 @@ export class NewsService {
     }
 
     let denied = false;
-    const promise = (async () => {
+    let promise!: Promise<NewsQueryState>;
+    promise = (async () => {
       try {
         const result = await this.fetchFromSources(query);
         if (this.polling) this.handleSessionChange();
-        if (generation !== this.sessionGeneration) return this.currentRead(entry);
+        if (generation !== this.sessionGeneration || requestSeq !== entry.requestSeq) return this.currentRead(entry);
         denied = result.denied === true;
         if (savedKey && result.denied) deleteSavedCopy(savedKey);
         if (result.sourceIds.length === 0 && result.failedSourceIds.length > 0) {
@@ -521,7 +562,7 @@ export class NewsService {
         this.notify();
         return state;
       } catch (error) {
-        if (generation !== this.sessionGeneration) return this.currentRead(entry);
+        if (generation !== this.sessionGeneration || requestSeq !== entry.requestSeq) return this.currentRead(entry);
         const state: NewsQueryState = {
           ...(denied ? createIdleNewsQueryState() : current),
           ...(!denied && current.articles.length > 0 && current.updatedAt != null ? { savedAt: current.savedAt ?? current.updatedAt } : {}),
@@ -533,7 +574,7 @@ export class NewsService {
         this.notify();
         return state;
       } finally {
-        if (entry.inFlightGeneration === generation) entry.inFlight = null;
+        if (entry.inFlightGeneration === generation && entry.inFlight === promise) entry.inFlight = null;
         this.pruneInactiveQueries();
       }
     })();
@@ -567,6 +608,7 @@ export class NewsService {
       loadMoreInFlight: null,
       loadMoreGeneration: this.sessionGeneration,
       generation: this.sessionGeneration,
+      requestSeq: 0,
       refs: 0,
       lastAccessedAt: now,
     };
@@ -594,11 +636,45 @@ export class NewsService {
     if (changed) this.rebuildArticlePool();
   }
 
-  private enabledSources(query: NewsQuery): NewsCapability[] {
+  private enabledSources(query: NewsQuery, excludeSourceIds?: readonly string[]): NewsCapability[] {
+    const excluded = excludeSourceIds && excludeSourceIds.length > 0 ? new Set(excludeSourceIds) : null;
     return [...this.sources.values()]
+      .filter((source) => !excluded?.has(newsCapabilitySourceId(source)))
       .filter((source) => source.isEnabled?.() !== false)
       .filter((source) => source.provider.supports?.(query) ?? true)
       .sort((a, b) => newsCapabilityPriority(a) - newsCapabilityPriority(b));
+  }
+
+  private async readFreshPage(
+    query: NewsQuery,
+    excludeSourceIds?: readonly string[],
+  ): Promise<NewsPage | null> {
+    const normalized = normalizeNewsQuery(query);
+    const sources = this.enabledSources(normalized, excludeSourceIds);
+    const pageSources = normalized.cursor
+      ? sources.filter((source) => !!source.provider.fetchNewsPage)
+      : sources;
+    if (excludeSourceIds && pageSources.length === 0) return null;
+    const result = normalizeNewsFeed(normalized) === "ticker"
+      ? await this.fetchTickerNews(normalized, pageSources)
+      : await this.fetchMergedNews(normalized, pageSources);
+    if (result.sourceIds.length === 0 && result.failedSourceIds.length > 0) {
+      throw new Error("News sources unavailable.");
+    }
+    const articles = filterNewsArticlesForQuery(dedupeNewsArticles(result.articles), normalized);
+    const error = [
+      result.failedSourceIds.length > 0
+        ? `${result.failedSourceIds.length} of ${result.failedSourceIds.length + result.sourceIds.length} news sources unavailable.`
+        : null,
+      ...result.errors,
+    ].filter(Boolean).join(" ") || null;
+    return {
+      articles,
+      error,
+      nextCursor: result.nextCursor,
+      access: result.access,
+      companyFrom: result.companyFrom ?? null,
+    };
   }
 
   private async fetchFromSources(query: NewsQuery): Promise<SourceFetchResult> {

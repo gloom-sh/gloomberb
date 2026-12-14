@@ -2,7 +2,14 @@ import { coinSearchName } from "../utils/crypto-pair";
 import { formatShortDate } from "../utils/datetime-format";
 import { canonicalExchange, normalizeSymbol } from "../utils/exchanges";
 import type { NewsCapability } from "../capabilities";
-import type { NewsArticle, NewsFeed, NewsQuery, NewsQueryState } from "./types";
+import type { NewsAccess, NewsArticle, NewsFeed, NewsQuery, NewsQueryState } from "./types";
+
+/** Held back beats live: one source the service held back is enough to say the list is not the live wire. */
+export function combineNewsAccess(values: ReadonlyArray<NewsAccess | null | undefined>): NewsAccess | null {
+  if (values.includes("delayed")) return "delayed";
+  if (values.includes("realtime")) return "realtime";
+  return null;
+}
 
 export const MAX_ARTICLES = 10_000;
 export const DEFAULT_GLOBAL_QUERY: NewsQuery = { feed: "latest", limit: MAX_ARTICLES };

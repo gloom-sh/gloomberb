@@ -10,11 +10,13 @@ import { RemoteQuoteSubscriptionRegistry } from "./quote-subscription-registry";
 
 const ASSET_DATA_CAPABILITY_ID = "asset-data.asset-data-router";
 const NEWS_CAPABILITY_ID = "news.core";
+const DESKTOP_LOCAL_NEWS_CAPABILITY_ID = "desktop-news.local";
 const ASSET_DATA_REQUEST_TIMEOUT_MS = 115_000;
 
 export type RemoteAssetDataClient = DataProvider & {
   getNews(query: NewsQuery): Promise<NewsArticle[]>;
   getNewsPage(query: NewsQuery): Promise<NewsPage>;
+  getLocalNewsPage(query: NewsQuery): Promise<NewsPage | null>;
 };
 
 interface RemoteAssetDataClientBase {
@@ -23,6 +25,7 @@ interface RemoteAssetDataClientBase {
   getCachedFinancialsForTargets: NonNullable<DataProvider["getCachedFinancialsForTargets"]>;
   getNews(query: NewsQuery): Promise<NewsArticle[]>;
   getNewsPage(query: NewsQuery): Promise<NewsPage>;
+  getLocalNewsPage(query: NewsQuery): Promise<NewsPage | null>;
   subscribeQuotes: NonNullable<DataProvider["subscribeQuotes"]>;
 }
 
@@ -97,6 +100,7 @@ export function createRemoteAssetDataClient(): RemoteAssetDataClient {
   });
   const assetDataOperations = getRendererOperationIds(ASSET_DATA_CAPABILITY_ID);
   const newsOperations = getRendererOperationIds(NEWS_CAPABILITY_ID);
+  const localNewsOperations = getRendererOperationIds(DESKTOP_LOCAL_NEWS_CAPABILITY_ID);
   let quoteBackendFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
   const scheduleQuoteBackendSubscriptionFlush = () => {
@@ -143,6 +147,13 @@ export function createRemoteAssetDataClient(): RemoteAssetDataClient {
       hasRendererOperation(newsOperations, "fetchNewsPage")
         ? invoke<NewsPage>(NEWS_CAPABILITY_ID, "fetchNewsPage", { query })
         : Promise.reject(new Error("News is unavailable."))
+    ),
+    getLocalNewsPage: (query) => (
+      localNewsOperations?.has("fetchPage")
+        ? invoke<NewsPage | null>(DESKTOP_LOCAL_NEWS_CAPABILITY_ID, "fetchPage", { query })
+        : hasRendererOperation(newsOperations, "fetchNewsPage")
+          ? invoke<NewsPage>(NEWS_CAPABILITY_ID, "fetchNewsPage", { query })
+          : Promise.reject(new Error("News is unavailable."))
     ),
     subscribeQuotes: (targets, onQuote) => {
       if (!hasRendererOperation(assetDataOperations, "subscribeQuotes")) return () => {};

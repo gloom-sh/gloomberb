@@ -31,11 +31,8 @@ export function createBrowserAppServices({ config, plugins, externalPlugins }: A
           id: "core",
           name: "News",
           provider: {
-            fetchNews: async (query) => (await newsService.load(query)).articles,
-            fetchNewsPage: async (query) => {
-              const { articles, error, nextCursor, access } = await newsService.load(query);
-              return { articles, error, nextCursor, access };
-            },
+            fetchNews: async (query) => (await newsService.fetchPage(query)).articles,
+            fetchNewsPage: (query) => newsService.fetchPage(query),
             getCachedNews: (query) => newsService.getQueryState(query).articles,
           },
         }),

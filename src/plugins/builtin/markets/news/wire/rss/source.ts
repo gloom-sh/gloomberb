@@ -94,13 +94,17 @@ function deserializeItem(item: unknown): MarketNewsItem | null {
   };
 }
 
+function feedCacheSourceKey(feed: RssFeedConfig): string {
+  return `${feed.url}|${feed.name}|${feed.category ?? ""}`;
+}
+
 function readFeedCache(
   persistence: PluginPersistence | undefined,
   feed: RssFeedConfig,
   options?: { allowExpired?: boolean; allowStale?: boolean },
 ): MarketNewsItem[] | null {
   const cached = persistence?.getResource<CachedFeedPayload>(RSS_CACHE_KIND, feed.id, {
-    sourceKey: feed.url,
+    sourceKey: feedCacheSourceKey(feed),
     schemaVersion: RSS_FEED_CACHE_VERSION,
     allowExpired: options?.allowExpired,
   });
@@ -121,7 +125,7 @@ function writeFeedCache(
   persistence.setResource<CachedFeedPayload>(RSS_CACHE_KIND, feed.id, {
     items: items.map(serializeItem),
   }, {
-    sourceKey: feed.url,
+    sourceKey: feedCacheSourceKey(feed),
     schemaVersion: RSS_FEED_CACHE_VERSION,
     cachePolicy: RSS_FEED_CACHE_POLICY,
     provenance: { url: feed.url, name: feed.name },
