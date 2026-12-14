@@ -49,7 +49,7 @@ import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
 import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderSpan, formatReaderTime, hasClockText, parseCellInstant, parseInstant, readerColumnZoneLabel, readerDate, readerZoneLabel, withCellZoneLabel } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
-import { MISSING_VALUE, formatCompact, formatSignificant } from "../../utils/format";
+import { MISSING_VALUE, formatCompact, formatFixed, formatSignificant, signedFixed } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../utils/network-failure";
 import { accessGateStatus, errorsAccessGate, isProLock, reportGateText } from "./access-gate";
@@ -570,13 +570,13 @@ function seriesPointExportDate(series: HeadlessSeries, date: SeriesPointDate, da
 function seriesValue(series: HeadlessSeries, value: number | null): string {
   if (value == null) return MISSING_VALUE;
   if (!Number.isFinite(value)) return displayNumber(value);
-  if (series.textDecimals != null) return value.toFixed(series.textDecimals);
+  if (series.textDecimals != null) return formatFixed(value, series.textDecimals);
   if (series.textCompact) return formatCompact(value);
   const unit = series.unit?.trim().toLowerCase();
-  if (unit === "%" || unit === "pp") return value.toFixed(2);
+  if (unit === "%" || unit === "pp") return formatFixed(value, 2);
   if (series.unitGroup?.toLowerCase() === "ratio" || unit === "ratio") return formatSignificant(value);
-  if (unit === "x") return value !== 0 && Math.abs(value) < 0.1 ? value.toPrecision(3) : value.toFixed(2);
-  if (unit === "score") return value.toFixed(1);
+  if (unit === "x") return value !== 0 && Math.abs(value) < 0.1 ? value.toPrecision(3) : formatFixed(value, 2);
+  if (unit === "score") return formatFixed(value, 1);
   // A count or amount of five digits or more groups its thousands as every other table does (27,256,037 shares).
   const plain = displayNumber(value);
   const [whole, fraction] = plain.split(".");
@@ -712,7 +712,7 @@ const TRAILING_COLUMNS: HeadlessPaneColumn[] = [
 
 function trailingCells(trailing: HeadlessSeries["trailing"]): Record<string, string> {
   if (!trailing) return {};
-  const mean = (value: number | null) => (value == null ? MISSING_VALUE : value.toFixed(1));
+  const mean = (value: number | null) => (value == null ? MISSING_VALUE : formatFixed(value, 1));
   const change = trailing.changeVsYearAgoPct;
   const days = trailing.yearAgoWindow;
   return {
@@ -720,7 +720,7 @@ function trailingCells(trailing: HeadlessSeries["trailing"]): Record<string, str
     avg28: mean(trailing.avg28),
     yearAgoAvg28: mean(trailing.yearAgoAvg28),
     yearAgoWindow: days ? `${days.start} to ${days.end}` : MISSING_VALUE,
-    vsYearAgo: change == null || !Number.isFinite(change) ? MISSING_VALUE : `${change > 0 ? "+" : ""}${change.toFixed(1)}%`,
+    vsYearAgo: change == null || !Number.isFinite(change) ? MISSING_VALUE : `${signedFixed(change, 1)}%`,
   };
 }
 
@@ -1004,7 +1004,7 @@ function buildExportIdentity(fields: {
  * The tables of a headless report for `--csv` and `--ndjson`, with the text view's columns: a rows or
  * snapshot report is one table, a bundle one per section (key/value sections as `Metric,Value`), a series report one per series with every point, then its statistics.
  */
-function headlessReportTables(
+export function headlessReportTables(
   definition: HeadlessPaneDefinition,
   result: HeadlessPaneResult,
   args: HeadlessPaneLoadArgs,
@@ -1366,6 +1366,7 @@ export async function buildHeadlessFunctionReport(
       rowCount,
       empty: rowCount === 0 && !answeredEmpty,
       complete,
+      ...(loaded.result.failed ? { failed: true } : {}),
       unavailableSymbols,
       freshness,
     },

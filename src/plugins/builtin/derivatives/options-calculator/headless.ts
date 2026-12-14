@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { formatFixed, MISSING_VALUE } from "../../../../utils/format";
 import type { HeadlessBundleResult, HeadlessPaneDefinition, HeadlessPaneEntry } from "../../../../types/plugin";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { effectiveBinomialSteps, valueBinomialOption, solveBinomialImpliedVolatility } from "./binomial";
@@ -7,7 +7,7 @@ import type { OptionCalcDraft } from "./model";
 import { solveImpliedVolatility, valueOption, type OptionValuation } from "../../shared/volatility";
 import { createCalculatorSurfaceDependencies, loadCalculatorSurfaceVol, type CalculatorSurfaceVol } from "./surface";
 
-const number = (value: number) => Number.isFinite(value) ? value.toFixed(6) : MISSING_VALUE;
+const number = (value: number) => Number.isFinite(value) ? formatFixed(value, 6) : MISSING_VALUE;
 const metric = (label: string, value: number, suffix = ""): HeadlessPaneEntry => ({ label, value, formatted: `${number(value)}${suffix}` });
 
 /** What was typed for each input, by option key: the CLI's strings, a pane's settings. */
@@ -42,7 +42,8 @@ const percentInput = (entered: EnteredInputs, label: string, key: string, value:
 
 /** A volatility read off the surface was not typed, so it reads to the hundredth of a point. */
 const surfacePercent = (label: string, value: number): HeadlessPaneEntry => {
-  const percent = Number((value * 100).toFixed(2));
+  const fixed = formatFixed(value * 100, 2);
+  const percent = Number(fixed);
   return { label, value: percent, unit: "%", formatted: `${percent}%` };
 };
 
@@ -50,14 +51,21 @@ function report(draft: OptionCalcDraft, valuation: OptionValuation | null,
   implied: { volatility: number | null; note: string | null }, surface: CalculatorSurfaceVol | null,
   errors: string[], effectiveTreeSteps: number | null = null, entered: EnteredInputs = {}): HeadlessBundleResult {
   const model = draft.pricingModel ?? "european";
+  const surfaceMissing = draft.volSource === "surface" && surface?.volatility == null;
+  const reportedInputs = surfaceMissing ? { ...draft, volatility: null } : draft;
   return {
+    ...(draft.symbol ? { symbols: [draft.symbol] } : {}),
     sections: [
       { title: "Inputs", entries: [
         ...(draft.symbol ? [{ label: "Underlying", value: draft.symbol }] : []),
         { label: "Model", value: model }, { label: "Side", value: draft.side },
         input(entered, "Spot", "spot", draft.spot), input(entered, "Strike", "strike", draft.strike),
         input(entered, "Days to expiry", "days", draft.daysToExpiry),
-        surface?.volatility != null ? surfacePercent("Volatility", draft.volatility) : percentInput(entered, "Volatility", "volatility", draft.volatility),
+        surfaceMissing
+          ? { label: "Volatility", value: null, unit: "%", formatted: MISSING_VALUE }
+          : surface?.volatility != null
+            ? surfacePercent("Volatility", draft.volatility)
+            : percentInput(entered, "Volatility", "volatility", draft.volatility),
         percentInput(entered, "Annual rate", "rate", draft.rate),
         percentInput(entered, "Annual dividend yield", "dividendYield", draft.dividendYield),
         ...(model === "american" ? [{ label: "Requested tree steps", value: draft.steps ?? 400 }] : []),
@@ -77,9 +85,10 @@ function report(draft: OptionCalcDraft, valuation: OptionValuation | null,
       ] }] : []),
     ],
     complete: valuation !== null && errors.length === 0,
+    ...(valuation === null ? { failed: true } : {}),
     errors, unavailableSymbols: surface?.error && draft.symbol ? [draft.symbol] : [],
     ...(surface ? { freshness: { source: "Your inputs and Gloom Cloud volatility" } } : {}),
-    metadata: { model, inputs: draft, valuation, impliedVolatility: implied, surface, effectiveTreeSteps,
+    metadata: { model, inputs: reportedInputs, valuation, impliedVolatility: implied, surface, effectiveTreeSteps,
       warnings: surface?.warnings ?? [], method: model === "american" ? "CRR American tree with discrete cash dividends" : "European Black-Scholes",
       greekUnits: { delta: "underlying units per option unit", gamma: "delta per underlying price unit", theta: "currency per calendar day",
         vega: "currency per 1 percentage point of volatility", rho: "currency per 1 percentage point of annual rate" },

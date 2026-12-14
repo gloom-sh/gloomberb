@@ -17,6 +17,7 @@ import {
 } from "../../shared/volatility";
 import { DEFAULT_OPTION_CALC_DRAFT } from "../options-calculator/model";
 import { optionQuoteValuationTime } from "../vol-surface/model";
+import { withoutPendingTailPlaceholders } from "../../../../market-data/realized-volatility";
 
 const HISTORICAL_VOLATILITY_SESSIONS = 30;
 
@@ -215,9 +216,11 @@ interface HistoricalVolatilityResult {
 }
 
 function historicalVolatilityResult(points: readonly PricePoint[]): HistoricalVolatilityResult {
-  const cadenceIssue = realizedVolatilityCadenceIssue(points);
+  // Reconcile corrections and skip only trailing pending partial placeholders; interior placeholders stay so missing-close catches gaps.
+  const priced = withoutPendingTailPlaceholders(points);
+  const cadenceIssue = realizedVolatilityCadenceIssue(priced);
   if (cadenceIssue) return { value: null, unavailableReason: `HV30 unavailable: ${cadenceIssue}` };
-  const result = realizedVolatilityResult(points, HISTORICAL_VOLATILITY_SESSIONS, "close-to-close");
+  const result = realizedVolatilityResult(priced, HISTORICAL_VOLATILITY_SESSIONS, "close-to-close");
   const reason = result.reason === "invalid-date" ? "invalid history date"
     : result.reason === "inconsistent-ohlc" ? "contradictory prices in the history"
     : result.reason === "missing-close" ? "missing or nonpositive close"

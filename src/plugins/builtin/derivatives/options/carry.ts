@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { formatLevelPercentTo, MISSING_VALUE } from "../../../../utils/format";
 import { isPositiveNumber as positive } from "../../../../utils/guards";
 import type { OptionContract } from "../../../../types/financials";
 import { daysToExpiryFrom, optionMid, type OptionSide } from "../../shared/volatility";
@@ -98,6 +98,5 @@ export function formatCostOfSpot(value: number | null | undefined): string {
 /** A fraction as a percent: one decimal under 100% (0.0421 reads 4.2%), whole percents above. */
 export function formatCarryPercent(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const percent = value * 100;
-  return `${percent.toFixed(Math.abs(percent) < 100 ? 1 : 0)}%`;
+  return formatLevelPercentTo(value, Math.abs(value * 100) < 100 ? 1 : 0);
 }

@@ -1,7 +1,7 @@
 import type { Quote } from "../../../../../types/financials";
 import type { HeadlessPaneColumn, HeadlessPaneRow } from "../../../../../types/headless";
 import {
-  EXTENDED_SESSION_LABELS, extendedPrintTime, getQuoteSessionFields, quoteHeadlineTime, quoteSessionStateLabel, type ExtendedSession,
+  EXTENDED_SESSION_LABELS, extendedPrintTime, getQuoteSessionFields, quoteHeadlineTime, quoteSessionLabel, quoteSessionStateLabel, type ExtendedSession,
 } from "../../../../../market-data/market/status";
 import { changeBasisLabel, quoteChangeBasis } from "../../../../../market-data/market/change-basis";
 import {
@@ -12,7 +12,7 @@ import { quoteExportFeed, quoteExportUnit, quoteSourceName, type BrokerNameOf } 
 import { formatQuoteObservationClock } from "../../../../../market-data/quotes/time";
 import { isYieldIndexSymbol } from "../../../../../tickers/index-roots";
 import { toBasisPoints } from "../../../../../utils/basis-points";
-import { MISSING_VALUE, formatPercentRaw } from "../../../../../utils/format";
+import { MISSING_VALUE, formatPercentRaw, signedFixed } from "../../../../../utils/format";
 import { isUsListingExchange, parsePublicTickerKey } from "../../../../../utils/exchanges";
 import { quoteFreshnessFields } from "../../../shared/report-freshness";
 import { extendedPrintTimeColumn, withExtendedPrintTime } from "../../../shared/extended-print";
@@ -69,7 +69,10 @@ const CHANGE_BASIS_COLUMN: HeadlessPaneColumn = { key: "changeBasis", header: "C
  * A narrow terminal drops them, and Chg Basis, before it cuts a name.
  */
 const QUOTE_MONITOR_SESSION_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "session", header: "Session", optional: true, dropPriority: 3 },
+  {
+    key: "session", header: "Session", optional: true, dropPriority: 3,
+    textFormat: (_value, row) => typeof row.sessionLabel === "string" && row.sessionLabel ? row.sessionLabel : String(row.session ?? ""),
+  },
   { key: "feed", header: "Feed", optional: true, dropPriority: 2 },
   { key: "updatedAt", header: "Updated", textFormat: (value) => formatQuoteObservationClock(value) ?? MISSING_VALUE },
 ];
@@ -77,7 +80,7 @@ const QUOTE_MONITOR_SESSION_COLUMNS: HeadlessPaneColumn[] = [
 /** A Cboe yield's move in basis points, the figure its card reads (+2.2bp), as `quote --csv` exports it. */
 const CHANGE_BP_COLUMN: HeadlessPaneColumn = {
   key: "changeBasisPoints", header: "Chg bp", align: "right", optional: true, dropPriority: 0,
-  format: (value) => typeof value === "number" && Number.isFinite(value) ? `${value >= 0 ? "+" : ""}${value.toFixed(1)}` : "",
+  format: (value) => typeof value === "number" && Number.isFinite(value) ? signedFixed(value, 1) : "",
 };
 
 /**
@@ -146,6 +149,7 @@ export function quoteMonitorRow(symbol: string, quote: Quote, now = Date.now(), 
     ...(extended.extendedSession ? { extendedUpdatedAt: extendedPrintTime(quote) } : {}),
     ...(yieldIndex && change != null && Number.isFinite(change) ? { changeBasisPoints: toBasisPoints(change, 1) } : {}),
     session: quoteSessionStateLabel(quote, now) ?? "",
+    sessionLabel: quoteSessionLabel(quote, now) ?? "",
     feed: quoteExportFeed(quote, now),
     changeBasis: basis ? changeBasisLabel(basis, now) : quoteMonitorMissingChangeLabel(quote) ?? "",
     source: quoteSourceName(quote, brokerName),

@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { formatFixed, formatLevelPercentTo, MISSING_VALUE } from "../../../../utils/format";
 import { MarketDataCoordinator } from "../../../../market-data/coordinator";
 import type { HeadlessPaneDefinition } from "../../../../types/plugin";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
@@ -9,9 +9,9 @@ import { regularSessionValuationPrice, regularSessionValuationStamp, valuationPr
 import { statementTradingBasisNote } from "../../../../market-data/statement-split-basis";
 import { ESTIMATED_PER_SHARE_NOTE, withEstimateMark } from "../../../../utils/estimated-per-share";
 
-const multiple = (value: unknown) => typeof value === "number" ? `${value.toFixed(1)}x` : MISSING_VALUE;
+const multiple = (value: unknown) => typeof value === "number" ? `${formatFixed(value, 1)}x` : MISSING_VALUE;
 const amount = (value: unknown) => typeof value === "number" ? formatPerShare(value) : MISSING_VALUE;
-const percent = (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE;
+const percent = (value: unknown) => typeof value === "number" ? formatLevelPercentTo(value, 1) : MISSING_VALUE;
 /** A table column's text led by ≈ on a row resting on an estimated EPS; exports keep the bare number. */
 const marked = (format: (value: unknown) => string) => ({ format, textFormat: (value: unknown, row: Record<string, unknown>) => withEstimateMark(format(value), row.estimated === true) });
 
@@ -72,6 +72,7 @@ export const peBandHeadless: HeadlessPaneDefinition<"bundle"> = {
       ...stamp ? { freshness: { ...DAILY_CLOSES, basis: `${stamp.close ? "daily" : "past"} closes and reported EPS`, note: valuationPriceFooter(stamp) } } : {},
       ...tradingBasis || estimated.any ? { notes: [tradingBasis, estimated.any ? ESTIMATED_PER_SHARE_NOTE : null].filter((note): note is string => !!note) } : {},
       complete: !inputs.stale && !inputs.error && !inputs.historyError && !model.error,
+      ...(current?.pe == null && model.rows.length === 0 && (inputs.error || model.error) ? { failed: true } : {}),
       unavailableSymbols: current?.pe != null ? [] : [instrument.symbol],
       errors: [inputs.error, inputs.historyError, model.error, model.notice].filter((value): value is string => !!value),
       metadata: { currency: model.currency, lookbackYears,

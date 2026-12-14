@@ -4,10 +4,15 @@ import { valueOption } from "../../shared/volatility";
 import { getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { draftFromParams } from "../options-calculator/model";
+import { optionsCalculatorHeadless } from "../options-calculator/headless";
+import { loadCalculatorSurfaceVol } from "../options-calculator/surface";
 import { optionsHeadless } from "./headless";
 import { volSurfaceHeadless } from "../vol-surface/headless";
+import { screenHv } from "../iv-history/client";
+import { projectRichCheap } from "../iv-history/model";
+import { reportFailure } from "../../../../cli/pane-functions";
 import { deriveHeadlessFreshness, formatFreshnessLine } from "../../../../cli/pane-functions/freshness";
-import { renderHeadlessPaneText, serializeHeadlessPaneResult } from "../../../../cli/pane-functions/headless";
+import { headlessReportTables, renderHeadlessPaneText, serializeHeadlessPaneResult } from "../../../../cli/pane-functions/headless";
 import { exportEntriesTable, renderReportCsv } from "../../../../cli/report-tables";
 import { isUsOptionsSessionOpen } from "../../shared/volatility/live-session";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
@@ -775,4 +780,433 @@ test("option reports keep strike fills out of the ATM summary and follow the opt
 test("titleCase preserves author-written casing inside parenthetical qualifiers", () => {
   expect(titleCase("Price Return (continuous futures; includes rolls)")).toBe("Price Return (continuous futures; includes rolls)");
   expect(titleCase("price return (continuous futures)")).toBe("Price Return (continuous futures)");
+});
+
+test("HV30 and VCA skip only pending tail placeholders after reconciliation, reject interior gaps, and never pair mismatched IV/HV dates", () => {
+  const closes: PricePoint[] = Array.from({ length: 35 }, (_, index) => {
+    const date = new Date(Date.UTC(2026, 9, 25 + index));
+    const close = 150 + Math.sin(index * 0.6) * 4 + (index === 34 ? -6 : 0);
+    return { date, open: Number.NaN, high: Number.NaN, low: Number.NaN, close, volume: Number.NaN };
+  });
+  const pendingTail: PricePoint = {
+    date: new Date("2026-12-11T00:00:00.000Z"), open: Number.NaN, high: Number.NaN, low: Number.NaN, close: 0, volume: Number.NaN, partial: true,
+  };
+  const withPartialTail: PricePoint[] = [...closes, pendingTail];
+  const expectedHv = historicalVolatility30d(closes)!;
+  expect(historicalVolatility30d(withPartialTail)).toBeCloseTo(expectedHv, 12);
+  // Reversed input reconciles chronologically before skipping the pending tail.
+  expect(historicalVolatility30d([...withPartialTail].reverse())).toBeCloseTo(expectedHv, 12);
+  // A priced correction on the same date replaces an earlier partial placeholder instead of being skipped.
+  const withCorrectedTail: PricePoint[] = [
+    ...closes,
+    pendingTail,
+    { date: pendingTail.date, open: 154.5, high: 154.75, low: 152.26, close: 152.54, volume: 18_735_580 },
+  ];
+  expect(screenHv(withCorrectedTail, 20).date).toBe("2026-12-11");
+
+  // VCA screenHv skips the pending tail and computes HV20 strictly through the newest positive close.
+  const screen = screenHv(withPartialTail, 20);
+  expect(screen.value).toBeGreaterThan(0);
+  expect(screen.date).toBe(closes.at(-1)!.date.toISOString().slice(0, 10));
+
+  // An unpriced partial placeholder in the interior (between priced sessions) must NOT be filtered out:
+  // both HV30 and VCA HV20 must reject the window instead of bridging a two-session return.
+  const withInteriorGap: PricePoint[] = closes.map((point, index) => (
+    index === 25 ? { ...point, close: 0, partial: true } : point
+  ));
+  const emptyChain = { underlyingSymbol: "XOM", expirationDates: [], calls: [], puts: [] };
+  const gapSummary = calculateOptionsSummary(emptyChain, 152.54, withInteriorGap, NO_VOLS);
+  expect(gapSummary.historicalVolatility30d).toBeNull();
+  expect(gapSummary.historicalVolatilityUnavailableReason).toContain("missing or nonpositive close");
+  const gapScreen = screenHv(withInteriorGap, 20);
+  expect(gapScreen.value).toBeNull();
+
+  // VCA ivHv must never divide Dec 11 IV30 by Dec 10 HV20 under "IV30 over the HV20 of the same date".
+  const screenRow = {
+    symbol: "XOM",
+    status: "ready",
+    iv30: { value: 0.265, date: "2026-12-11", method: "trade-close", rank: 50, percentile: 50, low: 0.2, high: 0.35, spot: 152.54 },
+  } as never;
+  const [mismatch] = projectRichCheap([screenRow], new Map([["XOM", { value: 0.221, date: "2026-12-10", series: [["2026-12-10", 0.221]] }]]));
+  expect(mismatch!.hv).toBeCloseTo(0.221, 6);
+  expect(mismatch!.hvDate).toBe("2026-12-10");
+  expect(mismatch!.ivHv).toBeNull();
+
+  const [sameDate] = projectRichCheap([screenRow], new Map([["XOM", { value: 0.276, date: "2026-12-11", series: [["2026-12-10", 0.221], ["2026-12-11", 0.276]] }]]));
+  expect(sameDate!.hv).toBeCloseTo(0.276, 6);
+  expect(sameDate!.ivHv).toBeCloseTo(0.265 / 0.276, 4);
+});
+
+test("OVME surface vol prices exact and near tenors on closed-session valuation clock and fails cleanly without echoing 25%", async () => {
+  const now = Date.parse("2026-12-14T11:00:00Z"); // Mon 06:00 ET pre-market
+  const asOf = "2026-12-11T20:59:59.997Z"; // Fri close -3ms
+  const exp7 = Date.UTC(2026, 11, 18) / 1000;
+  const exp28 = Date.UTC(2027, 0, 8) / 1000;
+  const exp35 = Date.UTC(2027, 0, 15) / 1000;
+  const expirations = [exp7, exp28, exp35];
+  const closeSpot = 152.54;
+  const preMarketSpot = 154.03;
+  const quote = createTestQuote({
+    symbol: "XOM",
+    exchangeName: "NYSE",
+    listingExchangeName: "NYSE",
+    price: preMarketSpot,
+    regularClose: closeSpot,
+    regularCloseSessionDate: "2026-12-11",
+    marketState: "PRE",
+    preMarketPrice: preMarketSpot,
+    lastUpdated: now,
+  });
+  const makeChain = (expiration: number, iv: number): OptionsChain => {
+    const years = (expiration * 1000 + 21 * 3600_000 - Date.parse(asOf)) / (365 * 86_400_000);
+    const strikes = [135, 140, 145, 150, 152.5, 155, 160, 165, 170];
+    const build = (side: "call" | "put"): OptionContract[] => strikes.map((strike) => {
+      const price = valueOption({ spot: closeSpot, strike, daysToExpiry: years * 365, rate: 0.04, dividendYield: 0.0281, volatility: iv, side }).price;
+      const spread = Math.max(0.02, price * 0.02);
+      return {
+        ...contract(strike, 0, 100, 1000),
+        contractSymbol: `XOM${expiration}${side[0]}${strike}`,
+        expiration,
+        bid: Math.max(0.05, Number((price - spread / 2).toFixed(2))),
+        ask: Number((price + spread / 2).toFixed(2)),
+        lastPrice: Number(price.toFixed(2)),
+        lastTradeDate: Math.floor(Date.parse(asOf) / 1000),
+      };
+    });
+    return {
+      underlyingSymbol: "XOM",
+      expirationDates: expirations,
+      asOf,
+      calls: build("call"),
+      puts: build("put"),
+    };
+  };
+  const chains = new Map<number, OptionsChain>([
+    [exp7, makeChain(exp7, 0.29)],
+    [exp28, makeChain(exp28, 0.27)],
+    [exp35, makeChain(exp35, 0.26)],
+  ]);
+  const ready = <T,>(data: T) => ({
+    phase: "ready" as const,
+    data,
+    lastGoodData: data,
+    source: "network" as const,
+    fetchedAt: now,
+    staleAt: now + 60_000,
+    error: null,
+    attempts: [],
+  });
+  const deps = {
+    now: () => now,
+    loadQuote: async () => ready(quote),
+    loadOptions: async (req: { expirationDate?: number }) => ready(chains.get(req.expirationDate ?? exp7)!),
+    loadYieldCurve: async () => [
+      { maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-11" },
+      { maturity: "3M", maturityYears: 3 / 12, yield: 4, asOf: "2026-12-11" },
+    ],
+  };
+
+  // Exact listed tenors (7d and 35d at Fri close) and near tenor (34d) all price off the fit using Fri close spot (152.54).
+  for (const [daysToExpiry, expectedIv] of [[7, 0.29], [35, 0.26], [34, 0.2614]] as const) {
+    const surface = await loadCalculatorSurfaceVol({ symbol: "XOM", spot: closeSpot, strike: 160, daysToExpiry }, deps);
+    expect(surface.error, `days=${daysToExpiry}`).toBeNull();
+    expect(surface.sourceSpot).toBeCloseTo(closeSpot, 2);
+    expect(surface.volatility).toBeCloseTo(expectedIv, 2);
+  }
+
+  // Out-of-range tenor (--days 4) fails cleanly: no 25% volatility echo, failed: true, and reportFailure returns error (ok: false, exit 1).
+  setSystemTime(new Date(now));
+  try {
+    const ctx: HeadlessPaneContext = {
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async (_sym, _exchange, exp) => chains.get(exp ?? exp7)!,
+      }),
+      apiClient: {
+        getCloudYieldCurve: deps.loadYieldCurve,
+      } as unknown as HeadlessPaneContext["apiClient"],
+      resolveInstrument: async () => ({ symbol: "XOM", exchange: "NYSE" }),
+      config: createDefaultConfig("."),
+      signal: new AbortController().signal,
+    };
+    const failedResult = await optionsCalculatorHeadless.load({
+      rawArgument: "",
+      argument: null,
+      symbols: [],
+      options: { model: "american", side: "call", symbol: "XOM", spot: "152.54", strike: "160", days: "4", rate: "4", dividendYield: "2.81", volSource: "surface" },
+    }, ctx);
+    expect(failedResult.failed).toBe(true);
+    expect(failedResult.complete).toBe(false);
+    expect(failedResult.symbols).toEqual(["XOM"]);
+    expect((failedResult.metadata as { valuation: unknown; inputs: { volatility: unknown } }).valuation).toBeNull();
+    expect((failedResult.metadata as { inputs: { volatility: unknown } }).inputs.volatility).toBeNull();
+    const volEntry = failedResult.sections[0] && "entries" in failedResult.sections[0]
+      ? failedResult.sections[0].entries?.find((entry) => entry.label === "Volatility") : undefined;
+    expect(volEntry).toMatchObject({ value: null, formatted: "—" });
+    const failure = reportFailure({
+      empty: false,
+      rowCount: 11,
+      symbols: failedResult.symbols ?? [],
+      unavailableSymbols: failedResult.unavailableSymbols ?? [],
+      errors: failedResult.errors,
+      failed: failedResult.failed,
+    }, "fn OVME");
+    expect(failure?.code).toBe("no_data");
+    expect(failure?.message).toContain("extrapolation is unavailable");
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("OVDV fails when the requested smile has no fit despite another fitted expiry, and keeps term view with quoted straddles when Treasury fails", async () => {
+  const now = Date.parse("2026-12-14T15:30:00Z"); // Mon 10:30 ET regular session
+  const asOf = "2026-12-14T15:29:50.000Z";
+  const expSparse = Date.UTC(2026, 11, 18) / 1000;
+  const expGood = Date.UTC(2027, 0, 15) / 1000;
+  const spot = 152.54;
+  const quote = createTestQuote({
+    symbol: "XOM",
+    exchangeName: "NYSE",
+    listingExchangeName: "NYSE",
+    price: spot,
+    regularClose: spot,
+    marketState: "REGULAR",
+    lastUpdated: now,
+  });
+  const buildChain = (expiration: number, strikes: number[], iv: number): OptionsChain => {
+    const years = (expiration * 1000 + 21 * 3600_000 - Date.parse(asOf)) / (365 * 86_400_000);
+    const makeSide = (side: "call" | "put"): OptionContract[] => strikes.map((strike) => {
+      const mid = valueOption({ spot, strike, daysToExpiry: years * 365, rate: 0.04, dividendYield: 0.025, volatility: iv, side }).price;
+      const spread = Math.max(0.02, mid * 0.02);
+      return {
+        ...contract(strike, 0, 100, 1000),
+        contractSymbol: `XOM${expiration}${side[0]}${strike}`,
+        expiration,
+        bid: Math.max(0.05, Number((mid - spread / 2).toFixed(2))),
+        ask: Number((mid + spread / 2).toFixed(2)),
+        lastPrice: Number(mid.toFixed(2)),
+        lastTradeDate: Math.floor(Date.parse(asOf) / 1000),
+      };
+    });
+    return { underlyingSymbol: "XOM", expirationDates: [expSparse, expGood], asOf, calls: makeSide("call"), puts: makeSide("put") };
+  };
+  // Sparse expiry has only 1 paired strike (ATM 152.5 -> fewer than two cleaned OTM strikes, emits warning + no fit).
+  const sparseChain = buildChain(expSparse, [152.5], 0.28);
+  const goodChain = buildChain(expGood, [135, 140, 145, 150, 152.5, 155, 160, 165, 170], 0.26);
+  const chains = new Map<number, OptionsChain>([[expSparse, sparseChain], [expGood, goodChain]]);
+
+  const sectionRowCount = (sections: readonly { rows?: readonly unknown[]; entries?: readonly unknown[] }[]) =>
+    sections.reduce((total, section) => total + (section.rows?.length ?? section.entries?.length ?? 0), 0);
+
+  setSystemTime(new Date(now));
+  try {
+    // Case A: --tab smile --expiration <sparse> fails even though expGood fitted and Warnings has a row.
+    const smileCtx: HeadlessPaneContext = {
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async (_sym, _exchange, exp) => chains.get(exp ?? expSparse)!,
+      }),
+      apiClient: {
+        getCloudYieldCurve: async () => [
+          { maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-14" },
+          { maturity: "3M", maturityYears: 3 / 12, yield: 4, asOf: "2026-12-14" },
+        ],
+      } as unknown as HeadlessPaneContext["apiClient"],
+      resolveInstrument: async () => ({ symbol: "XOM", exchange: "NYSE" }),
+      config: createDefaultConfig("."),
+      signal: new AbortController().signal,
+    };
+    const smileResult = await volSurfaceHeadless.load({
+      rawArgument: "XOM",
+      argument: "XOM",
+      symbols: ["XOM"],
+      options: { tab: "smile", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18, expiration: expSparse },
+    }, smileCtx);
+    expect(smileResult.failed).toBe(true);
+    expect(smileResult.complete).toBe(false);
+    expect(smileResult.unavailableSymbols).toEqual(["XOM"]);
+    expect(smileResult.sections.some((section) => section.title === "Warnings")).toBe(true);
+    expect(smileResult.errors?.some((error) => error.includes("no clean quoted smile"))).toBe(true);
+    const smileFailure = reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(smileResult.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: smileResult.unavailableSymbols ?? [],
+      errors: smileResult.errors,
+      failed: smileResult.failed,
+    }, "fn OVDV XOM");
+    expect(smileFailure?.code).toBe("no_data");
+    expect(smileFailure?.message).toContain("no clean quoted smile");
+
+    // Case B: --tab term keeps real quoted straddles and exits 0 when Treasury fails.
+    const termCtx: HeadlessPaneContext = {
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async (_sym, _exchange, exp) => chains.get(exp ?? expGood)!,
+      }),
+      apiClient: {
+        getCloudYieldCurve: async () => { throw new Error("Treasury yield curve unavailable"); },
+        getMacroCalendar: async () => ({ events: [] }),
+      } as unknown as HeadlessPaneContext["apiClient"],
+      resolveInstrument: async () => ({ symbol: "XOM", exchange: "NYSE" }),
+      config: createDefaultConfig("."),
+      signal: new AbortController().signal,
+    };
+    const termArgs: HeadlessPaneLoadArgs = {
+      rawArgument: "XOM",
+      argument: "XOM",
+      symbols: ["XOM"],
+      options: { tab: "term", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 },
+    };
+    const termResult = await volSurfaceHeadless.load(termArgs, termCtx);
+    expect(termResult.failed).toBeUndefined();
+    expect(termResult.unavailableSymbols).toEqual([]);
+    const termTables = headlessReportTables(
+      volSurfaceHeadless,
+      termResult,
+      termArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, termResult),
+      { complete: Boolean(termResult.complete), unavailableSymbols: termResult.unavailableSymbols ?? [] },
+    );
+    const termExportTable = termTables.tables.find((table) => table.title === "Term structure");
+    expect(termExportTable?.rows.length).toBeGreaterThan(0);
+    const termTable = termResult.sections.find((section) => section.title === "Term structure");
+    const termRows = termTable && "rows" in termTable ? termTable.rows ?? [] : [];
+    expect(termRows.length).toBeGreaterThan(0);
+    const straddleValue = (termRows[0] as { straddle?: number } | undefined)?.straddle ?? null;
+    expect(typeof straddleValue === "number" && straddleValue > 0).toBe(true);
+    const termFailure = reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(termResult.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: termResult.unavailableSymbols ?? [],
+      errors: termResult.errors,
+      failed: termResult.failed,
+    }, "fn OVDV XOM", { tables: termTables });
+    expect(termFailure).toBeNull();
+
+    // Control: --tab surface still fails when Treasury fails because surface has no fitted IVs.
+    const surfaceArgs: HeadlessPaneLoadArgs = {
+      rawArgument: "XOM",
+      argument: "XOM",
+      symbols: ["XOM"],
+      options: { tab: "surface", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 },
+    };
+    const surfaceResult = await volSurfaceHeadless.load(surfaceArgs, termCtx);
+    expect(surfaceResult.failed).toBe(true);
+    const surfaceTables = headlessReportTables(
+      volSurfaceHeadless,
+      surfaceResult,
+      surfaceArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, surfaceResult),
+      { complete: false, unavailableSymbols: surfaceResult.unavailableSymbols ?? [] },
+    );
+    const surfaceFailure = reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(surfaceResult.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: surfaceResult.unavailableSymbols ?? [],
+      errors: surfaceResult.errors,
+      failed: surfaceResult.failed,
+    }, "fn OVDV XOM", { tables: surfaceTables });
+    expect(surfaceFailure?.code).toBe("no_data");
+
+    // Case C: sparse-only expiry with a working Treasury curve (zero load errors):
+    // --tab skew (nonzero Days column) and --tab surface (Rate / As of columns) have only warnings
+    // and no usable view data, so both must fail even when checked against their real report tables,
+    // while --tab term with a real quoted ATM straddle still passes.
+    const sparseOnlyChain: OptionsChain = { ...sparseChain, expirationDates: [expSparse] };
+    const sparseOnlyCtx: HeadlessPaneContext = {
+      ...smileCtx,
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async () => sparseOnlyChain,
+      }),
+      apiClient: {
+        getCloudYieldCurve: async () => [
+          { maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-14" },
+          { maturity: "3M", maturityYears: 3 / 12, yield: 4, asOf: "2026-12-14" },
+        ],
+        getMacroCalendar: async () => ({ events: [] }),
+      } as unknown as HeadlessPaneContext["apiClient"],
+    };
+    const skewArgs: HeadlessPaneLoadArgs = {
+      rawArgument: "XOM",
+      argument: "XOM",
+      symbols: ["XOM"],
+      options: { tab: "skew", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 },
+    };
+    const sparseSkew = await volSurfaceHeadless.load(skewArgs, sparseOnlyCtx);
+    expect(sparseSkew.errors).toEqual([]);
+    expect(sparseSkew.failed).toBe(true);
+    expect(sparseSkew.unavailableSymbols).toEqual(["XOM"]);
+    const sparseSkewTables = headlessReportTables(
+      volSurfaceHeadless,
+      sparseSkew,
+      skewArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, sparseSkew),
+      { complete: false, unavailableSymbols: sparseSkew.unavailableSymbols ?? [] },
+    );
+    const skewTable = sparseSkewTables.tables.find((table) => table.title === "Skew");
+    const daysCol = skewTable?.columns.indexOf("Days") ?? -1;
+    expect(daysCol).toBeGreaterThan(0);
+    expect(Number(skewTable?.rows[0]?.[daysCol])).toBeGreaterThan(0);
+    expect(sparseSkewTables.tables.some((table) => table.title === "Warnings")).toBe(true);
+    expect(reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(sparseSkew.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: sparseSkew.unavailableSymbols ?? [],
+      errors: sparseSkew.errors,
+      failed: sparseSkew.failed,
+    }, "fn OVDV XOM", { tables: sparseSkewTables })?.code).toBe("no_data");
+
+    const sparseSurface = await volSurfaceHeadless.load(surfaceArgs, sparseOnlyCtx);
+    expect(sparseSurface.errors).toEqual([]);
+    expect(sparseSurface.failed).toBe(true);
+    const sparseSurfaceTables = headlessReportTables(
+      volSurfaceHeadless,
+      sparseSurface,
+      surfaceArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, sparseSurface),
+      { complete: false, unavailableSymbols: sparseSurface.unavailableSymbols ?? [] },
+    );
+    const expiriesTable = sparseSurfaceTables.tables.find((table) => table.title === "Expiries");
+    const rateCol = expiriesTable?.columns.indexOf("Rate (%)") ?? -1;
+    expect(rateCol).toBeGreaterThan(0);
+    expect(Number(expiriesTable?.rows[0]?.[rateCol])).toBeGreaterThan(0);
+    expect(reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(sparseSurface.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: sparseSurface.unavailableSymbols ?? [],
+      errors: sparseSurface.errors,
+      failed: sparseSurface.failed,
+    }, "fn OVDV XOM", { tables: sparseSurfaceTables })?.code).toBe("no_data");
+
+    const sparseTerm = await volSurfaceHeadless.load(termArgs, sparseOnlyCtx);
+    expect(sparseTerm.failed).toBeUndefined();
+    const sparseTermTables = headlessReportTables(
+      volSurfaceHeadless,
+      sparseTerm,
+      termArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, sparseTerm),
+      { complete: false, unavailableSymbols: sparseTerm.unavailableSymbols ?? [] },
+    );
+    expect(reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(sparseTerm.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: sparseTerm.unavailableSymbols ?? [],
+      errors: sparseTerm.errors,
+      failed: sparseTerm.failed,
+    }, "fn OVDV XOM", { tables: sparseTermTables })).toBeNull();
+  } finally {
+    setSystemTime();
+  }
 });

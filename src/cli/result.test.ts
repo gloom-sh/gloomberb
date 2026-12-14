@@ -12,7 +12,15 @@ import type { CliGlobalOptions } from "./options";
 import { captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { inferCadence, trailingPayments } from "../utils/trailing-dividend";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
-import { quotesFreshness, rowsFreshness } from "./freshness";
+import { quotesFreshness, rowsFreshness, valuationFreshness } from "./freshness";
+import { atLivePriceEarnings, liveDividendYield } from "../market-data/quotes/live-valuation";
+import { quoteHeadlineTime, quoteSessionLabel } from "../market-data/market/status";
+import { formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
+import { formatCarryPercent } from "../plugins/builtin/derivatives/options/carry";
+import { formatScreenValue } from "../plugins/builtin/markets/equity-screener/model";
+import { formatFractionPercentCell, roundedPercent } from "./helpers";
+import { assessPaneScreenshot, shotExitCode } from "./pane-functions/screenshot-assessment";
+import { CLI_EXIT_CODES } from "./exit-codes";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { quarterFallbackFooter } from "../plugins/builtin/filings/thirteenf/signals";
 import { econStatisticsHeadless } from "../plugins/builtin/macro/econ-statistics/headless";
@@ -1900,4 +1908,165 @@ test("intraday JSON dates a forming bar against the delayed feed", () => {
     { source: "Quotes", status: "delayed", delayMinutes: 15, retrievedAt });
   expect(report("2026-12-14T00:16:00Z")).toMatchObject({ series: [{ points: [{ partial: true }] }] });
   expect(report("2026-12-14T00:20:00Z").series).toEqual(result.series);
+});
+
+test("forward dividend yield reprices uniformly at regular-session price and rejects mismatched declared labels", () => {
+  const quote = createTestQuote({ symbol: "MRK", exchangeName: "NYSE", listingExchangeName: "NYSE", currency: "USD", price: 139.17, regularClose: 139.17 });
+  const fundamentals = {
+    marketCapCurrency: "USD",
+    dividendRate: 3.52,
+    dividendYield: 0.02537, // stale cached yield from an earlier price
+    dividendYieldBasis: "forward" as const,
+    exDividendDate: "2026-12-15",
+  };
+  const expected = 3.52 / 139.17;
+  expect(liveDividendYield(quote, fundamentals)).toBeCloseTo(expected, 8);
+  expect(atRegularSessionPrice({ quote, fundamentals }).fundamentals.dividendYield).toBeCloseTo(expected, 8);
+  expect(atLivePriceEarnings({ quote, fundamentals }).fundamentals.dividendYield).toBeCloseTo(expected, 8);
+
+  const declared = [{ exDate: "2026-12-15", amount: 0.88, payDate: "2027-01-08" }];
+  const now = new Date("2026-12-14T11:00:00Z");
+  expect(forwardDividendBasis("2026-12-15", { declared, currency: "USD", annualRate: 3.52, now }))
+    .toBe("annualized from the declared $0.88 payable 2027-01-08, ex 2026-12-15");
+  // A stale rate ($3.40) or a one-cent quarterly increase ($3.48 vs 4x$0.88 = $3.52) must never claim to be annualized from the declared $0.88.
+  expect(forwardDividendBasis("2026-12-15", { declared, currency: "USD", annualRate: 3.4, now }))
+    .toBe("latest distribution annualized");
+  expect(forwardDividendBasis("2026-12-15", { declared, currency: "USD", annualRate: 3.48, now }))
+    .toBe("latest distribution annualized");
+  // A rounding-level match (e.g. 2x$0.088 = $0.176 stated as $0.18) stays labeled, while a stale $0.17 does not.
+  const subCent = [{ exDate: "2026-12-15", amount: 0.088, payDate: "2027-01-08" }];
+  expect(forwardDividendBasis("2026-12-15", { declared: subCent, currency: "USD", annualRate: 0.18, now }))
+    .toContain("annualized from the declared");
+  expect(forwardDividendBasis("2026-12-15", { declared: subCent, currency: "USD", annualRate: 0.17, now }))
+    .toBe("latest distribution annualized");
+});
+
+test("reportFailure fails digit-named RRG/CORR blank tables and explicit failed bundles", () => {
+  expect(reportFailure(
+    { empty: false, rowCount: 2, symbols: ["0700:HKEX", "9988:HKEX"], unavailableSymbols: ["0700:HKEX", "9988:HKEX"], errors: ["Benchmark unavailable"] },
+    "fn RRG 0700:HKEX,9988:HKEX",
+    { tables: { footer: [], tables: [{ title: "RRG", columns: ["Symbol", "Name", "Quadrant", "Strength"], rows: [["0700:HKEX", "0700:HKEX", "", ""], ["9988:HKEX", "9988:HKEX", "", ""]] }] } },
+  )?.code).toBe("no_data");
+  expect(reportFailure(
+    { empty: false, rowCount: 1, symbols: ["A", "B"], unavailableSymbols: ["A", "B"], errors: ["Insufficient shared return observations"], failed: true },
+    "fn CORR A,B",
+    { tables: { footer: [], tables: [{ title: "Correlation", columns: ["Pair", "Correlation", "Shared obs"], rows: [["A/B", "", 3]] }] } },
+  )?.code).toBe("no_data");
+});
+
+test("shot --strict fails when a quote-monitor card clips its price or range", () => {
+  const resolved = {
+    token: "QQ",
+    label: "Quote Monitor",
+    pane: { id: "quote-monitor", name: "Quote Monitor" },
+    template: { id: "quote-monitor", paneId: "quote-monitor", label: "Quote Monitor" },
+    capability: { id: "quote-monitor", botSafe: true, outputKind: "table", reportReadiness: "ready", screenshotReadiness: "live-dom" },
+    instance: { instanceId: "qq-1", paneId: "quote-monitor", settings: {} },
+    options: {},
+  } as never;
+  const shot = assessPaneScreenshot(
+    resolved,
+    { financials: [["XOM", {}]], options: {} } as never,
+    {
+      width: 1280,
+      height: 720,
+      visibleText: "XOM ExxonMobil Pre-Market $154.03 +0.98%",
+      rows: [],
+      reportRows: [],
+      loadingStateDetected: false,
+      errorStateDetected: false,
+      emptyStateDetected: false,
+      emptyStateMarkers: [],
+      errorStateMarkers: [],
+      semanticUi: [{
+        id: "quote-monitor-card-clip",
+        role: "figure-layout",
+        label: "Quote Monitor",
+        metadata: {
+          figures: [{ label: "XOM price", value: "" }, { label: "XOM range", value: "" }],
+          omitted: ["XOM price", "XOM range"],
+        },
+      }],
+    } as never,
+    "XOM",
+    "/tmp/qq.png",
+  );
+  expect(shot.usable).toBe(false);
+  expect(shotExitCode(shot, true)).toBe(CLI_EXIT_CODES.unusableShot);
+});
+
+test("QQ prints Fri close awaiting pre-market print, handles Sunday stamps, and footer newest observation includes extended prints", () => {
+  const now = Date.parse("2026-12-14T11:05:00Z"); // Mon 06:05 ET = 19:05 HKT
+  const friClose = Date.parse("2026-12-11T21:00:00Z");
+  const monPm = Date.parse("2026-12-14T11:04:00Z"); // Mon 19:04 HKT
+  const slb = createTestQuote({
+    symbol: "SLB",
+    exchangeName: "NYSE",
+    listingExchangeName: "NYSE",
+    marketState: "PRE",
+    dataSource: "delayed",
+    price: 44.11,
+    regularClose: 44.11,
+    regularChange: -2.47,
+    regularChangePercent: -5.3,
+    regularCloseSessionDate: "2026-12-11",
+    changeSessionDate: "2026-12-14",
+    extendedSessionPrint: false,
+    lastUpdated: friClose,
+  });
+  const trowSunday = createTestQuote({
+    symbol: "TROW",
+    exchangeName: "NASDAQ",
+    listingExchangeName: "NASDAQ",
+    marketState: "PRE",
+    dataSource: "delayed",
+    price: 120.5,
+    regularClose: 120.5,
+    regularChange: -1.1,
+    regularChangePercent: -0.9,
+    regularCloseSessionDate: "2026-12-11",
+    lastUpdated: Date.parse("2026-12-14T02:00:00Z"), // Sun 21:00 ET
+  });
+  const bp = createTestQuote({
+    symbol: "BP",
+    exchangeName: "NYSE",
+    listingExchangeName: "NYSE",
+    marketState: "PRE",
+    dataSource: "delayed",
+    price: 48.72,
+    regularClose: 48.1,
+    regularChange: -0.9,
+    regularChangePercent: -1.84,
+    regularCloseSessionDate: "2026-12-11",
+    changeSessionDate: "2026-12-14",
+    preMarketPrice: 48.72,
+    preMarketChange: 0.62,
+    preMarketChangePercent: 1.29,
+    lastUpdated: monPm,
+  });
+
+  expect(quoteSessionLabel(slb, now)).toBe("Fri close");
+  expect(quoteMonitorRow("SLB", slb, now).sessionLabel).toBe("Fri close");
+  expect(quoteSessionLabel(trowSunday, now)).toBe("Fri close");
+  expect(quoteHeadlineTime(trowSunday)).toBe(friClose);
+
+  const mixed = quotesFreshness([slb, trowSunday, bp], undefined, now)!;
+  expect(mixed.asOf).toBe(new Date(monPm).toISOString());
+  expect(mixed.asOfLabel).toBe("newest observation");
+  // Valuation freshness stays anchored to regular close rather than extended print.
+  expect(valuationFreshness({ quote: bp, annualStatements: [], quarterlyStatements: [], priceHistory: [] }, now).asOf)
+    .toBe(new Date(friClose).toISOString());
+});
+
+test("shared formatters never emit minus zero across carry percents, ratios, money, or helpers", () => {
+  expect(formatFixed(-0.0003, 1)).toBe("0.0");
+  expect(formatFixed(-0, 2)).toBe("0.00");
+  expect(formatCurrency(-0.001, "USD")).toBe("$0.00");
+  expect(formatTradeSize(-0)).toBe("0");
+  expect(formatPercentileRank(-0.1)).toBe("0 pctl");
+  expect(formatWithDivisor(-0.001, 1)).toBe("0.00");
+  expect(formatCarryPercent(-0.0003137)).toBe("0.0%");
+  expect(formatScreenValue("netDebtToEbitda", -0.004)).toBe("0.0x");
+  expect(formatFractionPercentCell(-0.00001)).toBe("0.00%");
+  expect(Object.is(roundedPercent(-0.001), 0)).toBe(true);
 });

@@ -9,6 +9,7 @@ import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../util
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../market-data/market/format";
 import { getRegularSessionDisplay } from "../../../../market-data/market/status";
+import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
 import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../../utils/options";
 import {
   expiryIsoDate, findListedExpiry, formatDaysToExpiry, isLiveOptionExpiry, missingExpiryMessage, missingExpiryText, optionExpiryVenue,
@@ -871,10 +872,17 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     summaryResetKey,
   );
   const summary = useMemo(
-    () => summaryInput.chain && summaryInput.volatilities
-      ? calculateOptionsSummary(summaryInput.chain, summaryInput.spot, dailyHistory ?? [], summaryInput.volatilities)
-      : null,
-    [summaryInput, dailyHistory],
+    () => {
+      if (!summaryInput.chain || !summaryInput.volatilities) return null;
+      const history = reconcileUsDailyClose(dailyHistory ?? [], underlying?.quote, {
+        now: Date.now(),
+        barSize: "1d",
+        venue: effectiveExchange || underlying?.quote?.listingExchangeName || underlying?.quote?.exchangeName,
+        assetCategory: underlying?.quote?.instrumentType ?? underlying?.quoteMetadata?.instrumentType,
+      });
+      return calculateOptionsSummary(summaryInput.chain, summaryInput.spot, history, summaryInput.volatilities);
+    },
+    [summaryInput, dailyHistory, underlying?.quote, underlying?.quoteMetadata?.instrumentType, effectiveExchange],
   );
   const enrichmentState = useOptionsEnrichment({
     instrument: baseRequest?.instrument ?? null, expiration: selectedExpiration,

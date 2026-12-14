@@ -150,7 +150,7 @@ const OBSERVATION_KEYS = [
   "quoteAsOf", "priceAsOf", "sourceAsOf", "lastTradeTime", "timestamp",
 ];
 // Updates can be refresh stamps; use them only when there is no explicit observation.
-const UPDATE_KEYS = ["lastUpdated", "updatedAt"];
+const UPDATE_KEYS = ["lastUpdated", "updatedAt", "extendedUpdatedAt"];
 // A stamp a little ahead of this clock is skew; further ahead it is a schedule, not an observation.
 const FUTURE_TOLERANCE_MS = 10 * 60_000;
 const OLDEST_GAP_MS = 24 * 60 * 60_000;

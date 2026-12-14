@@ -86,6 +86,9 @@ export function atLivePriceEarnings<T extends Pick<TickerFinancials, "quote" | "
   if (!priced.fundamentals) return priced;
   const trailing = priced.fundamentals.scopedEarnings === undefined ? liveTrailingPE(financials.quote, financials.fundamentals) : priced.fundamentals.trailingPE;
   const forward = liveForwardPE(financials.quote, financials.fundamentals);
+  const dividendYield = priced.fundamentals.dividendYieldBasis === "trailing"
+    ? priced.fundamentals.dividendYield
+    : liveDividendYield(financials.quote, financials.fundamentals);
   const cap = viewMarketCapitalization(priced.quote, priced.fundamentals, regularSessionValuationPrice(priced.quote));
   return {
     ...priced,
@@ -93,6 +96,7 @@ export function atLivePriceEarnings<T extends Pick<TickerFinancials, "quote" | "
       ...priced.fundamentals,
       ...typeof trailing === "number" ? { trailingPE: trailing } : {},
       ...typeof forward === "number" ? { forwardPE: forward } : {},
+      ...typeof dividendYield === "number" ? { dividendYield } : {},
     }, cap),
   };
 }

@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { formatLevelPercentTo, MISSING_VALUE } from "../../../../utils/format";
 import type { HeadlessPaneDefinition } from "../../../../types/plugin";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { DATE_OPTION_EXAMPLES } from "../../../../utils/calendar-date";
@@ -222,7 +222,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
         ] },
         { title: `Scenario grid (P&L, ${per} · UTC dates)`, columns: [
           { key: "spot", header: future ? "VX (pts)" : "Spot/share", format: money },
-          { key: "move", header: "Move", format: (value) => typeof value === "number" && Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE },
+          { key: "move", header: "Move", format: (value) => typeof value === "number" && Number.isFinite(value) ? formatLevelPercentTo(value, 1) : MISSING_VALUE },
           ...scenarioDateLabels(scenario.dates).map((label, index) => ({ key: `date${index}`, header: label, textHeader: scenarioDayText(label), format: money })),
         ], rows: scenario.grid.map((row) => ({ spot: row.spot, move: row.move,
           ...Object.fromEntries(row.values.map((value, index) => [`date${index}`, value])) })) },

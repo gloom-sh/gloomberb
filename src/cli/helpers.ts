@@ -2,6 +2,8 @@ import {
   formatCompact,
   formatCurrency,
   formatCurrencyCode,
+  formatFixed,
+  formatLevelPercent,
   formatNumber,
   formatPercentRaw,
   formatTradeSize,
@@ -59,7 +61,9 @@ export function quoteChangeText(
 
 /** A percent rounded to two decimals, as CLI tables print it; null for non-finite values. */
 export function roundedPercent(value: number | null | undefined): number | null {
-  return isFiniteNumber(value) ? Number(value.toFixed(2)) : null;
+  if (!isFiniteNumber(value)) return null;
+  const rounded = Number(value.toFixed(2));
+  return Object.is(rounded, -0) ? 0 : rounded;
 }
 
 /** A change already in percent: 1.23 becomes +1.23%, colored by sign. */
@@ -69,7 +73,7 @@ export function formatChangePercentCell(value: unknown): string {
 
 /** A fraction as a percent: 0.0797 becomes 7.97%. */
 export function formatFractionPercentCell(value: unknown): string {
-  return isFiniteNumber(value) ? `${(value * 100).toFixed(2)}%` : "";
+  return isFiniteNumber(value) ? formatLevelPercent(value) : "";
 }
 
 /** A count with thousands separators. */
@@ -92,7 +96,7 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return unit === 0 ? `${value} B` : `${value.toFixed(1)} ${BYTE_UNITS[unit]}`;
+  return unit === 0 ? `${value === 0 ? 0 : value} B` : `${formatFixed(value, 1)} ${BYTE_UNITS[unit]}`;
 }
 
 /** A check or health status word, colored by outcome. */

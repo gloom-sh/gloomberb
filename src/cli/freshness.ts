@@ -61,7 +61,7 @@ export function valuationFreshness(financials: TickerFinancials, now = Date.now(
   const quote = financials.quote;
   if (!quote || financials.fundamentals?.stale === true) return fundamentalsFreshness(financials, now);
   const period = latestReportedPeriod(financials);
-  return rowsFreshness([quoteObservation(quote, now)], period ? { note: `reported through ${period}` } : undefined, undefined, now)!;
+  return rowsFreshness([quoteObservation(quote, now, { includeExtended: false })], period ? { note: `reported through ${period}` } : undefined, undefined, now)!;
 }
 
 /**

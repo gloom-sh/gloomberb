@@ -215,7 +215,9 @@ function forwardYieldFigure(
   if (fundamentals?.dividendYield == null) return figure;
   const basis = fundamentals.dividendYieldBasis === "forward"
     ? fundamentals.dividendRateBasis === "uneven-regular-payments" ? UNEVEN_REGULAR_PAYMENTS
-      : forwardDividendBasis(fundamentals.exDividendDate, { declared: distributions?.rows, currency: distributions?.currency })
+      : forwardDividendBasis(fundamentals.exDividendDate, {
+        declared: distributions?.rows, currency: distributions?.currency, annualRate: fundamentals.dividendRate,
+      })
     : fundamentals.dividendYieldBasis === "trailing" ? TRAILING_DIVIDEND_BASIS : null;
   // A bond fund's says first that it is not the SEC yield on the next line, which its label keeps short.
   const said = [bond ? NOT_SEC_YIELD : null, basis].filter(Boolean).join("; ");

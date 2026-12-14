@@ -1203,6 +1203,34 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
       for (const node of semanticUi.filter((node) => node.role === "figure-layout" && node.metadata)) {
         node.metadata.omitted = [...(node.metadata.omitted ?? []), ...clippedFigures];
       }
+      const clippedCards = [...root.querySelectorAll('[data-gloom-role="quote-monitor-card"]')].flatMap((card) => {
+        const bounds = card.getBoundingClientRect();
+        const symbol = card.getAttribute("data-gloom-symbol") || normalize(card.textContent).split(" ")[0] || "Card";
+        const parts = [
+          ["price", card.querySelector('[data-gloom-role="quote-monitor-price"]')],
+          ["range", card.querySelector('[data-gloom-role="quote-monitor-range"]')],
+        ];
+        return parts.flatMap(([partName, element]) => {
+          if (!(element instanceof HTMLElement)) return [];
+          const rect = element.getBoundingClientRect();
+          const clipped = !isVisible(element)
+            || rect.left < bounds.left - 1 || rect.right > bounds.right + 1
+            || rect.top < bounds.top - 1 || rect.bottom > bounds.bottom + 1
+            || element.scrollWidth > element.clientWidth + 1;
+          return clipped ? [symbol + " " + partName] : [];
+        });
+      });
+      if (clippedCards.length > 0) {
+        semanticUi.push({
+          id: "quote-monitor-card-clip",
+          role: "figure-layout",
+          label: "Quote Monitor",
+          metadata: {
+            figures: clippedCards.map((label) => ({ label, value: "" })),
+            omitted: clippedCards,
+          },
+        });
+      }
       const rows = [];
       const truncationReasons = new Set();
       const scrollReasons = (${scrollTruncationReasons.toString()});

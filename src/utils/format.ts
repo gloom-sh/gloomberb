@@ -68,7 +68,9 @@ function formatMoney(value: number, currency: string, maximumFractionDigits: num
     return `${value < 0 && /[1-9]/.test(body) ? "-" : ""}${body}${minor}`;
   }
   try {
-    return getCurrencyFormatter(currency, maximumFractionDigits, minimumFractionDigits).format(value).replace(BIDI_MARKS, "");
+    const formatter = getCurrencyFormatter(currency, maximumFractionDigits, minimumFractionDigits);
+    const formatted = formatter.format(value).replace(BIDI_MARKS, "");
+    return /[1-9]/.test(formatted) ? formatted : formatter.format(0).replace(BIDI_MARKS, "");
   } catch {
     const body = new Intl.NumberFormat("en-US", {
       minimumFractionDigits: minimumFractionDigits ?? Math.min(currencyPriceDigits(currency), maximumFractionDigits),
@@ -152,6 +154,12 @@ export function distributionAmountsDigits(values: readonly number[], currency = 
   return digits;
 }
 
+/** Fixed-decimal formatting without `-0.0` when a negative value rounds to zero. */
+export function formatFixed(value: number, decimals: number): string {
+  const fixed = Math.abs(value).toFixed(decimals);
+  return value < 0 && /[1-9]/.test(fixed) ? `-${fixed}` : fixed;
+}
+
 /** Signs a fixed-decimal move; one that rounds to zero is unsigned (0.00, never +0.00 or -0.00). */
 export function signedFixed(value: number, decimals: number): string {
   const fixed = Math.abs(value).toFixed(decimals);
@@ -176,8 +184,7 @@ export function formatPercent(value: number | null | undefined): string {
 /** A level such as a yield or margin as a percentage to `decimals` places (0.0123 -> 1.23%), with no sign. */
 export function formatLevelPercentTo(value: number | null | undefined, decimals: number): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const fixed = (value * 100).toFixed(decimals);
-  return `${/[1-9]/.test(fixed) ? fixed : fixed.replace("-", "")}%`;
+  return `${formatFixed(value * 100, decimals)}%`;
 }
 
 /** Format a level such as a yield or margin (0.0123 -> 1.23%). Levels are not changes, so they carry no sign. One argument only. */
@@ -287,6 +294,7 @@ const tradeSizeFormatters = new Map<number, Intl.NumberFormat>();
  */
 export function formatTradeSize(value: number | null | undefined, { compact = false }: { compact?: boolean } = {}): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  if (value === 0) return "0";
   if (compact && Math.abs(value) >= 1000) return formatCompact(value);
   if (Number.isInteger(value)) return getNumberFormatter(0).format(value);
   const abs = Math.abs(value);
@@ -296,7 +304,8 @@ export function formatTradeSize(value: number | null | undefined, { compact = fa
     formatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: decimals });
     tradeSizeFormatters.set(decimals, formatter);
   }
-  return formatter.format(value);
+  const body = formatter.format(abs);
+  return value < 0 && /[1-9]/.test(body) ? `-${body}` : body;
 }
 
 /**
@@ -319,7 +328,7 @@ function significantDecimals(value: number, digits = 4): number {
 
 /** A percentile rank with its window: "73 pctl 1Y", "-- pctl 1Y" when unranked, "73 pctl" without a window. */
 export function formatPercentileRank(value: number | null | undefined, window?: string): string {
-  const rank = value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toFixed(0);
+  const rank = value == null || !Number.isFinite(value) ? MISSING_VALUE : formatFixed(value, 0);
   return window ? `${rank} pctl ${window}` : `${rank} pctl`;
 }
 
@@ -350,7 +359,7 @@ export function formatWithDivisor(value: number | undefined, divisor: number): s
   const scaled = value / divisor;
   const abs = Math.abs(scaled);
   const decimals = abs >= 100 ? 1 : 2;
-  return scaled.toFixed(decimals);
+  return formatFixed(scaled, decimals);
 }
 
 const COMBINING_MARK_RE = /\p{Mark}/u;
