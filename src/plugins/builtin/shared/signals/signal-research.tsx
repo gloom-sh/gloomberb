@@ -2,16 +2,19 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { apiClient } from "../../../../api-client";
 import { cloudDisplayScope, useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { recordResearchActivity } from "../../../../api-client/research-activity";
-import { Button, usePaneMenuItems } from "../../../../components";
+import { Button, Icon, usePaneMenuItems } from "../../../../components";
 import { useAppSelector } from "../../../../state/app/context";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
+import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
+import { formatDay, formatDaysInText } from "../../../../utils/day-format";
 import { publicTickerKey } from "../../../../utils/exchanges";
 import { displayWidth, truncateToDisplayWidth } from "../../../../utils/format";
 import { logFailure } from "../../../../utils/log-failure";
 import { useCloudUpgradeAction } from "../../../cloud-ui";
 import { getSharedRegistry } from "../../../registry";
 import { usePluginAppActions } from "../../../runtime";
+import { signalPreviewLine, signalSummary } from "./signal-summary";
 import { askSignalFeedOn, currentSignal, feedCardLine, loadSignalPage, signalPrompt, signalRequest, type AskFeedCard } from "./signal-feed";
 
 type Surface = "ask" | "ticker" | "answer";
@@ -75,7 +78,7 @@ export function SignalProof({ rows, width }: { rows: Proof; width: number }) {
     {rows.map(({ label, value }, i) => {
       const narrow = displayWidth(label + value) + 5 > width;
       return <Box key={i} flexDirection={narrow ? "column" : "row"} justifyContent="space-between" flexShrink={0}>
-        <Text wrapText fg={colors.textDim}>{label}</Text>
+        <Text wrapText fg={colors.textDim}>{formatDaysInText(label)}</Text>
         <Text wrapText fg={colors.textBright} attributes={narrow ? undefined : TextAttributes.BOLD}>{value}</Text>
       </Box>;
     })}
@@ -83,7 +86,26 @@ export function SignalProof({ rows, width }: { rows: Proof; width: number }) {
 }
 
 const reading = { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.4, width: "100%", textAlign: "left" } as const;
-const headline = { ...reading, fontSize: "var(--gloom-type-heading)", lineHeight: 1.3 } as const;
+const clamp = { ...reading, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" } as const;
+const figureStyle = { fontFamily: "var(--gloom-font-mono)", fontSize: "var(--gloom-type-title)", lineHeight: 1.3, letterSpacing: "-0.04em" } as const;
+const actionStyle = { fontFamily: "var(--gloom-font-reading)", gap: "var(--gloom-space-xs)" } as const;
+
+function SignalPreview({ card }: { card: AskFeedCard }) {
+  const colors = useThemeColors();
+  const summary = signalSummary(card);
+  return <Box flexDirection="column" justifyContent="center" style={{ width: "100%", minWidth: 0, textAlign: "left", gap: "var(--gloom-space-xs)", minHeight: "calc(var(--gloom-type-body) * 3.8)" }}>
+    {summary ? <>
+      <Text fg={"quote" in summary ? colors.textDim : colors.textBright} wrapText
+        style={"quote" in summary ? { ...reading, fontSize: "var(--gloom-type-ui)", lineHeight: 1.2 } : reading}>{summary.topic}</Text>
+      {"quote" in summary
+        ? <Text fg={colors.textBright} wrapText style={{ ...clamp, lineHeight: 1.24 }}>{summary.quote}</Text>
+        : <Box flexDirection="row" alignItems="baseline" flexWrap="wrap" style={{ gap: "var(--gloom-space-sm)" }}>
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={figureStyle}>{summary.figure}</Text>
+            <Text fg={colors.text} wrapText style={{ fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)" }}>{summary.comparison}</Text>
+          </Box>}
+    </> : <Text wrapText fg={colors.textBright} style={{ ...clamp, WebkitLineClamp: 3 }}>{feedCardLine(card)}</Text>}
+  </Box>;
+}
 const askTemplate = "askg-pane";
 // The paid projection replaces the preview after a session change, remounting
 // cards. Keep only the explicit destination across that transition, in memory.
@@ -115,11 +137,13 @@ interface Props {
   onAsk?: (question: string) => void;
   exhausted?: boolean;
   onDismiss?: () => void;
+  openAll?: () => void;
+  detail?: boolean;
 }
 
 /** A fact is inspectable without spending a turn or opening the plan dialog.
  * Only explicitly chosen, installed research panes may receive parameters. */
-export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss }: Props) {
+export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss, openAll, detail }: Props) {
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const { createPaneFromTemplate } = usePluginAppActions();
@@ -134,7 +158,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss 
   const pane = panes.get(kind);
   const locked = action?.plan === "pro" ? !access.hasProAccess : action?.plan === "plus" && !access.hasLiveAccess;
   const upgrade = useCloudUpgradeAction(surface + "-signals", action?.plan === "plus" ? "plus" : "pro");
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!detail);
   const [history, setHistory] = useState(false);
   const [status, setStatus] = useState("");
   const owner = apiClient.getCurrentUser()?.id;
@@ -146,6 +170,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss 
   const canAsk = surface !== "answer" && (onAsk || available(askTemplate)) && !exhausted;
   const inspect = () => {
     if (!expanded) track(surface, kind, "signal_evidence");
+    else setHistory(false);
     setExpanded(!expanded);
   };
   const act = useCallback((intent: "ask" | "research") => {
@@ -214,35 +239,54 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss 
     ...(canOpen ? [{ id: "open", label, onSelect: open }] : []),
     ...(canAsk ? [{ id: "ask", label: card.question, onSelect: ask }] : []),
   ], [card, canAsk, canOpen, label, proofLabel, open, ask]);
-  const brief = surface === "ask" && !expanded;
-  const controls = surface !== "ask" || expanded;
+  const fact = feedCardLine(card);
   const limit = Math.max(12, width - 4);
+  const showAction = canOpen && (surface !== "ask" || expanded);
   return (
     <Box flexDirection="column" flexShrink={0} minWidth={0} data-gloom-role="signal-research"
       style={native ? { gap: "var(--gloom-space-sm)", minWidth: 0 } : undefined}>
-      <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Text fg={colors.textMuted}>{research.family} · {card.day}</Text>
-        {surface === "ask" && <Button compact flush variant="plain" stopPropagation label={proofLabel} expanded={expanded} onPress={inspect} />}
+      {surface !== "ask" && <Box flexDirection="row" justifyContent="space-between" alignItems="center">
+        <Text fg={colors.textDim} style={native ? NATIVE_CLIP_STYLE : undefined}>{research.family} · {formatDay(card.day, openAll ? "no-year" : "full")}</Text>
+        {openAll && <Button compact flush variant="plain" stopPropagation label="All signals" onPress={openAll}>
+          <Box flexDirection="row" alignItems="center" style={native ? actionStyle : undefined}>
+            <Text fg={colors.text}>All signals</Text><Icon name="chevron-right" />
+          </Box>
+        </Button>}
         {onDismiss && <Button compact flush variant="quiet" label="Dismiss" onPress={onDismiss} />}
-      </Box>
-      {native ? <Button compact flush height="auto" variant="plain" stopPropagation label={proofLabel} expanded={expanded} onPress={inspect}>
-        <Text wrapText fg={colors.textBright} attributes={TextAttributes.BOLD} style={surface === "ticker" ? headline : reading}>{feedCardLine(card)}</Text>
-      </Button> : <Text wrapText fg={colors.textBright} attributes={TextAttributes.BOLD}>{feedCardLine(card)}</Text>}
-      {controls && <>
-        <SignalProof width={width} rows={expanded ? research.evidence.filter((row) => !card.line.includes(row.value) || row.value.length < 48) : research.evidence.filter((r) => r.value.length < 88).slice(0, 3)} />
-        {expanded && research.note && <Text wrapText fg={colors.textDim}>{research.note}</Text>}
-        {(expanded || surface === "answer") && <Text wrapText fg={colors.textMuted}>{research.source} · {research.observed}</Text>}
-        {expanded && history && !locked && research.history && <SignalProof width={width} rows={research.history} />}
+      </Box>}
+      {native && !expanded ? <Button compact flush height="auto" variant="plain" stopPropagation
+        label={proofLabel + " · " + fact} title={fact} expanded={expanded} onPress={inspect}>
+        <SignalPreview card={card} />
+      </Button> : <Text wrapText fg={colors.textBright} style={native ? reading : undefined}>{expanded ? fact : signalPreviewLine(card)}</Text>}
+      {expanded && <>
+        <SignalProof width={width} rows={research.evidence.filter((row) => !card.line.includes(row.value) || row.value.length < 48)} />
+        {research.note && <Text wrapText fg={colors.textDim}>{formatDaysInText(research.note)}</Text>}
+        {history && !locked && research.history && <SignalProof width={width} rows={research.history} />}
       </>}
-      <Box flexDirection={brief || displayWidth(label) + 26 > width ? "column" : "row"} gap={1} alignItems="flex-start">
-        {controls && canOpen && <Button compact variant="secondary" stopPropagation onPress={open} label={label}
-          displayLabel={truncateToDisplayWidth(destination, limit - displayWidth(tier)) + tier} title={label} />}
-        {surface !== "ask" && <Button compact flush variant="plain" stopPropagation label={proofLabel} onPress={inspect} />}
-        {canAsk && (surface === "ask"
-          ? <Button compact flush height="auto" variant="plain" stopPropagation label={card.question} onPress={ask}>
-              <Text wrapText fg={colors.text} style={native ? reading : undefined}>Ask · {card.question}</Text>
-            </Button>
-          : <Button compact flush variant="plain" stopPropagation label="Ask Gloom" title={card.question} onPress={ask} />)}
+      {(expanded || surface === "answer") && <Text wrapText fg={colors.textMuted}>{research.source} · {formatDay(research.observed)}</Text>}
+      <Box flexDirection={!native && showAction && displayWidth(label) + 26 > width ? "column" : "row"}
+        gap={1} alignItems={native ? "center" : "flex-start"} flexWrap={native ? "wrap" : undefined}
+        justifyContent={surface === "ask" && !expanded ? "space-between" : "flex-start"}
+        style={native ? { columnGap: "var(--gloom-space-lg)", rowGap: "var(--gloom-space-sm)" } : undefined}>
+        <Button compact flush variant="plain" stopPropagation label={proofLabel} expanded={expanded} onPress={inspect}>
+          <Box flexDirection="row" alignItems="center" style={native ? actionStyle : undefined}>
+            <Icon name={expanded ? "chevron-down" : "chevron-right"} color={colors.textDim} />
+            <Text fg={colors.text}>{expanded ? "Hide evidence" : "Evidence"}</Text>
+          </Box>
+        </Button>
+        {canAsk && <Button compact flush variant="plain" stopPropagation label={"Ask Gloom · " + card.question} title={card.question} onPress={ask}>
+          <Box flexDirection="row" alignItems="center" style={native ? actionStyle : undefined}>
+            <Icon name="ask" color={colors.textBright} size={14} />
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>Ask Gloom</Text>
+          </Box>
+        </Button>}
+        {showAction && <Button compact variant="secondary" stopPropagation onPress={open} label={label}
+          displayLabel={truncateToDisplayWidth(destination, limit - displayWidth(tier)) + tier} title={label}>
+          {native ? <Box flexDirection="row" alignItems="center" style={{ ...actionStyle, minWidth: 0 }}>
+            <Text fg={colors.text} style={NATIVE_CLIP_STYLE}>{destination}</Text>
+            {tier && <Text fg="var(--gloom-locked)" style={{ flexShrink: 0 }} attributes={TextAttributes.BOLD}>{tier}</Text>}
+          </Box> : null}
+        </Button>}
       </Box>
       {!!status && <Text fg={colors.textDim} wrapText>{status}</Text>}
     </Box>

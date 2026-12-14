@@ -9,7 +9,8 @@ import { artifactUrlDestination } from "./artifacts";
 import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
 import { createAnswerPaneReader, placeablePanes } from "./answer-panes";
 import { answerSegments, withoutBlockTags } from "./placed-blocks";
-import { askgFirstLookNames, askgSignals } from "./signals";
+import { signalSummary } from "../../shared/signals/signal-summary";
+import { askgFirstLookNames, askgNames, askgSignals } from "./signals";
 import { feedRequestBody, isSignalCard, signalPrompt, type AskFeedCard } from "../../shared/signals/signal-feed";
 import {
   ASKG_PROTOCOL_VERSION,
@@ -254,6 +255,34 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
   expect(isSignalCard({ ...dated, research: { ...dated.research, action: { plan: "unknown" } } })).toBe(false);
   expect(signalPrompt(dated)).toBe(dated.question + "\n\n" + dated.research!.context);
   expect(signalPrompt(dated)).not.toContain("private");
+  const hk = ticker("9988", true, "STK");
+  hk.metadata.exchange = "HKEX";
+  const listings = askgFirstLookNames({ account: [hk], now });
+  const series = card("9988", 80, {
+    exchange: "HKEX", line: "Daily short turnover rose from 14% to 35%.",
+    research: {
+      ...dated.research!, action: { plan: "pro", kind: "series", label: "History" },
+      evidence: [{ label: "2026-12-04", value: "35%" }, { label: "2026-12-03", value: "14%" }],
+    },
+  });
+  const listing = { symbol: "9988", exchange: "HKEX", assetCategory: "STK" };
+  expect(askgNames(listings)[0]).toMatchObject(listing);
+  expect(askgSignals({ names: listings, quoteOf: () => null, nextEarningsOf: () => null, feed: [series], now })[0]).toMatchObject(listing);
+  // Series start with the latest point. Guidance starts with the target instead.
+  expect(signalSummary(series)).toMatchObject({ figure: "35%" });
+  expect(signalSummary({ ...series, research: { ...series.research!, evidence: series.research!.evidence.toReversed() } })).toBeUndefined();
+  expect(signalSummary({ ...series, locked: true })).toBeUndefined();
+  expect(signalSummary({ ...series, about: { symbol: "X", name: "Supplier", exchange: "LSE" } })).toBeUndefined();
+  const guidance = card("HELD", 70, {
+    line: "Q1 revenue was $18bn, below guidance of $20bn to $21bn.",
+    research: {
+      ...dated.research!, action: { plan: "pro", kind: "guidance", label: "Guidance" },
+      evidence: [{ label: "Guidance", value: "$20bn to $21bn" }, { label: "Reported", value: "$18bn" }],
+    },
+  });
+  expect(signalSummary(guidance)).toMatchObject({ figure: "$18bn", comparison: expect.stringContaining("$20bn to $21bn") });
+  expect(signalSummary(dated)).toBeUndefined();
+
   const withData = askgSignals({
     names: askgFirstLookNames({ account: names.slice(0, 3), now }),
     quoteOf: (entry) => quotes[entry.metadata.ticker] ?? null,

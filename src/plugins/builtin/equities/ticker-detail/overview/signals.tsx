@@ -2,21 +2,26 @@ import { useState } from "react";
 import { Button, DetailScrollBody, PageStackView, SectionHeading, usePaneMenuItems } from "../../../../../components";
 import { useThemeColors } from "../../../../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../../../../ui";
+import { NATIVE_CLIP_STYLE } from "../../../../../components/ui/clip-style";
+import { formatDay, formatDaysInText } from "../../../../../utils/day-format";
 import { truncateToDisplayWidth } from "../../../../../utils/format";
 import { feedCardLine, type AskFeedCard } from "../../../shared/signals/signal-feed";
+import { signalPreviewLine } from "../../../shared/signals/signal-summary";
 import { SignalPanel, SignalProof, useSignalPage } from "../../../shared/signals/signal-research";
 
 function SignalRow({ card, width, onPress, full }: { full?: boolean; card: AskFeedCard; width: number; onPress: () => void }) {
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const line = feedCardLine(card);
-  const label = card.day + " · " + line;
+  const label = formatDay(card.day) + " · " + line;
+  const short = full ? line : signalPreviewLine(card);
+  const day = formatDay(card.day, full ? "full" : "no-year");
   const multiline = native && full;
   return <Button height={multiline ? "auto" : undefined} label={label} title={label} variant="plain" compact flush stopPropagation onPress={onPress}>
     <Box flexDirection="row" gap={1} minWidth={0} style={native ? { width: "100%", textAlign: "left" } : undefined}>
-      <Text fg={colors.textMuted}>{card.day.slice(5)}</Text>
-      <Text fg={colors.text} wrapText={!!multiline} style={native ? { minWidth: 0, flex: 1, lineHeight: 1.4 } : undefined}>
-        {multiline ? line : truncateToDisplayWidth(line, Math.max(10, width - 10))}
+      <Text fg={colors.textMuted}>{day}</Text>
+      <Text fg={colors.text} wrapText={!!multiline} style={native ? { ...(!full && NATIVE_CLIP_STYLE), minWidth: 0, flex: 1, lineHeight: 1.4, fontFamily: "var(--gloom-font-reading)" } : undefined}>
+        {native ? short : truncateToDisplayWidth(short, Math.max(10, width - day.length - 2))}
       </Text>
     </Box>
   </Button>;
@@ -40,9 +45,8 @@ export function OverviewSignals({ cards, width, openAll }: { cards: AskFeedCard[
   if (!lead) return null;
   return <Box flexDirection="column" flexShrink={0} data-gloom-role="overview-signals"
     style={native ? { borderTop: "1px solid var(--gloom-hairline)", gap: "var(--gloom-space-sm)", paddingTop: "var(--gloom-space-md)" } : undefined}>
-    <SignalPanel key={lead.id} surface="ticker" card={lead} width={width} />
+    <SignalPanel key={lead.id} surface="ticker" card={lead} width={width} openAll={openAll} />
     {rest.map((card) => <SignalRow key={card.id} card={card} width={width} onPress={() => setPicked(card.id)} />)}
-    <Button label="All signals" compact flush variant="plain" stopPropagation onPress={openAll} />
   </Box>;
 }
 
@@ -74,11 +78,11 @@ export function SignalList({ cards, request, width, focused }: { cards: AskFeedC
     </DetailScrollBody>}
     detailContent={selected && <DetailScrollBody resetScrollKey={picked}>
       {history.cards.includes(selected) ? <Box flexDirection="column">
-        <Text wrapText fg={colors.textMuted}>{selected.day} · Historical</Text>
+        <Text wrapText fg={colors.textMuted}>{formatDay(selected.day)} · Historical</Text>
         <Text wrapText fg={colors.textBright}>{selected.line}</Text>
         <SignalProof rows={selected.research!.evidence} width={width} />
-        <Text wrapText fg={colors.textDim}>{selected.research!.source} · {selected.research!.observed}</Text>
-        <Text wrapText fg={colors.textDim}>{selected.research!.note}</Text>
-      </Box> : <SignalPanel key={picked} surface="ticker" card={selected} width={width} />}
+        <Text wrapText fg={colors.textDim}>{selected.research!.source} · {formatDay(selected.research!.observed)}</Text>
+        <Text wrapText fg={colors.textDim}>{formatDaysInText(selected.research!.note ?? "")}</Text>
+      </Box> : <SignalPanel detail key={picked} surface="ticker" card={selected} width={width} />}
     </DetailScrollBody>} />;
 }
