@@ -36,8 +36,14 @@ export function createElectrobunAppServices({ config, plugins, externalPlugins }
     // hidden or minimized: breaking-news notifications stay prompt, where the
     // shared default drops a hidden app to the configured refresh interval.
     newsOptions: { pollIntervalMs: undefined },
-    configure({ newsService }) {
-      newsService.register(createDesktopNewsSource(dataProvider));
+    configure({ pluginRegistry, newsService }) {
+      newsService.register(createDesktopNewsSource(dataProvider, apiClient, {
+        isCloudEnabled: () => {
+          const current = pluginRegistry.getConfig();
+          return !current.disabledPlugins.includes("gloomberb-cloud")
+            && !(current.disabledSources ?? []).includes("gloomberb-cloud");
+        },
+      }));
     },
     onReady: ({ pluginRegistry }) => connectBackendConnectionHealth(pluginRegistry.connectionHealth),
   });

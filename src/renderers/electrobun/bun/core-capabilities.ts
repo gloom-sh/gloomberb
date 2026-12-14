@@ -13,6 +13,7 @@ import type { AppConfig, BrokerInstanceConfig } from "../../../types/config";
 import { errorMessage } from "../../../utils/errors";
 
 const DESKTOP_CORE_PLUGIN_ID = "desktop-core";
+const DESKTOP_LOCAL_NEWS_CAPABILITY_ID = "desktop-news.local";
 
 const BROKER_INVOKE_OPERATIONS = new Set([
   "validate",
@@ -285,10 +286,28 @@ function createBrokerSignInCapability(): PluginCapability | null {
   };
 }
 
+/**
+ * Non-Cloud news sources running in the Bun process (RSS and external news plugins), so the desktop
+ * view can merge them with its own Gloom Cloud read without fetching Cloud twice.
+ */
+function createDesktopLocalNewsCapability(options: CoreCapabilityOptions): PluginCapability {
+  return {
+    id: DESKTOP_LOCAL_NEWS_CAPABILITY_ID,
+    kind: "desktop-news",
+    name: "Desktop Local News",
+    operations: {
+      fetchPage: op((input: any) => (
+        options.getServices().newsService.fetchPageExcluding(input.query, ["gloomberb-cloud"])
+      )),
+    },
+  };
+}
+
 export function registerElectrobunCoreCapabilities(options: CoreCapabilityOptions): void {
   const registry = options.getServices().pluginRegistry.capabilities;
   registry.register(DESKTOP_CORE_PLUGIN_ID, createBrokerCapability(options));
   registry.register(DESKTOP_CORE_PLUGIN_ID, createNotesFilesCapability(options));
+  registry.register(DESKTOP_CORE_PLUGIN_ID, createDesktopLocalNewsCapability(options));
   const signIn = createBrokerSignInCapability();
   if (signIn) registry.register(DESKTOP_CORE_PLUGIN_ID, signIn);
 }

@@ -446,9 +446,13 @@ export class DesktopBackend {
 
   setConfig(nextConfig: AppConfig): void {
     const previousKeybindings = JSON.stringify(this.config?.keybindings ?? null);
+    const previousNewsConfig = JSON.stringify(this.config?.pluginConfig?.news ?? null);
     const config = syncActiveLayout(nextConfig);
     this.config = config;
     this.syncConfigAccessors();
+    if (JSON.stringify(config.pluginConfig?.news ?? null) !== previousNewsConfig) {
+      this.services?.newsService.reloadFeed("latest");
+    }
     if (!this.crashReporterInstalled) {
       this.crashReporterInstalled = true;
       installCrashReporter(createNodeCrashReporterHost({ surface: "desktop", getConfig: () => this.config }));

@@ -32,6 +32,7 @@ export interface PluginRuntimeAccess extends CapabilityInvoker, PluginRuntimeHos
   newsPaneSnapshots?: {
     read<T>(pane: PaneInstanceConfig, owner: string, key: string, scope: string | null): T[] | null;
     write(pane: PaneInstanceConfig, owner: string, key: string, scope: string, articles: unknown[]): void;
+    clear?(pane: PaneInstanceConfig, owner: string, key: string, scope: string | null): void;
   };
   getConfigState<T = unknown>(pluginId: string, key: string): T | null;
   setConfigState(pluginId: string, key: string, value: unknown): Promise<void>;

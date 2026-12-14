@@ -53,10 +53,9 @@ function useIndustryArticles(entry: NewsIndustryCode | null): IndustryArticles {
   const sectorState = useNewsArticles(sectorQuery);
   const topicArticles = usePersistedNewsArticles(
     `industry:topic:${entry?.topic ?? "none"}:articles`,
-    topicState.articles,
-    topicState.phase === "error",
+    topicState,
   );
-  const allArticles = usePersistedNewsArticles("industry:sector:all:articles", sectorState.articles, sectorState.phase === "error");
+  const allArticles = usePersistedNewsArticles("industry:sector:all:articles", sectorState);
   const sector = entry?.sector;
   const sectorArticles = useMemo(() => (
     sector

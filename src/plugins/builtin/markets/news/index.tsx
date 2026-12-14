@@ -67,8 +67,7 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
   const newsState = useNewsArticles(newsQuery);
   const loaded = usePersistedNewsArticles(
     `articles:${instrument?.symbol ?? "none"}:${instrument?.exchange ?? ""}`,
-    newsState.articles,
-    newsState.phase === "error",
+    newsState,
   );
   const news = useNewsMuteFilter(loaded, newsMutesApplyToFeed(newsQuery?.feed));
   const search = useNewsListSearch(news, "ticker-news", symbol);

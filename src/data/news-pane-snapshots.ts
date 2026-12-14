@@ -22,7 +22,7 @@ function snapshotSlot(pane: PaneInstanceConfig, owner: string, key: string): str
   if (owner !== "news") return null;
   switch (pane.paneId) {
     case "news-top": return /^top:curated:articles(?::v\d+|-v\d+)?$/.test(key) ? "list" : null;
-    case "news-feed": return /^feed:articles(?::v\d+|-v\d+)?$/.test(key) ? "list" : null;
+    case "news-feed": return /^feed(?::[^:]+)?:articles(?::v\d+|-v\d+)?$/.test(key) ? "list" : null;
     case "news-breaking": return /^breaking:articles(?::v\d+|-v\d+)?$/.test(key) ? "list" : null;
     case "news-industry":
       if (/^industry:topic:[^:]+:articles(?::v\d+|-v\d+)?$/.test(key)) return "topic";
@@ -49,6 +49,20 @@ export function readNewsPaneSnapshot<T>(store: AppResourceStorePort, target: Sna
   } catch (error) {
     logFailure("data.news-pane-snapshots", "Reading saved headlines failed")(error);
     return null;
+  }
+}
+
+export function clearNewsPaneSnapshot(store: AppResourceStorePort, target: SnapshotTarget, scope: string | null): void {
+  const legacy = resourceKey(target, PUBLIC_LEGACY_SCOPE);
+  if (!legacy) return;
+  try {
+    if (scope != null) {
+      const scoped = { ...legacy, sourceKey: scope };
+      if (store.get<string>(scoped, { touch: false, allowExpired: true })) store.delete(scoped);
+    }
+    if (store.get<string>(legacy, { touch: false, allowExpired: true })) store.delete(legacy);
+  } catch (error) {
+    logFailure("data.news-pane-snapshots", "Clearing saved headlines failed")(error);
   }
 }
 

@@ -14,8 +14,11 @@ import {
   addUserNewsFeed,
   getEnabledNewsFeeds,
   loadNewsFeedSettings,
+  NEWS_FEED_CATEGORIES,
   saveNewsFeedSettings,
 } from "./feed-config";
+import { requestManageNewsFeedsDialog } from "./manage-feeds-dialog";
+import { getSharedNewsService } from "../../../../../news/hooks";
 import { IndustryPane, TOPIC_NEWS_TITLE } from "./industry-pane";
 import { newsMuteSettingsDef } from "./mutes";
 import { createNewsPresetPane } from "./news/preset-pane";
@@ -25,7 +28,7 @@ import { NEWS_INDUSTRY_CODES, NEWS_QUERY_PRESETS, parseNewsIndustryCode } from "
 import { createRssNewsCapability } from "./rss/source";
 import { rssCliCommand } from "./rss/cli";
 import { newsFeedHeadless } from "../headless";
-import type { PaneDef } from "../../../../../types/plugin";
+import type { AppNotificationRequest, PaneDef } from "../../../../../types/plugin";
 import { logFailure } from "../../../../../utils/log-failure";
 
 const TopPane = createNewsPresetPane({
@@ -47,7 +50,7 @@ const FeedPane = createNewsPresetPane({
   columns: ["time", "source", "title", "tickers", "categories", "sentiment"],
   defaultSort: { columnId: "time", direction: "desc" },
   emptyStateTitle: "No feed stories yet",
-  emptyStateHint: "Run the Add News Feed command to wire up another source.",
+  emptyStateHint: "Run Add News Feed or Manage News Feeds to configure sources.",
   regionalFilter: true,
 });
 
@@ -67,7 +70,11 @@ let disposeBreakingNewsNotifications: (() => void) | null = null;
 // A rendered news pane is a list of published stories, dated by its newest.
 const NEWS_REPORT_FRESHNESS: PaneDef["reportFreshness"] = { status: "not-a-feed", basis: "published stories" };
 
-const newsWirePanes: PluginModule["panes"] = [
+let activeFeedConfigState: Parameters<typeof loadNewsFeedSettings>[0] | null = null;
+let activeFeedNotify: ((notification: AppNotificationRequest) => void) | null = null;
+
+function createNewsWirePanes(includeFeedManagement: boolean): PluginModule["panes"] {
+  return [
     { id: "news-top", reportFreshness: NEWS_REPORT_FRESHNESS, name: "Top News", icon: "T", shareItem: { open: true }, component: TopPane, defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 90, height: 30 } },
     {
       id: "news-feed",
@@ -78,7 +85,33 @@ const newsWirePanes: PluginModule["panes"] = [
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 100, height: 35 },
-      settings: (context) => newsMuteSettingsDef(context, "News Feed Settings"),
+      settings: (context) => {
+        const base = newsMuteSettingsDef(context, "News Feed Settings");
+        if (!includeFeedManagement || !activeFeedConfigState) return base;
+        const configState = activeFeedConfigState;
+        const notify = activeFeedNotify ?? undefined;
+        return {
+          ...base,
+          fields: [
+            {
+              key: "rssSources",
+              actionId: "rss-sources",
+              label: "RSS Sources",
+              description: "Enable or disable bundled feeds, or add, edit, and remove custom RSS sources.",
+              type: "action",
+              storage: "plugin",
+              actionLabel: "Open",
+              action: ({ close }) => {
+                close();
+                queueMicrotask(() => {
+                  requestManageNewsFeedsDialog({ configState, notify });
+                });
+              },
+            },
+            ...base.fields,
+          ],
+        };
+      },
     },
     {
       id: "news-industry",
@@ -143,7 +176,11 @@ const newsWirePanes: PluginModule["panes"] = [
         ],
       },
     },
-];
+  ];
+}
+
+const browserNewsWirePanes = createNewsWirePanes(false);
+const newsWirePanes = createNewsWirePanes(true);
 
 const newsWirePaneTemplates: PluginModule["paneTemplates"] = [
   { id: "news-top-pane", paneId: "news-top", label: "Top News", description: "Curated top market stories ranked by importance", keywords: ["top", "news", "headlines", "stories"], shortcut: { prefix: "TOP" } },
@@ -182,7 +219,7 @@ const newsWirePaneTemplates: PluginModule["paneTemplates"] = [
  * command; a shared wire pane still opens there on the same story.
  */
 export const browserNewsWireModule: PluginModule = {
-  panes: newsWirePanes,
+  panes: browserNewsWirePanes,
   paneTemplates: newsWirePaneTemplates,
   setup(ctx) {
     ctx.registerCommand(breakingNewsSnoozeCommand(ctx));
@@ -200,6 +237,8 @@ export const newsWireModule: PluginModule = {
   paneTemplates: newsWirePaneTemplates,
   cliCommands: [rssCliCommand],
   setup(ctx) {
+    activeFeedConfigState = ctx.configState;
+    activeFeedNotify = ctx.notify;
     const initialSettings = loadNewsFeedSettings(ctx.configState);
     if (initialSettings.needsMigration) {
       void saveNewsFeedSettings(ctx.configState, initialSettings)
@@ -225,15 +264,7 @@ export const newsWireModule: PluginModule = {
       wizard: [
         { key: "url", label: "Feed URL", type: "text", placeholder: "https://example.com/rss" },
         { key: "name", label: "Feed Name", type: "text", placeholder: "My Feed" },
-        { key: "category", label: "Category", type: "select", options: [
-          { label: "General", value: "general" },
-          { label: "Tech", value: "tech" },
-          { label: "Energy", value: "energy" },
-          { label: "Finance", value: "finance" },
-          { label: "Healthcare", value: "healthcare" },
-          { label: "Macro", value: "macro" },
-          { label: "Crypto", value: "crypto" },
-        ]},
+        { key: "category", label: "Category", type: "select", options: [...NEWS_FEED_CATEGORIES] },
       ],
       async execute(values) {
         const url = values?.url?.trim();
@@ -242,7 +273,23 @@ export const newsWireModule: PluginModule = {
         if (!url || !name) return;
 
         const feed = await addUserNewsFeed(ctx.configState, { url, name, category });
+        getSharedNewsService()?.reloadFeed("latest");
         ctx.notify({ body: `Added news feed: ${feed.name}`, type: "success" });
+      },
+    });
+
+    ctx.registerCommand({
+      id: "manage-news-feeds",
+      label: "Manage News Feeds",
+      keywords: ["news", "rss", "feed", "feeds", "manage", "edit", "delete", "remove", "disable", "enable", "sources", "default"],
+      category: "config",
+      description: "List, enable, disable, edit, or delete RSS news feeds",
+      // Opening the manager is non-destructive; deleting a feed confirms inside the dialog.
+      confirm: () => null,
+      execute() {
+        if (!requestManageNewsFeedsDialog({ configState: ctx.configState, notify: ctx.notify })) {
+          ctx.notify({ body: "News feed settings are not available right now.", type: "error" });
+        }
       },
     });
 
@@ -251,6 +298,8 @@ export const newsWireModule: PluginModule = {
     disposeBreakingNewsNotifications = setupBreakingNewsNotifications(ctx);
   },
   dispose() {
+    activeFeedConfigState = null;
+    activeFeedNotify = null;
     disposeBreakingNewsNotifications?.();
     disposeBreakingNewsNotifications = null;
   },

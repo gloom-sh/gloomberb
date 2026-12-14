@@ -27,7 +27,7 @@ import type {
 } from "../../sync/types";
 import type { BrokerAdapter } from "../../types/broker";
 import { resolvePaneInstance, type AppConfig } from "../../types/config";
-import { readNewsPaneSnapshot, seedLegacyNewsSnapshots, writeNewsPaneSnapshot } from "../../data/news-pane-snapshots";
+import { clearNewsPaneSnapshot, readNewsPaneSnapshot, seedLegacyNewsSnapshots, writeNewsPaneSnapshot } from "../../data/news-pane-snapshots";
 import { cloudNewsSnapshotScope } from "../../news/cloud-session";
 import type { ContextMenuContext, ContextMenuItem } from "../../types/context-menu";
 import type { DataProvider } from "../../types/data-provider";
@@ -298,6 +298,9 @@ export class PluginRegistry implements PluginRuntimeAccess {
       : null,
     write: (pane, owner, key, scope, articles) => {
       if (scope === cloudNewsSnapshotScope()) writeNewsPaneSnapshot(this.persistence.resources, { pane, owner, key }, scope, articles);
+    },
+    clear: (pane, owner, key, scope) => {
+      if (scope === cloudNewsSnapshotScope()) clearNewsPaneSnapshot(this.persistence.resources, { pane, owner, key }, scope);
     },
   };
   get paneTemplates(): ReadonlyMap<string, PaneTemplateDef> { return this.contributions.paneTemplatesMap; }
