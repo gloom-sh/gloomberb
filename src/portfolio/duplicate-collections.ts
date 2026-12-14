@@ -12,7 +12,7 @@ interface CollectionEntry {
  * A team list keeps its team: a copy synced by a build that dropped `teamId` gets it back from its
  * `team:<teamId>:<id>` id, so the team's refresh replaces it instead of adding the team's list beside it.
  */
-export function withTeamFromId<T extends CollectionEntry>(entry: T): T {
+function withTeamFromId<T extends CollectionEntry>(entry: T): T {
   if (entry.teamId) return entry;
   const ref = parseCollectionRef(entry.id);
   return ref.scope === "team" && ref.teamId ? { ...entry, teamId: ref.teamId } : entry;
