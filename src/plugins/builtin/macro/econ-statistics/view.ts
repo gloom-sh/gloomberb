@@ -221,6 +221,7 @@ export function statViewStale(view: Pick<StatViewModel, "observationStale" | "ca
 export function boardAttribution(views: readonly StatViewModel[]): FredProvenance | null {
   const sources = new Set(views.map((view) => view.attribution.source));
   if (sources.size <= 1) return views[0]?.attribution ?? null;
+  if (views.every(view => view.stat.macro)) return { source: joinEnglishList([...sources]) };
   const viaFred = (view: StatViewModel) => view.attribution.source.endsWith(" via FRED");
   const names = (view: StatViewModel) => (view.attribution.publisher ?? view.attribution.source.replace(/ via FRED$/, ""))
     .split(" and ").map((name) => name.trim()).filter(Boolean);

@@ -28,6 +28,7 @@ const DIRECT_MODULES = new Set(["cloud"]);
 // repository publishes the public CDS trade reports whose daily medians the CDX and sovereign CDS series are,
 // as `fn SOVR` and `fn CDX` name their source.
 const PUBLISHERS = new Set(["FRED", "BIS", "EIA", "CFTC", "FINRA", "Bundesbank", "Bank of England", "Japan Ministry of Finance", "Bank of Canada", "Banxico", "Tesouro Nacional", "ECB", "U.S. Treasury", "SEC", "Ember", "EEX", "GIE AGSI+", "IMF PortWatch", "TurkStat", "IBGE", "NAHB", "MAS", "DefiLlama", "TSA", "DTCC",
+  "ABS", "Eurostat", "INSEE", "ONS", "Statistics Bureau of Japan", "Cabinet Office of Japan", "StatCan", "Reserve Bank of Australia", "Bank of Japan", "Ministry of Manpower",
   "Bank of Korea", "C&SD", "Enterprise Singapore", "General Administration of Customs", "HKMA", "Korea Customs Service", "Land Registry", "NBS", "PBOC", "Rating and Valuation Department", "SingStat", "Singapore Economic Development Board", "Taiwan Ministry of Finance",
   "ADP Research Institute", "Bureau of Economic Analysis", "Bureau of Economic Analysis and Census Bureau", "Bureau of Labor Statistics", "Cboe", "Census Bureau", "Department of Labor", "European Central Bank", "Federal Reserve Bank of New York", "Federal Reserve Bank of St. Louis", "Federal Reserve Board", "Freddie Mac", "Freddie Mac and Federal Reserve Board", "International Monetary Fund", "National Association of Realtors", "OECD", "U.S. Energy Information Administration", "University of Michigan", "ICE Data Indices", "ICE Futures Europe"]);
 const SAMPLE_INPUTS = { ticker: "AAPL", option: "AAPL260618C00200000", crypto: "BTC-USD" } as const;
@@ -98,11 +99,19 @@ describe("built-in series inventory", () => {
     expect(ids.filter((id) => !patterns.some((pattern) => matches(pattern, id)))).toEqual([]);
   });
 
-  test("CAT and CLI searches agree on chartable monthly indicators and their publishers", () => {
+  test("CAT and CLI searches agree on chartable economic indicators and their publishers", () => {
     const { registry } = registerBuiltins();
     const rows = catalogRowsFromEntries(registry.catalog());
     const plugins = getLoadablePlugins();
-    for (const [query, publisher, ids] of [
+    for (const [query, publisher, ids, frequency = "monthly"] of [
+      ["australia cpi", "ABS", ["au-cpi-yoy"]],
+      ["eurozone cpi", "Eurostat", ["ea-cpi-yoy"]],
+      ["france unemployment", "INSEE", ["fr-unemployment"], "quarterly"],
+      ["japan cpi", "Statistics Bureau of Japan", ["jp-cpi-yoy"]],
+      ["UK GDP", "ONS", ["gb-gdp-qoq"], "quarterly"],
+      ["Canada policy rate", "Bank of Canada", ["ca-policy-rate"], "daily"],
+      ["Hong Kong GDP", "C&SD", ["hk-gdp-qoq"], "quarterly"],
+      ["Singapore CPI", "SingStat", ["sg-cpi-yoy"]],
       ["china cpi", "NBS", ["cn-cpi-yoy"]],
       ["china pmi", "NBS", ["cn-pmi", "cn-non-mfg-pmi"]],
       ["china m2", "PBOC", ["cn-m2", "cn-m2-yoy"]],
@@ -113,7 +122,7 @@ describe("built-in series inventory", () => {
       const cat = filterCatalogRows(rows, "all", query);
       const cli = findCatalogSeries(plugins, query);
       for (const id of ids) {
-        const match = expect.objectContaining({ expression: `CAP:macro:${id}`, publisher, frequency: "monthly" });
+        const match = expect.objectContaining({ expression: `CAP:macro:${id}`, publisher, frequency });
         expect(cat, query).toContainEqual(match);
         expect(cli, query).toContainEqual(match);
       }

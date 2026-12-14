@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { daysInTextCell } from "../../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../../utils/day-format";
 import {
-  PaneStatusBody, useExternalLinkFooter, usePaneNoticeFooter, type DataTableCell,
+  QueryBar, PaneStatusBody, useExternalLinkFooter, usePaneNoticeFooter, type DataTableCell,
   type DataTableColumn,
   type PaneFooterSegment
 } from "../../../../components";
@@ -16,7 +16,10 @@ import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
 import { savedCopyFooterSegment } from "../../../../components/layout/pane/footer";
 import { SeriesListDetail, useSeriesList } from "../../shared/series-list-detail";
-import { getCachedStatsBundle, getGdpNowPrevious, loadStatsBundle, unansweredErrors } from "./client";
+import { apiClient } from "../../../../api-client";
+import { Box } from "../../../../ui";
+import { countryOptions, countryStats } from "./countries";
+import { countryStatLoader, getCachedStatsBundle, getGdpNowPrevious, loadStatsBundle, unansweredErrors } from "./client";
 import { categoryLabel, changeColor, statValueText, type StatCategoryId } from "./defs";
 import { StatDetail } from "./detail";
 import { DEFAULT_STAT_ID } from "./stats";
@@ -24,7 +27,7 @@ import { selectStatViews, STALE_WORD, statViewStale, type StatRangeId, type Stat
 import { laggingSeriesNote } from "../../../../cli/commands/fred-series";
 import { paneSourceName } from "../../../../cli/pane-functions/freshness";
 
-const loadBundle = (force: boolean) => loadStatsBundle({ force });
+const loadCountryStat = countryStatLoader(apiClient);
 
 const LIST_WIDTH = 60;
 const NAME_MIN_WIDTH = 13;
@@ -142,10 +145,22 @@ function renderRowSectionHeader(row: Row) {
     : null;
 }
 
-export function EconStatisticsPane({ focused, width, height }: PaneProps) {
-  const [statId, setStatId] = usePaneSettingValue<string>("stat", DEFAULT_STAT_ID);
+export function EconStatisticsPane(props: PaneProps) {
+  const [saved, setCountry] = usePaneSettingValue<string>("country", "US");
+  const country = countryOptions.find(option => option.value === saved)?.value ?? "US";
+  // A country change resets the search and any outstanding load together.
+  return <CountryBoard key={country} {...props} country={country} setCountry={setCountry} />;
+}
+
+function CountryBoard({ focused, width, height, country, setCountry }: PaneProps & { country: string; setCountry: (country: string) => void }) {
+  const filters = [{ id: "country", label: "Country", value: country, options: countryOptions, onChange: setCountry }];
+  const us = country === "US";
+  const [statId, setStatId] = usePaneSettingValue<string>(us ? "stat" : "countryStat", DEFAULT_STAT_ID);
   const [range, setRange] = usePaneSettingValue<StatRangeId>("range", "20Y");
-  const resource = useAsyncResource(loadBundle, { initialData: () => getCachedStatsBundle() });
+  const loadBundle = useCallback((force: boolean) => loadStatsBundle(us ? { force } : {
+    stats: countryStats(country), loader: loadCountryStat, force,
+  }), [country, us]);
+  const resource = useAsyncResource(loadBundle, { initialData: () => us ? getCachedStatsBundle() : null });
   const { data: bundle, load: refresh, reload, updatedAt: lastUpdated } = resource;
   useAutoRefresh(lastUpdated, refresh);
 
@@ -226,7 +241,7 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
   useExternalLinkFooter({
     registrationId: "econ-statistics:source",
     focused: focused && !searchFocused,
-    url: selected ? fredSeriesUrl(selected.stat.seriesId) : null,
+    url: selected && !selected.stat.macro ? fredSeriesUrl(selected.stat.seriesId) : null,
   });
   usePaneNoticeFooter({
     registrationId: "econ-statistics:notices",
@@ -236,26 +251,26 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
     title: "Economic data",
   });
 
-  if (!bundle && resource.error === null) {
-    return (
-      <PaneStatusBody loading align="center" width={width} height={height} loadingLabel="Loading economic statistics..." />
-    );
-  }
-
   if (!selected) {
     return (
-      <PaneStatusBody
-        error={error}
-        errorTitle="Economic statistics unavailable."
-        empty
-        emptyTitle="Economic statistics unavailable."
-      />
+      <Box flexDirection="column" width={width} height={height}>
+        <QueryBar width={width} filters={filters} />
+        <PaneStatusBody
+          loading={!bundle && resource.error === null}
+          loadingLabel="Loading economic statistics..."
+          error={error}
+          errorTitle="Economic statistics unavailable."
+          empty
+          emptyTitle="Economic statistics unavailable."
+        />
+      </Box>
     );
   }
 
   return (
     <SeriesListDetail
       list={list}
+      filters={filters}
       width={width}
       height={height}
       focused={focused}

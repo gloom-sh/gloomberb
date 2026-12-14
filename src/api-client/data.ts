@@ -1286,7 +1286,7 @@ export class CloudDataApi {
   getCloudCryptoEtfFlows(asset: CryptoEtfFlowAsset): Promise<CryptoEtfFlowsPayload> {
     return this.request(`/cloud/crypto/etf-flows?asset=${asset.toLowerCase()}`, timeoutInit(30_000));
   }
-  getCloudMacroSeries(id: string, signal?: AbortSignal): Promise<{ id: string; unit: string; points: { date: string; value: number }[] }> {
+  getCloudMacroSeries(id: string, signal?: AbortSignal): Promise<{ id: string; unit: string; points: { date: string; value: number; releasedOn?: string }[] }> {
     return this.request(`/cloud/altdata/macro/${encodeURIComponent(id)}`, timeoutInit(20_000, signal));
   }
   getCloudCentralBankRates(): Promise<CentralBankRatesPayload> { return this.request("/cloud/econ/central-bank-rates", timeoutInit(45_000)); }

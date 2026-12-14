@@ -1387,7 +1387,7 @@
           {
             "code": "ECST",
             "name": "Economic Statistics",
-            "description": "US inflation, labour, growth, housing and rates against their own history."
+            "description": "Inflation, labour, growth and rates by country, with US housing and other indicators."
           },
           {
             "code": "CPI",

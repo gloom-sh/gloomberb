@@ -11,6 +11,7 @@ import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
 import { formatDaysInText } from "../../../../utils/day-format";
 import type { StatDef } from "./defs";
 import {
+  countryStatLoader,
   createStatSeriesLoader,
   gdpNowCalendarFrom,
   loadStatsBundle,
@@ -24,7 +25,8 @@ import { formatMoveRank } from "../../shared/move-rank";
 import type { StatPoint } from "../../shared/stat-transform";
 import { formatSigma } from "../../shared/trend";
 import { STAT_CATEGORIES, statValueText } from "./defs";
-import { DEFAULT_STAT_ID, readStatArg, STATS } from "./stats";
+import { countryOptions, countryStats } from "./countries";
+import { DEFAULT_STAT_ID, readStatArg } from "./stats";
 import { boardAttribution, selectStatViews, STALE_WORD, statViewStale, type StatRangeId, type StatViewModel } from "./view";
 
 /** How a report reads a statistic: as the pane does, a spread in basis points. */
@@ -254,7 +256,7 @@ function projectStatsHeadlessBundle(
         ? ["A move's pctl is the share of all 1D (or 1W) moves since that year that were smaller, ties counted half; --range does not change it."]
         : []),
       ...(cpiGap ? [cpiGap] : []),
-      ...(views.some((view) => view.releasedOn) ? [FRED_VINTAGE_NOTE] : []),
+      ...(views.some((view) => !view.stat.macro && view.releasedOn) ? [FRED_VINTAGE_NOTE] : []),
       ...views.flatMap((view) => laggingSeriesNote(view.stat.seriesId) ?? []),
     ],
     metadata: {
@@ -297,23 +299,30 @@ export const econStatisticsHeadless: HeadlessPaneDefinition<"bundle"> = {
     description: "Optional statistic id, name (PCE, GDP), label, FRED series id, or prefix.",
     optional: true,
   },
-  options: [enumOption("range", ["5Y", "20Y", { value: "ALL", aliases: ["all"] }], { description: "History window used by the selected statistic view.", defaultValue: "20Y" })],
+  options: [
+    enumOption("country", countryOptions, { description: "Country or currency area.", defaultValue: "US" }),
+    enumOption("range", ["5Y", "20Y", { value: "ALL", aliases: ["all"] }], { description: "History window used by the selected statistic view.", defaultValue: "20Y" }),
+  ],
+  shotState(args) {
+    const country = String(args.options.country ?? "US");
+    if (country === "US" || typeof args.argument !== "string") return {};
+    const stat = readStatArg(args.argument, countryStats(country))?.stat;
+    return stat ? { settings: { countryStat: stat.id } } : {};
+  },
   describe: (args) => `Economic Statistics | ${String(args.options.range)}`,
   async load(args, ctx) {
-    const read = typeof args.argument === "string" ? readStatArg(args.argument) : null;
+    const country = String(args.options.country ?? "US");
+    const stats = countryStats(country);
+    const read = typeof args.argument === "string" ? readStatArg(args.argument, stats) : null;
     const requested = read?.stat ?? null;
     if (args.argument && !requested) {
-      // ECST is the US's statistics; another country's policy rate is in CBR, and its published series in `fred`.
-      throw new Error(
-        `Unknown economic statistic "${String(args.argument)}". ECST covers US statistics only: ${STATS.map(({ id }) => id).join(", ")}. `
-          + "For other countries, policy rates are in fn CBR and published series in gloom fred --list.",
-      );
+      throw new Error(`Unknown economic statistic "${String(args.argument)}". Use --country ${country} with one of ${stats.map(({ id }) => id).join(", ")}.`);
     }
     const range = args.options.range as StatRangeId;
     const bundle = await loadStatsBundle({
-      loader: createStatSeriesLoader(ctx.apiClient),
+      loader: country === "US" ? createStatSeriesLoader(ctx.apiClient) : countryStatLoader(ctx.apiClient),
       gdpNowCalendar: gdpNowCalendarFrom(ctx.apiClient),
-      ...(requested ? { stats: [requested] } : {}),
+      stats: requested ? [requested] : stats,
     });
     const report = projectStatsHeadlessBundle(bundle, range, requested?.id ?? DEFAULT_STAT_ID);
     return read?.readAs ? { ...report, warnings: [read.readAs] } : report;

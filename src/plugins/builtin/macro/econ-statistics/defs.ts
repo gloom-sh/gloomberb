@@ -33,6 +33,7 @@ export interface StatDef {
   shortLabel: string;
   category: StatCategoryId;
   seriesId: string;
+  macro?: { publisher: string; frequency: "daily" | "monthly" | "quarterly" };
   transform: StatTransform;
   /** Multiplier applied to raw observations before the transform, to bring a series into the unit it is quoted in. */
   scale?: number;

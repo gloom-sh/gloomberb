@@ -2,25 +2,31 @@ import { apiClient } from "../../../../api-client";
 import type { SeriesDefinition } from "../../../../series/types";
 import { isNullableCalendarDay } from "../../../../utils/guards";
 
-function monthly(id: string, name: string, unit: string, publisher: string, keywords: string): SeriesDefinition {
+export async function macroPoints(client: Pick<typeof apiClient, "getCloudMacroSeries">, id: string, unit: string, signal?: AbortSignal) {
+  const data = await client.getCloudMacroSeries(id, signal);
+  if (data?.id !== id || data.unit !== unit || !Array.isArray(data.points) || !data.points.length
+    || data.points.some((point, index) => !point || !point.date || !isNullableCalendarDay(point.date)
+      || !Number.isFinite(point.value) || (index > 0 && point.date <= data.points[index - 1]!.date))) {
+    throw new Error(`No valid observations for ${id}.`);
+  }
+  return data.points;
+}
+
+export function macroSeries(id: string, name: string, unit: string, publisher: string, keywords: string, frequency: SeriesDefinition["frequency"] = "monthly"): SeriesDefinition {
   return {
-    id: `macro:${id}`, name, unit, publisher, frequency: "monthly",
-    group: id === "cn-cpi-yoy" || id === "cn-ppi-yoy" ? "Inflation" : "Economy",
+    id: `macro:${id}`, name, unit, publisher, frequency,
+    group: /-(cpi|ppi)-yoy$/.test(id) ? "Inflation" : frequency === "daily" ? "Rates" : "Economy",
     tags: [id.slice(0, 2), ...keywords.split(" "), ...(name.endsWith("y/y") ? ["yoy", "year over year"] : [])],
-    load: async ({ signal }) => {
-      const data = await apiClient.getCloudMacroSeries(id, signal);
-      if (data?.id !== id || data.unit !== unit || !Array.isArray(data.points) || !data.points.length
-        || data.points.some((point, index) => !point || !point.date || !isNullableCalendarDay(point.date)
-          || !Number.isFinite(point.value) || (index > 0 && point.date <= data.points[index - 1]!.date))) {
-        throw new Error(`No valid monthly observations for ${name}.`);
-      }
-      return { points: data.points, attribution: { source: publisher, publisher } };
-    },
+    load: async ({ signal }) => ({
+      points: await macroPoints(apiClient, id, unit, signal),
+      attribution: { source: publisher, publisher },
+    }),
   };
 }
 
+const monthly = macroSeries;
+
 export const ASIA_MACRO_SERIES: readonly SeriesDefinition[] = [
-  monthly("cn-cpi-yoy", "China CPI y/y", "%", "NBS", "consumer price index"),
   monthly("cn-ppi-yoy", "China PPI y/y", "%", "NBS", "producer price index"),
   monthly("cn-pmi", "China official manufacturing PMI", "index", "NBS", "purchasing managers index"),
   monthly("cn-non-mfg-pmi", "China official non-manufacturing PMI", "index", "NBS", "purchasing managers index services construction"),

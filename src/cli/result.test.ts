@@ -695,6 +695,27 @@ describe("serializeCliResult", () => {
     }
   });
 
+  test("ECST keeps country rates in percent and reports the period separately from release day", async () => {
+    const apiClient = {
+      getCloudMacroSeries: async (id: string) => ({
+        id, unit: "%", points: [
+          { date: "2026-01-01", value: 8.1 },
+          { date: "2026-04-01", value: 8.3 },
+          { date: "2026-07-01", value: 8.2, releasedOn: "2026-11-10" },
+        ],
+      }),
+    } as unknown as HeadlessPaneContext["apiClient"];
+    const report = await econStatisticsHeadless.load({
+      rawArgument: "unemployment", argument: "unemployment", symbols: [], options: { country: "FR", range: "ALL" },
+    }, {
+      signal: new AbortController().signal, config: {} as HeadlessPaneContext["config"], marketData: createTestDataProvider(), apiClient,
+    });
+    expect(report.sections![0]!.rows![0]).toMatchObject({
+      seriesId: "macro:fr-unemployment", source: "INSEE", latest: 8.2, previous: 8.3,
+      asOf: "2026-07-01", releasedOn: "2026-11-10", interval: "quarterly",
+    });
+  });
+
   test("ECST's board names its publishers, marks each row it counts stale, and reads a spread in bp in the pane as in the report", async () => {
     const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
     // CPI through February 2026, long stale; 2s10s through yesterday, the Treasury's own print ahead of FRED.
