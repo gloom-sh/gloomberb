@@ -182,9 +182,15 @@ function moveFigures(fundamentals: Fundamentals, currency: string | undefined, m
   const cap = fundamentals.marketCapCurrency === currency ? fundamentals.marketCap : undefined;
   const movedCap = cap != null ? scaledAmount(cap, moves.marketCap) : undefined;
   const served = fundamentals.enterpriseValue;
-  // Only the equity part of the enterprise value moves: from the cap at the price it was measured at to the moved cap.
+  // A computed EV already contains the check's exact cap. Reprice that leg once, with the same rounding
+  // as the displayed cap. Only a provider EV can have been measured at the price implied by earnings.
+  const bridge = fundamentals.enterpriseValueCheck;
+  const computedCap = bridge?.currency === currency && positive(bridge?.marketCap)
+    && (bridge.status === "computed" && served === bridge.computed || enterpriseValueComputed(fundamentals, currency))
+    ? bridge.marketCap : undefined;
   const enterpriseValue = served != null && Number.isFinite(served) && served !== 0 && movedCap != null && Number.isFinite(movedCap)
-    ? Math.round(served + movedCap * (1 - 1 / moves.enterpriseValue)) : served;
+    ? computedCap === undefined ? Math.round(served + movedCap * (1 - 1 / moves.enterpriseValue)) : served + (movedCap - computedCap)
+    : served;
   const enterpriseValueRatio = positive(served) && positive(enterpriseValue) ? enterpriseValue / served : null;
   const check = fundamentals.enterpriseValueCheck?.currency === currency
     ? movedEnterpriseValueCheck(fundamentals.enterpriseValueCheck, served, enterpriseValue, movedCap)

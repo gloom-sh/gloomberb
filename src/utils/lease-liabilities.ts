@@ -3,8 +3,11 @@ import type { FinancialStatement } from "../types/financials";
 /** How net debt treats the lease liabilities a listing's balance sheets report (docs/financial-ratios.md#leases). */
 export type LeaseBasis = "included" | "excluded";
 
-type LeaseLines = Pick<FinancialStatement, "capitalLeaseObligations" | "dateSource" | "accountingStandard">;
-type DebtLines = Pick<FinancialStatement, "totalDebt" | "capitalLeaseObligations" | "longTermDebt" | "currentDebt"
+type OperatingLeases = Pick<FinancialStatement, "operatingLeaseLiabilities" | "operatingLeaseLiabilitiesCurrent"
+  | "operatingLeaseLiabilitiesNoncurrent">;
+type LeaseLines = OperatingLeases & Pick<FinancialStatement, "capitalLeaseObligations" | "dateSource" | "accountingStandard">;
+type DebtLines = OperatingLeases & Pick<FinancialStatement, "financeLeaseLiabilities" | "financeLeaseLiabilitiesCurrent"
+  | "financeLeaseLiabilitiesNoncurrent" | "totalDebt" | "capitalLeaseObligations" | "longTermDebt" | "currentDebt"
   | "longTermDebtAndCapitalLeaseObligation" | "currentDebtAndCapitalLeaseObligation" | "longTermCapitalLeaseObligation">;
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -12,15 +15,17 @@ const finite = (value: unknown): value is number => typeof value === "number" &&
 /** The listing's lease basis, or undefined when no balance sheet on file reports lease liabilities. */
 export function leaseBasis(statements: Iterable<LeaseLines>): LeaseBasis | undefined {
   let leases = false;
+  let operating = false;
   let standard: FinancialStatement["accountingStandard"];
   let secDated = false;
   for (const statement of statements) {
     if (finite(statement.capitalLeaseObligations) && statement.capitalLeaseObligations > 0) leases = true;
+    if (operatingLeases(statement) !== undefined) operating = true;
     standard ??= statement.accountingStandard;
     if (statement.dateSource === "sec") secDated = true;
   }
-  if (!leases) return undefined;
-  return (standard ? standard === "us-gaap" : secDated) ? "excluded" : "included";
+  if (standard ? standard === "us-gaap" : secDated) return leases || operating ? "excluded" : undefined;
+  return leases ? "included" : undefined;
 }
 
 /** Amounts are whole units; some providers round a leg to the thousand. */
@@ -46,11 +51,20 @@ export function debtAndLeases(
   return { totalDebt: holds ? total - leases : total, leases };
 }
 
-/**
- * The lease liabilities net debt leaves out where a listing's are `excluded` (a US GAAP filer): the
- * lease line less the finance leases its total debt already holds, which are what that total holds over its borrowing lines (long-term and current debt).
- */
+function operatingLeases(statement: OperatingLeases): number | undefined {
+  const { operatingLeaseLiabilities: total, operatingLeaseLiabilitiesCurrent: current,
+    operatingLeaseLiabilitiesNoncurrent: long } = statement;
+  if (finite(total) && total >= 0) return total;
+  return finite(current) && current >= 0 && finite(long) && long >= 0 ? current + long : undefined;
+}
+
+/** Prefer the filed operating liability. A provider lease line can consist entirely of finance leases,
+ * even when debt equals its two legs, because those legs themselves can include finance leases. */
 export function leasesOutsideDebt(statement: DebtLines): number | undefined {
+  const operating = operatingLeases(statement);
+  if (operating !== undefined) return operating;
+  if (finite(statement.financeLeaseLiabilities) || finite(statement.financeLeaseLiabilitiesCurrent)
+    || finite(statement.financeLeaseLiabilitiesNoncurrent)) return undefined;
   const { capitalLeaseObligations: leases, totalDebt: total, longTermDebt: long, currentDebt: current } = statement;
   if (!finite(leases) || leases < 0 || !finite(total) || (!finite(long) && !finite(current))) return undefined;
   const nonCurrent = statement.longTermCapitalLeaseObligation;

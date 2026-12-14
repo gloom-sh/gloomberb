@@ -1117,6 +1117,12 @@ export interface FinancialStatement {
   otherNonCurrentLiabilities?: number;
   totalDebt?: number;
   capitalLeaseObligations?: number;
+  financeLeaseLiabilities?: number;
+  financeLeaseLiabilitiesCurrent?: number;
+  financeLeaseLiabilitiesNoncurrent?: number;
+  operatingLeaseLiabilities?: number;
+  operatingLeaseLiabilitiesCurrent?: number;
+  operatingLeaseLiabilitiesNoncurrent?: number;
   totalCapitalization?: number;
   totalEquity?: number;
   totalEquityGrossMinorityInterest?: number;

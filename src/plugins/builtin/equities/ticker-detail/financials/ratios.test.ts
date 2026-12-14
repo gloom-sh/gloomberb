@@ -331,6 +331,12 @@ describe("financial ratios", () => {
     const gaap = ratioTableForFinancials(teradata, leverage, "annual");
     expect(gaap.cells.get("net-debt-ebitda")![0]).toEqual({ value: (89 - 432) / 216, inputs: [(89 - 432) * M, 7 * M, 216 * M] });
     expect(gaap.rows.find((row) => row.id === "net-debt-ebitda:1")!.label).toBe("leases not in debt");
+    // Current and long-term debt may already include finance leases. Their sum cannot identify operating leases.
+    const financed = { ...teradata.annualStatements[0]!, totalDebt: 14580 * M, currentDebt: 560 * M,
+      longTermDebt: 14020 * M, capitalLeaseObligations: 2500 * M, financeLeaseLiabilities: 2500 * M };
+    const reported = annual({ ...financed, operatingLeaseLiabilities: 775 * M });
+    expect(ratioTableForFinancials(reported, leverage, "annual").cells.get("net-debt-ebitda")![0]!.inputs[1]).toBe(775 * M);
+    expect(ratioTableForFinancials(annual(financed), leverage, "annual").cells.get("net-debt-ebitda")![0]!.inputs[1]).toBe("not-reported");
     // Without a borrowing line beside the total, or with only the non-current lease line, what it leaves out is unknown.
     const delta = annual({ date: "2026-09-30", currency: "USD", dateSource: "sec", totalDebt: 12.851 * B, capitalLeaseObligations: 5.984 * B,
       cashCashEquivalentsAndShortTermInvestments: 3.787 * B, ebitda: 9.3 * B });
