@@ -34,6 +34,13 @@ function chain(expiry = expiration, volatility = 0.3, strikes = [70, 80, 90, 95,
 }
 
 describe("surface cleaning and midpoint model", () => {
+  test("an announced expiry without contracts is distinct from rejected quotes", () => {
+    const result = buildSurfaceExpiry({ chain: chain(expiration, 0.3, []), expiration, spot: 100, curve, now });
+    expect(result.state).toBe("empty");
+    expect(result.warnings).toContain("No contracts listed yet");
+    expect(buildSurfaceExpiry({ chain: chain(), expiration, spot: 100, curve, now }).warnings).not.toContain("No contracts listed yet");
+  });
+
   test("closing quotes are valued at the time they were observed, not at the current clock", () => {
     // Priced at 30% at the quote time; read 16 hours later, before the next open.
     const quoted = { ...chain(), asOf: new Date(now).toISOString() };
