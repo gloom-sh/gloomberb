@@ -306,10 +306,14 @@ function missingListings(asked: readonly string[], unavailable: readonly string[
   return missing;
 }
 
-/** Whether a table holds a matching cell past its first column (a row's label or date) and its status columns. */
+/** Whether a table holds a matching cell past its first column (a row's label or date) and non-figure columns. */
+const NON_FIGURE_COLUMNS = new Set(["name", "symbol", "status", "value_status", "warning", "error", "reason"]);
+
 function tablesHold(tables: CliReportTables, match: (cell: unknown) => boolean): boolean {
   return tables.tables.some((table) => {
-    const skipped = new Set(table.columns.flatMap((header, index) => index === 0 || header === "status" || header === "value_status" ? [index] : []));
+    const skipped = new Set(table.columns.flatMap((header, index) => (
+      index === 0 || NON_FIGURE_COLUMNS.has(header.trim().toLowerCase()) ? [index] : []
+    )));
     return table.rows.some((row) => row.some((cell, index) => !skipped.has(index) && match(cell)));
   });
 }
@@ -361,7 +365,7 @@ function reportFailedUnreached(data: Parameters<typeof reportHasNoData>[0], tabl
  * retryable `service_unreachable`, whatever else it shows.
  */
 export function reportFailure(
-  data: { empty: boolean; rowCount: number; symbols: readonly string[]; unavailableSymbols: readonly string[]; errors?: readonly string[]; reason?: unknown },
+  data: { empty: boolean; rowCount: number; symbols: readonly string[]; unavailableSymbols: readonly string[]; errors?: readonly string[]; reason?: unknown; failed?: boolean },
   asked: string,
   { failsWithoutData = false, tables }: { failsWithoutData?: boolean; tables?: CliReportTables } = {},
 ): CliErrorObject | null {
@@ -371,10 +375,10 @@ export function reportFailure(
   const noValues = tables ? !tablesHoldFigures(tables) : false;
   const reasons = [...data.errors ?? [], ...typeof data.reason === "string" ? [data.reason] : []];
   const unreached = reasons.filter((reason) => reason.includes(DATA_SERVICE_UNREACHABLE_MESSAGE));
-  if (unreached.length > 0 && (data.empty || data.unavailableSymbols.length > 0)) {
+  if (unreached.length > 0 && (data.empty || data.failed || data.unavailableSymbols.length > 0)) {
     return unreachableError(`${asked}: ${unreached.join("; ")}.`.replace(/\.\.$/, "."));
   }
-  if (!data.empty && !(noListing && noValues) && !(failsWithoutData && foundNothing(data))) return null;
+  if (!data.failed && !data.empty && !(noListing && noValues) && !(failsWithoutData && foundNothing(data))) return null;
   const unavailable = data.unavailableSymbols.length > 0 ? `no data for ${data.unavailableSymbols.join(", ")}` : "no data";
   return { code: "no_data", message: `${asked}: ${reasons.length > 0 ? reasons.join("; ") : unavailable}.`.replace(/\.\.$/, ".") };
 }

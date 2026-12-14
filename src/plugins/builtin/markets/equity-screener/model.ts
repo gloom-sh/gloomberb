@@ -32,7 +32,7 @@ import { yearToDateBaseLabel } from "../../../../market-data/market/year-to-date
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey, typedExchangeVenue } from "../../../../utils/exchanges";
 import { SCREEN_INDUSTRIES, SCREEN_SECTORS } from "./categories";
 import { LATEST_DISTRIBUTION, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
-import { MISSING_VALUE, formatCompact, formatNumber, formatPercentRaw } from "../../../../utils/format";
+import { MISSING_VALUE, formatCompact, formatFixed, formatNumber, formatPercentRaw } from "../../../../utils/format";
 import { currencyPriceMinDigits, formatMarketPrice } from "../../../../market-data/market/format";
 import { formatPriceEarnings, NOT_MEANINGFUL } from "../../../../utils/price-earnings";
 import { ATTENTION_LISTED } from "../../alt-data/attention/listing";
@@ -248,8 +248,8 @@ export function formatScreenValue(field: NumericField, value: number | null, quo
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   if (field === "price") return formatMarketPrice(value, { currency, quotedUnitDivisor, minimumFractionDigits: currencyPriceMinDigits(currency) });
   if (COMPACT.has(field)) return formatCompact(value, { fixedDecimals: true });
-  if (DAILY_COUNTS.has(field)) return value < 1_000 ? value.toFixed(0) : formatCompact(value, { fixedDecimals: true });
-  if (RATIOS.has(field)) return `${value.toFixed(1)}x`;
+  if (DAILY_COUNTS.has(field)) return value < 1_000 ? formatFixed(value, 0) : formatCompact(value, { fixedDecimals: true });
+  if (RATIOS.has(field)) return `${formatFixed(value, 1)}x`;
   if (COUNTS.has(field)) return formatNumber(value, 0);
   if (MEMBERSHIP.has(field)) return value === 1 ? "Yes" : "No";
   if (LETTER_GRADES.has(field)) return gradeLetter(value) ?? MISSING_VALUE;

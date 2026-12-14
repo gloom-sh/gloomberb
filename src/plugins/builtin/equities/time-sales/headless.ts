@@ -162,7 +162,10 @@ export const timeSalesHeadless: HeadlessPaneDefinition<"bundle"> = {
     ];
     // Each low says what it is the low of: the window's every print, the session's as quote and GIP read it.
     const lows = [...notes, tapeRangeBasis(tape[0]!.title)];
-    return { freshness, notes: lows, sections: quotesView ? [nbbo, ...tape] : [...tape, nbbo], errors: data.gaps, metadata: { source: data.source, access: data.access, delaySeconds: data.delaySeconds,
+    const failed = data.status !== "available" && data.trades.length === 0 && data.quotes.length === 0 && data.gaps.length > 0;
+    return { freshness, notes: lows, sections: quotesView ? [nbbo, ...tape] : [...tape, nbbo], errors: data.gaps,
+      ...(failed ? { failed: true, unavailableSymbols: [symbol] } : {}),
+      metadata: { source: data.source, access: data.access, delaySeconds: data.delaySeconds,
       asOf: data.asOf, observedFrom: data.observedFrom, generatedAt: data.generatedAt, status: data.status, ...(windowed ? { window: windowed.range } : {}),
       complete: data.status === "available", capacity: data.capacity, dropped: data.dropped, corrections: data.corrections, cancels: data.cancels, connected: data.connected,
       ...(quotesView ? { view: "quotes" } : {}) } };

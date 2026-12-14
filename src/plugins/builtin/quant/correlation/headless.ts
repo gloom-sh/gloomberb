@@ -84,25 +84,27 @@ export const correlationHeadless: HeadlessPaneDefinition<"rows"> = {
     const legs = [...new Set(pairs.flatMap((row) => row.lastSharedDate && row.lastSharedDate === asOf ? [row.left, row.right] : []))]
       .flatMap((symbol) => { const history = histories.get(symbol); return history ? [{ symbol, ...history }] : []; });
     const rollNotes = correlationRollNotes(symbols, bySymbol);
+    const errors = [
+      ...loaded.errors,
+      // Bars whose prices contradict each other are gaps, as history leaves them blank, and say so as `correlation` does.
+      ...symbols.flatMap((symbol) => {
+        const note = contradictoryBarsNote(symbol, bySymbol.get(symbol)?.integrity?.length ?? 0, histories.get(symbol)?.bars ?? 0);
+        return note ? [note] : [];
+      }),
+      // A thin pair says which side is short of daily bars; a pair with enough returns and no value has no variance.
+      ...rows.flatMap((row) => {
+        const closes = (symbol: string) => ({ label: symbol, closes: bySymbol.get(symbol)?.prices.length ?? 0 });
+        const thin = thinCorrelationNote(closes(row.left), closes(row.right), row.sampleSize, range);
+        if (thin) return [`${row.left}/${row.right}: ${thin}.`];
+        return row.correlation == null ? [`${row.left}/${row.right}: Zero return variance (${row.sampleSize} shared observations).`] : [];
+      }),
+    ];
     return {
       freshness: { asOf, ...correlationBarFreshness(legs, asOf) },
       rows, unavailableSymbols,
+      ...(rows.every((row) => row.correlation == null) && errors.length > 0 ? { failed: true } : {}),
       notes: [CORRELATION_PRICE_RETURN_NOTE, ...sessionCloseNotes(pairs, histories), ...rollNotes],
-      errors: [
-        ...loaded.errors,
-        // Bars whose prices contradict each other are gaps, as history leaves them blank, and say so as `correlation` does.
-        ...symbols.flatMap((symbol) => {
-          const note = contradictoryBarsNote(symbol, bySymbol.get(symbol)?.integrity?.length ?? 0, histories.get(symbol)?.bars ?? 0);
-          return note ? [note] : [];
-        }),
-        // A thin pair says which side is short of daily bars; a pair with enough returns and no value has no variance.
-        ...rows.flatMap((row) => {
-          const closes = (symbol: string) => ({ label: symbol, closes: bySymbol.get(symbol)?.prices.length ?? 0 });
-          const thin = thinCorrelationNote(closes(row.left), closes(row.right), row.sampleSize, range);
-          if (thin) return [`${row.left}/${row.right}: ${thin}.`];
-          return row.correlation == null ? [`${row.left}/${row.right}: Zero return variance (${row.sampleSize} shared observations).`] : [];
-        }),
-      ],
+      errors,
       metadata: {
         range,
         unavailablePairs,

@@ -342,8 +342,9 @@ function preMarketCloseAwaitingPrint(quote: Quote | null | undefined): { date: s
   const today = quoteTradingDay(quote);
   if (!session?.date || !today) return null;
   const exchange = quote.listingExchangeName || quote.exchangeName;
-  const opened = preMarketOpenOn(exchange, today);
-  const carried = opened != null && Number.isFinite(quote.lastUpdated) && quote.lastUpdated < opened;
+  const nonTradingDay = venueSessionOnOrBefore(exchange, today) !== today;
+  const opened = nonTradingDay ? null : preMarketOpenOn(exchange, today);
+  const carried = nonTradingDay || (opened != null && Number.isFinite(quote.lastUpdated) && quote.lastUpdated < opened);
   const saysNoTrade = quote.extendedSessionPrint === false;
   if (!saysNoTrade && !carried) return null;
   if (hasPreMarketPrint(quote, session.close, saysNoTrade && carried)) return null;

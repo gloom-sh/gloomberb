@@ -215,9 +215,11 @@ interface HistoricalVolatilityResult {
 }
 
 function historicalVolatilityResult(points: readonly PricePoint[]): HistoricalVolatilityResult {
-  const cadenceIssue = realizedVolatilityCadenceIssue(points);
+  // An unpriced partial bar (e.g. a placeholder before a close settles) is not a missing historical close.
+  const priced = points.filter((point) => !(point.partial && !positive(point.close)));
+  const cadenceIssue = realizedVolatilityCadenceIssue(priced);
   if (cadenceIssue) return { value: null, unavailableReason: `HV30 unavailable: ${cadenceIssue}` };
-  const result = realizedVolatilityResult(points, HISTORICAL_VOLATILITY_SESSIONS, "close-to-close");
+  const result = realizedVolatilityResult(priced, HISTORICAL_VOLATILITY_SESSIONS, "close-to-close");
   const reason = result.reason === "invalid-date" ? "invalid history date"
     : result.reason === "inconsistent-ohlc" ? "contradictory prices in the history"
     : result.reason === "missing-close" ? "missing or nonpositive close"

@@ -21,6 +21,7 @@ import {
 import type { OptionsRequest } from "../../../../market-data/request-types";
 import type { QueryEntry } from "../../../../market-data/result-types";
 import { listingFateEmpty, loadListingFate } from "../../../../tickers/listing-fate";
+import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
 import type { OptionContract, OptionsChain, Quote, TickerFinancials } from "../../../../types/financials";
 import type {
   HeadlessBundleSection,
@@ -615,7 +616,13 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
       };
     });
 
-    const summary = calculateOptionsSummary(strikeChain, greeksSpot, dailyHistory, volatilities);
+    const reconciledDailyHistory = reconcileUsDailyClose(dailyHistory, quote, {
+      now,
+      barSize: "1d",
+      venue: effectiveExchange || quote?.listingExchangeName || quote?.exchangeName,
+      assetCategory: quote?.instrumentType,
+    });
+    const summary = calculateOptionsSummary(strikeChain, greeksSpot, reconciledDailyHistory, volatilities);
     const openInterestAsOf = statedOi ?? (listedOi ? chainOpenInterestAsOf(strikeChain, listedOi) : null);
     const expiryFacts = optionExpiryFacts(selectedExpiration, now, expiryVenue);
     const expiryDays = formatDaysToExpiry(selectedExpiration, now, expiryVenue);

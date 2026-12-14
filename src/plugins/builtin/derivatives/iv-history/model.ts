@@ -52,18 +52,16 @@ export function staleness(date: string | null | undefined, newest: string | null
   return { sessionsBehind: behind, stale: behind != null && behind > STALE_AFTER_SESSIONS };
 }
 
-/** An HV further than this many sessions from the IV's date says nothing about it: IV/HV is left empty. */
-const HV_MAX_SESSIONS_APART = 3;
-
 /**
- * HV after the close of the last session on or before `date`, when that is within
- * `HV_MAX_SESSIONS_APART` sessions of it; null before the series starts or when the
- * nearest HV is older than that.
+ * HV after the close of `date` itself; null when the series has no HV for that
+ * exact session date. IV/HV is labeled "IV30 over the HV20 of the same date"
+ * and must never divide an IV reading by an HV from a different session.
  */
 function hvOn(hv: ScreenHv, date: string): { date: string; value: number } | null {
   for (let index = hv.series.length - 1; index >= 0; index -= 1) {
     const [sessionDate, value] = hv.series[index]!;
-    if (sessionDate <= date) return sessionsBehind(sessionDate, date) <= HV_MAX_SESSIONS_APART ? { date: sessionDate, value } : null;
+    if (sessionDate === date) return { date: sessionDate, value };
+    if (sessionDate < date) return null;
   }
   return null;
 }

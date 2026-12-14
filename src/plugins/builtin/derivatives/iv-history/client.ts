@@ -4,7 +4,8 @@ import { getSharedMarketDataCoordinator, MarketDataCoordinator, resolveEntryValu
 import type { ChartRequest, InstrumentRef } from "../../../../market-data/request-types";
 import type { QueryEntry } from "../../../../market-data/result-types";
 import type { DataProvider } from "../../../../types/data-provider";
-import type { PricePoint } from "../../../../types/financials";
+import type { PricePoint, Quote } from "../../../../types/financials";
+import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
 import { realizedVolatilityCadenceIssue, rollingRealizedVolatility } from "../../shared/volatility";
 import { NO_FATE, type ListingFate } from "../../../../tickers/listing-fate";
 import { logFailure } from "../../../../utils/log-failure";
@@ -179,14 +180,19 @@ export function loadStoredSurface(symbol: string, date: string, options: { signa
 
 export interface HvDependencies {
   loadChart(request: ChartRequest, options?: { forceRefresh?: boolean }): Promise<QueryEntry<PricePoint[]>>;
+  loadQuote?(instrument: InstrumentRef, options?: { forceRefresh?: boolean }): Promise<QueryEntry<Quote>>;
   /** What became of a symbol (`MarketDataCoordinator.loadListingFate`). */
   loadFate(instrument: InstrumentRef): Promise<ListingFate>;
 }
 export function createHvDependencies(marketData?: DataProvider): HvDependencies {
   const coordinator = marketData ? new MarketDataCoordinator(marketData) : getSharedMarketDataCoordinator();
-  return { loadChart: (request, options) => coordinator ? coordinator.loadChart(request, options)
-    : Promise.reject(new Error("Market data coordinator unavailable")),
-    loadFate: (instrument) => coordinator ? coordinator.loadListingFate(instrument) : Promise.resolve(NO_FATE) };
+  return {
+    loadChart: (request, options) => coordinator ? coordinator.loadChart(request, options)
+      : Promise.reject(new Error("Market data coordinator unavailable")),
+    loadQuote: (instrument, options) => coordinator ? coordinator.loadQuote(instrument, options)
+      : Promise.reject(new Error("Market data coordinator unavailable")),
+    loadFate: (instrument) => coordinator ? coordinator.loadListingFate(instrument) : Promise.resolve(NO_FATE),
+  };
 }
 
 /** Screen rows with no reading whose symbol's fate is looked up; a long list of them is a backfill, not a lookup. */
@@ -211,18 +217,17 @@ export interface ScreenHv {
 const barDay = (value: Date) => new Date(value).toISOString().slice(0, 10);
 
 /** `ScreenHv` from daily closes; a provider that fell back to weekly or intraday bars would misstate daily HV, so it has none. */
-function screenHv(history: readonly PricePoint[], window: number): ScreenHv {
-  if (realizedVolatilityCadenceIssue(history)) return { value: null, date: null, series: [] };
-  const rolling = rollingRealizedVolatility(history, { windows: [window] });
+export function screenHv(history: readonly PricePoint[], window: number): ScreenHv {
+  // Drop unpriced partial placeholders so a missing pending close never hides valid completed closes.
+  const priced = history.filter((point) => !(point.partial && !(typeof point.close === "number" && Number.isFinite(point.close) && point.close > 0)));
+  if (realizedVolatilityCadenceIssue(priced)) return { value: null, date: null, series: [] };
+  const rolling = rollingRealizedVolatility(priced, { windows: [window] });
   const series = rolling.flatMap((point) => {
     const value = point.values[window];
     return value == null ? [] : [[barDay(point.date), value] as const];
   });
-  const newest = history.reduce<string | null>((latest, point) => {
-    const date = barDay(point.date);
-    return latest == null || date > latest ? date : latest;
-  }, null);
-  const closes = new Map(history.flatMap((point) => Number.isFinite(point.close) && point.close > 0 ? [[barDay(point.date), point.close] as const] : []));
+  const closes = new Map(priced.flatMap((point) => Number.isFinite(point.close) && point.close > 0 ? [[barDay(point.date), point.close] as const] : []));
+  const newest = [...closes.keys()].sort().at(-1) ?? null;
   return { value: rolling.at(-1)?.values[window] ?? null, date: newest, series, closes };
 }
 
@@ -271,7 +276,21 @@ async function loadRealizedVolatilities(
       let value: ScreenHv | null = null;
       try {
         const entry = await dependencies.loadChart({ instrument, bufferRange: "1Y", granularity: "resolution", resolution: "1d" });
-        value = screenHv(resolveEntryValue(entry) ?? [], window);
+        let points = resolveEntryValue(entry) ?? [];
+        const last = points.at(-1);
+        if (last?.partial && !(typeof last.close === "number" && Number.isFinite(last.close) && last.close > 0) && dependencies.loadQuote) {
+          const quoteEntry = await dependencies.loadQuote(instrument).catch(() => null);
+          const quote = quoteEntry ? resolveEntryValue(quoteEntry) : null;
+          if (quote) {
+            points = reconcileUsDailyClose(points, quote, {
+              now: Date.now(),
+              barSize: "1d",
+              venue: instrument.exchange || quote.listingExchangeName || quote.exchangeName,
+              assetCategory: quote.instrumentType,
+            });
+          }
+        }
+        value = screenHv(points, window);
       } catch (error) { value = logFailure("iv-history.client", "Load screen price history failed", null)(error); }
       result.set(instrument.symbol, value);
       options.onValue?.(instrument.symbol, value);

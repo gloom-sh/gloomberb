@@ -4,8 +4,13 @@ import { valueOption } from "../../shared/volatility";
 import { getExtendedSessionDisplay } from "../../../../market-data/market/status";
 import { createTestQuote } from "../../../../test-support/data-provider";
 import { draftFromParams } from "../options-calculator/model";
+import { optionsCalculatorHeadless } from "../options-calculator/headless";
+import { loadCalculatorSurfaceVol } from "../options-calculator/surface";
 import { optionsHeadless } from "./headless";
 import { volSurfaceHeadless } from "../vol-surface/headless";
+import { screenHv } from "../iv-history/client";
+import { projectRichCheap } from "../iv-history/model";
+import { reportFailure } from "../../../../cli/pane-functions";
 import { deriveHeadlessFreshness, formatFreshnessLine } from "../../../../cli/pane-functions/freshness";
 import { renderHeadlessPaneText, serializeHeadlessPaneResult } from "../../../../cli/pane-functions/headless";
 import { exportEntriesTable, renderReportCsv } from "../../../../cli/report-tables";
@@ -775,4 +780,160 @@ test("option reports keep strike fills out of the ATM summary and follow the opt
 test("titleCase preserves author-written casing inside parenthetical qualifiers", () => {
   expect(titleCase("Price Return (continuous futures; includes rolls)")).toBe("Price Return (continuous futures; includes rolls)");
   expect(titleCase("price return (continuous futures)")).toBe("Price Return (continuous futures)");
+});
+
+test("HV30 ignores unpriced partial bars and VCA never pairs IV30 with an earlier HV20 date", () => {
+  const closes: PricePoint[] = Array.from({ length: 35 }, (_, index) => {
+    const date = new Date(Date.UTC(2026, 9, 25 + index));
+    const close = 150 + Math.sin(index * 0.6) * 4 + (index === 34 ? -6 : 0);
+    return { date, open: Number.NaN, high: Number.NaN, low: Number.NaN, close, volume: Number.NaN };
+  });
+  const withPartialTail: PricePoint[] = [
+    ...closes,
+    { date: new Date("2026-12-11T00:00:00.000Z"), open: Number.NaN, high: Number.NaN, low: Number.NaN, close: 0, volume: Number.NaN, partial: true },
+  ];
+  const hv = historicalVolatility30d(withPartialTail);
+  expect(hv).not.toBeNull();
+  expect(hv!).toBeGreaterThan(0);
+
+  // VCA screenHv drops unpriced partial tail and computes HV20 strictly through the newest positive close.
+  const screen = screenHv(withPartialTail, 20);
+  expect(screen.value).toBeGreaterThan(0);
+  expect(screen.date).toBe(closes.at(-1)!.date.toISOString().slice(0, 10));
+
+  // VCA ivHv must never divide Dec 11 IV30 by Dec 10 HV20 under "IV30 over the HV20 of the same date".
+  const screenRow = {
+    symbol: "XOM",
+    status: "ready",
+    iv30: { value: 0.265, date: "2026-12-11", method: "trade-close", rank: 50, percentile: 50, low: 0.2, high: 0.35, spot: 152.54 },
+  } as never;
+  const [mismatch] = projectRichCheap([screenRow], new Map([["XOM", { value: 0.221, date: "2026-12-10", series: [["2026-12-10", 0.221]] }]]));
+  expect(mismatch!.hv).toBeCloseTo(0.221, 6);
+  expect(mismatch!.hvDate).toBe("2026-12-10");
+  expect(mismatch!.ivHv).toBeNull();
+
+  const [sameDate] = projectRichCheap([screenRow], new Map([["XOM", { value: 0.276, date: "2026-12-11", series: [["2026-12-10", 0.221], ["2026-12-11", 0.276]] }]]));
+  expect(sameDate!.hv).toBeCloseTo(0.276, 6);
+  expect(sameDate!.ivHv).toBeCloseTo(0.265 / 0.276, 4);
+});
+
+test("OVME surface vol prices exact and near tenors on closed-session valuation clock and fails cleanly without echoing 25%", async () => {
+  const now = Date.parse("2026-12-14T11:00:00Z"); // Mon 06:00 ET pre-market
+  const asOf = "2026-12-11T20:59:59.997Z"; // Fri close -3ms
+  const exp7 = Date.UTC(2026, 11, 18) / 1000;
+  const exp28 = Date.UTC(2027, 0, 8) / 1000;
+  const exp35 = Date.UTC(2027, 0, 15) / 1000;
+  const expirations = [exp7, exp28, exp35];
+  const closeSpot = 152.54;
+  const preMarketSpot = 154.03;
+  const quote = createTestQuote({
+    symbol: "XOM",
+    exchangeName: "NYSE",
+    listingExchangeName: "NYSE",
+    price: preMarketSpot,
+    regularClose: closeSpot,
+    regularCloseSessionDate: "2026-12-11",
+    marketState: "PRE",
+    preMarketPrice: preMarketSpot,
+    lastUpdated: now,
+  });
+  const makeChain = (expiration: number, iv: number): OptionsChain => {
+    const years = (expiration * 1000 + 21 * 3600_000 - Date.parse(asOf)) / (365 * 86_400_000);
+    const strikes = [135, 140, 145, 150, 152.5, 155, 160, 165, 170];
+    const build = (side: "call" | "put"): OptionContract[] => strikes.map((strike) => {
+      const price = valueOption({ spot: closeSpot, strike, daysToExpiry: years * 365, rate: 0.04, dividendYield: 0.0281, volatility: iv, side }).price;
+      const spread = Math.max(0.02, price * 0.02);
+      return {
+        ...contract(strike, 0, 100, 1000),
+        contractSymbol: `XOM${expiration}${side[0]}${strike}`,
+        expiration,
+        bid: Math.max(0.05, Number((price - spread / 2).toFixed(2))),
+        ask: Number((price + spread / 2).toFixed(2)),
+        lastPrice: Number(price.toFixed(2)),
+        lastTradeDate: Math.floor(Date.parse(asOf) / 1000),
+      };
+    });
+    return {
+      underlyingSymbol: "XOM",
+      expirationDates: expirations,
+      asOf,
+      calls: build("call"),
+      puts: build("put"),
+    };
+  };
+  const chains = new Map<number, OptionsChain>([
+    [exp7, makeChain(exp7, 0.29)],
+    [exp28, makeChain(exp28, 0.27)],
+    [exp35, makeChain(exp35, 0.26)],
+  ]);
+  const ready = <T,>(data: T) => ({
+    phase: "ready" as const,
+    data,
+    lastGoodData: data,
+    source: "network" as const,
+    fetchedAt: now,
+    staleAt: now + 60_000,
+    error: null,
+    attempts: [],
+  });
+  const deps = {
+    now: () => now,
+    loadQuote: async () => ready(quote),
+    loadOptions: async (req: { expirationDate?: number }) => ready(chains.get(req.expirationDate ?? exp7)!),
+    loadYieldCurve: async () => [
+      { maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-11" },
+      { maturity: "3M", maturityYears: 3 / 12, yield: 4, asOf: "2026-12-11" },
+    ],
+  };
+
+  // Exact listed tenors (7d and 35d at Fri close) and near tenor (34d) all price off the fit using Fri close spot (152.54).
+  for (const [daysToExpiry, expectedIv] of [[7, 0.29], [35, 0.26], [34, 0.2614]] as const) {
+    const surface = await loadCalculatorSurfaceVol({ symbol: "XOM", spot: closeSpot, strike: 160, daysToExpiry }, deps);
+    expect(surface.error, `days=${daysToExpiry}`).toBeNull();
+    expect(surface.sourceSpot).toBeCloseTo(closeSpot, 2);
+    expect(surface.volatility).toBeCloseTo(expectedIv, 2);
+  }
+
+  // Out-of-range tenor (--days 4) fails cleanly: no 25% volatility echo, failed: true, and reportFailure returns error (ok: false, exit 1).
+  setSystemTime(new Date(now));
+  try {
+    const ctx: HeadlessPaneContext = {
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async (_sym, _exchange, exp) => chains.get(exp ?? exp7)!,
+      }),
+      apiClient: {
+        getCloudYieldCurve: deps.loadYieldCurve,
+      } as unknown as HeadlessPaneContext["apiClient"],
+      resolveInstrument: async () => ({ symbol: "XOM", exchange: "NYSE" }),
+      config: createDefaultConfig("."),
+      signal: new AbortController().signal,
+    };
+    const failedResult = await optionsCalculatorHeadless.load({
+      rawArgument: "",
+      argument: null,
+      symbols: [],
+      options: { model: "american", side: "call", symbol: "XOM", spot: "152.54", strike: "160", days: "4", rate: "4", dividendYield: "2.81", volSource: "surface" },
+    }, ctx);
+    expect(failedResult.failed).toBe(true);
+    expect(failedResult.complete).toBe(false);
+    expect(failedResult.symbols).toEqual(["XOM"]);
+    expect((failedResult.metadata as { valuation: unknown; inputs: { volatility: unknown } }).valuation).toBeNull();
+    expect((failedResult.metadata as { inputs: { volatility: unknown } }).inputs.volatility).toBeNull();
+    const volEntry = failedResult.sections[0] && "entries" in failedResult.sections[0]
+      ? failedResult.sections[0].entries?.find((entry) => entry.label === "Volatility") : undefined;
+    expect(volEntry).toMatchObject({ value: null, formatted: "—" });
+    const failure = reportFailure({
+      empty: false,
+      rowCount: 11,
+      symbols: failedResult.symbols ?? [],
+      unavailableSymbols: failedResult.unavailableSymbols ?? [],
+      errors: failedResult.errors,
+      failed: failedResult.failed,
+    }, "fn OVME");
+    expect(failure?.code).toBe("no_data");
+    expect(failure?.message).toContain("extrapolation is unavailable");
+  } finally {
+    setSystemTime();
+  }
 });

@@ -13,6 +13,7 @@ import { formatBasisPoints } from "../../../../../utils/basis-points";
 import { isYieldIndexSymbol } from "../../../../../tickers/index-roots";
 import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../../market-data/market/format";
 import {
+  extendedPrintTime,
   getCompletedRegularSessionDisplay,
   getExtendedSessionDisplay,
   getRegularSessionDisplay,
@@ -55,13 +56,14 @@ const DESKTOP_DETAIL_CHAR_PX = 12 * 0.6;
 function extendedLineParts(
   extended: ExtendedSessionDisplay,
   priceText: string,
-  time: string | null,
+  times: readonly (string | null | undefined)[],
   fits: (text: string) => boolean,
 ): { label: string; figures: string; dated: boolean } | null {
   const labels = [extendedSessionLineLabel(extended, t), EXTENDED_SESSION_MARKS[extended.session]];
   const figures = `${priceText} ${formatPercentRaw(extended.changePercent)}`;
+  const uniqueTimes = [...new Set(times.filter((value): value is string => !!value))];
   const candidates = [
-    ...time ? labels.map((label) => ({ label: `${label} ${time}`, figures, dated: true })) : [],
+    ...uniqueTimes.flatMap((time) => labels.map((label) => ({ label: `${label} ${time}`, figures, dated: true }))),
     ...labels.map((label) => ({ label, figures, dated: false })),
   ];
   return candidates.find(({ label }) => fits(`${label} ${figures}`)) ?? null;
@@ -229,9 +231,11 @@ export function QuoteMonitorCard({
     ? (width * cellWidthPx - 24) / DESKTOP_DETAIL_CHAR_PX
     : stacked ? width - 3 - displayWidth(label) : width - 3 - priceColumnWidth;
   const extendedTime = formatExtendedPrintAsOf(quote);
+  const extendedClock = formatQuoteObservationClock(extendedPrintTime(quote));
+  const extendedTimes = [extendedTime, extendedClock];
   const extendedPriceText = extended ? formatMarketPriceWithCurrency(extended.price, currency, priceOptions) : "";
   const besideParts = display && extended
-    ? extendedLineParts(extended, extendedPriceText, extendedTime, (text) => displayWidth(text) <= extendedRoom)
+    ? extendedLineParts(extended, extendedPriceText, extendedTimes, (text) => displayWidth(text) <= extendedRoom)
     : null;
   const sparklineRange = resolvePriceSparklineRange(priceHistory, chartPeriod);
   // A price in 32nds already has a hyphen (104-16½), so its range reads "to".
@@ -251,16 +255,20 @@ export function QuoteMonitorCard({
   const showTerminalSessionAsOf = !!sessionAsOf && height >= terminalRowsUsed + 1;
   // A terminal print whose time does not fit beside the change takes a row of its own across the card, with its
   // time, where the card has one more to spare: `AH Sat 00:34 UTC $70.60 +1.35%` under `CLOSED · Fri 21:00 UTC`.
-  const rowParts = !nativePaneChrome && display && extended && extendedTime && !besideParts?.dated
+  const rowParts = !nativePaneChrome && display && extended && extendedTimes.some(Boolean) && !besideParts?.dated
     && height >= terminalRowsUsed + (showTerminalSessionAsOf ? 1 : 0) + 1
-    ? extendedLineParts(extended, extendedPriceText, extendedTime, (text) => displayWidth(text) <= width - 2)
+    ? extendedLineParts(extended, extendedPriceText, extendedTimes, (text) => displayWidth(text) <= width - 2)
     : null;
   const extendedRowParts = rowParts?.dated ? rowParts : null;
   const extendedParts = extendedRowParts ? null : besideParts;
-  // Else a print whose line had no room for its time is dated on the as-of line, after the close's: `· AH Sat 00:34 UTC`.
-  const sessionAsOfLine = sessionAsOf && extended && extendedParts && !extendedParts.dated && extendedTime
-    ? `${sessionAsOf} · ${EXTENDED_SESSION_MARKS[extended.session]} ${extendedTime}`
-    : sessionAsOf;
+  // Else a print whose line had no room for its time is dated on the as-of line only when it fits without clipping.
+  const appendedExtended = sessionAsOf && extended && extendedParts && !extendedParts.dated
+    ? [extendedTime, extendedClock]
+        .filter((value): value is string => !!value)
+        .map((stamp) => `${sessionAsOf} · ${EXTENDED_SESSION_MARKS[extended.session]} ${stamp}`)
+        .find((line) => !nativePaneChrome || displayWidth(line) <= extendedRoom)
+    : null;
+  const sessionAsOfLine = appendedExtended ?? sessionAsOf;
   const desktopAsOf = nativePaneChrome ? navAsOf ?? sessionAsOfLine : null;
   // A desktop card says a listing no longer trades on a row of its own.
   const endedRow = nativePaneChrome && quoteFailed && !!quoteStatus.ended && !extendedParts;
@@ -308,6 +316,7 @@ export function QuoteMonitorCard({
         handleMouseDown(symbol, symbol, event);
       }}
       data-gloom-role="quote-monitor-card"
+      data-gloom-symbol={label}
       style={nativePaneChrome ? {
         cursor: "pointer",
         position: "relative",
@@ -338,8 +347,8 @@ export function QuoteMonitorCard({
             position: "relative",
             zIndex: 1,
             display: "grid",
-            // The symbol and the price keep their natural widths; the name gives way first.
-            gridTemplateColumns: "minmax(min-content, 1fr) auto",
+            // The price keeps its natural width; the symbol/name column absorbs width pressure without pushing price or range off-card.
+            gridTemplateColumns: "minmax(0, 1fr) auto",
             // The symbol and price, what the price is as of, an extended print, the range, a perpetual. Each row
             // keeps its line's height however short the card: a line cut for width (overflow hidden) counts for
             // no height in an `auto` row, and on a narrow board the as-of, after-hours and range lines drew over
@@ -380,6 +389,7 @@ export function QuoteMonitorCard({
           <Box
             flexDirection="column"
             alignItems="flex-end"
+            data-gloom-role="quote-monitor-price"
             style={{
               gridColumn: "2",
               gridRow: "1",
@@ -395,10 +405,19 @@ export function QuoteMonitorCard({
           </Box>
 
           {desktopAsOf && (
-            // Across the card under the name and the price, so the time is never cut beside a wide price.
+            // Across the card under the name and the price; contain inline-size so a wide timestamp never expands the grid past the card.
             <Text
               fg={colors.textDim}
-              style={{ ...DESKTOP_META_LINE_STYLE, gridColumn: "1 / -1", gridRow: "2", justifySelf: "start", ...backedLineStyle() }}
+              style={{
+                ...DESKTOP_META_LINE_STYLE,
+                contain: "inline-size",
+                width: "100%",
+                minWidth: 0,
+                gridColumn: "1 / -1",
+                gridRow: "2",
+                justifySelf: "start",
+                ...backedLineStyle(),
+              }}
             >
               {desktopAsOf}
             </Text>
@@ -414,6 +433,11 @@ export function QuoteMonitorCard({
                 gridRow: "3",
                 justifySelf: "start",
                 alignSelf: "start",
+                contain: "inline-size",
+                width: "100%",
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
                 fontSize: "var(--gloom-type-ui)",
                 lineHeight: "14px",
                 whiteSpace: "nowrap",
@@ -436,6 +460,7 @@ export function QuoteMonitorCard({
                 gridRow: "3",
                 justifySelf: "start",
                 alignSelf: "start",
+                minWidth: 0,
                 maxWidth: "100%",
                 marginTop: 2,
                 backgroundColor: colors.bg,
@@ -445,16 +470,21 @@ export function QuoteMonitorCard({
             />
           )}
 
-          {perpetuals && <Box style={{ gridColumn: "1 / -1", gridRow: "5", alignSelf: "end" }}>{perpetuals}</Box>}
+          {perpetuals && <Box style={{ gridColumn: "1 / -1", gridRow: "5", alignSelf: "end", minWidth: 0, overflow: "hidden" }}>{perpetuals}</Box>}
           {rangeLabel && (
             <Text
               fg={colors.textDim}
+              data-gloom-role="quote-monitor-range"
               style={{
                 // Across the card, so a wide range never widens the price's column into the symbol's.
                 gridColumn: "1 / -1",
                 gridRow: "4",
                 justifySelf: "end",
                 alignSelf: "end",
+                maxWidth: "100%",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
                 fontSize: "var(--gloom-type-ui)",
                 lineHeight: "14px",
                 backgroundColor: colors.bg,

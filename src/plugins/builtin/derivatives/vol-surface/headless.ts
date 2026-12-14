@@ -1,5 +1,5 @@
 import { formatDay, formatDaysInText } from "../../../../utils/day-format";
-import { MISSING_VALUE } from "../../../../utils/format";
+import { MISSING_VALUE, formatLevelPercent, signedFixed } from "../../../../utils/format";
 import type { Quote } from "../../../../types/financials";
 import type { HeadlessBundleSection, HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessPaneLoadArgs, HeadlessPaneRow } from "../../../../types/plugin";
 import {
@@ -199,7 +199,7 @@ function dvolSection(dvol: DvolPayload, snapshot: SurfaceSnapshot | null): Headl
   const atm = snapshot ? surfaceThirtyDayAtm(snapshot) : null;
   const atmPoints = atm == null ? null : Number((atm * 100).toFixed(2));
   const change = latest && previous != null ? Number((latest.value - previous).toFixed(2)) : null;
-  const signed = (value: number | null) => value == null ? MISSING_VALUE : `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
+  const signed = (value: number | null) => value == null ? MISSING_VALUE : signedFixed(value, 2);
   return { title: `DVOL · ${dvol.currency} · ${dvol.venue}`, entries: [
     { key: "dvol", label: "DVOL", value: latest?.value ?? null, formatted: latest ? `${latest.value.toFixed(2)} at ${formatReaderTime(latest.at)}` : MISSING_VALUE },
     { key: "dvolChange", label: "Change on the day", value: change, formatted: previous == null ? MISSING_VALUE : `${signed(change)} vol pts from ${previous.toFixed(2)}` },
@@ -216,7 +216,7 @@ function expiryText(value: unknown): string {
   return typeof value === "string" ? expiryStampText(value) : MISSING_VALUE;
 }
 function forwardsSection(snapshot: SurfaceSnapshot): HeadlessBundleSection {
-  const percent = (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : MISSING_VALUE;
+  const percent = (value: unknown) => typeof value === "number" ? formatLevelPercent(value) : MISSING_VALUE;
   return { title: "Forwards", columns: [
     { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "forward", header: "Forward", format: level },
     { key: "basis", header: "Basis", format: (value) => typeof value === "number" ? `${value > 0 ? "+" : ""}${formatPrice(value)}` : MISSING_VALUE },
@@ -372,6 +372,8 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
           rows: allWarnings }] : []),
       ],
       complete: available && snapshot.failures.length === 0 && snapshot.expiries.every((expiry) => expiry.state === "ready"),
+      ...(!available && !(dvol && !(dvol instanceof Error)) && (loadErrors.length > 0 || (smile?.errors?.length ?? 0) > 0 || fate?.errors?.length)
+        ? { failed: true } : {}),
       unavailableSymbols: available ? [] : [symbol],
       // A surface with some expiries fitted is partial, and says which are not and why, as its capture does.
       ...(gaps ? { incompleteDetail: gaps } : {}),

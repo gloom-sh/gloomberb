@@ -34,7 +34,18 @@ interface DeclaredBasisOptions {
   declared?: readonly DeclaredDividendAction[];
   /** The currency their amounts are in; without it no amount is named. */
   currency?: string | null;
+  /** The forward annual rate being labeled; when set, only a declared row matching a regular cadence multiple is named. */
+  annualRate?: number | null;
   now?: Date;
+}
+
+const ANNUALIZING_CADENCES = [1, 2, 4, 12] as const;
+const DECLARED_RATE_TOLERANCE = 0.02;
+
+function matchesDeclaredRate(annualRate: number | null | undefined, amount: number | null | undefined): boolean {
+  if (typeof annualRate !== "number" || !Number.isFinite(annualRate) || annualRate <= 0) return true;
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) return true;
+  return ANNUALIZING_CADENCES.some((count) => Math.abs(annualRate / (amount * count) - 1) <= DECLARED_RATE_TOLERANCE);
 }
 
 export function forwardDistributionStatus(asOf: string | Date | null | undefined, options: DeclaredBasisOptions = {}) {
@@ -45,11 +56,15 @@ export function forwardDistributionStatus(asOf: string | Date | null | undefined
 }
 
 /** The declared row on the rate's ex-date, as `$0.98`, with its pay date; null when none is stated. */
-function statedDeclaration(exDate: string, options: DeclaredBasisOptions): { amount: string | null; payDate: string | null } | null {
+function statedDeclaration(exDate: string, options: DeclaredBasisOptions): { amount: string | null; payDate: string | null; matchesRate: boolean } | null {
   const row = options.declared?.find((declared) => declared.exDate === exDate);
   if (!row) return null;
   const cash = options.currency ? declaredDividendCash(row, options.currency) : null;
-  return { amount: cash ? `${cash.amount}${cash.estimate ? ` (${cash.estimate})` : ""}` : null, payDate: isoDay(row.payDate) };
+  return {
+    amount: cash ? `${cash.amount}${cash.estimate ? ` (${cash.estimate})` : ""}` : null,
+    payDate: isoDay(row.payDate),
+    matchesRate: matchesDeclaredRate(options.annualRate, row.amount),
+  };
 }
 
 /**
@@ -63,6 +78,7 @@ export function forwardDividendBasis(
   const exDate = isoDay(asOf);
   if (!isFutureExDate(exDate, options.now ?? new Date())) return exDate ? `${LATEST_DISTRIBUTION}, as of ${exDate}` : LATEST_DISTRIBUTION;
   const stated = statedDeclaration(exDate, options);
+  if (stated && !stated.matchesRate) return LATEST_DISTRIBUTION;
   const payDate = stated?.payDate ?? isoDay(options.payDate);
   const basis = stated ? `declared ${stated.amount ?? "distribution"}` : options.declared === undefined ? "next distribution" : "forecast distribution";
   return `annualized from the ${basis}${payDate ? ` payable ${payDate}` : ""}, ex ${exDate}`;

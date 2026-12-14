@@ -3,7 +3,7 @@ import type { HeadlessPaneContext, HeadlessPaneFreshness } from "../../../types/
 import type { Quote, QuoteIndexSession } from "../../../types/financials";
 import { awaitingFirstDelayedPrint, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteOnMiddayBreak, isQuoteStaleForDisplay } from "../../../market-data/quotes/freshness";
 import { quoteFeedDelayMinutes } from "../../../market-data/market/freshness";
-import { quoteHeadlineTime, type QuoteSessionState } from "../../../market-data/market/status";
+import { extendedPrintTime, getExtendedSessionDisplay, quoteHeadlineTime, type QuoteSessionState } from "../../../market-data/market/status";
 import { hasCnFixedPriceTrading } from "../../../market-data/market/venue-session";
 import { indexLevelMarketState } from "../../../market-data/market/index-level";
 import { isOutsideFuturesProductHours } from "../../../market-data/market/futures-product-hours";
@@ -144,13 +144,21 @@ export function quoteFreshnessFields(
  * for (`asOfDate`), not by the older last trade. A board publishes one per
  * quote it shows, so `fn` and `shot` date it as `quote` dates the same quotes.
  */
-export function quoteObservation(quote: Quote, now = Date.now()): QuoteFreshnessFields & {
-  quoteSymbol: string; updatedAt: number; asOfDate?: string; futuresPriceKind?: Quote["futuresPriceKind"];
+export function quoteObservation(
+  quote: Quote,
+  now = Date.now(),
+  options: { includeExtended?: boolean } = {},
+): QuoteFreshnessFields & {
+  quoteSymbol: string; updatedAt: number; extendedUpdatedAt?: number; asOfDate?: string; futuresPriceKind?: Quote["futuresPriceKind"];
 } {
+  const extendedAt = options.includeExtended !== false && getExtendedSessionDisplay(quote)
+    ? extendedPrintTime(quote)
+    : null;
   return {
     ...quoteFreshnessFields(quote, now),
     quoteSymbol: quote.symbol,
     updatedAt: quoteHeadlineTime(quote),
+    ...(extendedAt != null ? { extendedUpdatedAt: extendedAt } : {}),
     ...(quote.futuresPriceKind ? { futuresPriceKind: quote.futuresPriceKind } : {}),
     ...(quote.nominalPrice ? { asOfDate: quote.nominalPrice.session } : {}),
   };

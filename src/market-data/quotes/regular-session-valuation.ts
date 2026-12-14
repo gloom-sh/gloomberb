@@ -259,14 +259,25 @@ function moveToRegularSession<T extends Pick<TickerFinancials, "quote" | "fundam
   const quote = financials.quote;
   if (!quote || quote.stale || !positive(quote.price)) return financials;
   const price = regularSessionValuationPrice(quote);
-  if (price == null || price === quote.price) return financials;
+  if (price == null) return financials;
+  const fundamentals = financials.fundamentals;
+  if (price === quote.price) {
+    if (!fundamentals || fundamentals.stale === true || fundamentals.dividendYieldBasis === "trailing") return financials;
+    const rate = fundamentals.dividendRate;
+    const stored = fundamentals.dividendYield;
+    if (!positive(rate) || !positive(stored)) return financials;
+    if (quote.currency && fundamentals.marketCapCurrency && quote.currency !== fundamentals.marketCapCurrency) return financials;
+    const drift = price / (rate / stored);
+    if (drift > 1.5 || drift < 1 / 1.5) return financials;
+    const repriced = rate / price;
+    return repriced === stored ? financials : { ...financials, fundamentals: { ...fundamentals, dividendYield: repriced } };
+  }
   const low = Math.min(price, quote.price) * (1 - MEASURED_PRICE_TOLERANCE);
   const high = Math.max(price, quote.price) * (1 + MEASURED_PRICE_TOLERANCE);
   /** The price a figure was measured at, when the one its per-share base implies is near enough to be it. */
   const near = (implied: number | undefined) => (positive(implied) && implied >= low && implied <= high ? implied : undefined);
   const moveFrom = (implied: number | undefined) => price / (near(implied) ?? quote.price);
   const per = (value: number | undefined, base: number | undefined) => (value != null && base != null ? value * base : undefined);
-  const fundamentals = financials.fundamentals;
   const shares = fundamentals?.sharesOutstanding;
   const capMove = (cap: number | undefined) => moveFrom(positive(cap) && positive(shares) ? cap / shares : undefined);
   if (!fundamentals || fundamentals.stale === true) {

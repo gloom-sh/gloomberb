@@ -9,7 +9,7 @@ import type { DataProvider } from "../../../../types/data-provider";
 import { canonicalExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { isOptionsChainEntryStale } from "../../shared/volatility/option-snapshot";
 import { loadVolatilitySurface, type SurfaceLoaderDependencies } from "../vol-surface/client";
-import { evaluateSurfaceSmile, surfaceCalendarWarnings, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
+import { evaluateSurfaceSmile, optionQuoteValuationTime, surfaceCalendarWarnings, surfaceRowValuationTime, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
 import { daysToExpiryFrom, interpolateTotalVariance, logForwardMoneyness } from "../../shared/volatility";
 import type { YieldPoint } from "../../macro/yield-curve/treasury-data";
 import { isFiniteNumber } from "../../../../utils/guards";
@@ -73,12 +73,24 @@ const empty = (error: string, warnings: string[] = []): CalculatorSurfaceVol => 
 });
 const CANCELLED = "Surface volatility load was cancelled";
 
-function bracketingExpiries(catalogue: readonly number[], years: number, now: number): number[] {
-  const sorted = [...new Set(catalogue)].filter((expiration) => positive(expiration) && daysToExpiryFrom(expiration, now) > 0)
+const EXACT_TENOR_TOLERANCE_DAYS = 0.02;
+const EXACT_TENOR_TOLERANCE_YEARS = EXACT_TENOR_TOLERANCE_DAYS / 365;
+
+function bracketingExpiries(catalogue: readonly number[], years: number, valuationTime: number): number[] {
+  const sorted = [...new Set(catalogue)].filter((expiration) => positive(expiration) && daysToExpiryFrom(expiration, valuationTime) > 0)
     .sort((a, b) => a - b);
-  const exact = sorted.find((expiration) => Math.abs(daysToExpiryFrom(expiration, now) / 365 - years) < 1e-12);
+  const targetDays = years * 365;
+  let exact: number | undefined;
+  let bestDistance = EXACT_TENOR_TOLERANCE_DAYS;
+  for (const expiration of sorted) {
+    const distance = Math.abs(daysToExpiryFrom(expiration, valuationTime) - targetDays);
+    if (distance <= bestDistance) {
+      bestDistance = distance;
+      exact = expiration;
+    }
+  }
   if (exact != null) return [exact];
-  const right = sorted.findIndex((expiration) => daysToExpiryFrom(expiration, now) / 365 > years);
+  const right = sorted.findIndex((expiration) => daysToExpiryFrom(expiration, valuationTime) / 365 > years);
   return right <= 0 ? [] : [sorted[right - 1]!, sorted[right]!];
 }
 
@@ -86,6 +98,7 @@ function bracketingExpiries(catalogue: readonly number[], years: number, now: nu
 function projectCalculatorSurfaceVol(
   snapshot: SurfaceSnapshot,
   request: Pick<CalculatorSurfaceRequest, "symbol" | "strike" | "daysToExpiry">,
+  valuationTime?: number,
 ): CalculatorSurfaceVol {
   // Only the brackets price the option: other loaded expiries' caveats do not apply to it.
   const failures = (expirations: readonly number[]) => snapshot.failures
@@ -95,7 +108,10 @@ function projectCalculatorSurfaceVol(
     return empty("Surface snapshot does not match the requested underlying mark", failures([]));
   }
   const years = request.daysToExpiry / 365;
-  const brackets = bracketingExpiries(snapshot.catalogue, years, snapshot.fetchedAt);
+  const effectiveValuationTime = valuationTime
+    ?? snapshot.expiries.map(surfaceRowValuationTime).find((time): time is number => time != null)
+    ?? snapshot.fetchedAt;
+  const brackets = bracketingExpiries(snapshot.catalogue, years, effectiveValuationTime);
   if (!brackets.length) return empty("Requested tenor is outside the listed surface range; extrapolation is unavailable", failures([]));
   const selected = brackets.map((expiration) => snapshot.expiries.find((expiry) => expiry.expiration === expiration));
   const slices = selected.filter((expiry): expiry is SurfaceExpiry => expiry != null);
@@ -108,10 +124,14 @@ function projectCalculatorSurfaceVol(
     }
   }
   const left = selected[0]!, right = selected.at(-1)!;
-  const weight = left === right ? 0 : (years - left.years) / (right.years - left.years);
+  const targetYears = left === right ? left.years
+    : years >= left.years - EXACT_TENOR_TOLERANCE_YEARS && years <= right.years + EXACT_TENOR_TOLERANCE_YEARS
+      ? Math.min(Math.max(years, left.years), right.years)
+      : years;
+  const weight = left === right || right.years <= left.years ? 0 : (targetYears - left.years) / (right.years - left.years);
   const rate = left.rate! + weight * (right.rate! - left.rate!);
   const dividendYield = left.dividendYield! + weight * (right.dividendYield! - left.dividendYield!);
-  const forward = snapshot.spot * Math.exp((rate - dividendYield) * years);
+  const forward = snapshot.spot * Math.exp((rate - dividendYield) * targetYears);
   const k = logForwardMoneyness(request.strike, forward);
   if (k == null) return empty("Requested strike or implied forward is invalid", warnings);
   const values = selected.map((expiry) => ({ years: expiry!.years,
@@ -119,8 +139,7 @@ function projectCalculatorSurfaceVol(
   if (values.some((point) => !positive(point.volatility))) {
     return empty("Requested strike is outside cleaned smile support in a tenor bracket; extrapolation is unavailable", warnings);
   }
-  const interpolated = interpolateTotalVariance(values.map((point) => ({ years: point.years, volatility: point.volatility! })),
-    left === right ? left.years : years);
+  const interpolated = interpolateTotalVariance(values.map((point) => ({ years: point.years, volatility: point.volatility! })), targetYears);
   if (!interpolated || interpolated.extrapolated) return empty("Surface variance interpolation is unavailable", warnings);
   const dates = [...new Set(selected.flatMap((expiry) => expiry?.asOf && Number.isFinite(Date.parse(expiry.asOf)) ? [expiry.asOf] : []))];
   const asOf = dates.length ? dates.toSorted((a, b) => Date.parse(a) - Date.parse(b))[0]! : null;
@@ -181,9 +200,10 @@ export async function loadCalculatorSurfaceVol(
     if (!chain || isOptionsChainEntryStale(initial, chain, now, exchange, { symbol: target.symbol, exchange, instrumentType: quote.instrumentType })) {
       return empty(initial.error?.message ?? "Current option expiry catalogue unavailable");
     }
-    const requiredExpiries = bracketingExpiries(chain.expirationDates, request.daysToExpiry / 365, now);
+    const valuationTime = optionQuoteValuationTime(chain, now);
+    const requiredExpiries = bracketingExpiries(chain.expirationDates, request.daysToExpiry / 365, valuationTime);
     if (!requiredExpiries.length) return empty("Requested tenor is outside the listed surface range; extrapolation is unavailable");
-    const snapshot = await loadVolatilitySurface({ instrument, spot: quote.price, spotAsOf: quote.lastUpdated, requiredExpiries, limit: 1,
+    const snapshot = await loadVolatilitySurface({ instrument, quote, spot: quote.price, spotAsOf: quote.lastUpdated, requiredExpiries, limit: 1,
       forceRefresh: request.forceRefresh, signal: request.signal }, {
       ...dependencies, now: () => now,
       loadOptions: async (query, options) => {
@@ -195,7 +215,7 @@ export async function loadCalculatorSurfaceVol(
         return entry;
       },
     });
-    return projectCalculatorSurfaceVol(snapshot, { ...request, symbol: target.symbol });
+    return projectCalculatorSurfaceVol(snapshot, { ...request, symbol: target.symbol }, valuationTime);
   } catch (error) {
     if (request.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw abortError(CANCELLED);
     if (isAccessDenied(error)) throw error;

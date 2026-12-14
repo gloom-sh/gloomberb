@@ -1,13 +1,13 @@
 import { getCompletedRegularSessionDisplay } from "../../../../market-data/market/status";
 import { regularSessionValuationTime } from "../../../../market-data/quotes/regular-session-valuation";
 import type { HeadlessPaneDefinition } from "../../../../types/plugin";
-import { MISSING_VALUE, formatCompactCurrency } from "../../../../utils/format";
+import { MISSING_VALUE, formatCompactCurrency, formatLevelPercentTo } from "../../../../utils/format";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
 import { loadReverseDcfInputs, reverseDcfSources } from "./client";
 import { describeFcfMargin, DISCOUNT_RATES, missingInputsNote, parseDiscountRatePercent, pastGrowthBasis, projectReverseDcf, TERMINAL_GROWTH, TERMINAL_GROWTHS, ttmBaseNote,
   type ImpliedGrowth, type MissingInput } from "./model";
 
-const percent = (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE;
+const percent = (value: unknown) => typeof value === "number" ? formatLevelPercentTo(value, 1) : MISSING_VALUE;
 /** An assumption as it is set: 9%, 2.5%. */
 const rate = (value: number) => `${Number((value * 100).toFixed(2))}%`;
 const implied = (value: ImpliedGrowth | null) => !value ? null : value.kind === "rate" ? value.value : value.kind;
@@ -70,6 +70,7 @@ export const reverseDcfHeadless: HeadlessPaneDefinition<"bundle"> = {
           ...Object.fromEntries(row.implied.map((value, index) => [`t${index}`, implied(value)])) })) }],
       ],
       complete: !inputs.stale && !inputs.error && !model.error && model.missing.length === 0,
+      ...(!model.implied && (inputs.error || model.error) ? { failed: true } : {}),
       freshness: {
         asOf: valuedAt ? (valuedAt.dateOnly ? new Date(valuedAt.time).toISOString().slice(0, 10) : valuedAt.time) : null,
         ...(!valuedAt ? { basis: "reported cash flows" } : getCompletedRegularSessionDisplay(quote) ? { basis: "regular close and reported cash flows" } : {}),

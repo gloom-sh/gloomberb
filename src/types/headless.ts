@@ -311,6 +311,8 @@ interface HeadlessPaneResultBase {
   textNotes?: string[];
   /** Fallback/substitution warnings printed to stderr and listed under JSON `warnings`. */
   warnings?: string[];
+  /** Explicit primary failure: `fn` emits `ok: false` and exits non-zero even when input or skeleton rows are shown. */
+  failed?: boolean;
   metadata?: Record<string, unknown>;
   /** Text-formatted overrides parallel to `metadata.notices`; JSON and exports keep `metadata.notices`. */
   textNotices?: string[];
