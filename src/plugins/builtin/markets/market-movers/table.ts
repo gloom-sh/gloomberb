@@ -92,7 +92,7 @@ export function renderMarketMoverCell(
     case "name":
       return withCompanyLogo({ text: row.name }, row, logos);
     case "price":
-      return { text: formatMoverPrice(row.price, row.currency, moverReferencePrice(row)) };
+      return { text: formatMoverPrice(row.price, row.currency, moverReferencePrice(row), row.exchange) };
     case "changePercent":
       return {
         text: formatPercentRaw(row.changePercent ?? undefined),

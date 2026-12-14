@@ -21,7 +21,12 @@ import { savedCopyMark } from "../../../../data/saved-copies";
 import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../../api-client/plan-rules";
 import { SESSION_PART, US_LIST_VENUE } from "./footer";
 
-const rowPrice = (value: unknown, row: Record<string, unknown>) => formatMoverPrice(typeof value === "number" ? value : null, typeof row.currency === "string" ? row.currency : "", moverReferencePrice(row as unknown as MarketMoverRow));
+const rowPrice = (value: unknown, row: Record<string, unknown>) => formatMoverPrice(
+  typeof value === "number" ? value : null,
+  typeof row.currency === "string" ? row.currency : "",
+  moverReferencePrice(row as unknown as MarketMoverRow),
+  typeof row.exchange === "string" ? row.exchange : undefined,
+);
 const percent = pctRawCell();
 const ratio = numberCell(1, { suffix: "x" });
 const compact = compactCell({ fixedDecimals: true });

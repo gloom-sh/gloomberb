@@ -514,6 +514,12 @@ describe("composite chart scene", () => {
     const ticked = hkFund("hkex-reduced");
     expect(formatCompositeSeriesValue(3.978, ticked)).toBe("HK$3.978");
     expect(formatCompositeCursorValue(3.978, axis(ticked))).toBe("HK$3.978");
+    const sgStock = series({
+      id: "price", unit: "SGD", unitGroup: "currency", dataShape: "ohlcv", observationKind: "market",
+      priceListingTickTable: "sgx", points: [point("2026-11-27", 1), point("2026-11-30", 0.995)],
+    });
+    expect(formatCompositeSeriesValue(0.995, sgStock)).toBe("SGD0.995");
+    expect(formatCompositeCursorValue(0.995, axis(sgStock))).toBe("SGD0.995");
     // A line on its currency's cents alone keeps two decimals.
     const cents = hkFund();
     expect(formatCompositeSeriesValue(3.978, cents)).toBe("HK$3.98");

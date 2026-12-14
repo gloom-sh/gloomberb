@@ -17,7 +17,7 @@ import type { Quote } from "../../../../types/financials";
 import type { CloudSessionMoversCategory } from "../../../../api-client/market-movers";
 import type { QueryEntry } from "../../../../market-data/result-types";
 import { formatNumber } from "../../../../utils/format";
-import { formatMarketPriceWithCurrency, stablePriceFractionDigits } from "../../../../market-data/market/format";
+import { formatMarketPriceWithCurrency, quoteFormatOptions, stablePriceFractionDigits } from "../../../../market-data/market/format";
 import type { DataTableColumn } from "../../../../components";
 import { compareSortValues, type SortDirection } from "../../../../utils/sort-values";
 import { MARKET_SUMMARY_SYMBOLS, convertScreenerPriceUnit, screenerNumber, screenerVolume, screenerVolumeRatio, type MarketSummaryQuote, type ScreenerCategory, type ScreenerQuote } from "./screener";
@@ -347,14 +347,15 @@ export function moverReferencePrice(row: Pick<ScreenerQuote, "price" | "change" 
 }
 
 /** Listing currency at its minor unit (¥ none, $ two), four decimals under one unit and a sub-cent coin's digits. */
-export function formatMoverPrice(price: number | null, currency: string, referencePrice: number | null | undefined = price): string {
+export function formatMoverPrice(price: number | null, currency: string, referencePrice: number | null | undefined = price, exchange?: string): string {
   if (!currency) return formatNumber(price ?? undefined);
   const unit = resolveCurrencyUnit(currency);
   const reference = referencePrice == null ? undefined : referencePrice / unit.divisor;
   // Movers are priced as stocks: the currency's minor unit, not a fixed two, sets the digits above one unit.
-  const fixedFractionDigits = stablePriceFractionDigits({ assetCategory: "EQUITY", currency: unit.currency, referencePrice: reference });
+  const options = quoteFormatOptions({ instrumentType: "EQUITY", listingExchangeName: exchange });
+  const fixedFractionDigits = stablePriceFractionDigits({ ...options, currency: unit.currency, referencePrice: reference });
   return formatMarketPriceWithCurrency(price == null ? undefined : price / unit.divisor, unit.currency,
-    { fixedFractionDigits, referencePrice: reference });
+    { ...options, fixedFractionDigits, referencePrice: reference });
 }
 
 /** Keyed by the overlaid row, which the shared overlay keeps while its quote holds. */

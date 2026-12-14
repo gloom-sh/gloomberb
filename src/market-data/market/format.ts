@@ -49,7 +49,9 @@ export interface MarketFormatOptions extends AssetDisplayContext {
    * decimals, 0.0063535 for the yen's 0.0000005 and 1.11570 for the euro's 0.00005, never fewer.
    */
   tick?: number;
-  /** A price that holds still for the session, such as the previous close. */
+  /** A change uses the traded prices' tick band, never the size of the move. */
+  isPriceChange?: boolean;
+  /** A session reference, adjusted when a trade crosses into a finer tick band. */
   referencePrice?: number;
 }
 
@@ -82,6 +84,16 @@ function listingTickCeiling(table: AssetDisplayContext["listingTickTable"], pric
   if (table === "sgx-fund") return 3;
   if (table === "sgx") return Math.abs(price) < 1 ? 3 : undefined;
   return Math.abs(price) < 10 ? 3 : undefined;
+}
+
+/** Keep the session reference unless the other traded price needs a finer listing tick. */
+function finerTickReference(
+  table: AssetDisplayContext["listingTickTable"],
+  reference: number | undefined,
+  price: number | undefined,
+): number | undefined {
+  if (!table || reference === undefined || price === undefined) return reference;
+  return (listingTickCeiling(table, price) ?? 0) > (listingTickCeiling(table, reference) ?? 0) ? price : reference;
 }
 
 /** The kind's decimal ceiling at a price, raised to the decimals its listing's tick can carry. */
@@ -450,7 +462,8 @@ export function formatMarketPrice(value: number | undefined, options: MarketForm
   const quotedUnitDigits = kind === "equity" || kind === "other" ? quotedUnitFractionDigits(options.quotedUnitDivisor) : 0;
   const fixedFractionDigits = options.fixedFractionDigits;
   if (fixedFractionDigits !== undefined) {
-    const reference = positiveMagnitude(options.referencePrice);
+    const reference = finerTickReference(options.listingTickTable, positiveMagnitude(options.referencePrice),
+      options.isPriceChange ? undefined : positiveMagnitude(value));
     const maxFractionDigits = kind === "other" && options.priceRange !== undefined
       ? 6
       : reference === undefined
@@ -522,7 +535,7 @@ export function formatSignedMarketPrice(value: number | undefined, options: Mark
     // A move at the instrument's fixed decimals: the sign always has its column,
     // and a move that rounds to zero is unsigned (0.00, never +0.00 or -0.00).
     const maxWidth = options.maxWidth == null ? undefined : Math.max(1, options.maxWidth - 1);
-    const body = formatMarketPrice(fixedMoveMagnitude(value, options), { ...options, maxWidth });
+    const body = formatMarketPrice(fixedMoveMagnitude(value, options), { ...options, maxWidth, isPriceChange: true });
     return hasNonZeroDigit(body) ? `${value > 0 ? "+" : "-"}${body}` : body;
   }
   if (value > 0) {
@@ -546,7 +559,7 @@ export function formatMarketChangeWithCurrency(
   if (isIndexLevel(options.assetCategory) || resolvePriceBasis(options.priceBasis, options.assetCategory) !== "per-unit") return formatSignedMarketPrice(value, options);
   if (options.fixedFractionDigits !== undefined) {
     const maxWidth = options.maxWidth == null ? undefined : Math.max(1, options.maxWidth - 1);
-    const body = formatMarketPriceWithCurrency(fixedMoveMagnitude(value, options), currency, { ...options, maxWidth });
+    const body = formatMarketPriceWithCurrency(fixedMoveMagnitude(value, options), currency, { ...options, maxWidth, isPriceChange: true });
     return hasNonZeroDigit(body) ? `${value > 0 ? "+" : "-"}${body}` : body;
   }
   if (resolveAssetDisplayKind(options) === "contract" || quotedUnitFractionDigits(options.quotedUnitDivisor) > 0) {
@@ -562,14 +575,16 @@ export function formatMarketChangeWithCurrency(
     return rounded ? body : `${value > 0 ? "+" : "-"}${body}`;
   }
   // A move on a listing whose tick is finer than cents is written to the tick's decimals (+HK$0.030 on an HKEX ETF).
-  const tick = listingTickDigits(options.listingTickTable, referencePrice);
+  const tickPrice = finerTickReference(options.listingTickTable, referencePrice,
+    options.listingTickTable && referencePrice != null ? Number((referencePrice - value).toPrecision(12)) : undefined);
+  const tick = listingTickDigits(options.listingTickTable, tickPrice);
   if (tick !== undefined && resolveAssetDisplayKind(options) !== "crypto") {
     const rounded = Math.abs(value) < 0.5 * 10 ** -tick;
     const body = formatMarketPriceWithCurrency(rounded ? 0 : Math.abs(value), currency, { ...options, minimumFractionDigits: tick });
     return rounded ? body : `${value > 0 ? "+" : "-"}${body}`;
   }
   // A move on a listing that trades in half cents keeps the half cent it has (+HK$0.015 from 1.82 to 1.835), so price less change is the close.
-  const tickCeiling = listingTickCeiling(options.listingTickTable, referencePrice);
+  const tickCeiling = listingTickCeiling(options.listingTickTable, tickPrice);
   const kind = resolveAssetDisplayKind(options);
   if (tickCeiling !== undefined && (kind === "equity" || kind === "other")
     && writtenFractionDigits(Number(Math.abs(value).toFixed(tickCeiling)), tickCeiling) > currencyPriceDigits(currency)) {
@@ -735,8 +750,8 @@ export function withStablePriceDigits(
   prices: Partial<LiveQuotePrices> | null | undefined,
 ): MarketFormatOptions {
   if (resolvePriceBasis(options.priceBasis, options.assetCategory) === null) return options;
-  // Without any session price, the live price can only give the magnitude.
-  const referencePrice = quoteReferencePrice(prices);
+  // Price and change must share the finer tick when the trade crosses a listing band.
+  const referencePrice = finerTickReference(options.listingTickTable, quoteReferencePrice(prices), positiveMagnitude(prices?.price));
   return {
     ...options,
     ...(currency ? { currency } : {}),
@@ -752,7 +767,7 @@ export function withStablePriceDigits(
 
 /** Options for a quote's live prices and changes: its instrument's fixed decimals, whatever the tick. */
 export function liveQuoteFormatOptions(
-  quote: (Pick<Quote, "instrumentType" | "priceBasis" | "providerPriceDivisor"> & Partial<LiveQuotePrices>) | null | undefined,
+  quote: (Pick<Quote, "instrumentType" | "priceBasis" | "providerPriceDivisor"> & Partial<LiveQuotePrices & Pick<Quote, "exchangeName" | "listingExchangeName">>) | null | undefined,
   currency: string | undefined,
   fallbackAssetCategory?: string,
   metadataInstrumentType?: string,
