@@ -720,7 +720,7 @@ async function positionDayMove(
   };
 }
 
-function valuationChangePercent(move: PortfolioPositionValue["dayMove"]): number | null {
+function valuationChangePercent(move: { change: number; previousValue: number } | null): number | null {
   return move?.previousValue ? (move.change / move.previousValue) * 100 : null;
 }
 
@@ -756,7 +756,7 @@ export function portfolioDayMove(
   }
   return {
     change,
-    changePercent: valuationChangePercent({ change, previousValue, fx }),
+    changePercent: valuationChangePercent({ change, previousValue }),
     basis: dayMoveBasisLabel(bases, prints, { now }),
     fx,
   };
@@ -1452,11 +1452,11 @@ async function showCollectionWithMarketData(
     const lastLot = new Map<string, number>();
     valued.forEach((entry, index) => { if (entry.position) lastLot.set(entry.ticker.metadata.ticker, index); });
     // Each lot's line, and a position's line under its last lot.
-    const lines = valued.map(({ ticker, quote, headline, extended, position, metrics, pnl, row, valuation: priced, futures: contract }, index): string[][] => {
+    const lines = valued.map(({ ticker, quote, headline, extended, position, metrics, pnl, row, dayMove: holdingMove, valuation: priced, futures: contract }, index): string[][] => {
       const rawAsOf = valuationTimeText(priced.valuationAsOf, now, priced.valuationPriceKind);
       const asOf = asOfZone.kind === "mixed" ? withCellZoneLabel(rawAsOf, parseCellInstant(priced.valuationAsOf)) : rawAsOf;
       const price = position ? priced.valuationPrice : headline?.price;
-      const move = position ? valuationChangePercent(valued[index]!.dayMove) : headline?.changePercent;
+      const move = position ? valuationChangePercent(holdingMove) : headline?.changePercent;
       const priceText = quote && price != null
         ? colorBySign(formatListPrice(price, quote, ticker.metadata.assetCategory), move ?? 0)
         : "—";
@@ -1544,7 +1544,7 @@ async function showCollectionWithMarketData(
       [
         { header: "Ticker" },
         { header: "Last", align: "right", optional: true, dropPriority: 1 },
-        { header: "Chg", align: "right", optional: true, dropPriority: 2 },
+        { header: "Day %", align: "right", optional: true, dropPriority: 2 },
         // Before Chg, after Avg Cost, which is right of it at the same priority.
         ...extendedSessions.map((session) => ({ header: EXTENDED_SESSION_LABELS[session], align: "right" as const, optional: true, dropPriority: 3 })),
         { header: quantityHeader, align: "right" },

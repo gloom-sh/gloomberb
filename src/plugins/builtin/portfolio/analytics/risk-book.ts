@@ -1,3 +1,4 @@
+import { readTypedNumber } from "../../../../utils/decimal-comma";
 import type { Portfolio } from "../../../../types/ticker";
 import type { BrokerAccount } from "../../../../types/trading";
 import { resolvePortfolioCash } from "../../../../portfolio/allocation";
@@ -68,7 +69,7 @@ function shockItems(text: string, flag: string, what: string, example: string): 
   return items.map((item) => {
     const match = /^(\S+)\s+([-+]?\d+(?:[.,]\d+)?)\s*%?$/.exec(item);
     if (!match) throw new Error(`${flag} takes ${what} and a percent, such as ${example}; got "${item}".`);
-    const percent = Number(match[2]!.replace(",", "."));
+    const percent = readTypedNumber(match[2], flag);
     if (percent < RISK_SHOCK_LIMITS.minimum || percent > RISK_SHOCK_LIMITS.maximum)
       throw new Error(`${flag} moves by ${RISK_SHOCK_LIMITS.minimum}% to +${RISK_SHOCK_LIMITS.maximum}%; got ${match[2]} for ${match[1]}.`);
     return { name: match[1]!, percent };

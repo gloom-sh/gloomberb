@@ -14,13 +14,12 @@ import type { DataProvider } from "../../../../../types/data-provider";
 import type { Quote } from "../../../../../types/financials";
 import type { CliCommandContext } from "../../../../../types/plugin";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
+import { formatPercentRaw } from "../../../../../utils/format";
 import { cliStyles, colorBySign, renderTable } from "../../../../../utils/cli-output";
 import type { PriceWindow } from "../../../../../utils/price-window";
 import { apiClient } from "../../../../../api-client";
 import { inflationMethodText, loadPeriodInflation, monthText, realReturn } from "../../../../../portfolio/real-return";
 import { loadPeriodPnl, periodBasisText, periodBoughtText, periodCurrencyParts, periodFxLabel, periodFxMarks, periodSharedDay, periodUnpricedText, type LoadedPeriodPnl } from "../period-pnl";
-
-import { formatPercentRaw } from "../../../../../utils/format";
 
 /** `Fri 23 Oct`, with the year when it is not this one. */
 const dayText = (day: string, year: number) => periodDayText(day, year);

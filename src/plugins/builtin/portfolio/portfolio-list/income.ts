@@ -1,3 +1,4 @@
+import { readTypedNumber } from "../../../../utils/decimal-comma";
 import type { DividendData } from "../../equities/dividend-yield/client";
 import { fetchProviderDividendData } from "../../equities/dividend-yield/provider-client";
 import { refusedLock } from "../../shared/cloud-denied";
@@ -257,8 +258,8 @@ export function parseDripYears(value: string | undefined): number {
 /** `--withholding`: the tax withheld from each dividend, in percent: 15, 15%, 27.5 or 27,5. */
 export function parseWithholding(value: string | undefined): number {
   if (value == null) return 0;
-  const text = value.trim().replace(/%$/, "").trim().replace(",", ".");
-  const percent = /^\d+(\.\d+)?$/.test(text) ? Number(text) : Number.NaN;
+  const text = value.trim().replace(/%$/, "").trim();
+  const percent = /^[\d.,_\s]+$/.test(text) ? readTypedNumber(text, "--withholding") : NaN;
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
     throw new Error(`--withholding is a percent from 0 to 100, such as --withholding 15, not ${JSON.stringify(value)}.`);
   }

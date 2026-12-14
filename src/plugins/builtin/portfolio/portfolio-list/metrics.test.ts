@@ -4,6 +4,8 @@ import { createDefaultConfig, type ColumnConfig } from "../../../../types/config
 import type { Quote, TickerFinancials } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { blendHex, colors } from "../../../../theme/colors";
+import { formatPercentRaw } from "../../../../utils/format";
+import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
@@ -1323,4 +1325,10 @@ test("heatmap sectors use market capitalization independently of tile area", () 
     size, weight: 100 - size, hasChange: true, changePercent: index ? -5 : 1 }));
   expect(sizeWeightedMove(assets)).toBeCloseTo(0.4);
   expect(summarizeHeatmapGroups(assets, "sector").groups[0]?.move).toBeCloseTo(0.4);
+});
+
+test("portfolio percentages accept decimal commas and small contributions round to unsigned zero", () => {
+  expect(parseWithholding("27,5%")).toBe(27.5);
+  expect(formatPercentRaw(-0.004)).toBe("0.00%");
+  expect(formatPercentRaw(-0.006)).toBe("-0.01%");
 });
