@@ -253,6 +253,7 @@ export interface ListingHistory {
   fx?: HistoryConversion;
   /** A catalog series (`CAP:bond-yield:jp-10y`) read beside listings: its values are in `close`, and are no price. */
   catalogSeries?: true;
+  monthlyPublisher?: string;
   /** The bars a business was demerged out of the listing at (flag `demerger`): a drawdown is measured within the runs between them. */
   demergers?: Array<{ date: string; action: DemergerAction }>;
   unverifiedPriceBasis?: boolean;
@@ -263,6 +264,7 @@ export interface ListingHistory {
  * dated, in the unit the catalog names (`%` as pct), with its name.
  */
 export function catalogListingHistory(series: CatalogSeriesHistory): ListingHistory {
+  const interval = series.monthlyPublisher ? "1mo" : "1d";
   const unit = series.unit === "%" ? "pct" : series.unit;
   const decimals = Math.min(6, Math.max(2, ...series.points.map(({ value }) => (String(value).split(".")[1] ?? "").length)));
   return {
@@ -270,9 +272,10 @@ export function catalogListingHistory(series: CatalogSeriesHistory): ListingHist
     identity: { symbol: series.id, exchange: "", name: series.label },
     unit: { kind: "unknown", currency: null, unit },
     data: series.points.map(({ date, value }) => ({
-      date, open: null, high: null, low: null, close: value, volume: null, currency: null, unit, interval: "1d", flag: null,
+      date, open: null, high: null, low: null, close: value, volume: null, currency: null, unit, interval, flag: null,
     })),
-    resolution: "1d", interval: "1d", decimals, intraday: false, volume: null, freshness: undefined,
+    resolution: interval, interval, decimals, intraday: false, volume: null, freshness: undefined,
+    monthlyPublisher: series.monthlyPublisher,
     notes: series.notes, mostTraded: false, catalogSeries: true,
   };
 }

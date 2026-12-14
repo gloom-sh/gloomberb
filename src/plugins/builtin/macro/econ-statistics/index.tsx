@@ -1,5 +1,6 @@
 import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
+import { ASIA_MACRO_SERIES } from "./series";
 import { statsCache } from "./cache";
 import { STAT_CATEGORIES } from "./defs";
 import { econStatisticsHeadless } from "./headless";
@@ -9,6 +10,7 @@ import { resolveStatArg, STATS, DEFAULT_STAT_ID } from "./stats";
 const ECON_STATISTICS_PANE_ID = "econ-statistics";
 
 export const econStatisticsModule: PluginModule = {
+  series: ASIA_MACRO_SERIES,
   panes: [{
     id: ECON_STATISTICS_PANE_ID,
     name: "Economic Statistics",

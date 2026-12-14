@@ -27,6 +27,8 @@ export interface CatalogSeriesHistory {
   label: string | null;
   /** The unit of its values: `%`, `index`, `USD bn`. */
   unit: string | null;
+  /** A monthly release is dated by its period, not a trading day. */
+  monthlyPublisher?: string;
   /** One value a date, oldest first, as ISO dates. */
   points: Array<{ date: string; value: number }>;
   /** What its chart said of it: a gap, a revision, a series it stands in for. */
@@ -69,7 +71,8 @@ export async function loadCatalogSeriesHistory(
     const reason = [...result.errors ?? [], ...result.notes ?? []][0];
     const at = reason?.indexOf(id) ?? -1;
     if (points.length === 0) throw new Error(reason ? at > 0 ? reason.slice(at) : reason : `No values for ${id} in this range.`);
-    return { id, label: series?.label ?? null, unit: series?.unit ?? null, points, notes: result.notes ?? [] };
+    const monthlyPublisher = result.freshness?.periodicity === "monthly" ? result.freshness.publisher : undefined;
+    return { id, label: series?.label ?? null, unit: series?.unit ?? null, points, monthlyPublisher, notes: result.notes ?? [] };
   } finally {
     registry.destroy();
   }

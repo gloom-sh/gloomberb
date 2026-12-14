@@ -1,4 +1,4 @@
-/** Macro releases people look for by a name no data series carries: the purchasing managers' indexes and the GDP nowcasts. */
+/** Where to find purchasing managers’ indexes and GDP nowcasts. */
 interface MacroReleaseTopic {
   /** Runs of words that name it anywhere in a query ("pmi" in "ISM manufacturing PMI"). */
   phrases: readonly string[];
@@ -11,10 +11,9 @@ interface MacroReleaseTopic {
 const MACRO_RELEASE_TOPICS: readonly MacroReleaseTopic[] = [
   {
     phrases: ["pmi", "pmis", "ism", "purchasing manager", "purchasing managers", "purchasing managers index", "purchasing managers indexes", "caixin", "ratingdog"],
-    line: "PMIs (ISM, S&P Global flash and final, NBS, RatingDog, formerly Caixin) are releases in the economic calendar: gloom econ, "
-      + "or fn ECO --impact all (ECO opens on high impact only). An alert before one: gloom alerts add \"ISM Manufacturing PMI\". "
-      + "No PMI series is charted; ECST has industrial production, durables and factory orders.",
-    paneHint: "PMIs are releases in the economic calendar: ECO, Impact All. Industrial production and orders: ECST.",
+    line: "Chart the official China PMIs with gloom fn G CAP:macro:cn-pmi or CAP:macro:cn-non-mfg-pmi. "
+      + "Find PMI releases in gloom econ or fn ECO --impact all. For a reminder, use gloom alerts add \"ISM Manufacturing PMI\".",
+    paneHint: "Search CAT for China PMI. See PMI releases in ECO with Impact set to All.",
   },
   {
     phrases: ["nowcast", "nowcasts", "nowcasting", "gdpnow", "gdp now"],
