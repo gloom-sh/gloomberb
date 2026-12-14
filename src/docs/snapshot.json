@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-10",
+ "updatedAt": "2026-12-13",
  "categories": [
   {
    "id": "research",
@@ -41,7 +41,7 @@
    "code": "DES",
    "name": "Security overview",
    "description": "Quote, chart, and research tabs",
-   "detail": "The starting point for any ticker: latest quote (delayed when signed out), day and 52-week range, price chart, fundamentals, and tabs into every other research pane. A bond fund shows its SEC yield, yield to worst and duration beside its distribution yield, and --tax-rate 40.8 adds a muni fund's tax-equivalent yield and muni/Treasury ratio. T is the same pane; search Ticker Research to open a second one.",
+   "detail": "The starting point for any ticker: live quote, day and 52-week range, price chart, fundamentals, and tabs into every other research pane. A bond fund shows its SEC yield, yield to worst and duration beside its distribution yield, and --tax-rate 40.8 adds a muni fund's tax-equivalent yield and muni/Treasury ratio. T is the same pane; search Ticker Research to open a second one.",
    "category": "research",
    "arg": "NVDA",
    "shot": "https://gloom.sh/screenshots/fn/DES.png",
@@ -51,7 +51,7 @@
    "code": "QQ",
    "name": "Quote monitor",
    "description": "Quote board with sparklines",
-   "detail": "A compact board of latest quotes for any list of tickers, each with change, range, and a sparkline. Good as the always-open strip in a layout.",
+   "detail": "A compact board of live quotes for any list of tickers, each with change, range, and a sparkline. Good as the always-open strip in a layout.",
    "category": "research",
    "arg": "NVDA, AAPL, MSFT",
    "shot": "https://gloom.sh/screenshots/fn/QQ.png",
@@ -1489,7 +1489,7 @@
    "code": "PF",
    "name": "Portfolio",
    "description": "Positions, weights, and P&L",
-   "detail": "Your portfolio or watchlist with latest quotes, P&L, weights, and sparklines. Set target weights and each holding shows its drift from them and the trade that rebalances it. Broker-synced and manual positions sit in the same table.",
+   "detail": "Your portfolio or watchlist with live quotes, P&L, weights, and sparklines. Set target weights and each holding shows its drift from them and the trade that rebalances it. Broker-synced and manual positions sit in the same table.",
    "category": "workspace",
    "shot": "https://gloom.sh/screenshots/fn/PF.png",
    "lesson": "/academy/terminal-and-workspace/your-workspace/portfolios-and-watchlists"
@@ -4891,7 +4891,7 @@
     "terminal",
     "remote control"
    ],
-   "updatedAt": "2026-12-10",
+   "updatedAt": "2026-12-13",
    "blocks": [
     {
      "type": "paragraph",
@@ -4899,7 +4899,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Part of [Gloom Pro](/pricing), and of [Gloom Plus](/pricing) for the market, news and filings tools. On Pro the same keys work for the [REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets)."
+     "text": "[Gloom Plus](/pricing) starts at $29/mo with a 7-day trial. [Gloom Pro](/pricing) adds research tools, and its market-data keys also work for the [REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets)."
     },
     {
      "type": "heading",
@@ -4916,7 +4916,7 @@
     },
     {
      "type": "paragraph",
-     "text": "**Or use a key**, for scripts and clients without a browser. Create one in [Cloud settings, Agents](/cloud/account?view=agents) and send it as a bearer token. Keys are shown once, and you can hold up to 10."
+     "text": "**Or use a key**, for scripts and clients without a browser. On Plus or Pro, create one in [Cloud settings, Agents](/cloud/account?view=agents) and send it as a bearer token. Keys are shown once, and you can hold up to 10."
     },
     {
      "type": "code",
@@ -4958,7 +4958,7 @@
     },
     {
      "type": "paragraph",
-     "text": "**Market data** reaches the research tools. **Read** adds teams, notes, collections and [brokers](#brokers), and **Read and write** saves notes and edits lists. [Terminal control](#terminal-control) is a separate tick. `tools/list` returns only what the caller may call."
+     "text": "**Market data** reaches data tools on your plan. **Read** adds teams, notes, collections and [brokers](#brokers), and **Read and write** saves notes and edits lists. [Terminal control](#terminal-control) is a separate tick. `tools/list` reflects your grant; your plan controls which data tools run."
     },
     {
      "type": "heading",
@@ -4966,12 +4966,36 @@
      "text": "Plans and limits"
     },
     {
+     "type": "table",
+     "headers": [
+      "Plan",
+      "Price",
+      "Included"
+     ],
+     "rows": [
+      [
+       "Free",
+       "$0",
+       "Browser sign-in, tool discovery, ticker search, daily GPU settle and connected portfolio reads. No new bearer keys."
+      ],
+      [
+       "Gloom Plus",
+       "$29/mo or $249/yr, 7-day free trial",
+       "500 calls a day and bearer keys. Live quotes, history, option chains, news, X posts, macro, fundamentals, filings, holders, insider and congressional trades, plus your own portfolio, notes, lists, brokers and terminal."
+      ],
+      [
+       "Gloom Pro",
+       "$99/mo or $899/yr, 7-day free trial",
+       "5,000 calls a day and every tool: Plus coverage, transcripts, KPIs and guidance, hiring, supply chains, credit, alternative data and options flow. REST API access."
+      ]
+     ]
+    },
+    {
      "type": "list",
      "items": [
-      "Creating keys needs Plus or Pro. Any valid account can `initialize`, `tools/list`, call `market.search`, read the daily GPU settle (`gpu.prices` with `view: \"settles\"`), and read connected brokerage accounts (`portfolio.*`). Every other tool call needs Plus or Pro.",
-      "**Plus** calls market data, news, macro, fundamentals, filings and your own portfolio, notes and lists: 500 tool calls a day across the account, 150 of them on the tools that read news, the X feed and filings. The allowance refills at 00:00 UTC. Transcripts, KPIs and guidance, hiring, supply chains, credit, alternative data and options flow need Pro.",
-      "**Pro** calls every tool. Keys and OAuth sessions allow 120 requests a minute and 5,000 a day. Over the limit returns `429` with `Retry-After`.",
-      "If Pro lapses, keys stay but Pro tool calls are refused.",
+      "Paid tools need a verified email. On Plus, up to 150 of your daily calls can read news, X posts or filings. The allowance refills at 00:00 UTC.",
+      "Keys and OAuth allow up to 120 requests a minute. Request limits return `429` with `Retry-After`.",
+      "Keys stay if a paid plan lapses, but calls follow the account's current plan.",
       "Results are capped at 256 KB. Pass optional `fields` or `sections` on heavy tools to trim payloads."
      ]
     },
@@ -5018,6 +5042,15 @@
     {
      "type": "paragraph",
      "text": "`sec.filing_content` lists filing exhibits and reads cleaned filing text with paging. `company.transcripts` lists earnings calls and reads full transcripts and Q&A. `research.search` runs full-text search across SEC filings, transcripts and news. `company.filings_intel` covers segment revenue breakdowns, 10-K risk factors, executive pay proxies, M&A deals, IPOs, depositary receipts and Hong Kong CCASS custody flows. `market.disclosures`, `company.disclosures` and `company.disclosure_read` cover Pan-Asia and global exchange announcements, with English summaries and extracted document text."
+    },
+    {
+     "type": "heading",
+     "level": 3,
+     "text": "Alternative data"
+    },
+    {
+     "type": "paragraph",
+     "text": "`altdata.catalog`, `altdata.resolve_entity`, `altdata.query_series`, `altdata.store_footprints`, `altdata.ecommerce_velocity`, `altdata.utilization_pulse`, `altdata.asia_filings_search`, `altdata.consumer_reviews`, `altdata.buyback_champions`, `altdata.signal_radar`"
     },
     {
      "type": "heading",
@@ -5312,7 +5345,7 @@
     {
      "type": "list",
      "items": [
-      "Create a key with **Market data only** access in [Cloud settings, Agents](/cloud/account?view=agents). It needs [Gloom Pro](/pricing).",
+      "Create a key with **Market data only** access in [Cloud settings, Agents](/cloud/account?view=agents). Sheets needs [Gloom Pro](/pricing).",
       "In your sheet, open **Extensions > Apps Script**.",
       "Replace everything in `Code.gs` with [gloom.sh/sheets/gloom.js](https://gloom.sh/sheets/gloom.js) and save.",
       "Reload the sheet, choose **Gloom > Set API key** and paste the key. If Google says the script is unverified, choose **Advanced**, then **Go to** your project.",
@@ -5591,7 +5624,7 @@
     },
     {
      "type": "paragraph",
-     "text": "A Gloom Pro key (`gloom_mcp_`) or a News API key gets `401 wrong_key` on a dataset route. A `gds_` key does not work on the [REST API](/docs/rest-api)."
+     "text": "A Gloom MCP key (`gloom_mcp_`) or a News API key gets `401 wrong_key` on a dataset route. A `gds_` key does not work on the [REST API](/docs/rest-api)."
     },
     {
      "type": "paragraph",
