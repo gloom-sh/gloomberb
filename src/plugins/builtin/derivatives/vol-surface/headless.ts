@@ -28,7 +28,7 @@ import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../../api-client/plan-rules";
 import { surfaceFeedFreshness } from "./live";
 import {
   blankGridExpiryNotes, expiryFeedFields, expiryStamp, expiryStampText, formatIv, formatPrice, formatVolPoints, HIDDEN_SLOPE_TEXT, HIDDEN_YIELD_TEXT, selectSurfaceExpiry, surfaceForwardRow, surfaceSkewRow,
-  surfaceExpiryGaps, surfaceSettlementTime, surfaceSmileRows, surfaceSpotBasisLabel, surfaceTermAtmLabel, surfaceTermRows, surfaceThirtyDayAtm, TERM_SLOPE_MIN_DAYS,
+  surfaceExpiryGaps, surfaceSettlementTime, surfaceSmileRows, surfaceSpotBasisLabel, surfaceTermAtmLabel, surfaceTermReportRows, surfaceThirtyDayAtm, TERM_SLOPE_MIN_DAYS,
   type SurfaceForwardRow, type SurfaceSkewRow,
 } from "./tables";
 
@@ -125,17 +125,24 @@ function smileSections(snapshot: SurfaceSnapshot, requested: number | null, sess
   ] };
 }
 
-function termSection(snapshot: SurfaceSnapshot, axis: SurfaceAxis, readings: readonly SurfaceEventReading[]): HeadlessBundleSection {
+function termSection(snapshot: SurfaceSnapshot, axis: SurfaceAxis, readings: readonly SurfaceEventReading[]): {
+  section: HeadlessBundleSection;
+  hasData: boolean;
+} {
   // The first expiry past a scheduled release names it: the step in its IV is the release's.
   const marks = new Map(readings.flatMap((reading) => reading.after == null ? [] : [[reading.after, surfaceReadingLabel(reading, true)] as const]));
-  return { title: "Term structure", columns: [
-    { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "days", header: "Days", format: days },
-    { key: "atm", header: surfaceTermAtmLabel(axis), format: iv }, { key: "put25", header: "25D put IV", format: iv }, { key: "call25", header: "25D call IV", format: iv },
-    { key: "straddle", header: "Straddle", format: price }, { key: "sigma", header: "1-sigma", format: price },
-    { key: "sigmaPercent", header: "1-sigma %", format: (value) => typeof value === "number" ? `${value.toFixed(2)}%` : MISSING_VALUE },
-    ...(marks.size ? [{ key: "event", header: "Event", textFormat: eventText(readings) }] : []),
-  ], rows: surfaceTermRows(snapshot, axis).map((row) => ({ ...row, expiry: expiryStamp(row.expiration),
-    ...(marks.size ? { event: marks.get(row.expiration) ?? "" } : {}) })) };
+  const rows = surfaceTermReportRows(snapshot, axis).map((row) => ({ ...row, expiry: expiryStamp(row.expiration),
+    ...(marks.size ? { event: marks.get(row.expiration) ?? "" } : {}) }));
+  return {
+    hasData: rows.length > 0,
+    section: { title: "Term structure", columns: [
+      { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "days", header: "Days", format: days },
+      { key: "atm", header: surfaceTermAtmLabel(axis), format: iv }, { key: "put25", header: "25D put IV", format: iv }, { key: "call25", header: "25D call IV", format: iv },
+      { key: "straddle", header: "Straddle", format: price }, { key: "sigma", header: "1-sigma", format: price },
+      { key: "sigmaPercent", header: "1-sigma %", format: (value) => typeof value === "number" ? `${value.toFixed(2)}%` : MISSING_VALUE },
+      ...(marks.size ? [{ key: "event", header: "Event", textFormat: eventText(readings) }] : []),
+    ], rows },
+  };
 }
 
 /** A release's name as the text writes it, day first ("FOMC 09 Dec"); JSON and CSV keep "FOMC 12-09". */
@@ -170,18 +177,23 @@ const EVENT_NOTES = [
   "MDAY avg |move| is the underlying's average absolute close-to-close move on each release's days over five years (fn MDAY), one figure per release.",
 ];
 
-function skewSection(snapshot: SurfaceSnapshot): HeadlessBundleSection {
+function skewSection(snapshot: SurfaceSnapshot): { section: HeadlessBundleSection; hasData: boolean } {
   const gap = (value: unknown, row: HeadlessPaneRow) => typeof value === "number" ? points(value) : (row as unknown as SurfaceSkewRow).gap ?? MISSING_VALUE;
-  return { title: "Skew", columns: [
-    { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "days", header: "Days", format: days },
-    { key: "put25", header: "25D put IV", format: iv }, { key: "call25", header: "25D call IV", format: iv },
-    // Each difference names its sign: the risk reversal is call minus put here and in VCA and HIVG's rr25d.
-    { key: "riskReversal", header: skewHeader("RR", "call-put"), format: gap }, { key: "butterfly", header: skewHeader("BF", "wings-ATM"), format: gap },
-    { key: "moneynessSkew", header: skewHeader("90/110", "90%-110%"), format: (value, row) => typeof value === "number" ? points(value)
-      : (row as unknown as SurfaceSkewRow).moneynessGap ?? MISSING_VALUE },
-    { key: "termSlope", header: "Slope pts/yr", format: (value, row) => typeof value === "number" ? points(value)
-      : (row as unknown as SurfaceSkewRow).termSlopeHidden ? HIDDEN_SLOPE_TEXT : MISSING_VALUE },
-  ], rows: snapshot.expiries.map((expiry) => ({ ...surfaceSkewRow(expiry), ...expiryFeedFields(expiry), expiry: expiryStamp(expiry.expiration) })) };
+  const rows = snapshot.expiries.map((expiry) => ({ ...surfaceSkewRow(expiry), ...expiryFeedFields(expiry), expiry: expiryStamp(expiry.expiration) }));
+  return {
+    hasData: rows.some((row) => row.put25 != null || row.call25 != null || row.riskReversal != null
+      || row.butterfly != null || row.moneynessSkew != null || row.termSlope != null),
+    section: { title: "Skew", columns: [
+      { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "days", header: "Days", format: days },
+      { key: "put25", header: "25D put IV", format: iv }, { key: "call25", header: "25D call IV", format: iv },
+      // Each difference names its sign: the risk reversal is call minus put here and in VCA and HIVG's rr25d.
+      { key: "riskReversal", header: skewHeader("RR", "call-put"), format: gap }, { key: "butterfly", header: skewHeader("BF", "wings-ATM"), format: gap },
+      { key: "moneynessSkew", header: skewHeader("90/110", "90%-110%"), format: (value, row) => typeof value === "number" ? points(value)
+        : (row as unknown as SurfaceSkewRow).moneynessGap ?? MISSING_VALUE },
+      { key: "termSlope", header: "Slope pts/yr", format: (value, row) => typeof value === "number" ? points(value)
+        : (row as unknown as SurfaceSkewRow).termSlopeHidden ? HIDDEN_SLOPE_TEXT : MISSING_VALUE },
+    ], rows },
+  };
 }
 
 /**
@@ -215,16 +227,20 @@ function dvolSection(dvol: DvolPayload, snapshot: SurfaceSnapshot | null): Headl
 function expiryText(value: unknown): string {
   return typeof value === "string" ? expiryStampText(value) : MISSING_VALUE;
 }
-function forwardsSection(snapshot: SurfaceSnapshot): HeadlessBundleSection {
+function forwardsSection(snapshot: SurfaceSnapshot): { section: HeadlessBundleSection; hasData: boolean } {
   const percent = (value: unknown) => typeof value === "number" ? formatLevelPercent(value) : MISSING_VALUE;
-  return { title: "Forwards", columns: [
-    { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "forward", header: "Forward", format: level },
-    { key: "basis", header: "Basis", format: (value) => typeof value === "number" ? `${value > 0 ? "+" : ""}${formatPrice(value)}` : MISSING_VALUE },
-    snapshot.symbol === "^VIX" ? { key: "vxPrice", header: "VX (pts)", format: (value) => typeof value === "number" ? value.toFixed(4) : MISSING_VALUE }
-      : { key: "dividendYield", header: "Div yield", format: (value, row) => typeof value === "number" ? percent(value)
-      : (row as unknown as SurfaceForwardRow).dividendYieldHidden ? HIDDEN_YIELD_TEXT : MISSING_VALUE }, { key: "rate", header: "Rate", format: percent },
-    { key: "pairs", header: "Pairs" }, { key: "asOf", header: "As of", format: (value) => typeof value === "string" ? value.slice(0, 10) : MISSING_VALUE, textFormat: (value) => typeof value === "string" ? formatDay(value) : MISSING_VALUE },
-  ], rows: snapshot.expiries.map((expiry) => ({ ...surfaceForwardRow(expiry, snapshot), ...expiryFeedFields(expiry), expiry: expiryStamp(expiry.expiration) })) };
+  const rows = snapshot.expiries.map((expiry) => ({ ...surfaceForwardRow(expiry, snapshot), ...expiryFeedFields(expiry), expiry: expiryStamp(expiry.expiration) }));
+  return {
+    hasData: rows.some((row) => row.forward != null || row.vxPrice != null || row.dividendYield != null),
+    section: { title: "Forwards", columns: [
+      { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "forward", header: "Forward", format: level },
+      { key: "basis", header: "Basis", format: (value) => typeof value === "number" ? `${value > 0 ? "+" : ""}${formatPrice(value)}` : MISSING_VALUE },
+      snapshot.symbol === "^VIX" ? { key: "vxPrice", header: "VX (pts)", format: (value) => typeof value === "number" ? value.toFixed(4) : MISSING_VALUE }
+        : { key: "dividendYield", header: "Div yield", format: (value, row) => typeof value === "number" ? percent(value)
+        : (row as unknown as SurfaceForwardRow).dividendYieldHidden ? HIDDEN_YIELD_TEXT : MISSING_VALUE }, { key: "rate", header: "Rate", format: percent },
+      { key: "pairs", header: "Pairs" }, { key: "asOf", header: "As of", format: (value) => typeof value === "string" ? value.slice(0, 10) : MISSING_VALUE, textFormat: (value) => typeof value === "string" ? formatDay(value) : MISSING_VALUE },
+    ], rows },
+  };
 }
 
 export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
@@ -328,11 +344,14 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
     const sessionInstrument = { ...instrument, instrumentType: quote?.instrumentType };
     const session = coin ? undefined : sessionInstrument;
     const smile = tab === "smile" ? smileSections(snapshot, requested, session) : null;
+    const termView = tab === "term" ? termSection(snapshot, axis, readings) : null;
+    const skewView = tab === "skew" ? skewSection(snapshot) : null;
+    const forwardsView = tab === "forwards" ? forwardsSection(snapshot) : null;
     const surfaceView = tab === "surface" || tab === "table" ? surfaceSections(snapshot, axis, args.options.tenors as "listed" | "fixed") : null;
     // The report prints the view it was asked for, as the pane opens on it.
     const view: HeadlessBundleSection[] = tab === "smile" ? smile!.sections
-      : tab === "term" ? [termSection(snapshot, axis, readings), ...readings.length ? [scheduledReleasesSection(readings)] : []]
-      : tab === "skew" ? [skewSection(snapshot)] : tab === "forwards" ? [forwardsSection(snapshot)]
+      : tab === "term" ? [termView!.section, ...readings.length ? [scheduledReleasesSection(readings)] : []]
+      : tab === "skew" ? [skewView!.section] : tab === "forwards" ? [forwardsView!.section]
       : surfaceView!.sections;
     const allWarnings = [
       ...warnings,
@@ -340,6 +359,15 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
     ];
     const dvolRead = dvolLoad ? await dvolLoad : null;
     const dvol = dvolRead instanceof Error ? dvolRead : dvolRead?.payload ?? null;
+    const hasDvol = Boolean(dvol && !(dvol instanceof Error));
+    const viewUsable =
+      tab === "smile" ? (smile?.sections.length ?? 0) > 0
+      : tab === "term" ? (termView?.hasData ?? false) || hasDvol
+      : tab === "skew" ? (skewView?.hasData ?? false) || hasDvol
+      : tab === "forwards" ? (forwardsView?.hasData ?? false) || hasDvol
+      : available || hasDvol;
+    const hasErrors = loadErrors.length > 0 || (smile?.errors?.length ?? 0) > 0 || (fate?.errors?.length ?? 0) > 0;
+    const failed = !viewUsable && hasErrors;
     // Chains and DVOL kept from an earlier load end the report with when the oldest was saved.
     const savedAts = [snapshot.stored ? undefined : snapshot.savedAt, dvolRead instanceof Error ? undefined : dvolRead?.savedAt]
       .filter((at): at is number => at != null);
@@ -371,10 +399,9 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
         ...(allWarnings.length ? [{ title: "Warnings", columns: [{ key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "warning", header: "Warning" }],
           rows: allWarnings }] : []),
       ],
-      complete: available && snapshot.failures.length === 0 && snapshot.expiries.every((expiry) => expiry.state === "ready"),
-      ...(!available && !(dvol && !(dvol instanceof Error)) && (loadErrors.length > 0 || (smile?.errors?.length ?? 0) > 0 || fate?.errors?.length)
-        ? { failed: true } : {}),
-      unavailableSymbols: available ? [] : [symbol],
+      complete: viewUsable && available && snapshot.failures.length === 0 && snapshot.expiries.every((expiry) => expiry.state === "ready"),
+      ...(failed ? { failed: true } : {}),
+      unavailableSymbols: viewUsable ? [] : [symbol],
       // A surface with some expiries fitted is partial, and says which are not and why, as its capture does.
       ...(gaps ? { incompleteDetail: gaps } : {}),
       errors: [...fate?.errors ?? loadErrors, ...smile?.errors ?? [], ...dvol instanceof Error ? [`DVOL: ${dvol.message}`] : []],

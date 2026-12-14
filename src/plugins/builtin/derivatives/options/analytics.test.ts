@@ -782,24 +782,44 @@ test("titleCase preserves author-written casing inside parenthetical qualifiers"
   expect(titleCase("price return (continuous futures)")).toBe("Price Return (continuous futures)");
 });
 
-test("HV30 ignores unpriced partial bars and VCA never pairs IV30 with an earlier HV20 date", () => {
+test("HV30 and VCA skip only pending tail placeholders after reconciliation, reject interior gaps, and never pair mismatched IV/HV dates", () => {
   const closes: PricePoint[] = Array.from({ length: 35 }, (_, index) => {
     const date = new Date(Date.UTC(2026, 9, 25 + index));
     const close = 150 + Math.sin(index * 0.6) * 4 + (index === 34 ? -6 : 0);
     return { date, open: Number.NaN, high: Number.NaN, low: Number.NaN, close, volume: Number.NaN };
   });
-  const withPartialTail: PricePoint[] = [
+  const pendingTail: PricePoint = {
+    date: new Date("2026-12-11T00:00:00.000Z"), open: Number.NaN, high: Number.NaN, low: Number.NaN, close: 0, volume: Number.NaN, partial: true,
+  };
+  const withPartialTail: PricePoint[] = [...closes, pendingTail];
+  const expectedHv = historicalVolatility30d(closes)!;
+  expect(historicalVolatility30d(withPartialTail)).toBeCloseTo(expectedHv, 12);
+  // Reversed input reconciles chronologically before skipping the pending tail.
+  expect(historicalVolatility30d([...withPartialTail].reverse())).toBeCloseTo(expectedHv, 12);
+  // A priced correction on the same date replaces an earlier partial placeholder instead of being skipped.
+  const withCorrectedTail: PricePoint[] = [
     ...closes,
-    { date: new Date("2026-12-11T00:00:00.000Z"), open: Number.NaN, high: Number.NaN, low: Number.NaN, close: 0, volume: Number.NaN, partial: true },
+    pendingTail,
+    { date: pendingTail.date, open: 154.5, high: 154.75, low: 152.26, close: 152.54, volume: 18_735_580 },
   ];
-  const hv = historicalVolatility30d(withPartialTail);
-  expect(hv).not.toBeNull();
-  expect(hv!).toBeGreaterThan(0);
+  expect(screenHv(withCorrectedTail, 20).date).toBe("2026-12-11");
 
-  // VCA screenHv drops unpriced partial tail and computes HV20 strictly through the newest positive close.
+  // VCA screenHv skips the pending tail and computes HV20 strictly through the newest positive close.
   const screen = screenHv(withPartialTail, 20);
   expect(screen.value).toBeGreaterThan(0);
   expect(screen.date).toBe(closes.at(-1)!.date.toISOString().slice(0, 10));
+
+  // An unpriced partial placeholder in the interior (between priced sessions) must NOT be filtered out:
+  // both HV30 and VCA HV20 must reject the window instead of bridging a two-session return.
+  const withInteriorGap: PricePoint[] = closes.map((point, index) => (
+    index === 25 ? { ...point, close: 0, partial: true } : point
+  ));
+  const emptyChain = { underlyingSymbol: "XOM", expirationDates: [], calls: [], puts: [] };
+  const gapSummary = calculateOptionsSummary(emptyChain, 152.54, withInteriorGap, NO_VOLS);
+  expect(gapSummary.historicalVolatility30d).toBeNull();
+  expect(gapSummary.historicalVolatilityUnavailableReason).toContain("missing or nonpositive close");
+  const gapScreen = screenHv(withInteriorGap, 20);
+  expect(gapScreen.value).toBeNull();
 
   // VCA ivHv must never divide Dec 11 IV30 by Dec 10 HV20 under "IV30 over the HV20 of the same date".
   const screenRow = {
@@ -933,6 +953,145 @@ test("OVME surface vol prices exact and near tenors on closed-session valuation 
     }, "fn OVME");
     expect(failure?.code).toBe("no_data");
     expect(failure?.message).toContain("extrapolation is unavailable");
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("OVDV fails when the requested smile has no fit despite another fitted expiry, and keeps term view with quoted straddles when Treasury fails", async () => {
+  const now = Date.parse("2026-12-14T15:30:00Z"); // Mon 10:30 ET regular session
+  const asOf = "2026-12-14T15:29:50.000Z";
+  const expSparse = Date.UTC(2026, 11, 18) / 1000;
+  const expGood = Date.UTC(2027, 0, 15) / 1000;
+  const spot = 152.54;
+  const quote = createTestQuote({
+    symbol: "XOM",
+    exchangeName: "NYSE",
+    listingExchangeName: "NYSE",
+    price: spot,
+    regularClose: spot,
+    marketState: "REGULAR",
+    lastUpdated: now,
+  });
+  const buildChain = (expiration: number, strikes: number[], iv: number): OptionsChain => {
+    const years = (expiration * 1000 + 21 * 3600_000 - Date.parse(asOf)) / (365 * 86_400_000);
+    const makeSide = (side: "call" | "put"): OptionContract[] => strikes.map((strike) => {
+      const mid = valueOption({ spot, strike, daysToExpiry: years * 365, rate: 0.04, dividendYield: 0.025, volatility: iv, side }).price;
+      const spread = Math.max(0.02, mid * 0.02);
+      return {
+        ...contract(strike, 0, 100, 1000),
+        contractSymbol: `XOM${expiration}${side[0]}${strike}`,
+        expiration,
+        bid: Math.max(0.05, Number((mid - spread / 2).toFixed(2))),
+        ask: Number((mid + spread / 2).toFixed(2)),
+        lastPrice: Number(mid.toFixed(2)),
+        lastTradeDate: Math.floor(Date.parse(asOf) / 1000),
+      };
+    });
+    return { underlyingSymbol: "XOM", expirationDates: [expSparse, expGood], asOf, calls: makeSide("call"), puts: makeSide("put") };
+  };
+  // Sparse expiry has only 1 paired strike (ATM 152.5 -> fewer than two cleaned OTM strikes, emits warning + no fit).
+  const sparseChain = buildChain(expSparse, [152.5], 0.28);
+  const goodChain = buildChain(expGood, [135, 140, 145, 150, 152.5, 155, 160, 165, 170], 0.26);
+  const chains = new Map<number, OptionsChain>([[expSparse, sparseChain], [expGood, goodChain]]);
+
+  const sectionRowCount = (sections: readonly { rows?: readonly unknown[]; entries?: readonly unknown[] }[]) =>
+    sections.reduce((total, section) => total + (section.rows?.length ?? section.entries?.length ?? 0), 0);
+
+  setSystemTime(new Date(now));
+  try {
+    // Case A: --tab smile --expiration <sparse> fails even though expGood fitted and Warnings has a row.
+    const smileCtx: HeadlessPaneContext = {
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async (_sym, _exchange, exp) => chains.get(exp ?? expSparse)!,
+      }),
+      apiClient: {
+        getCloudYieldCurve: async () => [
+          { maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-14" },
+          { maturity: "3M", maturityYears: 3 / 12, yield: 4, asOf: "2026-12-14" },
+        ],
+      } as unknown as HeadlessPaneContext["apiClient"],
+      resolveInstrument: async () => ({ symbol: "XOM", exchange: "NYSE" }),
+      config: createDefaultConfig("."),
+      signal: new AbortController().signal,
+    };
+    const smileResult = await volSurfaceHeadless.load({
+      rawArgument: "XOM",
+      argument: "XOM",
+      symbols: ["XOM"],
+      options: { tab: "smile", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18, expiration: expSparse },
+    }, smileCtx);
+    expect(smileResult.failed).toBe(true);
+    expect(smileResult.complete).toBe(false);
+    expect(smileResult.unavailableSymbols).toEqual(["XOM"]);
+    expect(smileResult.sections.some((section) => section.title === "Warnings")).toBe(true);
+    expect(smileResult.errors?.some((error) => error.includes("no clean quoted smile"))).toBe(true);
+    const smileFailure = reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(smileResult.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: smileResult.unavailableSymbols ?? [],
+      errors: smileResult.errors,
+      failed: smileResult.failed,
+    }, "fn OVDV XOM");
+    expect(smileFailure?.code).toBe("no_data");
+    expect(smileFailure?.message).toContain("no clean quoted smile");
+
+    // Case B: --tab term keeps real quoted straddles and exits 0 when Treasury fails.
+    const termCtx: HeadlessPaneContext = {
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async (_sym, _exchange, exp) => chains.get(exp ?? expGood)!,
+      }),
+      apiClient: {
+        getCloudYieldCurve: async () => { throw new Error("Treasury yield curve unavailable"); },
+        getMacroCalendar: async () => ({ events: [] }),
+      } as unknown as HeadlessPaneContext["apiClient"],
+      resolveInstrument: async () => ({ symbol: "XOM", exchange: "NYSE" }),
+      config: createDefaultConfig("."),
+      signal: new AbortController().signal,
+    };
+    const termResult = await volSurfaceHeadless.load({
+      rawArgument: "XOM",
+      argument: "XOM",
+      symbols: ["XOM"],
+      options: { tab: "term", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 },
+    }, termCtx);
+    expect(termResult.failed).toBeUndefined();
+    expect(termResult.unavailableSymbols).toEqual([]);
+    const termTable = termResult.sections.find((section) => section.title === "Term structure");
+    const termRows = termTable && "rows" in termTable ? termTable.rows ?? [] : [];
+    expect(termRows.length).toBeGreaterThan(0);
+    const straddleValue = (termRows[0] as { straddle?: number } | undefined)?.straddle ?? null;
+    expect(typeof straddleValue === "number" && straddleValue > 0).toBe(true);
+    const termFailure = reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(termResult.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: termResult.unavailableSymbols ?? [],
+      errors: termResult.errors,
+      failed: termResult.failed,
+    }, "fn OVDV XOM");
+    expect(termFailure).toBeNull();
+
+    // Control: --tab surface still fails when Treasury fails because surface has no fitted IVs.
+    const surfaceResult = await volSurfaceHeadless.load({
+      rawArgument: "XOM",
+      argument: "XOM",
+      symbols: ["XOM"],
+      options: { tab: "surface", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 },
+    }, termCtx);
+    expect(surfaceResult.failed).toBe(true);
+    const surfaceFailure = reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(surfaceResult.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: surfaceResult.unavailableSymbols ?? [],
+      errors: surfaceResult.errors,
+      failed: surfaceResult.failed,
+    }, "fn OVDV XOM");
+    expect(surfaceFailure?.code).toBe("no_data");
   } finally {
     setSystemTime();
   }

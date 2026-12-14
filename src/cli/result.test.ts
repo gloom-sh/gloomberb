@@ -1928,8 +1928,16 @@ test("forward dividend yield reprices uniformly at regular-session price and rej
   const now = new Date("2026-12-14T11:00:00Z");
   expect(forwardDividendBasis("2026-12-15", { declared, currency: "USD", annualRate: 3.52, now }))
     .toBe("annualized from the declared $0.88 payable 2027-01-08, ex 2026-12-15");
-  // A stale rate ($3.40) that does not match 4x$0.88 must never claim to be annualized from the declared $0.88.
+  // A stale rate ($3.40) or a one-cent quarterly increase ($3.48 vs 4x$0.88 = $3.52) must never claim to be annualized from the declared $0.88.
   expect(forwardDividendBasis("2026-12-15", { declared, currency: "USD", annualRate: 3.4, now }))
+    .toBe("latest distribution annualized");
+  expect(forwardDividendBasis("2026-12-15", { declared, currency: "USD", annualRate: 3.48, now }))
+    .toBe("latest distribution annualized");
+  // A rounding-level match (e.g. 2x$0.088 = $0.176 stated as $0.18) stays labeled, while a stale $0.17 does not.
+  const subCent = [{ exDate: "2026-12-15", amount: 0.088, payDate: "2027-01-08" }];
+  expect(forwardDividendBasis("2026-12-15", { declared: subCent, currency: "USD", annualRate: 0.18, now }))
+    .toContain("annualized from the declared");
+  expect(forwardDividendBasis("2026-12-15", { declared: subCent, currency: "USD", annualRate: 0.17, now }))
     .toBe("latest distribution annualized");
 });
 

@@ -7,6 +7,7 @@ import type { DataProvider } from "../../../../types/data-provider";
 import type { PricePoint, Quote } from "../../../../types/financials";
 import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
 import { realizedVolatilityCadenceIssue, rollingRealizedVolatility } from "../../shared/volatility";
+import { withoutPendingTailPlaceholders } from "../../../../market-data/realized-volatility";
 import { NO_FATE, type ListingFate } from "../../../../tickers/listing-fate";
 import { logFailure } from "../../../../utils/log-failure";
 
@@ -218,8 +219,8 @@ const barDay = (value: Date) => new Date(value).toISOString().slice(0, 10);
 
 /** `ScreenHv` from daily closes; a provider that fell back to weekly or intraday bars would misstate daily HV, so it has none. */
 export function screenHv(history: readonly PricePoint[], window: number): ScreenHv {
-  // Drop unpriced partial placeholders so a missing pending close never hides valid completed closes.
-  const priced = history.filter((point) => !(point.partial && !(typeof point.close === "number" && Number.isFinite(point.close) && point.close > 0)));
+  // Reconcile corrections and skip only trailing pending partial placeholders; interior placeholders stay so missing-close catches gaps.
+  const priced = withoutPendingTailPlaceholders(history);
   if (realizedVolatilityCadenceIssue(priced)) return { value: null, date: null, series: [] };
   const rolling = rollingRealizedVolatility(priced, { windows: [window] });
   const series = rolling.flatMap((point) => {

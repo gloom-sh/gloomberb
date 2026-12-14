@@ -66,6 +66,37 @@ export interface VolatilityConeStatistics {
   sampleSize: number;
 }
 
+function isUnpricedPartial(point: PricePoint): boolean {
+  return point.partial === true && !(typeof point.close === "number" && Number.isFinite(point.close) && point.close > 0);
+}
+
+/**
+ * Reconciles duplicate timestamps (latest wins, matching `observations`) in
+ * chronological order and skips only trailing unpriced partial placeholders at
+ * the tail. Any unpriced placeholder between two priced sessions stays in the
+ * series so `estimateWindow`'s missing-close guard rejects the gap instead of
+ * bridging a two-session return.
+ */
+export function withoutPendingTailPlaceholders(points: readonly PricePoint[]): PricePoint[] {
+  const byTime = new Map<number, PricePoint>();
+  const invalid: PricePoint[] = [];
+  for (const point of points) {
+    const time = new Date(point.date).getTime();
+    if (!Number.isFinite(time)) {
+      invalid.push(point);
+      continue;
+    }
+    byTime.set(time, point);
+  }
+  const ordered = [...byTime.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([, point]) => point);
+  while (ordered.length > 0 && isUnpricedPartial(ordered.at(-1)!)) {
+    ordered.pop();
+  }
+  return invalid.length > 0 ? [...ordered, ...invalid] : ordered;
+}
+
 /** Consumer guard for daily-data requests whose provider may have fallen back to intraday or weekly bars. */
 export function realizedVolatilityCadenceIssue(points: readonly Pick<PricePoint, "date">[]): string | null {
   const timestamps = new Set<number>();

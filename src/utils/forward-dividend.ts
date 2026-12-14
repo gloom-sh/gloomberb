@@ -40,12 +40,32 @@ interface DeclaredBasisOptions {
 }
 
 const ANNUALIZING_CADENCES = [1, 2, 4, 12] as const;
-const DECLARED_RATE_TOLERANCE = 0.02;
+
+/** Shortest decimal within single-precision float noise, matching stated dividend rates. */
+function atSourcePrecision(value: number): number {
+  const tolerance = Math.abs(value) * 2 ** -23;
+  for (let digits = 1; digits <= 17; digits += 1) {
+    const rounded = Number(value.toPrecision(digits));
+    if (Math.abs(rounded - value) <= tolerance) return rounded;
+  }
+  return value;
+}
+
+/** Half a unit of the last stated decimal place (at least two places, i.e. half a cent). */
+function statedRounding(value: number): number {
+  const [mantissa, exponent] = String(atSourcePrecision(Math.abs(value))).split("e");
+  const places = (mantissa!.split(".")[1]?.length ?? 0) - Number(exponent ?? 0);
+  return 0.5 * 10 ** -Math.max(2, places);
+}
 
 function matchesDeclaredRate(annualRate: number | null | undefined, amount: number | null | undefined): boolean {
   if (typeof annualRate !== "number" || !Number.isFinite(annualRate) || annualRate <= 0) return true;
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0) return true;
-  return ANNUALIZING_CADENCES.some((count) => Math.abs(annualRate / (amount * count) - 1) <= DECLARED_RATE_TOLERANCE);
+  const rounding = statedRounding(annualRate);
+  return ANNUALIZING_CADENCES.some((count) => {
+    const expected = amount * count;
+    return Math.abs(annualRate - expected) <= rounding + expected * 1e-6;
+  });
 }
 
 export function forwardDistributionStatus(asOf: string | Date | null | undefined, options: DeclaredBasisOptions = {}) {

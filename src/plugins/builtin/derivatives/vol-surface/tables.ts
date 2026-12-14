@@ -306,6 +306,23 @@ export function surfaceTermRows(snapshot: SurfaceSnapshot, axis: SurfaceAxis) {
   });
 }
 
+/**
+ * Term report rows: includes expiries with a fitted ATM IV as well as partial
+ * expiries that still have a real quoted ATM straddle (for example when the
+ * Treasury yield curve fails to load).
+ */
+export function surfaceTermReportRows(snapshot: SurfaceSnapshot, axis: SurfaceAxis) {
+  return [...snapshot.expiries].sort((left, right) => left.years - right.years).flatMap((expiry) => {
+    const atm = axis === "forward" ? expiry.skew.atm : expiry.atmIV;
+    if (atm == null && expiry.expectedMove.straddle == null) return [];
+    return [{
+      expiration: expiry.expiration, days: expiryDays(expiry), atm, put25: expiry.skew.put25, call25: expiry.skew.call25,
+      straddle: expiry.expectedMove.straddle, sigma: expiry.expectedMove.sigma, sigmaPercent: expiry.expectedMove.sigmaPercent,
+      ...expiryFeedFields(expiry),
+    }];
+  });
+}
+
 /** The Smile view's clean quotes against the fitted smile, in strike order. */
 export function surfaceSmileRows(expiry: SurfaceExpiry) {
   return expiry.points.map((point) => ({ strike: point.strike, side: point.side, moneyness: point.moneyness,
