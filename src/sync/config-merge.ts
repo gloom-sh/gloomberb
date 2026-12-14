@@ -18,6 +18,7 @@ import {
   type LocalOnlyScope,
 } from "./local-only";
 import { mergeLocalBrokerPortfolioIdentity } from "./broker-identity";
+import { mergeDuplicateCollections } from "../portfolio/duplicate-collections";
 import { idsOf, mergeBrokerInstances, withoutRemovedBrokerPortfolios } from "./broker-instances";
 import {
   collectLayoutPayload,
@@ -89,6 +90,19 @@ function publicConfigPayload(payload: Record<string, unknown>, scope: LocalOnlyS
   };
 }
 
+/**
+ * A synced value as this build loads it. An older build's last push may hold a team's list without its
+ * team, or once per sync it went through. This build heals both on load and pushes the team, so an
+ * upgrade alone differs from that push without any edit made here. Comparing healed copies tells
+ * that apart from a real local edit, which still differs once healed.
+ */
+function asLoaded(key: string, value: unknown): unknown {
+  if ((key !== "watchlists" && key !== "portfolios") || !Array.isArray(value)) return value;
+  return value.every((entry) => isRecord(entry) && typeof entry.id === "string")
+    ? mergeDuplicateCollections(value as Array<{ id: string }>)
+    : value;
+}
+
 export function mergeConfigPayload(
   config: AppConfig,
   payload: unknown,
@@ -114,7 +128,7 @@ export function mergeConfigPayload(
   const lastSynced = isRecord(lastSyncedPayload) ? lastSyncedPayload : null;
   const localPayload = collectCoreConfigPayload(config) as Record<string, unknown>;
   const matchesLastSynced = (key: string) => (
-    !lastSynced || valuesEqual(localPayload[key], lastSynced[key])
+    !lastSynced || valuesEqual(asLoaded(key, localPayload[key]), asLoaded(key, lastSynced[key]))
   );
   const canApply = <K extends keyof AppConfig>(key: K) => (
     valuesEqual(config[key], baselineConfig[key]) && matchesLastSynced(key as string)
@@ -144,18 +158,20 @@ export function mergeConfigPayload(
   // An older build pushes its portfolios without their cash in other currencies: they keep what they hold here.
   if ("portfolios" in payload && canApply("portfolios")) {
     const syncedPortfolios = payload.portfolios;
+    // One entry per id: an older build's copy may list a team's portfolio once per sync it went through.
     next.portfolios = Array.isArray(syncedPortfolios)
-      ? mergeLocalBrokerPortfolioIdentity(
+      ? mergeDuplicateCollections(mergeLocalBrokerPortfolioIdentity(
         config.portfolios,
         withLocalOtherCash(syncedPortfolios, config.portfolios, payload[PORTFOLIOS_CARRY_OTHER_CASH] === true),
         next.brokerInstances,
-      )
+      ))
       : syncedPortfolios as AppConfig["portfolios"];
   }
   // An older build pushes its lists without their groups: they keep the groups they have here.
   if ("watchlists" in payload && canApply("watchlists")) {
+    // One entry per id, a team's list with its team: an older build's copy may hold a team list once per sync it went through.
     next.watchlists = Array.isArray(payload.watchlists)
-      ? withLocalWatchlistGroups(payload.watchlists, config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true)
+      ? mergeDuplicateCollections(withLocalWatchlistGroups(payload.watchlists, config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true))
       : payload.watchlists as Watchlist[];
   }
   assign("disabledSources");

@@ -21,6 +21,8 @@ import { createTestFinancials } from "../test-support/data-provider";
 import { runTickerWrite } from "../data/ticker-writes";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import * as configStore from "../data/config/store";
+import type { TeamCollection } from "../api-client";
+import { reconcileConfigCollections } from "../team/collections";
 
 describe("core sync contributors", () => {
   const configSaves = captureConfigSaves();
@@ -402,6 +404,97 @@ describe("core sync contributors", () => {
     const merged = __syncContributorInternalsForTests.mergeConfigPayload(config, pushed);
 
     expect(merged?.watchlists).toEqual(elsewhere.watchlists);
+  });
+
+  test("a team list synced between devices stays one tab, and the copies an older build sent fold into it", () => {
+    const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const teamList = { id: "team:org-1:c1", name: "Listed GPs", teamId: "org-1" };
+    const paper = { id: "team:org-1:p1", name: "Paper book", currency: "USD", teamId: "org-1" };
+    const server: TeamCollection[] = [
+      { id: "c1", teamId: "org-1", kind: "watchlist", name: "Listed GPs", currency: null, createdBy: "u1", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z", itemCount: 5 },
+      { id: "p1", teamId: "org-1", kind: "portfolio", name: "Paper book", currency: "USD", createdBy: "u1", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z", itemCount: 1 },
+    ];
+    const refresh = (config: AppConfig) => reconcileConfigCollections(config, ["org-1"], server);
+    let here = createDefaultConfig("/tmp/gloomberb-sync-team-here");
+    here = refresh({ ...here, watchlists: [{ id: "watchlist", name: "Watchlist" }] });
+    let there = createDefaultConfig("/tmp/gloomberb-sync-team-there");
+    expect(collectCoreConfigPayload(here)).toMatchObject({ watchlists: [{ id: "watchlist", name: "Watchlist" }, teamList] });
+    // Each round one device pushes, the other pulls it, refreshes its team lists and pushes back.
+    for (let round = 0; round < 3; round += 1) {
+      there = refresh(mergeConfigPayload(there, collectCoreConfigPayload(here))!);
+      here = refresh(mergeConfigPayload(here, collectCoreConfigPayload(there))!);
+    }
+    for (const config of [here, there]) {
+      expect(config.watchlists).toEqual([{ id: "watchlist", name: "Watchlist" }, teamList]);
+      expect(config.portfolios.filter((portfolio) => portfolio.teamId)).toEqual([paper]);
+    }
+    // An older build pushed the list without its team, once per sync it went through.
+    const copy = { id: teamList.id, name: teamList.name };
+    const older = { ...collectCoreConfigPayload(there) as Record<string, unknown>,
+      watchlists: [{ id: "watchlist", name: "Watchlist" }, copy, copy, copy, copy, copy, copy, copy],
+      portfolios: [...here.portfolios.filter((portfolio) => !portfolio.teamId), { ...paper, teamId: undefined }, { ...paper, teamId: undefined }] };
+    const pulled = mergeConfigPayload(here, older)!;
+    expect(pulled.watchlists).toEqual([{ id: "watchlist", name: "Watchlist" }, teamList]);
+    expect(refresh(pulled).watchlists).toEqual([{ id: "watchlist", name: "Watchlist" }, teamList]);
+    expect(refresh(pulled).portfolios.filter((portfolio) => portfolio.id === paper.id)).toEqual([paper]);
+  });
+
+  test("an upgrade alone is not an edit: a newer pull applies over the last push of a build that dropped team ids", () => {
+    const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const mine = { id: "mine", name: "Mine" };
+    const main = { id: "main", name: "Main", currency: "USD", cash: { amount: 100, currency: "USD" } };
+    const teamList = { id: "team:org-1:c1", name: "Listed GPs" };
+    const paper = { id: "team:org-1:p1", name: "Paper book", currency: "USD" };
+    const base = createDefaultConfig("/tmp/gloomberb-sync-upgrade");
+    // The older build's last push: the team's entries without their team, its list once per sync it went through.
+    const older = collectCoreConfigPayload({ ...base, watchlists: [mine, teamList, teamList], portfolios: [main, paper] }) as Record<string, unknown>;
+    // This device after the upgrade, untouched: the same lists as this build loads them.
+    const device: AppConfig = {
+      ...base,
+      watchlists: [mine, { ...teamList, teamId: "org-1" }],
+      portfolios: [main, { ...paper, teamId: "org-1" }],
+    };
+    // Another device added a list and changed the cash since.
+    const newer = collectCoreConfigPayload({
+      ...device,
+      watchlists: [...device.watchlists, { id: "ideas", name: "Ideas" }],
+      portfolios: [{ ...main, cash: { amount: 250, currency: "USD" } }, device.portfolios[1]!],
+    });
+    const pulled = mergeConfigPayload(device, newer, device, older)!;
+    expect(pulled.watchlists).toEqual([mine, { ...teamList, teamId: "org-1" }, { id: "ideas", name: "Ideas" }]);
+    expect(pulled.portfolios[0]).toEqual({ ...main, cash: { amount: 250, currency: "USD" } });
+
+    // A real edit here since that push still keeps the pull from overwriting it.
+    const edited: AppConfig = {
+      ...device,
+      watchlists: [...device.watchlists, { id: "local", name: "Local" }],
+      portfolios: [{ ...main, cash: { amount: 120, currency: "USD" } }, device.portfolios[1]!],
+    };
+    const kept = mergeConfigPayload(edited, newer, edited, older)!;
+    expect(kept.watchlists).toEqual(edited.watchlists);
+    expect(kept.portfolios).toEqual(edited.portfolios);
+  });
+
+  test("a pulled portfolio listed twice keeps the cash of every currency and the target of every symbol, and copies that disagree stay apart", () => {
+    const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const base = createDefaultConfig("/tmp/gloomberb-sync-portfolio-copies");
+    const book = { id: "book", name: "Book", currency: "USD" };
+    const twin = { id: "twin", name: "Twin", currency: "USD" };
+    const payload = {
+      ...collectCoreConfigPayload(base) as Record<string, unknown>,
+      portfolios: [
+        { ...book, cash: { amount: 100, currency: "USD" }, targetWeights: { AAPL: 50 } },
+        { ...twin, cash: { amount: 100, currency: "USD" } },
+        { ...book, cash: { amount: 500, currency: "HKD" }, targetWeights: { MSFT: 30 } },
+        { ...twin, cash: { amount: 200, currency: "USD" } },
+      ],
+    };
+    const pulled = mergeConfigPayload(base, payload)!;
+    expect(pulled.portfolios).toEqual([
+      { ...book, cash: { amount: 100, currency: "USD" }, otherCash: [{ amount: 500, currency: "HKD" }], targetWeights: { AAPL: 50, MSFT: 30 } },
+      { ...twin, cash: { amount: 100, currency: "USD" } },
+      { ...twin, cash: { amount: 200, currency: "USD" } },
+    ]);
   });
 
   test("a pull from a build that sends no groups keeps the groups here, which go back out marked; one that sends them can remove them", async () => {

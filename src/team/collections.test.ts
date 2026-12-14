@@ -81,6 +81,28 @@ describe("reconcileConfigCollections", () => {
       collection({ id: "c2", kind: "portfolio", name: "Paper book", currency: "EUR" }),
     ])).toBe(next);
   });
+
+  test("a team list synced back without its team is the team's: replaced, never shown beside it", () => {
+    const copy = { id: teamCollectionLocalId("org-1", "c1"), name: "Rates names" };
+    const otherTeam = { id: teamCollectionLocalId("org-2", "x"), name: "Other team" };
+    const config = {
+      ...createDefaultConfig("/tmp/gloomberb-team-collections-teamless"),
+      watchlists: [{ id: "mine", name: "Mine" }, copy, copy, otherTeam, copy],
+      portfolios: [{ id: "main", name: "Main", currency: "USD" }, { id: teamCollectionLocalId("org-1", "c2"), name: "Paper book", currency: "EUR" }],
+    };
+    const server = [collection({ id: "c1", name: "Rates names" }), collection({ id: "c2", kind: "portfolio", name: "Paper book", currency: "EUR" })];
+    const next = reconcileConfigCollections(config, ["org-1"], server);
+    expect(next.watchlists).toEqual([
+      { id: "mine", name: "Mine" },
+      otherTeam,
+      { id: "team:org-1:c1", name: "Rates names", teamId: "org-1" },
+    ]);
+    expect(next.portfolios).toEqual([
+      { id: "main", name: "Main", currency: "USD" },
+      { id: "team:org-1:c2", name: "Paper book", currency: "EUR", teamId: "org-1" },
+    ]);
+    expect(reconcileConfigCollections(next, ["org-1"], server)).toBe(next);
+  });
 });
 
 test.each(["list", "detail", "ticker"] as const)("a late team collection %s cannot modify the next workspace", async (stage) => {

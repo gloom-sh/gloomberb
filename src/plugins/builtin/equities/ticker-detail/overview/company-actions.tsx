@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { usePaneMenuItems } from "../../../../../components";
 import { Button } from "../../../../../components/ui";
-import { resolveCollectionTicker } from "../../../../../components/command-bar/workflow/collection-ticker";
+import { AmbiguousCollectionTickerError, resolveCollectionTicker } from "../../../../../components/command-bar/workflow/collection-ticker";
 import { addTickerToWatchlist, removeTickerFromWatchlist } from "../../../../../portfolio/mutations";
 import { watchlistTakesGroups, withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../../../../state/app/context";
@@ -15,8 +15,18 @@ import { usePluginAppActions } from "../../../../runtime";
 
 const WATCHLIST = "new-watchlist-pane";
 
-// Keep personal choices separate from the starter symbols. Never add to a
-// shared watchlist, or remove a symbol from another list or portfolio.
+/** Whether a watchlist holds this listing, under its own key or a saved record of the same listing. */
+function listHolds(ticker: TickerRecord, tickers: ReadonlyMap<string, TickerRecord>, listId: string): boolean {
+  try {
+    return resolveCollectionTicker(ticker, tickers, "watchlist", listId).metadata.watchlists.includes(listId);
+  } catch (error) {
+    // More than one saved record of the listing is in the list.
+    return error instanceof AmbiguousCollectionTickerError;
+  }
+}
+
+// A symbol in any of your own watchlists reads as watched. The button adds to Following, and takes a
+// symbol out of Following only: never out of another list or a portfolio, and never into a team's list.
 export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: number }) {
   const { createPaneFromTemplate, notify } = usePluginAppActions();
   const registry = getSharedRegistry();
@@ -24,17 +34,21 @@ export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: n
   const getState = useAppGetState();
   const disabled = useAppSelector((state) => state.config.disabledPlugins);
   const canOpenList = registry?.paneTemplates.has(WATCHLIST) && !registry.getDisabledPaneTemplateOwner(WATCHLIST, disabled);
-  const openList = useCallback(() => {
-    const saved = getState().config.watchlists.find((entry) => entry.id === FOLLOWING.id);
+  const openList = useCallback((id: string) => {
+    const saved = getState().config.watchlists.find((entry) => entry.id === id);
     if (saved && watchlistTakesGroups(saved)) createPaneFromTemplate(WATCHLIST, { values: { watchlistId: saved.id } });
   }, [createPaneFromTemplate, getState]);
-  const list = useAppSelector((state) => state.config.watchlists.find((entry) => entry.id === FOLLOWING.id));
+  const watchlists = useAppSelector((state) => state.config.watchlists);
+  const list = watchlists.find((entry) => entry.id === FOLLOWING.id);
   const tickers = useAppSelector((state) => state.tickers);
   const owner = useMemo(() => {
     try { return resolveCollectionTicker(ticker, tickers, "watchlist", FOLLOWING.id); }
     catch { return null; }
   }, [ticker, tickers]);
   const watching = !!list && !!owner?.metadata.watchlists.includes(list.id);
+  // The first of your own lists besides Following that holds it.
+  const elsewhere = useMemo(() => watchlists.find((entry) =>
+    entry.id !== FOLLOWING.id && watchlistTakesGroups(entry) && listHolds(ticker, tickers, entry.id)), [ticker, tickers, watchlists]);
   const symbol = displayTickerKey(ticker.metadata.ticker);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
@@ -64,30 +78,41 @@ export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: n
           await saveConfigImmediately(next);
         }
       }
+      const name = existing?.name ?? FOLLOWING.name;
       notify({
         type: "success",
-        body: `${symbol} ${watching ? "removed from" : "added to"} ${existing?.name ?? FOLLOWING.name}.`,
-        ...(!watching && canOpenList ? { action: { label: "View list", onClick: openList } } : {}),
+        body: watching
+          ? `${symbol} removed from ${name}.${elsewhere ? ` Still in ${elsewhere.name}.` : ""}`
+          : `${symbol} added to ${name}.`,
+        ...(!watching && canOpenList ? { action: { label: "View list", onClick: () => openList(FOLLOWING.id) } } : {}),
       });
     } finally {
       busy.current = false;
       setSaving(false);
     }
-  }, [canOpenList, dispatch, getState, openList, owner, registry, symbol, ticker, watching, notify]);
+  }, [canOpenList, dispatch, elsewhere, getState, openList, owner, registry, symbol, ticker, watching, notify]);
   const changeWatch = useCallback(() => {
     toggle().catch((error) => notify({ type: "error", body: errorMessage(error) }));
   }, [notify, toggle]);
 
-  const canWatch = registry && owner && (!list || watchlistTakesGroups(list));
-  const label = watching ? `Stop watching ${symbol}` : `Watch ${symbol}`;
+  const canWatch = !!registry && !!owner && (!list || watchlistTakesGroups(list));
+  // Watched only in another of your lists: the button says so and opens that list.
+  const shown = !watching && elsewhere ? elsewhere : list;
+  const viewLabel = shown ? `Open ${shown.name} watchlist` : "";
+  const label = !watching && elsewhere ? viewLabel
+    : watching ? (elsewhere ? `Remove ${symbol} from ${list!.name}` : `Stop watching ${symbol}`)
+    : `Watch ${symbol}`;
+  const viewShown = useCallback(() => { if (shown) openList(shown.id); }, [openList, shown]);
   usePaneMenuItems("overview:company-actions", () => [
-    ...(canWatch ? [{ id: "watch-company", label, onSelect: changeWatch }] : []),
-    ...(canOpenList && list && canWatch ? [{ id: "view-following", label: `Open ${list.name} watchlist`, onSelect: openList }] : []),
-  ], [canWatch, canOpenList, changeWatch, label, list, openList]);
-  if (!canWatch) return null;
+    ...(canWatch && (watching || !elsewhere) ? [{ id: "watch-company", label, onSelect: changeWatch }] : []),
+    ...(canOpenList && shown && (canWatch || elsewhere) ? [{ id: shown.id === FOLLOWING.id ? "view-following" : "view-watchlist", label: viewLabel, onSelect: viewShown }] : []),
+  ], [canWatch, canOpenList, changeWatch, elsewhere, label, shown, viewLabel, viewShown, watching]);
+  if (!canWatch && !elsewhere) return null;
   const full = width >= 51 && symbol.length <= 11;
-  return <Button label={label} title={label} stopPropagation variant={watching ? "secondary" : "primary"}
-    compact={width < 44} height={width < 44 ? 1 : 2}
-    pending={saving} pendingLabel="Saving…" displayLabel={watching ? "Watching" : full ? `+ Watch ${symbol}` : "+ Watch"}
-    onPress={changeWatch} />;
+  const watched = watching || !!elsewhere;
+  return <Button label={label} title={!watching && elsewhere ? `${symbol} is in ${elsewhere.name}. ${viewLabel}` : label} stopPropagation
+    variant={watched ? "secondary" : "primary"} compact={width < 44} height={width < 44 ? 1 : 2}
+    disabled={!watching && !!elsewhere && !canOpenList}
+    pending={saving} pendingLabel="Saving…" displayLabel={watched ? "Watching" : full ? `+ Watch ${symbol}` : "+ Watch"}
+    onPress={!watching && elsewhere ? viewShown : changeWatch} />;
 }

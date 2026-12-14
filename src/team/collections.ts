@@ -51,14 +51,20 @@ export function reconcileConfigCollections(
   collections: readonly TeamCollection[],
 ): AppConfig {
   const teams = new Set(teamIds);
-  const owned = (entry: { teamId?: string }) => !!entry.teamId && teams.has(entry.teamId);
+  // A team entry is known by its id as well: a copy synced without its `teamId` is still the team's,
+  // and kept as personal it was shown again beside the team's own entry on every refresh.
+  const owned = (entry: { id: string; teamId?: string }) => {
+    const teamId = entry.teamId ?? parseCollectionRef(entry.id).teamId;
+    return !!teamId && teams.has(teamId);
+  };
   const next = collectionsToConfigEntries(collections.filter((entry) => teams.has(entry.teamId)));
   const keepWatchlists = config.watchlists.filter((entry) => !owned(entry));
   const keepPortfolios = config.portfolios.filter((entry) => !owned(entry));
   const watchlists = [...keepWatchlists, ...next.watchlists];
   const portfolios = [...keepPortfolios, ...next.portfolios];
-  const same = (a: readonly { id: string; name: string; currency?: string }[], b: readonly { id: string; name: string; currency?: string }[]) =>
-    a.length === b.length && a.every((entry, index) => entry.id === b[index]?.id && entry.name === b[index]?.name && entry.currency === b[index]?.currency);
+  type Entry = { id: string; name: string; currency?: string; teamId?: string };
+  const same = (a: readonly Entry[], b: readonly Entry[]) => a.length === b.length && a.every((entry, index) =>
+    entry.id === b[index]?.id && entry.name === b[index]?.name && entry.currency === b[index]?.currency && entry.teamId === b[index]?.teamId);
   if (same(config.watchlists, watchlists) && same(config.portfolios, portfolios)) return config;
   return { ...config, watchlists, portfolios };
 }

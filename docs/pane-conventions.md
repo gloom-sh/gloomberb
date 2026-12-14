@@ -76,7 +76,7 @@ Do not override global shell shortcuts: `Ctrl+P` (command bar), `` ` `` (ticker 
 - `[` / `]` (or `Alt+Up` / `Alt+Down`) step through pane-specific items such as expiries, sort columns, or chart drawings. Use the shared pane-item actions for these, not literal key checks.
 - Charts step instead of cycling, and stop at either end: `{` / `}` make the bars finer or coarser and `(` / `)` the range shorter or longer.
 
-Rebind these Navigation actions in **Help → Shortcuts**. The pane menu (`.`) shows the current keys for pane actions, and F1 lists the navigation shortcuts. Wrap the body of a nested tab in `NestedPaneTabs` and scope hidden bodies with `PaneFooterScope`, so only visible controls receive shortcuts. Use `QueryBar.view` for view and range switches, and `SegmentedControl` with `paneView` for standalone view switches, not form fields.
+Rebind these Navigation actions in **Help → Shortcuts**. The pane menu (`.`) shows the current keys for pane actions, and F1 lists the navigation shortcuts. Footer hints, pane menus and the Help reference name only the first key of a pair (`navigationKeyLabel`, `navigationPairLabel`), so a hint reads `() range`, not every alternate; the alternates keep working and Help → Shortcuts lists them. Wrap the body of a nested tab in `NestedPaneTabs` and scope hidden bodies with `PaneFooterScope`, so only visible controls receive shortcuts. Use `QueryBar.view` for view and range switches, and `SegmentedControl` with `paneView` for standalone view switches, not form fields.
 
 ## Holding the line
 

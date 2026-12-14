@@ -59,9 +59,9 @@ test.each([false, true])("Treasury maturity shows and responds to active third-l
     children: createElement(KeybindingsProvider, { value: bindings, children: createElement(Pane) }),
   });
   const setup = await harness.render(node);
-  expect(getPaneFooter(paneId)?.menu).toContainEqual(expect.objectContaining({ label: "Previous Maturity", accelerator: "( / Alt+PageUp" }));
-  expect(getPaneFooter(paneId)?.menu).toContainEqual(expect.objectContaining({ label: "Next Maturity", accelerator: custom ? "Alt+End" : ") / Alt+PageDown" }));
-  expect(getPaneFooter(paneId)?.menu).toContainEqual(expect.objectContaining({ label: "Next Sort Column", accelerator: custom ? "Alt+Right" : "] / Alt+Down" }));
+  expect(getPaneFooter(paneId)?.menu).toContainEqual(expect.objectContaining({ label: "Previous Maturity", accelerator: "(" }));
+  expect(getPaneFooter(paneId)?.menu).toContainEqual(expect.objectContaining({ label: "Next Maturity", accelerator: custom ? "Alt+End" : ")" }));
+  expect(getPaneFooter(paneId)?.menu).toContainEqual(expect.objectContaining({ label: "Next Sort Column", accelerator: custom ? "Alt+Right" : "]" }));
   await emitKeypress(setup, { name: "down", alt: true });
   expect(sortSteps).toEqual(custom ? [] : [1]);
   await emitKeypress(setup, custom ? { name: "right", alt: true } : { name: "]" });
