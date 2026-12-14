@@ -1334,5 +1334,7 @@ export function renderPaneCatalogReport(
       hidden > 0 ? more : "",
     ].filter(Boolean).join(" ")),
   ];
+  // A chartable match answers every word, ahead of functions matching only some.
+  if (loose && charted) return withGap([charted, lines.join("\n"), terms].filter(Boolean).join("\n\n"));
   return withTerms(lines.join("\n"));
 }

@@ -559,7 +559,7 @@ async function runHistoryList(
         .at(-1)
       : undefined;
     const monthly = served.length > 0 && served.every((history) => history.monthlyPublisher);
-    const publishers = [...new Set(served.map((history) => history.monthlyPublisher))].join(", ");
+    const publishers = monthly ? [...new Set(served.map((history) => history.monthlyPublisher))].join(", ") : undefined;
     const listFreshness = served.length === 0 ? undefined : rowsFreshness(lastBars, monthly ? {
       source: publishers, publisher: publishers, status: "not-a-feed", basis: "published statistics",
       periodicity: "monthly", observedKey: "date", oldest: null,
@@ -627,7 +627,7 @@ async function runHistoryList(
       ctx.printResult(resultEnvelope(rows), {
         seriesKey: "symbol",
         dateKey: "date",
-        textColumns: monthly ? [
+        textColumns: monthly && listed.length === served.length ? [
           { key: "symbol", header: "Series", shrink: false },
           { key: "date", header: "Date" },
           { key: "close", header: "Value", align: "right", format: (value, row) => historyPrice(decimals(row))(value) },
