@@ -366,8 +366,7 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
       : tab === "skew" ? (skewView?.hasData ?? false) || hasDvol
       : tab === "forwards" ? (forwardsView?.hasData ?? false) || hasDvol
       : available || hasDvol;
-    const hasErrors = loadErrors.length > 0 || (smile?.errors?.length ?? 0) > 0 || (fate?.errors?.length ?? 0) > 0;
-    const failed = !viewUsable && hasErrors;
+    const failed = !viewUsable;
     // Chains and DVOL kept from an earlier load end the report with when the oldest was saved.
     const savedAts = [snapshot.stored ? undefined : snapshot.savedAt, dvolRead instanceof Error ? undefined : dvolRead?.savedAt]
       .filter((at): at is number => at != null);

@@ -12,7 +12,7 @@ import { screenHv } from "../iv-history/client";
 import { projectRichCheap } from "../iv-history/model";
 import { reportFailure } from "../../../../cli/pane-functions";
 import { deriveHeadlessFreshness, formatFreshnessLine } from "../../../../cli/pane-functions/freshness";
-import { renderHeadlessPaneText, serializeHeadlessPaneResult } from "../../../../cli/pane-functions/headless";
+import { headlessReportTables, renderHeadlessPaneText, serializeHeadlessPaneResult } from "../../../../cli/pane-functions/headless";
 import { exportEntriesTable, renderReportCsv } from "../../../../cli/report-tables";
 import { isUsOptionsSessionOpen } from "../../shared/volatility/live-session";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
@@ -1052,14 +1052,25 @@ test("OVDV fails when the requested smile has no fit despite another fitted expi
       config: createDefaultConfig("."),
       signal: new AbortController().signal,
     };
-    const termResult = await volSurfaceHeadless.load({
+    const termArgs: HeadlessPaneLoadArgs = {
       rawArgument: "XOM",
       argument: "XOM",
       symbols: ["XOM"],
       options: { tab: "term", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 },
-    }, termCtx);
+    };
+    const termResult = await volSurfaceHeadless.load(termArgs, termCtx);
     expect(termResult.failed).toBeUndefined();
     expect(termResult.unavailableSymbols).toEqual([]);
+    const termTables = headlessReportTables(
+      volSurfaceHeadless,
+      termResult,
+      termArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, termResult),
+      { complete: Boolean(termResult.complete), unavailableSymbols: termResult.unavailableSymbols ?? [] },
+    );
+    const termExportTable = termTables.tables.find((table) => table.title === "Term structure");
+    expect(termExportTable?.rows.length).toBeGreaterThan(0);
     const termTable = termResult.sections.find((section) => section.title === "Term structure");
     const termRows = termTable && "rows" in termTable ? termTable.rows ?? [] : [];
     expect(termRows.length).toBeGreaterThan(0);
@@ -1072,17 +1083,26 @@ test("OVDV fails when the requested smile has no fit despite another fitted expi
       unavailableSymbols: termResult.unavailableSymbols ?? [],
       errors: termResult.errors,
       failed: termResult.failed,
-    }, "fn OVDV XOM");
+    }, "fn OVDV XOM", { tables: termTables });
     expect(termFailure).toBeNull();
 
     // Control: --tab surface still fails when Treasury fails because surface has no fitted IVs.
-    const surfaceResult = await volSurfaceHeadless.load({
+    const surfaceArgs: HeadlessPaneLoadArgs = {
       rawArgument: "XOM",
       argument: "XOM",
       symbols: ["XOM"],
       options: { tab: "surface", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 },
-    }, termCtx);
+    };
+    const surfaceResult = await volSurfaceHeadless.load(surfaceArgs, termCtx);
     expect(surfaceResult.failed).toBe(true);
+    const surfaceTables = headlessReportTables(
+      volSurfaceHeadless,
+      surfaceResult,
+      surfaceArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, surfaceResult),
+      { complete: false, unavailableSymbols: surfaceResult.unavailableSymbols ?? [] },
+    );
     const surfaceFailure = reportFailure({
       empty: false,
       rowCount: sectionRowCount(surfaceResult.sections),
@@ -1090,8 +1110,102 @@ test("OVDV fails when the requested smile has no fit despite another fitted expi
       unavailableSymbols: surfaceResult.unavailableSymbols ?? [],
       errors: surfaceResult.errors,
       failed: surfaceResult.failed,
-    }, "fn OVDV XOM");
+    }, "fn OVDV XOM", { tables: surfaceTables });
     expect(surfaceFailure?.code).toBe("no_data");
+
+    // Case C: sparse-only expiry with a working Treasury curve (zero load errors):
+    // --tab skew (nonzero Days column) and --tab surface (Rate / As of columns) have only warnings
+    // and no usable view data, so both must fail even when checked against their real report tables,
+    // while --tab term with a real quoted ATM straddle still passes.
+    const sparseOnlyChain: OptionsChain = { ...sparseChain, expirationDates: [expSparse] };
+    const sparseOnlyCtx: HeadlessPaneContext = {
+      ...smileCtx,
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async () => sparseOnlyChain,
+      }),
+      apiClient: {
+        getCloudYieldCurve: async () => [
+          { maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-14" },
+          { maturity: "3M", maturityYears: 3 / 12, yield: 4, asOf: "2026-12-14" },
+        ],
+        getMacroCalendar: async () => ({ events: [] }),
+      } as unknown as HeadlessPaneContext["apiClient"],
+    };
+    const skewArgs: HeadlessPaneLoadArgs = {
+      rawArgument: "XOM",
+      argument: "XOM",
+      symbols: ["XOM"],
+      options: { tab: "skew", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 },
+    };
+    const sparseSkew = await volSurfaceHeadless.load(skewArgs, sparseOnlyCtx);
+    expect(sparseSkew.errors).toEqual([]);
+    expect(sparseSkew.failed).toBe(true);
+    expect(sparseSkew.unavailableSymbols).toEqual(["XOM"]);
+    const sparseSkewTables = headlessReportTables(
+      volSurfaceHeadless,
+      sparseSkew,
+      skewArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, sparseSkew),
+      { complete: false, unavailableSymbols: sparseSkew.unavailableSymbols ?? [] },
+    );
+    const skewTable = sparseSkewTables.tables.find((table) => table.title === "Skew");
+    const daysCol = skewTable?.columns.indexOf("Days") ?? -1;
+    expect(daysCol).toBeGreaterThan(0);
+    expect(Number(skewTable?.rows[0]?.[daysCol])).toBeGreaterThan(0);
+    expect(sparseSkewTables.tables.some((table) => table.title === "Warnings")).toBe(true);
+    expect(reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(sparseSkew.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: sparseSkew.unavailableSymbols ?? [],
+      errors: sparseSkew.errors,
+      failed: sparseSkew.failed,
+    }, "fn OVDV XOM", { tables: sparseSkewTables })?.code).toBe("no_data");
+
+    const sparseSurface = await volSurfaceHeadless.load(surfaceArgs, sparseOnlyCtx);
+    expect(sparseSurface.errors).toEqual([]);
+    expect(sparseSurface.failed).toBe(true);
+    const sparseSurfaceTables = headlessReportTables(
+      volSurfaceHeadless,
+      sparseSurface,
+      surfaceArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, sparseSurface),
+      { complete: false, unavailableSymbols: sparseSurface.unavailableSymbols ?? [] },
+    );
+    const expiriesTable = sparseSurfaceTables.tables.find((table) => table.title === "Expiries");
+    const rateCol = expiriesTable?.columns.indexOf("Rate (%)") ?? -1;
+    expect(rateCol).toBeGreaterThan(0);
+    expect(Number(expiriesTable?.rows[0]?.[rateCol])).toBeGreaterThan(0);
+    expect(reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(sparseSurface.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: sparseSurface.unavailableSymbols ?? [],
+      errors: sparseSurface.errors,
+      failed: sparseSurface.failed,
+    }, "fn OVDV XOM", { tables: sparseSurfaceTables })?.code).toBe("no_data");
+
+    const sparseTerm = await volSurfaceHeadless.load(termArgs, sparseOnlyCtx);
+    expect(sparseTerm.failed).toBeUndefined();
+    const sparseTermTables = headlessReportTables(
+      volSurfaceHeadless,
+      sparseTerm,
+      termArgs,
+      "OVDV",
+      deriveHeadlessFreshness(volSurfaceHeadless, sparseTerm),
+      { complete: false, unavailableSymbols: sparseTerm.unavailableSymbols ?? [] },
+    );
+    expect(reportFailure({
+      empty: false,
+      rowCount: sectionRowCount(sparseTerm.sections),
+      symbols: ["XOM"],
+      unavailableSymbols: sparseTerm.unavailableSymbols ?? [],
+      errors: sparseTerm.errors,
+      failed: sparseTerm.failed,
+    }, "fn OVDV XOM", { tables: sparseTermTables })).toBeNull();
   } finally {
     setSystemTime();
   }

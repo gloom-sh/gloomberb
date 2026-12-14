@@ -1004,7 +1004,7 @@ function buildExportIdentity(fields: {
  * The tables of a headless report for `--csv` and `--ndjson`, with the text view's columns: a rows or
  * snapshot report is one table, a bundle one per section (key/value sections as `Metric,Value`), a series report one per series with every point, then its statistics.
  */
-function headlessReportTables(
+export function headlessReportTables(
   definition: HeadlessPaneDefinition,
   result: HeadlessPaneResult,
   args: HeadlessPaneLoadArgs,
