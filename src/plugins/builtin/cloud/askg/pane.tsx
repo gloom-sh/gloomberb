@@ -2359,7 +2359,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     : state.turns.length > 0
       ? "Ask a follow-up…"
       : fullView
-        ? (promptWidth < 68 ? "Ask about a ticker or market…" : "Ask about a holding, a ticker, a sector or the market…")
+        ? (promptWidth < 68 ? "Ask about a ticker…" : "Ask about a holding, a ticker, a sector or the market…")
         : "Ask Gloom a question…";
 
   const turns = state.turns.map((turn, index) => (
