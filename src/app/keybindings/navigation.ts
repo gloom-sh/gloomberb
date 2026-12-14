@@ -40,22 +40,20 @@ function navigationChords(bindings: ResolvedKeybindings, action: NavigationActio
   }) ?? [];
 }
 
+// Hints name only an action's first key, so a bar reads "() range", not every alternate bound to it.
+// Every bound key still works: matching goes through matchesNavigationKey.
 export function navigationKeyLabel(bindings: ResolvedKeybindings, action: NavigationAction): string | undefined {
-  return navigationChords(bindings, action).join(" / ") || undefined;
+  return navigationChords(bindings, action)[0];
 }
 
 export function navigationPairLabel(bindings: ResolvedKeybindings, kind: "view" | "subview" | "item"): string {
-  const previous = navigationChords(bindings, `prev-${kind}`);
-  const next = navigationChords(bindings, `next-${kind}`);
-  return Array.from({ length: Math.max(previous.length, next.length) }, (_, index) => {
-    const before = previous[index];
-    const after = next[index];
-    if (!before || !after) return before ?? after;
-    if (isNavigationPunctuation(before) && isNavigationPunctuation(after)) return before + after;
-    const prefix = before.slice(0, before.lastIndexOf("+") + 1);
-    return prefix && after.startsWith(prefix) && !after.slice(prefix.length).includes("+")
-      ? `${before}/${after.slice(prefix.length)}` : `${before} / ${after}`;
-  }).join(" / ");
+  const before = navigationChords(bindings, `prev-${kind}`)[0];
+  const after = navigationChords(bindings, `next-${kind}`)[0];
+  if (!before || !after) return before ?? after ?? "";
+  if (isNavigationPunctuation(before) && isNavigationPunctuation(after)) return before + after;
+  const prefix = before.slice(0, before.lastIndexOf("+") + 1);
+  return prefix && after.startsWith(prefix) && !after.slice(prefix.length).includes("+")
+    ? `${before}/${after.slice(prefix.length)}` : `${before} / ${after}`;
 }
 
 /** Keep the existing window-mode hint with defaults, and name the configured keys otherwise. */

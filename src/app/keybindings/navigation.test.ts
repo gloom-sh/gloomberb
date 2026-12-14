@@ -106,7 +106,9 @@ test("the three punctuation pairs have distinct defaults on desktop and legacy t
     const defaults = resolveKeybindings(undefined, { host });
     expect(defaults.issues).toEqual([]);
     for (const [action, symbol, alternate, raw] of pairs) {
-      expect(navigationKeyLabel(defaults, action)).toBe(`${symbol} / ${alternate}`);
+      // Hints name the first key only; the alternate still works below.
+      expect(navigationKeyLabel(defaults, action)).toBe(symbol);
+      expect(defaults.actionsById.get(`navigate-${action}`)!.chords.map(serializeKeyChord)).toEqual([symbol, alternate]);
       for (const sequence of [symbol, raw]) {
         const event = toKeyEventLike(parseKeypress(sequence, { useKittyKeyboard: false })!);
         expect(matchKeybinding(defaults, event)).toBeNull();
@@ -114,6 +116,7 @@ test("the three punctuation pairs have distinct defaults on desktop and legacy t
         expect(matchesNavigationKey(defaults, action, { ...event, targetEditable: true })).toBe(false);
       }
     }
+    expect(["view", "subview", "item"].map((kind) => navigationPairLabel(defaults, kind as "view"))).toEqual(["{}", "()", "[]"]);
   }
 });
 

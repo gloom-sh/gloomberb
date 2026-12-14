@@ -101,7 +101,11 @@ function HelpPane({ focused, width, height }: PaneProps) {
   const keyLabel = useShortcutLabel();
   const keybindings = useKeybindings();
   const actionBadges = (actionId: string) => formatActionChords(keybindings, actionId, shortcutDisplayMode, shortcutPlatform);
-  const pairBadges = (kind: "view" | "subview" | "item") => [...actionBadges(`navigate-prev-${kind}`), ...actionBadges(`navigate-next-${kind}`)];
+  // A pair names its first keys, ( and ), as the pane hints do; the Shortcuts tab lists every key bound.
+  const pairBadges = (kind: "view" | "subview" | "item") => [
+    ...actionBadges(`navigate-prev-${kind}`).slice(0, 1),
+    ...actionBadges(`navigate-next-${kind}`).slice(0, 1),
+  ];
   const itemBadges = pairBadges("item");
   const commandBarBadges = actionBadges("command-bar");
   const tickerSearchBadges = actionBadges("ticker-search");
