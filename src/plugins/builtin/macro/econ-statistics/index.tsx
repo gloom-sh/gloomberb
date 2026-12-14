@@ -1,5 +1,6 @@
 import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
+import { countrySeries } from "./countries";
 import { ASIA_MACRO_SERIES } from "./series";
 import { statsCache } from "./cache";
 import { STAT_CATEGORIES } from "./defs";
@@ -10,7 +11,7 @@ import { resolveStatArg, STATS, DEFAULT_STAT_ID } from "./stats";
 const ECON_STATISTICS_PANE_ID = "econ-statistics";
 
 export const econStatisticsModule: PluginModule = {
-  series: ASIA_MACRO_SERIES,
+  series: [...countrySeries, ...ASIA_MACRO_SERIES],
   panes: [{
     id: ECON_STATISTICS_PANE_ID,
     name: "Economic Statistics",
@@ -26,7 +27,7 @@ export const econStatisticsModule: PluginModule = {
     id: "econ-statistics-pane",
     paneId: ECON_STATISTICS_PANE_ID,
     label: "Economic Statistics",
-    description: "US inflation, labour, growth, housing and rates against their own history.",
+    description: "Inflation, labour, growth and rates by country, with US housing and other indicators.",
     keywords: [...new Set([
       "economic",
       "statistics",

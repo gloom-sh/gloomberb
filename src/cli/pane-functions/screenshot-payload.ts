@@ -289,7 +289,7 @@ export async function buildDesktopShotPayload(
       "Read screenshot valuation series failed",
     ),
     collectShotSeries(
-      resolved.pane.id === ECON_STATISTICS_PANE_ID,
+      resolved.pane.id === ECON_STATISTICS_PANE_ID && (resolved.options.country ?? "US") === "US",
       STATS,
       async (def) => {
         const result = await defaultStatLoader(def);

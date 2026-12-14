@@ -17,7 +17,7 @@ function statAxis(stat: StatDef): SeriesAxis {
   return {
     unit: stat.axisUnit,
     unitGroup: stat.axisUnit === "%" ? "economic-percent" : "economic",
-    nativeFrequency: "monthly",
+    nativeFrequency: stat.macro?.frequency ?? "monthly",
   };
 }
 
@@ -72,11 +72,11 @@ export function StatDetail({
       belowChartRows={SOURCE_ROWS}
       belowChart={(
         <Box flexDirection="row" flexWrap="wrap" paddingX={1} flexShrink={0}>
-          <ExternalLinkText
+          {stat.macro ? <Text fg={colors.text}>{stat.macro.publisher}</Text> : <ExternalLinkText
             url={fredSeriesUrl(stat.seriesId)}
             label={fredSourceLabel(stat.seriesId)}
             color={colors.text}
-          />
+          />}
           {stat.measurementBasis ? <Text fg={colors.textDim}>{` · ${stat.measurementBasis}`}</Text> : null}
         </Box>
       )}

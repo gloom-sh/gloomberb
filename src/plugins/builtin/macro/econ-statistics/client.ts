@@ -7,6 +7,7 @@ import { applyTransform, type StatPoint } from "../../shared/stat-transform";
 import { fitTrend, type TrendFit } from "../../shared/trend";
 import { statsCache } from "./cache";
 import type { StatDef } from "./defs";
+import { macroPoints } from "./series";
 import { STATS } from "./stats";
 import { errorMessage } from "../../../../utils/errors";
 
@@ -53,6 +54,10 @@ export function createStatSeriesLoader(client: StatsCloudClient): StatSeriesLoad
   return (def, options) => statsCache.loadEntry(def.seriesId, () => cloudLoader(def), options);
 }
 
+export function countryStatLoader(client: Pick<typeof apiClient, "getCloudMacroSeries">): StatSeriesLoader {
+  return def => macroPoints(client, def.seriesId.slice("macro:".length), "%");
+}
+
 export const defaultStatLoader = createStatSeriesLoader(apiClient);
 
 function build(def: StatDef, result: DatedObservation[] | SeriesCacheLoadResult): StatBuild | null {
@@ -68,7 +73,7 @@ function build(def: StatDef, result: DatedObservation[] | SeriesCacheLoadResult)
   const points = applyTransform(scaled, def.transform);
   if (points.length === 0) return null;
   const release = observations.find((entry) => entry.date === points.at(-1)!.date && entry.value != null);
-  const attribution = release ? fredProvenance([release], def.seriesId) : null;
+  const attribution = def.macro ? { source: def.macro.publisher, publisher: def.macro.publisher } : release ? fredProvenance([release], def.seriesId) : null;
   const releasedOn = def.seriesId === "GDPNOW"
     ? release?.revisedOn ?? release?.releasedOn ?? release?.firstReleased
     : release?.firstReleased ?? release?.releasedOn;

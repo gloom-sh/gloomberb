@@ -1303,7 +1303,7 @@ function ChartComposerSurface({
   const venueStatusText = [...new Set(barStatuses.flatMap(({ venue }) => venue
     ? [coinPriceVenueText({ priceVenue: venue.venue, dataSource: "live", lastUpdated: venue.asOf })] : []))].join(" · ");
   // Only cite publishers when they account for every line on the chart.
-  const monthlyPublishers = plottedSeries.every((entry) => entry.nativeFrequency === "monthly" && entry.attribution?.publisher)
+  const seriesPublishers = plottedSeries.every((entry) => (entry.nativeFrequency === "monthly" || entry.expression?.startsWith("CAP:macro:")) && entry.attribution?.publisher)
     ? [...new Set(plottedSeries.map((entry) => entry.attribution?.publisher))].join(" · ") : "";
   const dailyReadings = resolution.priceComparison ? [] : mixedDailyReadings(plottedSeries);
   const dailyReadingText = dailyReadings.map(({ text }) => text).join(" · ");
@@ -1314,7 +1314,7 @@ function ChartComposerSurface({
     info: [
       ...(delistingKey ? [{ id: "delisted", parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
       ...savedCopyFooterInfo([savedAt]),
-      ...(monthlyPublishers ? [{ id: "publishers", parts: [{ text: monthlyPublishers, tone: "muted" as const }] }] : []),
+      ...(seriesPublishers ? [{ id: "publishers", parts: [{ text: seriesPublishers, tone: "muted" as const }] }] : []),
       ...(venueStatusText ? [{ id: "bar-venue", asOf: true, parts: [{ text: venueStatusText, tone: "muted" as const }] }] : []),
       ...(loading
         ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }]
@@ -1356,7 +1356,7 @@ function ChartComposerSurface({
           onSelect: () => currentActionsRef.current.stepBars(1) },
       ] : []),
     ],
-  }), [delistingKey, savedAt, monthlyPublishers, venueStatusText, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade,
+  }), [delistingKey, savedAt, seriesPublishers, venueStatusText, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade,
     bindings, rangeKeys, barKeys, stepSizes.length, shorterRange, longerRange, finerBars, coarserBars]);
 
   // A fixed window (a GIP session) highlights no range, so the bar names it.

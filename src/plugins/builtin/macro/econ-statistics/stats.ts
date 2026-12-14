@@ -660,23 +660,23 @@ interface StatArgRead {
  * group says what it read, and a name that is also another statistic's FRED
  * series (`PCE` is personal spending there) points at it.
  */
-export function readStatArg(arg: string | null | undefined): StatArgRead | null {
+export function readStatArg(arg: string | null | undefined, stats: readonly StatDef[] = STATS): StatArgRead | null {
   const query = arg?.trim().toLowerCase();
   if (!query) return null;
-  const exact = STATS.find((entry) => entry.id === query)
-    ?? STATS.find((entry) => entry.label.toLowerCase() === query || entry.shortLabel.toLowerCase() === query);
+  const exact = stats.find((entry) => entry.id === query)
+    ?? stats.find((entry) => entry.label.toLowerCase() === query || entry.shortLabel.toLowerCase() === query);
   if (exact) return { stat: exact, readAs: null };
-  const named = STATS.find((entry) => entry.aliases?.some((alias) => alias.toLowerCase() === query));
-  const series = STATS.find((entry) => entry.seriesId.toLowerCase() === query);
+  const named = stats.find((entry) => entry.aliases?.some((alias) => alias.toLowerCase() === query));
+  const series = stats.find((entry) => entry.seriesId.toLowerCase() === query);
   if (!named && series) return { stat: series, readAs: null };
-  const stat = named ?? STATS.find((entry) =>
+  const stat = named ?? stats.find((entry) =>
     entry.id.startsWith(query)
     || entry.label.toLowerCase().startsWith(query)
     || entry.shortLabel.toLowerCase().startsWith(query));
   if (!stat) {
     // A group's word (the catalog lists them as keywords) that names no statistic reads as the group's first one.
     const group = STAT_CATEGORIES.find((entry) => entry.id === query || entry.label.toLowerCase() === query);
-    const first = group ? STATS.find((entry) => entry.category === group.id) : undefined;
+    const first = group ? stats.find((entry) => entry.category === group.id) : undefined;
     return first ? { stat: first, readAs: `Read "${arg!.trim()}" as ${first.label} (${first.shortLabel}), the first ${group!.label.toLowerCase()} statistic.` } : null;
   }
   const otherSeries = series && series !== stat
