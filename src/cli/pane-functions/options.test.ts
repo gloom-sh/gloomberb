@@ -125,8 +125,9 @@ describe("pane function CLI args", () => {
     }
   });
 
-  test("a comma where --scale reads a number is refused, with the dotted number to type", () => {
-    expect(() => parsePaneFunctionArgs(["GC", "--scale", "2,5"])).toThrow('--scale must be a number between 0.5 and 4, got "2,5"; use a dot: 2.5');
+  test("scale accepts a decimal comma and checks the full number", () => {
+    expect(parsePaneFunctionArgs(["GC", "--scale", "2,5"]).scale).toBe(2.5);
+    expect(() => parsePaneFunctionArgs(["GC", "--scale", "2oops"])).toThrow("--scale");
     expect(() => parsePaneFunctionArgs(["GC", "--scale", "9"])).toThrow('--scale must be a number between 0.5 and 4, got "9".');
   });
 

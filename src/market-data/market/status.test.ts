@@ -36,7 +36,7 @@ import { createDataTableCsv } from "../../components/data-table/export";
 import { futuresSettlementTime } from "./session-close-note";
 import { buildFlatRows, worldIndexDisplayQuotes, type WorldIndexTableRow } from "../../plugins/builtin/markets/world-indices/model";
 import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/markets/market-halts/model";
-import { flattenMoverQuote, moverRegularSession } from "../../plugins/builtin/markets/market-movers/model";
+import { flattenMoverQuote, formatMoverPrice, moverRegularSession } from "../../plugins/builtin/markets/market-movers/model";
 import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
 import { resolveHeaderPromptGeometry } from "../../components/layout/shell/chrome";
 import { setReaderClockZone } from "../../utils/utc-time";
@@ -66,6 +66,12 @@ test("active after-hours price keeps daily change against previous close, includ
   for (const previousClose of [undefined, 0, Number.NaN]) {
     expect(getActiveQuoteDisplay({ ...quote, previousClose })).toEqual({ price: 218.47, change: undefined, changePercent: undefined });
   }
+});
+
+test("a mover crossing a listing tick boundary keeps the finer price", () => {
+  expect(formatMoverPrice(0.995, "SGD", 1, "SGX")).toBe("SGD0.995");
+  expect(formatMoverPrice(1, "SGD", 0.995, "SGX")).toBe("SGD1.000");
+  expect(formatMoverPrice(1.12, "SGD", 1.1, "SGX")).toBe("SGD1.12");
 });
 
 describe("regular and extended session displays", () => {

@@ -65,19 +65,14 @@ const COMPANY_COLUMN_IDS: ReadonlySet<string> = new Set([
 ]);
 /**
  * What a narrow book gives up, in order, so its value and P&L stay on screen: the valuation columns,
- * then the cost (quantity times average cost), the month's sparkline, and last each quote's time, which the footer's clock still gives.
+ * then cost and the sparkline. Keep totals visible even when only ticker, market value and P&L fit.
  */
-const NARROW_BOOK_DROP_ORDER = ["forward_pe", "pe", "dividend_yield", "market_cap", "cost_basis", PRICE_SPARKLINE_COLUMN_ID, "as_of"];
-/**
- * What a narrow book over a period gives up next, so the period's P&L and CONTRIB stay on screen:
- * today's columns (the day's P&L, its change, the latest price) and the cost a period's P&L does not read.
- */
-const NARROW_PERIOD_DROP_ORDER = [...NARROW_BOOK_DROP_ORDER, "day_pnl", "change_pct", "avg_cost", "price"];
-/**
- * What the desktop's table gives up after those, where a book is still wider than its pane
- * (`DataTableProps.columnDropOrder`), so its value and P&L stay beside the ticker: the average cost, then the day's change and P&L.
- */
-const NARROW_BOOK_COLUMN_DROP_ORDER = ["avg_cost", "change_pct", "day_pnl"] as const;
+const SECONDARY_COLUMNS = ["forward_pe", "pe", "dividend_yield", "market_cap", "cost_basis", PRICE_SPARKLINE_COLUMN_ID];
+const NARROW_BOOK_COLUMN_DROP_ORDER = ["avg_cost", "shares", "pnl_pct", "weight", "currency", "day_pnl", "change_pct", "as_of", "price"] as const;
+const NARROW_BOOK_DROP_ORDER = [...SECONDARY_COLUMNS, ...NARROW_BOOK_COLUMN_DROP_ORDER];
+// A period's contribution belongs next to P&L, ahead of today's price and change.
+const NARROW_PERIOD_DROP_ORDER = [...SECONDARY_COLUMNS, "day_pnl", "change_pct", "avg_cost", "shares", "currency", "as_of", "price"];
+
 /** Columns of a held position: a list that shows one is a book, whose value outranks its valuation. */
 const POSITION_COLUMN_IDS: ReadonlySet<string> = new Set(["shares", "avg_cost", "cost_basis", "mkt_value", "weight", "day_pnl", "pnl", "pnl_pct"]);
 

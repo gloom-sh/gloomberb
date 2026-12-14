@@ -505,19 +505,26 @@ export function buildOverviewStats({
       ...(through ? { detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] }
         : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] } : {}) });
   }
-  if (fundamentals?.freeCashFlow != null) {
-    const currency = (fundamentals.freeCashFlowCurrency === undefined ? fundamentals.financialCurrency : fundamentals.freeCashFlowCurrency)?.trim();
-    stats.push({ label: "FCF", value: formatReportedMoney(fundamentals.freeCashFlow, currency),
-      ...(!currency && Number.isFinite(fundamentals.freeCashFlow) ? { detail: ["currency unknown"] } : {}) });
-  } else if (statementFinancials && listingOwnsSeries(statementFinancials)) {
-    // No served trailing figure: the four filed quarters' sum, as RV's FCF yield and RDCF read it, dated by the last
-    // quarter (NVDA's 127.0B to 26 Jul 2026, its Q3 FY27 income in before its cash flow).
-    const filed = filedTrailingFreeCashFlow(statementFinancials);
-    if (filed) {
-      const through = [formatDay(filed.through), formatDay(filed.through, "no-year")];
-      stats.push({ label: "FCF", value: formatReportedMoney(filed.value, filed.currency?.trim()),
-        detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] });
-    }
+  // Filed cash flows can still be in the reporting currency after the trailing income block was converted.
+  const filed = fundamentals?.freeCashFlow == null && statementFinancials && listingOwnsSeries(statementFinancials)
+    ? filedTrailingFreeCashFlow(statementFinancials) : null;
+  const cashFlow = filed?.value ?? fundamentals?.freeCashFlow;
+  if (cashFlow != null) {
+    const from = filed ? filed.currency?.trim()
+      : (fundamentals?.freeCashFlowCurrency === undefined ? fundamentals?.financialCurrency : fundamentals.freeCashFlowCurrency)?.trim();
+    const conversion = fundamentals?.ttmConversion;
+    const rate = from && incomeCurrency && from !== incomeCurrency
+      ? (conversion?.from === from && fundamentals?.financialCurrency === incomeCurrency
+        ? conversion.rate : appCrossRate(from, incomeCurrency, (code) => valuationFxRates.get(code))?.rate)
+      : undefined;
+    const convert = rate != null && Number.isFinite(rate) && rate > 0;
+    const value = convert ? formatReportedMoney(cashFlow * rate, incomeCurrency) : formatReportedMoney(cashFlow, from);
+    const through = filed && [formatDay(filed.through), formatDay(filed.through, "no-year")];
+    const native = convert ? formatReportedMoney(cashFlow, from) : undefined;
+    const detail = !from ? ["currency unknown"] : through
+      ? [`TTM to ${through[0]}${native ? ` · ${native}` : ""}`, ...through.map((day) => `to ${day}`)]
+      : native ? [native] : undefined;
+    stats.push({ label: "FCF", value, detail });
   }
   const runwayField = runwayStat(runway);
   if (runwayField) stats.push(runwayField);

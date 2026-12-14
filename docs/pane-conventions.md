@@ -35,10 +35,10 @@ The pane footer is the pane's most valuable row. Show ONLY what the reader needs
 - **State:** loading/refreshing (mark progress-only segments with `progress: true` so desktop doesn't jump-insert a footer row during refreshes), errors, stale/cached indicator, or auth prompt.
 - **Source attribution:** only when the data is NOT from Gloom Cloud (e.g. a connected broker, exchange, or outside publisher). Never display `"Gloom Cloud"` or internal provider ids (`provider:*`, raw feed slugs).
 - **Data date:** only when the data is NOT from the reader's today (on their clock, see Times).
-- **Plan / delay:** delay clock (`◷15m`), Pro preview/lock note, limits, and the upgrade shortcut (`CLOUD_PLAN_KEY`) when relevant.
+- **Plan / delay:** delay clock (`◷15m delayed` in the terminal), Pro preview/lock note, limits, and the upgrade shortcut (`CLOUD_PLAN_KEY`) when relevant.
 - **Pane actions:** preserve concise pane-specific shortcuts (`hints`) in the footer instead of body button bars.
 
-**Never put in a footer:** `"Gloom Cloud"`, `"updated 2m ago"` / load ages, `"live"` or `"real-time"`, delay words beside the clock, market open/closed status, today's date, fixed pane titles, row counts, or generic keyboard hints (`Esc`, `Enter`, `j/k`).
+**Never put in a footer:** `"Gloom Cloud"`, `"updated 2m ago"` / load ages, `"live"` or `"real-time"`, market open/closed status, today's date, fixed pane titles, row counts, or generic keyboard hints (`Esc`, `Enter`, `j/k`).
 
 ## Lists, tables, charts, and tabs
 
@@ -57,7 +57,7 @@ One clock everywhere: the `timezone` setting, else the system's zone (`readerClo
 - **Day definitions** stay in UTC and say so (`since 00:00 UTC`, a `00:00 UTC` bar, a UTC day), as do inputs that take UTC.
 - **Venue clocks** stay where the venue's time is the point (a tape in exchange time, intraday chart axes); a 24-hour market's chart reads UTC, its day.
 - **A calendar of scheduled releases** lists UTC with the reader's clock beside it (`readerClockBeside`).
-- **Pictures** (`shot`) read on the setting, else UTC (`pictureClockZone()`), so a picture is the same on every host.
+- **Pictures** (`shot`) use the reader's clock, including the system zone when no zone is set.
 - Panes that format at render subscribe with `useReaderClockZone()` so a change of setting redraws them.
 
 ## Stack

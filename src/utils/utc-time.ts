@@ -4,7 +4,7 @@ import { hostTimeZone, timeZoneHasSeasonLabels, timeZoneLabel, zonedDateTimePart
 /**
  * Every time the app shows, in panes and in CLI text alike, reads on one clock: the zone the reader set
  * (`config set timezone`), else the host's, named beside it (`08:55 SGT`). A picture of a pane (`shot`)
- * reads on the zone set, else UTC (`pictureClockZone`). Exports (CSV, JSON) keep ISO times in UTC.
+ * uses the same clock. Exports (CSV, JSON) keep ISO times in UTC.
  */
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -309,12 +309,9 @@ export function withCellZoneLabel(text: string, instant: number, zone = readerCl
   return text.endsWith(` ${label}`) ? text : `${text} ${label}`;
 }
 
-/**
- * The clock a picture of a pane reads on (`shot`): the zone the reader set,
- * else UTC, never the host's, so a picture is the same on every host.
- */
+/** Captures and text reports use the same local clock. */
 export function pictureClockZone(): string {
-  return clockZone ?? "UTC";
+  return readerClockZone();
 }
 
 /** The zone a configured name shows a second clock in: null when unset, unknown or UTC all year. */

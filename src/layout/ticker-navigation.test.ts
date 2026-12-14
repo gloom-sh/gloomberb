@@ -32,6 +32,9 @@ function createLayout(instances: PaneInstanceConfig[]): LayoutConfig {
 describe("ticker search from a pane title", () => {
   test.each([
     ["OMON", "SPCX:XNAS", "SPCX:NASDAQ"],
+    ["DES", "2330.TW:TWSE", "2330:TWSE"],
+    ["DES", "PETR4.SA:B3", "PETR4:B3"],
+    ["FA", "BRK.B:XNYS", "BRK.B:NYSE"],
     ["FA", "0700:XHKG", "0700:HKEX"],
     ["OMON", "BTC-USD:CCC", "BTC-USD"],
     ["Chart:", "SPCX:XNAS", "SPCX:XNAS"],

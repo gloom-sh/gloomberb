@@ -27,9 +27,10 @@ export interface AssetDisplayContext {
   quantityCurrency?: string;
   /**
    * The tick table the listing trades on, when its tick is finer than its currency's minor unit:
+   * Singapore funds can trade in thousandths above S$1. Stocks below S$1 need three digits as well.
    * `hkex-reduced`, the spread table Hong Kong's exchange traded products trade on (0.002 from 1 to 5, 0.005 from 5 to 10), whose prices under 10 print to three decimals (5.325, not 5.33); `hkex`, Hong Kong's stocks, whose prices under 10 trade in half cents too: one that carries a third decimal keeps it (1.835, not 1.84), any other keeps cents.
    */
-  listingTickTable?: "hkex-reduced" | "hkex";
+  listingTickTable?: "hkex-reduced" | "hkex" | "sgx" | "sgx-fund";
 }
 
 export interface MarketFormatOptions extends AssetDisplayContext {
@@ -48,12 +49,14 @@ export interface MarketFormatOptions extends AssetDisplayContext {
    * decimals, 0.0063535 for the yen's 0.0000005 and 1.11570 for the euro's 0.00005, never fewer.
    */
   tick?: number;
-  /** A price that holds still for the session, such as the previous close. */
+  /** A change uses the traded prices' tick band, never the size of the move. */
+  isPriceChange?: boolean;
+  /** A session reference, adjusted when a trade crosses into a finer tick band. */
   referencePrice?: number;
 }
 
 /** Hong Kong's exchange traded products (ETFs, leveraged and inverse products) trade on its reduced spread table. */
-const HKEX_REDUCED_SPREAD_TYPES = new Set(["ETF", "ETN", "ETP", "FUND"]);
+const EXCHANGE_TRADED_FUNDS = new Set(["ETF", "ETN", "ETP", "FUND"]);
 const HKEX_VENUES = new Set(["HKEX", "HKG", "HKSE", "SEHK"]);
 
 /** The tick table a quote's listing trades on, when its tick is finer than its currency's minor unit (see `listingTickTable`). */
@@ -61,20 +64,36 @@ function quoteListingTickTable(
   quote: Partial<Pick<Quote, "instrumentType" | "exchangeName" | "listingExchangeName">> | null | undefined,
 ): AssetDisplayContext["listingTickTable"] {
   const venue = (quote?.listingExchangeName || quote?.exchangeName || "").trim().toUpperCase();
+  if (venue === "SGX" || venue === "XSES" || venue === "SES") {
+    return EXCHANGE_TRADED_FUNDS.has(normalizeType(quote?.instrumentType)) ? "sgx-fund" : "sgx";
+  }
   if (!HKEX_VENUES.has(venue)) return undefined;
-  return HKEX_REDUCED_SPREAD_TYPES.has(normalizeType(quote?.instrumentType)) ? "hkex-reduced" : "hkex";
+  return EXCHANGE_TRADED_FUNDS.has(normalizeType(quote?.instrumentType)) ? "hkex-reduced" : "hkex";
 }
 
 /** The decimals a listing's tick asks for at a price, beyond its currency's; undefined when the currency's are enough. */
-function listingTickDigits(table: AssetDisplayContext["listingTickTable"], price: number | undefined): number | undefined {
-  if (table !== "hkex-reduced") return undefined;
+export function listingTickDigits(table: AssetDisplayContext["listingTickTable"], price: number | undefined): number | undefined {
+  if (table !== "hkex-reduced" && table !== "sgx-fund" && table !== "sgx") return undefined;
   return listingTickCeiling(table, price);
 }
 
 /** The most decimals a listing's prices can carry at a price, beyond its currency's: an HKEX line's three under 10. */
 function listingTickCeiling(table: AssetDisplayContext["listingTickTable"], price: number | undefined): number | undefined {
   if (table === undefined || price === undefined || !Number.isFinite(price)) return undefined;
+  // Singapore stocks trade in thousandths or half cents below S$1, and funds can retain thousandths above it.
+  if (table === "sgx-fund") return 3;
+  if (table === "sgx") return Math.abs(price) < 1 ? 3 : undefined;
   return Math.abs(price) < 10 ? 3 : undefined;
+}
+
+/** Keep the session reference unless the other traded price needs a finer listing tick. */
+function finerTickReference(
+  table: AssetDisplayContext["listingTickTable"],
+  reference: number | undefined,
+  price: number | undefined,
+): number | undefined {
+  if (!table || reference === undefined || price === undefined) return reference;
+  return (listingTickCeiling(table, price) ?? 0) > (listingTickCeiling(table, reference) ?? 0) ? price : reference;
 }
 
 /** The kind's decimal ceiling at a price, raised to the decimals its listing's tick can carry. */
@@ -443,7 +462,8 @@ export function formatMarketPrice(value: number | undefined, options: MarketForm
   const quotedUnitDigits = kind === "equity" || kind === "other" ? quotedUnitFractionDigits(options.quotedUnitDivisor) : 0;
   const fixedFractionDigits = options.fixedFractionDigits;
   if (fixedFractionDigits !== undefined) {
-    const reference = positiveMagnitude(options.referencePrice);
+    const reference = finerTickReference(options.listingTickTable, positiveMagnitude(options.referencePrice),
+      options.isPriceChange ? undefined : positiveMagnitude(value));
     const maxFractionDigits = kind === "other" && options.priceRange !== undefined
       ? 6
       : reference === undefined
@@ -515,7 +535,7 @@ export function formatSignedMarketPrice(value: number | undefined, options: Mark
     // A move at the instrument's fixed decimals: the sign always has its column,
     // and a move that rounds to zero is unsigned (0.00, never +0.00 or -0.00).
     const maxWidth = options.maxWidth == null ? undefined : Math.max(1, options.maxWidth - 1);
-    const body = formatMarketPrice(fixedMoveMagnitude(value, options), { ...options, maxWidth });
+    const body = formatMarketPrice(fixedMoveMagnitude(value, options), { ...options, maxWidth, isPriceChange: true });
     return hasNonZeroDigit(body) ? `${value > 0 ? "+" : "-"}${body}` : body;
   }
   if (value > 0) {
@@ -539,7 +559,7 @@ export function formatMarketChangeWithCurrency(
   if (isIndexLevel(options.assetCategory) || resolvePriceBasis(options.priceBasis, options.assetCategory) !== "per-unit") return formatSignedMarketPrice(value, options);
   if (options.fixedFractionDigits !== undefined) {
     const maxWidth = options.maxWidth == null ? undefined : Math.max(1, options.maxWidth - 1);
-    const body = formatMarketPriceWithCurrency(fixedMoveMagnitude(value, options), currency, { ...options, maxWidth });
+    const body = formatMarketPriceWithCurrency(fixedMoveMagnitude(value, options), currency, { ...options, maxWidth, isPriceChange: true });
     return hasNonZeroDigit(body) ? `${value > 0 ? "+" : "-"}${body}` : body;
   }
   if (resolveAssetDisplayKind(options) === "contract" || quotedUnitFractionDigits(options.quotedUnitDivisor) > 0) {
@@ -555,14 +575,16 @@ export function formatMarketChangeWithCurrency(
     return rounded ? body : `${value > 0 ? "+" : "-"}${body}`;
   }
   // A move on a listing whose tick is finer than cents is written to the tick's decimals (+HK$0.030 on an HKEX ETF).
-  const tick = listingTickDigits(options.listingTickTable, referencePrice);
+  const tickPrice = finerTickReference(options.listingTickTable, referencePrice,
+    options.listingTickTable && referencePrice != null ? Number((referencePrice - value).toPrecision(12)) : undefined);
+  const tick = listingTickDigits(options.listingTickTable, tickPrice);
   if (tick !== undefined && resolveAssetDisplayKind(options) !== "crypto") {
     const rounded = Math.abs(value) < 0.5 * 10 ** -tick;
     const body = formatMarketPriceWithCurrency(rounded ? 0 : Math.abs(value), currency, { ...options, minimumFractionDigits: tick });
     return rounded ? body : `${value > 0 ? "+" : "-"}${body}`;
   }
   // A move on a listing that trades in half cents keeps the half cent it has (+HK$0.015 from 1.82 to 1.835), so price less change is the close.
-  const tickCeiling = listingTickCeiling(options.listingTickTable, referencePrice);
+  const tickCeiling = listingTickCeiling(options.listingTickTable, tickPrice);
   const kind = resolveAssetDisplayKind(options);
   if (tickCeiling !== undefined && (kind === "equity" || kind === "other")
     && writtenFractionDigits(Number(Math.abs(value).toFixed(tickCeiling)), tickCeiling) > currencyPriceDigits(currency)) {
@@ -728,8 +750,8 @@ export function withStablePriceDigits(
   prices: Partial<LiveQuotePrices> | null | undefined,
 ): MarketFormatOptions {
   if (resolvePriceBasis(options.priceBasis, options.assetCategory) === null) return options;
-  // Without any session price, the live price can only give the magnitude.
-  const referencePrice = quoteReferencePrice(prices);
+  // Price and change must share the finer tick when the trade crosses a listing band.
+  const referencePrice = finerTickReference(options.listingTickTable, quoteReferencePrice(prices), positiveMagnitude(prices?.price));
   return {
     ...options,
     ...(currency ? { currency } : {}),
@@ -745,7 +767,7 @@ export function withStablePriceDigits(
 
 /** Options for a quote's live prices and changes: its instrument's fixed decimals, whatever the tick. */
 export function liveQuoteFormatOptions(
-  quote: (Pick<Quote, "instrumentType" | "priceBasis" | "providerPriceDivisor"> & Partial<LiveQuotePrices>) | null | undefined,
+  quote: (Pick<Quote, "instrumentType" | "priceBasis" | "providerPriceDivisor"> & Partial<LiveQuotePrices & Pick<Quote, "exchangeName" | "listingExchangeName">>) | null | undefined,
   currency: string | undefined,
   fallbackAssetCategory?: string,
   metadataInstrumentType?: string,

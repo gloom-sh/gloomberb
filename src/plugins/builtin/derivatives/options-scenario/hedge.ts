@@ -1,7 +1,7 @@
 import type { StatItem } from "../../../../components";
 import type { OptionsChain } from "../../../../types/financials";
 import type { HeadlessPaneEntry } from "../../../../types/headless";
-import { numberErrorMessage } from "../../../../utils/decimal-comma";
+import { numberErrorMessage, parseTypedNumber, readTypedNumber } from "../../../../utils/decimal-comma";
 import { MISSING_VALUE, formatCompact } from "../../../../utils/format";
 import { amountUnit, exportPercent, UNKNOWN_CURRENCY, type ScenarioPosition } from "./model";
 
@@ -53,7 +53,7 @@ export interface HedgeBudget extends HedgeBudgetInputs {
 const supplied = (value: unknown) => value != null && value !== "";
 
 const AMOUNT_SCALES: Record<string, number> = { k: 1e3, m: 1e6, mm: 1e6, mn: 1e6, b: 1e9, bn: 1e9, t: 1e12, tn: 1e12 };
-const AMOUNT = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*([a-z]{1,2})?$/i;
+const AMOUNT = /^\$?\s*(\d[\d.,_\s]*)\s*([a-z]{1,2})?$/i;
 const AMOUNT_FORMS = "such as 100m, 2.5bn, 250k, 1,000,000 or $100m";
 
 /** `100m`, `2.5bn`, `250k`, `1,000,000` and `$100m` as a positive amount; anything else names the flag and the forms. */
@@ -61,8 +61,10 @@ export function parseHedgeAmount(value: unknown, flag: string): number {
   const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
   if (/^-/.test(text)) throw new Error(`--${flag} must be greater than zero.`);
   const match = AMOUNT.exec(text);
-  const scale = match ? match[3] ? AMOUNT_SCALES[match[3].toLowerCase()] : 1 : undefined;
-  const amount = match && scale ? Number(`${match[1]!.replaceAll(",", "")}${match[2] ?? ""}`) * scale : Number.NaN;
+  const scale = match?.[2] ? AMOUNT_SCALES[match[2].toLowerCase()] : 1;
+  const read = parseTypedNumber(match?.[1]);
+  // Amount flags have always accepted a single thousands comma (250,000).
+  const amount = (read.kind === "ambiguous" ? read.thousands : read.kind === "number" ? read.value : NaN) * (scale ?? NaN);
   if (!Number.isFinite(amount)) throw new Error(`--${flag} must be an amount ${AMOUNT_FORMS}; got "${text}".`);
   if (!(amount > 0)) throw new Error(`--${flag} must be greater than zero.`);
   return amount;
@@ -70,7 +72,7 @@ export function parseHedgeAmount(value: unknown, flag: string): number {
 
 function parseBudgetBps(value: unknown): number {
   const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : "";
-  const bps = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(text) ? Number(text) : Number.NaN;
+  const bps = readTypedNumber(text, "--budget-bps");
   if (!Number.isFinite(bps)) throw new Error(numberErrorMessage(`--budget-bps must be a number of basis points, such as 50 for 0.5% of NAV; got "${text}".`, text));
   if (!(bps > 0)) throw new Error("--budget-bps must be greater than zero.");
   if (bps > 10_000) throw new Error("--budget-bps must be at most 10,000 (all of NAV).");

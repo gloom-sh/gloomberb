@@ -34,7 +34,7 @@ export interface CompositeAxisDomain {
   /** The reference price of the axis's first market series of each price category (keyed by category, "" for none). */
   priceReferences?: Record<string, number>;
   /** The tick table of the axis's first market series of each price category that names one (keyed as `priceReferences`). */
-  priceListingTickTables?: Record<string, "hkex-reduced" | "hkex">;
+  priceListingTickTables?: Record<string, "hkex-reduced" | "hkex" | "sgx" | "sgx-fund">;
   seriesIds: string[];
   /** Most labeled ticks the axis shows, sized to the panel height. */
   maxTicks?: number;

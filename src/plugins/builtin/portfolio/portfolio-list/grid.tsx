@@ -15,7 +15,9 @@ import { createRowValueCache, type RowValueCache } from "../../../../components/
 import { objectVersion } from "../../../../utils/object-version";
 import { columnContextVersion } from "./cell-version";
 import { getColumnValue, getSortValue, type ColumnContext } from "./metrics";
-import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay } from "../../../../portfolio/position-metrics";
+import { getPortfolioPositionMetrics } from "../../../../portfolio/position-metrics";
+import { formatPercentRaw } from "../../../../utils/format";
+import { formatPortfolioAmount } from "./summary/totals";
 import { tickerDisplayName } from "../../../../portfolio/column-values";
 import { PORTFOLIO_ROW_MENU_KEYS } from "./row-actions";
 import { PORTFOLIO_REORDER_THROTTLE_MS } from "./use-throttled-ticker-order";
@@ -44,24 +46,7 @@ function quoteCurrency(ticker: TickerRecord, financials: TickerFinancials | unde
   return financials?.quote?.currency || ticker.metadata.currency || "USD";
 }
 
-function positionAdjustedChangePercent(
-  ticker: TickerRecord,
-  financials: TickerFinancials | undefined,
-  context: ColumnContext,
-  isPortfolioTab: boolean,
-): number | null {
-  if (!isPortfolioTab) return numericValue(getSortValue(CHANGE_PCT_COLUMN, ticker, financials, context));
-  // The move the position is valued on, like its DAY P&L: an option's mark, not its last print.
-  const quote = financials?.quote;
-  const currency = quoteCurrency(ticker, financials);
-  const valuation = getPortfolioQuoteDisplay(getPortfolioPositionMetrics(ticker, context.activeTab, currency, undefined, quote), quote);
-  const changePercent = numericValue(valuation?.changePercent ?? null);
-  if (changePercent == null) return null;
-  const positionMetrics = getPortfolioPositionMetrics(ticker, context.activeTab, currency);
-  return positionMetrics.grossPriceUnits > 0
-    ? changePercent * positionMetrics.totalPriceUnits / positionMetrics.grossPriceUnits
-    : null;
-}
+const DAY_PERCENT_COLUMN: ColumnConfig = { ...CHANGE_PCT_COLUMN, id: "day_pnl_pct" };
 
 /** A portfolio's ticker it holds no position in: one followed, as setup adds a holding entered without shares. */
 function isFollowedOnly(
@@ -152,7 +137,6 @@ function buildPortfolioGridItem(
   layoutWeight: number | undefined,
 ): MetricTreemapItem<TickerRecord> {
   const symbol = ticker.metadata.ticker;
-  const change = getColumnValue(CHANGE_PCT_COLUMN, ticker, financials, context).text;
   // As the watchlist table lists it, by its price and day's move: a position's
   // value, day P&L and weight would be a dash on every line.
   const followed = isFollowedOnly(ticker, financials, context, isPortfolioTab);
@@ -162,9 +146,12 @@ function buildPortfolioGridItem(
   // A holding at an after-hours print says so beside its move, as the summary's Day does (LAST, which marks it
   // in the table, is not on a tile): the chart and quote beside it headline the close.
   const session = held ? getColumnValue(PRICE_COLUMN, ticker, financials, context).session : undefined;
+  const move = numericValue(getSortValue(held ? DAY_PERCENT_COLUMN : CHANGE_PCT_COLUMN, ticker, financials, context));
+  const day = held ? numericValue(getSortValue(DAY_PNL_COLUMN, ticker, financials, context)) : null;
+  const amount = formatPortfolioAmount(day ?? undefined, context.baseCurrency, { signed: true, named: true });
   const secondary = held
-    ? `${getColumnValue(DAY_PNL_COLUMN, ticker, financials, context).text} ${change}${session ? ` ${EXTENDED_SESSION_MARKS[session]}` : ""}`
-    : change;
+    ? `${amount} ${formatPercentRaw(move ?? undefined)}${session ? ` ${EXTENDED_SESSION_MARKS[session]}` : ""}`
+    : getColumnValue(CHANGE_PCT_COLUMN, ticker, financials, context).text;
   const tertiary = followed
     ? null
     : getColumnValue(held ? WEIGHT_COLUMN : AS_OF_COLUMN, ticker, financials, context).text;
@@ -174,7 +161,7 @@ function buildPortfolioGridItem(
     // As the table's Ticker column names it: an option reads as its contract, not its OCC code, BA on LSE in a US list as BA:LSE.
     label: listedSymbol(ticker, tickerDisplayName(ticker), context.homeMarket),
     weight: layoutWeight ?? tileWeight(ticker, financials, context, isPortfolioTab),
-    colorValue: positionAdjustedChangePercent(ticker, financials, context, held),
+    colorValue: move,
     primaryText: primary,
     secondaryText: secondary,
     tertiaryText: tertiary,

@@ -4,7 +4,7 @@ import type { CloudQuotePayload } from "../../api-client";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "../../market-data/quotes/contributions";
 import { resolveCanonicalQuote, resolveTickerFinancialsQuoteState } from "../../market-data/quotes/resolution";
 import { deriveQuarterlyStatements } from "../../time-series/fundamentals";
-import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, liveQuoteFormatOptions, quoteFormatOptions } from "../../market-data/market/format";
+import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions, quoteFormatOptions } from "../../market-data/market/format";
 import { barPriceDecimals, formatBarPrice } from "../../cli/history-rows";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
 import type { Quote } from "../../types/financials";
@@ -39,6 +39,33 @@ test("daily fund NAV mapping separates its observation kind from monetary price 
   expect(selected?.marketState).toBeUndefined();
   for (const priceBasis of ["NAV", "unknown", 1]) {
     expect(() => mapQuote({ ...raw, priceBasis } as CloudQuotePayload)).toThrow("Unsupported quote price basis");
+  }
+});
+
+test("Singapore funds preserve the tick on quotes, changes and history independently of cash precision", () => {
+  const options = quoteFormatOptions({ instrumentType: "ETF", listingExchangeName: "SGX" });
+  expect(formatMarketPriceWithCurrency(4.875, "SGD", options)).toBe("SGD4.875");
+  expect(formatMarketChangeWithCurrency(-0.003, "SGD", options, 1.122)).toBe("-SGD0.003");
+  const bars = [{ open: 0.995, high: 1, low: 0.995, close: 1 }];
+  expect(barPriceDecimals(bars, options.assetCategory, 1, options.listingTickTable)).toBe(3);
+  expect(formatMarketPriceWithCurrency(4.88, "SGD", { assetCategory: "EQUITY" })).toBe("SGD4.88");
+});
+
+test("Singapore stocks use the finer tick of the last trade and previous close for price and change", () => {
+  for (const [previousClose, price, last, move, money] of [
+    [1, 0.995, "SGD0.995", "-0.005", "-SGD0.005"],
+    [0.995, 1, "SGD1.000", "+0.005", "+SGD0.005"],
+    [1.1, 1.12, "SGD1.12", "+0.02", "+SGD0.02"],
+  ] as const) {
+    const quote = { instrumentType: "EQUITY", listingExchangeName: "SGX", price, previousClose };
+    const change = price - previousClose;
+    const live = liveQuoteFormatOptions(quote, "SGD");
+    expect([
+      formatMarketPriceWithCurrency(price, "SGD", live),
+      formatSignedMarketPrice(change, live),
+      formatMarketChangeWithCurrency(change, "SGD", live, price),
+      formatMarketChangeWithCurrency(change, "SGD", quoteFormatOptions(quote), price).replace(/\s/g, ""),
+    ]).toEqual([last, move, money, money]);
   }
 });
 

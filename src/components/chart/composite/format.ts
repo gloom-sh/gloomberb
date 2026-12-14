@@ -558,6 +558,7 @@ export function formatCompositeAxisValue(value: number, domain: CompositeAxisDom
   }
   const compact = compactAxisNumber(value, domain);
   const group = domain.unitGroup.toLowerCase();
+  if (domain.unit === "bp") return `${compact} bp`;
   if (group.includes("percent") || domain.unit === "%") return `${compact}%`;
   if (group.includes("ratio") || domain.unit.toLowerCase() === "x") return `${compact}x`;
   // Derived dimensions are included in the legend value. Axis labels stay

@@ -1077,10 +1077,16 @@ export function getSortValue(
       return rowAllocation(ticker, activeQuote, baseMetrics, toBaseQuote, ctx).tradeUnits;
     case "trade_value":
       return rowAllocation(ticker, activeQuote, baseMetrics, toBaseQuote, ctx).tradeValue;
+    case "day_pnl_pct":
     case "day_pnl":
       if (quote?.delisting) return null;
       if (activeQuote && isFiniteNumber(activeQuote.change) && Number.isFinite(positionMetrics.grossPriceUnits) && positionMetrics.grossPriceUnits !== 0) {
-        return positionDayPnl({ units: totalPriceUnits, isFuture: positionMetrics.isFuture }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
+        const pnl = positionDayPnl({ units: totalPriceUnits, isFuture: positionMetrics.isFuture }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
+        if (col.id === "day_pnl") return pnl;
+        const factor = quoteCurrency === ctx.baseCurrency || positionMetrics.isFuture ? undefined : ctx.fxDayMoves?.get(quoteCurrency);
+        const previous = toBaseQuote(positionMetrics.grossPriceUnits * (activeQuote.price - activeQuote.change))
+          / (factor != null && Number.isFinite(factor) && factor > 0 ? factor : 1);
+        return previous && Number.isFinite(pnl) ? pnl / previous * 100 : null;
       }
       return null;
     case "pnl":

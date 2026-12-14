@@ -367,7 +367,7 @@ interface PortfolioPositionValue {
   quote: CollectionQuote | undefined;
   /** The live print, extended hours included. */
   activeQuote: ReturnType<typeof getActiveQuoteDisplay> | null;
-  /** Last and Chg as shown: the regular session's (collectionQuoteHeadline). */
+  /** The regular quote for exports and comparisons with extended prints. */
   headline: ActiveQuoteDisplay | null;
   /** A pre-market or after-hours print, from the close in `headline`. */
   extended: ExtendedSessionDisplay | null;
@@ -675,7 +675,8 @@ export async function valuePortfolioPositions({
         row: { symbol: ticker.metadata.ticker, ...listingColumns(ticker, quote), exchange: ticker.metadata.exchange,
           shares: metrics.totalShares, avgCost: known(position.avgCost), positionCurrency,
           priceBasis: position.priceBasis ?? null, quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : null, quotePriceBasis: quote?.priceBasis ?? null,
-          // Last as shown, the regular close after it; market value and P&L are at `valuationPrice`.
+          dayChange: dayMove?.change ?? null, dayChangePercent: valuationChangePercent(dayMove),
+          // Retain the regular quote separately from the price used for valuation.
           quotePrice: known(headline?.price), ...quoteMoveColumns(headline), ...extendedQuoteFields(extended), quoteCurrency,
           volume: reportedQuoteVolume(quote), quoteAsOf: quote ? quoteHeadlineTime(quote) : null,
           costBasis: known(direction * costBasisBase), marketValue,
@@ -719,6 +720,10 @@ async function positionDayMove(
   };
 }
 
+function valuationChangePercent(move: { change: number; previousValue: number } | null): number | null {
+  return move?.previousValue ? (move.change / move.previousValue) * 100 : null;
+}
+
 /**
  * The holdings' move over the day of the prices they are valued at, in the
  * portfolio's currency, and that move against their value at the close
@@ -751,7 +756,7 @@ export function portfolioDayMove(
   }
   return {
     change,
-    changePercent: previousValue !== 0 ? (change / previousValue) * 100 : null,
+    changePercent: valuationChangePercent({ change, previousValue }),
     basis: dayMoveBasisLabel(bases, prints, { now }),
     fx,
   };
@@ -1447,13 +1452,15 @@ async function showCollectionWithMarketData(
     const lastLot = new Map<string, number>();
     valued.forEach((entry, index) => { if (entry.position) lastLot.set(entry.ticker.metadata.ticker, index); });
     // Each lot's line, and a position's line under its last lot.
-    const lines = valued.map(({ ticker, quote, headline, extended, position, metrics, pnl, row, valuation: priced, futures: contract }, index): string[][] => {
+    const lines = valued.map(({ ticker, quote, headline, extended, position, metrics, pnl, row, dayMove: holdingMove, valuation: priced, futures: contract }, index): string[][] => {
       const rawAsOf = valuationTimeText(priced.valuationAsOf, now, priced.valuationPriceKind);
       const asOf = asOfZone.kind === "mixed" ? withCellZoneLabel(rawAsOf, parseCellInstant(priced.valuationAsOf)) : rawAsOf;
-      const priceText = quote && headline
-        ? colorBySign(formatListPrice(headline.price, quote, ticker.metadata.assetCategory), headline.change)
+      const price = position ? priced.valuationPrice : headline?.price;
+      const move = position ? valuationChangePercent(holdingMove) : headline?.changePercent;
+      const priceText = quote && price != null
+        ? colorBySign(formatListPrice(price, quote, ticker.metadata.assetCategory), move ?? 0)
         : "—";
-      const changeText = headline ? colorBySign(formatPercentRaw(headline.changePercent), headline.change) : "—";
+      const changeText = move != null ? colorBySign(formatPercentRaw(move), move) : "—";
       const quoteCells = [priceText, changeText, ...extendedCells(extendedSessions, extended, quote, ticker.metadata.assetCategory)];
       const exported = positionsExport[index]!;
       const symbol = ticker.metadata.ticker;
@@ -1537,7 +1544,7 @@ async function showCollectionWithMarketData(
       [
         { header: "Ticker" },
         { header: "Last", align: "right", optional: true, dropPriority: 1 },
-        { header: "Chg", align: "right", optional: true, dropPriority: 2 },
+        { header: "Day %", align: "right", optional: true, dropPriority: 2 },
         // Before Chg, after Avg Cost, which is right of it at the same priority.
         ...extendedSessions.map((session) => ({ header: EXTENDED_SESSION_LABELS[session], align: "right" as const, optional: true, dropPriority: 3 })),
         { header: quantityHeader, align: "right" },

@@ -7,9 +7,9 @@ import { createListenerSet } from "../../utils/listeners";
 import { useFreeQuoteDelay, type QuoteDelayFacts } from "../../api-client/plan-access";
 import { ICON_GLYPHS, Icon } from "./icon";
 
-/** The terminal's form of the mark: the clock and the delay, as the pane footer draws it (`◷15m`). */
+/** The terminal's form of the mark: the clock and the delay, as the pane footer draws it (`◷15m delayed`). */
 function delayedMarkText(minutes: number): string {
-  return `${ICON_GLYPHS.clock}${minutes}m`;
+  return `${ICON_GLYPHS.clock}${tf("{delay} delayed", { delay: `${minutes}m` })}`;
 }
 
 /** The delay the mark spells out after its clock: `15m`. */
@@ -18,7 +18,7 @@ function delayedMarkDelay(minutes: number): string {
 }
 
 /**
- * Cells the mark takes: `◷15m` in the terminal; on the desktop and the web the
+ * Cells the mark takes: `◷15m delayed` in the terminal; on the desktop and the web the
  * clock icon and its gap (12px and 4px, three cells at the narrowest cell) and `15m`.
  */
 export function delayedMarkWidth(minutes: number, nativePaneChrome: boolean): number {
@@ -75,7 +75,7 @@ export function useDelayedMarkMinutes(quote: QuoteDelayFacts | null | undefined)
  * for a price outside a footer where nothing else on screen says the delay
  * (`useDelayedMarkMinutes`). It reads without hovering: a yellow clock and the
  * delay (`15m`) in the dim tone of the meta text around it on the desktop and
- * the web, `◷15m` in the terminal, with `15m delayed` in its tooltip. It draws
+ * the web, `◷15m delayed` in the terminal, with `15m delayed` in its tooltip. It draws
  * nothing else.
  */
 export function DelayedMark({ minutes }: { minutes: number }) {

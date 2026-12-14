@@ -275,8 +275,7 @@ export async function renderDesktopShot({
 }): Promise<PaneScreenshotResult & { saved: boolean }> {
   prepareDesktopPaneShotView();
   if (captureImage) await createOutputFolder(outputPath);
-  // A picture reads on the zone set, else UTC, never the host's, so it is the same on every host and no second clock
-  // column joins a calendar there: its status line and pane alike (pictureClockZone). A report's text keeps the reader's.
+  // Pin the reader's clock for the duration of image rendering.
   if (captureImage) setReaderClockZone(pictureClockZone());
   // The copies saved earlier the page drew from, where the data service did not answer.
   const savedCopies: number[] = [];
@@ -367,7 +366,7 @@ export async function renderDesktopShot({
         freshness = line.freshness;
         // A row whose read failed is marked on the picture, where its figures are missing.
         const unread = unreadRowsNote(shotPayload.unreadRows);
-        const date = footerDateText(line.freshness);
+        const date = footerDateText(line.freshness, true);
         return { variants: unread ? (line.variants.length ? line.variants.map((variant) => `${variant} · ${unread}`) : [unread]) : line.variants,
           dates: date ? line.dates : null, dateEvidence: date ? [[date]] : [], delay: paneFooterDelay(line.freshness),
           ...(line.ownStatus ? { ownStatus: true } : {}) };

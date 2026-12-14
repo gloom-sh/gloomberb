@@ -385,6 +385,10 @@ export function buildSurfaceExpiry(input: BuildSurfaceExpiryInput): SurfaceExpir
   result.delayMinutes = chain.delayMinutes ?? null;
   result.stale = input.stale ?? false;
   result.error = input.error ?? null;
+  if (!chain.calls.length && !chain.puts.length && !result.error) {
+    result.warnings.push("No contracts listed yet");
+    return result;
+  }
   const rate: SurfaceRate = Number.isFinite(chain.rate)
     ? { rate: chain.rate!, method: "venue", asOf: [], warnings: [] }
     : surfaceTreasuryRate(curve, result.years);

@@ -444,6 +444,8 @@ export function resolveFormula(
       nativeFrequency: sharedFrequency(summed),
       historyResolution: sharedHistoryResolution(summed),
     }),
+    // When the expression cannot fit, keep a whole name beside the value. The tooltip keeps every leg.
+    ...(!terms.name && terms.legs.length + terms.factors.length >= 3 ? { compactLabel: "Formula" } : {}),
     // A catalog formula is named; a report writes the terms it was charted from beside the name.
     ...(terms.name ? { expression: formulaLabel(inputs, terms) } : {}),
     ...(futures ? { formulaLegs: terms.legs.map((leg) => legName(inputs[leg.index]!)) } : {}),

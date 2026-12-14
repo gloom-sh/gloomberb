@@ -1,3 +1,4 @@
+import { readTypedNumber } from "../../../../utils/decimal-comma";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition, HeadlessPaneRow } from "../../../../types/plugin";
 import type { ExposureExtensionObservation, ExposurePayload, ExposureRequest, ExposureScenario } from "../../../../api-client/exposure";
 import { cliTerminalWidth } from "../../../../utils/cli-output";
@@ -273,7 +274,7 @@ export const exposureHeadless: HeadlessPaneDefinition<"bundle"> = {
     let holdings: ExposureRequest["holdings"];
     if (source?.[1]?.toUpperCase() === "PORT") {
       const local = await requireHeadlessPortfolio(source[2]!, ctx);
-      holdings = await portfolioHoldings(local.portfolio, local.tickers, Number(args.options.nav), ctx.marketData);
+      holdings = await portfolioHoldings(local.portfolio, local.tickers, readTypedNumber(String(args.options.nav), "--nav"), ctx.marketData);
     } else if (source) {
       const tickers = await requireHeadlessWatchlist(source[2]!, ctx);
       // The host reads the name in any case; membership is kept under the configured id.
@@ -283,7 +284,7 @@ export const exposureHeadless: HeadlessPaneDefinition<"bundle"> = {
     const library = args.options.custom ? [] : await fetchScenarios(ctx.apiClient);
     const scenario = args.options.custom ? parseCustomScenario(String(args.options.custom)) : library.find(s => s.id === id);
     if (!scenario) throw new Error(unknownScenarioMessage(id, library));
-    const cashWeight = args.options.cash === undefined ? undefined : Number(args.options.cash);
+    const cashWeight = args.options.cash === undefined ? undefined : readTypedNumber(String(args.options.cash), "--cash");
     if (cashWeight !== undefined && (!Number.isFinite(cashWeight) || Math.abs(cashWeight) > 10)) throw new Error("Cash must be a NAV fraction between -10 and 10.");
     if (ctx.signal.aborted) throw new Error("Exposure analysis cancelled.");
     const data = await fetchExposure({ holdings, scenario, depth: Number(args.options.depth ?? 2), ...(cashWeight === undefined ? {} : { cashWeight }) }, ctx.apiClient);

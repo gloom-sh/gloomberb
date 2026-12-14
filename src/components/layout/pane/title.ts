@@ -8,13 +8,17 @@ import {
 import type { PaneDef } from "../../../types/plugin";
 import { isUnlinkedFollower, paneTitleMnemonic, TITLE_TICKER } from "../../../layout/pane-follow";
 import { canFollowTickerSource, isTickerLinkPeer } from "../../../layout/ticker-navigation";
+import { listingSuffixVenue } from "../../../sources/listing-symbols";
 import { withoutCryptoVenueCode } from "../../../utils/crypto-pair";
 import { LINK_GLYPH } from "./link-note";
-import { displayListingKeys, displayTickerKey } from "../../../utils/exchanges";
+import { displayListingKeys, displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
 
 /** A ticker as a title names it: by its venue's own code, and a coin by its pair alone (USDT-USD, never USDT-USD:CCC). */
 function titleTickerKey(key: string): string {
-  return withoutCryptoVenueCode(displayTickerKey(key));
+  const display = withoutCryptoVenueCode(displayTickerKey(key));
+  const { symbol, exchange } = parsePublicTickerKey(display);
+  const listing = exchange && symbol.includes(".") ? listingSuffixVenue(symbol, exchange) : null;
+  return listing && listing.exchange === exchange ? `${listing.symbol}:${exchange}` : display;
 }
 
 /**

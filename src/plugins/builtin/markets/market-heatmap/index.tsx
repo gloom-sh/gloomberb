@@ -752,6 +752,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
       parts: [
         { text: sectorAssets[0]!.sector ?? t("Other"), tone: "label" as const },
         { text: move == null ? MISSING_VALUE : formatPercentRaw(move), tone: "value" as const, color: move == null ? undefined : priceColor(move), bold: true },
+        ...(!portfolioTab ? [{ text: t("cap-weighted"), tone: "muted" as const }] : []),
         { text: tf("{count} names", { count: sectorAssets.length }), tone: "muted" as const },
       ],
     }))(sizeWeightedMove(sectorAssets))] : [];

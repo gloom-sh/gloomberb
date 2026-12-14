@@ -117,6 +117,7 @@ import { buildDividendMetrics, toDividendPayment } from "../plugins/builtin/equi
 import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/equities/dividend-yield/headless";
 import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
 import { exportRowsTable } from "./report-tables";
+import { chartHeadless } from "../plugins/builtin/equities/chart-composer/headless";
 import { serializeHeadlessPaneResult } from "./pane-functions/headless";
 import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
 
@@ -245,6 +246,8 @@ test("capture footers keep the delay clock without reciting each exchange or nam
   expect(paneFooterLineVariants(freshness, { includeDefaultSource: true })).toEqual(["Gloom Cloud · Wed 2 Dec 2026", "Wed 2 Dec 2026"]);
   expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" })).toEqual([]);
   expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" }, { includeDefaultSource: true })).toEqual(["Gloom Cloud"]);
+  expect(paneFooterLineVariants({ ...freshness, venueSessions: undefined, asOf: "2026-12-03T07:00:00Z" },
+    { includeDefaultSource: true })[0]).toContain("Thu 3 Dec 2026 07:00 UTC");
   expect(paneFooterDelay(freshness)?.delay).toBe("15m");
   // A labelled timestamp (newest story) stays visible on the retrieval date too.
   const newsFreshness: ReportFreshness = {
@@ -548,7 +551,7 @@ describe("serializeCliResult", () => {
       { shape: "rows", freshness: { status: delayMinutes ? "delayed" : "live", ...delayMinutes ? { delayMinutes } : {} } },
       { rows: [{ quoteTime: "2026-11-12T12:25:00Z" }] }, { now },
     ).slice(1).map((segment) => [segment.icon, segment.parts[0]?.text, segment.title]);
-    expect(fixings(15)).toEqual([["clock", "◷15m", "15 min delayed"]]);
+    expect(fixings(15)).toEqual([["clock", "◷15m delayed", "15 min delayed"]]);
     expect(fixings()).toEqual([]);
 
     // The footer leaves out a line with nothing to say and how long ago the data loaded, so no separator stands alone.
@@ -627,12 +630,12 @@ describe("serializeCliResult", () => {
       expect(heard).toBe(1);
       setReaderClockZone("Europe/Istanbul");
       expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 22:01", "Sat 15:00", "Istanbul"]);
-      // A picture (`shot`) reads on the zone set, else UTC whatever the host's zone.
+      // A picture follows the same clock as a text report.
       expect(pictureClockZone()).toBe("Europe/Istanbul");
       setReaderClockZone("utc");
       expect(pictureClockZone()).toBe("UTC");
       setReaderClockZone(null);
-      expect(pictureClockZone()).toBe("UTC");
+      expect(pictureClockZone()).toBe(readerClockZone());
     } finally {
       setReaderClockZone(null);
     }
@@ -1886,4 +1889,15 @@ test("resolveDataTableReportedProps scans all rows for seasonal clock headers so
   } finally {
     setReaderClockZone(null);
   }
+});
+
+test("intraday JSON dates a forming bar against the delayed feed", () => {
+  const definition = chartHeadless("chart-composer-pane");
+  const date = new Date("2026-12-14T00:00:00Z");
+  const points = [{ date, barStart: date, availableAt: new Date("2026-12-14T00:05:00Z"), value: 1.07 }];
+  const result = { series: [{ id: "spot", label: "Spot", points }] };
+  const report = (retrievedAt: string) => serializeHeadlessPaneResult(definition, result,
+    { source: "Quotes", status: "delayed", delayMinutes: 15, retrievedAt });
+  expect(report("2026-12-14T00:16:00Z")).toMatchObject({ series: [{ points: [{ partial: true }] }] });
+  expect(report("2026-12-14T00:20:00Z").series).toEqual(result.series);
 });

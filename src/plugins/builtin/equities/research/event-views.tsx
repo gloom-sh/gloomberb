@@ -37,7 +37,7 @@ import { useEventData } from "./event-data";
 import { useEventRowDetail } from "./event-detail";
 import { buildEarningsHeader, buildNextUp, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
 import { INCOMPLETE_DISTRIBUTIONS } from "../../../../market-data/fund-actions";
-import { dividendYearAmounts, dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsQuarters, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
+import { dividendYearAmounts, dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsChartCurrency, earningsQuarters, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
 
 type ViewProps = { focused: boolean; width: number; height: number; footerPaneId?: string };
 type EventViewData = ReturnType<typeof useEventData>;
@@ -122,18 +122,17 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
     ? buildEarningsHeader(allRows, { today, fund })
     : buildNextUp(allRows, { today, fund, statedExDate: data.statedExDate, catalyst })).map(toStat),
   [allRows, catalyst, data.statedExDate, estimates, fund, today]);
-  const epsUnit = sharedCurrency(quarters.flatMap((quarter) => [
-    { value: quarter.eps, currency: quarter.epsCurrency }, { value: quarter.estimate, currency: quarter.epsCurrency }]));
+  const epsUnit = earningsChartCurrency(quarters);
   const revenueUnit = sharedCurrency(quarters.map((quarter) => ({ value: quarter.revenue, currency: quarter.revenueCurrency })));
   const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit), [epsUnit, revenueUnit, width]);
 
   const bars = useMemo(() => quarters.toReversed(), [quarters]);
   // Each quarter is its estimate beside what was reported, in the beat or miss colour: EM's Surprises draws the same.
-  const series = useMemo<ResolvedSeries[]>(() => beatMissSeries(bars, {
+  const series = useMemo<ResolvedSeries[]>(() => epsUnit ? beatMissSeries(bars, {
     actual: (quarter) => quarter.eps,
     estimate: (quarter) => quarter.estimate,
     comparable: (quarter) => quarter.surprisePercent != null || quarter.surpriseNotMeaningful === true,
-  }, epsUnit ?? ""),
+  }, epsUnit) : [],
     [bars, epsUnit]);
   const axis = useMemo(() => slotAxis(bars, (quarter) => quarter.axisLabel, (quarter) => quarter.period), [bars]);
 
@@ -201,7 +200,10 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   // A quarter with both figures and no surprise compared nothing: its EPS is not known to be on its estimate's basis.
   const blankSurprise = quarters.some((quarter) => !quarter.upcoming && !quarter.withoutConsensus && !quarter.surpriseNotMeaningful
     && quarter.surprisePercent == null && quarter.eps != null && quarter.estimate != null);
-  usePaneNoticeFooter({ registrationId: `${footerPaneId}:surprise`, notices: blankSurprise ? [SURPRISE_BASIS_NOTE] : [], focused, enabled: !openRow });
+  usePaneNoticeFooter({ registrationId: `${footerPaneId}:surprise`, notices: [
+    ...(!epsUnit && quarters.some((row) => row.epsCurrency) ? ["EPS currencies differ or are missing. See each figure for its currency."] : []),
+    ...(blankSurprise ? [SURPRISE_BASIS_NOTE] : []),
+  ], focused, enabled: !openRow });
   // A refresh asks the catalyst calendar again too, so a failed read does not outlast it.
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, () => { data.reload(); reloadCatalyst(); }, { stopPropagation: true }),
     [data.reload, reloadCatalyst]);

@@ -506,6 +506,7 @@ export function FundamentalsGrid({
       const content = (
         <ColumnGridPair
           label={t(field.label)}
+          shortLabel={field.label === "Income to Common Shareholders" ? t("Common NI") : undefined}
           labelWidth={labelWidth}
           width={colWidth}
           value={field.value}

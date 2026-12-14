@@ -1,7 +1,7 @@
 import { INDEX_POINTS_EXPORT_UNIT, INDEX_POINTS_LABEL, isIndexLevel, YIELD_INDEX_EXPORT_UNIT } from "../market-data/market/index-level";
 import { isYieldIndexSymbol } from "../tickers/index-roots";
 import type { PricePoint } from "../types/financials";
-import { formatPriceObservation, marketPriceFractionDigitCeiling, resolveAssetDisplayKind, type AssetDisplayContext } from "../market-data/market/format";
+import { formatPriceObservation, listingTickDigits, marketPriceFractionDigitCeiling, resolveAssetDisplayKind, type AssetDisplayContext } from "../market-data/market/format";
 import { TIME_RANGES, type TimeRange } from "../time-series/range";
 import { subtractTimeRange } from "../time-series/date-window";
 import {
@@ -693,9 +693,10 @@ export function historyPriceDecimals(
   const decimals = needed[Math.floor(0.9 * (needed.length - 1))]!;
   const tick = listingTickTable && !subUnit ? values.reduce((most, value) => {
     const ceiling = marketPriceFractionDigitCeiling(value, { assetCategory: kind, listingTickTable });
-    return value >= 1 ? Math.max(most, neededDecimals(value, Math.min(significantCap, ceiling))) : most;
+    const minimum = listingTickDigits(listingTickTable, value) ?? 0;
+    return Math.max(most, minimum, value >= 1 ? neededDecimals(value, Math.min(significantCap, ceiling)) : 0);
   }, 0) : 0;
-  return largest >= 1 ? Math.max(2, decimals, tick) : decimals;
+  return Math.max(largest >= 1 ? 2 : 0, decimals, tick);
 }
 
 interface BarPrices {

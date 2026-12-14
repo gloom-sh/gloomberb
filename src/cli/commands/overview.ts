@@ -132,6 +132,7 @@ function formatRowPrice(value: unknown, row: Record<string, unknown>): string {
       value,
       typeof row.currency === "string" && !String(row.symbol ?? "").startsWith("^") ? row.currency : "",
       moverReferencePrice(row as Parameters<typeof moverReferencePrice>[0]),
+      typeof row.exchange === "string" ? row.exchange : undefined,
     ) : "";
 }
 const PRICE_COLUMN = { key: "price", header: "Last", align: "right" as const, format: formatRowPrice };

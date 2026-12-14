@@ -52,7 +52,7 @@ export interface PaneFooterSegment {
 
 const DELAYED_FOOTER_GLYPH = "◷";
 
-/** Delayed-data footer segment: yellow clock + tooltip on desktop/web, `◷<delay>` in terminal. */
+/** Delayed-data footer segment: yellow clock + tooltip on desktop/web, `◷<delay> delayed` in terminal. */
 export function delayedFooterSegment({
   id,
   detail,
@@ -75,7 +75,7 @@ export function delayedFooterSegment({
     ...(showLabel ? {} : { icon: "clock" }),
     label: detail,
     title: detail,
-    parts: [{ text: showLabel ? detail : `${DELAYED_FOOTER_GLYPH}${delay ?? ""}`, tone: "warning" }],
+    parts: [{ text: showLabel ? detail : `${DELAYED_FOOTER_GLYPH}${delay ?? ""} delayed`, tone: "warning" }],
     ...(onPress ? { onPress } : {}),
     ...(quoteStatus ? { quoteStatus } : {}),
   };

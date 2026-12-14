@@ -11,7 +11,7 @@ import type { PaneRuntimeState } from "../../core/state/app/state";
 import type { NormalizedPaneFunctionOptions } from "./capabilities";
 import type { CliListing } from "../listing-arg";
 import { splitSymbolWords } from "../symbol-args";
-import { numberErrorMessage } from "../../utils/decimal-comma";
+import { numberErrorMessage, readTypedNumber } from "../../utils/decimal-comma";
 
 const DEFAULT_SHOT_WIDTH = 1280;
 const DEFAULT_SHOT_HEIGHT = 720;
@@ -311,9 +311,8 @@ const RESERVED_OPTION_KEYS = new Set([
 ]);
 
 function parseScale(value: string): number {
-  const parsed = Number.parseFloat(value);
-  // parseFloat reads "2,5" as 2, so a comma is refused before it can pass.
-  if (value.includes(",") || !Number.isFinite(parsed) || parsed < 0.5 || parsed > 4) {
+  const parsed = readTypedNumber(value, "--scale");
+  if (!Number.isFinite(parsed) || parsed < 0.5 || parsed > 4) {
     throw new Error(numberErrorMessage(`--scale must be a number between 0.5 and 4, got "${value}".`, value));
   }
   return parsed;

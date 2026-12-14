@@ -120,7 +120,7 @@ function defineFunctionHelp(entries: Record<string, FunctionHelpInput>): Readonl
 export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunctionHelp({
   // Research companies
   DES: {
-    summary: "The starting point for any ticker: live quote, day and 52-week range, price chart, fundamentals, and tabs into every other research pane. "
+    summary: "The starting point for any ticker: latest quote (delayed when signed out), day and 52-week range, price chart, fundamentals, and tabs into every other research pane. "
       + "A bond fund shows its SEC yield, yield to worst and duration beside its distribution yield; --tax-rate 40.8 adds a muni fund's tax-equivalent yield and muni/Treasury ratio.",
     usage: ["DES NVDA", "DES MUB --tax-rate 40.8"],
     keys: [TABS, key(".", " go to tab")],
@@ -136,7 +136,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     docs: "DES",
   },
   QQ: {
-    summary: "A compact board of live quotes for any list of tickers, each with change, range and a sparkline. Good as the always-open strip in a layout.",
+    summary: "A compact board of latest quotes for any list of tickers, each with change, range and a sparkline. Good as the always-open strip in a layout.",
     usage: ["QQ NVDA, AAPL, MSFT"],
     keys: [key("t", "ickers"), OPEN],
     data: QUOTES,
@@ -1093,7 +1093,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
 
   // Run a workspace
   PF: {
-    summary: "Your portfolio or watchlist with live quotes, market value, P&L, weights of the total with cash, and sparklines. With target weights set, each holding adds its target, drift and the trade that rebalances it; broker-synced and manual positions sit in the same table.",
+    summary: "Your portfolio or watchlist with latest quotes, market value, P&L, weights of the total with cash, and sparklines. With target weights set, each holding adds its target, drift and the trade that rebalances it; broker-synced and manual positions sit in the same table.",
     usage: ["PF", "PF Family"],
     keys: [key("a", "dd"), OPEN, key("s", " grid"), key("t", "arget weight"), key("Shift+T", " clear target"), TABS, COLUMNS],
     data: QUOTES,

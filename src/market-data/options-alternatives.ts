@@ -297,7 +297,7 @@ export function fxVolatilityProxyFund(pair: string): string | null {
 }
 
 /** What a currency fund's options give, said before the funds are named: an at-the-money IV30 and no more. */
-const FX_PROXY_GIVES = "Currency-ETF options are the listed proxy and give an ATM IV30 only, no 25-delta risk reversal or butterfly";
+const FX_PROXY_GIVES = "Currency-ETF options may give an ATM IV30 only, no 25-delta risk reversal or butterfly. Thin quotes can leave the term structure empty. Listed proxy";
 
 /**
  * What exists instead for the volatility of an FX pair or currency future, worded as one line for the
@@ -314,7 +314,7 @@ function fxVolatilityAnswer(code: string, symbol: string): string | null {
   const read = code === "VCA" ? funds.join(",") : fund;
   const history = code === "HIVG" ? "" : `, history gloom fn HIVG ${fund}`;
   return `${fxVolatilityLead(typed)} ${FX_PROXY_GIVES}: `
-    + `${funds.join(", ")} (gloom fn ${code} ${read}${history}). Realized volatility: gloom fn HVT ${typed}.`;
+    + `${funds.join(", ")} (gloom fn ${code} ${read}${history}). Dated realized volatility: gloom fn HVT ${typed}.`;
 }
 
 /** What is not served: options on a CME currency future, which CME lists, or OTC volatility for a spot pair. */
@@ -332,7 +332,7 @@ export function fxVolatilityNote(symbol: string, exchange?: string): string | nu
   const pair = fxVolatilityPair(symbol, exchange);
   if (!pair) return null;
   return `${fxVolatilityLead(symbol.trim().toUpperCase())} ${FX_PROXY_GIVES}: `
-    + `${fxVolatilityFunds(pair).join(", ")}. HVT shows the pair's realized volatility.`;
+    + `${fxVolatilityFunds(pair).join(", ")}. HVT shows the pair's dated realized volatility.`;
 }
 
 /**
