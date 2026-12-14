@@ -1,3 +1,4 @@
+import { readTypedNumber } from "../../../../utils/decimal-comma";
 import type { OptionsChain } from "../../../../types/financials";
 import { calculateOptionGreeks, solveChainVolatilities, type SolveChainVolatilitiesOptions } from "./analytics";
 import { formatStrikeLabel } from "../../../../utils/options";
@@ -27,6 +28,7 @@ export const STRIKE_WINDOW_PRESETS: ReadonlyArray<{ value: string; label: string
   { value: "0.10-0.30", label: "Delta .10 to .30", short: "Δ .10-.30", description: "Out of the money on both wings." },
 ];
 
+const DECIMAL_BAND = /^(-?\d+(?:[.,]\d+)?)(?:-|to|:|\.\.)(-?\d+(?:[.,]\d+)?)$/;
 const BAND = /^(-?\d*\.?\d+)(?:-|to|,|:|\.\.)(-?\d*\.?\d+)$/;
 
 /**
@@ -34,9 +36,10 @@ const BAND = /^(-?\d*\.?\d+)(?:-|to|,|:|\.\.)(-?\d*\.?\d+)$/;
  * percent), `-0.9--0.7` (a put's signed deltas). Null when it is not one.
  */
 export function parseDeltaBand(raw: string): { min: number; max: number } | null {
-  const band = BAND.exec(raw.trim().toLowerCase().replace(/\s+/g, "").replace(/^(?:δ|delta:?)/, ""));
+  const text = raw.trim().toLowerCase().replace(/\s+/g, "").replace(/^(?:δ|delta:?)/, "");
+  const band = DECIMAL_BAND.exec(text) ?? BAND.exec(text);
   if (!band) return null;
-  let [low, high] = [Math.abs(Number(band[1])), Math.abs(Number(band[2]))];
+  let [low, high] = [Math.abs(readTypedNumber(band[1], "--delta")), Math.abs(readTypedNumber(band[2], "--delta"))];
   // 70-90 reads as a percent band, the way traders say it.
   if (low > 1 || high > 1) [low, high] = [low / 100, high / 100];
   if (!Number.isFinite(low) || !Number.isFinite(high) || low > 1 || high > 1) return null;

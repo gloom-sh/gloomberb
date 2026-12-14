@@ -4,7 +4,7 @@ import type { InstrumentRef } from "../../../../market-data/request-types";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { HeadlessPaneFreshness } from "../../../../types/plugin";
 import { mapWithConcurrency } from "../../../../utils/concurrency";
-import { numberErrorMessage, wholeNumberOptionMessage } from "../../../../utils/decimal-comma";
+import { numberErrorMessage, readTypedNumber, wholeNumberOptionMessage } from "../../../../utils/decimal-comma";
 import { errorMessage } from "../../../../utils/errors";
 import { expirationHint, expiredExpiryText, expiryIsoDate, isLiveOptionExpiry, readOptionExpiration } from "../../../../utils/option-expiry";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
@@ -69,8 +69,8 @@ export const supplied = (value: unknown) => value != null && value !== "";
 
 export function readNumber(value: unknown, flag: string, example: string): number {
   const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim().replace(/%$/, "") : "";
-  const number = Number(text);
-  if (!text || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) || !Number.isFinite(number)) {
+  const number = readTypedNumber(text, `--${flag}`);
+  if (!Number.isFinite(number)) {
     throw new Error(numberErrorMessage(`Invalid --${flag} "${String(value)}". Use ${example}.`, text));
   }
   return number;

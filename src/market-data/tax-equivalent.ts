@@ -1,3 +1,4 @@
+import { readTypedNumber } from "../utils/decimal-comma";
 import { MISSING_VALUE } from "../utils/format";
 import { apiClient } from "../api-client";
 import type { FundBondFacts } from "../api-client/fund-facts";
@@ -26,7 +27,7 @@ export interface TaxRateInput {
 
 function percentOption(value: unknown, flag: string): number {
   const text = String(value).trim().replace(/%$/, "");
-  const rate = /^\d+(\.\d+)?$/.test(text) ? Number(text) : Number.NaN;
+  const rate = /^[\d.,_\s]+$/.test(text) ? readTypedNumber(text, flag) : Number.NaN;
   if (!Number.isFinite(rate) || rate < 0 || rate >= 100) {
     throw new Error(`${flag} takes a rate in percent from 0 to under 100, such as 40.8 (37% federal + 3.8% NIIT).`);
   }

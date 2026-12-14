@@ -7,7 +7,7 @@ import { rowsFreshness } from "../freshness";
 import { formatCountCell } from "../helpers";
 import { cliStyles, renderTable, type CliTableColumn } from "../../utils/cli-output";
 import { errorMessage } from "../../utils/errors";
-import { numberErrorMessage, rangeErrorMessage } from "../../utils/decimal-comma";
+import { numberErrorMessage, rangeErrorMessage, readTypedNumber } from "../../utils/decimal-comma";
 import { daysToExpiry, expirationHint, expiryIsoDate, OPTION_EXPIRATION_FORMAT, optionExpiryVenue, parseOptionExpiration } from "../../utils/option-expiry";
 import { dateOptionError, readCalendarDate } from "../../utils/calendar-date";
 import { isFundType } from "../../utils/sec";
@@ -207,7 +207,6 @@ export function parseLeapsCriteria(raw: Record<string, string | undefined>, now 
   const delta = raw["--delta"];
   if (delta != null) {
     const band = parseDeltaBand(delta);
-    // 0,80-0,90 is a decimal comma at each end: the band to type is 0.80-0.90.
     if (!band) return { error: rangeErrorMessage(`Invalid --delta "${delta}". Use a band of absolute deltas such as 0.70-0.90.`, delta) };
     criteria.minDelta = band.min;
     criteria.maxDelta = band.max;
@@ -215,7 +214,7 @@ export function parseLeapsCriteria(raw: Record<string, string | undefined>, now 
   const spread = raw["--max-spread"];
   if (spread != null) {
     const text = spread.trim().replace(/%$/, "");
-    const value = Number(text);
+    const value = readTypedNumber(text, "--max-spread");
     if (!text || !Number.isFinite(value) || value <= 0) {
       return { error: numberErrorMessage(`Invalid --max-spread "${spread}". Use a percent of the midpoint above 0, such as 5.`, text) };
     }

@@ -6,7 +6,7 @@ import type { QueryEntry } from "../../../../market-data/result-types";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { CorporateActionsData, OptionsChain, Quote, TickerFinancials } from "../../../../types/financials";
 import { canonicalExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
-import { numberErrorMessage } from "../../../../utils/decimal-comma";
+import { numberErrorMessage, readTypedNumber } from "../../../../utils/decimal-comma";
 import {
   expiredExpiryText, expiryChoiceText, expiryDayLabel, expiryIsoDate, findListedExpiry, isLiveOptionExpiry, liveDefaultExpiry, liveOptionExpiries,
   missingExpiryText, nextLiveExpiry,
@@ -369,10 +369,9 @@ export function suppliedScenarioInputs(settings: Record<string, unknown>): boole
 function numericSetting(settings: Record<string, unknown>, key: string): number | undefined {
   const value = settings[key];
   if (!supplied(value)) return undefined;
-  if ((typeof value !== "string" && typeof value !== "number")
-    || (typeof value === "string" && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value.trim()))
-    || !Number.isFinite(Number(value))) throw new Error(numberErrorMessage(`${key} must be a finite number`, value));
-  return Number(value);
+  const number = typeof value === "number" ? value : readTypedNumber(value, key);
+  if (!Number.isFinite(number)) throw new Error(numberErrorMessage(`${key} must be a finite number, e.g. 1.5`, value));
+  return number;
 }
 
 /** Dates are explicit UTC ISO timestamps or UTC calendar dates, written as a date option takes them. Milliseconds are accepted in persisted state. */

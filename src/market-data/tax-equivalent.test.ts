@@ -32,13 +32,14 @@ const FEDERAL = { federal: 40.8, state: null };
 describe("tax rates as typed", () => {
   test("take a percent, with or without its sign, and a state rate only with its state", () => {
     expect(parseTaxRates({})).toBeNull();
+    expect(parseTaxRates({ taxRate: "40,8%", stateRate: "13,3", state: "ca" })).toEqual({ federal: 40.8, state: { rate: 13.3, code: "CA" } });
     expect(parseTaxRates({ taxRate: "40.8" })).toEqual({ federal: 40.8, state: null });
     expect(parseTaxRates({ taxRate: "40.8%" })).toEqual({ federal: 40.8, state: null });
     expect(parseTaxRates({ taxRate: 40.8, stateRate: "13.3", state: "ca" })).toEqual({ federal: 40.8, state: { rate: 13.3, code: "CA" } });
   });
 
   test("refuse what cannot be a rate, half a state pair, a state without a federal rate and rates of 100% or more", () => {
-    for (const taxRate of ["-1", "100", "abc", "0.4.8", "40,8"]) expect(() => parseTaxRates({ taxRate }), taxRate).toThrow("--tax-rate takes a rate");
+    for (const taxRate of ["-1", "100", "abc", "0.4.8", "4,0,8"]) expect(() => parseTaxRates({ taxRate }), taxRate).toThrow("--tax-rate takes a rate");
     expect(() => parseTaxRates({ taxRate: "40.8", stateRate: "13.3" })).toThrow("--state-rate and --state go together");
     expect(() => parseTaxRates({ taxRate: "40.8", state: "CA" })).toThrow("--state-rate and --state go together");
     expect(() => parseTaxRates({ stateRate: "13.3", state: "CA" })).toThrow("go with --tax-rate");

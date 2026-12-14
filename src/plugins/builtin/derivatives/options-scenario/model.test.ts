@@ -19,7 +19,7 @@ import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, ty
 import { restoreSavedStrategies, scenarioVixExpiration, withScenarioLeg } from "./state";
 import { formatScenarioFieldNumber, saveScenarioLeg } from "./editor";
 import { sanitizeNumberInput } from "../../../../components/ui/fields";
-import { scenarioHedgeBudget } from "./hedge";
+import { hedgeInputsFromSettings, parseHedgeAmount, scenarioHedgeBudget } from "./hedge";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
 import { scenarioFreshness, scenarioQuoteTimes, scenarioQuoteTimesLabel } from "./freshness";
 import { formatReaderSpan, setReaderClockZone } from "../../../../utils/utc-time";
@@ -872,4 +872,11 @@ describe("cash-secured put screen chain freshness", () => {
     expect(formatScenarioFieldNumber(54.8421679, 2)).toBe("54.84");
     expect(formatScenarioFieldNumber(-0.0001, 2)).toBe("0");
   });
+});
+
+test("sizing accepts grouped decimal amounts, scaled amounts and fractional basis points", () => {
+  expect(parseHedgeAmount("1.234,5", "bankroll")).toBe(1234.5);
+  expect(parseHedgeAmount("250,000", "bankroll")).toBe(250000);
+  expect(hedgeInputsFromSettings({ nav: "2,5m", budgetBps: "50,5" })).toMatchObject({ nav: 2500000, budgetBps: 50.5 });
+  expect(() => parseHedgeAmount("10,1,1", "nav")).toThrow("--nav");
 });
