@@ -7,7 +7,7 @@ import type { FundMembersPayload } from "../../api-client/members";
 import { THEME_PERIODS } from "../../api-client/themes";
 import { getLoadablePlugins } from "../../plugins/catalog";
 import { buildEventRows, buildNextUp, nextCatalystOf, nextCatalystQuery } from "../../plugins/builtin/equities/research/event-model";
-import { earningsQuarters } from "../../plugins/builtin/equities/research/event-charts";
+import { dividendYears, earningsChartCurrency, earningsQuarters } from "../../plugins/builtin/equities/research/event-charts";
 import { QUARTER_TEXT_COLUMNS, loadEventSources, quarterTextRows, supplementEventEarnings } from "../../plugins/builtin/equities/research/event-sources";
 import { historyRows } from "../../plugins/builtin/equities/earnings/history-model";
 import { earningsCalendarHeadless } from "../../plugins/builtin/equities/earnings/headless";
@@ -158,6 +158,11 @@ const fn = (args: string[], tableSection = true) => resolvePaneFunction(
   registry, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true, tableSection },
 );
 
+test("fund events open with the latest payout year even for oldest-first payments", () => {
+  const years = dividendYears([{ exDate: "2023-03-10", amount: 1 }, { exDate: "2026-03-10", amount: 2 }], "2026-12-01");
+  expect(years[0]?.year).toBe(2026);
+});
+
 test("earnings label mixed EPS figures independently and preserve revenue without a matched statement", () => {
   const rows = buildEventRows({ symbol: "VEEV", splits: [], dividends: [], earnings: [
     { date: "2027-03-10", dateStatus: "projected", fiscalPeriod: "2027-01", epsEstimate: 2.31, epsAnalysts: 24, epsBasis: "adjusted", currency: "USD" },
@@ -167,7 +172,10 @@ test("earnings label mixed EPS figures independently and preserve revenue withou
       epsBasis: "adjusted", epsActualSource: "press-release", currency: "USD" },
     { date: "2026-06-03", dateStatus: "reported", fiscalPeriod: "2026-04", epsActual: 1.59, epsEstimate: 1.55, currency: "USD" },
   ] }, null, null, "USD");
-  const report = quarterTextRows(earningsQuarters(rows, "2026-12-04"));
+  const quarters = earningsQuarters(rows, "2026-12-04");
+  expect(earningsChartCurrency(quarters)).toBe("USD");
+  expect(earningsChartCurrency([{ ...quarters[0]!, epsCurrency: "MXN" }, ...quarters.slice(1)])).toBeUndefined();
+  const report = quarterTextRows(quarters);
   expect(QUARTER_TEXT_COLUMNS.find((column) => column.key === "eps")?.header).toBe("EPS");
   expect(report).toMatchObject([
     { basis: "", estimateBasis: "adjusted" },

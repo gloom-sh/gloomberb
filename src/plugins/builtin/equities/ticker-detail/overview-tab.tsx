@@ -248,6 +248,9 @@ function ResolvedOverviewTab({
     capitalization?.currency,
     // A converted TTM block is shown at the pane's own rate, the one `fx` reports.
     fundamentals?.ttmConversion?.from,
+    fundamentals?.freeCashFlowCurrency,
+    financials?.financialCurrency,
+    financials?.quarterlyStatements.at(-1)?.currency,
     fundamentals?.financialCurrency,
     ...ticker.metadata.positions.map((position) => position.currency),
     ...positionCurrencyGroups.keys(),

@@ -348,7 +348,12 @@ export function financialReportHeader(
 ): string {
   const period = financialFiscalHeader(statement, kind, yearEndMonth);
   const header = currency ? `${period} ${currency}` : period;
-  if (statement.date === "TTM") return header;
+  if (statement.date === "TTM") {
+    const end = statement.aggregation?.periodEnd;
+    if (!end) return header;
+    const last = statement.aggregation?.sourcePeriods.find((row) => row.date === end);
+    return `${header} (${(last?.dateSource ?? statement.dateSource) === "sec" ? "SEC" : "provider"} date)`;
+  }
   const filled = statement.filledFrom?.source === "results" ? fillDate(statement, rows) : null;
   const source = filled ? fillDateText(filled) : statement.dateSource === "sec" ? "SEC date" : "provider date";
   return `${header} (${source})`;

@@ -9,7 +9,7 @@ import { salesGrowth } from "../overview/sales-growth";
 import { annualRevenueMove, buildOverviewStats, buildPositionRows } from "../overview/model";
 import { financialStatementsHeadless, newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
-import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
+import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportHeader, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../../components/ui";
 import { renderedRowTables } from "../../../../../cli/pane-functions/dom";
@@ -49,6 +49,9 @@ test("TTM keeps quarter provenance and follows flow, opening, closing and averag
   expect(ttm.aggregation!.sourcePeriods.map(({ date, dateEvidence }) => [date, dateEvidence]))
     .toEqual(source.map(({ date, dateEvidence }) => [date, dateEvidence]));
   ttm.aggregation!.sourcePeriods[0]!.dateEvidence!.filed = "changed export";
+  expect(financialReportHeader(ttm, "USD", "annual", 12)).toEndWith("2025-12-31 USD (SEC date)");
+  const unverified = computeTTM(quarters.map((row) => ({ ...row, dateSource: undefined })))!;
+  expect(financialReportHeader(unverified, "USD", "annual", 12)).toEndWith("2025-12-31 USD (provider date)");
   expect(quarters).toEqual(source);
 });
 
@@ -326,6 +329,7 @@ test("DES Overview keeps undated summary income separate from dated filed cash f
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
     quoteCurrency: "HKD", baseCurrency: "HKD", toBase: (value) => value,
   });
+  expect(converted.find(({ label }) => label === "FCF")?.value).toBe("560B HKD");
   expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("10 HKD");
   expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("6 HKD");
 });

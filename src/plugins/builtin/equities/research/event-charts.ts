@@ -288,3 +288,9 @@ export function dividendYearSpan(years: readonly DividendYear[]): number {
   const oldest = years.findLast((year) => year.payments > 0);
   return newest && oldest ? newest.year - oldest.year + 1 : 0;
 }
+
+/** A single EPS axis cannot compare an estimate in the reporting currency with results in the listing currency. */
+export function earningsChartCurrency(quarters: readonly EarningsQuarter[]): string | undefined {
+  const currencies = new Set(quarters.filter((row) => row.eps != null || row.estimate != null).map((row) => row.epsCurrency));
+  return currencies.size === 1 ? [...currencies][0] : undefined;
+}
