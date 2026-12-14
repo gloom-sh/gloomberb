@@ -3,6 +3,7 @@ import { canonicalExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { getListingSymbolsToTry } from "../../sources/listing-symbols";
 import { currencyPairCode } from "../../utils/currency-pair";
 import { exchangeLineCoinListing } from "../../utils/crypto-pair";
+import { venueOfDatedContract } from "../../utils/futures-generic";
 
 export function quoteMetadataFromQuote(quote: Quote): QuoteMetadata {
   return {
@@ -105,6 +106,10 @@ export function quoteMetadataMatchesTarget(
   // for: EUR/USD and EURUSD:CCY come back as EURUSD=X on its currency venue.
   const pair = actualExchange === "CCY" ? currencyPairCode(actual.symbol, actualExchange) : null;
   if (pair && pair === currencyPairCode(target.symbol, requestedExchange)) return true;
+  // A dated futures contract asked for without its venue suffix (ESZ26, ZQZ26)
+  // matches Gloom Cloud's canonical suffixed listing (ESZ26.CME, ZQZ26.CBT).
+  const dated = venueOfDatedContract(target.symbol);
+  if (dated && dated === actual.symbol) return true;
   const listing = requestedExchange || actualExchange;
   if (!listing) return false;
   const candidates = getListingSymbolsToTry(target.symbol, listing, { exactExchange: true });

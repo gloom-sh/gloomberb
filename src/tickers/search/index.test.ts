@@ -2171,4 +2171,29 @@ describe("ticker-search utilities", () => {
       expect(optionResults.map((item) => item.symbol), query).toEqual(["AAPL261218C00300000"]);
     }
   });
+
+  test("resolves and ranks explicit CME futures contracts across bare, suffixed, and single-digit spellings", async () => {
+    const esDec = makeSearchResult("ESZ26.CME", "E-Mini S&P 500 Dec 2026 Future", {
+      exchange: "CME",
+      type: "FUTURE",
+      currency: "USD",
+      searchAliases: ["ESZ26", "ESZ26.CME", "ESZ6"],
+    });
+    const dataProvider = makeDataProvider([esDec]);
+    for (const query of ["ESZ26", "ESZ26.CME", "ESZ6", "ESZ26:CME"]) {
+      const resolved = await resolveTickerSearch({
+        query,
+        activeTicker: null,
+        tickers: new Map(),
+        dataProvider,
+      });
+      expect(resolved, query).toMatchObject({ kind: "provider", symbol: "ESZ26.CME", result: { exchange: "CME" } });
+      const candidates = await searchTickerCandidates({
+        query,
+        tickers: new Map(),
+        dataProvider,
+      });
+      expect(candidates[0]?.symbol, query).toBe("ESZ26.CME");
+    }
+  });
 });

@@ -149,7 +149,7 @@ gloom plugin link ./licensed-feed-demo
 gloom quote ESZ26:CME --json
 ```
 
-Re-enable it anytime with `gloom plugin enable gloomberb-cloud`. Existing installable market-data and broker plugins (such as IBKR, Alpaca IEX, Equibles, and FXMacroData) plug into the same router alongside direct client-side sources (SEC filings, FRED, Treasury daily, NY Fed primary dealers, Nasdaq halts).
+Re-enable it anytime with `gloom plugin enable gloomberb-cloud`. Existing installable market-data and broker plugins (such as IBKR, Equibles, and FXMacroData) plug into the same router alongside direct client-side sources (SEC filings, FRED, Treasury daily, NY Fed primary dealers, Nasdaq halts).
 
 In `quote --json`, check each row's `quote.providerId`, `dataSource`, `lastTradeTime` and `retrievedAt`. Restart running Gloom apps after linking or editing. Doctor checks compatibility/builds, not feed access.
 

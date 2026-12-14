@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { FuturesCurveAsOfPayload } from "../../../../api-client/futures-curve";
-import { archivedFuturesCurve, curveContractChanges, curveNoTradeSince, curvePrice, curveRootForTicker, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpreadBasis, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
+import { archivedFuturesCurve, curveContractChanges, curveNoTradeSince, curvePrice, curveRootForTicker, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpreadBasis, futuresCurvePrices, futuresCurveSeries, isRealtimeCurveRoot, normalizeCurveRoot, withLiveCurveQuotes } from "./model";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 
 test("a dated trade retains its own timestamp beside the settlement", () => {
@@ -109,4 +109,45 @@ test("spread basis and slope date read on the reader's clock with their zone acr
   } finally {
     setReaderClockZone(null);
   }
+});
+
+test("live CME curve quotes overlay newer streamed prices and recompute settlement-anchored change", () => {
+  expect(isRealtimeCurveRoot("ES")).toBe(true);
+  expect(isRealtimeCurveRoot("CL")).toBe(true);
+  expect(isRealtimeCurveRoot("GC")).toBe(true);
+  expect(isRealtimeCurveRoot("ZN")).toBe(true);
+  expect(isRealtimeCurveRoot("KC")).toBe(false);
+  expect(isRealtimeCurveRoot("VX")).toBe(false);
+
+  const base = archivedFuturesCurve("ES", {
+    root: "ES", name: "E-mini S&P 500", date: "2026-12-11", asOf: "2026-12-11", currency: "USD", quoteUnit: "points",
+    archiveStart: "2026-12-11", gaps: [],
+    contracts: [
+      { symbol: "ESZ26.CME", contract: "ESZ26", label: "Dec 2026", expiration: "2026-12-18", deliveryMonth: "2026-12-01",
+        openInterest: 1_500_000, price: 7000, inDelivery: false, settled: true, stale: false, tradeDate: "2026-12-11", asOf: "2026-12-11", volume: 500_000 },
+      { symbol: "ESH27.CME", contract: "ESH27", label: "Mar 2027", expiration: "2027-03-19", deliveryMonth: "2027-03-01",
+        openInterest: 400_000, price: 7050, inDelivery: false, settled: true, stale: false, tradeDate: "2026-12-11", asOf: "2026-12-11", volume: 120_000 },
+    ],
+  }, { "1W": null, "1M": null }, "2026-12-14T14:00:00Z");
+
+  const tickAt = Date.parse("2026-12-14T14:05:00Z");
+  const overlaid = withLiveCurveQuotes(base, new Map([
+    ["ESZ26.CME", { price: 7089.25, lastUpdated: tickAt, volume: 612_000, dataSource: "live", stale: false }],
+    ["ESH27.CME", { price: 7135.0, lastUpdated: tickAt, dataSource: "delayed", stale: false }],
+  ]));
+  expect(overlaid.liveCount).toBe(1);
+  expect(overlaid.data.contracts[0]).toMatchObject({
+    price: 7089.25,
+    change: 89.25,
+    delayMinutes: 0,
+    stale: false,
+    volume: 612_000,
+    asOf: "2026-12-14T14:05:00.000Z",
+  });
+  // Delayed stream quotes do not overwrite the curve row.
+  expect(overlaid.data.contracts[1]?.price).toBe(7050);
+  // Referential identity holds when nothing changes.
+  expect(withLiveCurveQuotes(overlaid.data, new Map([
+    ["ESZ26.CME", { price: 7089.25, lastUpdated: tickAt, volume: 612_000, dataSource: "live", stale: false }],
+  ])).data).toBe(overlaid.data);
 });

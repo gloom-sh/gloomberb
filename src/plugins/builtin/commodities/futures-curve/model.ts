@@ -912,3 +912,67 @@ export function curveFreshnessObservations(contracts: readonly FuturesContract[]
   return contracts.flatMap((row) => row.asOf ? [{ symbol: row.symbol, asOf: row.asOf,
     ...(row.delayMinutes != null ? { delayMinutes: row.delayMinutes } : {}), stale: row.stale }] : []);
 }
+
+export interface LiveCurveQuote {
+  price: number;
+  lastUpdated: number;
+  volume?: number;
+  stale?: boolean;
+  dataSource?: string;
+}
+
+const CME_LIVE_CURVE_VENUES = new Set(["CME", "CBT", "NYM", "CMX"]);
+
+/** Whether a futures curve root trades on a venue with real-time contract streaming. */
+export function isRealtimeCurveRoot(root: string): boolean {
+  const venue = futuresRootVenue(root);
+  return venue != null && CME_LIVE_CURVE_VENUES.has(venue);
+}
+
+/**
+ * Overlays newer real-time contract quotes from the shared WebSocket onto a
+ * loaded live futures curve, preserving settlement-anchored change and keeping
+ * referential identity when no row changes.
+ */
+export function withLiveCurveQuotes(
+  data: FuturesCurvePayload,
+  liveQuotes: ReadonlyMap<string, LiveCurveQuote | null | undefined>,
+): { data: FuturesCurvePayload; liveCount: number } {
+  if (data.source === "cboe" || liveQuotes.size === 0) return { data, liveCount: 0 };
+  let changed = false;
+  let liveCount = 0;
+  const contracts = data.contracts.map((row) => {
+    const quote = liveQuotes.get(row.symbol);
+    if (!quote || quote.dataSource !== "live" || quote.stale === true) return row;
+    if (!positive(quote.price) || !Number.isFinite(quote.lastUpdated) || quote.lastUpdated <= 0) return row;
+    const rowTime = row.asOf ? Date.parse(row.asOf) : Number.NaN;
+    if (Number.isFinite(rowTime) && quote.lastUpdated < rowTime) return row;
+    liveCount += 1;
+    const nextAsOf = new Date(quote.lastUpdated).toISOString();
+    const nextVolume = typeof quote.volume === "number" && Number.isFinite(quote.volume) && quote.volume >= 0
+      ? quote.volume : row.volume;
+    const nextRow: FuturesContract = {
+      ...row,
+      price: quote.price,
+      asOf: nextAsOf,
+      delayMinutes: 0,
+      stale: false,
+      volume: nextVolume,
+    };
+    const nextChange = row.settlement != null && data.settlementDate && !curveNoTradeSince(nextRow, data)
+      ? quote.price - row.settlement : row.change;
+    if (
+      row.price === nextRow.price
+      && row.asOf === nextRow.asOf
+      && row.delayMinutes === 0
+      && row.stale === false
+      && row.volume === nextRow.volume
+      && row.change === nextChange
+    ) {
+      return row;
+    }
+    changed = true;
+    return { ...nextRow, change: nextChange };
+  });
+  return { data: changed ? { ...data, contracts } : data, liveCount };
+}
