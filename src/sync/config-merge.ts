@@ -18,6 +18,7 @@ import {
   type LocalOnlyScope,
 } from "./local-only";
 import { mergeLocalBrokerPortfolioIdentity } from "./broker-identity";
+import { mergeDuplicateCollections } from "../portfolio/duplicate-collections";
 import { idsOf, mergeBrokerInstances, withoutRemovedBrokerPortfolios } from "./broker-instances";
 import {
   collectLayoutPayload,
@@ -144,18 +145,20 @@ export function mergeConfigPayload(
   // An older build pushes its portfolios without their cash in other currencies: they keep what they hold here.
   if ("portfolios" in payload && canApply("portfolios")) {
     const syncedPortfolios = payload.portfolios;
+    // One entry per id: an older build's copy may list a team's portfolio once per sync it went through.
     next.portfolios = Array.isArray(syncedPortfolios)
-      ? mergeLocalBrokerPortfolioIdentity(
+      ? mergeDuplicateCollections(mergeLocalBrokerPortfolioIdentity(
         config.portfolios,
         withLocalOtherCash(syncedPortfolios, config.portfolios, payload[PORTFOLIOS_CARRY_OTHER_CASH] === true),
         next.brokerInstances,
-      )
+      ))
       : syncedPortfolios as AppConfig["portfolios"];
   }
   // An older build pushes its lists without their groups: they keep the groups they have here.
   if ("watchlists" in payload && canApply("watchlists")) {
+    // One entry per id, a team's list with its team: an older build's copy may hold a team list once per sync it went through.
     next.watchlists = Array.isArray(payload.watchlists)
-      ? withLocalWatchlistGroups(payload.watchlists, config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true)
+      ? mergeDuplicateCollections(withLocalWatchlistGroups(payload.watchlists, config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true))
       : payload.watchlists as Watchlist[];
   }
   assign("disabledSources");

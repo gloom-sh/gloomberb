@@ -26,6 +26,7 @@ import { sanitizeSavedPaneState } from "./pane-state";
 import { stripLegacyNewsSnapshots } from "../../news-pane-snapshots";
 import { isRecord } from "../../../utils/guards";
 import { normalizeWatchlistGroups } from "../../../portfolio/watchlist-groups";
+import { mergeDuplicateCollections } from "../../../portfolio/duplicate-collections";
 import { readExcludedAccounts } from "../../../brokers/account-choice";
 import { portfolioCashBalances, withPortfolioCashBalances } from "../../../portfolio/cash-balances";
 import { normalizeStoredBaseCurrency } from "../../../utils/base-currency";
@@ -82,6 +83,12 @@ export function normalizeLoadedConfig(
       ? candidate.onboardingComplete
       : defaults.onboardingComplete;
 
+  // One entry per list: copies of a list (a team list synced back as personal, a name created twice) heal on load and are saved healed.
+  const portfolioEntries = sanitizePortfolioEntries(candidate.portfolios, defaults.portfolios);
+  const watchlistEntries = sanitizeWatchlistEntries(candidate.watchlists, defaults.watchlists);
+  const portfolios = mergeDuplicateCollections(portfolioEntries);
+  const watchlists = mergeDuplicateCollections(watchlistEntries);
+
   const config: AppConfig = {
     dataDir,
     configVersion: CURRENT_CONFIG_VERSION,
@@ -89,8 +96,8 @@ export function normalizeLoadedConfig(
     baseCurrency: typeof candidate.baseCurrency === "string" && candidate.baseCurrency.trim()
       ? normalizeStoredBaseCurrency(candidate.baseCurrency) : defaults.baseCurrency,
     refreshIntervalMinutes: typeof candidate.refreshIntervalMinutes === "number" ? candidate.refreshIntervalMinutes : defaults.refreshIntervalMinutes,
-    portfolios: sanitizePortfolios(candidate.portfolios, defaults.portfolios),
-    watchlists: sanitizeWatchlists(candidate.watchlists, defaults.watchlists),
+    portfolios,
+    watchlists,
     layout,
     layouts: cleanedLayouts,
     activeLayoutIndex,
@@ -127,6 +134,8 @@ export function normalizeLoadedConfig(
 
   const needsSave =
     migration.migrated
+    || portfolios !== portfolioEntries
+    || watchlists !== watchlistEntries
     || cleanedLayouts.some((entry, index) => entry !== syncedLayouts[index])
     || candidate.configVersion !== CURRENT_CONFIG_VERSION
     || !isLayoutConfig(candidate.layout)
@@ -382,6 +391,10 @@ function sanitizeChartPreferences(value: unknown, fallback: ChartPreferences): C
 }
 
 function sanitizePortfolios(value: unknown, fallback: Portfolio[]): Portfolio[] {
+  return mergeDuplicateCollections(sanitizePortfolioEntries(value, fallback));
+}
+
+function sanitizePortfolioEntries(value: unknown, fallback: Portfolio[]): Portfolio[] {
   if (!Array.isArray(value)) return fallback.map((portfolio) => ({ ...portfolio }));
   return value
     .filter((entry): entry is Portfolio =>
@@ -419,6 +432,10 @@ function sanitizePortfolioAllocation(entry: Portfolio): Portfolio {
 }
 
 function sanitizeWatchlists(value: unknown, fallback: Watchlist[]): Watchlist[] {
+  return mergeDuplicateCollections(sanitizeWatchlistEntries(value, fallback));
+}
+
+function sanitizeWatchlistEntries(value: unknown, fallback: Watchlist[]): Watchlist[] {
   if (!Array.isArray(value)) return fallback.map((watchlist) => ({ ...watchlist }));
   return value
     .filter((entry): entry is Watchlist =>

@@ -21,6 +21,8 @@ import { createTestFinancials } from "../test-support/data-provider";
 import { runTickerWrite } from "../data/ticker-writes";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import * as configStore from "../data/config/store";
+import type { TeamCollection } from "../api-client";
+import { reconcileConfigCollections } from "../team/collections";
 
 describe("core sync contributors", () => {
   const configSaves = captureConfigSaves();
@@ -402,6 +404,39 @@ describe("core sync contributors", () => {
     const merged = __syncContributorInternalsForTests.mergeConfigPayload(config, pushed);
 
     expect(merged?.watchlists).toEqual(elsewhere.watchlists);
+  });
+
+  test("a team list synced between devices stays one tab, and the copies an older build sent fold into it", () => {
+    const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const teamList = { id: "team:org-1:c1", name: "Listed GPs", teamId: "org-1" };
+    const paper = { id: "team:org-1:p1", name: "Paper book", currency: "USD", teamId: "org-1" };
+    const server: TeamCollection[] = [
+      { id: "c1", teamId: "org-1", kind: "watchlist", name: "Listed GPs", currency: null, createdBy: "u1", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z", itemCount: 5 },
+      { id: "p1", teamId: "org-1", kind: "portfolio", name: "Paper book", currency: "USD", createdBy: "u1", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z", itemCount: 1 },
+    ];
+    const refresh = (config: AppConfig) => reconcileConfigCollections(config, ["org-1"], server);
+    let here = createDefaultConfig("/tmp/gloomberb-sync-team-here");
+    here = refresh({ ...here, watchlists: [{ id: "watchlist", name: "Watchlist" }] });
+    let there = createDefaultConfig("/tmp/gloomberb-sync-team-there");
+    expect(collectCoreConfigPayload(here)).toMatchObject({ watchlists: [{ id: "watchlist", name: "Watchlist" }, teamList] });
+    // Each round one device pushes, the other pulls it, refreshes its team lists and pushes back.
+    for (let round = 0; round < 3; round += 1) {
+      there = refresh(mergeConfigPayload(there, collectCoreConfigPayload(here))!);
+      here = refresh(mergeConfigPayload(here, collectCoreConfigPayload(there))!);
+    }
+    for (const config of [here, there]) {
+      expect(config.watchlists).toEqual([{ id: "watchlist", name: "Watchlist" }, teamList]);
+      expect(config.portfolios.filter((portfolio) => portfolio.teamId)).toEqual([paper]);
+    }
+    // An older build pushed the list without its team, once per sync it went through.
+    const copy = { id: teamList.id, name: teamList.name };
+    const older = { ...collectCoreConfigPayload(there) as Record<string, unknown>,
+      watchlists: [{ id: "watchlist", name: "Watchlist" }, copy, copy, copy, copy, copy, copy, copy],
+      portfolios: [...here.portfolios.filter((portfolio) => !portfolio.teamId), { ...paper, teamId: undefined }, { ...paper, teamId: undefined }] };
+    const pulled = mergeConfigPayload(here, older)!;
+    expect(pulled.watchlists).toEqual([{ id: "watchlist", name: "Watchlist" }, teamList]);
+    expect(refresh(pulled).watchlists).toEqual([{ id: "watchlist", name: "Watchlist" }, teamList]);
+    expect(refresh(pulled).portfolios.filter((portfolio) => portfolio.id === paper.id)).toEqual([paper]);
   });
 
   test("a pull from a build that sends no groups keeps the groups here, which go back out marked; one that sends them can remove them", async () => {

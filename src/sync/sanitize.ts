@@ -58,6 +58,8 @@ export function sanitizePortfolio(portfolio: Portfolio): Portfolio {
     name: portfolio.name,
     description: portfolio.description,
     currency: portfolio.currency,
+    // A team's paper portfolio says so, or a pull reads the copy as personal and the team's refresh adds it again.
+    ...(portfolio.teamId ? { teamId: portfolio.teamId } : {}),
     ...(portfolio.fixedCurrency ? { fixedCurrency: true } : {}),
     brokerId: portfolio.brokerId,
     lastSyncedAt: portfolio.lastSyncedAt,
@@ -109,6 +111,8 @@ export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
     id: watchlist.id,
     name: watchlist.name,
     description: watchlist.description,
+    // A team's list says so: without it a pull reads the copy as personal and the team's refresh adds the list again, once per sync.
+    ...(watchlist.teamId ? { teamId: watchlist.teamId } : {}),
     ...(groups ? { groups } : {}),
   };
 }

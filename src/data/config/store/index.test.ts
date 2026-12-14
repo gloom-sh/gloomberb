@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
-import { claimReleaseNotes, exportConfig, importConfig, loadConfig, sanitizeLayout, saveConfig } from "./index";
+import { claimReleaseNotes, exportConfig, importConfig, initDataDir, loadConfig, sanitizeLayout, saveConfig } from "./index";
 import { fitResearchGrid } from "../../../layout/research-workspace";
 import { resolveInitialAppConfig } from "../../../app/app-bootstrap-state";
 import { normalizeLoadedConfig } from "./normalize";
@@ -165,6 +165,51 @@ test("a portfolio's cash, target weights and 13F import source survive a save an
   // Weights the 13F could not have (negative, not numbers) leave the source without weights, never with some of them.
   expect(junk!.importedFrom).toEqual({ kind: "13f", cik: "0001067983", name: "BERKSHIRE HATHAWAY INC", period: "2026-06-30", filed: "2026-08-14" });
   expect(bad).toEqual({ id: "bad", name: "Bad", currency: "USD" });
+});
+
+test("copies of one list heal on load into one tab each, keeping every group and every list made on purpose", async () => {
+  const dataDir = await createTempConfigDir();
+  const team = "team:org_1:5847f6ae";
+  // As a profile synced through builds that dropped a team list's team: the list once per sync,
+  // a personal list created twice under one name, and two lists that only share a name.
+  const copy = { id: team, name: "Listed GPs" };
+  await writeConfigJson(dataDir, createSavedConfig({
+    watchlists: [
+      { id: "watchlist", name: "Watchlist" },
+      copy, copy, copy,
+      { id: "tech", name: "Tech", groups: [{ name: "Chips", symbols: ["NVDA"] }] },
+      copy, copy, copy, copy,
+      { id: "tech", name: "Tech", description: "AI names", groups: [{ name: "Chips", symbols: ["AMD"] }, { name: "Cloud", symbols: ["NET"] }] },
+      { id: "following", name: "Following" },
+      { id: "ideas", name: "Ideas" },
+      { id: "ideas-2", name: "Ideas" },
+    ],
+    portfolios: [
+      { id: "main", name: "Main Portfolio", currency: "USD" },
+      { id: "team:org_1:paper", name: "Paper book", currency: "USD" },
+      { id: "team:org_1:paper", name: "Paper book", currency: "USD" },
+    ],
+  }));
+
+  const healed = [
+    { id: "watchlist", name: "Watchlist" },
+    { id: team, name: "Listed GPs", teamId: "org_1" },
+    { id: "tech", name: "Tech", description: "AI names", groups: [{ name: "Chips", symbols: ["NVDA", "AMD"] }, { name: "Cloud", symbols: ["NET"] }] },
+    { id: "following", name: "Following" },
+    { id: "ideas", name: "Ideas" },
+    { id: "ideas-2", name: "Ideas" },
+  ];
+  process.env.GLOOMBERB_HOME = dataDir;
+  const loaded = await initDataDir(dataDir);
+  expect(loaded.watchlists).toEqual(healed);
+  expect(loaded.portfolios).toEqual([
+    { id: "main", name: "Main Portfolio", currency: "USD" },
+    { id: "team:org_1:paper", name: "Paper book", currency: "USD", teamId: "org_1" },
+  ]);
+  // Saved healed at launch, so the next read and every program sharing the file see one tab.
+  const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as { watchlists: unknown[] };
+  expect(saved.watchlists).toEqual(healed);
+  expect(normalizeLoadedConfig(saved as Record<string, unknown>, dataDir).needsSave).toBe(false);
 });
 
 test("the star prompt's record and off switch survive a save and reload, and junk is dropped", async () => {

@@ -222,6 +222,10 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }
 
       const id = slugifyName(trimmedName, "watchlist");
+      // A second list under a name already there would share its id, and so its tickers: one list shown twice.
+      const taken = currentState.config.watchlists.some((watchlist) =>
+        watchlist.id === id || watchlist.name.toLowerCase() === trimmedName.toLowerCase());
+      if (taken) throw new Error(`Watchlist "${trimmedName}" already exists.`);
       const newWatchlist = { id, name: trimmedName };
       const nextConfig = {
         ...currentState.config,
