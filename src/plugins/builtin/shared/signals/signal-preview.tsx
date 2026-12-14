@@ -1,0 +1,124 @@
+import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
+import { Icon, RatioBar } from "../../../../components";
+import { currentThemeColorSet, SERIES_COLORS } from "../../../../theme/colors";
+import { useThemeColors } from "../../../../theme/theme-context";
+import { Box, Span, Text, TextAttributes } from "../../../../ui";
+import { feedCardLine, type AskFeedCard } from "./signal-feed";
+import { signalGraphic } from "./signal-graphic";
+import { signalSummary } from "./signal-summary";
+
+const inks = currentThemeColorSet({
+  jobs: SERIES_COLORS[0], kpis: SERIES_COLORS[1], positioning: SERIES_COLORS[2],
+  guidance: SERIES_COLORS[3], series: SERIES_COLORS[5], calls: SERIES_COLORS[7], social: SERIES_COLORS[6],
+});
+const face = { fontFamily: "var(--gloom-font-reading)" } as const;
+const mono = { fontFamily: "var(--gloom-font-mono)" } as const;
+const reading = { ...face, fontSize: "var(--gloom-type-body)", lineHeight: 1.35 } as const;
+const figure = { ...mono, fontSize: "var(--gloom-type-title)", lineHeight: 1.25, letterSpacing: "-0.04em" } as const;
+const clamp = { ...reading, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" } as const;
+const stack = { gap: "var(--gloom-space-xs)", minWidth: 0 } as const;
+type Graphic = NonNullable<ReturnType<typeof signalGraphic>>;
+
+function Comparison({ chart, ink, width }: { chart: Extract<Graphic, { kind: "bars" }>; ink: string; width: number }) {
+  const colors = useThemeColors();
+  return <Box data-gloom-role="signal-bars" style={{
+    display: "grid", gridTemplateColumns: "auto auto auto", alignItems: "center",
+    columnGap: "var(--gloom-space-sm)", rowGap: "var(--gloom-space-xs)",
+  }}>
+    {[chart.prior, chart.latest].map((point, index) => {
+      const current = index === 1;
+      return <Box key={point.label} style={{ display: "contents" }}>
+        <Text fg={colors.textDim} style={face}>{point.label}</Text>
+        <RatioBar ratio={point.ratio} color={current ? ink : colors.textMuted} width={Math.max(4, Math.min(42, Math.floor(width * 0.30)))} thickness={8} track />
+        <Text fg={current ? colors.textBright : colors.text} attributes={current ? TextAttributes.BOLD : undefined}
+          style={{ ...mono, textAlign: "right" }}>{point.value}</Text>
+      </Box>;
+    })}
+  </Box>;
+}
+
+function SplitChange({ chart, ink, width }: { chart: Extract<Graphic, { kind: "split" }>; ink: string; width: number }) {
+  const colors = useThemeColors();
+  const half = Math.max(3, Math.min(20, Math.floor(width / 6)));
+  return <Box flexDirection="column" style={stack}>
+    <Text fg={colors.textBright} style={reading}>Job openings · {chart.days} days</Text>
+    {chart.rows.map(row => <Box key={row.label} flexDirection="row" alignItems="center" style={{ gap: "var(--gloom-space-sm)" }}>
+      <Text fg={colors.text} style={{ ...NATIVE_CLIP_STYLE, ...face, flex: 1 }}>{row.label}</Text>
+      <Text fg={colors.textBright} style={mono}>{row.value}</Text>
+      <Box flexDirection="row">
+        <RatioBar ratio={-row.ratio} color={colors.textMuted} width={half} align="end" />
+        <Box style={{ borderLeft: "1px solid var(--gloom-control-border)" }} />
+        <RatioBar ratio={row.ratio} color={ink} width={half} />
+      </Box>
+    </Box>)}
+  </Box>;
+}
+
+function Guidance({ chart, ink }: { chart: Extract<Graphic, { kind: "target" }>; ink: string }) {
+  const colors = useThemeColors();
+  const ranged = chart.low !== chart.high;
+  return <Box flexDirection="column" data-gloom-role="signal-target" style={{ ...stack, width: "52%", minWidth: "21ch" }}>
+    <Box style={{ position: "relative", height: "var(--gloom-space-lg)" }} justifyContent="center">
+      <Box style={{ height: "var(--gloom-space-xs)", borderRadius: "var(--gloom-radius-full)", background: "var(--gloom-hairline)" }} />
+      <Box style={{ position: "absolute", left: Math.min(chart.actual, chart.edge) * 100 + "%",
+        width: Math.abs(chart.actual - chart.edge) * 100 + "%", height: "var(--gloom-space-xs)", background: ink }} />
+      <Box style={{ position: "absolute", left: chart.low * 100 + "%", width: ranged ? (chart.high - chart.low) * 100 + "%" : "var(--gloom-space-xs)",
+        height: "var(--gloom-space-md)", background: colors.textMuted, borderRadius: "var(--gloom-radius-sm)" }} />
+      <Box style={{ position: "absolute", left: chart.actual * 100 + "%", transform: "translateX(-50%)", width: "var(--gloom-space-md)",
+        height: "var(--gloom-space-md)", background: ink, borderRadius: "var(--gloom-radius-full)" }} />
+    </Box>
+    <Box flexDirection="row" justifyContent="space-between" style={{ flexDirection: chart.actual > chart.high ? "row" : "row-reverse", gap: "var(--gloom-space-sm)" }}>
+      <Text fg={colors.text} wrapText style={face}>Guide {chart.guide}</Text>
+      <Text fg={ink} style={face}>Actual</Text>
+    </Box>
+  </Box>;
+}
+
+function CallExcerpt({ quote, topic, ink }: { quote: string; topic: string; ink: string }) {
+  const colors = useThemeColors();
+  // Highlight the first numeric phrase verbatim, without paraphrasing the speaker.
+  const key = /(?:[$€£¥]\d+(?:[,.]\d+)*|\b\d+(?:[,.]\d+)*(?: (?:trillion|billion|million)|%))/.exec(quote);
+  return <Box flexDirection="column" style={{ ...stack, borderLeft: "solid var(--gloom-space-xs) " + ink, paddingLeft: "var(--gloom-space-md)" }}>
+    <Text fg={colors.textBright} wrapText style={{ ...clamp, WebkitLineClamp: 2 }}>
+      {key ? <>{quote.slice(0, key.index)}<Span fg={ink} attributes={TextAttributes.BOLD}>{key[0]}</Span>{quote.slice(key.index + key[0].length)}</> : quote}
+    </Text>
+    <Text fg={colors.text} style={face}>{topic}</Text>
+  </Box>;
+}
+
+export function SignalPreview({ card, width }: { card: AskFeedCard; width: number }) {
+  const colors = useThemeColors();
+  const summary = signalSummary(card);
+  const kind = card.research?.action?.kind ?? "";
+  const ink = Object.hasOwn(inks, kind) ? inks[kind as keyof typeof inks] : colors.textBright;
+  const chart = signalGraphic(card, summary);
+  const record = chart?.kind === "record";
+  const bars = chart?.kind === "bars";
+  return <Box flexDirection="column" justifyContent="center" style={{
+    width: "100%", minWidth: 0, textAlign: "left", gap: "var(--gloom-space-sm)", minHeight: "calc(var(--gloom-type-body) * 5.3)",
+  }}>
+    {chart?.kind === "split" ? <SplitChange chart={chart} ink={ink} width={width} />
+      : !summary ? <Text wrapText fg={colors.textBright} style={clamp}>{feedCardLine(card)}</Text>
+      : "quote" in summary ? <CallExcerpt {...summary} ink={ink} />
+      : <>
+        <Text fg={colors.textBright} wrapText style={reading}>{record ? summary.topic.split(" · ")[0] + " · " + chart.side : summary.topic}</Text>
+        <Box flexDirection="row" flexWrap="wrap" alignItems="center" justifyContent="space-between"
+          style={{ gap: "var(--gloom-space-sm)", maxWidth: "100%" }}>
+          <Box flexDirection="column" style={stack}>
+            <Text fg={ink} attributes={TextAttributes.BOLD} style={figure}>{bars ? chart.figure : summary.figure}</Text>
+            <Text fg={colors.text} wrapText style={face}>{bars ? chart.caption
+              : chart?.kind === "target" ? (chart.actual > chart.high ? "above guidance" : "below guidance") : summary.comparison}</Text>
+          </Box>
+          {bars && <Comparison chart={chart} ink={ink} width={width} />}
+          {chart?.kind === "target" && <Guidance chart={chart} ink={ink} />}
+          {record && <Box flexDirection="row" alignItems="center" style={{
+            gap: "var(--gloom-space-sm)", padding: "var(--gloom-space-sm) var(--gloom-space-md)",
+            background: `color-mix(in srgb, ${ink} 10%, transparent)`, borderRadius: "var(--gloom-radius-md)",
+          }}>
+            <Icon name="marker" size={16} color={ink} />
+            <Text fg={ink} attributes={TextAttributes.BOLD} style={mono}>{chart.period} {chart.extreme}</Text>
+          </Box>}
+        </Box>
+      </>}
+  </Box>;
+}

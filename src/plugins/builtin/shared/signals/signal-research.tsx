@@ -14,7 +14,8 @@ import { logFailure } from "../../../../utils/log-failure";
 import { useCloudUpgradeAction } from "../../../cloud-ui";
 import { getSharedRegistry } from "../../../registry";
 import { usePluginAppActions } from "../../../runtime";
-import { signalPreviewLine, signalSummary } from "./signal-summary";
+import { SignalPreview } from "./signal-preview";
+import { signalPreviewLine } from "./signal-summary";
 import { askSignalFeedOn, currentSignal, feedCardLine, loadSignalPage, signalPrompt, signalRequest, type AskFeedCard } from "./signal-feed";
 
 type Surface = "ask" | "ticker" | "answer";
@@ -86,26 +87,8 @@ export function SignalProof({ rows, width }: { rows: Proof; width: number }) {
 }
 
 const reading = { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.4, width: "100%", textAlign: "left" } as const;
-const clamp = { ...reading, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" } as const;
-const figureStyle = { fontFamily: "var(--gloom-font-mono)", fontSize: "var(--gloom-type-title)", lineHeight: 1.3, letterSpacing: "-0.04em" } as const;
 const actionStyle = { fontFamily: "var(--gloom-font-reading)", gap: "var(--gloom-space-xs)" } as const;
 
-function SignalPreview({ card }: { card: AskFeedCard }) {
-  const colors = useThemeColors();
-  const summary = signalSummary(card);
-  return <Box flexDirection="column" justifyContent="center" style={{ width: "100%", minWidth: 0, textAlign: "left", gap: "var(--gloom-space-xs)", minHeight: "calc(var(--gloom-type-body) * 3.8)" }}>
-    {summary ? <>
-      <Text fg={"quote" in summary ? colors.textDim : colors.textBright} wrapText
-        style={"quote" in summary ? { ...reading, fontSize: "var(--gloom-type-ui)", lineHeight: 1.2 } : reading}>{summary.topic}</Text>
-      {"quote" in summary
-        ? <Text fg={colors.textBright} wrapText style={{ ...clamp, lineHeight: 1.24 }}>{summary.quote}</Text>
-        : <Box flexDirection="row" alignItems="baseline" flexWrap="wrap" style={{ gap: "var(--gloom-space-sm)" }}>
-            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={figureStyle}>{summary.figure}</Text>
-            <Text fg={colors.text} wrapText style={{ fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)" }}>{summary.comparison}</Text>
-          </Box>}
-    </> : <Text wrapText fg={colors.textBright} style={{ ...clamp, WebkitLineClamp: 3 }}>{feedCardLine(card)}</Text>}
-  </Box>;
-}
 const askTemplate = "askg-pane";
 // The paid projection replaces the preview after a session change, remounting
 // cards. Keep only the explicit destination across that transition, in memory.
@@ -256,7 +239,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
       </Box>}
       {native && !expanded ? <Button compact flush height="auto" variant="plain" stopPropagation
         label={proofLabel + " · " + fact} title={fact} expanded={expanded} onPress={inspect}>
-        <SignalPreview card={card} />
+        <SignalPreview card={card} width={width} />
       </Button> : <Text wrapText fg={colors.textBright} style={native ? reading : undefined}>{expanded ? fact : signalPreviewLine(card)}</Text>}
       {expanded && <>
         <SignalProof width={width} rows={research.evidence.filter((row) => !card.line.includes(row.value) || row.value.length < 48)} />

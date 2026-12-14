@@ -9,6 +9,7 @@ import { artifactUrlDestination } from "./artifacts";
 import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
 import { createAnswerPaneReader, placeablePanes } from "./answer-panes";
 import { answerSegments, withoutBlockTags } from "./placed-blocks";
+import { signalGraphic } from "../../shared/signals/signal-graphic";
 import { signalSummary } from "../../shared/signals/signal-summary";
 import { askgFirstLookNames, askgNames, askgSignals } from "./signals";
 import { feedRequestBody, isSignalCard, signalPrompt, type AskFeedCard } from "../../shared/signals/signal-feed";
@@ -282,6 +283,37 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
   });
   expect(signalSummary(guidance)).toMatchObject({ figure: "$18bn", comparison: expect.stringContaining("$20bn to $21bn") });
   expect(signalSummary(dated)).toBeUndefined();
+
+  const graphic = (item: AskFeedCard) => signalGraphic(item, signalSummary(item));
+  expect(graphic(series)).toMatchObject({
+    kind: "bars", prior: { ratio: 0.4 }, latest: { ratio: 1 }, figure: "+21 pp",
+  });
+  expect(graphic({ ...series, locked: true })).toBeUndefined();
+  expect(graphic({ ...series, relation: "supplier_of" })).toBeUndefined();
+  const below = graphic(guidance);
+  expect(below?.kind).toBe("target");
+  if (below?.kind === "target") {
+    expect(below.actual).toBeLessThan(below.low);
+    expect(below.edge).toBe(below.low);
+  }
+  const reported = (value: string): AskFeedCard => ({
+    ...guidance, line: `Q1 revenue was ${value}, above guidance of $20bn to $21bn.`,
+    research: { ...guidance.research!, evidence: [guidance.research!.evidence[0]!, { label: "Reported", value }] },
+  });
+  const above = graphic(reported("$22bn"));
+  expect(above?.kind).toBe("target");
+  if (above?.kind === "target") {
+    expect(above.actual).toBeGreaterThan(above.high);
+    expect(above.edge).toBe(above.high);
+  }
+  // No plausible-looking comparison if the scale, currency or stated direction disagrees.
+  for (const value of ["$22m", "€22bn", "$20.5bn", "$19bn", "$-22bn"]) expect(graphic(reported(value))).toBeUndefined();
+  const posts = {
+    ...dated, line: "New research job postings in Seoul, Korea fell from 12 to 3 across consecutive 14-day periods.",
+    research: { ...dated.research!, evidence: [{ label: "Prior 14 days", value: "12" }, { label: "Latest 14 days", value: "3" }] },
+  };
+  expect(graphic(posts)).toMatchObject({ kind: "bars", figure: "−9", prior: { ratio: 1 }, latest: { ratio: 0.25 } });
+  expect(graphic({ ...posts, line: posts.line.replace("14-day", "30-day") })).toBeUndefined();
 
   const withData = askgSignals({
     names: askgFirstLookNames({ account: names.slice(0, 3), now }),
