@@ -1,11 +1,13 @@
 import { Button, Icon, IconButton } from "../../../../components";
 import { CompanyLogoMark } from "../../../../components/company-logo";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
+import { resolveAssetDisplayKind } from "../../../../market-data/market/format";
+import { formatDay } from "../../../../utils/day-format";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Span, Text, TextAttributes } from "../../../../ui";
 import { ASK_CARD_STYLE, ASK_DATA_FACE, ASK_LABEL_STYLE } from "./full-view-layout";
 import { SignalPanel } from "../../shared/signals/signal-research";
-import type { ASKGSignal, AskTie } from "./signals";
+import type { ASKGSignal, AskListing, AskTie } from "./signals";
 import type { AskStarter } from "./starters";
 
 /**
@@ -99,6 +101,18 @@ function PositionsCard({ offer }: { offer: AskPositionsOffer }) {
   );
 }
 
+function ListingMark({ listing, small }: { listing: AskListing; small?: boolean }) {
+  const { symbol, exchange, assetCategory, name } = listing;
+  const kind = resolveAssetDisplayKind({ assetCategory });
+  const market = kind === "contract" || kind === "cash" || symbol.endsWith("=F");
+  const side = small ? "var(--gloom-space-lg)" : "var(--gloom-space-xl)";
+  return <Box flexShrink={0} alignItems="center" justifyContent="center"
+    style={{ width: side, height: side, borderRadius: "var(--gloom-radius-md)", background: "var(--gloom-hover-fill)" }}>
+    {market ? <Icon name="chart" size={small ? 12 : 16} color="var(--gloom-text-bright)" />
+      : <CompanyLogoMark symbol={symbol} exchange={exchange} assetCategory={assetCategory} name={name} size="lead" />}
+  </Box>;
+}
+
 function SignalCard({ signal, onAsk, onUnlock, exhausted }: {
   exhausted: boolean;
   signal: ASKGSignal;
@@ -109,11 +123,12 @@ function SignalCard({ signal, onAsk, onUnlock, exhausted }: {
   if (signal.card?.research) return (
     <Box flexDirection="column" data-gloom-role="askg-signal" style={{ ...CARD_STYLE, cursor: "auto", gap: "var(--gloom-space-sm)" }}>
       <Box flexDirection="row" alignItems="center" gap={1}>
-        <CompanyLogoMark symbol={signal.symbol} name={signal.name ?? signal.symbol} />
+        <ListingMark listing={signal} />
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={NAME_STYLE}>{signal.name ?? signal.symbol}</Text>
         {signal.name && <Text fg={colors.textMuted} style={ASK_DATA_FACE}>{signal.symbol}</Text>}
         <Box flexGrow={1} />
-        {TIE_WORDS[signal.tie] && <Text fg={colors.textMuted} style={ASK_LABEL_STYLE}>{TIE_WORDS[signal.tie]}</Text>}
+        {TIE_WORDS[signal.tie] && <Text fg={colors.textDim} style={ASK_LABEL_STYLE}>{TIE_WORDS[signal.tie]}</Text>}
+        <Text fg={colors.textMuted} style={ASK_DATA_FACE} title={formatDay(signal.card.day)}>{formatDay(signal.card.day, "no-year")}</Text>
       </Box>
       <SignalPanel card={signal.card} surface="ask" width={42} onAsk={onAsk} exhausted={exhausted} />
     </Box>
@@ -133,7 +148,7 @@ function SignalCard({ signal, onAsk, onUnlock, exhausted }: {
       onMouseDown={() => (locked ? onUnlock(locked) : onAsk(signal.question))}
     >
       <Box flexDirection="row" alignItems="center" gap={1}>
-        <CompanyLogoMark symbol={signal.symbol} name={signal.name ?? signal.symbol} />
+        <ListingMark listing={signal} />
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false} style={NAME_STYLE}>{signal.name ?? signal.symbol}</Text>
         {signal.name ? <Text fg={colors.textMuted} selectable={false} style={ASK_DATA_FACE}>{signal.symbol}</Text> : null}
         <Box flexGrow={1} />
@@ -224,7 +239,7 @@ function SignalGroup({ label, lead, signals, onAsk, onUnlock, onExplain, exhaust
         <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>{label}</Text>
         {lead ? <IconButton icon="info" label="What Ask sends" hasPopup="dialog" color={colors.textMuted} onPress={onExplain} /> : null}
       </Box>
-      <Box style={{ ...GRID_STYLE, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 36ch), 1fr))", alignItems: "start" }}>
+      <Box style={{ ...GRID_STYLE, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 46ch), 1fr))", alignItems: "start" }}>
         {signals.map((signal) => <SignalCard exhausted={exhausted} key={signal.id} signal={signal} onAsk={onAsk} onUnlock={onUnlock} />)}
       </Box>
     </Box>
@@ -244,7 +259,7 @@ export function AskFirstLook({
   onExplain,
 }: {
   /** The person's names, to ask about with one press. */
-  names: ReadonlyArray<{ symbol: string; name: string | null }>;
+  names: readonly AskListing[];
   /** What is happening, the person's own names before the market's. */
   signals: readonly ASKGSignal[];
   /** Questions to start from. */
@@ -281,7 +296,7 @@ export function AskFirstLook({
               style={CHIP_STYLE}
               onMouseDown={() => onAskAbout(entry.symbol)}
             >
-              <CompanyLogoMark symbol={entry.symbol} name={entry.name ?? entry.symbol} />
+              <ListingMark listing={entry} small />
               {entry.name ? <Text fg={colors.text} selectable={false} style={NAME_STYLE}>{entry.name}</Text> : null}
               <Text fg={entry.name ? colors.textMuted : colors.text} selectable={false} style={ASK_DATA_FACE}>{entry.symbol}</Text>
             </Box>

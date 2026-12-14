@@ -41,13 +41,17 @@ export interface AskName {
   at?: number;
 }
 
-export interface ASKGSignal {
+export interface AskListing {
+  symbol: string;
+  exchange?: string;
+  assetCategory?: string;
+  name: string | null;
+}
+
+export interface ASKGSignal extends AskListing {
   card?: AskFeedCard;
   id: string;
   kind: "earnings" | "high" | "low" | "move" | "extended" | "data";
-  symbol: string;
-  /** The company's name, when the app has it. */
-  name: string | null;
   /** One line of what was found, with its figures; it says what kind of thing it is, the card has no other label. */
   line: string;
   direction: "up" | "down" | "flat";
@@ -350,6 +354,8 @@ export function askgSignals({ names, quoteOf, nextEarningsOf, now, limit = 6, fe
       ...rest,
       id: signal.kind === "data" && card ? `data:${card.id}:${symbol}` : `${signal.kind}:${symbol}`,
       symbol,
+      exchange: named?.exchange ?? ticker.metadata.exchange,
+      assetCategory: option ? "STK" : ticker.metadata.assetCategory,
       name: option ? null : shortName(ticker.metadata.name) ?? shortName(quote?.name),
       tie,
       score: weight * tieShare(name, now),
@@ -477,9 +483,14 @@ export function firstLookRequests(enabled: boolean, names: readonly AskName[], m
 }
 
 /** The names the first look lists to ask about: holdings first, then watched ones, as the profile orders them. */
-export function askgNames(names: readonly AskName[], limit = 8): Array<{ symbol: string; name: string | null }> {
+export function askgNames(names: readonly AskName[], limit = 8): AskListing[] {
   return names
     .filter((name) => (name.tie === "held" || name.tie === "watched") && !isOptionTicker(name.ticker))
     .slice(0, limit)
-    .map(({ ticker }) => ({ symbol: ticker.metadata.ticker, name: shortName(ticker.metadata.name) }));
+    .map(({ ticker }) => ({
+      symbol: ticker.metadata.ticker,
+      exchange: feedTicker(ticker)?.exchange ?? ticker.metadata.exchange,
+      assetCategory: ticker.metadata.assetCategory,
+      name: shortName(ticker.metadata.name),
+    }));
 }
