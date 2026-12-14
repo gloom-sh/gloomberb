@@ -31,6 +31,7 @@ export const SERIES_INVENTORY: readonly SeriesInventoryEntry[] = [
   { module: "macro/money-markets", chart: "Money market rates, bill yields, liquidity and net liquidity", series: ["money-markets:*", "fred:SOFR", "fred:EFFR", "fred:IORB", "fred:OBFR", "fred:DTB*", "fred:RRPONTSYD", "fred:WDTGAL", "fred:WRESBAL", "fred:WALCL"] },
   { module: "macro/central-bank-rates", chart: "Policy rate history for each central bank", series: ["policy-rate:*"] },
   { module: "macro/econ", chart: "Release history of each economic calendar event", series: ["fred:*"] },
+  { module: "macro/econ-statistics", chart: "Monthly economic indicators across Asia", series: ["macro:*"] },
   { module: "macro/econ-statistics", chart: "Inflation, labor and growth statistics with their ranges", series: ["fred:CPIAUCNS", "fred:CPILFENS", "fred:PCEPI", "fred:PCEPILFE", "fred:PPIFID", "fred:UNRATE", "fred:PAYEMS", "fred:ICSA", "fred:JTSJOL", "fred:GDPC1", "fred:INDPRO"] },
   { module: "macro/cpi", chart: "CPI components, month on month and year on year", series: ["fred:CPI*", "fred:CUSR*"] },
   { module: "macro/market-valuation", chart: "Whole-market valuation ratios against their history", series: ["market-valuation:*"] },

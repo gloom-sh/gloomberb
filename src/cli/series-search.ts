@@ -151,6 +151,8 @@ export function renderSeriesMatches(
     ? `Print it with gloom fred ${asked}; chart it with gloom fn G ${fred.expression}.`
     : shown.length < matches.length
     ? `Chart one with gloom fn G <chart>; gloom catalog ${shellArgument(words)} --all lists all ${matches.length}.`
+    : shown.every((match) => match.expression.startsWith("CAP:macro:"))
+    ? `Print observations with gloom history ${shown[0]!.expression} --range ALL. Chart with gloom fn G ${shown[0]!.expression}.`
     : "Chart one with gloom fn G <chart>.";
   return [
     `${renderSection(`Series for "${query}"`)} ${cliStyles.muted(`(${count})`)}`,

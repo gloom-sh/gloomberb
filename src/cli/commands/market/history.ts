@@ -558,7 +558,12 @@ async function runHistoryList(
         .sort()
         .at(-1)
       : undefined;
-    const listFreshness = served.length === 0 ? undefined : rowsFreshness(lastBars, pastWindow && ask.window ? {
+    const monthly = served.length > 0 && served.every((history) => history.monthlyPublisher);
+    const publishers = [...new Set(served.map((history) => history.monthlyPublisher))].join(", ");
+    const listFreshness = served.length === 0 ? undefined : rowsFreshness(lastBars, monthly ? {
+      source: publishers, publisher: publishers, status: "not-a-feed", basis: "published statistics",
+      periodicity: "monthly", observedKey: "date", oldest: null,
+    } : pastWindow && ask.window ? {
       status: "not-a-feed", basis: `price bars, ${priceWindowText(ask.window)}`, observedKey: "date", oldest: null,
     } : {
       ...barHistoryFreshness(served.some((history) => history.intraday) ? null : served[0]!.interval ?? "1d"),
@@ -572,6 +577,7 @@ async function runHistoryList(
     const freshness = listFreshness && savedAt && !listFreshness.savedAt ? { ...listFreshness, savedAt } : listFreshness;
     const symbolsMetadata = listed.map((entry) => "history" in entry ? {
       ...listingMetadata(entry.history.identity),
+      ...(entry.history.monthlyPublisher ? { publisher: entry.history.monthlyPublisher } : {}),
       currency: entry.history.unit.currency,
       unit: entry.history.unit.unit,
       interval: entry.history.interval,
@@ -621,7 +627,13 @@ async function runHistoryList(
       ctx.printResult(resultEnvelope(rows), {
         seriesKey: "symbol",
         dateKey: "date",
-        textColumns: [{ key: "symbol", header: "Symbol", shrink: false }, ...textColumns,
+        textColumns: monthly ? [
+          { key: "symbol", header: "Series", shrink: false },
+          { key: "date", header: "Date" },
+          { key: "close", header: "Value", align: "right", format: (value, row) => historyPrice(decimals(row))(value) },
+          { key: "unit", header: "Unit" },
+          { key: "publisher", header: "Publisher", format: (_, row) => bySymbol.get(String(row.symbol))?.monthlyPublisher ?? "" },
+        ] : [{ key: "symbol", header: "Symbol", shrink: false }, ...textColumns,
           { key: "currency", header: "Cur", shrink: false, format: currencyCell }, HISTORY_FLAG_TEXT_COLUMN],
         columns: [...historyExportColumns(rows), ...fromList ? LIST_INPUT_EXPORT_COLUMNS : []],
         exportStatus: historyExportStatus,
