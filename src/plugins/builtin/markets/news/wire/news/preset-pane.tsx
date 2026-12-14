@@ -22,7 +22,7 @@ import { newsListEmptyCopy } from "../filter-articles";
 import { NEWS_LIST_SEARCH_PLACEHOLDER, useNewsListSearch, useNewsListSearchHint } from "./list-search";
 import { newsMutesApplyToFeed, useNewsMuteFilter } from "../mutes";
 import { usePopOutNewsArticle } from "./pop-out";
-import { parseNewsFeedSettings } from "../feed-config";
+import { newsFeedSnapshotSuffix, parseNewsFeedSettings } from "../feed-config";
 
 interface NewsArticleStackOptions {
   /** Prefix of every key the pane persists, and of its footer registration. */
@@ -251,18 +251,27 @@ function NewsPresetPane({
   const [storedDisabledIds] = usePluginConfigState<unknown>("disabledDefaultFeedIds", null);
   // The first query can finish before RSS registers, and desktop queries may
   // use Cloud alone. A settings failure must remain visible in either case.
-  const settingsError = useMemo(() => query.feed === "latest"
-    ? parseNewsFeedSettings(storedFeeds, storedDisabledIds).error
-    : undefined, [query.feed, storedFeeds, storedDisabledIds]);
+  const feedSettings = useMemo(() => query.feed === "latest"
+    ? parseNewsFeedSettings(storedFeeds, storedDisabledIds)
+    : null, [query.feed, storedFeeds, storedDisabledIds]);
+  const settingsError = feedSettings?.error;
+  const snapshotSuffix = useMemo(() => (
+    feedSettings ? newsFeedSnapshotSuffix(feedSettings) : ""
+  ), [feedSettings]);
+  const snapshotKey = snapshotSuffix ? `${paneKey}:${snapshotSuffix}:articles` : `${paneKey}:articles`;
   const newsState = useNewsArticles(query);
-  const persisted = usePersistedNewsArticles(`${paneKey}:articles`, newsState.articles, newsState.phase === "error");
+  const wireError = settingsError ?? newsState.error;
+  const persisted = usePersistedNewsArticles(snapshotKey, {
+    articles: newsState.articles,
+    phase: newsState.phase,
+    error: wireError,
+  });
   const wireArticles = useNewsMuteFilter(persisted, newsMutesApplyToFeed(query.feed));
   const { scrollRef, onBodyScrollActivity } = useNewsTableLoadMore(query, newsState);
   // The aggregator opens a query in "loading", so the first paint is a loading
   // body rather than a definitive empty wire.
   const wireLoading = newsState.phase === "loading"
     || (newsState.phase === "refreshing" && persisted.length === 0);
-  const wireError = settingsError ?? newsState.error;
 
   const articles = useRegional ? regionalArticles : wireArticles;
   const loading = useRegional ? !result : wireLoading;

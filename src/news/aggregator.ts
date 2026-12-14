@@ -343,23 +343,30 @@ export class NewsService {
 
   /** Drops accumulated stories for `feed` and refreshes active queries so feed edits take effect at once. */
   reloadFeed(feed: NewsFeed): void {
-    let droppedInactive = false;
+    let changed = false;
+    const activeQueries: NewsQuery[] = [];
     for (const [key, entry] of this.queries) {
       if (normalizeNewsFeed(entry.query) !== feed) continue;
+      changed = true;
       if (entry.refs === 0 && entry.inFlight === null) {
         this.queries.delete(key);
-        droppedInactive = true;
         continue;
       }
       entry.requestSeq += 1;
       entry.generation = -1;
       entry.inFlight = null;
       entry.loadMoreInFlight = null;
-      if (entry.refs > 0) this.refreshQuery(entry.query, true);
+      entry.state = createIdleNewsQueryState();
+      if (entry.refs > 0) activeQueries.push(entry.query);
     }
-    if (droppedInactive) {
-      this.rebuildArticlePool();
+    if (!changed) return;
+    this.rebuildArticlePool();
+    if (activeQueries.length === 0) {
       this.notify();
+      return;
+    }
+    for (const query of activeQueries) {
+      this.refreshQuery(query, true);
     }
   }
 

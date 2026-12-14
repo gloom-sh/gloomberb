@@ -1,6 +1,20 @@
-import { describe, expect, test } from "bun:test";
-import type { PluginConfigState } from "../../../../../types/plugin";
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, createElement, useCallback, useEffect, useMemo, useState } from "react";
+import { AppPersistence } from "../../../../../data/app-persistence";
+import { TickerRepository } from "../../../../../data/ticker-repository";
 import { NewsService } from "../../../../../news/aggregator";
+import { cloudNewsSnapshotScope } from "../../../../../news/cloud-session";
+import { getSharedNewsService, setSharedNewsService } from "../../../../../news/hooks";
+import { createPluginPersistence } from "../../../../plugin-persistence";
+import { PluginRegistry } from "../../../../registry";
+import { createOpenTuiTestHarness } from "../../../../../renderers/opentui/test-utils";
+import { appReducer, createInitialState, type AppAction, type AppState } from "../../../../../state/app/context";
+import { createTestDataProvider } from "../../../../../test-support/data-provider";
+import { createTestPaneConfig, TestPaneProvider } from "../../../../../test-support/pane";
+import { createTestPluginRuntime } from "../../../../../test-support/plugin-runtime";
+import { createPaneInstance, type AppConfig } from "../../../../../types/config";
+import type { PluginConfigState } from "../../../../../types/plugin";
+import { newsPlugin } from "../index";
 import { DEFAULT_FEEDS } from "./default-feeds";
 import {
   addUserNewsFeed,
@@ -8,10 +22,13 @@ import {
   getEnabledNewsFeeds,
   listManagedNewsFeeds,
   loadNewsFeedSettings,
+  newsFeedSnapshotSuffix,
+  parseNewsFeedSettings,
   setNewsFeedEnabled,
   toggleNewsFeedEnabled,
   updateUserNewsFeed,
 } from "./feed-config";
+import { parseRssFeedDocument, type RssFeedConfig } from "./rss/parser";
 import { createRssNewsCapability } from "./rss/source";
 
 function createMemoryConfigState(initial: Record<string, unknown> = {}): PluginConfigState & { dump(): Record<string, unknown> } {
@@ -169,5 +186,469 @@ describe("news feed settings persistence", () => {
     expect(localPage?.articles.map((article) => article.title)).toEqual(["Custom Headline Live"]);
     // Non-latest queries have no non-cloud source here and return null.
     expect(await newsService.fetchPageExcluding({ feed: "top", limit: 20 }, ["gloomberb-cloud"])).toBeNull();
+  });
+
+  test("re-adding a feed after editing the original allocates a distinct id so both survive reload and act independently", async () => {
+    const configState = createMemoryConfigState();
+
+    const originalA = await addUserNewsFeed(configState, {
+      url: "https://alpha.example/rss.xml",
+      name: "Alpha Wire",
+      category: "tech",
+    });
+
+    // Edit A -> B (retains A's original id).
+    const editedB = await updateUserNewsFeed(configState, originalA.id, {
+      url: "https://beta.example/rss.xml",
+      name: "Beta Desk",
+      category: "macro",
+    });
+    expect(editedB.id).toBe(originalA.id);
+
+    // Re-add A: must allocate a distinct id instead of deleting B.
+    const readdedA = await addUserNewsFeed(configState, {
+      url: "https://alpha.example/rss.xml",
+      name: "Alpha Wire",
+      category: "tech",
+    });
+    expect(readdedA.id).not.toBe(editedB.id);
+
+    // Simulate reload from persisted JSON values.
+    const rawDump = JSON.parse(JSON.stringify(configState.dump())) as Record<string, unknown>;
+    const reloadedState = createMemoryConfigState(rawDump);
+    const reloaded = loadNewsFeedSettings(reloadedState);
+    expect(reloaded.userFeeds.map((feed) => ({ id: feed.id, url: feed.url, name: feed.name }))).toEqual([
+      { id: editedB.id, url: "https://beta.example/rss.xml", name: "Beta Desk" },
+      { id: readdedA.id, url: "https://alpha.example/rss.xml", name: "Alpha Wire" },
+    ]);
+
+    // Re-adding A again while A still exists updates A without creating a duplicate or dropping B.
+    const updatedA = await addUserNewsFeed(reloadedState, {
+      url: "https://alpha.example/rss.xml",
+      name: "Alpha Wire",
+      category: "finance",
+    });
+    expect(updatedA.id).toBe(readdedA.id);
+    expect(loadNewsFeedSettings(reloadedState).userFeeds).toHaveLength(2);
+
+    // Toggle B independently of A.
+    await toggleNewsFeedEnabled(reloadedState, editedB.id);
+    expect(loadNewsFeedSettings(reloadedState).userFeeds.map((feed) => ({ id: feed.id, enabled: feed.enabled }))).toEqual([
+      { id: editedB.id, enabled: false },
+      { id: readdedA.id, enabled: true },
+    ]);
+
+    // Toggle A independently of B.
+    await toggleNewsFeedEnabled(reloadedState, readdedA.id);
+    await toggleNewsFeedEnabled(reloadedState, editedB.id);
+    expect(loadNewsFeedSettings(reloadedState).userFeeds.map((feed) => ({ id: feed.id, enabled: feed.enabled }))).toEqual([
+      { id: editedB.id, enabled: true },
+      { id: readdedA.id, enabled: false },
+    ]);
+
+    // Delete B independently: A survives reload.
+    expect(await deleteUserNewsFeed(reloadedState, editedB.id)).toBe(true);
+    const afterDeleteB = parseNewsFeedSettings(reloadedState.get("feeds"), reloadedState.get("disabledDefaultFeedIds"));
+    expect(afterDeleteB.userFeeds.map((feed) => feed.id)).toEqual([readdedA.id]);
+
+    // Delete A independently.
+    expect(await deleteUserNewsFeed(reloadedState, readdedA.id)).toBe(true);
+    expect(loadNewsFeedSettings(reloadedState).userFeeds).toEqual([]);
+  });
+});
+
+describe("RSS legacy cache compatibility", () => {
+  const sampleXml = (title: string, extra = "") => `<?xml version="1.0"?>
+    <rss version="2.0"><channel><title>Desk</title>
+      <item>
+        <title>${title}</title>
+        <link>https://legacy.example/${encodeURIComponent(title)}</link>
+        <pubDate>Wed, 10 Jun 2026 12:00:00 GMT</pubDate>
+        ${extra}
+      </item>
+    </channel></rss>`;
+
+  function seedLegacyV3Row(
+    persistence: ReturnType<typeof createPluginPersistence>,
+    feed: RssFeedConfig,
+    title: string,
+    cachePolicy: { staleMs: number; expireMs: number },
+  ) {
+    const parsed = parseRssFeedDocument(sampleXml(title), feed);
+    persistence.setResource("rss-feed", feed.id, {
+      items: parsed.map((item) => ({ ...item, publishedAt: item.publishedAt.toISOString() })),
+    }, {
+      sourceKey: feed.url,
+      schemaVersion: 3,
+      cachePolicy,
+      provenance: { url: feed.url, name: feed.name },
+    });
+  }
+
+  test("serves a fresh legacy v3 URL-only cache hit without a network request and migrates while preserving freshness", async () => {
+    const appPersistence = new AppPersistence(":memory:");
+    try {
+      const persistence = createPluginPersistence(
+        appPersistence.pluginState,
+        appPersistence.resources,
+        "plugin:news",
+        "news",
+      );
+      const feed: RssFeedConfig = {
+        id: "user-legacy-fresh",
+        url: "https://legacy.example/fresh.xml",
+        name: "Legacy Fresh Wire",
+        category: "tech",
+        authority: 50,
+        enabled: true,
+      };
+      seedLegacyV3Row(persistence, feed, "Fresh Legacy Headline", {
+        staleMs: 60_000,
+        expireMs: 7 * 24 * 60 * 60 * 1000,
+      });
+
+      const originalStaleAt = persistence.getResource("rss-feed", feed.id, {
+        sourceKey: feed.url,
+        schemaVersion: 3,
+      })!.staleAt;
+
+      let fetchCalls = 0;
+      const rss = createRssNewsCapability([feed], {
+        persistence,
+        fetchText: async () => {
+          fetchCalls += 1;
+          throw new Error("should not hit network for fresh legacy cache");
+        },
+      });
+
+      const page = await rss.provider.fetchNewsPage!({ feed: "latest", limit: 20 });
+      expect(fetchCalls).toBe(0);
+      expect(page.error).toBeNull();
+      expect(page.articles.map((article) => article.title)).toEqual(["Fresh Legacy Headline"]);
+
+      // Legacy URL-only row was migrated to the metadata-scoped key without extending staleness.
+      expect(persistence.getResource("rss-feed", feed.id, { sourceKey: feed.url, schemaVersion: 3, allowExpired: true })).toBeNull();
+      const migrated = persistence.getResource("rss-feed", feed.id, {
+        sourceKey: `${feed.url}|${feed.name}|${feed.category}`,
+        schemaVersion: 3,
+      });
+      expect(migrated).not.toBeNull();
+      expect(migrated!.stale).toBe(false);
+      expect(migrated!.staleAt).toBeLessThanOrEqual(originalStaleAt + 50);
+    } finally {
+      appPersistence.close();
+    }
+  });
+
+  test("falls back to a stale legacy v3 URL-only cache on network failure without marking it fresh", async () => {
+    const appPersistence = new AppPersistence(":memory:");
+    try {
+      const persistence = createPluginPersistence(
+        appPersistence.pluginState,
+        appPersistence.resources,
+        "plugin:news",
+        "news",
+      );
+      const feed: RssFeedConfig = {
+        id: "user-legacy-stale",
+        url: "https://legacy.example/stale.xml",
+        name: "Legacy Stale Wire",
+        category: "macro",
+        authority: 50,
+        enabled: true,
+      };
+      seedLegacyV3Row(persistence, feed, "Offline Legacy Headline", {
+        staleMs: -60_000,
+        expireMs: 6 * 24 * 60 * 60 * 1000,
+      });
+
+      let fetchCalls = 0;
+      const rss = createRssNewsCapability([feed], {
+        persistence,
+        fetchText: async () => {
+          fetchCalls += 1;
+          throw new Error("network unreachable");
+        },
+      });
+
+      // First fetch (without prior getCachedNews) must hit the network and fall back on failure.
+      const firstPage = await rss.provider.fetchNewsPage!({ feed: "latest", limit: 20 });
+      expect(fetchCalls).toBe(1);
+      expect(firstPage.error).toBe("1 of 1 RSS feeds unavailable.");
+      expect(firstPage.articles.map((article) => article.title)).toEqual(["Offline Legacy Headline"]);
+
+      // A second offline fetch must still try the network rather than treating the migrated row as fresh.
+      const secondPage = await rss.provider.fetchNewsPage!({ feed: "latest", limit: 20 });
+      expect(fetchCalls).toBe(2);
+      expect(secondPage.error).toBe("1 of 1 RSS feeds unavailable.");
+      expect(secondPage.articles.map((article) => article.title)).toEqual(["Offline Legacy Headline"]);
+
+      // Startup cache seeding on another stale legacy feed also reads and preserves staleness.
+      const seededFeed: RssFeedConfig = {
+        id: "user-legacy-seeded-stale",
+        url: "https://legacy.example/seeded-stale.xml",
+        name: "Seeded Stale Wire",
+        category: "macro",
+        authority: 50,
+        enabled: true,
+      };
+      seedLegacyV3Row(persistence, seededFeed, "Seeded Offline Headline", {
+        staleMs: -60_000,
+        expireMs: 6 * 24 * 60 * 60 * 1000,
+      });
+      let seededFetchCalls = 0;
+      const seededRss = createRssNewsCapability([seededFeed], {
+        persistence,
+        fetchText: async () => {
+          seededFetchCalls += 1;
+          throw new Error("network unreachable");
+        },
+      });
+      expect(seededRss.provider.getCachedNews!({ feed: "latest", limit: 20 }).map((article) => article.title))
+        .toEqual(["Seeded Offline Headline"]);
+      const seededPage = await seededRss.provider.fetchNewsPage!({ feed: "latest", limit: 20 });
+      expect(seededFetchCalls).toBe(1);
+      expect(seededPage.articles.map((article) => article.title)).toEqual(["Seeded Offline Headline"]);
+    } finally {
+      appPersistence.close();
+    }
+  });
+
+  test("does not revive pre-edit legacy metadata after renaming or recategorizing a feed", async () => {
+    const appPersistence = new AppPersistence(":memory:");
+    try {
+      const persistence = createPluginPersistence(
+        appPersistence.pluginState,
+        appPersistence.resources,
+        "plugin:news",
+        "news",
+      );
+      const configState = createMemoryConfigState();
+      const added = await addUserNewsFeed(configState, {
+        url: "https://legacy.example/edited.xml",
+        name: "Before Edit",
+        category: "general",
+      });
+      seedLegacyV3Row(persistence, added, "Old Metadata Story", {
+        staleMs: 60_000,
+        expireMs: 7 * 24 * 60 * 60 * 1000,
+      });
+
+      // Renaming directly must reject legacy cache (provenance.name mismatch).
+      const renamedFeed: RssFeedConfig = { ...added, name: "After Rename" };
+      let renameFetches = 0;
+      const renamedRss = createRssNewsCapability([renamedFeed], {
+        persistence,
+        fetchText: async () => {
+          renameFetches += 1;
+          throw new Error("offline");
+        },
+      });
+      const renamePage = await renamedRss.provider.fetchNewsPage!({ feed: "latest", limit: 20 });
+      expect(renameFetches).toBe(1);
+      expect(renamePage.articles).toEqual([]);
+
+      // Recategorizing via updateUserNewsFeed must also reject legacy cache even with the same url/name.
+      const recategorized = await updateUserNewsFeed(configState, added.id, { category: "energy" });
+      let categoryFetches = 0;
+      const recatRss = createRssNewsCapability([recategorized], {
+        persistence,
+        fetchText: async () => {
+          categoryFetches += 1;
+          throw new Error("offline");
+        },
+      });
+      const recatPage = await recatRss.provider.fetchNewsPage!({ feed: "latest", limit: 20 });
+      expect(categoryFetches).toBe(1);
+      expect(recatPage.articles).toEqual([]);
+      expect(recatRss.provider.getCachedNews!({ feed: "latest", limit: 20 })).toEqual([]);
+    } finally {
+      appPersistence.close();
+    }
+  });
+});
+
+describe("News Feed pane persisted snapshot invalidation", () => {
+  const tui = createOpenTuiTestHarness();
+  let previousService: NewsService | null = null;
+  let activePersistence: AppPersistence | null = null;
+  let activeRegistry: PluginRegistry | null = null;
+
+  afterEach(() => {
+    setSharedNewsService(previousService);
+    previousService = null;
+    activeRegistry?.destroy();
+    activeRegistry = null;
+    activePersistence?.close();
+    activePersistence = null;
+  });
+
+  test("disabling or deleting the last custom feed clears its headlines from the News Feed pane and persisted snapshot", async () => {
+    previousService = getSharedNewsService();
+    const persistence = new AppPersistence(":memory:");
+    activePersistence = persistence;
+    const registry = new PluginRegistry(
+      createTestDataProvider(),
+      new TickerRepository(persistence.tickers),
+      persistence,
+    );
+    activeRegistry = registry;
+
+    const paneInstance = createPaneInstance("news-feed", { instanceId: "news-feed:test" });
+    const initialConfig = createTestPaneConfig("/tmp/gloom-news-feed-pane-test", paneInstance);
+    const disabledDefaultFeedIds = DEFAULT_FEEDS.map((feed) => feed.id);
+
+    let currentConfig: AppConfig = {
+      ...initialConfig,
+      pluginConfig: {
+        ...initialConfig.pluginConfig,
+        news: {
+          feeds: [],
+          disabledDefaultFeedIds,
+        },
+      },
+    };
+    const configListeners = new Set<() => void>();
+    const notifyConfig = () => {
+      for (const listener of configListeners) listener();
+    };
+
+    const configState: PluginConfigState = {
+      get<T = unknown>(key: string): T | null {
+        const newsConfig = currentConfig.pluginConfig.news;
+        return (newsConfig && key in newsConfig ? newsConfig[key] : null) as T | null;
+      },
+      async set(key: string, value: unknown): Promise<void> {
+        currentConfig = {
+          ...currentConfig,
+          pluginConfig: {
+            ...currentConfig.pluginConfig,
+            news: {
+              ...(currentConfig.pluginConfig.news ?? {}),
+              [key]: value,
+            },
+          },
+        };
+        notifyConfig();
+      },
+      async delete(key: string): Promise<void> {
+        const nextNews = { ...(currentConfig.pluginConfig.news ?? {}) };
+        delete nextNews[key];
+        currentConfig = {
+          ...currentConfig,
+          pluginConfig: {
+            ...currentConfig.pluginConfig,
+            news: nextNews,
+          },
+        };
+        notifyConfig();
+      },
+      keys(): string[] {
+        return Object.keys(currentConfig.pluginConfig.news ?? {});
+      },
+    };
+
+    const customFeed = await addUserNewsFeed(configState, {
+      url: "https://only-custom.example/feed.xml",
+      name: "Only Custom Desk",
+      category: "tech",
+    });
+
+    const xml = `<?xml version="1.0"?>
+      <rss version="2.0"><channel><title>Only Custom Desk</title>
+        <item>
+          <title>Last Custom Feed Headline</title>
+          <link>https://only-custom.example/story-1</link>
+          <pubDate>Wed, 10 Jun 2026 12:00:00 GMT</pubDate>
+        </item>
+      </channel></rss>`;
+
+    // Only RSS is registered (Cloud disabled), and all bundled feeds are disabled.
+    const newsService = new NewsService();
+    newsService.register(createRssNewsCapability(
+      () => {
+        const settings = loadNewsFeedSettings(configState);
+        return { feeds: getEnabledNewsFeeds(settings), error: settings.error };
+      },
+      { fetchText: async () => ({ ok: true, text: async () => xml }) },
+    ));
+    setSharedNewsService(newsService);
+
+    const FeedPane = newsPlugin.panes!.find((pane) => pane.id === "news-feed")!.component;
+    const runtime = createTestPluginRuntime({
+      newsPaneSnapshots: registry.newsPaneSnapshots,
+      getConfigState: (pluginId, key) => (currentConfig.pluginConfig[pluginId]?.[key] as never) ?? null,
+    });
+
+    function NewsFeedPaneHarness({ width, height }: { width: number; height: number }) {
+      const [config, setConfig] = useState<AppConfig>(currentConfig);
+      const [paneState, setPaneState] = useState<AppState["paneState"]>({});
+      useEffect(() => {
+        const listener = () => setConfig(currentConfig);
+        configListeners.add(listener);
+        return () => { configListeners.delete(listener); };
+      }, []);
+      const base = useMemo(() => createInitialState(config), [config]);
+      const state = useMemo(() => ({ ...base, paneState }), [base, paneState]);
+      const dispatch = useCallback((action: AppAction) => {
+        setPaneState((current) => appReducer({ ...base, paneState: current }, action).paneState);
+      }, [base]);
+
+      return createElement(TestPaneProvider, {
+        state,
+        dispatch,
+        paneId: paneInstance.instanceId,
+        pluginId: "news",
+        runtime,
+        children: createElement(FeedPane, {
+          paneId: paneInstance.instanceId,
+          paneType: paneInstance.paneId,
+          focused: true,
+          width,
+          height,
+        }),
+      });
+    }
+
+    await act(async () => {
+      await tui.render(createElement(NewsFeedPaneHarness, { width: 100, height: 24 }), { width: 100, height: 24 });
+    });
+
+    // 1. Custom headline renders and is written to the pane snapshot store.
+    await tui.waitForFrameToContain("Last Custom Feed Headline");
+    const scope = cloudNewsSnapshotScope();
+    const enabledSuffix = newsFeedSnapshotSuffix(loadNewsFeedSettings(configState));
+    const enabledKey = `feed:${enabledSuffix}:articles:v2`;
+    expect(registry.newsPaneSnapshots.read(paneInstance, "news", enabledKey, scope)).toHaveLength(1);
+
+    // 2. Disable the last custom feed and reload: headline disappears and empty state shows.
+    await act(async () => {
+      await setNewsFeedEnabled(configState, customFeed.id, false);
+      newsService.reloadFeed("latest");
+    });
+    await tui.waitForFrameToExclude("Last Custom Feed Headline");
+    await tui.waitForFrameToContain("No feed stories yet");
+    expect(registry.newsPaneSnapshots.read(paneInstance, "news", enabledKey, scope)).toBeNull();
+
+    // 3. Re-enable, load headline again, then delete the feed: headline disappears and stays gone after remount.
+    await act(async () => {
+      await setNewsFeedEnabled(configState, customFeed.id, true);
+      newsService.reloadFeed("latest");
+    });
+    await tui.waitForFrameToContain("Last Custom Feed Headline");
+
+    await act(async () => {
+      await deleteUserNewsFeed(configState, customFeed.id);
+      newsService.reloadFeed("latest");
+    });
+    await tui.waitForFrameToExclude("Last Custom Feed Headline");
+    await tui.waitForFrameToContain("No feed stories yet");
+
+    // Remounting the pane must not resurrect the deleted feed's headlines from persisted snapshots.
+    await act(async () => {
+      await tui.render(createElement(NewsFeedPaneHarness, { width: 100, height: 24 }), { width: 100, height: 24 });
+    });
+    await tui.waitForFrameToContain("No feed stories yet");
+    expect(tui.frame()).not.toContain("Last Custom Feed Headline");
   });
 });

@@ -11,6 +11,8 @@ export interface RssFeedConfig {
   category?: string;
   authority: number; // 0-100
   enabled: boolean;
+  /** Timestamp set when feed URL, name, or category is edited, preventing legacy cache revival. */
+  updatedAt?: number;
 }
 
 function stripCdata(s: string): string {

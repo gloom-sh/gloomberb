@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { apiClient } from "../../../../../api-client";
 import { cloudNewsSnapshotScope } from "../../../../../news/cloud-session";
+import type { NewsQueryState } from "../../../../../news/types";
 import { usePaneInstance } from "../../../../../state/app/context";
 import type { MarketNewsItem, NewsStoryItem } from "../../../../../types/news-source";
 import { usePluginPaneState } from "../../../../runtime";
@@ -9,6 +10,7 @@ import { useSavedCopyFooter } from "../../../../../components/layout/pane/footer
 import { retrievedAtOf } from "../../../../../data/saved-copies";
 
 const MAX_PERSISTED_ARTICLES = 200;
+const EMPTY_ARTICLES: MarketNewsItem[] = [];
 const EMPTY_PERSISTED_ARTICLES: PersistedNewsArticle[] = [];
 
 interface PersistedNewsStoryItem extends Omit<NewsStoryItem, "publishedAt"> {
@@ -118,24 +120,37 @@ function serializeArticles(articles: MarketNewsItem[]): PersistedNewsArticle[] {
 
 const subscribeToSession = (listener: () => void) => apiClient.subscribeCurrentUser(listener);
 
-export function usePersistedNewsArticles(key: string, articles: MarketNewsItem[], refreshFailed = false): MarketNewsItem[] {
+export function usePersistedNewsArticles(
+  key: string,
+  state: Pick<NewsQueryState, "articles" | "phase" | "error">,
+): MarketNewsItem[] {
   const { pluginId, runtime } = usePluginRenderContext();
   const pane = usePaneInstance();
   const scope = useSyncExternalStore(subscribeToSession, cloudNewsSnapshotScope, cloudNewsSnapshotScope);
   const snapshots = runtime.newsPaneSnapshots;
   const storageKey = `${key}:v2`;
+  const { articles, phase, error } = state;
+  const confirmedEmpty = phase === "ready" && !error && articles.length === 0;
   const cached = useMemo(() => {
-    if (articles.length || !pane) return null;
+    if (articles.length || confirmedEmpty || !pane) return null;
     const saved = snapshots?.read<PersistedNewsArticle>(pane, pluginId, storageKey, scope);
     return saved ? { articles: restoreArticles(saved), fetchedAt: retrievedAtOf(saved) } : null;
-  }, [articles, pane, pluginId, scope, snapshots, storageKey]);
+  }, [articles.length, confirmedEmpty, pane, pluginId, scope, snapshots, storageKey]);
+  const refreshFailed = phase === "error" || (phase === "ready" && !!error);
   useSavedCopyFooter(refreshFailed && cached?.articles.length ? cached.fetchedAt : null, false);
   useEffect(() => {
-    if (articles.length && pane && scope != null) {
+    if (!pane) return;
+    if (confirmedEmpty) {
+      snapshots?.clear?.(pane, pluginId, storageKey, scope);
+      return;
+    }
+    if (phase === "ready" && articles.length && scope != null) {
       snapshots?.write(pane, pluginId, storageKey, scope, serializeArticles(articles));
     }
-  }, [articles, pane, pluginId, scope, snapshots, storageKey]);
-  return articles.length ? articles : cached?.articles ?? [];
+  }, [articles, confirmedEmpty, pane, phase, pluginId, scope, snapshots, storageKey]);
+  if (articles.length) return articles;
+  if (confirmedEmpty) return EMPTY_ARTICLES;
+  return cached?.articles ?? EMPTY_ARTICLES;
 }
 
 export function usePersistedStory(articles: MarketNewsItem[]): MarketNewsItem[] {
