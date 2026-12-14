@@ -42,6 +42,15 @@ test("daily fund NAV mapping separates its observation kind from monetary price 
   }
 });
 
+test("Singapore funds preserve the tick on quotes, changes and history independently of cash precision", () => {
+  const options = quoteFormatOptions({ instrumentType: "ETF", listingExchangeName: "SGX" });
+  expect(formatMarketPriceWithCurrency(4.875, "SGD", options)).toBe("SGD4.875");
+  expect(formatMarketChangeWithCurrency(-0.003, "SGD", options, 1.122)).toBe("-SGD0.003");
+  const bars = [{ open: 0.995, high: 1, low: 0.995, close: 1 }];
+  expect(barPriceDecimals(bars, options.assetCategory, 1, options.listingTickTable)).toBe(3);
+  expect(formatMarketPriceWithCurrency(4.88, "SGD", { assetCategory: "EQUITY" })).toBe("SGD4.88");
+});
+
 test("an HKEX stock's half-cent close prints whole in its quote, its move and its bars, so the close less the move is the close before", () => {
   // 0017:HKEX closed at 1.835 from 1.82: `quote` and DES printed HK$1.84 +0.01, HP 1.83.
   const quote = mapQuote({

@@ -369,9 +369,19 @@ function isLockedSection(section: HeadlessBundleSection): boolean {
   return !!section.locked && "rows" in section && !!section.rows && section.rows.length === 0;
 }
 
+/** Delayed intraday history is complete only through the feed's clock, even after the wall clock passes the bar end. */
+function markFormingBar(points: HeadlessSeries["points"], freshness?: ReportFreshness) {
+  const last = points.at(-1);
+  if (!last?.barStart || !last.availableAt || last.partial || !freshness) return points;
+  const through = parseInstant(freshness.retrievedAt) - (freshness.delayMinutes ?? 0) * 60_000;
+  return parseCellInstant(last.barStart) <= through && through < parseCellInstant(last.availableAt)
+    ? [...points.slice(0, -1), { ...last, partial: true }] : points;
+}
+
 export function serializeHeadlessPaneResult(
   definition: HeadlessPaneDefinition,
   result: HeadlessPaneResult,
+  freshness?: ReportFreshness,
 ): Record<string, unknown> {
   const common = {
     ...(result.errors ? { errors: result.errors.map((error) => isProLock(error) ? error : readableStatus(error)) } : {}),
@@ -402,7 +412,7 @@ export function serializeHeadlessPaneResult(
       const series = result as HeadlessSeriesResult;
       // `textDecimals` and `textCompact` only shape the text report; JSON keeps every digit and does not carry them.
       return { ...common, series: series.series.map(({ textDecimals: _decimals, textCompact: _compact, textWhole: _whole, ...kept }) => (
-        { ...kept, ...(kept.unit ? { unit: currencyRateUnitText(kept.unit) } : {}),
+        { ...kept, points: markFormingBar(kept.points, freshness), ...(kept.unit ? { unit: currencyRateUnitText(kept.unit) } : {}),
           ...(series.exportSeriesLatest ? { latest: wholeSeriesLatest(_whole ? { ...kept, textWhole: _whole } : kept) ?? null } : {}) }
       )), ...(series.stats ? { stats: series.stats } : {}) };
     }
@@ -1336,7 +1346,6 @@ export async function buildHeadlessFunctionReport(
     throw error;
   }
   const { complete, unavailableSymbols, rowCount, symbols } = reportCoverage(loaded);
-  const serialized = serializeHeadlessPaneResult(loaded.definition, loaded.result);
   // What the report shows from a saved copy, its refresh having failed, says so; one that could not
   // reach the data service for anything names no time it was retrieved.
   const freshness = withUnreached(
@@ -1344,6 +1353,7 @@ export async function buildHeadlessFunctionReport(
     loaded.result,
     { rowCount, unavailableSymbols, symbols },
   );
+  const serialized = serializeHeadlessPaneResult(loaded.definition, loaded.result, freshness);
   const answeredEmpty = loaded.result.complete === true && complete && rowCount === 0 && Boolean("empty" in loaded.result && loaded.result.empty);
   return {
     data: {

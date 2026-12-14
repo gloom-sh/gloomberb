@@ -144,6 +144,7 @@ export function extractPriceSeries(
   source: SecuritySeriesSource,
   barSize?: ChartBarSize | null,
   session?: HistorySession,
+  now = Date.now(),
 ): TimeSeriesPoint[] {
   const fieldId = canonicalTimeSeriesFieldId(source.fieldId);
   if (!isMarketFieldId(fieldId)) return [];
@@ -196,7 +197,7 @@ export function extractPriceSeries(
       // A continuous future's bar names its contract, and the source marks a bar still forming.
       ...(point.contract ? { contract: point.contract } : {}),
       ...(point.contract && before && point.contract !== before ? { roll: true } : {}),
-      ...(point.partial ? { partial: true } : {}),
+      ...(point.partial || (end > start && start <= now && now < end) ? { partial: true } : {}),
       provenance: { quality: "reported" as const, ...(integrity ? { priceHistoryIntegrity: integrity } : {}) },
     };
   });

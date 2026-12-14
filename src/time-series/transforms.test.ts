@@ -169,6 +169,16 @@ describe("series transformations", () => {
 });
 
 describe("market aggregation", () => {
+  test("intraday bars are partial until their end, excluding standalone quotes", () => {
+    const start = Date.parse("2026-12-14T01:00:00Z");
+    const bar = { date: new Date(start), open: 1, high: 1, low: 1, close: 1, volume: 1 };
+    const source = { kind: "security" as const, instrument: { symbol: "TEST" }, fieldId: "market.ohlcv" };
+    const last = (elapsed: number, quoteOnly = false) => extractPriceSeries([{ ...bar, quoteOnly }], source, "5m", undefined, start + elapsed)[0];
+    expect(last(299999)?.partial).toBe(true);
+    expect(last(300000)?.partial).toBeUndefined();
+    expect(last(1, true)?.partial).toBeUndefined();
+  });
+
   test("uses first open, extrema, last close, and summed volume", () => {
     const points = extractPriceSeries([
       { date: new Date("2024-01-02T10:00:00Z"), open: 10, high: 12, low: 9, close: 11, volume: 100 },

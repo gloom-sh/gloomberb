@@ -366,6 +366,8 @@ describe("composite chart scene", () => {
     const ticks = compositeAxisTicks(main!.axes.left!);
     expect(ticks.map((tick) => tick.label)).toEqual(["$250", "$200", "$150", "$100", "$50", "$0"]);
     expect(compositeGridRatios(main!)).toEqual(ticks.map((tick) => tick.ratio).filter((ratio) => ratio > 0.01 && ratio < 0.99));
+    const basis = { ...main!.axes.left!, unit: "bp", unitGroup: "series:bp" };
+    expect(compositeAxisTicks(basis).every(({ label }) => label.endsWith(" bp"))).toBe(true);
     expect(formatCompositeAxisValue(-4, { ...main!.axes.left!, min: -5, max: 5 })).toBe("-$4");
   });
 

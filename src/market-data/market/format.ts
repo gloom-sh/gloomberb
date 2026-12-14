@@ -27,9 +27,10 @@ export interface AssetDisplayContext {
   quantityCurrency?: string;
   /**
    * The tick table the listing trades on, when its tick is finer than its currency's minor unit:
+   * Singapore funds can trade in thousandths above S$1. Stocks below S$1 need three digits as well.
    * `hkex-reduced`, the spread table Hong Kong's exchange traded products trade on (0.002 from 1 to 5, 0.005 from 5 to 10), whose prices under 10 print to three decimals (5.325, not 5.33); `hkex`, Hong Kong's stocks, whose prices under 10 trade in half cents too: one that carries a third decimal keeps it (1.835, not 1.84), any other keeps cents.
    */
-  listingTickTable?: "hkex-reduced" | "hkex";
+  listingTickTable?: "hkex-reduced" | "hkex" | "sgx" | "sgx-fund";
 }
 
 export interface MarketFormatOptions extends AssetDisplayContext {
@@ -53,7 +54,7 @@ export interface MarketFormatOptions extends AssetDisplayContext {
 }
 
 /** Hong Kong's exchange traded products (ETFs, leveraged and inverse products) trade on its reduced spread table. */
-const HKEX_REDUCED_SPREAD_TYPES = new Set(["ETF", "ETN", "ETP", "FUND"]);
+const EXCHANGE_TRADED_FUNDS = new Set(["ETF", "ETN", "ETP", "FUND"]);
 const HKEX_VENUES = new Set(["HKEX", "HKG", "HKSE", "SEHK"]);
 
 /** The tick table a quote's listing trades on, when its tick is finer than its currency's minor unit (see `listingTickTable`). */
@@ -61,19 +62,25 @@ function quoteListingTickTable(
   quote: Partial<Pick<Quote, "instrumentType" | "exchangeName" | "listingExchangeName">> | null | undefined,
 ): AssetDisplayContext["listingTickTable"] {
   const venue = (quote?.listingExchangeName || quote?.exchangeName || "").trim().toUpperCase();
+  if (venue === "SGX" || venue === "XSES" || venue === "SES") {
+    return EXCHANGE_TRADED_FUNDS.has(normalizeType(quote?.instrumentType)) ? "sgx-fund" : "sgx";
+  }
   if (!HKEX_VENUES.has(venue)) return undefined;
-  return HKEX_REDUCED_SPREAD_TYPES.has(normalizeType(quote?.instrumentType)) ? "hkex-reduced" : "hkex";
+  return EXCHANGE_TRADED_FUNDS.has(normalizeType(quote?.instrumentType)) ? "hkex-reduced" : "hkex";
 }
 
 /** The decimals a listing's tick asks for at a price, beyond its currency's; undefined when the currency's are enough. */
-function listingTickDigits(table: AssetDisplayContext["listingTickTable"], price: number | undefined): number | undefined {
-  if (table !== "hkex-reduced") return undefined;
+export function listingTickDigits(table: AssetDisplayContext["listingTickTable"], price: number | undefined): number | undefined {
+  if (table !== "hkex-reduced" && table !== "sgx-fund" && table !== "sgx") return undefined;
   return listingTickCeiling(table, price);
 }
 
 /** The most decimals a listing's prices can carry at a price, beyond its currency's: an HKEX line's three under 10. */
 function listingTickCeiling(table: AssetDisplayContext["listingTickTable"], price: number | undefined): number | undefined {
   if (table === undefined || price === undefined || !Number.isFinite(price)) return undefined;
+  // Singapore stocks trade in thousandths or half cents below S$1, and funds can retain thousandths above it.
+  if (table === "sgx-fund") return 3;
+  if (table === "sgx") return Math.abs(price) < 1 ? 3 : undefined;
   return Math.abs(price) < 10 ? 3 : undefined;
 }
 
