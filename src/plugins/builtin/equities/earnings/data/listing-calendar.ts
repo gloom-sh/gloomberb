@@ -63,7 +63,9 @@ function issuerDate(event: EarningsEvent, key: string, name: string, exchange: s
   const time = event.releaseAt ? Date.parse(event.releaseAt) : event.earningsDate.getTime();
   const timed = Number.isFinite(time) && (!!event.releaseAt || time % 86_400_000 !== 0);
   const day = timed ? listingDay(exchange, time) : event.earningsDate.toISOString().slice(0, 10);
-  const result = dateOnly(key, name, day, "issuer calendar", event.dateStatus === "confirmed" || event.isDateEstimate === false);
+  const basis = event.dateBasis === "events" || event.dateBasis === "history" || event.dateBasis === "exchange"
+    ? event.dateBasis : "issuer calendar";
+  const result = dateOnly(key, name, day, basis, event.dateStatus === "confirmed" || event.isDateEstimate === false);
   if (timed) {
     const close = regularSessionCloseOn(exchange, day);
     const open = close && latestRegularSessionOpen(exchange, close);
@@ -146,6 +148,20 @@ async function remainingDate(provider: DataProvider, line: Line): Promise<Earnin
   return upcoming(event, today) ? event : null;
 }
 
+/** Both calendars can be empty while only the paired listing has an upcoming announcement. */
+async function pairedAnnouncement(provider: DataProvider, line: Line, now: number): Promise<EarningsEvent | null> {
+  const key = line.peer;
+  if (!key) return null;
+  const { symbol, exchange = "" } = parsePublicTickerKey(key);
+  const today = listingDay(exchange, now);
+  const peer = { key, symbol, exchange, today, name: line.name, peer: line.key };
+  const recorded = await resolveListingEvents(provider, [peer], [], today);
+  const next = recorded.get(key) ?? await remainingDate(provider, peer);
+  if (!next) return null;
+  const event = issuerDate(next, line.key, line.name, line.exchange || "NYSE");
+  return upcoming(event, line.today) ? event : null;
+}
+
 /** Resolve the same set of listing dates for the command, the board, history and research views. */
 export async function readListingCalendar(
   provider: DataProvider,
@@ -184,6 +200,7 @@ export async function readListingCalendar(
     const { key, symbol, today, exchange } = line;
     let event = resolved.get(key) ?? calendarEventOf(events, key);
     if (!upcoming(event, today) && (!event || exchange)) event = await remainingDate(provider, line) ?? event;
+    if (line.peer && !upcoming(event, today)) event = await pairedAnnouncement(provider, line, now) ?? event;
     return event ? { ...event, symbol, listingExchange: exchange || undefined, dateStatus: event.dateStatus ?? null } : null;
   });
   const found = results.flatMap((event) => event ? [event] : []);

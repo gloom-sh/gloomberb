@@ -74,6 +74,17 @@ test("the receipt sees its ordinary listing's confirmed date even with only a sn
   expect(receipt).toMatchObject({ symbol: "BABA", dateStatus: "confirmed", earningsDate: new Date("2027-02-19") });
 });
 
+test("the receipt shares an events-only projection without the ordinary share's EPS", async () => {
+  const provider = createTestDataProvider({
+    getEarningsCalendar: async () => [],
+    getCorporateActions: async (symbol, venue) => symbol === "9988" && venue === "HKEX"
+      ? actions(symbol) : { ...actions(symbol), earnings: [] },
+  });
+  const [receipt] = await readListingCalendar(provider, ["BABA"], { now, schedule: async () => null });
+  expect(receipt).toMatchObject({ symbol: "BABA", dateBasis: "events", dateStatus: "projected",
+    earningsDate: new Date("2027-03-17"), epsEstimate: null, timing: "" });
+});
+
 test("watchlist ownership keeps same-symbol companies on different venues separate", () => {
   const watched = (exchange: string) => createTestTicker("SAN", "Company", { exchange, watchlists: ["list"] });
   expect([...ownershipBySymbol([watched("NYSE"), watched("EPA")])]).toEqual([["SAN", "watched"], ["SAN:EPA", "watched"]]);
