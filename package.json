@@ -133,13 +133,13 @@
     "gloom-polls": "github:gloom-sh/gloom-polls#90a780e7576e9794227bfc2322c9299c0aa5ec60",
     "gloom-power": "github:gloom-sh/gloom-power#fde72af2e4936adf2a22510fc4d166fdbecfd9dc",
     "gloom-prediction-markets": "github:gloom-sh/gloom-prediction-markets#ec548ee9498303a3fa4ba4fba07dc6be118bf978",
-    "happy-dom": "^20.11.1",
+    "happy-dom": "^21.0.4",
     "playwright-core": "1.60.0",
     "png-to-ico": "^2.1.8",
     "rcedit": "^4.0.1",
     "resedit": "^3.1.0",
     "typescript": "^5.9.2",
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.164.0"
   },
   "dependencies": {
     "@opentui/core": "^0.3.2",

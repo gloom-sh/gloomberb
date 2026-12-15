@@ -18,6 +18,8 @@ interface Workflow {
   jobs: Record<string, {
     permissions?: Permissions;
     environment?: string;
+    if?: string;
+    needs?: string | string[];
     "runs-on"?: string;
     strategy?: { matrix?: { include?: Array<{ os?: string }> } };
     secrets?: Record<string, string>;
@@ -58,6 +60,42 @@ test.each([
   expect(result.exitCode).toBe(exitCode);
   if (ref !== `refs/tags/${tag}`) {
     expect(result.stderr.toString()).toContain(`--ref ${tag} -f tag=${tag}`);
+  }
+});
+
+// A signing environment's branch rule lives outside the repository, so the
+// workflows refuse every other ref themselves: a job that takes one starts
+// only from main for a nightly build or from a v* tag for a stable release,
+// and the homebrew check and the nightly stop any other ref first.
+const SIGNING_REF = "${{ (inputs.channel == 'nightly' && github.ref == 'refs/heads/main') || (inputs.channel == 'stable' && startsWith(github.ref, 'refs/tags/v')) }}";
+const homebrew = workflow("verify-desktop-homebrew");
+
+test("a job that takes a signing environment starts only from main or, for a stable release, a v* tag", () => {
+  const signing = Object.entries(build.jobs).filter(([, job]) => job.environment);
+  expect(signing.map(([job]) => job)).toEqual(["build-windows", "desktop-macos", "desktop-windows"]);
+  for (const [job, { if: condition }] of signing) expect({ job, condition }).toEqual({ job, condition: SIGNING_REF });
+  const homebrewSigning = Object.entries(homebrew.jobs).filter(([, job]) => job.environment);
+  expect(homebrewSigning.map(([job]) => job)).toEqual(["verify"]);
+  for (const [job, { needs, if: condition }] of homebrewSigning) {
+    expect({ job, needs, condition }).toEqual({ job, needs: "main-only", condition: "${{ github.ref == 'refs/heads/main' }}" });
+  }
+  expect(nightly.jobs.plan!.steps![0]!.name).toBe("Refuse a run from another branch");
+});
+
+test.each([
+  ["refs/heads/main", 0],
+  ["refs/heads/feature", 1],
+  ["refs/heads/main-old", 1],
+  ["refs/tags/v0.19.0", 1],
+  ["refs/pull/1/merge", 1],
+])("the homebrew check and the nightly at %s exit %i before a signing job", (ref, exitCode) => {
+  const guards = [homebrew.jobs["main-only"]!.steps![0]!, nightly.jobs.plan!.steps![0]!];
+  for (const guard of guards) {
+    const result = Bun.spawnSync(["bash", "-e", "-c", guard.run!], {
+      env: { PATH: process.env.PATH!, GITHUB_REF: ref as string },
+      timeout: 5_000,
+    });
+    expect({ guard: guard.name, exitCode: result.exitCode }).toEqual({ guard: guard.name, exitCode });
   }
 });
 

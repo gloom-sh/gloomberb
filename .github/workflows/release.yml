@@ -165,7 +165,6 @@ jobs:
           git config --global user.name "gloomberb-release"
           git config --global user.email "actions@users.noreply.github.com"
           gh repo clone vincelwt/homebrew-tap "$TAP_DIR"
-          git -C "$TAP_DIR" remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/vincelwt/homebrew-tap.git"
           bun run scripts/write-homebrew-cask.ts \
             --version "$VERSION" \
             --sha256 "$SHA256" \
@@ -178,7 +177,13 @@ jobs:
             exit 0
           fi
           git commit -m "Update Gloom to $VERSION"
-          git push
+          # The token reaches this push alone, as a header in its environment,
+          # never the remote URL or .git/config.
+          TAP_AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$TAP_AUTH"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $TAP_AUTH" \
+            git push
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -190,7 +195,7 @@ jobs:
         run: cp catalog-snapshot/catalog-snapshot.json src/cli/pane-functions/catalog-snapshot.json
 
       - name: Install npm 11 (required for trusted publishing)
-        run: npm install -g npm@11.21.2
+        run: npm install -g --ignore-scripts npm@11.21.2
 
       - name: Publish to npm
         run: |
@@ -286,7 +291,7 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - name: Install npm 11 (required for trusted publishing)
-        run: npm install -g npm@11.21.2
+        run: npm install -g --ignore-scripts npm@11.21.2
 
       - name: Publish to npm as @gloom-sh/terminal
         run: |

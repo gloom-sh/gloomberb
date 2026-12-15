@@ -136,9 +136,10 @@ describe("planNightly", () => {
     expect(planNightly({ ...base, publish: false, verifyPassed: [], verifyWindowsPassed: [] })).toMatchObject({ build: true, publish: false, sha: sha("a") });
   });
 
-  test("publishes only from main", () => {
+  test("builds only from main, published or not", () => {
     expect(planNightly({ ...base, onMain: false }).error).toBeDefined();
-    expect(planNightly({ ...base, onMain: false, publish: false })).toMatchObject({ build: true, publish: false });
+    expect(planNightly({ ...base, onMain: false, publish: false })).toMatchObject({ build: false, publish: false });
+    expect(planNightly({ ...base, onMain: false, publish: false }).error).toBeDefined();
   });
 
   // GitHub refuses the release of a commit whose .github/workflows differ from

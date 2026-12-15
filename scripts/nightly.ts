@@ -149,13 +149,14 @@ function shortShas(picks: NightlyPick[]): string {
 
 export function planNightly(input: NightlyPlanInput): NightlyPlan {
   const head = input.head.slice(0, 7);
-  if (input.publish && !input.onMain) {
-    return { build: false, publish: false, sha: "", error: "Nightly builds publish only from main; run with publish off to try a branch.", reason: "not main" };
+  // The desktop builds sign in signing-main, so nothing builds from another branch, published or not.
+  if (!input.onMain) {
+    return { build: false, publish: false, sha: "", error: "Nightly builds run only from main: their desktop builds sign.", reason: "not main" };
   }
   if (!input.force && input.previousSha === input.head) {
     return { build: false, publish: false, sha: "", reason: `main has not moved since the last nightly build (${head})` };
   }
-  // Not publishing is a try-out of this branch or commit, whatever the checks say.
+  // Not publishing is a try-out of main's head, whatever the checks say.
   if (!input.publish) {
     return { build: true, publish: false, sha: input.head, reason: `building ${head} without publishing` };
   }

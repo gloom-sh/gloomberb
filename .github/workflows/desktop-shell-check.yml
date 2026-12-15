@@ -150,7 +150,7 @@ jobs:
           set -euo pipefail
           git worktree add "$RUNNER_TEMP/earlier-src" "$EARLIER_RELEASE"
           cd "$RUNNER_TEMP/earlier-src"
-          bun install --frozen-lockfile
+          bun install --frozen-lockfile --ignore-scripts
           bun node_modules/electrobun/bin/electrobun.cjs build --env=stable
           ls -l artifacts
 
@@ -215,6 +215,9 @@ jobs:
     name: windows ${{ matrix.machine }} ${{ matrix.renderer }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    env:
+      MACHINE: ${{ matrix.machine }}
+      RENDERER: ${{ matrix.renderer }}
     strategy:
       fail-fast: false
       matrix:
@@ -239,7 +242,7 @@ jobs:
       - name: Build this commit's app
         shell: pwsh
         run: |
-          if ("${{ matrix.renderer }}" -eq "webview2") { $env:GLOOM_WINDOWS_RENDERER = "native" }
+          if ($env:RENDERER -eq "webview2") { $env:GLOOM_WINDOWS_RENDERER = "native" }
           ./scripts/build-windows-desktop-package.ps1
 
       # The release's pinned Inno Setup, so this checks the compiler it ships with.
@@ -272,9 +275,11 @@ jobs:
 
       - name: Measure the earlier release
         shell: pwsh
+        env:
+          FOLDER: ${{ steps.earlier.outputs.folder }}
         run: |
-          $Folder = "${{ steps.earlier.outputs.folder }}"
-          bun scripts/desktop-measure/measure.ts --shell "Electrobun 1 ($env:EARLIER_RELEASE)" --platform-label "windows-${{ matrix.machine }}" `
+          $Folder = $env:FOLDER
+          bun scripts/desktop-measure/measure.ts --shell "Electrobun 1 ($env:EARLIER_RELEASE)" --platform-label "windows-$env:MACHINE" `
             --launch "$Folder\bin\launcher.exe" --view-html "$Folder\Resources\app\views\mainview\index.html" `
             --app-root $Folder --out measure/before --skip window
 
@@ -284,15 +289,17 @@ jobs:
         shell: pwsh
         run: |
           $Installer = (Get-ChildItem artifacts -Filter "stable-win-*-GloomSetup.exe" | Select-Object -First 1).FullName
-          ./scripts/desktop-measure/win-install.ps1 -Installer $Installer -Label "this build (${{ matrix.renderer }})"
+          ./scripts/desktop-measure/win-install.ps1 -Installer $Installer -Label "this build ($env:RENDERER)"
           if (Test-Path "$env:LOCALAPPDATA\Programs\Gloom") { throw "The earlier install is still in Programs\Gloom" }
           ./scripts/desktop-measure/win-update-source.ps1 -Folder "$env:LOCALAPPDATA\com.vincelwt.gloomberb\stable\app"
 
       - name: Measure this build
         shell: pwsh
+        env:
+          FOLDER: ${{ steps.head.outputs.folder }}
         run: |
-          $Folder = "${{ steps.head.outputs.folder }}"
-          bun scripts/desktop-measure/measure.ts --shell "Electrobun 2 (this commit, ${{ matrix.renderer }})" --platform-label "windows-${{ matrix.machine }}" `
+          $Folder = $env:FOLDER
+          bun scripts/desktop-measure/measure.ts --shell "Electrobun 2 (this commit, $env:RENDERER)" --platform-label "windows-$env:MACHINE" `
             --launch "$Folder\bin\launcher.exe" --view-html "$Folder\Resources\app\views\mainview\index.html" `
             --app-root $Folder --out measure/after --skip window
 

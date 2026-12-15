@@ -165,9 +165,19 @@ jobs:
         machine: ${{ fromJSON(inputs.machines || '["x64"]') }}
     env:
       SCALES: ${{ inputs.scales || '100,125,150' }}
+      BUILD: ${{ matrix.build }}
+      MACHINE: ${{ matrix.machine }}
       LABEL: ${{ matrix.build }}-${{ matrix.machine }}
       ONLY: ${{ inputs.only }}
     steps:
+      # builds and machines come from a dispatch's inputs as JSON lists; any
+      # other entry stops here, before it names a file or reaches a script.
+      - name: Check the build and machine
+        shell: bash
+        run: |
+          case "$BUILD" in head | release) ;; *) echo "builds may list only head and release" >&2; exit 1 ;; esac
+          case "$MACHINE" in x64 | arm64) ;; *) echo "machines may list only x64 and arm64" >&2; exit 1 ;; esac
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.app_ref }}
@@ -300,7 +310,7 @@ jobs:
         if: ${{ !cancelled() && steps.ports.outcome != 'skipped' && inputs.only != 'responsiveness' }}
         shell: pwsh
         run: |
-          if ("${{ matrix.build }}" -eq "head") {
+          if ($env:BUILD -eq "head") {
             bun scripts/windows-desktop-check/report.ts windows-desktop-check --known scripts/windows-desktop-check/known-failures.json
           } else {
             bun scripts/windows-desktop-check/report.ts windows-desktop-check
@@ -313,7 +323,7 @@ jobs:
         run: |
           $Bun = if ($env:CHECK_BUN) { $env:CHECK_BUN } else { "bun" }
           $RunArgs = @("scripts/windows-desktop-check/responsiveness.ts", "run", "--app", "$env:RUNNER_TEMP\Gloom check", "--out", "windows-desktop-check\$env:LABEL-responsiveness", "--label", $env:LABEL)
-          if ("${{ matrix.build }}" -eq "head") { $RunArgs += "--strict" }
+          if ($env:BUILD -eq "head") { $RunArgs += "--strict" }
           & $Bun @RunArgs
           exit $LASTEXITCODE
 

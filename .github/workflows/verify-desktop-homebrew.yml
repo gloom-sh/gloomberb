@@ -11,7 +11,23 @@ env:
   DO_NOT_TRACK: "1"
 
 jobs:
+  # The verify job signs in signing-main: it starts only from main, whatever
+  # that environment's own branch rule says. A run from any other ref fails
+  # here, before any job takes the environment.
+  main-only:
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Refuse a run from another ref
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "This workflow signs, so it runs only from main, not $GITHUB_REF." >&2
+            exit 1
+          fi
+
   verify:
+    needs: main-only
+    if: ${{ github.ref == 'refs/heads/main' }}
     environment: signing-main
     runs-on: macos-latest
     steps:
@@ -170,7 +186,6 @@ jobs:
           sha256="$(shasum -a 256 artifacts/stable-macos-arm64-Gloom.app.zip | awk '{print $1}')"
           tap_dir="$RUNNER_TEMP/homebrew-tap"
           gh repo clone vincelwt/homebrew-tap "$tap_dir"
-          git -C "$tap_dir" remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/vincelwt/homebrew-tap.git"
           bun run scripts/write-homebrew-cask.ts \
             --version "0.0.0" \
             --sha256 "$sha256" \
@@ -186,4 +201,10 @@ jobs:
           cd "$tap_dir"
           git add Casks/gloomberb.rb
           git commit -m "Verify cask update" --allow-empty
-          git push --dry-run origin HEAD:homebrew-verify-${GITHUB_RUN_ID}
+          # The token reaches this push alone, as a header in its environment,
+          # never the remote URL or .git/config.
+          tap_auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$tap_auth"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $tap_auth" \
+            git push --dry-run origin "HEAD:homebrew-verify-${GITHUB_RUN_ID}"
