@@ -1458,6 +1458,16 @@ function ChartComposerSurface({
       ? "Loading chart data"
       : statusErrorNotice ?? comparisonUnavailable
         ?? (unreported ? `${unreported.label} has no ${unreported.unreportedPeriod} figures. Set Period to Annual in Series.` : "No observations in this range");
+  // A chart whose configured series resolved without error but returned no bars in the selected range
+  // (e.g. an exchange with only recent daily quotes on a 5Y weekly chart) reports its empty state cleanly.
+  const confirmedEmptyChart = !loading && spec.series.length > 0 && !statusError && !comparisonUnavailable
+    && plottedSeries.length > 0 && plottedSeries.every((entry) => entry.points.length === 0);
+  useRemoteUiNode(confirmedEmptyChart
+    ? { role: "report-empty-answer", label: "Chart", getMetadata: () => ({ text: emptyMessage }) }
+    : null);
+  useRemoteUiNode(confirmedEmptyChart
+    ? { role: "pane-empty-result", label: "Chart" }
+    : null);
   // Under "Choose an exchange for BDI.", the listings it asks between.
   const emptyDetail = !loading && spec.series.length > 0 && emptyMessage === statusErrorNotice && statusError
     ? listings.choices.get(statusError)

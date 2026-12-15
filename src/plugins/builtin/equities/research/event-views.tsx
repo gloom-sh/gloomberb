@@ -195,7 +195,13 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
     }
   }, [epsUnit, revenueUnit]);
 
-  usePaneStatusFooter({ registrationId: footerPaneId, loading: data.loading,
+  const emptyEarningsTitle = (!data.delistingNotice && data.sourceNotice?.text) || "No reported earnings";
+  const confirmedEmptyEarnings = !!symbol && !data.authWall && !data.loading && !data.error
+    && !data.sourceNotice?.failed && !!data.actionsData && quarters.length === 0;
+  useRemoteUiNode(confirmedEmptyEarnings
+    ? { role: "report-empty-answer", label: "Earnings", getMetadata: () => ({ text: emptyEarningsTitle }) }
+    : null);
+  usePaneStatusFooter({ registrationId: footerPaneId, loading: data.loading, emptyResult: confirmedEmptyEarnings,
     error: data.delistingNotice ? null : data.error ?? (data.sourceNotice?.failed ? data.sourceNotice.text : null) ?? catalystError });
   // A quarter with both figures and no surprise compared nothing: its EPS is not known to be on its estimate's basis.
   const blankSurprise = quarters.some((quarter) => !quarter.upcoming && !quarter.withoutConsensus && !quarter.surpriseNotMeaningful
@@ -237,7 +243,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
       selection={{ kind: "index", selectedIndex: selected ? quarters.indexOf(selected) : -1, onChange: (index) => setSelectedKey(quarters[index]?.id ?? null) }}
       getExportMetadata={() => [...(epsUnit ? [["EPS currency", epsUnit]] : []), ...(revenueUnit ? [["Revenue currency", revenueUnit]] : [])]}
       status={{ loading: data.loading && !quarters.length, error: !data.delistingNotice && !data.loading && !quarters.length ? data.error : null, subject: "earnings" }}
-      emptyStateTitle={(!data.delistingNotice && data.sourceNotice?.text) || "No reported earnings"}
+      emptyStateTitle={emptyEarningsTitle}
       rootBefore={figures.length || chart ? (
         <ChartTableHeader width={width} height={height} tableRows={quarters.length} tableColumns={columns} figures={figures} chart={chart} />
       ) : undefined}
@@ -338,7 +344,13 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
   }, [createPaneFromTemplate, openResearchTab, symbol, ticker]);
 
   const incompletePayouts = data.actionsData?.coverage?.dividends === "unavailable";
-  usePaneStatusFooter({ registrationId: footerPaneId, loading: data.loading,
+  const emptyDividendsTitle = incompletePayouts && !data.delistingNotice ? INCOMPLETE_DISTRIBUTIONS : "No dividends on record";
+  const confirmedEmptyDividends = !!symbol && !data.authWall && !data.loading && !data.error
+    && !incompletePayouts && !!data.actionsData && years.length === 0;
+  useRemoteUiNode(confirmedEmptyDividends
+    ? { role: "report-empty-answer", label: "Dividends", getMetadata: () => ({ text: emptyDividendsTitle }) }
+    : null);
+  usePaneStatusFooter({ registrationId: footerPaneId, loading: data.loading, emptyResult: confirmedEmptyDividends,
     error: data.delistingNotice ? null : data.error ?? (incompletePayouts && years.length ? INCOMPLETE_DISTRIBUTIONS : null) });
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, data.reload, { stopPropagation: true }), [data.reload]);
   if (data.authWall && !data.delistingNotice) return <SignInWall placement="corporate-actions-signin" action="view corporate actions" needsVerification={data.cloudSession.needsVerification} />;
@@ -361,7 +373,7 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
       selection={{ kind: "index", selectedIndex: selected ? years.indexOf(selected) : -1, onChange: (index) => setSelectedKey(years[index]?.id ?? null) }}
       getExportMetadata={() => [...(currency ? [["Currency", currency]] : []), ...(incompletePayouts ? [["Coverage", INCOMPLETE_DISTRIBUTIONS]] : [])]}
       status={{ loading: data.loading && !years.length, error: !data.delistingNotice && !data.loading && !years.length ? data.error : null, subject: "dividends" }}
-      emptyStateTitle={incompletePayouts && !data.delistingNotice ? INCOMPLETE_DISTRIBUTIONS : "No dividends on record"}
+      emptyStateTitle={emptyDividendsTitle}
       rootBefore={figures.length || chart ? (
         <ChartTableHeader width={width} height={height} tableRows={years.length} tableColumns={columns} figures={figures} chart={chart} />
       ) : undefined}

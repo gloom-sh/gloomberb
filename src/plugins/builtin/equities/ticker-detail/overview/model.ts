@@ -542,7 +542,10 @@ export function buildOverviewStats({
   };
   const operatingMargin = fundamentals?.operatingMargin;
   margin("Op Margin", operatingMargin != null && notMeaningful.operatingMargin ? NOT_MEANINGFUL : operatingMargin);
-  margin("Profit Marg", revenueMargin(netIncome, revenueValue));
+  const profitMargin = revenueValue != null
+    ? revenueMargin(netIncome, revenueValue)
+    : finite(fundamentals?.profitMargin) ? fundamentals.profitMargin : undefined;
+  margin("Profit Marg", profitMargin);
   if (fundamentals?.revenueGrowth != null) {
     stats.push(notMeaningful.revenueGrowth ? notMeaningfulStat("Rev Growth") : {
       label: "Rev Growth",

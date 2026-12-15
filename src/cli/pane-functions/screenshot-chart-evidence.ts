@@ -240,6 +240,7 @@ export function chartEvidenceMismatchesFor(
     mismatches.push("rendered chart range does not match");
   }
 
+  const confirmedEmpty = semanticUi.some((candidate) => candidate.role === "pane-empty-result");
   if (expected.kind === "chart-composer") {
     if (expected.resolution != null && metadata.resolution !== expected.resolution) {
       mismatches.push("rendered chart resolution does not match");
@@ -270,12 +271,12 @@ export function chartEvidenceMismatchesFor(
           mismatches.push(`rendered chart series ${series.id} does not match`);
           return;
         }
-        if (series.visible && (typeof actual.pointCount !== "number" || actual.pointCount <= 0)) {
+        if (!confirmedEmpty && series.visible && (typeof actual.pointCount !== "number" || actual.pointCount <= 0)) {
           mismatches.push(`rendered chart series ${series.id} is empty`);
         }
       });
     }
-    if (typeof metadata.projectedPointCount !== "number" || metadata.projectedPointCount <= 0) {
+    if (!confirmedEmpty && (typeof metadata.projectedPointCount !== "number" || metadata.projectedPointCount <= 0)) {
       mismatches.push("rendered chart projection is empty");
     }
     return mismatches;

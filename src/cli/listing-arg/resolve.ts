@@ -388,7 +388,7 @@ function mayReadPastStopped(listing: Pick<CliListing, "symbol" | "exchange" | "s
   return !listing.exchange && !listing.saved && BARE_LISTING_CODE.test(listing.symbol) && !deps.dataProvider.knownUsStock?.(listing.symbol);
 }
 
-const BARE_LISTING_CODE = /^[A-Z0-9]{1,10}$/;
+const BARE_LISTING_CODE = /^[A-Z0-9]{1,12}(?:[.-][A-Z]{3})?$/;
 
 /** Resolves an unquoted bare code to a service-marked company or a foreign exchange listing via `quoteBareListing`. */
 async function readBareListingAbroad(listing: CliListing, deps: ListingDeps, ownQuote: BareQuote): Promise<CliListing | null> {

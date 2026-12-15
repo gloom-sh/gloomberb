@@ -125,6 +125,8 @@ function createAnalystResearchHeadless(
         return {
           sections: [{ title: "Recent analyst actions", columns: RATING_COLUMNS, rows: [] }],
           empty: noAnalystCoverageText(data.symbol || symbol),
+          complete: true,
+          unavailableSymbols: [],
           metadata: { symbol: data.symbol || symbol, name: data.name ?? null },
         };
       }

@@ -160,12 +160,16 @@ function matchesQualifiedTicker(
     const pair = currencyPairCode(requested.symbol, requested.exchange);
     // A code that names several venues (TSE: Toronto or Tokyo) matches a row on any of them.
     const venues = exchangeCodeVenues(typedExchangeCode(normalized));
+    const matchingExchanges = exchanges.filter((exchange) => venues.includes(canonicalExchange(exchange)));
+    if (matchingExchanges.length === 0) return false;
+    // A search row carrying its venue suffix (XU100.IS on BIST) matches the venue-qualified form (XU100:BIST).
+    const suffixed = matchingExchanges.some((exchange) =>
+      normalizeTickerSymbol(getListingSymbol(requested.symbol, exchange)) === candidate.symbol);
     // A code the venue renamed is the line the server sent with it as an alias there: ROG:SWX is Roche's ROP:SWX.
     // Another spelling of the row's own symbol (SHIB-USD for SHIB/USD) is no other code.
     const renamed = !isCryptoInstrumentType(item.instrumentType) && !!item.searchAliases?.some((alias) =>
       normalizeTickerSymbol(alias) === requested.symbol && compactSearchText(alias) !== compactSearchText(candidate.symbol));
-    return (candidate.symbol === requested.symbol || renamed || (pair != null && currencyPairCode(candidate.symbol) === pair))
-      && exchanges.some((exchange) => venues.includes(canonicalExchange(exchange)));
+    return candidate.symbol === requested.symbol || suffixed || renamed || (pair != null && currencyPairCode(candidate.symbol) === pair);
   }
   if (isExplicitMarketSymbol(requested.symbol)) {
     const pair = currencyPairCode(requested.symbol);

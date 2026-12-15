@@ -2196,4 +2196,22 @@ describe("ticker-search utilities", () => {
       expect(candidates[0]?.symbol, query).toBe("ESZ26.CME");
     }
   });
+
+  test("matches venue-qualified queries against search rows carrying their exchange suffix", async () => {
+    const bist100 = makeSearchResult("XU100.IS", "BIST 100", {
+      exchange: "BIST",
+      type: "INDEX",
+      currency: "TRY",
+    });
+    const dataProvider = makeDataProvider([bist100]);
+    for (const query of ["XU100:BIST", "XU100.IS"]) {
+      const resolved = await resolveTickerSearch({
+        query,
+        activeTicker: null,
+        tickers: new Map(),
+        dataProvider,
+      });
+      expect(resolved, query).toMatchObject({ kind: "provider", symbol: "XU100.IS", result: { exchange: "BIST" } });
+    }
+  });
 });

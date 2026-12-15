@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import type { AnalystResearchData, CorporateActionsData } from "../../../../types/financials";
 import { usePaneTicker } from "../../../../state/app/context";
 import { useAssetData } from "../../../runtime";
-import { loadAnalystResearch } from "./client";
+import { loadAnalystResearch, loadCorporateActions } from "./client";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
 import { useBoundTicker as useSymbolBinding, useTickerRequest } from "../../shared/ticker-request";
 import { loadEventCalendar } from "../earnings/data/cache";
@@ -58,7 +58,7 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
   );
   const actionsLoader = useCallback((nextSymbol: string, nextExchange: string, forceRefresh: boolean) => {
     if (!dataProvider?.getCorporateActions) throw new Error("Corporate actions source unavailable");
-    return dataProvider.getCorporateActions(nextSymbol, nextExchange, forceRefresh ? { cacheMode: "refresh" } : undefined);
+    return loadCorporateActions(dataProvider, nextSymbol, nextExchange, forceRefresh ? { cacheMode: "refresh" } : undefined);
   }, [dataProvider, cloudSession.requestKey]);
   const analystLoader = useCallback(async (nextSymbol: string, nextExchange: string, forceRefresh: boolean) => {
     if (!dataProvider?.getAnalystResearch) return null;
