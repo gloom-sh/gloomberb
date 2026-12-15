@@ -1,4 +1,8 @@
-import { classifyInstrumentType } from "../../../../../tickers/instrument-kind";
+import { classifyInstrumentType, resolveTickerInstrumentKind } from "../../../../../tickers/instrument-kind";
+import { publicTickerKey } from "../../../../../utils/exchanges";
+import { useAsyncResource } from "../../../../../react/async-resource";
+import { loadEarningsCalendar } from "../../earnings/data/cache";
+import { calendarReport, listingDay } from "../../../shared/earnings-calendar";
 import { PerpEquityRow } from "../../../crypto/perps/equity-row";
 import { PerpMarketsSection } from "../../../crypto/perps/markets-section";
 import { TickerNewsHeadlines } from "../../../markets/news/overview-headlines";
@@ -16,7 +20,7 @@ import {
 } from "../../../../../state/app/context";
 import { useVisiblePaneIds } from "../../../../../state/app/activity";
 import { CHART_COMPOSER_PANE_ID } from "../../../../../types/config";
-import { usePluginAppActions } from "../../../../runtime";
+import { useAssetData, usePluginAppActions } from "../../../../runtime";
 import { getTickerResearchPaneSettings } from "../settings";
 import { OverviewTab } from "../overview-tab";
 import { useOpenResearchTab } from "../research-tab-navigation";
@@ -66,6 +70,17 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   const { createPaneFromTemplate } = usePluginAppActions();
   const openDescription = useOpenDescription();
   const instrumentType = financials?.quote?.instrumentType ?? ticker?.metadata.assetCategory;
+  const provider = useAssetData();
+  const venue = ticker?.metadata.exchange || financials?.quote?.listingExchangeName || financials?.quote?.exchangeName || undefined;
+  const earningsKey = ticker && !financials?.quote?.delisting && resolveTickerInstrumentKind(ticker, financials) === "equity"
+    ? publicTickerKey(ticker.metadata.ticker, venue) : null;
+  const loadReport = useCallback(async (force: boolean) => {
+    if (!earningsKey || !provider) return null;
+    const { events } = await loadEarningsCalendar(provider, [earningsKey], { force });
+    const report = events[0] && calendarReport(events[0], listingDay(venue));
+    return report && report.dateStatus !== "reported" ? report : null;
+  }, [provider, earningsKey, venue]);
+  const { data: nextReport } = useAsyncResource(earningsKey && provider ? loadReport : null);
   const dividend = useOverviewDividend(ticker?.metadata.ticker ?? null, ticker?.metadata.exchange ?? "", financials?.fundamentals,
     classifyInstrumentType(instrumentType) === "fund");
   // An A+H company's other line and the premium between them, beside the ADR row; the row opens that line's DES.
@@ -97,6 +112,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
       focused={focused}
       ticker={ticker}
       financials={financials}
+      nextReport={nextReport}
       beta={beta}
       coin={coin}
       onOpenChart={paneId && !lockedToOneTab ? openChart : undefined}

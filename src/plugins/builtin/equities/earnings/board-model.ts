@@ -4,10 +4,10 @@ import { getPublishedUsEquityCalendarDay } from "../../../../market-data/publish
 import type { DataProvider, EarningsEvent } from "../../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails, Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
-import { displayEarningsEpsBasis, earningsDateStatus, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
-import { calendarReport } from "../../shared/earnings-calendar";
+import { dateStatusFromEstimateFlag, displayEarningsEpsBasis, earningsDateStatus, hasPublishedEarnings, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
+import { calendarReport, listingDay, SAME_REPORT_DAYS } from "../../shared/earnings-calendar";
 import { listingSuffixCandidate } from "../../../../sources/listing-symbols";
-import { isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
+import { canonicalTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { listingAbroadVenue } from "../../../../utils/sec";
 import { sameHistoryListing } from "./client";
 import { shortDate, weekday, type Surprise } from "./format";
@@ -30,6 +30,7 @@ export interface BoardReport extends FilingEpsDetails {
   expectedTiming: boolean;
   /** Whether the date is out, announced or projected; null when the source does not say. */
   dateStatus: EarningsDateStatus | null;
+  dateBasis?: EarningsEvent["dateBasis"];
   marketCap: number | null;
   epsEstimate: number | null;
   /** Analysts behind `epsEstimate`. */
@@ -116,12 +117,13 @@ export function marketDays(today: string): MarketDay[] {
   return days;
 }
 
-/** Upcoming reports for named companies: the old calendar's buckets. */
+/** Named companies can still have a recent result on their individual calendars. */
 export function relativeDays(today: string): MarketDay[] {
   const tomorrow = addDays(today, 1);
   // Weeks run Sunday to Saturday.
   const nextSunday = addDays(today, 7 - new Date(`${today}T00:00:00Z`).getUTCDay());
   return [
+    { label: "Earlier", from: "0001-01-01", to: addDays(today, -1) },
     { label: "Today", from: today, to: today },
     { label: "Tomorrow", from: tomorrow, to: tomorrow },
     { label: "This week", from: addDays(tomorrow, 1), to: addDays(nextSunday, -1) },
@@ -130,10 +132,16 @@ export function relativeDays(today: string): MarketDay[] {
   ];
 }
 
+/** Keep an explicit saved venue even for a ticker stored separately from its exchange. */
+export function savedBoardKey({ ticker, exchange }: TickerRecord["metadata"]): string {
+  const key = boardKey(ticker);
+  return listingAbroadVenue(key, exchange) ? boardKey(canonicalTickerKey(key, exchange)) : key;
+}
+
 export function ownershipBySymbol(tickers: Iterable<TickerRecord>): ReadonlyMap<string, Ownership> {
   const owned = new Map<string, Ownership>();
   for (const { metadata } of tickers) {
-    const symbol = metadata.ticker.trim().toUpperCase();
+    const symbol = savedBoardKey(metadata);
     if (metadata.portfolios.length > 0) owned.set(symbol, "held");
     else if (metadata.watchlists.length > 0 && !owned.has(symbol)) owned.set(symbol, "watched");
   }
@@ -151,7 +159,8 @@ export function boardReport(report: EarningsCalendarReport, owned: ReadonlyMap<s
     date: report.date,
     timing: report.timing,
     expectedTiming: report.timingSource === "history",
-    dateStatus: earningsDateStatus(report.dateStatus),
+    dateStatus: hasPublishedEarnings(report) ? "reported" : earningsDateStatus(report.dateStatus),
+    dateBasis: "calendar",
     marketCap: report.marketCap,
     epsEstimate: report.epsEstimate,
     epsAnalysts: report.epsAnalysts,
@@ -175,13 +184,10 @@ export function boardReport(report: EarningsCalendarReport, owned: ReadonlyMap<s
 /** Whether a board row is a report already out or one still to come, each with columns of its own. */
 export type BoardKind = "upcoming" | "reported";
 
-/**
- * A report is out once the calendar says so, once it has an actual or a
- * measured move on it, or once its day has gone by; until then it is to come,
- * confirmed or projected.
- */
-export function boardReportKind(report: Pick<BoardReport, "date" | "dateStatus" | "epsActual" | "realizedMove">, today: string): BoardKind {
-  return report.dateStatus === "reported" || report.epsActual != null || report.realizedMove != null || report.date < today ? "reported" : "upcoming";
+/** An elapsed schedule with no result belongs in neither board view. */
+export function boardReportKind(report: Pick<BoardReport, "date" | "dateStatus" | "epsActual">, today: string): BoardKind | null {
+  if (hasPublishedEarnings(report)) return "reported";
+  return report.date >= today ? "upcoming" : null;
 }
 
 /**
@@ -241,20 +247,138 @@ export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbo
   return (entry) => [entry.symbol, ...entry.listings ?? []].some((line) => sameHistoryListing(line, symbol));
 }
 
+type BoardCandidate = { key: string; date: string; rank: number } & ({ row: BoardReport } | { event: EarningsEvent });
+
+const priority = { elapsed: 0, projection: 1, estimate: 2, confirmed: 3, notice: 4, reported: 5, actual: 6 };
+
+/** A past date alone is not evidence that the company published results. */
+function reportRank(source: BoardReport | EarningsEvent, date: string, today: string): number {
+  if (source.epsActual != null) return priority.actual;
+  if (hasPublishedEarnings(source)) return priority.reported;
+  if (date < today) return priority.elapsed;
+  const status = source.dateStatus ?? ("isDateEstimate" in source ? dateStatusFromEstimateFlag(source.isDateEstimate) : null);
+  if (status === "confirmed") return source.dateBasis === "board meeting" ? priority.notice : priority.confirmed;
+  return source.dateBasis === "events" || source.dateBasis === "history" ? priority.projection : priority.estimate;
+}
+
+function listingKey(symbol: string, exchange?: string) {
+  const key = boardKey(symbol);
+  return exchange && !key.includes(":") ? boardKey(canonicalTickerKey(key, exchange)) : key;
+}
+
+/** Join only the lines the board identifies as one issuer, including overlapping groups across quarters. */
+function boardIssuers(stored: readonly BoardReport[]) {
+  const parent = new Map<string, string>();
+  const issuer = (key: string): string => {
+    while (parent.has(key)) key = parent.get(key)!;
+    return key;
+  };
+  for (const row of stored) {
+    const primary = issuer(listingKey(row.symbol, row.exchange));
+    for (const listing of row.listings ?? []) {
+      const other = issuer(boardKey(listing));
+      if (other !== primary) parent.set(other, primary);
+    }
+  }
+  return issuer;
+}
+
+/** Anchor each report on its best evidence so a weaker date cannot pull another quarter into it. */
+function issuerReports(candidates: BoardCandidate[]) {
+  candidates.sort((a, b) => {
+    if (a.rank !== b.rank) return b.rank - a.rank;
+    // At equal confidence prefer the stored result, otherwise the individual listing's calendar.
+    const preferStored = a.rank >= priority.reported;
+    if (("row" in a) !== ("row" in b)) return ("row" in a) === preferStored ? -1 : 1;
+    return a.date.localeCompare(b.date) || a.key.localeCompare(b.key);
+  });
+  const groups: { winner: BoardCandidate; matching: BoardCandidate[] }[] = [];
+  for (const candidate of candidates) {
+    const group = groups.find(({ winner }) => Math.abs(Date.parse(winner.date) - Date.parse(candidate.date)) <= SAME_REPORT_DAYS * DAY_MS);
+    if (group) group.matching.push(candidate);
+    else groups.push({ winner: candidate, matching: [candidate] });
+  }
+  return groups;
+}
+
+/** A named range is applied only after the issuer's competing report dates have been reconciled. */
+export function namedReports(
+  stored: readonly BoardReport[], events: readonly EarningsEvent[], today: string,
+  range?: { from: string; to: string; includeOutsideEvents?: boolean },
+) {
+  const issuer = boardIssuers(stored);
+  const candidates = new Map<string, BoardCandidate[]>();
+  const add = (candidate: BoardCandidate) => {
+    const id = issuer(candidate.key);
+    const group = candidates.get(id) ?? [];
+    group.push(candidate);
+    candidates.set(id, group);
+  };
+  for (const row of stored) add({ key: listingKey(row.symbol, row.exchange), date: row.date, rank: reportRank(row, row.date, today), row });
+  for (const event of events) {
+    const date = event.earningsDate.toISOString().slice(0, 10);
+    add({ key: listingKey(event.symbol, event.listingExchange), date, rank: reportRank(event, date, today), event });
+  }
+
+  const reports: BoardReport[] = [];
+  const uncovered: EarningsEvent[] = [];
+  for (const group of candidates.values()) {
+    for (const { winner, matching } of issuerReports(group)) {
+      if (winner.rank === priority.elapsed) continue;
+      if (range && (winner.date < range.from || winner.date > range.to)
+        && !(range.includeOutsideEvents && matching.some((item) => "event" in item))) continue;
+      if ("row" in winner) {
+        reports.push(winner.row);
+        continue;
+      }
+      // Only enrich the winning listing from its own board row on that day. A linked line's EPS stays separate.
+      const own = matching.find((item) => item.key === winner.key && item.date === winner.date && "row" in item);
+      if (!own || !("row" in own)) {
+        uncovered.push(winner.event);
+        continue;
+      }
+      const result = calendarReport(winner.event, today);
+      reports.push(result.dateStatus === "reported" ? publishedBoardReport(own.row, winner.event, today) : {
+        ...own.row, dateStatus: result.dateStatus ?? own.row.dateStatus, dateBasis: winner.event.dateBasis,
+        timing: result.timing ?? own.row.timing,
+      });
+    }
+  }
+  return { reports, uncovered };
+}
+
+/** Retain the board's valuation and moves when the listing has the result first. */
+function publishedBoardReport(row: BoardReport, event: EarningsEvent, today: string): BoardReport {
+  if (row.epsActual != null) return row;
+  const report = calendarReport(event, today);
+  const currency = event.epsCurrency ?? report.currency ?? row.currency;
+  const sameCurrency = !row.currency || row.currency === currency;
+  return {
+    ...row, dateStatus: "reported", dateBasis: event.dateBasis,
+    date: report.date, key: `${row.symbol}:${report.date}`,
+    timing: report.timing ?? row.timing, expectedTiming: !report.timing && row.expectedTiming,
+    epsActual: report.epsActual, epsBasis: report.epsBasis, currency,
+    epsEstimate: sameCurrency ? row.epsEstimate ?? report.epsEstimate : report.epsEstimate,
+    epsAnalysts: sameCurrency && row.epsEstimate != null ? row.epsAnalysts : report.epsAnalysts,
+    revenueEstimate: sameCurrency ? row.revenueEstimate : null,
+  };
+}
+
 /**
  * A company the stored calendar does not carry (a listing abroad, a date past
  * its horizon) from the per-ticker calendar, read as every earnings surface
- * reads its report (shared/earnings-calendar): a date gone by is reported, and
- * keeps a consensus only when it is that report's, not the next quarter's.
+ * reads its report, keeping only the consensus for that quarter.
  */
 export function fallbackReport(event: EarningsEvent, owned: ReadonlyMap<string, Ownership>, today: string): BoardReport {
-  const report = calendarReport(event, today);
+  const report = calendarReport(event, event.listingExchange ? listingDay(event.listingExchange) : today);
   const epsEstimate = report.epsEstimate;
-  const epsCurrency = epsEstimate == null ? null : event.estimateBasis?.epsEstimate?.currency ?? "USD";
+  const epsCurrency = epsEstimate == null && report.epsActual == null ? null : event.epsCurrency ?? report.currency ?? "USD";
   const salesCurrency = report.revenueEstimate == null ? null : event.estimateBasis?.revenueEstimate?.currency ?? "USD";
   return {
     key: `${event.symbol}:${report.date}`,
     symbol: event.symbol,
+    exchange: event.listingExchange,
+    dateBasis: event.dateBasis,
     name: event.name || event.symbol,
     date: report.date,
     timing: report.timing,
@@ -264,9 +388,9 @@ export function fallbackReport(event: EarningsEvent, owned: ReadonlyMap<string, 
     epsEstimate,
     // The count and the basis belong to the estimate beside them.
     epsAnalysts: epsEstimate == null ? null : report.epsAnalysts,
-    epsActual: null,
+    epsActual: report.epsActual,
     provisional: false,
-    epsBasis: epsEstimate == null ? null : report.epsBasis,
+    epsBasis: report.epsBasis,
     epsSurprise: null,
     revenueEstimate: epsCurrency && salesCurrency && epsCurrency !== salesCurrency ? null : report.revenueEstimate,
     impliedMove: null,

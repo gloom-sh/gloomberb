@@ -1,3 +1,4 @@
+import { reportDateLabel } from "../../shared/earnings-report";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { CompanyLogoMark } from "../../../../components/company-logo";
 import { PaneStatusBody } from "../../../../components";
@@ -95,7 +96,7 @@ function reportTitle(report: BoardReport): string {
   const actual = report.epsActual != null ? `EPS ${epsText(report.epsActual)}${currency} (${epsBasisName(report.epsBasis)})` : null;
   const estimate = report.epsEstimate != null ? `EPS est ${epsText(report.epsEstimate)}${currency} (${estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null })})` : null;
   const figures = [actual, estimate, report.epsSurprise != null ? signedPercent(report.epsSurprise) : null].filter(Boolean).join(", ");
-  return [`${report.symbol} · ${report.name}`, when, figures].filter(Boolean).join(" · ");
+  return [`${report.symbol} · ${report.name}`, when, reportDateLabel(report), figures].filter(Boolean).join(" · ");
 }
 
 interface CalendarViewProps {

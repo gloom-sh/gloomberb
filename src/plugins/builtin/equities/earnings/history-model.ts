@@ -5,7 +5,7 @@ import type { TimeSeriesPoint } from "../../../../time-series/types";
 import { formatMonthYear } from "../../../../utils/datetime-format";
 import type { EarningsEvent } from "../../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails } from "../../../../types/financials";
-import { displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
+import { reportDateLabel, displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, hasPublishedEarnings, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
 import { resolveReportRows, type ReportRowAdapter } from "../../shared/earnings-calendar";
 import { addDays, MIN_AVERAGE_REPORTS } from "./board-model";
 import { fiscalQuarterOf, fiscalPeriodText, placedPeriod, type FiscalQuarter } from "./fiscal-quarter";
@@ -33,6 +33,7 @@ export interface HistoryRow extends FilingEpsDetails {
   upcoming: boolean;
   /** Whether the date is out, announced or projected; null when the source does not say. */
   dateStatus: EarningsDateStatus | null;
+  dateBasis?: EarningsEvent["dateBasis"];
   epsEstimate: number | null;
   /** Analysts behind `epsEstimate`. */
   epsAnalysts: number | null;
@@ -160,9 +161,9 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
     return {
       key: report.date,
       date: report.date,
-      // The calendar's pre-market and after-hours are New York's, not a listing abroad's session or a weekend release.
-      timing: sessionTimingForDate(report.date, (abroad ? null : report.timing) ?? row?.timing ?? null),
-      expectedTiming: (abroad || report.timing == null) && !!row?.expectedTiming,
+      timing: sessionTimingForDate(report.date, report.timing ?? row?.timing ?? null),
+      expectedTiming: report.timing == null && !!row?.expectedTiming,
+      dateBasis: report.dateBasis,
       fiscalPeriod: row?.fiscalPeriod ?? report.fiscalPeriod,
       fiscalQuarter: row?.fiscalQuarter ?? null,
       periodKind: row?.periodKind ?? "quarter",
@@ -199,8 +200,8 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
 /**
  * Newest first, the upcoming report leading. The calendar's next report is
  * resolved against the history as every earnings surface resolves it
- * (shared/earnings-calendar): a confirmed date beats a projected one, a date
- * gone by is reported, and a date past the stored calendar's horizon is added.
+ * (shared/earnings-calendar). A confirmed date beats a projection and a
+ * report beyond the stored calendar's horizon is added.
  */
 export function historyRows(
   payload: EarningsHistoryPayload | null,
@@ -219,7 +220,7 @@ export function historyRows(
     if (!period || (abroad && !currency && amounts)) return [];
     const move = report.realized?.move ?? null;
     const implied = report.implied?.move ?? null;
-    const dateStatus = earningsDateStatus(report.dateStatus);
+    const dateStatus = hasPublishedEarnings(report) ? "reported" : earningsDateStatus(report.dateStatus);
     const quarter = period.kind === "quarter";
     // A listing abroad's amounts are all in the row's currency; a US listing's revenue may be in the company's own.
     const revenue = abroad
@@ -242,6 +243,7 @@ export function historyRows(
       filingUrl: abroad && typeof report.filing?.url === "string" ? report.filing.url : null,
       upcoming: isUpcoming({ date: report.date, move, dateStatus, epsActual: report.epsActual }, today, abroad),
       dateStatus,
+      dateBasis: dateStatus === "confirmed" && abroad ? "exchange" : "history",
       epsEstimate: report.epsEstimate,
       epsAnalysts: report.epsAnalysts,
       epsActual: report.epsActual,
@@ -306,7 +308,7 @@ function daysUntil(date: string, today: string): string {
  * York's (`about 05:05 SGT Thu 18 Feb` under `17 Feb AMC`), the company's own
  * time (`releaseAt`) when it announced one.
  */
-export function historyFigures(rows: readonly HistoryRow[], today: string, selected?: HistoryRow | null, releaseAt?: string | null): StatItem[] {
+export function historyFigures(rows: readonly HistoryRow[], today: string, selected?: HistoryRow | null, releaseAt?: string | null, abroad = false): StatItem[] {
   if (selected?.streetEps || selected?.gaapEps != null) {
     return [
       { id: "filed", label: "Company EPS", value: epsText(selected.epsActual), detail: selected.epsBasis === "gaap" ? "GAAP diluted" : "non-GAAP diluted" },
@@ -325,13 +327,13 @@ export function historyFigures(rows: readonly HistoryRow[], today: string, selec
   const figures: StatItem[] = [];
   if (next) {
     const estimate = next.epsEstimate == null ? null : `EPS est ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${estimateEarningsEpsBasis(next)})`;
-    const when = readerReportWhen(next.date, next.timing, releaseAt);
+    const when = readerReportWhen(next.date, abroad ? null : next.timing, releaseAt);
     const variants = [[when, estimate].filter(Boolean).join(", "), ...(when && estimate ? [when] : [])].filter(Boolean);
     figures.push({
       id: "next",
       label: "Next report",
       value: `${shortDate(next.date)}${next.timing ? ` ${TIMING_LABEL[next.timing]}` : ""}`,
-      detail: [when, estimate, next.dateStatus === "reported" ? null : next.dateStatus, daysUntil(next.date, today)].filter(Boolean).join(", "),
+      detail: [next.dateStatus === "reported" ? null : reportDateLabel(next), when, estimate, daysUntil(next.date, today)].filter(Boolean).join(", "),
       ...(variants.length ? { detailVariants: variants } : {}),
     });
     if (next.implied != null) {

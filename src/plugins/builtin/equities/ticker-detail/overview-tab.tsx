@@ -63,6 +63,7 @@ import { servedRatesNotMeaningful } from "../../../../utils/served-rates";
 import { atRegularSessionPrice, regularSessionMarketCapitalization, withBridgeAtMarketCap } from "../../../../market-data/quotes/regular-session-valuation";
 import { balanceSheetRateWanted, enterpriseValueBridgeNote, listingEnterpriseValue } from "../../../../market-data/quotes/listing-enterprise-value";
 import { loadBalanceSheetRate } from "../../../../market-data/quotes/balance-sheet-rate";
+import type { CalendarReport } from "../../shared/earnings-calendar";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
 import { sharesOutstandingInReceipts } from "../../../../utils/depositary-receipt";
@@ -144,6 +145,7 @@ interface OverviewTabProps {
   linkedChart?: boolean;
   ticker: TickerRecord | null;
   financials: TickerFinancials | null;
+  nextReport?: CalendarReport | null;
   beta?: StatField | null;
   /** A click on the price chart opens the full chart. */
   onOpenChart?: () => void;
@@ -200,7 +202,7 @@ const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: 
 
 function ResolvedOverviewTab({
   width, height, focused = false, linkedChart = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
-  chartScale: chartScaleChoice = "auto", onChartScaleChange,
+  chartScale: chartScaleChoice = "auto", onChartScaleChange, nextReport,
 }: OverviewTabProps & { ticker: TickerRecord }) {
   const trade = useResearchTrading();
   const baseCurrency = useAppSelector((state) => state.config.baseCurrency);
@@ -628,7 +630,7 @@ function ResolvedOverviewTab({
     toBase,
     valuationFxRates: fxObservations,
     enterpriseValue,
-    nextEarnings: financials?.nextEarnings,
+    nextEarnings: nextReport ?? financials?.nextEarnings,
     depositaryReceipt: sharesOutstandingInReceipts(quote, fundamentals, description),
     depositaryPair: depositaryPair ? { pair: depositaryPair, receiptSide: isReceiptSide(financials) } : null,
     cedearRatio: listingCedearRatio(financials),

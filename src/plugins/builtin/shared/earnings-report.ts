@@ -19,9 +19,30 @@ export function earningsDateStatus(value: unknown): EarningsDateStatus | null {
   return typeof value === "string" && STATUSES.has(value) ? value as EarningsDateStatus : null;
 }
 
+/** An explicit release status, a result or a results filing establishes publication. A scheduled day can simply pass. */
+export function hasPublishedEarnings(row: {
+  dateStatus?: EarningsDateStatus | null;
+  epsActual?: number | null;
+  revenueActual?: number | null;
+  reportedRevenue?: { amount: number } | null;
+  reportedAt?: string | null;
+  filing?: { publishedAt: string } | null;
+}): boolean {
+  return row.dateStatus === "reported" || row.epsActual != null || row.revenueActual != null || row.reportedRevenue?.amount != null
+    || (row.reportedAt != null && Number.isFinite(Date.parse(row.reportedAt)))
+    || (row.filing != null && Number.isFinite(Date.parse(row.filing.publishedAt)));
+}
+
 /** The per-ticker calendar flags an estimated date; it says nothing about a date it does not flag. */
 export function dateStatusFromEstimateFlag(isDateEstimate: boolean | null | undefined): EarningsDateStatus | null {
   return isDateEstimate === true ? "projected" : isDateEstimate === false ? "confirmed" : null;
+}
+
+export function reportDateLabel(row: { dateStatus?: EarningsDateStatus | null; dateBasis?: EarningsRecord["dateBasis"] }): string {
+  const status = row.dateStatus;
+  if (!status || status === "reported" || !row.dateBasis) return status ?? "";
+  const label = status === "projected" && row.dateBasis.includes("calendar") ? "est" : status;
+  return `${label} · ${row.dateBasis}`;
 }
 
 export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "street" | "unknown";
@@ -112,22 +133,13 @@ export function actualPending(
   return !Number.isFinite(date) || now - date <= (PENDING_DAYS + 1) * 86_400_000;
 }
 
-/**
- * Whether an earnings row without an actual EPS is past the pending window and
- * will not receive one: either marked `reported` past PENDING_DAYS, or dated
- * more than PENDING_DAYS in the past without an upcoming dateStatus.
- */
+/** The pending window only applies to a release known to be out. */
 export function actualUnavailable(
   row: { date?: string | null; epsActual?: number | null; dateStatus?: string | null },
   abroad = false,
   now = Date.now(),
 ): boolean {
-  if (row.epsActual != null) return false;
-  const status = earningsDateStatus(row.dateStatus);
-  if (status === "reported") return !actualPending(row, abroad, now);
-  if (status === "confirmed" || status === "projected") return false;
-  const date = Date.parse(`${String(row.date ?? "").slice(0, 10)}T00:00:00Z`);
-  return Number.isFinite(date) && now - date > (PENDING_DAYS + 1) * 86_400_000;
+  return row.epsActual == null && row.dateStatus === "reported" && !actualPending(row, abroad, now);
 }
 
 /** NO_CONSENSUS where a column is narrow. */
@@ -175,7 +187,7 @@ export function earningsDetailParts(
     const unavailable = actualUnavailable(earning, false, now);
     const lead = unavailable ? ACTUAL_UNAVAILABLE
       : status === "reported" ? (actualPending(earning, false, now) ? ACTUAL_PENDING : ACTUAL_UNAVAILABLE)
-        : status;
+        : reportDateLabel(earning);
     return [lead, earning.epsAnalysts != null ? `${earning.epsAnalysts} ${earning.epsAnalysts === 1 ? "analyst" : "analysts"}` : null,
       earningsEpsBasis(earning.epsBasis) === "adjusted" ? BASIS_TEXT.adjusted : null].filter((part): part is string => !!part);
   }

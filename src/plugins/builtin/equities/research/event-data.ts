@@ -5,8 +5,8 @@ import { useAssetData } from "../../../runtime";
 import { loadAnalystResearch } from "./client";
 import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/research-cloud-session";
 import { useBoundTicker as useSymbolBinding, useTickerRequest } from "../../shared/ticker-request";
-import { loadEarningsCalendar } from "../earnings/data/cache";
-import { calendarEventOf, listingDay, withResolvedEarnings } from "../../shared/earnings-calendar";
+import { loadEventCalendar } from "../earnings/data/cache";
+import { listingDay, withResolvedEarnings } from "../../shared/earnings-calendar";
 import { buildEventRows, eventSourceNotice, isFundListing, type EventFinancials } from "./event-model";
 import { fundCorporateActions } from "../../../../market-data/fund-actions";
 import { delistingLabel } from "../../../../market-data/quotes/delisting";
@@ -65,9 +65,8 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
     return loadAnalystResearch(dataProvider, nextSymbol, nextExchange, forceRefresh ? { cacheMode: "refresh" } : undefined);
   }, [dataProvider, cloudSession.requestKey]);
   // The earnings calendar's next report, which the rows are resolved against as `earnings` and ERN read it.
-  const calendarLoader = useCallback((nextSymbol: string, _exchange: string, forceRefresh: boolean) => (
-    loadEarningsCalendar(dataProvider, [nextSymbol], { force: forceRefresh }).then((result) => calendarEventOf(result.events, nextSymbol))
-  ), [dataProvider]);
+  const calendarLoader = useCallback((nextSymbol: string, nextExchange: string, forceRefresh: boolean) =>
+    loadEventCalendar(dataProvider, nextSymbol, nextExchange, forceRefresh), [dataProvider]);
   const {
     data: recordedActions,
     loading: actionsLoading,
@@ -82,7 +81,7 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
     reload: reloadCalendar,
   } = useTickerRequest(calendarLoader, symbol, exchange, ["corporate-actions-calendar"]);
   // The listing's own day, as `earnings` reads a report date: SIE:XETRA's has passed once Berlin's day has.
-  const today = listingDay(exchange);
+  const today = listingDay(exchange || recordedActions?.exchange || quoteExchange);
   const resolvedActionsData = useMemo(
     () => recordedActions ? (fund ? fundCorporateActions(recordedActions) : withResolvedEarnings(recordedActions, calendarEvent, today)) : null,
     [calendarEvent, fund, recordedActions, today],

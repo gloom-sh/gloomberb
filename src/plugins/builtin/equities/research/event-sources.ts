@@ -178,7 +178,7 @@ function settledError(result: PromiseSettledResult<unknown>): string | null {
 export async function loadEventSources(
   provider: DataProvider,
   symbol: string,
-  today = listingDay(parsePublicTickerKey(symbol).exchange),
+  today?: string,
 ): Promise<EventSources> {
   const listingRead = Promise.allSettled([
     provider.getCorporateActions?.(symbol, "") ?? null,
@@ -193,6 +193,7 @@ export async function loadEventSources(
     listingRead.then(({ fund }) => !fund && provider.getAnalystResearch ? loadAnalystResearch(provider, symbol, "") : null),
   ]);
   const { actions, financials, recordedActions, financialsData, fund } = await listingRead;
+  today ??= listingDay(parsePublicTickerKey(symbol).exchange || recordedActions?.exchange || financialsData?.quote?.listingExchangeName);
   const event = calendar.status === "fulfilled" ? calendarEventOf(calendar.value.events, symbol) : null;
   let actionsData = recordedActions ? (fund ? fundCorporateActions(recordedActions) : withResolvedEarnings(recordedActions, event, today)) : null;
   if (actionsData && !fund && needsEventHistory(actionsData, financialsData, today)) actionsData = await fillEventEarningsFromHistory(actionsData, symbol, today, event);

@@ -223,7 +223,7 @@ export async function quotedListingChoiceNotes(
 }
 
 /** Finds a same-symbol US listing for the same company, or null if none exists. */
-export async function usLineOfListing(
+async function usLineOfListing(
   listing: Pick<ListingArg, "symbol" | "exchange">,
   company: string | null | undefined,
   deps: ListingDeps,

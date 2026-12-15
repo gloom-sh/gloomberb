@@ -1,4 +1,5 @@
 import type { EarningsReport } from "../../../../../api-client/earnings";
+import { hasPublishedEarnings } from "../../../shared/earnings-report";
 import type { EarningsEvent } from "../../../../../types/data-provider";
 import { isUsListingExchange, parsePublicTickerKey } from "../../../../../utils/exchanges";
 import { createListenerSet } from "../../../../../utils/listeners";
@@ -163,7 +164,7 @@ export const subscribeReportedEarnings = listeners.subscribe;
  */
 export function reportedFromCalendar(events: readonly EarningsEvent[]): Omit<ReportedEarnings, "readAt">[] {
   return events.flatMap((event) => {
-    if (event.dateStatus !== "reported" && event.epsActual == null && event.revenueActual == null) return [];
+    if (!hasPublishedEarnings(event)) return [];
     const time = event.earningsDate.getTime();
     if (!Number.isFinite(time)) return [];
     const date = time % DAY_MS === 0 ? event.earningsDate.toISOString().slice(0, 10) : zonedDateKey(time, NEW_YORK);
@@ -186,7 +187,7 @@ export function reportedFromCalendar(events: readonly EarningsEvent[]): Omit<Rep
 export function reportedFromBoard(reports: readonly EarningsReport[]): Omit<ReportedEarnings, "readAt">[] {
   return reports.flatMap((report) => {
     const outBy = instant(report.reportedAt);
-    if (report.dateStatus !== "reported" && report.epsActual == null && outBy == null) return [];
+    if (!hasPublishedEarnings(report)) return [];
     const announcedAt = report.timingSource === "company" ? instant(report.announcedAt) : null;
     const earliestAt = reportEarliestAt({
       symbol: report.symbol,

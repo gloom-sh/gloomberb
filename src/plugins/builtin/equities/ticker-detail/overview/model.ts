@@ -1,3 +1,5 @@
+import { reportDateLabel } from "../../../shared/earnings-report";
+import type { CalendarReport } from "../../../shared/earnings-calendar";
 import { forwardFiscalYear, forwardPEAsked, formatPriceEarnings, NOT_MEANINGFUL } from "../../../../../utils/price-earnings";
 import { formatDay } from "../../../../../utils/day-format";
 import { canonicalExchange, isUsListingExchange } from "../../../../../utils/exchanges";
@@ -259,7 +261,7 @@ export function buildOverviewStats({
   toBase: CurrencyConverter;
   valuationFxRates?: ReadonlyMap<string, AppFxRate>;
   enterpriseValue?: ListingEnterpriseValue;
-  nextEarnings?: NextEarnings;
+  nextEarnings?: NextEarnings | CalendarReport;
   /** The share count is in depositary receipts, not ordinary shares. */
   depositaryReceipt?: boolean;
   /** The receipt pair the listing is a side of, as Gloom Cloud serves it; `receiptSide` when the listing is the receipt. */
@@ -428,10 +430,13 @@ export function buildOverviewStats({
   // A report the payload still lists after its day has passed is not the next one.
   if (today && nextEarnings && ISO_DATE.test(nextEarnings.date) && nextEarnings.date >= today) {
     const timing = nextEarnings.timing?.toUpperCase();
+    const status = "dateStatus" in nextEarnings ? reportDateLabel(nextEarnings)
+      : nextEarnings.timingSource === "company" ? "confirmed · calendar" : "est · calendar";
     stats.push({
       label: "Earnings",
       value: calendarDate(nextEarnings.date, today),
-      detail: daysAhead(daysUntil(nextEarnings.date, today), timing),
+      detail: [...daysAhead(daysUntil(nextEarnings.date, today), timing).map((text) => `${status} · ${text}`), status],
+      keepDetail: true,
       link: EARNINGS,
     });
   }
