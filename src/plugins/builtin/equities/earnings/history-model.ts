@@ -308,7 +308,7 @@ function daysUntil(date: string, today: string): string {
  * York's (`about 05:05 SGT Thu 18 Feb` under `17 Feb AMC`), the company's own
  * time (`releaseAt`) when it announced one.
  */
-export function historyFigures(rows: readonly HistoryRow[], today: string, selected?: HistoryRow | null, releaseAt?: string | null): StatItem[] {
+export function historyFigures(rows: readonly HistoryRow[], today: string, selected?: HistoryRow | null, releaseAt?: string | null, abroad = false): StatItem[] {
   if (selected?.streetEps || selected?.gaapEps != null) {
     return [
       { id: "filed", label: "Company EPS", value: epsText(selected.epsActual), detail: selected.epsBasis === "gaap" ? "GAAP diluted" : "non-GAAP diluted" },
@@ -327,7 +327,7 @@ export function historyFigures(rows: readonly HistoryRow[], today: string, selec
   const figures: StatItem[] = [];
   if (next) {
     const estimate = next.epsEstimate == null ? null : `EPS est ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${estimateEarningsEpsBasis(next)})`;
-    const when = readerReportWhen(next.date, next.currency ? null : next.timing, releaseAt);
+    const when = readerReportWhen(next.date, abroad ? null : next.timing, releaseAt);
     const variants = [[when, estimate].filter(Boolean).join(", "), ...(when && estimate ? [when] : [])].filter(Boolean);
     figures.push({
       id: "next",

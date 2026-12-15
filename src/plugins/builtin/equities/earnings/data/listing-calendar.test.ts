@@ -3,7 +3,8 @@ import { createTestDataProvider, createTestQuote } from "../../../../../test-sup
 import type { EarningsEvent } from "../../../../../types/data-provider";
 import type { CorporateActionsData } from "../../../../../types/financials";
 import { withResolvedEarnings } from "../../../shared/earnings-calendar";
-import { fallbackReport, namedReports } from "../board-model";
+import { createTestTicker } from "../../../../../test-support/ticker";
+import { fallbackReport, namedReports, ownershipBySymbol } from "../board-model";
 import { historyRows } from "../history-model";
 import { readListingCalendar } from "./listing-calendar";
 
@@ -61,6 +62,8 @@ test("an issuer release crosses midnight in the listing session without carrying
   const [ordinary] = await readListingCalendar(provider, ["9999:HKEX"], { now, schedule: async () => null });
   expect(ordinary).toMatchObject({ symbol: "9999:HKEX", dateBasis: "issuer calendar", dateStatus: "projected",
     earningsDate: new Date("2027-02-11"), timing: "BMO", epsEstimate: null });
+  const rows = historyRows(null, today, ordinary!, { abroad: true });
+  expect(rows[0]).toMatchObject({ date: "2027-02-11", timing: "bmo", epsEstimate: null });
 });
 
 test("the receipt sees its ordinary listing's confirmed date even with only a snapshot quote", async () => {
@@ -69,4 +72,9 @@ test("the receipt sees its ordinary listing's confirmed date even with only a sn
     now, schedule: async (key) => key === "9988:HKEX" ? { date: "2027-02-19", basis: "board meeting" } : null,
   });
   expect(receipt).toMatchObject({ symbol: "BABA", dateStatus: "confirmed", earningsDate: new Date("2027-02-19") });
+});
+
+test("watchlist ownership keeps same-symbol companies on different venues separate", () => {
+  const watched = (exchange: string) => createTestTicker("SAN", "Company", { exchange, watchlists: ["list"] });
+  expect([...ownershipBySymbol([watched("NYSE"), watched("EPA")])]).toEqual([["SAN", "watched"], ["SAN:EPA", "watched"]]);
 });

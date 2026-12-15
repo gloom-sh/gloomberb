@@ -7,7 +7,7 @@ import type { TickerRecord } from "../../../../types/ticker";
 import { displayEarningsEpsBasis, earningsDateStatus, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
 import { calendarReport, listingDay } from "../../shared/earnings-calendar";
 import { listingSuffixCandidate } from "../../../../sources/listing-symbols";
-import { isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
+import { canonicalTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { listingAbroadVenue } from "../../../../utils/sec";
 import { sameHistoryListing } from "./client";
 import { shortDate, weekday, type Surprise } from "./format";
@@ -131,10 +131,16 @@ export function relativeDays(today: string): MarketDay[] {
   ];
 }
 
+/** Keep an explicit saved venue even for a ticker stored separately from its exchange. */
+export function savedBoardKey({ ticker, exchange }: TickerRecord["metadata"]): string {
+  const key = boardKey(ticker);
+  return listingAbroadVenue(key, exchange) ? boardKey(canonicalTickerKey(key, exchange)) : key;
+}
+
 export function ownershipBySymbol(tickers: Iterable<TickerRecord>): ReadonlyMap<string, Ownership> {
   const owned = new Map<string, Ownership>();
   for (const { metadata } of tickers) {
-    const symbol = metadata.ticker.trim().toUpperCase();
+    const symbol = savedBoardKey(metadata);
     if (metadata.portfolios.length > 0) owned.set(symbol, "held");
     else if (metadata.watchlists.length > 0 && !owned.has(symbol)) owned.set(symbol, "watched");
   }
@@ -245,10 +251,15 @@ export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbo
 
 /** Reconcile the named board before applying its date filter, so a moved report disappears from its old day. */
 export function namedReports(stored: BoardReport[], events: readonly EarningsEvent[], today: string) {
-  const uncovered = new Set(events);
+  const bySymbol = new Map(events.map((event) => [boardKey(event.symbol), event]));
+  const uncovered = new Set(bySymbol.values());
   const reports = stored.flatMap((row) => {
-    const event = events.find((entry) => boardKey(row.symbol) === boardKey(entry.symbol));
-    if (!event) return [row];
+    const event = bySymbol.get(boardKey(row.symbol));
+    if (!event) {
+      // The board groups ordinary listings. Keep the requested line's own session when available.
+      const linked = row.listings?.some((key) => bySymbol.has(boardKey(key)));
+      return linked && boardReportKind(row, today) === "upcoming" ? [] : [row];
+    }
     const date = event.earningsDate.toISOString().slice(0, 10);
     if (boardReportKind(row, today) === "reported" || date < today || event.dateStatus === "reported") {
       if (row.date === date) uncovered.delete(event);
@@ -260,8 +271,9 @@ export function namedReports(stored: BoardReport[], events: readonly EarningsEve
     }
     if (row.date !== date) return [];
     uncovered.delete(event);
+    const timing = calendarReport(event, today).timing;
     return [{ ...row, dateStatus: event.dateStatus ?? row.dateStatus, dateBasis: event.dateBasis,
-      timing: event.timing === "AMC" ? "amc" as const : event.timing === "BMO" ? "bmo" as const : row.timing }];
+      timing: timing ?? row.timing }];
   });
   return { reports, uncovered: [...uncovered] };
 }

@@ -46,6 +46,7 @@ import {
   fallbackReport,
   newYorkToday,
   ownershipBySymbol,
+  savedBoardKey,
   relativeDays,
   boardMove,
   boardReportKind,
@@ -144,11 +145,11 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   const tickers = useAppSelector((state) => state.tickers);
   // Ticker records change for many reasons; the board reloads only when the held and watched names do.
   const ownedKey = useMemo(
-    () => [...ownershipBySymbol(tickers.values())].map(([symbol, kind]) => `${symbol}:${kind}`).sort().join(","),
+    () => JSON.stringify([...ownershipBySymbol(tickers.values())].sort()),
     [tickers],
   );
   const owned = useMemo(
-    () => new Map(ownedKey ? ownedKey.split(",").map((entry) => entry.split(":") as [string, "held" | "watched"]) : []),
+    () => new Map<string, "held" | "watched">(JSON.parse(ownedKey)),
     [ownedKey],
   );
   // Before the Names filter, a Mine toggle; a layout saved with it on opens on Mine.
@@ -212,7 +213,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
     if ((scope.kind !== "portfolio" && scope.kind !== "watchlist") || scope.deleted) return "";
     return [...tickers.values()]
       .filter(({ metadata }) => (scope.kind === "portfolio" ? metadata.portfolios : metadata.watchlists).includes(scope.id))
-      .map(({ metadata }) => metadata.ticker.trim().toUpperCase())
+      .map(({ metadata }) => savedBoardKey(metadata))
       .sort()
       .join(",");
   }, [scope, tickers]);

@@ -21,11 +21,10 @@ import { localReportTiming } from "../../../utils/report-timing";
 import { isFiniteNumber } from "../../../utils/guards";
 import { rowsFreshness } from "../../freshness";
 import { SEC_FILING_ROWS, SEC_FILINGS, REPORTED_DATA } from "../../../plugins/builtin/shared/report-freshness";
-import { unconfirmedAdjustedEps, quarterLabel, displayEarningsEpsBasis, earningsActionForReport, earningsDetailParts, estimateEarningsEpsBasis, epsBasisName, isProvisionalActual, earningsDateStatus } from "../../../plugins/builtin/shared/earnings-report";
+import { reportDateLabel, unconfirmedAdjustedEps, quarterLabel, displayEarningsEpsBasis, earningsActionForReport, earningsDetailParts, estimateEarningsEpsBasis, epsBasisName, isProvisionalActual, earningsDateStatus } from "../../../plugins/builtin/shared/earnings-report";
 import { type ResolvedEarningsEvent, withResolvedEarnings, calendarEventOf, listingDay } from "../../../plugins/builtin/shared/earnings-calendar";
 import { type CliListing, type ListingIdentity, loadListingQuote, listingIdentity, loadForListing, listingHeading, listingTitle, requireCliListing, loadBareVenues, isMovedSymbolFailure, listingChoiceNotes, MAX_CHOICE_LOOKUPS, listingReadNotes } from "../../listing-arg";
 import { readListingCalendar } from "../../../plugins/builtin/equities/earnings/data/listing-calendar";
-import { reportDateLabel } from "../../../plugins/builtin/shared/earnings-report";
 import { earningsCalendarFailure, undatedListingNote, earningsChoiceNote } from "../../earnings-calendar";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
 import { isIndianEtfListing, fundCorporateActions, INCOMPLETE_DISTRIBUTIONS } from "../../../market-data/fund-actions";
@@ -674,9 +673,9 @@ export async function runEarnings(rawArgs: string[], ctx: Parameters<CliCommandD
     // Each bare symbol's venues cost a search, so a long list (a portfolio check, not a lookup) names none.
     const venues = new Map(listings.length > MAX_CHOICE_LOOKUPS ? []
       : listings.map((listing) => [listing, loadBareVenues(listing, services)] as const));
-    let calendar: EarningsEvent[];
+    let events: ResolvedEarningsEvent[];
     try {
-      calendar = await loadForListing(
+      events = await loadForListing(
         listings, services, ctx,
         () => readListingCalendar(services.dataProvider, keys, { includeReportedFiling: true }),
         (found) => found.length === 0,
@@ -687,7 +686,6 @@ export async function runEarnings(rawArgs: string[], ctx: Parameters<CliCommandD
       throw error;
     }
     const now = Date.now();
-    const events = calendar.map((event) => ({ ...event, dateStatus: event.dateStatus ?? null }));
     const eventOf = (listing: CliListing) => events.find((event) => event.symbol.toUpperCase() === listing.key.toUpperCase());
     // A listing the calendar has no date for is named, with when it last reported and where its headlines are: a
     // list never drops a symbol unsaid. Each costs reads, so a long list names the rest without them.

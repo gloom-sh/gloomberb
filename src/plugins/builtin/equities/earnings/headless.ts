@@ -21,7 +21,7 @@ import { epsText, impliedText, moneyText, moveSize, signedPercent, TIMING_LABEL 
 import { historyRows, periodText } from "./history-model";
 import { fiscalPeriodText, fiscalQuarterText } from "./fiscal-quarter";
 import { loadNoEarningsText } from "./no-earnings";
-import { ACTUAL_PENDING, actualPending, EPS_BASIS_NOTE, epsBasisName, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS, PROVISIONAL_NOTE } from "../../shared/earnings-report";
+import { reportDateLabel, ACTUAL_PENDING, actualPending, EPS_BASIS_NOTE, epsBasisName, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS, PROVISIONAL_NOTE } from "../../shared/earnings-report";
 import { lastReportOnRecord, listingDay, noNextReportText } from "../../shared/earnings-calendar";
 import { commandWord } from "../../../../utils/shell-word";
 import { listingAbroadVenue } from "../../../../utils/sec";
@@ -72,9 +72,14 @@ function pendingAbroad(row: Record<string, unknown>): boolean {
   return typeof row.symbol === "string" ? listingAbroadVenue(row.symbol) != null : row.currency != null && row.currency !== "USD";
 }
 
+const DATE_STATUS_COLUMN: HeadlessPaneColumn = {
+  key: "dateStatus", header: "Status",
+  textFormat: (_value, row) => reportDateLabel(row as Pick<EarningsEvent, "dateStatus" | "dateBasis">) || MISSING_VALUE,
+};
+
 const BOARD_COLUMNS: HeadlessPaneColumn[] = [
   { key: "date", header: "Date" },
-  { key: "dateStatus", header: "Status" },
+  DATE_STATUS_COLUMN,
   { key: "dateBasis", header: "Date basis" },
   { key: "timing", header: "When" },
   { key: "symbol", header: "Ticker" },
@@ -119,7 +124,7 @@ const inRowCurrency = (column: HeadlessPaneColumn): HeadlessPaneColumn => ({
     return typeof row.currency === "string" && row.currency !== "USD" && text !== MISSING_VALUE && text !== ACTUAL_PENDING ? `${text} ${row.currency}` : text;
   },
 });
-const textColumnsFor = (columns: HeadlessPaneColumn[]) => columns.filter((column) => column.key !== "currency")
+const textColumnsFor = (columns: HeadlessPaneColumn[]) => columns.filter((column) => column.key !== "currency" && column.key !== "dateBasis")
   .map((column) => REPORT_CURRENCY_FIGURES.has(column.key) ? inRowCurrency(column) : column);
 
 /** What the board's currency and cap are, and which listings abroad it has, in its metadata. */
@@ -136,7 +141,7 @@ const MARKET_CAP_NOTE = "Each company's market cap as RV shows it: its latest fi
 
 const HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   { key: "date", header: "Date" },
-  { key: "dateStatus", header: "Status" },
+  DATE_STATUS_COLUMN,
   { key: "dateBasis", header: "Date basis" },
   { key: "timing", header: "When" },
   // The quarter as the company names it; its end month where the company's calls do not say. Exports keep both.
@@ -179,7 +184,7 @@ const LOCAL_TIMING_COLUMN: HeadlessPaneColumn = { key: "localTiming", header: "O
 /** A Hong Kong, Singapore or China A listing's report: what its figures cover, their currency and its results announcement; no options or moves are read for it. */
 const LISTING_HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   { key: "date", header: "Date" },
-  { key: "dateStatus", header: "Status" },
+  DATE_STATUS_COLUMN,
   { key: "dateBasis", header: "Date basis" },
   { key: "timing", header: "When" },
   { key: "period", header: "Period" },
@@ -467,7 +472,7 @@ async function historyReport(
   return {
     columns,
     // The reader's-clock column only when a row --limit keeps has a release time to show in it.
-    ...(shown.some((row) => row.localTiming) ? { textColumns: [...columns, LOCAL_TIMING_COLUMN] } : {}),
+    textColumns: [...columns.filter((column) => column.key !== "dateBasis"), ...(shown.some((row) => row.localTiming) ? [LOCAL_TIMING_COLUMN] : [])],
     rows: shown,
     ...(noEarnings ? { empty: noEarnings, complete: true, unavailableSymbols: [] } : empty ? { empty } : {}),
     errors: history.status === "rejected" && !noEarnings ? [String(history.reason instanceof Error ? history.reason.message : history.reason)] : undefined,

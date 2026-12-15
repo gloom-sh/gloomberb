@@ -3,30 +3,38 @@ import { listingDepositaryPair, pairListingKey } from "../../../../../market-dat
 import { latestRegularSessionOpen, regularSessionCloseOn } from "../../../../../market-data/market/freshness";
 import type { DataProvider, EarningsEvent } from "../../../../../types/data-provider";
 import type { EarningsDateBasis, Quote } from "../../../../../types/financials";
+import { findUsListingOfCompany } from "../../../../../tickers/us-listing";
 import { mapWithConcurrency } from "../../../../../utils/concurrency";
 import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey } from "../../../../../utils/exchanges";
 import { isCalendarDay } from "../../../../../utils/guards";
 import { logFailure } from "../../../../../utils/log-failure";
 import { fetchCatalysts } from "../../../filings/catalysts/client";
-import { calendarEventOf, listingDay, newYorkDay, resolveListingEvents } from "../../../shared/earnings-calendar";
+import { calendarEventOf, listingDay, newYorkDay, resolveListingEvents, type ResolvedEarningsEvent } from "../../../shared/earnings-calendar";
 import { boardKey, historyListing } from "../board-model";
 import { fetchEarningsHistory } from "../client";
 
 const SCHEDULE_VENUES = new Set(["HKEX", "NSE", "JPX", "SGX", "SSE", "SZSE"]);
 const CONCURRENCY = 4;
 
-/** A bare numeric code can trade on several venues. Use the same listing as its quote. */
+async function listingQuote(provider: DataProvider, key: string) {
+  const { symbol, exchange } = parsePublicTickerKey(key);
+  return provider.getQuote(symbol, exchange ?? "").catch(logFailure("earnings", "Read listing and issuer failed", null));
+}
+
+/** A bare code can trade on several venues. Use the same listing as its quote. */
+function quotedKey(key: string, quote: Quote | null): string {
+  const venue = canonicalExchange(quote?.listingExchangeName || quote?.exchangeName);
+  return !key.includes(":") && venue && !isUsEquityExchange(venue) ? boardKey(`${key}:${venue}`) : key;
+}
+
 export async function earningsKey(provider: DataProvider | null | undefined, symbol: string): Promise<string> {
   const key = boardKey(symbol);
-  if (!provider || key.includes(":") || !/\d/.test(key)) return key;
-  const quote = await provider.getQuote(key, "").catch(logFailure("earnings", "Read listing venue failed", null));
-  const venue = canonicalExchange(quote?.listingExchangeName || quote?.exchangeName);
-  return venue && !isUsEquityExchange(venue) ? boardKey(`${key}:${venue}`) : key;
+  return provider && !key.includes(":") && /\d/.test(key) ? quotedKey(key, await listingQuote(provider, key)) : key;
 }
 
 interface ScheduledReport {
   date: string;
-  basis: EarningsDateBasis;
+  basis: "board meeting" | "exchange";
 }
 
 async function scheduledReport(key: string, today: string): Promise<ScheduledReport | null> {
@@ -74,30 +82,93 @@ function pairedKey(key: string, quote: Quote | null): string | undefined {
   return ordinary.includes(key) ? receipt : undefined;
 }
 
-const upcoming = (event: EarningsEvent | null, today: string) => event && event.epsActual == null
-  && event.dateStatus !== "reported" && event.earningsDate.toISOString().slice(0, 10) >= today;
+const dayOf = (event: EarningsEvent) => event.earningsDate.toISOString().slice(0, 10);
+const upcoming = (event: EarningsEvent | null, today: string) => !!event && event.epsActual == null
+  && event.dateStatus !== "reported" && dayOf(event) >= today;
+
+interface Line {
+  symbol: string;
+  key: string;
+  exchange: string;
+  peer?: string;
+  name: string;
+  today: string;
+}
+
+function calendarChoice(line: Line, calendar: readonly EarningsEvent[], notices: Map<string, ScheduledReport | null>): EarningsEvent | null {
+  const { key, peer, name, exchange, today } = line;
+  const own = calendarEventOf(calendar, key);
+  const other = peer ? calendarEventOf(calendar, peer) : null;
+  let event: EarningsEvent | null = own && { ...own, dateBasis: "calendar" };
+  if (event && exchange && event.releaseAt && Number.isFinite(Date.parse(event.releaseAt))) {
+    const local = issuerDate(event, key, name, exchange);
+    event = { ...event, earningsDate: local.earningsDate, timing: local.timing };
+  }
+  if (other && other.dateStatus !== "reported" && other.epsActual == null) {
+    const shared = issuerDate(other, key, name, exchange || "NYSE");
+    const ownConfirmed = own?.dateStatus === "confirmed" || own?.isDateEstimate === false;
+    // On conflicting estimates use the receipt calendar on both lines. Keep local figures when the days agree.
+    const preferReceipt = exchange && event && dayOf(shared) !== dayOf(event);
+    if (upcoming(shared, today) && (!upcoming(event, today) || (!ownConfirmed && (shared.dateStatus === "confirmed" || preferReceipt)))) {
+      event = shared;
+    }
+  }
+  const notice = notices.get(key) ?? (peer ? notices.get(peer) : null);
+  if (!notice || notice.date < today || (own && dayOf(own) === notice.date && !upcoming(own, today))) return event;
+  return event && dayOf(event) === notice.date
+    ? { ...event, dateStatus: "confirmed", isDateEstimate: false, dateBasis: notice.basis }
+    : dateOnly(key, name, notice.date, notice.basis, true);
+}
+
+async function remainingDate(provider: DataProvider, line: Line): Promise<EarningsEvent | null> {
+  const { key, today, name, exchange } = line;
+  if (historyListing(key).ownAbroad) {
+    const history = await fetchEarningsHistory(key).catch(logFailure("earnings", "Read listing report history failed", null));
+    const next = history?.reports.filter((row) => row.date >= today && row.dateStatus !== "reported" && row.epsActual == null)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (next) return dateOnly(key, history?.name ?? name, next.date, next.dateStatus === "confirmed" ? "exchange" : "history", next.dateStatus === "confirmed");
+  }
+  const financials = await provider.getTickerFinancials(parsePublicTickerKey(key).symbol, exchange)
+    .catch(logFailure("earnings", "Read next report from financials failed", null));
+  const next = financials?.nextEarnings;
+  if (next && isCalendarDay(next.date) && next.date >= today) {
+    const event = dateOnly(key, financials?.quote?.name || name, next.date, "calendar", next.timingSource === "company");
+    event.timing = next.timing === "amc" ? "AMC" : next.timing === "bmo" ? "BMO" : "";
+    return event;
+  }
+  if (!exchange || line.peer || !provider.getEarningsCalendar) return null;
+  const us = await findUsListingOfCompany(provider, financials?.quote?.name || (name !== line.symbol ? name : null));
+  if (!us) return null;
+  const events = await provider.getEarningsCalendar([us.symbol]).catch(logFailure("earnings", "Read issuer report failed", []));
+  const receipt = calendarEventOf(events, us.symbol);
+  if (!receipt || receipt.dateStatus === "reported" || receipt.epsActual != null) return null;
+  const event = issuerDate(receipt, key, name, exchange);
+  return upcoming(event, today) ? event : null;
+}
 
 /** Resolve the same set of listing dates for the command, the board, history and research views. */
 export async function readListingCalendar(
   provider: DataProvider,
   symbols: readonly string[],
   options: { includeReportedFiling?: boolean; schedule?: typeof scheduledReport; now?: number } = {},
-): Promise<EarningsEvent[]> {
+): Promise<ResolvedEarningsEvent[]> {
   const now = options.now ?? Date.now();
   const lines = await mapWithConcurrency(symbols, CONCURRENCY, async (symbol) => {
-    const key = await earningsKey(provider, symbol);
-    const parsed = parsePublicTickerKey(key);
-    const exchange = parsed.exchange ?? "";
-    const linked = pairedHkListing(key);
-    const quote = exchange || linked
-      ? await provider.getQuote(parsed.symbol, exchange).catch(logFailure("earnings", "Read issuer listings failed", null)) : null;
-    const peer = pairedKey(key, quote) ?? linked;
+    const typed = boardKey(symbol);
+    const quote = typed.includes(":") || /\d/.test(typed) || pairedHkListing(typed) ? await listingQuote(provider, typed) : null;
+    const key = quotedKey(typed, quote);
+    const exchange = parsePublicTickerKey(key).exchange ?? "";
+    const peer = pairedKey(key, quote) ?? pairedHkListing(key);
     return { symbol, key, exchange, peer, name: quote?.name || symbol, today: listingDay(exchange, now) };
   });
   const keys = [...new Set(lines.flatMap(({ key, peer }) => peer ? [key, peer] : [key]))];
   const schedules = keys.filter((key) => SCHEDULE_VENUES.has(parsePublicTickerKey(key).exchange ?? ""));
+  let calendarError: unknown;
   const [calendar, notices] = await Promise.all([
-    provider.getEarningsCalendar?.(keys) ?? [],
+    provider.getEarningsCalendar?.(keys).catch((error: unknown) => {
+      calendarError = error;
+      return [];
+    }) ?? [],
     mapWithConcurrency(schedules, CONCURRENCY, async (key) => {
       const today = listingDay(parsePublicTickerKey(key).exchange, now);
       const notice = await (options.schedule ?? scheduledReport)(key, today)
@@ -105,36 +176,17 @@ export async function readListingCalendar(
       return [key, notice] as const;
     }).then((entries) => new Map(entries)),
   ]);
-  const events = lines.flatMap(({ key, peer, name, exchange, today }) => {
-    const own = calendarEventOf(calendar, key);
-    const other = peer ? calendarEventOf(calendar, peer) : null;
-    const shared = other && other.dateStatus !== "reported" && other.epsActual == null
-      ? issuerDate(other, key, name, exchange || "NYSE") : null;
-    const notice = notices.get(key) ?? (peer ? notices.get(peer) : null);
-    let event: EarningsEvent | null = own && { ...own, dateBasis: "calendar" };
-    if (shared && upcoming(shared, today) && (!upcoming(own, today)
-      || (own?.isDateEstimate !== false && own?.dateStatus !== "confirmed"
-        && (shared.dateStatus === "confirmed" || (!!exchange && shared.earningsDate.toISOString().slice(0, 10) !== own?.earningsDate.toISOString().slice(0, 10)))))) {
-      event = shared;
-    }
-    if (notice && notice.date >= today && !(own && own.epsActual != null && own.earningsDate.toISOString().startsWith(notice.date))) {
-      const confirmed = dateOnly(key, name, notice.date, notice.basis, true);
-      event = event && event.earningsDate.toISOString().startsWith(notice.date)
-        ? { ...event, dateStatus: "confirmed", isDateEstimate: false, dateBasis: notice.basis } : confirmed;
-    }
-    return event ? [event] : [];
-  });
+  const events = lines.flatMap((line) => calendarChoice(line, calendar, notices) ?? []);
   const listings = lines.filter(({ key, exchange }) => options.includeReportedFiling || exchange || !calendarEventOf(events, key))
     .map(({ key, today, exchange }) => ({ key, symbol: parsePublicTickerKey(key).symbol, exchange, today }));
   const resolved = await resolveListingEvents(provider, listings, events, newYorkDay(now), options);
-  const results = await mapWithConcurrency(lines, CONCURRENCY, async ({ key, symbol, today, exchange, name }) => {
+  const results = await mapWithConcurrency(lines, CONCURRENCY, async (line) => {
+    const { key, symbol, today, exchange } = line;
     let event = resolved.get(key) ?? calendarEventOf(events, key);
-    if (!upcoming(event, today) && historyListing(key).ownAbroad) {
-      const history = await fetchEarningsHistory(key).catch(logFailure("earnings", "Read listing report history failed", null));
-      const next = history?.reports.find((row) => row.date >= today && row.dateStatus !== "reported" && row.epsActual == null);
-      if (next) event = dateOnly(key, history?.name ?? name, next.date, next.dateStatus === "confirmed" ? "exchange" : "history", next.dateStatus === "confirmed");
-    }
-    return event ? { ...event, symbol, listingExchange: exchange || undefined } : null;
+    if (!upcoming(event, today) && (!event || exchange)) event = await remainingDate(provider, line) ?? event;
+    return event ? { ...event, symbol, listingExchange: exchange || undefined, dateStatus: event.dateStatus ?? null } : null;
   });
-  return results.flatMap((event) => event ? [event] : []).sort((a, b) => a.earningsDate.getTime() - b.earningsDate.getTime());
+  const found = results.flatMap((event) => event ? [event] : []);
+  if (!found.length && calendarError) throw calendarError;
+  return found.sort((a, b) => a.earningsDate.getTime() - b.earningsDate.getTime());
 }

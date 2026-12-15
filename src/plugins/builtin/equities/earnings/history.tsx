@@ -109,7 +109,8 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   const clockZone = useReaderClockZone();
   const releaseAt = upcoming.data?.releaseAt ?? null;
   // The next report's time on the reader's clock, again when they change it.
-  const figures = useMemo(() => historyFigures(rows, today, selected, releaseAt), [rows, today, selected, releaseAt, clockZone]);
+  const figures = useMemo(() => historyFigures(rows, today, selected, releaseAt, abroad || ownAbroad),
+    [rows, today, selected, releaseAt, abroad, ownAbroad, clockZone]);
   // The upcoming report has no bar until it is priced; the legend then reads the latest report's.
   const latestBar = bars.at(-1);
   const cursorDate = link.cursorDate ?? (latestBar ? barDate(latestBar) : null);

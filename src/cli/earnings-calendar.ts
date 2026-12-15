@@ -8,7 +8,7 @@ import { wasAskedTwice } from "../api-client/errors";
 
 /** What a listing the calendar has no date for says, once, under the table: "VOW3:XETRA: no next report date on record. */
 export async function undatedListingNote(
-  listing: Pick<CliListing, "symbol" | "exchange" | "key" | "request" | "saved">,
+  listing: Pick<CliListing, "exchange" | "key" | "request">,
   deps: ListingDeps,
   { now = Date.now(), lookup = true }: { now?: number; lookup?: boolean } = {},
 ): Promise<string> {

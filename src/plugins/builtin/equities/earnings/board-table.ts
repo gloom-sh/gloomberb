@@ -41,7 +41,7 @@ const ALL_COLUMNS: BoardColumn[] = [
   { id: "basis", label: "ACT/EST BASIS", width: 15, align: "left", mayBeBlank: true },
   { id: "epsSurprise", label: "EPS SURP", width: 8, align: "right", mayBeBlank: true },
   { id: "revenueEstimate", label: "SALES EST", width: 9, align: "right" },
-  { id: "cap", label: "MKT CAP", width: 8, align: "right" },
+  { id: "cap", label: "MKT CAP", width: 8, align: "right", omitWhenEmpty: "visible" },
 ];
 
 /** Each kind of report has its own columns. */

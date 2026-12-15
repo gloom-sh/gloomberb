@@ -351,7 +351,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
  * actual and the estimate it was measured against. Without the record, a past
  * date still reads reported.
  */
-export function resolveCalendarEvent(event: EarningsEvent, earnings: readonly EarningsAction[] | null | undefined, today: string): ResolvedEarningsEvent {
+function resolveCalendarEvent(event: EarningsEvent, earnings: readonly EarningsAction[] | null | undefined, today: string): ResolvedEarningsEvent {
   const status = calendarStatus(event, today);
   if (!earnings && status !== "reported") return { ...event, dateStatus: status, surprise: null };
   const { rows, calendarRow } = resolveReportRowsWithCalendar(earnings?.filter((row) => row.dateType !== "fiscal-period-end") ?? [], event, today, ACTION_ROWS);
