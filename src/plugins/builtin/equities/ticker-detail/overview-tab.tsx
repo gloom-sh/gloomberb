@@ -63,9 +63,7 @@ import { servedRatesNotMeaningful } from "../../../../utils/served-rates";
 import { atRegularSessionPrice, regularSessionMarketCapitalization, withBridgeAtMarketCap } from "../../../../market-data/quotes/regular-session-valuation";
 import { balanceSheetRateWanted, enterpriseValueBridgeNote, listingEnterpriseValue } from "../../../../market-data/quotes/listing-enterprise-value";
 import { loadBalanceSheetRate } from "../../../../market-data/quotes/balance-sheet-rate";
-import { useAssetData } from "../../../runtime";
-import { loadEarningsCalendar } from "../earnings/data/cache";
-import { calendarReport, listingDay } from "../../shared/earnings-calendar";
+import type { CalendarReport } from "../../shared/earnings-calendar";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
 import { sharesOutstandingInReceipts } from "../../../../utils/depositary-receipt";
@@ -147,6 +145,7 @@ interface OverviewTabProps {
   linkedChart?: boolean;
   ticker: TickerRecord | null;
   financials: TickerFinancials | null;
+  nextReport?: CalendarReport | null;
   beta?: StatField | null;
   /** A click on the price chart opens the full chart. */
   onOpenChart?: () => void;
@@ -203,7 +202,7 @@ const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: 
 
 function ResolvedOverviewTab({
   width, height, focused = false, linkedChart = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
-  chartScale: chartScaleChoice = "auto", onChartScaleChange,
+  chartScale: chartScaleChoice = "auto", onChartScaleChange, nextReport,
 }: OverviewTabProps & { ticker: TickerRecord }) {
   const trade = useResearchTrading();
   const baseCurrency = useAppSelector((state) => state.config.baseCurrency);
@@ -366,14 +365,6 @@ function ResolvedOverviewTab({
   // Each horizon runs from the daily close on its start date to the headline's close, as CMP and `history` measure
   // it; the chart's weekly bars stand in until the daily ones are in. Bars and the quote are dated on the listing's clock.
   const returnVenue = ticker.metadata.exchange || quote?.listingExchangeName || quote?.exchangeName || undefined;
-  const provider = useAssetData();
-  const earningsKey = publicTickerKey(ticker.metadata.ticker, returnVenue);
-  const loadReport = useCallback(async (force: boolean) => {
-    const { events } = await loadEarningsCalendar(provider, [earningsKey], { force });
-    const report = events[0] && calendarReport(events[0], listingDay(returnVenue));
-    return report && report.dateStatus !== "reported" ? report : null;
-  }, [provider, earningsKey, returnVenue]);
-  const { data: nextReport } = useAsyncResource(instrumentKind === "equity" && !quote?.delisting ? loadReport : null);
   const connectListing = stockConnectListing(ticker.metadata.ticker, returnVenue);
   const dormantStale = isDormantStaleQuote(quote);
   const performanceFields = yieldIndex || dormantStale ? [] : buildPriceReturnFields(
