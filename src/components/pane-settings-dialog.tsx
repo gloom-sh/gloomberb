@@ -1,3 +1,5 @@
+import { t, tf } from "../i18n";
+import { useAppLanguage } from "../i18n/react";
 import { matchesNavigationKey, useKeybindings } from "../app/keybindings";
 import { useUiCapabilities } from "../ui";
 import { type AlertContext, type PromptContext, useDialog, useDialogKeyboard } from "../ui/dialog";
@@ -45,6 +47,7 @@ export function PaneSettingsDialogContent({
   applyFieldValue,
   initialFieldKey,
 }: PaneSettingsDialogContentProps) {
+  useAppLanguage();
   const dialog = useDialog();
   const isDesktop = useUiCapabilities().nativePaneChrome === true;
   const navigation = useKeybindings();
@@ -223,7 +226,7 @@ export function PaneSettingsDialogContent({
       : <TuiUnavailablePaneSettingsDialog dismiss={dismiss} />;
   }
 
-  const title = descriptor.settingsDef.title ?? `${descriptor.paneDef.name} Settings`;
+  const title = descriptor.settingsDef.title ?? tf("{pane} Settings", { pane: t(descriptor.paneDef.name) });
 
   return isDesktop ? (
     <DesktopPaneSettingsDialogBody

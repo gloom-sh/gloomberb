@@ -1,3 +1,4 @@
+import { t, tc } from "../../i18n";
 import type { PluginRegistry } from "../../plugins/registry";
 import { fuzzyFilter } from "../../utils/fuzzy-search";
 import type { ResultItem } from "./list/model";
@@ -27,8 +28,11 @@ export function buildPaneSettingResultItems(options: {
       detail: summarizePaneSettingValue(field, currentValue),
       category,
       kind: "action",
-      right: field.type,
-      searchText: `${category} ${paneLabel} ${field.label} ${field.description || ""} ${field.type} ${actionSearchText}`,
+      right: tc("setting-type", field.type),
+      searchText: [
+        category, t(category), paneLabel, field.label, t(field.label),
+        field.description, field.description && t(field.description), field.type, actionSearchText,
+      ].filter(Boolean).join(" "),
       disabled: field.type === "action" && field.disabled,
       action: () => options.openPaneSettings(descriptor.paneId, field.key),
     };

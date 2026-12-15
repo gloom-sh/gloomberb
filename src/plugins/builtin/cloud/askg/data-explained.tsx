@@ -1,3 +1,4 @@
+import { t, tc } from "../../../../i18n";
 import { useState } from "react";
 import { Button, DialogFrame, Icon, type IconName } from "../../../../components";
 import { DialogActions } from "../../../../components/ui/dialog-actions";
@@ -98,9 +99,9 @@ function Lines({ lines }: { lines: readonly Line[] }) {
         return [
           <Box key={`${line.label}:label`} flexDirection="row" alignItems="center" style={LABEL_CELL_STYLE}>
             <Icon name={FATE_ICONS[line.fate]} size={11} color={ink} />
-            <Text fg={ink} selectable={false} style={ASK_LABEL_STYLE}>{line.label}</Text>
+            <Text fg={ink} selectable={false} style={ASK_LABEL_STYLE}>{tc("ask-data", line.label)}</Text>
           </Box>,
-          <Text key={`${line.label}:text`} fg={colors.text} wrapText style={TEXT_STYLE}>{line.text}</Text>,
+          <Text key={`${line.label}:text`} fg={colors.text} wrapText style={TEXT_STYLE}>{t(line.text)}</Text>,
         ];
       })}
     </Box>
@@ -135,11 +136,11 @@ export function AskDataExplainedDialog({
       <Box flexDirection="column" style={BODY_STYLE}>
         <Box flexDirection="column" data-gloom-role="askg-data-signals" style={BLOCK_STYLE}>
           <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
-            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false}>Signals on the first look</Text>
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false}>{t("Signals on the first look")}</Text>
             <Box flexGrow={1} />
             <Button
               label={signalsOn ? "Turn off data signals" : "Turn on data signals"}
-              displayLabel={signalsOn ? "Turn off" : "Turn on"}
+              displayLabel={t(signalsOn ? "Turn off" : "Turn on")}
               variant="secondary"
               compact
               onPress={() => setSignals(!signalsOn)}
@@ -149,12 +150,12 @@ export function AskDataExplainedDialog({
         </Box>
         <Box flexDirection="column" data-gloom-role="askg-data-questions" style={BLOCK_STYLE}>
           <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
-            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false}>A question you ask</Text>
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false}>{t("A question you ask")}</Text>
           </Box>
           <Lines lines={QUESTIONS} />
         </Box>
         <Box flexDirection="column" style={NOTES_STYLE}>
-          {NOTES.map((note) => <Text key={note} fg={colors.textDim} wrapText style={TEXT_STYLE}>{note}</Text>)}
+          {NOTES.map((note) => <Text key={note} fg={colors.textDim} wrapText style={TEXT_STYLE}>{t(note)}</Text>)}
         </Box>
         <DialogActions alignEnd>
           <Button

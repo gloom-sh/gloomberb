@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { Box, Text } from "../../ui";
 import { useEffect, useId, type ReactNode } from "react";
 import type { PaneSettingField, PaneSettingRowNote } from "../../types/plugin";
@@ -89,13 +90,17 @@ function DesktopSettingsRow({
   const disabled = isPaneSettingDisabled(field);
   const rowId = useFollowHighlight(selected);
   const summary = summarizePaneSettingValue(field, currentValue);
-  const description = note?.text ?? field.description;
+  const description = note?.text ?? (field.description && t(field.description));
   const control = field.type === "toggle" ? (
-    <Checkbox label={field.label} displayLabel="" checked={currentValue === true} onChange={(checked) => onApply(field, checked)} />
+    <Checkbox label={t(field.label)} displayLabel="" checked={currentValue === true} onChange={(checked) => onApply(field, checked)} />
   ) : field.type === "select" ? (
     <SelectField
       value={typeof currentValue === "string" ? currentValue : ""}
-      options={field.options}
+      options={field.options.map((option) => ({
+        ...option,
+        label: t(option.label),
+        description: option.description && t(option.description),
+      }))}
       includeUnsetOption
       restoreFocus={false}
       selectRef={(element) => onSelectRef(field.key, element)}
@@ -110,7 +115,7 @@ function DesktopSettingsRow({
   ) : (
     <Box flexDirection="row" alignItems="center" gap={1}>
       <Badge label={summary} />
-      <Text fg={colors.textMuted} style={desktopText()}>Edit</Text>
+      <Text fg={colors.textMuted} style={desktopText()}>{t("Edit")}</Text>
     </Box>
   );
 
@@ -141,7 +146,7 @@ function DesktopSettingsRow({
     >
       <Box flexDirection="row" alignItems="center" width="100%">
         <Box flexDirection="row" flexGrow={1} minWidth={0} style={{ paddingRight: "var(--gloom-space-md)" }}>
-          <Text fg={colors.text} style={desktopText()}>{field.label}</Text>
+          <Text fg={colors.text} style={desktopText()}>{t(field.label)}</Text>
         </Box>
         {control}
       </Box>
@@ -158,7 +163,7 @@ export function DesktopUnavailablePaneSettingsDialog({ dismiss }: { dismiss: () 
   return (
     <DesktopDialogSurface title="Pane Settings" dismiss={dismiss}>
       <Text fg={colors.textDim} wrapText style={desktopText()}>
-        This pane is no longer configurable.
+        {t("This pane is no longer configurable.")}
       </Text>
     </DesktopDialogSurface>
   );
@@ -191,7 +196,7 @@ export function DesktopPaneSettingsDialogBody({
     <DesktopDialogSurface title={title} dismiss={dismiss}>
       {fields.length === 0 ? (
         <Text fg={colors.textDim} wrapText style={desktopText()}>
-          No settings available.
+          {t("No settings available.")}
         </Text>
       ) : (
         <Box flexDirection="column" style={{ marginTop: 2 }}>

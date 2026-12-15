@@ -8,6 +8,7 @@ import { orderListResults, type ResultItem } from "../../list/model";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templates/items";
 import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-model";
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
+import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
 import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
@@ -46,6 +47,27 @@ test("Enter runs a typed DES symbol while the listing search is in flight", asyn
   await symbol.selected?.action();
   expect(opened).toEqual(["SOL-USD"]);
   expect(submitWhileSearching("DES solana")).toMatchObject({ typed: false, wait: true });
+});
+
+test("settings can be found by their translated label and their original name after a language switch", () => {
+  const previous = getLanguage();
+  const command: Command = {
+    id: "font-size-increase", prefix: "FONT+", label: "Increase Font Size", description: "Increase the app-wide font size", category: "Config",
+  };
+  const matches = (rootQuery: string) => buildRootResultModel(rootOptions({ rootQuery, availableCommands: [command] }))
+    .items.some((item) => item.id === command.id);
+  try {
+    setLanguage("zh-CN");
+    const translated = t(command.label);
+    expect(translated).not.toBe(command.label);
+    expect(matches(translated)).toBe(true);
+    expect(matches(command.label)).toBe(true);
+    expect(matches(t("Settings"))).toBe(true);
+    setLanguage("en");
+    expect(matches(translated)).toBe(false);
+  } finally {
+    setLanguage(previous);
+  }
 });
 
 test("the lowercase word new names a creation command rather than the NEW listing", () => {

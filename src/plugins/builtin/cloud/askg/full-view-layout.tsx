@@ -1,3 +1,4 @@
+import { t, tc, tf } from "../../../../i18n";
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { formatChordForHost, parseKeyChord, primaryModifierFor } from "../../../../app/keybindings";
 import type { ASKGConversationSummary } from "../../../../api-client/askg";
@@ -258,7 +259,7 @@ export function AskRail({
             <Box key={conversation.id} flexDirection="column" flexShrink={0}>
               {heading ? (
                 <Box style={RAIL_HEADING_STYLE}>
-                  <Text fg={colors.textMuted} selectable={false}>{heading}</Text>
+                  <Text fg={colors.textMuted} selectable={false}>{t(heading)}</Text>
                 </Box>
               ) : null}
               <Box
@@ -284,7 +285,7 @@ export function AskRail({
                   {label}
                 </Text>
                 <Box flexShrink={0} data-gloom-reveal="hover">
-                  <IconButton icon="close" label={`Delete ${label}`} onPress={() => onDelete(conversation.id)} />
+                  <IconButton icon="close" label={tf("Delete {label}", { label })} onPress={() => onDelete(conversation.id)} />
                 </Box>
               </Box>
             </Box>
@@ -292,7 +293,7 @@ export function AskRail({
         })}
         {note ? (
           <Box style={RAIL_HEADING_STYLE}>
-            <Text fg={colors.textMuted} selectable={false}>{note}</Text>
+            <Text fg={colors.textMuted} selectable={false}>{t(note)}</Text>
           </Box>
         ) : null}
       </ScrollBox>
@@ -305,9 +306,9 @@ export function AskRail({
         style={RAIL_FOOT_STYLE}
         onMouseDown={onEditProfile}
       >
-        <Text fg={colors.text} selectable={false}>About you</Text>
+        <Text fg={colors.text} selectable={false}>{t("About you")}</Text>
         <Text fg={colors.textMuted} selectable={false} style={RAIL_FOOT_DETAIL_STYLE}>
-          {profile || "Markets, style, horizon"}
+          {profile || t("Markets, style, horizon")}
         </Text>
       </Box>
     </Box>
@@ -377,7 +378,7 @@ export function AskSendControl({
       flexShrink={0}
       data-gloom-role="askg-send"
       data-gloom-interactive={live ? "true" : undefined}
-      aria-label={running ? "Stop answer" : "Send"}
+      aria-label={t(running ? "Stop answer" : "Send")}
       aria-disabled={live ? undefined : "true"}
       style={{ ...SEND_STYLE, background: live ? "var(--gloom-text-bright)" : "var(--gloom-hover-fill)", cursor: live ? "pointer" : "default" }}
       onMouseDown={(event: { stopPropagation?: () => void; preventDefault?: () => void }) => {
@@ -388,7 +389,7 @@ export function AskSendControl({
         else if (ready) onSend();
       }}
     >
-      <Text fg={ink} attributes={TextAttributes.BOLD} selectable={false}>{running ? "Stop" : "Ask"}</Text>
+      <Text fg={ink} attributes={TextAttributes.BOLD} selectable={false}>{running ? t("Stop") : tc("research", "Ask")}</Text>
       <Icon name={running ? "stop" : "send"} color={ink} size={12} />
     </Box>
   );

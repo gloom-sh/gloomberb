@@ -1,3 +1,4 @@
+import { t, tf } from "../../../../i18n";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { ClippedText } from "../../../../components/ui/display";
 import { Badge, Button, IconButton } from "../../../../components";
@@ -18,7 +19,7 @@ export function attachedPaneBlockHeight(attached: ASKGAttachedPane | null): numb
 }
 
 /** The question's end, which a long pane label never pushes out of view. */
-const PROMPT_END = " shows?";
+const ATTACH_QUESTION = "Attach what {pane} shows?";
 
 /** The pane a conversation is about, above the composer: a chip with its function, and an x that takes it off. */
 export function AttachedPaneBlock({
@@ -43,14 +44,15 @@ export function AttachedPaneBlock({
   const label = nativePaneChrome ? fullLabel : truncateWithEllipsis(fullLabel, labelWidth);
 
   if (attached.consent === "pending") {
+    const end = t(ATTACH_QUESTION).split("{pane}")[1];
     return (
       <Box flexDirection="column" flexShrink={0} paddingX={1} height={attachedPaneBlockHeight(attached)} backgroundColor={colors.panel}>
         <Box flexDirection="row" height={1}>
           {/* The desktop keeps the question's end whole and lets the label give way; the terminal cut its label above. */}
-          <ClippedText fg={colors.warning} attributes={TextAttributes.BOLD} text={`Attach what ${label}${PROMPT_END}`} width={textWidth} cut={truncateWithEllipsis} keepEnd={nativePaneChrome ? PROMPT_END : null} />
+          <ClippedText fg={colors.warning} attributes={TextAttributes.BOLD} text={tf(ATTACH_QUESTION, { pane: label })} width={textWidth} cut={truncateWithEllipsis} keepEnd={end} />
         </Box>
         <Box height={1}>
-          <ClippedText fg={colors.textDim} text="It shows your own data. Only what is on screen goes, as text." width={textWidth} cut={truncateWithEllipsis} />
+          <ClippedText fg={colors.textDim} text={t("It shows your own data. Only what is on screen goes, as text.")} width={textWidth} cut={truncateWithEllipsis} />
         </Box>
         {/* The person's answer: no assistant's UI call reaches it (terminal-relay/policy.ts). */}
         <RemoteUiScope scope={ASKG_PROMPT_SCOPE}>
@@ -67,7 +69,7 @@ export function AttachedPaneBlock({
   return (
     <Box flexDirection="row" flexShrink={0} height={1} paddingX={1} alignItems="center" data-gloom-role="askg-attached-pane">
       <Badge label={label} tone="accent" maxWidth={labelWidth + 2} />
-      {attached.consent === "declined" ? <Text fg={colors.textMuted}>{"  without what it shows"}</Text> : null}
+      {attached.consent === "declined" ? <Text fg={colors.textMuted}>{"  "}{t("without what it shows")}</Text> : null}
       <Box width={1} />
       <IconButton icon="close" label="Remove the pane" onPress={onRemove} />
     </Box>

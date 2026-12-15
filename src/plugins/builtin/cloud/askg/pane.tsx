@@ -1,3 +1,5 @@
+import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { CLOUD_PLAN_KEY, SignInWall, useCloudUpgradeAction } from "../../../cloud-ui";
 import {
   Fragment,
@@ -199,6 +201,12 @@ const MIN_DETAIL_HEIGHT = 8;
 const MAX_COMPOSER_LINES = 6;
 /** The daily allowance is news only once it runs low. */
 const LOW_QUOTA = 20;
+
+function remainingQuestions(count: number): string {
+  if (count === 0) return t("No questions left today");
+  return count === 1 ? t("1 question left today") : tf("{count} questions left today", { count });
+}
+
 /** What unlocks Ask Gloom: a free account with a verified email; a paid plan only changes the model. */
 const ASKG_WALL_HINT = "Free with a verified Gloom account.";
 /** The AI that runs on the reader's own provider key instead: AGENT, from the BYOK AI plugin, which typing AGENT installs. */
@@ -212,12 +220,16 @@ const ASKG_WALL_EXPORT = "To export, open the pane and pick Export CSV in its ..
  */
 function askgWallHint(found: readonly FunctionForQuestion[], commandBarKey: string, question: string | null): string {
   const withoutAi = found.length > 0
-    ? `You can also explore ${found.map((entry) => `${entry.input ?? entry.code} ${entry.label}`).join(", ")}.`
-    : `Without AI, type a topic in the command bar${commandBarKey ? ` (${commandBarKey})` : ""} to find its function.`;
+    ? tf("You can also explore {functions}.", {
+      functions: found.map((entry) => `${entry.input ?? entry.code} ${t(entry.label)}`).join(", "),
+    })
+    : tf("Without AI, type a topic in the command bar{shortcut} to find its function.", {
+      shortcut: commandBarKey ? ` (${commandBarKey})` : "",
+    });
   // A question that asks for a file ("export ... to a spreadsheet") is told where every pane writes one.
-  const exporting = question && asksForExport(question) ? ` ${ASKG_WALL_EXPORT}` : "";
+  const exporting = question && asksForExport(question) ? ` ${t(ASKG_WALL_EXPORT)}` : "";
   const queued = question ? `“${truncateWithEllipsis(question.replace(/\s+/g, " "), 160)}”\n` : "";
-  return `${queued}${ASKG_WALL_HINT} ${ASKG_WALL_OWN_KEY} ${withoutAi}${exporting}`;
+  return `${queued}${t(ASKG_WALL_HINT)} ${t(ASKG_WALL_OWN_KEY)} ${withoutAi}${exporting}`;
 }
 
 /** The functions the catalog finds for a question asked behind the sign-in wall (`functionsForQuestion`); none without one. */
@@ -240,11 +252,11 @@ function useWallQuestionFunctions(question: string | null): FunctionForQuestion[
   return found;
 }
 
-function tierLabel(row: ASKGToolRow): string | null {
-  if (row.writeTier === "read") return null;
-  if (row.writeTier === "ui-write") return "layout";
-  if (row.writeTier === "user-data") return "your data";
-  return "broker";
+function changeLabel(row: ASKGToolRow): string {
+  if (row.writeTier === "read") return t("changes data");
+  if (row.writeTier === "ui-write") return t("changes layout");
+  if (row.writeTier === "user-data") return t("changes your data");
+  return t("changes broker");
 }
 
 function previewLines(preview: JsonValue | undefined): string[] {
@@ -411,7 +423,7 @@ function AnswerFeedback({
           onPress={() => onRate("down")}
         />
         {keysShown ? <Text fg={colors.textMuted}>{BAD_ANSWER_KEY}</Text> : null}
-        {feedback?.shared ? <Text fg={colors.textMuted}>{"  Sent to Gloom"}</Text> : null}
+        {feedback?.shared ? <Text fg={colors.textMuted}>{"  "}{t("Sent to Gloom")}</Text> : null}
       </Box>
       {followUpOpen ? (
         <Box flexDirection="column" paddingLeft={1}>
@@ -441,7 +453,7 @@ function AnswerFeedback({
             />
           </Box>
           <Prose
-            text={feedback?.shareFailed ? "Could not send: Gloom no longer has this answer." : SHARE_DISCLOSURE}
+            text={t(feedback?.shareFailed ? "Could not send: Gloom no longer has this answer." : SHARE_DISCLOSURE)}
             width={Math.max(10, width - 1)}
             color={colors.textMuted}
             figures={false}
@@ -506,12 +518,12 @@ function ConfirmationPrompt({
         <Box flexDirection="row" height={1}>
           {row.confirmTitle ? (
             // A UI action: the control it presses, by label and role.
-            <ClippedText fg={colors.warning} attributes={TextAttributes.BOLD} text={`${row.confirmTitle}?`} width={Math.max(10, width - 2)} cut={truncateWithEllipsis} />
+            <ClippedText fg={colors.warning} attributes={TextAttributes.BOLD} text={tf("{action}?", { action: row.confirmTitle })} width={Math.max(10, width - 2)} cut={truncateWithEllipsis} />
           ) : (
             <>
-              <Text fg={colors.warning} attributes={TextAttributes.BOLD}>{`Approve ${toolTitle(row.name)}?`}</Text>
+              <Text fg={colors.warning} attributes={TextAttributes.BOLD}>{tf("Approve {tool}?", { tool: toolTitle(row.name) })}</Text>
               <Text fg={colors.textDim}>
-                {`  changes ${tierLabel(row) ?? "data"}${row.argumentSummary ? ` · ${row.argumentSummary}` : ""}`}
+                {`  ${changeLabel(row)}${row.argumentSummary ? ` · ${row.argumentSummary}` : ""}`}
               </Text>
             </>
           )}
@@ -547,8 +559,8 @@ function ASKGWelcome({
   return (
     <Box flexDirection="column" paddingTop={1}>
       <EmptyState
-        title="Ask about your portfolio, a ticker or the market."
-        hint="Gloom reads your panes and data to answer, and lists each source it used."
+        title={t("Ask about your portfolio, a ticker or the market.")}
+        hint={t("Gloom reads your panes and data to answer, and lists each source it used.")}
       />
       {/* The empty state's actions: each sends its question. A terminal
           button has no border, so a blank row keeps the three apart. */}
@@ -789,7 +801,7 @@ function TurnView({
       ) : null}
       {turn.status === "cancelled" ? (
         <Box flexDirection="row" paddingTop={1} gap={2}>
-          <Text fg={colors.textMuted}>Stopped.</Text>
+          <Text fg={colors.textMuted}>{t("Stopped.")}</Text>
           {latest ? <Button label="Ask again" variant="ghost" compact shortcut="r" onPress={onRetry} /> : null}
         </Box>
       ) : null}
@@ -821,6 +833,7 @@ function TurnView({
 }
 
 export function ASKGPane(props: PaneProps) {
+  useAppLanguage();
   const version = useSyncExternalStore(subscribeVerifiedCloudSession, getVerifiedCloudSessionVersion, getVerifiedCloudSessionVersion);
   return <ASKGAccountPane key={version} {...props} cloudSession={getVerifiedCloudSession()} />;
 }
@@ -1409,9 +1422,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const deleteConversation = useCallback(async (conversationId: string): Promise<boolean> => {
     if (!cloudSession || cloudSession.signal.aborted) return false;
     const confirmed = await confirmDialog(dialog, {
-      title: "Delete conversation",
-      body: ["Delete this conversation? This cannot be undone."],
-      confirmLabel: "Delete conversation",
+      title: t("Delete conversation"),
+      body: [t("Delete this conversation? This cannot be undone.")],
+      confirmLabel: t("Delete conversation"),
       width: 48,
     });
     if (!confirmed || cloudSession.signal.aborted) return false;
@@ -1702,20 +1715,20 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const editProfile = useCallback(() => {
     if (!cloudSession || cloudSession.signal.aborted) return;
     textPromptDialog(dialog, {
-      title: "About you",
+      title: t("About you"),
       body: [
-        "Gloom reads this with every question: the markets you follow, how you invest, your horizon, how much to explain.",
-        "It is kept on this device for your signed-in account. Clear it and nothing is sent.",
+        t("Gloom reads this with every question: the markets you follow, how you invest, your horizon, how much to explain."),
+        t("It is kept on this device for your signed-in account. Clear it and nothing is sent."),
         ...(!profile && hasUnownedAskProfile(getAppState().config)
-          ? ["Older entries were not linked to an account. Enter yours again to use it here."] : []),
+          ? [t("Older entries were not linked to an account. Enter yours again to use it here.")] : []),
       ],
       initialValue: profile,
       signal: cloudSession.signal,
-      placeholder: "Long only, Asia tech and semis, 6 to 12 months. Skip the basics.",
+      placeholder: t("Long only, Asia tech and semis, 6 to 12 months. Skip the basics."),
       multiline: true,
       rows: 5,
       allowEmpty: true,
-      footer: "Enter save · Shift+Enter newline · Esc cancel",
+      footer: t("Enter save · Shift+Enter newline · Esc cancel"),
       logSource: "cloud.askg.profile",
       logMessage: "Edit what Gloom knows about the person failed",
     }).then((written) => {
@@ -1781,7 +1794,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const chooseAnswerTicker = useCallback(async () => {
     if (answerTickers.length === 0) return;
     const symbol = await choiceDialog(dialog, {
-      title: "Tickers in the answer",
+      title: t("Tickers in the answer"),
       choices: answerTickers.map((entry) => ({
         id: entry,
         label: entry,
@@ -1841,9 +1854,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (turn?.status !== "complete") return null;
     return () => {
       rendererHost.copyText(answerText(turn.answer, turnSources[index] ?? NO_SOURCES)).then(() => {
-        notify({ body: "Answer copied", type: "success" });
+        notify({ body: t("Answer copied"), type: "success" });
       }).catch((error: unknown) => {
-        notify({ body: errorMessage(error, "Could not copy this answer."), type: "error" });
+        notify({ body: errorMessage(error, t("Could not copy this answer.")), type: "error" });
       });
     };
   }, [notify, rendererHost, selectedTurnIndex, state.turns, turnSources]);
@@ -1855,7 +1868,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     }
     if (openableSources.length === 0) return;
     const picked = await choiceDialog(dialog, {
-      title: "Sources of the answer",
+      title: t("Sources of the answer"),
       choices: openableSources.map((source, index) => ({
         id: String(index),
         label: answerSourceLabel(source, displayContext),
@@ -1900,9 +1913,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         pending.push({ key, share });
       }
       if (personal && !await confirmDialog(dialog, {
-        title: "Copy public links?",
-        body: [personalDataNotice(personal), "Anyone with a link can open its pane with its settings."],
-        confirmLabel: "Copy links",
+        title: t("Copy public links?"),
+        body: [personalDataNotice(personal), t("Anyone with a link can open its pane with its settings.")],
+        confirmLabel: t("Copy links"),
         defaultAction: "cancel",
       })) return;
       // A source that cannot be shared leaves the rest linked; once the
@@ -1917,7 +1930,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         } catch (error) {
           if (cloudSession.signal.aborted) return;
           limited = error instanceof ApiRequestError && error.status === 429;
-          failure ??= errorMessage(error, "Could not share a source.");
+          failure ??= errorMessage(error, t("Could not share a source."));
         }
       }
       if (cloudSession.signal.aborted) return;
@@ -1931,7 +1944,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       await rendererHost.copyText(text);
       const unlinked = openableSources.filter((source) => linkOf(source) === null);
       if (unlinked.length === 0) {
-        notify({ body: "Answer copied, with a link to each source", type: "success" });
+        notify({ body: t("Answer copied, with a link to each source"), type: "success" });
       } else {
         const names = unlinked.map((source) => (
           source.ref !== null ? `[${source.ref}]` : source.target.kind === "pane" ? formatSourceCommand(source.target.command) : ""
@@ -1943,7 +1956,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         });
       }
     } catch (error) {
-      notify({ body: errorMessage(error, "Could not copy this answer."), type: "error" });
+      notify({ body: errorMessage(error, t("Could not copy this answer.")), type: "error" });
     } finally {
       copyingAnswerRef.current = false;
     }
@@ -2342,17 +2355,17 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   usePaneFooter(`askg:${paneId}`, () => ({
     info: [
       ...(running
-        ? [{ id: "streaming", parts: [{ text: "Answering", tone: "muted" as const }] }]
+        ? [{ id: "streaming", parts: [{ text: t("Answering"), tone: "muted" as const }] }]
         : []),
       ...(confirmation
-        ? [{ id: "confirm", parts: [{ text: "Waiting for approval", tone: "warning" as const }] }]
+        ? [{ id: "confirm", parts: [{ text: t("Waiting for approval"), tone: "warning" as const }] }]
         : []),
       // The answer that hit the cap already says so.
       ...(quota !== null && quota <= LOW_QUOTA && activeTurn(state)?.error?.code !== "daily_turn_cap"
         ? [{
           id: "quota",
           parts: [{
-            text: quota === 0 ? "No questions left today" : `${quota} ${quota === 1 ? "question" : "questions"} left today`,
+            text: remainingQuestions(quota),
             tone: quota === 0 ? "warning" as const : "muted" as const,
           }],
         }]
@@ -2365,7 +2378,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         ...(state.turns.length === 0
           ? examples.map((question, index): ContextMenuItem => ({
             id: `example-${index}`,
-            label: `Ask: ${question}`,
+            label: tf("Ask: {question}", { question }),
             onSelect: () => askAndCompose(question),
           }))
           // The terminal cannot press a citation inside a line: the menu opens each.
@@ -2378,7 +2391,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
               : []),
             ...openableSources.map((source, index): ContextMenuItem => ({
               id: `source-${index}`,
-              label: `Open ${answerSourceLabel(source, displayContext)}`,
+              label: tf("Open {label}", { label: answerSourceLabel(source, displayContext) }),
               onSelect: () => openSource(source),
             })),
           ]),
@@ -2413,12 +2426,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const promptWidth = fullView ? contentWidth : bodyWidth;
   const lastTurnId = activeTurn(state)?.id ?? null;
   const placeholder = running
-    ? "Gloom is answering…"
+    ? t("Gloom is answering…")
     : state.turns.length > 0
-      ? "Ask a follow-up…"
+      ? t("Ask a follow-up…")
       : fullView
-        ? (promptWidth < 68 ? "Ask about a ticker…" : "Ask about a holding, a ticker, a sector or the market…")
-        : "Ask Gloom a question…";
+        ? (promptWidth < 68 ? t("Ask about a ticker…") : t("Ask about a holding, a ticker, a sector or the market…"))
+        : t("Ask Gloom a question…");
 
   const turns = state.turns.map((turn, index) => (
     <TurnView
@@ -2482,10 +2495,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // What stands in for a conversation that is not here: the wait, once it is
   // long enough to see, or the failure of one that could not be loaded.
   const openStateBody = openingId && openingWaits ? (
-    <PaneStatusBody subject="Conversation" loading loadingLabel="Loading conversation..." />
+    <PaneStatusBody subject={t("Conversation")} loading loadingLabel={t("Loading conversation...")} />
   ) : openFailure ? (
     <PaneStatusBody
-      subject="Conversation"
+      subject={t("Conversation")}
       error={openFailure.message}
       retry={{ onRetry: () => showConversation(openFailure.conversationId) }}
     />
@@ -2641,10 +2654,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         field={composer}
         fieldFocused={inputFocused && focused}
         caption={activeSignal
-          ? [railFits ? "↑↓ Browse" : "↑↓", "Enter Ticker", activeSignal.card?.research && "E Evidence",
-            quota !== 0 && !activeSignal.locked && "A Ask", railFits ? "Esc Back" : "Esc"].filter(Boolean).join(railFits ? "   " : " ")
+          ? [railFits ? t("↑↓ Browse") : "↑↓", t("Enter Ticker"), activeSignal.card?.research && t("E Evidence"),
+            quota !== 0 && !activeSignal.locked && t("A Ask"), railFits ? t("Esc Back") : "Esc"].filter(Boolean).join(railFits ? "   " : " ")
           : lowQuota
-          ? (quota === 0 ? "No questions left today" : `${quota} ${quota === 1 ? "question" : "questions"} left today`)
+          ? remainingQuestions(quota)
           : null}
         captionTone={lowQuota && quota === 0 ? "warning" : "muted"}
         onPressColumn={leaveSidebar}

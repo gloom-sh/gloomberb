@@ -1,3 +1,4 @@
+import { t } from "../../../../i18n";
 import type { AppState } from "../../../../state/app/context";
 import type {
   CommandDef,
@@ -502,7 +503,9 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
     if (pastedList) items.push(pastedListItem(pastedList, executeCollectionCommand));
     // `config` asks for the app's settings: each one, a choice to open first, ahead of Export and Import Config,
     // which its words match by name and which write or replace a whole file.
-    if (CONFIG_QUERY_WORDS.has(rootQuery.trim().toLowerCase())) {
+    const settingsQuery = rootQuery.trim().toLowerCase();
+    if (CONFIG_QUERY_WORDS.has(settingsQuery) || settingsQuery === t("Config").toLowerCase()
+      || settingsQuery === t("Settings").toLowerCase()) {
       const byId = new Map(commandItems.map((item) => [item.id, item]));
       items.push(...APP_SETTING_COMMAND_IDS.flatMap((id) => byId.get(id) ?? []));
     }
