@@ -3,6 +3,7 @@ import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { withCompanyLogo } from "../../../../components/company-logo";
 import { getTableWidth } from "../../../../components/ui/table-layout";
 import { isPublishedUsEquityEarlyClose } from "../../../../market-data/published-us-sessions";
+import { tc } from "../../../../i18n";
 import { colors, priceColor } from "../../../../theme/colors";
 import { TextAttributes } from "../../../../ui";
 import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
@@ -97,7 +98,8 @@ export function renderSessionMoverCell(row: SessionMoverRow, column: SessionMove
       // No catalyst is an empty cell, never a dash: a marker some rows leave out is no blank column to a capture.
       if (!lead) return { text: "", value: null };
       // A halt is the one marker that changes what can be traded right now.
-      return { text: CATALYST_LABEL[lead], value: CATALYST_LABEL[lead], color: lead === "halt" ? colors.warning : colors.text };
+      const label = CATALYST_LABEL[lead];
+      return { text: tc("movers", label), value: label, reportText: label, color: lead === "halt" ? colors.warning : colors.text };
     }
   }
 }

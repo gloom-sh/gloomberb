@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { t } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { useLocalizedColumns } from "../../shared/column-fit";
 import { DataTableView, type DataTableColumnReorder, type DataTableVisibleRange } from "../../../../components";
 import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
@@ -38,9 +41,6 @@ const worldIndexRowKey = (row: WorldIndexTableRow) => (
   row.type === "header" ? `header-${row.region}` : row.entry.symbol
 );
 const isIndexRow = (row: WorldIndexTableRow) => row.type === "row";
-function renderRegionHeader(row: WorldIndexTableRow) {
-  return row.type === "header" ? { text: REGION_LABELS[row.region] } : null;
-}
 
 const WORLD_INDEX_COLUMN_REORDER: DataTableColumnReorder = { anchored: 2 };
 
@@ -101,13 +101,18 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
     setSelectedSymbol(row.entry.symbol);
   }, [flatRows]);
 
-  const columns = useMemo<WorldIndexColumn[]>(() => createWorldIndexColumns(width), [width]);
+  const language = useAppLanguage();
+  const baseColumns = useMemo<WorldIndexColumn[]>(() => createWorldIndexColumns(width), [width]);
 
+  const columns = useLocalizedColumns(baseColumns);
+  const renderRegionHeader = useCallback((row: WorldIndexTableRow) => (
+    row.type === "header" ? { text: t(REGION_LABELS[row.region]) } : null
+  ), [language]);
   const sessionText = usesSessionText(width);
   const renderCell = useCallback((
     row: WorldIndexTableRow,
     column: WorldIndexColumn,
-  ) => renderWorldIndexCell(row, column, quotes, { sessionText }), [quotes, sessionText]);
+  ) => renderWorldIndexCell(row, column, quotes, { sessionText }), [quotes, sessionText, language]);
 
   useWorldIndicesFooter(quotes, refresh, focused);
   const exportIdentity = useMemo(() => worldIndexExportIdentity(quotes), [quotes]);
@@ -144,7 +149,7 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
       // Export CSV keeps the board's columns and order, each row then saying which index it is and when its price is from.
       exportIdentity={exportIdentity}
       selectedTextOverridesCellColor
-      emptyStateTitle="No market data provider connected."
+      emptyStateTitle={t("No market data provider connected.")}
     />
   );
 }

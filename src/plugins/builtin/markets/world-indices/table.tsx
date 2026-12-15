@@ -1,5 +1,6 @@
 import type { DataTableCell, DataTableColumn, DataTableProps } from "../../../../components";
 import { dropColumnsToFit } from "../../../../components/ui/table-layout";
+import { tc } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import type { Quote } from "../../../../types/financials";
 import { TextAttributes } from "../../../../ui";
@@ -96,6 +97,11 @@ export function worldIndexExportIdentity(quotes: BoardQuoteMap): NonNullable<Dat
   };
 }
 
+function sessionCell(cell: DataTableCell): DataTableCell {
+  const text = tc("market-session", cell.text);
+  return text === cell.text ? cell : { ...cell, text, reportText: cell.text, value: cell.value ?? cell.text };
+}
+
 export function renderWorldIndexCell(
   row: WorldIndexTableRow,
   column: WorldIndexColumn,
@@ -115,30 +121,41 @@ export function renderWorldIndexCell(
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };
-    case "name":
-      return unavailable
-        ? { text: `${NOT_IN_FEED} · ${entry.name}`, color: colors.textDim }
-        // A quote that failed to load says so in a few words; its reason is under the table when selected.
-        : failed ? { text: `no quote · ${entry.name}`, color: colors.warning }
-        : column.width < entry.name.length && entry.shortName === "DJIA"
-          ? { text: column.width >= 14 ? "Dow Jones Ind." : "Dow Jones", value: entry.name }
-          : { text: entry.name };
+    case "name": {
+      const name = tc("world-index", entry.name);
+      if (unavailable || failed) {
+        const reason = unavailable ? NOT_IN_FEED : "no quote";
+        const original = `${reason} · ${entry.name}`;
+        return {
+          text: `${tc("world-index", reason)} · ${name}`,
+          value: original,
+          reportText: original,
+          color: unavailable ? colors.textDim : colors.warning,
+        };
+      }
+      if (name !== entry.name) return { text: name, value: entry.name, reportText: entry.name };
+      return column.width < entry.name.length && entry.shortName === "DJIA"
+        ? { text: column.width >= 14 ? "Dow Jones Ind." : "Dow Jones", value: entry.name }
+        : { text: entry.name };
+    }
     default:
       if (unavailable) return { text: "" };
       const state = quotes.get(entry.symbol);
       const dollarIndex = column.id === "status" ? dollarIndexQuoteStatus(entry.symbol, state?.quote) : null;
       if (dollarIndex) {
         const session = dollarIndex.marketState == null ? "UNKNOWN" : marketStateLabel(dollarIndex.marketState);
+        const label = tc("market-session", session);
         const stale = dollarIndex.stale || state?.stale;
-        if (stale) return { text: options?.sessionText ? `${session} !` : "!", value: `${session} · STALE`, color: colors.warning };
+        if (stale) return { text: options?.sessionText ? `${label} !` : "!", value: `${session} · STALE`, color: colors.warning };
         const marketState = dollarIndex.marketState ?? undefined;
-        return { text: options?.sessionText ? session : marketStateDot(marketState), value: session, color: marketState ? marketStateColor(marketState) : colors.textDim };
+        return { text: options?.sessionText ? label : marketStateDot(marketState), value: session, color: marketState ? marketStateColor(marketState) : colors.textDim };
       }
-      return renderQuoteBoardCell(column.id, state, {
+      const cell = renderQuoteBoardCell(column.id, state, {
         sessionText: options?.sessionText,
         useObservation: worldIndexShowsObservation(entry.symbol),
         formatPrice: formatIndexPrice,
         formatChange: formatIndexChange,
       });
+      return column.id === "status" && options?.sessionText ? sessionCell(cell) : cell;
   }
 }

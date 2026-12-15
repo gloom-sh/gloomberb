@@ -1,5 +1,6 @@
 import type { PaneFooterSegment } from "../../../../components";
 import type { QueryBarSelectFilter } from "../../../../components/ui/query-bar";
+import { t, tc, tf } from "../../../../i18n";
 import { formatCompact } from "../../../../utils/format";
 
 /** No minimum: every row, with or without a float. */
@@ -41,11 +42,11 @@ export function minFloatFilter(value: string, onChange: (value: string) => void)
   const current = minFloatShares(value) == null ? ANY_FLOAT : value;
   const presets: string[] = [...PRESETS];
   const options = [ANY_FLOAT, ...(presets.includes(current) || current === ANY_FLOAT ? [] : [current]), ...presets]
-    .map((option) => ({ value: option, label: option === ANY_FLOAT ? "Any" : option }));
+    .map((option) => ({ value: option, label: option === ANY_FLOAT ? tc("movers", "Any") : option }));
   return {
     id: "min-float",
-    label: "Min float",
-    title: "Minimum float",
+    label: t("Min float"),
+    title: t("Minimum float"),
     value: current,
     defaultValue: ANY_FLOAT,
     options,
@@ -64,11 +65,11 @@ export function hasPartialFloat(rows: readonly { floatShares?: number | null; fl
 /** The footer's word for a FLOAT column of partial floats, or none. */
 export function partialFloatFooter(shown: boolean, rows: readonly { floatShares?: number | null; floatSharesState?: string }[]): PaneFooterSegment[] {
   return shown && hasPartialFloat(rows)
-    ? [{ id: "float-partial", parts: [{ text: "FLOAT", tone: "label" }, { text: "partial, undated", tone: "muted" }] }]
+    ? [{ id: "float-partial", parts: [{ text: tc("table-header", "FLOAT"), tone: "label" }, { text: t("partial, undated"), tone: "muted" }] }]
     : [];
 }
 
 /** The empty list's title while a minimum hides every row. */
 export function minFloatEmptyTitle(value: string): string {
-  return `No movers with a float of ${value} or more.`;
+  return tf("No movers with a float of {value} or more.", { value });
 }

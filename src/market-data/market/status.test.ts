@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { getLanguage, setLanguage } from "../../i18n";
 import type { PricePoint, Quote } from "../../types/financials";
 import type { DataProvider } from "../../types/data-provider";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
@@ -598,6 +599,15 @@ test("fn WEI dates each index row as the WEI pane's TIME column does", async () 
     exportIdentity: worldIndexExportIdentity(board),
   }).replace(/^\uFEFF/, "").split(/\r?\n/).filter(Boolean).map((line) => line.split(","));
   const [header, ...lines] = csvOf(120, "desc");
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const [translatedHeader, ...translatedLines] = csvOf(120, "desc");
+    expect(translatedHeader).toEqual(header);
+    expect(translatedLines).toEqual(lines);
+  } finally {
+    setLanguage(language);
+  }
   const identity = ["Feed", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of"];
   expect(header).toEqual([...createWorldIndexColumns(120).map((column) => column.label), ...identity]);
   expect(header!.slice(0, 3)).toEqual(["SESSION", "INDEX", "NAME"]);

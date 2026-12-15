@@ -6,7 +6,8 @@ import type {
 import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { isPermanentClientError, sourceDidNotAnswer } from "../../../../api-client/errors";
 import { useListDelayFooter, ProWall, SignInWall } from "../../../cloud-ui";
-import { useTickerColumn } from "../../shared/column-fit";
+import { t, tc } from "../../../../i18n";
+import { useLocalizedColumns, useTickerColumn } from "../../shared/column-fit";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, type DataTableKeyEvent } from "../../../../components";
 import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
@@ -76,8 +77,8 @@ export function SessionMoversBody(props: {
       <ProWall
         placement="most-wall"
         width={props.width} height={props.height}
-        title="Gap movers are part of Gloom Cloud Pro."
-        message="Every listed US stock that opened away from its prior close, with relative volume, VWAP, float and catalysts."
+        title={t("Gap movers are part of Gloom Cloud Pro.")}
+        message={t("Every listed US stock that opened away from its prior close, with relative volume, VWAP, float and catalysts.")}
       />
     );
   }
@@ -148,7 +149,8 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
     [minFloat, sessionDate, view, width],
   );
   // A ticker longer than the column shows whole out of the name's cells.
-  const columns = useTickerColumn(setColumns, listRows, rowSymbol, width, "symbol", "name");
+  const fittedColumns = useTickerColumn(setColumns, listRows, rowSymbol, width, "symbol", "name");
+  const columns = useLocalizedColumns(fittedColumns);
   // The sort survives a change of list, but not onto a column this list or width does not show.
   const sort = columns.some((column) => column.id === sortPreference.columnId) ? sortPreference : DEFAULT_SORT;
   const rows = useMemo(
@@ -176,7 +178,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
       ...(quoteDelay ? [quoteDelay] : []),
       ...(payload ? moverFreshnessFooter(payload.asOf, shownSession, freshnessNow) : []),
       ...(sessionLabel ? [{ id: "session", parts: [{ text: sessionLabel, tone: "muted" as const }] }] : []),
-      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("loading"), tone: "muted" as const }] }] : []),
       // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
       // streamed and polled quotes, or only polling, says so.
       ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
@@ -199,10 +201,10 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
     handleRefreshKey(event, reload, { stopPropagation: true })
   ), [reload]);
 
-  const sides = sessionSides(view);
+  const sides = sessionSides(view).map((side) => ({ ...side, label: tc("movers", side.label) }));
   // Until this list's first answer the table is loading, including the frame
   // between a change of list and its request going out.
-  const emptyTitle = payload ? (minFloat != null ? minFloatEmptyTitle(minFloatValue) : "No movers yet.") : loadError ?? "Loading movers...";
+  const emptyTitle = payload ? (minFloat != null ? minFloatEmptyTitle(minFloatValue) : t("No movers yet.")) : loadError ?? t("Loading movers...");
   return (
     <DataTableView<SessionMoverRow, SessionMoverColumn>
       focused={focused}
@@ -211,7 +213,7 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
           width={Math.max(1, width - 2)}
           filters={[{
             id: "side",
-            label: view === "gaps" ? "Gap" : "List",
+            label: view === "gaps" ? tc("movers", "Gap") : tc("movers", "List"),
             inline: true,
             value: side,
             options: sides,
