@@ -6,7 +6,7 @@ import { formatDay } from "../../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../../utils/day-format";
 import { DATE_OPTION_EXAMPLES } from "../../../../utils/calendar-date";
 import { loadFuturesCurve, loadCurveSpot, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurveAsOf } from "./client";
-import { curveReportFreshness, basisSpotSymbol, BASIS_CONVENTION, blankBasisNote, catalogueCurveUnit, curveAsOfDate, curveCache, curveSpotBars, curveBasisPercent, curveInterestDate, curveBasisRows, curveStampText, curveChangeText, curveContractCode, curveIncompleteDetail, curvePrice, curveReadsThirtySeconds, curveRoundedPrice, curveSpotSource, curveSpotPremium, curveSpreadLabel, curveTimestamp, curveNoTradeSince, curveSessionNote, curveSettleBehind, curveSettleShown, curveStandIn, curveUnitLabel, curveRootNamed, noTradeChangeNote, normalizeCurveRoot, shortDatedBasisNote, skippedSpreadNotice, spotIndexSymbol, thinSpreadNotice, settleBehindNote, unpairedContractCount, unsupportedCurveRootMessage, type ContractBasis, type CurveSpotPremium, futuresCurvePrices } from "./model";
+import { curveReportFreshness, basisSpotSymbol, BASIS_CONVENTION, blankBasisNote, catalogueCurveUnit, curveAsOfDate, curveCache, curveSpotBars, curveBasisPercent, curveInterestDate, curveLastTrade, curveBasisRows, curveStampText, curveChangeText, curveContractCode, curveIncompleteDetail, curvePrice, curveReadsThirtySeconds, curveRoundedPrice, curveSpotSource, curveSpotPremium, curveSpreadLabel, curveTimestamp, curveNoTradeSince, curveSessionNote, curveSettleBehind, curveSettleShown, curveStandIn, curveUnitLabel, curveRootNamed, noTradeChangeNote, normalizeCurveRoot, shortDatedBasisNote, skippedSpreadNotice, spotIndexSymbol, thinSpreadNotice, settleBehindNote, unpairedContractCount, unsupportedCurveRootMessage, type ContractBasis, type CurveSpotPremium, futuresCurvePrices } from "./model";
 import { COMMODITIES_VIEW_STATE } from "../commodities-energy/view-state";
 import { dayFirstEntries } from "../../shared/day-entries";
 import { knownGapMessage } from "../../../../cli/known-gaps";
@@ -27,7 +27,7 @@ function contractRow(row: FuturesContract, data: FuturesCurvePayload, root: stri
     symbol: row.symbol, label: row.label, expiration: row.expiration, lastTrade: row.lastTrade ?? row.expiration,
     firstNotice: row.firstNotice ?? null, inDelivery: row.inDelivery ?? false,
     settlement: price(row.settlement), settlementDate: row.settlement != null ? data.settlementDate ?? null : null,
-    price: past && row.settlement != null ? null : price(row.price), change: price(row.change),
+    price: price(curveLastTrade(row, past)), change: price(row.change),
     noTradeSince: past ? null : curveNoTradeSince(row, data),
     settleShown: past ? null : curveSettleShown(row, data),
     asOf: row.asOf, stale: row.stale, volume: row.volume, openInterest: row.openInterest,
@@ -153,7 +153,7 @@ const TREASURY_DV01_ENTRY: HeadlessPaneEntry = {
 export const futuresCurveHeadless: HeadlessPaneDefinition<"bundle"> = {
   discovery: { aliases: ["CTM"], dataRequirements: ["Gloom Cloud futures curve endpoint"],
     limitations: ["Listed-contract catalogues can be incomplete.", "Ghosts and percentiles use the same listed contracts.", "Cboe VIX is daily settlement.",
-    "Ann Basis is simple actual/365, each last trade against spot in the same minute, and noisy under 7 days to expiry."],
+    "Ann Basis is simple actual/365, each trade or settlement against spot in the same minute, and noisy under 7 days to expiry."],
     intents: ["futures basis trade", "cash and carry", "basis against spot"],
     opens: [{ words: ["VX", "vix futures", "vix futures curve"], argument: "VIX" }] },
   shape: "bundle", argument: { kind: "free-text", optional: true, placeholder: "root", description: "FUT root such as CL, ES, ZN or VX, a CME crypto root (BTC, ETH, SOL, XRP), or a root's name (gold, natural gas, crude oil). Defaults to ES.",
@@ -198,7 +198,7 @@ export const futuresCurveHeadless: HeadlessPaneDefinition<"bundle"> = {
     const session = date ? curveSessionNote(date, data.asOf, data.root) : null;
     const notices = [...args.argument ? [] : [`Showing ${DEFAULT_ROOT}. Try fn CTM ${EXAMPLE_ROOT}.`], ...standIn ? [standIn.note] : [],
       ...session ? [session] : [],
-      ...spot ? [`Basis against ${spot.symbol} spot in each last trade's own minute${source ? ` (${source})` : ""}; not the CME reference rate.`] : []];
+      ...spot ? [`Basis against ${spot.symbol} spot in the minute of each trade or settlement${source ? ` (${source})` : ""}; not the CME reference rate.`] : []];
     // The footnotes under the table: the convention, why a cell is blank, and where a short-dated rate is not to be trusted.
     const basisNotes = bases ? [BASIS_CONVENTION, blankBasisNote(data.contracts, bases, curveCache(data, now)), shortDatedBasisNote(data.contracts, bases)]
       .filter((note): note is string => !!note) : [];

@@ -28,7 +28,7 @@ import { useQuoteBoard } from "../../shared/use-quote-board";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { paneSourceName } from "../../../../cli/pane-functions/freshness";
 import { getCachedFuturesCurve, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurve, loadFuturesCurveAsOf } from "./client";
-import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, isRealtimeCurveRoot, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, withLiveCurveQuotes, type CurveContractChanges, type CurveSpot, type LiveCurveQuote } from "./model";
+import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveLastTrade, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, isRealtimeCurveRoot, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, withLiveCurveQuotes, type CurveContractChanges, type CurveSpot, type LiveCurveQuote } from "./model";
 import { errorMessage } from "../../../../utils/errors";
 import { formatReaderTime } from "../../../../utils/utc-time";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
@@ -366,7 +366,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     if (column.id === "settle") return { text: curvePrice(row.settlement ?? null, root) };
     // A past curve's settled row has no separate last trade: its price is the settlement.
     if (column.id === "price") {
-      const lastTrade = requestedDate && row.settlement != null ? null : row.price;
+      const lastTrade = curveLastTrade(row, !!requestedDate);
       // Beside its settlement the last trade is the secondary price; without one it is the row's price.
       return { text: curvePrice(lastTrade, root), color: curveTab && row.stale ? colors.warning
         : row.settlement != null ? colors.textMuted : undefined };

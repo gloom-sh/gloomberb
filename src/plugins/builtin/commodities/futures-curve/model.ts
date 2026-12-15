@@ -428,8 +428,8 @@ export interface SpotBar {
 
 /** Merges 1m history spot bars with server-provided per-contract print-minute spots (server wins). */
 export function curveSpotBars(bars: readonly SpotBar[] | null, contracts: readonly Pick<FuturesContract, "spot">[]): SpotBar[] | null {
-  if (!bars) return null;
-  const byMinute = new Map(bars.map((bar) => [bar.minute, bar.price]));
+  if (!bars && !contracts.some(row => row.spot)) return null;
+  const byMinute = new Map((bars ?? []).map((bar) => [bar.minute, bar.price]));
   for (const { spot } of contracts) {
     const time = spot ? Date.parse(spot.minute) : Number.NaN;
     if (spot && Number.isFinite(time) && positive(spot.price)) byMinute.set(minuteOf(time), spot.price);
@@ -589,9 +589,9 @@ export function curveSpotSource(spot: Pick<CurveSpot, "venue" | "feed">): string
 }
 
 /** What Ann Basis is: Vs Spot is the same ratio before it is annualised. */
-export const BASIS_FORMULA = "(Last / spot - 1) × 365 / days to expiry";
+export const BASIS_FORMULA = "(futures price / spot - 1) × 365 / days to expiry";
 /** The two basis columns' convention in one line. */
-export const BASIS_CONVENTION = `Ann Basis = ${BASIS_FORMULA}: simple actual/365, each last trade against spot in the same minute, `
+export const BASIS_CONVENTION = `Ann Basis = ${BASIS_FORMULA}: simple actual/365, Last or, without a newer trade, Settle against spot in the same minute, `
   + "with days counted to final settlement at 16:00 London on the last trading day.";
 
 /** A gap in whole minutes as a reader counts it: `5 min`, `3 h`, `2 days`. */
@@ -636,7 +636,7 @@ function blankReason(row: Pick<FuturesContract, "price" | "stale">, basis: Contr
   if (row.stale) return cache ? cachedCurveReason(cache) : "price over two sessions old";
   const unpaired = basis.unpaired;
   if (!unpaired) return null;
-  if (unpaired.print == null) return "last trade has no time of day";
+  if (unpaired.print == null) return "price has no time of day";
   if (unpaired.spot == null) return "no one-minute spot prices";
   const minutes = Math.round(Math.abs(minuteOf(unpaired.print) - unpaired.spot) / MINUTE_MS);
   return `spot and print ${gapText(minutes)} apart: ${pairTimes(unpaired.print, unpaired.spot)}`;
@@ -758,6 +758,11 @@ export function curveNoTradeSince(row: Pick<FuturesContract, "price" | "settleme
   const session = data.settlementDate;
   if (data.source === "cboe" || !session || row.price == null || row.settlement == null || !row.asOf) return null;
   return curveSessionDate(row.asOf) <= session ? session : null;
+}
+
+/** Keep the timed price for basis. Only a separate trade belongs in Last. */
+export function curveLastTrade(row: Pick<FuturesContract, "price" | "settlement" | "priceIsSettlement">, past: boolean): number | null {
+  return row.settlement != null && (past || row.priceIsSettlement) ? null : row.price;
 }
 
 /** Returns `settlementDate` when a non-Cboe contract displays settlement instead of last trade. */
@@ -954,6 +959,7 @@ export function withLiveCurveQuotes(
     const nextRow: FuturesContract = {
       ...row,
       price: quote.price,
+      priceIsSettlement: false,
       asOf: nextAsOf,
       delayMinutes: 0,
       stale: false,
@@ -962,7 +968,7 @@ export function withLiveCurveQuotes(
     const nextChange = row.settlement != null && data.settlementDate && !curveNoTradeSince(nextRow, data)
       ? quote.price - row.settlement : row.change;
     if (
-      row.price === nextRow.price
+      !row.priceIsSettlement && row.price === nextRow.price
       && row.asOf === nextRow.asOf
       && row.delayMinutes === 0
       && row.stale === false
