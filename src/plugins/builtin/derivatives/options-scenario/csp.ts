@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { MISSING_VALUE, formatNumber, formatFixed } from "../../../../utils/format";
 import type { StatItem } from "../../../../components";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { HeadlessPaneEntry } from "../../../../types/headless";
@@ -170,8 +170,8 @@ export async function loadNextEarningsDates(
   }));
 }
 
-const money = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const percent = (fraction: number, digits = 2) => `${(fraction * 100).toFixed(digits)}%`;
+const money = (value: number) => formatNumber(value, 2);
+const percent = (fraction: number, digits = 2) => `${formatFixed(fraction * 100, digits)}%`;
 const unitOf = (csp: CashSecuredPut) => csp.currency && csp.currency !== UNKNOWN_CURRENCY ? ` ${csp.currency}` : "";
 const strikeText = (value: number) => formatHedgePrice(value).replace(/\.00$/, "");
 

@@ -2,7 +2,7 @@ import type { StatItem } from "../../../../components";
 import type { OptionsChain } from "../../../../types/financials";
 import type { HeadlessPaneEntry } from "../../../../types/headless";
 import { numberErrorMessage, parseTypedNumber, readTypedNumber } from "../../../../utils/decimal-comma";
-import { MISSING_VALUE, formatCompact } from "../../../../utils/format";
+import { MISSING_VALUE, formatCompact, formatNumber, formatFixed } from "../../../../utils/format";
 import { amountUnit, exportPercent, UNKNOWN_CURRENCY, type ScenarioPosition } from "./model";
 
 /**
@@ -135,7 +135,7 @@ function hedgeSpot(position: ScenarioPosition, _marketSpot: number | null | unde
   return position.spot;
 }
 
-const money = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (value: number) => formatNumber(value, 2);
 
 function sizeHedgeBudget(
   position: ScenarioPosition,
@@ -225,7 +225,7 @@ function shortPrice(hedge: HedgeBudget): string {
   return `${word} ${formatHedgePrice(hedge.sizingPrice)}`;
 }
 
-const percent = (fraction: number) => `${(fraction * 100).toFixed(1)}%`;
+const percent = (fraction: number) => `${formatFixed(fraction * 100, 1)}%`;
 
 /** `551.00 USD (5.51 x 100)`: what one protecting contract costs, and the price behind it. */
 function costText(cost: number, sizingPrice: number | null, multiplier: number, unit: string): string {
@@ -247,7 +247,7 @@ export function hedgeReportEntries(hedge: HedgeBudget): HeadlessPaneEntry[] {
     { key: "contracts", label: "Contracts", value: hedge.contracts, unit: "contracts", formatted: hedge.contracts.toLocaleString("en-US") },
     { key: "premium", label: "Premium spent", value: hedge.premium, ...amount, formatted: `${money(hedge.premium)}${unit}` },
     { key: "premiumBps", label: "Premium / NAV", value: hedge.premiumBps, unit: "bp",
-      formatted: `${formatBps(hedge.premiumBps)} (${(hedge.premiumBps / 100).toFixed(2)}% of NAV)` },
+      formatted: `${formatBps(hedge.premiumBps)} (${formatFixed(hedge.premiumBps / 100, 2)}% of NAV)` },
     { key: "notional", label: "Notional protected", value: hedge.notional, ...amount,
       formatted: `${money(hedge.notional)}${unit} (${hedge.contracts.toLocaleString("en-US")} x ${hedge.multiplier} x ${formatHedgePrice(hedge.spot)})` },
     { key: "notionalOfNav", label: "Notional / NAV", value: exportPercent(hedge.notionalOfNav), unit: "%", formatted: percent(hedge.notionalOfNav) },

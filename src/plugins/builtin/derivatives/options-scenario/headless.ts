@@ -1,4 +1,4 @@
-import { formatLevelPercentTo, MISSING_VALUE } from "../../../../utils/format";
+import { formatLevelPercentTo, MISSING_VALUE, formatFixed } from "../../../../utils/format";
 import type { HeadlessPaneDefinition } from "../../../../types/plugin";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { DATE_OPTION_EXAMPLES } from "../../../../utils/calendar-date";
@@ -27,7 +27,7 @@ import { listingFateEmpty, loadListingFate } from "../../../../tickers/listing-f
 const money = (value: unknown) => typeof value === "number" && Number.isFinite(value)
   ? (Math.abs(value) < 0.005 ? 0 : value).toLocaleString("en-US", { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 })
   : MISSING_VALUE;
-const percent = (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : MISSING_VALUE;
+const percent = (value: unknown) => typeof value === "number" ? `${formatFixed(value * 100, 2)}%` : MISSING_VALUE;
 const supplied = (value: unknown) => value != null && value !== "";
 // A seeded entry is a quote midpoint, often to the half cent (5.495), so it keeps up to four decimals.
 const premium = (value: unknown) => typeof value === "number"
@@ -175,7 +175,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
         { title: "Position", columns: [
           { key: "side", header: "Side" }, { key: "strike", header: "Strike" }, { key: "expiry", header: "Expiry" },
           { key: "quantity", header: "Contracts" }, { key: "price", header: future ? "Entry (pts)" : "Entry/share", format: premium },
-          { key: "volatility", header: "IV", format: (value) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : MISSING_VALUE },
+          { key: "volatility", header: "IV", format: (value) => typeof value === "number" ? `${formatFixed(value * 100, 2)}%` : MISSING_VALUE },
           ...(midVolatility ? [{ key: "volatilityFrom", header: "IV from" }] : []),
           { key: "multiplier", header: "Multiplier" },
         ], rows: position!.legs.map((leg) => ({ ...leg, expiry: new Date(leg.expiration * 1000).toISOString().slice(0, 10),

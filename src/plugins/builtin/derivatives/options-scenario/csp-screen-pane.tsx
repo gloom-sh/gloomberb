@@ -1,5 +1,5 @@
 import { useCustomTickerList } from "../../shared/pane-ticker-list";
-import { MISSING_VALUE } from "../../../../utils/format";
+import { MISSING_VALUE, formatNumber, formatFixed } from "../../../../utils/format";
 import { scenarioQuoteTimesLabel } from "./freshness";
 import { dayCell } from "../../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../../utils/day-format";
@@ -102,9 +102,9 @@ const SYMBOLS_FIELD_WIDTH = 24;
 const SYMBOLS_DEBOUNCE_MS = 700;
 
 const symbolList = (text: string) => [...new Set(text.split(/[\s,;]+/).map((symbol) => symbol.trim().toUpperCase()).filter(Boolean))];
-const percentText = (value: unknown, digits: number) => typeof value === "number" ? `${value.toFixed(digits)}%` : MISSING_VALUE;
+const percentText = (value: unknown, digits: number) => typeof value === "number" ? `${formatFixed(value, digits)}%` : MISSING_VALUE;
 const priceText = (value: unknown) => typeof value === "number" ? formatHedgePrice(value) : MISSING_VALUE;
-const moneyText = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const moneyText = (value: number) => formatNumber(value, 2);
 const riskText = (value: number | null, unlimited: boolean) => value != null ? moneyText(value) : unlimited ? "unlimited" : MISSING_VALUE;
 /** A column's value to sort on: earnings by date, a flag as a number, an unlimited gain or loss above every limit. */
 function sortValue(row: Record<string, unknown>, columnId: string): string | number | null {
@@ -235,7 +235,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       case "bid": return { text: priceText(row.bid) };
       case "ask": return { text: priceText(row.ask) };
       case "spread": return { text: `${percentText(row.spread, 1)}${row.wide ? " wide" : ""}`, color: row.wide ? colors.warning : undefined };
-      case "delta": return { text: typeof row.delta === "number" ? row.delta.toFixed(2) : MISSING_VALUE };
+      case "delta": return { text: typeof row.delta === "number" ? formatFixed(row.delta, 2) : MISSING_VALUE };
       case "otm": return { text: percentText(row.otm, 1) };
       case "midYield": return { text: percentText(row.midYield, 2), color: colors.textDim };
       case "bidYield": return { text: percentText(row.bidYield, 2), color: colors.positive };
