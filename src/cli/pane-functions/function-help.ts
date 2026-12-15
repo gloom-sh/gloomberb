@@ -55,8 +55,8 @@ const same = (value: string): FunctionFreshness => ({ free: value, pro: value })
 
 const DELAYED = "15 minutes delayed";
 const REAL_TIME = "Real-time";
-/** Stocks and ETFs: US listings stream on Pro; other venues are delayed on every plan. Crypto streams on every plan. */
-const QUOTES: FunctionFreshness = { free: "15 minutes delayed, crypto real-time", pro: "Real-time for US listings and crypto, other venues delayed" };
+/** Stocks, ETFs, indices and futures: US stocks/ETFs/indices, CME futures, HKEX and crypto stream on Pro; other venues are delayed. */
+const QUOTES: FunctionFreshness = { free: "15 minutes delayed, crypto real-time", pro: "Real-time for US listings, US indices, CME futures, HKEX and crypto; other venues delayed" };
 /** US option chains and the quotes behind them. */
 const OPTIONS: FunctionFreshness = { free: DELAYED, pro: REAL_TIME };
 const FX: FunctionFreshness = { free: DELAYED, pro: REAL_TIME };
@@ -708,7 +708,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
   WEI: {
     summary: "Major indices grouped by region with last, change and session status: which markets are open and how they closed.",
     keys: [OPEN],
-    data: same(DELAYED),
+    data: { free: DELAYED, pro: "Real-time for US indices, international indices delayed" },
     bloomberg: true,
   },
   BI: {
@@ -771,14 +771,14 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     summary: "Each root's front futures contract (until its stated roll date) and the day's most active month across equity index, equity sectors, volatility (VIX futures, at Cboe's daily settlement), rates, energy, metals, agriculture, livestock and FX with last price, unit and session change, grouped by sector.",
     usage: ["FUT", "FUT VX"],
     keys: [SEARCH, OPEN],
-    data: same(DELAYED),
+    data: { free: DELAYED, pro: "Real-time for CME Group futures, ICE and VIX delayed" },
     bloomberg: ["GLCO"],
   },
   CTM: {
     summary: "A futures root's listed contracts as a curve against a week and a month ago, with roll yield, contango or backwardation, and each contract's price, open interest and volume. Takes a FUT root, VX or a CME crypto root (BTC, ETH, SOL, XRP), which also shows each contract's premium to spot and annualised basis against the USD pair in the minute of each contract's last trade: Ann Basis = (Last / spot - 1) × 365 / days to expiry, simple actual/365, with days counted to final settlement. Ann. roll yield is what a long position earns or pays rolling from the front contract into the next, scaled to a year: (front / next - 1) × 365 / days between the two, positive in backwardation and negative in contango. PCTL ranks a figure against its own daily values over the past year, 100 the highest and 0 the lowest: the roll yield and the front spread against theirs, and in the table each contract's price against its own.",
     usage: ["CTM GC", "CTM BTC", "CTM VX"],
     keys: [key("d", "ate"), key("c", "urrent"), STEP],
-    data: same("Delayed, usually 10 minutes; VIX at settlement"),
+    data: { free: "Delayed, usually 10 minutes; VIX at settlement", pro: "Real-time for CME Group curves; ICE delayed, VIX at settlement" },
     bloomberg: ["CTM", "CT"],
   },
   FNG: {
