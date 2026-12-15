@@ -113,12 +113,14 @@ test("Events reads a saved bare symbol on its own venue and selects that calenda
   expect(event).toMatchObject({ symbol: "SAN:XPAR", listingExchange: "EPA", earningsDate: new Date("2099-02-05") });
 });
 
-test("a board meeting confirms one release instant on different local days", async () => {
+test.each(["NTES", "9999:HKEX"])("a board meeting confirms the release time from %s in both sessions", async (source) => {
   const releaseAt = "2027-02-10T21:05:00Z";
   const provider = createTestDataProvider({
     getEarningsCalendar: async () => [
-      { ...estimate("NTES", "2027-02-10"), releaseAt, timing: "AMC" },
-      { ...estimate("9999:HKEX", "2027-02-11"), epsEstimate: 2.8, timing: "", isDateEstimate: false },
+      source === "NTES" ? { ...estimate("NTES", "2027-02-10"), releaseAt, timing: "AMC" }
+        : { ...estimate("NTES", "2027-02-11"), timing: "" },
+      { ...estimate("9999:HKEX", "2027-02-11"), epsEstimate: 2.8, timing: "", isDateEstimate: false,
+        releaseAt: source === "9999:HKEX" ? releaseAt : null },
     ],
   });
   const [receipt, ordinary] = await readListingCalendar(provider, ["NTES", "9999:HKEX"], {

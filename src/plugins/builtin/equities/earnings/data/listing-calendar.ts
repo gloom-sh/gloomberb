@@ -107,16 +107,25 @@ function calendarChoice(line: Line, calendar: readonly EarningsEvent[], notices:
   const reported = event && published(event) ? dayOf(event) : null;
   const noticeKey = notices.get(key) ? key : peer;
   const notice = noticeKey ? notices.get(noticeKey) : null;
-  // Compare the release on the notice's venue before a date-only calendar can displace it.
-  const matchesNotice = (candidate: EarningsEvent) => {
-    const release = candidate.releaseAt ? Date.parse(candidate.releaseAt) : NaN;
-    return noticeKey && Number.isFinite(release)
-      ? listingDay(parsePublicTickerKey(noticeKey).exchange, release) === notice?.date
-      : dayOf(candidate) === notice?.date;
-  };
   const shared = other && !published(other) ? issuerDate(other, key, name, exchange || "NYSE") : null;
+  if (noticeKey && notice && notice.date >= today && (!reported || isLaterReport(reported, notice.date))) {
+    // Both candidates are in this listing's session. Match the instant on the venue that issued the notice.
+    const venue = parsePublicTickerKey(noticeKey).exchange;
+    const timed = [event, shared].find((candidate) => {
+      const release = candidate?.releaseAt ? Date.parse(candidate.releaseAt) : NaN;
+      return Number.isFinite(release) && listingDay(venue, release) === notice.date;
+    });
+    const confirmed = { dateStatus: "confirmed" as const, isDateEstimate: false, dateBasis: notice.basis };
+    if (timed) {
+      const figures = event && !reported && (dayOf(event) === notice.date || dayOf(event) === dayOf(timed)) ? event : timed;
+      return { ...figures, ...confirmed, earningsDate: timed.earningsDate, timing: timed.timing, releaseAt: timed.releaseAt };
+    }
+    return event && !event.releaseAt && dayOf(event) === notice.date
+      ? { ...event, ...confirmed }
+      : dateOnly(key, name, notice.date, notice.basis, true);
+  }
   if (shared && upcoming(shared, today) && (!reported || isLaterReport(reported, dayOf(shared)))) {
-    const ownConfirmed = event && (event.dateStatus === "confirmed" || event.isDateEstimate === false || matchesNotice(event));
+    const ownConfirmed = event?.dateStatus === "confirmed" || event?.isDateEstimate === false;
     if (event && dayOf(event) === dayOf(shared)) {
       // Share the instant while retaining the listing's own per-share figures.
       if (!event.releaseAt && shared.releaseAt) event = { ...event, releaseAt: shared.releaseAt, timing: shared.timing };
@@ -128,10 +137,7 @@ function calendarChoice(line: Line, calendar: readonly EarningsEvent[], notices:
       event = shared;
     }
   }
-  if (!notice || notice.date < today || (reported && !isLaterReport(reported, notice.date))) return event;
-  return event && matchesNotice(event)
-    ? { ...event, dateStatus: "confirmed", isDateEstimate: false, dateBasis: notice.basis }
-    : dateOnly(key, name, notice.date, notice.basis, true);
+  return event;
 }
 
 async function remainingDate(provider: DataProvider, line: Line): Promise<EarningsEvent | null> {
