@@ -2019,7 +2019,7 @@ export const ja: Record<string, string> = {
   "Upgrade to Plus": "Plus にアップグレード",
   "Plus trial · ends {date}": "Plus トライアル · {date} まで",
   "The price now, not 15 minutes ago": "15 分前ではなく、今の価格を",
-  "US stocks, ETFs and options as they trade": "米国株・ETF・オプションを約定と同時に",
+  "US stocks, ETFs, options and indices as they trade": "米国株・ETF・オプション・指数をリアルタイムで",
   "The wire and the X feed as they publish": "ニュース速報と X フィードを配信と同時に",
   "A daily allowance of questions and tool calls": "質問とツール呼び出しの 1 日あたりの枠",
   "News and X": "ニュースと X",
@@ -2067,5 +2067,5 @@ export const ja: Record<string, string> = {
   "Plans": "プラン",
   "Research data": "リサーチデータ",
   "Supply chain, hiring, KPIs, credit, options flow": "サプライチェーン、採用、KPI、クレジット、オプションフロー",
-  "Everything in Plus, and FX": "Plus のすべてと為替",
+  "Everything in Plus, CME futures and FX": "Plus のすべてと CME 先物・為替",
 };

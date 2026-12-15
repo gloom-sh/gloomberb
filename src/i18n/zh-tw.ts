@@ -2019,7 +2019,7 @@ export const zhTW: Record<string, string> = {
   "Upgrade to Plus": "升級到 Plus",
   "Plus trial · ends {date}": "Plus 試用 · {date} 結束",
   "The price now, not 15 minutes ago": "現在的價格，而不是 15 分鐘前的",
-  "US stocks, ETFs and options as they trade": "美股、ETF 和選擇權，成交即顯示",
+  "US stocks, ETFs, options and indices as they trade": "美股、ETF、選擇權和指數，即時更新",
   "The wire and the X feed as they publish": "新聞專線和 X 動態，發布即送達",
   "A daily allowance of questions and tool calls": "每日一定額度的提問和工具呼叫",
   "News and X": "新聞與 X",
@@ -2067,5 +2067,5 @@ export const zhTW: Record<string, string> = {
   "Plans": "方案",
   "Research data": "研究資料",
   "Supply chain, hiring, KPIs, credit, options flow": "供應鏈、招聘、KPI、信貸、選擇權流量",
-  "Everything in Plus, and FX": "Plus 的全部，外加外匯",
+  "Everything in Plus, CME futures and FX": "Plus 的全部，外加 CME 期貨和外匯",
 };

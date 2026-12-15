@@ -2021,7 +2021,7 @@ export const es: Record<string, string> = {
   "Upgrade to Plus": "Mejorar a Plus",
   "Plus trial · ends {date}": "Prueba Plus · termina el {date}",
   "The price now, not 15 minutes ago": "El precio de ahora, no el de hace 15 minutos",
-  "US stocks, ETFs and options as they trade": "Acciones, ETF y opciones de EE. UU. según se negocian",
+  "US stocks, ETFs, options and indices as they trade": "Acciones, ETF, opciones e índices de EE. UU. según se negocian",
   "The wire and the X feed as they publish": "El teletipo y el feed de X según se publican",
   "A daily allowance of questions and tool calls": "Un cupo diario de preguntas y llamadas a herramientas",
   "News and X": "Noticias y X",
@@ -2069,5 +2069,5 @@ export const es: Record<string, string> = {
   "Plans": "Planes",
   "Research data": "Datos de investigación",
   "Supply chain, hiring, KPIs, credit, options flow": "Cadena de suministro, contratación, KPI, crédito, flujo de opciones",
-  "Everything in Plus, and FX": "Todo lo de Plus, y divisas",
+  "Everything in Plus, CME futures and FX": "Todo lo de Plus, futuros de CME y divisas",
 };
