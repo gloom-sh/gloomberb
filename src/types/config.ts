@@ -184,6 +184,8 @@ export interface LayoutOrigin {
 
 export interface SavedLayout {
   id?: string;
+  /** Whether the app supplied the tab name. Absent on older workspaces. */
+  nameIsDefault?: boolean;
   name: string;
   layout: LayoutConfig;
   paneState?: Record<string, Record<string, unknown>>;
@@ -973,9 +975,9 @@ export function createDefaultConfig(dataDir: string): AppConfig {
     watchlists: [{ id: "watchlist", name: "Watchlist" }],
     layout,
     layouts: [
-      { name: "Home", layout: cloneLayout(layout), paneState: {} },
-      { name: "Monitor", layout: cloneLayout(DEFAULT_MONITOR_LAYOUT), paneState: {} },
-      { name: "Macro", layout: cloneLayout(DEFAULT_MACRO_LAYOUT), paneState: {} },
+      { name: "Home", nameIsDefault: true, layout: cloneLayout(layout), paneState: {} },
+      { name: "Monitor", nameIsDefault: true, layout: cloneLayout(DEFAULT_MONITOR_LAYOUT), paneState: {} },
+      { name: "Macro", nameIsDefault: true, layout: cloneLayout(DEFAULT_MACRO_LAYOUT), paneState: {} },
     ],
     activeLayoutIndex: 0,
     brokerInstances: [],

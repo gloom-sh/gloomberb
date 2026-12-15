@@ -1,3 +1,5 @@
+import { t, tc, tf } from "../../../../i18n";
+import { layoutDisplayName } from "../../../../i18n/workspace-names";
 import { lazyBuiltinComponent } from "../../lazy-component";
 import { findPaneInstance, type LayoutConfig } from "../../../../types/config";
 import type { AppNotificationRequest, CommandResultDef, GloomPluginContext } from "../../../../types/plugin";
@@ -64,6 +66,8 @@ function matchDesks(query: string): Desk<string>[] {
   return desks.filter((desk) => (
     desk.key.startsWith(needle)
     || desk.label.toLowerCase().includes(needle)
+    || t(desk.label).toLowerCase().includes(needle)
+    || tc("workspace", desk.name).toLowerCase().includes(needle)
     || desk.name.toLowerCase().includes(needle)
     || deskFunctions(desk).some((fn) => fn.toLowerCase() === needle)
   ));
@@ -87,13 +91,13 @@ async function addDesk(ctx: GloomPluginContext, desk: Desk<string>): Promise<voi
     pro: resolvePlanAccess(apiClient.getCurrentUser()).hasProAccess,
   });
   if (!saved) return;
-  dispatchRef({ type: "INSTALL_LAYOUT_COPY", name: saved.name, layout: saved.layout, paneState: saved.paneState });
+  dispatchRef({ type: "INSTALL_LAYOUT_COPY", name: saved.name, nameIsDefault: true, layout: saved.layout, paneState: saved.paneState });
 }
 
 function deskResults(ctx: GloomPluginContext, query: string): CommandResultDef[] {
   return matchDesks(query).map((desk) => ({
     id: desk.key,
-    label: desk.label,
+    label: t(desk.label),
     detail: deskFunctions(desk).join(" · "),
     execute: () => addDesk(ctx, desk),
   }));
@@ -232,7 +236,7 @@ export const layoutManagerModule: PluginModule = {
         if (!layout) return null;
         return {
           title: "Delete Layout",
-          body: [`Delete layout "${layout.name}"? This cannot be undone.`],
+          body: [tf('Delete layout "{name}"? This cannot be undone.', { name: layoutDisplayName(layout) })],
           confirmLabel: "Delete Layout",
           cancelLabel: "Back",
           tone: "danger",
@@ -245,9 +249,9 @@ export const layoutManagerModule: PluginModule = {
           return;
         }
         const index = config.activeLayoutIndex;
-        const name = config.layouts[index]!.name;
+        const name = layoutDisplayName(config.layouts[index]!);
         dispatchRef?.({ type: "DELETE_LAYOUT", index });
-        notify(`Layout "${name}" deleted`, { type: "success" });
+        notify(tf('Layout "{name}" deleted', { name }), { type: "success" });
       },
     });
 

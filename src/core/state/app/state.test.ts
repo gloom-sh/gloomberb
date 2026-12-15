@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { appReducer, createInitialState, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
 import { cloneLayout, createBlankLayout, createDefaultConfig, createPaneInstance, findPaneInstance } from "../../../types/config";
+import { getLanguage, setLanguage } from "../../../i18n";
+import { collectionDisplayName, layoutDisplayName } from "../../../i18n/workspace-names";
+import { createManualWatchlist } from "../../../portfolio/mutations";
 import { RECENT_COMMANDS_LIMIT } from "./layout";
 import { isPaneChoice, pluginChoiceKey, shownPaneChoice } from "./pane-choices";
 import type { AppSessionSnapshot } from "../session-persistence";
@@ -909,6 +912,33 @@ describe("saved layouts", () => {
     expect(next.layoutHistory[0]?.past[0]?.dockRoot).toMatchObject({ kind: "split", ratio: 0.52 });
     expect(next.layoutHistory[1]?.past[0]?.dockRoot).toMatchObject({ kind: "split", ratio: 0.63 });
     expect(next.layoutHistory[2]?.past[0]?.dockRoot).toMatchObject({ kind: "split", ratio: 0.41 });
+  });
+
+  test("default labels follow the language, but a renamed tab and a recreated list stay literal after reload", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const config = createDefaultConfig("/tmp/gloomberb-labels");
+      const home = config.layouts[0]!;
+      const legacy = { name: home.name, layout: home.layout };
+      expect(layoutDisplayName(legacy)).not.toBe(home.name);
+      expect(layoutDisplayName({ ...legacy, layout: createBlankLayout() })).toBe(home.name);
+      expect(layoutDisplayName({ ...legacy, id: "onboarding:desk:options", name: "Options" })).not.toBe("Options");
+
+      let state = createInitialState(config);
+      state = appReducer(state, { type: "RENAME_LAYOUT", index: 0, name: "Options" });
+      state = appReducer(state, { type: "REORDER_LAYOUT", fromIndex: 0, toIndex: 1 });
+      const saved = loadedConfig({ ...state.config, watchlists: [createManualWatchlist("Watchlist")] });
+      expect(layoutDisplayName(saved.layouts[1]!)).toBe("Options");
+      expect(layoutDisplayName(saved.layouts[0]!)).not.toBe(saved.layouts[0]!.name);
+      expect(collectionDisplayName(saved.watchlists[0]!)).toBe("Watchlist");
+      expect(collectionDisplayName(config.watchlists[0]!)).not.toBe("Watchlist");
+      setLanguage("en");
+      expect(layoutDisplayName(saved.layouts[0]!)).toBe("Monitor");
+      expect(collectionDisplayName(config.watchlists[0]!)).toBe("Watchlist");
+    } finally {
+      setLanguage(previous);
+    }
   });
 
   test("keeps saved layout operations coherent after a reorder", () => {

@@ -119,6 +119,8 @@ export interface WatchlistGroup {
 
 export interface Watchlist {
   id: string;
+  /** False when a user recreates the starter list under its original name and id. */
+  nameIsDefault?: boolean;
   name: string;
   description?: string;
   /** Set on watchlists shared with a team; the server holds the items. */

@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { matchesNavigationKey, useKeybindings } from "../../../../../app/keybindings";
 import {
@@ -177,6 +178,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   }, [lookUp]);
 
   const portfolio = target === "new" || !preview.existing ? preview.newPortfolio : preview.existing.portfolio;
+  const portfolioName = collectionDisplayName(portfolio);
   const plan = useMemo(() => lookup ? buildPositionsImportPlan({
     file: preview.file,
     resolutions: lookup.resolutions,
@@ -219,7 +221,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
       setConfirming(true);
       let sure = false;
       try {
-        sure = await confirm(replaceConfirmation(plan, portfolio.name, heldCount));
+        sure = await confirm(replaceConfirmation(plan, portfolioName, heldCount));
       } catch (error) {
         setSaveError(errorMessage(error, t("Could not complete that action.")));
       } finally {
@@ -235,7 +237,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
       setSaveError(errorMessage(error, t("Could not complete that action.")));
       setBusy(false);
     }
-  }, [commit, confirm, heldCount, lookup, plan, portfolio.name, ready, resolve, target]);
+  }, [commit, confirm, heldCount, lookup, plan, portfolioName, ready, resolve, target]);
 
   const scrollBy = useCallback((rows: number) => {
     const box = scrollRef.current;
@@ -359,7 +361,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     ...plan.kept.length > 0 && !refusal ? [keptLine(plan.kept)] : [],
   ] : [];
   // A refused replace says why instead of what it would do.
-  const headline = plan && !refusal ? planHeadline(plan, target, portfolio.name) : null;
+  const headline = plan && !refusal ? planHeadline(plan, target, portfolioName) : null;
   // With listings still to choose, nothing to import yet is not a failure.
   const status = lookupError ?? (plan && plan.rows.length === 0 && unchosen === 0 ? t("None of the file's positions can be imported.") : refusal);
   const symbolCount = preview.file.positions.length;
@@ -483,10 +485,10 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
           { value: "new", label: tf("New portfolio \"{name}\"", { name: preview.newPortfolio.name }) },
           // An empty portfolio has nothing to merge with or replace: the file goes into it.
           ...preview.existing.holdings.length === 0
-            ? [{ value: "merge", label: preview.existing.portfolio.name }]
+            ? [{ value: "merge", label: collectionDisplayName(preview.existing.portfolio) }]
             : [
-              { value: "merge", label: tf("Merge into {name}", { name: preview.existing.portfolio.name }) },
-              { value: "replace", label: tf("Replace {name}", { name: preview.existing.portfolio.name }) },
+              { value: "merge", label: tf("Merge into {name}", { name: collectionDisplayName(preview.existing.portfolio) }) },
+              { value: "replace", label: tf("Replace {name}", { name: collectionDisplayName(preview.existing.portfolio) }) },
             ],
         ]}
       />

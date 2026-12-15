@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { createBaseConverter, type BaseConversion } from "../../../../../cli/base-converter";
 import { baseConversionLabel } from "../../../../../cli/base-conversion-label";
@@ -292,7 +293,14 @@ export function findCollection(config: AppConfig, name: string, { prefix = false
     ...config.portfolios.map((entry) => ({ id: entry.id, name: entry.name, kind: "portfolio" as const })),
     ...config.watchlists.map((entry) => ({ id: entry.id, name: entry.name, kind: "watchlist" as const })),
   ], name, { prefix: true });
-  if (!started) return null;
+  // PF also accepts the displayed default name after stored names and ids.
+  if (!started) {
+    const wanted = name.trim().toLowerCase();
+    const book = config.portfolios.find((entry) => collectionDisplayName(entry).toLowerCase() === wanted);
+    if (book) return { kind: "portfolio", id: book.id, name: book.name, portfolio: book };
+    const list = config.watchlists.find((entry) => collectionDisplayName(entry).toLowerCase() === wanted);
+    return list ? { kind: "watchlist", id: list.id, name: list.name } : null;
+  }
   const book = started.kind === "portfolio" ? config.portfolios.find((entry) => entry.id === started.id) : undefined;
   return book ? { kind: "portfolio", id: book.id, name: book.name, portfolio: book } : { kind: "watchlist", id: started.id, name: started.name };
 }

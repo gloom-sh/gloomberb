@@ -228,6 +228,24 @@ export const zhCN: Record<string, string> = {
   "Resolve a ticker for the focused pane, or open it in a new pane.": "为当前面板解析股票代码，或在新面板中打开。",
   "Toggle optional plugins without leaving the command bar.": "在命令栏内直接启停可选插件。",
 
+  // Names supplied by the app. User names are displayed verbatim.
+  "workspaceMain Portfolio": "主投资组合",
+  "workspaceWatchlist": "自选列表",
+  "workspaceHome": "首页",
+  "workspaceMonitor": "市场监控",
+  "workspaceMacro": "宏观",
+  "workspaceEquities": "股票",
+  "workspaceOptions": "期权",
+  "workspaceFutures": "期货",
+  "workspaceRates": "利率",
+  "workspaceFX & Macro": "外汇与宏观",
+  "workspaceTrading": "交易",
+  'Delete layout "{name}"? This cannot be undone.': '确定删除布局“{name}”吗？此操作无法撤销。',
+  'Layout "{name}" deleted': '已删除布局“{name}”',
+  'Layout "{name}" duplicated': '已复制布局“{name}”',
+  "Current layout": "当前布局",
+  "Switch to this saved layout": "切换到此布局",
+
   // ── Layout actions ───────────────────────────────────────────
   "New Layout": "新建布局",
   "Rename Layout": "重命名布局",

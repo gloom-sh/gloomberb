@@ -23,6 +23,8 @@ type TabPointerEvent = {
 
 interface TabItem {
   label: string;
+  /** User names and other already formatted labels must not be looked up as UI text. */
+  translate?: boolean;
   value: string;
   /**
    * Artwork before the label on the desktop and the web, such as the logo of the broker a portfolio's
@@ -102,7 +104,7 @@ function TabsView({
   const language = useAppLanguage();
   const colors = useThemeColors();
   const tabs = useMemo(() => rawTabs.map((tab) => (
-    { ...tab, label: t(tab.label) }
+    tab.translate === false ? tab : { ...tab, label: t(tab.label) }
   )), [language, rawTabs]);
   const ui = useUiHost();
   const NativeTabs = ui.Tabs;

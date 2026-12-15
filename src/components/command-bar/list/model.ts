@@ -17,6 +17,8 @@ import {
 const MAX_RESULT_ITEM_LINES = 2;
 
 export interface ResultItem {
+  /** The label is a literal name or has already been localized. */
+  translate?: boolean;
   /** A complete plain-language lookup, with its equivalent shortcut. */
   lookup?: "chart" | "overview" | "function";
   id: string;

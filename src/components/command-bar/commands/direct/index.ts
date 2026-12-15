@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../../i18n/workspace-names";
 import type { Dispatch } from "react";
 import {
   applyLanguagePreference,
@@ -212,12 +213,11 @@ export function runDirectCommandAction(options: {
         return;
       }
       if (command.id === "delete-watchlist") {
-        const pickerOptions = state.config.watchlists.map((watchlist) => ({
-          id: watchlist.id,
-          label: watchlist.name,
-          detail: `Delete watchlist "${watchlist.name}"`,
-          description: `Delete watchlist "${watchlist.name}"`,
-        }));
+        const pickerOptions = state.config.watchlists.map((watchlist) => {
+          const label = collectionDisplayName(watchlist);
+          const detail = `Delete watchlist "${label}"`;
+          return { id: watchlist.id, label, detail, description: detail };
+        });
         if (pickerOptions.length === 0) return;
         pushRoute({
           kind: "picker",
@@ -232,12 +232,11 @@ export function runDirectCommandAction(options: {
       }
       if (command.id === "delete-portfolio") {
         const deletable = state.config.portfolios.filter(isManualPortfolio);
-        const pickerOptions = deletable.map((portfolio) => ({
-          id: portfolio.id,
-          label: portfolio.name,
-          detail: `Delete portfolio "${portfolio.name}"`,
-          description: `Delete portfolio "${portfolio.name}"`,
-        }));
+        const pickerOptions = deletable.map((portfolio) => {
+          const label = collectionDisplayName(portfolio);
+          const detail = `Delete portfolio "${label}"`;
+          return { id: portfolio.id, label, detail, description: detail };
+        });
         if (pickerOptions.length === 0) return;
         pushRoute({
           kind: "picker",

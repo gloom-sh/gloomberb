@@ -1,3 +1,4 @@
+import { layoutDisplayName } from "../../i18n/workspace-names";
 import type { PluginRegistry } from "../../plugins/registry";
 import { getLayoutPreview } from "../../layout/pane-manager";
 import type { AppAction, AppState } from "../../state/app/context";
@@ -68,7 +69,7 @@ export function buildLayoutResultItems({
   ];
 
   return query
-    ? fuzzyFilter(layoutItems, query, (item) => `${item.label} ${item.detail} ${item.right || ""}`)
+    ? fuzzyFilter(layoutItems, query, (item) => `${item.label} ${item.detail} ${item.right || ""} ${item.searchAliases?.join(" ") ?? ""}`)
     : layoutItems;
 }
 
@@ -79,7 +80,9 @@ function buildSavedLayoutItems({
 }: LayoutItemsContext): ResultItem[] {
   return state.config.layouts.map((savedLayout, index) => ({
     id: `layout-switch:${index}`,
-    label: savedLayout.name,
+    label: layoutDisplayName(savedLayout),
+    translate: false,
+    searchAliases: [savedLayout.name],
     detail: index === state.config.activeLayoutIndex ? "Current layout" : "Switch to this saved layout",
     right: getLayoutPreview(savedLayout.layout),
     category: "Saved Layouts",

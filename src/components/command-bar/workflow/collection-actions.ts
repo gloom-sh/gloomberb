@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { Dispatch } from "react";
 import { apiClient } from "../../../api-client";
 import { t } from "../../../i18n";
@@ -18,6 +19,7 @@ import {
   adoptFirstPositionCurrency,
   LotCostFxMergeError,
   createManualPortfolio as createManualPortfolioConfig,
+  createManualWatchlist,
   deleteManualPortfolio,
   deleteWatchlist as deleteWatchlistConfig,
   hasOpenPortfolioPositions,
@@ -41,7 +43,6 @@ import { ambiguousQuantityProblem } from "../../../portfolio/position-quantity";
 import type { CommandBarFieldValue } from "./types";
 import type { WorkflowStringValues } from "./broker";
 import { coerceFieldString } from "../helpers";
-import { slugifyName } from "../../../utils/slugify";
 import { readTypedNumber } from "../../../utils/decimal-comma";
 import { resolveTickerInputOrThrow } from "./ops";
 import { resolveCollectionTicker } from "./collection-ticker";
@@ -221,12 +222,12 @@ export function createCommandBarCollectionWorkflowActions(options: {
         return;
       }
 
-      const id = slugifyName(trimmedName, "watchlist");
+      const newWatchlist = createManualWatchlist(trimmedName);
+      const { id } = newWatchlist;
       // A second list under a name already there would share its id, and so its tickers: one list shown twice.
       const taken = currentState.config.watchlists.some((watchlist) =>
         watchlist.id === id || watchlist.name.toLowerCase() === trimmedName.toLowerCase());
       if (taken) throw new Error(`Watchlist "${trimmedName}" already exists.`);
-      const newWatchlist = { id, name: trimmedName };
       const nextConfig = {
         ...currentState.config,
         watchlists: [...currentState.config.watchlists, newWatchlist],
@@ -244,7 +245,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         currentState.tickers.values(),
         watchlistId,
       );
-      await commitCollectionDeletion(watchlistId, watchlist.name, nextConfig, tickers);
+      await commitCollectionDeletion(watchlistId, collectionDisplayName(watchlist), nextConfig, tickers);
     },
 
     async deletePortfolio(portfolioId) {
@@ -253,7 +254,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (!portfolio) throw new Error("Portfolio not found.");
       if (!isManualPortfolio(portfolio)) throw new Error("Broker-managed portfolios cannot be deleted here.");
       const result = deleteManualPortfolio(currentState.config, [...currentState.tickers.values()], portfolioId);
-      await commitCollectionDeletion(portfolioId, portfolio.name, result.config, result.tickers);
+      await commitCollectionDeletion(portfolioId, collectionDisplayName(portfolio), result.config, result.tickers);
     },
 
     async setPortfolioPositionFromWorkflow(values, listingKey) {
@@ -332,7 +333,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         symbol: result.ticker.metadata.ticker,
         portfolioId: portfolio.id,
       });
-      notify(`Set position for ${displayTickerKey(result.ticker.metadata.ticker)} in "${portfolio.name}".`, { type: "success" });
+      notify(`Set position for ${displayTickerKey(result.ticker.metadata.ticker)} in "${collectionDisplayName(portfolio)}".`, { type: "success" });
     },
 
     async addTickerMembershipFromWorkflow(values, listingKey) {
@@ -350,8 +351,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       });
       notify(
         result.changed
-          ? `Added ${result.ticker.metadata.ticker} to "${portfolio.name}".`
-          : `${result.ticker.metadata.ticker} is already in "${portfolio.name}".`,
+          ? `Added ${result.ticker.metadata.ticker} to "${collectionDisplayName(portfolio)}".`
+          : `${result.ticker.metadata.ticker} is already in "${collectionDisplayName(portfolio)}".`,
         { type: result.changed ? "success" : "info" },
       );
     },

@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { t, tf } from "../../../../../i18n";
 import { formatMarketCost, formatMarketQuantity } from "../../../../../market-data/market/format";
 import type { AppConfig } from "../../../../../types/config";
@@ -21,12 +22,12 @@ export function removableCollection(config: AppConfig, collectionId: string | nu
   const portfolio = config.portfolios.find((entry) => entry.id === collectionId);
   if (portfolio) {
     return isManualPortfolio(portfolio) && !isTeamCollection(portfolio)
-      ? { kind: "portfolio", id: portfolio.id, name: portfolio.name }
+      ? { kind: "portfolio", id: portfolio.id, name: collectionDisplayName(portfolio) }
       : null;
   }
   const watchlist = config.watchlists.find((entry) => entry.id === collectionId);
   return watchlist && !isTeamCollection(watchlist)
-    ? { kind: "watchlist", id: watchlist.id, name: watchlist.name }
+    ? { kind: "watchlist", id: watchlist.id, name: collectionDisplayName(watchlist) }
     : null;
 }
 

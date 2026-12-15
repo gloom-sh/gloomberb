@@ -179,6 +179,8 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
     const filtered = filteredOptions.map((option) => ({
       id: option.id,
       label: option.label,
+      translate: currentRoute.pickerId !== "collection-target"
+        && currentRoute.pickerId !== "delete-portfolio" && currentRoute.pickerId !== "delete-watchlist",
       ...(option.name ? { name: option.name } : {}),
       detail: option.detail || "",
       category: tc("picker-heading", "Options"),

@@ -188,6 +188,7 @@ export type AppAction =
   | { type: "NEW_LAYOUT"; name: string }
   | {
       type: "INSTALL_LAYOUT_COPY";
+      nameIsDefault?: boolean;
       name: string;
       layout: LayoutConfig;
       paneState: Record<string, PaneRuntimeState>;

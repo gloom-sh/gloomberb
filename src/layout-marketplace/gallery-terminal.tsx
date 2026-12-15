@@ -100,7 +100,7 @@ export function LayoutGalleryTerminal({
       },
       ...owned.map((entry): GalleryRow => ({
         id: entry.id,
-        label: `${entry.team ? `${entry.team.shortName}· ` : ""}${entry.name}${linkedLayoutMarker(entry.linked ?? null)}${entry.active ? " ●" : ""}`,
+        label: `${entry.team ? `${entry.team.shortName}· ` : ""}${entry.displayName ?? entry.name}${linkedLayoutMarker(entry.linked ?? null)}${entry.active ? " ●" : ""}`,
         right: entry.linked
           ? `r${entry.revision ?? "?"}${entry.linked.updateAvailable ? ` → r${entry.linked.updateAvailable}` : ""}`
           : describeArrangement(entry.layout),
@@ -122,7 +122,7 @@ export function LayoutGalleryTerminal({
               ? [{ id: `team:${team.id}:empty`, label: "No team layouts yet.", disabled: true, entry: null }]
               : entries.map((entry): GalleryRow => ({
                   id: entry.id,
-                  label: `${entry.name}${entry.index !== null ? " (open)" : ""}`,
+                  label: `${entry.displayName ?? entry.name}${entry.index !== null ? " (open)" : ""}`,
                   detail: entry.author ?? "",
                   right: `r${entry.revision ?? 1} · ${formatPublishedAt(entry.publishedAt ?? "")}`,
                   entry,
@@ -139,7 +139,7 @@ export function LayoutGalleryTerminal({
     for (const entry of community) {
       built.push({
         id: entry.id,
-        label: entry.name,
+        label: entry.displayName ?? entry.name,
         detail: entry.author ?? "",
         right: describeArrangement(entry.layout),
         entry,
@@ -323,7 +323,7 @@ function LayoutDetails({
 
   return (
     <Box flexDirection="column">
-      <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{entry.name}</Text>
+      <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{entry.displayName ?? entry.name}</Text>
       {entry.team && (
         <Text fg={colors.textMuted}>
           {`${entry.team.shortName}· ${entry.team.name}${entry.revision ? ` · r${entry.revision}` : ""}`}

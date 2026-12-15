@@ -110,6 +110,7 @@ export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
   return {
     id: watchlist.id,
     name: watchlist.name,
+    ...(watchlist.nameIsDefault === false ? { nameIsDefault: false } : {}),
     description: watchlist.description,
     // A team's list says so: without it a pull reads the copy as personal and the team's refresh adds the list again, once per sync.
     ...(watchlist.teamId ? { teamId: watchlist.teamId } : {}),

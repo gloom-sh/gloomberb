@@ -1,3 +1,4 @@
+import { layoutDisplayName } from "../i18n/workspace-names";
 import { formatShortDate } from "../utils/datetime-format";
 import {
   findPaneInstance,
@@ -39,6 +40,8 @@ export interface GalleryEntry {
   id: string;
   marketplaceId: string | null;
   kind: "owned" | "community" | "team";
+  /** Localized tab label. Sharing still uses the saved name. */
+  displayName?: string;
   name: string;
   layout: LayoutConfig;
   paneState: Record<string, PaneRuntimeState>;
@@ -139,6 +142,7 @@ function galleryEntrySearchText(
 ): string {
   return [
     entry.name,
+    entry.displayName ?? "",
     entry.author ?? "",
     ...summarizeLayoutPanes(entry.layout, panes).map((pane) => `${pane.paneId} ${pane.name}`),
   ].join(" ");
@@ -164,6 +168,8 @@ export function formatPublishedAt(iso: string): string {
 
 export function buildOwnedEntries(
   layouts: readonly {
+    id?: string;
+    nameIsDefault?: boolean;
     name: string;
     layout: LayoutConfig;
     paneState?: Record<string, PaneRuntimeState>;
@@ -187,6 +193,7 @@ export function buildOwnedEntries(
       marketplaceId: saved.origin?.layoutId ?? null,
       kind: "owned" as const,
       name: saved.name,
+      displayName: layoutDisplayName(saved),
       layout: withoutTransientPanes(saved.layout),
       paneState: saved.paneState ?? {},
       index,

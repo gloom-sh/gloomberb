@@ -1,3 +1,4 @@
+import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import { matchOptionChoice, optionChoiceNames } from "../../../../utils/option-choice";
 import { Box } from "../../../../ui";
 import { getCurrentPluginTarget } from "../../../current-target";
@@ -125,15 +126,6 @@ function getCollectionTickerCount(state: AppState, collectionId: string | null):
   return count;
 }
 
-function getCollectionName(state: AppState, collectionId: string | null): string {
-  if (!collectionId) return "";
-  const portfolio = state.config.portfolios.find((entry) => entry.id === collectionId);
-  if (portfolio) return portfolio.name;
-  const watchlist = state.config.watchlists.find((entry) => entry.id === collectionId);
-  if (watchlist) return watchlist.name;
-  return collectionId;
-}
-
 /**
  * The shown group's views, under the groups: a compact second row in the
  * terminal and query-bar choices on the desktop, as Fixed Income's views of a
@@ -230,7 +222,6 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   );
   const directoryPair = useDirectoryDepositaryPair(symbol, ticker, financials);
   const collectionTickerCount = useAppSelector((state) => getCollectionTickerCount(state, collectionId));
-  const collectionName = useAppSelector((state) => getCollectionName(state, collectionId));
 
   const disabledPlugins = config.disabledPlugins;
   const registry = getSharedRegistry();
@@ -551,7 +542,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   if (!ticker) {
     const isEmptyFollowCollection = paneInstance?.binding?.kind === "follow" && !!collectionId && collectionTickerCount === 0;
     const message = instrumentError ?? (isEmptyFollowCollection
-      ? tf("No tickers in {name}.", { name: collectionName || t("this collection") })
+      ? tf("No tickers in {name}.", { name: collectionDisplayNameById(config, collectionId) ?? collectionId ?? t("this collection") })
       : t("No ticker selected."));
 
     return (

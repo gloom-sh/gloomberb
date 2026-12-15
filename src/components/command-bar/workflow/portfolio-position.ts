@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { CommandBarFieldValue, CommandBarWorkflowField } from "./types";
 import type { AppConfig } from "../../../types/config";
 import type { TickerRecord, TickerPosition } from "../../../types/ticker";
@@ -102,7 +103,7 @@ function buildManualPortfolioPositionWorkflow(
       label: "Portfolio",
       type: "select" as const,
       options: manualPortfolios.map((portfolio) => ({
-        label: portfolio.name,
+        label: collectionDisplayName(portfolio),
         value: portfolio.id,
         description: portfolio.currency,
       })),

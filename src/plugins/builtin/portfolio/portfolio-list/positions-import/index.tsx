@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { createElement, useCallback, useRef, type ReactNode } from "react";
 import { choiceDialog, textPromptDialog } from "../../../../../components/ui";
 import { ConfirmDialog } from "../../../../../components/ui/confirm-dialog";
@@ -200,12 +201,13 @@ export function usePositionsImport({
         }
       }
       onImportedRef.current(portfolio.id);
+      const name = collectionDisplayName(portfolio);
       const count = plan.rows.length === 1 ? t("1 position") : tf("{count} positions", { count: plan.rows.length });
       notify({
         type: "success",
         body: target === "replace"
-          ? tf("Replaced the holdings of \"{name}\" with {count}.", { count, name: portfolio.name })
-          : tf("Imported {count} into \"{name}\".", { count, name: portfolio.name }),
+          ? tf("Replaced the holdings of \"{name}\" with {count}.", { count, name })
+          : tf("Imported {count} into \"{name}\".", { count, name }),
       });
     };
 
