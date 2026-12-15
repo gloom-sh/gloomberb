@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { usePaneMenuItems } from "../../../../../components";
+import { t, tf } from "../../../../../i18n";
+import { useAppLanguage } from "../../../../../i18n/react";
 import { Button } from "../../../../../components/ui";
 import { AmbiguousCollectionTickerError, resolveCollectionTicker } from "../../../../../components/command-bar/workflow/collection-ticker";
 import { addTickerToWatchlist, removeTickerFromWatchlist } from "../../../../../portfolio/mutations";
@@ -29,6 +31,7 @@ function listHolds(ticker: TickerRecord, tickers: ReadonlyMap<string, TickerReco
 // A symbol in any of your own watchlists reads as watched. The button adds to Following, and takes a
 // symbol out of Following only: never out of another list or a portfolio, and never into a team's list.
 export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: number }) {
+  useAppLanguage();
   const { nativePaneChrome } = useUiCapabilities();
   const { createPaneFromTemplate, notify } = usePluginAppActions();
   const registry = getSharedRegistry();
@@ -84,9 +87,11 @@ export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: n
       notify({
         type: "success",
         body: watching
-          ? `${symbol} removed from ${name}.${elsewhere ? ` Still in ${elsewhere.name}.` : ""}`
-          : `${symbol} added to ${name}.`,
-        ...(!watching && canOpenList ? { action: { label: "View list", onClick: () => openList(FOLLOWING.id) } } : {}),
+          ? elsewhere
+            ? tf("{symbol} removed from {name}. Still in {other}.", { symbol, name, other: elsewhere.name })
+            : tf("{symbol} removed from {name}.", { symbol, name })
+          : tf("{symbol} added to {name}.", { symbol, name }),
+        ...(!watching && canOpenList ? { action: { label: t("View list"), onClick: () => openList(FOLLOWING.id) } } : {}),
       });
     } finally {
       busy.current = false;
@@ -100,10 +105,11 @@ export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: n
   const canWatch = !!registry && !!owner && (!list || watchlistTakesGroups(list));
   // Watched only in another of your lists: the button says so and opens that list.
   const shown = !watching && elsewhere ? elsewhere : list;
-  const viewLabel = shown ? `Open ${shown.name} watchlist` : "";
+  const viewLabel = shown ? tf("Open {name} watchlist", { name: shown.name }) : "";
   const label = !watching && elsewhere ? viewLabel
-    : watching ? (elsewhere ? `Remove ${symbol} from ${list!.name}` : `Stop watching ${symbol}`)
-    : `Watch ${symbol}`;
+    : watching && elsewhere ? tf("Remove {symbol} from {name}", { symbol, name: list!.name })
+    : watching ? tf("Stop watching {symbol}", { symbol })
+    : tf("Watch {symbol}", { symbol });
   const viewShown = useCallback(() => { if (shown) openList(shown.id); }, [openList, shown]);
   usePaneMenuItems("overview:company-actions", () => [
     ...(canWatch && (watching || !elsewhere) ? [{ id: "watch-company", label, onSelect: changeWatch }] : []),
@@ -113,9 +119,10 @@ export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: n
   const full = width >= 51 && symbol.length <= 11;
   const watched = watching || !!elsewhere;
   // One row in the terminal, as the Overview's other buttons are; the desktop's spans the name and price beside it.
-  return <Button label={label} title={!watching && elsewhere ? `${symbol} is in ${elsewhere.name}. ${viewLabel}` : label} stopPropagation
+  return <Button label={label} title={!watching && elsewhere ? tf("{symbol} is in {name}. {action}", { symbol, name: elsewhere.name, action: viewLabel }) : label} stopPropagation
     variant={watched ? "secondary" : "primary"} compact={width < 44} height={nativePaneChrome && width >= 44 ? 2 : 1}
     disabled={!watching && !!elsewhere && !canOpenList}
-    pending={saving} pendingLabel="Saving…" displayLabel={watched ? "Watching" : full ? `+ Watch ${symbol}` : "+ Watch"}
+    pending={saving} pendingLabel={t("Saving…")}
+    displayLabel={watched ? t("Watching") : full ? tf("+ Watch {symbol}", { symbol }) : t("+ Watch")}
     onPress={!watching && elsewhere ? viewShown : changeWatch} />;
 }

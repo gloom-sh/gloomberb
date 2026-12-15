@@ -20,7 +20,7 @@ import { CompositeChart, createPriceSeriesResolver } from "../../../../component
 import { CompanyLogo, resolveCompanyLogoSrc } from "../../../../components/company-logo";
 import { bodyLineInk, FigureText, figureLineInk, useFigureCells } from "../../../../components/ui/figure";
 import { PriceReturnStrip } from "../../../../components/price-performance";
-import { t } from "../../../../i18n";
+import { t, tf } from "../../../../i18n";
 import { useChartQueries, useFxRateObservations, useNoQuoteEnding, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../../market-data/hooks";
 import { noQuoteLastTradeNote } from "../../../../tickers/listing-fate";
 import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions, quoteFormatOptions } from "../../../../market-data/market/format";
@@ -37,7 +37,7 @@ import {
 import { buildPriceReturnFields, headlinePriceReturnEnd, priceReturnDailyWindow } from "../../../../market-data/performance";
 import type { ChartRequest } from "../../../../market-data/request-types";
 import { buildChartKey } from "../../../../market-data/selectors";
-import { changeBasisLabel, changeBasisNote, changeBasisSessionDate, closeDayLabel, futuresQuoteFromSettle, quoteChangeBasis, quoteSettleText } from "../../../../market-data/market/change-basis";
+import { changeBasisLabel, changeBasisNote, changeBasisSessionDate, futuresQuoteFromSettle, quoteChangeBasis, quoteSettleText, sessionDay } from "../../../../market-data/market/change-basis";
 import { formatExtendedPrintAsOf } from "../../../../market-data/quotes/time";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { quoteObservation } from "../../shared/report-freshness";
@@ -451,8 +451,9 @@ function ResolvedOverviewTab({
   // A closed market's price is its last session's close, dated the same way: "Mon 30 Nov close · vs Fri 27 Nov close".
   const closeDate = contractTerms ? null : headlineCloseDate(movedQuote)
     ?? (movedQuote?.marketState === "CLOSED" && changeBasis?.kind === "close" ? changeBasisSessionDate(movedQuote) : null);
+  const closeDay = closeDate ? sessionDay(closeDate) : "";
   const changeBasisText = [
-    closeDate ? closeDayLabel(closeDate) : "",
+    closeDay ? tf("{date} close", { date: closeDay }) : "",
     changeBasis ? changeBasisLabel(changeBasis) : "",
   ].filter(Boolean).join(" \u00b7 ");
   // The days the venue was closed since that close, under the move: "HKEX closed Mon 19 Oct, holiday".
@@ -545,10 +546,12 @@ function ResolvedOverviewTab({
   // A print that is the headline itself (overnight after a weekend) is not repeated, so the session is named once.
   // The print takes the next line when the whole does not fit.
   const extendedApart = extendedQuote && extendedQuote.price !== sessionQuote?.price ? extendedQuote : null;
-  const sessionLead = closeDate ? closeDayLabel(closeDate).replace(/^\w{3} /, "") : extendedApart ? "" : marketStateText;
+  const sessionLead = closeDay
+    ? tf("{date} close", { date: closeDay.replace(/^\w{3} /, "") })
+    : extendedApart ? "" : marketStateText;
   const sessionGroups: Array<Array<{ text: string; fg: string }>> = [
     sessionLead ? [{ text: sessionLead, fg: closeDate ? colors.textDim : quoteSessionColor(quote) }] : [],
-    headlineDelay ? [{ text: `${headlineDelay}m delay`, fg: colors.textDim }] : [],
+    headlineDelay ? [{ text: tf("{minutes}m delay", { minutes: headlineDelay }), fg: colors.textDim }] : [],
     extendedApart ? [
       { text: extendedLabelText, fg: colors.textDim },
       { text: `${extendedPriceText} ${extendedMoves.at(-1)}`, fg: priceColor(extendedApart.change ?? 0) },

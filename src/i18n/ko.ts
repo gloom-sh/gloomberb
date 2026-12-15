@@ -1329,6 +1329,8 @@ export const ko: Record<string, string> = {
   "positions": "포지션",
 
   // ── Context-scoped entries (see tc() in ./index.ts) ─────────
+  "researchAsk": "질문",
+  "newsCoverage": "관련 보도",
   "picker-headingOptions": "선택지",
 
   // ── Runtime status / misc ────────────────────────────────────

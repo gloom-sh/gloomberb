@@ -1314,6 +1314,7 @@ export const es: Record<string, string> = {
   "positions": "posiciones",
 
   // ── Context-scoped entries (see tc() in ./index.ts) ─────────
+  "researchAsk": "Preguntar",
   "picker-headingOptions": "Opciones",
 
   // ── Runtime status / misc ────────────────────────────────────

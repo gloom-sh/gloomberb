@@ -9,8 +9,9 @@ import { EmptyState, PaneStatusBody, QueryBar, usePaneNoticeFooter } from "../..
 import { useCompanyDataFooter } from "../../../../components/layout/pane/status-footer";
 import { newsFallbackNotice } from "../../../../sources/gloomberb-cloud/news";
 import { newsMuteSettingsDef, newsMutesApplyToFeed, useNewsMuteFilter } from "./wire/mutes";
+import { t, tf } from "../../../../i18n";
 import { newsListEmptyCopy } from "./wire/filter-articles";
-import { NEWS_LIST_SEARCH_PLACEHOLDER, useNewsListSearch, useNewsListSearchHint } from "./wire/news/list-search";
+import { useNewsListSearch, useNewsListSearchHint } from "./wire/news/list-search";
 import { usePopOutNewsArticle } from "./wire/news/pop-out";
 import { useLoadNewsStory, useNewsArticles, useNewsTableLoadMore } from "../../../../news/hooks";
 import { newsWireModule } from "./wire";
@@ -44,8 +45,8 @@ export function tickerNewsEmptyCopy(
     loadedCount,
     unmutedCount,
     fallback: {
-      title: `No news for ${displaySymbol}`,
-      hint: "Stories appear as sources publish them.",
+      title: tf("No news for {symbol}", { symbol: displaySymbol }),
+      hint: t("Stories appear as sources publish them."),
     },
   });
 }
@@ -175,7 +176,6 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
           search={{
             value: search.searchQuery,
             onChange: search.setSearchQuery,
-            placeholder: NEWS_LIST_SEARCH_PLACEHOLDER,
             focused: focused && !detailOpen,
             ...search.searchProps,
           }}

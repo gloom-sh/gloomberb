@@ -1,15 +1,15 @@
 import { useCallback, useMemo } from "react";
+import { t } from "../../../../../../i18n";
+import { useAppLanguage } from "../../../../../../i18n/react";
 import { usePaneFooter, useQueryBarSearch } from "../../../../../../components";
 import { useDebouncedPluginPaneState, usePluginPaneState } from "../../../../../runtime";
 import type { NewsArticle } from "../../../../../../news/types";
 import { filterNewsArticles } from "../filter-articles";
 
-/** Only what the list has loaded is filtered; older stories load as the list scrolls. */
-export const NEWS_LIST_SEARCH_PLACEHOLDER = ["filter loaded stories", "filter stories"] as const;
-
 type ListPosition = { list: string; query: string; index: number };
 
 export function useNewsListSearch<T extends NewsArticle>(articles: readonly T[], paneKey: string, list = paneKey) {
+  useAppLanguage();
   const searchKey = list === paneKey ? `${paneKey}:search` : `${paneKey}:search:${list}`;
   const [searchQuery, setSearchQuery] = usePluginPaneState(searchKey, "");
   const [position, setPosition] = useDebouncedPluginPaneState<ListPosition | null>(`${paneKey}:scroll`, null);
@@ -31,7 +31,8 @@ export function useNewsListSearch<T extends NewsArticle>(articles: readonly T[],
     filteredArticles,
     focusSearch: focus,
     blurSearch: blur,
-    searchProps,
+    // The filter only covers loaded stories. Scrolling fetches older ones.
+    searchProps: { ...searchProps, placeholder: [t("filter loaded stories"), t("filter stories")] },
     setSearchQuery,
     initialScrollIndex,
     onVisibleRangeChange,

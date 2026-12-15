@@ -409,7 +409,7 @@ export function printPredatesChangeBasis(
 }
 
 /** `Fri 16 Oct`, with the year when it is not `now`'s. */
-function sessionDay(date: string, now: number): string {
+export function sessionDay(date: string, now = Date.now()): string {
   return formatUtcDayTime({ time: Date.parse(`${date}T00:00:00Z`), dateOnly: true }, now);
 }
 

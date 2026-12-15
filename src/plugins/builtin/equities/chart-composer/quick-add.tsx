@@ -10,6 +10,8 @@ import {
 import { InlineQuickAddRow, ListView, MenuPopover, type ListViewItem } from "../../../../components/ui";
 import { usePaneMenuItems } from "../../../../components";
 import { getRenderableCellRect } from "../../../../components/chart/native/surface/visibility";
+import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useShortcut } from "../../../../react/input";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { useAppInputCapture } from "../../../../state/app/input-capture";
@@ -109,6 +111,7 @@ export function ChartSeriesQuickAdd({
   const drawerRef = useRef<BoxRenderable | null>(null);
   const commitLockRef = useRef(false);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const language = useAppLanguage();
   const [active, setActive] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [query, setQuery] = useState("");
@@ -125,9 +128,9 @@ export function ChartSeriesQuickAdd({
     : Math.max(8, Math.min(IDLE_QUICK_ADD_WIDTH, width));
   const drawerStatus = error
     ?? (loading && suggestions.length === 0
-      ? "Searching instruments..."
+      ? t("Searching instruments...")
       : active && !searchError && query.trim().length > 0 && suggestions.length === 0
-          ? "No matching security or metric."
+          ? t("No matching security or metric.")
           : null);
   const maximumDrawerHeight = Math.max(
     0,
@@ -264,7 +267,7 @@ export function ChartSeriesQuickAdd({
     if (!suggestion || commitLockRef.current) return;
     cancelPendingBlur();
     if (spec.series.length >= MAX_CHART_COMPOSER_SERIES) {
-      setError(`Charts support up to ${MAX_CHART_COMPOSER_SERIES} base series.`);
+      setError(tf("Charts support up to {count} base series.", { count: MAX_CHART_COMPOSER_SERIES }));
       return;
     }
     let next: ChartSpec;
@@ -340,9 +343,9 @@ export function ChartSeriesQuickAdd({
   // The legend row shows only its placeholder, so the pane menu is where `n` shows.
   usePaneMenuItems(`chart-series-quick-add:${quickAddId}`, () => (
     shortcutEnabled && !active
-      ? [{ id: "add-series", label: "Add Series", accelerator: "n", onSelect: focusInput }]
+      ? [{ id: "add-series", label: t("Add Series"), accelerator: "n", onSelect: focusInput }]
       : null
-  ), [active, focusInput, shortcutEnabled]);
+  ), [active, focusInput, language, shortcutEnabled]);
 
   const desktop = domRenderer;
   const quickAddRow = (
@@ -352,7 +355,7 @@ export function ChartSeriesQuickAdd({
         paneFocused={focused}
         width={controlWidth}
         rowWidth={controlWidth}
-        placeholder="add series"
+        placeholder={t("add series")}
         inputRef={inputRef}
         minInputWidth={Math.max(4, controlWidth - 4)}
         maxInputWidth={Math.max(4, controlWidth - 4)}
@@ -418,7 +421,7 @@ export function ChartSeriesQuickAdd({
           onOpenChange={(open) => { if (!open) cancel(); }}
           trigger={quickAddRow}
           focusOnOpen={false}
-          label="Chart series suggestions"
+          label={t("Chart series suggestions")}
           minWidth={controlWidth * 8}
           closeOnSelect={false}
           highlightedId={items[selectedItemIndex]?.id ?? null}
