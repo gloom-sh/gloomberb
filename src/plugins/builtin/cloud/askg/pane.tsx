@@ -40,6 +40,7 @@ import {
 import { choiceDialog, textPromptDialog } from "../../../../components/ui";
 import { MarkdownText } from "../../../../components/markdown-text";
 import { READER_MEASURE_CHARACTERS, ReaderMeasure } from "../../../../components/reader/reader-text";
+import { matchesKeyChord } from "../../../../app/keybindings";
 import { useShortcut } from "../../../../react/input";
 import {
   useAppDispatch,
@@ -147,6 +148,7 @@ import {
   ASK_CONVERSATION_COLUMN_STYLE,
   ASK_HEADING_STYLE,
   ASK_LIST_GAP,
+  ASK_NEW_CONVERSATION,
   ASK_PROSE_STYLE,
   ASK_RAIL_CELLS,
   ASK_RAIL_MIN_VIEW_CELLS,
@@ -2062,6 +2064,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       event.stopPropagation();
       action?.();
     };
+    if (nativePaneChrome && matchesKeyChord(ASK_NEW_CONVERSATION, event)) {
+      // The same action as the button, including keeping a draft. Never
+      // dismiss a pending approval or consent request with a shortcut.
+      return run(confirmation || paneConsentPending || event.repeat ? undefined : newConversation);
+    }
     const pageKey = isPlainKey(event, "home", "end", "pageup", "pagedown");
     if (confirmation) {
       if (pageKey) return run();

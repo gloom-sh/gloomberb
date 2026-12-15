@@ -59,6 +59,38 @@ function Comparison({ chart, ink, width }: { chart: Extract<Graphic, { kind: "ba
   </Box>;
 }
 
+function ForecastRevision({ chart }: { chart: Extract<Graphic, { kind: "revision" }> }) {
+  const colors = useThemeColors();
+  const crosses = chart.zero > 0 && chart.zero < 1;
+  return <Box flexDirection="column" data-gloom-role="signal-revision" style={stack}>
+    <Text fg={colors.textBright} wrapText style={reading}>{chart.title}</Text>
+    <Box style={{
+      display: "grid", gridTemplateColumns: "auto minmax(0, 1fr) auto", alignItems: "center",
+      columnGap: "var(--gloom-space-md)", rowGap: "var(--gloom-space-xs)",
+    }}>
+      {chart.rows.map(({ label, value, ratio }, index) => {
+        const current = index === 1;
+        const ink = crosses ? (ratio < 0 ? colors.negative : colors.positive) : (current ? inks.guidance : colors.textMuted);
+        return <Box key={label} style={{ display: "contents" }}>
+          <Text fg={current ? colors.text : colors.textDim} style={face}>{label}</Text>
+          <Box style={{ gridColumn: 2, gridRow: index + 1, position: "relative", height: "var(--gloom-space-sm)" }}>
+            <Box style={{
+              position: "absolute", left: (chart.zero + Math.min(0, ratio)) * 100 + "%",
+              width: Math.abs(ratio) * 100 + "%", height: "100%", borderRadius: "var(--gloom-radius-sm)",
+              background: ink,
+            }} />
+          </Box>
+          <Text fg={current ? colors.textBright : colors.text} attributes={current ? TextAttributes.BOLD : undefined}
+            style={{ ...mono, textAlign: "right", whiteSpace: "nowrap" }}>{value}</Text>
+        </Box>;
+      })}
+      <Box style={{ gridArea: "1 / 2 / 3 / 3", alignSelf: "stretch", position: "relative" }}>
+        <Box style={{ position: "absolute", left: chart.zero * 100 + "%", height: "100%", borderLeft: "1px solid " + colors.textMuted }} />
+      </Box>
+    </Box>
+  </Box>;
+}
+
 function SplitChange({ chart, ink, width }: { chart: Extract<Graphic, { kind: "split" }>; ink: string; width: number }) {
   const colors = useThemeColors();
   const half = Math.max(3, Math.min(20, Math.floor(width / 6)));
@@ -119,7 +151,8 @@ export function SignalPreview({ card, width, compact }: { card: AskFeedCard; wid
   return <Box flexDirection="column" justifyContent="center" style={{
     width: "100%", minWidth: 0, textAlign: "left", gap: compact ? "var(--gloom-space-xs)" : "var(--gloom-space-sm)", minHeight: compact ? undefined : "calc(var(--gloom-type-body) * 5.3)",
   }}>
-    {chart?.kind === "split" ? <SplitChange chart={chart} ink={ink} width={width} />
+    {chart?.kind === "revision" ? <ForecastRevision chart={chart} />
+      : chart?.kind === "split" ? <SplitChange chart={chart} ink={ink} width={width} />
       : !summary ? <Text wrapText fg={colors.textBright} style={clamp}>{feedCardLine(card)}</Text>
       : "quote" in summary ? <CallExcerpt {...summary} ink={ink} />
       : <>

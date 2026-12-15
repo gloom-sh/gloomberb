@@ -321,6 +321,28 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
   });
   expect(graphic({ ...series, locked: true })).toBeUndefined();
   expect(graphic({ ...series, relation: "supplier_of" })).toBeUndefined();
+  // A revised forecast can cross zero, change its display scale, or both.
+  const forecast = (before: string, after: string, direction: "up" | "down", line = `Full-year outlook · ${before} → ${after}`): AskFeedCard => ({
+    ...series, direction, line,
+    research: { ...series.research!, family: "Guidance revision", evidence: [
+      { label: "Previous forecast", value: before }, { label: "New forecast", value: after },
+    ] },
+  });
+  const loss = forecast("¥165m operating profit", "¥283m operating loss", "down");
+  expect(graphic(loss)).toMatchObject({
+    kind: "revision", zero: 283 / 448, rows: [
+      { ratio: 165 / 448, value: "¥165m profit" }, { ratio: -283 / 448, value: "¥283m loss" },
+    ],
+  });
+  const recovery = graphic(forecast("¥1.5bn net loss", "¥500m net profit", "up"));
+  expect(recovery).toMatchObject({ zero: 0.75, rows: [{ ratio: -0.75 }, { ratio: 0.25 }] });
+  expect(graphic(forecast("¥500m net loss", "break-even", "up"))).toMatchObject({ zero: 1, rows: [{ ratio: -1 }, { ratio: 0 }] });
+  expect(graphic(forecast("¥250m", "¥1bn", "up", "Full-year revenue forecast rose from ¥250m to ¥1bn.")))
+    .toMatchObject({ zero: 0, rows: [{ ratio: 0.25 }, { ratio: 1 }] });
+  expect(graphic(forecast("¥3bn net profit", "¥1bn operating loss", "down"))).toBeUndefined();
+  expect(graphic(forecast("¥3bn net profit", "$1bn net loss", "down"))).toBeUndefined();
+  expect(graphic({ ...loss, direction: "up" })).toBeUndefined();
+  expect(graphic({ ...loss, line: loss.line.replace("283m", "238m") })).toBeUndefined();
   const below = graphic(guidance);
   expect(below?.kind).toBe("target");
   if (below?.kind === "target") {
