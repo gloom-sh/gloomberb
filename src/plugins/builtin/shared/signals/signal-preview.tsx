@@ -9,7 +9,7 @@ import { signalGraphic } from "./signal-graphic";
 import { signalSummary } from "./signal-summary";
 
 const inks = currentThemeColorSet({
-  jobs: SERIES_COLORS[0], kpis: SERIES_COLORS[1], positioning: SERIES_COLORS[2],
+  insider: SERIES_COLORS[4], monthly: SERIES_COLORS[2], jobs: SERIES_COLORS[0], kpis: SERIES_COLORS[1], positioning: SERIES_COLORS[2],
   guidance: SERIES_COLORS[3], series: SERIES_COLORS[5], calls: SERIES_COLORS[7], social: SERIES_COLORS[6],
 });
 const face = { fontFamily: "var(--gloom-font-reading)" } as const;
@@ -108,7 +108,7 @@ function CallExcerpt({ quote, topic, ink }: { quote: string; topic: string; ink:
   </Box>;
 }
 
-export function SignalPreview({ card, width }: { card: AskFeedCard; width: number }) {
+export function SignalPreview({ card, width, compact }: { card: AskFeedCard; width: number; compact?: boolean }) {
   const colors = useThemeColors();
   const summary = signalSummary(card);
   const kind = card.research?.action?.kind ?? "";
@@ -117,7 +117,7 @@ export function SignalPreview({ card, width }: { card: AskFeedCard; width: numbe
   const record = chart?.kind === "record";
   const bars = chart?.kind === "bars";
   return <Box flexDirection="column" justifyContent="center" style={{
-    width: "100%", minWidth: 0, textAlign: "left", gap: "var(--gloom-space-sm)", minHeight: "calc(var(--gloom-type-body) * 5.3)",
+    width: "100%", minWidth: 0, textAlign: "left", gap: compact ? "var(--gloom-space-xs)" : "var(--gloom-space-sm)", minHeight: compact ? undefined : "calc(var(--gloom-type-body) * 5.3)",
   }}>
     {chart?.kind === "split" ? <SplitChange chart={chart} ink={ink} width={width} />
       : !summary ? <Text wrapText fg={colors.textBright} style={clamp}>{feedCardLine(card)}</Text>

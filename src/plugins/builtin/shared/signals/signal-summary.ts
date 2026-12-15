@@ -4,6 +4,16 @@ import { signalGraphic } from "./signal-graphic";
 
 type Summary = { topic: string; figure: string; comparison: string } | { topic: string; quote: string };
 
+function shareMove(card: AskFeedCard) {
+  const row = card.research?.evidence.find((item) => item.label.startsWith("Share price · "));
+  const period = row && /^Share price · (\d+ months?) to (\d{4}-\d{2}-\d{2})$/.exec(row.label);
+  if (!row || !period || !/^(?:up|down) [\d,.]+%$/.test(row.value)) return;
+  const day = formatDay(period[2], "no-year");
+  const words = `Shares were ${row.value} over ${period[1]} to ${day}.`;
+  if (!card.line.endsWith(". " + words)) return;
+  return words.replace("were ", "").slice(0, -1);
+}
+
 /**
  * Compact only known, direct observations. Keep the units and comparison
  * from the published fact. Evidence order differs between datasets and
@@ -15,6 +25,28 @@ export function signalSummary(card: AskFeedCard): Summary | undefined {
   if (!research || card.locked || card.about || card.relation !== "direct") return;
   const kind = research.action?.kind;
   const [first, second] = research.evidence;
+  // The issuer's sales and its stock can move in opposite directions.
+  // Keep the dated price window when the published line includes one.
+  if (kind === "monthly" && first && second) {
+    const sales = /^([A-Z][a-z]+ \d{4}) sales were (up|down) ([\d,.]+%) on the year([,.] .+\.)$/.exec(line);
+    if (!sales || first.value !== `${sales[2]} ${sales[3]} on the year`) return;
+    const topic = sales[1] + " sales · YoY";
+    const figure = (sales[2] === "up" ? "+" : "−") + sales[3];
+    const move = shareMove(card);
+    if (move) return { topic, figure, comparison: move };
+    const history = /^the (largest|smallest) (rise|fall) on the year (since .+|in the [\d.]+ years? on record)$/.exec(second.value);
+    if (!history || sales[4] !== ", " + second.value + "." || (sales[2] === "up") !== (history[2] === "rise")) return;
+    const high = history[1] === "largest";
+    const record = history[2] === "rise" ? (high ? "Fastest growth" : "Slowest growth") : (high ? "Steepest drop" : "Smallest drop");
+    return { topic, figure, comparison: record + " " + history[3]!.replace(/^in the (.+) on record$/, "in $1") };
+  }
+  if (kind === "insider" && first) {
+    const trade = /^(.+) (bought|sold) (\$[\d,.]+[mkbn]*) in shares over 90 days\.(.*)$/.exec(line);
+    if (!trade || first.label !== trade[1] || first.value !== trade[3] + " over 90 days") return;
+    const move = shareMove(card);
+    if (trade[4] && !move) return;
+    return { topic: `${first.label} ${trade[2]} · 90 days`, figure: trade[3]!, comparison: move ?? "in shares" };
+  }
   if (kind === "calls" && first && line.endsWith(`“${first.value}”`)) {
     return { topic: first.label, quote: `“${first.value}”` };
   }
@@ -41,10 +73,17 @@ export function signalSummary(card: AskFeedCard): Summary | undefined {
     };
   }
   if (kind === "series") {
+    if (first && second?.label === "Approx. share of market cap" &&
+      (line === `Reported buybacks totaled ${first.value}, about ${second.value} of market cap.` ||
+        line === `Buyback update · ${first.value}, about ${second.value} of market cap.`)) {
+      return { topic: "Buybacks · " + first.label, figure: first.value, comparison: "≈ " + second.value + " of market cap" };
+    }
     const change = /^(.+) (?:rose|fell|climbed|slipped) from (.+) to (.+)\.$/.exec(line);
     if (change && first && second && change[3] === first.value && change[2] === second.value && /^\d{4}-\d{2}-\d{2}$/.test(second.label)) {
       const date = formatDay(second.label, second.label.slice(0, 4) === card.day.slice(0, 4) ? "no-year" : "full");
-      return { topic: change[1]!, figure: first.value, comparison: `vs ${second.value} on ${date}` };
+      const topic = change[1] === "Aggregated reportable short position value" && research.source.startsWith("Hong Kong SFC")
+        ? "Hong Kong · Reportable short positions" : change[1]!;
+      return { topic, figure: first.value, comparison: `vs ${second.value} on ${date}` };
     }
   }
   if (kind === "positioning") {
@@ -66,6 +105,6 @@ export function signalPreviewLine(card: AskFeedCard): string {
     return feedCardLine(card);
   }
   if ("quote" in summary) return summary.quote;
-  if (summary.comparison === "year over year") return summary.topic + " " + summary.figure + " YoY";
+  if (summary.comparison === "year over year") return summary.topic + " " + summary.figure + (summary.topic.includes("YoY") ? "" : " YoY");
   return `${summary.topic} · ${summary.figure} ${summary.comparison}`;
 }

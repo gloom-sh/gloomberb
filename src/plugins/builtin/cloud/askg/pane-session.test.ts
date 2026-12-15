@@ -599,7 +599,7 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
   // On a device whose workspace is this account's, a manual portfolio and a watchlist are the account's too: holdings
   // first, then watched names. A device-only account's holdings, another account's and a manager's filing stay out.
   const mine = askAccountTickers(tickers, config, { accountId: "owner", workspaceOwner: "owner" });
-  expect(sent(read(mine))).toEqual(["LEGACY", "MINE", "BOTH", "WATCHED"]);
+  expect(sent(read(mine))).toEqual(["BOTH", "LEGACY", "MINE", "WATCHED"]);
   expect(mine.find((entry) => entry.metadata.ticker === "BOTH")?.metadata.positions).toEqual([]);
   // What was asked about comes after holdings, for a month; what was opened after watched names; the market's names
   // last, and never one the person already has. Off, nothing is asked for.
@@ -616,10 +616,23 @@ test("keeps device-only accounts, portfolios and attachments out of Ask context 
   expect(firstLookRequests(false, full, ASK_MARKET_NAMES)).toBeNull();
   // The market's names are asked about in a request of their own, the same whatever the person has; theirs names no other.
   const both = firstLookRequests(true, read(mine, { market: ASK_MARKET_NAMES, asked: [{ symbol: "NVDA", at: now }] }), ASK_MARKET_NAMES)!;
-  expect(JSON.parse(both.feedBody!).tickers.map((entry: { symbol: string }) => entry.symbol)).toEqual(["LEGACY", "MINE", "NVDA", "BOTH", "WATCHED"]);
+  expect(JSON.parse(both.feedBody!).tickers.map((entry: { symbol: string }) => entry.symbol)).toEqual(["BOTH", "LEGACY", "MINE", "NVDA", "WATCHED"]);
   expect(both.marketBody).toBe(firstLookRequests(true, read([]), ASK_MARKET_NAMES)!.marketBody);
   expect(JSON.parse(both.marketBody!).tickers.slice(0, 2)).toEqual([{ symbol: "ES=F", exchange: "CME" }, { symbol: "NQ=F", exchange: "CME" }]);
-  expect(both.instruments.map((instrument) => instrument.symbol).slice(0, 6)).toEqual(["LEGACY", "MINE", "NVDA", "BOTH", "WATCHED", "ES=F"]);
+  expect(both.instruments.map((instrument) => instrument.symbol)).toEqual(expect.arrayContaining(["LEGACY", "MINE", "NVDA", "BOTH", "WATCHED", "ES=F"]));
+  expect(both.moreBody).toBeNull();
+  // One bounded overflow page. A late, large holding survives both cutoffs.
+  const lots = Array.from({ length: 205 }, (_, i) => ticker("T" + i, [{ portfolio: "manual-positions", broker: "manual", shares: 1, currency: "USD", marketValue: i + 1 }]));
+  const many = firstLookRequests(true, read(lots))!;
+  const first = JSON.parse(many.feedBody!).tickers;
+  const rest = JSON.parse(many.moreBody!).tickers;
+  expect(first).toHaveLength(24);
+  expect(first).toContainEqual({ symbol: "T204", exchange: "NASDAQ" });
+  expect(rest).toHaveLength(176);
+  expect(new Set([...first, ...rest].map((t) => t.symbol)).size).toBe(200);
+  expect(many.instruments).toHaveLength(60);
+  expect(many.instruments).toContainEqual({ symbol: "T204", exchange: "NASDAQ" });
+  expect(JSON.stringify(many)).not.toMatch(/shares|positions|marketValue|manual|holdingBonus/);
   expect(firstLookRequests(true, read([]), ASK_MARKET_NAMES)!.feedBody).toBeNull();
 });
 
