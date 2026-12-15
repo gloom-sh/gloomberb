@@ -1,12 +1,12 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { formatFixed, MISSING_VALUE } from "../../../../utils/format";
 import { formatDay } from "../../../../utils/day-format";
 import { findListedExpiry, settlementStampTime } from "../../../../utils/option-expiry";
 import { formatStrikeLabel } from "../../../../utils/options";
 import { buildSurfaceGrid, evaluateSurfaceSmile, type SurfaceExpiry, type SurfaceGrid, type SurfaceGridOptions, type SurfaceGridRow, type SurfaceSnapshot } from "./model";
 import { formatModelSpotPrice, modelSpotStamp } from "../options/model-spot";
 
-export const formatIv = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : `${(value * 100).toFixed(2)}%`;
-export const formatPrice = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toFixed(2);
+export const formatIv = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : `${formatFixed(value * 100, 2)}%`;
+export const formatPrice = (value: number | null | undefined) => value == null || !Number.isFinite(value) ? MISSING_VALUE : formatFixed(value, 2);
 export type SurfaceAxis = NonNullable<SurfaceGridOptions["axis"]>;
 /**
  * `2027-01-15` for an expiry dated by its day; `2026-10-30 08:00 UTC` for one
@@ -150,7 +150,7 @@ export const HIDDEN_SLOPE_TEXT = `under ${TERM_SLOPE_MIN_DAYS}d`;
 export const HIDDEN_YIELD_TEXT = `under ${DIVIDEND_YIELD_MIN_DAYS}d`;
 /** A decimal IV difference in vol points, as the Skew view prints it. */
 export const formatVolPoints = (value: number | null | undefined) =>
-  value == null || !Number.isFinite(value) ? MISSING_VALUE : (value * 100).toFixed(2);
+  value == null || !Number.isFinite(value) ? MISSING_VALUE : formatFixed(value * 100, 2);
 
 /** Calendar days to the expiry's close, as the model prices it. */
 const expiryDays = (expiry: Pick<SurfaceExpiry, "years">) => expiry.years * 365;
@@ -271,7 +271,7 @@ export function surfaceExpiryTable(snapshot: SurfaceSnapshot & { stored?: unknow
     const raw = value(entry, id);
     if (raw == null) return { text: missing(entry, id) };
     if (typeof raw === "string") return { text: formatDay(raw), value: raw };
-    if (forwards && vix && id === "2") return { text: raw.toFixed(4) };
+    if (forwards && vix && id === "2") return { text: formatFixed(raw, 4) };
     return { text: id === integerColumn ? String(raw)
       : forwards ? (id === "0" ? formatModelSpotPrice(raw) : id === "1" && raw > 0 ? `+${formatPrice(raw)}` : formatPrice(raw)) : formatVolPoints(raw) };
   };

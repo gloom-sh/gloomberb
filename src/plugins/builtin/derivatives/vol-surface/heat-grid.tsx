@@ -1,5 +1,5 @@
 import { dayCell } from "../../../../components/ui/day-cell";
-import { MISSING_VALUE } from "../../../../utils/format";
+import { formatFixed, MISSING_VALUE } from "../../../../utils/format";
 import { DataTableView, Notice, type DataTableColumn } from "../../../../components";
 import { turbo } from "../../../../components/chart/surface3d/model";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -103,7 +103,7 @@ export function SurfaceHeatGrid({ grid, range, ticks, selected, onSelect, width,
         const onMouseDown = () => onSelect({ tenorIndex: row.index, moneynessIndex: index });
         if (value == null || !Number.isFinite(value)) return { text: MISSING_VALUE, color: colors.textMuted, onMouseDown };
         const fill = surfaceColorHex(value, range);
-        return { text: (value * 100).toFixed(1), color: chosen ? (selectionFill.lit ? colors.selectedText : selectionFill.ink(colors.textBright)) : surfaceTextColor(fill),
+        return { text: formatFixed(value * 100, 1), color: chosen ? (selectionFill.lit ? colors.selectedText : selectionFill.ink(colors.textBright)) : surfaceTextColor(fill),
           backgroundColor: chosen ? selectionFill.bg : fill, onMouseDown };
       }} emptyStateTitle="No volatility observations." />
     <Box flexDirection="row" height={1} gap={1} paddingX={1} flexShrink={0} data-gloom-role="surface-legend">

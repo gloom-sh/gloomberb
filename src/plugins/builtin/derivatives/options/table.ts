@@ -4,7 +4,7 @@ import type { OptionContract, OptionsChain } from "../../../../types/financials"
 import { blendHex, colors } from "../../../../theme/colors";
 import { blendForContrast, blendForSeparation, contrastRatio } from "../../../../theme/color-utils";
 import { getTableWidth, TABLE_COLUMN_GAP } from "../../../../components/ui/table-layout";
-import { MISSING_VALUE, formatCompact } from "../../../../utils/format";
+import { formatFixed, MISSING_VALUE, formatCompact } from "../../../../utils/format";
 import { formatStrikeLabel } from "../../../../utils/options";
 import { formatOptionPrice, isStaleOptionLast, optionQuoteSide, optionSpread } from "./market-reference";
 import { formatCarryPercent, formatCostOfSpot } from "./carry";
@@ -215,8 +215,8 @@ export function formatIv(value: number | undefined, filled = false): string {
   if (value == null || !Number.isFinite(value) || value <= 0) return MISSING_VALUE;
   // A filled figure leads with "~": it was read off the neighbouring strikes, not solved from a quote.
   // Without the decimal it still fits the column at 100% and over.
-  if (filled) return value >= 0.9995 ? `~${Math.round(value * 100)}%` : `~${(value * 100).toFixed(1)}%`;
-  return `${(value * 100).toFixed(1)}%`;
+  if (filled) return value >= 0.9995 ? `~${Math.round(value * 100)}%` : `~${formatFixed(value * 100, 1)}%`;
+  return `${formatFixed(value * 100, 1)}%`;
 }
 
 /**
@@ -233,7 +233,7 @@ function formatSpreadPercent(contract: OptionContract): string {
 
 function formatGreek(value: number | undefined): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  return value.toFixed(3).replace(/^(-?)0\./, "$1.");
+  return formatFixed(value, 3).replace(/^(-?)0\./, "$1.");
 }
 
 export function optionColumnColor(

@@ -35,7 +35,7 @@ import type {
 import type { TickerRecord } from "../../../../types/ticker";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { canonicalTickerKey, displayTickerKey, parsePublicTickerKey } from "../../../../utils/exchanges";
-import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
+import { formatFixed, signedFixed, MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
 import { isFiniteNumber } from "../../../../utils/guards";
 import { logFailure } from "../../../../utils/log-failure";
 import {
@@ -157,7 +157,7 @@ function optionsUnservedSymbolRefusal(key: string): { message: string; details: 
 }
 
 function formatRatio(value: number | null | undefined): string {
-  return value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toFixed(2);
+  return value == null || !Number.isFinite(value) ? MISSING_VALUE : formatFixed(value, 2);
 }
 
 function chainMatchesExpiration(chain: OptionsChain | null | undefined, expiration: number): boolean {
@@ -221,7 +221,7 @@ function summaryEntries({
 }): HeadlessPaneEntry[] {
   const iv = (value: number | null | undefined) => value == null || !(value > 0) ? MISSING_VALUE : formatIv(value);
   const whole = (value: number | null | undefined) => value == null ? MISSING_VALUE : String(Math.round(value));
-  const points = (value: number | null | undefined) => value == null ? null : `${value >= 0 ? "+" : ""}${(value * 100).toFixed(2)}`;
+  const points = (value: number | null | undefined) => value == null ? null : signedFixed(value * 100, 2);
   const skew = points(enrichment?.skew25);
   const slope = points(enrichment?.termSlope);
   const slopeAnnualized = enrichment?.termSlopeAnnualized === true;
@@ -244,14 +244,14 @@ function summaryEntries({
     const pct = enrichment?.expectedMove.straddlePercent;
     if (amount == null || pct == null) return MISSING_VALUE;
     const strikeTag = straddleStrike != null && !straddleMatchesUniqueAtm ? ` · K ${formatStrikeLabel(straddleStrike)}` : "";
-    return `${amount.toFixed(2)} ${currency}`.trim() + ` · ${pct.toFixed(2)}%${strikeTag}`;
+    return `${formatFixed(amount, 2)} ${currency}`.trim() + ` · ${formatFixed(pct, 2)}%${strikeTag}`;
   })();
 
   const sigmaFormatted = (() => {
     const amount = enrichment?.expectedMove.sigma;
     const pct = enrichment?.expectedMove.sigmaPercent;
     if (amount == null || pct == null) return MISSING_VALUE;
-    return `${amount.toFixed(2)} ${currency}`.trim() + ` · ${pct.toFixed(2)}%`;
+    return `${formatFixed(amount, 2)} ${currency}`.trim() + ` · ${formatFixed(pct, 2)}%`;
   })();
 
   const withDetail = (value: string, detail: string | null) => detail ? `${value} · ${detail}` : value;

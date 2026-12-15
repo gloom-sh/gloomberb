@@ -1,3 +1,4 @@
+import { formatFixed } from "../../../../utils/format";
 import { readTypedNumber } from "../../../../utils/decimal-comma";
 import type { OptionsChain } from "../../../../types/financials";
 import { calculateOptionGreeks, solveChainVolatilities, type SolveChainVolatilitiesOptions } from "./analytics";
@@ -81,7 +82,7 @@ export function normalizeStrikeWindowOption(raw: string): string {
   return strikeWindowValue(window);
 }
 
-const deltaText = (value: number) => value.toFixed(2).replace(/^0\./, ".");
+const deltaText = (value: number) => formatFixed(value, 2).replace(/^0\./, ".");
 
 /** The window on the query bar chip: All, ±10, Δ .70-.90. */
 export function strikeWindowShortLabel(window: StrikeWindow): string {

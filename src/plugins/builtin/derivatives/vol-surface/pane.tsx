@@ -1,6 +1,6 @@
 import { formatDay } from "../../../../utils/day-format";
 import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../../app/keybindings";
-import { MISSING_VALUE } from "../../../../utils/format";
+import { signedFixed, MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { splitDelayedStatus, DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter, usePaneMenuItems,
   usePaneNoticeFooter, usePaneTabs, usePaneTicker, type DataTableColumn, type DataTableKeyEvent, type StatItem } from "../../../../components";
@@ -76,7 +76,7 @@ function dvolStats(dvol: DvolPayload | null | undefined, atm: number | null): St
   const change = previous == null ? null : latest.value - previous;
   const atmPoints = atm == null ? null : atm * 100;
   const gap = dvolGap(latest.value, atmPoints);
-  const signed = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
+  const signed = (value: number) => signedFixed(value, 2);
   const dvolAt = parseInstant(latest.at);
   const dvolStamp = readerDate(dvolAt) === readerDate(Date.now())
     ? formatReaderClockLabel(dvolAt)

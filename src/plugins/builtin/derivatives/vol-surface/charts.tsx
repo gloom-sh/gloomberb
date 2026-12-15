@@ -1,3 +1,4 @@
+import { formatFixed } from "../../../../utils/format";
 import { useMemo } from "react";
 import { buildDistinctAxisTicks } from "../../../../components/chart/core/axis-ticks";
 import { EmptyState, KeyValueRow, StaticChartSurface, type StaticChartOverlay, type StaticChartXMarker } from "../../../../components";
@@ -16,8 +17,8 @@ const calendarDaysBetween = (from: string, to: string) => (Date.parse(`${to}T00:
 
 // A strike tick reads as OMON writes strikes; moneyness and delta start as whole numbers and add decimals when narrow ranges collide.
 const tickLabel = (value: number, axis: string, decimals = 0) => axis === "strike"
-  ? (decimals <= 2 ? formatStrikeLabel(Number(value.toFixed(Math.max(2, decimals)))) : value.toFixed(decimals))
-  : `${value.toFixed(decimals)}${axis === "spot" || axis === "forward" ? "%" : ""}`;
+  ? (decimals <= 2 ? formatStrikeLabel(Number(value.toFixed(Math.max(2, decimals)))) : formatFixed(value, decimals))
+  : `${formatFixed(value, decimals)}${axis === "spot" || axis === "forward" ? "%" : ""}`;
 
 const point = (x: number, y: number): ProjectedChartPoint => ({ date: new Date(Math.round(x * 1_000_000)), open: y, high: y, low: y, close: y, volume: 0 });
 
@@ -85,8 +86,8 @@ export function SmileChart({ snapshot, expiry, overlay, axis, width, height, foc
       <Text fg={colors.textDim}>{`IV % · ${axisLabel}`}</Text>
     </Box>
     <StaticChartSurface points={model.points} overlays={model.overlays} calendarSpaced width={width} height={Math.max(3, height - 1)}
-      colors={palette} formatYAxisValue={(value) => `${value.toFixed(1)}%`}
-      xAxisTicks={model.ticks} formatXAxisCursorValue={(ratio) => `${axisLabel} ${(model.left + ratio * (model.right - model.left)).toFixed(2)}`}
+      colors={palette} formatYAxisValue={(value) => `${formatFixed(value, 1)}%`}
+      xAxisTicks={model.ticks} formatXAxisCursorValue={(ratio) => `${axisLabel} ${formatFixed(model.left + ratio * (model.right - model.left), 2)}`}
       focused={focused} />
   </Box>;
 }
@@ -140,7 +141,7 @@ export function TermChart({ snapshot, axis, width, height, focused = false, even
       {width >= TERM_LEGEND_UNITS_WIDTH ? <Text fg={colors.textDim}>IV % · calendar days (log)</Text> : null}
     </Box>
     <StaticChartSurface points={points} overlays={overlays} calendarSpaced width={width} height={Math.max(3, height - moveHeight - 1)}
-      colors={resolveChartPalette(colors)} formatYAxisValue={(value) => `${value.toFixed(1)}%`}
+      colors={resolveChartPalette(colors)} formatYAxisValue={(value) => `${formatFixed(value, 1)}%`}
       xAxisTicks={termTicks}
       formatXAxisCursorValue={(ratio) => `${cursorDayLabel(ratio)} to expiry`} xMarkers={xMarkers} focused={focused} />
     {/* Takes what the chart's whole rows leave, so the list ends at the pane's edge on the desktop. */}
