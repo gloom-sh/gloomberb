@@ -37,6 +37,7 @@ import {
   nextSortPreference,
   normalizeRowsForCollection,
   overlayLiveSectorQuote,
+  sectorColumnExtendedSession,
   sectorExtendedSessions,
   sectorRowFollowsQuote,
   sectorRowIssues,
@@ -325,9 +326,10 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
           color: row.changePercent !== null ? priceColor(shownPercent(row.changePercent)) : colors.textDim,
         };
       case "preMarket":
-      case "afterHours": {
+      case "afterHours":
+      case "overnight": {
         // The extended print's move from the close in LAST.
-        const move = row.extendedSession === (column.id === "preMarket" ? "PRE" : "POST") ? row.extendedChangePercent ?? null : null;
+        const move = row.extendedSession === sectorColumnExtendedSession(column.id) ? row.extendedChangePercent ?? null : null;
         return {
           text: move !== null ? formatPercentRaw(shownPercent(move)) : MISSING_VALUE,
           value: move,
