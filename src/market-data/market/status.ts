@@ -283,6 +283,8 @@ interface CompletedRegularSession {
   reported: { change: number; changePercent: number } | null;
   /** The session's exchange-local date when the quote reports it with the close; otherwise the quote's own day. */
   date?: string;
+  /** The quote is dated to the session after this one (sessionBeforeDeclaredDay): its previous close is this close. */
+  ahead?: true;
 }
 
 function reportedRegularMove(quote: Quote, close: number): CompletedRegularSession["reported"] {
@@ -302,6 +304,20 @@ function quoteSessionDay(quote: Quote): string | null {
   return venueSessionOnOrBefore(quote.listingExchangeName || quote.exchangeName, day) ?? day;
 }
 
+/**
+ * The completed session a closed-market quote belongs to when it is dated to the session after it: a US
+ * overnight print (20:00 to 04:00 New York) that a source dates to the session it trades into, observed
+ * before that session's pre-market opened. Null for any other quote.
+ */
+function sessionBeforeDeclaredDay(quote: Quote): string | null {
+  if (!isClosedMarketState(quote.marketState)) return null;
+  const declared = quote.changeSessionDate;
+  const exchange = quote.listingExchangeName || quote.exchangeName;
+  const opened = declared ? preMarketOpenOn(exchange, declared) : null;
+  if (opened == null || !Number.isFinite(quote.lastUpdated) || quote.lastUpdated >= opened) return null;
+  return venueSessionOnOrBefore(exchange, new Date(opened - DAY_MS).toISOString().slice(0, 10));
+}
+
 /** Completed regular session close/move when outside REGULAR hours (including PRE before open); null in REGULAR. */
 function completedRegularSession(quote: Quote): CompletedRegularSession | null {
   const state = quote.marketState;
@@ -314,6 +330,9 @@ function completedRegularSession(quote: Quote): CompletedRegularSession | null {
       const today = quoteTradingDay(quote);
       return reported && closeDate && today && closeDate < today ? { close, reported, date: closeDate } : null;
     }
+    // An overnight print dated to the session it trades into is still the completed session's.
+    const ahead = closeDate ? sessionBeforeDeclaredDay(quote) : null;
+    if (ahead && closeDate === ahead) return { close, reported, date: closeDate, ahead: true };
     if (closeDate ? closeDate === quoteSessionDay(quote) : state === "POST") {
       return closeDate ? { close, reported, date: closeDate } : { close, reported };
     }
@@ -382,6 +401,8 @@ export function getRegularSessionDisplay(quote: Quote | null | undefined): Activ
   if (session == null) return { price: quote.price, change: quote.change, changePercent: quote.changePercent };
   const { close, reported } = session;
   if (reported) return { price: close, ...reported };
+  // Dated past the session, the quote measures from that session's own close: its move is unknown.
+  if (session.ahead) return { price: close };
   const reference = isPositive(quote.previousClose)
     ? quote.previousClose
     : isFiniteNumber(quote.change) && isPositive(quote.price - quote.change) ? quote.price - quote.change : null;

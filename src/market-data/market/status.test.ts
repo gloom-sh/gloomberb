@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { Quote } from "../../types/financials";
+import type { PricePoint, Quote } from "../../types/financials";
+import type { DataProvider } from "../../types/data-provider";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
 import {
   extendedPrintSession,
@@ -884,4 +885,78 @@ test("getRegularSessionDisplay omits change and percent when changeBasis is none
     lastUpdated: Date.parse("2021-08-26T21:00:00Z"),
   };
   expect(getRegularSessionDisplay(dormant)).toEqual({ price: 161.91 });
+});
+
+test("an overnight print leaves every sector fund on the last regular close and its move, however the quote is dated", async () => {
+  // Monday 14 Dec 2026's closes, Friday's before them, and what each fund printed since, as read at 22:50 New York.
+  const funds = [
+    ["XLK", 156.07, 153.19, 154.15, "2026-12-15T03:22:19Z"], ["XLV", 179.46, 178.4, 179.15, "2026-12-15T03:03:23Z"],
+    ["XLF", 54.31, 53.66, 54.051, "2026-12-15T03:18:31Z"], ["XLY", 115.27, 115.43, 115.43, "2026-12-14T21:11:59Z"],
+    ["XLC", 110.98, 108.85, 109.6, "2026-12-15T03:13:18Z"], ["XLI", 163.53, 162.15, 162.33, "2026-12-14T21:57:59Z"],
+    ["XLP", 89.28, 89.05, 89.57, "2026-12-15T03:12:17Z"], ["XLE", 58.82, 58.28, 58.47, "2026-12-15T03:22:35Z"],
+    ["XLU", 41.81, 42.15, 42.45, "2026-12-15T03:21:34Z"], ["XLRE", 43.57, 43.54, 43.6, "2026-12-15T00:10:59Z"],
+    ["XLB", 49.86, 49.1, 49.15, "2026-12-14T23:57:59Z"],
+  ] as const;
+  const overnight = (at: string) => Date.parse(at) >= Date.parse("2026-12-15T01:00:00Z");
+  // The completed session's dating, and the next session's some copies carried for a print after 20:00 New York.
+  const quoteOf = ([symbol, friday, close, print, at]: (typeof funds)[number], nextSession: boolean): Quote => {
+    const from = nextSession && overnight(at) ? close : friday;
+    return {
+      symbol, currency: "USD", instrumentType: "ETF", listingExchangeName: "ARCA", exchangeName: "ARCA", dataSource: "delayed",
+      marketState: "POSTPOST", price: print, previousClose: from, change: print - from, changePercent: (print / from - 1) * 100,
+      changeSessionDate: nextSession && overnight(at) ? "2026-12-15" : "2026-12-14",
+      regularClose: close, regularCloseSessionDate: "2026-12-14", regularChange: close - friday,
+      regularChangePercent: (close / friday - 1) * 100, lastUpdated: Date.parse(at),
+    } as Quote;
+  };
+  const history = (friday: number, close: number): PricePoint[] => [
+    { date: new Date("2026-12-11T00:00:00Z"), close: friday }, { date: new Date("2026-12-14T00:00:00Z"), close },
+  ];
+  const { loadSectorRows } = await import("../../plugins/builtin/markets/sectors/client");
+  const { getSectorCollection } = await import("../../plugins/builtin/markets/sectors/sector-data");
+  const sectors = getSectorCollection("sectors").items;
+  // Three reads a minute apart, the same fund dated either way from one read to the next.
+  const loads = [(index: number) => index % 2 === 0, () => true, () => false];
+  const boards = [];
+  for (const nextSession of loads) {
+    const quotes = new Map(funds.map((fund, index) => [fund[0], quoteOf(fund, nextSession(index))]));
+    const provider = {
+      getQuotesBatch: async (targets: Array<{ symbol: string }>) =>
+        targets.map((target) => ({ target, quote: quotes.get(target.symbol) ?? null })),
+      getQuote: async () => { throw new Error("every fund is in the batch"); },
+      getPriceHistory: async (symbol: string) => {
+        const fund = funds.find(([etf]) => etf === symbol)!;
+        return history(fund[1], fund[2]);
+      },
+    } as unknown as DataProvider;
+    const rows = await loadSectorRows(sectors, provider);
+    boards.push(rows.map(({ etf, row }) => ({
+      etf, price: row?.price, changePercent: row?.changePercent, quoteIssue: row?.quoteIssue,
+      session: row?.quoteSessionDate, extended: row?.extendedSession ?? null, extendedPrice: row?.extendedPrice ?? null,
+    })));
+  }
+  for (const [symbol, friday, close, print] of funds) {
+    const row = boards[0]!.find((entry) => entry.etf === symbol)!;
+    expect(row).toMatchObject({ price: close, quoteIssue: null, session: "2026-12-14" });
+    expect(row.changePercent).toBeCloseTo((close / friday - 1) * 100, 8);
+    // The print after the close is in its own column, never under LAST and 1D.
+    expect(row).toMatchObject(print === close ? { extended: null } : { extended: "POST", extendedPrice: print });
+  }
+  expect(boards[1]).toEqual(boards[0]!);
+  expect(boards[2]).toEqual(boards[0]!);
+
+  // The same reading on a quote any board shows, and the overnight session's own print in its column.
+  const xlk = quoteOf(funds[0], true);
+  expect(getRegularSessionDisplay(xlk)).toMatchObject({ price: 153.19, change: 153.19 - 156.07 });
+  expect(getExtendedSessionDisplay(xlk)).toMatchObject({ session: "POST", price: 154.15 });
+  const { sectorExtendedSessions, sectorExtendedFields, sectorQuoteSessionDate } = await import("../../plugins/builtin/markets/sectors/sector-model");
+  expect(sectorQuoteSessionDate(xlk)).toBe("2026-12-14");
+  const proOvernight = { ...quoteOf(funds[0], false), overnightPrice: 154.15, overnightPriceKind: "trade" } as Quote;
+  expect(getRegularSessionDisplay(proOvernight)).toMatchObject({ price: 153.19 });
+  const fields = sectorExtendedFields(proOvernight);
+  expect(fields).toMatchObject({ extendedSession: "OVERNIGHT", extendedPrice: 154.15 });
+  expect(sectorExtendedSessions([fields])).toEqual(["OVERNIGHT"]);
+  // Dated to the next session without the close's move, the close stands with no move from itself.
+  const unmoved = { ...xlk, regularChange: undefined, regularChangePercent: undefined } as Quote;
+  expect(getRegularSessionDisplay(unmoved)).toEqual({ price: 153.19 });
 });

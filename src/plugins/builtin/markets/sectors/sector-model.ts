@@ -10,6 +10,7 @@ import {
   getExtendedSessionDisplay,
   getRegularSessionDisplay,
   extendedSessionStateLabel,
+  regularSessionDisplayDate,
   type ExtendedSession,
 } from "../../../../market-data/market/status";
 import {
@@ -20,7 +21,7 @@ import {
 
 export const DEFAULT_COLLECTION_ID: SectorCollectionId = "sectors";
 
-/** The pre-market or after-hours print beside a row's regular close, measured from that close (getExtendedSessionDisplay). */
+/** The pre-market, after-hours or overnight print beside a row's regular close, measured from that close (getExtendedSessionDisplay). */
 export interface SectorExtendedFields {
   extendedSession?: ExtendedSession | null;
   extendedPrice?: number | null;
@@ -51,7 +52,15 @@ export interface SectorRow extends SectorDef, SectorExtendedFields {
   return1YStartDate?: string | null;
 }
 
-type SectorColumnId = "name" | "etf" | "price" | "changePercent" | "preMarket" | "afterHours" | "return1M" | "return1Y" | "bar";
+type SectorColumnId = "name" | "etf" | "price" | "changePercent" | "preMarket" | "afterHours" | "overnight" | "return1M" | "return1Y" | "bar";
+
+const EXTENDED_COLUMN_SESSIONS = { preMarket: "PRE", afterHours: "POST", overnight: "OVERNIGHT" } as const satisfies Partial<Record<SectorColumnId, ExtendedSession>>;
+const EXTENDED_SESSION_COLUMNS: Record<ExtendedSession, SectorColumnId> = { PRE: "preMarket", POST: "afterHours", OVERNIGHT: "overnight" };
+
+/** The extended session a pre-market, after-hours or overnight column shows; null for any other column. */
+export function sectorColumnExtendedSession(columnId: string): ExtendedSession | null {
+  return EXTENDED_COLUMN_SESSIONS[columnId as keyof typeof EXTENDED_COLUMN_SESSIONS] ?? null;
+}
 export type SectorColumn = DataTableColumn & { id: SectorColumnId };
 export type SectorRowsByCollection = Record<SectorCollectionId, SectorRow[]>;
 export type SectorRefreshByCollection = Partial<Record<SectorCollectionId, number>>;
@@ -73,7 +82,7 @@ const NO_EXTENDED_PRINT: Required<SectorExtendedFields> = {
   extendedChangePercent: null,
 };
 
-/** A quote's pre-market or after-hours print, from the regular close a row shows, as row fields. */
+/** A quote's pre-market, after-hours or overnight print, from the regular close a row shows, as row fields. */
 export function sectorExtendedFields(quote: Quote | null | undefined): Required<SectorExtendedFields> {
   const extended = getExtendedSessionDisplay(quote);
   if (!extended || !Number.isFinite(extended.price)) return NO_EXTENDED_PRINT;
@@ -102,7 +111,7 @@ function sameExtended(left: SectorExtendedFields, right: SectorExtendedFields): 
 
 /** The extended sessions some row has a print for, in the order their columns go. */
 export function sectorExtendedSessions(rows: readonly SectorExtendedFields[]): ExtendedSession[] {
-  return (["PRE", "POST"] as const).filter((session) => rows.some((row) => row.extendedSession === session));
+  return (["PRE", "POST", "OVERNIGHT"] as const).filter((session) => rows.some((row) => row.extendedSession === session));
 }
 
 /** Full length at a 5% session move, which covers all but crash days. */
@@ -329,7 +338,7 @@ const FULL_NAME_WIDTH = 16;
 const NAME_MIN_WIDTH = 10;
 
 /**
- * The board's columns at `width`. A pre-market or after-hours column follows
+ * The board's columns at `width`. A pre-market, after-hours or overnight column follows
  * 1D for each session in `extendedSessions`. A narrow pane gives up the move
  * bar first, then that column, then 1Y, before it cuts a sector's name: in a
  * pane 53 cells wide the six columns left the name ten cells, and two rows
@@ -350,7 +359,7 @@ export function buildSectorColumns(width: number, extendedSessions: readonly Ext
     { id: "return1Y", label: "1Y", width: 8, align: "right" },
   ];
   const extendedColumns = extendedSessions.map((session): SectorColumn => ({
-    id: session === "PRE" ? "preMarket" : "afterHours",
+    id: EXTENDED_SESSION_COLUMNS[session],
     // Named for the session it trades in, as the header labels it.
     label: extendedSessionStateLabel(session),
     width: EXTENDED_COLUMN_WIDTH,
@@ -389,7 +398,8 @@ function getSortValue(columnId: SectorColumnId, row: SectorRow): string | number
       return row.changePercent;
     case "preMarket":
     case "afterHours":
-      return row.extendedSession === (columnId === "preMarket" ? "PRE" : "POST") ? row.extendedChangePercent ?? null : null;
+    case "overnight":
+      return row.extendedSession === sectorColumnExtendedSession(columnId) ? row.extendedChangePercent ?? null : null;
     case "return1M":
       return row.return1M;
     case "return1Y":
@@ -415,6 +425,7 @@ export function nextSortPreference(current: SectorSortPreference, columnId: stri
       direction: typedColumnId === "changePercent"
         || typedColumnId === "preMarket"
         || typedColumnId === "afterHours"
+        || typedColumnId === "overnight"
         || typedColumnId === "return1M"
         || typedColumnId === "return1Y"
         || typedColumnId === "bar"
@@ -436,11 +447,13 @@ const validSessionDate = (value: string | undefined): string | null =>
     && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value ? value : null;
 
 /**
- * The session a quote's regular price belongs to. In the pre-market that is
- * the last completed session whose close the quote carries (getRegularSessionDisplay),
- * not today, which has not traded yet: a fund with a pre-market print and one
- * still on its prior close then belong to the same session. Otherwise it is
- * the session the quote's change is declared against. Every instrument in
+ * The session a quote's regular price belongs to. Outside the regular session
+ * that is the completed session whose close the quote carries
+ * (getRegularSessionDisplay), not the session a later print is dated to: in
+ * the pre-market a fund with a pre-market print and one still on its prior
+ * close belong to the same session, and overnight a fund whose print a source
+ * dated to the next session belongs to the one its peers report. Otherwise it
+ * is the session the quote's change is declared against. Every instrument in
  * these collections is a US-listed ETF, so an undeclared session is the New
  * York date of the quote.
  */
@@ -452,6 +465,10 @@ export function sectorQuoteSessionDate(quote: Quote): string | null {
   if (quote.marketState === "PRE" && getCompletedRegularSessionDisplay(quote)) {
     return validSessionDate(quote.regularCloseSessionDate);
   }
+  const completed = quote.marketState && quote.marketState !== "REGULAR" && getCompletedRegularSessionDisplay(quote)
+    ? validSessionDate(regularSessionDisplayDate(quote) ?? undefined)
+    : null;
+  if (completed) return completed;
   const declared = quote.changeSessionDate;
   const declaredDate = validSessionDate(declared);
   if (declaredDate) return declaredDate;
