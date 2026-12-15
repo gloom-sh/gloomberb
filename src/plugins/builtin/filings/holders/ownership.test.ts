@@ -3,7 +3,8 @@ import type { HolderData, HolderRecord } from "../../../../types/financials";
 import { holderStakeFooterText } from "./format";
 import { indexedHolderUnits, withIndexedHolders } from "./index-holders";
 import { holderPercentBasisNotes, holderReportColumns, holderReportRows } from "./report-rows";
-import { buildColumns } from "./table-model";
+import { buildColumns, HOLDER_COLUMN_DROP_ORDER, holderPeriodShown } from "./table-model";
+import { fitColumnsToWidth, getTableWidth } from "../../../../components/ui/table-layout";
 import { buildOverviewStats, implausibleFloatNote } from "../../equities/ticker-detail/overview/model";
 
 const legacy: HolderRecord = {
@@ -43,6 +44,39 @@ test("with no stake on any row, HELD is left out of the pane and the report and 
   expect(holderStakeFooterText([legacy])).toBe("no HELD: no filed share count near the period");
   expect(buildColumns(80, false, false).map(({ id }) => id)).not.toContain("percentHeld");
   expect(holderReportColumns(holderReportRows({ symbol: "CB", currency: "USD", holders: [verified] }), "USD").map(({ key }) => key)).toContain("percentHeld");
+});
+
+test("holders of one period give the PERIOD column's room to their names", () => {
+  const onePeriod = [{ reportDate: "2026-09-30" }, { reportDate: "2026-09-30" }];
+  expect(holderPeriodShown(onePeriod)).toBe(false);
+  expect(holderPeriodShown([...onePeriod, { reportDate: "2026-06-30" }])).toBe(true);
+  // A dated row beside an undated one, and a lone row, keep the column, as the table draws them.
+  expect(holderPeriodShown([{ reportDate: "2026-09-30" }, {}])).toBe(true);
+  expect(holderPeriodShown([{ reportDate: "2026-09-30" }])).toBe(true);
+
+  const dated = buildColumns(100, true, true);
+  const undated = buildColumns(100, true, true, { showPeriod: false });
+  expect(undated.map(({ id }) => id)).not.toContain("reportDate");
+  expect(undated[0]!.width - dated[0]!.width).toBe(11);
+  expect(getTableWidth(undated)).toBeLessThanOrEqual(100);
+});
+
+test("where every figure would cut the names, the share change leaves first on a table that fits its columns", () => {
+  const shown = (width: number, showChange = true) => {
+    const columns = buildColumns(width, showChange, true, { showPeriod: false, fitsColumns: true });
+    const drawn = fitColumnsToWidth(columns, width, { dropOrder: HOLDER_COLUMN_DROP_ORDER, identifier: ["holder"], sorted: "value" });
+    return `${drawn.map(({ id }) => id).join(" ")} / name ${drawn[0]!.width}`;
+  };
+  // The research pane's default width: the name was 18 cells beside six columns of figures.
+  expect(shown(71)).toBe("holder value shares changePercent percentHeld / name 29");
+  // Room for a name beside every figure: nothing leaves.
+  expect(shown(77)).toBe("holder value shares changeShares changePercent percentHeld / name 24");
+  // A phone keeps the name readable beside the value and the amount, as before.
+  expect(shown(48)).toBe("holder value shares / name 24");
+  expect(shown(48, false)).toBe("holder value shares / name 24");
+  // The terminal scrolls a table sideways and leaves no column out: its columns stay as they were.
+  expect(buildColumns(71, true, true, { showPeriod: false }).map(({ id, width }) => `${id}:${width}`).join(" "))
+    .toBe("holder:18 value:10 shares:10 changeShares:10 changePercent:8 percentHeld:7");
 });
 
 test("every index row of the period takes the source's stake basis for the listing's own security", () => {

@@ -53,6 +53,8 @@ import {
   hasHolderChanges,
   buildRows,
   DEFAULT_SORT,
+  HOLDER_COLUMN_DROP_ORDER,
+  holderPeriodShown,
   holderTabs,
   nextViewMode,
   sortRows,
@@ -255,7 +257,9 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   // Change columns only when the source reports a change; otherwise every row would read as missing.
   const showChange = useMemo(() => hasHolderChanges(rows), [rows]);
   const showHeld = useMemo(() => holderStakesShown(rows), [rows]);
-  const columns = useMemo(() => buildColumns(width, showChange, showHeld), [showChange, showHeld, width]);
+  const showPeriod = useMemo(() => holderPeriodShown(rows), [rows]);
+  const columns = useMemo(() => buildColumns(width, showChange, showHeld, { showPeriod, fitsColumns: nativePaneChrome }),
+    [nativePaneChrome, showChange, showHeld, showPeriod, width]);
   const selectedIdx = selectedId
     ? sortedRows.findIndex((row) => row.id === selectedId)
     : -1;
@@ -507,6 +511,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           resetScrollKey={data?.symbol}
           rootWidth={width}
           columns={columns}
+          columnDropOrder={HOLDER_COLUMN_DROP_ORDER}
           items={sortedRows}
           {...sortProps}
           getItemKey={(row) => row.id}
