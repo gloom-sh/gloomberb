@@ -931,7 +931,7 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "Annualised basis", aliases: ["annualized basis", "ann basis", "ann. basis", "basis annualised"], functions: ["CTM", "PERP"], shown: ["Ann Basis", "ANN BASIS"],
     definition: "The basis restated as a yearly rate, so contracts of different length compare with each other and with a perpetual's funding APR: "
-      + "(Last / spot - 1) × 365 / days to expiry, simple rather than compounded. CTM reads each last trade against spot in the same minute "
+      + "(futures price / spot - 1) × 365 / days to expiry, simple rather than compounded. CTM reads each trade or settlement against spot in the same minute "
       + "and counts days to final settlement to the hour. Inside a week a few basis points of spot noise move it by whole points "
       + "(10 bp is about ±5 points at 7 days), so CTM greys it there and Vs Spot is the figure to read.",
   },

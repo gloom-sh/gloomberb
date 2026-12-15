@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { FuturesCurveAsOfPayload } from "../../../../api-client/futures-curve";
-import { archivedFuturesCurve, curveContractChanges, curveNoTradeSince, curvePrice, curveRootForTicker, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpreadBasis, futuresCurvePrices, futuresCurveSeries, isRealtimeCurveRoot, normalizeCurveRoot, withLiveCurveQuotes } from "./model";
+import { archivedFuturesCurve, curveBasisRows, curveLastTrade, curveSpotBars, curveContractChanges, curveNoTradeSince, curvePrice, curveRootForTicker, curveSettleBehind, curveSettleShown, curveSlopeDate, curveSpreadBasis, futuresCurvePrices, futuresCurveSeries, isRealtimeCurveRoot, normalizeCurveRoot, withLiveCurveQuotes } from "./model";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 
 test("a dated trade retains its own timestamp beside the settlement", () => {
@@ -130,12 +130,20 @@ test("live CME curve quotes overlay newer streamed prices and recompute settleme
     ],
   }, { "1W": null, "1M": null }, "2026-12-14T14:00:00Z");
 
+  const timed = { ...base.contracts[0]!, priceIsSettlement: true, asOf: "2026-12-11T21:00:00Z",
+    spot: { symbol: "spot", price: 6900, minute: "2026-12-11T21:00:00Z" } };
+  base.contracts[0] = timed;
+  expect(curveLastTrade(timed, false)).toBeNull();
+  expect(curveLastTrade({ ...timed, priceIsSettlement: false }, false)).toBe(timed.price);
+  const bases = curveBasisRows([timed], curveSpotBars(null, [timed]));
+  expect(bases.get(timed.symbol)?.vsSpotPct).toBeCloseTo((7000 / 6900 - 1) * 100);
   const tickAt = Date.parse("2026-12-14T14:05:00Z");
   const overlaid = withLiveCurveQuotes(base, new Map([
     ["ESZ26.CME", { price: 7089.25, lastUpdated: tickAt, volume: 612_000, dataSource: "live", stale: false }],
     ["ESH27.CME", { price: 7135.0, lastUpdated: tickAt, dataSource: "delayed", stale: false }],
   ]));
   expect(overlaid.liveCount).toBe(1);
+  expect(curveLastTrade(overlaid.data.contracts[0]!, false)).toBe(7089.25);
   expect(overlaid.data.contracts[0]).toMatchObject({
     price: 7089.25,
     change: 89.25,

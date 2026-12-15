@@ -76,6 +76,8 @@ export interface FuturesContract {
   label: string
   expiration: string
   price: number | null
+  /** The timed price represents the settlement rather than a separate trade. */
+  priceIsSettlement?: boolean
   /** Session change of `price`; absent from payloads cached before the server kept it. */
   change?: number | null
   asOf: string | null
