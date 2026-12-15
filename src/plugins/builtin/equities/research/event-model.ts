@@ -40,6 +40,7 @@ import {
   displayEarningsEpsBasis,
   estimateEarningsEpsBasis,
   earningsDateStatus,
+  hasPublishedEarnings,
   reportDateLabel,
   earningsEpsBasis,
   earningsDetail,
@@ -457,7 +458,8 @@ export function buildEventRows(
   const adjustments = priceAdjustments(data?.splits, data?.demergers);
   for (const [index, earning] of earnings.entries()) {
     // A pending announcement must never inherit the previous report's actuals.
-    const matches = earning.epsActual == null && earning.dateStatus !== "reported" ? [] : matchingEarningsStatements(quarterlyStatements, earning);
+    const published = hasPublishedEarnings(earning);
+    const matches = published ? matchingEarningsStatements(quarterlyStatements, earning) : [];
     const statement = matches.length === 1 ? matches[0] : undefined;
     const statementCurrency = statement?.currency ?? financials?.financialCurrency;
     const release = matches.length <= 1 && statement?.totalRevenue == null ? reportedRevenueFor(earning, statementCurrency) : undefined;
@@ -485,11 +487,7 @@ export function buildEventRows(
       streetEps: earning.streetEps,
       gaapEps: earning.gaapEps,
       qRevenue: statement?.totalRevenue ?? release?.amount,
-      earningsState: earning.epsActual == null
-        && !actualUnavailable(earning)
-        && earningsDateStatus(earning.dateStatus) !== "reported"
-        && statement?.totalRevenue == null
-        && release == null ? "pending" : "reported",
+      earningsState: published ? "reported" : "pending",
       epsActual: earning.epsActual,
       epsEstimate: earning.epsEstimate,
       epsDifference: comparison?.difference,
@@ -500,7 +498,7 @@ export function buildEventRows(
       ...(basis === "street" ? { epsComparisonUnconfirmed: true as const } : {}),
       ...(isProvisionalActual(earning) ? { epsProvisional: true as const } : {}),
       epsAnalysts: earning.epsAnalysts,
-      dateStatus: earningsDateStatus(earning.dateStatus) ?? undefined,
+      dateStatus: published ? "reported" : earningsDateStatus(earning.dateStatus) ?? undefined,
       dateBasis: earning.dateBasis,
       providerId: data?.providerId,
       fetchedAt: data?.fetchedAt,

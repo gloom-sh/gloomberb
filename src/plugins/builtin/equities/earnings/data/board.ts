@@ -2,7 +2,7 @@ import type { EarningsCalendarPayload, EarningsCalendarQuery } from "../../../..
 import type { EarningsEvent } from "../../../../../types/data-provider";
 import { logFailure } from "../../../../../utils/log-failure";
 import { SAME_REPORT_DAYS } from "../../../shared/earnings-calendar";
-import { addDays, boardReport, fallbackReport, namedReports, type Ownership } from "../board-model";
+import { addDays, boardReport, boardReportKind, fallbackReport, namedReports, type Ownership } from "../board-model";
 
 const eventDay = (event: EarningsEvent) => event.earningsDate.toISOString().slice(0, 10);
 
@@ -23,7 +23,7 @@ export async function loadBoardReports<T extends { payload: EarningsCalendarPayl
   const [cloud, fallback] = await Promise.allSettled([readStored(window), readEvents?.() ?? Promise.resolve([])]);
   if (cloud.status === "rejected" && (!readEvents || fallback.status === "rejected")) throw cloud.reason;
   const stored = cloud.status === "fulfilled" ? cloud.value.payload.reports.map((row) => boardReport(row, owned)) : [];
-  if (!readEvents) return { cloud, reports: stored, extra: [] };
+  if (!readEvents) return { cloud, reports: stored.filter((row) => boardReportKind(row, today)), extra: [] };
 
   const available = fallback.status === "fulfilled" ? fallback.value : [];
   const events = openEnded ? available : available.filter((event) => eventDay(event) >= window.from && eventDay(event) <= window.to);

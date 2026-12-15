@@ -1,11 +1,13 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { createTestDataProvider, createTestQuote } from "../../../../../test-support/data-provider";
+import { apiClient } from "../../../../../api-client";
 import type { EarningsCalendarReport } from "../../../../../api-client/earnings";
 import type { EarningsEvent } from "../../../../../types/data-provider";
 import type { CorporateActionsData } from "../../../../../types/financials";
 import { withResolvedEarnings } from "../../../shared/earnings-calendar";
 import { createTestTicker } from "../../../../../test-support/ticker";
 import { boardReportKind, boardRows, fallbackReport, namedReports, ownershipBySymbol, relativeDays } from "../board-model";
+import { buildEventRows } from "../../research/event-model";
 import { historyRows } from "../history-model";
 import { loadBoardReports } from "./board";
 import { loadEventCalendar } from "./cache";
@@ -307,4 +309,67 @@ test("the default named board reconciles recent results and later reports withou
   ]);
   const rows = boardRows(reports, relativeDays(today), { column: "symbol", direction: "asc" }, false);
   expect(rows.flatMap((row) => row.kind === "report" ? [row.report] : [])).toEqual(reports);
+});
+
+test("an elapsed listing estimate cannot displace a linked confirmation or block a new history date", async () => {
+  const symbol = "0939:HKEX";
+  const elapsed = "2026-12-14";
+  const confirmed = "2026-12-16";
+  const earnings: CorporateActionsData["earnings"] = [];
+  const provider = createTestDataProvider({
+    getEarningsCalendar: async () => [{ ...estimate(symbol, elapsed), dateStatus: "projected" }],
+    getCorporateActions: async () => ({ symbol, dividends: [], splits: [], earnings }),
+  });
+  const stored = [storedReport(confirmed, { dateStatus: "confirmed" })];
+  const history = spyOn(apiClient, "getCloudEarningsHistory").mockResolvedValue({ asOf: today, symbol, name: null, reports: [] });
+  try {
+    const read = () => readListingCalendar(provider, [symbol], { now, schedule: async () => null });
+    const board = (date: string) => loadBoardReports({
+      query: { from: date, to: date, symbols: [symbol], perDay: 0 },
+      today, owned: new Map(), readEvents: read,
+      readStored: async ({ from, to }) => ({
+        payload: { from, to, asOf: today, reports: stored.filter((row) => row.date >= from && row.date <= to) },
+      }),
+    });
+    expect(await board(confirmed)).toMatchObject({
+      reports: [{ symbol: "601939:SSE", date: confirmed, dateStatus: "confirmed", epsEstimate: 14 }], extra: [],
+    });
+    expect(await board(elapsed)).toMatchObject({ reports: [], extra: [] });
+    expect(await read()).toEqual([]);
+
+    history.mockResolvedValue({ asOf: today, symbol, name: null, reports: [
+      { ...stored[0]!, symbol, epsEstimate: null, revenueActual: null },
+    ] });
+    expect(await read()).toMatchObject([{ symbol, earningsDate: new Date(confirmed), dateStatus: "confirmed", epsEstimate: null }]);
+
+    earnings.push({ date: elapsed, reportedAt: elapsed + "T08:30:00Z" });
+    expect(await board(confirmed)).toMatchObject({ reports: [], extra: [] });
+    expect(await board(elapsed)).toMatchObject({
+      reports: [], extra: [{ symbol, date: elapsed, dateStatus: "reported", epsActual: null }],
+    });
+  } finally {
+    history.mockRestore();
+  }
+});
+
+test("elapsed schedules need publication evidence on the board, in history and in events", async () => {
+  const date = "2026-12-14";
+  const expired = estimate("JD", date);
+  const old = fallbackReport(expired, new Map(), today);
+  expect(old.dateStatus).toBe("projected");
+  expect(boardReportKind(old, today)).toBeNull();
+  expect(await namedDay(date, [storedReport(date)], [])).toEqual([]);
+  expect(historyRows(null, today, expired)).toEqual([]);
+  const recorded = { ...actions("JD"), earnings: [{ date, dateStatus: "projected" as const }] };
+  expect(withResolvedEarnings(recorded, expired, today).earnings).toEqual([]);
+  const filed = { ...recorded, earnings: [{ date, reportedAt: date + "T21:00:00Z" }] };
+  expect(withResolvedEarnings(filed, expired, today).earnings).toMatchObject([{ date, dateStatus: "reported" }]);
+  const revenue = { ...expired, revenueActual: 0 };
+  expect(historyRows(null, today, revenue)).toMatchObject([{ date, dateStatus: "reported" }]);
+  expect(await namedDay(date, [], [revenue])).toMatchObject([{ date, dateStatus: "reported" }]);
+});
+
+test("an old event with no release status or figures does not count as a published quarter", () => {
+  const data = { ...actions("JD"), earnings: [{ date: "2020-03-10", epsEstimate: 12 }] };
+  expect(buildEventRows(data, null, null, "USD")).toMatchObject([{ earningsState: "pending" }]);
 });

@@ -5,7 +5,7 @@ import type { TimeSeriesPoint } from "../../../../time-series/types";
 import { formatMonthYear } from "../../../../utils/datetime-format";
 import type { EarningsEvent } from "../../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails } from "../../../../types/financials";
-import { reportDateLabel, displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
+import { reportDateLabel, displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, hasPublishedEarnings, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
 import { resolveReportRows, type ReportRowAdapter } from "../../shared/earnings-calendar";
 import { addDays, MIN_AVERAGE_REPORTS } from "./board-model";
 import { fiscalQuarterOf, fiscalPeriodText, placedPeriod, type FiscalQuarter } from "./fiscal-quarter";
@@ -200,8 +200,8 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
 /**
  * Newest first, the upcoming report leading. The calendar's next report is
  * resolved against the history as every earnings surface resolves it
- * (shared/earnings-calendar): a confirmed date beats a projected one, a date
- * gone by is reported, and a date past the stored calendar's horizon is added.
+ * (shared/earnings-calendar). A confirmed date beats a projection and a
+ * report beyond the stored calendar's horizon is added.
  */
 export function historyRows(
   payload: EarningsHistoryPayload | null,
@@ -220,7 +220,7 @@ export function historyRows(
     if (!period || (abroad && !currency && amounts)) return [];
     const move = report.realized?.move ?? null;
     const implied = report.implied?.move ?? null;
-    const dateStatus = earningsDateStatus(report.dateStatus);
+    const dateStatus = hasPublishedEarnings(report) ? "reported" : earningsDateStatus(report.dateStatus);
     const quarter = period.kind === "quarter";
     // A listing abroad's amounts are all in the row's currency; a US listing's revenue may be in the company's own.
     const revenue = abroad

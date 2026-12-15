@@ -4,7 +4,7 @@ import { canonicalExchange, canonicalTickerKey, parsePublicTickerKey } from "../
 import { isCalendarDay } from "../../../utils/guards";
 import { logFailure } from "../../../utils/log-failure";
 import { zonedDateKey } from "../../../utils/zoned-date-time";
-import { dateStatusFromEstimateFlag, displayEarningsEpsBasis, earningsActionForReport, earningsDateStatus, earningsEpsBasis } from "./earnings-report";
+import { dateStatusFromEstimateFlag, displayEarningsEpsBasis, earningsActionForReport, earningsDateStatus, earningsEpsBasis, hasPublishedEarnings } from "./earnings-report";
 import { coherentEarningsValue, EARNINGS_ESTIMATE_FIELDS } from "./earnings-estimate-basis";
 import { listingTimeZone } from "../../../market-data/market/trading-sessions";
 
@@ -43,15 +43,8 @@ function calendarDay(event: Pick<EarningsEvent, "earningsDate">): string {
   return event.earningsDate.toISOString().slice(0, 10);
 }
 
-/**
- * A calendar event's status on `today`: reported once the report is out
- * (Gloom Cloud says so, or has its figure) or its date has passed.
- */
-function calendarStatus(
-  event: Pick<EarningsEvent, "earningsDate" | "epsActual" | "isDateEstimate" | "dateStatus">,
-  today: string,
-): EarningsDateStatus | null {
-  if (event.epsActual != null || earningsDateStatus(event.dateStatus) === "reported" || calendarDay(event) < today) return "reported";
+function calendarStatus(event: EarningsEvent): EarningsDateStatus | null {
+  if (hasPublishedEarnings(event)) return "reported";
   return earningsDateStatus(event.dateStatus) ?? dateStatusFromEstimateFlag(event.isDateEstimate);
 }
 
@@ -94,8 +87,8 @@ function consensusIsReports(event: EarningsEvent, dateStatus: EarningsDateStatus
  */
 export function calendarReport(event: EarningsEvent, today: string): CalendarReport {
   const date = calendarDay(event);
-  const dateStatus = calendarStatus(event, today);
-  const ownConsensus = consensusIsReports(event, dateStatus, date);
+  const dateStatus = calendarStatus(event);
+  const ownConsensus = (date >= today || dateStatus === "reported") && consensusIsReports(event, dateStatus, date);
   const periodEnd = event.estimateBasis?.epsEstimate?.periodEndDate ?? null;
   const epsEstimate = ownConsensus ? coherentEarningsValue(event, "epsEstimate") : null;
   return {
@@ -120,8 +113,8 @@ export function calendarReport(event: EarningsEvent, today: string): CalendarRep
 /** What the resolver reads of a quarter on record. */
 interface ReportSlot {
   date: string;
-  dateStatus: EarningsDateStatus | null | undefined;
-  epsActual: number | null | undefined;
+  dateStatus?: EarningsDateStatus | null;
+  epsActual?: number | null;
 }
 
 /** How one source's rows are read and rebuilt: corporate actions for events and EE, history for ERN. */
@@ -133,7 +126,7 @@ export interface ReportRowAdapter<T> {
   fromCalendar(report: CalendarReport, row: T | null): T;
 }
 
-const isOut = (slot: ReportSlot, today: string) => slot.epsActual != null || slot.dateStatus === "reported" || slot.date < today;
+const upcoming = (slot: ReportSlot, today: string) => slot.date >= today && !hasPublishedEarnings(slot);
 const dayGap = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / DAY_MS;
 
 /**
@@ -150,17 +143,17 @@ function calendarRowIndex(slots: readonly ReportSlot[], report: CalendarReport, 
     }
     return best;
   };
-  const out = (slot: ReportSlot) => isOut(slot, today);
-  const upcoming = (slot: ReportSlot) => !isOut(slot, today);
-  const [first, second] = report.dateStatus === "reported" ? [out, upcoming] : [upcoming, out];
+  if (report.date < today && !hasPublishedEarnings(report)) return nearest(hasPublishedEarnings, SAME_REPORT_DAYS);
+  const pending = (slot: ReportSlot) => upcoming(slot, today);
+  const [first, second] = hasPublishedEarnings(report) ? [hasPublishedEarnings, pending] : [pending, hasPublishedEarnings];
   const index = nearest(first, SAME_QUARTER_DAYS);
   return index >= 0 ? index : nearest(second, SAME_REPORT_DAYS);
 }
 
 /**
  * Quarters on record resolved against the calendar's event, with the row
- * that is the calendar's report. Past quarters read reported; the calendar's
- * report updates its row, or is added when the record has none.
+ * that is the calendar's report. An elapsed forecast can locate a nearby
+ * result but cannot create one or override a rescheduled date.
  */
 function resolveReportRowsWithCalendar<T>(
   rows: readonly T[],
@@ -168,20 +161,22 @@ function resolveReportRowsWithCalendar<T>(
   today: string,
   adapter: ReportRowAdapter<T>,
 ): { rows: T[]; calendarRow: T | null } {
-  const resolved = rows.map((row) => {
+  const resolved = rows.flatMap((row) => {
     const slot = adapter.slot(row);
-    return isOut(slot, today) && slot.dateStatus !== "reported" ? adapter.reported(row, null) : row;
+    if (hasPublishedEarnings(slot)) return [slot.dateStatus === "reported" ? row : adapter.reported(row, null)];
+    return slot.date >= today ? [row] : [];
   });
   if (!event) return { rows: resolved, calendarRow: null };
   const report = calendarReport(event, today);
   const index = calendarRowIndex(resolved.map(adapter.slot), report, today);
   if (index < 0) {
+    if (report.date < today && !hasPublishedEarnings(report)) return { rows: resolved, calendarRow: null };
     const added = adapter.fromCalendar(report, null);
     return { rows: [...resolved, added], calendarRow: added };
   }
   const row = resolved[index]!;
   const slot = adapter.slot(row);
-  if (isOut(slot, today)) {
+  if (hasPublishedEarnings(slot)) {
     if (slot.epsActual == null && report.epsActual != null) resolved[index] = adapter.reported(row, report.epsActual, report);
   } else if (report.dateStatus === "reported" || calendarDateWins(report.dateStatus, earningsDateStatus(slot.dateStatus))) {
     resolved[index] = adapter.fromCalendar(report, row);
@@ -201,7 +196,7 @@ function definedFields<T extends object>(row: T): T {
 
 /** Corporate-actions earnings rows, as events, EE and the `earnings` resolution read them. */
 const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
-  slot: (row) => ({ date: row.date, dateStatus: earningsDateStatus(row.dateStatus), epsActual: row.epsActual }),
+  slot: (row) => row,
   reported(row, epsActual, report) {
     if (epsActual == null) return { ...row, dateStatus: "reported" };
     const { epsActualSource: _source, difference: _difference, surprisePercent: _surprise, ...inputs } = row;
@@ -238,7 +233,6 @@ function resolveEarningsActions(earnings: readonly EarningsAction[], event: Earn
 
 /** A company's corporate actions with their earnings rows resolved against its calendar event. */
 export function withResolvedEarnings(actions: CorporateActionsData, event: EarningsEvent | null | undefined, today: string): CorporateActionsData {
-  // Without a calendar event the rows still resolve: a date gone by reads reported, as ERN reads it.
   return { ...actions, earnings: resolveEarningsActions(actions.earnings, event, today) };
 }
 
@@ -255,7 +249,7 @@ export function calendarEventOf(events: readonly EarningsEvent[] | null | undefi
  * record beats. A confirmed date to come stands alone.
  */
 function needsRecordedQuarters(event: EarningsEvent, today: string): boolean {
-  return event.epsActual == null && (calendarDay(event) <= today || calendarStatus(event, today) !== "confirmed");
+  return event.epsActual == null && (calendarDay(event) <= today || calendarStatus(event) !== "confirmed");
 }
 
 export interface ResolvedEarningsEvent extends EarningsEvent, FilingEpsDetails {
@@ -349,22 +343,16 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
   };
 }
 
-/**
- * A company's next report: the calendar's, resolved against its quarters on
- * record when they were read. Once the calendar's date has passed, the next
- * upcoming quarter on record stands in, else the report that is out, with its
- * actual and the estimate it was measured against. Without the record, a past
- * date still reads reported.
- */
-function resolveCalendarEvent(event: EarningsEvent, earnings: readonly EarningsAction[] | null | undefined, today: string): ResolvedEarningsEvent {
-  const status = calendarStatus(event, today);
-  if (!earnings && status !== "reported") return { ...event, dateStatus: status, surprise: null };
+/** Resolve an elapsed date against published results and the next scheduled quarter. */
+function resolveCalendarEvent(event: EarningsEvent, earnings: readonly EarningsAction[] | null | undefined, today: string): ResolvedEarningsEvent | null {
+  const status = calendarStatus(event);
+  if (!earnings && status !== "reported") return calendarDay(event) >= today ? { ...event, dateStatus: status, surprise: null } : null;
   const { rows, calendarRow } = resolveReportRowsWithCalendar(earnings?.filter((row) => row.dateType !== "fiscal-period-end") ?? [], event, today, ACTION_ROWS);
   const next = rows
-    .filter((row) => !isOut(ACTION_ROWS.slot(row), today))
+    .filter((row) => upcoming(row, today) && (!calendarRow || !hasPublishedEarnings(calendarRow) || isLaterReport(calendarRow.date, row.date)))
     .sort((left, right) => left.date.localeCompare(right.date))[0];
-  const chosen = next ?? calendarRow!;
-  return eventOfRow(event, chosen, chosen === calendarRow ? calendarReport(event, today) : null);
+  const chosen = next ?? calendarRow;
+  return chosen ? eventOfRow(event, chosen, chosen === calendarRow ? calendarReport(event, today) : null) : null;
 }
 
 /** The next report date, YYYY-MM-DD, of a resolved event; null once it is out. */
@@ -394,7 +382,7 @@ const REPORT_LAG_DAYS = 150;
 
 /**
  * The listing's latest report on record: the newest announcement on or before
- * `today` with a reported figure (its corporate actions), and the quarter it
+ * `today` with evidence of publication (its corporate actions), and the quarter it
  * covered, from the action itself or else the newest quarterly statement that
  * ended before it. A listing whose statements are on record but no report
  * date is answered with the quarter alone. Null when neither is.
@@ -409,7 +397,7 @@ export async function lastReportOnRecord(
       .catch(logFailure("earnings-calendar", "Read a listing's reported quarters failed", null))
     : null;
   const reported = (actions?.earnings ?? [])
-    .filter((row) => row.dateType !== "fiscal-period-end" && row.epsActual != null && row.date.slice(0, 10) <= today)
+    .filter((row) => row.dateType !== "fiscal-period-end" && hasPublishedEarnings(row) && row.date.slice(0, 10) <= today)
     .sort((left, right) => left.date.localeCompare(right.date))
     .at(-1);
   const date = reported?.date.slice(0, 10) ?? null;
@@ -442,7 +430,7 @@ export function noNextReportText(last: LastReport | null): string {
 /** Only announcements can supply a report date. A projected period end is not a release. */
 function nextRecordedReport(actions: CorporateActionsData, today: string, key: string): ResolvedEarningsEvent | null {
   const row = actions.earnings
-    .filter((entry) => entry.dateType !== "fiscal-period-end" && isCalendarDay(entry.date) && !isOut(ACTION_ROWS.slot(entry), today))
+    .filter((entry) => entry.dateType !== "fiscal-period-end" && isCalendarDay(entry.date) && upcoming(entry, today))
     .sort((a, b) => a.date.localeCompare(b.date))[0];
   if (!row) return null;
   const dateStatus = row.dateStatus === "confirmed" ? "confirmed" : "projected";
@@ -504,7 +492,8 @@ export async function resolveListingEvents(
       }
       const filing = filingOnly && actions ? matchingReportedFiling(actions, listing, event) : null;
       const earnings = filingOnly ? (filing ? [filing] : null) : actions?.earnings;
-      resolved.set(listing.key.toUpperCase(), resolveCalendarEvent(event, earnings, day));
+      const result = resolveCalendarEvent(event, earnings, day);
+      if (result) resolved.set(listing.key.toUpperCase(), result);
     }));
   }
   return resolved;

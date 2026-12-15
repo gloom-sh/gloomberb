@@ -200,7 +200,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
     value: await loadEarningsHighlight(highlight!, today, dataProvider, force, accessKey),
   }), [accessKey, dataProvider, highlight, today]);
   const highlightedReport = useAsyncResource(market && highlight ? highlightLoader : null, {
-    savedCopy: session.displayScope ? { key: ["earnings-highlight", highlight, today, session.displayScope] } : null,
+    savedCopy: session.displayScope ? { key: ["earnings-highlight", highlight, today, session.displayScope, 2] } : null,
     shouldSave: ({ value }) => !value?.refreshError,
   });
   const highlightedData = highlightedReport.data?.value;
@@ -272,14 +272,14 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   }, [calendar, dataProvider, highlightedData, market, named, owned, perTicker, query, queryKey, range, fund, today, session.displayScope]);
   const resource = useAsyncResource(highlightedReport.loading ? null : loader, {
     keepPreviousData: session.displayScope,
-    savedCopy: session.displayScope ? { key: [perTicker ? "earnings-named-board" : "earnings-board", queryKey, accessKey] } : null,
+    savedCopy: session.displayScope ? { key: [perTicker ? "earnings-named-board" : "earnings-board", queryKey, accessKey, today, 2] } : null,
     initialData: () => {
       // Only a reconciled saved copy can represent a named board.
       if (perTicker) return null;
       const holdings = fund ? cachedMembers(fund.etf) : null;
       if (fund && !holdings) return null;
       const cached = cachedEarningsCalendar(holdings ? { ...query, symbols: fundNames(holdings.payload.members) } : query);
-      return cached ? withSavedCopyMarkOf({ queryKey, reports: cached.payload.reports.map((report) => boardReport(report, owned)), asOf: cached.payload.asOf, stale: !!holdings?.payload.stale, refreshError: null }, cached) : null;
+      return cached ? withSavedCopyMarkOf({ queryKey, reports: cached.payload.reports.map((report) => boardReport(report, owned)).filter((row) => boardReportKind(row, today)), asOf: cached.payload.asOf, stale: !!holdings?.payload.stale, refreshError: null }, cached) : null;
     },
   });
   // A new fund or range never shows the previous scope while its holdings load or fail.
@@ -287,7 +287,10 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   const weekData = data;
   const kinds = useMemo(() => {
     const split: Record<BoardKind, BoardReport[]> = { upcoming: [], reported: [] };
-    for (const report of data?.reports ?? []) split[boardReportKind(report, today)].push(report);
+    for (const report of data?.reports ?? []) {
+      const kind = boardReportKind(report, today);
+      if (kind) split[kind].push(report);
+    }
     return split;
   }, [data, today]);
   const kind: BoardKind = chosenKind ?? (isBoardKind(requestedKind) ? requestedKind
@@ -361,6 +364,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
     highlighted.current = highlight;
     // A view named by `--kind` or a layout's `kind` wins: the ticker's report is selected only in it.
     const reportKind = boardReportKind(report, today);
+    if (!reportKind) return;
     if (isBoardKind(requestedKind)) {
       if (requestedKind === reportKind) setSelectedKey(report.key);
       return;

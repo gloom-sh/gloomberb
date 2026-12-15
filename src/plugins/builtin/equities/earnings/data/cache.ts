@@ -1,13 +1,14 @@
 import { createPluginCache } from "../../../../../data/plugin-cache";
 import type { DataProvider, EarningsEvent } from "../../../../../types/data-provider";
 import { publicTickerKey } from "../../../../../utils/exchanges";
-import { calendarEventOf } from "../../../shared/earnings-calendar";
+import { hasPublishedEarnings } from "../../../shared/earnings-report";
+import { calendarEventOf, listingDay } from "../../../shared/earnings-calendar";
 import { readListingCalendar } from "./listing-calendar";
 import { noteReportsRead, reportedFromCalendar } from "./reported";
 
 const CACHE_KIND = "calendar";
 const CACHE_SOURCE = "earnings";
-const CACHE_SCHEMA_VERSION = 4;
+const CACHE_SCHEMA_VERSION = 5;
 
 const EARNINGS_CALENDAR_CACHE_POLICY = {
   staleMs: 30 * 60 * 1000,
@@ -86,7 +87,10 @@ export async function loadEarningsCalendar(
     () => readListingCalendar(provider, normalizedSymbols), { force: options?.force, replace: options?.force });
   // What it says is out joins the since-last-visit strip's reports.
   noteReportsRead(() => reportedFromCalendar(result.data));
-  return { events: result.data, fetchedAt: result.fetchedAt, stale: result.stale, refreshError: result.refreshError };
+  // A cached forecast can expire at local midnight before the cache refreshes.
+  const events = result.data.filter((event) => hasPublishedEarnings(event)
+    || event.earningsDate.toISOString().slice(0, 10) >= listingDay(event.listingExchange));
+  return { events, fetchedAt: result.fetchedAt, stale: result.stale, refreshError: result.refreshError };
 }
 
 export async function loadEventCalendar(provider: DataProvider | null, symbol: string, exchange: string, force: boolean) {
