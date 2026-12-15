@@ -5,7 +5,7 @@ import type { DataProvider, EarningsEvent } from "../../../../types/data-provide
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails, Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { displayEarningsEpsBasis, earningsDateStatus, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
-import { calendarReport, listingDay } from "../../shared/earnings-calendar";
+import { calendarReport, listingDay, SAME_REPORT_DAYS } from "../../shared/earnings-calendar";
 import { listingSuffixCandidate } from "../../../../sources/listing-symbols";
 import { canonicalTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { listingAbroadVenue } from "../../../../utils/sec";
@@ -261,7 +261,14 @@ export function namedReports(stored: BoardReport[], events: readonly EarningsEve
       return linked && boardReportKind(row, today) === "upcoming" ? [] : [row];
     }
     const date = event.earningsDate.toISOString().slice(0, 10);
-    if (boardReportKind(row, today) === "reported" || date < today || event.dateStatus === "reported") {
+    if (event.dateStatus === "reported" || event.epsActual != null) {
+      if (Math.abs(Date.parse(row.date) - Date.parse(date)) > SAME_REPORT_DAYS * DAY_MS) return [row];
+      // A moved result must go through the requested date filter on its publication day.
+      if (row.date !== date && row.epsActual == null) return [];
+      uncovered.delete(event);
+      return [publishedBoardReport(row, event, today)];
+    }
+    if (boardReportKind(row, today) === "reported" || date < today) {
       if (row.date === date) uncovered.delete(event);
       return [row];
     }
@@ -278,6 +285,23 @@ export function namedReports(stored: BoardReport[], events: readonly EarningsEve
   return { reports, uncovered: [...uncovered] };
 }
 
+/** Retain the board's valuation and moves when the listing has the result first. */
+export function publishedBoardReport(row: BoardReport, event: EarningsEvent, today: string): BoardReport {
+  if (row.epsActual != null) return row;
+  const report = calendarReport(event, today);
+  const currency = event.epsCurrency ?? report.currency ?? row.currency;
+  const sameCurrency = !row.currency || row.currency === currency;
+  return {
+    ...row, dateStatus: "reported", dateBasis: event.dateBasis,
+    date: report.date, key: `${row.symbol}:${report.date}`,
+    timing: report.timing ?? row.timing, expectedTiming: !report.timing && row.expectedTiming,
+    epsActual: report.epsActual, epsBasis: report.epsBasis, currency,
+    epsEstimate: sameCurrency ? row.epsEstimate ?? report.epsEstimate : report.epsEstimate,
+    epsAnalysts: sameCurrency && row.epsEstimate != null ? row.epsAnalysts : report.epsAnalysts,
+    revenueEstimate: sameCurrency ? row.revenueEstimate : null,
+  };
+}
+
 /**
  * A company the stored calendar does not carry (a listing abroad, a date past
  * its horizon) from the per-ticker calendar, read as every earnings surface
@@ -287,7 +311,7 @@ export function namedReports(stored: BoardReport[], events: readonly EarningsEve
 export function fallbackReport(event: EarningsEvent, owned: ReadonlyMap<string, Ownership>, today: string): BoardReport {
   const report = calendarReport(event, event.listingExchange ? listingDay(event.listingExchange) : today);
   const epsEstimate = report.epsEstimate;
-  const epsCurrency = epsEstimate == null ? null : report.currency ?? "USD";
+  const epsCurrency = epsEstimate == null && report.epsActual == null ? null : event.epsCurrency ?? report.currency ?? "USD";
   const salesCurrency = report.revenueEstimate == null ? null : event.estimateBasis?.revenueEstimate?.currency ?? "USD";
   return {
     key: `${event.symbol}:${report.date}`,
@@ -303,9 +327,9 @@ export function fallbackReport(event: EarningsEvent, owned: ReadonlyMap<string, 
     epsEstimate,
     // The count and the basis belong to the estimate beside them.
     epsAnalysts: epsEstimate == null ? null : report.epsAnalysts,
-    epsActual: null,
+    epsActual: report.epsActual,
     provisional: false,
-    epsBasis: epsEstimate == null ? null : report.epsBasis,
+    epsBasis: report.epsBasis,
     epsSurprise: null,
     revenueEstimate: epsCurrency && salesCurrency && epsCurrency !== salesCurrency ? null : report.revenueEstimate,
     impliedMove: null,

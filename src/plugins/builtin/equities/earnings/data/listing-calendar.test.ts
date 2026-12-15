@@ -4,7 +4,7 @@ import type { EarningsEvent } from "../../../../../types/data-provider";
 import type { CorporateActionsData } from "../../../../../types/financials";
 import { withResolvedEarnings } from "../../../shared/earnings-calendar";
 import { createTestTicker } from "../../../../../test-support/ticker";
-import { fallbackReport, namedReports, ownershipBySymbol } from "../board-model";
+import { boardReportKind, fallbackReport, namedReports, ownershipBySymbol } from "../board-model";
 import { historyRows } from "../history-model";
 import { loadEventCalendar } from "./cache";
 import { readListingCalendar } from "./listing-calendar";
@@ -147,5 +147,25 @@ test("a published result survives a stale peer estimate and notice until a disti
   });
   expect((await read(today, "2027-03-17"))[0]).toMatchObject({
     symbol: "JD", dateStatus: "confirmed", epsActual: null, earningsDate: new Date("2027-03-17"),
+  });
+});
+
+test.each(["2026-12-14", today, "2026-12-16"])("a published result replaces the stale %s board entry and keeps the next quarter", (date) => {
+  const owned = new Map([["JD", "watched" as const]]);
+  const stored = (day: string) => fallbackReport(estimate("JD", day), owned, "2026-12-14");
+  const next = stored("2027-03-16");
+  const actual = { ...estimate("JD", today), dateStatus: "reported" as const, epsActual: 15 };
+  const { reports, uncovered } = namedReports([stored(date), next], [actual], today);
+  const rows = [...reports, ...uncovered.map((event) => fallbackReport(event, owned, today))];
+  expect(rows.filter((row) => boardReportKind(row, today) === "upcoming")).toEqual([next]);
+  const reported = rows.filter((row) => boardReportKind(row, today) === "reported");
+  expect(reported).toHaveLength(1);
+  expect(reported[0]).toMatchObject({ symbol: "JD", owned: "watched", date: today, dateStatus: "reported", epsActual: 15, epsEstimate: 14 });
+});
+
+test("an uncovered actual keeps its EPS, basis and currency without an estimate", () => {
+  const actual = { ...estimate("JD", today), epsEstimate: null, epsActual: 15, epsCurrency: "CNY", epsBasis: "gaap" as const };
+  expect(fallbackReport(actual, new Map(), today)).toMatchObject({
+    dateStatus: "reported", epsActual: 15, epsEstimate: null, epsBasis: "gaap", currency: "CNY",
   });
 });

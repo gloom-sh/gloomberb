@@ -13,7 +13,7 @@ import type {
 import type { EarningsEvent } from "../../../../types/data-provider";
 import { earningsKey } from "./data/listing-calendar";
 import { mapWithConcurrency } from "../../../../utils/concurrency";
-import { addDays, namedReports, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, withFallbackHistoryMoves, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
+import { addDays, namedReports, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, publishedBoardReport, withFallbackHistoryMoves, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
 import { BOARD_WEEKS, boardRangeDays, boardRangeLabel, isBoardWeek, requestedBoardRange, type BoardRange } from "./calendar-model";
 import { fetchEarningsCalendar, fetchEarningsHistory, noHistoryAbroad, sameHistoryListing } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
@@ -22,7 +22,7 @@ import { historyRows, periodText } from "./history-model";
 import { fiscalPeriodText, fiscalQuarterText } from "./fiscal-quarter";
 import { loadNoEarningsText } from "./no-earnings";
 import { reportDateLabel, ACTUAL_PENDING, actualPending, EPS_BASIS_NOTE, epsBasisName, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS, PROVISIONAL_NOTE } from "../../shared/earnings-report";
-import { lastReportOnRecord, listingDay, noNextReportText } from "../../shared/earnings-calendar";
+import { lastReportOnRecord, listingDay, noNextReportText, SAME_REPORT_DAYS } from "../../shared/earnings-calendar";
 import { commandWord } from "../../../../utils/shell-word";
 import { listingAbroadVenue } from "../../../../utils/sec";
 import { findUsListingOfCompany } from "../../../../tickers/us-listing";
@@ -230,8 +230,6 @@ function boardTickerNotice(symbol: string, board: ReadonlyArray<Pick<BoardReport
   };
 }
 
-/** Two dates this close are one report under the per-ticker calendar and the stored board. */
-const SAME_REPORT_DAYS = 3;
 const eventDay = (event: EarningsEvent) => event.earningsDate.toISOString().slice(0, 10);
 const dayGap = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / 86_400_000;
 
@@ -260,7 +258,10 @@ async function storedPastReports(
     const nearest = (payload?.reports ?? [])
       .filter((report) => report.symbol === event.symbol && dayGap(report.date, eventDay(event)) <= SAME_REPORT_DAYS)
       .sort((left, right) => dayGap(left.date, eventDay(event)) - dayGap(right.date, eventDay(event)))[0];
-    if (nearest) found.set(event, boardReport(nearest, NO_OWNERSHIP));
+    if (nearest) {
+      const row = boardReport(nearest, NO_OWNERSHIP);
+      found.set(event, event.epsActual != null || event.dateStatus === "reported" ? publishedBoardReport(row, event, today) : row);
+    }
   }
   return found;
 }

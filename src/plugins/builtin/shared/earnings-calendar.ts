@@ -16,7 +16,7 @@ import { listingTimeZone } from "../../../market-data/market/trading-sessions";
 /** Two dates this close are one report under two sources: quarterly reports are some ninety days apart. */
 const SAME_QUARTER_DAYS = 45;
 /** An actual this close to an upcoming date is that report, out already. */
-const SAME_REPORT_DAYS = 3;
+export const SAME_REPORT_DAYS = 3;
 const DAY_MS = 86_400_000;
 
 /** An estimate on another listing can lag a published result for the same quarter. */
