@@ -10,6 +10,7 @@ interface Point {
 
 type Graphic =
   | { kind: "bars"; figure: string; caption: string; prior: Point; latest: Point }
+  | { kind: "revision"; title: string; zero: number; rows: Point[] }
   | { kind: "split"; days: string; rows: Point[] }
   | { kind: "target"; guide: string; low: number; high: number; actual: number; edge: number }
   | { kind: "record"; period: string; extreme: string; side: string };
@@ -60,12 +61,59 @@ function target(guide: string, reported: string): Graphic | undefined {
   return { kind: "target", guide, low: at(low.n), high: at(high.n), actual: at(actual.n), edge: at(actual.n > high.n ? high.n : low.n) };
 }
 
+// The filing preview labels losses in words. Keep those labels visible and
+// compare the amounts on one scale even when a revision goes from m to bn.
+function forecastValue(text: string) {
+  if (text === "operating break-even" || text === "break-even") {
+    return { n: 0, basis: text === "break-even" ? "net" : "operating", value: "Break-even" };
+  }
+  const parts = /^(¥[\d,.]+(?:m|bn|tn)?)(?: (operating|net) (profit|loss))?$/.exec(text);
+  if (!parts) return;
+  const [, figure, basis, result] = parts;
+  const parsed = amount(figure!);
+  if (!parsed) return;
+  const n = parsed.n * (parsed.unit === "¥tn" ? 1e12 : parsed.unit === "¥bn" ? 1e9 : parsed.unit === "¥m" ? 1e6 : 1);
+  if (!(n > 0 && n <= Number.MAX_SAFE_INTEGER)) return;
+  return { n: result === "loss" ? -n : n, basis, value: result ? figure + " " + result : text };
+}
+
+function revision(card: AskFeedCard, before: string, after: string): Graphic | undefined {
+  const prior = forecastValue(before);
+  const latest = forecastValue(after);
+  if (!prior || !latest || prior.basis !== latest.basis || prior.n === latest.n) return;
+  const up = latest.n > prior.n;
+  if (card.direction !== (up ? "up" : "down")) return;
+  let title: string;
+  if (prior.basis) {
+    if (card.line !== `Full-year outlook · ${before} → ${after}`) return;
+    title = prior.basis === "operating" ? "Full-year operating outlook" : "Full-year net income outlook";
+  } else {
+    const topic = /^Full-year (?:operating profit|net income|revenue) forecast/.exec(card.line)?.[0];
+    if (!topic || card.line !== `${topic} ${up ? "rose" : "fell"} from ${before} to ${after}.`) return;
+    title = topic;
+  }
+  // Zero is inside the plot on a sign change and at the edge otherwise.
+  const low = Math.min(0, prior.n, latest.n);
+  const span = Math.max(0, prior.n, latest.n) - low;
+  return {
+    kind: "revision", title, zero: Math.abs(low) / span,
+    rows: [
+      { label: "Previous", value: prior.value, ratio: prior.n / span },
+      { label: "Revised", value: latest.value, ratio: latest.n / span },
+    ],
+  };
+}
+
 /** No extra requests. The same dated rows the person can inspect feed the graphic. */
 export function signalGraphic(card: AskFeedCard, summary: Summary): Graphic | undefined {
   if (!card.research || card.locked || card.about || card.relation !== "direct") return;
   const [first, second] = card.research.evidence;
   const kind = card.research.action?.kind;
   if (!first) return;
+  if (kind === "series" && card.research.family === "Guidance revision"
+      && first.label === "Previous forecast" && second?.label === "New forecast") {
+    return revision(card, first.value, second.value);
+  }
   if (kind === "jobs" && second && !summary) {
     const split = /^(.+) openings (rose|fell) (\d+)% while (.+) openings (rose|fell) (\d+)% in (\d+) days\.$/.exec(card.line);
     if (!split || split[1] !== first.label || split[4] !== second.label || split[2] === split[5]) return;

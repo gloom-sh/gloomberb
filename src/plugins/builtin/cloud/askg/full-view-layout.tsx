@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
+import { formatChordForHost, parseKeyChord, primaryModifierFor } from "../../../../app/keybindings";
 import type { ASKGConversationSummary } from "../../../../api-client/askg";
 import { Button, Icon, IconButton } from "../../../../components";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
@@ -20,6 +21,10 @@ import { askgConversationLabel } from "./conversation-store";
  * face (`--gloom-font-reading`), and what is data in it (a label, a figure,
  * a pane an answer holds) goes back to the app's monospace.
  */
+
+// On a Mac, leave Control+N to the editor's next-line command.
+export const ASK_NEW_CONVERSATION = parseKeyChord(primaryModifierFor("platform") === "cmd" ? "Cmd+N" : "Ctrl+N")!;
+const newConversationKey = formatChordForHost(ASK_NEW_CONVERSATION, "platform");
 
 /** True inside the Ask tab, for the parts of a turn that are set differently there. */
 const AskFullViewContext = createContext(false);
@@ -240,7 +245,7 @@ export function AskRail({
       style={RAIL_STYLE}
       onMouseDown={onPress}
     >
-      <Button label="New conversation" variant="secondary" height={1.5} onPress={onNew} />
+      <Button label="New conversation" shortcut={newConversationKey} variant="secondary" height={1.5} onPress={onNew} />
       <ScrollBox flexGrow={1} minHeight={0} scrollY focusable={false}>
         {conversations.map((conversation) => {
           const group = askRailGroup(conversation, now);
@@ -337,7 +342,7 @@ function AskStrip({
       {railFits ? (
         <IconButton icon="sidebar" size={14} label={railShown ? "Hide conversations" : "Show conversations"} onPress={onToggleRail} />
       ) : null}
-      {railShown ? null : <IconButton icon="edit" size={14} label="New conversation" onPress={onNew} />}
+      {railShown ? null : <IconButton icon="edit" size={14} label="New conversation" shortcut={newConversationKey} onPress={onNew} />}
       {title ? <Text fg={colors.textDim} selectable={false} style={STRIP_TITLE_STYLE}>{title}</Text> : null}
       <Box flexGrow={1} />
       <IconButton icon="info" size={14} label="What Ask sends" hasPopup="dialog" onPress={onExplain} />
