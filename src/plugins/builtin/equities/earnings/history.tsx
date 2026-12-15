@@ -18,7 +18,9 @@ import { colors } from "../../../../theme/colors";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { useAssetData } from "../../../runtime";
 import { isBoardRowLoading, useQuoteBoard } from "../../shared/use-quote-board";
-import { historyListing, newYorkToday, reportMove } from "./board-model";
+import { earningsKey } from "./data/listing-calendar";
+import { listingDay } from "../../shared/earnings-calendar";
+import { historyListing, reportMove } from "./board-model";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { useResearchCloudSession } from "../../shared/research-cloud-session";
 import { cachedEarningsHistory, loadEarningsHistory, noHistoryAbroad } from "./client";
@@ -46,7 +48,11 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   // Past reports are a US listing's and a Hong Kong, Singapore or China A listing's own (its exchange's results
   // calendar and announcements, in their currency), read by its key however it was typed (0700.HK is 0700:HKEX): any
   // other listing abroad shows its next report alone.
-  const { listing, abroad, ownAbroad } = historyListing(symbol);
+  const lookup = useCallback(() => earningsKey(dataProvider, symbol), [dataProvider, symbol]);
+  const needsVenue = !symbol.includes(":") && /\d/.test(symbol);
+  const venue = useAsyncResource(needsVenue ? lookup : null);
+  const { listing, abroad, ownAbroad } = historyListing(venue.data ?? symbol);
+  const pending = needsVenue && !venue.data;
   // A Hong Kong listing's announcement figures come with Pro, as KPIS has them: what Gloom Cloud answers differs by
   // plan, so it is kept per session and plan.
   const access = usePlanAccess();
@@ -58,17 +64,17 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
       : loadEarningsHistory(listing, force)),
     [abroad, accessKey, listing, ownAbroad],
   );
-  const resource = useAsyncResource(loader, { initialData: () => (abroad ? null : cachedEarningsHistory(listing, accessKey)) });
+  const resource = useAsyncResource(pending ? null : loader, { initialData: () => (abroad ? null : cachedEarningsHistory(listing, accessKey)) });
   // Past the stored calendar's horizon, and for listings it does not carry, the per-ticker calendar has the next date.
   const upcomingLoader = useCallback(
-    (force: boolean) => loadEarningsCalendar(dataProvider, [symbol], { force }).then((result) => result.events[0] ?? null),
-    [dataProvider, symbol],
+    (force: boolean) => loadEarningsCalendar(dataProvider, [listing], { force }).then((result) => result.events[0] ?? null),
+    [dataProvider, listing],
   );
-  const upcoming = useAsyncResource(upcomingLoader);
+  const upcoming = useAsyncResource(pending ? null : upcomingLoader);
   const payload = resource.data?.payload ?? null;
-  const today = newYorkToday();
-  const rows = useMemo(() => historyRows(payload, today, upcoming.data ?? null, { abroad: ownAbroad }), [ownAbroad, payload, today, upcoming.data]);
-  const columns = useMemo(() => historyColumns(width, rows, { abroad: ownAbroad }), [ownAbroad, rows, width]);
+  const today = listingDay(listing.split(":")[1]);
+  const rows = useMemo(() => historyRows(payload, today, upcoming.data ?? null, { abroad: abroad || ownAbroad }), [abroad, ownAbroad, payload, today, upcoming.data]);
+  const columns = useMemo(() => historyColumns(width, rows, { abroad: abroad || ownAbroad }), [abroad, ownAbroad, rows, width]);
   // A report out today shows its move so far, from the quotes EVTS reads, until its first close after settles it.
   const outToday = rows.some((row) => row.date === today && row.dateStatus === "reported" && row.move == null);
   const quoteSymbols = useMemo(() => (outToday ? [symbol] : []), [outToday, symbol]);
@@ -112,7 +118,7 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
     remoteKind: "earnings-moves", ...link, cursorDate,
   } : null, [axis, cursorDate, link, series]);
   // A symbol with no reports on record may be one that never has any (an ETF, an index, a coin): its type says so.
-  const bare = !resource.loading && rows.length === 0;
+  const bare = !pending && !upcoming.loading && !resource.loading && rows.length === 0;
   const noEarningsLoader = useCallback(() => (dataProvider ? loadNoEarningsText(dataProvider, symbol, "pane") : Promise.resolve(null)), [dataProvider, symbol]);
   const noEarnings = useAsyncResource(bare && !abroad ? noEarningsLoader : null);
   const emptyTitle = noEarnings.data ?? "No earnings reports on record.";
@@ -137,7 +143,7 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
 
   return (
     <PaneStatusBody
-      loading={(resource.loading && !payload && rows.length === 0) || noEarnings.loading}
+      loading={pending || ((resource.loading || upcoming.loading) && !payload && rows.length === 0) || noEarnings.loading}
       error={!payload && rows.length === 0 ? historyError : null}
       empty={bare}
       emptyTitle={emptyTitle}

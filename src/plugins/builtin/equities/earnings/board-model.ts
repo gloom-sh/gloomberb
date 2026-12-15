@@ -5,7 +5,7 @@ import type { DataProvider, EarningsEvent } from "../../../../types/data-provide
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails, Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { displayEarningsEpsBasis, earningsDateStatus, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
-import { calendarReport } from "../../shared/earnings-calendar";
+import { calendarReport, listingDay } from "../../shared/earnings-calendar";
 import { listingSuffixCandidate } from "../../../../sources/listing-symbols";
 import { isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { listingAbroadVenue } from "../../../../utils/sec";
@@ -30,6 +30,7 @@ export interface BoardReport extends FilingEpsDetails {
   expectedTiming: boolean;
   /** Whether the date is out, announced or projected; null when the source does not say. */
   dateStatus: EarningsDateStatus | null;
+  dateBasis?: EarningsEvent["dateBasis"];
   marketCap: number | null;
   epsEstimate: number | null;
   /** Analysts behind `epsEstimate`. */
@@ -152,6 +153,7 @@ export function boardReport(report: EarningsCalendarReport, owned: ReadonlyMap<s
     timing: report.timing,
     expectedTiming: report.timingSource === "history",
     dateStatus: earningsDateStatus(report.dateStatus),
+    dateBasis: "calendar",
     marketCap: report.marketCap,
     epsEstimate: report.epsEstimate,
     epsAnalysts: report.epsAnalysts,
@@ -241,6 +243,29 @@ export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbo
   return (entry) => [entry.symbol, ...entry.listings ?? []].some((line) => sameHistoryListing(line, symbol));
 }
 
+/** Reconcile the named board before applying its date filter, so a moved report disappears from its old day. */
+export function namedReports(stored: BoardReport[], events: readonly EarningsEvent[], today: string) {
+  const uncovered = new Set(events);
+  const reports = stored.flatMap((row) => {
+    const event = events.find((entry) => boardKey(row.symbol) === boardKey(entry.symbol));
+    if (!event) return [row];
+    const date = event.earningsDate.toISOString().slice(0, 10);
+    if (boardReportKind(row, today) === "reported" || date < today || event.dateStatus === "reported") {
+      if (row.date === date) uncovered.delete(event);
+      return [row];
+    }
+    if (row.dateStatus === "confirmed" && event.dateStatus !== "confirmed") {
+      uncovered.delete(event);
+      return [row];
+    }
+    if (row.date !== date) return [];
+    uncovered.delete(event);
+    return [{ ...row, dateStatus: event.dateStatus ?? row.dateStatus, dateBasis: event.dateBasis,
+      timing: event.timing === "AMC" ? "amc" as const : event.timing === "BMO" ? "bmo" as const : row.timing }];
+  });
+  return { reports, uncovered: [...uncovered] };
+}
+
 /**
  * A company the stored calendar does not carry (a listing abroad, a date past
  * its horizon) from the per-ticker calendar, read as every earnings surface
@@ -248,13 +273,15 @@ export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbo
  * keeps a consensus only when it is that report's, not the next quarter's.
  */
 export function fallbackReport(event: EarningsEvent, owned: ReadonlyMap<string, Ownership>, today: string): BoardReport {
-  const report = calendarReport(event, today);
+  const report = calendarReport(event, event.listingExchange ? listingDay(event.listingExchange) : today);
   const epsEstimate = report.epsEstimate;
-  const epsCurrency = epsEstimate == null ? null : event.estimateBasis?.epsEstimate?.currency ?? "USD";
+  const epsCurrency = epsEstimate == null ? null : report.currency ?? "USD";
   const salesCurrency = report.revenueEstimate == null ? null : event.estimateBasis?.revenueEstimate?.currency ?? "USD";
   return {
     key: `${event.symbol}:${report.date}`,
     symbol: event.symbol,
+    exchange: event.listingExchange,
+    dateBasis: event.dateBasis,
     name: event.name || event.symbol,
     date: report.date,
     timing: report.timing,

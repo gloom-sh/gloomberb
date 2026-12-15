@@ -104,7 +104,7 @@ function createEventsHeadless(
       const notes = ended ? [ended] : [];
       // As the pane reads: what is next, the quarters of its Earnings view and the years of its Dividends view.
       // The exports keep every event row.
-      const today = listingDay(parsePublicTickerKey(symbol).exchange);
+      const today = listingDay(parsePublicTickerKey(symbol).exchange || data.actions?.exchange || data.financials?.quote?.listingExchangeName);
       // The next catalyst, as the Earnings view asks the calendar for it; a failed read is said, the rest stands.
       let catalyst: NextCatalyst | null = null;
       // A context without the cloud client (a test's) reads no catalysts.

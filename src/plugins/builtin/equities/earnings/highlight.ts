@@ -28,7 +28,7 @@ export async function loadEarningsHighlight(symbol: string, today: string, provi
     return {
       report: {
         key: `${key}:${row.date}`, symbol: key, name: payload?.name ?? event?.name ?? key,
-        date: row.date, timing: row.timing, expectedTiming: row.expectedTiming, dateStatus: row.dateStatus,
+        date: row.date, timing: row.timing, expectedTiming: row.expectedTiming, dateStatus: row.dateStatus, dateBasis: row.dateBasis,
         marketCap: source?.marketCap ?? null,
         epsEstimate: row.epsEstimate, epsAnalysts: row.epsAnalysts, epsActual: row.epsActual,
         provisional: row.provisional, epsBasis: row.epsBasis, epsSurprise: row.epsSurprise,

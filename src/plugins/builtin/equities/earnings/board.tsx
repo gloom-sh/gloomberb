@@ -39,6 +39,7 @@ import { loadEarningsHighlight } from "./highlight";
 import {
   addDays,
   boardKey,
+  namedReports,
   boardReport,
   boardRowOf,
   boardRows,
@@ -252,17 +253,15 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
     const read = fund ? { ...query, symbols: names } : query;
     const [cloud, fallback] = await Promise.allSettled([
       loadEarningsBoard(read, force),
-      !perTicker ? Promise.resolve([] as EarningsEvent[]) : loadEarningsCalendar(dataProvider, names, { force }).then((result) => result.events
-        // The per-ticker calendar is upcoming reports; a week or a chosen range keeps those in it.
-        .filter((event) => (!calendar && !range) || (event.earningsDate.toISOString().slice(0, 10) >= read.from && event.earningsDate.toISOString().slice(0, 10) <= read.to))),
+      !perTicker ? Promise.resolve([] as EarningsEvent[]) : loadEarningsCalendar(dataProvider, names, { force }).then((result) => result.events),
     ]);
     if (cloud.status === "rejected" && (!perTicker || fallback.status === "rejected")) throw cloud.reason;
-    const reports = cloud.status === "fulfilled" ? cloud.value.payload.reports.map((report) => boardReport(report, owned)) : [];
-    // A listing abroad named by another of its company's lines (0939.HK) is covered by its row.
-    const covered = new Set(reports.flatMap((report) => [report.symbol, ...report.listings ?? []]));
-    const extra = fallback.status === "fulfilled"
-      ? await withFallbackMarketCaps(fallback.value.filter((event) => !covered.has(event.symbol)).map((event) => fallbackReport(event, owned, today)), dataProvider)
-      : [];
+    const { reports, uncovered } = namedReports(
+      cloud.status === "fulfilled" ? cloud.value.payload.reports.map((report) => boardReport(report, owned)) : [],
+      fallback.status === "fulfilled" ? fallback.value : [], today,
+    );
+    const extra = await withFallbackMarketCaps(uncovered.map((event) => fallbackReport(event, owned, today))
+      .filter(({ date }) => (!calendar && !range) || (date >= read.from && date <= read.to)), dataProvider);
     const target = highlightedData?.report;
     if (target && target.date >= read.from && target.date <= read.to && ![...reports, ...extra].some((report) => boardRowOf(report, target.symbol))) {
       extra.push({ ...target, owned: owned.get(target.symbol) ?? null });

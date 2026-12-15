@@ -1,4 +1,4 @@
-import { hkCcassCode } from "../../../../../api-client/hk-ccass";
+import { pairedHkListing } from "../../../../../api-client/hk-ccass";
 import { listingDepositaryPair, pairListingKey } from "../../../../../market-data/depositary-pair";
 import { latestRegularSessionOpen, regularSessionCloseOn } from "../../../../../market-data/market/freshness";
 import type { DataProvider, EarningsEvent } from "../../../../../types/data-provider";
@@ -88,10 +88,10 @@ export async function readListingCalendar(
     const key = await earningsKey(provider, symbol);
     const parsed = parsePublicTickerKey(key);
     const exchange = parsed.exchange ?? "";
-    const linked = !exchange && hkCcassCode(key)?.viaAdr;
+    const linked = pairedHkListing(key);
     const quote = exchange || linked
       ? await provider.getQuote(parsed.symbol, exchange).catch(logFailure("earnings", "Read issuer listings failed", null)) : null;
-    const peer = pairedKey(key, quote);
+    const peer = pairedKey(key, quote) ?? linked;
     return { symbol, key, exchange, peer, name: quote?.name || symbol, today: listingDay(exchange, now) };
   });
   const keys = [...new Set(lines.flatMap(({ key, peer }) => peer ? [key, peer] : [key]))];

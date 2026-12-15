@@ -68,6 +68,15 @@ const ADR_TO_HK_CODE: Readonly<Record<string, string>> = {
   HSBC: "0005",
 };
 
+/** Only return a unique link. A code shared by old and new receipts needs the quote's current pair. */
+export function pairedHkListing(key: string): string | undefined {
+  const { symbol, exchange } = parsePublicTickerKey(key);
+  if (!exchange && Object.hasOwn(ADR_TO_HK_CODE, symbol)) return `${ADR_TO_HK_CODE[symbol]}:HKEX`;
+  if (exchange !== "HKEX") return;
+  const matches = Object.keys(ADR_TO_HK_CODE).filter((receipt) => ADR_TO_HK_CODE[receipt] === symbol);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 /** Resolve an HKEX listing or linked dual-listed US China ADR to its canonical HK CCASS code. */
 export function hkCcassCode(key: string | null | undefined, exchange?: string): { code: string; viaAdr: string | null } | null {
   if (!key) return null;

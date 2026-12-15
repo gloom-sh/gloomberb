@@ -82,7 +82,7 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
     reload: reloadCalendar,
   } = useTickerRequest(calendarLoader, symbol, exchange, ["corporate-actions-calendar"]);
   // The listing's own day, as `earnings` reads a report date: SIE:XETRA's has passed once Berlin's day has.
-  const today = listingDay(exchange);
+  const today = listingDay(exchange || recordedActions?.exchange || quoteExchange);
   const resolvedActionsData = useMemo(
     () => recordedActions ? (fund ? fundCorporateActions(recordedActions) : withResolvedEarnings(recordedActions, calendarEvent, today)) : null,
     [calendarEvent, fund, recordedActions, today],

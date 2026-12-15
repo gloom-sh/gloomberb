@@ -40,6 +40,7 @@ import {
   displayEarningsEpsBasis,
   estimateEarningsEpsBasis,
   earningsDateStatus,
+  reportDateLabel,
   earningsEpsBasis,
   earningsDetail,
   earningsDetailParts,
@@ -89,6 +90,7 @@ export interface EventRow extends FilingEpsDetails {
   /** Analysts behind `epsEstimate`, when known. */
   epsAnalysts?: number;
   dateStatus?: EarningsDateStatus;
+  dateBasis?: CorporateActionsData["earnings"][number]["dateBasis"];
   providerId?: string;
   fetchedAt?: string;
   /** Keep the supplied ranges and comparison inputs available in detail/export. */
@@ -414,7 +416,7 @@ function upcomingEarningsDetail(earning: CorporateActionsData["earnings"][number
   const parts = earningsDetailParts(earning).filter((part) => part !== "adj");
   if (parts.length === 0) return `Pending, ${time}`;
   // The time follows whether the date is announced, or that the report is out with its actual pending.
-  const at = earningsDateStatus(parts[0]) || parts[0] === ACTUAL_PENDING ? 1 : 0;
+  const at = earning.dateStatus || parts[0] === ACTUAL_PENDING ? 1 : 0;
   return [...parts.slice(0, at), time, ...parts.slice(at)].join(", ");
 }
 
@@ -499,6 +501,7 @@ export function buildEventRows(
       ...(isProvisionalActual(earning) ? { epsProvisional: true as const } : {}),
       epsAnalysts: earning.epsAnalysts,
       dateStatus: earningsDateStatus(earning.dateStatus) ?? undefined,
+      dateBasis: earning.dateBasis,
       providerId: data?.providerId,
       fetchedAt: data?.fetchedAt,
       fiscalPeriodEnd: statement?.date,
@@ -779,9 +782,9 @@ export function buildNextUp(rows: readonly EventRow[], options: NextUpOptions): 
     const { report, quarter } = nextReportOf(rows, today);
     const period = report && report.period !== MISSING_VALUE ? report.period : quarter ? quarterName(quarter) : undefined;
     if (report) {
-      const status = report.dateStatus === "projected" ? "projected" : report.dateStatus === "confirmed" ? "confirmed" : null;
+      const status = reportDateLabel(report);
       figures.push({ id: "next-report", label: "Next report", value: date(report.date),
-        ...detailForms([daysAhead(today, report.date), status, period], [daysAhead(today, report.date), status], [daysAhead(today, report.date)]) });
+        ...detailForms([daysAhead(today, report.date), status, period], [daysAhead(today, report.date), status], [status]) });
     } else if (quarter) {
       figures.push({ id: "next-report", label: "Next report", value: quarterName(quarter), detail: "not dated yet" });
     }

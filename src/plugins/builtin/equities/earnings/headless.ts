@@ -11,7 +11,9 @@ import type {
   HeadlessRowsResult,
 } from "../../../../types/plugin";
 import type { EarningsEvent } from "../../../../types/data-provider";
-import { addDays, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, withFallbackHistoryMoves, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
+import { earningsKey } from "./data/listing-calendar";
+import { mapWithConcurrency } from "../../../../utils/concurrency";
+import { addDays, namedReports, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, withFallbackHistoryMoves, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
 import { BOARD_WEEKS, boardRangeDays, boardRangeLabel, isBoardWeek, requestedBoardRange, type BoardRange } from "./calendar-model";
 import { fetchEarningsCalendar, fetchEarningsHistory, noHistoryAbroad, sameHistoryListing } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
@@ -73,6 +75,7 @@ function pendingAbroad(row: Record<string, unknown>): boolean {
 const BOARD_COLUMNS: HeadlessPaneColumn[] = [
   { key: "date", header: "Date" },
   { key: "dateStatus", header: "Status" },
+  { key: "dateBasis", header: "Date basis" },
   { key: "timing", header: "When" },
   { key: "symbol", header: "Ticker" },
   { key: "name", header: "Name" },
@@ -107,7 +110,7 @@ const BOARD_COLUMNS: HeadlessPaneColumn[] = [
  * BOARD_COLUMNS for every row.
  */
 const UPCOMING_TEXT_COLUMNS = BOARD_COLUMNS.filter((column) => !["epsActual", "epsBasis", "epsSurprise"].includes(column.key));
-const REPORTED_TEXT_COLUMNS = BOARD_COLUMNS.filter((column) => !["dateStatus", "epsAnalysts"].includes(column.key));
+const REPORTED_TEXT_COLUMNS = BOARD_COLUMNS.filter((column) => !["dateStatus", "dateBasis", "epsAnalysts"].includes(column.key));
 const REPORT_CURRENCY_FIGURES = new Set(["epsEstimate", "epsActual", "revenueEstimate"]);
 const inRowCurrency = (column: HeadlessPaneColumn): HeadlessPaneColumn => ({
   ...column,
@@ -134,6 +137,7 @@ const MARKET_CAP_NOTE = "Each company's market cap as RV shows it: its latest fi
 const HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   { key: "date", header: "Date" },
   { key: "dateStatus", header: "Status" },
+  { key: "dateBasis", header: "Date basis" },
   { key: "timing", header: "When" },
   // The quarter as the company names it; its end month where the company's calls do not say. Exports keep both.
   { key: "fiscalQuarter", header: "Quarter", format: (value, row) => typeof value === "string" ? value : fiscalPeriodText(typeof row.fiscalPeriod === "string" ? row.fiscalPeriod : undefined) },
@@ -176,6 +180,7 @@ const LOCAL_TIMING_COLUMN: HeadlessPaneColumn = { key: "localTiming", header: "O
 const LISTING_HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   { key: "date", header: "Date" },
   { key: "dateStatus", header: "Status" },
+  { key: "dateBasis", header: "Date basis" },
   { key: "timing", header: "When" },
   { key: "period", header: "Period" },
   { key: "currency", header: "Ccy" },
@@ -184,7 +189,7 @@ const LISTING_HISTORY_COLUMNS: HeadlessPaneColumn[] = [
 ];
 
 /** What a Hong Kong, Singapore or China A listing's ERN report's period, currency and filing are, in its metadata. */
-const LISTING_PERIOD_NOTE = "period is what the figures cover: a quarter (Q3 FY2026, or its end month), a half (H1 FY2026), a year (FY2025) or a year to date (9M FY2026), a fiscal year named by the calendar year it ends in. A half-yearly reporter's half is never a quarter. currency is the ISO currency of every amount on the row, estimates included. EPS estimates and actuals are the street's quarter figures, compared only in one currency and on one basis; a period the street has no quarter for shows the company's reported EPS and revenue from its results announcement (filing) with no estimate, its EPS diluted (basis GAAP) where the filing gives one, else basic (basis basic). The street's quarters and the exchange's results calendar (each report's day, time and period) are everyone's; the announcements' figures and links come with Gloom Pro, as KPIS has them. The next report's date is the company's where its exchange has it (status confirmed), else the day the same report came out a year before, 52 weeks on (status projected).";
+const LISTING_PERIOD_NOTE = "period is what the figures cover: a quarter (Q3 FY2026, or its end month), a half (H1 FY2026), a year (FY2025) or a year to date (9M FY2026), a fiscal year named by the calendar year it ends in. A half-yearly reporter's half is never a quarter. currency is the ISO currency of every amount on the row, estimates included. EPS estimates and actuals are the street's quarter figures, compared only in one currency and on one basis; a period the street has no quarter for shows the company's reported EPS and revenue from its results announcement (filing) with no estimate, its EPS diluted (basis GAAP) where the filing gives one, else basic (basis basic). The street's quarters and the exchange's results calendar (each report's day, time and period) are everyone's; the announcements' figures and links come with Gloom Pro, as KPIS has them. A scheduled results notice confirms the date. Otherwise the calendar, events or report history can supply a projection.";
 
 interface EarningsHeadlessDependencies {
   calendar(query: { from: string; to: string; perDay: number; symbols: string[]; markets?: "all" }, context: HeadlessPaneContext): Promise<EarningsCalendarPayload>;
@@ -272,14 +277,15 @@ async function boardRows(args: HeadlessPaneLoadArgs, context: HeadlessPaneContex
   };
   const [cloud, fallback] = await Promise.allSettled([
     deps.calendar(query, context),
-    named.length ? deps.upcoming(named, context).then((events) => events.filter(inRange)) : Promise.resolve([]),
+    named.length ? deps.upcoming(named, context) : Promise.resolve([]),
   ]);
   if (cloud.status === "rejected" && (!named.length || fallback.status === "rejected")) throw cloud.reason;
   const payload = cloud.status === "fulfilled" ? cloud.value : null;
-  const reports = (payload?.reports ?? []).map((report) => boardReport(report, NO_OWNERSHIP));
-  // A listing abroad named by another of its company's lines (0939:HKEX) is covered by its row.
-  const covered = new Set(reports.flatMap((report) => [report.symbol, ...report.listings ?? []]));
-  const uncovered = fallback.status === "fulfilled" ? fallback.value.filter((event) => !covered.has(event.symbol)) : [];
+  const { reports, uncovered: remaining } = namedReports(
+    (payload?.reports ?? []).map((report) => boardReport(report, NO_OWNERSHIP)),
+    fallback.status === "fulfilled" ? fallback.value : [], today,
+  );
+  const uncovered = remaining.filter(inRange);
   // The days ahead leave out a report just gone by, which the stored board has as the date board shows it.
   const stored = named.length && !range ? await storedPastReports(uncovered, today, context, deps) : new Map<EarningsEvent, BoardReport>();
   const extraWithMoves = await withFallbackHistoryMoves(
@@ -296,6 +302,7 @@ async function boardRows(args: HeadlessPaneLoadArgs, context: HeadlessPaneContex
   const rows = listed.slice(0, limit).map((report) => ({
     date: report.date,
     dateStatus: report.dateStatus,
+    dateBasis: report.dateStatus === "reported" ? null : report.dateBasis,
     timing: report.timing ? TIMING_LABEL[report.timing] : null,
     timingExpected: report.expectedTiming,
     symbol: report.symbol,
@@ -396,14 +403,15 @@ async function historyReport(
   const notice = abroad
     ? await abroadHistoryNotice(symbol, next?.name ?? await context.marketData.getQuote(symbol, "").then((quote) => quote.name ?? null, logFailure("earnings.headless", "Load earnings company name failed", null)), !!next, context)
     : null;
-  const resolved = historyRows(payload, newYorkToday(), next, { abroad: ownAbroad });
+  const resolved = historyRows(payload, listingDay(parsePublicTickerKey(listing).exchange), next, { abroad: abroad || ownAbroad });
   const nextRow = resolved.find((row) => row.upcoming);
   const rows = resolved.map((row) => ({
     date: row.date,
     upcoming: row.upcoming,
     dateStatus: row.dateStatus,
+    dateBasis: row.upcoming ? row.dateBasis : null,
     timing: row.timing ? TIMING_LABEL[row.timing] : null,
-    ...(row === nextRow ? { localTiming: localReportTiming(row.date, row.timing, readerClockZone(), next?.releaseAt) } : {}),
+    ...(row === nextRow ? { localTiming: localReportTiming(row.date, abroad || ownAbroad ? null : row.timing, readerClockZone(), next?.releaseAt) } : {}),
     timingExpected: row.expectedTiming,
     fiscalPeriod: row.fiscalPeriod,
     fiscalQuarter: fiscalQuarterText(row.fiscalQuarter),
@@ -556,10 +564,12 @@ function createEarningsHeadless(deps: EarningsHeadlessDependencies = defaultDepe
         throw new Error(`ERN ${symbol} is its report history, past reports included; --date and --week pick the board's days. Run \`gloom fn EVTS ${symbol} ${args.options.date ? `--date ${args.options.date}` : `--week ${args.options.week}`}\` for the market's.`);
       }
       const kind = boardKindOption(args.options);
+      const symbols = await mapWithConcurrency(args.symbols, 4, (symbol) => earningsKey(context.marketData, symbol));
+      args = { ...args, symbols };
       if (args.symbols.length <= 1) return args.symbols.length ? historyReport(args.symbols[0]!, context, deps, args.options.limit, kind) : boardRows(args, context, deps, undefined, range);
       const report = await boardRows(args, context, deps, undefined, range);
-      const shown = new Set(report.rows.flatMap((row) => typeof row.symbol === "string" ? [historyListing(row.symbol)] : []));
-      const omitted = args.symbols.filter((symbol) => !shown.has(historyListing(symbol)));
+      const shown = new Set(report.rows.flatMap((row) => typeof row.symbol === "string" ? [boardKey(row.symbol)] : []));
+      const omitted = args.symbols.filter((symbol) => !shown.has(boardKey(symbol)));
       const notices = await Promise.all(omitted.map(async (symbol) => {
         const listing = parsePublicTickerKey(symbol);
         const quote = await context.marketData.getQuote(listing.symbol, listing.exchange ?? "").catch(() => null);

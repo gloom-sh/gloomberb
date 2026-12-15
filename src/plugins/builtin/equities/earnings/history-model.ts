@@ -5,7 +5,7 @@ import type { TimeSeriesPoint } from "../../../../time-series/types";
 import { formatMonthYear } from "../../../../utils/datetime-format";
 import type { EarningsEvent } from "../../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails } from "../../../../types/financials";
-import { displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
+import { reportDateLabel, displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
 import { resolveReportRows, type ReportRowAdapter } from "../../shared/earnings-calendar";
 import { addDays, MIN_AVERAGE_REPORTS } from "./board-model";
 import { fiscalQuarterOf, fiscalPeriodText, placedPeriod, type FiscalQuarter } from "./fiscal-quarter";
@@ -33,6 +33,7 @@ export interface HistoryRow extends FilingEpsDetails {
   upcoming: boolean;
   /** Whether the date is out, announced or projected; null when the source does not say. */
   dateStatus: EarningsDateStatus | null;
+  dateBasis?: EarningsEvent["dateBasis"];
   epsEstimate: number | null;
   /** Analysts behind `epsEstimate`. */
   epsAnalysts: number | null;
@@ -160,9 +161,9 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
     return {
       key: report.date,
       date: report.date,
-      // The calendar's pre-market and after-hours are New York's, not a listing abroad's session or a weekend release.
-      timing: sessionTimingForDate(report.date, (abroad ? null : report.timing) ?? row?.timing ?? null),
-      expectedTiming: (abroad || report.timing == null) && !!row?.expectedTiming,
+      timing: sessionTimingForDate(report.date, report.timing ?? row?.timing ?? null),
+      expectedTiming: report.timing == null && !!row?.expectedTiming,
+      dateBasis: report.dateBasis,
       fiscalPeriod: row?.fiscalPeriod ?? report.fiscalPeriod,
       fiscalQuarter: row?.fiscalQuarter ?? null,
       periodKind: row?.periodKind ?? "quarter",
@@ -242,6 +243,7 @@ export function historyRows(
       filingUrl: abroad && typeof report.filing?.url === "string" ? report.filing.url : null,
       upcoming: isUpcoming({ date: report.date, move, dateStatus, epsActual: report.epsActual }, today, abroad),
       dateStatus,
+      dateBasis: dateStatus === "confirmed" && abroad ? "exchange" : "history",
       epsEstimate: report.epsEstimate,
       epsAnalysts: report.epsAnalysts,
       epsActual: report.epsActual,
@@ -325,13 +327,13 @@ export function historyFigures(rows: readonly HistoryRow[], today: string, selec
   const figures: StatItem[] = [];
   if (next) {
     const estimate = next.epsEstimate == null ? null : `EPS est ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${estimateEarningsEpsBasis(next)})`;
-    const when = readerReportWhen(next.date, next.timing, releaseAt);
+    const when = readerReportWhen(next.date, next.currency ? null : next.timing, releaseAt);
     const variants = [[when, estimate].filter(Boolean).join(", "), ...(when && estimate ? [when] : [])].filter(Boolean);
     figures.push({
       id: "next",
       label: "Next report",
       value: `${shortDate(next.date)}${next.timing ? ` ${TIMING_LABEL[next.timing]}` : ""}`,
-      detail: [when, estimate, next.dateStatus === "reported" ? null : next.dateStatus, daysUntil(next.date, today)].filter(Boolean).join(", "),
+      detail: [next.dateStatus === "reported" ? null : reportDateLabel(next), when, estimate, daysUntil(next.date, today)].filter(Boolean).join(", "),
       ...(variants.length ? { detailVariants: variants } : {}),
     });
     if (next.implied != null) {

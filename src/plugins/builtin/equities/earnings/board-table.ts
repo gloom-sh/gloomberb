@@ -6,10 +6,10 @@ import { colors } from "../../../../theme/colors";
 import { notMeaningfulCell } from "../../../../components/ui/not-meaningful";
 import { isNotMeaningful } from "../../../../utils/growth";
 import { TextAttributes } from "../../../../ui";
-import { ACTUAL_PENDING, actualPending, epsBasisName, epsBasisPair, estimateEarningsEpsBasis } from "../../shared/earnings-report";
+import { reportDateLabel, ACTUAL_PENDING, actualPending, epsBasisName, epsBasisPair, estimateEarningsEpsBasis } from "../../shared/earnings-report";
 import { listingAbroadVenue } from "../../../../utils/sec";
 import type { BoardKind, BoardReport, BoardRow, BoardSort } from "./board-model";
-import { epsText, impliedText, moneyText, moveSize, signedPercent, TIMING_LABEL, weekday, type Surprise } from "./format";
+import { epsText, impliedText, moneyText, moveSize, signedPercent, TIMING_LABEL, shortDate, type Surprise } from "./format";
 
 type BoardColumnId =
   | "owned" | "symbol" | "name" | "when" | "status" | "cap" | "epsEstimate" | "analysts" | "epsActual" | "basis"
@@ -26,8 +26,8 @@ const ALL_COLUMNS: BoardColumn[] = [
   { id: "owned", label: "", width: 1, align: "left" },
   { id: "symbol", label: "TICKER", width: SYMBOL_WIDTH, align: "left" },
   { id: "name", label: "NAME", width: NAME_MIN_WIDTH, align: "left" },
-  { id: "when", label: "WHEN", width: 7, align: "left" },
-  { id: "status", label: "STATUS", width: 9, align: "left" },
+  { id: "when", label: "WHEN", width: 10, align: "left" },
+  { id: "status", label: "STATUS", width: 25, align: "left" },
   // The implied move, the move on the report and their average are left out
   // while no report in view has one: small caps list no options and too few
   // reports to average, and a move is only measured on the day a report is out.
@@ -52,7 +52,7 @@ const KIND_COLUMNS: Record<BoardKind, ReadonlySet<BoardColumnId>> = {
 
 /** Dropped first when narrow, labels before figures. */
 const DROP_ORDER: Record<BoardKind, BoardColumnId[]> = {
-  upcoming: ["analysts", "status", "cap", "revenueEstimate", "epsEstimate", "basis", "owned"],
+  upcoming: ["analysts", "cap", "revenueEstimate", "basis", "average", "implied", "owned", "epsEstimate", "status"],
   // Out, the report is the news: EPS ACT, then EPS SURP, outrank SALES EST, MKT CAP and AVG MOVE, which go first.
   reported: ["average", "cap", "revenueEstimate", "epsSurprise", "epsEstimate", "epsActual", "basis", "owned"],
 };
@@ -157,7 +157,7 @@ export function renderBoardCell(row: BoardRow, column: BoardColumn, context: Boa
       return withCompanyLogo({ text: report.name, color: colors.text }, report, context.logos === true);
     case "when": {
       const timing = report.timing ? TIMING_LABEL[report.timing] : MISSING_VALUE;
-      const text = row.showDay ? `${weekday(report.date)} ${timing}` : timing;
+      const text = row.showDay ? `${shortDate(report.date)} ${timing}` : timing;
       // An expected time, from the company's last reports, reads quieter than an announced one; so does a projected
       // date once no STATUS column says it is.
       const quiet = report.expectedTiming || (!context.statusShown && report.dateStatus === "projected");
@@ -165,7 +165,7 @@ export function renderBoardCell(row: BoardRow, column: BoardColumn, context: Boa
     }
     case "status":
       // A projected date reads quieter than an announced one, as an expected time does.
-      return { text: report.dateStatus ?? MISSING_VALUE, color: report.dateStatus === "projected" ? colors.textMuted : dim };
+      return { text: reportDateLabel(report) || MISSING_VALUE, color: report.dateStatus === "projected" ? colors.textMuted : dim };
     case "cap":
       return { text: moneyText(report.marketCap), color: dim };
     case "epsEstimate":
