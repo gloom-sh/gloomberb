@@ -8,6 +8,7 @@ import { useAppDispatch, useAppGetState, useAppSelector } from "../../../../../s
 import { saveConfigImmediately } from "../../../../../state/config-save-scheduler";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { FOLLOWING } from "../../../../../tickers/starter-symbols";
+import { useUiCapabilities } from "../../../../../ui";
 import { errorMessage } from "../../../../../utils/errors";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { getSharedRegistry } from "../../../../registry";
@@ -28,6 +29,7 @@ function listHolds(ticker: TickerRecord, tickers: ReadonlyMap<string, TickerReco
 // A symbol in any of your own watchlists reads as watched. The button adds to Following, and takes a
 // symbol out of Following only: never out of another list or a portfolio, and never into a team's list.
 export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: number }) {
+  const { nativePaneChrome } = useUiCapabilities();
   const { createPaneFromTemplate, notify } = usePluginAppActions();
   const registry = getSharedRegistry();
   const dispatch = useAppDispatch();
@@ -110,8 +112,9 @@ export function WatchCompany({ ticker, width }: { ticker: TickerRecord; width: n
   if (!canWatch && !elsewhere) return null;
   const full = width >= 51 && symbol.length <= 11;
   const watched = watching || !!elsewhere;
+  // One row in the terminal, as the Overview's other buttons are; the desktop's spans the name and price beside it.
   return <Button label={label} title={!watching && elsewhere ? `${symbol} is in ${elsewhere.name}. ${viewLabel}` : label} stopPropagation
-    variant={watched ? "secondary" : "primary"} compact={width < 44} height={width < 44 ? 1 : 2}
+    variant={watched ? "secondary" : "primary"} compact={width < 44} height={nativePaneChrome && width >= 44 ? 2 : 1}
     disabled={!watching && !!elsewhere && !canOpenList}
     pending={saving} pendingLabel="Saving…" displayLabel={watched ? "Watching" : full ? `+ Watch ${symbol}` : "+ Watch"}
     onPress={!watching && elsewhere ? viewShown : changeWatch} />;
