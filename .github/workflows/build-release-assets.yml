@@ -125,7 +125,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
 
       - name: Build
-        run: bun run scripts/build.ts ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [ -n "$TARGET" ]; then
+            bun run scripts/build.ts --target "$TARGET"
+          else
+            bun run scripts/build.ts
+          fi
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
