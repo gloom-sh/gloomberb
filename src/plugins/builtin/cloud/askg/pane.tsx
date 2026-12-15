@@ -51,7 +51,8 @@ import { usePaneSession, usePaneSessionState } from "../../../../state/pane-sess
 import { scrollBoxByPageKey } from "../../../../state/pane-scroll-registry";
 import { usePaneScrollPosition } from "../../../../components/use-scrollbox-layout";
 import { usePaneUnsentWork } from "../../../../state/pane-unsent-work";
-import { useInlineTickers } from "../../../../state/hooks/inline-tickers";
+import { fxRateCurrencies } from "../../../../utils/currency-units";
+import { useInlineTickerOpener, useInlineTickers } from "../../../../state/hooks/inline-tickers";
 import { useRemoteControlHandler } from "../../../../remote/app-host";
 import { RemoteUiScope } from "../../../../remote/semantic-tree";
 import { ASKG_PROMPT_SCOPE } from "../terminal-relay/policy";
@@ -924,7 +925,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const [openGroups, setOpenGroups] = usePaneSessionState<ReadonlySet<string>>("askg:open-groups", () => new Set(), paneId);
   // The answer whose thumbs down shows its reasons and the send action.
   const [feedbackFollowUpTurnId, setFeedbackFollowUpTurnId] = usePaneSessionState<string | null>("askg:feedback-follow-up", null, paneId);
-  // The example question the keyboard is on while the pane is empty.
+  // Keep selection attached to the finding when a quote or a feed page arrives.
+  const [signalId, setSignalId] = useState<string | null>(null);
   const [exampleIndex, setExampleIndex] = useState<number | null>(null);
   const inputRef = useRef<TextareaRenderable | null>(null);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
@@ -1094,6 +1096,15 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const askNames = useMemo(() => {
     const now = Date.now();
     if (!fullView) return askgFirstLookNames({ account: askTickers, now });
+    const rates = new Map<string, number>();
+    const coordinator = getSharedMarketDataCoordinator();
+    if (coordinator) {
+      const currencies = askTickers.flatMap(({ metadata }) => metadata.positions.map((p) => p.currency || metadata.currency));
+      for (const currency of fxRateCurrencies(currencies)) {
+        const rate = resolveEntryData(coordinator.getFxEntry(currency));
+        if (rate && rate > 0) rates.set(currency, rate);
+      }
+    }
     const mine = new Set(askTickers.map((ticker) => ticker.metadata.ticker));
     // A name held only where Ask may not look is not read because it was opened either.
     const readable = (symbol: string) => {
@@ -1108,6 +1119,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       : NO_ASKED;
     return askgFirstLookNames({
       account: askTickers,
+      rates,
       asked: [...remembered, ...titled].sort((a, b) => b.at - a.at),
       recent: ownsWorkspace ? recentTickers.filter((symbol) => readable(symbol)) : [],
       recordOf: (symbol) => profileTickers.get(symbol),
@@ -1143,10 +1155,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       clearInterval(timer);
     };
   }, [cloudSession, lookups, readsFirstLook]);
-  // The signals from Gloom's data (signal-feed.ts), for the person's names and for the market's: two answers, read as one.
+  // The signals from Gloom's data (signal-feed.ts), for the person's names and for the market's: read together.
   const ownFeed = useAskSignalFeed(lookups?.feedBody ?? null, readsFirstLook, cloudSession);
+  const moreFeed = useAskSignalFeed(lookups?.moreBody ?? null, readsFirstLook, cloudSession);
   const marketFeed = useAskSignalFeed(lookups?.marketBody ?? null, readsFirstLook, cloudSession);
-  const signalFeedCards = useMemo(() => (marketFeed.length > 0 ? [...ownFeed, ...marketFeed] : ownFeed), [marketFeed, ownFeed]);
+  const signalFeedCards = useMemo(() => [...ownFeed, ...moreFeed, ...marketFeed], [marketFeed, moreFeed, ownFeed]);
   const firstLookOffer = useMemo(() => {
     const appState = getAppState();
     const coordinator = getSharedMarketDataCoordinator();
@@ -1218,6 +1231,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   }, [controller, dropOpenFailure]);
 
   const focusInput = useCallback(() => {
+    setSignalId(null);
     setInputFocused(true);
     setExampleIndex(null);
     setResultFocused(false);
@@ -2012,6 +2026,24 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (inputFocused) inputRef.current?.focus?.();
   }, [inputFocused, toggleGroup]);
 
+  const unlockSignal = (plan: "plus" | "pro") => {
+    (plan === "plus" ? unlockSignalsOnPlus : unlockSignalsOnPro)()
+      .catch(logFailure("cloud.askg.first-look", "Opening the plan a locked signal needs failed"));
+  };
+  const openListing = useInlineTickerOpener();
+  const browseSignals = fullView && firstLook && !attached && !openingId && !openFailure;
+  const signalIndex = browseSignals && focused && !showSidebar && !inputFocused && !confirmation
+    ? firstLookOffer.signals.findIndex((signal) => signal.id === signalId) : -1;
+  const activeSignal = firstLookOffer.signals[signalIndex];
+  const startSignals = () => {
+    const lead = firstLookOffer.signals[0];
+    if (!lead) return;
+    leaveSidebar();
+    blurInput();
+    setExampleIndex(null);
+    setSignalId(lead.id);
+  };
+
   // Leaves the composer for the timeline, on the newest row (or the last example).
   const enterTimeline = useCallback(() => {
     blurInput();
@@ -2061,6 +2093,25 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       // `<` and `>` fall through to the sidebar kit, which resizes it.
       return;
     }
+    if (activeSignal) {
+      if (isPlainKey(event, "escape")) return run(focusInput);
+      if (isPlainKey(event, "enter", "return", "t")) return run(() => openListing(activeSignal.symbol, activeSignal.exchange));
+      const next = isPlainKey(event, "down", "right", "j") ? 1 : isPlainKey(event, "up", "left", "k") ? -1 : 0;
+      if (next) return run(() => {
+        const adjacent = firstLookOffer.signals[signalIndex + next];
+        if (adjacent) setSignalId(adjacent.id);
+        else focusInput();
+      });
+      // Research actions use the panel's own freshness and plan checks.
+      if (!activeSignal.card?.research) {
+        const { locked, question } = activeSignal;
+        if (locked && isPlainKey(event, "o")) return run(() => unlockSignal(locked));
+        if (!locked && quota !== 0 && isPlainKey(event, "a")) return run(() => askAndCompose(question));
+      }
+      return;
+    }
+    if (browseSignals && firstLookOffer.signals.length && exampleIndex === null && isPlainKey(event, "down")
+        && (!inputFocused || !readDraft().trim())) return run(startSignals);
     if (inputFocused) {
       const empty = !readDraft().trim();
       if (isPlainKey(event, "escape")) {
@@ -2557,16 +2608,16 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
             {positionsImport.picker}
             <AskFirstLook
               names={firstLookOffer.names}
+              compactNames={!railFits}
+              onBrowse={browseSignals && !inputValue.trim() ? startSignals : undefined}
               signals={firstLookOffer.signals}
               exhausted={quota === 0}
               starters={firstLookOffer.starters}
               activeStarter={inputFocused ? null : exampleIndex}
               onAsk={askAndCompose}
-              onAskAbout={(symbol) => askAndCompose(`What is happening with ${symbol}?`)}
-              onUnlock={(plan) => {
-                (plan === "plus" ? unlockSignalsOnPlus : unlockSignalsOnPro)()
-                  .catch(logFailure("cloud.askg.first-look", "Opening the plan a locked signal needs failed"));
-              }}
+              onOpen={openListing}
+              activeSignal={activeSignal?.id ?? null}
+              onUnlock={unlockSignal}
               positions={positionsOffer}
               onExplain={explainData}
             />
@@ -2582,7 +2633,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         prompts={prompts}
         field={composer}
         fieldFocused={inputFocused && focused}
-        caption={lowQuota
+        caption={activeSignal
+          ? [railFits ? "↑↓ Browse" : "↑↓", "Enter Ticker", activeSignal.card?.research && "E Evidence",
+            quota !== 0 && !activeSignal.locked && "A Ask", railFits ? "Esc Back" : "Esc"].filter(Boolean).join(railFits ? "   " : " ")
+          : lowQuota
           ? (quota === 0 ? "No questions left today" : `${quota} ${quota === 1 ? "question" : "questions"} left today`)
           : null}
         captionTone={lowQuota && quota === 0 ? "warning" : "muted"}

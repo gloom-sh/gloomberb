@@ -224,7 +224,7 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
   expect(signals.map((signal) => [signal.symbol, signal.kind, signal.line])).toEqual([
     // At its low and reporting on Wednesday: one card, for the stronger of the two. A watched name's 52-week low is
     // said before a holding's day.
-    ["LOW", "low", "52-week low at $50.10, down 6% on Friday"],
+    ["LOW", "low", "Near 52-week low at $50.10, down 6% on Friday"],
     // Friday's move read on a Saturday is said to be Friday's.
     ["HELD", "move", "Down 4.2% on Friday, at $100.00"],
     ["SOON", "earnings", "Reports on Wednesday after the close"],
@@ -241,6 +241,25 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     id: `s${rank}`, symbol, exchange: "NASDAQ", about: null, relation: "direct", direction: "up", line: `${symbol} insiders bought.`,
     question: `What are ${symbol} insiders buying?`, locked: false, plan: "free", rank, day: "2026-12-04", ...more,
   });
+  // Large saved positions can lead without a fresh quote. The same kind of
+  // news can matter twice, and unknown FX must not inflate a holding.
+  const position = (symbol: string, value: number, currency = "USD") => {
+    const item = ticker(symbol, true);
+    item.metadata.positions[0] = { portfolio: "main", shares: 1, broker: "manual", currency, marketValue: value };
+    return item;
+  };
+  const closed = position("SOLD", 200_000);
+  closed.metadata.positions[0]!.shares = 0;
+  const account = [ticker("WATCH", false), position("SMALL", 250), position("UNPRICED", 100_000, "KRW"), closed,
+    position("YEN", 90_000, "JPY"), position("LARGE", -4_000)];
+  const saved = askgFirstLookNames({ account, rates: new Map([["JPY", 1 / 150]]), now });
+  expect(askgNames(saved).map((listing) => listing.symbol)).toEqual(["LARGE", "YEN", "SMALL", "UNPRICED", "WATCH"]);
+  const selected = askgSignals({
+    names: saved, now, limit: 2, nextEarningsOf: () => null, quoteOf: () => null,
+    feed: [card("WATCH", 85), card("YEN", 79), card("LARGE", 75), card("SOLD", 100), card("SMALL", 78)],
+  });
+  expect(selected.map((s) => s.symbol)).toEqual(["LARGE", "YEN"]);
+  expect(JSON.stringify(selected)).not.toMatch(/4000|holdingBonus|marketValue/);
   // Only an explicit question and its fixed public context can enter the conversation.
   const dated = card("HELD", 95, {
     id: "f17", plan: "pro", research: {
@@ -284,6 +303,18 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
   expect(signalSummary(guidance)).toMatchObject({ figure: "$18bn", comparison: expect.stringContaining("$20bn to $21bn") });
   expect(signalSummary(dated)).toBeUndefined();
 
+  const sales = {
+    ...dated, line: "November 2026 sales were up 39% on the year, the smallest rise on the year since 30 Nov 2025.",
+    research: { ...dated.research!, action: { plan: "free" as const, kind: "monthly", label: "Sales" },
+      evidence: [{ label: "Sales", value: "up 39% on the year" }, { label: "History", value: "the smallest rise on the year since 30 Nov 2025" }] },
+  };
+  expect(signalSummary(sales)).toMatchObject({ figure: "+39%", comparison: "Slowest growth since 30 Nov 2025" });
+  expect(signalSummary({ ...sales, line: sales.line.replace("39%", "93%") })).toBeUndefined();
+  const divergence = { ...sales, line: "November 2026 sales were up 39% on the year. Shares were down 17% over 1 month to 11 Dec." };
+  expect(signalSummary(divergence)).toBeUndefined();
+  expect(signalSummary({ ...divergence, research: { ...sales.research, evidence: [
+    ...sales.research.evidence, { label: "Share price · 1 month to 2026-12-11", value: "down 17%" },
+  ] } })).toMatchObject({ figure: "+39%", comparison: "Shares down 17% over 1 month to 11 Dec" });
   const graphic = (item: AskFeedCard) => signalGraphic(item, signalSummary(item));
   expect(graphic(series)).toMatchObject({
     kind: "bars", prior: { ratio: 0.4 }, latest: { ratio: 1 }, figure: "+21 pp",
@@ -331,7 +362,7 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     // A reading rarer than the day's move takes the ticker's card.
     ["HELD", "data", "HELD insiders bought.", undefined],
     // A 52-week low outranks a weaker story about a supplier, and a card for a ticker no longer held is not shown.
-    ["LOW", "low", "52-week low at $50.10, down 6% on Friday", undefined],
+    ["LOW", "low", "Near 52-week low at $50.10, down 6% on Friday", undefined],
     // A locked card says the plan that shows its figures.
     ["QUIET", "data", "Buybacks while shares fall.", "pro"],
   ]);
@@ -356,7 +387,7 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     ],
   });
   expect(mixed.map((signal) => [signal.symbol, signal.tie, signal.question])).toEqual([
-    ["LOW", "watched", "LOW is at a 52-week low. What went wrong, and is anything changing?"],
+    ["LOW", "watched", "LOW is near a 52-week low. What went wrong, and is anything changing?"],
     ["HELD", "held", "Why did HELD fall 4.2% on Friday?"],
     ["GC=F", "market", "How has positioning in gold changed?"],
     ["ES=F", "market", "Why did S&P 500 futures fall 3.5% on Friday?"],

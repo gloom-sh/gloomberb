@@ -1,10 +1,11 @@
+import { useEffect, useRef } from "react";
 import { Button, Icon, IconButton } from "../../../../components";
 import { CompanyLogoMark } from "../../../../components/company-logo";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { resolveAssetDisplayKind } from "../../../../market-data/market/format";
 import { formatDay } from "../../../../utils/day-format";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { Box, Span, Text, TextAttributes } from "../../../../ui";
+import { Box, Text, TextAttributes } from "../../../../ui";
 import { ASK_CARD_STYLE, ASK_DATA_FACE, ASK_LABEL_STYLE } from "./full-view-layout";
 import { SignalPanel } from "../../shared/signals/signal-research";
 import type { ASKGSignal, AskListing, AskTie } from "./signals";
@@ -12,10 +13,9 @@ import type { AskStarter } from "./starters";
 
 /**
  * What the Ask tab's first look offers under its field: the person's names
- * to ask about, what is happening in them today and then in the market
+ * to open, what is happening in them today and then in the market
  * (signals.ts), and questions to start from, each with the figure behind it
- * (starters.ts). Each is one press away from an answer, and a card says only
- * what its own line does not: no label repeats it.
+ * (starters.ts). Opening a ticker never spends an Ask turn.
  * A profile that holds nothing is told what its positions would add, with
  * the ways to bring them in. The head of the signals opens what Ask sends
  * (data-explained.tsx), which is also where the data signals are turned off.
@@ -27,19 +27,17 @@ const CARD_STYLE = { ...ASK_CARD_STYLE, padding: "var(--gloom-space-md)", gap: "
 const CARD_HOVER = "color-mix(in srgb, var(--gloom-surface-raised) 92%, var(--gloom-text-bright))";
 const NAME_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto", fontSize: "var(--gloom-type-body)" } as const;
 /**
- * What was found, in the tab's reading face: two lines at most. The rest of
+ * What was found, in the tab's reading face: three lines at most. The rest of
  * a longer line is cut with an ellipsis, and the card's hover text says it whole.
  */
 const LINE_STYLE = {
   display: "-webkit-box",
   WebkitBoxOrient: "vertical",
-  WebkitLineClamp: 2,
+  WebkitLineClamp: 3,
   overflow: "hidden",
   lineHeight: 1.5,
   minWidth: 0,
 } as const;
-/** The arrow of a finding, in the line it qualifies: which way the finding points, not the price. */
-const ARROW_STYLE = { ...ASK_DATA_FACE, display: "inline", whiteSpace: "pre" } as const;
 /** The price move beside the name: whose it is gives way before the name does when the row is short. */
 const MOVE_STYLE = { gap: "var(--gloom-space-xs)", minWidth: 0, flex: "0 4 auto" } as const;
 const MOVE_WHOSE_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto", minWidth: "4ch" } as const;
@@ -52,7 +50,7 @@ const FIGURE_STYLE = { gap: "var(--gloom-space-sm)", minWidth: 0 } as const;
 const FIGURE_LABEL_STYLE = { ...NATIVE_CLIP_STYLE, ...ASK_DATA_FACE, flex: "0 1 auto" } as const;
 const GROUPS_STYLE = { gap: "var(--gloom-space-lg)" } as const;
 /** Why a name that is not held is read, beside it: the card would otherwise look like a guess. */
-const TIE_WORDS: Partial<Record<AskTie, string>> = { asked: "You asked", watched: "Watching", recent: "Viewed" };
+const TIE_WORDS: Partial<Record<AskTie, string>> = { held: "Portfolio", asked: "You asked", watched: "Watching", recent: "Viewed" };
 const CHIP_STYLE = {
   ...ASK_CARD_STYLE,
   padding: "var(--gloom-space-xs) var(--gloom-space-sm)",
@@ -65,7 +63,9 @@ const HEAD_STYLE = { gap: "var(--gloom-space-sm)", paddingBottom: "var(--gloom-s
 const DOT_STYLE = { width: "6px", height: "6px", borderRadius: "var(--gloom-radius-full)", background: "var(--gloom-positive)", flexShrink: 0 } as const;
 
 const PLAN_NAMES = { plus: "Plus", pro: "Pro" } as const;
-const LOCK_STYLE = { gap: "var(--gloom-space-xs)" } as const;
+const SIGNAL_STYLE = { ...CARD_STYLE, padding: "var(--gloom-space-sm) var(--gloom-space-md)", cursor: "auto" } as const;
+const ROW_STYLE = { gap: "var(--gloom-space-sm)", minWidth: 0 } as const;
+const INLINE_STYLE = { gap: "var(--gloom-space-xs)", minWidth: 0 } as const;
 /** A card across the column that is read, not pressed: its buttons are. */
 const POSITIONS_STYLE = { ...ASK_CARD_STYLE, padding: "var(--gloom-space-md)", gap: "var(--gloom-space-sm)", minWidth: 0 } as const;
 const POSITIONS_WORDS_STYLE = { gap: "var(--gloom-space-xs)", minWidth: 0 } as const;
@@ -113,75 +113,97 @@ function ListingMark({ listing, small }: { listing: AskListing; small?: boolean 
   </Box>;
 }
 
-function SignalCard({ signal, onAsk, onUnlock, exhausted }: {
-  exhausted: boolean;
-  signal: ASKGSignal;
+interface SignalActions {
+  activeSignal: string | null;
+  onOpen: (symbol: string, exchange?: string) => void;
   onAsk: (question: string) => void;
   onUnlock: (plan: "plus" | "pro") => void;
+  exhausted: boolean;
+}
+
+function ListingLink({ listing, onOpen, chip, compact }: {
+  listing: AskListing;
+  onOpen: SignalActions["onOpen"];
+  chip?: boolean;
+  compact?: boolean;
 }) {
   const colors = useThemeColors();
-  if (signal.card?.research) return (
-    <Box flexDirection="column" data-gloom-role="askg-signal" style={{ ...CARD_STYLE, cursor: "auto", gap: "var(--gloom-space-sm)" }}>
-      <Box flexDirection="row" alignItems="center" gap={1}>
-        <ListingMark listing={signal} />
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={NAME_STYLE}>{signal.name ?? signal.symbol}</Text>
-        {signal.name && <Text fg={colors.textMuted} style={ASK_DATA_FACE}>{signal.symbol}</Text>}
+  const { symbol, exchange, name } = listing;
+  const showName = !compact && name && name !== symbol;
+  return (
+    <Button compact flush variant="plain" stopPropagation height="auto" label={`Open ${symbol} in Ticker Research`}
+      title={[`Open ${name || symbol}`, exchange].filter(Boolean).join(" · ")} onPress={() => onOpen(symbol, exchange)}>
+      <Box flexDirection="row" alignItems="center" style={chip ? CHIP_STYLE : ROW_STYLE}>
+        <ListingMark listing={listing} small={chip} />
+        {showName && <Text fg={colors.textBright} attributes={chip ? undefined : TextAttributes.BOLD} style={NAME_STYLE}>{name}</Text>}
+        <Text fg={showName ? colors.textDim : colors.textBright} attributes={showName ? undefined : TextAttributes.BOLD}
+          style={{ ...ASK_DATA_FACE, flexShrink: 0 }}>{symbol}</Text>
+      </Box>
+    </Button>
+  );
+}
+
+function SignalCard({ signal, activeSignal, onOpen, onAsk, onUnlock, exhausted }: SignalActions & { signal: ASKGSignal }) {
+  const colors = useThemeColors();
+  const active = activeSignal === signal.id;
+  const ref = useRef<{ scrollIntoView?(options: { block: "nearest" }): void } | null>(null);
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [active]);
+  const { card, locked, move, priceSummary } = signal;
+  const changeColor = signal.direction === "up" ? colors.positive : signal.direction === "down" ? colors.negative : colors.text;
+  return (
+    <Box ref={ref} flexDirection="column" data-gloom-role="askg-signal" data-active={active ? "true" : undefined}
+      style={active ? { ...SIGNAL_STYLE, boxShadow: "inset 0 0 0 1px var(--gloom-accent)" } : SIGNAL_STYLE}>
+      <Box flexDirection="row" alignItems="center" style={ROW_STYLE}>
+        <Box flexShrink={1} minWidth={0}>
+          <ListingLink listing={signal} onOpen={onOpen} />
+        </Box>
         <Box flexGrow={1} />
         {TIE_WORDS[signal.tie] && <Text fg={colors.textDim} style={ASK_LABEL_STYLE}>{TIE_WORDS[signal.tie]}</Text>}
-        <Text fg={colors.textMuted} style={ASK_DATA_FACE} title={formatDay(signal.card.day)}>{formatDay(signal.card.day, "no-year")}</Text>
+        {card && <Text fg={colors.textMuted} style={ASK_DATA_FACE} title={formatDay(card.day)}>{formatDay(card.day, "no-year")}</Text>}
       </Box>
-      <SignalPanel card={signal.card} surface="ask" width={42} onAsk={onAsk} exhausted={exhausted} />
-    </Box>
-  );
-  const locked = signal.locked;
-  const move = signal.move;
-  return (
-    <Box
-      flexDirection="column"
-      data-gloom-role="askg-signal"
-      data-gloom-interactive="true"
-      // A locked card says what was found without its figures, and offers the plan that shows them.
-      {...(locked ? { "data-gloom-ui": "pro-lock", "data-gloom-lock-plan": locked } : {})}
-      aria-label={locked ? `See the figures with ${PLAN_NAMES[locked]}` : signal.question}
-      hoverBackgroundColor={CARD_HOVER}
-      style={CARD_STYLE}
-      onMouseDown={() => (locked ? onUnlock(locked) : onAsk(signal.question))}
-    >
-      <Box flexDirection="row" alignItems="center" gap={1}>
-        <ListingMark listing={signal} />
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false} style={NAME_STYLE}>{signal.name ?? signal.symbol}</Text>
-        {signal.name ? <Text fg={colors.textMuted} selectable={false} style={ASK_DATA_FACE}>{signal.symbol}</Text> : null}
-        <Box flexGrow={1} />
-        {TIE_WORDS[signal.tie] ? <Text fg={colors.textMuted} selectable={false} style={ASK_LABEL_STYLE}>{TIE_WORDS[signal.tie]}</Text> : null}
-        {locked ? (
-          <Box flexDirection="row" alignItems="center" flexShrink={0} style={LOCK_STYLE}>
-            <Icon name="lock" size={11} color="var(--gloom-locked)" />
-            <Text fg="var(--gloom-locked)" selectable={false} style={ASK_DATA_FACE}>{PLAN_NAMES[locked]}</Text>
-          </Box>
-        ) : move ? (
-          // The stock beside what was found about it: the price over the stretch the finding is set against.
-          <Box flexDirection="row" alignItems="center" data-gloom-role="askg-signal-move" style={MOVE_STYLE}>
-            {move.whose ? <Text fg={colors.textMuted} selectable={false} style={MOVE_WHOSE_STYLE}>{move.whose}</Text> : null}
-            <Text
-              fg={move.direction === "up" ? colors.positive : move.direction === "down" ? colors.negative : colors.textDim}
-              attributes={TextAttributes.BOLD}
-              selectable={false}
-              style={MOVE_FIGURE_STYLE}
-            >
-              {move.text}
-            </Text>
-            <Text fg={colors.textMuted} selectable={false} style={MOVE_FIGURE_STYLE}>{move.over}</Text>
-          </Box>
-        ) : null}
-      </Box>
-      <Text fg={colors.text} wrapText selectable={false} style={LINE_STYLE} title={signal.line}>
-        {locked || signal.direction === "flat" ? null : (
-          <Span fg={signal.direction === "up" ? colors.positive : colors.negative} attributes={TextAttributes.BOLD} style={ARROW_STYLE}>
-            {signal.direction === "up" ? "↗ " : "↘ "}
-          </Span>
-        )}
-        {signal.line}
-      </Text>
+      {card?.research ? (
+        <SignalPanel card={card} surface="ask" width={42} onAsk={onAsk} exhausted={exhausted} keyboardActive={active} />
+      ) : <>
+        <Box flexDirection="column" flexGrow={1} justifyContent="center" style={INLINE_STYLE}>
+          {priceSummary ? <>
+            <Text fg={colors.textBright} style={{ fontSize: "var(--gloom-type-body)" }}>{priceSummary.title}</Text>
+            <Box flexDirection="row" alignItems="center" flexWrap="wrap" style={ROW_STYLE}>
+              <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={{ ...ASK_DATA_FACE, fontSize: "var(--gloom-type-title)" }}>{priceSummary.figure}</Text>
+              <Text fg={changeColor} attributes={TextAttributes.BOLD} style={ASK_DATA_FACE}>{priceSummary.change}</Text>
+            </Box>
+          </> : <Text fg={colors.textBright} wrapText style={LINE_STYLE} title={signal.line}>{signal.line}</Text>}
+          {move && !locked && <Box flexDirection="row" alignItems="center" data-gloom-role="askg-signal-move" style={MOVE_STYLE}>
+            {move.whose && <Text fg={colors.textMuted} style={MOVE_WHOSE_STYLE}>{move.whose}</Text>}
+            <Text fg={move.direction === "up" ? colors.positive : move.direction === "down" ? colors.negative : colors.textDim}
+              attributes={TextAttributes.BOLD} style={MOVE_FIGURE_STYLE}>{move.text}</Text>
+            <Text fg={colors.textMuted} style={MOVE_FIGURE_STYLE}>{move.over}</Text>
+          </Box>}
+        </Box>
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between">
+          <Button compact flush variant="plain" stopPropagation label="Open ticker" onPress={() => onOpen(signal.symbol, signal.exchange)}>
+            <Box flexDirection="row" alignItems="center" style={INLINE_STYLE}>
+              <Icon name="chevron-right" color={colors.textDim} />
+              <Text fg={colors.text}>Ticker</Text>
+            </Box>
+          </Button>
+          {locked ? <Box data-gloom-ui="pro-lock" data-gloom-lock-plan={locked}>
+            <Button compact flush variant="plain" stopPropagation desktopShortcut={active ? "O" : undefined} label={`See the figures with ${PLAN_NAMES[locked]}`} onPress={() => onUnlock(locked)}>
+              <Box flexDirection="row" alignItems="center" style={INLINE_STYLE}>
+                <Icon name="lock" size={11} color="var(--gloom-locked)" />
+                <Text fg="var(--gloom-locked)">{PLAN_NAMES[locked]}</Text>
+              </Box>
+            </Button>
+          </Box> : !exhausted && <Button compact flush variant="plain" stopPropagation label={"Ask Gloom · " + signal.question}
+            title={signal.question} onPress={() => onAsk(signal.question)}>
+            <Box flexDirection="row" alignItems="center" style={INLINE_STYLE}>
+              <Icon name="ask" color={colors.textBright} size={14} />
+              <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>Ask Gloom</Text>
+            </Box>
+          </Button>}
+        </Box>
+      </>}
     </Box>
   );
 }
@@ -222,13 +244,11 @@ function StarterCard({ starter, active, onAsk }: { starter: AskStarter; active: 
 }
 
 /** One group of signal cards under its head; the first group on the page carries the live dot and what Ask sends. */
-function SignalGroup({ label, lead, signals, onAsk, onUnlock, onExplain, exhausted }: {
+function SignalGroup({ label, lead, signals, onExplain, onBrowse, ...actions }: SignalActions & {
   label: string;
-  exhausted: boolean;
   lead: boolean;
+  onBrowse?: () => void;
   signals: readonly ASKGSignal[];
-  onAsk: (question: string) => void;
-  onUnlock: (plan: "plus" | "pro") => void;
   onExplain: () => void;
 }) {
   const colors = useThemeColors();
@@ -237,10 +257,14 @@ function SignalGroup({ label, lead, signals, onAsk, onUnlock, onExplain, exhaust
       <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
         {lead ? <Box style={DOT_STYLE} /> : null}
         <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>{label}</Text>
-        {lead ? <IconButton icon="info" label="What Ask sends" hasPopup="dialog" color={colors.textMuted} onPress={onExplain} /> : null}
+        {lead && <IconButton icon="info" label="What Ask sends" hasPopup="dialog" color={colors.textMuted} onPress={onExplain} />}
+        {lead && onBrowse && !actions.activeSignal && <>
+          <Box flexGrow={1} />
+          <Button compact flush variant="plain" stopPropagation label="Browse signals" desktopShortcut="↓" onPress={onBrowse} />
+        </>}
       </Box>
-      <Box style={{ ...GRID_STYLE, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 46ch), 1fr))", alignItems: "start" }}>
-        {signals.map((signal) => <SignalCard exhausted={exhausted} key={signal.id} signal={signal} onAsk={onAsk} onUnlock={onUnlock} />)}
+      <Box style={{ ...GRID_STYLE, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 46ch), 1fr))", alignItems: "stretch" }}>
+        {signals.map((signal) => <SignalCard key={signal.id} signal={signal} {...actions} />)}
       </Box>
     </Box>
   );
@@ -248,18 +272,22 @@ function SignalGroup({ label, lead, signals, onAsk, onUnlock, onExplain, exhaust
 
 export function AskFirstLook({
   names,
+  compactNames,
   signals,
   starters,
   activeStarter,
   exhausted = false,
   onAsk,
-  onAskAbout,
+  onOpen,
+  onBrowse,
+  activeSignal,
   onUnlock,
   positions,
   onExplain,
 }: {
-  /** The person's names, to ask about with one press. */
+  /** The person's names, to open in Ticker Research. */
   names: readonly AskListing[];
+  compactNames: boolean;
   /** What is happening, the person's own names before the market's. */
   signals: readonly ASKGSignal[];
   /** Questions to start from. */
@@ -268,8 +296,9 @@ export function AskFirstLook({
   activeStarter: number | null;
   exhausted?: boolean;
   onAsk: (question: string) => void;
-  /** A name was pressed: its symbol. */
-  onAskAbout: (symbol: string) => void;
+  onOpen: SignalActions["onOpen"];
+  onBrowse?: () => void;
+  activeSignal: string | null;
   /** A card whose figures need a plan was pressed. */
   onUnlock: (plan: "plus" | "pro") => void;
   /** The profile holds nothing: what its positions would add, and the ways to bring them in. Null once it holds something or the card was hidden. */
@@ -277,7 +306,7 @@ export function AskFirstLook({
   /** Opens what Ask sends, where the data signals are also turned off and on. */
   onExplain: () => void;
 }) {
-  const colors = useThemeColors();
+  const actions = { activeSignal, onOpen, onAsk, onUnlock, exhausted, onBrowse };
   const own = signals.filter((signal) => signal.tie !== "market");
   const market = signals.filter((signal) => signal.tie === "market");
   return (
@@ -285,20 +314,8 @@ export function AskFirstLook({
       {names.length > 0 ? (
         <Box flexDirection="row" flexWrap="wrap" flexShrink={0} data-gloom-role="askg-names" style={CHIPS_STYLE}>
           {names.map((entry) => (
-            <Box
-              key={entry.symbol}
-              flexDirection="row"
-              alignItems="center"
-              data-gloom-role="askg-name"
-              data-gloom-interactive="true"
-              aria-label={`Ask about ${entry.symbol}`}
-              hoverBackgroundColor={CARD_HOVER}
-              style={CHIP_STYLE}
-              onMouseDown={() => onAskAbout(entry.symbol)}
-            >
-              <ListingMark listing={entry} small />
-              {entry.name ? <Text fg={colors.text} selectable={false} style={NAME_STYLE}>{entry.name}</Text> : null}
-              <Text fg={entry.name ? colors.textMuted : colors.text} selectable={false} style={ASK_DATA_FACE}>{entry.symbol}</Text>
+            <Box key={entry.symbol} data-gloom-role="askg-name" style={{ maxWidth: "100%" }}>
+              <ListingLink listing={entry} onOpen={onOpen} chip compact={compactNames} />
             </Box>
           ))}
         </Box>
@@ -306,10 +323,10 @@ export function AskFirstLook({
       {signals.length > 0 || positions ? (
         <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-signals" style={GROUPS_STYLE}>
           {own.length > 0 ? (
-            <SignalGroup exhausted={exhausted} label="In your names" lead signals={own} onAsk={onAsk} onUnlock={onUnlock} onExplain={onExplain} />
+            <SignalGroup {...actions} label="In your names" lead signals={own} onExplain={onExplain} />
           ) : null}
           {market.length > 0 ? (
-            <SignalGroup exhausted={exhausted} label="In the market" lead={own.length === 0} signals={market} onAsk={onAsk} onUnlock={onUnlock} onExplain={onExplain} />
+            <SignalGroup {...actions} label="In the market" lead={own.length === 0} signals={market} onExplain={onExplain} />
           ) : null}
           {positions ? <PositionsCard offer={positions} /> : null}
         </Box>

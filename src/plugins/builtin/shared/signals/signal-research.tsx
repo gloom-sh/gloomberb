@@ -3,6 +3,8 @@ import { apiClient } from "../../../../api-client";
 import { cloudDisplayScope, useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { recordResearchActivity } from "../../../../api-client/research-activity";
 import { Button, Icon, usePaneMenuItems } from "../../../../components";
+import { useShortcut } from "../../../../react/input";
+import { isPlainKey } from "../../../../utils/keyboard";
 import { useAppSelector } from "../../../../state/app/context";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
@@ -122,11 +124,23 @@ interface Props {
   onDismiss?: () => void;
   openAll?: () => void;
   detail?: boolean;
+  keyboardActive?: boolean;
+}
+
+function ResearchKeys({ inspect, ask, open }: { inspect: () => void; ask?: () => void; open?: () => void }) {
+  useShortcut((event) => {
+    const action = isPlainKey(event, "e") ? inspect : isPlainKey(event, "a") ? ask : isPlainKey(event, "o") ? open : undefined;
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    action();
+  });
+  return null;
 }
 
 /** A fact is inspectable without spending a turn or opening the plan dialog.
  * Only explicitly chosen, installed research panes may receive parameters. */
-export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss, openAll, detail }: Props) {
+export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss, openAll, detail, keyboardActive }: Props) {
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const { createPaneFromTemplate } = usePluginAppActions();
@@ -227,7 +241,8 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
   const showAction = canOpen && (surface !== "ask" || expanded);
   return (
     <Box flexDirection="column" flexShrink={0} minWidth={0} data-gloom-role="signal-research"
-      style={native ? { gap: "var(--gloom-space-sm)", minWidth: 0 } : undefined}>
+      style={native ? { gap: surface === "ask" ? "var(--gloom-space-xs)" : "var(--gloom-space-sm)", minWidth: 0, flexGrow: surface === "ask" ? 1 : 0 } : undefined}>
+      {keyboardActive && <ResearchKeys inspect={inspect} ask={canAsk ? ask : undefined} open={showAction ? open : undefined} />}
       {surface !== "ask" && <Box flexDirection="row" justifyContent="space-between" alignItems="center">
         {native ? <SignalHeading card={card} year={!openAll} />
           : <Text fg={colors.textDim}>{research.family} · {formatDay(card.day, openAll ? "no-year" : "full")}</Text>}
@@ -240,7 +255,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
       </Box>}
       {native && !expanded ? <Button compact flush height="auto" variant="plain" stopPropagation
         label={proofLabel + " · " + fact} title={fact} expanded={expanded} onPress={inspect}>
-        <SignalPreview card={card} width={width} />
+        <SignalPreview card={card} width={width} compact={surface === "ask"} />
       </Button> : <Text wrapText fg={colors.textBright} style={native ? reading : undefined}>{expanded || kind === "calls" ? fact : signalPreviewLine(card)}</Text>}
       {expanded && <>
         <SignalProof width={width} rows={research.evidence.filter((row) => !card.line.includes(row.value) || row.value.length < 48)} />
@@ -251,7 +266,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
       <Box flexDirection={!native && showAction && displayWidth(label) + 26 > width ? "column" : "row"}
         gap={1} alignItems={native ? "center" : "flex-start"} flexWrap={native ? "wrap" : undefined}
         justifyContent={surface === "ask" && !expanded ? "space-between" : "flex-start"}
-        style={native ? { columnGap: "var(--gloom-space-lg)", rowGap: "var(--gloom-space-sm)" } : undefined}>
+        style={native ? { marginTop: surface === "ask" ? "auto" : undefined, columnGap: "var(--gloom-space-lg)", rowGap: "var(--gloom-space-sm)" } : undefined}>
         <Button compact flush variant="plain" stopPropagation label={proofLabel} expanded={expanded} onPress={inspect}>
           <Box flexDirection="row" alignItems="center" style={native ? actionStyle : undefined}>
             <Icon name={expanded ? "chevron-down" : "chevron-right"} color={colors.textDim} />
@@ -264,7 +279,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
             <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>Ask Gloom</Text>
           </Box>
         </Button>}
-        {showAction && <Button compact variant="secondary" stopPropagation onPress={open} label={label}
+        {showAction && <Button compact variant="secondary" stopPropagation onPress={open} desktopShortcut={keyboardActive ? "O" : undefined} label={label}
           displayLabel={truncateToDisplayWidth(destination, limit - displayWidth(tier)) + tier} title={label}>
           {native ? <Box flexDirection="row" alignItems="center" style={{ ...actionStyle, minWidth: 0 }}>
             <Text fg={colors.text} style={NATIVE_CLIP_STYLE}>{destination}</Text>

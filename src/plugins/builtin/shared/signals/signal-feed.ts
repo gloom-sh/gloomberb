@@ -143,6 +143,11 @@ export function feedTicker(ticker: TickerRecord): { symbol: string; exchange: st
  * exchange (`feedTicker`). Null with no ticker to ask about.
  */
 export function feedRequestBody(tickers: Iterable<TickerRecord>): string | null {
+  const out = feedListings(tickers);
+  return out.length > 0 ? JSON.stringify({ tickers: out }) : null;
+}
+
+export function feedListings(tickers: Iterable<TickerRecord>) {
   const seen = new Set<string>();
   const out: Array<{ symbol: string; exchange: string }> = [];
   for (const ticker of tickers) {
@@ -154,7 +159,7 @@ export function feedRequestBody(tickers: Iterable<TickerRecord>): string | null 
     out.push(named);
     if (out.length >= FEED_TICKER_LIMIT) break;
   }
-  return out.length > 0 ? JSON.stringify({ tickers: out }) : null;
+  return out;
 }
 
 export function isSignalCard(value: unknown): value is AskFeedCard {
