@@ -1429,6 +1429,19 @@ export const zhCN: Record<string, string> = {
 
   // ── Context-scoped entries (see tc() in ./index.ts) ─────────
   "picker-headingOptions": "选项",
+  "table-headerTICKER": "代码",
+  "table-headerLAST": "最新价",
+  "table-headerCHG%": "涨跌幅",
+  "table-headerMCAP": "市值",
+  "table-headerP/E": "市盈率",
+  "table-headerFWD P/E": "预期PE",
+  "table-headerAGE": "距今",
+  "table-headerAS OF": "截至",
+  "table-headerBOOK": "报价",
+  "table-headerCOST": "成本",
+  "table-headerDAY": "当日盈亏",
+  "table-headerP&L": "盈亏",
+  "table-headerP&L%": "盈亏率",
 
   // ── Runtime status / misc ────────────────────────────────────
   "Theme configured": "主题已配置",

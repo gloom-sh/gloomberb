@@ -36,6 +36,8 @@ export interface BrokerExcludedAccount {
 export interface ColumnConfig {
   id: string;
   label: string;
+  /** Optional heading for display and column fitting only. Reports and exports use label. */
+  displayLabel?: string;
   /** A column of times on the reader's clock: the drawn header is this and the reader's zone (`AS OF SGT`); `label` stays the export header. */
   clockLabel?: string;
   width: number;

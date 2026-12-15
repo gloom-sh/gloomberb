@@ -1,7 +1,7 @@
 import type { PaneSettingOption, PaneSettingsDef, PaneTemplateContext } from "../../../../types/plugin";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, type AppConfig, type ColumnConfig } from "../../../../types/config";
 import { PRICE_SPARKLINE_COLUMN_ID, PRICE_SPARKLINE_PERIOD_LABEL } from "../../../../components/price-sparkline/view";
-import { t } from "../../../../i18n";
+import { t, tc } from "../../../../i18n";
 import type { SinceLastSeenAfter } from "./since-last-seen";
 
 type CollectionScope = "all" | "portfolios" | "watchlists" | "custom";
@@ -343,7 +343,7 @@ export function buildPortfolioPaneSettingsDef(
       type: "ordered-multi-select",
       options: PORTFOLIO_COLUMN_DEFS.map((column) => ({
         value: column.id,
-        label: column.label,
+        label: tc("table-header", column.label),
         description: describeColumnOption(column),
       })),
     },

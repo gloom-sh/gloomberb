@@ -11,6 +11,8 @@ import type { TickerTableCell, TickerTableGroup, TickerTableSummaryRow } from ".
 import type { ContextMenuItem } from "../../../../types/context-menu";
 import { createRowValueCache } from "../../../../components/ui/row-value-cache";
 import type { DataTableColumnReorder } from "../../../../components/ui";
+import { tc } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import type { ColumnConfig } from "../../../../types/config";
 import type { PricePoint, TickerFinancials } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
@@ -32,13 +34,21 @@ export type { QuoteFlashDirection };
 /** Columns whose amounts read in the book's currency, whatever the listing's: market cap, cost, value, trade value, day and P&L. */
 const BOOK_CURRENCY_COLUMN_IDS: ReadonlySet<string> = new Set(["market_cap", "cost_basis", "mkt_value", "trade_value", "day_pnl", "pnl"]);
 
-/**
- * A column whose amounts read in the book's currency, under a header that names it as the CLI's do
- * (`MKT VAL (CAD)`, `P&L (CAD)`, `MCAP (TRY)`), whatever currency the rows' prices are in, wide enough for it.
- */
-function bookCurrencyColumn(column: ColumnConfig, currency: string): ColumnConfig {
-  const label = `${column.label} (${currency})`;
-  return { ...column, label, width: Math.max(column.width, displayWidth(label)) };
+/** Translate the final heading before appending the currency shared by the book. */
+function portfolioHeader(column: ColumnConfig, currency: string): ColumnConfig {
+  const heading = column.clockLabel ?? column.label;
+  const translated = tc("table-header", heading);
+  const suffix = BOOK_CURRENCY_COLUMN_IDS.has(column.id) ? ` (${currency})` : "";
+  if (!suffix && translated === heading) return column;
+
+  const label = column.label + suffix;
+  const displayLabel = translated + suffix;
+  return {
+    ...column,
+    label,
+    ...(translated !== heading ? { displayLabel } : {}),
+    width: Math.max(column.width, displayWidth(label), displayWidth(displayLabel)),
+  };
 }
 
 /** The market-state dot and the space after it, before each symbol in the Ticker column. */
@@ -328,6 +338,7 @@ export function PortfolioTickerTable({
   const grossWeights = columnContext.portfolioWeightBasis === "gross";
   // Market caps, values and P&L read in the book's currency, which their headers name (MKT VAL (CAD)), as the CLI's do.
   const capCurrency = columnContext.baseCurrency;
+  const language = useAppLanguage();
   const sizedColumns = useMemo(() => columns.map((column) => column.id === "shares" && hasNonShareQuantity
     ? { ...column, label: "QTY", ...(sharesWidth > column.width ? { width: sharesWidth } : {}) }
     : column.id === "weight" && grossWeights ? { ...column, label: GROSS_WEIGHT_LABEL }
@@ -339,9 +350,9 @@ export function PortfolioTickerTable({
     : pnlLabel !== "P&L" && (column.id === "pnl" || column.id === "pnl_pct") ? {
     ...column,
     label: column.id === "pnl_pct" ? pnlLabel.replace("P&L", "%") : pnlLabel,
-  } : column).map((column) => BOOK_CURRENCY_COLUMN_IDS.has(column.id) ? bookCurrencyColumn(column, capCurrency) : column)
+  } : column).map((column) => portfolioHeader(column, capCurrency))
     .map((column) => hasFrontReference && column.id === noteColumnId ? { ...column, flexGrow: 1 } : column),
-  [bookWidth, capCurrency, columns, grossWeights, hasFrontReference, hasNonShareQuantity, noteColumnId, period, pnlLabel, priceWidth, rangeWidth,
+  [bookWidth, capCurrency, columns, grossWeights, hasFrontReference, hasNonShareQuantity, language, noteColumnId, period, pnlLabel, priceWidth, rangeWidth,
     sharesWidth, tickerWidth]);
   // Read again as the rows' data moves, from the cells the rows show; the columns change only when what is hidden does.
   // The company columns hidden last time, per list, stay hidden while a row added since settles.

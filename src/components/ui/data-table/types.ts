@@ -4,7 +4,7 @@ import type { ColumnConfig } from "../../../types/config";
 
 export type DataTableColumn = Pick<
   ColumnConfig,
-  "id" | "label" | "width" | "align"
+  "id" | "label" | "displayLabel" | "width" | "align"
 > & {
   /**
    * A column of times on the reader's clock: the drawn header is this followed by the reader's zone (`TIME SGT`,

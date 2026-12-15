@@ -1409,11 +1409,12 @@ test("CET/CEST columns label single-season cells by their instant and switch mix
     expect(returnTimeHeader("1h", "Europe/Paris", [Date.parse(summer), Date.parse(winter)])).toBe("TIME");
 
     // DataTable clockLabel: single summer column viewed from winter heads CEST; mixed drops season & widens; daily rows do not force mixed.
-    const col = [{ id: "at", label: "Updated (UTC)", clockLabel: "Updated", width: 12, align: "left" as const }];
+    const col = [{ id: "at", label: "Updated (UTC)", clockLabel: "Updated", displayLabel: "截至", width: 12, align: "left" as const }];
     const renderCell = (row: { at: string; text: string }) => ({ text: row.text, value: row.at });
 
     const summerOnly = resolveDataTableClockColumns(col, [{ at: summer, text: "15 Jul 14:00" }], renderCell, undefined, "Europe/Paris");
     expect(summerOnly.headerColumns[0]!.label).toBe("UPDATED CEST");
+    expect(summerOnly.headerColumns[0]!.displayLabel).toBe("截至 CEST");
     expect(summerOnly.mixedClockIds.size).toBe(0);
 
     const winterWithDailySummer = resolveDataTableClockColumns(
@@ -1434,6 +1435,7 @@ test("CET/CEST columns label single-season cells by their instant and switch mix
       "Europe/Paris",
     );
     expect(mixed.headerColumns[0]!.label).toBe("UPDATED");
+    expect(mixed.headerColumns[0]!.displayLabel).toBe("截至");
     expect(mixed.headerColumns[0]!.width).toBe(17);
     expect(mixed.mixedClockIds.has("at")).toBe(true);
     expect(withCellZoneLabel("15 Jul 14:00", Date.parse(summer))).toBe("15 Jul 14:00 CEST");
