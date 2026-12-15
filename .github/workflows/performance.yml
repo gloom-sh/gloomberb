@@ -43,7 +43,7 @@ jobs:
           install: "false"
 
       - name: Fetch the base branch
-        run: git fetch --depth=1 origin "${{ github.base_ref }}"
+        run: git fetch --depth=1 origin "$GITHUB_BASE_REF"
 
       - id: pane_drag
         name: Check whether the change touches pane chrome
@@ -92,9 +92,9 @@ jobs:
 
       - name: Check out the base branch next to the PR
         run: |
-          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git fetch --depth=1 origin "$GITHUB_BASE_REF"
           git worktree add ../base FETCH_HEAD
-          cd ../base && bun install --frozen-lockfile
+          cd ../base && bun install --frozen-lockfile --ignore-scripts
 
       # Fails when the typical keypress is clearly slower than on the base
       # branch; the table lands in the job summary either way.
@@ -127,9 +127,9 @@ jobs:
 
       - name: Check out the base branch next to the PR
         run: |
-          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git fetch --depth=1 origin "$GITHUB_BASE_REF"
           git worktree add ../base FETCH_HEAD
-          cd ../base && bun install --frozen-lockfile
+          cd ../base && bun install --frozen-lockfile --ignore-scripts
 
       # Fails when dragging or resizing a pane clearly costs the main thread
       # more per frame, or renders React more, than on the base branch, or
@@ -158,7 +158,7 @@ jobs:
       - name: Check out the base branch next to the PR
         shell: bash
         run: |
-          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git fetch --depth=1 origin "$GITHUB_BASE_REF"
           git worktree add ../base FETCH_HEAD
 
       # The same seeded 100 MB cache and workload against both checkouts; the

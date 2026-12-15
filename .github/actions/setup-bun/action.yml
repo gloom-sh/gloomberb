@@ -7,9 +7,15 @@ inputs:
     required: false
     default: "true"
   ignore-scripts:
-    description: Skip install lifecycle scripts
+    description: >-
+      Skip install lifecycle scripts. On unless a job turns it off, so the
+      jobs that sign, attest or publish never run a dependency's code while
+      they install. No build here needs one: the only install scripts in
+      bun.lock, esbuild's and workerd's, check the platform binary the install
+      already put in place and fetch one only when it is missing. A job that
+      turns this off must need a script and hold no secrets.
     required: false
-    default: "false"
+    default: "true"
   desktop:
     description: Fetch Electrobun's SDK into .hutch/devkit from the pinned toolchain and patch it, for desktop builds, the type checks and the tests
     required: false

@@ -10,6 +10,11 @@ name: Build Release Assets
 # signing environment sets ARTIFACT_SIGNING_PROFILE, and build unsigned files
 # until then (.github/actions/windows-signing, scripts/windows-signing.ts).
 #
+# The jobs that take a signing environment start only from the ref it is
+# meant for, whatever the environment's own branch rules say: a nightly build
+# from main, a stable build from a v* tag. From any other ref they are skipped
+# and only the unsigned terminal builds run.
+#
 # No registry plugin runs in these jobs, which hold the signing keys. The
 # plugin check reads these builds after this workflow, in
 # load-registry-plugins.yml, which callers run with no secrets.
@@ -137,6 +142,7 @@ jobs:
   # asset from.
   build-windows:
     runs-on: windows-latest
+    if: ${{ (inputs.channel == 'nightly' && github.ref == 'refs/heads/main') || (inputs.channel == 'stable' && startsWith(github.ref, 'refs/tags/v')) }}
     environment: ${{ inputs.channel == 'nightly' && 'signing-main' || 'release' }}
     permissions:
       contents: read
@@ -192,6 +198,7 @@ jobs:
 
   desktop-macos:
     runs-on: macos-latest
+    if: ${{ (inputs.channel == 'nightly' && github.ref == 'refs/heads/main') || (inputs.channel == 'stable' && startsWith(github.ref, 'refs/tags/v')) }}
     environment: ${{ inputs.channel == 'nightly' && 'signing-main' || 'release' }}
     permissions:
       contents: read
@@ -297,6 +304,7 @@ jobs:
 
   desktop-windows:
     runs-on: windows-latest
+    if: ${{ (inputs.channel == 'nightly' && github.ref == 'refs/heads/main') || (inputs.channel == 'stable' && startsWith(github.ref, 'refs/tags/v')) }}
     environment: ${{ inputs.channel == 'nightly' && 'signing-main' || 'release' }}
     permissions:
       contents: read

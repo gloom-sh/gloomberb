@@ -19,10 +19,11 @@ on:
   schedule:
     # 04:40 UTC, after the day's merges in Europe and America.
     - cron: "40 4 * * *"
+  # Only from main: its desktop builds sign in signing-main.
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the prerelease. Off builds everything and publishes nothing.
+        description: Publish the prerelease. Off builds main's head and publishes nothing.
         type: boolean
         default: true
       force:
@@ -53,6 +54,16 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       previous_tag: ${{ steps.plan.outputs.previous_tag }}
     steps:
+      # The build signs in signing-main, so a run starts only from main,
+      # whatever that environment's own branch rule says; build-release-assets.yml
+      # skips its signing jobs on any other ref as well.
+      - name: Refuse a run from another branch
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Nightly builds sign, so they run only from main, not $GITHUB_REF." >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
