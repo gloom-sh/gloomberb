@@ -249,6 +249,10 @@ export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbo
   return (entry) => [entry.symbol, ...entry.listings ?? []].some((line) => sameHistoryListing(line, symbol));
 }
 
+const published = (event: EarningsEvent) => event.dateStatus === "reported" || event.epsActual != null;
+const eventDay = (event: EarningsEvent) => event.earningsDate.toISOString().slice(0, 10);
+const sameReportDate = (left: string, right: string) => Math.abs(Date.parse(left) - Date.parse(right)) <= SAME_REPORT_DAYS * DAY_MS;
+
 /** Reconcile the named board before applying its date filter, so a moved report disappears from its old day. */
 export function namedReports(stored: BoardReport[], events: readonly EarningsEvent[], today: string) {
   const bySymbol = new Map(events.map((event) => [boardKey(event.symbol), event]));
@@ -256,13 +260,17 @@ export function namedReports(stored: BoardReport[], events: readonly EarningsEve
   const reports = stored.flatMap((row) => {
     const event = bySymbol.get(boardKey(row.symbol));
     if (!event) {
-      // The board groups ordinary listings. Keep the requested line's own session when available.
-      const linked = row.listings?.some((key) => bySymbol.has(boardKey(key)));
-      return linked && boardReportKind(row, today) === "upcoming" ? [] : [row];
+      if (boardReportKind(row, today) === "reported") return [row];
+      // Leave the linked event uncovered so its session and EPS stay with its own listing.
+      const covered = row.listings?.some((key) => {
+        const linked = bySymbol.get(boardKey(key));
+        return linked && (!published(linked) || sameReportDate(row.date, eventDay(linked)));
+      });
+      return covered ? [] : [row];
     }
-    const date = event.earningsDate.toISOString().slice(0, 10);
-    if (event.dateStatus === "reported" || event.epsActual != null) {
-      if (Math.abs(Date.parse(row.date) - Date.parse(date)) > SAME_REPORT_DAYS * DAY_MS) return [row];
+    const date = eventDay(event);
+    if (published(event)) {
+      if (!sameReportDate(row.date, date)) return [row];
       // A moved result must go through the requested date filter on its publication day.
       if (row.date !== date && row.epsActual == null) return [];
       uncovered.delete(event);

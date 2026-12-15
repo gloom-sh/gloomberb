@@ -163,6 +163,22 @@ test.each(["2026-12-14", today, "2026-12-16"])("a published result replaces the 
   expect(reported[0]).toMatchObject({ symbol: "JD", owned: "watched", date: today, dateStatus: "reported", epsActual: 15, epsEstimate: 14 });
 });
 
+test("a grouped listing's published result removes only its stale projection and keeps the March quarter", () => {
+  const grouped = (date: string) => ({
+    ...fallbackReport(estimate("601939:SSE", date), new Map(), today),
+    listings: ["601939:SSE", "0939:HKEX"],
+  });
+  const december = grouped("2026-12-16");
+  const march = grouped("2027-03-10");
+  const actual = { ...estimate("0939:HKEX", today), dateStatus: "reported" as const, epsEstimate: 2, epsActual: 3 };
+  const { reports, uncovered } = namedReports([december, march], [actual], today);
+  expect(reports).toEqual([march]);
+  expect(uncovered).toEqual([actual]);
+  expect(reports[0]).toMatchObject({ symbol: "601939:SSE", epsEstimate: 14, epsActual: null });
+  expect(fallbackReport(uncovered[0]!, new Map(), today)).toMatchObject({ symbol: "0939:HKEX", epsEstimate: 2, epsActual: 3 });
+  expect(namedReports([march], [actual], today).reports).toEqual([march]);
+});
+
 test("an uncovered actual keeps its EPS, basis and currency without an estimate", () => {
   const actual = { ...estimate("JD", today), epsEstimate: null, epsActual: 15, epsCurrency: "CNY", epsBasis: "gaap" as const };
   expect(fallbackReport(actual, new Map(), today)).toMatchObject({
