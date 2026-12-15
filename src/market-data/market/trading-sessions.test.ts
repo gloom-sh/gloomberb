@@ -3,6 +3,8 @@ import { closingPriceTime, latestRegularSessionClose } from "./freshness";
 import { latestSessionStart, latestTradingSessionOpen, priorSessionClose } from "./trading-sessions";
 import { barPeriodToDate } from "./bar-period";
 import { venueSessionNow } from "./venue-session";
+import { getPublishedUsEquityCalendarDay, getPublishedUsEquitySession, isPublishedUsEquityEarlyClose } from "../published-us-sessions";
+import { isPublishedApacClosure } from "../published-apac-sessions";
 
 const open = (symbol: string, exchange: string, iso: string) => {
   const value = latestTradingSessionOpen(symbol, exchange, Date.parse(iso));
@@ -158,5 +160,18 @@ describe("weekend weekly and monthly bar finality (barPeriodToDate)", () => {
   test("24/7 crypto venues remain week-to-date through Sunday", () => {
     expect(barPeriodToDate("2026-11-30", "week", "CCC", Date.parse("2026-12-06T15:00:00Z"))).toEqual({ period: "week", through: "2026-12-06" });
     expect(barPeriodToDate("2026-11-30", "week", "HYPERLIQUID", Date.parse("2026-12-06T15:00:00Z"))).toEqual({ period: "week", through: "2026-12-06" });
+  });
+
+  test("segment MICs inherit parent exchange holidays and early closes", () => {
+    const xnasEarly = getPublishedUsEquitySession("XNAS", "2026-12-24");
+    expect(xnasEarly).toEqual({ kind: "session", open: Date.parse("2026-12-24T14:30:00Z"), close: Date.parse("2026-12-24T18:00:00Z") });
+    for (const mic of ["XNAS", "XNGS", "XNMS", "XNCM", "IEXG"]) {
+      expect(getPublishedUsEquityCalendarDay(mic, "2026-12-25"), mic).toBe("closed");
+      expect(isPublishedUsEquityEarlyClose(mic, "2026-12-24"), mic).toBe(true);
+      expect(getPublishedUsEquitySession(mic, "2026-12-24"), mic).toEqual(xnasEarly);
+    }
+    expect(isPublishedApacClosure("CXAC", "2026-01-01")).toBe(true);
+    expect(isPublishedApacClosure("XKOS", "2026-01-01")).toBe(true);
+    expect(isPublishedApacClosure("XKON", "2026-01-01")).toBe(true);
   });
 });

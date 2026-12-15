@@ -289,8 +289,15 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   const actionsEmptyTitle = loading ? "Loading analyst data..." : error ?? (data && symbol ? noAnalystActionsText(symbol, exchange) : "No analyst data");
   // Consensus target and ratings rendered while the lower actions table is empty (e.g. non-North-American listings).
   const hasCoverageWithoutActions = !!symbol && !authWall && !loading && !error && !noCoverage && hasAnalystCoverage(data) && rows.length === 0;
-  useRemoteUiNode(hasCoverageWithoutActions
-    ? { role: "report-empty-answer", label: "Analyst actions", getMetadata: () => ({ text: actionsEmptyTitle }) }
+  const confirmedNoCoverage = !!symbol && !authWall && !loading && !error && noCoverage;
+  const emptyAnswerText = confirmedNoCoverage
+    ? noAnalystCoverageText(symbol ?? data?.symbol ?? "")
+    : hasCoverageWithoutActions ? actionsEmptyTitle : null;
+  useRemoteUiNode(emptyAnswerText
+    ? { role: "report-empty-answer", label: confirmedNoCoverage ? "Analyst research" : "Analyst actions", getMetadata: () => ({ text: emptyAnswerText }) }
+    : null);
+  useRemoteUiNode(confirmedNoCoverage
+    ? { role: "pane-empty-result", label: "Analyst research" }
     : null);
   const footer = (
     <AnalystFooter

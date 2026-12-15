@@ -135,6 +135,10 @@ function createEventsHeadless(
       const yearColumns = years.some((year) => year.special > 0) ? YEAR_TEXT_COLUMNS : YEAR_TEXT_COLUMNS.filter((column) => column.key !== "special");
       const yearSection: HeadlessBundleSection = { title: "Dividends by year", columns: yearColumns, rows: yearRows };
       const sections = [...(summary.length ? [eventSummarySection(summary)] : []), ...(fund || !yearRows.length ? [] : [yearSection])];
+      const confirmedEmpty = own.length === 0 && errors.length === 0 && !notice?.failed && !!data.actions;
+      const emptyText = confirmedEmpty
+        ? notice?.text ?? (fund ? "No dividends on record." : "No reported earnings or corporate actions on record.")
+        : undefined;
       return {
         rows: own.map((row) => ({ ...row })),
         textColumns: fund ? yearColumns : QUARTER_TEXT_COLUMNS,
@@ -142,6 +146,7 @@ function createEventsHeadless(
         textRowsUseRecordsWhenWindowed: true,
         ...(sections.length ? { textSections: sections } : {}),
         ...(notes.length ? { notes } : {}),
+        ...(confirmedEmpty ? { empty: emptyText, complete: true, unavailableSymbols: [] } : {}),
         errors: errors.length > 0 ? errors : undefined,
         metadata: { symbol, currency: data.currency, coverage: data.actions?.coverage,
           coverageNote: CORPORATE_ACTION_COVERAGE, epsBasis: EPS_BASIS_NOTE,

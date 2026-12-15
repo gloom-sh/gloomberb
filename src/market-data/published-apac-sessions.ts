@@ -116,19 +116,37 @@ const PUBLISHED_APAC_EARLY_CLOSES: Readonly<Record<string, Record<number, Readon
   },
 };
 
+/** Segment MICs that share their parent APAC exchange's holiday and half-day schedule. */
+const APAC_SEGMENT_PARENT: Readonly<Record<string, string>> = {
+  XJPX: "JPX",
+  XSAP: "JPX",
+  CXAC: "ASX",
+  XKON: "KRX",
+  XKOS: "KRX",
+  KOSDAQ: "KRX",
+};
+
+function apacCalendarExchange(exchange: string): string {
+  const upper = exchange.trim().toUpperCase();
+  return APAC_SEGMENT_PARENT[upper] ?? upper;
+}
+
 /** The local close, in minutes of the day, of a published half-day session on `date`; undefined on any other day. */
 export function publishedApacEarlyClose(exchange: string, date: string): number | undefined {
-  if (!Object.hasOwn(PUBLISHED_APAC_EARLY_CLOSES, exchange)) return undefined;
-  return PUBLISHED_APAC_EARLY_CLOSES[exchange]![Number(date.slice(0, 4))]?.[date.slice(5)];
+  const venue = apacCalendarExchange(exchange);
+  if (!Object.hasOwn(PUBLISHED_APAC_EARLY_CLOSES, venue)) return undefined;
+  return PUBLISHED_APAC_EARLY_CLOSES[venue]![Number(date.slice(0, 4))]?.[date.slice(5)];
 }
 
 /** True only for a published full-day closure; unpublished years are unknown, not open. */
 export function isPublishedApacClosure(exchange: string, date: string): boolean {
-  if (!Object.hasOwn(PUBLISHED_APAC_CLOSURES, exchange)) return false;
-  return PUBLISHED_APAC_CLOSURES[exchange]![Number(date.slice(0, 4))]?.includes(date.slice(5)) ?? false;
+  const venue = apacCalendarExchange(exchange);
+  if (!Object.hasOwn(PUBLISHED_APAC_CLOSURES, venue)) return false;
+  return PUBLISHED_APAC_CLOSURES[venue]![Number(date.slice(0, 4))]?.includes(date.slice(5)) ?? false;
 }
 
 /** True when the venue's closures of that year are published. */
 export function hasPublishedApacCalendar(exchange: string, year: number): boolean {
-  return Object.hasOwn(PUBLISHED_APAC_CLOSURES, exchange) && PUBLISHED_APAC_CLOSURES[exchange]![year] !== undefined;
+  const venue = apacCalendarExchange(exchange);
+  return Object.hasOwn(PUBLISHED_APAC_CLOSURES, venue) && PUBLISHED_APAC_CLOSURES[venue]![year] !== undefined;
 }

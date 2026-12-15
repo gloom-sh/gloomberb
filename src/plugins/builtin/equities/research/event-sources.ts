@@ -8,7 +8,7 @@ import { formatEventMetric, isFundListing, type EventSummaryFigure } from "./eve
 import { fundCorporateActions } from "../../../../market-data/fund-actions";
 import type { HeadlessBundleSection, HeadlessPaneColumn } from "../../../../types/headless";
 import type { EarningsQuarter } from "./event-charts";
-import { loadAnalystResearch } from "./client";
+import { loadAnalystResearch, loadCorporateActions } from "./client";
 import { MISSING_VALUE, formatPercent, formatPercentRaw } from "../../../../utils/format";
 import { NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
 import { loadEarningsCalendar } from "../earnings/data/cache";
@@ -181,7 +181,7 @@ export async function loadEventSources(
   today?: string,
 ): Promise<EventSources> {
   const listingRead = Promise.allSettled([
-    provider.getCorporateActions?.(symbol, "") ?? null,
+    provider.getCorporateActions ? loadCorporateActions(provider, symbol, "") : null,
     provider.getTickerFinancials(symbol, ""),
   ]).then(([actions, financials]) => {
     const recordedActions = actions.status === "fulfilled" ? actions.value : null;

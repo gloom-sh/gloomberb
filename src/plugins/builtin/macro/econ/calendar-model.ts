@@ -178,7 +178,7 @@ const RELEASE_CLOCKS: Readonly<Record<string, string>> = {
   GB: "Europe/London", EU: "Europe/Berlin", DE: "Europe/Berlin", FR: "Europe/Paris", IT: "Europe/Rome",
   ES: "Europe/Madrid", NL: "Europe/Amsterdam", CH: "Europe/Zurich", SE: "Europe/Stockholm", NO: "Europe/Oslo",
   DK: "Europe/Copenhagen", PL: "Europe/Warsaw", TR: "Europe/Istanbul", RU: "Europe/Moscow",
-  ZA: "Africa/Johannesburg", EG: "Africa/Cairo", JP: "Asia/Tokyo", CN: "Asia/Shanghai", HK: "Asia/Hong_Kong",
+  ZA: "Africa/Johannesburg", EG: "Africa/Cairo", NG: "Africa/Lagos", JP: "Asia/Tokyo", CN: "Asia/Shanghai", HK: "Asia/Hong_Kong",
   SG: "Asia/Singapore", IN: "Asia/Kolkata", ID: "Asia/Jakarta", KR: "Asia/Seoul", AU: "Australia/Sydney",
   NZ: "Pacific/Auckland",
 };
@@ -705,7 +705,7 @@ export function countriesWithoutEvents(filter: CountryFilter, events: ReadonlyAr
 
 const CALENDAR_COUNTRIES: ReadonlySet<string> = new Set([
   "US", "EU", ...Object.values(EURO_AREA_MEMBERS), "GB", "JP", "CN", "CA", "AU", "NZ", "CH",
-  "IN", "ID", "KR", "BR", "MX", "RU", "TR", "ZA", "NO", "SE", "HK", "SG",
+  "IN", "ID", "KR", "BR", "MX", "RU", "TR", "ZA", "NO", "SE", "HK", "SG", "EG", "NG",
 ]);
 
 /** Explicit country codes in `filter` not covered by the calendar feed at all. */

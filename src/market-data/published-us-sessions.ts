@@ -1,8 +1,10 @@
 import { canonicalExchange, isUsOtcVenue } from "../utils/exchanges";
 import { zonedWallClockToUtcMs } from "../utils/zoned-date-time";
 
-// Cboe's US equity exchanges (BZX/BATS) close on the same published US equity holidays and early closes.
-const NYSE_VENUES = new Set(["NYSE", "AMEX", "ARCA", "NYSE NATIONAL", "NYSE CHICAGO", "NYSE TEXAS", "BATS", "CBOE"]);
+// Cboe's US equity exchanges (BZX/BATS) and IEX close on the same published US equity holidays and early closes.
+const NYSE_VENUES = new Set(["NYSE", "AMEX", "ARCA", "NYSE NATIONAL", "NYSE CHICAGO", "NYSE TEXAS", "BATS", "CBOE", "IEXG"]);
+// Nasdaq's ISO 10383 market segments (Global Select, Global Market, Capital Market) inherit Nasdaq's calendar.
+const NASDAQ_VENUES = new Set(["NASDAQ", "XNGS", "XNMS", "XNCM"]);
 const NYSE_EARLY_CLOSES = new Set([
   "2025-07-03", "2025-11-28", "2025-12-24", "2026-11-27", "2026-12-24",
   "2027-11-26", "2028-07-03", "2028-11-24",
@@ -42,7 +44,7 @@ export const PUBLISHED_US_EQUITY_SESSION_BASIS = {
 /** Calendar-day coverage is broader than verified actual-close coverage. */
 export function getPublishedUsEquityCalendarYears(exchange: string): readonly number[] | null {
   const venue = canonicalExchange(exchange);
-  return venue === "NASDAQ" ? PUBLISHED_US_EQUITY_SESSION_BASIS.nasdaq.years
+  return NASDAQ_VENUES.has(venue) ? PUBLISHED_US_EQUITY_SESSION_BASIS.nasdaq.years
     : NYSE_VENUES.has(venue) || isUsOtcVenue(venue) ? PUBLISHED_US_EQUITY_SESSION_BASIS.nyse.years : null;
 }
 
@@ -103,7 +105,7 @@ export function isPublishedUsEquityEarlyClose(exchange: string, date: string): b
  * - https://www.nyse.com/trade/hours-calendars
  * - https://www.nasdaqtrader.com/TraderNews.aspx?id=UTP2026-34
  */
-const CTA_TAPE_LISTINGS = new Set(["NYSE", "AMEX", "ARCA", "NYSE NATIONAL", "NYSE CHICAGO", "NYSE TEXAS", "BATS", "CBOE"]);
+const CTA_TAPE_LISTINGS = new Set(["NYSE", "AMEX", "ARCA", "NYSE NATIONAL", "NYSE CHICAGO", "NYSE TEXAS", "BATS", "CBOE", "IEXG"]);
 const CTA_ABBREVIATED_SCHEDULE_FROM = "2026-11-08";
 const UTP_SHORTENED_LATE_SESSIONS = new Set(["2026-11-27"]);
 
@@ -111,7 +113,7 @@ const UTP_SHORTENED_LATE_SESSIONS = new Set(["2026-11-27"]);
 function documentedEarlyLateClose(venue: string, date: string): boolean {
   if (!NYSE_EARLY_CLOSES.has(date)) return false;
   if (CTA_TAPE_LISTINGS.has(venue)) return date >= CTA_ABBREVIATED_SCHEDULE_FROM;
-  return venue === "NASDAQ" && UTP_SHORTENED_LATE_SESSIONS.has(date);
+  return NASDAQ_VENUES.has(venue) && UTP_SHORTENED_LATE_SESSIONS.has(date);
 }
 
 /**

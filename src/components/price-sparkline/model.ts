@@ -68,7 +68,13 @@ function recentContinuousHistory(history: PricePoint[]): PricePoint[] {
   const times = history.map(getPricePointTimestamp);
   const maxGap = largeHistoryGapMs(times);
   for (let index = times.length - 1; index > 0; index--) {
-    if (times[index]! - times[index - 1]! > maxGap) return history.slice(index);
+    if (times[index]! - times[index - 1]! > maxGap) {
+      // A trailing observation lag followed by a single newer reading (e.g. a
+      // central-bank rate confirmed after a reporting pause) must not discard
+      // the continuous year of history and leave the sparkline blank.
+      if (history.length - index < 2) continue;
+      return history.slice(index);
+    }
   }
   return history;
 }

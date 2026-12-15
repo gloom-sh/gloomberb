@@ -417,3 +417,41 @@ test("quote ^vix reports points instead of USD, SPY:NYSE rejects invalid US venu
     publisher: "NY Fed and Federal Reserve Board",
   });
 });
+
+test("bare 12-character ISINs and currency-counter listings resolve to their foreign venue", async () => {
+  const quotes: Record<string, { symbol: string; name: string; price: number; currency: string; exchange: string }> = {
+    "EGS60121C018:EGX": { symbol: "EGS60121C018", name: "Commercial International Bank (Egypt)", price: 123.74, currency: "EGP", exchange: "EGX" },
+    "EGS3C251C013.EGP:EGX": { symbol: "EGS3C251C013.EGP", name: "Ezz Steel", price: 141.0, currency: "EGP", exchange: "EGX" },
+  };
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      const q = query.trim().toUpperCase();
+      if (q === "EGS60121C018") {
+        return [{ providerId: "test", symbol: "EGS60121C018", name: "Commercial International Bank (Egypt)", exchange: "EGX", type: "Common Stock", currency: "EGP" }];
+      }
+      if (q === "EGS3C251C013.EGP") {
+        return [{ providerId: "test", symbol: "EGS3C251C013.EGP", name: "Ezz Steel", exchange: "EGX", type: "Common Stock", currency: "EGP" }];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      const key = exchange ? `${symbol.split(":")[0]}:${exchange}` : symbol;
+      const row = quotes[key];
+      if (!row) throw notATicker(symbol);
+      return createTestQuote(row.symbol, {
+        name: row.name,
+        price: row.price,
+        currency: row.currency,
+        exchangeName: row.exchange,
+        listingExchangeName: row.exchange,
+      });
+    },
+  });
+  const deps = { dataProvider, store: { loadTicker: async () => null, loadAllTickers: async () => [] } as never };
+  const cib = await resolveCliListing("EGS60121C018", null, deps);
+  expect(cib.key).toBe("EGS60121C018:EGX");
+  expect(cib.exchange).toBe("EGX");
+  const ezz = await resolveCliListing("EGS3C251C013.EGP", null, deps);
+  expect(ezz.key).toBe("EGS3C251C013.EGP:EGX");
+  expect(ezz.exchange).toBe("EGX");
+});

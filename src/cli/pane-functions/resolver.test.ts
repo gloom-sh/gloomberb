@@ -9,6 +9,8 @@ import { getLoadablePlugins } from "../../plugins/catalog";
 import { buildEventRows, buildNextUp, nextCatalystOf, nextCatalystQuery } from "../../plugins/builtin/equities/research/event-model";
 import { dividendYears, earningsChartCurrency, earningsQuarters } from "../../plugins/builtin/equities/research/event-charts";
 import { QUARTER_TEXT_COLUMNS, loadEventSources, quarterTextRows, supplementEventEarnings } from "../../plugins/builtin/equities/research/event-sources";
+import { loadCorporateActions } from "../../plugins/builtin/equities/research/client";
+import { createProviderMiss } from "../../sources/provider-errors";
 import { historyRows } from "../../plugins/builtin/equities/earnings/history-model";
 import { earningsCalendarHeadless } from "../../plugins/builtin/equities/earnings/headless";
 import { filedPeriodText, filingGapText } from "../../plugins/builtin/filings/thirteenf/report-notes";
@@ -21,6 +23,8 @@ import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equitie
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
 import { catalystDateBasis } from "../../plugins/builtin/filings/catalysts/model";
 import { centralBankRatesModule } from "../../plugins/builtin/macro/central-bank-rates";
+import { countriesNotInCalendar } from "../../plugins/builtin/macro/econ/calendar-model";
+import { resolveSparklineHistory } from "../../components/price-sparkline/model";
 import { futuresCurveModule } from "../../plugins/builtin/commodities/futures-curve";
 import { fxMatrixHeadless } from "../../plugins/builtin/markets/fx-matrix/headless";
 import { membersHeadless } from "../../plugins/builtin/markets/members/headless";
@@ -1743,4 +1747,87 @@ test("fund events label scheduled dates without cash until the distribution is d
   ]);
   actions.declaredDividends = [{ exDate, amount: 1.25 }];
   expect(rows()).toMatchObject([{ date: exDate, declared: true }]);
+});
+
+test("NG and EG are recognized economic calendar countries, sparkline survives trailing gap, and confirmed-empty charts exit 0", async () => {
+  expect(countriesNotInCalendar("NG", [])).toEqual([]);
+  expect(countriesNotInCalendar("EG", [])).toEqual([]);
+
+  // Trailing reporting lag (15 days between BIS last observation and a single latest bank-site point)
+  // must not collapse a 1Y daily policy-rate sparkline to 1 point (which rendered blank for IN/SA).
+  const dailyWithLag = [
+    ...Array.from({ length: 250 }, (_, idx) => ({
+      date: new Date(Date.UTC(2026, 2, 25 + idx)),
+      close: 5.5,
+    })),
+    { date: new Date("2026-12-15T00:00:00Z"), close: 6.0 },
+  ];
+  const resolvedSpark = resolveSparklineHistory(dailyWithLag, "1Y");
+  expect(resolvedSpark.length).toBeGreaterThan(200);
+  expect(resolvedSpark[0]?.close).toBe(5.5);
+  expect(resolvedSpark.at(-1)?.close).toBe(6.0);
+
+  // A chart whose configured series resolved without error but returned no bars reports its empty state cleanly (exit 0).
+  const resolvedChart = {
+    token: "DES",
+    label: "Ticker Detail",
+    pane: { id: "new-ticker-detail-pane", name: "Ticker Detail" },
+    template: { id: "new-ticker-detail-pane", paneId: "new-ticker-detail-pane", label: "Ticker Detail" },
+    capability: { id: "new-ticker-detail-pane", screenshotReadiness: "live-dom" },
+    instance: { instanceId: "des-1", paneId: "new-ticker-detail-pane", settings: { activeTabId: "chart" } },
+    options: { tab: "chart" },
+  } as never;
+  const emptyChartText = "No observations in this range";
+  const markers = paneStateMarkers(emptyChartText, []);
+  const shot = assessPaneScreenshot(
+    resolvedChart,
+    { financials: [], options: { tab: "chart" } } as never,
+    {
+      pngBytes: new Uint8Array(),
+      visibleText: emptyChartText,
+      rows: [],
+      reportRows: [],
+      visibleKeyValues: [],
+      truncationReasons: [],
+      truncated: false,
+      loadingStateDetected: false,
+      errorStateDetected: false,
+      errorStateMarkers: [],
+      emptyStateDetected: true,
+      emptyStateMarkers: markers.empty,
+      emptyStateText: [emptyChartText],
+      accessGate: null,
+      partnerLock: null,
+      surfaces: [],
+      semanticUi: [
+        { role: "chart-data", label: "Chart", metadata: { kind: "chart-composer", symbols: ["DANGCEM:NGX"], rangePreset: "5Y", resolution: "auto", ready: true, projectedPointCount: 0, baseSeries: [] } },
+        { role: "report-empty-answer", label: "Chart", metadata: { text: emptyChartText } },
+        { role: "pane-empty-result", label: "Chart" },
+      ],
+    } as never,
+    "DANGCEM:NGX",
+    "/tmp/dangcem-chart.png",
+  );
+  expect(shot.usable).toBe(true);
+  expect(shotExitCode(shot, false)).toBe(CLI_EXIT_CODES.ok);
+  const report = await buildDomPaneReportFromRender(resolvedChart, shot);
+  expect(report.data.empty).toBe(false);
+  expect(reportFailure(report.data, "fn DES DANGCEM --tab chart", { tables: report.tables })).toBeNull();
+
+  // Corporate actions NO_DATA returns an empty available structure, while NOT_FOUND still fails.
+  const emptyActionsProvider = createTestDataProvider({
+    getCorporateActions: async () => { throw createProviderMiss("NO_DATA"); },
+  });
+  expect(await loadCorporateActions(emptyActionsProvider, "DANGCEM", "NGX")).toEqual({
+    symbol: "DANGCEM",
+    exchange: "NGX",
+    dividends: [],
+    splits: [],
+    earnings: [],
+    coverage: { dividends: "available", splits: "available", earnings: "available" },
+  });
+  const missingActionsProvider = createTestDataProvider({
+    getCorporateActions: async () => { throw createProviderMiss("Not a ticker: NOPE.", undefined, { notFound: true }); },
+  });
+  await expect(loadCorporateActions(missingActionsProvider, "NOPE", "NGX")).rejects.toThrow(/Not a ticker/);
 });

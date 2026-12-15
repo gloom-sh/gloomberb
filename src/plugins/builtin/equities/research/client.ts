@@ -1,7 +1,7 @@
 import { isNoDataAnswer } from "../../../../sources/provider-errors";
 import { hasAnalystResearchValue } from "../../../../sources/provider-router/financials";
 import type { DataProvider, MarketDataRequestContext } from "../../../../types/data-provider";
-import type { AnalystResearchData } from "../../../../types/financials";
+import type { AnalystResearchData, CorporateActionsData } from "../../../../types/financials";
 import { displayTickerKey, isUsEquityExchange, typedExchangeCode } from "../../../../utils/exchanges";
 
 /** The listing's analyst research. */
@@ -17,6 +17,29 @@ export async function loadAnalystResearch(
   } catch (error) {
     if (!isNoDataAnswer(error)) throw error;
     return { symbol, recommendations: [], ratings: [], earningsEstimates: [], revenueEstimates: [] };
+  }
+}
+
+/** The listing's corporate actions; a clean NO_DATA answer means none are on record. */
+export async function loadCorporateActions(
+  provider: DataProvider,
+  symbol: string,
+  exchange = "",
+  context?: MarketDataRequestContext,
+): Promise<CorporateActionsData> {
+  if (!provider.getCorporateActions) throw new Error("Corporate actions source unavailable");
+  try {
+    return await provider.getCorporateActions(symbol, exchange, context);
+  } catch (error) {
+    if (!isNoDataAnswer(error)) throw error;
+    return {
+      symbol,
+      exchange,
+      dividends: [],
+      splits: [],
+      earnings: [],
+      coverage: { dividends: "available", splits: "available", earnings: "available" },
+    };
   }
 }
 
