@@ -4,7 +4,7 @@ import { getPublishedUsEquityCalendarDay } from "../../../../market-data/publish
 import type { DataProvider, EarningsEvent } from "../../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails, Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
-import { displayEarningsEpsBasis, earningsDateStatus, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
+import { dateStatusFromEstimateFlag, displayEarningsEpsBasis, earningsDateStatus, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
 import { calendarReport, listingDay, SAME_REPORT_DAYS } from "../../shared/earnings-calendar";
 import { listingSuffixCandidate } from "../../../../sources/listing-symbols";
 import { canonicalTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
@@ -250,45 +250,49 @@ export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbo
 }
 
 const published = (event: EarningsEvent) => event.dateStatus === "reported" || event.epsActual != null;
+const confirmed = (event: EarningsEvent) => (event.dateStatus ?? dateStatusFromEstimateFlag(event.isDateEstimate)) === "confirmed";
 const eventDay = (event: EarningsEvent) => event.earningsDate.toISOString().slice(0, 10);
 const sameReportDate = (left: string, right: string) => Math.abs(Date.parse(left) - Date.parse(right)) <= SAME_REPORT_DAYS * DAY_MS;
 
 /** Reconcile the named board before applying its date filter, so a moved report disappears from its old day. */
 export function namedReports(stored: BoardReport[], events: readonly EarningsEvent[], today: string) {
+  if (!events.length) return { reports: stored, uncovered: [] };
   const bySymbol = new Map(events.map((event) => [boardKey(event.symbol), event]));
   const uncovered = new Set(bySymbol.values());
   const reports = stored.flatMap((row) => {
-    const event = bySymbol.get(boardKey(row.symbol));
-    if (!event) {
-      if (boardReportKind(row, today) === "reported") return [row];
-      // Leave the linked event uncovered so its session and EPS stay with its own listing.
-      const covered = row.listings?.some((key) => {
-        const linked = bySymbol.get(boardKey(key));
-        return linked && (!published(linked) || sameReportDate(row.date, eventDay(linked)));
-      });
-      return covered ? [] : [row];
-    }
-    const date = eventDay(event);
-    if (published(event)) {
-      if (!sameReportDate(row.date, date)) return [row];
+    // Match the report before comparing status. A listing may have several quarters on the board.
+    const matching = (key: string) => {
+      const event = bySymbol.get(boardKey(key));
+      return event && sameReportDate(row.date, eventDay(event)) ? event : null;
+    };
+    const direct = matching(row.symbol);
+    const candidates = [direct, ...(row.listings ?? []).map(matching)].filter((event): event is EarningsEvent =>
+      event != null && (published(event) || eventDay(event) >= today));
+    if (candidates.some(published)) {
+      for (const event of candidates) if (!published(event)) uncovered.delete(event);
+      if (!direct || !published(direct)) return boardReportKind(row, today) === "reported" ? [row] : [];
       // A moved result must go through the requested date filter on its publication day.
-      if (row.date !== date && row.epsActual == null) return [];
-      uncovered.delete(event);
-      return [publishedBoardReport(row, event, today)];
+      if (row.date !== eventDay(direct) && row.epsActual == null) return [];
+      uncovered.delete(direct);
+      return [publishedBoardReport(row, direct, today)];
     }
-    if (boardReportKind(row, today) === "reported" || date < today) {
-      if (row.date === date) uncovered.delete(event);
+    if (boardReportKind(row, today) === "reported") {
+      if (direct && row.date === eventDay(direct)) uncovered.delete(direct);
       return [row];
     }
-    if (row.dateStatus === "confirmed" && event.dateStatus !== "confirmed") {
-      uncovered.delete(event);
-      return [row];
+    if (!candidates.length) return [row];
+
+    const hasConfirmation = candidates.some(confirmed);
+    if (row.dateStatus === "confirmed" || hasConfirmation) {
+      for (const event of candidates) if (!confirmed(event)) uncovered.delete(event);
+      if (!hasConfirmation) return [row];
     }
-    if (row.date !== date) return [];
-    uncovered.delete(event);
-    const timing = calendarReport(event, today).timing;
-    return [{ ...row, dateStatus: event.dateStatus ?? row.dateStatus, dateBasis: event.dateBasis,
-      timing: timing ?? row.timing }];
+    // Linked and moved events stay uncovered for the date filter, with their own listing's EPS.
+    if (!direct || row.date !== eventDay(direct) || (hasConfirmation && !confirmed(direct))) return [];
+    uncovered.delete(direct);
+    const report = calendarReport(direct, today);
+    return [{ ...row, dateStatus: report.dateStatus ?? row.dateStatus, dateBasis: direct.dateBasis,
+      timing: report.timing ?? row.timing }];
   });
   return { reports, uncovered: [...uncovered] };
 }

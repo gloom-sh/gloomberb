@@ -163,11 +163,12 @@ test.each(["2026-12-14", today, "2026-12-16"])("a published result replaces the 
   expect(reported[0]).toMatchObject({ symbol: "JD", owned: "watched", date: today, dateStatus: "reported", epsActual: 15, epsEstimate: 14 });
 });
 
+const grouped = (date: string) => ({
+  ...fallbackReport(estimate("601939:SSE", date), new Map(), today),
+  listings: ["601939:SSE", "0939:HKEX"],
+});
+
 test("a grouped listing's published result removes only its stale projection and keeps the March quarter", () => {
-  const grouped = (date: string) => ({
-    ...fallbackReport(estimate("601939:SSE", date), new Map(), today),
-    listings: ["601939:SSE", "0939:HKEX"],
-  });
   const december = grouped("2026-12-16");
   const march = grouped("2027-03-10");
   const actual = { ...estimate("0939:HKEX", today), dateStatus: "reported" as const, epsEstimate: 2, epsActual: 3 };
@@ -177,6 +178,39 @@ test("a grouped listing's published result removes only its stale projection and
   expect(reports[0]).toMatchObject({ symbol: "601939:SSE", epsEstimate: 14, epsActual: null });
   expect(fallbackReport(uncovered[0]!, new Map(), today)).toMatchObject({ symbol: "0939:HKEX", epsEstimate: 2, epsActual: 3 });
   expect(namedReports([march], [actual], today).reports).toEqual([march]);
+});
+
+test.each(["0939:HKEX", "601939:SSE"])("a %s projection respects a confirmed board date and other quarters", (symbol) => {
+  const december = { ...grouped("2026-12-16"), dateStatus: "confirmed" as const };
+  const march = grouped("2027-03-10");
+  const projection = { ...estimate(symbol, "2026-12-17"), epsEstimate: 2 };
+  const day = namedReports([december], [projection], today);
+  const visible = [...day.reports, ...day.uncovered.map((event) => fallbackReport(event, new Map(), today))]
+    .filter((row) => row.date === december.date);
+  expect(visible).toEqual([december]);
+  expect(visible[0]).toMatchObject({ symbol: "601939:SSE", dateStatus: "confirmed", epsEstimate: 14 });
+  expect(namedReports([december, march], [projection], today)).toEqual({ reports: [december, march], uncovered: [] });
+  expect(namedReports([march], [projection], today)).toEqual({ reports: [march], uncovered: [projection] });
+  const confirmedMarch = { ...march, dateStatus: "confirmed" as const };
+  expect(namedReports([confirmedMarch], [projection], today)).toEqual({ reports: [confirmedMarch], uncovered: [projection] });
+});
+
+test("a linked estimate replaces only the matching projection, with its own EPS", () => {
+  const projection = { ...estimate("0939:HKEX", "2026-12-17"), epsEstimate: 2 };
+  const march = grouped("2027-03-10");
+  const { reports, uncovered } = namedReports([grouped("2026-12-16"), march], [projection], today);
+  expect(reports).toEqual([march]);
+  expect(uncovered).toEqual([projection]);
+  expect(fallbackReport(uncovered[0]!, new Map(), today)).toMatchObject({ symbol: "0939:HKEX", epsEstimate: 2 });
+});
+
+test("a direct projection cannot hide a linked confirmation or displace a different report", () => {
+  const december = grouped("2026-12-16");
+  const direct = estimate("601939:SSE", december.date);
+  const confirmed = { ...estimate("0939:HKEX", "2026-12-17"), isDateEstimate: false, epsEstimate: 2 };
+  expect(namedReports([december], [direct, confirmed], today)).toEqual({ reports: [], uncovered: [confirmed] });
+  const later = { ...confirmed, earningsDate: new Date("2026-12-20") };
+  expect(namedReports([december], [later], today)).toEqual({ reports: [december], uncovered: [later] });
 });
 
 test("an uncovered actual keeps its EPS, basis and currency without an estimate", () => {
