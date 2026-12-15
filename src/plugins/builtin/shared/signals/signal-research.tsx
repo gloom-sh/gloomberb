@@ -14,7 +14,7 @@ import { logFailure } from "../../../../utils/log-failure";
 import { useCloudUpgradeAction } from "../../../cloud-ui";
 import { getSharedRegistry } from "../../../registry";
 import { usePluginAppActions } from "../../../runtime";
-import { SignalPreview } from "./signal-preview";
+import { SignalHeading, SignalPreview } from "./signal-preview";
 import { signalPreviewLine } from "./signal-summary";
 import { askSignalFeedOn, currentSignal, feedCardLine, loadSignalPage, signalPrompt, signalRequest, type AskFeedCard } from "./signal-feed";
 
@@ -229,7 +229,8 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
     <Box flexDirection="column" flexShrink={0} minWidth={0} data-gloom-role="signal-research"
       style={native ? { gap: "var(--gloom-space-sm)", minWidth: 0 } : undefined}>
       {surface !== "ask" && <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-        <Text fg={colors.textDim} style={native ? NATIVE_CLIP_STYLE : undefined}>{research.family} · {formatDay(card.day, openAll ? "no-year" : "full")}</Text>
+        {native ? <SignalHeading card={card} year={!openAll} />
+          : <Text fg={colors.textDim}>{research.family} · {formatDay(card.day, openAll ? "no-year" : "full")}</Text>}
         {openAll && <Button compact flush variant="plain" stopPropagation label="All signals" onPress={openAll}>
           <Box flexDirection="row" alignItems="center" style={native ? actionStyle : undefined}>
             <Text fg={colors.text}>All signals</Text><Icon name="chevron-right" />
@@ -240,7 +241,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
       {native && !expanded ? <Button compact flush height="auto" variant="plain" stopPropagation
         label={proofLabel + " · " + fact} title={fact} expanded={expanded} onPress={inspect}>
         <SignalPreview card={card} width={width} />
-      </Button> : <Text wrapText fg={colors.textBright} style={native ? reading : undefined}>{expanded ? fact : signalPreviewLine(card)}</Text>}
+      </Button> : <Text wrapText fg={colors.textBright} style={native ? reading : undefined}>{expanded || kind === "calls" ? fact : signalPreviewLine(card)}</Text>}
       {expanded && <>
         <SignalProof width={width} rows={research.evidence.filter((row) => !card.line.includes(row.value) || row.value.length < 48)} />
         {research.note && <Text wrapText fg={colors.textDim}>{formatDaysInText(research.note)}</Text>}

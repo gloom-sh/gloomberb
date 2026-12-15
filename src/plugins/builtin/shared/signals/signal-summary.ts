@@ -1,5 +1,6 @@
 import { formatDay } from "../../../../utils/day-format";
 import { feedCardLine, type AskFeedCard } from "./signal-feed";
+import { signalGraphic } from "./signal-graphic";
 
 type Summary = { topic: string; figure: string; comparison: string } | { topic: string; quote: string };
 
@@ -59,7 +60,12 @@ export function signalSummary(card: AskFeedCard): Summary | undefined {
 /** A single line for alternative topics on Overview and the terminal. */
 export function signalPreviewLine(card: AskFeedCard): string {
   const summary = signalSummary(card);
-  if (!summary) return feedCardLine(card);
-  if ("quote" in summary) return summary.topic + " on the earnings call";
+  if (!summary) {
+    const graphic = signalGraphic(card, summary);
+    if (graphic?.kind === "split") return "Openings · " + graphic.rows.map((row) => row.label + " " + row.value).join(" · ") + " · " + graphic.days + " days";
+    return feedCardLine(card);
+  }
+  if ("quote" in summary) return summary.quote;
+  if (summary.comparison === "year over year") return summary.topic + " " + summary.figure + " YoY";
   return `${summary.topic} · ${summary.figure} ${summary.comparison}`;
 }

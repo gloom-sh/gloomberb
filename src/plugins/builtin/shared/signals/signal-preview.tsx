@@ -1,8 +1,9 @@
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
-import { Icon, RatioBar } from "../../../../components";
+import { Icon, type IconName, RatioBar } from "../../../../components";
 import { currentThemeColorSet, SERIES_COLORS } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Span, Text, TextAttributes } from "../../../../ui";
+import { formatDay } from "../../../../utils/day-format";
 import { feedCardLine, type AskFeedCard } from "./signal-feed";
 import { signalGraphic } from "./signal-graphic";
 import { signalSummary } from "./signal-summary";
@@ -18,6 +19,27 @@ const figure = { ...mono, fontSize: "var(--gloom-type-title)", lineHeight: 1.25,
 const clamp = { ...reading, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 3, overflow: "hidden" } as const;
 const stack = { gap: "var(--gloom-space-xs)", minWidth: 0 } as const;
 type Graphic = NonNullable<ReturnType<typeof signalGraphic>>;
+
+const symbols = new Map<string, IconName>([
+  ["calls", "quote"], ["jobs", "user"], ["hiring", "user"], ["insider", "user"],
+  ["guidance", "marker"], ["social", "bell"], ["kpis", "chart"], ["series", "chart"],
+]);
+
+function signalInk(kind: string, fallback: string) {
+  return Object.hasOwn(inks, kind) ? inks[kind as keyof typeof inks] : fallback;
+}
+
+/** Keep each topic attached to its own date when switching the lead. */
+export function SignalHeading({ card, year }: { card: AskFeedCard; year?: boolean }) {
+  const colors = useThemeColors();
+  const kind = card.research?.action?.kind ?? "";
+  const ink = signalInk(kind, colors.text);
+  return <Box flexDirection="row" alignItems="center" minWidth={0} style={{ gap: "var(--gloom-space-sm)" }}>
+    <Icon name={symbols.get(kind) ?? "overview"} color={ink} size={14} />
+    <Text fg={ink} attributes={TextAttributes.BOLD} style={{ ...face, ...NATIVE_CLIP_STYLE }}>{card.research?.family}</Text>
+    <Text fg={colors.textMuted} style={{ ...mono, flexShrink: 0 }}>{formatDay(card.day, year ? "full" : "no-year")}</Text>
+  </Box>;
+}
 
 function Comparison({ chart, ink, width }: { chart: Extract<Graphic, { kind: "bars" }>; ink: string; width: number }) {
   const colors = useThemeColors();
@@ -76,11 +98,11 @@ function Guidance({ chart, ink }: { chart: Extract<Graphic, { kind: "target" }>;
 
 function CallExcerpt({ quote, topic, ink }: { quote: string; topic: string; ink: string }) {
   const colors = useThemeColors();
-  // Highlight the first numeric phrase verbatim, without paraphrasing the speaker.
-  const key = /(?:[$€£¥]\d+(?:[,.]\d+)*|\b\d+(?:[,.]\d+)*(?: (?:trillion|billion|million)|%))/.exec(quote);
+  // Mark both sides of a comparison using only the speaker's words.
+  const parts = quote.split(/((?:[$€£¥]\d+(?:[,.]\d+)*(?: (?:trillion|billion|million))?|\b\d+(?:[,.]\d+)*(?: (?:trillion|billion|million)|%)))/i);
   return <Box flexDirection="column" style={{ ...stack, borderLeft: "solid var(--gloom-space-xs) " + ink, paddingLeft: "var(--gloom-space-md)" }}>
-    <Text fg={colors.textBright} wrapText style={{ ...clamp, WebkitLineClamp: 2 }}>
-      {key ? <>{quote.slice(0, key.index)}<Span fg={ink} attributes={TextAttributes.BOLD}>{key[0]}</Span>{quote.slice(key.index + key[0].length)}</> : quote}
+    <Text fg={colors.textBright} wrapText style={clamp}>
+      {parts.map((part, i) => i % 2 && i <= 3 ? <Span key={i} fg={ink} attributes={TextAttributes.BOLD}>{part}</Span> : part)}
     </Text>
     <Text fg={colors.text} style={face}>{topic}</Text>
   </Box>;
@@ -90,7 +112,7 @@ export function SignalPreview({ card, width }: { card: AskFeedCard; width: numbe
   const colors = useThemeColors();
   const summary = signalSummary(card);
   const kind = card.research?.action?.kind ?? "";
-  const ink = Object.hasOwn(inks, kind) ? inks[kind as keyof typeof inks] : colors.textBright;
+  const ink = signalInk(kind, colors.textBright);
   const chart = signalGraphic(card, summary);
   const record = chart?.kind === "record";
   const bars = chart?.kind === "bars";

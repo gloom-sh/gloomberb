@@ -13,6 +13,7 @@ export type IconName =
   | "zap"
   | "chart"
   | "overview"
+  | "quote"
   | "sqrt"
   | "bell"
   | "marker"
@@ -63,6 +64,7 @@ export const ICON_GLYPHS: Record<IconName, string> = {
   zap: "⚡",
   chart: "↗",
   overview: "▤",
+  quote: "“",
   sqrt: "√",
   // A notice the pane sends you (an alert), and a reading marked over the data (the current IV on a volatility history).
   bell: "⍾",
