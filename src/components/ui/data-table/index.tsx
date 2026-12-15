@@ -55,10 +55,12 @@ export function resolveDataTableClockColumns<T, C extends DataTableColumn = Data
   const headerColumns = columns.map((column) => {
     const translation = column.labelTranslation;
     let rawLabel: string;
+    let zoneSuffix = "";
     let extraWidth = 0;
     if (column.clockLabel) {
+      rawLabel = column.clockLabel;
       if (!seasonal || items.length === 0) {
-        rawLabel = `${column.clockLabel} ${readerZoneLabel()}`;
+        zoneSuffix = ` ${readerZoneLabel()}`;
       } else {
         const instantAt = (index: number) => {
           const item = items[index]!;
@@ -72,17 +74,19 @@ export function resolveDataTableClockColumns<T, C extends DataTableColumn = Data
             })())
           : zoneColumnLabelBounded(clockZone, items.length, instantAt, visibleRange);
         if (columnZone.kind === "single") {
-          rawLabel = `${column.clockLabel} ${columnZone.label}`;
+          zoneSuffix = ` ${columnZone.label}`;
         } else {
           mixedClockIds.add(column.id);
-          rawLabel = column.clockLabel;
           extraWidth = maxTimeZoneLabelLength(clockZone) + 1;
         }
       }
     } else {
       rawLabel = translation ? tPlugin(translation.pluginId, translation.key, column.label) : column.label;
     }
-    const label = headerCase(rawLabel);
+    const label = headerCase(rawLabel + zoneSuffix);
+    if (zoneSuffix && column.displayLabel) {
+      return { ...column, label, displayLabel: column.displayLabel + zoneSuffix };
+    }
     if (label === column.label && extraWidth === 0) return column;
     return { ...column, label, ...(extraWidth > 0 ? { width: column.width + extraWidth } : {}) };
   });
@@ -272,8 +276,14 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
   // The fit narrows a column into a copy of it and the header's label is one too: from here on a column is known
   // by its id, never by being the same object.
   const shownIds = useMemo(() => new Set(shownColumns.map((column) => column.id)), [shownColumns]);
-  // Where the renderer cuts a column at its edge, the columns that fit its width: whole columns leave, least needed first.
-  const columnFit = useDataTableColumnFit(headerColumns, {
+  // Fit and draw localized headings without passing them to reports or exports.
+  const drawnHeaders = useMemo(() => {
+    if (!headerColumns.some((column) => column.displayLabel)) return headerColumns;
+    return headerColumns.map((column) => column.displayLabel && !column.labelTranslation
+      ? { ...column, label: headerCase(column.displayLabel) }
+      : column);
+  }, [headerColumns]);
+  const columnFit = useDataTableColumnFit(drawnHeaders, {
     all, setAll, omitted,
     anchoredColumns: props.columns.slice(0, props.anchoredColumns ?? 1).filter((column) => shownIds.has(column.id)).length,
     sortColumnId: props.sortColumnId,
@@ -431,10 +441,10 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
   // The renderer uses the fitted widths. Reports keep the original widths.
   const columns = useMemo(() => {
     const fitted = columnFit.fitted;
-    if (!fitted) return headerColumns;
-    return headerColumns.filter((column) => fitted.ids.has(column.id))
+    if (!fitted) return drawnHeaders;
+    return drawnHeaders.filter((column) => fitted.ids.has(column.id))
       .map((column) => fitted.widths.has(column.id) ? { ...column, width: fitted.widths.get(column.id)! } : column);
-  }, [columnFit.fitted, headerColumns]);
+  }, [columnFit.fitted, drawnHeaders]);
   // The columns left out as drawn-blank whose cells still carry a report text, at the drawn index each would take.
   const reportTextColumns = useMemo(() => {
     const left = dataTableReportTextColumns(props, shownColumns);
