@@ -1,5 +1,5 @@
 import { dayCell, formatDay } from "../../../../components/ui/day-cell";
-import { MISSING_VALUE, signedFixed } from "../../../../utils/format";
+import { MISSING_VALUE, signedFixed, formatFixed } from "../../../../utils/format";
 import { optionsListingCoverageTitle } from "../../../../market-data/options-alternatives";
 import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -410,8 +410,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     { id: "max-profit", label: "Max profit", value: risk?.unlimitedProfit ? "Unlimited" : money(risk?.maxProfit ?? null) },
     { id: "max-loss", label: "Max loss", value: risk?.unlimitedLoss ? "Unlimited" : money(risk?.maxLoss ?? null) },
     { id: "breakevens", label: "Breakevens", value: risk?.breakevens.map(money).join(", ") || MISSING_VALUE },
-    { id: "delta", label: "Delta", value: scenario.valuation.delta.toFixed(2) },
-    { id: "gamma", label: "Gamma", value: scenario.valuation.gamma.toFixed(3) },
+    { id: "delta", label: "Delta", value: formatFixed(scenario.valuation.delta, 2) },
+    { id: "gamma", label: "Gamma", value: formatFixed(scenario.valuation.gamma, 3) },
     { id: "theta", label: "Theta", value: money(scenario.valuation.thetaPerDay), detail: "per day" },
     { id: "vega", label: "Vega", value: money(scenario.valuation.vegaPerPoint), detail: "per pt" },
     { id: "rho", label: "Rho", value: money(scenario.valuation.rhoPerPoint), detail: "per pt" },

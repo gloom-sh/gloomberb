@@ -6,6 +6,7 @@ import { createTestQuote } from "../../../../test-support/data-provider";
 import { draftFromParams } from "../options-calculator/model";
 import { optionsCalculatorHeadless } from "../options-calculator/headless";
 import { loadCalculatorSurfaceVol } from "../options-calculator/surface";
+import { formatOptionCellText } from "./table";
 import { optionsHeadless } from "./headless";
 import { volSurfaceHeadless } from "../vol-surface/headless";
 import { screenHv } from "../iv-history/client";
@@ -1209,4 +1210,15 @@ test("OVDV fails when the requested smile has no fit despite another fitted expi
   } finally {
     setSystemTime();
   }
+});
+
+test("compact put Greeks sign only a nonzero displayed magnitude", () => {
+  const put = contract(38000, 0.4, 10, 10);
+  const cell = (delta: number) => formatOptionCellText({
+    strike: put.strike, put, isPositionStrike: false,
+    putGreeks: { delta } as NonNullable<Parameters<typeof formatOptionCellText>[0]["putGreeks"]>,
+  }, { field: "delta", side: "put", width: 6 });
+  expect(cell(-0.00002)).toBe(".000");
+  expect(cell(-0.0006)).toBe("-.001");
+  expect(cell(0.00002)).toBe(".000");
 });

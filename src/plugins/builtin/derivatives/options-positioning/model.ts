@@ -1,4 +1,4 @@
-import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../../utils/format";
+import { formatFixed, MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../../utils/format";
 import { formatExpDate, formatStrikeLabel } from "../../../../utils/options";
 import { formatReaderClock, formatReaderClockLabel, formatReaderTime, formatReaderWeekdayTime, parseInstant, readerDate, readerZoneLabel } from "../../../../utils/utc-time";
 import {
@@ -118,7 +118,7 @@ export function formatCountChange(value: number | null | undefined): string {
   return rounded === 0 ? "0" : `${rounded > 0 ? "+" : "-"}${Math.abs(rounded).toLocaleString("en-US")}`;
 }
 export function formatRatio(value: number | null | undefined): string {
-  return value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toFixed(2);
+  return value == null || !Number.isFinite(value) ? MISSING_VALUE : formatFixed(value, 2);
 }
 /** A price level (spot, the gamma flip) written as OMON and OVDV write spot. */
 export function formatLevel(value: number | null | undefined): string {

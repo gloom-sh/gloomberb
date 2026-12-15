@@ -4,7 +4,7 @@ import { Box, Text } from "../../../../ui";
 import { buildDistinctAxisTicks } from "../../../../components/chart/core/axis-ticks";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { displayWidth } from "../../../../utils/format";
+import { displayWidth, formatFixed } from "../../../../utils/format";
 import { formatDay } from "../../../../utils/day-format";
 import { ClippedText } from "../../../../components/ui/display";
 import { currencyLabel, scenarioLegsText, scenarioValueUnit, type buildScenario } from "./model";
@@ -25,7 +25,7 @@ export function ScenarioPayoffChart({ scenario, width, height, focused = false, 
       { id: "Breakeven", color: colors.textDim,
         points: [{ index: 0, value: 0 }, { index: points.length - 1, value: 0 }] },
     ];
-    const ticks = buildDistinctAxisTicks(first, first + span, (value, decimals) => value.toFixed(decimals), {
+    const ticks = buildDistinctAxisTicks(first, first + span, (value, decimals) => formatFixed(value, decimals), {
       minDecimals: 2, maxDecimals: 6,
     });
     return { points, overlays, ticks, first, span };
@@ -47,6 +47,6 @@ export function ScenarioPayoffChart({ scenario, width, height, focused = false, 
     <StaticChartSurface points={points} overlays={overlays} calendarSpaced
       width={width} height={Math.max(2, height - 2)} colors={{ ...resolveChartPalette(colors), lineColor: colors.warning }}
       xAxisTicks={ticks} formatXAxisCursorValue={(ratio) => `Spot ${(first + ratio * span).toFixed(2)}`}
-      formatYAxisValue={(value) => value.toFixed(0)} focused={focused} />
+      formatYAxisValue={(value) => formatFixed(value, 0)} focused={focused} />
   </Box>;
 }

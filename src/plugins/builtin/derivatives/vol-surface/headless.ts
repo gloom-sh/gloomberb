@@ -1,5 +1,5 @@
 import { formatDay, formatDaysInText } from "../../../../utils/day-format";
-import { MISSING_VALUE, formatLevelPercent, signedFixed } from "../../../../utils/format";
+import { formatFixed, MISSING_VALUE, formatLevelPercent, signedFixed } from "../../../../utils/format";
 import type { Quote } from "../../../../types/financials";
 import type { HeadlessBundleSection, HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessPaneLoadArgs, HeadlessPaneRow } from "../../../../types/plugin";
 import {
@@ -81,14 +81,14 @@ function surfaceSections(snapshot: SurfaceSnapshot, axis: SurfaceAxis, tenors: "
       { title: "Surface", columns: [
         { key: "tenor", header: "Expiry / tenor" },
         ...(grid.rows[0]?.cells.map((cell, index) => ({ key: String(index), header: surfaceCoordinateLabel(axis, cell.coordinate, index),
-          format: (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE })) ?? []),
+          format: (value: unknown) => typeof value === "number" ? `${formatFixed(value * 100, 1)}%` : MISSING_VALUE })) ?? []),
       ], rows: grid.rows.map((row) => ({ tenor: `${row.label}${row.extrapolated ? " E" : row.interpolated ? " I" : ""}`,
         ...Object.fromEntries(row.cells.map((cell, index) => [String(index), cell.volatility])) })) },
       { title: "Expiries", columns: [
         { key: "expiry", header: "Expiry", textFormat: expiryText },
         { key: "state", header: "State", textFormat: (value, row) => value === "ready" && offGrid.has((row as { expiration?: number }).expiration ?? -1) ? "ready (off-grid)" : String(value ?? MISSING_VALUE) },
         { key: "forward", header: "Forward", format: level },
-        { key: "rate", header: "Rate", format: (value) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : MISSING_VALUE }, { key: "fit", header: "Fit" }, { key: "asOf", header: "As of" },
+        { key: "rate", header: "Rate", format: (value) => typeof value === "number" ? `${formatFixed(value * 100, 2)}%` : MISSING_VALUE }, { key: "fit", header: "Fit" }, { key: "asOf", header: "As of" },
       ], rows: snapshot.expiries.map((expiry) => ({ ...expiry, expiry: expiryStamp(expiry.expiration), fit: expiry.fit?.method ?? null })) },
     ],
   };
@@ -117,7 +117,7 @@ function smileSections(snapshot: SurfaceSnapshot, requested: number | null, sess
     { title: "Clean quotes", columns: [
       { key: "strike", header: "Strike", format: (value) => typeof value === "number" ? formatStrikeLabel(value) : MISSING_VALUE },
       { key: "side", header: "Side" },
-      { key: "moneyness", header: "Spot %", format: (value) => typeof value === "number" ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE },
+      { key: "moneyness", header: "Spot %", format: (value) => typeof value === "number" ? `${formatFixed(value * 100, 1)}%` : MISSING_VALUE },
       { key: "volatility", header: "Quote IV", format: iv }, { key: "fitted", header: "Fitted IV", format: iv },
       { key: "residual", header: "Residual pts", format: points }, { key: "mid", header: "Mid", format: price },
       { key: "openInterest", header: "OI" },
@@ -139,7 +139,7 @@ function termSection(snapshot: SurfaceSnapshot, axis: SurfaceAxis, readings: rea
       { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "days", header: "Days", format: days },
       { key: "atm", header: surfaceTermAtmLabel(axis), format: iv }, { key: "put25", header: "25D put IV", format: iv }, { key: "call25", header: "25D call IV", format: iv },
       { key: "straddle", header: "Straddle", format: price }, { key: "sigma", header: "1-sigma", format: price },
-      { key: "sigmaPercent", header: "1-sigma %", format: (value) => typeof value === "number" ? `${value.toFixed(2)}%` : MISSING_VALUE },
+      { key: "sigmaPercent", header: "1-sigma %", format: (value) => typeof value === "number" ? `${formatFixed(value, 2)}%` : MISSING_VALUE },
       ...(marks.size ? [{ key: "event", header: "Event", textFormat: eventText(readings) }] : []),
     ], rows },
   };
@@ -235,7 +235,7 @@ function forwardsSection(snapshot: SurfaceSnapshot): { section: HeadlessBundleSe
     section: { title: "Forwards", columns: [
       { key: "expiry", header: "Expiry", textFormat: expiryText }, { key: "forward", header: "Forward", format: level },
       { key: "basis", header: "Basis", format: (value) => typeof value === "number" ? `${value > 0 ? "+" : ""}${formatPrice(value)}` : MISSING_VALUE },
-      snapshot.symbol === "^VIX" ? { key: "vxPrice", header: "VX (pts)", format: (value) => typeof value === "number" ? value.toFixed(4) : MISSING_VALUE }
+      snapshot.symbol === "^VIX" ? { key: "vxPrice", header: "VX (pts)", format: (value) => typeof value === "number" ? formatFixed(value, 4) : MISSING_VALUE }
         : { key: "dividendYield", header: "Div yield", format: (value, row) => typeof value === "number" ? percent(value)
         : (row as unknown as SurfaceForwardRow).dividendYieldHidden ? HIDDEN_YIELD_TEXT : MISSING_VALUE }, { key: "rate", header: "Rate", format: percent },
       { key: "pairs", header: "Pairs" }, { key: "asOf", header: "As of", format: (value) => typeof value === "string" ? value.slice(0, 10) : MISSING_VALUE, textFormat: (value) => typeof value === "string" ? formatDay(value) : MISSING_VALUE },

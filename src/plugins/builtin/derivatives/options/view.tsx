@@ -5,7 +5,7 @@ import { Box, Text, useUiCapabilities } from "../../../../ui";
 import { usePaneAppConfig, usePaneSettingValue, usePaneTicker, useUpdatePaneSettings } from "../../../../state/app/context";
 import { colors, priceColor } from "../../../../theme/colors";
 import { isPlainKey } from "../../../../utils/keyboard";
-import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
+import { formatFixed, signedFixed, MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../market-data/market/format";
 import { getRegularSessionDisplay } from "../../../../market-data/market/status";
@@ -125,7 +125,7 @@ function sentenceCase(text: string): string {
 }
 
 function formatRatio(value: number | null | undefined): string {
-  return value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toFixed(2);
+  return value == null || !Number.isFinite(value) ? MISSING_VALUE : formatFixed(value, 2);
 }
 
 /** The minimal record the chain needs for a symbol that is bound but not saved in any list. */
@@ -184,8 +184,8 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
   const whole = (value: number | null | undefined) => value == null ? MISSING_VALUE : String(Math.round(value));
   const rank = ivRank?.stats ?? null;
   const move = (amount: number | null | undefined, percent: number | null | undefined): Pick<StatItem, "value" | "detail"> =>
-    amount == null || percent == null ? { value: MISSING_VALUE } : { value: `${amount.toFixed(2)} ${currency}`.trim(), detail: `${percent.toFixed(2)}%` };
-  const points = (value: number | null | undefined) => value == null ? null : `${value >= 0 ? "+" : ""}${(value * 100).toFixed(2)}`;
+    amount == null || percent == null ? { value: MISSING_VALUE } : { value: `${formatFixed(amount, 2)} ${currency}`.trim(), detail: `${formatFixed(percent, 2)}%` };
+  const points = (value: number | null | undefined) => value == null ? null : signedFixed(value * 100, 2);
   const skew = points(enrichment?.skew25);
   const slope = points(enrichment?.termSlope);
   const slopeAnnualized = enrichment?.termSlopeAnnualized === true;

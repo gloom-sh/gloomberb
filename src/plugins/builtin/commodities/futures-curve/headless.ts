@@ -240,7 +240,7 @@ export const futuresCurveHeadless: HeadlessPaneDefinition<"bundle"> = {
         ...spotPremium ? [{ title: "Front vs spot", ...dayFirstEntries(spotPremiumEntries(spotPremium, root)) }] : [],
         ...terms.length ? [{ title: "Contract terms", entries: terms }] : [],
         // A week- or month-back price is dated by its own session in an export's as_of, not the curve's.
-        ...data.ghosts.map((ghost) => ({ title: `${ghost.label} same-contract history`, columns: fieldColumns(GHOST_FIELDS, ghost.points[0] ?? {}, thirtySecondsFormat(root, "price")),
+        ...data.ghosts.map((ghost) => ({ title: `${ghost.label} same-contract history`, columns: fieldColumns(GHOST_FIELDS, ghost.points.find((point) => point.reason) ?? ghost.points[0] ?? {}, thirtySecondsFormat(root, "price")),
           ...unit ? { unit } : {}, rowAsOfKey: "asOf", rows: ghost.points.map((point) => ({ ...point })) })),
         { title: "Curve", columns: [
           { key: "symbol", header: "Contract", format: contractCodeFormat },

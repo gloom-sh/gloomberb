@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { MISSING_VALUE, formatNumber, formatFixed } from "../../../../utils/format";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition } from "../../../../types/plugin";
 import { expirationOptionSeconds, OPTION_EXPIRATION_FORMAT, OPTION_EXPIRATION_PLACEHOLDER } from "../../../../utils/option-expiry";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
@@ -15,7 +15,7 @@ import {
   strategyRankedBy, strategyScreenCriteriaText, type ScreenFamily, type StrategyScreen, type StrategyScreenCriteria, type StrategyScreenRow,
 } from "./strategy-screen";
 
-const percentCell = (digits: number) => (value: unknown) => typeof value === "number" ? `${value.toFixed(digits)}%` : MISSING_VALUE;
+const percentCell = (digits: number) => (value: unknown) => typeof value === "number" ? `${formatFixed(value, digits)}%` : MISSING_VALUE;
 const priceCell = (value: unknown) => typeof value === "number" ? formatHedgePrice(value) : MISSING_VALUE;
 const strikeCell = (value: unknown) => typeof value === "number" ? String(value) : MISSING_VALUE;
 
@@ -72,11 +72,11 @@ const COLUMNS: HeadlessPaneColumn[] = [
   // The text view marks a wide spread in its cell; exports keep the number and say so in Wide.
   { key: "spread", header: "Spread", align: "right", format: percentCell(1),
     textFormat: (value, row) => `${percentCell(1)(value)}${row.wide ? " wide" : ""}` },
-  { key: "delta", header: "Delta", align: "right", format: (value) => typeof value === "number" ? value.toFixed(2) : MISSING_VALUE },
+  { key: "delta", header: "Delta", align: "right", format: (value) => typeof value === "number" ? formatFixed(value, 2) : MISSING_VALUE },
   { key: "otm", header: "OTM", align: "right", format: percentCell(1) },
   { key: "midYield", header: "Mid yield/yr", align: "right", format: percentCell(2) },
   { key: "bidYield", header: "Bid yield/yr", align: "right", format: percentCell(2) },
-  { key: "ivRank", header: "IVR", align: "right", format: (value) => typeof value === "number" ? value.toFixed(0) : MISSING_VALUE },
+  { key: "ivRank", header: "IVR", align: "right", format: (value) => typeof value === "number" ? formatFixed(value, 0) : MISSING_VALUE },
   { key: "earnings", header: "Earnings", textFormat: (_value, row) => cspEarningsCell(row) },
 ];
 const NOTE: HeadlessPaneColumn = { key: "note", header: "Note", underRow: true };
@@ -125,7 +125,7 @@ export function cspScreenNotes(
   ];
 }
 
-const money = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (value: number) => formatNumber(value, 2);
 
 /**
  * One name's trade, flat: money (credit or debit, max gain and loss) for one
@@ -149,7 +149,7 @@ export function strategyScreenReportRow(row: StrategyScreenRow): StrategyScreenR
     // The screen keeps only trades whose mids open the way the family does, so the amount is the column's own credit or debit.
     trade: trade?.text ?? null, net: trade ? Math.abs(trade.netAmount) : null, maxGain: trade?.maxGain ?? null, maxLoss: trade?.maxLoss ?? null,
     unlimited: trade?.unlimited ?? null, breakEven: trade?.breakEvens[0] ?? null, secondBreakEven: trade?.breakEvens[1] ?? null,
-    breakEvens: trade?.breakEvens.length ? trade.breakEvens.map((value) => value.toFixed(2)).join(" / ") : MISSING_VALUE,
+    breakEvens: trade?.breakEvens.length ? trade.breakEvens.map((value) => formatFixed(value, 2)).join(" / ") : MISSING_VALUE,
     pop: exportPercent(trade?.probabilityOfProfit), returnToExpiry: exportPercent(trade?.returnToExpiry),
     returnPerYear: exportPercent(trade?.annualizedReturn), rewardRisk: trade?.rewardToRisk ?? null,
     ivRank: row.ivRank, spread: exportPercent(trade?.quote?.spreadOfMid), wide: trade?.quote ? row.wideSpread : null,
@@ -164,7 +164,7 @@ const riskCell = (side: "gain" | "loss") => (value: unknown, row: Record<string,
   typeof value === "number" ? money(value) : row.unlimited === side ? "unlimited" : MISSING_VALUE;
 /** `2.68x`, or `unlimited` where the gain has no limit. */
 export const rewardRiskText = (value: unknown, unlimited: unknown) =>
-  typeof value === "number" ? `${value.toFixed(2)}x` : unlimited === "gain" ? "unlimited" : MISSING_VALUE;
+  typeof value === "number" ? `${formatFixed(value, 2)}x` : unlimited === "gain" ? "unlimited" : MISSING_VALUE;
 
 /** The unit every money column of a trade is in, said once: OSA's own for position money. */
 export const STRATEGY_MONEY_UNIT = "USD per contract";

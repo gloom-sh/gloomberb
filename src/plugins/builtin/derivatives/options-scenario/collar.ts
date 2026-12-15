@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { MISSING_VALUE, formatNumber, signedFixed } from "../../../../utils/format";
 import type { StatItem } from "../../../../components";
 import type { HeadlessPaneEntry } from "../../../../types/headless";
 import { formatHedgePrice } from "./hedge";
@@ -62,7 +62,7 @@ export function scenarioCollar(position: ScenarioPosition, spotBasis: string): C
   };
 }
 
-const money = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (value: number) => formatNumber(value, 2);
 const strikeText = (value: number) => formatHedgePrice(value).replace(/\.00$/, "");
 const unitOf = (collar: Collar) => collar.currency && collar.currency !== UNKNOWN_CURRENCY ? ` ${collar.currency}` : "";
 const priceWord = (leg: CollarLeg) => leg.priceBasis === "mid" ? "quote mid" : "entry price";
@@ -114,7 +114,7 @@ export function collarReportEntries(collar: Collar): HeadlessPaneEntry[] {
 function shortDistance(collar: Collar, value: number): string {
   if (!(collar.spot > 0)) return "per share";
   const distance = (value - collar.spot) / collar.spot;
-  return `${distance < 0 ? "-" : "+"}${(Math.abs(distance) * 100).toFixed(1)}% vs ${money(collar.spot)}`;
+  return `${signedFixed(distance * 100, 1)}% vs ${money(collar.spot)}`;
 }
 
 /** The pane's figures: the same numbers as the report, sized for a StatGrid. */

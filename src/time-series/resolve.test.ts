@@ -805,6 +805,29 @@ describe("resolveChartSpecData", () => {
     ]);
   });
 
+  test("Auto tries supported coarser intervals in order when the requested bars are behind", async () => {
+    const asked: string[] = [];
+    const provider = createTestDataProvider({
+      getChartResolutionSupport: () => [
+        { resolution: "1d", maxRange: "ALL" }, { resolution: "1h", maxRange: "3M" },
+        { resolution: "30m", maxRange: "1M" }, { resolution: "15m", maxRange: "1M" },
+      ],
+      getPriceHistoryForResolution: async (_symbol, _exchange, _range, resolution) => {
+        asked.push(resolution);
+        if (resolution === "15m") throw new Error("Latest history for TEST is behind");
+        if (resolution === "30m") return [];
+        return [{ date: new Date("2026-07-30T15:00:00Z"), close: 100 }];
+      },
+    });
+    const result = await resolveChartSpecData(buildPriceChartPreset("TEST:NASDAQ", "1M"), {
+      dataProvider: provider, now: new Date("2026-07-30T16:00:00Z"), loadFredSeries: async () => fredLoad(),
+    }, undefined, { awaitResolutionSupport: true });
+    expect(asked.slice(0, 3)).toEqual(["15m", "30m", "1h"]);
+    expect(asked).not.toContain("1d");
+    expect(result.errors).toEqual([]);
+    expect(result.resolution).toBe("1h");
+  });
+
   test("falls back from an unsupported manual interval while exposing source capabilities", async () => {
     const requestedResolutions: string[] = [];
     const provider = createTestDataProvider({
