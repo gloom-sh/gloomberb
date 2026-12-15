@@ -588,6 +588,7 @@ export interface FilingEpsDetails {
 }
 
 /** A report that is out, a date the company announced, or a date projected from its past reports. */
+export type EarningsDateBasis = "board meeting" | "exchange" | "calendar" | "issuer calendar" | "events" | "history";
 export type EarningsDateStatus = "reported" | "confirmed" | "projected";
 
 export interface EarningsAction extends FilingEpsDetails {
@@ -609,6 +610,7 @@ export interface EarningsAction extends FilingEpsDetails {
   /** Null when the basis cannot be determined; absent from sources that do not say. */
   epsBasis?: EarningsEpsBasis | null;
   dateStatus?: EarningsDateStatus;
+  dateBasis?: EarningsDateBasis;
   /** `press-release` when `epsActual` is the company's release's, provisional until the calendar has the quarter. */
   epsActualSource?: "press-release" | "filing";
 }

@@ -1,6 +1,7 @@
 import type { DataProvider, EarningsEvent } from "../../../types/data-provider";
 import type { CorporateActionsData, EarningsAction, EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails } from "../../../types/financials";
 import { canonicalExchange, canonicalTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
+import { isCalendarDay } from "../../../utils/guards";
 import { logFailure } from "../../../utils/log-failure";
 import { zonedDateKey } from "../../../utils/zoned-date-time";
 import { dateStatusFromEstimateFlag, displayEarningsEpsBasis, earningsActionForReport, earningsDateStatus, earningsEpsBasis } from "./earnings-report";
@@ -46,7 +47,7 @@ function calendarStatus(
   today: string,
 ): EarningsDateStatus | null {
   if (event.epsActual != null || earningsDateStatus(event.dateStatus) === "reported" || calendarDay(event) < today) return "reported";
-  return dateStatusFromEstimateFlag(event.isDateEstimate);
+  return earningsDateStatus(event.dateStatus) ?? dateStatusFromEstimateFlag(event.isDateEstimate);
 }
 
 /** Whether the calendar's date for a report replaces another source's: a confirmed date beats an estimated one, else the calendar's stands. */
@@ -59,6 +60,7 @@ export interface CalendarReport {
   date: string;
   timing: "bmo" | "amc" | null;
   dateStatus: EarningsDateStatus | null;
+  dateBasis?: EarningsEvent["dateBasis"];
   /** Whether the calendar's consensus is for this report; see `consensusIsReports`. */
   ownConsensus: boolean;
   /** Null when the calendar's consensus cannot be tied to the report. */
@@ -95,16 +97,17 @@ export function calendarReport(event: EarningsEvent, today: string): CalendarRep
     date,
     timing: event.timing === "BMO" ? "bmo" : event.timing === "AMC" ? "amc" : null,
     dateStatus,
+    dateBasis: event.dateBasis,
     ownConsensus,
     epsEstimate,
-    epsAnalysts: epsEstimate == null ? null : coherentEarningsValue(event, "epsAnalysts"),
+    epsAnalysts: epsEstimate == null ? null : event.epsCurrency ? event.epsAnalysts ?? null : coherentEarningsValue(event, "epsAnalysts"),
     epsActual: event.epsActual ?? null,
     epsBasis: event.epsActual != null
       ? displayEarningsEpsBasis({ ...event, epsActualSource: "calendar" })
       : epsEstimate == null ? null : earningsEpsBasis(event.epsBasis),
     revenueEstimate: ownConsensus ? coherentEarningsValue(event, "revenueEstimate") : null,
     fiscalPeriod: ownConsensus && periodEnd ? periodEnd.slice(0, 7) : null,
-    currency: epsEstimate == null ? null : event.estimateBasis?.epsEstimate?.currency ?? null,
+    currency: epsEstimate == null ? null : event.estimateBasis?.epsEstimate?.currency ?? event.epsCurrency ?? null,
     revenueCurrency: event.estimateBasis?.revenueEstimate?.currency ?? null,
   };
 }
@@ -218,6 +221,7 @@ const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
           && row.epsAnalysts === report.epsAnalysts ? row.epsBasis : null) : row?.epsBasis,
       ...(report.dateStatus === "reported" && report.date === row?.date ? { reportedRevenue: row.reportedRevenue } : {}),
       dateStatus: report.dateStatus ?? undefined,
+      dateBasis: report.dateBasis,
     });
   },
 };
@@ -301,6 +305,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
     const epsEstimate = recordFigures ? row.epsEstimate ?? null : base.epsEstimate ?? row.epsEstimate ?? null;
     return {
       ...base,
+      dateBasis: row.dateBasis ?? (dateStatus === "reported" ? undefined : "events"),
       ...(filed ? { streetEps: row.streetEps, gaapEps: row.gaapEps } : {}),
       earningsDate,
       earningsCallDate: ownDate ? event.earningsCallDate ?? null : null,
@@ -320,6 +325,8 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
   return {
     symbol: event.symbol,
     name: event.name,
+    dateBasis: row.dateBasis ?? "events",
+    epsCurrency: row.currency,
     earningsDate,
     earningsCallDate: null,
     isDateEstimate: statusFlag(dateStatus),
@@ -347,7 +354,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
 export function resolveCalendarEvent(event: EarningsEvent, earnings: readonly EarningsAction[] | null | undefined, today: string): ResolvedEarningsEvent {
   const status = calendarStatus(event, today);
   if (!earnings && status !== "reported") return { ...event, dateStatus: status, surprise: null };
-  const { rows, calendarRow } = resolveReportRowsWithCalendar(earnings ?? [], event, today, ACTION_ROWS);
+  const { rows, calendarRow } = resolveReportRowsWithCalendar(earnings?.filter((row) => row.dateType !== "fiscal-period-end") ?? [], event, today, ACTION_ROWS);
   const next = rows
     .filter((row) => !isOut(ACTION_ROWS.slot(row), today))
     .sort((left, right) => left.date.localeCompare(right.date))[0];
@@ -427,6 +434,21 @@ export function noNextReportText(last: LastReport | null): string {
   return period ? `${lead}; latest results on record: ${period}` : lead;
 }
 
+/** Only announcements can supply a report date. A projected period end is not a release. */
+function nextRecordedReport(actions: CorporateActionsData, today: string, key: string): ResolvedEarningsEvent | null {
+  const row = actions.earnings
+    .filter((entry) => entry.dateType !== "fiscal-period-end" && isCalendarDay(entry.date) && !isOut(ACTION_ROWS.slot(entry), today))
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (!row) return null;
+  const dateStatus = row.dateStatus === "confirmed" ? "confirmed" : "projected";
+  return {
+    symbol: key, name: actions.name || key, earningsDate: new Date(row.date), dateStatus,
+    dateBasis: "events", isDateEstimate: dateStatus === "projected", timing: TIMING_OF_TEXT[row.time ?? ""] ?? "",
+    epsEstimate: row.epsEstimate ?? null, epsCurrency: row.currency, epsAnalysts: row.epsAnalysts ?? null,
+    epsBasis: row.epsBasis, epsActual: null, revenueEstimate: null, revenueActual: null, surprise: null,
+  };
+}
+
 /** Calendar events need their quarters on record read at most this many at a time. */
 const RECORD_CONCURRENCY = 4;
 
@@ -461,18 +483,20 @@ export async function resolveListingEvents(
   options: { includeReportedFiling?: boolean } = {},
 ): Promise<Map<string, ResolvedEarningsEvent>> {
   const resolved = new Map<string, ResolvedEarningsEvent>();
-  const pending = listings.flatMap((listing) => {
-    const event = calendarEventOf(events, listing.key);
-    return event ? [{ listing, event }] : [];
-  });
+  const pending = listings.map((listing) => ({ listing, event: calendarEventOf(events, listing.key) }));
   for (let index = 0; index < pending.length; index += RECORD_CONCURRENCY) {
     await Promise.all(pending.slice(index, index + RECORD_CONCURRENCY).map(async ({ listing, event }) => {
       const day = listing.today ?? today;
-      const filingOnly = options.includeReportedFiling && event.epsActual != null;
-      const actions = (filingOnly || needsRecordedQuarters(event, day)) && provider.getCorporateActions
+      const filingOnly = options.includeReportedFiling && event?.epsActual != null;
+      const actions = (!event || filingOnly || needsRecordedQuarters(event, day)) && provider.getCorporateActions
         ? await provider.getCorporateActions(listing.symbol, listing.exchange)
-          .catch(logFailure("earnings-calendar", "Read corporate actions for a past report date failed", null))
+          .catch(logFailure("earnings-calendar", "Read earnings dates from corporate actions failed", null))
         : null;
+      if (!event) {
+        const next = actions && nextRecordedReport(actions, day, listing.key);
+        if (next) resolved.set(listing.key.toUpperCase(), next);
+        return;
+      }
       const filing = filingOnly && actions ? matchingReportedFiling(actions, listing, event) : null;
       const earnings = filingOnly ? (filing ? [filing] : null) : actions?.earnings;
       resolved.set(listing.key.toUpperCase(), resolveCalendarEvent(event, earnings, day));

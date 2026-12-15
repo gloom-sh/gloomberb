@@ -3,6 +3,7 @@ import type { ExchangeRateSnapshot } from "./exchange-rate";
 import type {
   AnalystResearchData,
   CorporateActionsData,
+  EarningsDateBasis,
   EarningsDateStatus,
   EarningsEpsBasis,
   Quote,
@@ -149,6 +150,10 @@ export interface EarningsEvent {
   isDateEstimate?: boolean | null;
   /** The report's status as Gloom Cloud holds it: reported once the report is out, before the calendar has its actual. */
   dateStatus?: EarningsDateStatus | null;
+  dateBasis?: EarningsDateBasis;
+  listingExchange?: string;
+  /** Currency of a consensus taken from the listing's own events. */
+  epsCurrency?: string;
   estimateBasis?: Partial<Record<EarningsEstimateField, EarningsEstimateBasis>>;
   epsEstimate: number | null;
   epsLow?: number | null;

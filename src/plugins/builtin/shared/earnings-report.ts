@@ -24,6 +24,13 @@ export function dateStatusFromEstimateFlag(isDateEstimate: boolean | null | unde
   return isDateEstimate === true ? "projected" : isDateEstimate === false ? "confirmed" : null;
 }
 
+export function reportDateLabel(row: { dateStatus?: EarningsDateStatus | null; dateBasis?: EarningsRecord["dateBasis"] }): string {
+  const status = row.dateStatus;
+  if (!status || status === "reported" || !row.dateBasis) return status ?? "";
+  const label = status === "projected" && row.dateBasis.includes("calendar") ? "est" : status;
+  return `${label} · ${row.dateBasis}`;
+}
+
 export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "street" | "unknown";
 
 /** What the basis names mean, in every report's metadata. */
@@ -175,7 +182,7 @@ export function earningsDetailParts(
     const unavailable = actualUnavailable(earning, false, now);
     const lead = unavailable ? ACTUAL_UNAVAILABLE
       : status === "reported" ? (actualPending(earning, false, now) ? ACTUAL_PENDING : ACTUAL_UNAVAILABLE)
-        : status;
+        : reportDateLabel(earning);
     return [lead, earning.epsAnalysts != null ? `${earning.epsAnalysts} ${earning.epsAnalysts === 1 ? "analyst" : "analysts"}` : null,
       earningsEpsBasis(earning.epsBasis) === "adjusted" ? BASIS_TEXT.adjusted : null].filter((part): part is string => !!part);
   }

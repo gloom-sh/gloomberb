@@ -22,9 +22,11 @@ import { isFiniteNumber } from "../../../utils/guards";
 import { rowsFreshness } from "../../freshness";
 import { SEC_FILING_ROWS, SEC_FILINGS, REPORTED_DATA } from "../../../plugins/builtin/shared/report-freshness";
 import { unconfirmedAdjustedEps, quarterLabel, displayEarningsEpsBasis, earningsActionForReport, earningsDetailParts, estimateEarningsEpsBasis, epsBasisName, isProvisionalActual, earningsDateStatus } from "../../../plugins/builtin/shared/earnings-report";
-import { type ResolvedEarningsEvent, withResolvedEarnings, calendarEventOf, newYorkDay, listingDay, resolveListingEvents, resolveCalendarEvent } from "../../../plugins/builtin/shared/earnings-calendar";
+import { type ResolvedEarningsEvent, withResolvedEarnings, calendarEventOf, listingDay } from "../../../plugins/builtin/shared/earnings-calendar";
 import { type CliListing, type ListingIdentity, loadListingQuote, listingIdentity, loadForListing, listingHeading, listingTitle, requireCliListing, loadBareVenues, isMovedSymbolFailure, listingChoiceNotes, MAX_CHOICE_LOOKUPS, listingReadNotes } from "../../listing-arg";
-import { earningsDateLabel, earningsCalendarFailure, undatedListingNote, earningsChoiceNote } from "../../earnings-calendar";
+import { readListingCalendar } from "../../../plugins/builtin/equities/earnings/data/listing-calendar";
+import { reportDateLabel } from "../../../plugins/builtin/shared/earnings-report";
+import { earningsCalendarFailure, undatedListingNote, earningsChoiceNote } from "../../earnings-calendar";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
 import { isIndianEtfListing, fundCorporateActions, INCOMPLETE_DISTRIBUTIONS } from "../../../market-data/fund-actions";
 import { nonUsSecListingVenue, noSecReportsNotice } from "../../../utils/sec";
@@ -188,11 +190,11 @@ function earningsRows(events: ResolvedEarningsEvent[]) {
     name: event.name,
     date: isoDate(event.earningsDate).slice(0, 10),
     // Out, announced by the company, or projected from its past reports.
-    status: earningsDateLabel(event.dateStatus),
+    status: reportDateLabel(event),
     timing: event.timing,
     // The company's own time when it announced one ("at 21:00 SGT Sat 7 Nov"), else the session on the
     // reader's clock where that is not New York's: "after close, about 05:05 SGT Tue 10 Nov".
-    localTiming: localReportTiming(isoDate(event.earningsDate).slice(0, 10),
+    localTiming: event.listingExchange && !event.releaseAt ? "" : localReportTiming(isoDate(event.earningsDate).slice(0, 10),
       event.timing === "AMC" ? "amc" : event.timing === "BMO" ? "bmo" : null, readerClockZone(), event.releaseAt) ?? "",
     epsEstimate: event.epsEstimate,
     epsActual: event.epsActual,
@@ -620,7 +622,7 @@ export async function runEvents(rawArgs: string[], ctx: Parameters<CliCommandDef
     const listing = await requireCliListing(raw, exchangeOption, market, ctx);
     const venues = loadBareVenues(listing, market);
     // The earnings rows are resolved against the calendar `earnings` reads, so the next report is the same in both.
-    const calendar = market.dataProvider.getEarningsCalendar?.([listing.key])
+    const calendar = readListingCalendar(market.dataProvider, [listing.key])
       .catch(logFailure("cli.commands-market", "Read the earnings calendar for events failed", [] as EarningsEvent[]));
     const quoted = loadListingQuote(market.dataProvider, listing);
     const [recorded, quote, events] = await Promise.all([
@@ -634,7 +636,7 @@ export async function runEvents(rawArgs: string[], ctx: Parameters<CliCommandDef
     const indianEtf = isIndianEtfListing(recorded.exchange || listing.request.exchange, recorded.name ?? quote?.name);
     const fund = indianEtf || classifyInstrumentType(quote?.instrumentType) === "fund";
     const data = fund ? fundCorporateActions(recorded, { uncertainEmptyPayouts: indianEtf })
-      : withResolvedEarnings(recorded, calendarEventOf(events, listing.key), newYorkDay());
+      : withResolvedEarnings(recorded, calendarEventOf(events, listing.key), listingDay(recorded.exchange || listing.request.exchange));
     const identity = listingIdentity(listing, quote);
     const choice = await listingChoiceNotes(listing, market, quote, venues);
     const coverageNotes = fund ? [] : eventsCoverageNotes(data);
@@ -676,7 +678,7 @@ export async function runEarnings(rawArgs: string[], ctx: Parameters<CliCommandD
     try {
       calendar = await loadForListing(
         listings, services, ctx,
-        () => services.dataProvider.getEarningsCalendar(keys),
+        () => readListingCalendar(services.dataProvider, keys, { includeReportedFiling: true }),
         (found) => found.length === 0,
       );
     } catch (error) {
@@ -684,21 +686,8 @@ export async function runEarnings(rawArgs: string[], ctx: Parameters<CliCommandD
       if (failure) ctx.fail(failure);
       throw error;
     }
-    // Each date is resolved as events, EE, ERN and OSA resolve it: one that has come is read against the
-    // company's quarters on record, for its actual and the next report on record (shared/earnings-calendar).
-    // A date is read on its listing's own day: SIE:XETRA's 12 Nov report has passed on Berlin's Friday.
     const now = Date.now();
-    const today = newYorkDay(now);
-    const dayOf = (listing: CliListing) => listingDay(listing.request.exchange || listing.exchange, now);
-    const resolved = await resolveListingEvents(services.dataProvider, listings.map((listing) => ({
-      key: listing.key, symbol: listing.request.symbol, exchange: listing.request.exchange, today: dayOf(listing),
-    })), calendar, today, { includeReportedFiling: true });
-    const events: ResolvedEarningsEvent[] = calendar
-      .map((event) => {
-        const listing = listings.find((entry) => entry.key.toUpperCase() === event.symbol.toUpperCase());
-        return resolved.get(event.symbol.toUpperCase()) ?? resolveCalendarEvent(event, null, listing ? dayOf(listing) : today);
-      })
-      .sort((left, right) => left.earningsDate.getTime() - right.earningsDate.getTime());
+    const events = calendar.map((event) => ({ ...event, dateStatus: event.dateStatus ?? null }));
     const eventOf = (listing: CliListing) => events.find((event) => event.symbol.toUpperCase() === listing.key.toUpperCase());
     // A listing the calendar has no date for is named, with when it last reported and where its headlines are: a
     // list never drops a symbol unsaid. Each costs reads, so a long list names the rest without them.

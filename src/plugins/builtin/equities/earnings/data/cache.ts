@@ -1,10 +1,11 @@
 import { createPluginCache } from "../../../../../data/plugin-cache";
 import type { DataProvider, EarningsEvent } from "../../../../../types/data-provider";
+import { readListingCalendar } from "./listing-calendar";
 import { noteReportsRead, reportedFromCalendar } from "./reported";
 
 const CACHE_KIND = "calendar";
 const CACHE_SOURCE = "earnings";
-const CACHE_SCHEMA_VERSION = 3;
+const CACHE_SCHEMA_VERSION = 4;
 
 const EARNINGS_CALENDAR_CACHE_POLICY = {
   staleMs: 30 * 60 * 1000,
@@ -76,11 +77,11 @@ export async function loadEarningsCalendar(
   options?: { force?: boolean },
 ): Promise<EarningsCalendarResult> {
   const normalizedSymbols = normalizeEarningsSymbols(symbols);
-  if (normalizedSymbols.length === 0 || !provider?.getEarningsCalendar) {
+  if (normalizedSymbols.length === 0 || !provider) {
     return { events: [], fetchedAt: Date.now(), stale: false };
   }
   const result = await cache.load(buildEarningsCacheKey(normalizedSymbols),
-    () => provider.getEarningsCalendar!(normalizedSymbols), { force: options?.force, replace: options?.force });
+    () => readListingCalendar(provider, normalizedSymbols), { force: options?.force, replace: options?.force });
   // What it says is out joins the since-last-visit strip's reports.
   noteReportsRead(() => reportedFromCalendar(result.data));
   return { events: result.data, fetchedAt: result.fetchedAt, stale: result.stale, refreshError: result.refreshError };
