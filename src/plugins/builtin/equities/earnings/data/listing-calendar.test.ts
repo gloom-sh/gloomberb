@@ -6,6 +6,7 @@ import { withResolvedEarnings } from "../../../shared/earnings-calendar";
 import { createTestTicker } from "../../../../../test-support/ticker";
 import { fallbackReport, namedReports, ownershipBySymbol } from "../board-model";
 import { historyRows } from "../history-model";
+import { loadEventCalendar } from "./cache";
 import { readListingCalendar } from "./listing-calendar";
 
 const now = Date.parse("2026-12-15T01:00Z");
@@ -88,4 +89,61 @@ test("the receipt shares an events-only projection without the ordinary share's 
 test("watchlist ownership keeps same-symbol companies on different venues separate", () => {
   const watched = (exchange: string) => createTestTicker("SAN", "Company", { exchange, watchlists: ["list"] });
   expect([...ownershipBySymbol([watched("NYSE"), watched("EPA")])]).toEqual([["SAN", "watched"], ["SAN:EPA", "watched"]]);
+});
+
+test("an overlapping company name cannot supply a different issuer's report", async () => {
+  const provider = createTestDataProvider({
+    getQuote: async (symbol) => createTestQuote({ symbol, name: "Sony Financial Group Inc.", exchangeName: "JPX" }),
+    search: async () => [{ providerId: "test", symbol: "SONY", exchange: "NYSE", type: "stock", name: "Sony Group Corporation" }],
+    getEarningsCalendar: async (keys) => keys.includes("SONY") ? [{ ...estimate("SONY", "2027-02-05"), isDateEstimate: false }] : [],
+  });
+  expect(await readListingCalendar(provider, ["8729:JPX"], { now, schedule: async () => null })).toEqual([]);
+});
+
+test("Events reads a saved bare symbol on its own venue and selects that calendar row", async () => {
+  const requested: string[][] = [];
+  const provider = createTestDataProvider({
+    getEarningsCalendar: async (keys) => {
+      requested.push([...keys]);
+      return [estimate("SAN", "2099-01-30"), estimate("SAN:EPA", "2099-02-05")];
+    },
+  });
+  const event = await loadEventCalendar(provider, "SAN", "EPA", true);
+  expect(requested).toEqual([["SAN:EPA"]]);
+  expect(event).toMatchObject({ symbol: "SAN:XPAR", listingExchange: "EPA", earningsDate: new Date("2099-02-05") });
+});
+
+test("a board meeting confirms one release instant on different local days", async () => {
+  const releaseAt = "2027-02-10T21:05:00Z";
+  const provider = createTestDataProvider({
+    getEarningsCalendar: async () => [
+      { ...estimate("NTES", "2027-02-10"), releaseAt, timing: "AMC" },
+      { ...estimate("9999:HKEX", "2027-02-11"), epsEstimate: 2.8, timing: "", isDateEstimate: false },
+    ],
+  });
+  const [receipt, ordinary] = await readListingCalendar(provider, ["NTES", "9999:HKEX"], {
+    now, schedule: async (key) => key === "9999:HKEX" ? { date: "2027-02-11", basis: "board meeting" } : null,
+  });
+  const confirmed = { releaseAt, dateStatus: "confirmed", dateBasis: "board meeting", isDateEstimate: false };
+  expect(receipt).toMatchObject({ ...confirmed, symbol: "NTES", earningsDate: new Date("2027-02-10"), timing: "AMC", epsEstimate: 14 });
+  expect(ordinary).toMatchObject({ ...confirmed, symbol: "9999:HKEX", earningsDate: new Date("2027-02-11"), timing: "BMO", epsEstimate: 2.8 });
+});
+
+test("a published result survives a stale peer estimate and notice until a distinct report is due", async () => {
+  const reported = { ...estimate("JD", today), epsActual: 15, dateStatus: "reported" as const };
+  const read = (peerDate: string, notice?: string) => readListingCalendar(createTestDataProvider({
+    getEarningsCalendar: async () => [reported, estimate("9618:HKEX", peerDate)],
+  }), ["JD"], {
+    now: Date.parse("2026-12-15T12:00Z"), includeReportedFiling: true,
+    schedule: async () => notice ? { date: notice, basis: "board meeting" } : null,
+  });
+  const actual = { symbol: "JD", dateStatus: "reported", epsActual: 15, earningsDate: new Date(today) };
+  expect((await read(today))[0]).toMatchObject(actual);
+  expect((await read(today, "2026-12-16"))[0]).toMatchObject(actual);
+  expect((await read("2027-03-16", today))[0]).toMatchObject({
+    symbol: "JD", dateStatus: "projected", epsActual: null, earningsDate: new Date("2027-03-16"),
+  });
+  expect((await read(today, "2027-03-17"))[0]).toMatchObject({
+    symbol: "JD", dateStatus: "confirmed", epsActual: null, earningsDate: new Date("2027-03-17"),
+  });
 });

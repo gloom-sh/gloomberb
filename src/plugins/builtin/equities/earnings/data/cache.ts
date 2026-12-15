@@ -1,5 +1,7 @@
 import { createPluginCache } from "../../../../../data/plugin-cache";
 import type { DataProvider, EarningsEvent } from "../../../../../types/data-provider";
+import { publicTickerKey } from "../../../../../utils/exchanges";
+import { calendarEventOf } from "../../../shared/earnings-calendar";
 import { readListingCalendar } from "./listing-calendar";
 import { noteReportsRead, reportedFromCalendar } from "./reported";
 
@@ -85,4 +87,10 @@ export async function loadEarningsCalendar(
   // What it says is out joins the since-last-visit strip's reports.
   noteReportsRead(() => reportedFromCalendar(result.data));
   return { events: result.data, fetchedAt: result.fetchedAt, stale: result.stale, refreshError: result.refreshError };
+}
+
+export async function loadEventCalendar(provider: DataProvider | null, symbol: string, exchange: string, force: boolean) {
+  const key = publicTickerKey(symbol, exchange);
+  const { events } = await loadEarningsCalendar(provider, [key], { force });
+  return calendarEventOf(events, key);
 }

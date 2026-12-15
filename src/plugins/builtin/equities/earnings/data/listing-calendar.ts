@@ -1,15 +1,14 @@
 import { pairedHkListing } from "../../../../../api-client/hk-ccass";
-import { listingDepositaryPair, pairListingKey } from "../../../../../market-data/depositary-pair";
+import { issuerDepositaryPair, listingDepositaryPair, pairListingKey } from "../../../../../market-data/depositary-pair";
 import { latestRegularSessionOpen, regularSessionCloseOn } from "../../../../../market-data/market/freshness";
 import type { DataProvider, EarningsEvent } from "../../../../../types/data-provider";
-import type { EarningsDateBasis, Quote } from "../../../../../types/financials";
-import { findUsListingOfCompany } from "../../../../../tickers/us-listing";
+import type { DepositaryPair, EarningsDateBasis, Quote } from "../../../../../types/financials";
 import { mapWithConcurrency } from "../../../../../utils/concurrency";
 import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey } from "../../../../../utils/exchanges";
 import { isCalendarDay } from "../../../../../utils/guards";
 import { logFailure } from "../../../../../utils/log-failure";
 import { fetchCatalysts } from "../../../filings/catalysts/client";
-import { calendarEventOf, listingDay, newYorkDay, resolveListingEvents, type ResolvedEarningsEvent } from "../../../shared/earnings-calendar";
+import { calendarEventOf, isLaterReport, listingDay, newYorkDay, resolveListingEvents, type ResolvedEarningsEvent } from "../../../shared/earnings-calendar";
 import { boardKey, historyListing } from "../board-model";
 import { fetchEarningsHistory } from "../client";
 
@@ -75,8 +74,7 @@ function issuerDate(event: EarningsEvent, key: string, name: string, exchange: s
   return result;
 }
 
-function pairedKey(key: string, quote: Quote | null): string | undefined {
-  const pair = listingDepositaryPair({ quote });
+function pairedKey(key: string, pair: DepositaryPair | null | undefined): string | undefined {
   if (!pair) return;
   const receipt = boardKey(pair.receipt);
   const ordinary = pair.ordinary.map((line) => boardKey(pairListingKey(line)));
@@ -85,8 +83,8 @@ function pairedKey(key: string, quote: Quote | null): string | undefined {
 }
 
 const dayOf = (event: EarningsEvent) => event.earningsDate.toISOString().slice(0, 10);
-const upcoming = (event: EarningsEvent | null, today: string) => !!event && event.epsActual == null
-  && event.dateStatus !== "reported" && dayOf(event) >= today;
+const published = (event: EarningsEvent) => event.epsActual != null || event.dateStatus === "reported";
+const upcoming = (event: EarningsEvent | null, today: string) => !!event && !published(event) && dayOf(event) >= today;
 
 interface Line {
   symbol: string;
@@ -102,22 +100,36 @@ function calendarChoice(line: Line, calendar: readonly EarningsEvent[], notices:
   const own = calendarEventOf(calendar, key);
   const other = peer ? calendarEventOf(calendar, peer) : null;
   let event: EarningsEvent | null = own && { ...own, dateBasis: "calendar" };
-  if (event && exchange && event.releaseAt && Number.isFinite(Date.parse(event.releaseAt))) {
-    const local = issuerDate(event, key, name, exchange);
+  if (event?.releaseAt && Number.isFinite(Date.parse(event.releaseAt))) {
+    const local = issuerDate(event, key, name, exchange || "NYSE");
     event = { ...event, earningsDate: local.earningsDate, timing: local.timing };
   }
-  if (other && other.dateStatus !== "reported" && other.epsActual == null) {
-    const shared = issuerDate(other, key, name, exchange || "NYSE");
-    const ownConfirmed = own?.dateStatus === "confirmed" || own?.isDateEstimate === false;
-    // On conflicting estimates use the receipt calendar on both lines. Keep local figures when the days agree.
-    const preferReceipt = exchange && event && dayOf(shared) !== dayOf(event);
-    if (upcoming(shared, today) && (!upcoming(event, today) || (!ownConfirmed && (shared.dateStatus === "confirmed" || preferReceipt)))) {
+  const reported = event && published(event) ? dayOf(event) : null;
+  const noticeKey = notices.get(key) ? key : peer;
+  const notice = noticeKey ? notices.get(noticeKey) : null;
+  // Compare the release on the notice's venue before a date-only calendar can displace it.
+  const matchesNotice = (candidate: EarningsEvent) => {
+    const release = candidate.releaseAt ? Date.parse(candidate.releaseAt) : NaN;
+    return noticeKey && Number.isFinite(release)
+      ? listingDay(parsePublicTickerKey(noticeKey).exchange, release) === notice?.date
+      : dayOf(candidate) === notice?.date;
+  };
+  const shared = other && !published(other) ? issuerDate(other, key, name, exchange || "NYSE") : null;
+  if (shared && upcoming(shared, today) && (!reported || isLaterReport(reported, dayOf(shared)))) {
+    const ownConfirmed = event && (event.dateStatus === "confirmed" || event.isDateEstimate === false || matchesNotice(event));
+    if (event && dayOf(event) === dayOf(shared)) {
+      // Share the instant while retaining the listing's own per-share figures.
+      if (!event.releaseAt && shared.releaseAt) event = { ...event, releaseAt: shared.releaseAt, timing: shared.timing };
+      if (!ownConfirmed && shared.dateStatus === "confirmed") {
+        event = { ...event, dateStatus: "confirmed", isDateEstimate: false, dateBasis: shared.dateBasis };
+      }
+    } else if (!upcoming(event, today) || (!ownConfirmed && (shared.dateStatus === "confirmed" || exchange))) {
+      // On conflicting estimates use the receipt calendar on both lines.
       event = shared;
     }
   }
-  const notice = notices.get(key) ?? (peer ? notices.get(peer) : null);
-  if (!notice || notice.date < today || (own && dayOf(own) === notice.date && !upcoming(own, today))) return event;
-  return event && dayOf(event) === notice.date
+  if (!notice || notice.date < today || (reported && !isLaterReport(reported, notice.date))) return event;
+  return event && matchesNotice(event)
     ? { ...event, dateStatus: "confirmed", isDateEstimate: false, dateBasis: notice.basis }
     : dateOnly(key, name, notice.date, notice.basis, true);
 }
@@ -139,10 +151,15 @@ async function remainingDate(provider: DataProvider, line: Line): Promise<Earnin
     return event;
   }
   if (!exchange || line.peer || !provider.getEarningsCalendar) return null;
-  const us = await findUsListingOfCompany(provider, financials?.quote?.name || (name !== line.symbol ? name : null));
-  if (!us) return null;
-  const events = await provider.getEarningsCalendar([us.symbol]).catch(logFailure("earnings", "Read issuer report failed", []));
-  const receipt = calendarEventOf(events, us.symbol);
+  let peer = pairedKey(key, listingDepositaryPair(financials));
+  if (!peer && provider.getIssuerListings) {
+    const directory = await provider.getIssuerListings(parsePublicTickerKey(key).symbol, exchange, { related: true })
+      .catch(logFailure("earnings", "Read related listings failed", null));
+    peer = pairedKey(key, issuerDepositaryPair(directory)?.pair);
+  }
+  if (!peer) return null;
+  const events = await provider.getEarningsCalendar([peer]).catch(logFailure("earnings", "Read issuer report failed", []));
+  const receipt = calendarEventOf(events, peer);
   if (!receipt || receipt.dateStatus === "reported" || receipt.epsActual != null) return null;
   const event = issuerDate(receipt, key, name, exchange);
   return upcoming(event, today) ? event : null;
@@ -174,7 +191,7 @@ export async function readListingCalendar(
     const quote = typed.includes(":") || /\d/.test(typed) || pairedHkListing(typed) ? await listingQuote(provider, typed) : null;
     const key = quotedKey(typed, quote);
     const exchange = parsePublicTickerKey(key).exchange ?? "";
-    const peer = pairedKey(key, quote) ?? pairedHkListing(key);
+    const peer = pairedKey(key, listingDepositaryPair({ quote })) ?? pairedHkListing(key);
     return { symbol, key, exchange, peer, name: quote?.name || symbol, today: listingDay(exchange, now) };
   });
   const keys = [...new Set(lines.flatMap(({ key, peer }) => peer ? [key, peer] : [key]))];
@@ -199,8 +216,11 @@ export async function readListingCalendar(
   const results = await mapWithConcurrency(lines, CONCURRENCY, async (line) => {
     const { key, symbol, today, exchange } = line;
     let event = resolved.get(key) ?? calendarEventOf(events, key);
-    if (!upcoming(event, today) && (!event || exchange)) event = await remainingDate(provider, line) ?? event;
-    if (line.peer && !upcoming(event, today)) event = await pairedAnnouncement(provider, line, now) ?? event;
+    if (!event || dayOf(event) < today) {
+      const next = (!event || exchange ? await remainingDate(provider, line) : null)
+        ?? (line.peer ? await pairedAnnouncement(provider, line, now) : null);
+      if (next && (!event || !published(event) || isLaterReport(dayOf(event), dayOf(next)))) event = next;
+    }
     return event ? { ...event, symbol, listingExchange: exchange || undefined, dateStatus: event.dateStatus ?? null } : null;
   });
   const found = results.flatMap((event) => event ? [event] : []);

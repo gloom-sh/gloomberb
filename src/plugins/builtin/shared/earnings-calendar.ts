@@ -19,6 +19,11 @@ const SAME_QUARTER_DAYS = 45;
 const SAME_REPORT_DAYS = 3;
 const DAY_MS = 86_400_000;
 
+/** An estimate on another listing can lag a published result for the same quarter. */
+export function isLaterReport(reported: string, candidate: string): boolean {
+  return Date.parse(candidate) - Date.parse(reported) > SAME_QUARTER_DAYS * DAY_MS;
+}
+
 /** The trading calendar's day, which report dates are on. */
 export function newYorkDay(now = Date.now()): string {
   return zonedDateKey(now, "America/New_York");
