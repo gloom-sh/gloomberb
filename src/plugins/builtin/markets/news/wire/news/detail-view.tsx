@@ -6,7 +6,8 @@ import { ArticleReader } from "../../../../../../components/reader/article-reade
 import type { ArticleBlock } from "../../../../../../components/reader/article-text";
 import { ActionRow, choiceDialog, ExternalLinkText } from "../../../../../../components/ui";
 import { usePaneFooter } from "../../../../../../components/layout/pane/footer";
-import { t } from "../../../../../../i18n";
+import { t, tc } from "../../../../../../i18n";
+import { useAppLanguage } from "../../../../../../i18n/react";
 import { useOptionalDialog } from "../../../../../../ui/dialog";
 import { useOpenFilingLink } from "../../../../shared/open-filing";
 import { useOpenTickerChoice } from "../../../../shared/ticker-choice";
@@ -345,11 +346,13 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   const dialog = useOptionalDialog();
   const rendererHost = useRendererHost();
   const coverage = useMemo(() => timelineItems.filter((entry) => !!entry.url), [timelineItems]);
+  useAppLanguage();
+  const coverageLabel = tc("news", "Coverage");
   const hasOtherCoverage = coverage.some((entry) => entry.url !== item.url);
   const chooseSource = useCallback(() => {
     if (!dialog || coverage.length === 0) return;
     void choiceDialog(dialog, {
-      title: t("Coverage"),
+      title: coverageLabel,
       choices: coverage.map((entry, index) => ({
         id: String(index),
         label: entry.sourceName || entry.sourceKey,
@@ -362,7 +365,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
       const url = choice ? coverage[Number(choice)]?.url : undefined;
       if (url) void rendererHost.openExternal(url);
     });
-  }, [coverage, dialog, rendererHost]);
+  }, [coverage, coverageLabel, dialog, rendererHost]);
   // A filing's insider opens their lines in INS: the rows the story's numbers come from.
   const { createPaneFromTemplate } = usePluginAppActions();
   const openFilingRows = useCallback((group: InsiderFilingGroup) => {
@@ -432,7 +435,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
           />
         ),
       }] : undefined}
-      childrenLabel={showTimeline ? "Coverage" : undefined}
+      childrenLabel={showTimeline ? coverageLabel : undefined}
     >
       {showTimeline && (
         <Box flexDirection="column" gap={1} width={nativePaneChrome ? "100%" : coverageWidth} style={nativePaneChrome ? NATIVE_STRETCH_STYLE : undefined}>

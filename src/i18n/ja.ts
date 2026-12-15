@@ -1329,6 +1329,8 @@ export const ja: Record<string, string> = {
   "positions": "ポジション",
 
   // ── Context-scoped entries (see tc() in ./index.ts) ─────────
+  "researchAsk": "質問",
+  "newsCoverage": "関連記事",
   "picker-headingOptions": "選択肢",
 
   // ── Runtime status / misc ────────────────────────────────────

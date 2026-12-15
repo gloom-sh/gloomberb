@@ -1,3 +1,4 @@
+import { t } from "../../../../../i18n";
 import type { NewsArticle } from "../../../../../news/types";
 
 /** Filters a news list by a free-text query. */
@@ -35,13 +36,13 @@ export function newsListEmptyCopy(options: {
   if (options.loadedCount === 0) return options.fallback;
   if (options.unmutedCount === 0) {
     return {
-      title: "Every loaded story is muted",
-      hint: "Muted Sources and Muted Keywords are in the pane settings.",
+      title: t("Every loaded story is muted"),
+      hint: t("Muted Sources and Muted Keywords are in the pane settings."),
     };
   }
   if (!options.query.trim()) return options.fallback;
   return {
-    title: "No loaded story matches",
-    hint: "Clear the filter to scroll and load older stories.",
+    title: t("No loaded story matches"),
+    hint: t("Clear the filter to scroll and load older stories."),
   };
 }

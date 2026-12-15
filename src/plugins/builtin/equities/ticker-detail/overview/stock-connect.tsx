@@ -2,6 +2,8 @@ import { useCallback } from "react";
 import { apiClient } from "../../../../../api-client";
 import type { StockConnectReport, StockConnectVenue } from "../../../../../api-client/stock-connect";
 import { PaneLinkMenu, SectionHeading } from "../../../../../components";
+import { t, tf } from "../../../../../i18n";
+import { useAppLanguage } from "../../../../../i18n/react";
 import { ahListingKey } from "../../../../../market-data/ah-pair";
 import { useAsyncResource } from "../../../../../react/async-resource";
 import { useAutoRefresh } from "../../../../../react/auto-refresh";
@@ -30,29 +32,31 @@ export function stockConnectListing(symbol: string, exchange?: string | null): {
  */
 function stockConnectDetail(route: StockConnectReport["routes"][number], north: boolean): string[] | undefined {
   if (route.publishedOn) {
+    const date = route.publishedOn;
     return north
-      ? [`Session after ${route.publishedOn}`, `after ${route.publishedOn}`, route.publishedOn]
-      : [`List dated ${route.publishedOn}`, `listed ${route.publishedOn}`, route.publishedOn];
+      ? [tf("Session after {date}", { date }), tf("after {date}", { date }), date]
+      : [tf("List dated {date}", { date }), tf("listed {date}", { date }), date];
   }
   if (!route.checkedAt) return undefined;
   const day = route.checkedAt.slice(0, 10);
-  return [`Checked ${formatReaderTime(route.checkedAt)}`, `checked ${day}`, day];
+  return [tf("Checked {time}", { time: formatReaderTime(route.checkedAt) }), tf("checked {date}", { date: day }), day];
 }
 
 export function StockConnectSection({ symbol, exchange, width }: { symbol: string; exchange: StockConnectVenue; width: number }) {
+  useAppLanguage();
   const read = useCallback(() => apiClient.getStockConnect(symbol, exchange), [symbol, exchange]);
   const resource = useAsyncResource(read, { clearOnError: true });
   useAutoRefresh(resource.updatedAt, resource.load, { intervalMs: 30 * 60_000 });
   const north = exchange !== "HKEX";
   const fields: StatField[] = resource.data?.routes.map(route => ({
     label: route.venue === "SSE" ? "Shanghai" : "Shenzhen",
-    value: statusText[route.status],
+    value: t(statusText[route.status]),
     detail: stockConnectDetail(route, north),
     url: route.sourceUrl,
-  })) ?? [{ label: "Eligibility", value: resource.loading ? "Loading…" : "Unverified" }];
+  })) ?? [{ label: "Eligibility", value: t(resource.loading ? "Loading…" : "Unverified") }];
   return (
     <Box flexDirection="column">
-      <SectionHeading title={north ? "Stock Connect · Northbound" : "Stock Connect · Southbound"} />
+      <SectionHeading title={t(north ? "Stock Connect · Northbound" : "Stock Connect · Southbound")} />
       <PaneLinkMenu><FundamentalsGrid fields={fields} columns={1} width={width} /></PaneLinkMenu>
     </Box>
   );

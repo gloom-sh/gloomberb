@@ -6,6 +6,7 @@ import { listExternalPlugins } from "../../../external-runtime";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { PaneProps, TickerResearchTabDef } from "../../../../types/plugin";
 import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { quoteSubscriptionTargetFromTicker } from "../../../../market-data/request-types";
 import { useNoQuoteEnding, useOptionsChainAnswer } from "../../../../market-data/hooks";
 import {
@@ -262,6 +263,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     hasOptionsChain,
     hasCrossListing: crossListing.hasPair || !!directoryPair.pair,
   });
+  const language = useAppLanguage();
   const tabItemsKey = allTabs.map((tab) => `${tab.id}:${tab.name}:${tab.order}`).join("\0");
   const groups = useMemo(() => groupTickerResearchTabs(allTabs), [tabItemsKey]);
   const tabChoices = useMemo(() => [
@@ -271,7 +273,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
       .map((group) => ({ value: group.id, label: t(group.name), aliases: researchTabNames(group.id, group.name), viewId: tickerResearchGroupView(group, undefined) })),
     ...(!allTabs.some((tab) => tab.id === "event-dividends") && allTabs.some((tab) => tab.id === "dividend-yield")
       ? [{ value: "Dividends", label: t("Dividends"), aliases: researchTabNames("Dividends", "Dividends"), viewId: "dividend-yield" }] : []),
-  ], [groups]);
+  ], [groups, language]);
   const savedTabId = matchOptionChoice(tabChoices, activeTabId)?.viewId ?? allTabs[0]?.id ?? "overview";
   const proOnlyTabIds = useMemo(
     () => new Set(tickerResearchTabs.filter((tab) => tab.proOnly).map((tab) => tab.id)),
@@ -384,7 +386,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // when a tab appears, disappears, or is renamed.
   const groupItems = useMemo(
     () => groups.map((group) => ({ label: t(group.name), value: group.id })),
-    [groups],
+    [groups, language],
   );
   const activeGroup = findTickerResearchGroup(groups, resolvedTabId);
   // A group down to one view another name says (a fund's Financials, only its Dividend Yield) still names it, so the
@@ -393,7 +395,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     () => activeGroup && (activeGroup.views.length > 1 || activeGroup.views[0]!.name !== activeGroup.name)
       ? activeGroup.views.map((view) => ({ label: t(view.name), value: view.id }))
       : null,
-    [activeGroup],
+    [activeGroup, language],
   );
   const [storedGroupViews, setGroupViews] = usePaneStateValue<Record<string, unknown>>(GROUP_VIEWS_STATE_KEY, NO_GROUP_VIEWS);
   const groupViews = isRecord(storedGroupViews) ? storedGroupViews : NO_GROUP_VIEWS;
@@ -466,7 +468,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
         if (templateId && choices.some((item) => item.id === templateId)) createPaneFromTemplate(templateId, { symbol: companySymbol });
       });
     } }];
-  }, [companySymbol, createPaneFromTemplate, dialog, disabledPlugins, registry, tickerResearchTabsSnapshot]);
+  }, [companySymbol, createPaneFromTemplate, dialog, disabledPlugins, language, registry, tickerResearchTabsSnapshot]);
   usePaneMenuItems("ticker-research:go-to-tab", () => {
     if (!showTabs || !dialog || allTabs.length < 2) return null;
     return [{

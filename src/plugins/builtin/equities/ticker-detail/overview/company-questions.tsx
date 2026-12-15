@@ -51,7 +51,7 @@ export function CompanyQuestions({ onOpen, us, width, driver, symbol, name }: Co
 
     const entries = [
       { name: "Call highlights", templateId: "earnings-calls-pane", hint: "CALLS",
-        label: driver ? `Find ${driver.term} in the Q4 call`
+        label: driver ? tf("Find {term} in the Q4 call", { term: driver.term })
           : tf("What changed on {company}’s last earnings call?", { company }) },
       ...(us ? [{ name: "Unusual options", templateId: "scanner-flow-pane", hint: "FLOW",
         label: tf("Which {symbol} options stand out?", { symbol }) }] : []),
@@ -89,7 +89,7 @@ export function CompanyQuestions({ onOpen, us, width, driver, symbol, name }: Co
     </Button>
   );
   const room = width - (hasProAccess ? 0 : 5) - (others.length ? 9 : 0);
-  const shortLabel = first.hint === "CALLS" ? (driver ? "Search the Q4 call" : t("What changed on the call?")) : t(first.name);
+  const shortLabel = first.hint === "CALLS" ? (driver ? t("Search the Q4 call") : t("What changed on the call?")) : t(first.name);
   const label = [first.label, shortLabel, t(first.name)].find((text) => displayWidth(text) <= room) ?? first.hint;
   return (
     <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}

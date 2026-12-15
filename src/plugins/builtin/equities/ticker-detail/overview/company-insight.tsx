@@ -1,6 +1,8 @@
 import { useCallback, useState } from "react";
 import { usePaneMenuItems } from "../../../../../components";
 import { Button } from "../../../../../components/ui";
+import { t, tc, tf } from "../../../../../i18n";
+import { useAppLanguage } from "../../../../../i18n/react";
 import { useAppSelector } from "../../../../../state/app/context";
 import { blendHex } from "../../../../../theme/colors";
 import { useThemeColors } from "../../../../../theme/theme-context";
@@ -29,7 +31,8 @@ function SalesBar({ growth, width, down }: { growth: Growth; width: number; down
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const accent = blendHex(down ? colors.negative : colors.positive, colors.textBright, 0.45);
-  const parts = growth.parts.filter((part) => part.percent > 0);
+  const parts = growth.parts.filter((part) => part.percent > 0)
+    .map((part) => part.label === "Other" ? { ...part, label: t("Other") } : part);
   const inks = [accent, colors.text, colors.textMuted];
   const stacked = width < parts.length * 9;
   const room = stacked ? width : Math.floor((width - parts.length + 1) / parts.length);
@@ -58,6 +61,7 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
   onOpen: (link: OverviewFunctionLink) => void;
   width: number;
 }) {
+  useAppLanguage();
   const { createPaneFromTemplate } = usePluginAppActions();
   const { nativePaneChrome: native } = useUiCapabilities();
   const colors = useThemeColors();
@@ -78,16 +82,18 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
     if (source) openFiling(source.url, { symbol, accession: source.accession });
     else onOpen(FINANCIALS);
   }, [source, symbol, openFiling, onOpen]);
-  const askLabel = primary ? `Ask what drove ${primary.label} ${change}` : move ? "Ask what changed" : `Ask about ${symbol}`;
+  const askLabel = primary
+    ? tf(down ? "Ask what drove {segment} decline" : "Ask what drove {segment} growth", { segment: primary.label })
+    : move ? t("Ask what changed") : tf("Ask about {symbol}", { symbol });
   const ask = useCallback(() => createPaneFromTemplate(ASK, {
     arg: move ? `What drove ${symbol}’s ${primary ? primary.label + " " : ""}revenue ${change} between the years ending ${move.from} and ${move.to}? Cite the filings.`
       : `What changed for ${symbol} since its last earnings report? Cite the sources.`,
   }), [createPaneFromTemplate, move, symbol, primary, change]);
   const toggle = useCallback(() => setExpanded((value) => !value), []);
-  const mathLabel = expanded ? "Hide math" : "See the math";
-  const report = source ? `${company} ${source.form}` : "Statements";
+  const mathLabel = t(expanded ? "Hide math" : "See the math");
+  const report = source ? `${company} ${source.form}` : t("Statements");
   usePaneMenuItems("overview:insight", () => [
-    ...(move ? [{ id: "view-source", label: `Open ${report}`, onSelect: readSource },
+    ...(move ? [{ id: "view-source", label: tf("Open {label}", { label: report }), onSelect: readSource },
       { id: "sales-math", label: mathLabel, onSelect: toggle }] : []),
     ...(canAsk ? [{ id: "ask-company", label: askLabel, onSelect: ask }] : []),
   ], [ask, askLabel, canAsk, mathLabel, move, readSource, report, toggle]);
@@ -100,16 +106,35 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
     return move?.currency === "USD" ? "$" + formatted : formatted + " " + move?.currency;
   };
   const total = move ? move.current - move.prior : 0;
-  const headline = primary ? `${primary.label} drove ${primary.percent}% of ${company}’s sales ${change}.`
-    : move ? `${company}’s annual revenue ${down ? "fell" : "rose"} ${Math.abs(move.change).toFixed(1)}%.` : "";
-  const summary = move && primary
-    ? `${company}’s annual sales ${down ? "fell" : "rose"} by ${money(total)}. ${primary.label} accounted for ${money(primary.current - primary.prior)} of that ${down ? "decline" : "increase"}`
-      + (second && second.label !== "Other" ? ` and ${second.label} for ${money(second.current - second.prior)}.` : ".")
-    : move ? `Revenue went from ${money(move.prior)} to ${money(move.current)}, a${down ? " decrease" : "n increase"} of ${money(total)}.` : "";
-  const shortAsk = primary ? `Ask about ${primary.label}` : "Ask Gloom";
+  const headline = primary
+    ? tf(down ? "{segment} drove {percent}% of {company}’s sales decline." : "{segment} drove {percent}% of {company}’s sales growth.",
+      { segment: primary.label, percent: primary.percent, company })
+    : move ? tf(down ? "{company}’s annual revenue fell {percent}%." : "{company}’s annual revenue rose {percent}%.",
+      { company, percent: Math.abs(move.change).toFixed(1) }) : "";
+  let summary = "";
+  if (move && primary) {
+    const sales = tf(down ? "{company}’s annual sales fell by {total}." : "{company}’s annual sales rose by {total}.",
+      { company, total: money(total) });
+    const contribution = { segment: primary.label, amount: money(primary.current - primary.prior) };
+    const breakdown = second && second.label !== "Other"
+      ? tf(down
+        ? "{segment} accounted for {amount} of that decline and {second} for {otherAmount}."
+        : "{segment} accounted for {amount} of that increase and {second} for {otherAmount}.",
+      { ...contribution, second: second.label, otherAmount: money(second.current - second.prior) })
+      : tf(down ? "{segment} accounted for {amount} of that decline." : "{segment} accounted for {amount} of that increase.",
+        contribution);
+    summary = `${sales} ${breakdown}`;
+  } else if (move) {
+    summary = tf(down
+      ? "Revenue went from {prior} to {current}, a decrease of {amount}."
+      : "Revenue went from {prior} to {current}, an increase of {amount}.",
+    { prior: money(move.prior), current: money(move.current), amount: money(total) });
+  }
+  const shortAsk = primary ? tf("Ask about {symbol}", { symbol: primary.label }) : "Ask Gloom";
   const buttonRoom = width - (move && width >= 32 ? 19 : 3);
-  const askText = [`✧ ${askLabel}`, shortAsk, "Ask Gloom"].find((item) => displayWidth(item) <= buttonRoom) ?? "Ask";
-  const period = growth ? `FY ${growth.year} vs FY ${growth.year - 1}` : move ? `${move.to.slice(0, 7)} vs ${move.from.slice(0, 7)}` : "";
+  const askText = [`✧ ${askLabel}`, shortAsk, "Ask Gloom"].find((item) => displayWidth(item) <= buttonRoom) ?? tc("research", "Ask");
+  const period = growth ? tf("FY {to} vs FY {from}", { to: growth.year, from: growth.year - 1 })
+    : move ? tf("{to} vs {from}", { to: move.to.slice(0, 7), from: move.from.slice(0, 7) }) : "";
   const sourceLabel = displayWidth(period + report) + 4 <= width ? report : source?.form ?? "FA";
   return (
     <Box flexDirection="column" flexShrink={0} data-gloom-role="company-insight"
@@ -133,16 +158,16 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width }: {
       </Box>
       {move && expanded && (
         <Box flexDirection="column" gap={0}>
-          <Text wrapText fg={colors.textDim}>{`Annual revenue · ${move.to} vs ${move.from}`}</Text>
+          <Text wrapText fg={colors.textDim}>{tf("Annual revenue · {to} vs {from}", { to: move.to, from: move.from })}</Text>
           <Text wrapText fg={colors.text}>{`${money(move.current, true)} − ${money(move.prior, true)} = ${down ? "−" : ""}${money(total, true)}`}</Text>
           {!growth && <Text wrapText fg={colors.text}>
             {`${down ? "−" : ""}${money(total, true)} ÷ ${money(move.prior, true)} ≈ ${move.change.toFixed(1)}%`}
           </Text>}
           {growth?.parts.map((part, i) => <Text key={i} wrapText fg={colors.text}>
-            {`${part.label}  (${money(part.current, true)} − ${money(part.prior, true)}) ÷ ${down ? "−" : ""}${money(total, true)} ≈ ${part.percent}%`}
+            {`${part.label === "Other" ? t("Other") : part.label}  (${money(part.current, true)} − ${money(part.prior, true)}) ÷ ${down ? "−" : ""}${money(total, true)} ≈ ${part.percent}%`}
           </Text>)}
-          {growth?.parts.some((part) => part.label === "Other") && <Text wrapText fg={colors.textDim}>Other is the net change outside the named lines.</Text>}
-          <Button variant="plain" flush compact stopPropagation label="View annual statements" onPress={() => onOpen(FINANCIALS)} />
+          {growth?.parts.some((part) => part.label === "Other") && <Text wrapText fg={colors.textDim}>{t("Other is the net change outside the named lines.")}</Text>}
+          <Button variant="plain" flush compact stopPropagation label={t("View annual statements")} onPress={() => onOpen(FINANCIALS)} />
         </Box>
       )}
       <CompanyQuestions name={name} onOpen={onOpen} symbol={symbol} us={mayBeUsEquityOrFundTicker(ticker)}

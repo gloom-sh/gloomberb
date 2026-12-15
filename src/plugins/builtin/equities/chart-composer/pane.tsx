@@ -74,6 +74,8 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import { comparisonLegCurrencies, priceComparisonSeriesIds } from "../../../../time-series/price-comparison";
 import { mixedDailyReadings } from "../../../../time-series/market";
 import { periodDayText } from "../../../../market-data/market/period-return";
+import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { companyLegendLabels } from "./legend-names";
 import { seriesMessageName, studyMessageName } from "../../../../time-series/series-name";
 import { CHART_COMPOSER_PANE_ID } from "../../../../types/config";
@@ -499,12 +501,15 @@ function ChartComposerSurface({
   // Auto names the bars it is on, which change as the view moves: a pan back
   // past where a source keeps 30-minute bars charts days instead.
   const autoBars = spec.viewport.resolution === "auto" ? resolution.resolution ?? null : null;
+  const language = useAppLanguage();
   const resolutionOptions = useMemo(
     () => availableResolutions.map((value) => ({
-      label: value === "auto" && autoBars ? `Auto (${formatChartResolution(autoBars)})` : formatChartResolution(value),
+      label: value === "auto" && autoBars
+        ? tf("Auto ({interval})", { interval: formatChartResolution(autoBars) })
+        : value === "auto" ? t("Auto") : formatChartResolution(value),
       value,
     })),
-    [autoBars, availableResolutions],
+    [autoBars, availableResolutions, language],
   );
   const selectedStudies = getSelectedBuiltinStudies(spec);
   const selectedPairStudies = getSelectedPairStudies(spec);
@@ -539,12 +544,19 @@ function ChartComposerSurface({
           || `${authored.source.instrument.symbol} ${field?.shortLabel ?? "Multiple"}`,
           legendContext: authored.label?.trim() ? undefined : field?.shortLabel ?? "Multiple" };
       }
+      // Only translate generated legend labels. Keep user labels and the saved chart spec intact.
+      if (!authored && entry.label === "Volume" && spec.studies.some((study) => study.id === entry.id && study.kind === "volume")) {
+        return { ...entry, label: t("Volume") };
+      }
       const name = nameSeries ? listings.names.get(entry.id) : undefined;
       const company = name ? shortCompanyName(name) : "";
-      if (!company || named.has(company)) return entry;
-      named.add(company);
       const symbol = authored?.source.kind === "security" ? authored.source.instrument.symbol : null;
-      return { ...entry, ...companyLegendLabels(entry.label, symbol, company, !!symbol && seriesPerSymbol.get(symbol) === 1) };
+      const label = entry.legendContext === "Price" && entry.label.endsWith(" Price") && !authored?.label?.trim()
+        ? tf("{symbol} Price", { symbol: entry.label.slice(0, entry.label.lastIndexOf(" ")) })
+        : entry.label;
+      if (!company || named.has(company)) return label === entry.label ? entry : { ...entry, label };
+      named.add(company);
+      return { ...entry, ...companyLegendLabels(label, symbol, company, !!symbol && seriesPerSymbol.get(symbol) === 1) };
     });
     // Returns compared across currencies, or converted into one, say each leg's currency beside its return.
     const legCurrencies = comparisonLegCurrencies(resolved, resolution.priceComparison?.seriesIds, spec.viewport.currency);
@@ -577,7 +589,7 @@ function ChartComposerSurface({
         points: [],
       })),
     ].sort((a, b) => (bySpecOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (bySpecOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER)));
-  }, [candleColour, listings.names, nameSeries, resolution.legendSeries, resolution.priceComparison?.seriesIds, spec.series, spec.viewport.currency]);
+  }, [candleColour, language, listings.names, nameSeries, resolution.legendSeries, resolution.priceComparison?.seriesIds, spec.series, spec.studies, spec.viewport.currency]);
   const plottedSeries = useMemo(
     () => candleColour(projectVisibleChartSeries(
       spec,
@@ -1453,11 +1465,11 @@ function ChartComposerSurface({
   // A company that reports no quarterly figures says so, and where its annual ones are.
   const unreported = resolution.legendSeries?.find((entry) => entry.unreportedPeriod && entry.points.length === 0);
   const emptyMessage = spec.series.length === 0
-    ? "Add a series to start the chart"
+    ? t("Add a series to start the chart")
     : loading
-      ? "Loading chart data"
+      ? t("Loading chart data")
       : statusErrorNotice ?? comparisonUnavailable
-        ?? (unreported ? `${unreported.label} has no ${unreported.unreportedPeriod} figures. Set Period to Annual in Series.` : "No observations in this range");
+        ?? (unreported ? `${unreported.label} has no ${unreported.unreportedPeriod} figures. Set Period to Annual in Series.` : t("No observations in this range"));
   // A chart whose configured series resolved without error but returned no bars in the selected range
   // (e.g. an exchange with only recent daily quotes on a 5Y weekly chart) reports its empty state cleanly.
   const confirmedEmptyChart = !loading && spec.series.length > 0 && !statusError && !comparisonUnavailable
@@ -1481,7 +1493,7 @@ function ChartComposerSurface({
         width={width}
         filters={[
           // The chart's own keys step the range and the bars (CHART_STEP_KEYS), so the bar registers neither.
-          { id: "range", label: "Range", inline: true, chartRange: rangeReselects, navigation: false,
+          { id: "range", label: t("Range"), inline: true, chartRange: rangeReselects, navigation: false,
             value: spec.viewport.dateWindow ? "" : shownRange,
             options: rangeOptions(rangeChoices),
             onChange: (value: string) => setRange(value as ChartRangeChoice) },
@@ -1490,7 +1502,7 @@ function ChartComposerSurface({
           ...totalReturnFilters,
         ]}
         view={resolutionOptions.length > 1 ? {
-          label: "Interval",
+          label: t("Interval"),
           navigation: false,
           value: spec.viewport.resolution,
           options: resolutionOptions,
@@ -1501,8 +1513,8 @@ function ChartComposerSurface({
       />
       <MultiSelectDialogButton
         ref={indicatorsDialogRef}
-        label="Indicators"
-        title="Chart Indicators"
+        label={t("Indicators")}
+        title={t("Chart Indicators")}
         options={studyOptions}
         selectedValues={selectedStudies}
         onChange={(values) => {

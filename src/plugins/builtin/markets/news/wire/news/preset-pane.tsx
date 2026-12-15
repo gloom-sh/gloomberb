@@ -18,8 +18,9 @@ import {
 import { useNewsArticleFooter } from "./footer";
 import { useNewsReadState } from "../read-state";
 import { usePersistedNewsArticles } from "../persisted-articles";
+import { t } from "../../../../../../i18n";
 import { newsListEmptyCopy } from "../filter-articles";
-import { NEWS_LIST_SEARCH_PLACEHOLDER, useNewsListSearch, useNewsListSearchHint } from "./list-search";
+import { useNewsListSearch, useNewsListSearchHint } from "./list-search";
 import { newsMutesApplyToFeed, useNewsMuteFilter } from "../mutes";
 import { usePopOutNewsArticle } from "./pop-out";
 import { newsFeedSnapshotSuffix, parseNewsFeedSettings } from "../feed-config";
@@ -90,7 +91,6 @@ export function useNewsArticleStack({
   const searchBar: QueryBarSearch = {
     value: search.searchQuery,
     onChange: search.setSearchQuery,
-    placeholder: NEWS_LIST_SEARCH_PLACEHOLDER,
     focused: focused && !detailOpen,
     ...search.searchProps,
   };
@@ -294,21 +294,22 @@ function NewsPresetPane({
     loadedCount: useRegional ? regionalArticles.length : persisted.length,
     unmutedCount: articles.length,
     fallback: useRegional
-      ? { title: "No regional articles", hint: "Try another market or clear the filter." }
-      : { title: emptyStateTitle, hint: emptyStateHint },
+      ? { title: t("No regional articles"), hint: t("Try another market or clear the filter.") }
+      : { title: t(emptyStateTitle), hint: t(emptyStateHint) },
   });
 
+  const regionLabel = t("Region");
   const filters: QueryBarFilter[] | undefined = useMemo(() => {
     if (!regionalFilter) return undefined;
     return [{
       kind: "select",
       id: "region",
-      label: "Region",
+      label: regionLabel,
       value: region,
       options: LOCAL_NEWS_REGIONS.map((item) => ({ value: item.value, label: item.label })),
       onChange: setRegion,
     }];
-  }, [region, regionalFilter, setRegion]);
+  }, [region, regionLabel, regionalFilter, setRegion]);
 
   return (
     <NewsArticleStackView

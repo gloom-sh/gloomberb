@@ -1329,6 +1329,8 @@ export const zhTW: Record<string, string> = {
   "positions": "持倉",
 
   // ── Context-scoped entries (see tc() in ./index.ts) ─────────
+  "researchAsk": "提問",
+  "newsCoverage": "相關報導",
   "picker-headingOptions": "選項",
 
   // ── Runtime status / misc ────────────────────────────────────
