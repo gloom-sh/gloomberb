@@ -2019,7 +2019,7 @@ export const ko: Record<string, string> = {
   "Upgrade to Plus": "Plus로 업그레이드",
   "Plus trial · ends {date}": "Plus 체험 · {date} 종료",
   "The price now, not 15 minutes ago": "15분 전이 아닌 지금의 가격",
-  "US stocks, ETFs and options as they trade": "미국 주식, ETF, 옵션을 체결되는 대로",
+  "US stocks, ETFs, options and indices as they trade": "미국 주식, ETF, 옵션, 지수를 실시간으로",
   "The wire and the X feed as they publish": "뉴스 피드와 X 피드를 게시되는 대로",
   "A daily allowance of questions and tool calls": "질문과 도구 호출의 일일 한도",
   "News and X": "뉴스와 X",
@@ -2067,5 +2067,5 @@ export const ko: Record<string, string> = {
   "Plans": "요금제",
   "Research data": "리서치 데이터",
   "Supply chain, hiring, KPIs, credit, options flow": "공급망, 채용, KPI, 신용, 옵션 플로우",
-  "Everything in Plus, and FX": "Plus의 모든 것과 외환",
+  "Everything in Plus, CME futures and FX": "Plus의 모든 것과 CME 선물 및 외환",
 };
