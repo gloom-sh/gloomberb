@@ -86,19 +86,18 @@ function isIntradayUnsupportedError(error: unknown): boolean {
   return isUnservedHistory(error) || isNoDataAnswer(error);
 }
 
-/**
- * Whether an error reflects a source/service failure or behind feed rather
- * than unsupported intraday coverage, so Auto must preserve the outage signal
- * instead of silently downgrading to coarser bars.
- */
+function isBehind(error: unknown): boolean {
+  return error instanceof StaleHistoryError || STALE_HISTORY_MESSAGE.test(errorMessage(error));
+}
+
+/** Remember outages and stale feeds so a failed fallback preserves the original error. */
 function isIntradayOutageError(error: unknown): boolean {
   return isSourceFailure(error)
     || isTransientServiceFailure(error)
     || isRateLimited(error)
     || error instanceof ApiRequestError
     || error instanceof OperationTimeoutError
-    || error instanceof StaleHistoryError
-    || STALE_HISTORY_MESSAGE.test(errorMessage(error));
+    || isBehind(error);
 }
 
 /**
@@ -519,23 +518,20 @@ export async function loadPriceHistory(
     if (retryAt !== undefined) throw new PriceHistoryAcquisitionError(message, retryAt);
     throw new Error(message);
   };
-  if (!request.allowProviderDefaultFallback || recoveryAttempted) return fail(unavailable());
+  if (!request.allowProviderDefaultFallback) return fail(unavailable());
 
-  // After a proved retention failure, or when intraday coverage is unsupported
-  // for the listing in Auto mode, step to coarser calendar bars (daily first)
-  // with a short cache expiry so intraday recovery is observed later. Outages
-  // and stale feeds on listings with intraday coverage keep their failure signal.
-  const intradayFallbackCandidate = !retainedFailure
-    && isIntradayResolution(request.resolution)
-    && !notATicker
-    && !coverageNotice
-    && intradayUnsupportedOnly;
+  // Recovery at the original cadence may itself have no current bars. Auto
+  // can still find a current series. Keep transport and entitlement errors.
+  const intradayFallbackCandidate = isIntradayResolution(request.resolution)
+    && !notATicker && !coverageNotice
+    && (intradayUnsupportedOnly || isBehind(outageError) || (!!retainedFailure && !outageError));
+  if (recoveryAttempted && !intradayFallbackCandidate) return fail(unavailable());
   const fallbackRangeForCoarser = (resolution: ManualChartResolution): TimeRange => (
     intradayFallbackCandidate && resolution === "1d" && request.fallbackRange === "1D" ? "1W" : request.fallbackRange
   );
-  const coarser = (retainedFailure || intradayFallbackCandidate)
+  const candidates = (intradayFallbackCandidate || (retainedFailure && !isIntradayResolution(request.resolution)))
     && (provider.getPriceHistoryForResolutionWithMetadata || provider.getPriceHistoryForResolution)
-    ? (["1d", "1wk", "1mo"] as const).find((resolution) => {
+    ? (Object.keys(CHART_RESOLUTION_STEP_MS) as ManualChartResolution[]).filter((resolution) => {
       const range = fallbackRangeForCoarser(resolution);
       return CHART_RESOLUTION_STEP_MS[resolution] > CHART_RESOLUTION_STEP_MS[request.resolution]
         && isResolutionFineEnoughForMarketPeriod(resolution, source.period)
@@ -543,8 +539,8 @@ export async function loadPriceHistory(
           ? resolution === "1d" && !!provider.getChartResolutionSupport
           : request.support.some((entry) => entry.resolution === resolution
             && TIME_RANGES.indexOf(entry.maxRange) >= TIME_RANGES.indexOf(range)));
-    }) : undefined;
-  if (coarser) {
+    }) : [];
+  for (const coarser of candidates) {
     const coarserRange = fallbackRangeForCoarser(coarser);
     try {
       const result = (await fetchHistoryResult(provider, source.instrument.symbol, source.instrument.exchange ?? "",
@@ -559,8 +555,10 @@ export async function loadPriceHistory(
           ...(intradayFallbackCandidate ? { intradayFallback: { requested: request.resolution, used: coarser } } : {}),
         };
       }
-    } catch (error) { observeFailure(error); }
-    if (retainedFailure) return fail(unavailable());
+    } catch (error) {
+      observeFailure(error);
+      if (notATicker || (isIntradayOutageError(error) && !isBehind(error))) throw error;
+    }
   }
   if (retainedFailure) return fail(unavailable());
   if (isIntradayResolution(request.resolution) && outageError !== undefined) {

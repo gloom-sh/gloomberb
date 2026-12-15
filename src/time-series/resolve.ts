@@ -771,7 +771,9 @@ async function resolveChartSpecPass(
     }
     if (!behind) cache.priceHistoryRefreshAfter.delete(key);
     if (loaded.intradayFallback) {
-      const fallbackNotice = `${instrumentLabel(source)}: intraday price history is unavailable; showing ${chartBarSizeName(loaded.intradayFallback.used)} bars.`;
+      const { requested, used } = loaded.intradayFallback;
+      const missing = isIntradayResolution(used) ? requested : "intraday";
+      const fallbackNotice = `${instrumentLabel(source)}: ${missing} price history is unavailable; showing ${chartBarSizeName(used)} bars.`;
       notices.push(fallbackNotice);
       if (!quietSeriesIds.size || shownInstruments.has(instrumentKey(source))) {
         coverageNotices.push(fallbackNotice);
