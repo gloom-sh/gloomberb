@@ -117,12 +117,13 @@ export function marketDays(today: string): MarketDay[] {
   return days;
 }
 
-/** Upcoming reports for named companies: the old calendar's buckets. */
+/** Named companies can still have a recent result on their individual calendars. */
 export function relativeDays(today: string): MarketDay[] {
   const tomorrow = addDays(today, 1);
   // Weeks run Sunday to Saturday.
   const nextSunday = addDays(today, 7 - new Date(`${today}T00:00:00Z`).getUTCDay());
   return [
+    { label: "Earlier", from: "0001-01-01", to: addDays(today, -1) },
     { label: "Today", from: today, to: today },
     { label: "Tomorrow", from: tomorrow, to: tomorrow },
     { label: "This week", from: addDays(tomorrow, 1), to: addDays(nextSunday, -1) },
@@ -158,7 +159,7 @@ export function boardReport(report: EarningsCalendarReport, owned: ReadonlyMap<s
     date: report.date,
     timing: report.timing,
     expectedTiming: report.timingSource === "history",
-    dateStatus: earningsDateStatus(report.dateStatus),
+    dateStatus: report.reportedAt || report.epsActual != null || report.realized?.move != null ? "reported" : earningsDateStatus(report.dateStatus),
     dateBasis: "calendar",
     marketCap: report.marketCap,
     epsEstimate: report.epsEstimate,
@@ -249,56 +250,106 @@ export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbo
   return (entry) => [entry.symbol, ...entry.listings ?? []].some((line) => sameHistoryListing(line, symbol));
 }
 
-const published = (event: EarningsEvent) => event.dateStatus === "reported" || event.epsActual != null;
-const confirmed = (event: EarningsEvent) => (event.dateStatus ?? dateStatusFromEstimateFlag(event.isDateEstimate)) === "confirmed";
-const eventDay = (event: EarningsEvent) => event.earningsDate.toISOString().slice(0, 10);
-const sameReportDate = (left: string, right: string) => Math.abs(Date.parse(left) - Date.parse(right)) <= SAME_REPORT_DAYS * DAY_MS;
+type BoardCandidate = { key: string; date: string; rank: number } & ({ row: BoardReport } | { event: EarningsEvent });
 
-/** Reconcile the named board before applying its date filter, so a moved report disappears from its old day. */
-export function namedReports(stored: BoardReport[], events: readonly EarningsEvent[], today: string) {
-  if (!events.length) return { reports: stored, uncovered: [] };
-  const bySymbol = new Map(events.map((event) => [boardKey(event.symbol), event]));
-  const uncovered = new Set(bySymbol.values());
-  const reports = stored.flatMap((row) => {
-    // Match the report before comparing status. A listing may have several quarters on the board.
-    const matching = (key: string) => {
-      const event = bySymbol.get(boardKey(key));
-      return event && sameReportDate(row.date, eventDay(event)) ? event : null;
-    };
-    const direct = matching(row.symbol);
-    const candidates = [direct, ...(row.listings ?? []).map(matching)].filter((event): event is EarningsEvent =>
-      event != null && (published(event) || eventDay(event) >= today));
-    if (candidates.some(published)) {
-      for (const event of candidates) if (!published(event)) uncovered.delete(event);
-      if (!direct || !published(direct)) return boardReportKind(row, today) === "reported" ? [row] : [];
-      // A moved result must go through the requested date filter on its publication day.
-      if (row.date !== eventDay(direct) && row.epsActual == null) return [];
-      uncovered.delete(direct);
-      return [publishedBoardReport(row, direct, today)];
-    }
-    if (boardReportKind(row, today) === "reported") {
-      if (direct && row.date === eventDay(direct)) uncovered.delete(direct);
-      return [row];
-    }
-    if (!candidates.length) return [row];
+const priority = { projection: 1, estimate: 2, confirmed: 3, notice: 4, reported: 5, actual: 6 };
 
-    const hasConfirmation = candidates.some(confirmed);
-    if (row.dateStatus === "confirmed" || hasConfirmation) {
-      for (const event of candidates) if (!confirmed(event)) uncovered.delete(event);
-      if (!hasConfirmation) return [row];
+/** A past date alone is not evidence that the company published results. */
+function reportRank(source: BoardReport | EarningsEvent): number {
+  if (source.epsActual != null) return priority.actual;
+  if (source.dateStatus === "reported" || ("realizedMove" in source && source.realizedMove != null)) return priority.reported;
+  const status = source.dateStatus ?? ("isDateEstimate" in source ? dateStatusFromEstimateFlag(source.isDateEstimate) : null);
+  if (status === "confirmed") return source.dateBasis === "board meeting" ? priority.notice : priority.confirmed;
+  return source.dateBasis === "events" || source.dateBasis === "history" ? priority.projection : priority.estimate;
+}
+
+function listingKey(symbol: string, exchange?: string) {
+  const key = boardKey(symbol);
+  return exchange && !key.includes(":") ? boardKey(canonicalTickerKey(key, exchange)) : key;
+}
+
+/** Join only the lines the board identifies as one issuer, including overlapping groups across quarters. */
+function boardIssuers(stored: readonly BoardReport[]) {
+  const parent = new Map<string, string>();
+  const issuer = (key: string): string => {
+    while (parent.has(key)) key = parent.get(key)!;
+    return key;
+  };
+  for (const row of stored) {
+    const primary = issuer(listingKey(row.symbol, row.exchange));
+    for (const listing of row.listings ?? []) {
+      const other = issuer(boardKey(listing));
+      if (other !== primary) parent.set(other, primary);
     }
-    // Linked and moved events stay uncovered for the date filter, with their own listing's EPS.
-    if (!direct || row.date !== eventDay(direct) || (hasConfirmation && !confirmed(direct))) return [];
-    uncovered.delete(direct);
-    const report = calendarReport(direct, today);
-    return [{ ...row, dateStatus: report.dateStatus ?? row.dateStatus, dateBasis: direct.dateBasis,
-      timing: report.timing ?? row.timing }];
+  }
+  return issuer;
+}
+
+/** Anchor each report on its best evidence so a weaker date cannot pull another quarter into it. */
+function issuerReports(candidates: BoardCandidate[]) {
+  candidates.sort((a, b) => {
+    if (a.rank !== b.rank) return b.rank - a.rank;
+    // At equal confidence prefer the stored result, otherwise the individual listing's calendar.
+    const preferStored = a.rank >= priority.reported;
+    if (("row" in a) !== ("row" in b)) return ("row" in a) === preferStored ? -1 : 1;
+    return a.date.localeCompare(b.date) || a.key.localeCompare(b.key);
   });
-  return { reports, uncovered: [...uncovered] };
+  const groups: { winner: BoardCandidate; matching: BoardCandidate[] }[] = [];
+  for (const candidate of candidates) {
+    const group = groups.find(({ winner }) => Math.abs(Date.parse(winner.date) - Date.parse(candidate.date)) <= SAME_REPORT_DAYS * DAY_MS);
+    if (group) group.matching.push(candidate);
+    else groups.push({ winner: candidate, matching: [candidate] });
+  }
+  return groups;
+}
+
+/** A named range is applied only after the issuer's competing report dates have been reconciled. */
+export function namedReports(
+  stored: readonly BoardReport[], events: readonly EarningsEvent[], today: string,
+  range?: { from: string; to: string; includeOutsideEvents?: boolean },
+) {
+  const issuer = boardIssuers(stored);
+  const candidates = new Map<string, BoardCandidate[]>();
+  const add = (candidate: BoardCandidate) => {
+    const id = issuer(candidate.key);
+    const group = candidates.get(id) ?? [];
+    group.push(candidate);
+    candidates.set(id, group);
+  };
+  for (const row of stored) add({ key: listingKey(row.symbol, row.exchange), date: row.date, rank: reportRank(row), row });
+  for (const event of events) {
+    const date = event.earningsDate.toISOString().slice(0, 10);
+    add({ key: listingKey(event.symbol, event.listingExchange), date, rank: reportRank(event), event });
+  }
+
+  const reports: BoardReport[] = [];
+  const uncovered: EarningsEvent[] = [];
+  for (const group of candidates.values()) {
+    for (const { winner, matching } of issuerReports(group)) {
+      if (range && (winner.date < range.from || winner.date > range.to)
+        && !(range.includeOutsideEvents && matching.some((item) => "event" in item))) continue;
+      if ("row" in winner) {
+        reports.push(winner.row);
+        continue;
+      }
+      // Only enrich the winning listing from its own board row on that day. A linked line's EPS stays separate.
+      const own = matching.find((item) => item.key === winner.key && item.date === winner.date && "row" in item);
+      if (!own || !("row" in own)) {
+        uncovered.push(winner.event);
+        continue;
+      }
+      const result = calendarReport(winner.event, today);
+      reports.push(result.dateStatus === "reported" ? publishedBoardReport(own.row, winner.event, today) : {
+        ...own.row, dateStatus: result.dateStatus ?? own.row.dateStatus, dateBasis: winner.event.dateBasis,
+        timing: result.timing ?? own.row.timing,
+      });
+    }
+  }
+  return { reports, uncovered };
 }
 
 /** Retain the board's valuation and moves when the listing has the result first. */
-export function publishedBoardReport(row: BoardReport, event: EarningsEvent, today: string): BoardReport {
+function publishedBoardReport(row: BoardReport, event: EarningsEvent, today: string): BoardReport {
   if (row.epsActual != null) return row;
   const report = calendarReport(event, today);
   const currency = event.epsCurrency ?? report.currency ?? row.currency;

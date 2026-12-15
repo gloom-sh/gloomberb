@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import { createTestDataProvider, createTestQuote } from "../../../../../test-support/data-provider";
+import type { EarningsCalendarReport } from "../../../../../api-client/earnings";
 import type { EarningsEvent } from "../../../../../types/data-provider";
 import type { CorporateActionsData } from "../../../../../types/financials";
 import { withResolvedEarnings } from "../../../shared/earnings-calendar";
 import { createTestTicker } from "../../../../../test-support/ticker";
-import { boardReportKind, fallbackReport, namedReports, ownershipBySymbol } from "../board-model";
+import { boardReportKind, boardRows, fallbackReport, namedReports, ownershipBySymbol, relativeDays } from "../board-model";
 import { historyRows } from "../history-model";
+import { loadBoardReports } from "./board";
 import { loadEventCalendar } from "./cache";
 import { readListingCalendar } from "./listing-calendar";
 
@@ -218,4 +220,91 @@ test("an uncovered actual keeps its EPS, basis and currency without an estimate"
   expect(fallbackReport(actual, new Map(), today)).toMatchObject({
     dateStatus: "reported", epsActual: 15, epsEstimate: null, epsBasis: "gaap", currency: "CNY",
   });
+});
+
+test.each(["0939:HKEX", "601939:SSE"])("a stored actual suppresses the stale %s forecast while leaving March intact", (symbol) => {
+  const actual = { ...grouped(today), epsActual: 15 };
+  const march = grouped("2027-03-10");
+  const stale = { ...estimate(symbol, "2026-12-16"), epsEstimate: 2 };
+  expect(namedReports([actual, march], [stale], today)).toEqual({ reports: [actual, march], uncovered: [] });
+});
+
+test("one issuer's stored and linked rows produce a single winner per report, independent of input order", () => {
+  const actual = { ...grouped(today), epsActual: 15 };
+  const stale = { ...grouped("2026-12-16"), dateStatus: "confirmed" as const };
+  const march = grouped("2027-03-10");
+  const projection = { ...estimate("0939:HKEX", "2026-12-17"), dateBasis: "events" as const };
+  const next = { ...estimate("0939:HKEX", "2027-03-11"), dateBasis: "calendar" as const, epsEstimate: 2 };
+  for (const stored of [[actual, stale, march], [march, stale, actual]]) {
+    for (const events of [[projection, next], [next, projection]]) {
+      expect(namedReports(stored, events, today)).toEqual({ reports: [actual], uncovered: [next] });
+    }
+  }
+});
+
+test("a calendar estimate beats an events projection in either direction without sharing EPS", () => {
+  const stored = { ...grouped("2026-12-16"), dateBasis: "calendar" as const };
+  const linked = { ...estimate("0939:HKEX", "2026-12-17"), dateBasis: "events" as const, epsEstimate: 2 };
+  expect(namedReports([stored], [linked], today)).toEqual({ reports: [stored], uncovered: [] });
+  const calendar = { ...linked, dateBasis: "calendar" as const };
+  expect(namedReports([{ ...stored, dateBasis: "events" }], [calendar], today)).toEqual({ reports: [], uncovered: [calendar] });
+});
+
+const storedReport = (date: string, fields: Partial<EarningsCalendarReport> = {}): EarningsCalendarReport => ({
+  symbol: "601939:SSE", listings: ["601939:SSE", "0939:HKEX"], date, name: null,
+  timing: null, timingSource: null, reportedAt: null, fiscalPeriod: null, marketCap: null,
+  epsEstimate: 14, epsAnalysts: null, epsActual: null, revenueEstimate: null, revenueAnalysts: null,
+  implied: null, realized: null, averageMove: null, averageReports: 0, dateStatus: "projected", ...fields,
+});
+
+async function namedDay(date: string, stored: EarningsCalendarReport[], events: EarningsEvent[], openEnded = false) {
+  const { reports, extra } = await loadBoardReports({
+    query: { from: date, to: date, symbols: ["0939:HKEX"], perDay: 0 },
+    today, owned: new Map(), openEnded,
+    readStored: async ({ from, to }) => ({
+      payload: { from, to, asOf: today, reports: stored.filter((row) => row.date >= from && row.date <= to) },
+    }),
+    readEvents: async () => events,
+  });
+  return [...reports, ...extra];
+}
+
+test.each(["2026-12-17", "2026-12-13"])("selecting only the rejected %s projection cannot bring it back", async (date) => {
+  const stored = [storedReport("2026-12-16", { dateStatus: "confirmed" }), storedReport("2027-03-10")];
+  const events = [{ ...estimate("0939:HKEX", date), dateBasis: "events" as const, epsEstimate: 2 }];
+  expect(await namedDay(date, stored, events)).toEqual([]);
+  expect(await namedDay("2026-12-16", stored, events)).toMatchObject([
+    { symbol: "601939:SSE", date: "2026-12-16", dateStatus: "confirmed", epsEstimate: 14 },
+  ]);
+  expect(await namedDay("2027-03-10", stored, events)).toMatchObject([{ date: "2027-03-10", epsEstimate: 14 }]);
+});
+
+test("a named day filters both stored and linked winners after reconciling publication in either direction", async () => {
+  const tomorrow = "2026-12-16";
+  const linked = { ...estimate("0939:HKEX", tomorrow), epsEstimate: 2 };
+  for (const evidence of [{ epsActual: 15 }, { dateStatus: "reported" as const }, { reportedAt: today + "T08:30:00Z" }]) {
+    const stored = [storedReport(today, evidence)];
+    expect(await namedDay(tomorrow, stored, [linked])).toEqual([]);
+    expect(await namedDay(today, stored, [linked])).toMatchObject([{ symbol: "601939:SSE", date: today, dateStatus: "reported" }]);
+  }
+  const actual = { ...linked, earningsDate: new Date(today), epsActual: 3 };
+  const stale = [storedReport(tomorrow, { dateStatus: "confirmed" })];
+  expect(await namedDay(tomorrow, stale, [actual])).toEqual([]);
+  expect(await namedDay(today, stale, [actual])).toMatchObject([{ symbol: "0939:HKEX", date: today, epsActual: 3, epsEstimate: 2 }]);
+});
+
+test("the default named board reconciles recent results and later reports without leaking surrounding rows", async () => {
+  const stored = [
+    storedReport("2026-12-09", { epsActual: 15 }),
+    storedReport("2026-12-14", { symbol: "JD", listings: [] }),
+    storedReport("2027-03-10", { dateStatus: "confirmed" }),
+  ];
+  const events = [estimate("0939:HKEX", "2026-12-10"), estimate("0939:HKEX", "2027-03-11")];
+  const reports = await namedDay(today, stored, events, true);
+  expect(reports).toMatchObject([
+    { date: "2026-12-09", epsActual: 15 },
+    { date: "2027-03-10", dateStatus: "confirmed" },
+  ]);
+  const rows = boardRows(reports, relativeDays(today), { column: "symbol", direction: "asc" }, false);
+  expect(rows.flatMap((row) => row.kind === "report" ? [row.report] : [])).toEqual(reports);
 });

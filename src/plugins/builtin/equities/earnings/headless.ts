@@ -1,7 +1,7 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { logFailure } from "../../../../utils/log-failure";
 import { isNotMeaningful, NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
-import type { EarningsCalendarPayload, EarningsHistoryPayload } from "../../../../api-client/earnings";
+import type { EarningsCalendarPayload, EarningsCalendarQuery, EarningsHistoryPayload } from "../../../../api-client/earnings";
 import type {
   HeadlessPaneColumn,
   HeadlessPaneContext,
@@ -11,9 +11,10 @@ import type {
   HeadlessRowsResult,
 } from "../../../../types/plugin";
 import type { EarningsEvent } from "../../../../types/data-provider";
+import { loadBoardReports } from "./data/board";
 import { earningsKey } from "./data/listing-calendar";
 import { mapWithConcurrency } from "../../../../utils/concurrency";
-import { addDays, namedReports, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, publishedBoardReport, withFallbackHistoryMoves, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
+import { addDays, boardKey, boardReportKind, boardRowOf, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, withFallbackHistoryMoves, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
 import { BOARD_WEEKS, boardRangeDays, boardRangeLabel, isBoardWeek, requestedBoardRange, type BoardRange } from "./calendar-model";
 import { fetchEarningsCalendar, fetchEarningsHistory, noHistoryAbroad, sameHistoryListing } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
@@ -22,7 +23,7 @@ import { historyRows, periodText } from "./history-model";
 import { fiscalPeriodText, fiscalQuarterText } from "./fiscal-quarter";
 import { loadNoEarningsText } from "./no-earnings";
 import { reportDateLabel, ACTUAL_PENDING, actualPending, EPS_BASIS_NOTE, epsBasisName, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS, PROVISIONAL_NOTE } from "../../shared/earnings-report";
-import { lastReportOnRecord, listingDay, noNextReportText, SAME_REPORT_DAYS } from "../../shared/earnings-calendar";
+import { lastReportOnRecord, listingDay, noNextReportText } from "../../shared/earnings-calendar";
 import { commandWord } from "../../../../utils/shell-word";
 import { listingAbroadVenue } from "../../../../utils/sec";
 import { findUsListingOfCompany } from "../../../../tickers/us-listing";
@@ -197,7 +198,7 @@ const LISTING_HISTORY_COLUMNS: HeadlessPaneColumn[] = [
 const LISTING_PERIOD_NOTE = "period is what the figures cover: a quarter (Q3 FY2026, or its end month), a half (H1 FY2026), a year (FY2025) or a year to date (9M FY2026), a fiscal year named by the calendar year it ends in. A half-yearly reporter's half is never a quarter. currency is the ISO currency of every amount on the row, estimates included. EPS estimates and actuals are the street's quarter figures, compared only in one currency and on one basis; a period the street has no quarter for shows the company's reported EPS and revenue from its results announcement (filing) with no estimate, its EPS diluted (basis GAAP) where the filing gives one, else basic (basis basic). The street's quarters and the exchange's results calendar (each report's day, time and period) are everyone's; the announcements' figures and links come with Gloom Pro, as KPIS has them. A scheduled results notice confirms the date. Otherwise the calendar, events or report history can supply a projection.";
 
 interface EarningsHeadlessDependencies {
-  calendar(query: { from: string; to: string; perDay: number; symbols: string[]; markets?: "all" }, context: HeadlessPaneContext): Promise<EarningsCalendarPayload>;
+  calendar(query: EarningsCalendarQuery, context: HeadlessPaneContext): Promise<EarningsCalendarPayload>;
   history(symbol: string, context: HeadlessPaneContext): Promise<EarningsHistoryPayload>;
   upcoming(symbols: string[], context: HeadlessPaneContext): Promise<EarningsEvent[]>;
 }
@@ -230,42 +231,6 @@ function boardTickerNotice(symbol: string, board: ReadonlyArray<Pick<BoardReport
   };
 }
 
-const eventDay = (event: EarningsEvent) => event.earningsDate.toISOString().slice(0, 10);
-const dayGap = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / 86_400_000;
-
-/**
- * The stored board's own report for each named company whose per-ticker
- * calendar still names a report gone by (META the week after it reported),
- * read over those days as `ERN --date` reads them: the estimate it was
- * measured against, its analysts, the actual, its basis and the cap, as the
- * date board and `ERN <ticker>` show them. One the board does not have is
- * left to the per-ticker calendar.
- */
-async function storedPastReports(
-  events: readonly EarningsEvent[],
-  today: string,
-  context: HeadlessPaneContext,
-  deps: EarningsHeadlessDependencies,
-): Promise<Map<EarningsEvent, BoardReport>> {
-  const past = events.filter((event) => eventDay(event) < today);
-  const found = new Map<EarningsEvent, BoardReport>();
-  if (!past.length) return found;
-  const from = addDays(past.map(eventDay).sort()[0]!, -SAME_REPORT_DAYS);
-  const symbols = [...new Set(past.map((event) => event.symbol))];
-  const payload = await deps.calendar({ from, to: addDays(today, -1), perDay: 0, symbols }, context)
-    .catch(logFailure("earnings.headless", "Read the board's past reports for named companies failed", null));
-  for (const event of past) {
-    const nearest = (payload?.reports ?? [])
-      .filter((report) => report.symbol === event.symbol && dayGap(report.date, eventDay(event)) <= SAME_REPORT_DAYS)
-      .sort((left, right) => dayGap(left.date, eventDay(event)) - dayGap(right.date, eventDay(event)))[0];
-    if (nearest) {
-      const row = boardReport(nearest, NO_OWNERSHIP);
-      found.set(event, event.epsActual != null || event.dateStatus === "reported" ? publishedBoardReport(row, event, today) : row);
-    }
-  }
-  return found;
-}
-
 async function boardRows(args: HeadlessPaneLoadArgs, context: HeadlessPaneContext, deps: EarningsHeadlessDependencies, highlight?: string, range: BoardRange = ""): Promise<HeadlessRowsResult> {
   const today = newYorkToday();
   const named = args.symbols;
@@ -277,28 +242,13 @@ async function boardRows(args: HeadlessPaneLoadArgs, context: HeadlessPaneContex
   const query = named.length && !range
     ? { from: today, to: addDays(today, 90), perDay: 0, symbols: named, markets: "all" as const }
     : { from: days[0]!.from, to: days.at(-1)!.to, perDay: named.length ? 0 : 200, symbols: named.length ? named : abroad, markets: "all" as const };
-  const inRange = (event: EarningsEvent) => {
-    const date = event.earningsDate.toISOString().slice(0, 10);
-    return !range || (date >= query.from && date <= query.to);
-  };
-  const [cloud, fallback] = await Promise.allSettled([
-    deps.calendar(query, context),
-    named.length ? deps.upcoming(named, context) : Promise.resolve([]),
-  ]);
-  if (cloud.status === "rejected" && (!named.length || fallback.status === "rejected")) throw cloud.reason;
-  const payload = cloud.status === "fulfilled" ? cloud.value : null;
-  const { reports, uncovered: remaining } = namedReports(
-    (payload?.reports ?? []).map((report) => boardReport(report, NO_OWNERSHIP)),
-    fallback.status === "fulfilled" ? fallback.value : [], today,
-  );
-  const uncovered = remaining.filter(inRange);
-  // The days ahead leave out a report just gone by, which the stored board has as the date board shows it.
-  const stored = named.length && !range ? await storedPastReports(uncovered, today, context, deps) : new Map<EarningsEvent, BoardReport>();
-  const extraWithMoves = await withFallbackHistoryMoves(
-    uncovered.map((event) => stored.get(event) ?? fallbackReport(event, NO_OWNERSHIP, today)),
-    (symbol) => deps.history(symbol, context),
-    today,
-  );
+  const { cloud, reports, extra: fallback } = await loadBoardReports({
+    query, today, owned: NO_OWNERSHIP, openEnded: !range,
+    readStored: async (window) => ({ payload: await deps.calendar(window, context) }),
+    readEvents: named.length ? () => deps.upcoming(named, context) : undefined,
+  });
+  const payload = cloud.status === "fulfilled" ? cloud.value.payload : null;
+  const extraWithMoves = await withFallbackHistoryMoves(fallback, (symbol) => deps.history(symbol, context), today);
   const extra = await withFallbackMarketCaps(extraWithMoves, context.marketData);
   const limit = Number(args.options.limit ?? 200);
   const all = [...reports, ...extra].sort((left, right) => left.date.localeCompare(right.date) || (right.marketCap ?? 0) - (left.marketCap ?? 0));

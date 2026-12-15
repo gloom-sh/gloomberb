@@ -22,7 +22,7 @@ import { useUtcDay } from "../../../../react/auto-refresh";
 import { withSavedCopyMarkOf } from "../../../../data/saved-copies";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { earningsBoardHeadless } from "./headless";
-import type { EarningsEvent } from "../../../../types/data-provider";
+import { loadBoardReports } from "./data/board";
 import { getSharedRegistry } from "../../../registry/shared";
 import { Box, useUiCapabilities } from "../../../../ui";
 import { pluginCommandAvailable } from "../../../../ui/context-menu";
@@ -39,11 +39,9 @@ import { loadEarningsHighlight } from "./highlight";
 import {
   addDays,
   boardKey,
-  namedReports,
   boardReport,
   boardRowOf,
   boardRows,
-  fallbackReport,
   newYorkToday,
   ownershipBySymbol,
   savedBoardKey,
@@ -252,17 +250,12 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
     const names = holdings ? fundNames(holdings.payload.members) : named;
     if (!market && names.length === 0) return { queryKey, reports: [], asOf: null, stale: !!holdings && (holdings.stale || holdings.payload.stale), refreshError: holdings?.refreshError ?? null };
     const read = fund ? { ...query, symbols: names } : query;
-    const [cloud, fallback] = await Promise.allSettled([
-      loadEarningsBoard(read, force),
-      !perTicker ? Promise.resolve([] as EarningsEvent[]) : loadEarningsCalendar(dataProvider, names, { force }).then((result) => result.events),
-    ]);
-    if (cloud.status === "rejected" && (!perTicker || fallback.status === "rejected")) throw cloud.reason;
-    const { reports, uncovered } = namedReports(
-      cloud.status === "fulfilled" ? cloud.value.payload.reports.map((report) => boardReport(report, owned)) : [],
-      fallback.status === "fulfilled" ? fallback.value : [], today,
-    );
-    const extra = await withFallbackMarketCaps(uncovered.map((event) => fallbackReport(event, owned, today))
-      .filter(({ date }) => (!calendar && !range) || (date >= read.from && date <= read.to)), dataProvider);
+    const { cloud, reports, extra: fallback } = await loadBoardReports({
+      query: read, today, owned, openEnded: !calendar && !range,
+      readStored: (window) => loadEarningsBoard(window, force),
+      readEvents: perTicker ? () => loadEarningsCalendar(dataProvider, names, { force }).then((result) => result.events) : undefined,
+    });
+    const extra = await withFallbackMarketCaps(fallback, dataProvider);
     const target = highlightedData?.report;
     if (target && target.date >= read.from && target.date <= read.to && ![...reports, ...extra].some((report) => boardRowOf(report, target.symbol))) {
       extra.push({ ...target, owned: owned.get(target.symbol) ?? null });
@@ -279,8 +272,10 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   }, [calendar, dataProvider, highlightedData, market, named, owned, perTicker, query, queryKey, range, fund, today, session.displayScope]);
   const resource = useAsyncResource(highlightedReport.loading ? null : loader, {
     keepPreviousData: session.displayScope,
-    savedCopy: session.displayScope ? { key: ["earnings-board", queryKey, accessKey] } : null,
+    savedCopy: session.displayScope ? { key: [perTicker ? "earnings-named-board" : "earnings-board", queryKey, accessKey] } : null,
     initialData: () => {
+      // Only a reconciled saved copy can represent a named board.
+      if (perTicker) return null;
       const holdings = fund ? cachedMembers(fund.etf) : null;
       if (fund && !holdings) return null;
       const cached = cachedEarningsCalendar(holdings ? { ...query, symbols: fundNames(holdings.payload.members) } : query);
