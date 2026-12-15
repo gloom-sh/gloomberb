@@ -129,7 +129,7 @@ export interface FuturesCurvePayload {
     label: "1W" | "1M" | "1Y"
     requestedDate: string
     asOf: string | null
-    points: Array<{ symbol: string; expiration: string; price: number | null; asOf: string | null }>
+    points: Array<{ symbol: string; expiration: string; price: number | null; asOf: string | null; reason?: string }>
   }>
   slope: {
     frontSymbol: string | null

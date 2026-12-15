@@ -376,7 +376,11 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
       return { text, color: text.startsWith("+") ? colors.positive : text.startsWith("-") && /[1-9]/.test(text) ? colors.negative : colors.textMuted };
     }
     if (column.id === "change1w" || column.id === "change1m") {
-      const change = changes.get(row.symbol)?.[column.id === "change1w" ? "1W" : "1M"] ?? null;
+      const label = column.id === "change1w" ? "1W" : "1M";
+      const change = changes.get(row.symbol)?.[label] ?? null;
+      if (change == null && data?.ghosts.find((ghost) => ghost.label === label)?.points.some((point) => point.symbol === row.symbol && point.reason)) {
+        return { text: "No settle", color: colors.textMuted };
+      }
       return { text: curveChangeText(change, root), color: colors.textMuted };
     }
     if (column.id === "vsSpot" || column.id === "annBasis") {
