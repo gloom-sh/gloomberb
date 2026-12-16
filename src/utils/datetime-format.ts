@@ -15,7 +15,7 @@ export function parseDisplayDate(value: DisplayDateValue): Date | null {
 }
 
 /** Whole minutes, hours or days in an age, the one ladder every relative-time label reads from. */
-function elapsedUnits(ageMs: number): { count: number; unit: "m" | "h" | "d" } | null {
+export function elapsedUnits(ageMs: number): { count: number; unit: "m" | "h" | "d" } | null {
   if (!(ageMs >= 60_000)) return null;
   const minutes = Math.floor(ageMs / 60_000);
   if (minutes < 60) return { count: minutes, unit: "m" };

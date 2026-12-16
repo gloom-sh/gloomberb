@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 import { TextAttributes } from "../../../../../ui";
 import {
   DataTableView,
+  PaneStatusBody,
   QueryBar,
   usePaneNoticeFooter,
   loadingText,
@@ -423,6 +424,7 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
     title: "Price history data",
   });
 
+  if (!symbol) return <PaneStatusBody empty emptyTitle="Select a ticker." />;
   return (
     <DataTableView<HistoricalPriceRow, HistoryColumn>
       focused={focused}

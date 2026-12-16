@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from "react";
-import { t, tf } from "../../i18n";
+import { t, tc, tf } from "../../i18n";
 import { useThemeColors } from "../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../ui";
-import { formatRelativeAge } from "../../utils/datetime-format";
+import { elapsedUnits } from "../../utils/datetime-format";
 import { readableError } from "../../utils/reason-codes";
 import { Spinner } from "./loading";
 import { ButtonActionScope } from "./action-scope";
@@ -118,7 +118,8 @@ function useRetryFeedback(retry: StatusRetry | undefined, shown: ShownStatus | "
 }
 
 function retryNote(retry: StatusRetry, status: "empty" | "error", checkedAt: number): string {
-  const age = formatRelativeAge(checkedAt, Math.max(checkedAt, Date.now()));
+  const elapsed = elapsedUnits(Date.now() - checkedAt);
+  const age = elapsed ? tf("{count}{unit} ago", { count: elapsed.count, unit: tc("age-unit", elapsed.unit) }) : t("just now");
   if (status === "error") return tf("Tried again {age}.", { age });
   const checked = tf("Checked {age}.", { age });
   return retry.unchanged ? `${checked} ${t(retry.unchanged)}` : checked;
@@ -266,12 +267,12 @@ export function RowNote({ children, tone = "warning" }: Pick<NoticeProps, "tone"
 
 /** The one loading phrasing: "Loading ..." with three dots, never the ellipsis glyph. */
 export function loadingText(thing?: string): string {
-  return thing ? tf("Loading {thing}...", { thing }) : t("Loading...");
+  return thing ? tf("Loading {thing}...", { thing: tc("pane-subject", thing) }) : t("Loading...");
 }
 
 /** The one failure phrasing: "<Thing> unavailable." */
 export function unavailableText(thing: string): string {
-  return tf("{thing} unavailable.", { thing });
+  return tf("{thing} unavailable.", { thing: tc("pane-subject", thing) });
 }
 
 export interface PaneStatusBodyProps {

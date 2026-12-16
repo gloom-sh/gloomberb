@@ -4,6 +4,7 @@ import {
   chartTableChromeRows,
   ChartTableHeader,
   DataTableView,
+  PaneStatusBody,
   scalarPoint,
   spanAxisFormatter,
   staticSeries,
@@ -299,6 +300,7 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   useRemoteUiNode(confirmedNoCoverage
     ? { role: "pane-empty-result", label: "Analyst research" }
     : null);
+  if (!symbol) return <PaneStatusBody empty emptyTitle="Select a ticker." />;
   const footer = (
     <AnalystFooter
       data={authWall || noCoverage ? null : data}

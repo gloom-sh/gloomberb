@@ -66,6 +66,6 @@ export function useTickerRequest<T>(
     clearOnError: discardDeniedResearch,
     savedCopy: enabled && savedAs && symbol && scope ? { key: [...savedAs, scope, symbol, exchange] } : null,
   });
-  if (!enabled) return { data: null, loading: false, error: null, reload };
-  return { data, loading, error: symbol ? error : "No ticker selected", reload };
+  if (!enabled || !symbol) return { data: null, loading: false, error: null, reload };
+  return { data, loading, error, reload };
 }
