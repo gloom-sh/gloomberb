@@ -47,7 +47,7 @@ import {
 import { usePaneTicker } from "../../../../../state/app/context";
 import { handleRefreshKey, useClampSelectedIndex } from "../../../../../components/data-table/table-pane";
 import { useBoundTicker, useTickerRequest } from "../../../shared/ticker-request";
-import { DAY_SO_FAR_TEXT, requestedSessionBarSize, withSessionBar } from "../../../../../time-series/session-bar";
+import { dailyHistoryIssue, DAY_SO_FAR_TEXT, requestedSessionBarSize, withSessionBar } from "../../../../../time-series/session-bar";
 import { RANGE_HISTORY_RESOLUTION, type ManualChartResolution } from "../../../../../time-series/resolution";
 import {
   formingHistoryBar,
@@ -318,6 +318,8 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
   );
   // A month that keeps its close is said as `history` says it.
   const flags = useMemo(() => rows.map((row) => ({ flag: row.flag, close: row.point.close })), [rows]);
+  const issue = symbol && !loading && !error
+    ? dailyHistoryIssue(data ?? [], quote, { symbol, exchange, now: Date.now(), resolution: size }) : null;
   const integrityNotice = useMemo(() => historyFlagNote(flags), [flags]);
   const wickCount = useMemo(() => points.filter((point) => pricePointWickFlags(point).length > 0).length, [points]);
   const openCount = useMemo(() => points.filter(pricePointOpenWithheld).length, [points]);
@@ -446,12 +448,13 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
 
   // The CSV metadata below keeps the original notices and the source dates.
   const notices = chinese ? [
+    issue && tf(issue.template, issue.params),
     integrityNotice && historyIntegrityLabel(flags),
     openNotice && tf("{count} bars have opens outside the trading range. Only the opens are withheld.", { count: openCount }),
     wickNotice && tf("{count} bars have extreme highs or lows excluded from ranges.", { count: wickCount }),
     rescaleNotice && tf("{count} bars were rescaled to match the surrounding price units.", { count: rescaledBarCount(points) }),
     volumeNotice && historyVolumeLabel(volumeMissing, rows.length, closeOnly),
-  ] : [integrityNotice, openNotice, wickNotice, rescaleNotice, volumeNotice];
+  ] : [issue?.message, integrityNotice, openNotice, wickNotice, rescaleNotice, volumeNotice];
   usePaneNoticeFooter({
     registrationId: "historical-prices:integrity",
     notices: [...notices, ...displayGaps].filter((notice): notice is string => !!notice),
@@ -505,6 +508,7 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
         ["Status", error ? (rows.length ? "Retained after refresh failure" : "Unavailable")
           : loading ? (rows.length ? "Refreshing" : "Loading") : rows.length ? "Available" : "Empty"],
         ...(allStart ? [["Source starts", allStart]] : []),
+        ...(issue ? [["Warning", issue.message]] : []),
         ...(integrityNotice ? [["Warning", integrityNotice]] : []),
         ...(openNotice ? [["Warning", openNotice]] : []),
         ...(wickNotice ? [["Warning", wickNotice]] : []),

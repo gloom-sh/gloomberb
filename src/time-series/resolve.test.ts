@@ -343,6 +343,32 @@ describe("resolveChartSpecData", () => {
     }
   });
 
+  test("a closing quote cannot replace conflicting daily OHLC or append a missing settled session", async () => {
+    const instrument = { symbol: "399001", exchange: "SZSE" };
+    const quote = { symbol: instrument.symbol, listingExchangeName: instrument.exchange, instrumentType: "INDEX",
+      currency: "CNY", price: 10806.192, previousClose: 10771.868, change: 34.324, changePercent: 0.32,
+      lastUpdated: Date.parse("2026-12-16T15:00:00+08:00"), changeSessionDate: "2026-12-16",
+      marketState: "CLOSED" as const, sessionConfidence: "explicit" as const };
+    const prior = { date: new Date("2026-12-15"), close: 10771.87 };
+    const short = { date: new Date("2026-12-16"), high: 10737.584, low: 10680.823, close: 10729.8955 };
+    const source = { kind: "security", instrument, fieldId: "market.close" } as const;
+    for (const history of [[prior, short], [prior]]) {
+      const dataProvider = createTestDataProvider({
+        getPriceHistory: async () => history,
+        getPriceHistoryForResolution: async () => history,
+      });
+      const chart = await resolveChartSpecData(chartSpec({
+        viewport: { range: "1M", resolution: "1d" },
+        series: [chartSeries({ source })],
+      }), {
+        dataProvider, loadFredSeries: async () => fredLoad(), now: new Date("2026-12-16T16:10:00Z"),
+        quoteOverrides: new Map([[chartQuoteOverrideKeyForSource(source), quote]]),
+      });
+      expect(chart.dailyHistoryNotices).toHaveLength(1);
+      expect(chart.series[0]?.points.map((point) => point.value)).toEqual(history.map((bar) => bar.close));
+    }
+  });
+
   test("an index's volume keeps its bars as its members' volume without a unit warning, and other types warn only where the unit is unknown", async () => {
     const volumeOf = async (symbol: string, instrumentType: string | undefined, volume = 1234, exchange?: string) => {
       const history = [{ date: new Date("2026-01-14"), close: 1, volume }, { date: new Date("2026-01-15"), close: 1, volume }];

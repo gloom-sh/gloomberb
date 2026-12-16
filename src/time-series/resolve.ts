@@ -82,7 +82,7 @@ import {
 } from "./price-comparison";
 import { chartBellPairOf, chartQuoteOverrideKeyForSource } from "./live-quotes";
 import { coinLegsAtSessionClose, isRoundTheClockLeg } from "./coin-session-close";
-import { reconcileUsDailyClose } from "./session-bar";
+import { dailyHistoryIssue, reconcileUsDailyClose } from "./session-bar";
 import { chartSeriesSourceKey, uncoveredCapabilityMessage } from "../capabilities/chart-series";
 import { rememberSeedListingFacts } from "./parsed-history-cache";
 import {
@@ -98,6 +98,7 @@ import { isDatasetChart } from "./spec";
 import { seriesMessageName } from "./series-name";
 import type {
   ChartResolutionResult,
+  DailyHistoryNotice,
   ChartSeriesSpec,
   ChartSpec,
   ResolvedSeries,
@@ -348,6 +349,7 @@ async function resolveChartSpecPass(
   const warnings: string[] = spec.series.some((entry) => entry.visible !== false
     && entry.source.kind === "security" && isFundamentalFieldId(entry.source.fieldId))
     ? [FINANCIAL_VINTAGE_NOTICE] : [];
+  const dailyHistoryNotices = new Map<string, DailyHistoryNotice>();
   const priorityWarnings: string[] = [];
   const coverageNotices: string[] = [];
   const delistings = new Map<string, { symbol: string; label: string; notice: string }>();
@@ -1051,6 +1053,15 @@ async function resolveChartSpecPass(
         if (contractUnit) rememberSeedListingFacts(source.instrument, { contractUnit });
       }
       if (history) {
+        const issue = marketField && !hasExplicitWindow ? dailyHistoryIssue(history.points, merged.quote, {
+          symbol: resolvedSource.instrument.symbol, exchange: resolvedSource.instrument.exchange, now: observationNow,
+          resolution: liveBarResolution, sourceKey: history.sourceKey,
+        }) : null;
+        if (issue && seriesSpec.visible !== false && !quietSeriesIds.has(seriesSpec.id)) {
+          const label = instrumentLabel(resolvedSource);
+          const message = `${label}: ${issue.message}`;
+          dailyHistoryNotices.set(message, { ...issue, label, message });
+        }
         // Classification must be available before combining observations. A
         // quote cannot establish the price basis of independent bond history.
         // Comparison endpoints also retain source history: a streamed quote
@@ -1087,7 +1098,7 @@ async function resolveChartSpecPass(
         }
         merged = { ...mergeHistory(merged, basePoints, undefined, observationNow,
           liveBarResolution ?? undefined, resolvedSource.instrument.exchange,
-          liveBarResolution != null && !comparedSeriesIds.has(seriesSpec.id), resolvedSource.instrument.instrument?.secType,
+          !issue && liveBarResolution != null && !comparedSeriesIds.has(seriesSpec.id), resolvedSource.instrument.instrument?.secType,
           { bars: marketField && history.accumulationKey ? cache.liveBarsFor(history.accumulationKey) : undefined,
             since: sources.liveSince, session: history.session, volumeCoverage, extendedHours: history.extendedHours === true,
             bellPair: marketField ? chartBellPairOf(quoteOverride) : undefined }),
@@ -1483,7 +1494,8 @@ async function resolveChartSpecPass(
     ...(marketTimelineSeries.length > 0 ? { timelineSeries: marketTimelineSeries } : {}),
     loading: false,
     errors,
-    warnings: [...new Set([...priorityWarnings, ...warnings])],
+    ...(dailyHistoryNotices.size ? { dailyHistoryNotices: [...dailyHistoryNotices.values()] } : {}),
+    warnings: [...new Set([...dailyHistoryNotices.keys(), ...priorityWarnings, ...warnings])],
     ...savedCopyOf(rawSeries.filter((entry) => visibleSeriesIds.has(entry.id))),
     ...(coverageNotices.length ? { coverageNotices: [...new Set(coverageNotices)] } : {}),
     ...(returnBasisNotice ? { returnBasisNotice } : {}),

@@ -1,9 +1,16 @@
+import { formatTemplate } from "../i18n";
 import type { PricePoint, Quote } from "../types/financials";
 import { classifyInstrumentType, kindFromListingSyntax } from "../tickers/instrument-kind";
-import { isAlwaysOpenExchange, isRegularSessionTime, latestRegularSessionClose, regularSessionCloseOn, sessionCalendarTimeZone } from "../market-data/market/freshness";
+import {
+  closingPriceTime, hasPublishedSessionCalendar, isAlwaysOpenExchange, isRegularSessionTime, latestRegularSessionClose, latestRegularSessionOpen,
+  previousPublishedSession, quoteFeedDelayMinutes, regularSessionCloseOn, sessionCalendarTimeZone,
+} from "../market-data/market/freshness";
+import { calendarVenue } from "../market-data/market/change-basis";
 import { DAILY_BAR_CLOSE_VENUES } from "../market-data/market/dated-previous-close";
 import { quoteTradingDay } from "../market-data/quotes/day-range";
-import { canonicalExchange } from "../utils/exchanges";
+import { quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../market-data/quotes/metadata";
+import { listingSuffixConflictsWithExchange } from "../sources/listing-symbols";
+import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { isPositiveNumber as positive } from "../utils/guards";
 import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
 import { pricePointIntegrity, pricePointOpenWithheld } from "../utils/price-history-integrity";
@@ -54,6 +61,85 @@ const SESSION_SETTLE_MS = 30 * 60_000;
 function barTime(point: { date: Date | string }): number {
   const date = point.date as Date | string | number;
   return (date instanceof Date ? date : new Date(date)).getTime();
+}
+
+interface DailyHistoryCheck {
+  symbol: string;
+  exchange?: string;
+  now: number;
+  resolution?: string | null;
+  window?: { from: string; to: string } | null;
+  sourceKey?: string;
+}
+
+/** A current closing print for the requested listing, after its auction and feed delay. */
+function settledQuoteDay(quote: Quote, check: DailyHistoryCheck) {
+  const venue = calendarVenue(quote);
+  if (venue !== "SSE" && venue !== "SZSE" && venue !== "HKEX") return null;
+  if (quote.marketState !== "CLOSED" || quote.stale || quote.nominalPrice || quote.dailyClose || quote.delisting
+    || quote.sessionSplit || quote.previousCloseSource === "history" || quote.previousCloseUndated
+    || quote.sessionConfidence !== "explicit" || !positive(quote.price) || !positive(quote.previousClose)
+    || !Number.isFinite(quote.lastUpdated) || quote.lastUpdated > check.now) return null;
+  const tolerance = Math.max(1e-7, quote.price * 1e-6);
+  if ((positive(quote.high) && quote.price > quote.high + tolerance) || (positive(quote.low) && quote.price < quote.low - tolerance)
+    || (quote.regularCloseSessionDate === quote.changeSessionDate && positive(quote.regularClose)
+      && Math.abs(quote.regularClose - quote.price) > tolerance)) return null;
+  const kind = classifyInstrumentType(quote.instrumentType);
+  if (kind !== "index" && (kind !== "equity" || !positive(quote.volume))) return null;
+  if (quote.currency !== (venue === "HKEX" ? "HKD" : "CNY")
+    || (quote.priceBasis && quote.priceBasis !== (kind === "index" ? "points" : "per-unit"))
+    || (quote.providerPriceDivisor != null && quote.providerPriceDivisor !== 1)) return null;
+  if (check.sourceKey && check.sourceKey !== `provider:${quote.providerId}`) return null;
+
+  // An index publisher can have a different code from its calendar (HKSE for HKEX).
+  const publisher = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
+  const target = parsePublicTickerKey(check.symbol);
+  const matches = (exchange: string) => [venue, publisher].includes(canonicalExchange(exchange));
+  if ((check.exchange && !matches(check.exchange)) || (target.exchange && !matches(target.exchange))
+    || listingSuffixConflictsWithExchange(target.symbol, venue)
+    || !quoteMetadataMatchesTarget(quoteMetadataFromQuote(quote), check.symbol, venue)) return null;
+
+  const session = latestRegularSessionClose(venue, check.now);
+  if (!session) return null;
+  const { date, close, timeZone } = session;
+  const grace = Math.max(SESSION_SETTLE_MS, (quoteFeedDelayMinutes(quote) ?? 0) * 60_000);
+  if (!hasPublishedSessionCalendar(venue, date) || !hasPublishedSessionCalendar(venue, zonedDateKey(check.now, timeZone))
+    || check.now < close + grace || quote.lastUpdated < closingPriceTime(venue, close)
+    || (latestRegularSessionOpen(venue, check.now) ?? Infinity) > close
+    || quote.changeSessionDate !== date || zonedDateKey(quote.lastUpdated, timeZone) !== date
+    || (check.window && (date < check.window.from || date > check.window.to))) return null;
+  return { date, venue, previousClose: quote.previousClose };
+}
+
+/** Only diagnose the latest settled session. A quote cannot repair the source's OHLCV. */
+export function dailyHistoryIssue(points: readonly PricePoint[], quote: Quote | null | undefined, check: DailyHistoryCheck) {
+  const last = points.at(-1);
+  if (check.resolution !== "1d" || !quote || !last || !Number.isFinite(check.now) || !Number.isFinite(barTime(last))) return null;
+  const session = settledQuoteDay(quote, check);
+  if (!session) return null;
+  const { date, venue, previousClose } = session;
+  const through = calendarBarStart(barTime(last), "1d", venue);
+  if (through > date) return null;
+  const previous = through === date ? points.at(-2) : last;
+  // A matching adjacent close corroborates the price basis across both reads.
+  const priorDay = previousPublishedSession(venue, date)?.date;
+  if (!previous || !Number.isFinite(barTime(previous)) || !positive(previous.close)
+    || [last, previous].some((bar) => bar.partial || bar.filled || bar.rescaled || bar.quoteDerived || bar.quoteOnly
+      || bar.unsettled || bar.closeCopied || bar.closeRebuilt || pricePointIntegrity(bar))
+    || calendarBarStart(barTime(previous), "1d", venue) !== priorDay
+    || (quote.previousCloseDate && quote.previousCloseDate !== priorDay)
+    || Math.abs(previous.close - previousClose) > Math.max(1e-7, previousClose * 1e-6)) return null;
+  const params = { date, through };
+  if (through < date) {
+    const template = "Daily history ends on {through}. The {date} bar is missing despite a closing quote.";
+    return { template, params, message: formatTemplate(template, params) };
+  }
+  if (!positive(last.high) || !positive(last.low) || !positive(last.close)
+    || hasLikelyQuoteUnitMismatch(quote, { currency: quote.currency, price: last.close })) return null;
+  const tolerance = Math.max(1e-7, quote.price * 1e-6);
+  if (quote.price >= last.low - tolerance && quote.price <= last.high + tolerance) return null;
+  const template = "The {date} closing quote is outside the daily range. The bar may be incomplete.";
+  return { template, params, message: formatTemplate(template, params) };
 }
 
 /** Listings whose daily bar is one regular session of shares: not a coin, pair, future, index or bond. */

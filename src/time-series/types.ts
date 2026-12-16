@@ -370,10 +370,19 @@ export interface ChartSeriesPriceHistoryIntegrity {
   integrity: import("../utils/price-history-integrity").PriceHistoryIntegrity;
 }
 
+export interface DailyHistoryNotice {
+  label: string;
+  message: string;
+  template: string;
+  params: Record<string, string>;
+}
+
 export interface ChartResolutionResult {
   series: ResolvedSeries[];
   /** Survives comparison clipping; contains selected rows and affected visible calculations, not unrelated loaded history. */
   priceHistoryIntegrity?: ChartSeriesPriceHistoryIntegrity[];
+  /** Closing quotes that disagree with the last daily bar or establish an omitted session. */
+  dailyHistoryNotices?: DailyHistoryNotice[];
   /** Method and exact shared source dates for normalized closing-price comparisons. */
   priceComparison?: import("./price-comparison").PriceComparison;
   /** Provider capabilities shared by every active market series. */

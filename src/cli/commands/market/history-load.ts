@@ -36,7 +36,7 @@ import { failWithError, NO_DATA_CODE } from "../../errors";
 import { mapWithConcurrency } from "../../../utils/concurrency";
 import { CRYPTO_BOARD_HINT } from "../crypto-hints";
 import { futuresBoardContract, treasuryFuturesTick } from "../../../market-data/futures-board";
-import { dailyOrLongerBarSize, reconcileUsDailyClose, withSessionBar, DAY_SO_FAR_TEXT } from "../../../time-series/session-bar";
+import { dailyHistoryIssue, dailyOrLongerBarSize, reconcileUsDailyClose, withSessionBar, DAY_SO_FAR_TEXT } from "../../../time-series/session-bar";
 import { requestedBarSize } from "../../../time-series/bar-spacing";
 import { rowsFreshness } from "../../freshness";
 import { cloudRealtimeAccess, barHistoryFreshness, barResolutionFromDates } from "../../../plugins/builtin/shared/report-freshness";
@@ -646,7 +646,11 @@ export async function loadListingHistory(
   const firstDay = data.length === 0 && window ? await historyFirstBarDay(market.dataProvider, symbol, exchange, context) : null;
   // One decimal count for the table and its notes; an HKEX line's half cents keep their third decimal, as its quote does.
   const decimals = historyPriceDecimals(data, listing.saved?.metadata.assetCategory, priceDivisor, quoteFormatOptions(quote).listingTickTable);
+  const issue = dailyHistoryIssue(loaded.points, quote, {
+    symbol, exchange, resolution, window, now: barOptions.now, sourceKey: loaded.sourceKey,
+  });
   const notes = [
+    ...issue ? [issue.message] : [],
     ...lastTraded ? [`${noQuoteLastTradeNote(listing.symbol, lastTraded)}.`] : [],
     // A window the source has no bar in (a typo, a weekend, a listing that had not started) is said, not an empty table alone.
     ...endedListing ? [`${listing.key}: ${endedListing.notice}.${data.length === 0 ? " No stored bars for the requested period." : ""}`] : [],

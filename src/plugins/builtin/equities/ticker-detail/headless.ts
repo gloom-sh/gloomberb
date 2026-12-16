@@ -77,7 +77,7 @@ import { isYieldIndexSymbol } from "../../../../tickers/index-roots";
 import { isPastPriceWindow, loadPriceWindowHistory, priceWindowInterval, priceWindowText, readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
 import { historyCoverageNotice } from "../../../../sources/history-coverage";
 import { getChartResolutionLabel, isIntradayResolution, RANGE_HISTORY_RESOLUTION, type ManualChartResolution } from "../../../../time-series/resolution";
-import { DAY_SO_FAR_TEXT, reconcileUsDailyClose, requestedSessionBarSize, withSessionBar } from "../../../../time-series/session-bar";
+import { dailyHistoryIssue, DAY_SO_FAR_TEXT, reconcileUsDailyClose, requestedSessionBarSize, withSessionBar } from "../../../../time-series/session-bar";
 import { buildReturnRows, closedMarketNote, defaultReturnInterval, isTodayReturnRow, returnBaseCloseDay, returnRollNotice, returnTotalsBasis, type ReturnRange } from "./data-panes/returns-model";
 import { barCloseSession } from "../../../../market-data/market/bar-period";
 import { loadReturnSeries } from "./data-panes/returns-history";
@@ -941,6 +941,10 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
         ...(point.filled ? { filled: true } : {}),
       };
     }).sort((left, right) => left.date.localeCompare(right.date)));
+    const issue = dailyHistoryIssue(loaded, quote, {
+      symbol: listing, exchange, now, resolution: history.resolution ?? barOptions.barSize, window,
+      sourceKey: "sourceKey" in history ? history.sourceKey : undefined,
+    });
     const notice = historyFlagNote(rows);
     const size = futuresRows?.[0]?.interval ?? historyBarSize(rows.map((row) => Date.parse(row.date)), requested);
     // A weekly or monthly bar whose period runs on is dated by how far it runs, as `history` dates it.
@@ -948,7 +952,7 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     // A complete one is dated by the day its last session closed, the day its close is from.
     const closedDay = closedHistoryBarDay(size, rows.at(-1)?.date, venue, now);
     // A daily bar of a session still trading is as of its listing's latest quote, never its midnight.
-    const quotedAt = !futures && size === "1d" && !closedDay && rows.length && quote && Number.isFinite(quote.lastUpdated)
+    const quotedAt = !issue && !futures && size === "1d" && !closedDay && rows.length && quote && Number.isFinite(quote.lastUpdated)
       && quote.lastUpdated >= Date.parse(`${rows.at(-1)!.date.slice(0, 10)}T00:00:00Z`) ? new Date(quote.lastUpdated).toISOString() : null;
     const shown = forming ? [...rows.slice(0, -1), { ...rows.at(-1)!, partial: true }] : rows;
     // One decimal count for the table, by the instrument's display rules when the quote names its kind.
@@ -980,7 +984,7 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     const wickNotice = priceHistoryWickNotice(points.filter((point) => pricePointWickFlags(point).length > 0).length);
     // As are bars the source served in the wrong unit, shown scaled back.
     const openNotice = priceHistoryOpenNotice(points.filter(pricePointOpenWithheld).length);
-    const otherNotices = [notice, openNotice, wickNotice, priceHistoryRescaleNotice(points),
+    const otherNotices = [issue?.message, notice, openNotice, wickNotice, priceHistoryRescaleNotice(points),
       ...futuresRows ? [historyRollNote(listing, futuresRows, { mostTraded: terms?.roll?.mostTraded === true, interval: size, continuous: isContinuousFuture(symbol) }), historyThinNote(futuresRows),
         historyBarStatusNote(futuresRows)] : [],
     ].filter((line): line is string => line != null);
@@ -1003,7 +1007,7 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
       freshness,
       ...(notes.length > 0 ? { notes } : {}),
       ...(reportNotices.length ? { textNotices: textReportNotices } : {}),
-      ...(notice ? { complete: false } : {}),
+      ...(notice || issue ? { complete: false } : {}),
       unavailableSymbols: rows.some((row) => row.close !== null) ? [] : [symbol],
       metadata: { symbol, range: window ? null : range, ...(window ? { requestedWindow: window } : {}), ...(size === "intraday" ? {} : { interval: size }),
         ...(allStart ? { sourceStart: allStart } : {}), maxDrawdown: drawdown, ...(runUp ? { maxRunUp: runUp } : {}),

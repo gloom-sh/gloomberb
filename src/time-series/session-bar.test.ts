@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { PricePoint, Quote } from "../types/financials";
 import { intradayQuoteMembership } from "./chart-data";
-import { finalDailyBars, withSessionBar } from "./session-bar";
+import { dailyHistoryIssue, finalDailyBars, withSessionBar } from "./session-bar";
 
 const day = new Date("2026-11-27");
 const friday = Date.parse("2026-11-27T21:59:00Z");
@@ -97,4 +97,65 @@ test("real cash instrument spellings follow the early and ordinary bell without 
   const hk = { ...apple, symbol: "0700", listingExchangeName: "HKEX", price: 430, regularClose: undefined,
     lastUpdated: Date.parse("2026-11-27T08:00:00Z") };
   expect(finalDailyBars([{ date: day, close: 427, partial: true }], options, hk).at(-1)?.close).toBe(430);
+});
+
+const shenzhen: Quote = {
+  symbol: "399001", listingExchangeName: "SZSE", instrumentType: "INDEX", currency: "CNY",
+  marketState: "CLOSED", sessionConfidence: "explicit", changeSessionDate: "2026-12-16",
+  price: 10806.192, previousClose: 10771.868, change: 34.324, changePercent: 0.32,
+  lastUpdated: Date.parse("2026-12-16T15:00:00+08:00"),
+};
+const settled = { symbol: "399001.SZ", resolution: "1d", now: Date.parse("2026-12-17T00:10:00+08:00") };
+const priorClose = { date: new Date("2026-12-15"), close: 10771.87012 };
+const morning = { date: new Date("2026-12-16"), open: 10696.06, high: 10737.584, low: 10680.823, close: 10729.8955 };
+
+test("a settled close outside a reported daily range flags the bar without substituting a quote", () => {
+  const points = [priorClose, morning];
+  const check = (quote = shenzhen, now = settled.now) => dailyHistoryIssue(points, quote, { ...settled, now });
+  const boundary = shenzhen.lastUpdated + 30 * 60_000;
+  expect(check(shenzhen, boundary - 1)).toBeNull();
+  expect(check(shenzhen, boundary)?.message).toContain("outside");
+  expect(check()?.params.through).toBe("2026-12-16");
+  expect(check({ ...shenzhen, price: 10600 })?.message).toContain("outside");
+  expect(check({ ...shenzhen, price: morning.high + 0.001 })).toBeNull();
+  expect(check({ ...shenzhen, price: morning.close })).toBeNull();
+  expect(morning.close).toBe(10729.8955);
+  expect(dailyHistoryIssue([{ ...priorClose, close: 5000 }, morning], shenzhen, settled)).toBeNull();
+  for (const flag of [{ partial: true }, { rescaled: 100 }, { filled: true }, { high: 10000 }]) {
+    expect(dailyHistoryIssue([priorClose, { ...morning, ...flag }], shenzhen, settled)).toBeNull();
+  }
+});
+
+test("the last available daily date survives a missing session, including the Hong Kong closing auction", () => {
+  const hk = { ...shenzhen, symbol: "^HSI", listingExchangeName: "HKSE", currency: "HKD", volume: 0,
+    lastUpdated: Date.parse("2026-12-16T16:08:00+08:00"), previousClose: 22126.36, price: 21956.81 };
+  const options = { ...settled, symbol: "^HSI", exchange: "HKEX" };
+  const bars = [{ ...priorClose, close: hk.previousClose }];
+  expect(dailyHistoryIssue(bars, hk, options)?.params).toMatchObject({ date: "2026-12-16", through: "2026-12-15" });
+  expect(dailyHistoryIssue(bars, { ...hk, lastUpdated: hk.lastUpdated - 1 }, options)).toBeNull();
+  const stock = { ...shenzhen, symbol: "600519", listingExchangeName: "SSE", instrumentType: "EQUITY",
+    price: 1514.02, previousClose: 1525, volume: 2820869 };
+  const check = (quote: Quote) => dailyHistoryIssue([{ ...priorClose, close: 1525 }], quote, { ...settled, symbol: "600519:SSE" });
+  expect(check(stock)?.message).toContain("missing");
+  expect(check({ ...stock, volume: 0 })).toBeNull();
+  expect(check({ ...stock, nominalPrice: { session: "2026-12-16", lastTraded: null } })).toBeNull();
+});
+
+test("only the same listing and comparable, published, settled daily sessions can contradict history", () => {
+  for (const patch of [
+    { symbol: "399006" }, { exchange: "SSE" }, { symbol: "399001.SS" }, { resolution: "1wk" },
+    { window: { from: "2026-12-01", to: "2026-12-15" } }, { sourceKey: "broker:test" },
+    { now: Date.parse("2026-12-17T09:30:00+08:00") },
+  ]) expect(dailyHistoryIssue([priorClose], shenzhen, { ...settled, ...patch })).toBeNull();
+  for (const patch of [
+    { stale: true }, { marketState: "REGULAR" as const }, { sessionConfidence: "derived" as const },
+    { previousCloseSource: "history" as const }, { providerPriceDivisor: 100 }, { currency: "HKD" },
+    { changeSessionDate: "2026-12-15" }, { priceBasis: "percent-of-par" as const },
+    { dailyClose: { session: "2026-12-16" } }, { lastUpdated: shenzhen.lastUpdated - 1 },
+  ]) expect(dailyHistoryIssue([priorClose], { ...shenzhen, ...patch }, settled)).toBeNull();
+  for (const [date, previous] of [["2026-10-01", "2026-09-30"], ["2099-01-06", "2099-01-05"]] as const) {
+    const lastUpdated = Date.parse(`${date}T15:00:00+08:00`);
+    expect(dailyHistoryIssue([{ ...priorClose, date: new Date(previous) }],
+      { ...shenzhen, changeSessionDate: date, lastUpdated }, { ...settled, now: lastUpdated + 3600000 })).toBeNull();
+  }
 });

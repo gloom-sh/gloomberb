@@ -1243,7 +1243,11 @@ function ChartComposerSurface({
     ...(statusComparisonNotice ? [statusComparisonNotice] : []), ...statusWarnings])];
   usePaneNoticeFooter({
     registrationId: `${footerId}:notices`,
-    notices: statusNotices,
+    notices: statusNotices.map((warning) => {
+      const notice = resolution.dailyHistoryNotices?.find((entry) => entry.message === warning);
+      return notice ? `${notice.label}: ${tf(notice.template, notice.params)}` : warning;
+    }),
+    captureNotes: statusNotices,
     focused: shortcutActive,
     title: "Chart data",
   });

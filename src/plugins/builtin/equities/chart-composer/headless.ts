@@ -196,8 +196,10 @@ export async function loadChartPaneModel(
   spec = { ...spec, series: spec.series.map((series) => resolvedSeries.get(series.id) ?? series) };
   const ids = new Set(spec.series.map((series) => series.id));
   const periodCoverage = financialPeriodCoverage(spec, chart.series);
-  const integrityNotices = chart.priceHistoryIntegrity
-    ? chartPriceHistoryIntegrityNotices(chart.priceHistoryIntegrity) : priceHistoryIntegrityNotices(chart.series);
+  const integrityNotices = [
+    ...chart.dailyHistoryNotices?.map((notice) => notice.message) ?? [],
+    ...chart.priceHistoryIntegrity ? chartPriceHistoryIntegrityNotices(chart.priceHistoryIntegrity) : priceHistoryIntegrityNotices(chart.series),
+  ];
   const valuationPriceIssues = chart.series.flatMap((series) => series.valuationPriceIssues?.length
     ? [{ seriesId: series.id, label: series.label, issues: series.valuationPriceIssues }] : []);
   const capturedFinancials = (key: string, data: TickerFinancials): TickerFinancials => {

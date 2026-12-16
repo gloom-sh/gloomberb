@@ -1809,6 +1809,8 @@ export const zhCN: Record<string, string> = {
   "history:Price history data": "历史价格数据",
   "history:No ticker selected": "未选择股票",
   "history:Market data unavailable": "行情数据不可用",
+  "The {date} closing quote is outside the daily range. The bar may be incomplete.": "{date} 的收盘报价超出日线高低价范围，当日数据可能不完整。",
+  "Daily history ends on {through}. The {date} bar is missing despite a closing quote.": "日线截至 {through}。{date} 已有收盘报价，但缺少当日日线。",
   "history:Historical prices": "历史价格",
   "history:historical prices": "历史价格",
   "history:No historical prices": "暂无历史价格",
