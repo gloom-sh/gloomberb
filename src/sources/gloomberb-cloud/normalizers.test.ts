@@ -42,6 +42,29 @@ test("daily fund NAV mapping separates its observation kind from monetary price 
   }
 });
 
+test("Shanghai and Shenzhen ETF ticks survive quotes, moves and daily prices without changing CNY cash", () => {
+  for (const [venue, price, previousClose, last, move] of [
+    ["SSE", 4.071, 4.065, "4.071", "+0.006"],
+    ["SZSE", 2.378, 2.346, "2.378", "+0.032"],
+    ["XSHE", 0.99, 0.991, "0.990", "-0.001"],
+    ["XSHG", 100, 100.001, "100.000", "-0.001"],
+  ] as const) {
+    const quote = { instrumentType: "ETF", listingExchangeName: venue, currency: "CNY", price, previousClose };
+    const live = liveQuoteFormatOptions(quote, "CNY");
+    expect(formatMarketPriceWithCurrency(price, "CNY", live)).toBe("CN¥" + last);
+    expect(formatSignedMarketPrice(price - previousClose, live)).toBe(move);
+    expect(formatMarketChangeWithCurrency(price - previousClose, "CNY", live, price)).toBe(move[0] + "CN¥" + move.slice(1));
+    expect(formatMarketPriceWithCurrency(price, "CNY", quoteFormatOptions(quote))).toBe("CN¥" + last);
+    expect(barPriceDecimals([{ close: price }], "ETF", 1, live.listingTickTable)).toBe(3);
+  }
+  const stock = { currency: "CNY", instrumentType: "EQUITY", exchangeName: "SSE" };
+  expect(formatMarketPriceWithCurrency(4.07, "CNY", quoteFormatOptions(stock))).toBe("CN¥4.07");
+  for (const other of [stock, { ...stock, instrumentType: "INDEX" }, { ...stock, instrumentType: "FUND" },
+    { ...stock, instrumentType: "ETF", listingExchangeName: "NYSE" }, { ...stock, instrumentType: "ETF", currency: "USD" }]) {
+    expect(quoteFormatOptions(other).listingTickTable).toBeUndefined();
+  }
+});
+
 test("Singapore funds preserve the tick on quotes, changes and history independently of cash precision", () => {
   const options = quoteFormatOptions({ instrumentType: "ETF", listingExchangeName: "SGX" });
   expect(formatMarketPriceWithCurrency(4.875, "SGD", options)).toBe("SGD4.875");
