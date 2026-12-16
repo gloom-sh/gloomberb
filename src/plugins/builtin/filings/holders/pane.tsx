@@ -1,3 +1,6 @@
+import { useLocalizedColumns } from "../../shared/column-fit";
+import { getLanguage } from "../../../../i18n";
+import { ownershipHint, ownershipStakeNote, ownershipText } from "../ownership-display";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import {
@@ -258,8 +261,9 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const showChange = useMemo(() => hasHolderChanges(rows), [rows]);
   const showHeld = useMemo(() => holderStakesShown(rows), [rows]);
   const showPeriod = useMemo(() => holderPeriodShown(rows), [rows]);
-  const columns = useMemo(() => buildColumns(width, showChange, showHeld, { showPeriod, fitsColumns: nativePaneChrome }),
+  const baseColumns = useMemo(() => buildColumns(width, showChange, showHeld, { showPeriod, fitsColumns: nativePaneChrome }),
     [nativePaneChrome, showChange, showHeld, showPeriod, width]);
+  const columns = useLocalizedColumns(baseColumns, "ownership");
   const selectedIdx = selectedId
     ? sortedRows.findIndex((row) => row.id === selectedId)
     : -1;
@@ -429,32 +433,37 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   // The 13D/G, disclosures and CCASS tabs register their own footers.
   usePaneFooter("holders", () => {
     if (viewMode === "13dg" || viewMode === "disclosures" || viewMode === "ccass") return null;
+    const asOf = timestampFooterSegment("as-of", ownershipText("as of"), reportPeriod);
+    if (asOf && getLanguage() === "zh-CN" && reportPeriod && /^\d{4}-\d{2}-\d{2}$/.test(reportPeriod)) {
+      asOf.parts = [{ text: `${ownershipText("as of")} ${reportPeriod}`, tone: "muted" }];
+      asOf.variants = [[{ text: reportPeriod, tone: "muted" }]];
+    }
     return {
       info: [
         ...quarterFallbackFooter(quarterStatus),
         // One date only when every holder's row is of it; the PERIOD column dates each row.
         ...(periodsDiffer
-          ? [{ id: "as-of", capture: true, parts: [{ text: "latest period per holder", tone: "muted" as const }] }]
-          : [timestampFooterSegment("as-of", "as of", reportPeriod)].filter((segment) => segment !== null)),
+          ? [{ id: "as-of", capture: true, parts: [{ text: ownershipText("latest period per holder"), tone: "muted" as const }] }]
+          : asOf ? [asOf] : []),
         // The index's first page replaces the source's list, so it is loading too; a failed one leaves that list.
         ...loadingErrorFooterInfo(loading || (indexPending && !!data), listData ? error : null),
-        ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+        ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: ownershipText("loading more"), tone: "muted" as const }] }] : []),
         // A later page that failed keeps the rows loaded; scrolling asks for it again.
         ...(indexed && index.moreError && !index.loadingMore
-          ? [{ id: "more-error", parts: [{ text: "more holders could not be read", tone: "warning" as const }] }]
+          ? [{ id: "more-error", parts: [{ text: ownershipText("more holders could not be read"), tone: "warning" as const }] }]
           : []),
-        ...(fundMatching ? [{ id: "fund-matching", parts: [{ text: "13F matching", tone: "muted" as const }] }] : []),
-        ...(heldNote ? [{ id: "held", parts: [{ text: heldNote, tone: "muted" as const }] }] : []),
+        ...(fundMatching ? [{ id: "fund-matching", parts: [{ text: ownershipText("13F matching"), tone: "muted" as const }] }] : []),
+        ...(heldNote ? [{ id: "held", parts: [{ text: ownershipStakeNote(heldNote), tone: "muted" as const }] }] : []),
         ...(shortListShown ? [indexUnreadFooter(capture ? null : updatedAt, savedAt !== null)] : []),
       ],
       // The title-bar tabs (or the query bar inside Ticker Research) switch
       // views, so the footer only carries the fund action.
       hints: [
         // `f` is the filter key in sibling panes, so opening a fund uses `o`.
-        ...(selectedFundMatch ? [{ id: "fund", key: "o", label: "pen 13F", onPress: () => openFundDetail(selectedRow) }] : []),
+        ...(selectedFundMatch ? [{ id: "fund", key: "o", ...ownershipHint("Open 13F", "pen 13F"), onPress: () => openFundDetail(selectedRow) }] : []),
       ],
     };
-  }, [capture, data, error, fundMatching, heldNote, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, reportPeriod, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
+  }, [capture, columns, data, error, fundMatching, heldNote, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, reportPeriod, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
 
   const selectView = useCallback((value: string) => pickView(value as ViewMode), [pickView]);
   // As a research tab, h/l move between research tabs; `s` switches the view.
@@ -473,10 +482,10 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   // Both views share one status; the treemap must not claim "no chartable
   // values" while the request is still in flight or the pane has no ticker.
   const statusTitle = !symbol
-    ? "No ticker selected."
+    ? ownershipText("No ticker selected.")
     : (loading || indexPending) && !listData
-      ? "Loading holders..."
-      : !listData && error ? error : sortedRows.length === 0 ? "No holders available" : null;
+      ? ownershipText("Loading holders...")
+      : !listData && error ? error : sortedRows.length === 0 ? ownershipText("No holders available") : null;
   const chartHeight = Math.max(1, height - tabRows - (nativePaneChrome ? 1 : 0));
   // A line abroad lists US 13F filers, not its own market's register: the table says so above the holders.
   const registerCaveat = listData && sortedRows.length > 0 ? nonUsHolderCaveat(exchange || listData.exchange, listData.currency ?? "USD") : null;
@@ -517,7 +526,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           getItemKey={(row) => row.id}
           renderCell={renderCell}
           selectedTextOverridesCellColor
-          emptyStateTitle={statusTitle ?? "No holders available"}
+          emptyStateTitle={statusTitle ?? ownershipText("No holders available")}
           rootBefore={registerCaveat ? <Box paddingX={1}><Notice tone="muted">{registerCaveat}</Notice></Box> : undefined}
         />
       ) : viewMode === "disclosures" && localListing ? (

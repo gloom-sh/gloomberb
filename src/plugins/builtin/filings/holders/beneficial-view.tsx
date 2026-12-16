@@ -1,4 +1,6 @@
-import { dayCell } from "../../../../components/ui/day-cell";
+import { tf } from "../../../../i18n";
+import { useLocalizedColumns } from "../../shared/column-fit";
+import { ownershipCell, ownershipDay, ownershipHint, ownershipText } from "../ownership-display";
 import { useCallback, useMemo, useState } from "react";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { useOpenFilingLink } from "../../shared/open-filing";
@@ -127,7 +129,7 @@ export function BeneficialOwnersView({
     ...(row.today ? [{ kind: "today" as const, id: `${row.id}:today`, row }] : []),
   ]), [sortedRows]);
   const legend = useMemo(() => beneficialLegend(sortedRows), [sortedRows]);
-  const columns = useMemo(() => buildBeneficialColumns(width), [width]);
+  const columns = useLocalizedColumns(useMemo(() => buildBeneficialColumns(width), [width]), "beneficial");
   const selectedRow = sortedRows.find((row) => row.id === selectedId) ?? sortedRows[0] ?? null;
 
   const openFiling = useCallback((row: BeneficialOwnerRow | null | undefined) => {
@@ -209,16 +211,16 @@ export function BeneficialOwnersView({
       case "shares":
         return { text: formatOwnerShares(filing.shares), value: filing.shares, color: tone };
       case "eventDate":
-        return { ...dayCell(filing.eventDate), color: colors.textDim };
+        return { ...ownershipDay(filing.eventDate), color: colors.textDim };
       case "filingDate":
-        return { ...dayCell(filing.filingDate), color: colors.textDim };
+        return { ...ownershipDay(filing.filingDate), color: colors.textDim };
       case "thirteenF": {
         const action = row.thirteenF;
         if (!action) return { text: MISSING_VALUE, value: null, color: colors.textDim };
-        return { text: action.label, color: action.value === 0 ? colors.textDim : priceColor(action.value) };
+        return { ...ownershipCell(action.label), color: action.value === 0 ? colors.textDim : priceColor(action.value) };
       }
     }
-  }, [nativePaneChrome]);
+  }, [columns, nativePaneChrome]);
 
   const authWall = !payload && isCloudSessionRequired(resource.error);
   const error = authWall ? null : resource.error;
@@ -243,11 +245,11 @@ export function BeneficialOwnersView({
       ...loadingErrorFooterInfo(resource.loading, payload ? error : null),
     ],
     hints: selectedRow?.filing.filingUrl
-      ? [{ id: "filing", key: "o", label: "pen filing", onPress: openFilingUrl }]
+      ? [{ id: "filing", key: "o", ...ownershipHint("Open Filing", "pen filing"), onPress: openFilingUrl }]
       : [],
-  }), [error, openFilingUrl, payload, resource.data?.stale, resource.loading, selectedRow]);
+  }), [columns, error, openFilingUrl, payload, resource.data?.stale, resource.loading, selectedRow]);
 
-  if (!symbol) return <EmptyState title="No ticker selected." />;
+  if (!symbol) return <EmptyState title={ownershipText("No ticker selected.")} />;
   if (authWall) {
     return <SignInWall placement="holders-13dg-signin" action="view 13D/13G filings" needsVerification={session.needsVerification} />;
   }
@@ -256,11 +258,11 @@ export function BeneficialOwnersView({
     <PaneStatusBody
       loading={resource.loading && !payload}
       error={!payload ? error
-        : unreadable ? `${payload.coverage?.filings ?? 0} filings are listed for ${symbol} but none could be read this time. A refresh retries them.`
+        : unreadable ? tf("{count} filings are listed for {symbol} but none could be read this time. A refresh retries them.", { count: payload.coverage?.filings ?? 0, symbol })
         : null}
-      subject="13D/13G filings"
+      subject={ownershipText("13D/13G filings")}
       empty={!!payload && sortedRows.length === 0}
-      emptyTitle={`No 13D/13G filings in the last 4 years for ${symbol}.`}
+      emptyTitle={tf("No 13D/13G filings in the last 4 years for {symbol}.", { symbol })}
     >
       <DataTableView<BeneficialItem, BeneficialColumn>
         focused={focused}
@@ -287,7 +289,7 @@ export function BeneficialOwnersView({
         renderSectionHeader={renderTodayLine}
         renderCell={renderCell}
         selectedTextOverridesCellColor
-        emptyStateTitle={`No 13D/13G filings in the last 4 years for ${symbol}.`}
+        emptyStateTitle={tf("No 13D/13G filings in the last 4 years for {symbol}.", { symbol })}
       />
     </PaneStatusBody>
   );
