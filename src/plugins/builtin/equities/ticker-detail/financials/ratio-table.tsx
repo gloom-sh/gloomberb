@@ -16,18 +16,18 @@ import type { FxCloses } from "../../../../../market-data/fx-closes";
 import { apiClient } from "../../../../../api-client";
 import { loadValuationFx } from "../../../../../time-series/valuation-currency";
 import { PERIOD_END_ROW_ID } from "../../../../../utils/financial-statements";
-import { displayWidth, padTo } from "../../../../../utils/format";
+import { displayWidth } from "../../../../../utils/format";
 import { useBoundTicker, useTickerRequest } from "../../../shared/ticker-request";
 import type { FinancialTableStatement } from "./aggregation";
 import { FINANCIAL_COL_W, financialLabelWidth, financialPeriodEndLabel, financialPeriodHeaderLabel, type FinancialGrowthBasis } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
-  ratioCellText,
   ratioPeriodEnd,
   type RatioAmount,
   type RatioTableModel,
   type RatioTableRow,
 } from "./ratios";
+import { ratioInputText, ratioText, ratioValueCell } from "./ratio-display";
 
 export type RatioTableColumn = DataTableColumn & (
   | { id: "metric"; kind: "metric" }
@@ -84,15 +84,20 @@ const isRatioLine = (row: RatioTableViewRow) => row.kind !== "period-end";
 function ratioNameCell(
   row: Extract<RatioTableRow, { kind: "ratio" }>,
   color: string,
-): Pick<DataTableCell, "text" | "contentWidth" | "content"> {
-  const text = `${row.expanded ? "▾" : "▸"} ${row.label}`;
+): Pick<DataTableCell, "text" | "value" | "reportText" | "contentWidth" | "content"> {
+  const marker = row.expanded ? "▾ " : "▸ ";
+  const label = ratioText(row.label);
+  const text = marker + label;
+  const raw = marker + row.label;
   return {
     text,
+    reportText: raw,
+    value: raw,
     contentWidth: displayWidth(text),
     content: (
       <Box flexDirection="row" alignItems="center" gap={1}>
         <DisclosureMarker expanded={row.expanded} color={color} />
-        <Text fg={color}>{row.label}</Text>
+        <Text fg={color}>{label}</Text>
       </Box>
     ),
   };
@@ -183,7 +188,8 @@ export function RatioTable({
     }
     if (column.kind === "metric") {
       if (row.kind === "input") {
-        return { text: `    ${row.unitLabel}`, color: colors.textDim };
+        const raw = "    " + row.unitLabel;
+        return { text: "    " + ratioInputText(row), value: raw, reportText: raw, color: colors.textDim };
       }
       return {
         ...ratioNameCell(row, colors.text),
@@ -197,16 +203,13 @@ export function RatioTable({
     }
     const cell = cells.get(row.def.id)?.[column.index];
     if (!cell) return { text: "" };
+    const value = ratioValueCell(row, cell, FINANCIAL_COL_W);
     if (row.kind === "input") {
-      const amount = cell.inputs[row.index]!;
-      return {
-        text: padTo(ratioCellText(row, cell), FINANCIAL_COL_W, "right"),
-        color: amountColor(amount, colors.textDim),
-      };
+      return { ...value, color: amountColor(cell.inputs[row.index]!, colors.textDim) };
     }
     const tone = row.def.signed && typeof cell.value === "number" && cell.value !== 0 ? priceColor(cell.value) : colors.text;
     return {
-      text: padTo(ratioCellText(row, cell), FINANCIAL_COL_W, "right"),
+      ...value,
       color: amountColor(cell.value, tone),
     };
   }, [cells, columns, nativePaneChrome, onToggle]);
