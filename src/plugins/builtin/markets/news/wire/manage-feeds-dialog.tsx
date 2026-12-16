@@ -1,3 +1,4 @@
+import { newsLabel } from "./news-labels";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { matchesNavigationKey, useKeybindings } from "../../../../../app/keybindings";
 import { confirmDialog } from "../../../../../components";
@@ -62,7 +63,8 @@ function isSpaceKey(event: { name?: string; sequence?: string; ctrl?: boolean; m
 
 function categoryLabel(category: string | undefined): string {
   const value = (category ?? "general").toLowerCase();
-  return NEWS_FEED_CATEGORIES.find((option) => option.value === value)?.label ?? value;
+  const option = NEWS_FEED_CATEGORIES.find((item) => item.value === value);
+  return option ? newsLabel(option.label) : value;
 }
 
 function buildManageRows(feeds: readonly ManagedNewsFeed[]): ManageFeedRow[] {
@@ -254,7 +256,7 @@ function FeedEditorDialog({
             title={t("Category")}
             variant="form"
             value={category}
-            options={NEWS_FEED_CATEGORIES.map((option) => ({ value: option.value, label: t(option.label) }))}
+            options={NEWS_FEED_CATEGORIES.map((option) => ({ value: option.value, label: newsLabel(option.label) }))}
             emphasized={activeField === "category"}
             width={fieldWidth}
             controlRef={categoryRef}
@@ -300,7 +302,7 @@ function ManageNewsFeedsDialog({
   notify,
   width: openedWidth,
 }: ManageNewsFeedsDialogProps) {
-  useAppLanguage();
+  const language = useAppLanguage();
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
   const bindings = useKeybindings();
@@ -323,7 +325,7 @@ function ManageNewsFeedsDialog({
   }, [appNewsConfig, configState, revision]);
 
   const feeds = useMemo(() => listManagedNewsFeeds(settings), [settings]);
-  const rows = useMemo(() => buildManageRows(feeds), [feeds]);
+  const rows = useMemo(() => buildManageRows(feeds), [feeds, language]);
 
   const selectedIndex = useMemo(() => {
     if (selectedFeedId) {

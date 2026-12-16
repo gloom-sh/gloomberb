@@ -2,6 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, createElement, useCallback, useEffect, useMemo, useState } from "react";
 import { AppPersistence } from "../../../../../data/app-persistence";
 import { TickerRepository } from "../../../../../data/ticker-repository";
+import { getLanguage, setLanguage } from "../../../../../i18n";
+import type { NewsArticle } from "../../../../../news/types";
+import { filterNewsArticles } from "./filter-articles";
+import { newsCategories, newsLabel } from "./news-labels";
 import { NewsService } from "../../../../../news/aggregator";
 import { cloudNewsSnapshotScope } from "../../../../../news/cloud-session";
 import { getSharedNewsService, setSharedNewsService } from "../../../../../news/hooks";
@@ -51,6 +55,31 @@ function createMemoryConfigState(initial: Record<string, unknown> = {}): PluginC
     },
   };
 }
+
+test("news filters accept localized labels alongside tickers and keep publisher text and category identifiers", () => {
+  const article: NewsArticle = {
+    id: "story", title: "Results", source: "Open", url: "", publishedAt: new Date("2026-12-15"),
+    topic: "earnings", topics: ["earnings", "earn"], sectors: ["financials"],
+    categories: ["earnings", "earn", "financials"], sentiment: "positive", tickers: ["ABC"],
+    scores: { importance: 1, urgency: 1, marketImpact: 1, novelty: 1, confidence: 1 },
+    importance: 1, isBreaking: false, isDeveloping: false,
+  };
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    expect(newsCategories(article.categories)).toEqual(["财报", "金融"]);
+    expect(newsLabel("Open")).toBe("Open");
+    expect(filterNewsArticles([article], "ABC 财报 正面")).toEqual([article]);
+    expect(filterNewsArticles([article], "财报 负面")).toEqual([]);
+    expect(filterNewsArticles([article], "open financials earnings")).toEqual([article]);
+    expect(article.categories).toEqual(["earnings", "earn", "financials"]);
+    setLanguage("en");
+    expect(newsCategories(article.categories)).toEqual(["Earnings", "Earn", "Financials"]);
+    expect(filterNewsArticles([article], "财报")).toEqual([]);
+  } finally {
+    setLanguage(language);
+  }
+});
 
 describe("news feed settings persistence", () => {
   test("lists default and user feeds, adds, edits in place, toggles, and deletes user feeds", async () => {

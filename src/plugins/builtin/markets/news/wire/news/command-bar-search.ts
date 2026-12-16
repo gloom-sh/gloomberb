@@ -8,7 +8,8 @@ import type {
   GloomPluginContext,
 } from "../../../../../../types/plugin";
 import { abortable, settleWithin } from "../../../../../../utils/async-deadline";
-import { formatFeedTime, readerClockZone } from "../../../../../../utils/datetime-format";
+import { newsListTime } from "./row";
+import { newsSearchTerms } from "../news-labels";
 import { logFailure } from "../../../../../../utils/log-failure";
 import { openNewsStoryPane } from "./pop-out";
 import { NEWS_QUERY_PRESETS } from "../../../../../../news/query-presets";
@@ -26,12 +27,13 @@ function queryTokens(query: string): string[] {
 
 /** Each word, and the parts of a hyphenated one, so "driven" still finds "AI-driven". */
 function storyWords(article: NewsArticle): string[] {
-  const words = `${article.title} ${article.summary ?? ""} ${article.source}`.toLowerCase().match(WORD) ?? [];
+  const text = [article.title, article.summary, article.source, ...newsSearchTerms(article)].join(" ");
+  const words = text.toLowerCase().match(WORD) ?? [];
   return words.flatMap((word) => (/[-.]/.test(word) ? [word, ...word.split(/[-.]/)] : [word]));
 }
 
 /**
- * Loaded stories whose headline, summary, source or tickers have a word that
+ * Loaded stories whose headline, summary, source, labels or tickers have a word that
  * starts with every word of the query, newest first. Prefixes rather than
  * substrings, so "hor" finds Hormuz but not every "author" and "shortage".
  */
@@ -114,9 +116,11 @@ export function createLoadedStorySearchProvider(
     id: "news:loaded-stories",
     category: "News",
     priority: 190,
-    minQueryLength: 3,
+    minQueryLength: 2,
     debounceMs: 150,
     async provide(query, _context, signal): Promise<CommandBarResultDef[]> {
+      // Common Chinese topics such as 财报 and 并购 need only two characters.
+      if (query.trim().length < 3 && !/\p{Script=Han}/u.test(query)) return [];
       if (deps.isSignedIn()) return [];
       const service = deps.getService();
       if (!service) return [];
@@ -128,8 +132,8 @@ export function createLoadedStorySearchProvider(
         label: article.title,
         detail: article.source,
         // On the reader's clock, as every news list reads its times (newsTimeCell).
-        right: formatFeedTime(article.publishedAt, now, undefined, { timeZone: readerClockZone() }),
-        keywords: article.tickers,
+        right: newsListTime(article.publishedAt, now),
+        keywords: [...article.tickers, ...newsSearchTerms(article)],
         execute: () => openNewsStoryPane(article, ctx.createPaneFromTemplate),
       }));
     },

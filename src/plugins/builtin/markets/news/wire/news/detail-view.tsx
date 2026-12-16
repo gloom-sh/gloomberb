@@ -1,3 +1,4 @@
+import { translatedHintLabel } from "../../../../../../components/ui/key-hint-words";
 import { Box, Text, useRendererHost, useUiCapabilities } from "../../../../../../ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MarketNewsItem, NewsStoryItem } from "../../../../../../types/news-source";
@@ -6,7 +7,7 @@ import { ArticleReader } from "../../../../../../components/reader/article-reade
 import type { ArticleBlock } from "../../../../../../components/reader/article-text";
 import { ActionRow, choiceDialog, ExternalLinkText } from "../../../../../../components/ui";
 import { usePaneFooter } from "../../../../../../components/layout/pane/footer";
-import { t, tc } from "../../../../../../i18n";
+import { getLanguage, t, tc, tf } from "../../../../../../i18n";
 import { useAppLanguage } from "../../../../../../i18n/react";
 import { useOptionalDialog } from "../../../../../../ui/dialog";
 import { useOpenFilingLink } from "../../../../shared/open-filing";
@@ -15,11 +16,12 @@ import { collectNewsDisplayTickers } from "../../../../../../news/ticker-symbols
 import { useInlineTickers } from "../../../../../../state/hooks/inline-tickers";
 import { truncateToDisplayWidth } from "../../../../../../utils/format";
 import { wrapTextLines } from "../../../../../../utils/text-wrap";
+import { formatReaderTime } from "../../../../../../utils/utc-time";
 import { formatDetailDate, formatDetailTime, formatShortDate, readerClockZone } from "../../../../../../utils/datetime-format";
 import { zonedDateKey } from "../../../../../../utils/zoned-date-time";
 import { mergeNewsArticle, newsArticleRevision } from "../../../../../../news/news-model";
 import { usePluginAppActions, usePluginPaneState } from "../../../../../runtime";
-import { formatNewsCategory } from "../categories";
+import { newsCategories, newsLabel } from "../news-labels";
 import { shareItemExcerpt } from "../../../../../../shares/item";
 import { usePaneShareItem } from "../../../../../../shares/pane-item";
 import type { NewsInsiderFiling } from "../../../../../../news/types";
@@ -110,7 +112,7 @@ export function useNewsArticleDetail(
       })
       .catch((error: unknown) => {
         if (standaloneRequestId.current !== id) return;
-        setStandalone({ id, article: null, loading: false, error: error instanceof Error ? error.message : "Story detail unavailable." });
+        setStandalone({ id, article: null, loading: false, error: error instanceof Error ? error.message : newsLabel("Story detail unavailable.") });
       });
   }, [currentStandalone, detailArticleId, listedDetailArticle, loadArticleDetail, setDetailArticleId]);
 
@@ -134,7 +136,7 @@ export function useNewsArticleDetail(
       })
       .catch((error: unknown) => {
         if (!active) return;
-        setRequest({ base: baseDetailArticle, loading: false, error: error instanceof Error ? error.message : "Story detail unavailable." });
+        setRequest({ base: baseDetailArticle, loading: false, error: error instanceof Error ? error.message : newsLabel("Story detail unavailable.") });
       });
     return () => { active = false; };
   }, [baseDetailArticle, currentStandalone?.article, loadArticleDetail]);
@@ -163,6 +165,12 @@ export function useNewsArticleDetail(
 
 function wrapText(text: string, width: number): string[] {
   return text ? wrapTextLines(text, width) : [];
+}
+
+function newsDetailDate(value: Date): string {
+  return getLanguage() === "zh-CN" && Number.isFinite(value.getTime())
+    ? formatReaderTime(value)
+    : formatDetailDate(value, undefined, readerClockZone());
 }
 
 function storyItemDate(value: Date | string): Date {
@@ -216,7 +224,7 @@ function TextLines({
 function coverageTime(value: Date, storyDay: Date): string {
   const zone = readerClockZone();
   return zonedDateKey(value.getTime(), zone) === zonedDateKey(storyDay.getTime(), zone)
-    ? formatDetailTime(value, undefined, zone) : formatDetailDate(value, undefined, zone);
+    ? formatDetailTime(value, undefined, zone) : newsDetailDate(value);
 }
 
 function NewsStoryTimelineItemView({
@@ -262,7 +270,8 @@ function NewsStoryTimelineItemView({
  * and what its lines add up to.
  */
 function StoryFilingView({ filing, width, nativePaneChrome }: { filing: NewsInsiderFiling; width: number; nativePaneChrome: boolean }) {
-  const filed = `filed ${formatShortDate(`${filing.filedOn}T00:00:00Z`, { utc: true })}`;
+  const filed = tf("filed {date}", { date: getLanguage() === "zh-CN" ? filing.filedOn
+    : formatShortDate(filing.filedOn + "T00:00:00Z", { utc: true }) });
   const label = `Form ${filing.form} ${filing.accession}`;
   const openFilingLink = useOpenFilingLink();
   return (
@@ -327,9 +336,10 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   // The outlets that tell the story first, a wider post the story took in after them.
   const timelineItems = useMemo(() => rankStoryCoverage(item.items, item), [item]);
   const filingGroups = useMemo(() => groupInsiderFilings(item.insiderFilings ?? []), [item.insiderFilings]);
+  const language = useAppLanguage();
   const categoryLabels = useMemo(
-    () => item.categories.map(formatNewsCategory).filter(Boolean).join(" \u00b7 "),
-    [item.categories],
+    () => newsCategories(item.categories).join(" \u00b7 "),
+    [item.categories, language],
   );
   const lastUpdatedAt = new Date(Math.max(
     storyItemDate(item.publishedAt).getTime(),
@@ -346,7 +356,6 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   const dialog = useOptionalDialog();
   const rendererHost = useRendererHost();
   const coverage = useMemo(() => timelineItems.filter((entry) => !!entry.url), [timelineItems]);
-  useAppLanguage();
   const coverageLabel = tc("news", "Coverage");
   const hasOtherCoverage = coverage.some((entry) => entry.url !== item.url);
   const chooseSource = useCallback(() => {
@@ -356,7 +365,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
       choices: coverage.map((entry, index) => ({
         id: String(index),
         label: entry.sourceName || entry.sourceKey,
-        detail: formatDetailDate(storyItemDate(entry.publishedAt), undefined, readerClockZone()),
+        detail: newsDetailDate(storyItemDate(entry.publishedAt)),
         description: entry.title,
       })),
       logSource: "news.detail-view",
@@ -392,21 +401,21 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
       const group = choice ? openableGroups[Number(choice)] : undefined;
       if (group) openFilingRows(group);
     });
-  }, [dialog, openFilingRows, openableGroups]);
+  }, [dialog, language, openFilingRows, openableGroups]);
   usePaneFooter("news-detail:story", () => ({
     order: -1,
     hints: [
       ...(openableTickers.length > 0
-        ? [{ id: "ticker", key: "t", label: "icker", onPress: () => openTickerChoice(openableTickers) }]
+        ? [{ id: "ticker", key: "t", label: translatedHintLabel("Ticker", "icker"), onPress: () => openTickerChoice(openableTickers) }]
         : []),
       ...(hasOtherCoverage && dialog
-        ? [{ id: "sources", key: "s", label: "ources", onPress: chooseSource }]
+        ? [{ id: "sources", key: "s", label: translatedHintLabel("News Sources", "ources"), onPress: chooseSource }]
         : []),
       ...(openableGroups.length > 0
-        ? [{ id: "filings", key: "f", label: "ilings", title: "Open Filing Rows", onPress: chooseFilings }]
+        ? [{ id: "filings", key: "f", label: translatedHintLabel("Filings", "ilings"), title: t("Open Filing Rows"), onPress: chooseFilings }]
         : []),
     ],
-  }), [chooseFilings, chooseSource, dialog, hasOtherCoverage, openTickerChoice, openableGroups.length, openableTickers]);
+  }), [chooseFilings, chooseSource, dialog, hasOtherCoverage, language, openTickerChoice, openableGroups.length, openableTickers]);
 
   // Show Coverage whenever more than one outlet reported it, or when the wire's
   // own headline or publisher label (e.g. Gloom Wire) differs from the cited item.
@@ -421,7 +430,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
     <ArticleReader
       articleKey={item.id}
       title={showTitle ? item.title : null}
-      meta={[item.source, formatDetailDate(lastUpdatedAt, undefined, readerClockZone()), categoryLabels]}
+      meta={[item.source, newsDetailDate(lastUpdatedAt), categoryLabels]}
       tickers={tickers}
       lead={item.summary}
       facts={item.keyFacts}

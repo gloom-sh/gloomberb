@@ -1,3 +1,4 @@
+import { newsLabel } from "./news-labels";
 import type { PluginModule } from "../../../plugin-module";
 import {
   BREAKING_NEWS_NOTIFICATIONS_ENABLED_KEY,
@@ -200,12 +201,13 @@ const newsWirePaneTemplates: PluginModule["paneTemplates"] = [
       openWithoutArg: true,
       argOptions: () => NEWS_INDUSTRY_CODES
         .filter((entry) => entry.code !== "ALL")
-        .map((entry) => ({ value: entry.code, label: entry.label })),
+        .map((entry) => ({ value: entry.code, label: newsLabel(entry.label) })),
     },
     // An unknown code still opens, on a body that lists the codes.
     createInstance: (_context, options) => {
       const input = options?.arg?.trim();
-      const code = input ? parseNewsIndustryCode(input)?.code ?? input.toUpperCase() : "ALL";
+      const entry = parseNewsIndustryCode(input) ?? NEWS_INDUSTRY_CODES.find((topic) => newsLabel(topic.label) === input);
+      const code = entry?.code ?? (input ? input.toUpperCase() : "ALL");
       return { title: code === "ALL" ? TOPIC_NEWS_TITLE : `NI ${code}`, params: { code } };
     },
   },
