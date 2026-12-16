@@ -20,12 +20,77 @@ if ([GloomUrlRelay]::IsGloomRegistration("URL:Other", "", $OldCommand) -or
 }
 Write-Host "URL relay argument and registration checks passed."
 
+# Start with no research pane. Saved tickers let both links resolve even if
+# the market data service is offline. Only the link supplies NVDA's venue.
+function New-LinkProfile {
+  $Seed = @'
+import { join } from "node:path";
+import { AppPersistence } from "./src/data/app-persistence";
+import { EXTRACTED_PLUGINS } from "./src/plugins/extracted-plugins";
+import { createTestTicker } from "./src/test-support/ticker";
+const home = process.env.GLOOMBERB_HOME;
+const dataDir = join(home, "data");
+const instanceId = "portfolio-list:main";
+const layout = {
+  dockRoot: { kind: "pane", instanceId },
+  instances: [{ instanceId, paneId: "portfolio-list", params: { collectionId: "main" }, binding: { kind: "none" } }],
+  floating: [], detached: [],
+};
+await Bun.write(join(home, "config.json"), JSON.stringify({ dataDir }));
+await Bun.write(join(dataDir, "config.json"), JSON.stringify({
+  dataDir, onboardingComplete: true, seededPlugins: EXTRACTED_PLUGINS.map(p => p.id),
+  layout, layouts: [{ name: "Links", layout, paneState: {}, focusedPaneId: instanceId }], activeLayoutIndex: 0,
+}));
+const db = new AppPersistence(join(dataDir, ".gloomberb-cache.db"));
+try {
+  for (const symbol of ["AAPL", "NVDA"]) {
+    db.tickers.save(symbol, createTestTicker(symbol, symbol, { watchlists: ["watchlist"] }).metadata);
+  }
+} finally { db.close(); }
+'@
+  & bun -e $Seed
+  if ($LASTEXITCODE -ne 0) { throw "Could not seed the URL check profile" }
+}
+
+# The relay acknowledges queued links too. Read the main renderer's live
+# panes to prove the link made it through startup and opened the right view.
+function Wait-GloomTicker([string]$Symbol, [string]$Tab) {
+  $Endpoint = Join-Path $env:GLOOMBERB_HOME "data/remote-control.desktop.json"
+  $Deadline = (Get-Date).AddSeconds(90)
+  $Last = "no desktop endpoint"
+  do {
+    if (Test-Path -LiteralPath $Endpoint) {
+      try {
+        $Server = Get-Content -LiteralPath $Endpoint -Raw | ConvertFrom-Json
+        $Reply = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($Server.port)/rpc" `
+          -Headers @{ Authorization = "Bearer $($Server.token)" } -ContentType "application/json" `
+          -Body '{"type":"get","resource":"app://panes"}' -TimeoutSec 5 -NoProxy
+        if ($Reply.ok) {
+          $Pane = $Reply.data | Where-Object { $_.focused } | Select-Object -First 1
+          $Last = "$($Pane.paneId) $($Pane.placement) $($Pane.binding.symbol) $($Pane.runtimeState.activeTabId)"
+          if ($Pane.paneId -eq "ticker-research" -and $Pane.placement -in @("floating", "docked") -and
+              $Pane.binding.kind -eq "fixed" -and $Pane.binding.symbol -ceq $Symbol -and
+              (!$Tab -or $Pane.runtimeState.activeTabId -ceq $Tab)) {
+            Write-Host "Desktop process $($Server.pid) focused $Last"
+            return $Server.pid
+          }
+        } else { $Last = $Reply.error.message }
+      } catch {
+        # The endpoint can appear before the renderer accepts requests.
+        $Last = $_.Exception.Message
+      }
+    }
+    Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $Deadline)
+  throw "Expected focused research for $Symbol $Tab. Last response: $Last"
+}
+
 # A clean Windows runner only. This exercises the installed shell command,
 # the bundled relay, the desktop inbox and the Apps & features uninstall.
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne "true") { return }
 $env:GLOOMBERB_NO_TELEMETRY = "1"
 $env:DO_NOT_TRACK = "1"
-$env:GLOOMBERB_HOME = Join-Path $env:RUNNER_TEMP "gloom-url-profile"
+$env:GLOOMBERB_HOME = Join-Path $env:RUNNER_TEMP "gloom-url-profile-$PID"
 $App = Join-Path $env:LOCALAPPDATA "com.vincelwt.gloomberb\stable\app"
 $Relay = Join-Path $App "bin\gloom-url.exe"
 $Protocol = "HKCU:\Software\Classes\gloomberb"
@@ -60,6 +125,7 @@ $Version = Join-Path $App "Resources\version.json"
 $Info = Get-Content $Version -Raw | ConvertFrom-Json
 $Info.baseUrl = ""
 $Info | ConvertTo-Json -Depth 8 | Set-Content $Version -Encoding utf8NoBOM
+New-LinkProfile
 $Cold = Open-GloomLink "gloomberb://ticker/AAPL"
 $Deadline = (Get-Date).AddSeconds(90)
 do {
@@ -75,8 +141,11 @@ do {
 } while ((Get-Date) -lt $Deadline)
 if (!$Window) { throw "The link did not open a window" }
 if (!$Registered) { throw "Missing URL cleanup on uninstall" }
+$DesktopId = Wait-GloomTicker "AAPL"
+if ($DesktopId -notin $Window.Id) { throw "The focused pane did not come from the installed app" }
 $Warm = Open-GloomLink "gloomberb://ticker/NVDA%3AXNAS?tab=financials"
 if ($Cold -ne $Warm) { throw "The second link opened a different instance" }
+if ((Wait-GloomTicker "NVDA:XNAS" "financials") -ne $DesktopId) { throw "The desktop process changed between links" }
 
 $Quiet = $UninstallEntry.QuietUninstallString
 if ($Quiet -notmatch '^"([^"]+)" (.*)$') { throw "Invalid uninstall command $Quiet" }
@@ -84,4 +153,4 @@ $Uninstall = Start-Process $Matches[1] -ArgumentList $Matches[2] -PassThru -Wait
 if ($Uninstall.ExitCode -ne 0 -or (Test-Path $Protocol) -or (Test-Path $App) -or (Test-Path $Entry)) {
   throw "Uninstall should remove the app, its entry and the URL handler"
 }
-Write-Host "Both links reached one Gloom instance and uninstall removed its registration."
+Write-Host "One Gloom instance opened both requested views and uninstall removed its registration."
