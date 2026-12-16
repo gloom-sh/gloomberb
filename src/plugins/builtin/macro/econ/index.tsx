@@ -387,8 +387,12 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     ? filtered.reduce((max, event) => Math.max(max, displayWidth(releaseName(event, countryShown))), 0)
     : undefined, [chinese, filtered, countryShown]);
   const { columns: rawColumns, exportColumns, exportInReaderOrder } = useMemo(
-    () => econCalendarColumns({ width, events: filtered, countryFilter, impactFilter, flagged, readerZone, actualNote, upcoming, displayNameWidth }),
-    [actualNote, countryFilter, filtered, flagged, impactFilter, readerZone, width, upcoming, displayNameWidth],
+    () => econCalendarColumns({
+      width, events: filtered, countryFilter, impactFilter, flagged, readerZone, actualNote, upcoming, displayNameWidth,
+      readerCrossDayWidth: chinese ? 10 : 9,
+      minCompactValueWidth: chinese ? 4 : 3,
+    }),
+    [actualNote, chinese, countryFilter, filtered, flagged, impactFilter, readerZone, width, upcoming, displayNameWidth],
   );
   const columns = useMemo(() => rawColumns.map((column) => ({
     ...column,

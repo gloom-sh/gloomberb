@@ -1127,7 +1127,7 @@ export const zhCN: Record<string, string> = {
   "eco:NSA": "未季调",
   "eco:Adv": "初值",
   "eco:Next day": "次日",
-  "eco:Previous day": "前一天",
+  "eco:Previous day": "前日",
   "eco:Related tickers": "相关标的",
   "eco:No events match these filters": "当前筛选条件下暂无事件",
   "eco:Enter a valid start date (YYYY-MM-DD) or today.": "请输入有效的起始日期（YYYY-MM-DD）或“今天”。",

@@ -28,7 +28,10 @@ export function countryColumnShown(countryFilter: CountryFilter): boolean {
  * The calendar's columns at `width` cells for the events listed (`events`): `columns` the table draws,
  * `exportColumns` all of them, as Export CSV writes them, in the reader's column order where `exportInReaderOrder`.
  */
-export function econCalendarColumns({ width, events, countryFilter, impactFilter, flagged, readerZone, actualNote = 0, upcoming = false, displayNameWidth }: {
+export function econCalendarColumns({
+  width, events, countryFilter, impactFilter, flagged, readerZone, actualNote = 0, upcoming = false, displayNameWidth,
+  readerCrossDayWidth = 9, minCompactValueWidth = 3,
+}: {
   width: number;
   events: readonly EconEvent[];
   countryFilter: CountryFilter;
@@ -37,6 +40,8 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   readerZone: string | null;
   actualNote?: number;
   displayNameWidth?: number;
+  readerCrossDayWidth?: number;
+  minCompactValueWidth?: number;
   upcoming?: boolean;
 }): { columns: EconCalendarColumn[]; exportColumns: EconCalendarColumn[]; exportInReaderOrder: boolean } {
   // Named by its zone, as the reader's column is by its city: "TIME (UTC)" took 13
@@ -50,8 +55,8 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   const actualLabel = compact ? "ACT" : "ACTUAL";
   const forecastLabel = compact ? "EST" : "FORECAST";
   // ACTUAL as wide as its widest figure and `note`, the word a row may say in its place.
-  const actualWidth = (note: number) => tableColumnWidth({ width: Math.max(valueColumnWidth(events, "actual", compact ? 3 : 9), note), label: actualLabel });
-  const forecastWidth = tableColumnWidth({ width: valueColumnWidth(events, "forecast", compact ? 3 : 10), label: forecastLabel });
+  const actualWidth = (note: number) => tableColumnWidth({ width: Math.max(valueColumnWidth(events, "actual", compact ? minCompactValueWidth : 9), note), label: actualLabel });
+  const forecastWidth = tableColumnWidth({ width: valueColumnWidth(events, "forecast", compact ? minCompactValueWidth : 10), label: forecastLabel });
   const priorWidth = tableColumnWidth({ width: valueColumnWidth(events, "prior", compact ? 5 : 9), label: "PRIOR" });
   const minEventWidth = tableColumnWidth({ width: compact ? 5 : 12, label: "EVENT" });
   // A prior that names its period stays whole where PRIOR narrows for the names.
@@ -59,7 +64,7 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   // The reader's clock, with the weekday on rows where it is another day than the UTC one they are listed under.
   const readerLabel = readerZone ? timeZoneCity(readerZone).toUpperCase() : null;
   const readerWidth = !readerZone || !readerLabel ? 0 : tableColumnWidth({ label: readerLabel,
-    width: events.some((ev) => !hasNoReleaseTime(ev) && zonedClock(ev.date.getTime(), readerZone).label.length > 5) ? 9 : 5 });
+    width: events.some((ev) => !hasNoReleaseTime(ev) && zonedClock(ev.date.getTime(), readerZone).label.length > 5) ? readerCrossDayWidth : 5 });
   const figureColumnsFor = (note: number): EconCalendarColumn[] => [
     { id: "actual", label: actualLabel, title: "Actual", width: actualWidth(note), align: "right" },
     { id: "forecast", label: forecastLabel, title: "Forecast", width: forecastWidth, align: "right" },

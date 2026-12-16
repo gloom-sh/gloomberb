@@ -11,7 +11,8 @@ import { priorWithPeriod, withFedUpperBound } from "../plugins/builtin/macro/eco
 import { resolveFredMapping } from "../plugins/builtin/macro/econ/fred-series-map";
 import { econCalendarColumns } from "../plugins/builtin/macro/econ/columns";
 import { getLanguage, setLanguage } from "../i18n";
-import { matchesRelease, releaseDay, releaseName } from "../plugins/builtin/macro/econ/display";
+import { calendarText, matchesRelease, releaseDay, releaseName } from "../plugins/builtin/macro/econ/display";
+import { displayWidth } from "../utils/format";
 import type { EconEvent } from "../plugins/builtin/macro/econ/types";
 
 describe("--decimal", () => {
@@ -248,8 +249,29 @@ describe("economic calendar figures", () => {
       expect(releaseDay(event.date, new Date("2026-12-11T00:10:00Z"))).toContain("昨天");
       expect(releaseName({ ...event, event: "Unknown Survey YoY" })).toBe("Unknown Survey YoY");
       expect(releaseName({ ...event, country: "US", event: "Federal Funds Rate" })).toContain("上限");
+      // Cross-day localized reader times ("次日 07:30", "前日 18:30") and compact ACT/EST headers fit whole.
+      expect(displayWidth(`${calendarText("Next day")} 07:30`)).toBe(10);
+      expect(displayWidth(`${calendarText("Previous day")} 18:30`)).toBe(10);
+      const wideZh = econCalendarColumns({
+        width: 120, events: [event], countryFilter: "all", impactFilter: "all", flagged: false,
+        readerZone: "Asia/Tokyo", readerCrossDayWidth: 10, minCompactValueWidth: 4,
+      });
+      expect(wideZh.columns.find((column) => column.id === "readerTime")?.width).toBeGreaterThanOrEqual(10);
+      const compactZh = econCalendarColumns({
+        width: 54, events: [{ ...event, actual: "2%", forecast: "2%", prior: "2%" }], countryFilter: "US", impactFilter: "high", flagged: false,
+        readerZone: null, readerCrossDayWidth: 10, minCompactValueWidth: 4,
+      });
+      for (const id of ["actual", "forecast"] as const) {
+        const col = compactZh.columns.find((column) => column.id === id);
+        if (col) expect(col.width).toBeGreaterThanOrEqual(displayWidth(calendarText(col.label)));
+      }
       setLanguage("en");
       expect(releaseName(event)).toBe(event.event);
+      const wideEn = econCalendarColumns({
+        width: 120, events: [event], countryFilter: "all", impactFilter: "all", flagged: false,
+        readerZone: "Asia/Tokyo",
+      });
+      expect(wideEn.columns.find((column) => column.id === "readerTime")?.width).toBe(9);
     } finally {
       setLanguage(language);
     }
