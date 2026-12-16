@@ -134,6 +134,9 @@ describe("financial ratios", () => {
     expect(evaluateRatio(ratio("pe"), priced).value).toBe(10);
     expect(evaluateRatio(ratio("ev-ebitda"), priced)).toEqual({ value: 220 / 12, inputs: [220, 12] });
     expect(evaluateRatio(ratio("pb"), priced).value).toBe(5);
+    // Book value is the common shareholders': 32 of the 40 once 8 of preferred stock is left out.
+    expect(evaluateRatio(ratio("pb"), period({ ...statement, commonStockEquity: 32 }, undefined, { price: 20 })))
+      .toEqual({ value: 6.25, inputs: [200, 32] });
     expect(evaluateRatio(ratio("fcf-yield"), priced).value).toBe(0.025);
     // A quarterly column reads its trailing year, never the quarter's EPS times four.
     const quarter = { price: 20, quarterly: true };
@@ -460,11 +463,11 @@ describe("financial ratios", () => {
       const labels = (table: ReturnType<typeof ratioTableForFinancials>) => table.rows.filter((row) => row.kind === "input").map((row) => row.label);
       expect(labels(ratioTableForFinancials(build(), valuation, "quarterly", closes))).toEqual([
         "Price", "÷ Diluted EPS TTM", "Enterprise Value", "÷ EBITDA TTM", "Market Cap", "÷ Revenue TTM",
-        "Market Cap", "÷ Equity", "Free Cash Flow TTM", "÷ Market Cap",
+        "Market Cap", "÷ Common Equity", "Free Cash Flow TTM", "÷ Market Cap",
       ]);
       expect(labels(ratioTableForFinancials(build(), valuation, "annual", closes))).toEqual([
         "Price", "÷ Diluted EPS", "Enterprise Value", "÷ EBITDA", "Market Cap", "÷ Revenue",
-        "Market Cap", "÷ Equity", "Free Cash Flow", "÷ Market Cap",
+        "Market Cap", "÷ Common Equity", "Free Cash Flow", "÷ Market Cap",
       ]);
       // Each label leaves room for its indent and a unit (" (mn)") in the label column.
       for (const label of labels(ratioTableForFinancials(build(), valuation, "quarterly", closes))) {

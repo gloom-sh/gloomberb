@@ -177,6 +177,12 @@ const average = (...lines: BalanceLine[]) => {
 const closing = (read: BalanceLine) => ({ statement }: RatioPeriod): RatioAmount => reported(read(statement));
 
 const equity = line("totalEquity", "commonStockEquity");
+/**
+ * Book value as P/B reads it: the common shareholders' equity, without the preferred stock (and a bank's
+ * perpetual bonds) that total equity holds, else total equity. Return on equity keeps total equity, as the
+ * net income it divides still includes what is due to those holders.
+ */
+const commonEquity = line("commonStockEquity", "totalEquity");
 /** Total equity at both ends, or common equity at both, never one of each. */
 const equityLines = [line("totalEquity"), line("commonStockEquity")];
 const equityEnds = balanceEnds(...equityLines);
@@ -626,7 +632,7 @@ export const RATIO_TABS: RatioTabDef[] = [
         format: "multiple",
         inputs: [
           { label: "Market Cap", format: "money", value: marketCap },
-          { label: "Equity", operator: "÷", format: "money", value: closing(equity) },
+          { label: "Common Equity", operator: "÷", format: "money", value: closing(commonEquity) },
         ],
         compute: ([cap, book]) => over(cap!, book!),
       },
