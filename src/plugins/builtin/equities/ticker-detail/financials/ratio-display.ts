@@ -23,7 +23,7 @@ export function ratioValueCell(row: RatioTableRow, cell: RatioCell, width: numbe
 
 export function ratioBlankNote(periods: string[], tab: string): string {
   return tf("{periods} omitted from {tab} because all required inputs are missing.", {
-    periods: periods.join("、"), tab: ratioText(tab),
+    periods: periods.join(getLanguage() === "zh-CN" ? "、" : ", "), tab: ratioText(tab),
   });
 }
 
