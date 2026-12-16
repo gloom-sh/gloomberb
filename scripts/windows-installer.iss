@@ -64,12 +64,6 @@ SignedUninstaller=yes
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[Registry]
-; Electrobun owns uninstall. The app attaches uninstall-url.ps1 to its entry.
-Root: HKCU; Subkey: "Software\Classes\gloomberb"; ValueType: string; ValueData: "URL:Gloom"
-Root: HKCU; Subkey: "Software\Classes\gloomberb"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\gloomberb\shell\open\command"; ValueType: string; ValueData: """{app}\bin\gloom-url.exe"" --open ""%1"""
-
 [InstallDelete]
 ; The app's folders hold one build, whole, as the updater leaves them.
 Type: filesandordirs; Name: "{app}\bin"
@@ -83,6 +77,9 @@ Type: files; Name: "{autodesktop}\Gloomberb.lnk"
 Name: "{autoprograms}\Gloom"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; IconFilename: "{app}\Resources\gloomberb-logo.ico"
 
 [Run]
+; Use the same ownership check as startup before writing any protocol values.
+; Run even on silent installs and when the user leaves Launch Gloom unchecked.
+Filename: "{app}\bin\gloom-url.exe"; Parameters: "--install-protocol"; Flags: runhidden waituntilterminated; WorkingDir: "{app}\bin"
 Filename: "{app}\bin\launcher.exe"; Description: "Launch Gloom"; Flags: nowait postinstall skipifsilent; WorkingDir: "{app}\bin"
 
 [Code]

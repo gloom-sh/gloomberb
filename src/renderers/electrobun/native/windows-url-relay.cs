@@ -103,6 +103,13 @@ public static class GloomUrlRelay
             entry.SetValue("UninstallString", command);
             entry.SetValue("QuietUninstallString", command + " -Quiet");
         }
+        RegisterProtocol();
+    }
+
+    // Setup runs this before Electrobun has written InstallLocation. On an
+    // update, only the running installation verified above can repair a move.
+    static void RegisterProtocol()
+    {
         const string scheme = @"Software\Classes\gloomberb";
         const string verb = @"shell\open\command";
         string current = "\"" + Path.Combine(Bin, "gloom-url.exe") + "\" --open \"%1\"";
@@ -127,6 +134,7 @@ public static class GloomUrlRelay
     public static int Main(string[] args)
     {
         try {
+            if (args.Length == 1 && args[0] == "--install-protocol") { RegisterProtocol(); return 0; }
             if (args.Length == 1 && args[0] == "--register") { Register(); return 0; }
             return IsLink(args) ? Open(args[1]) : 2;
         } catch (Exception error) {

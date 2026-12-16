@@ -14,6 +14,7 @@ if ([GloomUrlRelay]::IsLink(@("--open")) -or [GloomUrlRelay]::IsLink(@("--open",
 $OldCommand = '"C:\Old install\Gloom\bin\gloom-url.exe" --open "%1"'
 if (![GloomUrlRelay]::IsGloomRegistration("URL:Gloom", "", $OldCommand)) { throw "Missed a previous Gloom install" }
 if ([GloomUrlRelay]::IsGloomRegistration("URL:Other", "", $OldCommand) -or
+    [GloomUrlRelay]::IsGloomRegistration("URL:Gloom", "custom", $OldCommand) -or
     [GloomUrlRelay]::IsGloomRegistration("URL:Gloom", "", '"C:\Other\handler.exe" --open "%1"') -or
     [GloomUrlRelay]::IsGloomRegistration("URL:Gloom", "", "$OldCommand extra")) {
   throw "Would replace an unrelated handler"
@@ -113,44 +114,88 @@ function Open-GloomLink([string]$Url) {
 }
 
 $Installer = Get-Item "$PSScriptRoot\..\artifacts\stable-win-x64-GloomSetup.exe"
-$Install = Start-Process $Installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER" -PassThru -Wait
-if ($Install.ExitCode -ne 0) { throw "Installer exited with $($Install.ExitCode)" }
+
+function Install-Gloom {
+  $Install = Start-Process $Installer.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER" -PassThru -Wait
+  if ($Install.ExitCode -ne 0) { throw "Installer exited with $($Install.ExitCode)" }
+  # Keep the stable channel for Electrobun's installation records, with updates off.
+  $Version = Join-Path $App "Resources\version.json"
+  $Info = Get-Content $Version -Raw | ConvertFrom-Json
+  $Info.baseUrl = ""
+  $Info | ConvertTo-Json -Depth 8 | Set-Content $Version -Encoding utf8NoBOM
+  New-LinkProfile
+}
+
+function Wait-GloomStartup {
+  $Deadline = (Get-Date).AddSeconds(90)
+  do {
+    $Window = Get-Process -Name bun -ErrorAction SilentlyContinue | Where-Object {
+      $_.Path -eq (Join-Path $App "bin\bun.exe") -and $_.MainWindowHandle -ne 0
+    }
+    # Registration runs alongside window creation on the first launch.
+    $UninstallEntry = Get-ItemProperty $Entry -ErrorAction SilentlyContinue
+    $Registered = $UninstallEntry.UninstallString -like "*uninstall-url.ps1*" -and
+      $UninstallEntry.QuietUninstallString -like "*uninstall-url.ps1*"
+    $Registering = Get-Process -Name gloom-url -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Relay }
+    if ($Window -and $Registered -and !$Registering) { return $Window.Id }
+    Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $Deadline)
+  throw "Gloom did not open a window and finish registering uninstall commands"
+}
+
+function Uninstall-Gloom {
+  $Quiet = (Get-ItemProperty $Entry).QuietUninstallString
+  if ($Quiet -notmatch '^"([^"]+)" (.*)$') { throw "Invalid uninstall command $Quiet" }
+  $Uninstall = Start-Process $Matches[1] -ArgumentList $Matches[2] -PassThru -Wait
+  if ($Uninstall.ExitCode -ne 0 -or (Test-Path $App) -or (Test-Path $Entry)) {
+    throw "Uninstall should remove the app and its entry"
+  }
+}
+
+Install-Gloom
 if ((Get-Item $Protocol).GetValue("URL Protocol") -cne "" -or
     (Get-Item "$Protocol\shell\open\command").GetValue("") -ne ('"' + $Relay + '" --open "%1"')) {
   throw "Missing or incorrect gloomberb protocol registration"
 }
 
-# Keep the stable channel for Electrobun's installation records, with updates off.
-$Version = Join-Path $App "Resources\version.json"
-$Info = Get-Content $Version -Raw | ConvertFrom-Json
-$Info.baseUrl = ""
-$Info | ConvertTo-Json -Depth 8 | Set-Content $Version -Encoding utf8NoBOM
-New-LinkProfile
 $Cold = Open-GloomLink "gloomberb://ticker/AAPL"
-$Deadline = (Get-Date).AddSeconds(90)
-do {
-  $Window = Get-Process -Name bun -ErrorAction SilentlyContinue | Where-Object {
-    $_.Path -eq (Join-Path $App "bin\bun.exe") -and $_.MainWindowHandle -ne 0
-  }
-  # Registration runs alongside window creation on the first launch.
-  $UninstallEntry = Get-ItemProperty $Entry -ErrorAction SilentlyContinue
-  $Registered = $UninstallEntry.UninstallString -like "*uninstall-url.ps1*" -and
-    $UninstallEntry.QuietUninstallString -like "*uninstall-url.ps1*"
-  if ($Window -and $Registered) { break }
-  Start-Sleep -Milliseconds 500
-} while ((Get-Date) -lt $Deadline)
-if (!$Window) { throw "The link did not open a window" }
-if (!$Registered) { throw "Missing URL cleanup on uninstall" }
+$WindowIds = @(Wait-GloomStartup)
 $DesktopId = Wait-GloomTicker "AAPL"
-if ($DesktopId -notin $Window.Id) { throw "The focused pane did not come from the installed app" }
+if ($DesktopId -notin $WindowIds) { throw "The focused pane did not come from the installed app" }
 $Warm = Open-GloomLink "gloomberb://ticker/NVDA%3AXNAS?tab=financials"
 if ($Cold -ne $Warm) { throw "The second link opened a different instance" }
 if ((Wait-GloomTicker "NVDA:XNAS" "financials") -ne $DesktopId) { throw "The desktop process changed between links" }
 
-$Quiet = $UninstallEntry.QuietUninstallString
-if ($Quiet -notmatch '^"([^"]+)" (.*)$') { throw "Invalid uninstall command $Quiet" }
-$Uninstall = Start-Process $Matches[1] -ArgumentList $Matches[2] -PassThru -Wait
-if ($Uninstall.ExitCode -ne 0 -or (Test-Path $Protocol) -or (Test-Path $App) -or (Test-Path $Entry)) {
-  throw "Uninstall should remove the app, its entry and the URL handler"
-}
+Uninstall-Gloom
+if (Test-Path $Protocol) { throw "Uninstall left Gloom's URL handler behind" }
 Write-Host "One Gloom instance opened both requested views and uninstall removed its registration."
+
+# Compare the entire key, including value types and extra values. The test
+# starts on a clean runner, so only this fixture needs removing afterwards.
+function Get-HandlerHash {
+  $File = Join-Path $env:RUNNER_TEMP "gloom-url-$PID.reg"
+  & reg.exe export "HKCU\Software\Classes\gloomberb" $File /y | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Could not export the custom URL handler" }
+  (Get-FileHash -LiteralPath $File).Hash
+}
+
+$env:GLOOMBERB_HOME = Join-Path $env:RUNNER_TEMP "gloom-custom-handler-$PID"
+try {
+  New-Item -Path "$Protocol\shell\open\command" -Force | Out-Null
+  Set-Item -Path $Protocol -Value "URL:Custom handler"
+  New-ItemProperty -Path $Protocol -Name "URL Protocol" -PropertyType String -Value "custom" | Out-Null
+  Set-Item -Path "$Protocol\shell\open\command" -Value '"C:\Other App\handler.exe" "%1"'
+  $Original = Get-HandlerHash
+
+  Install-Gloom
+  if ((Get-HandlerHash) -ne $Original) { throw "Setup changed the custom URL handler" }
+  # Launch directly. The protocol belongs to the other app.
+  Start-Process -FilePath (Join-Path $App "bin\launcher.exe") -WorkingDirectory (Join-Path $App "bin")
+  Wait-GloomStartup | Out-Null
+  if ((Get-HandlerHash) -ne $Original) { throw "Gloom startup changed the custom URL handler" }
+  Uninstall-Gloom
+  if ((Get-HandlerHash) -ne $Original) { throw "Uninstall changed the custom URL handler" }
+  Write-Host "The custom URL handler survived install, startup and uninstall unchanged."
+} finally {
+  Remove-Item -LiteralPath $Protocol -Recurse -Force -ErrorAction SilentlyContinue
+}
