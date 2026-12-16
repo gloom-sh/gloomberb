@@ -1,3 +1,7 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { screenText } from "./labels";
+import { tf } from "../../../../i18n";
+import { displayWidth } from "../../../../utils/format";
 import { useMemo, useRef, useState } from "react";
 import {
   LETTER_GRADE_FIELDS,
@@ -108,6 +112,7 @@ export function CriterionEditor({
   const colors = useThemeColors();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
 
+  const language = useAppLanguage();
   const defaultField =
     (value ? fields.find((row) => row.id === value.field) : null) ??
     fields.find((row) => row.id === "trailingPE") ??
@@ -117,6 +122,8 @@ export function CriterionEditor({
   const [fieldId, setFieldId] = useState(defaultField.id);
   const field = fields.find((row) => row.id === fieldId) ?? defaultField;
 
+  const fieldLabel = screenText(field.label);
+  const fieldName = fieldLabel === field.label ? field.label.toLowerCase() : fieldLabel;
   const [operator, setOperator] = useState<ScreenOperator>(
     value?.op ?? defaultOperatorForField(field),
   );
@@ -138,7 +145,7 @@ export function CriterionEditor({
   const fieldControl = useRef<SelectControl>(null);
   const operatorControl = useRef<SelectControl>(null);
 
-  const groupedFields = useMemo(() => groupedFieldOptions(fields), [fields]);
+  const groupedFields = useMemo(() => groupedFieldOptions(fields), [fields, language]);
 
   const categoryOptions = useMemo<MultiSelectOption[]>(() => {
     if (field.id === "exchange") return buildExchangeOptions(universe?.exchanges);
@@ -146,7 +153,7 @@ export function CriterionEditor({
     if (field.id === "industry") return buildIndustryOptions();
     if (field.id === "currency") return buildCurrencyOptions(universe?.currencies);
     return [];
-  }, [field.id, universe?.currencies, universe?.exchanges, universe?.sectors]);
+  }, [language, field.id, universe?.currencies, universe?.exchanges, universe?.sectors]);
 
   const isPickerCategory = PICKER_CATEGORY_FIELDS.has(field.id) && operator === "in";
   const isMembershipEq = MEMBERSHIP_SET.has(field.id) && operator === "eq";
@@ -213,11 +220,11 @@ export function CriterionEditor({
 
   const save = () => {
     if (isPickerCategory && selectedValues.length === 0) {
-      setError(`Select at least one ${field.label.toLowerCase()}.`);
+      setError(tf("Select at least one {field}.", { field: fieldName }));
       return;
     }
     if (operator === "between" && (!minText.trim() || !maxText.trim())) {
-      setError("Enter both a minimum and a maximum value.");
+      setError(screenText("Enter both a minimum and a maximum value."));
       return;
     }
     try {
@@ -225,7 +232,7 @@ export function CriterionEditor({
       const parsed = parseCriterion(field, operator, submitted, readWatchlist);
       onSave(parsed, watchlistRead?.note ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid criterion.");
+      setError(screenText(err instanceof Error ? err.message : "Invalid criterion."));
     }
   };
 
@@ -260,11 +267,12 @@ export function CriterionEditor({
     },
   );
 
+  const compact = inline && !isDesktopWeb;
   const narrowWidth = Math.max(20, width - 4);
   // A select is as wide as what it says (its name, its value and the button's padding), up to the pane's width:
   // "Condition: At least (>=)" and "Field: Net revenue retention · Pro" whole.
   const fitted = (label: string, values: readonly (string | undefined)[], least: number) =>
-    Math.min(narrowWidth, Math.max(least, ...values.map((value) => `${label}: ${value ?? ""}`.length + 2)));
+    Math.min(narrowWidth, Math.max(least, ...values.map((value) => displayWidth(`${screenText(label)}: ${value ?? ""}`) + 2)));
   const controlRowDirection = isDesktopWeb && inline ? "row" : "column";
 
   const renderValueControl = () => {
@@ -274,11 +282,11 @@ export function CriterionEditor({
       return (
         <Box flexDirection="column" gap={1}>
           <MultiSelectDialogButton
-            label={field.label}
-            title={`Select ${field.label.toLowerCase()}`}
+            label={fieldLabel}
+            title={tf("Select {field}", { field: fieldName })}
             options={categoryOptions}
             selectedValues={selectedValues}
-            emptyLabel={`Choose ${field.label.toLowerCase()}…`}
+            emptyLabel={tf("Choose {field}…", { field: fieldName })}
             searchable
             onChange={(next) => {
               setSelectedValues(next);
@@ -290,14 +298,14 @@ export function CriterionEditor({
               {selectedValues.slice(0, 8).map((val) => (
                 <Button
                   key={val}
-                  label={`${val} ×`}
+                  label={`${categoryOptions.find((option) => option.value === val)?.label ?? val} ×`}
                   variant="ghost"
                   compact
                   onPress={() => setSelectedValues((prev) => prev.filter((item) => item !== val))}
                 />
               ))}
               {selectedValues.length > 8 ? (
-                <Text fg={colors.textDim}>{`+${selectedValues.length - 8} more`}</Text>
+                <Text fg={colors.textDim}>{tf("+{count} more", { count: selectedValues.length - 8 })}</Text>
               ) : null}
             </Box>
           ) : null}
@@ -308,10 +316,10 @@ export function CriterionEditor({
     if (isMembershipEq) {
       return (
         <SelectButton
-          label="Status"
+          label={screenText("Status")}
           emphasized={focused && active === "value"}
           value={text === "0" ? "0" : "1"}
-          options={MEMBERSHIP_OPTIONS}
+          options={MEMBERSHIP_OPTIONS.map((option) => ({ ...option, label: screenText(option.label) }))}
           variant="field"
           width={Math.min(26, narrowWidth)}
           onFocus={() => setActive("value")}
@@ -328,7 +336,7 @@ export function CriterionEditor({
         return (
           <Box flexDirection="row" gap={1} alignItems="center">
             <SelectButton
-              label="From"
+              label={screenText("From")}
               emphasized={focused && active === "min"}
               value={minText || "B"}
               options={GRADE_LETTER_OPTIONS}
@@ -341,7 +349,7 @@ export function CriterionEditor({
               }}
             />
             <SelectButton
-              label="To"
+              label={screenText("To")}
               emphasized={focused && active === "max"}
               value={maxText || "A+"}
               options={GRADE_LETTER_OPTIONS}
@@ -358,7 +366,7 @@ export function CriterionEditor({
       }
       return (
         <SelectButton
-          label="Grade"
+          label={screenText("Grade")}
           emphasized={focused && active === "value"}
           value={GRADE_LETTER_OPTIONS.some((o) => o.value === text) ? text : "B+"}
           options={GRADE_LETTER_OPTIONS}
@@ -379,10 +387,10 @@ export function CriterionEditor({
         : "3.5";
       return (
         <SelectButton
-          label="Score"
+          label={screenText("Score")}
           emphasized={focused && active === "value"}
           value={selectedComposite}
-          options={COMPOSITE_SCORE_OPTIONS}
+          options={COMPOSITE_SCORE_OPTIONS.map((option) => ({ ...option, label: screenText(option.label) }))}
           variant="field"
           width={Math.min(26, narrowWidth)}
           onFocus={() => setActive("value")}
@@ -398,26 +406,26 @@ export function CriterionEditor({
       return (
         <Box flexDirection="row" gap={1} alignItems="center">
           <TextField
-            label={`Min${field.unit ? ` (${field.unit})` : ""}`}
+            label={`${screenText("Min")}${field.unit ? ` (${screenText(field.unit)})` : ""}`}
             value={minText}
             onChange={(next) => {
               setMinText(next);
               setError(null);
             }}
-            placeholder="min"
+            placeholder={screenText("min")}
             width={Math.min(18, Math.floor(narrowWidth / 2) - 1)}
             focused={focused && active === "min"}
             onMouseDown={() => setActive("min")}
             onSubmit={() => setActive("max")}
           />
           <TextField
-            label={`Max${field.unit ? ` (${field.unit})` : ""}`}
+            label={`${screenText("Max")}${field.unit ? ` (${screenText(field.unit)})` : ""}`}
             value={maxText}
             onChange={(next) => {
               setMaxText(next);
               setError(null);
             }}
-            placeholder="max"
+            placeholder={screenText("max")}
             width={Math.min(18, Math.floor(narrowWidth / 2) - 1)}
             focused={focused && active === "max"}
             onMouseDown={() => setActive("max")}
@@ -428,15 +436,15 @@ export function CriterionEditor({
     }
 
     return (
-      <Box flexDirection="column" gap={1}>
+      <Box flexDirection="column" gap={compact ? 0 : 1}>
         <TextField
-          label={criterionValueLabel(field)}
+          label={criterionValueLabel(field, screenText)}
           value={text}
           onChange={(next) => {
             setText(next);
             setError(null);
           }}
-          placeholder={criterionValueHint(field, operator)}
+          placeholder={screenText(criterionValueHint(field, operator))}
           width={Math.min(34, narrowWidth)}
           focused={focused && active === "value"}
           onMouseDown={() => setActive("value")}
@@ -445,7 +453,7 @@ export function CriterionEditor({
         {/* The terminal's choices carry their own blank either side (the chosen one's as brackets), so they need no gap. */}
         {presets.length > 0 ? (
           <Box flexDirection="row" flexWrap="wrap" columnGap={isDesktopWeb ? 1 : 0} rowGap={isDesktopWeb ? 1 : 0} alignItems="center">
-            <Text fg={colors.textDim}>Quick:</Text>
+            <Text fg={colors.textDim}>{screenText("Quick:")}</Text>
             {presets.map((preset) => (
               <Button
                 key={preset.value}
@@ -463,7 +471,7 @@ export function CriterionEditor({
         ) : null}
         {field.id === "symbol" && watchlistNames.length > 0 ? (
           <Box flexDirection="row" flexWrap="wrap" columnGap={isDesktopWeb ? 1 : 0} rowGap={isDesktopWeb ? 1 : 0} alignItems="center">
-            <Text fg={colors.textDim}>Watchlists:</Text>
+            <Text fg={colors.textDim}>{screenText("Watchlists:")}</Text>
             {watchlistNames.slice(0, 6).map((list) => (
               <Button
                 key={list}
@@ -486,21 +494,22 @@ export function CriterionEditor({
   return (
     <Box
       paddingX={1}
-      paddingY={1}
+      paddingY={compact ? 0 : 1}
+      flexShrink={compact ? 0 : 1}
       flexDirection="column"
-      gap={1}
+      gap={compact ? 0 : 1}
       backgroundColor={inline ? colors.panel : undefined}
       border={inline}
       borderColor={inline ? colors.border : undefined}
     >
       <Box
         flexDirection={controlRowDirection}
-        gap={1}
+        gap={compact ? 0 : 1}
         alignItems={controlRowDirection === "row" ? "flex-start" : undefined}
         style={isDesktopWeb && inline ? { flexWrap: "wrap" } : undefined}
       >
         <SelectButton
-          label="Field"
+          label={screenText("Field")}
           emphasized={focused && active === "field"}
           value={fieldId}
           options={groupedFields}
@@ -512,15 +521,15 @@ export function CriterionEditor({
         />
         {field.operators.length > 1 ? (
           <SelectButton
-            label="Condition"
+            label={screenText("Condition")}
             emphasized={focused && active === "operator"}
             value={operator}
             options={field.operators.map((op) => ({
               value: op,
-              label: OPERATOR_LABELS[op],
+              label: screenText(OPERATOR_LABELS[op]),
             }))}
             variant="field"
-            width={fitted("Condition", field.operators.map((op) => OPERATOR_LABELS[op]), 22)}
+            width={fitted("Condition", field.operators.map((op) => screenText(OPERATOR_LABELS[op])), 22)}
             onChange={handleOperatorChange}
             onFocus={() => setActive("operator")}
             controlRef={operatorControl}
@@ -531,7 +540,7 @@ export function CriterionEditor({
 
       {field.description ? (
         <Text fg={colors.textDim} wrapText>
-          {field.description}
+          {screenText(field.description)}
         </Text>
       ) : null}
 
@@ -543,21 +552,21 @@ export function CriterionEditor({
 
       <Box flexDirection="row" gap={1} alignItems="center">
         <Button
-          label={value ? "Update filter" : "Add filter"}
+          label={screenText(value ? "Update filter" : "Add filter")}
           variant="primary"
           active={focused && active === "save"}
           onPress={save}
         />
         {onDelete ? (
           <Button
-            label="Remove"
+            label={screenText("Remove")}
             variant="secondary"
             active={focused && active === "delete"}
             onPress={onDelete}
           />
         ) : null}
         <Button
-          label="Cancel"
+          label={screenText("Cancel")}
           variant="ghost"
           active={focused && active === "cancel"}
           onPress={onCancel}

@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import type { NumericField, ScreenCheckPayload, ScreenCriterion, ScreenDefinition } from "../../../../api-client/equity-screener";
 import { parseListingArg } from "../../../../cli/listing-arg";
 import { canonicalExchange } from "../../../../utils/exchanges";
-import { criterionText, formatScreenValue, GRADE_DISPLAY_FIELDS, parseScreenDefinition, screenDefinitionKey, screenLabel } from "./model";
+import { formatCriterion, formatScreenValue, GRADE_DISPLAY_FIELDS, parseScreenDefinition, screenDefinitionKey, screenLabel } from "./model";
 
 /**
  * One listing, read as `quote` reads it before it asks: 700:HKEX, 700.HK and
@@ -70,12 +70,12 @@ export function validateScreenCheck(
 }
 
 const number = (value: number) => value.toLocaleString("en-US", { maximumSignificantDigits: 21 });
-function checkCriterionText(criterion: ScreenCriterion): string {
+function checkCriterionText(criterion: ScreenCriterion, translate: (text: string) => string): string {
   // A grade compares letters (`Value grade >= B+`), and the composite reads as the screen writes it.
-  if (!("value" in criterion) || criterion.op === "in" || GRADE_DISPLAY_FIELDS.has(criterion.field)) return criterionText(criterion);
+  if (!("value" in criterion) || criterion.op === "in" || GRADE_DISPLAY_FIELDS.has(criterion.field)) return formatCriterion(criterion, translate);
   const operators = { gte: ">=", lte: "<=", gt: ">", lt: "<", eq: "=", between: "between" };
   const threshold = Array.isArray(criterion.value) ? criterion.value.map(number).join(", ") : number(criterion.value);
-  return `${screenLabel(criterion.field)} ${operators[criterion.op]} ${threshold}`;
+  return `${translate(screenLabel(criterion.field))} ${translate(operators[criterion.op])} ${threshold}`;
 }
 
 /** The verdict uses stored screening values, never the live quote overlaid on Results. */
@@ -105,7 +105,7 @@ function checkValueText(value: number, unit: string, criterion: ScreenCriterion)
   return unit === "%" ? `${text}%` : `${text}${unit ? ` ${unit}` : ""}`;
 }
 
-export function checkRows(data: ScreenCheckPayload) {
+export function checkRows(data: ScreenCheckPayload, translate = (text: string) => text) {
   const seen = new Set<string>();
   return data.criteria.filter(({ criterion }) => {
     const key = screenDefinitionKey({ ...data.definition, criteria: [criterion] });
@@ -114,13 +114,13 @@ export function checkRows(data: ScreenCheckPayload) {
     return true;
   }).map((entry, index) => ({
     id: String(index),
-    criterion: checkCriterionText(entry.criterion),
-    value: entry.state === "not-covered" ? "Not covered" : entry.value === null ? "Missing" : typeof entry.value === "number"
+    criterion: checkCriterionText(entry.criterion, translate),
+    value: entry.state === "not-covered" ? translate("Not covered") : entry.value === null ? translate("Missing") : typeof entry.value === "number"
       ? GRADE_DISPLAY_FIELDS.has(entry.criterion.field) ? formatScreenValue(entry.criterion.field as NumericField, entry.value)
         : checkValueText(entry.value, entry.unit, entry.criterion)
       : entry.value,
-    result: entry.passes === null ? "Not evaluated" : entry.passes ? "Pass" : "Fail",
-    asOf: entry.asOf?.slice(0, 10) ?? (entry.observedAt ? `${entry.observedAt.slice(0, 10)} (collected)` : MISSING_VALUE),
+    result: translate(entry.passes === null ? "Not evaluated" : entry.passes ? "Pass" : "Fail"),
+    asOf: entry.asOf?.slice(0, 10) ?? (entry.observedAt ? `${entry.observedAt.slice(0, 10)} (${translate("collected")})` : MISSING_VALUE),
     state: entry.state,
     reason: entry.reason,
     passes: entry.passes,

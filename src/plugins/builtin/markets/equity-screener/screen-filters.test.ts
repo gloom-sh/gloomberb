@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import type { ScreenDefinition, ScreenFieldDefinition } from "../../../../api-client/equity-screener";
-import { DEFAULT_SCREEN, parseCriterion, parseScreenDefinition } from "./model";
+import type { ScreenCriterion, ScreenDefinition, ScreenFieldDefinition } from "../../../../api-client/equity-screener";
+import { getLanguage, setLanguage } from "../../../../i18n";
+import { screenText } from "./labels";
+import { criterionText, formatCriterion, DEFAULT_SCREEN, parseCriterion, parseScreenDefinition } from "./model";
 import {
   activeInValues,
   applyCurrencyFilter,
@@ -8,6 +10,7 @@ import {
   applySectorFilter,
   applySortMetric,
   buildExchangeOptions,
+  buildSectorOptions,
   defaultOperatorForField,
   groupedFieldOptions,
   parseEqsArg,
@@ -154,4 +157,27 @@ test("buildExchangeOptions groups venues by region with readable names and home 
   expect(hkex?.description).toContain("HKD");
   expect(options.find((o) => o.value === "NASDAQ")?.group).toBe("Americas");
   expect(options.find((o) => o.value === "LSE")?.group).toBe("Europe");
+});
+
+test("Chinese screen pickers keep English search terms, API values and raw report criteria", () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const [field] = groupedFieldOptions([
+      { id: "trailingPE", label: "Trailing P/E", kind: "number", unit: "x", description: "", operators: ["lte"] },
+    ]);
+    expect(field?.label).toBe("滚动市盈率");
+    expect(field?.keywords).toContain("Trailing P/E");
+    expect(field?.value).toBe("trailingPE");
+    const technology = buildSectorOptions([]).find((option) => option.label === "科技");
+    expect(technology?.value).toBe("Technology");
+    const sector: ScreenCriterion = { field: "sector", op: "in", value: ["Technology"] };
+    expect(formatCriterion(sector, screenText)).toBe("板块 属于 科技");
+    expect(criterionText(sector)).toBe("Sector in Technology");
+    expect(formatCriterion({ field: "symbol", op: "in", value: ["VALUE"] }, screenText)).toContain("VALUE");
+    setLanguage("en");
+    expect(formatCriterion(sector, screenText)).toBe(criterionText(sector));
+  } finally {
+    setLanguage(previous);
+  }
 });

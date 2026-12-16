@@ -343,6 +343,8 @@ test("grades print as letters and the composite with its label, in one sign colo
   expect([formatScreenValue("growthGrade", 0), formatScreenValue("growthGrade", 7.5), formatScreenValue("momentumGrade", null)]).toEqual([MISSING_VALUE, MISSING_VALUE, MISSING_VALUE]);
   expect([4.72, 4.5, 3.5, 3.49, 2.5, 1.5, 1.49, 1].map((value) => formatScreenValue("gradeComposite", value)))
     .toEqual(["4.72 Top", "4.50 Top", "3.50 Strong", "3.49 Neutral", "2.50 Neutral", "1.50 Weak", "1.49 Bottom", "1.00 Bottom"]);
+  expect(screenDetailValue("changePercent", { value: 1.2, unit: "%" })).toBe("+1.20%");
+  expect(screenDetailValue("priceToBook", { value: 2, unit: "x" })).toBe("2.0x");
   expect(screenDetailValue("profitabilityGrade", { value: 12, unit: "1-13" })).toBe("A");
   expect(screenDetailValue("gradeComposite", { value: 2.79, unit: "1-5" })).toBe("2.79 Neutral");
   expect(screenDetailValue("revenueRevision30dPercent", { value: 1.24, unit: "%" })).toBe("+1.2 %");
