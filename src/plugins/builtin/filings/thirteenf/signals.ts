@@ -92,13 +92,19 @@ export interface TickerHoldings extends SignalsBase {
   ticker: string;
   rows: TickerHolderRow[];
   holderCount: number;
-  newCount: number;
-  exitCount: number;
+  newCount: number | null;
+  exitCount: number | null;
   totalValue: number | null;
   valueScope: string;
   hasMore: boolean;
   nextOffset: number;
 }
+
+/** Conflicting identifiers can leave the entry and exit totals unknown. */
+export function netFundChange({ newCount, exitCount }: Pick<TickerHoldings, "newCount" | "exitCount">): number | null {
+  return newCount == null || exitCount == null ? null : newCount - exitCount;
+}
+
 export interface Crowding extends SignalsBase {
   rows: CrowdingRow[];
   requestedFunds: number;

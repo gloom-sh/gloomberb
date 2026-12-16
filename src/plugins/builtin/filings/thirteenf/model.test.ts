@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { netFundChange } from "./signals";
 import { apiClient } from "../../../../api-client";
 import { deriveHeadlessFreshness } from "../../../../cli/pane-functions/freshness";
 import { serializeHeadlessPaneResult } from "../../../../cli/pane-functions/headless";
@@ -58,6 +59,13 @@ function headlessCtx(): HeadlessPaneContext {
     signal: new AbortController().signal,
   } as HeadlessPaneContext;
 }
+
+test("missing entry or exit counts cannot establish a zero net change", () => {
+  expect(netFundChange({ newCount: null, exitCount: null })).toBeNull();
+  expect(netFundChange({ newCount: 2, exitCount: null })).toBeNull();
+  expect(netFundChange({ newCount: 0, exitCount: 0 })).toBe(0);
+  expect(netFundChange({ newCount: 0, exitCount: 3 })).toBe(-3);
+});
 
 describe("13F top-funds ranking bases", () => {
   let cloudSpy: ReturnType<typeof spyOn> | null = null;

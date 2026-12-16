@@ -1,5 +1,7 @@
+import { tf } from "../../../../i18n";
+import { useLocalizedColumns } from "../../shared/column-fit";
+import { ownershipCell, ownershipDay, ownershipHint, ownershipText } from "../ownership-display";
 import { MISSING_VALUE } from "../../../../utils/format";
-import { formatDay } from "../../../../components/ui/day-cell";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataTableStackView, DataTableView, KeyValueRow, QueryBar, usePagedRows, usePaneNoticeFooter, useQueryBarSearch, useTableLoadMore, type DataTableColumn, type PageRequest } from "../../../../components";
 import { useShortcut } from "../../../../react/input";
@@ -45,7 +47,9 @@ const etfWeightText = (row: ManagerEtfRow) => row.etfWeight == null ? "no ticker
 /** The quarter compared, and the fund's newer latest quarter when it has one. */
 function periodDetail(data: FundDetailData | null, period: string | null): string | undefined {
   const latest = data?.latestForm?.periodOfReport;
-  return period && latest && latest !== period ? `${formatDay(period)} · latest ${formatDay(latest)}` : latest ? formatDay(latest) : latest;
+  if (!latest) return latest;
+  const date = ownershipDay(latest).text;
+  return period && latest !== period ? tf("{period} · latest {latest}", { period: ownershipDay(period).text, latest: date }) : date;
 }
 
 export function FundOverlapView({ data, focused, width }: { data: FundDetailData; focused: boolean; width: number }) {
@@ -83,7 +87,7 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
   const etfList = useAsyncResource(etfSymbol ? loadEtfList : null, { initialData: cachedFunds });
   const coveredEtf = etfSymbol && etfList.data ? coveredFund(etfList.data.payload.funds, etfSymbol) : undefined;
   const etfChoice = useMemo<OverlapChoice[]>(() => coveredEtf && etfSymbol
-    ? [{ cik: `etf:${coveredEtf.ticker}`, name: `${etfSymbol} · ${coveredEtf.name} holdings`, etf: { symbol: etfSymbol, ticker: coveredEtf.ticker, name: coveredEtf.name } }]
+    ? [{ cik: `etf:${coveredEtf.ticker}`, name: `${etfSymbol} · ${tf("{symbol} holdings", { symbol: coveredEtf.name })}`, etf: { symbol: etfSymbol, ticker: coveredEtf.ticker, name: coveredEtf.name } }]
     : [], [coveredEtf, etfSymbol]);
   const funds: OverlapChoice[] = open ? [] : cikFunds.length ? cikFunds : paged.rows;
   const etfTicker = etf?.ticker ?? null;
@@ -132,26 +136,51 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
   // Either side answered from a copy a failed refresh left says when it was saved.
   const etfSavedAt = etf ? etfFile.data?.savedAt : null;
   const savedInfo = useMemo(() => savedCopyFooterInfo([data.savedAt, peer?.savedAt, etfSavedAt]), [data.savedAt, peer?.savedAt, etfSavedAt]);
-  usePaneStatusFooter({ registrationId: "13f-overlap", loading: loading || loadingMore || paged.loading || (!!etf && etfFile.loading), error: listError, info: savedInfo, hints: open ? [{ id: "mine", key: "m", label: mineOnly ? "all tickers" : "mine", title: mineOnly ? "All Tickers" : "Mine Only", onPress: () => setMineOnly(value => !value) }] : [{ id: "search", key: "/", label: "search", onPress: focusSearch }] });
+  usePaneStatusFooter({
+    registrationId: "13f-overlap",
+    loading: loading || loadingMore || paged.loading || (!!etf && etfFile.loading),
+    error: listError,
+    info: savedInfo,
+    hints: open
+      ? [{ id: "mine", key: "m", ...ownershipHint(mineOnly ? "All Tickers" : "Mine Only", mineOnly ? "all tickers" : "mine"),
+        onPress: () => setMineOnly(value => !value) }]
+      : [{ id: "search", key: "/", ...ownershipHint("Search", "search"), onPress: focusSearch }],
+  });
   usePaneNoticeFooter({ registrationId: "13f-overlap-notice", focused, notices: [
     ...(peer?.warnings ?? []),
-    ...(mismatch ? ["No reporting quarter is loaded for both funds; overlap is unavailable."] : []),
-    ...(etf && etfPayload?.stale ? [`The ${etf.ticker} holdings file is stale.`] : []),
-    ...(etf && etfPayload && !etfOverlap ? ["No share positions or ETF weights to compare."] : []),
+    ...(mismatch ? [ownershipText("No reporting quarter is loaded for both funds; overlap is unavailable.")] : []),
+    ...(etf && etfPayload?.stale ? [tf("The {ticker} holdings file is stale.", { ticker: etf.ticker })] : []),
+    ...(etf && etfPayload && !etfOverlap ? [ownershipText("No share positions or ETF weights to compare.")] : []),
   ] });
   const rows = useMemo(() => (peer ? buildFundOverlap(data, peer) : []).filter(row => !mineOnly || mine.has(row.ticker)).sort((a, b) => ((a[sort.id] ?? -1) - (b[sort.id] ?? -1)) * (sort.desc ? -1 : 1)), [peer, data, mineOnly, mine, sort]);
-  const positionColumns: DataTableColumn[] = [{ id: "mine", label: "MINE", width: 5, align: "left" }, { id: "ticker", label: "TICKER", width: 10, align: "left" }, { id: "type", label: "TYPE", width: 6, align: "left" }, { id: "issuer", label: "ISSUER", width: Math.max(18, width - 58), align: "left" }, { id: "weight", label: "FIRST %", width: 12, align: "right" }, { id: "comparedWeight", label: "SECOND %", width: 12, align: "right" }];
+  const positionColumns = useLocalizedColumns<DataTableColumn>([
+    { id: "mine", label: "MINE", width: 5, align: "left" },
+    { id: "ticker", label: "TICKER", width: 10, align: "left" },
+    { id: "type", label: "TYPE", width: 6, align: "left" },
+    { id: "issuer", label: "ISSUER", width: Math.max(18, width - 58), align: "left" },
+    { id: "weight", label: "FIRST %", width: 12, align: "right" },
+    { id: "comparedWeight", label: "SECOND %", width: 12, align: "right" },
+  ], "ownership");
+  const fundColumns = useLocalizedColumns<DataTableColumn>([
+    { id: "name", label: "FUND", width: Math.max(20, width - 17), align: "left" },
+    { id: "cik", label: "CIK", width: 12, align: "left" },
+  ], "ownership");
   const fundDetail = <Box flexDirection="column" flexGrow={1}>
-    <KeyValueRow label="First" value={data.name} detail={periodDetail(data, period)} />
-    <KeyValueRow label="Second" value={peer?.name ?? target?.name ?? ""} detail={periodDetail(peer, period)} />
-    <QueryBar width={width} filters={[{ id: "mine", kind: "toggle", label: "Mine", value: mineOnly, onChange: setMineOnly }]} />
+    <KeyValueRow label={ownershipText("First")} value={data.name} detail={periodDetail(data, period)} />
+    <KeyValueRow label={ownershipText("Second")} value={peer?.name ?? target?.name ?? ""} detail={periodDetail(peer, period)} />
+    <QueryBar width={width} filters={[{ id: "mine", kind: "toggle", label: ownershipText("Mine"), value: mineOnly, onChange: setMineOnly }]} />
     <DataTableView<FundOverlapRow, DataTableColumn> focused={focused} columns={positionColumns} items={rows} getItemKey={row => row.id}
       selection={{ kind: "id", selectedId: selectedPositionId, getId: row => row.id, onChange: setSelectedPositionId }}
       onActivate={row => { if (row.ticker) pinTicker(row.ticker, { floating: true }); }}
       sortColumnId={sort.id} sortDirection={sort.desc ? "desc" : "asc"}
       onHeaderClick={id => { if (id === "weight" || id === "comparedWeight") setSort(current => ({ id, desc: current.id === id ? !current.desc : true })); }}
-      renderCell={(row, column, _index, state) => ({ text: column.id === "mine" ? mine.has(row.ticker) ? "yes" : "" : column.id === "weight" ? formatWeightMaybe(row.weight) : column.id === "comparedWeight" ? formatWeightMaybe(row.comparedWeight) : String(row[column.id as keyof FundOverlapRow]), color: state.selected ? colors.selectedText : colors.text })}
-      emptyStateTitle={loading ? "Loading fund positions..." : mismatch ? "Matching reporting quarters unavailable." : "No shared positions."}
+      renderCell={(row, column, _index, state) => {
+        const color = state.selected ? colors.selectedText : colors.text;
+        if (column.id === "mine") return { ...ownershipCell(mine.has(row.ticker) ? "yes" : ""), color };
+        if (column.id === "weight" || column.id === "comparedWeight") return { text: formatWeightMaybe(row[column.id]), color };
+        return { text: String(row[column.id as keyof FundOverlapRow]), color };
+      }}
+      emptyStateTitle={loading ? ownershipText("Loading fund positions...") : mismatch ? ownershipText("Matching reporting quarters unavailable.") : ownershipText("No shared positions.")}
     />
   </Box>;
   const choices: OverlapChoice[] = [...etfChoice, ...[...funds].sort((a, b) => a[fundSort.columnId].localeCompare(b[fundSort.columnId]) * (fundSort.direction === "desc" ? -1 : 1))];
@@ -162,12 +191,12 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
       : fundDetail}
     scrollRef={scrollRef} onBodyScrollActivity={onScroll} resetScrollKey={query}
     sortColumnId={fundSort.columnId} sortDirection={fundSort.direction} onHeaderClick={id => setFundSort(current => nextHeaderSort(current, id === "cik" ? "cik" : "name"))}
-    rootWidth={width} columns={[{ id: "name", label: "FUND", width: Math.max(20, width - 17), align: "left" }, { id: "cik", label: "CIK", width: 12, align: "left" }]}
+    rootWidth={width} columns={fundColumns}
     items={choices} getItemKey={row => row.cik} selection={{ kind: "id", selectedId, getId: row => row.cik, onChange: setSelectedId }}
     onActivate={choice => { blurSearch(); if (choice.etf) { setTarget(null); setEtf(choice.etf); } else { setEtf(null); setTarget({ cik: choice.cik, name: choice.name }); } }}
-    rootBefore={<QueryBar width={width} search={{ value: query, onChange: setQuery, placeholder: "Second fund name, CIK or ETF ticker", focused, ...searchProps, debounceMs: 250 }} />}
+    rootBefore={<QueryBar width={width} search={{ value: query, onChange: setQuery, placeholder: ownershipText("Second fund name, CIK or ETF ticker"), focused, ...searchProps, debounceMs: 250 }} />}
     renderCell={(row, column, _index, state) => ({ text: column.id === "name" ? row.name : row.etf ? "ETF" : row.cik, color: state.selected ? colors.selectedText : row.etf && column.id === "cik" ? colors.textDim : colors.text })}
-    emptyStateTitle={loading || paged.loading ? "Searching funds..." : query ? "No matching funds." : "Search for a second fund or ETF."}
+    emptyStateTitle={loading || paged.loading ? ownershipText("Searching funds...") : query ? ownershipText("No matching funds.") : ownershipText("Search for a second fund or ETF.")}
   />;
 }
 
@@ -190,20 +219,20 @@ function EtfOverlapDetail({ data, etf, file, overlap, loading, focused, width, m
   const rows = useMemo(() => (overlap?.rows ?? [])
     .filter(row => !mineOnly || mine.has(row.ticker))
     .sort((a, b) => ((a[sort.id] ?? -1) - (b[sort.id] ?? -1)) * (sort.desc ? -1 : 1)), [overlap, mineOnly, mine, sort]);
-  const columns: DataTableColumn[] = [
+  const columns = useLocalizedColumns<DataTableColumn>([
     { id: "mine", label: "MINE", width: 5, align: "left" },
     { id: "ticker", label: "TICKER", width: 10, align: "left" },
     { id: "issuer", label: "ISSUER", width: Math.max(18, width - 55), align: "left" },
     { id: "weight", label: "13F %", width: 10, align: "right" },
     { id: "etfWeight", label: `${etf.symbol} %`, width: 10, align: "right" },
     { id: "shared", label: "SHARED %", width: 10, align: "right" },
-  ];
+  ], "ownership");
   const period = data.latestForm?.periodOfReport;
   return <Box flexDirection="column" flexGrow={1}>
     <KeyValueRow label="13F" value={data.name} detail={period} />
-    <KeyValueRow label={`${etf.symbol} holdings`} value={file ? file.asOf.slice(0, 10) : MISSING_VALUE} detail={etf.ticker !== etf.symbol ? `${etf.ticker} file` : undefined} />
-    {overlap ? <KeyValueRow label="Overlap" value={formatWeightMaybe(overlap.overlap)} detail={`active share ${formatWeightMaybe(overlap.activeShare)}`} /> : null}
-    <QueryBar width={width} filters={[{ id: "mine", kind: "toggle", label: "Mine", value: mineOnly, onChange: onMineOnly }]} />
+    <KeyValueRow label={tf("{symbol} holdings", { symbol: etf.symbol })} value={file ? file.asOf.slice(0, 10) : MISSING_VALUE} detail={etf.ticker !== etf.symbol ? tf("{ticker} file", { ticker: etf.ticker }) : undefined} />
+    {overlap ? <KeyValueRow label={ownershipText("Overlap")} value={formatWeightMaybe(overlap.overlap)} detail={tf("active share {share}", { share: formatWeightMaybe(overlap.activeShare) })} /> : null}
+    <QueryBar width={width} filters={[{ id: "mine", kind: "toggle", label: ownershipText("Mine"), value: mineOnly, onChange: onMineOnly }]} />
     <DataTableView<ManagerEtfRow, DataTableColumn> focused={focused} columns={columns} items={rows} getItemKey={row => row.id}
       selection={{ kind: "id", selectedId, getId: row => row.id, onChange: setSelectedId }}
       onActivate={row => { if (row.ticker) pinTicker(row.ticker, { floating: true }); }}
@@ -211,14 +240,14 @@ function EtfOverlapDetail({ data, etf, file, overlap, loading, focused, width, m
       onHeaderClick={id => { if (id === "weight" || id === "etfWeight" || id === "shared") setSort(current => ({ id, desc: current.id === id ? !current.desc : true })); }}
       renderCell={(row, column, _index, state) => {
         const unmatched = column.id === "etfWeight" && !row.etfWeight;
-        const text = column.id === "mine" ? mine.has(row.ticker) ? "yes" : ""
-          : column.id === "weight" ? formatWeightMaybe(row.weight)
+        if (column.id === "mine") return { ...ownershipCell(mine.has(row.ticker) ? "yes" : ""), color: state.selected ? colors.selectedText : colors.text };
+        const text = column.id === "weight" ? formatWeightMaybe(row.weight)
             : column.id === "etfWeight" ? etfWeightText(row)
               : column.id === "shared" ? formatWeightMaybe(row.shared)
                 : String(row[column.id as "ticker" | "issuer"] || "");
         return { text, color: state.selected ? colors.selectedText : unmatched ? colors.textDim : colors.text };
       }}
-      emptyStateTitle={loading ? `Loading ${etf.symbol} holdings...` : "No share positions to compare."}
+      emptyStateTitle={loading ? tf("Loading {symbol} holdings...", { symbol: etf.symbol }) : ownershipText("No share positions to compare.")}
     />
   </Box>;
 }

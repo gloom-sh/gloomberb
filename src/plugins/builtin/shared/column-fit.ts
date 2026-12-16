@@ -12,13 +12,13 @@ export const COLUMN_GAP = 1;
 const HEADER_EXTRA = 2;
 
 /** Translate only the drawn heading. The table appends the reader's zone to clock headings. */
-export function useLocalizedColumns<C extends DataTableColumn>(columns: readonly C[]): C[] {
+export function useLocalizedColumns<C extends DataTableColumn>(columns: readonly C[], context = "table-header"): C[] {
   const language = useAppLanguage();
   return useMemo(() => columns.map((column) => {
     const heading = column.clockLabel ?? column.label;
-    const displayLabel = tc("table-header", heading);
+    const displayLabel = tc(context, heading);
     return displayLabel === heading ? column : { ...column, displayLabel };
-  }), [columns, language]);
+  }), [columns, context, language]);
 }
 
 export function fitColumnWidth(texts: readonly string[], label: string, max: number): number {

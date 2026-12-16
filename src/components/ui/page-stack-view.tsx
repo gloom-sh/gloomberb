@@ -1,3 +1,5 @@
+import { t } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
 import { Box, Text, TextAttributes, useUiHost } from "../../ui";
 import type { BoxRenderable } from "../../ui/host";
 import { useShortcut } from "../../react/input";
@@ -32,9 +34,10 @@ export function PageStackView({
   rootContent,
   detailContent,
   detailTitle,
-  backLabel = "Back",
+  backLabel,
   backHint,
 }: PageStackViewProps) {
+  useAppLanguage();
   const HostPageStackView = useUiHost().PageStackView as ComponentType<PageStackViewProps> | undefined;
   // The open detail's title names what the pane is on, for a link to it.
   usePaneShareItem(detailOpen && detailTitle ? { title: detailTitle } : null, { kit: true });
@@ -45,7 +48,7 @@ export function PageStackView({
     rootContent,
     detailContent,
     detailTitle,
-    backLabel,
+    backLabel: backLabel ?? t("Back"),
     backHint,
   };
   if (HostPageStackView) {

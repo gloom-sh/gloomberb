@@ -1,3 +1,7 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { tf } from "../../../../i18n";
+import { useLocalizedColumns } from "../../shared/column-fit";
+import { ownershipCell, ownershipHint, ownershipText } from "../ownership-display";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -63,7 +67,7 @@ import {
   sortHoldingRows,
   sortTimelineRows,
 } from "./model";
-import { filingDayText, filingGapText, holdingUnreadNotes, isOptionType, isStaleFiling, nextFilingText, quartersOldText } from "./report-notes";
+import { cappedReadText, filingDayText, filingGapText, holdingUnreadNotes, isOptionType, isStaleFiling, nextFilingText, quartersOldText } from "./report-notes";
 import {
   renderBrowserCell,
   renderFilingPositionCell,
@@ -107,6 +111,7 @@ function browserPageSnapshot({ rows, period, quarter, reportedValue, warning, sa
 }
 
 function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PaneProps & { onDetailChange: (open: boolean) => void }) {
+  const language = useAppLanguage();
   const [storedQuery] = usePaneSettingValue("query", "");
   const [initialCik] = usePaneSettingValue("initialCik", "");
   const normalizedQuery = String(storedQuery ?? "").trim();
@@ -191,12 +196,13 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   const sortedRows = useMemo(() => sortBrowserRows(rows.map((row) => ({ ...row })), browserSort), [rows, browserSort, reportPaint]);
   // The earlier quarters' returns, newest first or with the newest on the right (`newestPeriod`).
   const newestRight = useAppSelector((state) => newestPeriodOnRight(state.config));
-  const columns = useMemo(() => {
+  const baseColumns = useMemo(() => {
     if (browserMode !== "performance") return buildBrowserColumns(false);
     if (rankedByReportedValue) return buildBrowserColumns({ withEstimate: false, rankedByReportedValue: true });
     const history = rows[0]?.priorReturns ?? [];
     return [...buildBrowserColumns().filter(column => !["rows", "filed"].includes(column.id)), ...priorReturnColumns(history, newestRight)];
   }, [browserMode, newestRight, rows, rankedByReportedValue]);
+  const columns = useLocalizedColumns(baseColumns, "ownership");
   // With the newest on the right it opens on the newest quarter, and the oldest leaves first for width.
   const returnLayout = useMemo(() => performanceColumnLayout(columns, newestRight), [columns, newestRight]);
 
@@ -228,15 +234,17 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
     pagesSettled && rankedByReportedValue ? browser.pages.find((page) => page.reportedValue)?.reportedValue : undefined
   ), [browser.pages, pagesSettled, rankedByReportedValue]);
   const reportedNotice = reportedValue
-    ? `Ranked by reported value${reportedValue.through ? ` · through ${filingDayText(reportedValue.through)}` : ""}${reportedValue.complete ? "" : " · still indexing"}`
+    ? [ownershipText("Ranked by reported value"),
+      reportedValue.through && tf("through {date}", { date: language === "zh-CN" ? reportedValue.through : filingDayText(reportedValue.through) }),
+      !reportedValue.complete && ownershipText("still indexing")].filter(Boolean).join(" · ")
     : null;
   const browserStatusInfo = useMemo<PaneFooterSegment[]>(() => [
-        ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+        ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: ownershipText("loading more"), tone: "muted" as const }] }] : []),
         ...(reportedNotice ? [{ id: "reported-value", parts: [{ text: reportedNotice, tone: reportedValue?.complete ? ("muted" as const) : ("warning" as const) }] }] : []),
         ...(warning ? [{ id: "warning", parts: [{ text: warning, tone: "warning" as const }] }] : []),
         ...savedInfo,
-  ], [loadingMore, reportedNotice, reportedValue?.complete, warning, savedInfo]);
-  const searchHints = useMemo(() => [{ id: "search", key: "/", label: "search", onPress: focusSearch }], [focusSearch]);
+  ], [language, loadingMore, reportedNotice, reportedValue?.complete, warning, savedInfo]);
+  const searchHints = useMemo(() => [{ id: "search", key: "/", ...ownershipHint("Search", "search"), onPress: focusSearch }], [focusSearch, language]);
   usePaneStatusFooter({
     registrationId: THIRTEENF_PANE_ID,
     enabled: !detailSeed && !showTickerHoldings,
@@ -253,7 +261,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
       search={{
         value: query,
         onChange: updateQuery,
-        placeholder: "fund, ticker, CIK, or latest",
+        placeholder: ownershipText("fund, ticker, CIK, or latest"),
         focused: focused && !detailOpen,
         ...searchProps,
         debounceMs: SEARCH_DEBOUNCE_MS,
@@ -264,8 +272,8 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   const rootBefore = renderQueryBar();
 
   const emptyTitle = loading
-    ? "Loading 13F funds..."
-    : error ?? warning ?? "No 13F funds found.";
+    ? ownershipText("Loading 13F funds...")
+    : error ?? warning ?? ownershipText("No 13F funds found.");
 
   const handleRefreshRootKey = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh, { stopPropagation: true }), [refresh]);
   const handleRootKeyDown = useSearchUpRootKeyDown(focusSearch, handleRefreshRootKey);
@@ -366,6 +374,7 @@ export function FundDetailView({
   const [mineOnly, setMineOnly] = usePluginPaneState<boolean>("13f:mine", false);
   const { pinTicker } = usePluginTickerActions();
   const [storedTab, setStoredTab] = usePluginPaneState<ThirteenFDetailTab>("detailTab", "holdings");
+  const language = useAppLanguage();
   const activeTab: ThirteenFDetailTab = storedTab === "filings" || storedTab === "overlap" ? storedTab : "holdings";
   const [holdingSort, setHoldingSort] = usePluginPaneState<FundSortPreference<FundHoldingColumnId>>("holdingSort", DEFAULT_HOLDING_SORT);
   const [filingSort, setFilingSort] = usePluginPaneState<FundSortPreference<FundTimelineColumnId>>("filingSort", DEFAULT_TIMELINE_SORT);
@@ -442,6 +451,11 @@ export function FundDetailView({
     };
   }, [load, scopeKey]);
 
+  const timelineColumns = useLocalizedColumns(useMemo(() => buildTimelineColumns(width), [width]), "ownership");
+  const holdingColumns = useLocalizedColumns(useMemo<FundHoldingColumn[]>(() => [
+    { id: "mine", label: "MINE", width: 5, align: "left" },
+    ...buildHoldingColumns(),
+  ], []), "ownership");
   const holdingRows = useMemo(() => buildFundHoldingRows(data, splitFactors ?? undefined), [data, splitFactors]);
   const visibleHoldingRows = useMemo(() => (
     sortHoldingRows(holdingRows.filter(row => !mineOnly || mine.has(row.ticker)).map(row => ({ ...row, mine: mine.has(row.ticker) })), holdingSort)
@@ -556,20 +570,29 @@ export function FundDetailView({
   const quartersBehind = quartersBehindLatest(data?.latestForm?.periodOfReport);
   const nextDue = nextThirteenFDue(data?.latestForm?.periodOfReport);
   const nextFiling = nextDue ? nextFilingText(nextDue) : null;
+  const deadline = nextDue && language === "zh-CN" ? tf("due {date}", { date: nextDue.due }) : nextFiling?.due;
   const staleFiling = isStaleFiling(quartersBehind);
+  const comparison = comparedWith(data);
+  const filingDate = data?.latestForm?.filedAsOfDate || MISSING_VALUE;
+  const filingDetails = [
+    tf("filed {date}", { date: filingDate }),
+    data?.latestForm && amendmentKind(data.latestForm) === "restatement" && ownershipText("restated"),
+    staleFiling && (language === "zh-CN" ? tf("{count} quarters old", { count: quartersBehind }) : quartersOldText(quartersBehind)),
+  ].filter(Boolean);
   const holdingStats: StatItem[] = [
-    { id: "reported", label: "Reported", value: data?.latestForm?.periodOfReport ?? MISSING_VALUE,
-      detail: `filed ${data?.latestForm?.filedAsOfDate || MISSING_VALUE}${data?.latestForm && amendmentKind(data.latestForm) === "restatement" ? ", restated" : ""}${staleFiling ? `, ${quartersOldText(quartersBehind)}` : ""}`,
+    { id: "reported", label: ownershipText("Reported"), value: data?.latestForm?.periodOfReport ?? MISSING_VALUE,
+      detail: filingDetails.join(", "),
       ...(staleFiling ? { tone: "warning" as const } : {}) },
-    { id: "compared", label: "Compared with", ...comparedWith(data) },
+    { id: "compared", label: ownershipText("Compared with"), ...comparison,
+      value: ownershipText(comparison.value), detail: comparison.detail && ownershipText(comparison.detail) },
     // When the next quarter's holdings come out: 45 days after it ends, moved past a weekend or holiday.
-    ...(nextFiling ? [{ id: "next", label: "Next 13F", value: nextFiling.quarter, detail: nextFiling.due }] : []),
+    ...(nextFiling ? [{ id: "next", label: ownershipText("Next 13F"), value: nextFiling.quarter, detail: deadline }] : []),
     ...(data?.latestReport && data.latestReport.filings.length > 1
-      ? [{ id: "combined", label: "Combined", value: `${data.latestReport.filings.length} filings` }]
+      ? [{ id: "combined", label: ownershipText("Combined"), value: tf("{count} filings", { count: data.latestReport.filings.length }) }]
       : []),
     // The value basis of option rows, like a unit: only for a fund that holds them.
     ...(holdingRows.some((row) => isOptionType(row.putCall))
-      ? [{ id: "options", label: "CALL/PUT", value: "underlying value", tone: "muted" as const }]
+      ? [{ id: "options", label: "CALL/PUT", value: ownershipText("underlying value"), tone: "muted" as const }]
       : []),
   ];
 
@@ -577,7 +600,22 @@ export function FundDetailView({
   const filingGap = data?.filingGap && (data.filingGap.filing || !staleFiling) ? filingGapText(data.filingGap, { command: false }) : null;
   // Lines left without an Est P&L because their split could not be confirmed, said once their corporate actions have answered; a confirmed split is method, not a warning.
   const splitNotices = useMemo(() => (activeTab === "holdings" && splitFactors ? holdingUnreadNotes(visibleHoldingRows) : []), [activeTab, splitFactors, visibleHoldingRows]);
-  const holdingNotices = useMemo(() => [...(filingGap ? [filingGap] : []), ...splitNotices, ...(data?.warnings ?? [])], [filingGap, splitNotices, data?.warnings]);
+  const sourceWarnings = useMemo(() => {
+    const warnings = data?.warnings ?? [];
+    if (language !== "zh-CN") return warnings;
+    // Reuse the reported counts, including the case where the filing gives no total.
+    const labels = new Map<string, string>();
+    for (const report of [data?.latestReport, data?.previousReport]) {
+      if (!report?.capped) continue;
+      const { loaded, entries, limit } = report.capped;
+      const counts = { period: report.periodOfReport, loaded, limit };
+      labels.set(cappedReadText(report), entries == null
+        ? tf("Signed out: first {loaded} lines of {period} in filing order (limit {limit}). Sign in for all holdings.", counts)
+        : tf("Signed out: first {loaded} of {entries} lines of {period} in filing order (limit {limit}). Sign in for all holdings.", { ...counts, entries }));
+    }
+    return warnings.map((warning) => labels.get(warning) ?? warning);
+  }, [data, language]);
+  const holdingNotices = useMemo(() => [...(filingGap ? [filingGap] : []), ...splitNotices, ...sourceWarnings], [filingGap, splitNotices, sourceWarnings]);
   usePaneNoticeFooter({
     registrationId: "thirteenf-holdings-notices",
     notices: holdingNotices,
@@ -589,8 +627,8 @@ export function FundDetailView({
   // Mine is a query bar toggle, which also lists it in the pane menu.
   const hasHoldingFiling = activeTab === "holdings" && !!filingTarget;
   const detailHints = useMemo<PaneHint[]>(() => hasHoldingFiling
-    ? [{ id: "filing", key: "f", label: "iling", title: "Open Filing", onPress: openSelectedFilingInPane }]
-    : [], [hasHoldingFiling, openSelectedFilingInPane]);
+    ? [{ id: "filing", key: "f", ...ownershipHint("Open Filing", "iling"), onPress: openSelectedFilingInPane }]
+    : [], [hasHoldingFiling, language, openSelectedFilingInPane]);
   // An open filing and the overlap tab say when their own saved copies are from.
   const detailSavedInfo = useMemo(() => savedCopyFooterInfo(openFiling || activeTab === "overlap" ? [] : [data?.savedAt]),
     [activeTab, data?.savedAt, openFiling]);
@@ -609,7 +647,7 @@ export function FundDetailView({
   if ((status === "loading" || status === "idle") && !data) {
     return (
       <Box flexDirection="column" width={width} flexGrow={1} overflow="hidden">
-        <PaneStatusBody loading align="center" loadingLabel="Loading 13F filing..." />
+        <PaneStatusBody loading align="center" loadingLabel={ownershipText("Loading 13F filing...")} />
       </Box>
     );
   }
@@ -618,7 +656,7 @@ export function FundDetailView({
     return (
       <Box flexDirection="column" width={width} flexGrow={1} overflow="hidden">
         <Box padding={1}>
-          <EmptyState status={error ? "error" : "empty"} title="13F fund unavailable." message={error ?? "Failed to load fund."} />
+          <EmptyState status={error ? "error" : "empty"} title={ownershipText("13F fund unavailable.")} message={error ?? ownershipText("Failed to load fund.")} />
         </Box>
       </Box>
     );
@@ -629,21 +667,21 @@ export function FundDetailView({
       <QueryBar
         width={width}
         filters={[
-          { id: "section", label: "Show", inline: true, value: activeTab, options: FUND_DETAIL_TABS, onChange: selectDetailTab },
-          ...(activeTab === "holdings" ? [{ id: "mine", kind: "toggle" as const, label: "Mine", value: mineOnly, onChange: setMineOnly }] : []),
+          { id: "section", label: ownershipText("Show"), inline: true, value: activeTab, options: FUND_DETAIL_TABS.map(({ label, value }) => ({ label: ownershipText(label), value })), onChange: selectDetailTab },
+          ...(activeTab === "holdings" ? [{ id: "mine", kind: "toggle" as const, label: ownershipText("Mine"), value: mineOnly, onChange: setMineOnly }] : []),
         ]}
         meta={data?.name && data.name !== seed.name ? data.name : undefined}
       />
       {activeTab === "overlap" && data ? data.loading?.positions || data.loading?.comparison ? (
-        <PaneStatusBody loading align="center" loadingLabel="Loading 13F filing..." />
+        <PaneStatusBody loading align="center" loadingLabel={ownershipText("Loading 13F filing...")} />
       ) : <FundOverlapView data={data} focused={focused} width={width} /> : activeTab === "filings" ? (
         <DataTableStackView<FundTimelineRow, FundTimelineColumn>
           focused={focused}
           detailOpen={!!openFiling}
           onBack={closeOpenFiling}
-          detailTitle={openFiling ? `${openFiling.periodOfReport} filing` : "13F filing"}
+          detailTitle={openFiling ? tf("{period} filing", { period: openFiling.periodOfReport }) : ownershipText("13F filing")}
           detailContent={openFiling ? (
-            <FilingDetailView focused={focused} filing={openFiling} width={width} sourceWarnings={data?.warnings ?? []} sourceSavedAt={data?.savedAt} />
+            <FilingDetailView focused={focused} filing={openFiling} width={width} sourceWarnings={sourceWarnings} sourceSavedAt={data?.savedAt} />
           ) : (
             <Box flexGrow={1} />
           )}
@@ -662,7 +700,7 @@ export function FundDetailView({
             return true;
           }}
           rootWidth={width}
-          columns={buildTimelineColumns(width)}
+          columns={timelineColumns}
           items={filingRows}
           sortColumnId={filingSort.columnId}
           sortDirection={filingSort.direction}
@@ -672,7 +710,7 @@ export function FundDetailView({
           getItemKey={(row) => row.id}
           renderCell={renderTimelineCell}
           selectedTextOverridesCellColor
-          emptyStateTitle="No 13F filings."
+          emptyStateTitle={ownershipText("No 13F filings.")}
         />
       ) : (
         <DataTableView<FundHoldingRow, FundHoldingColumn>
@@ -685,7 +723,7 @@ export function FundDetailView({
           }}
           rootWidth={width}
           rootBefore={<StatGrid items={holdingStats} width={width} />}
-          columns={[{ id: "mine", label: "MINE", width: 5, align: "left" }, ...buildHoldingColumns()]}
+          columns={holdingColumns}
           items={visibleHoldingRows}
           sortColumnId={holdingSort.columnId}
           sortDirection={holdingSort.direction}
@@ -698,9 +736,9 @@ export function FundDetailView({
           onActivate={(row) => {
             if (row.ticker) pinTicker(row.ticker, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
           }}
-          renderCell={(row, column, index, state) => column.id === "mine" ? { text: mine.has(row.ticker) ? "yes" : "", color: colors.positive } : renderHoldingCell(row, column, index, state)}
+          renderCell={(row, column, index, state) => column.id === "mine" ? { ...ownershipCell(mine.has(row.ticker) ? "yes" : ""), color: colors.positive } : renderHoldingCell(row, column, index, state)}
           selectedTextOverridesCellColor
-          emptyStateTitle="No 13F holdings."
+          emptyStateTitle={ownershipText("No 13F holdings.")}
         />
       )}
     </Box>
@@ -748,7 +786,7 @@ function FilingDetailView({
       sortPreference,
     )
   ), [filing.tableValueTotal, holdings, sortPreference]);
-  const columns = useMemo(() => buildFilingPositionColumns(), []);
+  const columns = useLocalizedColumns(useMemo(buildFilingPositionColumns, []), "ownership");
 
   useEffect(() => {
     if (selectedPositionId && positionRows.some((row) => row.id === selectedPositionId)) return;
@@ -775,22 +813,22 @@ function FilingDetailView({
   const kind = amendmentKind(filing);
   const amendmentStat: StatItem | null = kind && {
     id: "amendment",
-    label: "Amendment",
-    value: kind === "restatement" ? "Restatement" : kind === "new-holdings" ? "New holdings" : "Unknown type",
+    label: ownershipText("Amendment"),
+    value: kind === "restatement" ? ownershipText("Restatement") : kind === "new-holdings" ? ownershipText("New holdings") : ownershipText("Unknown type"),
     tone: kind === "unknown" ? "warning" : undefined,
   };
   // The fund names the stack and `o` opens the filing, so neither repeats here.
   const summaryItems: StatItem[] = [
-    { id: "filed", label: "Filed", value: filing.filedAsOfDate || MISSING_VALUE },
-    { id: "form", label: "Form", value: filing.submissionType || MISSING_VALUE },
+    { id: "filed", label: ownershipText("Filed"), value: filing.filedAsOfDate || MISSING_VALUE },
+    { id: "form", label: ownershipText("Form"), value: filing.submissionType || MISSING_VALUE },
     ...(amendmentStat ? [amendmentStat] : []),
     { id: "cik", label: "CIK", value: filing.cik },
-    { id: "accession", label: "Accession", value: filing.accessionNumber },
+    { id: "accession", label: ownershipText("Accession"), value: filing.accessionNumber },
   ];
   const summary = <StatGrid items={summaryItems} width={width} />;
   const emptyTitle = positions.loading
-    ? "Loading filing positions..."
-    : error ?? "No positions in filing.";
+    ? ownershipText("Loading filing positions...")
+    : error ?? ownershipText("No positions in filing.");
 
   return (
     <Box flexDirection="column" width={width} flexGrow={1} overflow="hidden">
@@ -828,9 +866,13 @@ function FilingDetailView({
 }
 
 export function ThirteenFPane(props: PaneProps) {
+  useAppLanguage();
   const [tab, setTab] = usePluginPaneState<string>("browserTab", "funds");
   const [detailOpen, setDetailOpen] = useState(false);
-  const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: THIRTEENF_TABS, activeValue: tab, onSelect: setTab, focused: props.focused && !detailOpen, compact: true });
+  const { strip: tabStrip, rows: tabRows } = usePaneTabs({
+    tabs: THIRTEENF_TABS.map(({ label, value }) => ({ label: ownershipText(label), value })),
+    activeValue: tab, onSelect: setTab, focused: props.focused && !detailOpen, compact: true,
+  });
   return <Box flexDirection="column" width={props.width} height={props.height}>
     {tabStrip}
     <PaneFooterScope active>

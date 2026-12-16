@@ -1,5 +1,7 @@
+import { tf } from "../../../../i18n";
+import { useLocalizedColumns } from "../../shared/column-fit";
+import { ownershipCell, ownershipDay, ownershipText, ownershipWarning } from "../ownership-display";
 import { MISSING_VALUE, signedFixed } from "../../../../utils/format";
-import { formatDay } from "../../../../components/ui/day-cell";
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { DataTableStackView, DataTableView, EmptyState, QueryBar, usePagedRows, usePaneNoticeFooter, useTableLoadMore, type DataTableColumn, type PageRequest, type DataTableKeyEvent, type DataTableRootKeyContext, type PaneHint, StatGrid, type StatItem } from "../../../../components";
 import { useShortcut } from "../../../../react/input";
@@ -15,7 +17,7 @@ import { useAsyncResource } from "../../../../react/async-resource";
 import { actionLabel, formatMoneyCompact, formatShares, formatWeightMaybe } from "./format";
 import { fundPositionType } from "./report-notes";
 import { FundDetailView } from "./pane";
-import { appendTickerHoldings, holdersTicker, loadCrowding, loadTickerHoldings, quarterFallbackFooter, quarterFallbackText, type Crowding, type CrowdingRow, type TickerHolderRow } from "./signals";
+import { netFundChange, appendTickerHoldings, holdersTicker, loadCrowding, loadTickerHoldings, quarterFallbackFooter, quarterFallbackText, type Crowding, type CrowdingRow, type TickerHolderRow } from "./signals";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { SEC_FILINGS } from "../../shared/report-freshness";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
@@ -23,7 +25,7 @@ import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 export function ThirteenFTickerPane({ focused, width, height }: Pick<PaneProps, "focused" | "width" | "height">) {
   const { ticker } = usePaneTickerIdentity();
   const symbol = ticker?.metadata.ticker ?? "";
-  if (!symbol) return <EmptyState title="Select a ticker." />;
+  if (!symbol) return <EmptyState title={ownershipText("Select a ticker.")} />;
   return <ThirteenFTickerHoldingsView symbol={symbol} focused={focused} width={width} height={height} />;
 }
 
@@ -69,7 +71,7 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
   const more = useTableLoadMore(scrollRef, paged.hasMore && !fund, paged.loadMore);
   usePaneRefreshKey(paged.reload, { focused, enabled: !fund });
   usePaneStatusFooter({ registrationId: "13f-ticker", enabled: !fund, loading, error, hints, info: quarterFallbackFooter(data) });
-  usePaneNoticeFooter({ registrationId: "13f-ticker-notice", enabled: !fund, focused, notices: data?.warnings ?? [] });
+  usePaneNoticeFooter({ registrationId: "13f-ticker-notice", enabled: !fund, focused, notices: data?.warnings.map(ownershipWarning) ?? [] });
   // A report of the view (DES Ownership, whose footer a capture leaves out) says the quarter shown and why, and dates
   // the holders as fn 13F does: the filings' quarter, from SEC EDGAR, not a feed.
   const fallback = quarterFallbackText(data);
@@ -77,22 +79,31 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
     getMetadata: () => ({ text: fallback, key: "fallbackFromPeriod", value: data?.fallbackFromPeriod }) } : null);
   useRemoteUiNode(!fund && data?.period ? { role: "report-freshness", label: "13F holders",
     getMetadata: () => ({ source: SEC_FILINGS.source, status: SEC_FILINGS.status, basis: "13F filings", asOf: data.period }) } : null);
-  const columns: DataTableColumn[] = [
+  const baseColumns: DataTableColumn[] = [
     { id: "fund", label: "FUND", width: 20, align: "left", flexGrow: 1 },
     { id: "value", label: "VALUE", width: 12, align: "right" },
     { id: "shares", label: "SHARES", width: 12, align: "right" },
     { id: "weight", label: "13F %", width: 9, align: "right" },
     { id: "action", label: "ACTION", width: 8, align: "left" },
   ];
+  const columns = useLocalizedColumns(baseColumns, "ownership");
   const [sort, setSort] = usePluginPaneState<{ id: string; desc: boolean }>("13f-ticker:sort", { id: "value", desc: true });
   const rows = useMemo(() => [...(data?.rows ?? [])].sort((a, b) => compareCells(a, b, sort.id, sort.desc)), [data?.rows, sort]);
   // The period is the as-of: the query bar's meta where there is one, else a cell.
-  const net = data ? data.newCount - data.exitCount : 0;
+  const net = data ? netFundChange(data) : null;
   const statItems: StatItem[] = data ? [
-    ...(queryBar ? [] : [{ id: "period", label: "Period", value: formatDay(data.period) }]),
-    { id: "net", label: "Net funds", value: `${net > 0 ? "+" : ""}${net}`, detail: `${data.newCount} new, ${data.exitCount} exited`, tone: net > 0 ? "positive" : net < 0 ? "negative" : undefined },
+    ...(queryBar ? [] : [{ id: "period", label: ownershipText("Period"), value: ownershipDay(data.period).text }]),
+    {
+      id: "net",
+      label: ownershipText("Net funds"),
+      value: net == null ? MISSING_VALUE : `${net > 0 ? "+" : ""}${net}`,
+      detail: data.newCount == null && data.exitCount == null
+        ? ownershipText("Entry and exit counts unavailable")
+        : tf("{entries} new, {exits} exited", { entries: data.newCount ?? MISSING_VALUE, exits: data.exitCount ?? MISSING_VALUE }),
+      tone: net == null || net === 0 ? undefined : net > 0 ? "positive" : "negative",
+    },
   ] : [];
-  const header = queryBar || data ? <>{queryBar?.(data?.period ? formatDay(data.period) : undefined)}<StatGrid items={statItems} width={width} /></> : undefined;
+  const header = queryBar || data ? <>{queryBar?.(data?.period ? ownershipDay(data.period).text : undefined)}<StatGrid items={statItems} width={width} /></> : undefined;
   return <DataTableStackView<TickerHolderRow, DataTableColumn>
     focused={focused} detailOpen={!!fund} onBack={() => setFund(null)} detailTitle={fund?.name}
     detailContent={fund ? <FundDetailView focused={focused} seed={fund} width={width} /> : <Box />}
@@ -104,10 +115,18 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
     onActivate={row => setFund({ cik: row.cik, name: row.fund })}
     sortColumnId={sort.id} sortDirection={sort.desc ? "desc" : "asc"}
     onHeaderClick={id => setSort(current => ({ id, desc: current.id === id ? !current.desc : id !== "fund" }))}
-    renderCell={(row, column, _index, state) => column.id === "fund"
-      ? { ...fundPositionCell(row.fund, row.type), color: state.selected ? colors.selectedText : colors.text }
-      : { text: column.id === "value" ? formatMoneyCompact(row.value) : column.id === "shares" ? formatShares(row.shares) : column.id === "weight" ? formatWeightMaybe(row.weight) : column.id === "action" ? actionLabel(row.action) : String(row[column.id as keyof TickerHolderRow] ?? MISSING_VALUE), color: state.selected ? colors.selectedText : colors.text }}
-    emptyStateTitle={loading ? "Loading 13F holders..." : error ? "13F holders unavailable." : "No reported holders."}
+    renderCell={(row, column, _index, state) => {
+      const color = state.selected ? colors.selectedText : colors.text;
+      switch (column.id) {
+        case "fund": return { ...fundPositionCell(row.fund, row.type), color };
+        case "action": return { ...ownershipCell(actionLabel(row.action)), color };
+        case "value": return { text: formatMoneyCompact(row.value), color };
+        case "shares": return { text: formatShares(row.shares), color };
+        case "weight": return { text: formatWeightMaybe(row.weight), color };
+        default: return { text: String(row[column.id as keyof TickerHolderRow] ?? MISSING_VALUE), color };
+      }
+    }}
+    emptyStateTitle={loading ? ownershipText("Loading 13F holders...") : error ? ownershipText("13F holders unavailable.") : ownershipText("No reported holders.")}
   />;
 }
 /**
@@ -150,8 +169,8 @@ export function ThirteenFCrowdingPane({ focused, width, height }: Pick<PaneProps
   // Mine and the ranking sit in the query bar; m and c stay as their keys.
   usePaneStatusFooter({ registrationId: "13f-crowding", loading, error, info: quarterFallbackFooter(data) });
   usePaneNoticeFooter({ registrationId: "13f-crowding-notice", focused, notices: [
-    ...(data && data.loadedFunds < data.sourceFunds ? [`The ranking covers ${data.loadedFunds} of ${data.sourceFunds} funds.`] : []),
-    ...(data?.warnings ?? []),
+    ...(data && data.loadedFunds < data.sourceFunds ? [tf("The ranking covers {loaded} of {total} funds.", { loaded: data.loadedFunds, total: data.sourceFunds })] : []),
+    ...(data?.warnings.map(ownershipWarning) ?? []),
   ] });
   // Only the ranked columns sort, and each maps to its view; DELTA PP flips
   // between increases and decreases.
@@ -160,21 +179,33 @@ export function ThirteenFCrowdingPane({ focused, width, height }: Pick<PaneProps
     else if (columnId === "weightChange") setRanking(value => crowdingRank(value) === "weightChange" ? "decreases" : "weightChange");
   }, [setRanking]);
   const rows = useMemo(() => [...(data?.rows ?? [])].filter(row => !mineOnly || mine.has(row.ticker)).sort((a, b) => compareCells(a, b, ranking === "decreases" ? "weightChange" : ranking, ranking !== "decreases")), [data?.rows, ranking, mineOnly, mine]);
-  const columns: DataTableColumn[] = [
+  const baseColumns: DataTableColumn[] = [
     { id: "mine", label: "MINE", width: 5, align: "left" }, { id: "ticker", label: "TICKER", width: 10, align: "left" }, { id: "issuer", label: "ISSUER", width: Math.max(18, width - 82), align: "left" }, { id: "type", label: "TYPE", width: 5, align: "left" },
     { id: "holderCount", label: "FUNDS", width: 6, align: "right" }, { id: "newCount", label: "NEW", width: 5, align: "right" }, { id: "exitCount", label: "EXIT", width: 5, align: "right" },
     { id: "weightChange", label: "DELTA PP", width: 11, align: "right" }, { id: "comparedFunds", label: "COMP", width: 5, align: "right" }, { id: "totalValue", label: "VALUE", width: 12, align: "right" },
   ];
+  const columns = useLocalizedColumns(baseColumns, "ownership");
   return <Box flexDirection="column" width={width} height={height}>
-    <QueryBar width={width} filters={[{ id: "mine", kind: "toggle", label: "Mine", value: mineOnly, onChange: setMineOnly }]}
-      view={{ value: ranking, options: [{ label: "New", value: "newCount" }, { label: "Exits", value: "exitCount" }, { label: "Increases", value: "weightChange" }, { label: "Decreases", value: "decreases" }], onChange: setRanking }}
+    <QueryBar width={width} filters={[{ id: "mine", kind: "toggle", label: ownershipText("Mine"), value: mineOnly, onChange: setMineOnly }]}
+      view={{ value: ranking, options: [
+        { label: ownershipText("New"), value: "newCount" },
+        { label: ownershipText("Exits"), value: "exitCount" },
+        { label: ownershipText("Increases"), value: "weightChange" },
+        { label: ownershipText("Decreases"), value: "decreases" },
+      ], onChange: setRanking }}
       meta={data?.period} />
     <DataTableView<CrowdingRow, DataTableColumn> focused={focused} columns={columns} items={rows} getItemKey={row => row.id}
       selection={{ kind: "id", selectedId, getId: row => row.id, onChange: setSelectedId }}
       onActivate={row => { if (row.ticker && row.ticker !== row.cusip) pinTicker(row.ticker, { floating: true }); }}
       onHeaderClick={rankByHeader} isColumnSortable={column => column.id === "newCount" || column.id === "exitCount" || column.id === "weightChange"} sortColumnId={ranking === "decreases" ? "weightChange" : ranking} sortDirection={ranking === "decreases" ? "asc" : "desc"}
-      renderCell={(row, column, _index, state) => ({ text: column.id === "mine" ? mine.has(row.ticker) ? "yes" : "" : column.id === "totalValue" ? formatMoneyCompact(row.totalValue) : column.id === "weightChange" ? row.weightChange == null ? MISSING_VALUE : signedFixed(row.weightChange * 100, 2) : String(row[column.id as keyof CrowdingRow] ?? MISSING_VALUE), color: state.selected ? colors.selectedText : colors.text })}
-      emptyStateTitle={loading ? "Loading 13F crowding..." : error ? "13F crowding unavailable." : "No comparable positions."}
+      renderCell={(row, column, _index, state) => {
+        const color = state.selected ? colors.selectedText : colors.text;
+        if (column.id === "mine") return { ...ownershipCell(mine.has(row.ticker) ? "yes" : ""), color };
+        if (column.id === "totalValue") return { text: formatMoneyCompact(row.totalValue), color };
+        if (column.id === "weightChange") return { text: row.weightChange == null ? MISSING_VALUE : signedFixed(row.weightChange * 100, 2), color };
+        return { text: String(row[column.id as keyof CrowdingRow] ?? MISSING_VALUE), color };
+      }}
+      emptyStateTitle={loading ? ownershipText("Loading 13F crowding...") : error ? ownershipText("13F crowding unavailable.") : ownershipText("No comparable positions.")}
     />
   </Box>;
 }

@@ -1,4 +1,5 @@
 import { StyledText, Text, useShortcutLabel, useUiHost } from "../../ui";
+import { displayWidth } from "../../utils/format";
 import { colors } from "../../theme/colors";
 import { useRef } from "react";
 import { KeyHint } from "./key-hints";
@@ -27,7 +28,7 @@ export interface ShortcutHintProps {
 
 /** Cells a hint takes in the terminal, for the key as it shows (useShortcutLabel). */
 export function getShortcutHintWidth(hotkey: string, label: string, prefix = ""): number {
-  return prefix.length + hotkey.length + label.length + 2;
+  return displayWidth(`${prefix}[${hotkey}]${label}`);
 }
 
 function stopMouseEvent(event?: ShortcutHintMouseEvent) {
