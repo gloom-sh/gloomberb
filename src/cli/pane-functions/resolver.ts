@@ -136,7 +136,8 @@ async function buildPaneInstance(
   return {
     instanceId,
     paneId: resolved.pane.id,
-    title: spec.title ?? primarySymbol ?? resolved.pane.name,
+    // Let the screenshot renderer translate a default title in the reader's language.
+    title: spec.title ?? primarySymbol ?? (command === "shot" ? undefined : resolved.pane.name),
     binding: spec.binding ?? (primarySymbol ? { kind: "fixed", symbol: primarySymbol } : { kind: "none" }),
     params: spec.params,
     settings,

@@ -1,4 +1,7 @@
 import { useMemo, useRef } from "react";
+import type { DataTableColumn } from "../../../components";
+import { tc } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
 import { getTableWidth, tableColumnFitFloor, tableColumnWidth, type TableWidthColumn } from "../../../components/ui/table-layout";
 import { displayWidth } from "../../../utils/format";
 
@@ -7,6 +10,16 @@ export const TABLE_PADDING = 2;
 export const COLUMN_GAP = 1;
 /** The kit widens a column to fit its header plus the sort arrow. */
 const HEADER_EXTRA = 2;
+
+/** Translate only the drawn heading. The table appends the reader's zone to clock headings. */
+export function useLocalizedColumns<C extends DataTableColumn>(columns: readonly C[]): C[] {
+  const language = useAppLanguage();
+  return useMemo(() => columns.map((column) => {
+    const heading = column.clockLabel ?? column.label;
+    const displayLabel = tc("table-header", heading);
+    return displayLabel === heading ? column : { ...column, displayLabel };
+  }), [columns, language]);
+}
 
 export function fitColumnWidth(texts: readonly string[], label: string, max: number): number {
   const widest = texts.reduce((width, value) => Math.max(width, displayWidth(value)), 0);

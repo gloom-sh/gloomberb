@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { t, tc } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { useLocalizedColumns } from "../../shared/column-fit";
 import { Box } from "../../../../ui";
 import { DataTableView, usePaneFooter, usePaneTabs, type DataTableCell, type DataTableKeyEvent, type DataTableVisibleRange } from "../../../../components";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../../components/data-table/table-pane";
@@ -211,10 +214,12 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
   const sortedRows = useMemo(() => sortRows(liveRows, sortPreference), [liveRows, sortPreference]);
   // A pre-market or after-hours column only while a fund has such a print.
   const extendedSessionsKey = sectorExtendedSessions(liveRows).join(",");
-  const columns = useMemo(
+  const language = useAppLanguage();
+  const baseColumns = useMemo(
     () => buildSectorColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : []),
     [extendedSessionsKey, width],
   );
+  const columns = useLocalizedColumns(baseColumns);
   const lastRefreshMs = lastRefreshByCollection[activeCollection.id] ?? null;
   const refreshFailed = fallback?.collectionId === activeCollection.id;
   const savedAt = refreshFailed ? fallback.savedAt ?? lastRefreshMs : null;
@@ -309,7 +314,7 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
   ): DataTableCell => {
     switch (column.id) {
       case "name":
-        return { text: row.name, color: colors.text };
+        return { text: tc("sector", row.name), value: row.name, reportText: row.name, color: colors.text };
       case "etf":
         return { text: row.etf, color: !row.loading && sectorRowIssues(row).length > 0 ? colors.warning : colors.textDim };
       case "price":
@@ -356,7 +361,7 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
         };
       }
     }
-  }, []);
+  }, [language]);
 
   const returnAsOfDate = rows.map((row) => row.returnAsOfDate).filter((date): date is string => !!date).sort().at(-1);
   // A row with a value the source could not supply says so on that row: its
@@ -366,8 +371,9 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
   // Signed out or free, the ETFs' quotes are delayed ones.
   const quoteDelay = useQuoteDelayFooter(rows.map((row) => (row.loading ? null : { dataSource: row.quoteDataSource })), "sectors-delay");
   usePaneFooter("sectors", () => {
-    const info = loadingErrorFooterInfo(loading, savedAt == null ? loadError ?? (refreshFailed ? "Couldn't refresh sectors" : null) : null);
-    const returnsAsOf = timestampFooterSegment("return-as-of", "returns as of", returnAsOfDate);
+    const error = loadError ?? (refreshFailed ? "Couldn't refresh sectors" : null);
+    const info = loadingErrorFooterInfo(loading, savedAt == null && error ? t(error) : null);
+    const returnsAsOf = timestampFooterSegment("return-as-of", t("returns as of"), returnAsOfDate);
     if (returnsAsOf) info.push(returnsAsOf);
     // Keep the leading current failure readable when the pane is narrow; separate
     // flex children would each shrink it to a few characters beside routine status.
@@ -378,7 +384,7 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
       ]) }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
     ] };
-  }, [loadError, loading, quoteDelay, refreshFailed, returnAsOfDate, savedAt]);
+  }, [language, loadError, loading, quoteDelay, refreshFailed, returnAsOfDate, savedAt]);
 
   return (
     <DataTableView<SectorRow, SectorColumn>
@@ -412,7 +418,7 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
       renderCell={renderCell}
       rowNote={(row) => !row.loading && sectorRowIssues(row).length > 0 ? `${row.etf}: ${sectorRowIssues(row).join("; ")}.` : null}
       selectedTextOverridesCellColor
-      emptyStateTitle={loadError ?? "No sectors selected."}
+      emptyStateTitle={t(loadError ?? "No sectors selected.")}
     />
   );
 }
@@ -444,7 +450,7 @@ export const sectorsModule: PluginModule = {
           type: "ordered-multi-select" as const,
           options: collection.items.map((item) => ({
             value: item.etf,
-            label: item.name,
+            label: tc("sector", item.name),
             description: item.etf,
           })),
         })),

@@ -18,7 +18,8 @@ import { useLiveQuoteEntries } from "../../../../state/hooks/quote-streaming";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useQuoteBoard } from "../../shared/use-quote-board";
-import { useTickerColumn } from "../../shared/column-fit";
+import { t } from "../../../../i18n";
+import { useLocalizedColumns, useTickerColumn } from "../../shared/column-fit";
 import { useListDelayFooter } from "../../../cloud-ui";
 import {
   attachMarketMoversPersistence,
@@ -232,7 +233,8 @@ function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQ
     [extendedSessionsKey, minFloat, trending, width],
   );
   // A ticker longer than the column shows whole out of the name's cells.
-  const columns = useTickerColumn(setColumns, rankedRows, rowSymbol, width, "symbol", "name");
+  const fittedColumns = useTickerColumn(setColumns, rankedRows, rowSymbol, width, "symbol", "name");
+  const columns = useLocalizedColumns(fittedColumns);
   const rows = useMemo(() => sortRows(rankedRows, sortPreference), [rankedRows, sortPreference]);
   const selectedIdx = selectedSymbol
     ? rows.findIndex((row) => moverKey(row) === selectedSymbol)
@@ -276,7 +278,7 @@ function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQ
       ...(loadError ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
       ...(data ? moverFreshnessFooter(data.asOf, shownListSession(data.asOf, freshnessNow), freshnessNow) : []),
-      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("loading"), tone: "muted" as const }] }] : []),
       // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
       // streamed and polled quotes, or only polling, says so.
       ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
@@ -311,10 +313,10 @@ function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQ
       onActivate={openSymbol}
       renderCell={renderCell}
       selectedTextOverridesCellColor
-      emptyStateTitle={loading ? "Loading movers..." : loadError ?? (minFloat != null ? minFloatEmptyTitle(minFloatValue) : "No movers returned.")}
+      emptyStateTitle={loading ? t("Loading movers...") : loadError ?? (minFloat != null ? minFloatEmptyTitle(minFloatValue) : t("No movers returned."))}
       emptyContent={loadError ? (
         <Box paddingX={1} paddingY={1}>
-          <EmptyState title={loadError} message="Try again in a moment." />
+          <EmptyState title={loadError} message={t("Try again in a moment.")} />
         </Box>
       ) : undefined}
     />
