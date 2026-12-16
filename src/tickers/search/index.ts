@@ -38,7 +38,7 @@ import {
 import { typedPerpetualListing } from "../perpetual-listing";
 import { isCryptoVenueCopy, isIndicativeValueListing } from "../instrument-kind";
 import { renamedListingFor, renamedListingFormerLine, renamedListingSymbol, type RenamedListing } from "../renamed-listings";
-import { endsInLegalForm, readNearMissListing, readVenueFirstListing, readTerminalListingCode } from "../terminal-codes";
+import { endsInLegalForm, mainlandIndexForCode, readNearMissListing, readVenueFirstListing, readTerminalListingCode } from "../terminal-codes";
 import { isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../../sources/provider-errors";
 import { settleWithin } from "../../utils/async-deadline";
 import { companyNameExtraWords } from "../company-name";
@@ -328,7 +328,20 @@ export async function searchTickerCandidates({
   const complete = answeredInFull(results, !!busy || !!unreachable);
   rememberSearchAnswer(query, results, complete);
   const checkCollision = !brokerScoped && isBareNameCollisionQuery(rawQuery);
-  const candidates = assemble(!complete && !brokerScoped ? withKnownListings(query, results) : results,
+  // Supplement the picker only. Keep bare-symbol resolution and the cached provider answer intact.
+  let listings = !complete && !brokerScoped ? withKnownListings(query, results) : results;
+  const benchmark = brokerScoped ? undefined : mainlandIndexForCode(rawQuery.trim());
+  if (benchmark && !busy && !unreachable) {
+    const matches = (row: InstrumentSearchResult) => row.symbol === benchmark.code
+      && canonicalExchange(row.exchange) === benchmark.exchange && row.type === "INDEX";
+    if (!listings.some(matches)) {
+      const key = getListingSymbol(benchmark.code, benchmark.exchange);
+      const extra = await dataProvider.search(key, searchContext).catch(logFailure("tickers-search", "Index lookup failed", []));
+      const index = extra.find(matches);
+      if (index) listings = [...listings, index];
+    }
+  }
+  const candidates = assemble(listings,
     !busy && !unreachable, checkCollision ? Infinity : totalLimit);
   // Saved tickers or another source's rows still answer. Nothing at all, because the data service
   // could not be reached or a source was busy, is no answer: not a name nothing lists.

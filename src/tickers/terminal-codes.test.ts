@@ -182,6 +182,13 @@ test("a stray figure on one line of a long pasted list is a cell named as no sym
 });
 
 test.each([
+  ["600519.SH", "600519.SS"],
+  ["sh600519", "600519.SS"],
+  ["SZ.000001", "000001.SZ"],
+  ["上证综指", "000001.SS"],
+  ["沪深300", "000300.SS"],
+  ["深证成指", "399001.SZ"],
+  ["创业板指", "399006.SZ"],
   ["700.HK", "0700.HK"],
   // HKEXnews and the Product Key Facts print five digits.
   ["03042.HK", "3042.HK"],
@@ -204,7 +211,7 @@ test.each([
 
 // A listing suffix already (Shanghai's .SS), a Canadian unit (.UN) and a code another country writes (.IT) stay as typed.
 // A slash after one letter is a ratio or an abbreviation, never a share class.
-test.each(["600519.SS", "REI.UN", "ENI.IT", "VOD.L", "0700.HK", "83042.HK", "3042:HKEX", "0.HK", "00000.HK", "EUR/USD", "BTC/USD", "P/E", "N/A", "Y/Y", "q/q", "P/B"])("%s is no near miss", (typed) => {
+test.each(["000001", "000300", "000300:KRX", "ABC.SH", "沪深300ETF", "600519.SS", "REI.UN", "ENI.IT", "VOD.L", "0700.HK", "83042.HK", "3042:HKEX", "0.HK", "00000.HK", "EUR/USD", "BTC/USD", "P/E", "N/A", "Y/Y", "q/q", "P/B"])("%s is no near miss", (typed) => {
   expect(readNearMissListing(typed)).toBeNull();
   expect(normalizeTickerInput(null, typed)).toBe(typed.toUpperCase());
 });

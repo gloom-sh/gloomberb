@@ -53,6 +53,25 @@ function makeDataProvider(results: InstrumentSearchResult[]): DataProvider {
   });
 }
 
+test("a bare index code offers the verified index alongside existing listings without changing broker searches", async () => {
+  const korean = makeSearchResult("000300", "Dhautonex", { exchange: "KRX" });
+  const index = makeSearchResult("000300", "CSI 300", { exchange: "SSE", type: "INDEX" });
+  const calls: string[] = [];
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      calls.push(query);
+      return query === "000300.SS" ? [makeSearchResult("510300"), index] : [korean];
+    },
+  });
+  const options = { query: "000300", tickers: new Map(), dataProvider };
+  const listings = await searchTickerCandidates(options);
+  expect(listings.map((row) => row.exchangeLabel)).toEqual(["KRX", "SSE"]);
+  calls.length = 0;
+  await searchTickerCandidates({ ...options, query: "000300:KRX" });
+  await searchTickerCandidates({ ...options, searchContext: { brokerId: "test" } });
+  expect(calls).not.toContain("000300.SS");
+});
+
 describe("ticker-search utilities", () => {
   test.each([
     ["BYD", "Boyd Gaming Corporation", "1211", "HKEX", "BYD Company Limited", "HKD", 500e9, 0.128, 5e9],

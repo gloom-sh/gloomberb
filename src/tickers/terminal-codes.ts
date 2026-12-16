@@ -435,9 +435,33 @@ export function bloombergCodeOf(symbol: string, exchange: string): string | null
   return code ? `${symbol} ${code}` : null;
 }
 
+const MAINLAND_INDICES = [
+  { code: "000001", exchange: "SSE", names: ["上证指数", "上证综指", "上证综合指数", "上海证券综合指数"] },
+  { code: "000300", exchange: "SSE", names: ["沪深300", "沪深300指数"] },
+  { code: "399001", exchange: "SZSE", names: ["深证成指", "深证成份指数", "深证成分指数"] },
+  { code: "399006", exchange: "SZSE", names: ["创业板指", "创业板指数"] },
+];
+
+/** A bare code can also be an unrelated listing (000300 on KRX). Only offer the index alongside it. */
+export function mainlandIndexForCode(code: string) {
+  return MAINLAND_INDICES.find((index) => index.code === code);
+}
+
+function mainlandListing(typed: string): string | undefined {
+  const prefix = /^(SH|SZ)\.?(\d{6})$/.exec(typed);
+  if (prefix) return getListingSymbol(prefix[2]!, prefix[1] === "SH" ? "SSE" : "SZSE");
+  const shanghai = /^(\d{6})\.SH$/.exec(typed);
+  if (shanghai) return getListingSymbol(shanghai[1]!, "SSE");
+  const name = typed.replace(/^沪深 300/, "沪深300");
+  const index = MAINLAND_INDICES.find((entry) => entry.names.includes(name));
+  return index && getListingSymbol(index.code, index.exchange);
+}
+
 /** A symbol typed nearly as a listing's: what was typed and the working form it reads as. */
 export interface NearMissListing {
   typed: string;
+  /** An alternate spelling that identifies the listing without a correction. */
+  exact?: true;
   /** The working spelling: 0700.HK, 6758.T, BRK-B. */
   symbol: string;
 }
@@ -521,6 +545,8 @@ function readListingSuffixNearMiss(typed: string, root: string, suffix: string):
 export function readNearMissListing(raw: string): NearMissListing | null {
   const typed = normalizeTyped(raw);
   const upper = typed.toUpperCase();
+  const mainland = mainlandListing(upper);
+  if (mainland) return { typed, symbol: mainland, exact: true };
   const slash = SLASH_CLASS.exec(upper);
   if (slash) return { typed, symbol: `${slash[1]}-${slash[2]}` };
   // No venue's suffix is .US: a US listing is its bare symbol.

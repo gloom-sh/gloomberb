@@ -42,6 +42,13 @@ test.each([["MAP", "World Map"], ["FXC", "FX Cross Rates"], ["CAT", "Series Cata
   },
 );
 
+test("Chinese index names select the named venue even when the number also trades elsewhere", () => {
+  const reading = readRootTickerQuery("上证指数")!;
+  expect(reading.search).toBe("000001.SS");
+  expect(reading.names(resultItem("index", "000001", "SSE", "search"))).toBe(true);
+  expect(reading.names(resultItem("bank", "000001", "SZSE", "search"))).toBe(false);
+});
+
 test("keeps completed ticker-search results authoritative over provisional rows", () => {
   const authoritative = [
     resultItem("ranked:AAPL", "AAPL", "Equity NASDAQ"),
