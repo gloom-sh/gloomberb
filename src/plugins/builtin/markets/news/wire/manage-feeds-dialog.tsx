@@ -344,6 +344,7 @@ function ManageNewsFeedsDialog({
 
   const enabledCount = feeds.filter((entry) => entry.enabled).length;
   const userFeedCount = settings.userFeeds.length;
+  const defaultFeedCount = feeds.length - userFeedCount;
 
   const afterMutation = useCallback(() => {
     setRevision((value) => value + 1);
@@ -493,10 +494,14 @@ function ManageNewsFeedsDialog({
       }
   )), [rows]);
 
-  const subtitle = tf("{enabled} of {total} feeds enabled", { enabled: enabledCount, total: feeds.length });
+  const subtitle = feeds.length > 0
+    ? tf("{enabled} of {total} feeds enabled", { enabled: enabledCount, total: feeds.length })
+    : t("No custom RSS feeds");
   const terminalFooter = selectedUserFeed
     ? t("Space toggle · a add · e edit · d delete · Esc close")
-    : t("Space toggle · a add · Esc close");
+    : feeds.length > 0
+      ? t("Space toggle · a add · Esc close")
+      : t("a add · Esc close");
 
   return (
     <Box width={nativePaneChrome ? fitDialogWidth(FORM_DIALOG_WIDTH) : width} flexDirection="column">
@@ -504,7 +509,7 @@ function ManageNewsFeedsDialog({
         title={t("Manage News Feeds")}
         subtitle={subtitle}
         footer={nativePaneChrome ? undefined : terminalFooter}
-        desktopFooter={{ keys: [{ key: "Space", label: "toggle" }, { key: "↑↓", label: "select" }] }}
+        desktopFooter={feeds.length > 0 ? { keys: [{ key: "Space", label: "toggle" }, { key: "↑↓", label: "select" }] } : undefined}
         onClose={dismiss}
       >
         <Box flexDirection="column" gap={1}>
@@ -514,98 +519,102 @@ function ManageNewsFeedsDialog({
           {userFeedCount === 0 && !settings.error ? (
             <Text fg={colors.textDim} wrapText>
               {nativePaneChrome
-                ? t("No custom RSS feeds added yet. Add one below or toggle the default feeds.")
+                ? defaultFeedCount > 0
+                  ? t("No custom RSS feeds added yet. Add one below or toggle the default feeds.")
+                  : t("No custom RSS feeds added yet. Add one below.")
                 : t("No custom RSS feeds yet. Press a to add one.")}
             </Text>
           ) : null}
 
-          <ListView
-            items={listItems}
-            selectedIndex={selectedIndex}
-            height={scrollable ? maxVisibleRows : undefined}
-            scrollable={scrollable}
-            showSelectedDescription={false}
-            checkboxRows
-            getRowBackgroundColor={(item) => (item.kind === "heading" ? "transparent" : undefined)}
-            remoteLabel={t("News Feeds")}
-            remoteScope="manage-news-feeds"
-            remoteItemKind="toggle"
-            onSelect={selectRowIndex}
-            onActivate={(_, index) => {
-              const row = rows[index];
-              if (row?.kind === "feed") toggleFeed(row.entry);
-            }}
-            renderRow={(item, state, index) => {
-              const row = rows[index];
-              if (!row || row.kind === "heading") {
-                return (
-                  <Box width="100%" paddingX={nativePaneChrome ? 1 : 0}>
-                    <Text fg={colors.textDim} attributes={TextAttributes.BOLD}>{item.label}</Text>
-                  </Box>
-                );
-              }
-              const entry = row.entry;
-              const category = categoryLabel(entry.feed.category);
-              if (nativePaneChrome) {
+          {listItems.length > 0 ? (
+            <ListView
+              items={listItems}
+              selectedIndex={selectedIndex}
+              height={scrollable ? maxVisibleRows : undefined}
+              scrollable={scrollable}
+              showSelectedDescription={false}
+              checkboxRows
+              getRowBackgroundColor={(item) => (item.kind === "heading" ? "transparent" : undefined)}
+              remoteLabel={t("News Feeds")}
+              remoteScope="manage-news-feeds"
+              remoteItemKind="toggle"
+              onSelect={selectRowIndex}
+              onActivate={(_, index) => {
+                const row = rows[index];
+                if (row?.kind === "feed") toggleFeed(row.entry);
+              }}
+              renderRow={(item, state, index) => {
+                const row = rows[index];
+                if (!row || row.kind === "heading") {
+                  return (
+                    <Box width="100%" paddingX={nativePaneChrome ? 1 : 0}>
+                      <Text fg={colors.textDim} attributes={TextAttributes.BOLD}>{item.label}</Text>
+                    </Box>
+                  );
+                }
+                const entry = row.entry;
+                const category = categoryLabel(entry.feed.category);
+                if (nativePaneChrome) {
+                  return (
+                    <Box
+                      flexDirection="row"
+                      alignItems="center"
+                      width="100%"
+                      minWidth={0}
+                      gap={2}
+                      paddingX={1}
+                    >
+                      <Box flexShrink={0}>
+                        <Checkbox
+                          label={entry.feed.name}
+                          checked={entry.enabled}
+                          active={state.selected}
+                          disabled={!!settings.error || busy}
+                          variant="desktop"
+                          onChange={() => toggleFeed(entry)}
+                        />
+                      </Box>
+                      <Text
+                        fg={colors.textMuted}
+                        style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      >
+                        {entry.feed.url}
+                      </Text>
+                      <Text fg={colors.textDim} style={{ flexShrink: 0 }}>
+                        {category}
+                      </Text>
+                    </Box>
+                  );
+                }
+
+                const detailWidth = displayWidth(category);
+                const maxNameWidth = Math.max(8, width - CHECKBOX_PREFIX - DETAIL_GAP - detailWidth);
+                const fittedName = clipToDisplayWidth(entry.feed.name, maxNameWidth);
                 return (
                   <Box
                     flexDirection="row"
-                    alignItems="center"
+                    justifyContent="space-between"
                     width="100%"
-                    minWidth={0}
-                    gap={2}
-                    paddingX={1}
+                    onMouseDown={(event?: { stopPropagation?: () => void; preventDefault?: () => void }) => {
+                      event?.stopPropagation?.();
+                      event?.preventDefault?.();
+                      toggleFeed(entry);
+                    }}
                   >
-                    <Box flexShrink={0}>
-                      <Checkbox
-                        label={entry.feed.name}
-                        checked={entry.enabled}
-                        active={state.selected}
-                        disabled={!!settings.error || busy}
-                        variant="desktop"
-                        onChange={() => toggleFeed(entry)}
-                      />
-                    </Box>
-                    <Text
-                      fg={colors.textMuted}
-                      style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                    >
-                      {entry.feed.url}
-                    </Text>
-                    <Text fg={colors.textDim} style={{ flexShrink: 0 }}>
-                      {category}
-                    </Text>
+                    <Checkbox
+                      label={entry.feed.name}
+                      displayLabel={fittedName}
+                      checked={entry.enabled}
+                      active={state.selected}
+                      disabled={!!settings.error || busy}
+                      onChange={() => toggleFeed(entry)}
+                    />
+                    <Text fg={colors.textMuted}>{category}</Text>
                   </Box>
                 );
-              }
-
-              const detailWidth = displayWidth(category);
-              const maxNameWidth = Math.max(8, width - CHECKBOX_PREFIX - DETAIL_GAP - detailWidth);
-              const fittedName = clipToDisplayWidth(entry.feed.name, maxNameWidth);
-              return (
-                <Box
-                  flexDirection="row"
-                  justifyContent="space-between"
-                  width="100%"
-                  onMouseDown={(event?: { stopPropagation?: () => void; preventDefault?: () => void }) => {
-                    event?.stopPropagation?.();
-                    event?.preventDefault?.();
-                    toggleFeed(entry);
-                  }}
-                >
-                  <Checkbox
-                    label={entry.feed.name}
-                    displayLabel={fittedName}
-                    checked={entry.enabled}
-                    active={state.selected}
-                    disabled={!!settings.error || busy}
-                    onChange={() => toggleFeed(entry)}
-                  />
-                  <Text fg={colors.textMuted}>{category}</Text>
-                </Box>
-              );
-            }}
-          />
+              }}
+            />
+          ) : null}
 
           {!nativePaneChrome && selectedFeed ? (
             <Box flexDirection="row" justifyContent="space-between">

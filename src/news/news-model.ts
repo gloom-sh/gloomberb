@@ -180,8 +180,14 @@ function mergeDuplicateArticle(existing: NewsArticle, item: NewsArticle): NewsAr
     const winner = storyRevisionTime(item) > storyRevisionTime(existing)
       || (sameSummary && compatibleTimeline && item.importance > existing.importance) ? item : existing;
     const other = winner === item ? existing : item;
-    return !hasStoryItems(winner) && sameSummary && hasStoryItems(other)
-      ? { ...winner, items: other.items }
+    const mergedItems = !hasStoryItems(winner) && sameSummary && hasStoryItems(other) ? other.items : winner.items;
+    const mergedFacts = !(winner.keyFacts?.length) && sameSummary && other.keyFacts?.length ? other.keyFacts : winner.keyFacts;
+    return mergedItems !== winner.items || mergedFacts !== winner.keyFacts
+      ? {
+          ...winner,
+          ...(mergedItems !== winner.items ? { items: mergedItems } : {}),
+          ...(mergedFacts !== winner.keyFacts ? { keyFacts: mergedFacts } : {}),
+        }
       : winner;
   }
   const winner = shouldReplaceDuplicate(existing, item)
@@ -220,12 +226,20 @@ export function dedupeNewsArticles(items: NewsArticle[]): NewsArticle[] {
 export function mergeNewsArticle(base: NewsArticle, detail: NewsArticle): NewsArticle {
   const detailItems = detail.items ?? [];
   const baseItems = base.items ?? [];
+  const detailFacts = detail.keyFacts ?? [];
+  const baseFacts = base.keyFacts ?? [];
   const olderDetail = storyRevisionTime(detail) < storyRevisionTime(base);
+  const keyFacts = olderDetail && baseFacts.length > 0
+    ? baseFacts
+    : detailFacts.length > 0
+      ? detailFacts
+      : baseFacts;
   return {
     ...base,
     ...detail,
     ...(olderDetail ? base : {}),
     items: olderDetail && baseItems.length > 0 ? baseItems : detailItems.length > 0 ? detailItems : baseItems,
+    ...(keyFacts.length > 0 ? { keyFacts } : {}),
   };
 }
 

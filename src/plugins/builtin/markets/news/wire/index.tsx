@@ -97,7 +97,7 @@ function createNewsWirePanes(includeFeedManagement: boolean): PluginModule["pane
               key: "rssSources",
               actionId: "rss-sources",
               label: "RSS Sources",
-              description: "Enable or disable bundled feeds, or add, edit, and remove custom RSS sources.",
+              description: "Add, edit, toggle, or remove custom RSS sources.",
               type: "action",
               storage: "plugin",
               actionLabel: "Open",
