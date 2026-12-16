@@ -179,9 +179,9 @@ interface CurrentAtmIvReference {
   ivSource: "provider" | "recomputed";
   spot: number;
   spotAsOf: string | number | null;
-  /** `"stored-close"` when live quotes had no clean ATM IV and stored EOD IV30 stands in. */
-  basis?: "quotes" | "stored-close";
-  /** Session date (`YYYY-MM-DD`) of the stored close IV30 fallback, when `basis === "stored-close"`. */
+  /** `"close-surface"` when stored close-surface ATM IV stands in; `"stored-close"` when stored EOD IV30 stands in. */
+  basis?: "quotes" | "close-surface" | "stored-close";
+  /** Session date (`YYYY-MM-DD`) of the stored close-surface or EOD IV30 fallback. */
   closeDate?: string;
   /** How the stored close IV30 was solved (`trade-close` or `quote-mid`). */
   method?: IvMethod;

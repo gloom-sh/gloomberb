@@ -1,6 +1,7 @@
 import { formatDay } from "../../../../utils/day-format";
 import { MISSING_VALUE } from "../../../../utils/format";
-import type { IvCloseBasis, IvMethod } from "./client";
+import type { IvCloseBasis, IvReadingMethod } from "./client";
+import { closeSurfaceTag } from "../vol-surface/stored";
 import { readingSource, type IvStatRow, type IvStatUnit, type RichCheap, type RichCheapDates } from "./model";
 
 /**
@@ -54,20 +55,29 @@ export function statSource(row: Pick<IvStatRow, "method"> & { basis?: IvCloseBas
 }
 type ReadingExtra = { basis?: IvCloseBasis | null; stale?: boolean };
 /** What follows a reading's day: how it was taken, or, for a stale one, that it is stale. */
-function readingWords(method: IvMethod | null | undefined, short: boolean, extra: ReadingExtra): string {
+function readingWords(method: IvReadingMethod | null | undefined, short: boolean, extra: ReadingExtra): string {
   if (extra.stale) return short ? "stale" : `${readingSource(method, extra.basis)}, stale`;
   return readingSource(method, extra.basis);
 }
 /**
  * "09 Oct 2026 quote": the session a reading belongs to and how it was taken.
- * A stale reading says so instead, "18 May 2026 close, stale", and in the short
- * form "18 May stale".
+ * A close-surface fallback keeps the shared "close surface 15 Dec" word order
+ * (including ", stale" when stale). Other stale readings say "18 May 2026 close, stale",
+ * or "18 May stale" in the short form.
  */
-export function readingLabel(date: string, method: IvMethod | null | undefined, short = false, extra: ReadingExtra = {}): string {
+export function readingLabel(date: string, method: IvReadingMethod | null | undefined, short = false, extra: ReadingExtra = {}): string {
+  if (method === "close-surface") {
+    const base = closeSurfaceTag(date, "short");
+    return extra.stale ? `${base}, stale` : base;
+  }
   return `${short ? shortDate(date) : formatDay(date)} ${readingWords(method, short, extra)}`;
 }
 /** The same as an export keeps it: the ISO day, then the same words, so a stale reading never exports as current. */
-export function readingValue(date: string, method: IvMethod | null | undefined, short = false, extra: ReadingExtra = {}): string {
+export function readingValue(date: string, method: IvReadingMethod | null | undefined, short = false, extra: ReadingExtra = {}): string {
+  if (method === "close-surface") {
+    const base = closeSurfaceTag(date, "iso");
+    return extra.stale ? `${base}, stale` : base;
+  }
   return `${date} ${readingWords(method, short, extra)}`;
 }
 /**

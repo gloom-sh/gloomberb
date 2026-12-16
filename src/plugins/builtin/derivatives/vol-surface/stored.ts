@@ -11,6 +11,10 @@ import {
 } from "./model";
 import { isFiniteNumber } from "../../../../utils/guards";
 import { dateOptionError, readCalendarDate } from "../../../../utils/calendar-date";
+import { formatShortDate } from "../../../../utils/datetime-format";
+import { listingAbroadVenue } from "../../../../utils/sec";
+import { listedCoinOptions } from "../../../../market-data/options-alternatives";
+import { staleness } from "../iv-history/model";
 
 /** The platform's compact expiry: fit, forward, rate and the quoted OTM points of one close capture. */
 interface StoredExpiry {
@@ -169,4 +173,128 @@ export function storedSurfaceSnapshot(payload: StoredSurfacePayload): DatedSurfa
     rateAsOf: rateDates.at(-1) ?? null, fetchedAt: capturedAt,
     stored: { sessionDate: payload.sessionDate, capturedAt: payload.capturedAt },
   };
+}
+
+/** Stored close-surface ATM IV fallback shared across options and volatility views. */
+export interface CloseSurfaceAtmIv {
+  /** Decimal annualized ATM implied volatility. */
+  value: number;
+  /** Session date of the stored close surface (YYYY-MM-DD). */
+  sessionDate: string;
+  /** Capture timestamp (ISO). */
+  capturedAt: string;
+  /** Underlying spot recorded on the stored close surface, or null when missing. */
+  spot: number | null;
+  /** Expiration Unix seconds of the chosen close-surface slice. */
+  expiration: number;
+  /** Model days to expiry on the capture date. */
+  daysToExpiry: number;
+  /** True when the chosen slice matches the requested expiration exactly. */
+  matchedExpiry: boolean;
+}
+
+/** Consistent label for a close-surface ATM IV fallback everywhere: "close surface 15 Dec" or "close surface 2026-12-15". */
+export function closeSurfaceTag(sessionDate: string, format: "short" | "iso" = "short"): string {
+  return format === "iso"
+    ? `close surface ${sessionDate}`
+    : `close surface ${formatShortDate(sessionDate, { year: false, utc: true })}`;
+}
+
+/** Formats a close-surface ATM IV value together with its standard dated label ("6.8% · close surface 15 Dec"). */
+export function formatCloseSurfaceAtmIv(
+  atm: Pick<CloseSurfaceAtmIv, "value" | "sessionDate">,
+  formatValue: (value: number) => string,
+  dateFormat: "short" | "iso" = "short",
+): string {
+  return `${formatValue(atm.value)} · ${closeSurfaceTag(atm.sessionDate, dateFormat)}`;
+}
+
+const usableAtmVol = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 && value < 5;
+
+/**
+ * Extracts ATM IV from a stored close-surface payload when live chain quotes
+ * yield none. Prefers an exact match on `expiration` when supplied, else the
+ * fitted slice nearest `expiration` (or `targetDays`, default 30d). Rejects
+ * stale captures (over 5 US sessions behind `today`).
+ */
+export function extractCloseSurfaceAtmIv(
+  payload: StoredSurfacePayload | null | undefined,
+  options: { expiration?: number; targetDays?: number; today?: string } = {},
+): CloseSurfaceAtmIv | null {
+  if (!payload || typeof payload.sessionDate !== "string" || !payload.sessionDate) return null;
+  const raw = payload.surface as unknown as Partial<StoredSurface> | null | undefined;
+  if (!raw || raw.version !== 1 || !Array.isArray(raw.expiries) || raw.expiries.length === 0) return null;
+  const today = options.today ?? new Date().toISOString().slice(0, 10);
+  if (staleness(payload.sessionDate, today).stale) return null;
+  let snapshot: DatedSurfaceSnapshot;
+  try {
+    snapshot = storedSurfaceSnapshot(payload);
+  } catch {
+    return null;
+  }
+  const candidates = snapshot.expiries.flatMap((expiry) => {
+    const value = usableAtmVol(expiry.atmIV) ? expiry.atmIV
+      : usableAtmVol(expiry.skew?.atm) ? expiry.skew.atm : null;
+    return value != null && expiry.years > 0 ? [{ expiry, value }] : [];
+  });
+  if (!candidates.length) return null;
+  const spot = isFiniteNumber(payload.spot) && payload.spot > 0 ? payload.spot : null;
+  if (options.expiration != null) {
+    const exact = candidates.find(({ expiry }) => expiry.expiration === options.expiration);
+    if (exact) {
+      return {
+        value: exact.value,
+        sessionDate: payload.sessionDate,
+        capturedAt: payload.capturedAt,
+        spot,
+        expiration: exact.expiry.expiration,
+        daysToExpiry: exact.expiry.years * 365,
+        matchedExpiry: true,
+      };
+    }
+    const nearest = [...candidates].sort((a, b) =>
+      Math.abs(a.expiry.expiration - options.expiration!) - Math.abs(b.expiry.expiration - options.expiration!)
+      || a.expiry.expiration - b.expiry.expiration)[0]!;
+    return {
+      value: nearest.value,
+      sessionDate: payload.sessionDate,
+      capturedAt: payload.capturedAt,
+      spot,
+      expiration: nearest.expiry.expiration,
+      daysToExpiry: nearest.expiry.years * 365,
+      matchedExpiry: false,
+    };
+  }
+  const targetDays = options.targetDays ?? 30;
+  const nearest = [...candidates].sort((a, b) =>
+    Math.abs(a.expiry.years * 365 - targetDays) - Math.abs(b.expiry.years * 365 - targetDays)
+    || a.expiry.expiration - b.expiry.expiration)[0]!;
+  return {
+    value: nearest.value,
+    sessionDate: payload.sessionDate,
+    capturedAt: payload.capturedAt,
+    spot,
+    expiration: nearest.expiry.expiration,
+    daysToExpiry: nearest.expiry.years * 365,
+    matchedExpiry: false,
+  };
+}
+
+/**
+ * Loads the latest stored close-surface ATM IV for a US option underlying.
+ * Returns null for coins, abroad listings, missing/stale captures, or request errors.
+ */
+export async function loadLatestCloseSurfaceAtmIv(
+  symbol: string,
+  options: { expiration?: number; targetDays?: number; today?: string; signal?: AbortSignal; api?: ImpliedVolatilityApi } = {},
+): Promise<CloseSurfaceAtmIv | null> {
+  if (!symbol || listedCoinOptions(symbol) != null || listingAbroadVenue(symbol) != null) return null;
+  try {
+    const payload = await loadStoredSurface(symbol, undefined, { signal: options.signal }, options.api);
+    return extractCloseSurfaceAtmIv(payload, options);
+  } catch (error) {
+    if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    return null;
+  }
 }

@@ -3,7 +3,7 @@ import type { PricePoint } from "../../../../types/financials";
 import { rollingRealizedVolatility } from "../../shared/volatility";
 import { formingBarsStep } from "../../shared/forming-bars";
 import type { DailyBarListing } from "../../../../time-series/daily-bar-state";
-import { ivNotCollectedText, type IvCloseBasis, type IvCoverageStatus, type IvHistoryPayload, type IvMethod, type IvPoint, type IvRiskReversalStats,
+import { ivNotCollectedText, type IvCloseBasis, type IvCoverageStatus, type IvHistoryPayload, type IvMethod, type IvPoint, type IvReadingMethod, type IvRiskReversalStats,
   type IvScreenRow, type IvStats, type ScreenHv } from "./client";
 import { formatReaderAt } from "../../../../utils/utc-time";
 
@@ -67,10 +67,12 @@ function hvOn(hv: ScreenHv, date: string): { date: string; value: number } | nul
 }
 
 /**
- * How a reading's method is worded wherever it is dated: "quote", "close", or "close mid" for a
- * close solved from quote midpoints (mid or mixed). Two readings that word alike share one label.
+ * How a reading's method is worded wherever it is dated: "quote", "close",
+ * "close mid" for a close solved from quote midpoints, or "close surface" for
+ * the stored close-surface ATM IV fallback. Two readings that word alike share one label.
  */
-export function readingSource(method: IvMethod | null | undefined, basis?: IvCloseBasis | null): string {
+export function readingSource(method: IvReadingMethod | null | undefined, basis?: IvCloseBasis | null): string {
+  if (method === "close-surface") return "close surface";
   return method === "quote-mid" ? "quote" : basis === "mid" || basis === "mixed" ? "close mid" : "close";
 }
 
@@ -486,7 +488,7 @@ export interface RichCheapRow {
   warning: string | null;
   iv30: number | null;
   date: string | null;
-  method: IvMethod | null;
+  method: IvReadingMethod | null;
   /** Prices a trade close was solved from, when the server says (see `IvCloseBasis`). */
   basis: IvCloseBasis | null;
   /** The reading trails the symbol's newest session by more than `STALE_AFTER_SESSIONS` sessions. */
@@ -527,7 +529,7 @@ export interface RichCheapRow {
 
 /** The dates the screened rows agree on, so each is said once instead of per row. */
 export interface RichCheapDates {
-  reading: { date: string; method: IvMethod; basis: IvCloseBasis | null } | null;
+  reading: { date: string; method: IvReadingMethod; basis: IvCloseBasis | null } | null;
   /** The trade close every ranked row is ranked on. */
   rank: string | null;
   /** Some risk reversal comes from a different session than its row's reading. */
@@ -556,31 +558,60 @@ function verdictFor(percentile: number | null): RichCheap {
   return percentile >= RICH_PERCENTILE ? "rich" : percentile <= CHEAP_PERCENTILE ? "cheap" : "fair";
 }
 
-export function projectRichCheap(rows: readonly IvScreenRow[], hv: ReadonlyMap<string, ScreenHv | null> = new Map()): RichCheapRow[] {
+/** Maximum rows checked for stored close-surface ATM IV fallback on one VCA screen. */
+export const VCA_CLOSE_SURFACE_FALLBACK_LIMIT = 20;
+
+/** Notice when a VCA screen has more rows missing fresh IV30 than the close-surface fallback cap checks. */
+export function screenCloseSurfaceCapNote(totalNeedingFallback: number): string | null {
+  if (totalNeedingFallback <= VCA_CLOSE_SURFACE_FALLBACK_LIMIT) return null;
+  return `Close-surface ATM IV fallback checked for the first ${VCA_CLOSE_SURFACE_FALLBACK_LIMIT} of ${totalNeedingFallback} symbols without fresh IV30.`;
+}
+
+/** Stored close-surface ATM IV fallback for a VCA row with no fresh IV30. */
+export interface ScreenCloseSurfaceFallback {
+  value: number;
+  sessionDate: string;
+  /** Spot from the stored close surface on `sessionDate`, if available. */
+  spot?: number | null;
+}
+
+export function projectRichCheap(
+  rows: readonly IvScreenRow[],
+  hv: ReadonlyMap<string, ScreenHv | null> = new Map(),
+  closeSurfaces: ReadonlyMap<string, ScreenCloseSurfaceFallback | null> = new Map(),
+): RichCheapRow[] {
   return rows.map((row) => {
     const latest = row.latest;
     const series = hv.get(row.symbol) ?? null;
     // One dated row: IV30, its rank and the verdict all come from the ranked close when there is one,
     // never a newer reading's IV30 beside an older close's rank, nor a rank beside a reading with no IV30.
     const ranked = row.iv30 && Number.isFinite(row.iv30.value) && row.iv30.date ? row.iv30 : null;
-    const reading = ranked ? { iv30: ranked.value, date: ranked.date, method: ranked.method, basis: ranked.basis ?? null }
+    const baseReading: { iv30: number | null; date: string; method: IvReadingMethod; basis: IvCloseBasis | null } | null = ranked
+      ? { iv30: ranked.value, date: ranked.date, method: ranked.method, basis: ranked.basis ?? null }
       : latest ? { iv30: latest.iv30, date: latest.date, method: latest.method, basis: latest.basis ?? null } : null;
+    const surfaceFallback = closeSurfaces.get(row.symbol) ?? null;
+    // The newest session the symbol reaches: its prices, its backfill and every reading it has.
+    const newest = newestSession(row.coverage?.backfilledThrough, latest?.date, row.iv30?.date, row.iv90?.date, row.iv365?.date,
+      row.skew?.date, row.rr25?.date, series?.date, surfaceFallback?.sessionDate);
+    const baseStale = baseReading?.iv30 != null ? staleness(baseReading.date, newest).stale : true;
+    const useSurfaceFallback = surfaceFallback != null
+      && (baseReading?.iv30 == null || (baseStale && surfaceFallback.sessionDate > baseReading.date));
+    const reading = useSurfaceFallback
+      ? { iv30: surfaceFallback.value, date: surfaceFallback.sessionDate, method: "close-surface" as const, basis: null }
+      : baseReading;
     const iv30 = reading?.iv30 ?? null;
     const date = reading?.date ?? null;
     // A figure of the reading itself: the series ranked on its session, else the newest reading's when it is that reading.
     const sameSession = (fromLatest: number | null | undefined, stats: IvStats | null | undefined) =>
       date == null ? null : stats?.date === date && Number.isFinite(stats.value) ? stats.value
         : latest?.date === date && latest.method === reading?.method ? fromLatest ?? null : null;
-    // The newest session the symbol reaches: its prices, its backfill and every reading it has.
-    const newest = newestSession(row.coverage?.backfilledThrough, latest?.date, row.iv30?.date, row.iv90?.date, row.iv365?.date,
-      row.skew?.date, row.rr25?.date, series?.date);
     const { stale, sessionsBehind: behind } = staleness(date, newest);
     // The risk reversal of the ranked close, with its percentile, where the server gives it; else the quote capture's alone.
     const rr = row.rr25 ?? null;
     const skew = rr ? { date: rr.date, value: rr.value, method: rr.method }
       : row.skew ? { date: row.skew.date, value: row.skew.call25 - row.skew.put25, method: "quote-mid" as const } : null;
     const skewStale = skew ? staleness(skew.date, newest).stale : false;
-    const rankedNow = !stale && ranked != null && iv30 != null;
+    const rankedNow = !useSurfaceFallback && !stale && ranked != null && iv30 != null;
     const percentile = rankedNow ? ranked.percentile ?? null : null;
     // HV on the reading's own date: today's HV beside an old IV says nothing about it.
     const atReading = series && !stale && date ? hvOn(series, date) : null;
@@ -595,8 +626,10 @@ export function projectRichCheap(rows: readonly IvScreenRow[], hv: ReadonlyMap<s
       // the rank or, from an older server, the session's daily close; else the newest reading's when it is that
       // very reading. Never a 15:40 capture's beside a close.
       stale, sessionsBehind: behind,
-      spot: ranked?.spot ?? (reading?.method === "trade-close" && date ? series?.closes?.get(date) : undefined)
-        ?? (latest && date != null && latest.date === date && latest.method === reading?.method ? latest.spot ?? null : null),
+      spot: useSurfaceFallback
+        ? (surfaceFallback.spot ?? (date ? series?.closes?.get(date) ?? null : null))
+        : ranked?.spot ?? (reading?.method === "trade-close" && date ? series?.closes?.get(date) : undefined)
+          ?? (latest && date != null && latest.date === date && latest.method === reading?.method ? latest.spot ?? null : null),
       rank: rankedNow ? ranked.rank ?? null : null, percentile, rankDate: rankedNow ? ranked.date : null,
       termSlope: iv30 != null && iv90 != null ? iv30 - iv90 : null,
       iv1y,

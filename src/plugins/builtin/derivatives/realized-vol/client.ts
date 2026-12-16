@@ -8,6 +8,7 @@ import { loadIvHistory, type ImpliedVolatilityApi, type IvHistoryPayload, type I
 import { staleness } from "../iv-history/model";
 import { createSurfaceDependencies, loadVolatilitySurface, type SurfaceLoaderDependencies } from "../vol-surface/client";
 import type { SurfaceSnapshot } from "../vol-surface/model";
+import { closeSurfaceTag, loadLatestCloseSurfaceAtmIv } from "../vol-surface/stored";
 import { projectCurrentAtmIv, type CurrentAtmIvSnapshot } from "./model";
 import { abortable, abortError } from "../../../../utils/async-deadline";
 import { errorMessage } from "../../../../utils/errors";
@@ -76,11 +77,17 @@ export interface CurrentAtmIvRequest extends RealizedHistoryRequest {
 
 function latestStoredIv30(payload: IvHistoryPayload): { value: number; date: string; method: IvMethod } | null {
   const ranked = payload.stats?.iv30;
-  if (ranked && Number.isFinite(ranked.value) && ranked.value > 0) {
-    return { value: ranked.value, date: ranked.date, method: ranked.method };
+  const rankedChoice = ranked && Number.isFinite(ranked.value) && ranked.value > 0
+    ? { value: ranked.value, date: ranked.date, method: ranked.method }
+    : null;
+  const newestRow = [...(payload.series ?? [])].reverse().find((point) => point.iv30 != null && Number.isFinite(point.iv30) && point.iv30 > 0);
+  const seriesChoice = newestRow
+    ? { value: newestRow.iv30!, date: newestRow.sessionDate, method: newestRow.method }
+    : null;
+  if (rankedChoice && seriesChoice) {
+    return seriesChoice.date > rankedChoice.date ? seriesChoice : rankedChoice;
   }
-  const row = [...(payload.series ?? [])].reverse().find((point) => point.iv30 != null && Number.isFinite(point.iv30) && point.iv30 > 0);
-  return row ? { value: row.iv30!, date: row.sessionDate, method: row.method } : null;
+  return rankedChoice ?? seriesChoice;
 }
 
 /**
@@ -93,7 +100,7 @@ export async function refreshCurrentAtmIv(
   dependencies: SurfaceLoaderDependencies = createSurfaceDependencies(),
 ): Promise<CurrentAtmIvSnapshot> {
   const reference = previous.reference;
-  if (!reference || reference.basis === "stored-close" || !(reference.expiration > 0) || !(request.spot > 0) || !Number.isFinite(request.spot)) return previous;
+  if (!reference || reference.basis === "stored-close" || reference.basis === "close-surface" || !(reference.expiration > 0) || !(request.spot > 0) || !Number.isFinite(request.spot)) return previous;
   if (request.signal?.aborted) throw abortError(CANCELLED);
   const notRefreshed = (reason: string) => new Error(`${reference.label} not refreshed: ${reason}`);
   let surface: SurfaceSnapshot;
@@ -122,36 +129,58 @@ export async function loadCurrentAtmIv(
   try {
     const projected = projectCurrentAtmIv(await loadVolatilitySurface(request, dependencies));
     if (projected.reference || projected.noOptionChain || request.signal?.aborted) return projected;
-    // Thin ETFs (FXY, UUP) often have no cleaned two-sided ATM quotes outside active hours;
-    // fall back to the latest non-stale stored close IV30 so HVG/HVT agree with HIVG and VCA.
+    // Thin ETFs and pre-market chains often have no cleaned two-sided ATM quotes outside active hours;
+    // fall back to the stored close surface first (matching OMON/DES/OVDV), else stored close IV30.
     const ivApi = request.ivApi ?? apiClient;
-    try {
-      const history = await loadIvHistory(request.instrument.symbol, { signal: request.signal, days: 40 }, ivApi);
-      const stored = latestStoredIv30(history);
-      const today = new Date(dependencies.now?.() ?? Date.now()).toISOString().slice(0, 10);
-      if (stored && !staleness(stored.date, today).stale) {
-        return {
-          reference: {
-            value: stored.value,
-            date: new Date(`${stored.date}T00:00:00Z`),
-            label: "IV30 (stored close)",
-            daysToExpiry: 30,
-            expiration: 0,
-            source: "Gloom Cloud",
-            stale: false,
-            ivSource: "recomputed",
-            spot: request.spot,
-            spotAsOf: request.spotAsOf ?? null,
-            basis: "stored-close",
-            closeDate: stored.date,
-            method: stored.method,
-          },
-          error: null,
-          warnings: [`Live option quotes had no clean ATM IV; showing stored close IV30 (${stored.date})`],
-        };
-      }
-    } catch {
-      // Intentional ignore: stored IV history is an optional fallback; keep the primary surface error.
+    const today = new Date(dependencies.now?.() ?? Date.now()).toISOString().slice(0, 10);
+    const [surfaceResult, historyResult] = await Promise.allSettled([
+      loadLatestCloseSurfaceAtmIv(request.instrument.symbol, { targetDays: 30, today, signal: request.signal, api: ivApi }),
+      loadIvHistory(request.instrument.symbol, { signal: request.signal, days: 40 }, ivApi),
+    ]);
+    if (request.signal?.aborted) throw abortError(CANCELLED);
+    const surfaceAtm = surfaceResult.status === "fulfilled" ? surfaceResult.value : null;
+    if (surfaceAtm) {
+      return {
+        reference: {
+          value: surfaceAtm.value,
+          date: new Date(`${surfaceAtm.sessionDate}T00:00:00Z`),
+          label: `ATM IV (${closeSurfaceTag(surfaceAtm.sessionDate)})`,
+          daysToExpiry: surfaceAtm.daysToExpiry,
+          expiration: surfaceAtm.expiration,
+          source: "Gloom Cloud",
+          stale: false,
+          ivSource: "recomputed",
+          spot: request.spot,
+          spotAsOf: request.spotAsOf ?? null,
+          basis: "close-surface",
+          closeDate: surfaceAtm.sessionDate,
+        },
+        error: null,
+        warnings: [`Live option quotes had no clean ATM IV; showing ${closeSurfaceTag(surfaceAtm.sessionDate, "iso")}`],
+      };
+    }
+    const history = historyResult.status === "fulfilled" ? historyResult.value : null;
+    const stored = history ? latestStoredIv30(history) : null;
+    if (stored && !staleness(stored.date, today).stale) {
+      return {
+        reference: {
+          value: stored.value,
+          date: new Date(`${stored.date}T00:00:00Z`),
+          label: "IV30 (stored close)",
+          daysToExpiry: 30,
+          expiration: 0,
+          source: "Gloom Cloud",
+          stale: false,
+          ivSource: "recomputed",
+          spot: request.spot,
+          spotAsOf: request.spotAsOf ?? null,
+          basis: "stored-close",
+          closeDate: stored.date,
+          method: stored.method,
+        },
+        error: null,
+        warnings: [`Live option quotes had no clean ATM IV; showing stored close IV30 (${stored.date})`],
+      };
     }
     return projected;
   } catch (error) {

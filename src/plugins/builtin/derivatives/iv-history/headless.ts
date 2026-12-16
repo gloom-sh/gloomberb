@@ -3,8 +3,9 @@ import type { HeadlessPaneDefinition } from "../../../../types/plugin";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
 import { createRealizedVolatilityDependencies, loadRealizedVolatilityHistory } from "../realized-vol/client";
 import { createHvDependencies, loadIvHistory, loadIvScreen, loadScreenVolatilities } from "./client";
+import { loadLatestCloseSurfaceAtmIv } from "../vol-surface/stored";
 import { formatPoints, formatRank, formatSpot, formatStat, formatVol, IMPLIED_VOL_WORDS, readingLabel, readingValue, sharedDates, skewHeader, statSource, vcaDefinitions, verdictLabel } from "./format";
-import { HV_WINDOWS, type HvWindow, type IvLookback, type IvStatRow, projectIvHistory, projectRichCheap, type RichCheapRow, richCheapDates, screenCoverage, screenRiskReversalNote, screenStaleNote, VCA_LIMIT, VCA_PRESETS } from "./model";
+import { HV_WINDOWS, type HvWindow, type IvLookback, type IvStatRow, projectIvHistory, projectRichCheap, type RichCheapRow, richCheapDates, type ScreenCloseSurfaceFallback, screenCloseSurfaceCapNote, screenCoverage, screenRiskReversalNote, screenStaleNote, VCA_CLOSE_SURFACE_FALLBACK_LIMIT, VCA_LIMIT, VCA_PRESETS } from "./model";
 import { vcaUniverse } from "./universe";
 import { offsetText, releaseOffsetRows } from "./events";
 import { loadMacroReleases } from "../../quant/macro-day/client";
@@ -209,7 +210,19 @@ export const ivScreenHeadless: HeadlessPaneDefinition<"bundle"> = {
     const movedOnly = universe.instruments.length === 1 ? fates.get(only!.symbol)?.moved : null;
     if (movedOnly) throw new MovedSymbolError(movedOnly);
     const noNegZero = (value: number | null) => value == null ? null : (Object.is(value, -0) || Math.abs(value) < 1e-12 ? 0 : value);
-    const rows = projectRichCheap(payload.rows, hv)
+    // Rows with no fresh IV30 fall back to the stored close-surface ATM IV (capped, with a note when truncated).
+    const initial = projectRichCheap(payload.rows, hv);
+    const allNeedsSurface = initial.filter((row) => row.iv30 == null || row.stale);
+    const needsSurface = allNeedsSurface.slice(0, VCA_CLOSE_SURFACE_FALLBACK_LIMIT);
+    const surfaceCapNote = screenCloseSurfaceCapNote(allNeedsSurface.length);
+    const today = new Date().toISOString().slice(0, 10);
+    const closeSurfaces = new Map<string, ScreenCloseSurfaceFallback | null>(
+      await Promise.all(needsSurface.map(async (row) => {
+        const atm = await loadLatestCloseSurfaceAtmIv(row.symbol, { targetDays: 30, today, signal: ctx.signal, api: ctx.apiClient });
+        return [row.symbol, atm ? { value: atm.value, sessionDate: atm.sessionDate, spot: atm.spot } : null] as const;
+      })),
+    );
+    const rows = projectRichCheap(payload.rows, hv, closeSurfaces)
       .map((row) => ({
         ...row,
         termSlope: noNegZero(row.termSlope),
@@ -267,7 +280,7 @@ export const ivScreenHeadless: HeadlessPaneDefinition<"bundle"> = {
       complete: !coverage.pending.length && !universe.error && universe.dropped.length === 0,
       unavailableSymbols,
       errors,
-      notes: [...coverage.notes, ...[screenStaleNote(rows), screenRiskReversalNote(rows)].filter((note): note is string => !!note),
+      notes: [...coverage.notes, ...[screenStaleNote(rows), screenRiskReversalNote(rows), surfaceCapNote].filter((note): note is string => !!note),
         ...vcaDefinitions({ skew: hasSkew })],
       metadata: { presets: VCA_PRESETS, methodology: METHODOLOGY, ...(universe.dropped.length ? { droppedSymbols: universe.dropped } : {}) },
     };

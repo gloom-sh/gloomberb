@@ -1419,6 +1419,34 @@ test("volSurfaceHeadless falls back to latest stored close surface when live quo
     const skewReport = await volSurfaceHeadless.load({ rawArgument: "FXE", argument: "FXE", symbols: ["FXE"], options: { ...baseOptions, tab: "skew" } }, ctx);
     expect(skewReport.failed).toBeUndefined();
     expect(skewReport.freshness?.asOf).toBe("2026-12-15");
+
+    // OMON / DES Options also fall back to the stored close-surface ATM IV with its dated label
+    // when the prior-close chain yields no ATM IV.
+    const omonCtx: HeadlessPaneContext = {
+      ...ctx,
+      apiClient: {
+        getCloudYieldCurve: async () => [{ maturity: "1Y", maturityYears: 1, yield: 4, asOf: "2026-12-15" }],
+        impliedVolatility: async (path: string) => {
+          if (path.startsWith("surface-dates")) return { version: 1, symbol: "FXE", dates: ["2026-12-15"] };
+          if (path.startsWith("surface?")) return storedPayload;
+          return { version: 1, symbol: "FXE", asOf: "2026-12-15", status: "ready", coverage: null, stats: { iv30: null, iv90: null }, latest: null, series: [], warnings: [] };
+        },
+      } as unknown as HeadlessPaneContext["apiClient"],
+    };
+    const omonArgs = { rawArgument: "FXE", argument: "FXE", symbols: ["FXE"], options: { strikes: "all", columns: "bid,ask,last,iv,delta,volume,openInterest" } };
+    const omonReport = await optionsHeadless.load(omonArgs, omonCtx);
+    const omonSummary = omonReport.sections[0]!;
+    if (!("entries" in omonSummary) || !omonSummary.entries) throw new Error("Missing summary");
+    const atmEntry = omonSummary.entries.find((entry) => entry.key === "atmIv");
+    expect(atmEntry?.value).toBeCloseTo(0.068, 4);
+    expect(atmEntry?.formatted).toBe("6.8% · close surface 15 Dec");
+    expect((omonReport.metadata as { atmIvSource?: unknown }).atmIvSource).toMatchObject({
+      basis: "close-surface",
+      sessionDate: "2026-12-15",
+      matchedExpiry: true,
+    });
+    const omonText = renderHeadlessPaneText(optionsHeadless, omonReport, omonArgs, "OMON");
+    expect(omonText).toContain("6.8% · close surface 15 Dec");
   } finally {
     setSystemTime();
   }

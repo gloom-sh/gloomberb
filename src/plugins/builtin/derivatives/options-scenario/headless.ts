@@ -15,6 +15,8 @@ import { baseConversionLabel } from "../../../../cli/base-conversion-label";
 import { loadScenarioFx, netPremiumTotal, scenarioMoneyTotals, scenarioNeedsFx } from "./base-totals";
 import { cashSecuredPut, cspReportEntries, loadNextEarningsDate } from "./csp";
 import { formatSpotTime } from "../options/model-spot";
+import { closeSurfaceTag } from "../vol-surface/stored";
+import { formatCloseSurfaceLegsSummary } from "./model";
 import { formatDay } from "../../../../components/ui/day-cell";
 import { readerDate } from "../../../../utils/utc-time";
 import { amountUnit, buildScenario, currencyLabel, exportPercent, parseLegs, scenarioDateLabels, scenarioDayText, scenarioValueUnit } from "./model";
@@ -145,6 +147,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
       ? listingFateEmpty(await loadListingFate(instrument, ctx.marketData, market.underlyingQuote ? { quote: market.underlyingQuote } : {}), loadErrors) : null;
     const errors = fate?.errors ?? loadErrors;
     const midVolatility = !!position?.legs.some((leg) => leg.volatilitySource === "mid");
+    const hasVolatilitySource = !!position?.legs.some((leg) => leg.volatilitySource === "mid" || leg.volatilitySource === "close-surface");
     // A seeded strategy starts at the spot its quote mids imply; the last print is reported beside it.
     const lastPrint = midVolatility && !supplied(settings.spot) && market.spot != null && money(market.spot) !== money(position!.spot)
       ? market.spot : null;
@@ -176,10 +179,14 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
           { key: "side", header: "Side" }, { key: "strike", header: "Strike" }, { key: "expiry", header: "Expiry" },
           { key: "quantity", header: "Contracts" }, { key: "price", header: future ? "Entry (pts)" : "Entry/share", format: premium },
           { key: "volatility", header: "IV", format: (value) => typeof value === "number" ? `${formatFixed(value * 100, 2)}%` : MISSING_VALUE },
-          ...(midVolatility ? [{ key: "volatilityFrom", header: "IV from" }] : []),
+          ...(hasVolatilitySource ? [{ key: "volatilityFrom", header: "IV from" }] : []),
           { key: "multiplier", header: "Multiplier" },
         ], rows: position!.legs.map((leg) => ({ ...leg, expiry: new Date(leg.expiration * 1000).toISOString().slice(0, 10),
-          ...(midVolatility ? { volatilityFrom: leg.volatilitySource === "mid" ? "quote mid" : "provider" } : {}) })) },
+          ...(hasVolatilitySource ? {
+            volatilityFrom: leg.volatilitySource === "mid" ? "quote mid"
+              : leg.volatilitySource === "close-surface" && leg.volatilityAsOf ? `ATM IV from ${closeSurfaceTag(leg.volatilityAsOf)}`
+                : "provider",
+          } : {}) })) },
         { title: "Inputs", entries: [
           { key: "spot", label: future ? "Future" : lastPrint != null ? "Spot implied by option quotes" : "Spot", value: position!.spot, unit: perShare,
             formatted: future ? `${position!.spot.toFixed(4)} pts (${spotBasis})` : `${money(position!.spot)} ${PRICE_UNIT}${earlierSession ? " (earlier option session)"
@@ -239,6 +246,10 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
       ] : [],
       complete: scenario != null && errors.length === 0,
       unavailableSymbols: scenario ? [] : [symbol], errors, ...(fate?.empty ? { empty: fate.empty } : {}),
+      ...(position ? (() => {
+        const closeSurfaceNote = formatCloseSurfaceLegsSummary(position.legs, closeSurfaceTag);
+        return closeSurfaceNote ? { notes: [closeSurfaceNote] } : {};
+      })() : {}),
       metadata: { scenario, position, controls, market, ...(needsFx ? { fx } : {}), ...(hedge ? { hedge } : {}), ...(csp ? { csp } : {}), ...(collar ? { collar } : {}),
         ...(position ? { spot: { price: position.spot, basis: spotBasis, valuedAt: new Date(position.asOf).toISOString() } } : {}),
         inputSource: suppliedInputs ? "user" : "market",
