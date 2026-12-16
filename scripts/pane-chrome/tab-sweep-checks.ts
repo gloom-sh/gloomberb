@@ -35,11 +35,11 @@ async function reload(cdp: Cdp): Promise<void> {
 /** What the fixture should say is showing after `path`. */
 function expected(path: Alternative[]): string {
   let tab = "Tab 01", other = "other", inner = "inner-1", kept = "kept-1";
-  for (const alternative of path) {
-    if (alternative.id.startsWith("[Tab 01|Tab 02")) tab = alternative.label;
-    else if (alternative.id.startsWith("[Tab 01|Other]")) other = alternative.label === "Other" ? "other" : "first";
-    else if (alternative.id.startsWith("[Inner 1|Inner 2]")) inner = alternative.label === "Inner 2" ? "inner-2" : "inner-1";
-    else if (alternative.id.startsWith("[Kept 1|Kept 2]")) kept = alternative.label === "Kept 2" ? "kept-2" : "kept-1";
+  for (const { groupLabels, label } of path) {
+    if (groupLabels.includes("Tab 02")) tab = label;
+    else if (groupLabels.includes("Other")) other = label === "Other" ? "other" : "first";
+    else if (groupLabels.includes("Inner 2")) inner = label === "Inner 2" ? "inner-2" : "inner-1";
+    else if (groupLabels.includes("Kept 2")) kept = label === "Kept 2" ? "kept-2" : "kept-1";
   }
   return `tab=${tab} other=${other} inner=${tab === TAB_SWEEP_REVEALS ? inner : "-"} kept=${tab === TAB_SWEEP_SHOWS_HIDDEN ? kept : "-"}`;
 }
