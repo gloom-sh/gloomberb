@@ -1,4 +1,8 @@
 import { MISSING_VALUE } from "../../../../utils/format";
+import { createDataTableCsv } from "../../../../components/data-table/export";
+import { getLanguage, setLanguage } from "../../../../i18n";
+import { colors } from "../../../../theme/colors";
+import { resultCell, resultColumns } from "./pane";
 import { checkRows } from "./screen-check";
 
 test("a yen screen keeps tick precision and lists its currency restriction once", () => {
@@ -441,4 +445,68 @@ test("a plain report names a later metric's unit in its header, as the first met
   expect(extraMetricUnit("trailingPE", "P/E", withUnit("USD"))).toBeNull();
   expect(extraMetricUnit("trailingPE", "FCF YLD%", withUnit("%"))).toBeNull();
   expect(extraMetricUnit("trailingPE", "P/E", [...withUnit("x"), ...withUnit("years")])).toBeNull();
+});
+
+test("EQS Results CSV exports missing composite and index membership as empty cells and keeps present values English in zh-CN", () => {
+  const previous = getLanguage();
+  const base = payload().rows[0]!;
+  const metric = base.metrics.gradeComposite;
+  const withMetrics = (symbol: string, overrides: Partial<typeof base.metrics>) => ({
+    ...base,
+    symbol,
+    metrics: { ...base.metrics, ...overrides },
+  });
+  const missingComposite = withMetrics("AAPL", {
+    gradeComposite: { ...metric, value: null, state: "unavailable" as const },
+    sp500Member: { ...metric, value: 1, state: "available" as const },
+    dowMember: { ...metric, value: 0, state: "available" as const },
+    trailingPE: { ...metric, value: null, notMeaningful: true, state: "unavailable" as const },
+  });
+  const missingSp500 = withMetrics("MSFT", {
+    gradeComposite: { ...metric, value: 3.75, state: "available" as const },
+    sp500Member: { ...metric, value: null, state: "unavailable" as const },
+    dowMember: { ...metric, value: null, state: "unavailable" as const },
+    trailingPE: { ...metric, value: null, state: "unavailable" as const },
+  });
+  const notMeaningfulComposite = withMetrics("NVDA", {
+    gradeComposite: { ...metric, value: null, notMeaningful: true, state: "unavailable" as const },
+    sp500Member: { ...metric, value: 1, state: "available" as const },
+    dowMember: { ...metric, value: 1, state: "available" as const },
+  });
+  const allMissing = withMetrics("ZERO", {
+    gradeComposite: { ...metric, value: null, state: "unavailable" as const },
+    sp500Member: { ...metric, value: null, state: "unavailable" as const },
+    dowMember: { ...metric, value: null, state: "unavailable" as const },
+  });
+  const rows = [missingComposite, missingSp500, notMeaningfulComposite];
+  const exportCsv = (items: typeof rows) => createDataTableCsv({
+    columns: resultColumns(240, DEFAULT_SCREEN, "gradeComposite", false, [], null, ["sp500Member", "dowMember", "trailingPE"]),
+    items,
+    renderCell: (row, column) => resultCell(row, column, "gradeComposite", colors),
+  });
+  const parseTable = (csv: string) => {
+    const [headerLine, ...rowLines] = csv.replace(/^\uFEFF/, "").split(/\r?\n/);
+    const headers = headerLine!.split(",");
+    return rowLines.map((line) => Object.fromEntries(headers.map((header, index) => [header, line.split(",")[index]])));
+  };
+  try {
+    setLanguage("en");
+    const enCsv = exportCsv(rows);
+    const enRows = parseTable(enCsv);
+    expect(enRows[0]).toMatchObject({ SYMBOL: "AAPL", COMPOSITE: "", "S&P 500": "Yes", DOW: "No", "P/E": "N/M" });
+    expect(enRows[1]).toMatchObject({ SYMBOL: "MSFT", COMPOSITE: "3.75 Strong", "S&P 500": "", DOW: "", "P/E": "" });
+    expect(enRows[2]).toMatchObject({ SYMBOL: "NVDA", COMPOSITE: "N/M", "S&P 500": "Yes", DOW: "Yes" });
+    expect(parseTable(exportCsv([allMissing]))[0]).toMatchObject({ SYMBOL: "ZERO", COMPOSITE: "", "S&P 500": "", DOW: "" });
+
+    setLanguage("zh-CN");
+    expect(resultCell(missingSp500, { id: "m:gradeComposite" }, "gradeComposite", colors)).toMatchObject({ text: "3.75 较强", value: "3.75 Strong" });
+    expect(resultCell(missingComposite, { id: "m:sp500Member" }, "gradeComposite", colors)).toMatchObject({ text: "是", value: "Yes" });
+    expect(resultCell(missingComposite, { id: "m:dowMember" }, "gradeComposite", colors)).toMatchObject({ text: "否", value: "No" });
+    expect(resultCell(missingComposite, { id: "m:gradeComposite" }, "gradeComposite", colors).value).toBeUndefined();
+    expect(resultCell(missingSp500, { id: "m:sp500Member" }, "gradeComposite", colors).value).toBeUndefined();
+    expect(exportCsv(rows)).toBe(enCsv);
+    expect(parseTable(exportCsv([allMissing]))[0]).toMatchObject({ SYMBOL: "ZERO", COMPOSITE: "", "S&P 500": "", DOW: "" });
+  } finally {
+    setLanguage(previous);
+  }
 });
