@@ -8,6 +8,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
@@ -78,6 +79,15 @@ public static class GloomUrlRelay
         }
     }
 
+    // Match the installer signature even when its old folder is already gone.
+    // A different handler (or a command with other arguments) stays in place.
+    public static bool IsGloomRegistration(string label, string marker, string command)
+    {
+        return label == "URL:Gloom" && marker == "" && command != null &&
+            Regex.IsMatch(command, @"\A""[a-z]:\\(?:[^""\\]+\\)+bin\\gloom-url\.exe"" --open ""%1""\z",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
     // The launcher writes Apps & features on first start, and the updater
     // replaces it. Restore the uninstall hook and cover upgrades without Inno.
     static void Register()
@@ -94,13 +104,23 @@ public static class GloomUrlRelay
             entry.SetValue("QuietUninstallString", command + " -Quiet");
         }
         const string scheme = @"Software\Classes\gloomberb";
-        using (var existing = Registry.CurrentUser.OpenSubKey(scheme))
-            if (existing != null) return;
+        const string verb = @"shell\open\command";
+        string current = "\"" + Path.Combine(Bin, "gloom-url.exe") + "\" --open \"%1\"";
+        using (var existing = Registry.CurrentUser.OpenSubKey(scheme)) {
+            if (existing != null) {
+                using (var open = existing.OpenSubKey(verb, true)) {
+                    if (open == null) return;
+                    string previous = open.GetValue("") as string;
+                    if (previous != current && IsGloomRegistration(existing.GetValue("") as string,
+                        existing.GetValue("URL Protocol") as string, previous)) open.SetValue("", current);
+                }
+                return;
+            }
+        }
         using (var protocol = Registry.CurrentUser.CreateSubKey(scheme)) {
             protocol.SetValue("", "URL:Gloom");
             protocol.SetValue("URL Protocol", "");
-            using (var open = protocol.CreateSubKey(@"shell\open\command"))
-                open.SetValue("", "\"" + Path.Combine(Bin, "gloom-url.exe") + "\" --open \"%1\"");
+            using (var open = protocol.CreateSubKey(verb)) open.SetValue("", current);
         }
     }
 

@@ -47,6 +47,7 @@ $AppDir = Join-Path $ChannelRoot "app"
 $EarlierDir = Join-Path $env:LOCALAPPDATA "Programs\Gloom"
 $InstallerKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7B2304C-840B-4E5F-956A-3D1C66E67B35}_is1"
 $ProtocolKey = "HKCU:\Software\Classes\gloomberb"
+$ExpectedCommand = '"' + (Join-Path $AppDir "bin\gloom-url.exe") + '" --open "%1"'
 $ElectrobunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Identifier.stable"
 $StartMenuShortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk"
 $DesktopShortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "Gloom.lnk"
@@ -439,6 +440,11 @@ function Write-Release {
   [string]$Manifest.hash
 }
 
+function Test-CurrentUrlHandler {
+  $Command = Get-Item -LiteralPath "$ProtocolKey\shell\open\command" -ErrorAction SilentlyContinue
+  $Command -and $Command.GetValue("") -eq $ExpectedCommand
+}
+
 function Assert-LeadsToElectrobunFolder {
   param([string]$Label, [bool]$Desktop)
 
@@ -469,7 +475,7 @@ $HadConfigHome = Test-Path $ConfigHome
 New-Item -ItemType Directory -Force -Path $WorkRoot, $EvidenceDir | Out-Null
 
 try {
-  foreach ($Taken in @($InstallerKey, $ElectrobunKey, $ChannelRoot, $EarlierDir)) {
+  foreach ($Taken in @($InstallerKey, $ElectrobunKey, $ChannelRoot, $EarlierDir, $ProtocolKey)) {
     if (Test-Path $Taken) { throw "$Taken already exists on this machine; cannot check the update." }
   }
   if ($HadConfigHome) {
@@ -502,6 +508,12 @@ try {
     Open-DevToolsPort $EarlierDir
     $BridgeHash = Write-Release -ReleaseDir $ReleaseDir -Hash ""
     if ($BridgeHash -eq $Earlier.hash) { throw "The earlier release and this build have the same hash, $BridgeHash" }
+    # The update moves Gloom without running the new installer. Leave a
+    # handler pointing to the folder the updated app is about to retire.
+    New-Item -Path "$ProtocolKey\shell\open\command" -Force | Out-Null
+    Set-Item -Path $ProtocolKey -Value "URL:Gloom"
+    New-ItemProperty -Path $ProtocolKey -Name "URL Protocol" -PropertyType String -Value "" -Force | Out-Null
+    Set-Item -Path "$ProtocolKey\shell\open\command" -Value ('"' + (Join-Path $EarlierDir "bin\gloom-url.exe") + '" --open "%1"')
     Save-InstallState "earlier" | Out-Null
 
     Open-App $StartMenuShortcut $EarlierDir "earlier-start"
@@ -511,6 +523,7 @@ try {
       throw "The earlier release's update should open this build ($BridgeHash) from $AppDir; it runs from $($State.runningFrom -join ', ')"
     }
     Assert-LeadsToElectrobunFolder "bridged" $true
+    if (-not (Wait-Until 60 { Test-CurrentUrlHandler })) { throw "The move did not replace the old URL command with $ExpectedCommand" }
     Write-Host "The earlier release updated to this build in $AppDir and its installer's folder is gone."
   } else {
     # 1. This build's installer installs into Electrobun's folder; the first
@@ -544,7 +557,7 @@ try {
   Write-Host "This build updated itself in place in $AppDir."
 
   if (-not (Wait-Until 60 {
-    (Test-Path "$ProtocolKey\shell\open\command") -and
+    (Test-CurrentUrlHandler) -and
       ((Get-ItemProperty $ElectrobunKey).QuietUninstallString -like "*uninstall-url.ps1*")
   })) { throw "The updated app did not register the URL handler and uninstall command" }
 
@@ -558,7 +571,7 @@ try {
       (-not (Test-Path -LiteralPath $StartMenuShortcut)) -and (-not (Test-Path -LiteralPath $DesktopShortcut))
   }
   $State = Save-InstallState "uninstalled"
-  if (-not $Gone) { throw "Uninstalling (exit $($Uninstall.ExitCode)) should remove $AppDir, its entry and its shortcuts" }
+  if (-not $Gone) { throw "Uninstalling (exit $($Uninstall.ExitCode)) should remove $AppDir, its entry, its URL handler and its shortcuts" }
   Write-Host "Electrobun's uninstaller removed the app."
 } finally {
   Stop-ProcessesUnder @($AppDir, $EarlierDir)

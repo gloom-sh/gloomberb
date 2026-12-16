@@ -11,7 +11,14 @@ foreach ($Url in @("", "https://gloom.sh", "gloomberb://[bad", "--register", "gl
 if ([GloomUrlRelay]::IsLink(@("--open")) -or [GloomUrlRelay]::IsLink(@("--open", "gloomberb://", "--register"))) {
   throw "Expected exactly one URL"
 }
-Write-Host "URL relay argument checks passed."
+$OldCommand = '"C:\Old install\Gloom\bin\gloom-url.exe" --open "%1"'
+if (![GloomUrlRelay]::IsGloomRegistration("URL:Gloom", "", $OldCommand)) { throw "Missed a previous Gloom install" }
+if ([GloomUrlRelay]::IsGloomRegistration("URL:Other", "", $OldCommand) -or
+    [GloomUrlRelay]::IsGloomRegistration("URL:Gloom", "", '"C:\Other\handler.exe" --open "%1"') -or
+    [GloomUrlRelay]::IsGloomRegistration("URL:Gloom", "", "$OldCommand extra")) {
+  throw "Would replace an unrelated handler"
+}
+Write-Host "URL relay argument and registration checks passed."
 
 # A clean Windows runner only. This exercises the installed shell command,
 # the bundled relay, the desktop inbox and the Apps & features uninstall.
