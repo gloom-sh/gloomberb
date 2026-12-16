@@ -1,13 +1,16 @@
+import { mainlandChoices, savedChoice, verifiedListing, type QuickAddListing } from "./mainland";
 import { logFailure } from "../../../../../utils/log-failure";
 import { foldTypedText, hasNonLatinLetters } from "../../../../../utils/typed-text";
 import { getSharedRegistry } from "../../../../registry";
 import {
   AmbiguousContractError,
   AmbiguousTickerError,
+  listingChoiceQuery,
   resolveTickerSearch,
   type ResolvedTickerSearch,
 } from "../../../../../tickers/search";
 import { findListingOfCompanyName, isCompanyNameInput } from "../../../../../tickers/company-name-listing";
+import { mainlandNameQuery } from "../../../../../tickers/search/mainland-names";
 import { readExactJapaneseName, readJapaneseName, type JapaneseNameReading } from "../../../../../tickers/search/japanese-names";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { Quote } from "../../../../../types/financials";
@@ -61,8 +64,8 @@ export type QuickAddValidation =
   | { status: "checking"; query: string; progress?: { looked: number; total: number } }
   | (ResolvedQuickAdd & { status: "ready" })
   | (ResolvedQuickAdd & { status: "duplicate" })
-  /** The symbol names several listings and none is the default: the add row asks which. */
-  | { status: "choose"; query: string; listings?: JapaneseNameReading["listings"] }
+  /** Ask explicitly for ambiguous symbols and for every offline name match. */
+  | { status: "choose"; query: string; listings?: readonly QuickAddListing[] }
   | { status: "missing"; query: string; message: string }
   | { status: "error"; query: string; message: string }
   /**
@@ -96,7 +99,7 @@ export function mayBeQuickAddList(value: string): boolean {
 export function isPlausibleListingQuery(query: string): boolean {
   return query.length > 0
     && query.length <= QUICK_ADD_MAX_QUERY_LENGTH
-    && (QUICK_ADD_SYMBOL_RE.test(query) || QUICK_ADD_NAME_RE.test(query));
+    && (QUICK_ADD_SYMBOL_RE.test(query) || QUICK_ADD_NAME_RE.test(query) || !!mainlandNameQuery(query)?.chinese);
 }
 
 async function resolveQuickAddListing(query: string, tickers: Map<string, TickerRecord>, dataProvider: DataProvider) {
@@ -203,7 +206,9 @@ export async function resolveQuickAddValidation({
   collectionKind,
   tickers,
   financials,
+  selected,
 }: {
+  selected?: QuickAddListing;
   query: string;
   tickers: Map<string, TickerRecord>;
   financials: Map<string, { quote?: Quote | null }>;
@@ -217,10 +222,30 @@ export async function resolveQuickAddValidation({
   if (!registry) {
     return { status: "error", query, message: "Ticker lookup unavailable" };
   }
-  // Beside the search, so a symbol that changed (FB is now META) costs no wait.
-  const changes = startTickerChangeLookup(registry.marketData, query);
 
   try {
+    if (collectionKind !== "pane" && !selected) {
+      const listings = await mainlandChoices(query, tickers, registry.marketData);
+      if (listings) return { status: "choose", query, listings };
+      // An exchange suffix without a matching name belongs to the original listing picker.
+      if (mainlandNameQuery(query)?.exchange && listingChoiceQuery(query)) return { status: "choose", query };
+    }
+    if (selected?.verify && collectionKind !== "pane") {
+      const found = await resolveQuickAddListing(query, new Map(), registry.marketData);
+      const failure = { status: "error", query, message: "Could not verify listing" } as const;
+      if (selected.key !== query || found?.kind !== "provider") return failure;
+      const { symbol, exchange } = parsePublicTickerKey(query);
+      const quote = await registry.marketData.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
+      if (!verifiedListing(selected, found, quote)) return failure;
+      const ticker = savedChoice(selected, tickers, collectionKind, collectionId, quote, found.result.companyId);
+      return {
+        status: tickerBelongsToCollection(ticker, collectionKind, collectionId) ? "duplicate" : "ready",
+        query, symbol: ticker?.metadata.ticker ?? symbol, ticker, quote, change: null,
+        resolved: ticker ? { kind: "local", symbol: ticker.metadata.ticker, ticker } : withQuotedListingName(found, quote),
+      };
+    }
+    // Beside the search, so a symbol that changed (FB is now META) costs no wait.
+    const changes = startTickerChangeLookup(registry.marketData, query);
     const found = await resolveQuickAddListing(query, tickers, registry.marketData);
     if (!found) {
       const payload = await changes.settle();
@@ -269,7 +294,7 @@ export async function resolveQuickAddValidation({
       formerIssuer: describeFormerIssuer(query, payload, quote ? quotedListing(quote) : { name }),
     };
   } catch (error) {
-    if (error instanceof AmbiguousTickerError && !(error instanceof AmbiguousContractError)) {
+    if (!selected?.verify && error instanceof AmbiguousTickerError && !(error instanceof AmbiguousContractError)) {
       return collectionKind !== "pane" && QUICK_ADD_SYMBOL_RE.test(query) ? { status: "choose", query } : {
         status: "choose",
         query,

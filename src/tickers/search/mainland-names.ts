@@ -21,7 +21,7 @@ export interface MainlandQuery {
 }
 
 /** Search-only. Never pass these spellings to a ticker resolver as symbol aliases. */
-function mainlandNameQuery(raw: string): MainlandQuery | null {
+export function mainlandNameQuery(raw: string): MainlandQuery | null {
   const input = foldTypedText(raw).trim().toLowerCase().replaceAll("ü", "v");
   const match = /^([\p{Script=Han}a-z*]+(?:-uw?)?)(?::(sse|szse)|\.(ss|sh|sz))?$/u.exec(input);
   if (!match) return null;
@@ -44,7 +44,7 @@ export function mainlandListingKey(symbol: string, exchange?: string): string {
 
 let snapshot: Promise<typeof import("./mainland-names.chunk.js")> | undefined;
 
-export async function readMainlandNames(raw: string): Promise<MainlandMatches | null> {
+export async function readMainlandNames(raw: string, { required = false } = {}): Promise<MainlandMatches | null> {
   const query = mainlandNameQuery(raw);
   if (!query) return null;
   snapshot ??= import("./mainland-names.chunk.js");
@@ -52,6 +52,8 @@ export async function readMainlandNames(raw: string): Promise<MainlandMatches | 
     return (await snapshot).findNames(query);
   } catch (error) {
     snapshot = undefined;
+    // A failed load cannot rule out a collision when adding a listing.
+    if (required) throw error;
     logFailure("tickers-search", "Could not load mainland company names")(error);
     return null;
   }
