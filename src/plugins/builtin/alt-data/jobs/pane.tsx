@@ -1,3 +1,4 @@
+import { t, tf } from "../../../../i18n";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { usePaneSettingValue } from "../../../../state/app/context";
 import { signalRequest } from "../../shared/signals/signal-feed";
@@ -92,12 +93,13 @@ const MOVERS_PAGE = 200;
 type DetailTab = "signal" | "roles" | "locations" | "seniority" | "salary";
 
 function HiringProWall({ symbol, exchange, width, height }: { symbol: string | null; exchange?: string; width: number; height: number }) {
+  const summary = t("Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.");
   return (
     <ProWall
       placement="jobs-wall" lock={JOBS_LOCK}
       symbol={symbol} exchange={exchange} width={width} height={height}
       title="Hiring data is part of Gloom Cloud Pro."
-      message={`Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.${symbol ? ` Open ${symbol}'s hiring picture with Pro.` : ""}`}
+      message={symbol ? `${summary} ${tf("Open {symbol}'s hiring picture with Pro.", { symbol })}` : summary}
     />
   );
 }

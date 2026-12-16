@@ -1,3 +1,4 @@
+import { t, tf } from "../../../i18n";
 import { createTtlCache, type TtlCache } from "../../../data/ttl-cache";
 import type { HeadlessPaneContext } from "../../../types/headless";
 import type { PaneLock } from "../../../types/plugin";
@@ -164,7 +165,8 @@ export function lockWallCopy(pane: Pick<ProLock, "needs" | "noneFor">, offer: Lo
   if (!offer.free) return {};
   // A plan refused at the server is Pro whatever the function usually asks for.
   const pro = pane.needs !== "sign-in" || gate === "pro";
-  return { free: `${pro ? "Free" : "No sign-in needed"}: ${offer.free.wall(ticker)}.` };
+  const route = t(offer.free.wall(ticker));
+  return { free: pro ? tf("Free: {route}.", { route }) : tf("No sign-in needed: {route}.", { route }) };
 }
 
 /**
