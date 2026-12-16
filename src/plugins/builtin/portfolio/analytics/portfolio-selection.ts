@@ -1,4 +1,5 @@
-import type { BrokerInstanceConfig } from "../../../../types/config";
+import { collectionDisplayName } from "../../../../i18n/workspace-names";
+import type { AppConfig, BrokerInstanceConfig } from "../../../../types/config";
 import type { Portfolio } from "../../../../types/ticker";
 
 /** Broker account ids look like "U13268153" or "DU1234567": a letter prefix then digits. */
@@ -17,6 +18,13 @@ export function describePortfolioTab(
   const instance = brokerInstances?.find((candidate) => candidate.id === portfolio.brokerInstanceId);
   const prefix = instance?.label?.trim() || instance?.brokerType?.toUpperCase();
   return prefix ? `${prefix} ${name}` : name;
+}
+
+/** UI only. Tool payloads use the stored name and broker label. */
+export function portfolioTabLabel(portfolio: Portfolio, config: AppConfig): string {
+  return portfolio.brokerInstanceId
+    ? describePortfolioTab(portfolio, config.brokerInstances)
+    : collectionDisplayName(portfolio, config);
 }
 
 export function resolvePortfolioId(portfolios: Portfolio[], portfolioId: string | null | undefined): string | null {

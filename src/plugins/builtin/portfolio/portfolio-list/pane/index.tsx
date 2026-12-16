@@ -21,6 +21,7 @@ import { useTickerSourceActivate } from "../../../../../react/ticker-source";
 import { useAnsweredSnapshots, useFxRatesMap, useTickerFinancialsMap } from "../../../../../market-data/hooks";
 import { buildPortfolioFinancialsMap } from "../../../../../market-data/portfolio-financials";
 import { useAppActive, useAppVisible, usePaneVisible } from "../../../../../state/app/activity";
+import { translatedHintLabel } from "../../../../../components/ui/key-hint-words";
 import { t, tf } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { useDialog } from "../../../../../ui/dialog";
@@ -799,7 +800,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const { notify } = usePluginAppActions();
   const removalCollection = useMemo(
     () => removableCollection(config, activeCollectionId),
-    [activeCollectionId, config],
+    [activeCollectionId, config, language],
   );
   const selectedTicker = cursorSymbol ? tickerBySymbol.get(cursorSymbol) : undefined;
   const sortedTickersRef = useRef(displayedTickers);
@@ -955,7 +956,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
         ? [{
             id: "delete",
             key: "d",
-            label: "elete",
+            label: translatedHintLabel("Remove", "elete"),
             title: tf("Remove from {collection}", { collection: removalCollection.name }),
             onPress: () => { void removeSelectedTicker(); },
             disabled: !selectedTicker,
@@ -965,7 +966,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
         ? [{
             id: "cash",
             key: "c",
-            label: "ash",
+            label: translatedHintLabel("Cash", "ash"),
             onPress: () => setCashDrawerExpanded(!cashDrawerExpanded),
           }]
         : []),
@@ -974,8 +975,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
         ? [{
             id: "view",
             key: "s",
-            label: viewMode === "table" ? " grid" : " table",
-            title: viewMode === "table" ? "Grid View" : "Table View",
+            label: viewMode === "table" ? translatedHintLabel("Grid", " grid") : translatedHintLabel("Table", " table"),
+            title: viewMode === "table" ? t("Grid View") : t("Table View"),
             onPress: toggleViewMode,
           }]
         : []),

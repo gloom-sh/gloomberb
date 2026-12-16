@@ -1,7 +1,8 @@
 import { useCallback, useRef } from "react";
 import { usePaneFooter } from "../../../../../components";
 import { textPromptDialog } from "../../../../../components/ui";
-import { tf } from "../../../../../i18n";
+import { t, tf } from "../../../../../i18n";
+import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import {
   CASH_SYMBOL,
   describeTargetSum,
@@ -36,13 +37,16 @@ export interface TargetRow {
 }
 
 /** "AAPL in Family Office: weight 10.6%, target 8.0%." The dialog's first line. */
-function describeRow(row: TargetRow, portfolio: Portfolio): string {
+function describeRow(row: TargetRow, portfolio: Portfolio, config: AppConfig): string {
   const target = row.cash ? portfolio.targetWeights?.[CASH_SYMBOL] : holdingTarget(portfolio.targetWeights, row.symbol);
-  const parts = [
-    row.weight != null ? `weight ${formatAllocationWeight(row.weight)}` : null,
-    target != null ? `target ${formatAllocationWeight(target)}` : "no target",
-  ].filter(Boolean);
-  return `${row.label} in ${portfolio.name}: ${parts.join(", ")}.`;
+  const values = {
+    row: row.cash ? t("Cash") : row.label,
+    portfolio: collectionDisplayName(portfolio, config),
+    target: target != null ? tf("target {weight}", { weight: formatAllocationWeight(target) }) : t("no target"),
+  };
+  return row.weight == null
+    ? tf("{row} in {portfolio}: {target}.", values)
+    : tf("{row} in {portfolio}: weight {weight}, {target}.", { ...values, weight: formatAllocationWeight(row.weight) });
 }
 
 /** The note under a change when the targets of the listed rows and cash do not add up to the whole. */
@@ -92,9 +96,9 @@ export function useTargetWeightActions({
   // A holding whose symbol is CASH: targets keep that key for the cash line, so it can take none.
   const refuseCashNamedHolding = useCallback((target: TargetRow, book: Portfolio) => {
     if (target.cash || target.symbol !== CASH_SYMBOL) return false;
-    notify({ type: "info", body: tf("The holding CASH takes no target: a target on CASH is the cash line's in {portfolio}.", { portfolio: book.name }) });
+    notify({ type: "info", body: tf("The holding CASH takes no target: a target on CASH is the cash line's in {portfolio}.", { portfolio: collectionDisplayName(book, stateRef.current.config) }) });
     return true;
-  }, [notify]);
+  }, [notify, stateRef]);
 
   const setTarget = useCallback(async () => {
     const { portfolio: book, row: target, listedSymbols: listed } = latest.current;
@@ -103,8 +107,8 @@ export function useTargetWeightActions({
     try {
       const current = target.cash ? book.targetWeights?.[CASH_SYMBOL] : holdingTarget(book.targetWeights, target.symbol);
       const typed = await textPromptDialog(dialog, {
-        title: "Set Target Weight",
-        body: [describeRow(target, book)],
+        title: t("Set Target Weight"),
+        body: [describeRow(target, book, stateRef.current.config)],
         label: "Target",
         initialValue: current != null ? formatAllocationWeight(current).replace(/%$/, "") : "",
         placeholder: "12.5%",
@@ -124,7 +128,7 @@ export function useTargetWeightActions({
       const next = setPortfolioTargetWeight(stateRef.current.config, book.id, target.symbol, weight);
       save(next);
       const note = targetSumNote(next, book.id, listed);
-      const values = { row: target.label, portfolio: book.name, weight: formatAllocationWeight(weight) };
+      const values = { row: target.label, portfolio: collectionDisplayName(book, stateRef.current.config), weight: formatAllocationWeight(weight) };
       notify({
         type: "success",
         body: [target.cash
@@ -149,7 +153,7 @@ export function useTargetWeightActions({
     if (!book || !target || refuseCashNamedHolding(target, book)) return;
     const { config: next, removed } = clearPortfolioTargetWeights(stateRef.current.config, book.id, target.symbol);
     const cash = target.cash;
-    const values = { row: target.label, portfolio: book.name };
+    const values = { row: target.label, portfolio: collectionDisplayName(book, stateRef.current.config) };
     if (removed.length === 0) {
       notify({ type: "info", body: cash ? tf("{portfolio} has no cash target.", values) : tf("{portfolio} has no target for {row}.", values) });
       return;
@@ -166,12 +170,12 @@ export function useTargetWeightActions({
   const offered = enabled && !!portfolio && !!row;
   usePaneFooter("portfolio-list-targets", () => offered ? {
     menu: [
-      { id: "set-target", label: "Set Target Weight…", accelerator: SET_TARGET_KEY, onSelect: promptTarget },
-      { id: "clear-target", label: "Clear Target", accelerator: `Shift+${CLEAR_TARGET_KEY}`, onSelect: clearTarget },
+      { id: "set-target", label: t("Set Target Weight…"), accelerator: SET_TARGET_KEY, onSelect: promptTarget },
+      { id: "clear-target", label: t("Clear Target"), accelerator: `Shift+${CLEAR_TARGET_KEY}`, onSelect: clearTarget },
     ],
     keys: [
-      { id: "set-target", key: SET_TARGET_KEY, label: "", title: "Set Target Weight", onPress: promptTarget },
-      { id: "clear-target", key: CLEAR_TARGET_KEY, label: "", title: "Clear Target", onPress: clearTarget },
+      { id: "set-target", key: SET_TARGET_KEY, label: "", title: t("Set Target Weight"), onPress: promptTarget },
+      { id: "clear-target", key: CLEAR_TARGET_KEY, label: "", title: t("Clear Target"), onPress: clearTarget },
     ],
   } : null, [clearTarget, offered, promptTarget]);
 }

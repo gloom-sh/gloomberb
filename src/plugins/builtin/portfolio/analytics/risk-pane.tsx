@@ -5,6 +5,9 @@ import {
 } from "../../../../components/chart/static/series";
 import { loadPortfolioOptionBook } from "./risk-options";
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
+import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
+import { t, tc } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Box, ScrollBox, useRendererHost, type ScrollBoxRenderable } from "../../../../ui";
 import {
@@ -78,6 +81,7 @@ import {
   type RiskView,
 } from "./risk-model";
 import {
+  portfolioTabLabel,
   resolvePortfolioId,
   resolveTemplatePortfolioId,
 } from "./portfolio-selection";
@@ -108,6 +112,13 @@ const sectorColumns: DataTableColumn[] = [
   { id: "benchmarkWeightPercent", label: "SPY %", width: 9, align: "right" },
   { id: "activeWeightPp", label: "Active pp", width: 10, align: "right" },
 ];
+function riskHeader(column: DataTableColumn): DataTableColumn {
+  const heading = column.label.startsWith("Value ") ? "VALUE" : column.label.toUpperCase();
+  const translated = tc("table-header", heading);
+  if (translated === heading) return column;
+  return { ...column, displayLabel: translated + column.label.slice(heading.length) };
+}
+
 const getKey = (row: RiskDisplayRow) => row.id;
 /** The two return rows chart the basket against its benchmark over the window they measure. */
 const RETURN_ROW_IDS: ReadonlySet<string> = new Set(["return", "benchmark"]);
@@ -626,6 +637,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
       setActionStatus(null);
     }
   }, [portfolios, portfolio?.id, setPortfolio, setOpen]);
+  const language = useAppLanguage();
   const hints = useMemo(
     () =>
       frozen || sectorsView
@@ -634,11 +646,11 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
             {
               id: "import",
               key: "i",
-              label: "mport evidence",
+              label: translatedHintLabel("Import evidence", "mport evidence"),
               onPress: () => void importEvidence(),
             },
           ],
-    [frozen, importEvidence, sectorsView],
+    [frozen, importEvidence, language, sectorsView],
   );
   // Only real data limitations raise the footer warning; the empty evidence
   // views say what they need in the body, with the import action. What
@@ -725,7 +737,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
                 id: "loading",
                 progress: true,
                 parts: [
-                  { text: "loading history", tone: "muted" as const },
+                  { text: t("loading history"), tone: "muted" as const },
                 ],
               },
             ]
@@ -847,7 +859,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     const asOfColumn: DataTableColumn = { id: "asOf", label: "As of", width: 11, align: "left" };
     // A cell for the scrollbar a long table draws.
     const includeAsOf = !sharedDate || getTableWidth([{ width: 19, align: "left" }, ...figureColumns, asOfColumn]) + 1 <= width;
-    return [
+    const headers: DataTableColumn[] = [
       { id: "label", label: LABEL_HEADERS[view], width: Math.min(30, Math.max(19, width - 45)), align: "left" },
       ...figureColumns,
       // Every row's date where there is room, the one they share too: each number says when it is from.
@@ -857,7 +869,8 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
         ? [{ id: "detail", label: "Evidence", width: 22, flexGrow: 1, align: "left" as const }]
         : []),
     ];
-  }, [width, view, valueHeader, sharedUnit, attributionParts, factorFits, footerEvidence, showPercentile, sharedDate, rows]);
+    return headers.map(riskHeader);
+  }, [language, width, view, valueHeader, sharedUnit, attributionParts, factorFits, footerEvidence, showPercentile, sharedDate, rows]);
   const selectView = (value: string) => {
     setView(value);
     setOpen(null);
@@ -912,11 +925,11 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
       width={width}
       filters={[{
         id: "portfolio",
-        label: "Portfolio",
+        label: t("Portfolio"),
         value: portfolio.id,
         options: portfolios.length
-          ? portfolios.map((row) => ({ value: row.id, label: row.name }))
-          : [{ value: portfolio.id, label: portfolio.name }],
+          ? portfolios.map((row) => ({ value: row.id, label: portfolioTabLabel(row, config), translate: false }))
+          : [{ value: portfolio.id, label: portfolio.name, translate: false }],
         onChange: (id: string) => {
           setPortfolio(id);
           setOpen(null);
@@ -931,7 +944,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
         {tabStrip}
         {portfolioQueryBar}
         {sectorRows.length ? <DataTableView<HeadlessPaneRow, DataTableColumn>
-          columns={sectorColumns}
+          columns={sectorColumns.map(riskHeader)}
           items={sectorRows}
           emptyStateTitle="No sector comparison available"
           selection={{ kind: "none" }}

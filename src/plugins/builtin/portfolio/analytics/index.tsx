@@ -1,3 +1,4 @@
+import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneSettingValue } from "../../../../public/react";
 import { PortfolioRiskPane } from "./risk-pane";
 import { portfolioRiskHeadless } from "./risk-headless";
@@ -59,7 +60,7 @@ import {
   sortSectorRows,
   type SectorSortPreference,
 } from "./sector-model";
-import { describePortfolioTab, resolvePortfolioId, resolveTemplatePortfolioId } from "./portfolio-selection";
+import { portfolioTabLabel, resolvePortfolioId, resolveTemplatePortfolioId } from "./portfolio-selection";
 import { findNamedCollection, unknownCollectionArgError } from "../../../../portfolio/collection-name";
 import {
   analyticsFigures,
@@ -101,12 +102,14 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
     () => portfolios.find((portfolio) => portfolio.id === activePortfolioId) ?? null,
     [activePortfolioId, portfolios],
   );
+  const language = useAppLanguage();
   const portfolioTabs = useMemo(
     () => portfolios.map((portfolio) => ({
-      label: describePortfolioTab(portfolio, config.brokerInstances),
+      label: portfolioTabLabel(portfolio, config),
+      translate: false,
       value: portfolio.id,
     })),
-    [config.brokerInstances, portfolios],
+    [config, language, portfolios],
   );
 
   const handlePortfolioSelect = useCallback((portfolioId: string) => {

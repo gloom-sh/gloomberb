@@ -18,6 +18,8 @@ export interface SelectControl {
 }
 
 export interface SelectButtonOption<T extends string = string> {
+  /** False for names supplied by the user. */
+  translate?: boolean;
   value: T;
   label: string;
   /** Heading for a contiguous group of choices; never selectable itself. */
@@ -123,6 +125,7 @@ export function SelectButton<T extends string = string>({
       choices: options.map((option) => ({
         id: option.value,
         label: option.label,
+        translate: option.translate,
         group: option.group,
         description: option.description,
         keywords: option.keywords,

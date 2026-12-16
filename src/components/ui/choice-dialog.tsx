@@ -13,6 +13,8 @@ import { TextField } from "./fields";
 import { isTextKey } from "../../utils/keyboard";
 
 export interface ChoiceDialogChoice {
+  /** False for names supplied by the user. */
+  translate?: boolean;
   id: string;
   label: string;
   /** Heading for consecutive choices in the same group. */
@@ -52,6 +54,7 @@ function choiceItems(choices: ChoiceDialogChoice[], needle: string): ListViewIte
   return withChoiceGroupHeadings(shown.map((choice) => ({
     id: choice.id,
     label: choice.label,
+    translate: choice.translate,
     group: choice.group,
     description: getChoiceDescription(choice),
     detail: choice.detail,
