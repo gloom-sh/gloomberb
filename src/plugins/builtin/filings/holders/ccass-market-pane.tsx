@@ -1,9 +1,10 @@
-import { dayCell, formatDay } from "../../../../components/ui/day-cell";
+import { tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { ccassCell, ccassDay, ccassParticipantCell, ccassStockCell, ccassText, useCcassColumns } from "./ccass-display";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../../../api-client";
 import {
   HK_CCASS_BUCKET_SHORT,
-  ccassParticipantSuffix,
   type HkCcassBigChangeRow,
   type HkCcassConcentrationRow,
   type HkCcassMovesScope,
@@ -70,6 +71,7 @@ const signColor = (v: number | null | undefined) =>
 
 export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "width" | "height" | "focused">) {
   const { nativePaneChrome } = useUiCapabilities();
+  const language = useAppLanguage();
   const { createPaneFromTemplate } = usePluginAppActions();
   const [activeTab, setActiveTab] = useCommandTab<MarketTab>(
     CCASS_MARKET_PANE_ID,
@@ -169,7 +171,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
   const moreFailed = movesTab && !!moves.moreError && !moves.loadingMore;
 
   const { strip: tabStrip } = usePaneTabs({
-    tabs: MARKET_TABS,
+    tabs: MARKET_TABS.map(({ label, value }) => ({ label: ccassText(label), value })),
     activeValue: activeTab,
     onSelect: (value) => setActiveTab(value as MarketTab),
     focused: focused && !brokerInputActive && !codeInputActive,
@@ -193,42 +195,42 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
         id: "ccass-market-info",
         parts: [{
           text: activeTab === "broker" && brokerRes.data
-            ? [`${brokerRes.data.participant.partId} ${brokerRes.data.participant.name}`, `${brokerRes.data.participant.positionsCount} positions`,
+            ? [`${brokerRes.data.participant.partId} ${brokerRes.data.participant.name}`, tf("{count} positions", { count: brokerRes.data.participant.positionsCount }),
               settledOn ? `CCASS ${settledOn}` : null].filter(Boolean).join(" · ")
-            : [settledOn ? `HKEX CCASS ${settledOn}` : "HKEX CCASS", "Historical archive: Webb-site (CC BY 4.0)"].join(" · "),
+            : [settledOn ? `HKEX CCASS ${settledOn}` : "HKEX CCASS", ccassText("Historical archive: Webb-site (CC BY 4.0)")].join(" · "),
           tone: "muted" as const,
         }],
       },
       ...loadingErrorFooterInfo(footerLoading, footerError),
-      ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+      ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: ccassText("loading more"), tone: "muted" as const }] }] : []),
       // The rows loaded stay; scrolling to the end asks for the page again.
-      ...(moreFailed ? [{ id: "more-error", parts: [{ text: "More moves did not load", tone: "warning" as const }] }] : []),
+      ...(moreFailed ? [{ id: "more-error", parts: [{ text: ccassText("More moves did not load"), tone: "warning" as const }] }] : []),
     ],
-    hints: [{ id: "open", key: "Enter", label: "open CCASS" }],
-  }), [activeTab, brokerRes.data, footerError, footerLoading, loadingMore, moreFailed, settledOn]);
+    hints: [{ id: "open", key: "Enter", label: ccassText("open CCASS") }],
+  }), [activeTab, brokerRes.data, footerError, footerLoading, language, loadingMore, moreFailed, settledOn]);
 
-  const sessionDay = sessionDate ? formatDay(sessionDate) : null;
+  const sessionDay = sessionDate ? ccassDay(sessionDate).text : null;
   const filtered = minMove !== CCASS_DEFAULT_MIN_MOVE || code !== null;
   const movesEmptyTitle = filtered
-    ? depositsOnly ? "No deposits match these filters." : "No moves match these filters."
+    ? depositsOnly ? ccassText("No deposits match these filters.") : ccassText("No moves match these filters.")
     : sessionChoice === "history" || !sessionDay
-      ? depositsOnly ? "No pre-placement deposits recorded." : "No CCASS big changes recorded."
-      : depositsOnly ? `No pre-placement deposits on ${sessionDay}.` : `No CCASS big changes on ${sessionDay}.`;
+      ? depositsOnly ? ccassText("No pre-placement deposits recorded.") : ccassText("No CCASS big changes recorded.")
+      : depositsOnly ? tf("No pre-placement deposits on {date}.", { date: sessionDay }) : tf("No CCASS big changes on {date}.", { date: sessionDay });
   const movesFilters: QueryBarFilter[] = [
     {
       id: "session",
-      label: "Session",
+      label: ccassText("Session"),
       inline: true,
       value: sessionChoice,
       options: [
-        { value: "latest", label: sessionDay ?? "Latest" },
-        { value: "history", label: "All history" },
+        { value: "latest", label: sessionDay ?? ccassText("Latest") },
+        { value: "history", label: ccassText("All history") },
       ],
       onChange: (next: SessionChoice) => setSessionChoice(next),
     },
     {
       id: "minPct",
-      label: "Move",
+      label: ccassText("Move"),
       inline: true,
       value: minMove,
       defaultValue: CCASS_DEFAULT_MIN_MOVE,
@@ -238,7 +240,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
     {
       id: "code",
       kind: "text",
-      label: "Code",
+      label: ccassText("Code"),
       value: codeDraft,
       placeholder: "0700",
       width: 8,
@@ -334,14 +336,11 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
       renderCell: (row, col) => {
         const r = row as HkCcassBigChangeRow;
         switch (col.id) {
-          case "date": return { ...dayCell(r.date), color: colors.textDim };
-          case "participant": {
-            // The two China clearing house rows share a name: the link each holds for tells them apart.
-            const suffix = ccassParticipantSuffix(r.ccassId);
-            return { text: `${r.participantName}${suffix}`, ...(suffix ? { keepEnd: suffix } : {}), color: colors.textMuted };
-          }
+          case "date": return { ...ccassDay(r.date), color: colors.textDim };
+          case "participant":
+            return { ...ccassParticipantCell(r.participantName, r.ccassId), color: colors.textMuted };
           case "type": return {
-            text: r.isDeposit ? "DEPOSIT" : r.isWithdrawal ? "WITHDRAW" : "TRANSFER",
+            ...ccassCell(r.isDeposit ? "DEPOSIT" : r.isWithdrawal ? "WITHDRAW" : "TRANSFER"),
             color: r.isDeposit ? colors.warning : r.isWithdrawal ? colors.borderFocused : colors.textDim,
           };
           case "deltaPct": return { text: fmtSignedPct(r.deltaPct), color: signColor(r.deltaPct) };
@@ -358,7 +357,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
         getId: (row) => row.code,
         resetScrollKey: "concentration",
         onReload: concRes.reload,
-        emptyStateTitle: "No concentration rankings available.",
+        emptyStateTitle: ccassText("No concentration rankings available."),
         renderCell: (row, col) => {
           const r = row as HkCcassConcentrationRow;
           switch (col.id) {
@@ -380,7 +379,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
           getId: (row) => row.code,
           resetScrollKey: "southbound",
           onReload: sbRes.reload,
-          emptyStateTitle: "No Southbound holdings available.",
+          emptyStateTitle: ccassText("No Southbound holdings available."),
           renderCell: (row, col) => {
             const r = row as HkCcassSouthboundRow;
             switch (col.id) {
@@ -400,7 +399,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
           getId: (row) => row.code,
           resetScrollKey: `broker:${brokerId}`,
           onReload: brokerRes.reload,
-          emptyStateTitle: `No CCASS positions found for ${brokerId}.`,
+          emptyStateTitle: tf("No CCASS positions found for {id}.", { id: brokerId }),
           renderCell: (row, col) => {
             const r = row as HkCcassParticipantHoldingRow;
             switch (col.id) {
@@ -408,11 +407,12 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
               case "shares": return { text: formatCompact(r.shares), color: colors.text };
               case "deltaShares": return { text: fmtSignedCompact(r.deltaShares), color: signColor(r.deltaShares) };
               case "deltaPct": return { text: fmtSignedPct(r.deltaPct), color: signColor(r.deltaPct) };
-              case "changed": return { ...dayCell(r.lastChanged), color: colors.textDim };
+              case "changed": return { ...ccassDay(r.lastChanged), color: colors.textDim };
               default: return { text: MISSING_VALUE };
             }
           },
         };
+  const columns = useCcassColumns(tableConfig.columns, width);
   // `r` asks again from a failed or empty state too, where no table is mounted to take it.
   usePaneRefreshKey(tableConfig.onReload, { focused, enabled: !brokerInputActive && !codeInputActive });
 
@@ -427,7 +427,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
             {
               id: "partId",
               kind: "text",
-              label: "CCASS ID",
+              label: ccassText("CCASS ID"),
               value: brokerDraft,
               placeholder: "B01955",
               width: 12,
@@ -441,7 +441,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
               },
             },
           ]}
-          meta={brokerRes.data ? HK_CCASS_BUCKET_SHORT[brokerRes.data.participant.bucket] : "e.g. B01955, A00003, C00019"}
+          meta={brokerRes.data ? ccassText(HK_CCASS_BUCKET_SHORT[brokerRes.data.participant.bucket]) : ccassText("e.g. B01955, A00003, C00019")}
         />
       ) : movesTab ? (
         <QueryBar width={width} filters={movesFilters} />
@@ -450,16 +450,16 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
       <PaneStatusBody
         loading={body.loading}
         error={body.error}
-        subject="Hong Kong CCASS market data"
+        subject={ccassText("Hong Kong CCASS market data")}
         empty={movesTab && noSessionOnRecord}
-        emptyTitle="No verified large moves on record yet."
+        emptyTitle={ccassText("No verified large moves on record yet.")}
         retry={{ onRetry: tableConfig.onReload }}
       >
         <DataTableView<MarketRow, DataTableColumn>
           focused={tableConfig.focused}
           rootWidth={width}
           items={[...tableConfig.items]}
-          columns={tableConfig.columns}
+          columns={columns}
           sortColumnId={null}
           sortDirection="desc"
           selection={{
@@ -478,7 +478,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
           emptyStateTitle={tableConfig.emptyStateTitle}
           renderCell={(row, col): DataTableCell => {
             if (col.id === "symbol") return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
-            if (col.id === "stock") return { text: row.stockName || row.stockNameZh || row.symbol, color: colors.text };
+            if (col.id === "stock") return { ...ccassStockCell(row), color: colors.text };
             return tableConfig.renderCell(row, col);
           }}
         />
