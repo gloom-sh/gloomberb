@@ -1121,7 +1121,6 @@ export const zhCN: Record<string, string> = {
   "ccassNo CCASS participant holdings match this filter.": "没有符合筛选条件的参与者持仓。",
   "ccassNo CCASS participant holdings.": "暂无参与者持仓。",
   "Highs / Lows": "新高与新低",
-  "New Highs / Lows": "新高与新低",
   "New Highs / Lows Settings": "新高与新低设置",
   "Session new-high and new-low momentum with 30s/1m/5m counts.": "查看美股日内新高与新低，按 30 秒、1 分钟和 5 分钟统计。",
   "Minimum price": "最低股价",

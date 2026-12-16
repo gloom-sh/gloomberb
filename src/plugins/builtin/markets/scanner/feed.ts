@@ -17,6 +17,7 @@ import { delayedFooterSegment } from "../../../../components/layout/pane/footer/
 import { observationFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 import { useSavedCopyFooter } from "../../../../components/layout/pane/footer/registration";
 import { deleteSavedCopy, readSavedCopy, writeSavedCopy } from "../../../../data/pane-saved-copies";
+import { US_SCANNER_TIME_ZONE } from "./us-session";
 
 export interface ScannerFeedState<T extends Pick<ScannerPayload, "status" | "access" | "delayMinutes">> {
   payload: T | null;
@@ -28,9 +29,32 @@ export interface ScannerFeedState<T extends Pick<ScannerPayload, "status" | "acc
 
 const INITIAL_STATE = { payload: null, denied: false, deniedReason: null } as const;
 
-function useScannerFeed<T extends ScannerPayload>(scanner: "hilo" | "flow", closed = false): ScannerFeedState<T> & { identity: string; cacheScope: string | null } {
+/** A saved HILO list belongs to one New York trading day; earlier dates are discarded. */
+export function isHiloSavedCopyCurrent(payload: Pick<ScannerHiloPayload, "asOf">, tradingDay: string): boolean {
+  return Number.isFinite(payload.asOf) && zonedDateKey(payload.asOf, US_SCANNER_TIME_ZONE) === tradingDay;
+}
+
+/** Feed identity that resets HILO state when the market closes, reopens, or rolls to a new New York date. */
+export function scannerFeedIdentity(
+  scanner: "hilo" | "flow",
+  scope: string | null,
+  closed: boolean,
+  tradingDay?: string,
+): string {
+  if (closed) return "closed";
+  return scanner === "hilo"
+    ? JSON.stringify([scanner, scope, tradingDay ?? zonedDateKey(Date.now(), US_SCANNER_TIME_ZONE)])
+    : JSON.stringify([scanner, scope]);
+}
+
+function useScannerFeed<T extends ScannerPayload>(
+  scanner: "hilo" | "flow",
+  closed = false,
+  tradingDay?: string,
+): ScannerFeedState<T> & { identity: string; cacheScope: string | null } {
   const scope = useCloudDisplayScope();
-  const identity = closed ? "closed" : JSON.stringify([scanner, scope]);
+  const day = scanner === "hilo" ? (tradingDay ?? zonedDateKey(Date.now(), US_SCANNER_TIME_ZONE)) : undefined;
+  const identity = scannerFeedIdentity(scanner, scope, closed, day);
   // A hidden app drops the subscription like every other stream; the last
   // payload stays on screen until the server resends on return.
   const appVisible = useAppVisible();
@@ -41,10 +65,7 @@ function useScannerFeed<T extends ScannerPayload>(scanner: "hilo" | "flow", clos
   const open = () => {
     const saved = key ? readSavedCopy<T>(key) : null;
     // A saved HILO list belongs to one New York trading day. FLOW has its own history.
-    const previousDay = scanner === "hilo" && saved && (
-      !Number.isFinite(saved.value.asOf)
-      || zonedDateKey(saved.value.asOf, "America/New_York") !== zonedDateKey(Date.now(), "America/New_York")
-    );
+    const previousDay = scanner === "hilo" && saved && !isHiloSavedCopyCurrent(saved.value as ScannerHiloPayload, day!);
     const state: ScannerFeedState<T> = saved && !previousDay ? { ...INITIAL_STATE, payload: saved.value, savedAt: saved.fetchedAt } : INITIAL_STATE;
     return { identity, client, state };
   };
@@ -75,8 +96,8 @@ function useScannerFeed<T extends ScannerPayload>(scanner: "hilo" | "flow", clos
   return { ...state, identity, cacheScope };
 }
 
-export function useHiloFeed(closed: boolean): ScannerFeedState<ScannerHiloPayload> {
-  return useScannerFeed<ScannerHiloPayload>("hilo", closed);
+export function useHiloFeed(closed: boolean, tradingDay?: string): ScannerFeedState<ScannerHiloPayload> {
+  return useScannerFeed<ScannerHiloPayload>("hilo", closed, tradingDay);
 }
 
 export function useFlowFeed() {

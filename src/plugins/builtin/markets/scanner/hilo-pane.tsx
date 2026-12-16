@@ -19,7 +19,7 @@ import { formatCompact } from "../../../../utils/format";
 import { usePluginTickerActions } from "../../../runtime";
 import { ScannerDeniedState } from "./denied";
 import { useHiloFeed, useScannerStatusFooter } from "./feed";
-import { useUsScannerSessionClosed } from "./us-session";
+import { useUsScannerSession } from "./us-session";
 import { HiloBars } from "./hilo-bars";
 import { filterHiloRows, formatHiloPrice, hiloEmptyState, hiloText, type HiloMinPrice, type HiloSort } from "./hilo-model";
 
@@ -110,8 +110,8 @@ function HiloPane({ focused, width, height }: PaneProps) {
   const language = useAppLanguage();
   const zone = useReaderClockZone();
   // The calendar says when the US market is shut, before the scanner answers and whatever a warm one holds, as `fn HILO` does.
-  const closed = useUsScannerSessionClosed();
-  const feed = useHiloFeed(closed);
+  const { closed, tradingDay } = useUsScannerSession();
+  const feed = useHiloFeed(closed, tradingDay);
   const { pinTicker } = usePluginTickerActions();
   // The selection belongs to this pane; writing it into the portfolio moved and scrolled its cursor.
   const [, setCursorSymbol] = usePaneStateValue<string | null>("cursorSymbol", null);
