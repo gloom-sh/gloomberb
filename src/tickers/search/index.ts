@@ -308,6 +308,13 @@ export async function searchTickerCandidates({
     exactCoinNames: allowCoinNames && !searchContext?.brokerId && !searchContext?.brokerInstanceId,
   });
   const renamed = renamedListingFor(rawQuery);
+  const brokerScoped = !!searchContext?.brokerId || !!searchContext?.brokerInstanceId;
+  // A bare benchmark code is asked as its index beside the code itself, so the picker never waits on a second round trip.
+  const benchmark = brokerScoped ? undefined : mainlandIndexForCode(rawQuery.trim());
+  const benchmarkRows = benchmark
+    ? dataProvider.search(getListingSymbol(benchmark.code, benchmark.exchange), searchContext)
+      .catch(logFailure<InstrumentSearchResult[]>("tickers-search", "Index lookup failed", []))
+    : null;
   const [searched, renamedRow] = await Promise.all([
     searchProviderResults(
       dataProvider,
@@ -320,7 +327,6 @@ export async function searchTickerCandidates({
   ]);
   const { busy, unreachable } = searched;
   const withRenamed = renamedRow ? withRenamedListingRow(searched.results, renamedRow) : searched.results;
-  const brokerScoped = !!searchContext?.brokerId || !!searchContext?.brokerInstanceId;
   const results = brokerScoped ? withRenamed : await supplementUsFundHomeListings(query, withRenamed);
   // The symbol's lines are named at once the next time it is typed. An answer that may have
   // been cut short and found none of the lines leaves the ones search named before standing,
@@ -330,14 +336,11 @@ export async function searchTickerCandidates({
   const checkCollision = !brokerScoped && isBareNameCollisionQuery(rawQuery);
   // Supplement the picker only. Keep bare-symbol resolution and the cached provider answer intact.
   let listings = !complete && !brokerScoped ? withKnownListings(query, results) : results;
-  const benchmark = brokerScoped ? undefined : mainlandIndexForCode(rawQuery.trim());
-  if (benchmark && !busy && !unreachable) {
+  if (benchmark && benchmarkRows && !busy && !unreachable) {
     const matches = (row: InstrumentSearchResult) => row.symbol === benchmark.code
       && canonicalExchange(row.exchange) === benchmark.exchange && row.type === "INDEX";
     if (!listings.some(matches)) {
-      const key = getListingSymbol(benchmark.code, benchmark.exchange);
-      const extra = await dataProvider.search(key, searchContext).catch(logFailure("tickers-search", "Index lookup failed", []));
-      const index = extra.find(matches);
+      const index = (await benchmarkRows).find(matches);
       if (index) listings = [...listings, index];
     }
   }
