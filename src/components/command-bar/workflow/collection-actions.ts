@@ -245,7 +245,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         currentState.tickers.values(),
         watchlistId,
       );
-      await commitCollectionDeletion(watchlistId, collectionDisplayName(watchlist), nextConfig, tickers);
+      await commitCollectionDeletion(watchlistId, collectionDisplayName(watchlist, currentState.config), nextConfig, tickers);
     },
 
     async deletePortfolio(portfolioId) {
@@ -254,7 +254,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (!portfolio) throw new Error("Portfolio not found.");
       if (!isManualPortfolio(portfolio)) throw new Error("Broker-managed portfolios cannot be deleted here.");
       const result = deleteManualPortfolio(currentState.config, [...currentState.tickers.values()], portfolioId);
-      await commitCollectionDeletion(portfolioId, collectionDisplayName(portfolio), result.config, result.tickers);
+      await commitCollectionDeletion(portfolioId, collectionDisplayName(portfolio, currentState.config), result.config, result.tickers);
     },
 
     async setPortfolioPositionFromWorkflow(values, listingKey) {
@@ -333,11 +333,11 @@ export function createCommandBarCollectionWorkflowActions(options: {
         symbol: result.ticker.metadata.ticker,
         portfolioId: portfolio.id,
       });
-      notify(`Set position for ${displayTickerKey(result.ticker.metadata.ticker)} in "${collectionDisplayName(portfolio)}".`, { type: "success" });
+      notify(`Set position for ${displayTickerKey(result.ticker.metadata.ticker)} in "${collectionDisplayName(portfolio, currentState.config)}".`, { type: "success" });
     },
 
     async addTickerMembershipFromWorkflow(values, listingKey) {
-      const { portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey);
+      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey);
 
       const result = addTickerToPortfolio(ticker, portfolio.id);
       if (result.changed) {
@@ -351,8 +351,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       });
       notify(
         result.changed
-          ? `Added ${result.ticker.metadata.ticker} to "${collectionDisplayName(portfolio)}".`
-          : `${result.ticker.metadata.ticker} is already in "${collectionDisplayName(portfolio)}".`,
+          ? `Added ${result.ticker.metadata.ticker} to "${collectionDisplayName(portfolio, currentState.config)}".`
+          : `${result.ticker.metadata.ticker} is already in "${collectionDisplayName(portfolio, currentState.config)}".`,
         { type: result.changed ? "success" : "info" },
       );
     },

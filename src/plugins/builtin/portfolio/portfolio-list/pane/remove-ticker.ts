@@ -22,12 +22,12 @@ export function removableCollection(config: AppConfig, collectionId: string | nu
   const portfolio = config.portfolios.find((entry) => entry.id === collectionId);
   if (portfolio) {
     return isManualPortfolio(portfolio) && !isTeamCollection(portfolio)
-      ? { kind: "portfolio", id: portfolio.id, name: collectionDisplayName(portfolio) }
+      ? { kind: "portfolio", id: portfolio.id, name: collectionDisplayName(portfolio, config) }
       : null;
   }
   const watchlist = config.watchlists.find((entry) => entry.id === collectionId);
   return watchlist && !isTeamCollection(watchlist)
-    ? { kind: "watchlist", id: watchlist.id, name: collectionDisplayName(watchlist) }
+    ? { kind: "watchlist", id: watchlist.id, name: collectionDisplayName(watchlist, config) }
     : null;
 }
 

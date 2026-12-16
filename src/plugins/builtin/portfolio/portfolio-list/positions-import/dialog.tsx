@@ -1,4 +1,3 @@
-import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { matchesNavigationKey, useKeybindings } from "../../../../../app/keybindings";
 import {
@@ -70,7 +69,7 @@ export interface PositionsImportPreview {
   /** The portfolio a new import makes. */
   newPortfolio: Portfolio;
   /** A manual portfolio the import can merge into or replace, with what it holds; null offers only a new one. */
-  existing: { portfolio: Portfolio; holdings: TickerRecord[] } | null;
+  existing: { portfolio: Portfolio; displayName: string; holdings: TickerRecord[] } | null;
   initialTarget: PositionsImportTarget;
   baseCurrency: string;
 }
@@ -178,7 +177,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   }, [lookUp]);
 
   const portfolio = target === "new" || !preview.existing ? preview.newPortfolio : preview.existing.portfolio;
-  const portfolioName = collectionDisplayName(portfolio);
+  const portfolioName = target === "new" || !preview.existing ? portfolio.name : preview.existing.displayName;
   const plan = useMemo(() => lookup ? buildPositionsImportPlan({
     file: preview.file,
     resolutions: lookup.resolutions,
@@ -485,10 +484,10 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
           { value: "new", label: tf("New portfolio \"{name}\"", { name: preview.newPortfolio.name }) },
           // An empty portfolio has nothing to merge with or replace: the file goes into it.
           ...preview.existing.holdings.length === 0
-            ? [{ value: "merge", label: collectionDisplayName(preview.existing.portfolio) }]
+            ? [{ value: "merge", label: preview.existing.displayName }]
             : [
-              { value: "merge", label: tf("Merge into {name}", { name: collectionDisplayName(preview.existing.portfolio) }) },
-              { value: "replace", label: tf("Replace {name}", { name: collectionDisplayName(preview.existing.portfolio) }) },
+              { value: "merge", label: tf("Merge into {name}", { name: preview.existing.displayName }) },
+              { value: "replace", label: tf("Replace {name}", { name: preview.existing.displayName }) },
             ],
         ]}
       />

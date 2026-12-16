@@ -214,7 +214,7 @@ export function runDirectCommandAction(options: {
       }
       if (command.id === "delete-watchlist") {
         const pickerOptions = state.config.watchlists.map((watchlist) => {
-          const label = collectionDisplayName(watchlist);
+          const label = collectionDisplayName(watchlist, state.config);
           const detail = `Delete watchlist "${label}"`;
           return { id: watchlist.id, label, detail, description: detail };
         });
@@ -233,7 +233,7 @@ export function runDirectCommandAction(options: {
       if (command.id === "delete-portfolio") {
         const deletable = state.config.portfolios.filter(isManualPortfolio);
         const pickerOptions = deletable.map((portfolio) => {
-          const label = collectionDisplayName(portfolio);
+          const label = collectionDisplayName(portfolio, state.config);
           const detail = `Delete portfolio "${label}"`;
           return { id: portfolio.id, label, detail, description: detail };
         });

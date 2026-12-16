@@ -104,7 +104,11 @@ export function usePositionsImport({
     const active = activeRef.current && isManualPortfolio(activeRef.current) ? activeRef.current : null;
     const named = findNamedCollection(config.portfolios, defaultName);
     const existingPortfolio = active ?? (named && isManualPortfolio(named) ? named : null);
-    const existing = existingPortfolio ? { portfolio: existingPortfolio, holdings: holdingsOf(state.tickers, existingPortfolio.id) } : null;
+    const existing = existingPortfolio ? {
+      portfolio: existingPortfolio,
+      displayName: collectionDisplayName(existingPortfolio, config),
+      holdings: holdingsOf(state.tickers, existingPortfolio.id),
+    } : null;
     const newPortfolio = newPortfolioFor(config, defaultName).portfolio;
     // An empty portfolio or the broker's own takes the file; another one keeps what it holds unless asked.
     const sameBroker = existingPortfolio?.name.toLowerCase() === defaultName.toLowerCase();
@@ -201,7 +205,7 @@ export function usePositionsImport({
         }
       }
       onImportedRef.current(portfolio.id);
-      const name = collectionDisplayName(portfolio);
+      const name = collectionDisplayName(portfolio, nextConfig);
       const count = plan.rows.length === 1 ? t("1 position") : tf("{count} positions", { count: plan.rows.length });
       notify({
         type: "success",

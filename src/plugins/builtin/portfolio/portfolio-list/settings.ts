@@ -252,13 +252,13 @@ export function getCollectionEntries(config: AppConfig): CollectionEntry[] {
     ...config.portfolios.map((portfolio) => ({
       id: portfolio.id,
       name: portfolio.name,
-      displayName: collectionDisplayName(portfolio),
+      displayName: collectionDisplayName(portfolio, config),
       kind: "portfolio" as const,
     })),
     ...config.watchlists.map((watchlist) => ({
       id: watchlist.id,
       name: watchlist.name,
-      displayName: collectionDisplayName(watchlist),
+      displayName: collectionDisplayName(watchlist, config),
       kind: "watchlist" as const,
     })),
   ];

@@ -2,27 +2,30 @@ import { hasDefaultLayoutPanes, type AppConfig, type SavedLayout } from "../type
 import type { Portfolio, Watchlist } from "../types/ticker";
 import { tc } from "./index";
 
-/** Only the original id/name pair belongs to the app. Keep broker and team names literal. */
-export function collectionDisplayName(collection: Portfolio | Watchlist): string {
+type Collections = Pick<AppConfig, "portfolios" | "watchlists">;
+
+/** A stored name always wins, including in pickers that only show a subset of the collections. */
+export function collectionDisplayName(collection: Portfolio | Watchlist, config: Collections): string {
   if (collection.teamId) return collection.name;
-  if ("currency" in collection) {
-    if (collection.id === "main" && collection.name === "Main Portfolio"
-      && !collection.brokerId && !collection.brokerInstanceId && !collection.importedFrom) {
-      return tc("workspace", collection.name);
-    }
-  } else if (collection.nameIsDefault !== false && collection.id === "watchlist" && collection.name === "Watchlist") {
-    return tc("workspace", collection.name);
-  }
-  return collection.name;
+  const starter = "currency" in collection
+    ? collection.id === "main" && collection.name === "Main Portfolio"
+      && !collection.brokerId && !collection.brokerInstanceId && !collection.importedFrom
+    : collection.nameIsDefault !== false && collection.id === "watchlist" && collection.name === "Watchlist";
+  if (!starter) return collection.name;
+
+  const label = tc("workspace", collection.name);
+  if (label === collection.name) return label;
+  const matches = (entry: Portfolio | Watchlist) => entry.name.trim().toLowerCase() === label.toLowerCase();
+  return config.portfolios.some(matches) || config.watchlists.some(matches) ? collection.name : label;
 }
 
 export function collectionDisplayNameById(
-  config: Pick<AppConfig, "portfolios" | "watchlists">,
+  config: Collections,
   id: string | null | undefined,
 ): string | undefined {
   if (!id) return undefined;
   const collection = config.portfolios.find((item) => item.id === id) ?? config.watchlists.find((item) => item.id === id);
-  return collection && collectionDisplayName(collection);
+  return collection && collectionDisplayName(collection, config);
 }
 
 // Older setups identify the tabs they own by id. The built-in layouts that

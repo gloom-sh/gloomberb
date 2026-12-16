@@ -43,6 +43,9 @@ import { ratePathDateRange, ratePathMixedDatesNotice } from "../../plugins/built
 import { assessPaneScreenshot, chartNodePlottedCount, shotExitCode } from "./screenshot-assessment";
 import { buildDesktopShotPayload } from "./screenshot-payload";
 import { tickerNewsQuery } from "../../plugins/builtin/markets/news/ticker-news";
+import { getLanguage, setLanguage } from "../../i18n";
+import { findCollection } from "../../plugins/builtin/portfolio/portfolio-list/cli/render";
+import { getCollectionEntries } from "../../plugins/builtin/portfolio/portfolio-list/settings";
 import { portfolioListModule } from "../../plugins/builtin/portfolio/portfolio-list";
 import { createTestTicker } from "../../test-support/ticker";
 import { buildDomPaneReportFromRender } from "./dom";
@@ -1657,6 +1660,35 @@ test("rendered company news only qualifies listings actually requested or saved"
     const resolved = await resolvePaneFunction(catalog, ctx, parsePaneFunctionArgs(["DES", symbol, "--tab", "news"]));
     const payload = await buildDesktopShotPayload(resolved, ctx, symbol, {}, 1200, 720, null, 1, null);
     expect(tickerNewsQuery(payload.tickers[0])?.exchange).toBe(exchange);
+  }
+});
+
+test("PF uses translated defaults only after stored names, IDs and unambiguous prefixes", async () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    const config = createDefaultConfig(":memory:");
+    const template = portfolioListModule.paneTemplates!.find((item) => item.shortcut?.prefix === "PF")!;
+    const context = { config, layout: config.layout, focusedPaneId: null, activeTicker: null, activeCollectionId: null };
+    const arg = "自选列表";
+    const open = async () => (await template.createInstance!(context, { arg }))?.params?.collectionId;
+    expect(findCollection(config, arg, { prefix: true })).toMatchObject({ id: "watchlist", name: "Watchlist" });
+    expect(await open()).toBe("watchlist");
+    config.watchlists.push({ id: "one", name: "自选列表一" });
+    expect(await open()).toBe("one");
+    config.watchlists.push({ id: "two", name: "自选列表二" });
+    expect(findCollection(config, arg, { prefix: true })).toBeNull();
+    expect(template.shortcut!.argError!(arg, context)?.message).toContain("starts more than one");
+    config.watchlists.push({ id: arg, name: "Ideas" });
+    expect(await open()).toBe(arg);
+    config.watchlists.pop();
+    config.watchlists.push({ id: "personal", name: arg });
+    expect(await open()).toBe("personal");
+    expect(template.shortcut!.argError!(arg, context)).toBeNull();
+    expect(getCollectionEntries(config).filter((entry) => entry.kind === "watchlist").map((entry) => entry.displayName))
+      .toEqual(["Watchlist", "自选列表一", "自选列表二", arg]);
+  } finally {
+    setLanguage(previous);
   }
 });
 

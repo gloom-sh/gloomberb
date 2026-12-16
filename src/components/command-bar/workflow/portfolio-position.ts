@@ -103,7 +103,7 @@ function buildManualPortfolioPositionWorkflow(
       label: "Portfolio",
       type: "select" as const,
       options: manualPortfolios.map((portfolio) => ({
-        label: collectionDisplayName(portfolio),
+        label: collectionDisplayName(portfolio, config),
         value: portfolio.id,
         description: portfolio.currency,
       })),

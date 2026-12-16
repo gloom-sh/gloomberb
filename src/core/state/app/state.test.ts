@@ -937,11 +937,11 @@ describe("saved layouts", () => {
       const saved = loadedConfig({ ...state.config, watchlists: [createManualWatchlist("Watchlist")] });
       expect(layoutDisplayName(saved.layouts[1]!)).toBe("Options");
       expect(layoutDisplayName(saved.layouts[0]!)).not.toBe(saved.layouts[0]!.name);
-      expect(collectionDisplayName(saved.watchlists[0]!)).toBe("Watchlist");
-      expect(collectionDisplayName(config.watchlists[0]!)).not.toBe("Watchlist");
+      expect(collectionDisplayName(saved.watchlists[0]!, saved)).toBe("Watchlist");
+      expect(collectionDisplayName(config.watchlists[0]!, config)).not.toBe("Watchlist");
       setLanguage("en");
       expect(layoutDisplayName(saved.layouts[0]!)).toBe("Monitor");
-      expect(collectionDisplayName(config.watchlists[0]!)).toBe("Watchlist");
+      expect(collectionDisplayName(config.watchlists[0]!, config)).toBe("Watchlist");
     } finally {
       setLanguage(previous);
     }

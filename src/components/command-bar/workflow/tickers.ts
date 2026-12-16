@@ -115,7 +115,7 @@ export function getCollectionTargetOptions(
       return action === "add" ? !isMember : isMember;
     })
     .map((collection) => {
-      const label = collectionDisplayName(collection);
+      const label = collectionDisplayName(collection, state.config);
       return {
         id: collection.id,
         label,

@@ -130,7 +130,7 @@ export async function executeCollectionCommandAction(options: {
         hoveredIdx: null,
         options: manualPortfolios.map((portfolio) => {
           const isMember = resolvedTicker.ticker.metadata.portfolios.includes(portfolio.id);
-          const label = collectionDisplayName(portfolio);
+          const label = collectionDisplayName(portfolio, stateForCommand.config);
           const description = isMember
             ? `Update position in "${label}"`
             : `Add to "${label}"`;
@@ -251,7 +251,7 @@ export async function executeCollectionCommandAction(options: {
 
   const targets = kind === "watchlist" ? stateForCommand.config.watchlists : stateForCommand.config.portfolios;
   const target = targets.find((entry) => entry.id === targetId);
-  const targetName = target ? collectionDisplayName(target) : targetId;
+  const targetName = target ? collectionDisplayName(target, stateForCommand.config) : targetId;
   if (changed) {
     options.notify(
       `${action === "add" ? "Added" : "Removed"} ${resolvedTicker.symbol} ${action === "add" ? "to" : "from"} "${targetName}".`,

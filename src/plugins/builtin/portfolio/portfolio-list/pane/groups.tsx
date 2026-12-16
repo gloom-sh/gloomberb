@@ -155,7 +155,7 @@ export function useWatchlistGroupActions({
       }
       if (choice == null) return;
       const name = choice === NEW_GROUP_CHOICE
-        ? await askName(t("New Group"), tf("{symbol} moves to it in {watchlist}.", { symbol, watchlist: collectionDisplayName(list) }), t("Move"))
+        ? await askName(t("New Group"), tf("{symbol} moves to it in {watchlist}.", { symbol, watchlist: collectionDisplayName(list, stateRef.current.config) }), t("Move"))
         : choice;
       if (name != null) moveTo(symbol, name);
     } finally {
