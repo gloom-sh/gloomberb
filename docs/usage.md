@@ -75,6 +75,8 @@ Every CLI report (`gloom quote`, `gloom fn`) and pane footer surfaces freshness 
 
 For Shanghai and Shenzhen cash equities, the regular session ends at 15:00 Shanghai time. On covered trading days from July 6, 2026, the market header and reports for identified A-shares and ETFs show a separate 15:05–15:30 after-hours session. Those trades match at the regular closing price; the after-hours label does not establish that a trade has occurred.
 
+During the midday break in Shanghai and Shenzhen (11:30 to 13:00) and Hong Kong (12:00 to 13:00), on trading days the app has the exchange's published calendar for, reports say `lunch` with the reopening time on your clock and the exchange's (`lunch · reopens 05:00 UTC, 13:00 HKT`). In `--json` output, `metadata.freshness.market.state` (and `state` in `metadata.freshness.markets` for a report that mixes markets) is then `lunch`, next to `open`, `pre-market`, `after-hours` and `closed`, with `reopensAt`, `reopensOn` and `reopensTimeZone` for the reopening. Hong Kong's half days close after the morning session, so they have no lunch.
+
 ## Gloom Cloud, Chat, Teams, and AI
 
 - **Gloom Cloud (`ACM`):** optional account for cloud workspace sync, higher free rate limits, Plus (real-time quotes and news), and Pro (extended research datasets). See [Open source and Gloom Cloud](open-source.md).
