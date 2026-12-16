@@ -90,10 +90,13 @@ export const ratePathHeadless: HeadlessPaneDefinition<"bundle"> = {
       freshness: { observedKey: "asOf", observations },
       sections: [
         { title: "Current policy", columns: policyColumns, textColumns: textColumns(policyColumns),
-          rows: Object.entries(data.current).map(([name, metric]) => ({ name, ...metric })) },
+          rowSourceKey: "publisher", rowAsOfKey: "asOf",
+          rows: Object.entries(data.current).map(([name, metric]) => ({
+            name, ...metric, publisher: metric.source === "fred" ? "FRED" : metric.source === "nyfed" ? "New York Fed" : "",
+          })) },
         // A narrow terminal keeps the moves and change, prints the probabilities of the next two meetings
         // under their rows, and leaves out the rest; a reason a meeting has no rate stays under its row.
-        { title: "FOMC meetings", columns: [
+        { title: "FOMC meetings", rowAsOfKey: "asOf", columns: [
           { key: "date", header: "Date", shrink: false },
           { key: "moves", header: "Moves", align: "right", format: (value) => movesText(finiteOrNull(value)) },
           { key: "moveOdds", header: "P(move)", align: "right", format: (value) => moveOddsText(finiteOrNull(value)) },
@@ -106,8 +109,8 @@ export const ratePathHeadless: HeadlessPaneDefinition<"bundle"> = {
           { key: "probabilities", header: "Probabilities", shrink: false, stackPriority: 4, stackRows: 2, format: probabilities },
           { key: "method", header: "Method", stackPriority: 9, stackRows: 0 }, { key: "reason", header: "Reason", stackPriority: 10 },
         ], rows: data.meetings.map((meeting) => ({ ...meeting, moves: movesPriced(meeting), moveOdds: moves.get(meeting.date) ?? null })) },
-        { title: "Fed funds contracts", columns: contractColumns, textColumns: textColumns(contractColumns), rows: data.fedFunds.map((contract) => ({ ...contract })) },
-        { title: "SOFR contracts", columns: contractColumns, textColumns: textColumns(contractColumns), rows: data.sofr.map((contract) => ({ ...contract })) },
+        { title: "Fed funds contracts", rowAsOfKey: "asOf", columns: contractColumns, textColumns: textColumns(contractColumns), rows: data.fedFunds.map((contract) => ({ ...contract })) },
+        { title: "SOFR contracts", rowAsOfKey: "asOf", columns: contractColumns, textColumns: textColumns(contractColumns), rows: data.sofr.map((contract) => ({ ...contract })) },
       ],
       ...(notes.length ? { notes } : {}),
       errors: data.gaps,

@@ -6,6 +6,7 @@ import {
   parseArgumentsOption,
   parsePaneFunctionArgs,
 } from "./options";
+import { knownResearchTabs, setDiscoveredResearchTabs } from "../../plugins/registry/shared";
 import { shotSizeWarnings } from "./screenshot-payload";
 import { Window } from "happy-dom";
 import { bottomEdgeCuts, chartRowsAboveEdge, MIN_CAPTURE_CHART_ROWS } from "../scroll-truncation";
@@ -165,6 +166,20 @@ describe("pane function CLI args", () => {
       cursorSymbol: "NVDA",
       customFlag: true,
     });
+  });
+
+  test("research tab ids and labels win over ratio aliases without changing --statement", () => {
+    const saved = knownResearchTabs();
+    try {
+      setDiscoveredResearchTabs([{ id: "returns", name: "Returns" }, { id: "debt", name: "Credit" }]);
+      for (const tab of ["returns", "Returns", "Credit"]) {
+        expect(optionPaneState({ tab })).toEqual({ activeTabId: tab });
+      }
+      expect(optionPaneState({ statement: "returns" })).toEqual({ activeTabId: "financials", financialSubTab: "profitability" });
+      expect(optionPaneState({ tab: "profit" })).toEqual({ activeTabId: "financials", financialSubTab: "profitability" });
+    } finally {
+      setDiscoveredResearchTabs(saved);
+    }
   });
 
   test("maps financial statement options into reusable pane state, on the financials tab they belong to", () => {
