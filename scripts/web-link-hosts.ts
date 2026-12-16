@@ -61,6 +61,9 @@ export const WEB_LINK_ONLY_HOSTS: ReadonlySet<string> = new Set([
   "www.interactivebrokers.com",
   // JPX's listed-company file, named as the source of the Japanese names search reads; only the snapshot script fetches it.
   "www.jpx.co.jp",
+  // SSE and SZSE company lists credited by mainland-names.json. Only the snapshot generator downloads them.
+  "query.sse.com.cn",
+  "www.szse.cn",
   "www.nahb.org",
   "www.nasdaq.com",
   // OpenStreetMap pin pages opened from STORES branch rows; the store footprints themselves come through Gloom Cloud.

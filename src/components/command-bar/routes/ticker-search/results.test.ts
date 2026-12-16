@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { appendMainlandRows } from "./mainland";
+import { readMainlandNames } from "../../../../tickers/search/mainland-names";
 import type { ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
@@ -21,6 +23,23 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
     action: () => {},
   };
 }
+
+test("name suggestions leave literal listings first and only open a selected qualified code", async () => {
+  const opened: string[] = [];
+  const open = (key?: string) => { if (key) opened.push(key); };
+  const etf = resultItem("etf", "PAYH", "BATS", "search");
+  const rows = appendMainlandRows([etf], await readMainlandNames("PAYH"), open);
+  expect(rows[0]).toBe(etf);
+  expect(rows[1]).toMatchObject({ label: "000001:SZSE", name: "平安银行", category: "Instruments" });
+  await rows[1]!.action();
+  expect(opened).toEqual(["000001:SZSE"]);
+  const saved = resultItem("saved", "002594:SZSE", "SZSE");
+  expect(appendMainlandRows([saved], await readMainlandNames("byd"), open)).toEqual([saved]);
+  const multiple = appendMainlandRows([], await readMainlandNames("ylgf"), open);
+  expect(multiple[0]?.disabled).toBe(true);
+  expect(multiple.filter((row) => row.kind === "search")).toHaveLength(5);
+  expect(multiple.every((row) => row.disabled || row.defaultSelectable === false)).toBe(true);
+});
 
 test.each([["MAP", "World Map"], ["FXC", "FX Cross Rates"], ["CAT", "Series Catalog"], ["GE", "P/E Across Tickers"], ["HP", "Price History"], ["BR", "Brokers"], ["G", "Chart"], ["CMP", "Compare"]])(
   "%s runs its exact function while keeping its colliding listings selectable",

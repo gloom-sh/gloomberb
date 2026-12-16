@@ -113,7 +113,11 @@ test("the desktop build ships on-demand listing data outside its startup script"
       missingEntryMessage: "Desktop view build did not emit an entry",
     });
     const { sources }: { sources: string[] } = await Bun.file(`${script}.map`).json();
-    for (const [chunk, data] of [["major-listings", "major-listings.chunk.ts"], ["japanese-names", "japanese-names.json"]]) {
+    for (const [chunk, data] of [
+      ["major-listings", "major-listings.chunk.ts"],
+      ["japanese-names", "japanese-names.json"],
+      ["mainland-names", "mainland-names.json"],
+    ]) {
       expect(sources.some((source) => source.endsWith(`/tickers/search/${data}`)), data).toBe(false);
       expect(await Bun.file(join(outdir, `${chunk}.chunk.js`)).exists(), chunk).toBe(true);
     }

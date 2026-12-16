@@ -34,6 +34,7 @@ import type { MarketContext } from "../types";
 import type { CliCommandContext, GloomPlugin } from "../../types/plugin";
 import { indexRootTryLine } from "../index-roots";
 import { indexRootFor } from "../../tickers/index-roots";
+import { mainlandListingKey, readMainlandNames, type MainlandMatches } from "../../tickers/search/mainland-names";
 import { readNearMissListing } from "../../tickers/terminal-codes";
 import { isTitleCaseWord, readBrokerIndexCode } from "../listing-arg";
 import { knownGapMessage, commandPointer } from "../known-gaps";
@@ -601,7 +602,7 @@ function resolveSearchName(candidate: TickerSearchCandidate): string {
 function searchType(candidate: TickerSearchCandidate): string | undefined {
   return instrumentTypeLabel(candidate.result?.type
     || candidate.result?.brokerContract?.secType
-    || candidate.ticker?.metadata.assetCategory, resolveSearchName(candidate), { symbol: candidate.symbol });
+    || candidate.ticker?.metadata.assetCategory || candidate.instrumentType, resolveSearchName(candidate), { symbol: candidate.symbol });
 }
 
 /** What `--json` lists for a symbol search no longer lists: its category says so, and it keeps its last date and price. */
@@ -672,6 +673,7 @@ export function searchCandidateRows(
     type: candidate.result?.type
       || candidate.result?.brokerContract?.secType
       || candidate.ticker?.metadata.assetCategory
+      || candidate.instrumentType
       || "",
     source: searchSourceLabel(candidate),
     providerId: candidate.result?.providerId ?? "",
@@ -760,13 +762,13 @@ function searchNotes(
 }
 
 /** The functions an empty search lists: each with what it does, whole, since that is why it matched. */
-function renderFunctionMatches(functions: readonly SearchFunctionMatch[]): string {
+function renderFunctionMatches(functions: readonly SearchFunctionMatch[], hasListings = false): string {
   const width = Math.min(cliTerminalWidth() ?? 100, 100);
   return [
     renderSection("Functions"),
     ...renderDefinitions(functions.map((match) => [`${match.token}  ${match.label}`, match.description] as const), { width, termStyle: cliStyles.command }),
     "",
-    ...wrapText("No ticker or company matches. gloom catalog <function> shows a function's options and examples.", width)
+    ...wrapText((hasListings ? "" : "No ticker or company matches. ") + "gloom catalog <function> shows a function's options and examples.", width)
       .map((line) => cliStyles.muted(line)),
   ].join("\n");
 }
@@ -817,6 +819,7 @@ export function buildSearchReport({
   // The symbol asked for goes first, though search no longer lists it.
   if (fate.stopped) lines.push("", renderStoppedListing(fate.stopped));
 
+  if (functions.length && candidates.length) lines.push("", renderFunctionMatches(functions, true));
   if (candidates.length === 0) {
     if (fate.stopped) return lines.join("\n");
     if (functions.length > 0) lines.push("", renderFunctionMatches(functions));
@@ -918,6 +921,29 @@ export async function phraseSearchReport(phrase: string, context: MarketContext,
   return buildSearchReport({ query: phrase, candidates, series, functions, pointToCatalog: true });
 }
 
+/**
+ * Append local name hits only to the read-only search report, after all provider ranking and limits.
+ * A listing the provider already returned keeps its row as the provider named it, so `--json` never depends on the chunk.
+ */
+function withMainlandNames(
+  candidates: TickerSearchCandidate[], matches: MainlandMatches | null, limit: number,
+): { rows: TickerSearchCandidate[]; added: number } {
+  if (!matches) return { rows: candidates, added: 0 };
+  const listed = new Set(candidates.map((row) => mainlandListingKey(row.symbol, candidateExchange(row))));
+  const rows = [...candidates];
+  for (const listing of matches.listings) {
+    if (rows.length >= limit) break;
+    if (listed.has(listing.key)) continue;
+    listed.add(listing.key);
+    rows.push({
+      id: `mainland:${listing.key}`, kind: "search", category: "Other Matches",
+      label: listing.code, symbol: listing.code, exchangeLabel: listing.exchange, right: listing.exchange,
+      detail: listing.name, instrumentClass: "equity", instrumentType: "EQUITY", saved: false, searchAliases: [],
+    });
+  }
+  return { rows, added: rows.length - candidates.length };
+}
+
 export async function search(query: string, dependencies: SearchCommandDependencies = {}) {
   const trimmedQuery = query.trim();
   const failCommand = dependencies.fail ?? fail;
@@ -928,6 +954,7 @@ export async function search(query: string, dependencies: SearchCommandDependenc
 
   await withMarketData(initMarketDataFn, async (context) => {
     const { store, dataProvider } = context;
+    const names = readMainlandNames(trimmedQuery);
     const tickers = await store.loadAllTickers();
     // A broker's code for an index (VIX.X, $VIX) searches for the index, as `quote` reads it.
     // So does a symbol written nearly as a listing is (SHY.US, MC.FP, 700.HK): the listing `quote` reads it as.
@@ -944,6 +971,7 @@ export async function search(query: string, dependencies: SearchCommandDependenc
     const ending = quote?.then((quoted) => quoted ? null : loadNoQuoteEnding({ symbol }, dataProvider));
     // A name typed in Japanese (トヨタ, ドル円) searches for the listings it names, which are named in Latin letters.
     const japanese = index ? null : await readJapaneseName(trimmedQuery);
+    let offlineNote: string | undefined;
     const searched = japanese
       ? await japaneseNameCandidates(japanese.listings, tickers, dataProvider).catch((error: unknown) => failTickerLookup(error, trimmedQuery, !dependencies.printResult))
       : await searchCandidatesForCli({
@@ -952,30 +980,46 @@ export async function search(query: string, dependencies: SearchCommandDependenc
         dataProvider,
         totalLimit: dependencies.limit,
         ...quote ? { quote } : {},
-      }).catch((error: unknown) => failTickerLookup(error, trimmedQuery, !dependencies.printResult));
+      }).catch(async (error: unknown) => {
+        const busy = isCliFailure(error) && error.code === SEARCH_BUSY_CODE;
+        if (!(busy || isNetworkFailure(error)) || !await names) return failTickerLookup(error, trimmedQuery, !dependencies.printResult);
+        offlineNote = "Ticker search unavailable. Showing local company names only.";
+        return [];
+      });
     // A name in kanji alone is the service's to read first (中電 is CLP in Hong Kong); a Tokyo company's whole name it
     // finds nothing for (中電工) is read from the Tokyo list.
     const exact = searched.length === 0 && !japanese && !index && isKanjiOnlyName(trimmedQuery) ? await readExactJapaneseName(trimmedQuery) : null;
-    const candidates = exact
+    const literal = exact
       ? await japaneseNameCandidates(exact.listings, tickers, dataProvider).catch((error: unknown) => failTickerLookup(error, trimmedQuery, !dependencies.printResult))
       : searched;
     const reading = japanese ?? exact;
     const readAs = index?.readAs ?? (reading ? japaneseNameReadAs(trimmedQuery, reading) : undefined);
-    const fate = quote && changes ? await searchFate(symbol, candidates, await quote, dataProvider, changes, ending) : NO_SEARCH_FATE;
+    const fate = quote && changes ? await searchFate(symbol, literal, await quote, dataProvider, changes, ending) : NO_SEARCH_FATE;
 
     const series = findCatalogSeries(dependencies.plugins ?? [], trimmedQuery, "names");
     const bank = searchedCentralBank(trimmedQuery);
     // A query that names no ticker may name what a function does.
-    const functions = await searchedFunctions(trimmedQuery, candidates, fate, dependencies.plugins, context);
-    if (!candidates.length && !fate.stopped && !series.length && !functions.length && !bank && !commandPointer(trimmedQuery)) process.exitCode = 1;
+    const functions = await searchedFunctions(trimmedQuery, literal, fate, dependencies.plugins, context);
+    // A cold or failed optional chunk must never hold a literal result.
+    const matches = literal.length || fate.stopped || functions.length || series.length || bank
+      ? await Promise.race([names, Promise.resolve(null)]) : await names;
+    const { rows: candidates, added } = withMainlandNames(literal, matches, dependencies.limit ?? 10);
+    // Only a report that shows a mainland row counts them: literal rows that fill the limit (GLD, HYG) read as before.
+    const count = added ? matches?.listings.length ?? 0 : 0;
+    const matchNote = count > 1 ? `${count} mainland listings match. Use the exchange-qualified code to select one.` : undefined;
+    const reportNote = [readAs, offlineNote, matchNote].filter(Boolean).join(" ") || undefined;
+    if (offlineNote || (!candidates.length && !fate.stopped && !series.length && !functions.length && !bank && !commandPointer(trimmedQuery))) {
+      process.exitCode = 1;
+    }
     const exchangeQualified = isQualifiedTickerQuery(index?.symbol ?? trimmedQuery);
     if (dependencies.printResult) {
       const warnings = searchNotes(trimmedQuery, candidates, functions, fate);
       dependencies.printResult({
         data: [...fate.stopped ? [stoppedListingRow(fate.stopped)] : [], ...searchCandidateRows(candidates, { exchangeQualified })],
-        metadata: { query: trimmedQuery, ...(index ? { searched: index.symbol } : {}), ...(series.length ? { series } : {}), ...(functions.length ? { functions } : {}),
+        metadata: { query: trimmedQuery, ...(count ? { mainlandMatchCount: count } : {}),
+          ...(index ? { searched: index.symbol } : {}), ...(series.length ? { series } : {}), ...(functions.length ? { functions } : {}),
           ...(bank ? { centralBank: { id: bank.id, name: bank.name, place: bank.place, function: "CBR" } } : {}) },
-        warnings: readAs || warnings.length ? [...readAs ? [readAs] : [], ...warnings] : undefined,
+        warnings: reportNote || warnings.length ? [...reportNote ? [reportNote] : [], ...warnings] : undefined,
       }, {
         columns: [
           { key: "category", header: "Category" },
@@ -996,7 +1040,7 @@ export async function search(query: string, dependencies: SearchCommandDependenc
       series,
       functions,
       fate,
-      readAs,
+      readAs: reportNote,
       exchangeQualified,
     }));
   });

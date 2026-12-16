@@ -47,6 +47,8 @@
   // it. Knip cannot follow imports inside those strings, so the exports they
   // use are tagged @knipignore with the test that needs them.
   "tags": ["-knipignore"],
+  // Runs the pinned, generation-only Python dependency for mainland-names:snapshot.
+  "ignoreBinaries": ["uv"],
   "ignoreDependencies": [
     // Run by path from node_modules to build and embed the Windows app icon.
     "png-to-ico",
