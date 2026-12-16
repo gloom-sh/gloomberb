@@ -11,6 +11,7 @@ import {
   middayBreakOn,
   nextRegularSessionOpen,
   regularSessionCloseOn,
+  sessionCalendarTimeZone,
   usLateSessionCloseOn,
 } from "./freshness";
 
@@ -51,6 +52,18 @@ export function cnFixedPriceSession(exchange: string, last: { date: string; clos
   return { open: last.close + 5 * 60_000, close: last.close + 30 * 60_000 };
 }
 
+/** Outside mainland calendar coverage, only a current print can substantiate a reported open. */
+export function mainlandFeedPhase(
+  venue: string, now: number, state?: string, printedAt?: number, stale?: boolean,
+): "closed" | "open" | null {
+  if (isRegularSessionTime(venue, now) === false) return "closed";
+  if (stale) return null;
+  if (state === "CLOSED" || state === "PREPRE" || state === "POSTPOST") return "closed";
+  if (state !== "REGULAR" || printedAt == null || !Number.isFinite(printedAt) || printedAt > now) return null;
+  const zone = sessionCalendarTimeZone(venue);
+  return zone && zonedDateKey(printedAt, zone) === zonedDateKey(now, zone) ? "open" : null;
+}
+
 /**
  * A venue's session at `now`, from its own hours and published calendar (`freshness`): its regular
  * open and close, its midday break and half days, and its weekend and holidays. Callers reporting
@@ -60,8 +73,9 @@ export function venueSessionNow(exchange: string | undefined, now: number, cnFix
   const venue = canonicalExchange(exchange);
   if (!venue || isAlwaysOpenExchange(venue) || !Number.isFinite(now)) return null;
   const next = nextRegularSessionOpen(venue, now);
-  if (!next) return null;
-  const { timeZone } = next;
+  // The last covered day still has a close even when the next open is unknown.
+  const timeZone = next?.timeZone ?? (venue === "SSE" || venue === "SZSE" ? sessionCalendarTimeZone(venue) : null);
+  if (!timeZone) return null;
   const today = zonedDateKey(now, timeZone);
   if (!hasPublishedSessionCalendar(venue, today)) return null;
   if (isRegularSessionTime(venue, now)) {
@@ -71,7 +85,7 @@ export function venueSessionNow(exchange: string | undefined, now: number, cnFix
     return { phase: "open", timeZone, ...(closesAt != null && closesAt > now ? { closesAt } : {}) };
   }
   // The walk to the next open never spans more than two years, so both ends published covers every day between.
-  const opening = hasPublishedSessionCalendar(venue, next.date) ? { opensAt: next.open } : {};
+  const opening = next && hasPublishedSessionCalendar(venue, next.date) ? { opensAt: next.open } : {};
   if (!isVenueTradingDay(venue, today)) {
     const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
     return { phase: isTradingWeekday(venue, weekday) ? "holiday" : "closed", timeZone, ...opening };
@@ -84,7 +98,7 @@ export function venueSessionNow(exchange: string | undefined, now: number, cnFix
     }
   }
   if (isUsListingExchange(venue)) {
-    if (next.date === today && now >= next.open - US_PRE_MARKET_MS) return { phase: "pre-market", timeZone, ...opening };
+    if (next?.date === today && now >= next.open - US_PRE_MARKET_MS) return { phase: "pre-market", timeZone, ...opening };
     const closed = regularSessionCloseOn(venue, today);
     const late = usLateSessionCloseOn(venue, today);
     if (closed != null && late != null && now >= closed && now < late) return { phase: "after-hours", timeZone, ...opening };

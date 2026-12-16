@@ -233,6 +233,7 @@ function readSession(record: Record<string, unknown>, time: ReportTime | null, s
   const calendar = readIndexSession(record.sessionCalendar);
   signals.sessions.push({
     exchange,
+    ...(record.stale === true ? { stale: true as const } : {}),
     ...(typeof record.marketState === "string" ? { marketState: record.marketState } : {}),
     time,
     ...(calendar ? { calendar } : {}),
