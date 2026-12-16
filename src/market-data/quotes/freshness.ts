@@ -7,6 +7,7 @@ import { formatReaderMoment, formatUtcDayTime } from "../../utils/utc-time";
 import { getPublishedUsEquityCalendarYears, getPublishedUsEquitySession } from "../published-us-sessions";
 import { quoteFutureToleranceMs } from "./clock";
 import {
+  activeMiddayBreak,
   activeUsExtendedHoursSession,
   closingPriceTime,
   delayedFeedLagMs,
@@ -375,8 +376,7 @@ export function isQuoteOnMiddayBreak(quote: Quote | null | undefined, now = Date
   if (!quote || isFuturesQuote(quote)) return false;
   const venue = quoteCalendarVenue(quote);
   if (!venue) return false;
-  const pause = middayBreakOn(venue, now);
-  return pause != null && now >= pause.start && now < pause.end;
+  return activeMiddayBreak(venue, now) != null;
 }
 
 export function noPrintsTodaySince(quote: Quote | null | undefined, now = Date.now()): number | null {

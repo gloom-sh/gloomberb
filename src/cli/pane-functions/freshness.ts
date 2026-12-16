@@ -994,6 +994,8 @@ function marketText(market: ReportMarket, now: number, short: boolean): string {
   const reopen = reopenText(market, now, short);
   const owner = market.reopeningMarket ? `${market.reopeningMarket} ` : "";
   switch (market.state) {
+    case "lunch":
+      return reopen ? `lunch · reopens ${reopen}` : "lunch";
     case "open":
       return short ? "open" : "markets open";
     case "after-hours":
@@ -1057,6 +1059,7 @@ function marketsText(markets: readonly VenueMarket[], now: number, short: boolea
       switch (market.state) {
         case "open":
           return `${market.market} open`;
+        case "lunch":
         case "after-hours":
           return `${market.market} ${marketText(market, now, short)}`;
         case "pre-market":

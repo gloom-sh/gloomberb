@@ -579,6 +579,16 @@ export function middayBreakOn(exchange: string | undefined, now: number): { star
   return { start: at(start), end: at(end), timeZone };
 }
 
+/** The current pause, distinct from the whole trading day used for history and delayed prints. */
+export function activeMiddayBreak(exchange: string, now: number) {
+  const pause = middayBreakOn(exchange, now);
+  if (!pause || now < pause.start || now >= pause.end) return null;
+  const venue = canonicalExchange(exchange);
+  if ((venue === "SSE" || venue === "SZSE" || venue === "HKEX")
+    && !hasPublishedSessionCalendar(venue, zonedDateKey(now, pause.timeZone))) return null;
+  return pause;
+}
+
 function usSessionState(timestampMs: number, exchange: string | undefined): UsSessionState {
   const venue = canonicalExchange(exchange);
   const minute = Math.floor(timestampMs / 60_000);
