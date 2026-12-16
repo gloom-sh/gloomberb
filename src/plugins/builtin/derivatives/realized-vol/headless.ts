@@ -10,7 +10,7 @@ import { ESTIMATOR_OPTIONS, selectedWindows } from "./settings";
 import { DAILY_CLOSES } from "../../shared/report-freshness";
 import { currentIvCoverageNote, fxVolatilityPair } from "../../../../market-data/options-alternatives";
 import {
-  fxProxyChain, fxProxyChainLabel, fxProxyChainText, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy, type FxProxyReading, type FxVolProxy,
+  fxProxyChain, fxProxyChainLabel, fxProxyChainText, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, fxProxySpreadLabel, loadFxVolProxy, type FxProxyReading, type FxVolProxy,
 } from "./fx-proxy";
 import type { HeadlessBundleSection } from "../../../../types/headless";
 import type { Quote } from "../../../../types/financials";
@@ -33,20 +33,23 @@ function fxProxySection(proxy: FxVolProxy, reading: FxProxyReading, symbol: stri
   const hvLabel = hvBasis === "roll-adjusted" ? `${symbol} HV20 (roll-adj)`
     : hvBasis === "unadjusted" ? `${symbol} HV20 (as traded)`
       : "Pair HV20";
+  const fromCloseSurface = proxy.iv30?.method === "close-surface";
   const closeDetail = [
-    ...(proxy.iv30?.method === "close-surface" ? ["close surface"] : []),
     ...(chain?.closed ? ["last session"] : []),
     ...(proxy.iv30?.method === "quote-mid" ? ["quote mid"] : []),
   ].join(", ");
+  const closeFormatted = !proxy.iv30 ? MISSING_VALUE
+    : fromCloseSurface
+      ? `${closeSurfaceTag(proxy.iv30.date, "iso")}${stale ? ", stale" : ""}`
+      : `${proxy.iv30.date}${closeDetail ? ` (${closeDetail})` : ""}${stale ? ", stale" : ""}`;
   return { title: "FX vol proxy", entries: [
     { label: "Proxy", value: proxy.fund, formatted: fxProxyNote(proxy) },
     { label: fxProxyLabel(proxy), value: proxy.iv30?.value ?? null, formatted: percent(proxy.iv30?.value) },
-    { label: "Close", value: proxy.iv30?.date ?? null,
-      formatted: proxy.iv30 ? `${proxy.iv30.date}${closeDetail ? ` (${closeDetail})` : ""}${stale ? ", stale" : ""}` : MISSING_VALUE },
+    { label: "Close", value: proxy.iv30?.date ?? null, formatted: closeFormatted },
     { label: fxProxyChainLabel(proxy), value: chain?.closed ? null : (proxy.expiries?.usable ?? null), formatted: fxProxyChainText(proxy, now) },
     { label: hvLabel, value: hv20, formatted: percent(hv20) },
     // In points of volatility, which the label names, so an export writes the bare number.
-    { label: "IV30 - HV20 (pts)", value: spread, formatted: spread == null ? MISSING_VALUE : `${spread >= 0 ? "+" : ""}${(spread * 100).toFixed(2)}` },
+    { label: `${fxProxySpreadLabel(proxy)} (pts)`, value: spread, formatted: spread == null ? MISSING_VALUE : `${spread >= 0 ? "+" : ""}${(spread * 100).toFixed(2)}` },
   ] };
 }
 

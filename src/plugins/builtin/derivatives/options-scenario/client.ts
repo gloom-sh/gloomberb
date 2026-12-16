@@ -262,13 +262,23 @@ export async function loadScenarioMarket(
   const currency = [symbolMatches(quote?.symbol, symbol) ? quote?.currency : undefined,
     symbolMatches(financialsSymbol, symbol) ? financials?.quote?.currency : undefined,
     chain?.calls[0]?.currency, chain?.puts[0]?.currency].find((value) => !!value?.trim())?.trim().toUpperCase() ?? "";
-  // Load stored close-surface ATM IV only when the chain has two-sided contracts lacking provider IV
-  // or when options are closed, so healthy live chains incur zero extra requests.
+  // Load stored close-surface ATM IV only when at least one two-sided contract on the chain
+  // lacks usable provider IV and cannot solve midpoint IV, so healthy chains make zero extra requests.
   const chainContracts = chain ? [...chain.calls, ...chain.puts] : [];
-  const needsSurfaceFallback = !!dependencies.loadCloseSurfaceAtm && !!chain && (
-    optionsClosed
-    || chainContracts.some((contract) => optionMid(contract) != null && !usableVolatility(contract.impliedVolatility))
-  );
+  const twoSidedContracts = chainContracts.filter((contract) => positive(contract.strike) && optionMid(contract) != null);
+  let needsSurfaceFallback = false;
+  if (dependencies.loadCloseSurfaceAtm && chain && twoSidedContracts.some((contract) => !usableVolatility(contract.impliedVolatility))) {
+    if (spot != null && rate.rate != null) {
+      const probePricing: StrategyPricing = {
+        spot, asOf, rate: rate.rate, dividendYield: vix ? rate.rate : (dividend?.value ?? 0),
+        closedBasis: modelSpot?.basis === "future" || optionsClosed || modelSpot?.basis === "close",
+      };
+      const quotedWithoutFallback = quoteStrategyChain(chain, spot, probePricing);
+      needsSurfaceFallback = quotedWithoutFallback.calls.length + quotedWithoutFallback.puts.length < twoSidedContracts.length;
+    } else {
+      needsSurfaceFallback = true;
+    }
+  }
   const closeSurfaceAtm = needsSurfaceFallback
     ? await dependencies.loadCloseSurfaceAtm!(symbol, {
       expiration: rateExpiration,
@@ -650,7 +660,8 @@ function quoteStrategyChain(
         daysToExpiry: expiry.daysToExpiry, rate: pricing!.rate, dividendYield: pricing!.rate }, mid).volatility : null;
     if (usableVolatility(volatility)) return [{ contract, side, mid, volatility, solved: true }];
     if (usableVolatility(contract.impliedVolatility)) return [{ contract, side, mid, volatility: contract.impliedVolatility, solved: false }];
-    if (closeSurfaceAtm && usableVolatility(closeSurfaceAtm.value)) {
+    // Only apply close-surface ATM IV when the contract's expiry matches the stored surface slice exactly.
+    if (closeSurfaceAtm && closeSurfaceAtm.expiration === contract.expiration && usableVolatility(closeSurfaceAtm.value)) {
       return [{ contract, side, mid, volatility: closeSurfaceAtm.value, solved: false, closeSurfaceDate: closeSurfaceAtm.sessionDate }];
     }
     return [];

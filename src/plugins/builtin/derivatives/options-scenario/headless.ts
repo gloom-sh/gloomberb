@@ -16,6 +16,7 @@ import { loadScenarioFx, netPremiumTotal, scenarioMoneyTotals, scenarioNeedsFx }
 import { cashSecuredPut, cspReportEntries, loadNextEarningsDate } from "./csp";
 import { formatSpotTime } from "../options/model-spot";
 import { closeSurfaceTag } from "../vol-surface/stored";
+import { formatCloseSurfaceLegsSummary } from "./model";
 import { formatDay } from "../../../../components/ui/day-cell";
 import { readerDate } from "../../../../utils/utc-time";
 import { amountUnit, buildScenario, currencyLabel, exportPercent, parseLegs, scenarioDateLabels, scenarioDayText, scenarioValueUnit } from "./model";
@@ -183,7 +184,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
         ], rows: position!.legs.map((leg) => ({ ...leg, expiry: new Date(leg.expiration * 1000).toISOString().slice(0, 10),
           ...(hasVolatilitySource ? {
             volatilityFrom: leg.volatilitySource === "mid" ? "quote mid"
-              : leg.volatilitySource === "close-surface" && leg.volatilityAsOf ? closeSurfaceTag(leg.volatilityAsOf)
+              : leg.volatilitySource === "close-surface" && leg.volatilityAsOf ? `ATM IV from ${closeSurfaceTag(leg.volatilityAsOf)}`
                 : "provider",
           } : {}) })) },
         { title: "Inputs", entries: [
@@ -245,6 +246,10 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
       ] : [],
       complete: scenario != null && errors.length === 0,
       unavailableSymbols: scenario ? [] : [symbol], errors, ...(fate?.empty ? { empty: fate.empty } : {}),
+      ...(position ? (() => {
+        const closeSurfaceNote = formatCloseSurfaceLegsSummary(position.legs, closeSurfaceTag);
+        return closeSurfaceNote ? { notes: [closeSurfaceNote] } : {};
+      })() : {}),
       metadata: { scenario, position, controls, market, ...(needsFx ? { fx } : {}), ...(hedge ? { hedge } : {}), ...(csp ? { csp } : {}), ...(collar ? { collar } : {}),
         ...(position ? { spot: { price: position.spot, basis: spotBasis, valuedAt: new Date(position.asOf).toISOString() } } : {}),
         inputSource: suppliedInputs ? "user" : "market",

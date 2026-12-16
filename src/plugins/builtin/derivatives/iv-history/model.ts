@@ -558,10 +558,21 @@ function verdictFor(percentile: number | null): RichCheap {
   return percentile >= RICH_PERCENTILE ? "rich" : percentile <= CHEAP_PERCENTILE ? "cheap" : "fair";
 }
 
+/** Maximum rows checked for stored close-surface ATM IV fallback on one VCA screen. */
+export const VCA_CLOSE_SURFACE_FALLBACK_LIMIT = 20;
+
+/** Notice when a VCA screen has more rows missing fresh IV30 than the close-surface fallback cap checks. */
+export function screenCloseSurfaceCapNote(totalNeedingFallback: number): string | null {
+  if (totalNeedingFallback <= VCA_CLOSE_SURFACE_FALLBACK_LIMIT) return null;
+  return `Close-surface ATM IV fallback checked for the first ${VCA_CLOSE_SURFACE_FALLBACK_LIMIT} of ${totalNeedingFallback} symbols without fresh IV30.`;
+}
+
 /** Stored close-surface ATM IV fallback for a VCA row with no fresh IV30. */
 export interface ScreenCloseSurfaceFallback {
   value: number;
   sessionDate: string;
+  /** Spot from the stored close surface on `sessionDate`, if available. */
+  spot?: number | null;
 }
 
 export function projectRichCheap(
@@ -615,8 +626,10 @@ export function projectRichCheap(
       // the rank or, from an older server, the session's daily close; else the newest reading's when it is that
       // very reading. Never a 15:40 capture's beside a close.
       stale, sessionsBehind: behind,
-      spot: ranked?.spot ?? (reading?.method === "trade-close" && date ? series?.closes?.get(date) : undefined)
-        ?? (latest && date != null && latest.date === date && latest.method === reading?.method ? latest.spot ?? null : null),
+      spot: useSurfaceFallback
+        ? (surfaceFallback.spot ?? (date ? series?.closes?.get(date) ?? null : null))
+        : ranked?.spot ?? (reading?.method === "trade-close" && date ? series?.closes?.get(date) : undefined)
+          ?? (latest && date != null && latest.date === date && latest.method === reading?.method ? latest.spot ?? null : null),
       rank: rankedNow ? ranked.rank ?? null : null, percentile, rankDate: rankedNow ? ranked.date : null,
       termSlope: iv30 != null && iv90 != null ? iv30 - iv90 : null,
       iv1y,

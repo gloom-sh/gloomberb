@@ -16,7 +16,7 @@ import { loadIvScreen, loadScreenVolatilities, type ScreenHv } from "./client";
 import { loadLatestCloseSurfaceAtmIv } from "../vol-surface/stored";
 import { useTickerColumn } from "../../shared/column-fit";
 import { formatPoints, formatRank, formatSpot, formatVol, readingLabel, readingValue, sharedDates, shortDate, vcaDefinitions, verdictLabel } from "./format";
-import { VCA_LIMIT, projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, type ScreenCloseSurfaceFallback, screenPaneNotices, type VcaPreset } from "./model";
+import { VCA_CLOSE_SURFACE_FALLBACK_LIMIT, VCA_LIMIT, projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, type ScreenCloseSurfaceFallback, screenCloseSurfaceCapNote, screenPaneNotices, type VcaPreset } from "./model";
 import { vcaUniverse } from "./universe";
 import { MovedTickerState } from "../../../../components/layout/pane/ticker-fate-gate";
 import type { MovedTickerChange } from "../../../../tickers/ticker-changes";
@@ -101,6 +101,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const key = universe.instruments.map(({ symbol, exchange }) => exchange ? `${symbol}:${exchange}` : symbol).join(",");
   const [hv, setHv] = useState<Map<string, ScreenHv | null>>(new Map());
   const [closeSurfaces, setCloseSurfaces] = useState<Map<string, ScreenCloseSurfaceFallback | null>>(new Map());
+  const [surfaceCapNote, setSurfaceCapNote] = useState<string | null>(null);
   // Symbols whose company moved: their rows have no HV and the footer says where each company went.
   const [moved, setMoved] = useState<Array<{ symbol: string; change: MovedTickerChange }>>([]);
   const loader = useCallback(async (_force: boolean, signal: AbortSignal) => {
@@ -119,15 +120,18 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
     signal.throwIfAborted();
     setHv(new Map());
     setCloseSurfaces(new Map());
+    setSurfaceCapNote(null);
     setMoved([]);
     if (instruments.length) {
-      const needsSurface = projectRichCheap(payload.rows).filter((row) => row.iv30 == null || row.stale).slice(0, 10);
+      const allNeedsSurface = projectRichCheap(payload.rows).filter((row) => row.iv30 == null || row.stale);
+      const needsSurface = allNeedsSurface.slice(0, VCA_CLOSE_SURFACE_FALLBACK_LIMIT);
+      setSurfaceCapNote(screenCloseSurfaceCapNote(allNeedsSurface.length));
       if (needsSurface.length) {
         const today = new Date().toISOString().slice(0, 10);
         void Promise.all(needsSurface.map(async (row) => {
           const atm = await loadLatestCloseSurfaceAtmIv(row.symbol, { targetDays: 30, today, signal });
           if (!signal.aborted && atm) {
-            setCloseSurfaces((previous) => new Map(previous).set(row.symbol, { value: atm.value, sessionDate: atm.sessionDate }));
+            setCloseSurfaces((previous) => new Map(previous).set(row.symbol, { value: atm.value, sessionDate: atm.sessionDate, spot: atm.spot }));
           }
         })).catch(logFailure("iv-history.screen-pane", "Load close surface ATM IV fallback failed"));
       }
@@ -168,7 +172,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const movedOnly = universe.instruments.length === 1 && moved[0]?.symbol === universe.instruments[0]!.symbol ? moved[0]!.change : null;
   const refusal = resource.data?.allRefused ? resource.data.refused.join(" ") : undefined;
   const notices = [universe.error, resource.error, ...(!refusal ? resource.data?.refused ?? [] : []),
-    ...(movedOnly ? [] : [...moved.map((entry) => entry.change.note), ...coverageNotices])]
+    ...(movedOnly ? [] : [...moved.map((entry) => entry.change.note), ...coverageNotices, surfaceCapNote])]
     .filter((value): value is string => !!value);
   usePaneNoticeFooter({ registrationId: "iv-screen-notices", notices, focused });
   const openHistory = (row: RichCheapRow) => createPaneFromTemplate("iv-history-pane", { symbol: row.symbol });

@@ -183,6 +183,8 @@ export interface CloseSurfaceAtmIv {
   sessionDate: string;
   /** Capture timestamp (ISO). */
   capturedAt: string;
+  /** Underlying spot recorded on the stored close surface, or null when missing. */
+  spot: number | null;
   /** Expiration Unix seconds of the chosen close-surface slice. */
   expiration: number;
   /** Model days to expiry on the capture date. */
@@ -237,6 +239,7 @@ export function extractCloseSurfaceAtmIv(
     return value != null && expiry.years > 0 ? [{ expiry, value }] : [];
   });
   if (!candidates.length) return null;
+  const spot = isFiniteNumber(payload.spot) && payload.spot > 0 ? payload.spot : null;
   if (options.expiration != null) {
     const exact = candidates.find(({ expiry }) => expiry.expiration === options.expiration);
     if (exact) {
@@ -244,6 +247,7 @@ export function extractCloseSurfaceAtmIv(
         value: exact.value,
         sessionDate: payload.sessionDate,
         capturedAt: payload.capturedAt,
+        spot,
         expiration: exact.expiry.expiration,
         daysToExpiry: exact.expiry.years * 365,
         matchedExpiry: true,
@@ -256,6 +260,7 @@ export function extractCloseSurfaceAtmIv(
       value: nearest.value,
       sessionDate: payload.sessionDate,
       capturedAt: payload.capturedAt,
+      spot,
       expiration: nearest.expiry.expiration,
       daysToExpiry: nearest.expiry.years * 365,
       matchedExpiry: false,
@@ -269,6 +274,7 @@ export function extractCloseSurfaceAtmIv(
     value: nearest.value,
     sessionDate: payload.sessionDate,
     capturedAt: payload.capturedAt,
+    spot,
     expiration: nearest.expiry.expiration,
     daysToExpiry: nearest.expiry.years * 365,
     matchedExpiry: false,

@@ -1,9 +1,12 @@
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { daysToExpiryFrom, valueOption } from "../../shared/volatility";
 import {
-  buildScenario, expiryRisk, optionExpirationClose, parseLegs, scenarioDateLabels, scenarioLegsText, scenarioValue, validatePosition,
+  buildScenario, expiryRisk, formatCloseSurfaceLegsSummary, optionExpirationClose, parseLegs, scenarioDateLabels, scenarioLegsText, scenarioValue, validatePosition,
   type ScenarioLeg, type ScenarioPosition,
 } from "./model";
+import { liveScenarioPosition } from "./live";
+import { closeSurfaceTag } from "../vol-surface/stored";
+import { optionsScenarioHeadless } from "./headless";
 import { scenarioCollar } from "./collar";
 import { CachedQuery } from "../../../../data/cached-query";
 import { MarketDataCoordinator } from "../../../../market-data/coordinator";
@@ -881,33 +884,39 @@ test("sizing accepts grouped decimal amounts, scaled amounts and fractional basi
   expect(() => parseHedgeAmount("10,1,1", "nav")).toThrow("--nav");
 });
 
-test("strategy seed falls back to stored close-surface IV when quoted leg has no solvable or provider IV", () => {
+test("strategy seed applies close-surface ATM IV only on matching expiry, formats leg counts in live and headless views, and skips fallback fetches on healthy closed chains", async () => {
   const expiration = Date.UTC(2027, 5, 17, 20, 0, 0) / 1000;
+  const otherExpiration = Date.UTC(2027, 8, 17, 20, 0, 0) / 1000;
   const asOf = Date.UTC(2026, 11, 15, 21, 0, 0);
-  // Deep-ITM put priced right at intrinsic (no positive extrinsic -> BS IV unsolved) with provider IV = 0.
-  const position = scenarioPositionFromSettings(
+  const marketBase = {
+    symbol: "FXE",
+    spot: 99.39,
+    currency: "USD",
+    asOf,
+    expirationDates: [expiration, otherExpiration],
+    rate: 0.04,
+    dividendYield: 0.02,
+    source: "test",
+    underlyingQuote: null,
+    optionsClosed: true,
+    closeSurfaceAtm: {
+      value: 0.068271,
+      sessionDate: "2026-12-15",
+      capturedAt: "2026-12-15T20:42:00Z",
+      spot: 99.39,
+      expiration,
+      daysToExpiry: 184,
+      matchedExpiry: true,
+    },
+    rateAsOf: ["2026-12-15"],
+    warnings: [],
+  };
+
+  // Matching expiry: deep-ITM put priced below intrinsic (BS IV unsolved) with provider IV = 0 gets close-surface ATM IV.
+  const matched = scenarioPositionFromSettings(
     { symbol: "FXE", strategy: "put", strike: "105" },
     {
-      symbol: "FXE",
-      spot: 99.39,
-      currency: "USD",
-      asOf,
-      expirationDates: [expiration],
-      rate: 0.04,
-      dividendYield: 0.02,
-      source: "test",
-      underlyingQuote: null,
-      optionsClosed: true,
-      closeSurfaceAtm: {
-        value: 0.068271,
-        sessionDate: "2026-12-15",
-        capturedAt: "2026-12-15T20:42:00Z",
-        expiration,
-        daysToExpiry: 184,
-        matchedExpiry: true,
-      },
-      rateAsOf: ["2026-12-15"],
-      warnings: [],
+      ...marketBase,
       chain: {
         underlyingSymbol: "FXE",
         expirationDates: [expiration],
@@ -930,7 +939,164 @@ test("strategy seed falls back to stored close-surface IV when quoted leg has no
       },
     },
   );
-  expect(position?.legs[0]?.volatility).toBeCloseTo(0.068271, 6);
-  expect(position?.legs[0]?.volatilitySource).toBe("close-surface");
-  expect(position?.legs[0]?.volatilityAsOf).toBe("2026-12-15");
+  expect(matched?.legs[0]?.volatility).toBeCloseTo(0.068271, 6);
+  expect(matched?.legs[0]?.volatilitySource).toBe("close-surface");
+  expect(matched?.legs[0]?.volatilityAsOf).toBe("2026-12-15");
+  expect(formatCloseSurfaceLegsSummary(matched!.legs, closeSurfaceTag))
+    .toBe("ATM IV from close surface 15 Dec on 1 of 1 legs");
+
+  // Mismatched expiry: contract on a different expiry than the surface slice must NOT borrow that slice's ATM IV.
+  expect(() => scenarioPositionFromSettings(
+    { symbol: "FXE", strategy: "put", strike: "105" },
+    {
+      ...marketBase,
+      closeSurfaceAtm: {
+        ...marketBase.closeSurfaceAtm,
+        matchedExpiry: false,
+      },
+      chain: {
+        underlyingSymbol: "FXE",
+        expirationDates: [otherExpiration],
+        asOf: "2026-12-15T21:00:00Z",
+        calls: [],
+        puts: [{
+          contractSymbol: "FXE270917P00105000",
+          strike: 105,
+          currency: "USD",
+          lastPrice: 3.1,
+          change: 0,
+          percentChange: 0,
+          bid: 3.0,
+          ask: 3.2,
+          impliedVolatility: 0,
+          inTheMoney: true,
+          expiration: otherExpiration,
+          lastTradeDate: asOf / 1000,
+        }],
+      },
+    },
+  )).toThrow(/no complete quoted put at strike 105 with usable IV/);
+
+  // Live mode retains close-surface attribution on unsolved legs and clears it once live quotes solve a leg's IV.
+  const twoLegPosition: ScenarioPosition = {
+    ...matched!,
+    legs: [
+      matched!.legs[0]!,
+      { ...matched!.legs[0]!, id: "call-100", side: "call", strike: 100, price: 3.5 },
+    ],
+  };
+  expect(formatCloseSurfaceLegsSummary(twoLegPosition.legs, closeSurfaceTag))
+    .toBe("ATM IV from close surface 15 Dec on 2 of 2 legs");
+  const liveUpdated = liveScenarioPosition(
+    twoLegPosition,
+    99.39,
+    asOf + 60_000,
+    new Map([["call-100", 3.5]]),
+  );
+  expect(liveUpdated.legs[0]?.volatilitySource).toBe("close-surface");
+  expect(liveUpdated.legs[1]?.volatilitySource).toBe("mid");
+  expect(liveUpdated.legs[1]?.volatilityAsOf).toBeUndefined();
+  expect(formatCloseSurfaceLegsSummary(liveUpdated.legs, closeSurfaceTag))
+    .toBe("ATM IV from close surface 15 Dec on 1 of 2 legs");
+
+  // Closed-market healthy chain (two-sided contracts already carry usable provider IV): zero close-surface fetches.
+  const closedNow = Date.parse("2026-12-16T13:45:00Z"); // Wed pre-market US options closed
+  const ready = <T,>(data: T) => ({ phase: "ready" as const, data, lastGoodData: data, source: "test", fetchedAt: closedNow, staleAt: null, error: null, attempts: [] });
+  const quote = createTestQuote({
+    symbol: "FXE", price: 99.39, regularClose: 99.39, regularCloseSessionDate: "2026-12-15",
+    marketState: "PRE", lastUpdated: asOf,
+  });
+  let surfaceCalls = 0;
+  await loadScenarioMarket(
+    { instrument: { symbol: "FXE", exchange: "ARCA" }, expiration },
+    {
+      loadQuote: async () => ready(quote),
+      loadSnapshot: async () => ready(createTestFinancials({ quote, fundamentals: { dividendYield: 0.02 } } as Partial<TickerFinancials>)),
+      loadOptions: async () => ready({
+        underlyingSymbol: "FXE", expirationDates: [expiration], asOf: "2026-12-15T21:00:00Z", dataSource: "delayed" as const,
+        calls: [{ contractSymbol: "FXE270617C00100000", strike: 100, currency: "USD", lastPrice: 3.5, change: 0, percentChange: 0, bid: 3.4, ask: 3.6, impliedVolatility: 0.07, inTheMoney: false, expiration, lastTradeDate: asOf / 1000 }],
+        puts: [],
+      }),
+      loadYieldCurve: async () => [{ maturity: "6M", maturityYears: 0.5, yield: 4, asOf: "2026-12-15" }],
+      loadCloseSurfaceAtm: async () => { surfaceCalls += 1; return marketBase.closeSurfaceAtm; },
+      now: () => closedNow,
+    },
+  );
+  expect(surfaceCalls).toBe(0);
+
+  // Headless OSA report writes "ATM IV from close surface 15 Dec" in IV from and includes leg-count note.
+  const headlessMarketData = createTestDataProvider({
+    getQuote: async () => quote,
+    getTickerFinancials: async () => createTestFinancials({ quote, fundamentals: { dividendYield: 0.02 } } as Partial<TickerFinancials>),
+    getOptionsChain: async () => ({
+      underlyingSymbol: "FXE",
+      expirationDates: [expiration],
+      asOf: "2026-12-15T21:00:00Z",
+      dataSource: "delayed" as const,
+      calls: [],
+      puts: [{
+        contractSymbol: "FXE270617P00105000",
+        strike: 105,
+        currency: "USD",
+        lastPrice: 4.1,
+        change: 0,
+        percentChange: 0,
+        bid: 4.0,
+        ask: 4.2,
+        impliedVolatility: 0,
+        inTheMoney: true,
+        expiration,
+        lastTradeDate: asOf / 1000,
+      }],
+    }),
+  });
+  const headlessApi = {
+    getCloudYieldCurve: async () => [{ maturity: "6M", maturityYears: 0.5, yield: 4, asOf: "2026-12-15" }],
+    impliedVolatility: async () => ({
+      version: 1,
+      symbol: "FXE",
+      sessionDate: "2026-12-15",
+      capturedAt: "2026-12-15T20:42:00Z",
+      spot: 99.39,
+      surface: {
+        version: 1,
+        symbol: "FXE",
+        spot: 99.39,
+        spotAsOf: "2026-12-15T20:42:00Z",
+        capturedAt: "2026-12-15T20:42:00Z",
+        source: "stored close capture",
+        failures: [],
+        expiries: [{
+          expiration,
+          years: 184 / 365,
+          rate: 0.04,
+          rateMethod: "treasury-interpolated",
+          rateAsOf: ["2026-12-15"],
+          forward: 100.3,
+          dividendYield: 0.02,
+          atmIV: 0.068271,
+          termSlope: null,
+          skew: { atm: 0.068271, put25: null, call25: null, riskReversal: null, butterfly: null, moneynessSkew: null },
+          expectedMove: { strike: 100, straddle: null, straddlePercent: null, sigma: 4.8, sigmaPercent: 4.83 },
+          fit: null,
+          filterCounts: { total: 6, accepted: 3, missingQuote: 0, crossedQuote: 0, wideSpread: 0, noOpenInterest: 0, deepItm: 0, solverFailed: 0 },
+          warnings: [],
+          asOf: "2026-12-15T20:42:00Z",
+          points: [[99, 0, 0.068, 1.2, 1.15, 1.25, 100, "FXE270617P00099000"]],
+        }],
+      },
+    }),
+  };
+  setSystemTime(new Date(closedNow));
+  try {
+    const result = await optionsScenarioHeadless.load(
+      { rawArgument: "FXE", argument: "FXE", symbols: ["FXE"], options: { strategy: "put", strike: "105" } },
+      { marketData: headlessMarketData, apiClient: headlessApi as never, config: createDefaultConfig("."), signal: new AbortController().signal },
+    );
+    const positionSection = result.sections.find((section) => section.title === "Position") as { rows?: Array<Record<string, unknown>> } | undefined;
+    expect(positionSection?.rows?.[0]?.volatilityFrom).toBe("ATM IV from close surface 15 Dec");
+    expect(result.notes).toContain("ATM IV from close surface 15 Dec on 1 of 1 legs");
+  } finally {
+    setSystemTime();
+  }
 });

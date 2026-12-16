@@ -88,7 +88,7 @@ export async function loadFxVolProxy(
     return { pair, fund, iv30: null, expiries: null, error: `${fund} IV history: ${errorMessage(error)}` };
   }
   let iv30 = proxyIv30(payload);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date(dependencies.surface.now?.() ?? Date.now()).toISOString().slice(0, 10);
   if (!iv30 || staleness(iv30.date, today).stale) {
     const surfaceAtm = await loadLatestCloseSurfaceAtmIv(fund, { targetDays: 30, today, signal: request.signal, api: dependencies.iv });
     if (surfaceAtm && (!iv30 || surfaceAtm.sessionDate > iv30.date)) {
@@ -166,7 +166,8 @@ export function fxProxyIvLessRv(
   const through = proxy.iv30.date;
   const lastBar = history.length ? history.map(barDay).sort().at(-1)! : null;
   if (staleness(through, lastBar).stale) {
-    return { hv20: null, spread: null, stale: true, note: `${proxy.fund} has no IV30 since ${through}`, hvBasis: null };
+    const what = proxy.iv30.method === "close-surface" ? "close-surface ATM IV" : "IV30";
+    return { hv20: null, spread: null, stale: true, note: `${proxy.fund} has no ${what} since ${through}`, hvBasis: null };
   }
   const upTo = history
     .filter((point) => barDay(point) <= through)
@@ -182,11 +183,12 @@ export function fxProxyIvLessRv(
   if (windowAdjusted) {
     return { hv20, spread: proxy.iv30.value - hv20, stale: false, note: null, hvBasis: "roll-adjusted" };
   }
+  const spreadWhat = proxy.iv30.method === "close-surface" ? "ATM IV - HV20" : "IV30 - HV20";
   return {
     hv20,
     spread: null,
     stale: false,
-    note: hv20 != null ? `${continuousSymbol} HV20 is unadjusted across rolls (no contract coverage for the 20-bar window); IV30 - HV20 withheld` : null,
+    note: hv20 != null ? `${continuousSymbol} HV20 is unadjusted across rolls (no contract coverage for the 20-bar window); ${spreadWhat} withheld` : null,
     hvBasis: hv20 != null ? "unadjusted" : null,
   };
 }
@@ -214,7 +216,11 @@ export function fxProxyChainText(proxy: Pick<FxVolProxy, "expiries">, now: numbe
 /** "FXY chain", the label the fund's chain reads under. */
 export const fxProxyChainLabel = (proxy: Pick<FxVolProxy, "fund">) => `${proxy.fund} chain`;
 
-/** "FXY IV30", the label the proxy reads under in the pane, the chart legend and the report. */
-export const fxProxyLabel = (proxy: Pick<FxVolProxy, "fund">) => `${proxy.fund} IV30`;
+/** "FXY IV30" for stored IV30, or "FXY ATM IV" when the stored close-surface slice stands in. */
+export const fxProxyLabel = (proxy: Pick<FxVolProxy, "fund"> & Partial<Pick<FxVolProxy, "iv30">>) =>
+  proxy.iv30?.method === "close-surface" ? `${proxy.fund} ATM IV` : `${proxy.fund} IV30`;
+/** "IV30 - HV20" for stored IV30, or "ATM IV - HV20" when the stored close-surface slice stands in. */
+export const fxProxySpreadLabel = (proxy: Partial<Pick<FxVolProxy, "iv30">>) =>
+  proxy.iv30?.method === "close-surface" ? "ATM IV - HV20" : "IV30 - HV20";
 /** What the proxy is, said once: "FXY options, a thin ETF proxy". */
 export const fxProxyNote = (proxy: Pick<FxVolProxy, "fund">) => `${proxy.fund} options, a thin ETF proxy`;

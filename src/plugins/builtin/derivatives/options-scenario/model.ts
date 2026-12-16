@@ -7,6 +7,27 @@ import { formatDay, type DayCellForm } from "../../../../utils/day-format";
 /** What the pane says before any leg is added. */
 export const EMPTY_POSITION_TITLE = "Build an options position.";
 
+/**
+ * Summarizes legs priced with stored close-surface ATM IV, grouped by surface
+ * session date: "ATM IV from close surface 15 Dec on N of M legs".
+ */
+export function formatCloseSurfaceLegsSummary(
+  legs: readonly Pick<ScenarioLeg, "volatilitySource" | "volatilityAsOf">[],
+  formatTag: (sessionDate: string) => string,
+): string | null {
+  if (!legs.length) return null;
+  const counts = new Map<string, number>();
+  for (const leg of legs) {
+    if (leg.volatilitySource === "close-surface" && leg.volatilityAsOf) {
+      counts.set(leg.volatilityAsOf, (counts.get(leg.volatilityAsOf) ?? 0) + 1);
+    }
+  }
+  if (!counts.size) return null;
+  return [...counts.entries()]
+    .map(([date, count]) => `ATM IV from ${formatTag(date)} on ${count} of ${legs.length} legs`)
+    .join("; ");
+}
+
 const DAY_MS = 86_400_000;
 const MAX_DATE_MS = Date.UTC(9999, 11, 31);
 const MAX_SCENARIO_LEGS = 32;

@@ -39,7 +39,7 @@ import { isUsOptionsClosed } from "../../shared/volatility/live-session";
 import { extendedSession, formatSpotTime, latestOptionSpot } from "../options/model-spot";
 import { closeSurfaceTag } from "../vol-surface/stored";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
-import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, scenarioCurrency, scenarioDateLabels, scenarioDayText, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,
+import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, formatCloseSurfaceLegsSummary, scenarioCurrency, scenarioDateLabels, scenarioDayText, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,
   type ScenarioControls, validatePosition } from "./model";
 import { EMPTY_SAVED_STRATEGIES, restoreSavedStrategies, scenarioVixExpiration, withScenarioLeg, type SavedScenarioStrategy } from "./state";
 import { useScenarioEvidence } from "./evidence";
@@ -344,16 +344,17 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   ];
   const notices = [...new Set([...restored.warnings, ...(market?.warnings ?? []), ...(scenario?.warnings ?? []), ...(resource.error ? [resource.error] : [])])];
   usePaneNoticeFooter({ registrationId: "osa-notices", notices, focused, enabled: !detail || detail === "chain" });
-  // Following the market solves every quoted leg's IV from its live midpoint anyway.
+  // Following the market solves every quoted leg's IV from its live midpoint anyway; any leg still
+  // valued with close-surface ATM IV is named with its date and count in both live and static modes.
   const midLegs = live || !position ? 0 : position.legs.filter((leg) => leg.volatilitySource === "mid").length;
-  const closeSurfaceLeg = live || !position ? null : position.legs.find((leg) => leg.volatilitySource === "close-surface" && leg.volatilityAsOf) ?? null;
+  const closeSurfaceSummary = position ? formatCloseSurfaceLegsSummary(position.legs, closeSurfaceTag) : null;
+  const closeSurfaceSegment = closeSurfaceSummary ? ` · ${closeSurfaceSummary}` : "";
   // A seed starts at the spot its quote mids imply, so name the last print when it differs.
   const lastPrint = midLegs && (settings.spot == null || settings.spot === "") && market?.spot != null
     && money(market.spot) !== money(position!.spot)
     ? ` · ${(market.underlyingQuote ? extendedSession(market.underlyingQuote) : null) ?? "last"} ${money(market.spot)}` : "";
-  const midVolatility = (midLegs ? (midLegs === position!.legs.length ? " · IV from quote mid"
-    : ` · IV from quote mid on ${midLegs} of ${position!.legs.length} legs`) + lastPrint : "")
-    + (closeSurfaceLeg?.volatilityAsOf ? ` · IV from ${closeSurfaceTag(closeSurfaceLeg.volatilityAsOf)}` : "");
+  const midVolatility = (!midLegs ? "" : (midLegs === position!.legs.length ? " · IV from quote mid"
+    : ` · IV from quote mid on ${midLegs} of ${position!.legs.length} legs`) + lastPrint) + closeSurfaceSegment;
   // The spot every figure is valued at, and when: the live print, the spot the quote mids imply, a typed what-if or the last price.
   // An extended-session print carries its own time in the stamp.
   const spotObservedAt = market?.modelSpot?.basis === "close" ? market.modelSpot.observedAt : (position?.asOf ?? Date.now());
@@ -371,11 +372,11 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading chain", tone: "muted" as const }] }] : []),
     ...(error ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
     ...(hedge.error ? [{ id: "hedge-error", parts: [{ text: hedge.error, tone: "warning" as const }] }] : []),
-    ...(live ? splitDelayedStatus({ id: "asof", parts: [{ text: `${live.basis} · ${spotText} · ${liveObservedStamp}`, tone: "muted" }],
+    ...(live ? splitDelayedStatus({ id: "asof", parts: [{ text: `${live.basis} · ${spotText} · ${liveObservedStamp}${closeSurfaceSegment}`, tone: "muted" }],
       variants: [[{ text: shortSpotText, tone: "muted" }]] })
       : position ? [{ id: "asof", parts: [{ text: `${spotText}${spotTimed ? "" : ` · ${formatSpotTime(position.asOf)}`} · ${market?.source ? "market" : "input assumptions"}${midVolatility}`, tone: "muted" as const }],
         variants: [[{ text: shortSpotText, tone: "muted" as const }]] }] : []),
-  ], hints }), [hints, position, market?.source, resource.loading, error, hedge.error, live?.basis, live?.observedAt, midVolatility, spotText, shortSpotText]);
+  ], hints }), [hints, position, market?.source, resource.loading, error, hedge.error, live?.basis, live?.observedAt, midVolatility, closeSurfaceSegment, spotText, shortSpotText]);
   useScenarioEvidence({ scenario, view: tab === "base-grid" ? "grid" : tab, loading: !!resource.loading && !scenario, error: error ?? (snapshotErrors.join("; ") || null), notices });
   // A choice dialog (scenario date, saved strategies) owns the keys while open.
   const dialogOpen = useDialogState((state) => state.isOpen);

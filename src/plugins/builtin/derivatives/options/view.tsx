@@ -907,13 +907,24 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     },
     [summaryInput, dailyHistory, underlying?.quote, underlying?.quoteMetadata?.instrumentType, effectiveExchange],
   );
-  const needCloseSurfaceAtm = summary != null && summary.atmImpliedVolatility == null
-    && !abroad && !!effectiveTicker && listedCoinOptions(effectiveTicker) == null;
+  const closeSurfaceTargetKey = !abroad && effectiveTicker && listedCoinOptions(effectiveTicker) == null
+    ? `${effectiveTicker}|${selectedExpiration ?? ""}` : null;
+  const needCloseSurfaceAtm = summary != null && summary.atmImpliedVolatility == null && closeSurfaceTargetKey != null;
+  // Latch once requested for the current (ticker, expiry) so live updates flickering
+  // atmImpliedVolatility between null and a value never tear down and reload the fallback.
+  const [latchedCloseSurfaceKey, setLatchedCloseSurfaceKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (needCloseSurfaceAtm && closeSurfaceTargetKey && latchedCloseSurfaceKey !== closeSurfaceTargetKey) {
+      setLatchedCloseSurfaceKey(closeSurfaceTargetKey);
+    }
+  }, [needCloseSurfaceAtm, closeSurfaceTargetKey, latchedCloseSurfaceKey]);
+  const loadCloseSurface = closeSurfaceTargetKey != null
+    && (needCloseSurfaceAtm || latchedCloseSurfaceKey === closeSurfaceTargetKey);
   const closeSurfaceAtmLoader = useCallback(
     (_force: boolean, signal: AbortSignal) => loadLatestCloseSurfaceAtmIv(effectiveTicker, { expiration: selectedExpiration, signal }),
     [effectiveTicker, selectedExpiration],
   );
-  const closeSurfaceAtmState = useAsyncResource(needCloseSurfaceAtm ? closeSurfaceAtmLoader : null);
+  const closeSurfaceAtmState = useAsyncResource(loadCloseSurface ? closeSurfaceAtmLoader : null);
   const closeSurfaceAtm = needCloseSurfaceAtm ? closeSurfaceAtmState.data ?? null : null;
   useRemoteUiNode(closeSurfaceAtm ? {
     role: "report-notice",
