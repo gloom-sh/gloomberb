@@ -193,7 +193,7 @@ export function buildOwnedEntries(
       marketplaceId: saved.origin?.layoutId ?? null,
       kind: "owned" as const,
       name: saved.name,
-      displayName: layoutDisplayName(saved),
+      displayName: layoutDisplayName(saved, layouts),
       layout: withoutTransientPanes(saved.layout),
       paneState: saved.paneState ?? {},
       index,

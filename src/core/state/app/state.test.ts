@@ -921,26 +921,26 @@ describe("saved layouts", () => {
       const config = createDefaultConfig("/tmp/gloomberb-labels");
       const home = config.layouts[0]!;
       const legacy = { name: home.name, layout: home.layout };
-      expect(layoutDisplayName(legacy)).not.toBe(home.name);
-      expect(layoutDisplayName({ ...legacy, layout: createBlankLayout() })).toBe(home.name);
-      expect(layoutDisplayName({ ...legacy, id: "onboarding:desk:options", name: "Options" })).not.toBe("Options");
+      expect(layoutDisplayName(legacy, config.layouts)).not.toBe(home.name);
+      expect(layoutDisplayName({ ...legacy, layout: createBlankLayout() }, config.layouts)).toBe(home.name);
+      expect(layoutDisplayName({ ...legacy, id: "onboarding:desk:options", name: "Options" }, config.layouts)).not.toBe("Options");
 
       const monitor = { name: "Monitor", layout: cloneLayout(config.layouts[1]!.layout) };
-      expect(layoutDisplayName(monitor)).toBe("市场监控");
+      expect(layoutDisplayName(monitor, config.layouts)).toBe("市场监控");
       // A renamed copy can still have both news-top:main and market-movers:main.
       monitor.layout.instances.find((pane) => pane.instanceId === "world-indices:main")!.paneId = "chat";
-      expect(layoutDisplayName(monitor)).toBe("Monitor");
+      expect(layoutDisplayName(monitor, config.layouts)).toBe("Monitor");
 
       let state = createInitialState(config);
       state = appReducer(state, { type: "RENAME_LAYOUT", index: 0, name: "Options" });
       state = appReducer(state, { type: "REORDER_LAYOUT", fromIndex: 0, toIndex: 1 });
       const saved = loadedConfig({ ...state.config, watchlists: [createManualWatchlist("Watchlist")] });
-      expect(layoutDisplayName(saved.layouts[1]!)).toBe("Options");
-      expect(layoutDisplayName(saved.layouts[0]!)).not.toBe(saved.layouts[0]!.name);
+      expect(layoutDisplayName(saved.layouts[1]!, saved.layouts)).toBe("Options");
+      expect(layoutDisplayName(saved.layouts[0]!, saved.layouts)).not.toBe(saved.layouts[0]!.name);
       expect(collectionDisplayName(saved.watchlists[0]!, saved)).toBe("Watchlist");
       expect(collectionDisplayName(config.watchlists[0]!, config)).not.toBe("Watchlist");
       setLanguage("en");
-      expect(layoutDisplayName(saved.layouts[0]!)).toBe("Monitor");
+      expect(layoutDisplayName(saved.layouts[0]!, saved.layouts)).toBe("Monitor");
       expect(collectionDisplayName(config.watchlists[0]!, config)).toBe("Watchlist");
     } finally {
       setLanguage(previous);

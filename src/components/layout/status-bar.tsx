@@ -133,7 +133,7 @@ export function StatusBar() {
   const { width: termWidth } = useViewport();
   const layouts = useAppSelector((state) => state.config.layouts);
   const language = useAppLanguage();
-  const layoutNames = useMemo(() => layouts.map(layoutDisplayName), [language, layouts]);
+  const layoutNames = useMemo(() => layouts.map((layout) => layoutDisplayName(layout, layouts)), [language, layouts]);
   const pluginConfig = useAppSelector((state) => state.config.pluginConfig);
   const activeLayoutIdx = useAppSelector((state) => state.config.activeLayoutIndex);
   const statusBarVisible = useAppChromeShown().statusBar;

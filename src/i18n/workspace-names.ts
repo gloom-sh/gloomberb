@@ -56,9 +56,13 @@ function isLegacyDefault(saved: SavedLayout): boolean {
     instances.some((pane) => pane.instanceId === id && pane.paneId === normalizePaneId(id.split(":")[0]!)));
 }
 
-export function layoutDisplayName(saved: SavedLayout): string {
+/** Check all saved names before a gallery or tab group filters its visible layouts. */
+export function layoutDisplayName(saved: SavedLayout, layouts: readonly SavedLayout[]): string {
   if (saved.origin || !(saved.nameIsDefault ?? isLegacyDefault(saved))) return saved.name;
   // Installing a second desk appends a number to its canonical name.
   const suffix = saved.name.match(/ \(\d+\)$/)?.[0] ?? "";
-  return tc("workspace", saved.name.slice(0, saved.name.length - suffix.length)) + suffix;
+  const label = tc("workspace", saved.name.slice(0, saved.name.length - suffix.length)) + suffix;
+  if (label === saved.name) return label;
+  const normalized = label.toLowerCase();
+  return layouts.some((entry) => entry.name.trim().toLowerCase() === normalized) ? saved.name : label;
 }

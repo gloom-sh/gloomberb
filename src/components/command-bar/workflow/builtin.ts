@@ -72,7 +72,7 @@ export function buildLayoutNameWorkflowRoute(
 ): CommandBarWorkflowRoute {
   const renaming = actionId === "rename-layout";
   const current = renaming ? layouts[layoutIndex] : undefined;
-  const currentName = current ? layoutDisplayName(current) : "";
+  const currentName = current ? layoutDisplayName(current, layouts) : "";
   return buildCommandBarWorkflowRoute({
     workflowId: `builtin:${actionId}`,
     title: renaming ? "Rename Layout" : "New Layout",

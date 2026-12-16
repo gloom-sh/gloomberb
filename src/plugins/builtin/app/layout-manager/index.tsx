@@ -236,7 +236,7 @@ export const layoutManagerModule: PluginModule = {
         if (!layout) return null;
         return {
           title: "Delete Layout",
-          body: [tf('Delete layout "{name}"? This cannot be undone.', { name: layoutDisplayName(layout) })],
+          body: [tf('Delete layout "{name}"? This cannot be undone.', { name: layoutDisplayName(layout, config.layouts) })],
           confirmLabel: "Delete Layout",
           cancelLabel: "Back",
           tone: "danger",
@@ -249,7 +249,7 @@ export const layoutManagerModule: PluginModule = {
           return;
         }
         const index = config.activeLayoutIndex;
-        const name = layoutDisplayName(config.layouts[index]!);
+        const name = layoutDisplayName(config.layouts[index]!, config.layouts);
         dispatchRef?.({ type: "DELETE_LAYOUT", index });
         notify(tf('Layout "{name}" deleted', { name }), { type: "success" });
       },

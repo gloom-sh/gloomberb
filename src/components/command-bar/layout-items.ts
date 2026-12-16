@@ -82,7 +82,7 @@ function buildSavedLayoutItems({
   state,
 }: LayoutItemsContext): ResultItem[] {
   return state.config.layouts.map((savedLayout, index) => {
-    const label = layoutDisplayName(savedLayout);
+    const label = layoutDisplayName(savedLayout, state.config.layouts);
     return {
       id: `layout-switch:${index}`,
       label,
