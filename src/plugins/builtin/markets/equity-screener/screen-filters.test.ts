@@ -1,8 +1,17 @@
 import { expect, test } from "bun:test";
-import type { ScreenCriterion, ScreenDefinition, ScreenFieldDefinition } from "../../../../api-client/equity-screener";
-import { getLanguage, setLanguage } from "../../../../i18n";
+import {
+  CATEGORY_FIELDS,
+  NUMERIC_FIELDS,
+  type ScreenCheckPayload,
+  type ScreenCriterion,
+  type ScreenDefinition,
+  type ScreenFieldDefinition,
+} from "../../../../api-client/equity-screener";
+import { getLanguage, setLanguage, tc } from "../../../../i18n";
+import { displayWidth } from "../../../../utils/format";
 import { screenText } from "./labels";
-import { criterionText, formatCriterion, DEFAULT_SCREEN, parseCriterion, parseScreenDefinition } from "./model";
+import { criterionText, formatCriterion, DEFAULT_SCREEN, parseCriterion, parseScreenDefinition, screenLabel, SHORT_LABELS } from "./model";
+import { checkRows } from "./screen-check";
 import {
   activeInValues,
   applyCurrencyFilter,
@@ -175,6 +184,52 @@ test("Chinese screen pickers keep English search terms, API values and raw repor
     expect(formatCriterion(sector, screenText)).toBe("板块 属于 科技");
     expect(criterionText(sector)).toBe("Sector in Technology");
     expect(formatCriterion({ field: "symbol", op: "in", value: ["VALUE"] }, screenText)).toContain("VALUE");
+    expect(screenText("min")).toBe("最小值");
+    expect(screenText("max")).toBe("最大值");
+
+    // All 141 screener fields stay searchable in English and Chinese while keeping canonical field IDs.
+    const allFields: ScreenFieldDefinition[] = [
+      ...NUMERIC_FIELDS.map((id): ScreenFieldDefinition => ({ id, label: screenLabel(id), kind: "number", unit: "", description: "", operators: ["gte"] })),
+      ...CATEGORY_FIELDS.map((id): ScreenFieldDefinition => ({ id, label: screenLabel(id), kind: "category", unit: "", description: "", operators: ["in"] })),
+    ];
+    expect(allFields).toHaveLength(141);
+    const grouped = groupedFieldOptions(allFields);
+    expect(grouped).toHaveLength(141);
+    expect(new Set(grouped.map((option) => option.value))).toEqual(new Set(allFields.map((entry) => entry.id)));
+    for (const option of grouped) {
+      const english = screenLabel(option.value);
+      expect(option.label, option.value).toBe(screenText(english));
+      if (option.label !== english) expect(option.keywords, option.value).toContain(english);
+    }
+
+    // Compact EQS column headers stay concise in zh-CN so narrow tables fit multiple columns.
+    for (const id of NUMERIC_FIELDS) {
+      const heading = tc("eqs-column:", SHORT_LABELS[id]);
+      expect(displayWidth(heading), `${id}: ${heading}`).toBeLessThanOrEqual(12);
+    }
+
+    // Ticker-check rows localize composite grades and sectors when given screenText, keeping raw export rows English.
+    const payload: ScreenCheckPayload = {
+      version: 1,
+      status: "available",
+      symbol: "AAPL",
+      definition: DEFAULT_SCREEN,
+      snapshot: { id: "snap-1", assembledAt: "2026-12-15T15:00:00Z", expiresAt: "2026-12-15T16:00:00Z", sourceOldestAt: null, sourceNewestAt: null },
+      matches: true,
+      row: { symbol: "AAPL", exchange: "NASDAQ", name: "Apple Inc.", currency: "USD", sector: "Technology", industry: "Consumer Electronics" },
+      criteria: [
+        { criterion: { field: "gradeComposite", op: "gte", value: 3 }, implicit: false, state: "available", value: 3.5, unit: "", passes: true, asOf: "2026-12-15", observedAt: null, reason: null },
+        { criterion: { field: "sector", op: "in", value: ["Technology"] }, implicit: false, state: "available", value: "Technology", unit: "", passes: true, asOf: "2026-12-15", observedAt: null, reason: null },
+      ],
+      warnings: [],
+    };
+    const zhCheck = checkRows(payload, screenText);
+    expect(zhCheck[0]?.value).toBe("3.50 较强");
+    expect(zhCheck[1]?.value).toBe("科技");
+    const rawCheck = checkRows(payload);
+    expect(rawCheck[0]?.value).toBe("3.50 Strong");
+    expect(rawCheck[1]?.value).toBe("Technology");
+
     setLanguage("en");
     expect(formatCriterion(sector, screenText)).toBe(criterionText(sector));
   } finally {

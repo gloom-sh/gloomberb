@@ -116,9 +116,11 @@ export function checkRows(data: ScreenCheckPayload, translate = (text: string) =
     id: String(index),
     criterion: checkCriterionText(entry.criterion, translate),
     value: entry.state === "not-covered" ? translate("Not covered") : entry.value === null ? translate("Missing") : typeof entry.value === "number"
-      ? GRADE_DISPLAY_FIELDS.has(entry.criterion.field) ? formatScreenValue(entry.criterion.field as NumericField, entry.value)
+      ? GRADE_DISPLAY_FIELDS.has(entry.criterion.field) ? formatScreenValue(entry.criterion.field as NumericField, entry.value, undefined, undefined, translate)
         : checkValueText(entry.value, entry.unit, entry.criterion)
-      : entry.value,
+      : entry.criterion.field === "sector" || entry.criterion.field === "industry"
+        ? translate(entry.value)
+        : entry.value,
     result: translate(entry.passes === null ? "Not evaluated" : entry.passes ? "Pass" : "Fail"),
     asOf: entry.asOf?.slice(0, 10) ?? (entry.observedAt ? `${entry.observedAt.slice(0, 10)} (${translate("collected")})` : MISSING_VALUE),
     state: entry.state,
