@@ -6,12 +6,13 @@ import { fxVolatilityPair, fxVolatilityProxyFund } from "../../../../market-data
 import type { PricePoint } from "../../../../types/financials";
 import { abortError } from "../../../../utils/async-deadline";
 import { errorMessage } from "../../../../utils/errors";
-import { loadIvHistory, type ImpliedVolatilityApi, type IvHistoryPayload, type IvMethod } from "../iv-history/client";
+import { loadIvHistory, type ImpliedVolatilityApi, type IvHistoryPayload, type IvReadingMethod } from "../iv-history/client";
 import { staleness } from "../iv-history/model";
 import { realizedVolatilityResult } from "../../shared/volatility";
 import { usOptionsReopen } from "../../shared/volatility/live-session";
 import { createSurfaceDependencies, loadVolatilitySurface, type SurfaceLoaderDependencies } from "../vol-surface/client";
 import type { SurfaceSnapshot } from "../vol-surface/model";
+import { loadLatestCloseSurfaceAtmIv } from "../vol-surface/stored";
 
 /**
  * An FX pair has no option chain here, and OTC FX volatility is not served: the options of a currency
@@ -22,8 +23,8 @@ export interface FxVolProxy {
   pair: string;
   /** The fund whose options stand in (FXY). */
   fund: string;
-  /** The fund's stored 30-day IV on its latest ranked close; null when there is none. */
-  iv30: { value: number; date: string; method: IvMethod } | null;
+  /** The fund's stored 30-day IV on its latest close (or stored close-surface fallback); null when there is none. */
+  iv30: { value: number; date: string; method: IvReadingMethod } | null;
   /** The fund's listed expiries that price an ATM IV now, of those read; null when its chains could not be read. */
   expiries: { usable: number; read: number } | null;
   /** What could not be read, said once: the proxy's history or its chains. */
@@ -38,12 +39,20 @@ export interface FxVolProxyDependencies {
 const CANCELLED = "FX volatility proxy load was cancelled";
 const usableAtm = (value: number | null) => value != null && Number.isFinite(value) && value > 0;
 
-/** The fund's 30-day IV on the close its rank is read on, else its newest reading with one. */
+/** The fund's newest 30-day IV, preferring the ranked close on ties and a newer quote-mid reading when fresher. */
 function proxyIv30(payload: IvHistoryPayload): FxVolProxy["iv30"] {
   const ranked = payload.stats?.iv30;
-  if (ranked && Number.isFinite(ranked.value) && ranked.value > 0) return { value: ranked.value, date: ranked.date, method: ranked.method };
-  const row = [...payload.series ?? []].reverse().find((point) => usableAtm(point.iv30));
-  return row ? { value: row.iv30!, date: row.sessionDate, method: row.method } : null;
+  const rankedChoice = ranked && Number.isFinite(ranked.value) && ranked.value > 0
+    ? { value: ranked.value, date: ranked.date, method: ranked.method }
+    : null;
+  const newestRow = [...payload.series ?? []].reverse().find((point) => usableAtm(point.iv30));
+  const seriesChoice = newestRow
+    ? { value: newestRow.iv30!, date: newestRow.sessionDate, method: newestRow.method }
+    : null;
+  if (rankedChoice && seriesChoice) {
+    return seriesChoice.date > rankedChoice.date ? seriesChoice : rankedChoice;
+  }
+  return rankedChoice ?? seriesChoice;
 }
 
 /** The fund's spot for its chains: the newest stored reading's. */
@@ -78,7 +87,14 @@ export async function loadFxVolProxy(
     if (request.signal?.aborted) throw abortError(CANCELLED);
     return { pair, fund, iv30: null, expiries: null, error: `${fund} IV history: ${errorMessage(error)}` };
   }
-  const iv30 = proxyIv30(payload);
+  let iv30 = proxyIv30(payload);
+  const today = new Date().toISOString().slice(0, 10);
+  if (!iv30 || staleness(iv30.date, today).stale) {
+    const surfaceAtm = await loadLatestCloseSurfaceAtmIv(fund, { targetDays: 30, today, signal: request.signal, api: dependencies.iv });
+    if (surfaceAtm && (!iv30 || surfaceAtm.sessionDate > iv30.date)) {
+      iv30 = { value: surfaceAtm.value, date: surfaceAtm.sessionDate, method: "close-surface" };
+    }
+  }
   const spot = proxySpot(payload);
   let expiries: FxVolProxy["expiries"] = null;
   let error: string | null = null;

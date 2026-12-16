@@ -23,8 +23,13 @@ export interface ScenarioLeg {
   price: number;
   /** Decimal annualized volatility. */
   volatility: number;
-  /** "mid" when the IV was solved from the quote midpoint rather than taken from the provider. */
-  volatilitySource?: "mid";
+  /**
+   * "mid" when the IV was solved from the quote midpoint, "close-surface" when
+   * it fell back to the stored close surface, or undefined when taken from the provider.
+   */
+  volatilitySource?: "mid" | "close-surface";
+  /** Session date (YYYY-MM-DD) when `volatilitySource === "close-surface"`. */
+  volatilityAsOf?: string;
   /**
    * "mid" when a strategy seed entered the leg at the midpoint of the chain contract its id names; a
    * hedge budget then buys it at the ask.

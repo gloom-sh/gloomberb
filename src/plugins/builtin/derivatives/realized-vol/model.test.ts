@@ -6,6 +6,9 @@ import { DEFAULT_SURFACE_SETTINGS, pendingSurfaceExpiry, type SurfaceExpiry, typ
 import { atmIvObservedLabel, projectCurrentAtmIv, projectRealizedVolatility, realizedVolatilityCloseFooter } from "./model";
 import { loadCurrentAtmIv } from "./client";
 import { fxProxyChain, fxProxyChainText, fxProxyIvLessRv } from "./fx-proxy";
+import { projectRichCheap } from "../iv-history/model";
+import { readingLabel, readingValue } from "../iv-history/format";
+import { closeSurfaceTag, extractCloseSurfaceAtmIv } from "../vol-surface/stored";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
@@ -348,5 +351,91 @@ describe("current ATM IV reference", () => {
     expect(text).not.toContain("0 of 4");
     const openNow = Date.parse("2026-12-16T15:00:00Z"); // 10:00 ET
     expect(fxProxyChainText({ expiries: { usable: 2, read: 4 } }, openNow)).toBe("2 of 4 expiries with ATM IV");
+  });
+
+  test("loadCurrentAtmIv and VCA fall back to stored close-surface ATM IV using one dated convention", async () => {
+    const preMarket = Date.parse("2026-12-16T13:45:00Z");
+    const exp = Date.UTC(2027, 5, 17) / 1000;
+    const storedSurfacePayload = {
+      version: 1 as const,
+      symbol: "FXE",
+      sessionDate: "2026-12-15",
+      capturedAt: "2026-12-15T20:42:00Z",
+      spot: 99.39,
+      surface: {
+        version: 1,
+        symbol: "FXE",
+        spot: 99.39,
+        spotAsOf: "2026-12-15T20:42:00Z",
+        capturedAt: "2026-12-15T20:42:00Z",
+        source: "stored close capture",
+        failures: [],
+        expiries: [{
+          expiration: exp,
+          years: 184 / 365,
+          rate: 0.04,
+          rateMethod: "treasury-interpolated",
+          rateAsOf: ["2026-12-15"],
+          forward: 100.8,
+          dividendYield: 0.02,
+          atmIV: 0.068271,
+          termSlope: null,
+          skew: { atm: 0.065352, put25: null, call25: null, riskReversal: null, butterfly: null, moneynessSkew: null },
+          expectedMove: { strike: 100, straddle: null, straddlePercent: null, sigma: 4.8, sigmaPercent: 4.83 },
+          fit: null,
+          filterCounts: { total: 6, accepted: 3, missingQuote: 0, crossedQuote: 0, wideSpread: 0, noOpenInterest: 0, deepItm: 0, solverFailed: 0 },
+          warnings: [],
+          asOf: "2026-12-15T20:42:00Z",
+          points: [[99, 0, 0.068, 1.2, 1.15, 1.25, 100, "FXE270617P00099000"]],
+        }],
+      },
+    };
+    const extracted = extractCloseSurfaceAtmIv(storedSurfacePayload, { today: "2026-12-16" });
+    expect(extracted?.value).toBeCloseTo(0.068271, 6);
+    expect(closeSurfaceTag("2026-12-15")).toBe("close surface 15 Dec");
+    expect(closeSurfaceTag("2026-12-15", "iso")).toBe("close surface 2026-12-15");
+    // Stale close surfaces (>5 US sessions behind) are rejected.
+    expect(extractCloseSurfaceAtmIv(storedSurfacePayload, { today: "2027-01-15" })).toBeNull();
+
+    const emptyChainEntry = {
+      key: "FXE",
+      phase: "ready" as const,
+      data: { underlyingSymbol: "FXE", expirationDates: [exp], calls: [], puts: [], asOf: "2026-12-15T21:00:00Z" },
+      lastGoodData: null,
+      source: "test",
+      attempts: [],
+      staleAt: null,
+      fetchedAt: preMarket,
+      error: null,
+    };
+    const fallback = await loadCurrentAtmIv({
+      instrument: { symbol: "FXE", exchange: "ARCA" },
+      spot: 99.39,
+      ivApi: {
+        impliedVolatility: (async (path: string) => (path.startsWith("surface?")
+          ? storedSurfacePayload
+          : { version: 1, symbol: "FXE", status: "ready", coverage: null, asOf: "2026-12-15", series: [], latest: null, stats: { iv30: null, iv90: null }, warnings: [] })) as never,
+      },
+    }, { loadOptions: async () => emptyChainEntry, loadYieldCurve: async () => [], now: () => preMarket });
+    expect(fallback.error).toBeNull();
+    expect(fallback.reference).toMatchObject({
+      basis: "close-surface",
+      closeDate: "2026-12-15",
+      label: "ATM IV (close surface 15 Dec)",
+      expiration: exp,
+    });
+    expect(fallback.reference!.value).toBeCloseTo(0.068271, 6);
+
+    // VCA uses the same close-surface fallback and convention when IV30 is missing, without fabricating a rank.
+    const [vcaRow] = projectRichCheap(
+      [{ symbol: "FXE", status: "ready", coverageStatus: "ready", coverage: { source: "demand", addedAt: "2026-10-01T00:00:00Z", backfilledThrough: "2026-12-15" }, iv30: null, iv90: null, latest: null, skew: null }],
+      new Map(),
+      new Map([["FXE", { value: 0.068271, sessionDate: "2026-12-15" }]]),
+    );
+    expect(vcaRow?.iv30).toBeCloseTo(0.068271, 6);
+    expect(vcaRow?.method).toBe("close-surface");
+    expect(vcaRow?.rank).toBeNull();
+    expect(readingLabel(vcaRow!.date!, vcaRow!.method)).toBe("close surface 15 Dec");
+    expect(readingValue(vcaRow!.date!, vcaRow!.method)).toBe("close surface 2026-12-15");
   });
 });

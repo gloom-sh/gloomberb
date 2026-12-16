@@ -2,6 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import { barsPerYearLabel, currencyPairInstrument } from "../../../../market-data/bars-per-year";
 import type { HeadlessPaneDefinition } from "../../../../types/plugin";
 import { createSurfaceDependencies } from "../vol-surface/client";
+import { closeSurfaceTag, formatCloseSurfaceAtmIv } from "../vol-surface/stored";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
 import { createRealizedVolatilityDependencies, loadCurrentAtmIv, loadRealizedVolatilityHistory } from "./client";
 import { atmIvObservedLabel, projectRealizedVolatility, type CurrentAtmIvSnapshot, type RealizedVolatilityModel } from "./model";
@@ -33,6 +34,7 @@ function fxProxySection(proxy: FxVolProxy, reading: FxProxyReading, symbol: stri
     : hvBasis === "unadjusted" ? `${symbol} HV20 (as traded)`
       : "Pair HV20";
   const closeDetail = [
+    ...(proxy.iv30?.method === "close-surface" ? ["close surface"] : []),
     ...(chain?.closed ? ["last session"] : []),
     ...(proxy.iv30?.method === "quote-mid" ? ["quote mid"] : []),
   ].join(", ");
@@ -153,7 +155,13 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
             { key: "sampleSize", header: "Samples" },
           ], rows: model.cone.map((row) => ({ ...row })) },
           ...model.series.length > 0 ? [historySection(model)] : [],
-          ...proxy && proxyReading ? [fxProxySection(proxy, proxyReading, model.symbol)] : fx || !args.options.showIv ? [] : [{ title: "Current IV", entries: iv?.reference?.basis === "stored-close" ? [
+          ...proxy && proxyReading ? [fxProxySection(proxy, proxyReading, model.symbol)] : fx || !args.options.showIv ? [] : [{ title: "Current IV", entries: iv?.reference?.basis === "close-surface" && iv.reference.closeDate ? [
+            { label: "ATM IV", value: iv.reference.value, formatted: formatCloseSurfaceAtmIv({ value: iv.reference.value, sessionDate: iv.reference.closeDate }, percent) },
+            { label: "Close", value: iv.reference.closeDate, formatted: iv.reference.closeDate },
+            { label: "Expiry", value: iv.reference.expiration > 0 ? iv.reference.expiration : null,
+              formatted: iv.reference.expiration > 0 ? new Date(iv.reference.expiration * 1000).toISOString().slice(0, 10) : MISSING_VALUE },
+            { label: "Basis", value: "close-surface", formatted: `Stored ${closeSurfaceTag(iv.reference.closeDate, "iso")} (live option quotes had no clean ATM IV)` },
+          ] : iv?.reference?.basis === "stored-close" ? [
             { label: "IV30 (stored close)", value: iv.reference.value, formatted: `${(iv.reference.value * 100).toFixed(2)}%` },
             { label: "Close", value: iv.reference.closeDate ?? null,
               formatted: iv.reference.closeDate ? `${iv.reference.closeDate}${iv.reference.method === "quote-mid" ? " (quote mid)" : ""}` : MISSING_VALUE },
@@ -178,7 +186,7 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
         unavailableSymbols: model.history.length ? [] : [instrument.symbol], errors,
         // A proxy that could not be read leaves the pair's own volatility whole: said, not failed.
         notes: [barsPerYearLabel(model.barsPerYear), ...model.rollNote ? [model.rollNote] : [], ...model.historyNote ? [model.historyNote] : [],
-          ...iv?.reference?.basis === "stored-close" ? iv.warnings : [],
+          ...iv?.reference?.basis === "stored-close" || iv?.reference?.basis === "close-surface" ? iv.warnings : [],
           ...proxy?.error ? [proxy.error] : [],
           ...proxyReading?.note ? [proxyReading.note] : []],
         metadata: { unit: "decimal annualized volatility", annualization: model.barsPerYear, model, currentIv: iv,

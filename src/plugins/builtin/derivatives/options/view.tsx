@@ -17,7 +17,7 @@ import {
 } from "../../../../utils/option-expiry";
 import { canonicalTickerKey, displayTickerKey } from "../../../../utils/exchanges";
 import {
-  COIN_OPTIONS_HINT, coinOptionsAlternativesText, coinOptionsExchange, isCoinWithoutOptions, isOptionsUnavailableError, listedOptionsAlternative,
+  COIN_OPTIONS_HINT, coinOptionsAlternativesText, coinOptionsExchange, isCoinWithoutOptions, isOptionsUnavailableError, listedCoinOptions, listedOptionsAlternative,
   optionsListingCoverageTitle, optionsUnavailableDetails, optionsUnavailableHint, optionsUnavailableTitle,
 } from "../../../../market-data/options-alternatives";
 import { useChartQueries, useOptionsQuery, useResolvedEntryValue, useTickerFinancials } from "../../../../market-data/hooks";
@@ -89,6 +89,7 @@ import { optionMid, withQuotesUnderIntrinsicMarked, type OptionSide } from "../.
 import type { TickerRecord } from "../../../../types/ticker";
 import type { IvStats } from "../iv-history/client";
 import { useIvRank } from "../iv-history/rank";
+import { closeSurfaceTag, loadLatestCloseSurfaceAtmIv, type CloseSurfaceAtmIv } from "../vol-surface/stored";
 import { useOptionsSessionOpen, useThrottledValue } from "../../shared/volatility/live-session";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { optionCarry, optionCostOfSpot } from "./carry";
@@ -183,9 +184,10 @@ function spotItem(
 }
 
 /** The chain's volatility, expected move and flow figures, in the order the stat band reads them. */
-function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
+function optionsSummaryItems({ spot, summary, closeSurfaceAtm, enrichment, currency, ivRank }: {
   spot: StatItem;
   summary: OptionsSummary | null;
+  closeSurfaceAtm?: CloseSurfaceAtmIv | null;
   enrichment: OptionsEnrichmentSnapshot | null;
   currency: string;
   ivRank?: { stats: IvStats | null } | null;
@@ -225,9 +227,19 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
     const strikeTag = `K ${formatStrikeLabel(straddleStrike)}`;
     return { ...base, detail: `${base.detail} · ${strikeTag}`, detailVariants: [`${base.detail} ${strikeTag}`, strikeTag] };
   })();
+  const atmIv = summary?.atmImpliedVolatility ?? closeSurfaceAtm?.value ?? null;
+  const atmFromCloseSurface = summary?.atmImpliedVolatility == null && closeSurfaceAtm != null;
   return [
     spot,
-    { id: "atm-iv", label: "ATM IV", value: iv(summary?.atmImpliedVolatility) },
+    {
+      id: "atm-iv",
+      label: "ATM IV",
+      value: iv(atmIv),
+      ...(atmFromCloseSurface ? {
+        detail: closeSurfaceTag(closeSurfaceAtm.sessionDate),
+        detailVariants: [formatShortDate(closeSurfaceAtm.sessionDate, { year: false, utc: true })],
+      } : {}),
+    },
     { id: "hv30", label: "HV30", value: iv(summary?.historicalVolatility30d) },
     { id: "iv-hv", label: "IV/HV", value: formatRatio(summary?.impliedHistoricalRatio) },
     ...(ivRank ? [{
@@ -895,6 +907,29 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     },
     [summaryInput, dailyHistory, underlying?.quote, underlying?.quoteMetadata?.instrumentType, effectiveExchange],
   );
+  const needCloseSurfaceAtm = summary != null && summary.atmImpliedVolatility == null
+    && !abroad && !!effectiveTicker && listedCoinOptions(effectiveTicker) == null;
+  const closeSurfaceAtmLoader = useCallback(
+    (_force: boolean, signal: AbortSignal) => loadLatestCloseSurfaceAtmIv(effectiveTicker, { expiration: selectedExpiration, signal }),
+    [effectiveTicker, selectedExpiration],
+  );
+  const closeSurfaceAtmState = useAsyncResource(needCloseSurfaceAtm ? closeSurfaceAtmLoader : null);
+  const closeSurfaceAtm = needCloseSurfaceAtm ? closeSurfaceAtmState.data ?? null : null;
+  useRemoteUiNode(closeSurfaceAtm ? {
+    role: "report-notice",
+    label: "ATM IV close surface",
+    getMetadata: () => ({
+      text: `ATM IV from ${closeSurfaceTag(closeSurfaceAtm.sessionDate)}${closeSurfaceAtm.matchedExpiry ? "" : ` (${expiryIsoDate(closeSurfaceAtm.expiration)} expiry)`}: live chain yielded no ATM IV.`,
+      key: "atmIvSource",
+      value: {
+        basis: "close-surface",
+        sessionDate: closeSurfaceAtm.sessionDate,
+        capturedAt: closeSurfaceAtm.capturedAt,
+        expiration: expiryIsoDate(closeSurfaceAtm.expiration),
+        matchedExpiry: closeSurfaceAtm.matchedExpiry,
+      },
+    }),
+  } : null);
   const enrichmentState = useOptionsEnrichment({
     instrument: baseRequest?.instrument ?? null, expiration: selectedExpiration,
     selectedEntry: strikeChain === expirationChain ? expirationChainEntry
@@ -918,11 +953,11 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     }).catch(logFailure("options.view", "Open analytics as-of dialog failed"));
   }, [dialog, enrichment]);
   usePaneFooter("options-enrichment", () => ({ info: [
-    ...(enrichmentState.loading ? [{ id: "enrichment-loading", progress: true, parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
+    ...(enrichmentState.loading || (needCloseSurfaceAtm && closeSurfaceAtmState.loading) ? [{ id: "enrichment-loading", progress: true, parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
     // When the analytics are from, only when that is not today.
     ...[timestampFooterSegment("enrichment-asof", "analytics", enrichment?.asOf)].flatMap((segment) => segment && enrichment ? [{
       ...segment, title: analyticsAsOfRows(enrichment).map((row) => `${row.label}: ${row.value}`).join("\n") }] : []),
-  ] }), [enrichmentState.loading, enrichment]);
+  ] }), [enrichmentState.loading, needCloseSurfaceAtm, closeSurfaceAtmState.loading, enrichment]);
   const optionColumns = useMemo<OptionColumn[]>(() => createOptionColumns(shownFieldIds).map((column) => ({
     ...column,
     headerColor: optionColumnColor(column, colors.panel),
@@ -1224,7 +1259,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const statWidth = Math.max(1, width - (nativePaneChrome ? 0 : 2));
   const figures = optionsSummaryItems({
     spot: spotItem(underlying, isOpt ? undefined : ticker.metadata.assetCategory, modelSpot),
-    summary, enrichment, currency: isVixOptions ? "pts" : underlying?.quote?.currency || ticker.metadata.currency || "",
+    summary, closeSurfaceAtm, enrichment, currency: isVixOptions ? "pts" : underlying?.quote?.currency || ticker.metadata.currency || "",
     ivRank: showIvRank ? { stats: ivRank } : null,
   });
   // The band keeps the chain's row budget (3, 4 or 6 rows by width). A live

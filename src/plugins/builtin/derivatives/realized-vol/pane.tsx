@@ -1,4 +1,6 @@
 import { MISSING_VALUE } from "../../../../utils/format";
+import { formatShortDate } from "../../../../utils/datetime-format";
+import { closeSurfaceTag } from "../vol-surface/stored";
 import { formatDay } from "../../../../utils/day-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, useChartTableSelection, usePaneFooter, usePaneNoticeFooter, usePaneTabs,
@@ -225,11 +227,15 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
       id: "atm-iv",
       label: reference.basis === "stored-close" ? "IV30" : "ATM IV",
       value: percent(reference.value),
-      detail: reference.basis === "stored-close" && reference.closeDate
-        ? `${formatDay(reference.closeDate, "no-year")} stored close`
-        : `${Math.round(reference.daysToExpiry)}d`,
-      ...(reference.basis === "stored-close" && reference.closeDate
-        ? { detailVariants: [`${formatDay(reference.closeDate, "no-year")} close`] } : {}),
+      detail: reference.basis === "close-surface" && reference.closeDate
+        ? closeSurfaceTag(reference.closeDate)
+        : reference.basis === "stored-close" && reference.closeDate
+          ? `${formatDay(reference.closeDate, "no-year")} stored close`
+          : `${Math.round(reference.daysToExpiry)}d`,
+      ...(reference.basis === "close-surface" && reference.closeDate
+        ? { detailVariants: [formatShortDate(reference.closeDate, { year: false, utc: true })] }
+        : reference.basis === "stored-close" && reference.closeDate
+          ? { detailVariants: [`${formatDay(reference.closeDate, "no-year")} close`] } : {}),
     }]
       : proxyData ? [
         // A stale IV30 is marked here and said in the footer ("FXB has no IV30 since 2026-05-18").
@@ -259,9 +265,11 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
       { id: "estimator", label: "Estimator", value: estimator, options: ESTIMATOR_OPTIONS, onChange: (value: string) => setEstimator(value as RealizedVolatilityEstimator) },
       { id: "lookback", label: "Lookback", controlRef: lookbackKey.controlRef, value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback },
     ]} meta={reference
-      ? (reference.basis === "stored-close" && reference.closeDate
-        ? `Stored close IV30 · ${formatDay(reference.closeDate)} (no clean ATM quotes)`
-        : `ATM IV observed ${atmIvObservedLabel(reference.date)}`)
+      ? (reference.basis === "close-surface" && reference.closeDate
+        ? `ATM IV · ${closeSurfaceTag(reference.closeDate)} (no clean ATM quotes)`
+        : reference.basis === "stored-close" && reference.closeDate
+          ? `Stored close IV30 · ${formatDay(reference.closeDate)} (no clean ATM quotes)`
+          : `ATM IV observed ${atmIvObservedLabel(reference.date)}`)
       : proxyData ? fxProxyNote(proxyData) : "Annualized %"} />
     {!symbol ? <EmptyState title="Select a ticker." /> : <PaneStatusBody subject="realized volatility" loading={history.loading && !model}
       error={!model ? history.error ?? identityError ?? null : null} empty={!!model && !model.history.length}>

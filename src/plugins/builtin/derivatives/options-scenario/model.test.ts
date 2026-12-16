@@ -880,3 +880,57 @@ test("sizing accepts grouped decimal amounts, scaled amounts and fractional basi
   expect(hedgeInputsFromSettings({ nav: "2,5m", budgetBps: "50,5" })).toMatchObject({ nav: 2500000, budgetBps: 50.5 });
   expect(() => parseHedgeAmount("10,1,1", "nav")).toThrow("--nav");
 });
+
+test("strategy seed falls back to stored close-surface IV when quoted leg has no solvable or provider IV", () => {
+  const expiration = Date.UTC(2027, 5, 17, 20, 0, 0) / 1000;
+  const asOf = Date.UTC(2026, 11, 15, 21, 0, 0);
+  // Deep-ITM put priced right at intrinsic (no positive extrinsic -> BS IV unsolved) with provider IV = 0.
+  const position = scenarioPositionFromSettings(
+    { symbol: "FXE", strategy: "put", strike: "105" },
+    {
+      symbol: "FXE",
+      spot: 99.39,
+      currency: "USD",
+      asOf,
+      expirationDates: [expiration],
+      rate: 0.04,
+      dividendYield: 0.02,
+      source: "test",
+      underlyingQuote: null,
+      optionsClosed: true,
+      closeSurfaceAtm: {
+        value: 0.068271,
+        sessionDate: "2026-12-15",
+        capturedAt: "2026-12-15T20:42:00Z",
+        expiration,
+        daysToExpiry: 184,
+        matchedExpiry: true,
+      },
+      rateAsOf: ["2026-12-15"],
+      warnings: [],
+      chain: {
+        underlyingSymbol: "FXE",
+        expirationDates: [expiration],
+        asOf: "2026-12-15T21:00:00Z",
+        calls: [],
+        puts: [{
+          contractSymbol: "FXE270617P00105000",
+          strike: 105,
+          currency: "USD",
+          lastPrice: 4.1,
+          change: 0,
+          percentChange: 0,
+          bid: 4.0,
+          ask: 4.2,
+          impliedVolatility: 0,
+          inTheMoney: true,
+          expiration,
+          lastTradeDate: asOf / 1000,
+        }],
+      },
+    },
+  );
+  expect(position?.legs[0]?.volatility).toBeCloseTo(0.068271, 6);
+  expect(position?.legs[0]?.volatilitySource).toBe("close-surface");
+  expect(position?.legs[0]?.volatilityAsOf).toBe("2026-12-15");
+});

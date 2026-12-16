@@ -62,6 +62,12 @@ import { optionQuoteSession } from "../../shared/volatility/quote-session";
 import { loadIvHistory, type IvStats } from "../iv-history/client";
 import type { SurfaceLoaderDependencies } from "../vol-surface/client";
 import {
+  closeSurfaceTag,
+  formatCloseSurfaceAtmIv,
+  loadLatestCloseSurfaceAtmIv,
+  type CloseSurfaceAtmIv,
+} from "../vol-surface/stored";
+import {
   IV_FILLED_NOTE,
   IV_UNSOLVED_NOTE,
   calculateOptionGreeks,
@@ -219,6 +225,7 @@ function summaryEntries({
   instrumentType,
   modelSpot,
   summary,
+  closeSurfaceAtm,
   enrichment,
   currency,
   ivRank,
@@ -227,6 +234,7 @@ function summaryEntries({
   instrumentType: string | undefined;
   modelSpot: OptionModelSpot | null;
   summary: OptionsSummary | null;
+  closeSurfaceAtm: CloseSurfaceAtmIv | null;
   enrichment: OptionsEnrichmentSnapshot | null;
   currency: string;
   ivRank: IvStats | null;
@@ -268,9 +276,16 @@ function summaryEntries({
 
   const withDetail = (value: string, detail: string | null) => detail ? `${value} · ${detail}` : value;
 
+  const atmIvValue = summary?.atmImpliedVolatility ?? closeSurfaceAtm?.value ?? null;
+  const atmIvFormatted = summary?.atmImpliedVolatility != null
+    ? iv(summary.atmImpliedVolatility)
+    : closeSurfaceAtm
+      ? formatCloseSurfaceAtmIv(closeSurfaceAtm, formatIv)
+      : MISSING_VALUE;
+
   return [
     spotSummaryEntry(quote, instrumentType, modelSpot),
-    { key: "atmIv", label: "ATM IV", value: summary?.atmImpliedVolatility ?? null, formatted: iv(summary?.atmImpliedVolatility) },
+    { key: "atmIv", label: "ATM IV", value: atmIvValue, formatted: atmIvFormatted },
     { key: "hv30", label: "HV30", value: summary?.historicalVolatility30d ?? null, formatted: iv(summary?.historicalVolatility30d) },
     { key: "ivHv", label: "IV/HV", value: summary?.impliedHistoricalRatio ?? null, formatted: formatRatio(summary?.impliedHistoricalRatio) },
     {
@@ -635,6 +650,15 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
       assetCategory: quote?.instrumentType,
     });
     const summary = calculateOptionsSummary(strikeChain, greeksSpot, reconciledDailyHistory, volatilities);
+    const closeSurfaceAtm = summary.atmImpliedVolatility == null && !isCoin
+      ? await loadLatestCloseSurfaceAtmIv(effectiveTicker, {
+        expiration: selectedExpiration,
+        today: new Date(now).toISOString().slice(0, 10),
+        signal: ctx.signal,
+        api: ctx.apiClient,
+      })
+      : null;
+    ctx.signal.throwIfAborted();
     const openInterestAsOf = statedOi ?? (listedOi ? chainOpenInterestAsOf(strikeChain, listedOi) : null);
     const expiryFacts = optionExpiryFacts(selectedExpiration, now, expiryVenue);
     const expiryDays = formatDaysToExpiry(selectedExpiration, now, expiryVenue);
@@ -673,6 +697,9 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const ivUnsolvedShown = optionFieldIds.includes("iv") && !marked && greeksSpot != null
       && tableRows.some((row) => row.call || row.put) && tableRows.every((row) => row.impliedVolatility == null);
     if (ivUnsolvedShown) notices.push(IV_UNSOLVED_NOTE);
+    if (closeSurfaceAtm) {
+      notices.push(`ATM IV from ${closeSurfaceTag(closeSurfaceAtm.sessionDate)}${closeSurfaceAtm.matchedExpiry ? "" : ` (${expiryIsoDate(closeSurfaceAtm.expiration)} expiry)`}: live chain yielded no ATM IV.`);
+    }
 
     const warnings = [...(enrichment?.warnings ?? []), ...(enrichment?.error ? [enrichment.error] : [])];
     if (summary.historicalVolatilityUnavailableReason) warnings.push(summary.historicalVolatilityUnavailableReason);
@@ -733,7 +760,7 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const sections: HeadlessBundleSection[] = [
       {
         title: "Summary",
-        entries: summaryEntries({ quote, instrumentType, modelSpot, summary, enrichment, currency: isVixOptions ? "pts" : currency, ivRank }),
+        entries: summaryEntries({ quote, instrumentType, modelSpot, summary, closeSurfaceAtm, enrichment, currency: isVixOptions ? "pts" : currency, ivRank }),
       },
       {
         title: "Chain",
@@ -781,6 +808,15 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
       openInterestAsOf: openInterestAsOf?.date ?? null,
       atmStrike: summary.atmStrike,
       atmStrikes: summary.atmStrikes,
+      ...(closeSurfaceAtm ? {
+        atmIvSource: {
+          basis: "close-surface",
+          sessionDate: closeSurfaceAtm.sessionDate,
+          capturedAt: closeSurfaceAtm.capturedAt,
+          expiration: expiryIsoDate(closeSurfaceAtm.expiration),
+          matchedExpiry: closeSurfaceAtm.matchedExpiry,
+        },
+      } : {}),
       ...(enrichment?.expectedMove.strike != null ? { straddleStrike: enrichment.expectedMove.strike } : {}),
       ...(ivFilledShown ? { ivFilled: true } : {}),
       ...(ivUnsolvedShown ? { ivUnsolved: true } : {}),

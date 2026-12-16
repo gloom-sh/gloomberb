@@ -12,6 +12,8 @@ import { NO_FATE, type ListingFate } from "../../../../tickers/listing-fate";
 import { logFailure } from "../../../../utils/log-failure";
 
 export type IvMethod = "quote-mid" | "trade-close";
+/** Reading method shown in tables and labels, including the stored close-surface fallback. */
+export type IvReadingMethod = IvMethod | "close-surface";
 /**
  * Which prices a trade-close reading was solved from: each option's closing print, kept because it sat
  * inside the closing two-sided quote (`print`), the quote midpoint, used where a print sat outside it (`mid`), or both (`mixed`).
@@ -175,8 +177,10 @@ export function loadSurfaceDates(symbol: string, options: { signal?: AbortSignal
   return api.impliedVolatility<{ version: 1; symbol: string; dates: string[] }>(`surface-dates?${query({ symbol: ivSymbol(symbol) })}`,
     { signal: options.signal });
 }
-export function loadStoredSurface(symbol: string, date: string, options: { signal?: AbortSignal } = {}, api: ImpliedVolatilityApi = apiClient) {
-  return api.impliedVolatility<StoredSurfacePayload>(`surface?${query({ symbol: ivSymbol(symbol), date })}`, { signal: options.signal });
+export function loadStoredSurface(symbol: string, date?: string | null, options: { signal?: AbortSignal } = {}, api: ImpliedVolatilityApi = apiClient) {
+  const params: Record<string, string> = { symbol: ivSymbol(symbol) };
+  if (date) params.date = date;
+  return api.impliedVolatility<StoredSurfacePayload>(`surface?${query(params)}`, { signal: options.signal });
 }
 
 export interface HvDependencies {
