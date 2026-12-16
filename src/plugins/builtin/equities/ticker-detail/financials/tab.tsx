@@ -2,7 +2,7 @@ import { tf } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { displayedPeriodEnd, financialDay, financialLineLabel, financialText, financialValueText } from "./display";
 import { statementTradingBasisNote } from "../../../../../market-data/statement-split-basis";
-import { regularSessionValuationStamp, valuationColumnsPriceNote, valuationPriceFooter } from "../../../../../market-data/quotes/regular-session-valuation";
+import { regularSessionValuationStamp, valuationPriceFooter } from "../../../../../market-data/quotes/regular-session-valuation";
 import { Box, Text, useRendererHost, useUiCapabilities, TextAttributes, type ScrollBoxRenderable } from "../../../../../ui";
 import { useOptionalDialog } from "../../../../../ui/dialog";
 import { choiceDialog } from "../../../../../components/ui";
@@ -93,6 +93,9 @@ import {
   type PeriodEndRow,
   type RatioTableColumn,
 } from "./ratio-table";
+import { getLanguage, t } from "../../../../../i18n";
+import { useTranslationRevision } from "../../../../../i18n/react";
+import { ratioBlankNote, ratioConversionNote, ratioCurrencyWarning, ratioPriceNote, ratioText } from "./ratio-display";
 import { useExchangeResultsNotes } from "./exchange-results";
 import { filedSourceChoices, type FiledFigureEntry } from "./filed-sources";
 import { ExchangeStatementTable } from "./exchange-table";
@@ -657,18 +660,19 @@ export function ResolvedFinancialsTab({
     annualStatements, collapsedGroups, currencies, displayStatements, history.data, history.error, history.loading,
     isValuation, quarterlyStatements, ratioTab, resolvedPeriod, financials, runwayPeriodEnd, runwayFilings,
   ]);
+  const translationRevision = useTranslationRevision();
   // The model's periods, in the order the statement columns are drawn: a column the tab has nothing for is left out
   // of it (buildRatioTableModel), and each reads its cells at its place among the model's periods.
   const ratioColumns = useMemo<RatioTableColumn[]>(() => {
     const periods = ratioModel?.periods ?? [];
     return [
-      ratioMetricColumn(width),
+      { ...ratioMetricColumn(width), displayLabel: ratioText("Ratio") },
       ...columns.flatMap((column) => {
         const index = column.kind === "statement" ? periods.findIndex(({ statement }) => statement === column.statement) : -1;
         return column.kind === "statement" && index >= 0 ? [{ ...column, index }] : [];
       }),
     ];
-  }, [columns, ratioModel, width]);
+  }, [columns, ratioModel, translationRevision, width]);
 
   // The Balance Sheet and Liquidity show cash, which an offering filed since the latest balance sheet is not in yet.
   // Years filled from the listing's exchange, with the lines this table shows.
@@ -696,11 +700,14 @@ export function ResolvedFinancialsTab({
       ?? trailingNotInYetNote(displayStatements, trailingNotInYet, subTab, yearEndMonth),
     [displayStatements, notInYet, resolvedPeriod, subTab, trailingNotInYet, yearEndMonth],
   );
-  const blankRatioLine = ratioModel ? blankRatioPeriodsNote(ratioModel, resolvedPeriod, yearEndMonth) : null;
+  const blankRatioLine = ratioModel ? blankRatioPeriodsNote(
+    ratioModel, resolvedPeriod, yearEndMonth,
+    getLanguage() === "zh-CN" ? ratioBlankNote : undefined,
+  ) : null;
   // EPS and share counts moved across a split no filing reflects yet, and when the newest valuation column is priced.
   const tradingBasisLine = useMemo(() => statementTradingBasisNote(displayStatements), [displayStatements]);
   const priceStamp = isValuation && ratioModel?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials?.quote) : null;
-  const priceLine = priceStamp ? valuationColumnsPriceNote(priceStamp, newestRight) : null;
+  const priceLine = priceStamp ? ratioPriceNote(priceStamp, newestRight) : null;
   // `fn DES --tab financials` is dated by the newest period the table shows, as `fn FA` is, not by the quote; a
   // valuation tab names the price its first column is read at beside it, and says, as `fn FA` does, that the
   // periods are as restated.
@@ -728,8 +735,11 @@ export function ResolvedFinancialsTab({
       ...(estimatedNote ? [estimatedNote] : []),
       ...financialStatementLimitations(financials),
       ...(offeringNote ? [offeringNote] : []),
-      ...(isValuation && history.error && !history.data ? ["Period-end prices are unavailable, so valuation ratios are too."] : []),
-      ...(isValuation && !history.loading ? [currencies?.conversionNote(displayStatements, ratioPeriodEnd) ?? "", currencies?.warning(displayStatements, ratioPeriodEnd) ?? ""] : []),
+      ...(isValuation && history.error && !history.data ? [t("Period-end prices are unavailable, so valuation ratios are too.")] : []),
+      ...(isValuation && !history.loading ? [
+        currencies?.conversionNote(displayStatements, ratioPeriodEnd, ratioConversionNote) ?? "",
+        currencies?.warning(displayStatements, ratioPeriodEnd, ratioCurrencyWarning) ?? "",
+      ] : []),
     ],
     focused,
   });

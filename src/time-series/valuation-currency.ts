@@ -4,6 +4,8 @@ import { resolveCurrencyUnit, type CurrencyUnitInfo } from "../utils/currency-un
 import { listingOwnsRow } from "../utils/statement-scope";
 import { logFailure } from "../utils/log-failure";
 
+type CurrencyNote = (price: string, reporting: string[]) => string;
+
 function knownUnit(currency?: string): CurrencyUnitInfo | null {
   const unit = resolveCurrencyUnit(currency);
   return /^[A-Z]{3}$/.test(unit.currency) && unit.currency !== "XXX" ? unit : null;
@@ -53,17 +55,19 @@ export function createValuationCurrencyContext(financials: TickerFinancials, fx?
       const close = fx && crossFxCloseOnOrBefore(fx, from.currency, unit.currency, date);
       return close ? amount * close.rate * unit.divisor / from.divisor : null;
     },
-    warning(rows: readonly FinancialStatement[], dateOf = (row: FinancialStatement) => row.date.slice(0, 10)): string | undefined {
+    warning(rows: readonly FinancialStatement[], dateOf = (row: FinancialStatement) => row.date.slice(0, 10), format?: CurrencyNote): string | undefined {
       const incompatible = rows.filter((row) => rateFor(row, dateOf(row)) == null);
       if (!incompatible.length) return undefined;
       const currencies = [...new Set(incompatible.map((row) => statementUnit(row)?.currency ?? "unknown"))];
+      if (format) return format(quoteUnit?.currency ?? "unknown", currencies);
       return `${VALUATION_CURRENCY_WARNING_PREFIX} ${currencies.join("/")} reporting, ${quoteUnit?.currency ?? "unknown"} price. Affected ratios are unavailable.`;
     },
-    conversionNote(rows: readonly FinancialStatement[], dateOf: (row: FinancialStatement) => string): string | undefined {
+    conversionNote(rows: readonly FinancialStatement[], dateOf: (row: FinancialStatement) => string, format?: CurrencyNote): string | undefined {
       const currencies = new Set(rows.flatMap((row) => {
         const unit = statementUnit(row);
         return unit && unit.currency !== quoteUnit?.currency && rateFor(row, dateOf(row)) != null ? [unit.currency] : [];
       }));
+      if (format && currencies.size) return format(quoteUnit!.currency, [...currencies]);
       return currencies.size ? `Period-end FX: ${quoteUnit!.currency} prices converted to ${[...currencies].join("/")}.` : undefined;
     },
     fxCurrencies(rows: readonly FinancialStatement[]): string[] {

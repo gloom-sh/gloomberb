@@ -698,10 +698,10 @@ export function ratioCellText(row: RatioTableRow, cell: RatioCell): string {
 }
 
 /** The label an input row shows: the operator that joins it and a quarterly column's basis, ×4 or TTM. */
-function ratioInputLabel(input: RatioInputDef, quarterly: boolean): string {
-  const label = !quarterly ? input.label
-    : input.annualized ? `${input.label} × ${QUARTERS_PER_YEAR}`
-      : input.trailing ? `${input.trailingLabel ?? input.label} TTM` : input.label;
+export function ratioInputLabel(input: RatioInputDef, quarterly: boolean, translate: (label: string) => string = (label) => label): string {
+  const trailing = quarterly && input.trailing && !input.annualized;
+  const name = translate(trailing ? input.trailingLabel ?? input.label : input.label);
+  const label = quarterly && input.annualized ? `${name} × ${QUARTERS_PER_YEAR}` : trailing ? `${name} TTM` : name;
   return input.operator ? `${input.operator} ${label}` : label;
 }
 
@@ -856,6 +856,7 @@ export type RatioTableRow =
     def: RatioDef;
     index: number;
     label: string;
+    quarterly: boolean;
     unitLabel: string;
     divisor: number;
   };
@@ -949,6 +950,7 @@ export function buildRatioTableModel(
       def,
       index,
       label,
+      quarterly,
       unitLabel: unit ? `${label} (${unit})` : label,
       divisor,
     };
@@ -972,9 +974,11 @@ export function blankRatioPeriodsNote(
   table: Pick<RatioTableModel, "tab" | "blank">,
   kind: FinancialPeriod,
   yearEndMonth: number | null,
+  format?: (periods: string[], tab: string) => string,
 ): string | null {
   if (!table.blank?.length) return null;
   const periods = table.blank.map((statement) => financialColumnLabel(statement, kind, yearEndMonth)).reverse();
+  if (format) return format(periods, table.tab.name);
   const names = periods.length === 1 ? periods[0]! : `${periods.slice(0, -1).join(", ")} and ${periods.at(-1)}`;
   return `${names} ${periods.length === 1 ? "is" : "are"} not in ${table.tab.name} yet: none of the lines these ratios read are on file for ${periods.length === 1 ? "it" : "them"}.`;
 }

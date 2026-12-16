@@ -5,7 +5,10 @@ import { createTestFinancials, createTestQuote } from "../../../../../test-suppo
 import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { cashRunway } from "../../../../../utils/cash-runway";
 import { createValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
-import { FINANCIAL_LABEL_W } from "./model";
+import { getLanguage, setLanguage } from "../../../../../i18n";
+import { displayWidth } from "../../../../../utils/format";
+import { ratioInputText, ratioValueCell } from "./ratio-display";
+import { FINANCIAL_COL_W, FINANCIAL_LABEL_W } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
   RATIO_TABS,
@@ -466,6 +469,29 @@ describe("financial ratios", () => {
       // Each label leaves room for its indent and a unit (" (mn)") in the label column.
       for (const label of labels(ratioTableForFinancials(build(), valuation, "quarterly", closes))) {
         expect(label.length + "    ".length + " (mn)".length, label).toBeLessThanOrEqual(FINANCIAL_LABEL_W);
+      }
+    });
+
+    test("localized inputs keep their basis and units, and missing prices keep their export text", () => {
+      const language = getLanguage();
+      try {
+        setLanguage("zh-CN");
+        const table = ratioTableForFinancials(build(), valuation, "quarterly", []);
+        const inputs = table.rows.filter((row) => row.kind === "input");
+        expect(inputs.map(ratioInputText)).toContain("÷ 稀释每股收益 TTM");
+        for (const input of inputs) {
+          const label = ratioInputText(input);
+          expect(label.endsWith(input.unitLabel.slice(input.label.length))).toBe(true);
+          expect(displayWidth(label) + 4).toBeLessThanOrEqual(FINANCIAL_LABEL_W);
+        }
+        const price = inputs.find((row) => row.id === "pe:0")!;
+        const gap = ratioValueCell(price, table.cells.get("pe")![0]!, FINANCIAL_COL_W);
+        expect(gap.text.trim()).toBe("暂无股价");
+        expect(gap.value?.trim()).toBe("no price");
+        setLanguage("en");
+        expect(inputs.map(ratioInputText)).toEqual(inputs.map((row) => row.unitLabel));
+      } finally {
+        setLanguage(language);
       }
     });
 
