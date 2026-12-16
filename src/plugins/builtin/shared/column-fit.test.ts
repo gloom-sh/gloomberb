@@ -17,6 +17,7 @@ import { buildDefiColumns } from "../crypto/crypto-board/defi";
 import { buildCryptoColumns } from "../crypto/crypto-board/model";
 import { calendarColumns } from "../equities/earnings-calls/calendar";
 import { secondHopLayout } from "../equities/earnings-ripple/pane";
+import { getLanguage, setLanguage } from "../../../i18n";
 import { DEFAULT_SCREEN } from "../markets/equity-screener/model";
 import { resultColumns } from "../markets/equity-screener/pane";
 import { buildIpoColumns } from "../markets/ipo-calendar/model";
@@ -81,6 +82,25 @@ const fittedTables: [string, (width: number) => readonly DataTableColumn[]][] = 
   ["Hong Kong tenders", (width) => buildHkColumns({ width })],
   ["Volatility", volatilityColumns],
 ];
+
+test("EQS localizes visible headers while keeping the same English export at both widths", () => {
+  const previous = getLanguage();
+  const columns = (width: number) => resultColumns(width, DEFAULT_SCREEN, "marketCap", true, [], "31 Dec", ["returnYtdPercent"]);
+  const csv = (width: number) => createDataTableCsv({
+    columns: columns(width), items: [1], renderCell: (_, column) => ({ text: column.id }),
+  });
+  try {
+    setLanguage("en");
+    const english = csv(220);
+    expect(english).toContain("MKT CAP");
+    setLanguage("zh-CN");
+    expect(columns(220).find((column) => column.id === "m:marketCap")?.displayLabel).toBe("市值");
+    expect(csv(220)).toBe(english);
+    expect(csv(42)).toBe(english);
+  } finally {
+    setLanguage(previous);
+  }
+});
 
 describe("CSV from pane-fitted tables", () => {
   test.each(fittedTables)("%s retains the wide table's CSV when columns stop fitting", (_name, fit) => {

@@ -1,5 +1,5 @@
 import { useAppLanguage } from "../../../../i18n/react";
-import { screenHint, screenText } from "./labels";
+import { screenHeader, screenHint, screenText } from "./labels";
 import { tc, tf } from "../../../../i18n";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -46,6 +46,7 @@ import { priceColor, shownPriceColor } from "../../../../theme/colors";
 import { apiClient } from "../../../../api-client";
 import {
   LETTER_GRADE_FIELDS,
+  MEMBERSHIP_FIELDS,
   NUMERIC_FIELDS,
   type NumericField,
   type ScreenCriterion,
@@ -76,6 +77,7 @@ import {
 } from "./client";
 import {
   columnWidth,
+  criterionText as reportCriterion,
   formatCriterion,
   DEFAULT_SCREEN,
   dividendYieldBasis,
@@ -140,6 +142,10 @@ const screenTabs = () => [
   { value: "ideas", label: screenText("Ideas") },
 ];
 const criterionText = (criterion: ScreenCriterion) => formatCriterion(criterion, screenText);
+function criteriaCell(criteria: readonly ScreenCriterion[]) {
+  return { text: criteria.map(criterionText).join("; "), value: criteria.map(reportCriterion).join("; ") };
+}
+
 const errorText = (error: unknown) =>
   screenText(error instanceof Error ? error.message : "Request failed.");
 const date = (value: string | null) => value?.slice(0, 10) ?? MISSING_VALUE;
@@ -164,14 +170,15 @@ export function resultColumns(
 ): DataTableColumn[] {
   const [focus, ...others] = resultFields(definition, metric, otherMetrics);
   const metricColumn = (field: NumericField, form: "pane" | "compact"): DataTableColumn => {
-    const label = field === "returnYtdPercent" && ytdBase
+    const label = screenColumnLabel(field, ytdBase, form);
+    const displayLabel = field === "returnYtdPercent" && ytdBase
       ? tf(form === "compact" ? "YTD% {date}" : "YTD% vs {date}", { date: ytdBase })
-      : tc("eqs-column:", screenColumnLabel(field, ytdBase, form));
-    return { id: `m:${field}`, label, width: columnWidth(field, label), align: "right" };
+      : tc("eqs-column:", label);
+    return { id: `m:${field}`, label, displayLabel, width: columnWidth(field, displayLabel), align: "right" };
   };
   const extendedColumns = extendedSessions.map((session): DataTableColumn => ({
     id: `${EXTENDED_COLUMN_PREFIX}${session}`,
-    label: screenText(extendedSessionStateLabel(session)),
+    ...screenHeader(extendedSessionStateLabel(session)),
     width: 9,
     align: "right",
   }));
@@ -186,13 +193,13 @@ export function resultColumns(
     sector: boolean,
     form: "pane" | "compact",
   ): DataTableColumn[] => [
-    { id: "symbol", label: screenText("SYMBOL"), width: 8, align: "left" },
-    { id: "name", label: screenText("NAME"), width: 18, flexGrow: 1, align: "left" },
-    ...(exchange ? [{ id: "exchange", label: screenText("EXCH"), width: 7, align: "left" as const }] : []),
-    ...(sector ? [{ id: "sector", label: screenText("SECTOR"), width: 22, align: "left" as const }] : []),
+    { id: "symbol", ...screenHeader("SYMBOL"), width: 8, align: "left" },
+    { id: "name", ...screenHeader("NAME"), width: 18, flexGrow: 1, align: "left" },
+    ...(exchange ? [{ id: "exchange", ...screenHeader("EXCH"), width: 7, align: "left" as const }] : []),
+    ...(sector ? [{ id: "sector", ...screenHeader("SECTOR"), width: 22, align: "left" as const }] : []),
     metricColumn(focus!, form),
-    { id: "percentile", label: screenText("PCTL"), width: 4, align: "right" },
-    ...(asOf ? [{ id: "date", label: screenText("AS OF"), width: 10, align: "left" as const }] : []),
+    { id: "percentile", ...screenHeader("PCTL"), width: 4, align: "right" },
+    ...(asOf ? [{ id: "date", ...screenHeader("AS OF"), width: 10, align: "left" as const }] : []),
     ...extra,
   ];
   // Measured the way the table draws them (header floor, gaps, lead gaps), so a
@@ -1103,7 +1110,7 @@ function EquityScreenView({
                   columns={[
                     {
                       id: "criterion",
-                      label: screenText("CRITERION"),
+                      ...screenHeader("CRITERION"),
                       width: 20,
                       flexGrow: 1,
                       align: "left",
@@ -1140,7 +1147,7 @@ function EquityScreenView({
                       ? listingReadNotes(data.listings?.filter((read) => "value" in row.criterion && (row.criterion.value as readonly unknown[]).includes(read.value)), data.definition.currency)
                       : [];
                     const note = [criterionNotes.noteFor(row), ...listed].filter(Boolean).join(" ");
-                    return { text: criterionText(row.criterion), ...(note ? { note } : {}) };
+                    return { text: criterionText(row.criterion), value: reportCriterion(row.criterion), ...(note ? { note } : {}) };
                   }}
                   sortColumnId={null}
                   sortDirection="asc"
@@ -1154,8 +1161,8 @@ function EquityScreenView({
     ) : mode === "ideas" ? (
       <DataTableView
         columns={[
-          { id: "name", label: screenText("SCREEN"), width: 28, align: "left" },
-          { id: "criteria", label: screenText("CRITERIA"), width: 20, flexGrow: 1, align: "left" },
+          { id: "name", ...screenHeader("SCREEN"), width: 28, align: "left" },
+          { id: "criteria", ...screenHeader("CRITERIA"), width: 20, flexGrow: 1, align: "left" },
         ]}
         items={SCREEN_IDEAS}
         focused={focused && !saveForm}
@@ -1174,11 +1181,9 @@ function EquityScreenView({
           setCurrentSavedId(null);
           setMode("results");
         }}
-        renderCell={(row, column) => ({
-          text: column.id === "name"
-            ? tc("eqs-idea:", row.name)
-            : row.definition.criteria.map(criterionText).join("; "),
-        })}
+        renderCell={(row, column) => column.id === "name"
+          ? { text: tc("eqs-idea:", row.name), value: row.name }
+          : criteriaCell(row.definition.criteria)}
         sortColumnId={null}
         sortDirection="asc"
         emptyStateTitle={screenText("No ideas.")}
@@ -1198,15 +1203,15 @@ function EquityScreenView({
         >
           <DataTableView
             columns={[
-              { id: "name", label: screenText("SCREEN"), width: 28, align: "left" },
+              { id: "name", ...screenHeader("SCREEN"), width: 28, align: "left" },
               {
                 id: "criteria",
-                label: screenText("CRITERIA"),
+                ...screenHeader("CRITERIA"),
                 width: 20,
                 flexGrow: 1,
                 align: "left",
               },
-              { id: "updatedAt", label: screenText("UPDATED"), width: 11, align: "left" },
+              { id: "updatedAt", ...screenHeader("UPDATED"), width: 11, align: "left" },
             ]}
             items={saved.data ?? []}
             focused={focused && !saveForm}
@@ -1224,14 +1229,11 @@ function EquityScreenView({
               setCurrentSavedId(row.id);
               setMode("results");
             }}
-            renderCell={(row, column) => ({
-              text:
-                column.id === "name"
-                  ? row.name
-                  : column.id === "updatedAt"
-                    ? date(row.updatedAt)
-                    : row.definition.criteria.map(criterionText).join("; "),
-            })}
+            renderCell={(row, column) => {
+              if (column.id === "name") return { text: row.name };
+              if (column.id === "updatedAt") return { text: date(row.updatedAt) };
+              return criteriaCell(row.definition.criteria);
+            }}
             sortColumnId={null}
             sortDirection="asc"
             emptyStateTitle={screenText("No saved screens.")}
@@ -1421,6 +1423,9 @@ function EquityScreenView({
                 const change = sign == null ? undefined : priceColor(sign, colors);
                 return {
                   text: formatScreenMetric(field, observation, row.quotedUnitDivisor, screenText),
+                  ...(field === "gradeComposite" || MEMBERSHIP_FIELDS.some((id) => id === field)
+                    ? { value: formatScreenMetric(field, observation, row.quotedUnitDivisor) }
+                    : {}),
                   color: observation.state === "stale" ? colors.warning : change,
                 };
               }
@@ -1432,7 +1437,7 @@ function EquityScreenView({
                 const date = metricDate(focus);
                 return { text: date.text, color: focus.state === "stale" ? colors.warning : date.text === MISSING_VALUE ? colors.textMuted : colors.textDim };
               }
-              if (column.id === "sector" && row.sector) return { text: screenText(row.sector) };
+              if (column.id === "sector" && row.sector) return { text: screenText(row.sector), value: row.sector };
               if (column.id === "name") return withCompanyLogo({ text: row.name ?? MISSING_VALUE }, row.name ? row : null, logos);
               return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE) };
             }}

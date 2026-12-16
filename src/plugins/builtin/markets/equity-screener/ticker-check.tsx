@@ -1,5 +1,5 @@
 import { useAppLanguage } from "../../../../i18n/react";
-import { screenHint, screenText } from "./labels";
+import { screenHeader, screenHint, screenText } from "./labels";
 import { displayWidth, MISSING_VALUE } from "../../../../utils/format";
 import { useCallback, useEffect, useState } from "react";
 import { Box } from "../../../../ui";
@@ -84,17 +84,18 @@ export function ScreenTickerCheck({
     focused,
     notices: [...screenNotices(data?.warnings), ...(error ? [error] : [])],
   });
-  const rows = data ? checkRows(data, screenText) : [];
+  const rawRows = data ? checkRows(data) : [];
+  const rows = data && language !== "en" ? checkRows(data, screenText) : rawRows;
   const columns: DataTableColumn[] = [
-    { id: "criterion", label: screenText("Criterion"), width: Math.max(26, ...rows.map((row) => displayWidth(row.criterion))), flexGrow: 1, align: "left" },
-    { id: "value", label: screenText("Value"), width: Math.max(12, ...rows.map((row) => displayWidth(row.value))), align: "right" },
-    { id: "result", label: screenText("Result"), width: Math.max(6, ...rows.map((row) => displayWidth(row.result))), align: "left" },
-    { id: "asOf", label: screenText("As of"), width: Math.max(10, ...rows.map((row) => displayWidth(row.asOf))), align: "left" },
+    { id: "criterion", ...screenHeader("Criterion"), width: Math.max(26, ...rows.map((row) => displayWidth(row.criterion))), flexGrow: 1, align: "left" },
+    { id: "value", ...screenHeader("Value"), width: Math.max(12, ...rows.map((row) => displayWidth(row.value))), align: "right" },
+    { id: "result", ...screenHeader("Result"), width: Math.max(6, ...rows.map((row) => displayWidth(row.result))), align: "left" },
+    { id: "asOf", ...screenHeader("As of"), width: Math.max(10, ...rows.map((row) => displayWidth(row.asOf))), align: "left" },
     ...(rows.some((row) => row.state !== "available" && row.state !== "missing")
-      ? [{ id: "state", label: screenText("Data"), width: 12, align: "left" as const }]
+      ? [{ id: "state", ...screenHeader("Data"), width: 12, align: "left" as const }]
       : []),
     ...(rows.some((row) => row.reason)
-      ? [{ id: "reason", label: screenText("Reason"), width: 30, align: "left" as const }]
+      ? [{ id: "reason", ...screenHeader("Reason"), width: 30, align: "left" as const }]
       : []),
   ];
   const stats: StatItem[] = data ? [
@@ -135,12 +136,18 @@ export function ScreenTickerCheck({
           subject: screenText("ticker check"),
           emptyTitle: screenText("Enter a ticker to check this screen."),
         }}
-        renderCell={(row, column) => ({
-          text: column.id === "reason" ? row.reason ?? MISSING_VALUE : column.id === "state" ? screenText(row.state) : row[column.id as "criterion" | "value" | "result" | "asOf"],
-          color: column.id === "result"
-            ? row.passes === null ? colors.textMuted : row.passes ? colors.positive : colors.negative
-            : column.id === "reason" || column.id === "state" || column.id === "asOf" ? colors.textMuted : colors.text,
-        })}
+        renderCell={(row, column) => {
+          const key = column.id as "criterion" | "value" | "result" | "asOf" | "state" | "reason";
+          const text = key === "state" ? screenText(row.state) : row[key] ?? MISSING_VALUE;
+          const raw = rawRows[Number(row.id)]?.[key];
+          return {
+            text,
+            ...(raw != null && raw !== text ? { value: raw } : {}),
+            color: key === "result"
+              ? row.passes === null ? colors.textMuted : row.passes ? colors.positive : colors.negative
+              : key === "reason" || key === "state" || key === "asOf" ? colors.textMuted : colors.text,
+          };
+        }}
         sortColumnId={null}
         sortDirection="asc"
         emptyStateTitle={screenText("No criteria in this screen.")}
