@@ -1,6 +1,7 @@
+import { tf } from "../../../../i18n";
 import type { LiveScanCondition, LiveScanMatch, LiveScanPayload } from "../../../../api-client/live-scan";
 import type { FiredAlertInput } from "../../app/alerts/fired-log";
-import { conditionText, conditionUnit, matchValue } from "./live-model";
+import { conditionList, conditionUnit, matchValue, scanText } from "./live-model";
 
 /**
  * What a pane remembers of a running scan through the session: when each symbol first matched, which
@@ -118,7 +119,7 @@ export interface LiveScanAlertText {
 function namedSymbols(matches: readonly LiveScanMatch[]): string {
   const named = matches.slice(0, NAMED_SYMBOLS).map((match) => match.symbol);
   const more = matches.length - named.length;
-  return more > 0 ? `${named.join(", ")} and ${more} more` : named.join(", ");
+  return more > 0 ? tf("{symbols} and {count} more", { symbols: named.join(", "), count: more }) : named.join(", ");
 }
 
 /** One notification per refresh, however many symbols it brings. */
@@ -129,9 +130,9 @@ export function liveScanAlertText(
   delayMinutes: number,
 ): LiveScanAlertText {
   const who = namedSymbols(matches);
-  const what = conditions.length ? conditions.map(conditionText).join("; ") : "the scan's floors";
-  const delay = delayMinutes > 0 ? ` (${delayMinutes}m delayed)` : "";
-  return { title: name, body: `${who} matched: ${what}${delay}` };
+  const what = conditions.length ? conditionList(conditions) : scanText("the scan's floors");
+  const delay = delayMinutes > 0 ? tf(" ({minutes}m delayed)", { minutes: delayMinutes }) : "";
+  return { title: name, body: tf("{symbols} matched: {conditions}{delay}", { symbols: who, conditions: what, delay }) };
 }
 
 /**
@@ -162,7 +163,7 @@ export function liveScanFiredAlert(
     firedAt,
     value: unit === "time" ? match.price : figure,
     unit: unit === "time" ? "USD" : unit === "multiple" ? "x avg volume" : "%",
-    detail: conditions.map(conditionText).join("; "),
+    detail: conditionList(conditions),
     quoteAt: match.at != null && match.at > 0 ? new Date(match.at).toISOString() : null,
     source: delayMinutes > 0 ? `${delayMinutes} min delayed` : "real-time",
     symbol: match.symbol,

@@ -1,3 +1,4 @@
+import { useAppLanguage } from "../../../../i18n/react";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { apiClient } from "../../../../api-client";
 import type {
@@ -6,7 +7,7 @@ import type {
   ScannerPayload,
 } from "../../../../api-client";
 import type { PaneFooterSegment } from "../../../../components";
-import { tf } from "../../../../i18n";
+import { tc, tf } from "../../../../i18n";
 import { useCloudAccessFooter } from "../../../cloud-ui";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
 import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope } from "../../../../api-client/plan-access";
@@ -88,6 +89,7 @@ export function useScannerStatusFooter(
   extra: PaneFooterSegment | null = null,
   closed = false,
 ): void {
+  const language = useAppLanguage();
   const delayed = state.payload?.access === "delayed";
   const { hint: upgradeHint, segment } = useCloudAccessFooter({
     delayLabel: tf("{count}m", { count: state.payload?.delayMinutes || CLOUD_QUOTE_DELAY_MINUTES }),
@@ -104,7 +106,7 @@ export function useScannerStatusFooter(
       return [{
         id: "scanner-status",
         parts: [{
-          text: state.deniedReason === "pro_required" ? "pro required" : "sign in required",
+          text: tc("scan:", state.deniedReason === "pro_required" ? "pro required" : "sign in required"),
           tone: "warning" as const,
         }],
       }];
@@ -114,8 +116,8 @@ export function useScannerStatusFooter(
     if (!status || status === "starting" || state.savedAt != null && !closed) return [];
     // A live feed needs no word, and the header says when the market is closed.
     if (status === "live" || status === "closed") return [];
-    return [{ id: "scanner-status", parts: [{ text: "degraded", tone: "warning" as const }] }];
-  }, [closed, delayed, state.denied, state.deniedReason, state.payload?.status, state.savedAt]);
+    return [{ id: "scanner-status", parts: [{ text: tc("scan:", "degraded"), tone: "warning" as const }] }];
+  }, [closed, delayed, language, state.denied, state.deniedReason, state.payload?.status, state.savedAt]);
 
   // The upgrade segment carries the delay for free accounts; a delayed feed reaching Pro still says so.
   const delayMinutes = delayed ? state.payload?.delayMinutes || CLOUD_QUOTE_DELAY_MINUTES : null;
@@ -131,7 +133,7 @@ export function useScannerStatusFooter(
       const observed = observationFooterSegment(asOf);
       return [segment, delay, observed, ...status, extra].filter((item): item is PaneFooterSegment => item != null);
     },
-    [asOf, delayMinutes, extra, segment, status, upgradeHint],
+    [asOf, delayMinutes, extra, language, segment, status, upgradeHint],
   );
 
   usePaneStatusFooter({ registrationId, info, hints: upgradeHint ? [upgradeHint] : undefined });

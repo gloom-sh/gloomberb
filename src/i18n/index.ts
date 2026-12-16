@@ -210,8 +210,12 @@ export function tc(context: string, text: string): string {
  * is the dictionary key; params are substituted after lookup.
  */
 export function tf(template: string, params: Record<string, string | number>): string {
-  const translated = t(template);
-  return translated.replace(/\{(\w+)\}/g, (match, key: string) => (
+  return formatTemplate(t(template), params);
+}
+
+/** Substitute parameters without translating the template, e.g. for report and export text. */
+export function formatTemplate(template: string, params: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) => (
     key in params ? String(params[key]) : match
   ));
 }

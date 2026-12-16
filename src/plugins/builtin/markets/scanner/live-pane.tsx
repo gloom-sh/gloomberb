@@ -1,3 +1,6 @@
+import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
+import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveScanCondition, LiveScanMatch, LiveScanPayload } from "../../../../api-client/live-scan";
 import {
@@ -28,7 +31,7 @@ import type { PaneProps } from "../../../../types/plugin";
 import { Box, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { useDialog, useDialogState } from "../../../../ui/dialog";
 import { publicTickerKey } from "../../../../utils/exchanges";
-import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
+import { displayWidth, MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
 import { logFailure } from "../../../../utils/log-failure";
 import { usePluginAppActions, usePluginPaneState, usePluginTickerActions } from "../../../runtime";
 import { usePluginRenderContext } from "../../../runtime/context";
@@ -39,6 +42,8 @@ import { LiveConditionEditor } from "./live-condition-editor";
 import { useLiveScanFeed } from "./live-feed";
 import {
   conditionColumnLabel,
+  conditionLabel,
+  conditionList,
   conditionText,
   conditionUnit,
   DEFAULT_LIVE_SCAN,
@@ -56,6 +61,8 @@ import {
   parseUniverseValue,
   readLiveScan,
   readSavedLiveScans,
+  scanOption,
+  scanText,
   toWireScan,
   universeLabel,
   universeOptions,
@@ -104,22 +111,25 @@ const DISPLAY_ORDER = ["symbol", "name", "price", "change", "conditions", "rvol"
 export function liveScanColumns(width: number, conditions: readonly LiveScanCondition[], withStatus: boolean): DataTableColumn[] {
   const own = conditions.map((condition, index): DataTableColumn => {
     const label = conditionColumnLabel(condition);
-    return { id: `c:${index}`, label, width: Math.max(8, label.length), align: "right" };
+    const displayLabel = scanText(conditionColumnLabel(condition, tf));
+    return { id: `c:${index}`, label, displayLabel, width: Math.max(8, displayWidth(displayLabel)), align: "right" };
   });
   const repeats = new Set(conditions.flatMap((condition) => (
     condition.kind === "gap" ? ["gap"] : condition.kind === "volume_spike" && condition.window === "day" ? ["rvol"] : []
   )));
   const base: DataTableColumn[] = [
-    { id: "symbol", label: "SYMBOL", width: 7, align: "left" },
-    { id: "name", label: "NAME", width: 14, flexGrow: 1, align: "left" },
-    { id: "price", label: "PRICE", width: 9, align: "right" },
-    { id: "change", label: "CHG%", width: 8, align: "right" },
+    { id: "symbol", label: "SYMBOL", displayLabel: scanText("SYMBOL"), width: 7, align: "left" },
+    { id: "name", label: "NAME", displayLabel: scanText("NAME"), width: 14, flexGrow: 1, align: "left" },
+    { id: "price", label: "PRICE", displayLabel: scanText("PRICE"), width: 9, align: "right" },
+    { id: "change", label: "CHG%", displayLabel: scanText("CHG%"), width: 8, align: "right" },
   ];
   const order = (columns: DataTableColumn[]) => [...columns].sort((a, b) => (
     DISPLAY_ORDER.indexOf(a.id.startsWith("c:") ? "conditions" : a.id) - DISPLAY_ORDER.indexOf(b.id.startsWith("c:") ? "conditions" : b.id)
   ));
   let columns = order([...base, ...own]);
-  const optional = OPTIONAL_COLUMNS.filter(({ id }) => !repeats.has(id) && (id !== "status" || withStatus));
+  const optional = OPTIONAL_COLUMNS
+    .filter(({ id }) => !repeats.has(id) && (id !== "status" || withStatus))
+    .map((column) => ({ ...column, displayLabel: scanText(column.label) }));
   for (const column of optional) {
     const next = order([...columns, column]);
     if (getTableWidth(next) > width) return keepUnfittedTableColumns(columns, order([...base, ...own, ...optional]));
@@ -128,10 +138,9 @@ export function liveScanColumns(width: number, conditions: readonly LiveScanCond
   return columns;
 }
 
-function noteText(note: LiveScanRowNote | null): string {
-  if (!note) return "";
-  if (note.kind === "new") return "new";
-  return `${note.kind} ${formatScanTime(note.at).slice(0, 5)}`;
+function noteText(note: LiveScanRowNote, label = scanText): string {
+  if (note.kind === "new") return label("new");
+  return `${label(note.kind)} ${formatScanTime(note.at).slice(0, 5)}`;
 }
 
 function numberCell(value: number | null, format: (value: number) => string, color?: string): DataTableCell {
@@ -188,15 +197,15 @@ function sortMatches(
 }
 
 function liveScanEmptyState(payload: LiveScanPayload | null): { title: string; hint?: string } {
-  if (payload?.status === "starting") return { title: "The scanner is starting.", hint: "Matches appear within a minute." };
-  if (payload?.status === "closed") return { title: "Nothing matched at the close.", hint: "The scan runs again at the open." };
-  return { title: "Nothing matches right now." };
+  if (payload?.status === "starting") return { title: scanText("The scanner is starting."), hint: scanText("Matches appear within a minute.") };
+  if (payload?.status === "closed") return { title: scanText("Nothing matched at the close."), hint: scanText("The scan runs again at the open.") };
+  return { title: scanText("Nothing matches right now.") };
 }
 
 function warmingNotice(payload: LiveScanPayload | null): string | null {
-  const list = warmingWindowsText(payload);
+  const list = warmingWindowsText(payload, tf);
   if (!list) return null;
-  return `The scanner started recently: conditions over ${list} match nothing until that much of the session has been watched.`;
+  return tf("The scanner started recently: conditions over {windows} match nothing until that much of the session has been watched.", { windows: list });
 }
 
 function SaveScanForm({
@@ -240,7 +249,7 @@ function SaveScanForm({
     <Box paddingX={1} paddingTop={1} flexDirection="column" gap={1}>
       <Box ref={ring.nodeRef("name")}>
         <TextField
-          label="Scan name"
+          label={scanText("Scan name")}
           value={name}
           onChange={onName}
           onSubmit={() => onSave(false)}
@@ -252,15 +261,15 @@ function SaveScanForm({
       </Box>
       <Box flexDirection="row" gap={1}>
         <Box ref={ring.nodeRef("save")}>
-          <Button label={canCopy ? "Update scan" : "Save scan"} variant="primary" active={focused && active === "save"} disabled={disabled} onPress={() => onSave(false)} />
+          <Button label={scanText(canCopy ? "Update scan" : "Save scan")} variant="primary" active={focused && active === "save"} disabled={disabled} onPress={() => onSave(false)} />
         </Box>
         {canCopy ? (
           <Box ref={ring.nodeRef("copy" as Id)}>
-            <Button label="Save copy" variant="secondary" active={focused && active === "copy"} disabled={disabled} onPress={() => onSave(true)} />
+            <Button label={scanText("Save copy")} variant="secondary" active={focused && active === "copy"} disabled={disabled} onPress={() => onSave(true)} />
           </Box>
         ) : null}
         <Box ref={ring.nodeRef("cancel")}>
-          <Button label="Cancel" variant="secondary" active={focused && active === "cancel"} onPress={onCancel} />
+          <Button label={scanText("Cancel")} variant="secondary" active={focused && active === "cancel"} onPress={onCancel} />
         </Box>
       </Box>
     </Box>
@@ -268,6 +277,7 @@ function SaveScanForm({
 }
 
 export default function LiveScanPane({ focused, width, height }: PaneProps) {
+  const language = useAppLanguage();
   const paneId = usePaneInstanceId();
   const logos = useUiCapabilities().nativePaneChrome === true;
   const dialog = useDialog();
@@ -295,8 +305,8 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
   const [name, setName] = useState("");
 
   const currentSaved = saved.find((entry) => entry.id === currentSavedId) ?? null;
-  const scanName = currentSaved?.name ?? "Live scan";
-  const wire = useMemo(() => toWireScan(scan, tickers.values()), [scan, tickers]);
+  const scanName = currentSaved?.name ?? scanText("Live scan");
+  const wire = useMemo(() => toWireScan(scan, tickers.values()), [scan, tickers, language]);
   const runnable = !(wire.definition.universe.kind === "symbols" && wire.definition.universe.symbols.length === 0);
   const key = runnable ? liveScanKey(wire.definition) : "";
   // Alerts keep the scan running while the pane is covered or the app is in the background.
@@ -325,7 +335,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       refId: `scan:${paneId}`,
       desktop: step.loud ? "always" : "never",
       ...(step.loud ? { sound: "Glass" } : {}),
-      action: { label: "Open", onClick: () => focusPane(paneId) },
+      action: { label: t("Open"), onClick: () => focusPane(paneId) },
     });
     const rule = `${scanName} · ${universeLabel(scan.universe, watchlists)}`;
     recordFiredAlertFor(
@@ -349,7 +359,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
   );
   const matches = useMemo(() => sortMatches(payload?.matches ?? [], sort, noteOf), [noteOf, payload?.matches, sort]);
   const withStatus = useMemo(() => matches.some((match) => noteOf(match) != null), [matches, noteOf]);
-  const columns = useMemo(() => liveScanColumns(width, scan.conditions, withStatus), [scan.conditions, width, withStatus]);
+  const columns = useMemo(() => liveScanColumns(width, scan.conditions, withStatus), [scan.conditions, width, withStatus, language]);
 
   const apply = (next: LiveScan) => {
     setStoredScan(next);
@@ -371,14 +381,14 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
     const entry: SavedLiveScan = { id: update ? currentSaved.id : crypto.randomUUID(), name: trimmed, scan };
     const next = update ? saved.map((row) => (row.id === entry.id ? entry : row)) : [...saved, entry];
     if (next.length > LIVE_SCAN_MAX_SAVED) {
-      notify({ body: `Keep at most ${LIVE_SCAN_MAX_SAVED} saved scans; delete one first.`, type: "error" });
+      notify({ body: tf("Keep at most {count} saved scans; delete one first.", { count: LIVE_SCAN_MAX_SAVED }), type: "error" });
       return;
     }
     setStoredSaved(next);
     setCurrentSavedId(entry.id);
     setSelectedSavedId(entry.id);
     setSaveForm(false);
-    notify({ body: `Saved ${entry.name}`, type: "success" });
+    notify({ body: tf("Saved {scan}", { scan: entry.name }), type: "success" });
   };
   const selectedSaved = saved.find((entry) => entry.id === selectedSavedId) ?? saved[0] ?? null;
   const removeSaved = async () => {
@@ -386,59 +396,67 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
     if (!entry) return;
     const confirmed = await confirmDialog(dialog, {
       closeOnClickOutside: false,
-      title: "Delete saved scan?",
+      title: scanText("Delete saved scan?"),
       body: [entry.name],
-      confirmLabel: "Delete",
+      confirmLabel: t("Delete"),
     });
     if (!confirmed) return;
     setStoredSaved(saved.filter((row) => row.id !== entry.id));
     if (currentSavedId === entry.id) setCurrentSavedId(null);
   };
   const conditionIndex = Math.min(Number(selectedCondition) || 0, Math.max(0, scan.conditions.length - 1));
-  const saveHint: PaneHint = { id: "save", key: "s", label: "ave scan", onPress: startSave };
+  const saveHint: PaneHint = { id: "save", key: "s", label: translatedHintLabel("Save scan", "ave scan"), onPress: startSave };
   const hints: PaneHint[] = saveForm || editing !== null
     ? []
     : tab === "conditions"
       ? [
-          { id: "add", key: "a", label: "dd condition", onPress: () => setEditing(-1), disabled: scan.conditions.length >= LIVE_SCAN_MAX_CONDITIONS },
+          { id: "add", key: "a", label: translatedHintLabel("Add condition", "dd condition"), onPress: () => setEditing(-1), disabled: scan.conditions.length >= LIVE_SCAN_MAX_CONDITIONS },
           {
             id: "delete",
             key: "d",
-            label: "elete condition",
+            label: translatedHintLabel("Delete condition", "elete condition"),
             onPress: () => apply({ ...scan, conditions: scan.conditions.filter((_, index) => index !== conditionIndex) }),
             disabled: !scan.conditions.length,
           },
           saveHint,
         ]
       : tab === "saved"
-        ? [{ id: "delete", key: "d", label: "elete", onPress: () => void removeSaved(), disabled: !selectedSaved }]
+        ? [{ id: "delete", key: "d", label: translatedHintLabel("Delete", "elete"), onPress: () => void removeSaved(), disabled: !selectedSaved }]
         : [saveHint];
   usePaneFooter("scanner-live:hints", () => ({ hints }), [hints]);
 
   const footerExtra = useMemo<PaneFooterSegment | null>(() => {
-    if (feed.error && payload) return { id: "scanner-live-refresh", parts: [{ text: "refresh failed", tone: "warning" }] };
+    if (feed.error && payload) return { id: "scanner-live-refresh", parts: [{ text: scanText("refresh failed"), tone: "warning" }] };
     return null;
-  }, [feed.error, payload]);
+  }, [feed.error, payload, language]);
   useScannerStatusFooter("scanner-live", { payload, savedAt: feed.savedAt, denied: false, deniedReason: null }, focused, footerExtra);
   usePaneNoticeFooter({
     registrationId: "scanner-live:notices",
     focused,
     notices: [
-      ...(payload?.warnings ?? []),
+      ...(payload?.warnings ?? []).map(scanText),
       warmingNotice(payload),
       payload && payload.matched > payload.matches.length
-        ? `${payload.matched.toLocaleString("en-US")} symbols match; the ${payload.matches.length} strongest are listed. Add a condition or raise a floor to narrow the scan.`
+        ? tf("{matched} symbols match; the {shown} strongest are listed. Add a condition or raise a floor to narrow the scan.", {
+            matched: payload.matched.toLocaleString("en-US"),
+            shown: payload.matches.length,
+          })
         : null,
       wire.skipped.length
-        ? `${wire.skipped.length} watchlist ${wire.skipped.length === 1 ? "row is" : "rows are"} not a US stock and ${wire.skipped.length === 1 ? "is" : "are"} left out: ${wire.skipped.slice(0, 8).join(", ")}${wire.skipped.length > 8 ? ", \u2026" : ""}`
+        ? tf(wire.skipped.length === 1
+          ? "{count} watchlist row is not a US stock and is left out: {symbols}"
+          : "{count} watchlist rows are not US stocks and are left out: {symbols}", {
+            count: wire.skipped.length,
+            symbols: wire.skipped.slice(0, 8).join(", ") + (wire.skipped.length > 8 ? ", …" : ""),
+          })
         : null,
       runnable ? wire.problem : null,
-      feed.error && payload ? feed.error : null,
+      feed.error && payload ? scanText(feed.error) : null,
     ].filter((notice): notice is string => !!notice),
   });
 
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
-    tabs: TABS,
+    tabs: TABS.map(scanOption),
     activeValue: tab,
     onSelect: switchTab,
     focused: focused && !saveForm && editing === null,
@@ -482,21 +500,21 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
         const note = noteOf(match);
         if (!note) return { text: "" };
         const color = note.kind === "stale" ? colors.warning : note.kind === "new" ? colors.positive : colors.text;
-        return { text: noteText(note), color, keepColorWhenSelected: note.kind === "stale" };
+        return { text: noteText(note), value: noteText(note, (kind) => kind), color, keepColorWhenSelected: note.kind === "stale" };
       }
       default:
         return { text: "" };
     }
-  }, [logos, noteOf, scan.conditions]);
+  }, [logos, noteOf, scan.conditions, language]);
 
-  const universeChoices = useMemo(() => universeOptions(watchlists), [watchlists]);
+  const universeChoices = useMemo(() => universeOptions(watchlists), [watchlists, language]);
   const queryBar = (
     <QueryBar
       width={width}
       filters={[
         {
           id: "universe",
-          label: "Universe",
+          label: scanText("Universe"),
           value: universeValue(scan.universe),
           defaultValue: "all",
           options: universeChoices.some((option) => option.value === universeValue(scan.universe))
@@ -506,29 +524,29 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
         },
         {
           id: "min-price",
-          label: "Price",
+          label: scanText("Price"),
           value: floorValue(scan.minPrice),
           defaultValue: floorValue(DEFAULT_LIVE_SCAN.minPrice),
-          options: MIN_PRICE_OPTIONS,
+          options: MIN_PRICE_OPTIONS.map(scanOption),
           onChange: (value: string) => apply({ ...scan, minPrice: parseFloorValue(value) }),
         },
         {
           id: "min-cap",
-          label: "Mkt cap",
+          label: scanText("Mkt cap"),
           value: floorValue(scan.minMarketCap),
           defaultValue: floorValue(DEFAULT_LIVE_SCAN.minMarketCap),
-          options: MIN_CAP_OPTIONS,
+          options: MIN_CAP_OPTIONS.map(scanOption),
           onChange: (value: string) => apply({ ...scan, minMarketCap: parseFloorValue(value) }),
         },
         {
           id: "min-volume",
-          label: "Volume",
+          label: scanText("Volume"),
           value: floorValue(scan.minVolume),
           defaultValue: floorValue(DEFAULT_LIVE_SCAN.minVolume),
-          options: MIN_VOLUME_OPTIONS,
+          options: MIN_VOLUME_OPTIONS.map(scanOption),
           onChange: (value: string) => apply({ ...scan, minVolume: parseFloorValue(value) }),
         },
-        { kind: "toggle", id: "alerts", label: "Alerts", value: alerts, onChange: setAlerts },
+        { kind: "toggle", id: "alerts", label: scanText("Alerts"), value: alerts, onChange: setAlerts },
       ]}
     />
   );
@@ -564,9 +582,9 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       ))}
       onSortChange={(column, direction) => setSort({ column, direction })}
       status={
-        !runnable ? { empty: true, emptyTitle: wire.problem ?? "Nothing to scan." }
-          : !payload && feed.error ? { error: feed.error, subject: "live scan", retry: { onRetry: feed.reload } }
-            : !payload ? { loading: true, loadingLabel: "Waiting for the scanner..." }
+        !runnable ? { empty: true, emptyTitle: wire.problem ?? scanText("Nothing to scan.") }
+          : !payload && feed.error ? { error: scanText(feed.error), subject: scanText("live scan"), retry: { onRetry: feed.reload } }
+            : !payload ? { loading: true, loadingLabel: scanText("Waiting for the scanner...") }
               : undefined
       }
       emptyStateTitle={liveScanEmptyState(payload).title}
@@ -580,7 +598,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       focused={focused && !saveForm}
       detailOpen={editing !== null}
       onBack={() => setEditing(null)}
-      detailTitle={editingCondition ? conditionText(editingCondition) : "New condition"}
+      detailTitle={editingCondition ? conditionLabel(editingCondition) : scanText("New condition")}
       detailContent={editing !== null ? (
         <LiveConditionEditor
           key={editing}
@@ -598,7 +616,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       ) : null}
       rootContent={(
         <DataTableView<{ id: string; condition: LiveScanCondition }>
-          columns={[{ id: "condition", label: "CONDITION", width: 24, flexGrow: 1, align: "left" }]}
+          columns={[{ id: "condition", label: "CONDITION", displayLabel: scanText("CONDITION"), width: 24, flexGrow: 1, align: "left" }]}
           items={scan.conditions.map((condition, index) => ({ id: String(index), condition }))}
           focused={focused && editing === null && !saveForm}
           rootWidth={width}
@@ -606,10 +624,10 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
           getItemKey={(row) => row.id}
           selection={{ kind: "id", selectedId: String(conditionIndex), getId: (row) => row.id, onChange: setSelectedCondition }}
           onActivate={(row) => setEditing(Number(row.id))}
-          renderCell={(row) => ({ text: conditionText(row.condition) })}
+          renderCell={(row) => ({ text: conditionLabel(row.condition), value: conditionText(row.condition) })}
           sortColumnId={null}
           sortDirection="asc"
-          emptyStateTitle="No conditions. Every stock above the floors matches, biggest movers first."
+          emptyStateTitle={scanText("No conditions. Every stock above the floors matches, biggest movers first.")}
         />
       )}
     />
@@ -618,9 +636,9 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
   const savedBody = (
     <DataTableView<SavedLiveScan>
       columns={[
-        { id: "name", label: "SCAN", width: 20, align: "left" },
-        { id: "universe", label: "UNIVERSE", width: 18, align: "left" },
-        { id: "conditions", label: "CONDITIONS", width: 20, flexGrow: 1, align: "left" },
+        { id: "name", label: "SCAN", displayLabel: scanText("SCAN"), width: 20, align: "left" },
+        { id: "universe", label: "UNIVERSE", displayLabel: scanText("UNIVERSE"), width: 18, align: "left" },
+        { id: "conditions", label: "CONDITIONS", displayLabel: scanText("CONDITIONS"), width: 20, flexGrow: 1, align: "left" },
       ]}
       items={saved}
       focused={focused && !saveForm}
@@ -633,18 +651,25 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
         setCurrentSavedId(row.id);
         setTab("matches");
       }}
-      renderCell={(row, column) => ({
-        text: column.id === "name"
-          ? row.name
-          : column.id === "universe"
-            ? universeLabel(row.scan.universe, watchlists)
-            : row.scan.conditions.map(conditionText).join("; ") || "Floors only",
-        ...(column.id === "name" && row.id === currentSavedId ? { attributes: TextAttributes.BOLD } : {}),
-      })}
+      renderCell={(row, column) => {
+        if (column.id === "name") {
+          return { text: row.name, ...(row.id === currentSavedId ? { attributes: TextAttributes.BOLD } : {}) };
+        }
+        if (column.id === "universe") {
+          return {
+            text: universeLabel(row.scan.universe, watchlists),
+            value: universeLabel(row.scan.universe, watchlists, (label) => label),
+          };
+        }
+        return {
+          text: conditionList(row.scan.conditions) || scanText("Floors only"),
+          value: row.scan.conditions.map(conditionText).join("; ") || "Floors only",
+        };
+      }}
       sortColumnId={null}
       sortDirection="asc"
-      emptyStateTitle="No saved scans."
-      emptyStateHint="Save the scan you are running from Matches or Conditions."
+      emptyStateTitle={scanText("No saved scans.")}
+      emptyStateHint={scanText("Save the scan you are running from Matches or Conditions.")}
     />
   );
 
@@ -655,7 +680,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
         focused={focused}
         detailOpen={saveForm}
         onBack={() => setSaveForm(false)}
-        detailTitle="Save scan"
+        detailTitle={scanText("Save scan")}
         rootContent={tab === "conditions" ? conditionsBody : tab === "saved" ? savedBody : matchesBody}
         detailContent={saveForm ? (
           <SaveScanForm

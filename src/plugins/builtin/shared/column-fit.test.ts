@@ -25,6 +25,8 @@ import { fitPutColumns } from "../derivatives/options-scenario/csp-screen-pane";
 import { depthColumns, liquidationColumns, printCell, printColumns } from "../crypto/perps/cascade";
 import { boardColumns, compareColumns, rankingColumns } from "../crypto/perps/model";
 import { eligiblePortfolioColumns, fitPortfolioColumns } from "../portfolio/portfolio-list/table";
+import { getLanguage, setLanguage } from "../../../i18n";
+import { conditionLabel, conditionText, DEFAULT_LIVE_SCAN, universeOptions } from "../markets/scanner/live-model";
 import { liveScanColumns } from "../markets/scanner/live-pane";
 import { tableColumns as supplyChainColumns } from "../alt-data/supply-chain/pane";
 import { themeColumns } from "../markets/themes/model";
@@ -83,6 +85,32 @@ const fittedTables: [string, (width: number) => readonly DataTableColumn[]][] = 
 ];
 
 describe("CSV from pane-fitted tables", () => {
+  test("SCAN keeps report keys and watchlist names when the displayed conditions change language", () => {
+    const previous = getLanguage();
+    const conditions = DEFAULT_LIVE_SCAN.conditions;
+    const csv = () => createDataTableCsv({
+      columns: liveScanColumns(110, conditions, true),
+      items: [1],
+      renderCell: (_, column) => ({ text: column.id }),
+    });
+    try {
+      setLanguage("en");
+      const english = csv();
+      setLanguage("zh-CN");
+      const columns = liveScanColumns(110, conditions, true);
+      expect(columns.find((column) => column.id === "c:0")?.displayLabel).toBe("5分钟涨跌");
+      expect(columns.find((column) => column.id === "c:1")?.displayLabel).toBe("5分钟量比");
+      expect(csv()).toBe(english);
+      expect(conditionLabel(conditions[0]!)).toContain("1%");
+      expect(conditionText(conditions[0]!)).toBe("Moved 1% or more in 5 min");
+      const options = universeOptions([{ id: "test", name: "Technology" }]);
+      expect(options.find((option) => option.value === "sector:Technology")?.label).toBe("科技");
+      expect(options.find((option) => option.value === "watch:test")?.label).toBe("自选列表 · Technology");
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test.each(fittedTables)("%s retains the wide table's CSV when columns stop fitting", (_name, fit) => {
     const narrow = fit(32);
     const wide = fit(320);
