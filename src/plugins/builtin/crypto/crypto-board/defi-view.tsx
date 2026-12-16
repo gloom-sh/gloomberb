@@ -1,5 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
-import { formatDay } from "../../../../components/ui/day-cell";
+import { useAppLanguage } from "../../../../i18n/react";
+import { tf } from "../../../../i18n";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
+import { cryptoCell, cryptoDay, cryptoOptions, cryptoText } from "./display";
 import {
   ChartTableHeader,
   DataTableView,
@@ -34,11 +37,8 @@ import {
   type DefiRow,
   type DefiSortPreference,
 } from "./defi";
-import { formatCryptoPercent, utcCloseAsOfText } from "./model";
+import { formatCryptoPercent } from "./model";
 import { SUPPLY_RANGES, type SupplyRangeId } from "./supply";
-
-const RANGE_OPTIONS = SUPPLY_RANGES.map(({ value, label }) => ({ value, label }));
-const LIST_OPTIONS = DEFI_LISTS.map(({ value, label }) => ({ value, label }));
 
 const formatTvl = (value: number) => formatCompact(value, { fixedDecimals: true });
 
@@ -53,14 +53,16 @@ export function signedAmount(value: number | null): DataTableCell {
   };
 }
 
-function renderDefiCell(row: DefiRow, column: DefiColumn): DataTableCell {
+function renderDefiCell(row: DefiRow, column: DefiColumn, list: DefiList): DataTableCell {
   switch (column.id) {
     case "rank":
       return { text: String(row.rank), color: colors.textDim };
     case "name":
       return { text: row.name, color: colors.textBright };
     case "detail":
-      return { text: row.detail ?? MISSING_VALUE, color: colors.textDim };
+      return list === "protocol" && row.detail
+        ? { ...cryptoCell(row.detail), color: colors.textDim }
+        : { text: row.detail ?? MISSING_VALUE, color: colors.textDim };
     case "tvl":
       return { text: formatTvl(row.tvl) };
     case "change1dPercent":
@@ -123,6 +125,7 @@ export function DefiTvlView({
   focused: boolean;
   resource: DefiResourceState;
 }) {
+  const language = useAppLanguage();
   const { payload } = resource;
   const [list, setList] = usePluginPaneState<DefiList>("defiList", "protocol");
   const [range, setRange] = usePluginPaneState<SupplyRangeId>("defiRange", "1Y");
@@ -130,26 +133,28 @@ export function DefiTvlView({
   const [sort, setSort] = useState<DefiSortPreference>(DEFAULT_DEFI_SORT);
   const rows = useMemo(() => sortDefiRows(buildDefiRows(payload, list), sort), [list, payload, sort]);
   const income = defiHasIncome(payload);
-  const columns = useMemo(() => buildDefiColumns(width, list, income), [income, list, width]);
+  const renderCell = useCallback((row: DefiRow, column: DefiColumn) => renderDefiCell(row, column, list), [language, list]);
+  useReaderClockZone();
+  const columns = useMemo(() => buildDefiColumns(width, list, income), [income, language, list, width]);
   // The total's figure dates the list; protocols read after the day's close (a retry) say when, as the text report's note does.
   const listAsOf = defiListAsOf(payload, list);
 
   const series = useMemo(() => {
     const history = defiHistory(payload, range);
     if (!history) return [];
-    return stackedSeries(history.dates, [{ id: "tvl", label: "DeFi TVL", color: SERIES_COLORS[0]!, values: history.values }], { calendarSpaced: true });
-  }, [payload, range]);
+    return stackedSeries(history.dates, [{ id: "tvl", label: cryptoText("DeFi TVL"), color: SERIES_COLORS[0]!, values: history.values }], { calendarSpaced: true });
+  }, [language, payload, range]);
   const figures = useMemo<StatItem[]>(() => {
     const total = payload?.total;
     if (!payload || !total) return [];
     const since = defiHistoryStart(payload);
     return [
-      { id: "total", label: "Total DeFi TVL", value: `${formatTvl(total.tvl)} USD`, ...(payload.asOf ? { detail: utcCloseAsOfText(payload.asOf) } : {}) },
-      changeFigure("change-7d", "7D change", total.change7d, total.change7dPercent),
-      changeFigure("change-30d", "30D change", total.change30d, total.change30dPercent),
-      { id: "source", label: "Source", value: payload.source.name, ...(since ? { detail: `daily since ${formatDay(since)}` } : {}) },
+      { id: "total", label: cryptoText("Total DeFi TVL"), value: `${formatTvl(total.tvl)} USD`, ...(payload.asOf ? { detail: tf("as of {date} UTC close", { date: cryptoDay(payload.asOf) }) } : {}) },
+      changeFigure("change-7d", cryptoText("7D change"), total.change7d, total.change7dPercent),
+      changeFigure("change-30d", cryptoText("30D change"), total.change30d, total.change30dPercent),
+      { id: "source", label: cryptoText("Source"), value: payload.source.name, ...(since ? { detail: tf("daily since {date}", { date: cryptoDay(since) }) } : {}) },
     ];
-  }, [payload]);
+  }, [language, payload]);
 
   const reload = resource.reload;
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => (
@@ -164,9 +169,9 @@ export function DefiTvlView({
       // The failure names DeFi TVL itself, so it is the title and is said once.
       error={failure}
       errorTitle={failure ?? undefined}
-      subject="DeFi TVL"
+      subject={cryptoText("DeFi TVL")}
       empty={!!payload && !payload.total && !rows.length}
-      emptyTitle="No DeFi TVL yet."
+      emptyTitle={cryptoText("No DeFi TVL yet.")}
     >
       <DataTableView<DefiRow, DefiColumn>
         focused={focused}
@@ -186,9 +191,9 @@ export function DefiTvlView({
         onHeaderClick={(columnId) => setSort((current) => nextDefiSort(current, columnId))}
         onSortChange={(columnId, direction) => setSort({ columnId: columnId as DefiSortPreference["columnId"], direction })}
         getItemKey={(row) => row.id}
-        renderCell={renderDefiCell}
+        renderCell={renderCell}
         selectedTextOverridesCellColor
-        emptyStateTitle={list === "chain" ? "No chains returned." : "No protocols returned."}
+        emptyStateTitle={list === "chain" ? cryptoText("No chains returned.") : cryptoText("No protocols returned.")}
         rootBefore={(
           <ChartTableHeader
             width={width}
@@ -200,17 +205,17 @@ export function DefiTvlView({
                 width={width}
                 filters={[{
                   id: "list",
-                  label: "List",
+                  label: cryptoText("List"),
                   inline: true,
                   value: list,
-                  options: LIST_OPTIONS,
+                  options: cryptoOptions(DEFI_LISTS),
                   onChange: (value: string) => {
                     setList(value === "chain" ? "chain" : "protocol");
                     setSelectedId(null);
                   },
                 }]}
-                view={{ value: range, options: RANGE_OPTIONS, onChange: setRange, chartRange: true }}
-                {...(listAsOf ? { asOf: `as of ${listAsOf}` } : {})}
+                view={{ value: range, options: cryptoOptions(SUPPLY_RANGES), onChange: setRange, chartRange: true }}
+                {...(listAsOf ? { asOf: tf("as of {time}", { time: listAsOf }) } : {})}
               />
             )}
             figures={figures}
@@ -220,7 +225,7 @@ export function DefiTvlView({
               formatAxisValue: formatCompactAxis,
               remoteKind: "defi-tvl-history",
               loading: resource.loading && !payload,
-              empty: "No DeFi TVL history yet.",
+              empty: cryptoText("No DeFi TVL history yet."),
             }}
           />
         )}
