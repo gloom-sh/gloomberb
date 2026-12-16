@@ -13,6 +13,13 @@ import { createCommandBarCollectionWorkflowActions } from "./collection-actions"
 import { createTestTicker } from "../../../test-support/ticker";
 import { buildAddToPortfolioWorkflow, buildSetPortfolioPositionWorkflow, openedListingMeta, readOpenedListingKey } from "./portfolio-position";
 import { getLanguage, setLanguage } from "../../../i18n";
+import type { ConfirmModalOptions } from "../../form-modal";
+import { runDirectCommandAction } from "../commands/direct";
+import { commands } from "../commands/registry";
+import { activatePickerSelectionAction } from "../picker-activation";
+import { buildPickerListState } from "../routing/list-state";
+import { getRowPresentation } from "../view-model";
+import type { CommandBarRoute } from "./types";
 import { submitCommandBarWorkflow } from "./submit";
 import { buildLayoutNameWorkflowRoute, buildSetPortfolioPositionRoute } from "./builtin";
 import { applyFormValue } from "../../form-modal/model";
@@ -68,7 +75,7 @@ function createHarness(
     },
   });
 
-  return { actions, order, payloads, saved, pluginRegistry };
+  return { actions, order, payloads, saved, pluginRegistry, state };
 }
 
 test("submitting the displayed layout name unchanged keeps its canonical name", async () => {
@@ -92,6 +99,54 @@ test("submitting the displayed layout name unchanged keeps its canonical name", 
 });
 
 describe("command-bar collection workflow actions", () => {
+  test("Delete Watchlist displays and confirms the literal name for the ID it deletes", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const config = createDefaultConfig(":memory:");
+      // Settings has a general UI translation, so translating picker rows again would change it.
+      config.watchlists.push({ id: "personal", name: "自选列表" }, { id: "settings", name: "Settings" });
+      const { actions, pluginRegistry, state } = createHarness(ticker("AAPL"), { config });
+      const routes: CommandBarRoute[] = [];
+      const prompts: ConfirmModalOptions[] = [];
+      const deleted: string[] = [];
+      const openInlineConfirm = (prompt: ConfirmModalOptions) => { prompts.push(prompt); };
+      const noop = () => {};
+      runDirectCommandAction({
+        command: commands.find((command) => command.id === "delete-watchlist")!,
+        getState: () => state, pluginRegistry, pushRoute: (route) => routes.push(route), openInlineConfirm,
+        activeCollectionId: null, activeTickerSymbol: null, arg: "", closeAll: noop, controlWindow: noop,
+        dispatch: noop, executeCollectionCommand: noop, notify: noop, openBuiltInWorkflow: noop,
+        openModeRoute: noop, openPaneSettings: noop, persistConfig: noop, quitApp: noop,
+        runSecurityDescriptionShortcut: noop, setRootQuery: noop, setRootThemeBaseId: noop, cancelThemePreview: noop,
+      });
+      const route = routes[0];
+      if (route?.kind !== "picker" || route.pickerId !== "delete-watchlist") throw new Error("Missing watchlist picker");
+      const { results, selectedIdx } = buildPickerListState(route);
+      const rows = results.map((item, index) => ({
+        id: item.id, label: getRowPresentation(item, index === selectedIdx, false).label,
+      }));
+      expect(rows).toEqual([
+        { id: "watchlist", label: "Watchlist" },
+        { id: "personal", label: "自选列表" },
+        { id: "settings", label: "Settings" },
+      ]);
+      for (const { id, label } of rows) {
+        activatePickerSelectionAction({
+          route, selectedId: id, pluginRegistry, layout: config.layout, openInlineConfirm,
+          collectionWorkflowActions: { ...actions, deleteWatchlist: async (target) => { deleted.push(target); } },
+          executeCollectionCommand: async () => {}, closeAll: noop, persistLayoutChange: noop, setBaseCurrency: () => false,
+        });
+        const prompt = prompts.pop()!;
+        expect(prompt.body.join(" ")).toContain(label);
+        await prompt.onConfirm();
+        expect(deleted.pop()).toBe(id);
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("rejects empty acquisition cost before persistence while accepting an explicit zero", async () => {
     const { actions, order } = createHarness(ticker("AAPL"));
     for (const avgCost of ["", "  "]) {
