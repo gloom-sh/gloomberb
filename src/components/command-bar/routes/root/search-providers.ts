@@ -28,8 +28,11 @@ function answersQuery(provider: CommandBarSearchProvider, claimedShortcut: strin
   return provider.shortcuts?.some((code) => code.trim().toUpperCase() === claimedShortcut) ?? false;
 }
 
-function meetsMinQueryLength(provider: CommandBarSearchProvider, trimmedQuery: string): boolean {
-  return trimmedQuery.length >= (provider.minQueryLength ?? DEFAULT_MIN_QUERY_LENGTH);
+export function meetsMinQueryLength(provider: CommandBarSearchProvider, trimmedQuery: string): boolean {
+  const min = provider.minQueryLength ?? DEFAULT_MIN_QUERY_LENGTH;
+  if (trimmedQuery.length >= min) return true;
+  // Two Han characters (e.g. 财报, 并购) carry a full topic term equivalent to three Latin letters.
+  return min === DEFAULT_MIN_QUERY_LENGTH && trimmedQuery.length === 2 && /\p{Script=Han}/u.test(trimmedQuery);
 }
 
 function sortByPriority(providers: readonly CommandBarSearchProvider[]): CommandBarSearchProvider[] {

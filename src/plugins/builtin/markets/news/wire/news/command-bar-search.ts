@@ -19,6 +19,7 @@ const STORY_ROW_LIMIT = 4;
 
 /** A word keeps inner hyphens and dots, so "10-K" and "U.S." stay one word. */
 const WORD = /[\p{L}\p{N}]+(?:[-.][\p{L}\p{N}]+)*/gu;
+const HAN = /\p{Script=Han}/u;
 
 function queryTokens(query: string): string[] {
   // One-letter words would match nearly every story by prefix.
@@ -50,7 +51,7 @@ function matchLoadedStories(
       const tickers = article.tickers.map((ticker) => ticker.toLowerCase());
       return tokens.every((token) => (
         tickers.some((ticker) => ticker.startsWith(token))
-        || words.some((word) => word.startsWith(token))
+        || words.some((word) => (HAN.test(token) ? word.includes(token) : word.startsWith(token)))
       ));
     })
     .sort((left, right) => right.publishedAt.getTime() - left.publishedAt.getTime())
@@ -116,11 +117,11 @@ export function createLoadedStorySearchProvider(
     id: "news:loaded-stories",
     category: "News",
     priority: 190,
-    minQueryLength: 2,
+    minQueryLength: 3,
     debounceMs: 150,
     async provide(query, _context, signal): Promise<CommandBarResultDef[]> {
       // Common Chinese topics such as 财报 and 并购 need only two characters.
-      if (query.trim().length < 3 && !/\p{Script=Han}/u.test(query)) return [];
+      if (query.trim().length < 3 && !HAN.test(query)) return [];
       if (deps.isSignedIn()) return [];
       const service = deps.getService();
       if (!service) return [];

@@ -6,6 +6,8 @@ import { getLanguage, setLanguage } from "../../../../../i18n";
 import type { NewsArticle } from "../../../../../news/types";
 import { filterNewsArticles } from "./filter-articles";
 import { newsCategories, newsLabel } from "./news-labels";
+import { createLoadedStorySearchProvider } from "./news/command-bar-search";
+import { meetsMinQueryLength } from "../../../../../components/command-bar/routes/root/search-providers";
 import { NewsService } from "../../../../../news/aggregator";
 import { cloudNewsSnapshotScope } from "../../../../../news/cloud-session";
 import { getSharedNewsService, setSharedNewsService } from "../../../../../news/hooks";
@@ -76,6 +78,68 @@ test("news filters accept localized labels alongside tickers and keep publisher 
     setLanguage("en");
     expect(newsCategories(article.categories)).toEqual(["Earnings", "Earn", "Financials"]);
     expect(filterNewsArticles([article], "财报")).toEqual([]);
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("signed-out command bar story search accepts 2-char Chinese queries without triggering on 2-char Latin queries", async () => {
+  const articles: NewsArticle[] = [
+    {
+      id: "en-earnings", title: "Hormuz shipping outlook", source: "Wire", url: "", publishedAt: new Date("2026-12-15T12:00:00Z"),
+      topic: "earnings", topics: ["earnings"], sectors: ["financials"],
+      categories: ["earnings"], sentiment: "positive", tickers: ["AAPL"],
+      scores: { importance: 1, urgency: 1, marketImpact: 1, novelty: 1, confidence: 1 },
+      importance: 1, isBreaking: false, isDeveloping: false,
+    },
+    {
+      id: "zh-headline", title: "苹果公布并购计划超预期", source: "Wire", url: "", publishedAt: new Date("2026-12-15T11:00:00Z"),
+      topic: "m&a", topics: ["m&a"], sectors: ["technology"],
+      categories: ["m&a"], sentiment: "neutral", tickers: ["AAPL"],
+      scores: { importance: 1, urgency: 1, marketImpact: 1, novelty: 1, confidence: 1 },
+      importance: 1, isBreaking: false, isDeveloping: false,
+    },
+    {
+      id: "author-story", title: "Author notes shortage", source: "Wire", url: "", publishedAt: new Date("2026-12-15T10:00:00Z"),
+      topic: "macro", topics: ["macro"], sectors: [],
+      categories: ["macro"], sentiment: "neutral", tickers: [],
+      scores: { importance: 1, urgency: 1, marketImpact: 1, novelty: 1, confidence: 1 },
+      importance: 1, isBreaking: false, isDeveloping: false,
+    },
+  ];
+  const fakeService = {
+    getQueryState: () => ({ articles }),
+    listArticles: () => articles,
+  } as unknown as NewsService;
+  let signedIn = false;
+  const provider = createLoadedStorySearchProvider(
+    { createPaneFromTemplate: () => {} },
+    { getService: () => fakeService, isSignedIn: () => signedIn, now: () => Date.parse("2026-12-15T12:30:00Z") },
+  );
+  const controller = new AbortController();
+  const context = { activeTicker: null, activeCollectionId: null };
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    // 2-char Chinese triggers provider; 2-char Latin and 1-char Chinese do not.
+    expect(meetsMinQueryLength(provider, "财报")).toBe(true);
+    expect(meetsMinQueryLength(provider, "并购")).toBe(true);
+    expect(meetsMinQueryLength(provider, "ge")).toBe(false);
+    expect(meetsMinQueryLength(provider, "财")).toBe(false);
+    expect(meetsMinQueryLength({ ...provider, minQueryLength: 4 }, "财报")).toBe(false);
+
+    // 2-char Chinese matches translated labels and substrings inside unspaced Chinese headlines.
+    expect((await provider.provide("财报", context, controller.signal)).map((r) => r.id)).toEqual(["en-earnings"]);
+    expect((await provider.provide("并购", context, controller.signal)).map((r) => r.id)).toEqual(["zh-headline"]);
+    expect((await provider.provide("计划", context, controller.signal)).map((r) => r.id)).toEqual(["zh-headline"]);
+
+    // 2-char Latin returns empty; 3-char Latin keeps prefix-only matching ("hor" finds Hormuz, not author/shortage).
+    expect(await provider.provide("ge", context, controller.signal)).toEqual([]);
+    expect((await provider.provide("hor", context, controller.signal)).map((r) => r.id)).toEqual(["en-earnings"]);
+
+    // Signed-in users use cloud corpus search, so local story provider stays silent.
+    signedIn = true;
+    expect(await provider.provide("财报", context, controller.signal)).toEqual([]);
   } finally {
     setLanguage(language);
   }
