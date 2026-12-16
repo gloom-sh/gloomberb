@@ -884,22 +884,36 @@ function weekStart(period: number): number {
   return FIRST_MONDAY_MS + period * 7 * DAY_MS;
 }
 
-/** "2026-02", "2026-02 to 2026-03 (2 months)", "the week of 2025-09-29", "2015-06-27 to 2015-08-02 (5 weeks)". */
-function holeText(hole: HistoryHole, interval: ManualChartResolution): string {
-  const { before, after, periods } = hole;
+/** Missing period boundaries shared by the history report and the localized HP table. */
+function holeRange({ before, after, periods }: HistoryHole, interval: ManualChartResolution) {
   if (interval === "1mo") {
     const period = barPeriod(before, interval) + 1;
     const first = monthKey(Math.floor(period / 12), period % 12);
     const last = monthKey(Math.floor((period + periods - 1) / 12), (period + periods - 1) % 12);
-    return periods === 1 ? first : `${first} to ${last} (${periods} months)`;
+    return { first, last };
   }
-  const length = `${periods} week${periods === 1 ? "" : "s"}`;
   if (interval === "1wk") {
-    const first = barPeriod(before, interval) + 1;
-    return periods === 1 ? `the week of ${utcDay(weekStart(first))}`
-      : `${utcDay(weekStart(first))} to ${utcDay(weekStart(first + periods) - DAY_MS)} (${length})`;
+    const week = barPeriod(before, interval) + 1;
+    return { first: utcDay(weekStart(week)), last: utcDay(weekStart(week + periods) - DAY_MS) };
   }
-  return `${utcDay(before + DAY_MS)} to ${utcDay(after - DAY_MS)} (${length})`;
+  return { first: utcDay(before + DAY_MS), last: utcDay(after - DAY_MS) };
+}
+
+export function historyGapDetails(times: readonly number[], interval: ManualChartResolution) {
+  return historyHoles(times, interval).map((hole) => ({
+    ...holeRange(hole, interval),
+    periods: hole.periods,
+    before: holeBarDate(hole.before, interval),
+    after: holeBarDate(hole.after, interval),
+  }));
+}
+
+function holeText(hole: HistoryHole, interval: ManualChartResolution): string {
+  const { first, last } = holeRange(hole, interval);
+  const { periods } = hole;
+  if (interval === "1mo") return periods === 1 ? first : `${first} to ${last} (${periods} months)`;
+  if (interval === "1wk" && periods === 1) return `the week of ${first}`;
+  return `${first} to ${last} (${periods} week${periods === 1 ? "" : "s"})`;
 }
 
 /**
@@ -1038,11 +1052,9 @@ export function historyGapNote(
   return `${length(gaps) === 1 ? "No bar" : "No bars"} for ${listItems(listed)}`;
 }
 
-/** Summarizes OHLC contradiction bars (and whether OHL was rebuilt from daily bars). */
-export function historyFlagNote(
-  rows: readonly (Pick<HistoryRow, "close" | "rebuilt"> & { flag?: string | null })[],
-  { dailyRebuild = false }: { dailyRebuild?: boolean } = {},
-): string | null {
+type FlaggedPriceRow = Pick<HistoryRow, "close" | "rebuilt"> & { flag?: string | null };
+
+export function historyFlagSummary(rows: readonly FlaggedPriceRow[]) {
   const flagsOf = (row: typeof rows[number]) => blankingCodes({ flag: row.flag ?? null });
   const flagged = rows.filter((row) => flagsOf(row).length > 0);
   if (flagged.length === 0) return null;
@@ -1052,9 +1064,20 @@ export function historyFlagNote(
     codes.has("low>open") || codes.has("low>close") ? "low above open or close" : "",
     codes.has("low>high") ? "low above high" : "",
   ].filter(Boolean);
+  const kept = flagged.filter((row) => row.close != null);
+  return { flagged, kept, kinds };
+}
+
+/** Summarizes OHLC contradiction bars (and whether OHL was rebuilt from daily bars). */
+export function historyFlagNote(
+  rows: readonly FlaggedPriceRow[],
+  { dailyRebuild = false }: { dailyRebuild?: boolean } = {},
+): string | null {
+  const summary = historyFlagSummary(rows);
+  if (!summary) return null;
+  const { flagged, kept, kinds } = summary;
   const count = `${flagged.length} of ${rows.length} ${flagged.length === 1 && rows.length === 1 ? "bar" : "bars"}`;
   const said = `${count} ${flagged.length === 1 ? "has" : "have"} ${kinds.join(", or ")} in the source data`;
-  const kept = flagged.filter((row) => row.close != null);
   if (kept.length === 0) return `${said}; open, high and low are blank, and no close was reported`;
   const rebuilt = kept.filter((row) => row.rebuilt).length;
   const blank = flagged.length - kept.length;

@@ -1,3 +1,9 @@
+import { t, tf } from "../../../../../i18n";
+import { useAppLanguage } from "../../../../../i18n/react";
+import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
+import {
+  formingBarLabel, historyDisplayDate, historyGapLabels, historyIntegrityLabel, historyText, historyVolumeLabel,
+} from "./history-display";
 import { formatDayTime, formatDaysInText } from "../../../../../utils/day-format";
 import { useCallback, useMemo } from "react";
 import { TextAttributes } from "../../../../../ui";
@@ -31,7 +37,7 @@ import {
 } from "../../../../../cli/history-rows";
 import {
   closeOnlyCount, MISSING_VOLUME_TEXT, missingVolumeBars, missingVolumeNotice, priceOnlyPoint, pricePointOpenWithheld, pricePointValues, pricePointWickFlags,
-  priceHistoryOpenNotice, priceHistoryRescaleNotice, priceHistoryWickNotice,
+  priceHistoryOpenNotice, priceHistoryRescaleNotice, priceHistoryWickNotice, rescaledBarCount,
 } from "../../../../../utils/price-history-integrity";
 import {
   useAssetData,
@@ -138,9 +144,10 @@ interface HistoricalPriceTable {
   newestDate: string | undefined;
   /** The months or weeks without a bar, named (historyMissingPeriodsNote), and what each change after them is from. */
   gapNotices: string[];
+  displayGaps: string[];
 }
 
-function buildHistoricalPriceRows(points: PricePoint[], venue: string | undefined, now: number, requested: ManualChartResolution): HistoricalPriceTable {
+function buildHistoricalPriceRows(points: PricePoint[], venue: string | undefined, now: number, requested: ManualChartResolution, clockZone: string, chinese: boolean): HistoricalPriceTable {
   const dated = points.flatMap((point, sourceIndex) => {
     const date = pricePointDate(point);
     return date ? [{ source: point, date, sourceIndex }] : [];
@@ -187,7 +194,7 @@ function buildHistoricalPriceRows(points: PricePoint[], venue: string | undefine
     return {
       key: `${date.toISOString()}:${sourceIndex}`,
       point,
-      date: timed ? formatDayTime(date) : historyBarDate(shown, size, partial),
+      date: timed ? formatDayTime(date, clockZone) : historyBarDate(shown, size, partial),
       exportDate: shown,
       timed,
       time: date.getTime(),
@@ -199,7 +206,10 @@ function buildHistoricalPriceRows(points: PricePoint[], venue: string | undefine
       changeSpansGap: afterGap[index] === true,
     };
   }).reverse();
-  return { rows, size, forming, dayToDate, newestDate, gapNotices };
+  const displayGaps = chinese && gapNotices.length
+    ? historyGapLabels(times, size, rolls)
+    : gapNotices.map((notice) => formatDaysInText(notice));
+  return { rows, size, forming, dayToDate, newestDate, gapNotices, displayGaps };
 }
 
 const HISTORY_PRICE_WIDTH = 10;
@@ -218,7 +228,7 @@ const HISTORY_NUMERIC_IDS = ["open", "high", "low", "close", "change", "changePe
  */
 function buildHistoryColumns(width: number, intraday: boolean, size: HistoryBarSize, newestDate: string, closeWidth = 0): HistoryColumn[] {
   // A month reads as `2026-10`; the newest bar, when its week or month runs on, adds `MTD` or `WTD`.
-  const dateWidth = Math.max(intraday ? 17 : size === "1mo" ? 7 : 11, newestDate.length);
+  const dateWidth = Math.max(intraday ? 17 : size === "1mo" ? 7 : 11, displayWidth(newestDate));
   const numeric: number[] = HISTORY_NUMERIC_IDS.map((id) => id === "changePercent" ? HISTORY_PERCENT_WIDTH
     : id === "close" ? Math.max(HISTORY_PRICE_WIDTH, closeWidth) : HISTORY_PRICE_WIDTH);
   // One gap per column plus the table's inset on both sides.
@@ -252,8 +262,6 @@ function buildHistoryColumns(width: number, intraday: boolean, size: HistoryBarS
   ];
 }
 
-const RANGE_OPTIONS = TIME_RANGES.map((range, index) => ({ label: range, value: range, hint: String(index + 1) }));
-
 function nextHistoryRange(current: TimeRange): TimeRange {
   const index = TIME_RANGES.indexOf(current);
   return TIME_RANGES[(index + 1) % TIME_RANGES.length] ?? "1Y";
@@ -264,6 +272,12 @@ const HISTORY_EXPORT_IDENTITY_HEADERS = ["status", "symbol_or_series", "currency
 
 export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) {
   const { focused, width, height } = props;
+  const language = useAppLanguage();
+  const chinese = language === "zh-CN";
+  const clockZone = useReaderClockZone();
+  const rangeOptions = useMemo(() => TIME_RANGES.map((value, index) => ({
+    label: historyText(value), value, hint: String(index + 1),
+  })), [language]);
   const scope = "paneId" in props ? "" : "prices:";
   const dataProvider = useAssetData();
   const { symbol, exchange, ticker } = useBoundTicker();
@@ -298,24 +312,29 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
     }),
     [data, instrumentType, quote, range, venue],
   );
-  const { rows, size, forming, dayToDate, newestDate, gapNotices } = useMemo(
-    () => buildHistoricalPriceRows(points, venue, Date.now(), RANGE_HISTORY_RESOLUTION[range]),
-    [points, range, venue],
+  const { rows, size, forming, dayToDate, newestDate, gapNotices, displayGaps } = useMemo(
+    () => buildHistoricalPriceRows(points, venue, Date.now(), RANGE_HISTORY_RESOLUTION[range], clockZone, chinese),
+    [points, range, venue, clockZone, chinese],
   );
   // A month that keeps its close is said as `history` says it.
-  const integrityNotice = historyFlagNote(rows.map((row) => ({ flag: row.flag, close: row.point.close })));
-  const wickNotice = useMemo(() => priceHistoryWickNotice(points.filter((point) => pricePointWickFlags(point).length > 0).length), [points]);
-  const openNotice = useMemo(() => priceHistoryOpenNotice(points.filter(pricePointOpenWithheld).length), [points]);
+  const flags = useMemo(() => rows.map((row) => ({ flag: row.flag, close: row.point.close })), [rows]);
+  const integrityNotice = useMemo(() => historyFlagNote(flags), [flags]);
+  const wickCount = useMemo(() => points.filter((point) => pricePointWickFlags(point).length > 0).length, [points]);
+  const openCount = useMemo(() => points.filter(pricePointOpenWithheld).length, [points]);
+  const wickNotice = priceHistoryWickNotice(wickCount);
+  const openNotice = priceHistoryOpenNotice(openCount);
   const rescaleNotice = useMemo(() => priceHistoryRescaleNotice(points), [points]);
   const withoutVolume = useMemo(() => missingVolumeBars(rows.map((row) => ({
     ...row.point, date: row.time, partial: row.partial, filled: row.filled,
   }))), [rows]);
   const volumeMissing = withoutVolume.length;
   // A bar with its close alone says so, as `history` says it.
-  const volumeNotice = missingVolumeNotice(volumeMissing, rows.length, closeOnlyCount(withoutVolume));
+  const closeOnly = closeOnlyCount(withoutVolume);
+  const volumeNotice = missingVolumeNotice(volumeMissing, rows.length, closeOnly);
+  const displayError = error === "No ticker selected" || error === "Market data unavailable" ? historyText(error) : error;
   // Daily and longer bars are dates; only intraday bars carry a time.
   const intraday = rows.length > 0 ? rows.some((row) => row.timed) : range === "1D" || range === "1W";
-  const newestRowDate = rows[0]?.date ?? "";
+  const newestRowDate = chinese && rows[0] ? historyDisplayDate(rows[0], size) : rows[0]?.date ?? "";
   const { assetCategory, listingTickTable } = quoteFormatOptions(
     financials?.quote,
     ticker?.metadata.assetCategory,
@@ -335,8 +354,10 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
     return pence ? Math.max(widest, displayWidth(` ${formatMaybePrice(close, priceDecimals, Infinity)} ${pence}`)) : widest;
   }, 0), [pence, priceDecimals, quote, rows]);
   const columns = useMemo(
-    () => buildHistoryColumns(width, intraday, size, newestRowDate, closeWidth),
-    [closeWidth, intraday, newestRowDate, size, width],
+    () => buildHistoryColumns(width, intraday, size, newestRowDate, closeWidth).map((column) => ({
+      ...column, displayLabel: historyText(column.label),
+    })),
+    [closeWidth, intraday, newestRowDate, size, width, language],
   );
   const boundedSelectedIdx = rows.length > 0 ? Math.min(selectedIdx, rows.length - 1) : -1;
   const cycleRange = useCallback(() => setRange((current) => nextHistoryRange(current)), [setRange]);
@@ -367,7 +388,7 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
   ): DataTableCell => {
     switch (column.id) {
       case "date":
-        return { text: row.date, value: row.exportDate, color: colors.textDim };
+        return { text: chinese ? historyDisplayDate(row, size) : row.date, reportText: row.date, value: row.exportDate, color: colors.textDim };
       case "open":
       case "high":
       case "low":
@@ -391,7 +412,7 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
       case "volume":
         return { text: formatVolume(row.point.volume, volumeMissing > 0), value: row.point.volume ?? null, color: colors.textDim };
     }
-  }, [priceDecimals, quote, volumeMissing]);
+  }, [priceDecimals, quote, volumeMissing, chinese, size]);
 
   // ALL starts where the source's bars do, when that is well inside the window (BTC-USD's in 2014-09).
   const oldestDate = rows.at(-1)?.exportDate;
@@ -407,21 +428,35 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
     // The export's as_of is the newest bar's own day, as its DATE cells write it, not the day-first text the table shows.
     quote && (!quote.providerId || quote.providerId === "gloomberb-cloud") ? "Gloom Cloud" : "", (rows[0]?.exportDate ?? "").slice(0, 10),
   ];
-  const barInfo = useMemo<PaneFooterSegment[]>(() => [
-    ...rows.length > 0 ? [{ id: "bars", parts: [{
-      text: allStart ? `${historyBarSizeText(size)} from ${formatDaysInText(allStart)}` : historyBarSizeText(size), tone: "muted" as const,
-    }] }] : [],
-    ...forming && newestDate ? [{ id: "forming", parts: [{ text: formingHistoryBarText(forming, newestDate), tone: "muted" as const }] }] : [],
-    ...dayToDate ? [{ id: "forming", parts: [{ text: DAY_SO_FAR_TEXT, tone: "muted" as const }] }] : [],
-  ], [allStart, dayToDate, forming, newestDate, rows.length, size]);
-  usePaneStatusFooter({ registrationId: "historical-prices", loading, error, info: barInfo });
+  const barInfo = useMemo<PaneFooterSegment[]>(() => {
+    const bars = historyText(historyBarSizeText(size));
+    const info: PaneFooterSegment[] = [];
+    if (rows.length) {
+      const text = allStart ? tf("{bars} from {start}", { bars, start: chinese ? allStart : formatDaysInText(allStart) }) : bars;
+      info.push({ id: "bars", parts: [{ text, tone: "muted" }] });
+    }
+    if (forming && newestDate) {
+      const text = chinese ? formingBarLabel(forming, newestDate) : formingHistoryBarText(forming, newestDate);
+      info.push({ id: "forming", parts: [{ text, tone: "muted" }] });
+    }
+    if (dayToDate) info.push({ id: "forming", parts: [{ text: historyText(DAY_SO_FAR_TEXT), tone: "muted" }] });
+    return info;
+  }, [allStart, chinese, dayToDate, forming, newestDate, rows.length, size, language]);
+  usePaneStatusFooter({ registrationId: "historical-prices", loading, error: displayError, info: barInfo });
 
+  // The CSV metadata below keeps the original notices and the source dates.
+  const notices = chinese ? [
+    integrityNotice && historyIntegrityLabel(flags),
+    openNotice && tf("{count} bars have opens outside the trading range. Only the opens are withheld.", { count: openCount }),
+    wickNotice && tf("{count} bars have extreme highs or lows excluded from ranges.", { count: wickCount }),
+    rescaleNotice && tf("{count} bars were rescaled to match the surrounding price units.", { count: rescaledBarCount(points) }),
+    volumeNotice && historyVolumeLabel(volumeMissing, rows.length, closeOnly),
+  ] : [integrityNotice, openNotice, wickNotice, rescaleNotice, volumeNotice];
   usePaneNoticeFooter({
     registrationId: "historical-prices:integrity",
-    // A day in a gap or roll note reads first, as the DATE column writes it; the export's notes keep ISO days.
-    notices: [integrityNotice, openNotice, wickNotice, rescaleNotice, volumeNotice, ...gapNotices.map((notice) => formatDaysInText(notice))].filter((notice): notice is string => !!notice),
+    notices: [...notices, ...displayGaps].filter((notice): notice is string => !!notice),
     focused,
-    title: "Price history data",
+    title: historyText("Price history data"),
   });
 
   if (!symbol) return <PaneStatusBody empty emptyTitle="Select a ticker." />;
@@ -446,10 +481,10 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
           width={width}
           filters={[{
             id: "range",
-            label: "Range",
+            label: t("Range"),
             inline: true,
             value: range,
-            options: RANGE_OPTIONS,
+            options: rangeOptions,
             onChange: (value: string) => setRange(value as TimeRange),
           }]}
         />
@@ -479,11 +514,11 @@ export function HistoricalPricesPane(props: PaneProps | TickerResearchTabProps) 
         ...(error ? [["Error", error]] : []),
       ]}
       emptyStateTitle={error
-        ? unavailableText("Historical prices")
+        ? unavailableText(historyText("Historical prices"))
         : loading
-          ? loadingText("historical prices")
-          : "No historical prices"}
-      emptyStateHint={error ?? undefined}
+          ? loadingText(historyText("historical prices"))
+          : historyText("No historical prices")}
+      emptyStateHint={displayError ?? undefined}
     />
   );
 }
