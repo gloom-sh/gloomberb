@@ -6,6 +6,7 @@ import { useShortcut } from "../../../../../react/input";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../../../../state/app/context";
 import { useAppInputCapture } from "../../../../../state/app/input-capture";
+import { translatedHintLabel } from "../../../../../components/ui/key-hint-words";
 import { t, tf } from "../../../../../i18n";
 import { getSharedRegistry } from "../../../../registry";
 import { usePluginAppActions } from "../../../../runtime";
@@ -606,7 +607,7 @@ function QuickAddField(props: (CollectionQuickAddProps | {
 
   // The row shows only its placeholder, so the footer says which key reaches it.
   usePaneFooter("portfolio-list:quick-add", () => ({
-    hints: picking || inputFocused ? [] : [{ id: "add", key: QUICK_ADD_KEY, label: "dd", onPress: focusInput }],
+    hints: picking || inputFocused ? [] : [{ id: "add", key: QUICK_ADD_KEY, label: translatedHintLabel("Add", "dd"), onPress: focusInput }],
   }), [focusInput, inputFocused, picking]);
 
   const submit = (value?: string) => {
