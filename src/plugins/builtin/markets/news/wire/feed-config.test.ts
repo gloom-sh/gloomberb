@@ -104,22 +104,15 @@ describe("news feed settings persistence", () => {
     expect(getEnabledNewsFeeds(loadNewsFeedSettings(configState)).some((feed) => feed.id === added.id)).toBe(false);
   });
 
-  test("toggles default feeds via disabledDefaultFeedIds without duplicating ids", async () => {
-    const configState = createMemoryConfigState();
-    const targetDefault = DEFAULT_FEEDS[0]!;
+  test("ships with no bundled default RSS feeds and migrates retired default opt-outs cleanly", () => {
+    expect(DEFAULT_FEEDS).toEqual([]);
+    const fresh = loadNewsFeedSettings(createMemoryConfigState());
+    expect(getEnabledNewsFeeds(fresh)).toEqual([]);
+    expect(listManagedNewsFeeds(fresh)).toEqual([]);
 
-    expect(getEnabledNewsFeeds(loadNewsFeedSettings(configState)).some((feed) => feed.id === targetDefault.id)).toBe(true);
-
-    const turnedOff = await setNewsFeedEnabled(configState, targetDefault.id, false);
-    expect(turnedOff).toEqual({ id: targetDefault.id, kind: "default", enabled: false });
-    await setNewsFeedEnabled(configState, targetDefault.id, false);
-    expect(loadNewsFeedSettings(configState).disabledDefaultFeedIds).toEqual([targetDefault.id]);
-    expect(getEnabledNewsFeeds(loadNewsFeedSettings(configState)).some((feed) => feed.id === targetDefault.id)).toBe(false);
-
-    const turnedOn = await toggleNewsFeedEnabled(configState, targetDefault.id);
-    expect(turnedOn).toEqual({ id: targetDefault.id, kind: "default", enabled: true });
-    expect(loadNewsFeedSettings(configState).disabledDefaultFeedIds).toEqual([]);
-    expect(getEnabledNewsFeeds(loadNewsFeedSettings(configState)).some((feed) => feed.id === targetDefault.id)).toBe(true);
+    const retired = parseNewsFeedSettings([], ["default-cnbc-top", "default-marketwatch-top", "default-gloom-news"]);
+    expect(retired.disabledDefaultFeedIds).toEqual([]);
+    expect(retired.needsMigration).toBe(true);
   });
 
   test("rejects invalid edits and preserves unreadable settings without overwriting", async () => {
@@ -135,7 +128,7 @@ describe("news feed settings persistence", () => {
     expect(loadNewsFeedSettings(configState).userFeeds).toEqual([feed]);
 
     const corrupted = createMemoryConfigState({ feeds: "{not-json" });
-    await expect(setNewsFeedEnabled(corrupted, DEFAULT_FEEDS[0]!.id, false)).rejects.toThrow("Saved settings were kept");
+    await expect(setNewsFeedEnabled(corrupted, feed.id, false)).rejects.toThrow("Saved settings were kept");
     await expect(deleteUserNewsFeed(corrupted, "any")).rejects.toThrow("Saved settings were kept");
     expect(corrupted.dump().feeds).toBe("{not-json");
   });

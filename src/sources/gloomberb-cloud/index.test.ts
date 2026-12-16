@@ -1290,6 +1290,29 @@ describe("GloomberbCloudProvider", () => {
     expect(story?.items?.map((item) => item.id)).toEqual(["item-2", "item-1"]);
     expect(story?.items?.[0]?.publishedAt).toEqual(new Date("2026-04-01T10:05:00.000Z"));
   });
+
+  test("preserves Gloom Wire publisher label and keyFacts bullets from cloud news responses", async () => {
+    apiClient.getCloudNewsStory = async () => makeCloudNewsPayload({
+      primarySource: "gloom-wire",
+      primaryPublisher: "Gloom Wire",
+      keyFacts: ["Revenue guidance lifted to $95B", "  ", "Gross margin guided to 47.5%"],
+      items: [{
+        id: "item-1",
+        sourceKey: "gloom-wire",
+        sourceName: "Bloomberg",
+        title: "Apple Lifts Outlook on iPhone Demand",
+        url: "https://www.bloomberg.com/news/articles/aapl-outlook",
+        publishedAt: "2026-04-01T10:00:00.000Z",
+      }],
+    });
+
+    const source = createGloomberbCloudCapabilities().find((capability) => capability.kind === "news") as NewsCapability;
+    const story = await source.provider.fetchNewsStory?.("story-1");
+
+    expect(story?.source).toBe("Gloom Wire");
+    expect(story?.keyFacts).toEqual(["Revenue guidance lifted to $95B", "Gross margin guided to 47.5%"]);
+    expect(story?.items?.[0]?.sourceName).toBe("Bloomberg");
+  });
 });
 
 test("cloud SEC acceptance keeps timezone-free source values without using the machine timezone", async () => {

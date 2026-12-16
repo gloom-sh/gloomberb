@@ -408,9 +408,13 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
     ],
   }), [chooseFilings, chooseSource, dialog, hasOtherCoverage, openTickerChoice, openableGroups.length, openableTickers]);
 
-  // One outlet's own headline is the story's: the timeline is worth its rows
-  // once a second outlet has written about it.
-  const showTimeline = timelineItems.length > 1 || (timelineItems.length === 1 && timelineItems[0]!.title.trim() !== item.title.trim());
+  // Show Coverage whenever more than one outlet reported it, or when the wire's
+  // own headline or publisher label (e.g. Gloom Wire) differs from the cited item.
+  const showTimeline = timelineItems.length > 1
+    || (timelineItems.length === 1 && (
+      timelineItems[0]!.title.trim() !== item.title.trim()
+      || (timelineItems[0]!.sourceName || timelineItems[0]!.sourceKey).trim() !== item.source.trim()
+    ));
   const coverageWidth = Math.max(20, Math.min(72, Math.floor(width) - 6));
 
   return (
@@ -420,6 +424,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
       meta={[item.source, formatDetailDate(lastUpdatedAt, undefined, readerClockZone()), categoryLabels]}
       tickers={tickers}
       lead={item.summary}
+      facts={item.keyFacts}
       body={NO_BODY}
       focused={focused}
       width={width}

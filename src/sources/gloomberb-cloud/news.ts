@@ -152,6 +152,7 @@ export function mapCloudNewsArticle(
     confidence: item.scores?.confidence ?? 0,
   };
   const tickers = mapCloudNewsTickers(item, fallbackTicker);
+  const keyFacts = normalizeStringArray(item.keyFacts);
   // primarySource is the cloud's routing key ("prnewswire-americas"); readers
   // see the publisher the service names, or the story item it points at.
   const primaryItem = item.items?.find((entry) => entry.sourceKey === item.primarySource);
@@ -165,6 +166,7 @@ export function mapCloudNewsArticle(
     publishedAt: Number.isNaN(publishedAt.getTime()) ? new Date(0) : publishedAt,
     times: storyTimes(item),
     summary: item.summary,
+    ...(keyFacts.length > 0 ? { keyFacts } : {}),
     topic,
     topics,
     sectors,

@@ -101,6 +101,7 @@ function samePersistedArticles(left: PersistedNewsArticle[], right: PersistedNew
     return other?.id === article.id &&
       other.publishedAt === article.publishedAt &&
       other.source === article.source && other.url === article.url &&
+      JSON.stringify(other.keyFacts ?? []) === JSON.stringify(article.keyFacts ?? []) &&
       storyItemsSignature(other.items) === storyItemsSignature(article.items);
   });
 }
