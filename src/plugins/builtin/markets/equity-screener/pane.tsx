@@ -27,6 +27,7 @@ import {
   usePaneTabs,
   useRowNotes,
   useTableLoadMore,
+  type DataTableCell,
   type DataTableColumn,
   type DataTableVisibleRange,
   type SelectControl,
@@ -42,7 +43,7 @@ import {
 } from "../../../../public/react";
 import { useDialog } from "../../../../ui/dialog";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { priceColor, shownPriceColor } from "../../../../theme/colors";
+import { priceColor, shownPriceColor, type ThemeColors } from "../../../../theme/colors";
 import { apiClient } from "../../../../api-client";
 import {
   LETTER_GRADE_FIELDS,
@@ -217,6 +218,50 @@ export function resultColumns(
   if (shown === readable.length && exchange && sector && fits(named)) return named;
   const fitted = fits(named) ? named : dropColumnsToFit(build(compact.slice(0, shown), exchange, sector, "compact"), width - 1, ["name", "percentile"]);
   return keepUnfittedTableColumns(fitted, build(readable, true, true, "pane"));
+}
+/** One cell of the Results table: localized on screen, with English export values only when present. */
+export function resultCell(
+  row: LiveScreenRow,
+  column: Pick<DataTableColumn, "id">,
+  metric: NumericField,
+  colors: ThemeColors,
+  logos = false,
+): DataTableCell {
+  if (column.id.startsWith(EXTENDED_COLUMN_PREFIX)) {
+    // The extended print's move from the close in PRICE and CHG%.
+    const move = screenExtendedMove(row, column.id.slice(EXTENDED_COLUMN_PREFIX.length) as ExtendedSession);
+    return move == null
+      ? { text: MISSING_VALUE, color: colors.textDim }
+      : { text: formatPercentRaw(move), color: shownPriceColor(move, 2, colors) };
+  }
+  const field = column.id.startsWith("m:")
+    ? (column.id.slice(2) as NumericField)
+    : null;
+  if (field) {
+    const observation = row.metrics[field];
+    // A move by its sign (one that prints 0.0 stays neutral), a grade by its side of the middle.
+    const sign = screenSignValue(field, observation.value);
+    const change = sign == null ? undefined : priceColor(sign, colors);
+    const localized = field === "gradeComposite" || MEMBERSHIP_FIELDS.some((id) => id === field);
+    return {
+      text: formatScreenMetric(field, observation, row.quotedUnitDivisor, screenText),
+      ...(localized && observation.value != null && Number.isFinite(observation.value)
+        ? { value: formatScreenMetric(field, observation, row.quotedUnitDivisor) }
+        : {}),
+      color: observation.state === "stale" ? colors.warning : change,
+    };
+  }
+  const focus = row.metrics[metric];
+  if (column.id === "percentile")
+    return { text: rank(focus.percentile.value) };
+  if (column.id === "date") {
+    // Every row's date, a stale one in warning: the column is shown only when the dates differ or one is stale.
+    const date = metricDate(focus);
+    return { text: date.text, color: focus.state === "stale" ? colors.warning : date.text === MISSING_VALUE ? colors.textMuted : colors.textDim };
+  }
+  if (column.id === "sector" && row.sector) return { text: screenText(row.sector), value: row.sector };
+  if (column.id === "name") return withCompanyLogo({ text: row.name ?? MISSING_VALUE }, row.name ? row : null, logos);
+  return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE) };
 }
 const loadFields = () => fetchScreenFields();
 const criterionRowId = (row: { id: string }) => row.id;
@@ -1405,42 +1450,7 @@ function EquityScreenView({
                 />
               ) : null
             }
-            renderCell={(row, column) => {
-              if (column.id.startsWith(EXTENDED_COLUMN_PREFIX)) {
-                // The extended print's move from the close in PRICE and CHG%.
-                const move = screenExtendedMove(row, column.id.slice(EXTENDED_COLUMN_PREFIX.length) as ExtendedSession);
-                return move == null
-                  ? { text: MISSING_VALUE, color: colors.textDim }
-                  : { text: formatPercentRaw(move), color: shownPriceColor(move, 2, colors) };
-              }
-              const field = column.id.startsWith("m:")
-                ? (column.id.slice(2) as NumericField)
-                : null;
-              if (field) {
-                const observation = row.metrics[field];
-                // A move by its sign (one that prints 0.0 stays neutral), a grade by its side of the middle.
-                const sign = screenSignValue(field, observation.value);
-                const change = sign == null ? undefined : priceColor(sign, colors);
-                return {
-                  text: formatScreenMetric(field, observation, row.quotedUnitDivisor, screenText),
-                  ...(field === "gradeComposite" || MEMBERSHIP_FIELDS.some((id) => id === field)
-                    ? { value: formatScreenMetric(field, observation, row.quotedUnitDivisor) }
-                    : {}),
-                  color: observation.state === "stale" ? colors.warning : change,
-                };
-              }
-              const focus = row.metrics[metric];
-              if (column.id === "percentile")
-                return { text: rank(focus.percentile.value) };
-              if (column.id === "date") {
-                // Every row's date, a stale one in warning: the column is shown only when the dates differ or one is stale.
-                const date = metricDate(focus);
-                return { text: date.text, color: focus.state === "stale" ? colors.warning : date.text === MISSING_VALUE ? colors.textMuted : colors.textDim };
-              }
-              if (column.id === "sector" && row.sector) return { text: screenText(row.sector), value: row.sector };
-              if (column.id === "name") return withCompanyLogo({ text: row.name ?? MISSING_VALUE }, row.name ? row : null, logos);
-              return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE) };
-            }}
+            renderCell={(row, column) => resultCell(row, column, metric, colors, logos)}
             sortColumnId={
               (NUMERIC_FIELDS as readonly string[]).includes(definition.sort.field)
                 ? `m:${definition.sort.field}`
