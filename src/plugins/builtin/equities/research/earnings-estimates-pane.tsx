@@ -4,6 +4,7 @@ import {
   buildSectionedRows,
   ChartTableHeader,
   DataTableStackView,
+  PaneStatusBody,
   EMPTY_TABLE_CELL,
   isSectionedItemRow,
   renderSectionedRowHeader,
@@ -170,6 +171,7 @@ function EstimatesView({ focused, width, height, footerPaneId }: { focused: bool
   });
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, reload, { stopPropagation: true }), [reload]);
 
+  if (!symbol) return <PaneStatusBody empty emptyTitle="Select a ticker." />;
   if (authWall) return <SignInWall placement="earnings-estimates-signin" action="view earnings estimates" needsVerification={cloudSession.needsVerification} />;
 
   return (

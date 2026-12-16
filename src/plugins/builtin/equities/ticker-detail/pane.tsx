@@ -539,7 +539,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     });
   }, [shownTabId, visibleTabIds]);
 
-  if (!ticker && opening && symbol) return <PaneStatusBody loading subject={symbol} />;
+  if (!ticker && opening && symbol) return <PaneStatusBody loading loadingLabel={tf("Loading {thing}...", { thing: symbol })} />;
 
   if (!ticker) {
     const isEmptyFollowCollection = paneInstance?.binding?.kind === "follow" && !!collectionId && collectionTickerCount === 0;

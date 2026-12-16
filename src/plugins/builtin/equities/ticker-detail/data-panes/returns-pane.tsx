@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, TextAttributes, useUiCapabilities } from "../../../../../ui";
 import {
   DataTableView,
+  PaneStatusBody,
   QueryBar,
   StatGrid,
   loadingText,
@@ -365,6 +366,7 @@ export function ReturnsPane(props: PaneProps | TickerResearchTabProps) {
     }
   }, [barSize, formingKey, priceDecimals, venue]);
 
+  if (!symbol) return <PaneStatusBody empty emptyTitle="Select a ticker." />;
   const queryBar = (
     <QueryBar
       width={width}

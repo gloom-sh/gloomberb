@@ -584,7 +584,8 @@ function readableFailure(segment: PaneFooterSegment): PaneFooterSegment {
   const read = (parts: PaneFooterPart[]) => {
     let changed = false;
     const next = parts.map((part) => {
-      const text = failureTone(part) ? readableStatus(part.text) : part.text;
+      const readable = failureTone(part) ? readableStatus(part.text) : part.text;
+      const text = segment.id === "error" || segment.progress ? t(readable) : readable;
       if (text === part.text) return part;
       changed = true;
       return { ...part, text };

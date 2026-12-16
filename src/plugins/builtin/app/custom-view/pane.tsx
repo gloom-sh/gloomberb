@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { tf } from "../../../../i18n";
 import { apiClient, TeamRevisionConflictError } from "../../../../api-client";
 import { DataTableView } from "../../../../components/data-table/view";
 import { choiceDialog, textPromptDialog } from "../../../../components/ui";
@@ -76,9 +77,6 @@ function indexBases(columns: readonly { key: string; transform?: string }[], row
   }
   return bases;
 }
-
-/** What an empty view says: ask for one, or open one from a spec that works as typed. */
-const EMPTY_VIEW_MESSAGE = `Ask Gloom: "make a view of the top S&P movers", or open one from a spec: VIEW ${EXAMPLE_VIEW_SPEC}`;
 
 export function CustomViewPane({ focused, width, height }: PaneProps) {
   const instance = usePaneInstance();
@@ -339,7 +337,13 @@ export function CustomViewPane({ focused, width, height }: PaneProps) {
   if (!spec) {
     return specError
       ? <PaneStatusBody error={specError} errorTitle="This view's spec is invalid." />
-      : <PaneStatusBody empty emptyTitle="This view is empty." emptyMessage={EMPTY_VIEW_MESSAGE} />;
+      : <PaneStatusBody
+          empty
+          emptyTitle="This view is empty."
+          emptyMessage={tf('Ask Gloom: "make a view of the top S&P movers", or open one from a spec: VIEW {spec}', {
+            spec: EXAMPLE_VIEW_SPEC,
+          })}
+        />;
   }
 
   if (loading && !data) {

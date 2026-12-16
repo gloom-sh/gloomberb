@@ -4,6 +4,7 @@ import {
   ChartTableHeader,
   DataTableStackView,
   DataTableView,
+  PaneStatusBody,
   spanAxisFormatter,
   useChartTableSelection,
   usePaneNoticeFooter,
@@ -213,6 +214,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   // A refresh asks the catalyst calendar again too, so a failed read does not outlast it.
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, () => { data.reload(); reloadCatalyst(); }, { stopPropagation: true }),
     [data.reload, reloadCatalyst]);
+  if (!symbol) return <PaneStatusBody empty emptyTitle="Select a ticker." />;
   if (data.authWall && !data.delistingNotice) {
     return estimates
       ? <SignInWall placement="earnings-estimates-signin" action="view earnings estimates" needsVerification={data.cloudSession.needsVerification} />
@@ -353,6 +355,7 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
   usePaneStatusFooter({ registrationId: footerPaneId, loading: data.loading, emptyResult: confirmedEmptyDividends,
     error: data.delistingNotice ? null : data.error ?? (incompletePayouts && years.length ? INCOMPLETE_DISTRIBUTIONS : null) });
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, data.reload, { stopPropagation: true }), [data.reload]);
+  if (!symbol) return <PaneStatusBody empty emptyTitle="Select a ticker." />;
   if (data.authWall && !data.delistingNotice) return <SignInWall placement="corporate-actions-signin" action="view corporate actions" needsVerification={data.cloudSession.needsVerification} />;
 
   return (
