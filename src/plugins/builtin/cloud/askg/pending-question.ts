@@ -5,15 +5,15 @@ import { createPaneRequestChannel } from "../../shared/pane-request";
 
 function createASKGHandoff<T>() {
   const listeners = createListenerSet();
-  let pending: { value: T } | null = null;
+  let pending: { value: T; targetPaneId?: string } | null = null;
   return {
     subscribe: listeners.subscribe,
     getSnapshot: () => pending,
-    request(value: T | null) {
-      pending = value === null ? null : { value };
+    request(value: T | null, targetPaneId?: string) {
+      pending = value === null ? null : { value, ...(targetPaneId ? { targetPaneId } : {}) };
       listeners.notify();
     },
-    take(request: { value: T }, session: VerifiedCloudSession): boolean {
+    take(request: { value: T; targetPaneId?: string }, session: VerifiedCloudSession): boolean {
       if (request !== pending || session !== getVerifiedCloudSession()) return false;
       pending = null;
       listeners.notify();
@@ -25,9 +25,9 @@ function createASKGHandoff<T>() {
 export const askgQuestionHandoff = createASKGHandoff<string>();
 export const askgAttachmentHandoff = createASKGHandoff<AskGloomPaneAttachment>();
 
-export function askGloomQuestion(question: string): void {
+export function askGloomQuestion(question: string, targetPaneId?: string): void {
   const trimmed = question.trim();
-  if (trimmed) askgQuestionHandoff.request(trimmed);
+  if (trimmed) askgQuestionHandoff.request(trimmed, targetPaneId);
 }
 
 export const requestASKGPaneAttachment = askgAttachmentHandoff.request;

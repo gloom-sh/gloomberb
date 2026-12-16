@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { apiClient } from "../../../../api-client";
+import type { ASKGConversationSummary } from "../../../../api-client/askg";
 import { getVerifiedCloudSession, getVerifiedCloudSessionVersion, subscribeVerifiedCloudSession, type VerifiedCloudSession } from "../../../../api-client/verified-session";
 import {
   Box,
@@ -102,7 +103,12 @@ import type { AppConfig } from "../../../../types/config";
 import { AnswerPane } from "./answer-pane";
 import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
 import { AnswerSignal } from "./answer-signal";
-import { AnswerFollowUps, followUpKey } from "./answer-follow-ups";
+import {
+  AnswerFollowUps,
+  FollowUpCompletionHint,
+  followUpCompletionForDraft,
+  followUpKey,
+} from "./answer-follow-ups";
 import { openSharedPane } from "../../../../shares/open";
 import { createShare, openLiveShareUrl } from "../../../../shares/api";
 import { ApiRequestError } from "../../../../api-client/errors";
@@ -113,6 +119,12 @@ import {
   askgConversationListStore,
   sameTranscript,
 } from "./conversation-store";
+import {
+  askgLiveRuns,
+  filterConversations,
+  mergeConversationsWithLiveRuns,
+  type ASKGConversationListItem,
+} from "./live-runs";
 import { confirmDialog } from "../../../../components/ui/confirm-dialog";
 import { useDialog, type AlertContext } from "../../../../ui/dialog";
 import { askgAttachmentHandoff, askgQuestionHandoff, subscribeASKGDataExplained, subscribeASKGProfileEdits } from "./pending-question";
@@ -286,6 +298,8 @@ const ASK_MARKET = { index: ASK_MARKET_INDEX, names: ASK_MARKET_NAMES };
 /** Positions imported from the tab's first look need no pane shown: its names and signals follow the profile. */
 function ignoreImported(): void {}
 
+/** Wait before asking the server to search message text across stored conversations. */
+const SIDEBAR_SEARCH_DEBOUNCE_MS = 180;
 /** How long a conversation may take to load before the body says so; under this the one on screen stays. */
 const OPENING_GRACE_MS = 120;
 /** The conversations at the top of the list whose transcripts are read when the list arrives. */
@@ -908,7 +922,6 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     disposeASKGPaneSession,
     paneId,
   );
-  const { controller } = session;
   session.bindings.config = config;
   session.bindings.remoteHandler = remoteHandler;
   session.bindings.getAppState = getAppState;
@@ -925,10 +938,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   }, [attachedRef, setAttachedState]);
 
   const state: ASKGConversationState = useSyncExternalStore(
-    useCallback((listener) => controller.subscribe(listener), [controller]),
-    useCallback(() => controller.getState(), [controller]),
-    useCallback(() => controller.getState(), [controller]),
+    useCallback((listener) => session.subscribe(listener), [session]),
+    useCallback(() => session.getState(), [session]),
+    useCallback(() => session.getState(), [session]),
   );
+  const controller = session.controller;
+  const inputCaptureOwnerRef = useRef({});
 
   // What is in the composer and which row of the conversation the keyboard is
   // on go with the conversation, so a dock change leaves them where they were.
@@ -959,6 +974,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // The row the keyboard is on while the sidebar has focus. Arrows move it and
   // Enter opens it, so walking the list does not load a transcript per keypress.
   const [sidebarCursorId, setSidebarCursorId] = useState<string | null>(null);
+  const [sidebarSearchQuery, setSidebarSearchQuery] = useState("");
+  const [sidebarSearchFocused, setSidebarSearchFocused] = useState(false);
+  const [sidebarSearchFocusToken, setSidebarSearchFocusToken] = useState(0);
+  const [serverSearch, setServerSearch] = useState<{ query: string; items: ASKGConversationSummary[] } | null>(null);
+  const [sidebarSearching, setSidebarSearching] = useState(false);
   // The expanded result's rows have the keyboard: j/k walk them and Enter
   // opens one. x moves in, Esc comes back to the timeline.
   const [resultFocused, setResultFocused] = useState(false);
@@ -983,6 +1003,81 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     useCallback(() => askgConversationListStore.getSnapshot(), []),
     useCallback(() => askgConversationListStore.getSnapshot(), []),
   );
+  const liveRuns = useSyncExternalStore(
+    askgLiveRuns.subscribe,
+    askgLiveRuns.getSnapshot,
+    askgLiveRuns.getSnapshot,
+  );
+  const allConversations = useMemo<ASKGConversationListItem[]>(
+    () => mergeConversationsWithLiveRuns(conversations.conversations, liveRuns),
+    [conversations.conversations, liveRuns],
+  );
+  const trimmedSearch = sidebarSearchQuery.trim();
+  const extraSearchText = useCallback((id: string) => {
+    const live = askgLiveRuns.searchText(id);
+    const cached = askgConversationListStore.keptTranscriptText(id);
+    return live && cached ? `${live}\n${cached}` : live || cached;
+  }, []);
+
+  // Debounced server-side search covers full message text across stored conversations;
+  // instant local filtering keeps the list responsive on every keystroke and on older servers.
+  useEffect(() => {
+    if (!trimmedSearch || !cloudSession || cloudSession.signal.aborted) {
+      setServerSearch(null);
+      setSidebarSearching(false);
+      return;
+    }
+    setSidebarSearching(true);
+    const abort = new AbortController();
+    const timer = setTimeout(() => {
+      askgConversationListStore.search(trimmedSearch, abort.signal).then((result) => {
+        if (abort.signal.aborted) return;
+        setServerSearch(result.searched ? { query: trimmedSearch, items: result.items } : null);
+        setSidebarSearching(false);
+      }).catch((error: unknown) => {
+        if (abort.signal.aborted) return;
+        setSidebarSearching(false);
+        logFailure("cloud.askg.pane", "Search conversations failed")(error);
+      });
+    }, SIDEBAR_SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      abort.abort();
+    };
+  }, [cloudSession, trimmedSearch]);
+
+  const visibleConversations = useMemo<ASKGConversationListItem[]>(() => {
+    if (!trimmedSearch) return allConversations;
+    const localMatches = filterConversations(allConversations, trimmedSearch, extraSearchText);
+    if (!serverSearch || serverSearch.query !== trimmedSearch) return localMatches;
+    const serverIds = new Set(serverSearch.items.map((item) => item.id));
+    const matchingRuns = liveRuns.filter((run) => {
+      const id = run.conversationId ?? run.id;
+      if (serverIds.has(id)) return true;
+      return filterConversations(
+        [{ id, title: run.title, messageCount: 0, lastMessageAt: null, createdAt: run.updatedAt, updatedAt: run.updatedAt }],
+        trimmedSearch,
+        extraSearchText,
+      ).length > 0;
+    });
+    const combined = mergeConversationsWithLiveRuns(serverSearch.items, matchingRuns);
+    const seen = new Set(combined.map((item) => item.id));
+    for (const local of localMatches) {
+      if (!seen.has(local.id)) combined.push(local);
+    }
+    return combined;
+  }, [allConversations, extraSearchText, liveRuns, serverSearch, trimmedSearch]);
+
+  // Keep the sidebar cursor attached to a valid row as search filters or a pending id resolves.
+  useEffect(() => {
+    if (!sidebarFocused) return;
+    setSidebarCursorId((current) => {
+      if (visibleConversations.length === 0) return null;
+      const resolved = current ? askgLiveRuns.resolveId(current) : null;
+      if (resolved && visibleConversations.some((row) => row.id === resolved)) return resolved;
+      return visibleConversations[0]?.id ?? null;
+    });
+  }, [sidebarFocused, visibleConversations]);
 
   useEffect(() => {
     if (!cloudSession || cloudSession.signal.aborted) return;
@@ -1006,9 +1101,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const railFits = width >= ASK_RAIL_MIN_VIEW_CELLS;
   const railShown = fullView && railOpen && railFits;
 
-  // Any stored conversation is worth going back to, including the only one when it is not the one on screen.
-  const listRoom = conversations.conversations.length > 0 && height >= 8 && (!fullView || railFits);
-  const listBeside = shouldShowPaneSidebar(conversations.conversations.length, width, height, 1);
+  // Any stored or live conversation is worth going back to, including the only one when it is not the one on screen.
+  const listRoom = allConversations.length > 0 && height >= 8 && (!fullView || railFits);
+  const listBeside = shouldShowPaneSidebar(allConversations.length, width, height, 1);
   // The list has the keyboard. In a layout that is also when it is drawn.
   const showSidebar = listRoom && sidebarFocused;
   const listCoversBody = !fullView && showSidebar && !listBeside;
@@ -1240,10 +1335,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (!trimmed) return;
     dropOpenFailure();
     // What is kept of this conversation ends before the question.
-    const asked = controller.getState().conversationId;
+    const asked = session.getState().conversationId;
     if (asked) askgConversationListStore.forgetTranscript(asked);
-    void controller.ask(trimmed);
-  }, [controller, dropOpenFailure]);
+    session.controller.ask(trimmed).catch(logFailure("cloud.askg.pane", "Ask Gloom failed"));
+  }, [dropOpenFailure, session]);
 
   const focusInput = useCallback(() => {
     setSignalId(null);
@@ -1251,14 +1346,15 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     setExampleIndex(null);
     setResultFocused(false);
     setSidebarFocused(false);
+    setSidebarSearchFocused(false);
     setSidebarCursorId(null);
-    dispatch({ type: "SET_INPUT_CAPTURED", captured: true });
+    dispatch({ type: "SET_INPUT_CAPTURED", captured: true, owner: inputCaptureOwnerRef.current });
     inputRef.current?.focus?.();
   }, [dispatch]);
 
   const blurInput = useCallback(() => {
     setInputFocused(false);
-    dispatch({ type: "SET_INPUT_CAPTURED", captured: false });
+    dispatch({ type: "SET_INPUT_CAPTURED", captured: false, owner: inputCaptureOwnerRef.current });
   }, [dispatch]);
 
   const focusedRef = useRef(focused);
@@ -1274,11 +1370,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   }, [ask, focusInput]);
   const retryAndCompose = useCallback((turnId: string) => {
     dropOpenFailure();
-    const asked = controller.getState().conversationId;
+    const asked = session.getState().conversationId;
     if (asked) askgConversationListStore.forgetTranscript(asked);
-    void controller.retryTurn(turnId);
+    session.controller.retryTurn(turnId).catch(logFailure("cloud.askg.pane", "Retry Ask Gloom failed"));
     if (focusedRef.current) focusInput();
-  }, [controller, dropOpenFailure, focusInput]);
+  }, [dropOpenFailure, focusInput, session]);
 
   const resetTimeline = useCallback(() => {
     setSelectedId(null);
@@ -1291,21 +1387,26 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
 
   /**
    * Puts a conversation in the body; one that cannot be loaded leaves its
-   * failure there. Its row is marked with the press. A transcript still in
-   * memory (seen before, or read ahead while the pointer was on its row) is
-   * shown without waiting and reread behind what is on screen.
+   * failure there. Live or background-running conversations re-attach directly
+   * without cancelling or waiting on a server round trip.
    */
   const showConversation = useCallback(async (conversationId: string) => {
     if (!cloudSession || cloudSession.signal.aborted) return;
-    if (conversationId === state.conversationId) {
+    const targetId = askgLiveRuns.resolveId(conversationId);
+    if (session.openLiveConversation(targetId)) {
+      resetTimeline();
+      setAttached(null);
+      return;
+    }
+    if (targetId === session.getState().conversationId) {
       dropOpenFailure();
       return;
     }
     const panes = askgDrawsPanes();
     const request = ++openRequestRef.current;
     const stillWanted = () => !cloudSession.signal.aborted && request === openRequestRef.current;
-    setOpeningRequest({ id: conversationId, session: cloudSession });
-    const kept = askgConversationListStore.keptTranscript(conversationId, panes);
+    setOpeningRequest({ id: targetId, session: cloudSession });
+    const kept = askgConversationListStore.keptTranscript(targetId, panes);
     let conversation: Awaited<ReturnType<typeof apiClient.askg.loadConversation>>;
     if (kept) {
       // The marked row is drawn before the transcript is laid out.
@@ -1313,13 +1414,13 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       conversation = kept;
     } else {
       try {
-        conversation = await askgConversationListStore.readTranscript(conversationId, panes);
+        conversation = await askgConversationListStore.readTranscript(targetId, panes);
       } catch (error) {
         if (!stillWanted()) return;
         logFailure("cloud.askg.pane", "Load a conversation failed")(error);
         resetTimeline();
         setOpenFailure({
-          conversationId,
+          conversationId: targetId,
           message: errorMessage(error, "Could not load this conversation."),
         });
         return;
@@ -1334,26 +1435,30 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     }
     resetTimeline();
     setAttached(null);
-    controller.openConversation(conversation);
+    session.openConversation(conversation);
     if (!kept) return;
     // What was kept may be behind (a rating, a turn from another window): it
     // is replaced only when it is, and only while nothing was done here since.
-    const shown = controller.getState().turns;
-    askgConversationListStore.readTranscript(conversationId, panes).then((fresh) => {
-      if (cloudSession.signal.aborted || controller.getState().turns !== shown) return;
+    const shown = session.getState().turns;
+    askgConversationListStore.readTranscript(targetId, panes).then((fresh) => {
+      if (cloudSession.signal.aborted || session.getState().turns !== shown) return;
       if (!fresh) askgConversationListStore.refresh();
-      else if (!sameTranscript(fresh, kept)) controller.openConversation(fresh);
+      else if (!sameTranscript(fresh, kept)) session.refreshOpenConversation(fresh);
     }).catch(logFailure("cloud.askg.pane", "Reread a kept conversation failed"));
-  }, [cloudSession, controller, dropOpenFailure, resetTimeline, setAttached, state.conversationId]);
+  }, [cloudSession, dropOpenFailure, resetTimeline, session, setAttached]);
 
   /** A row the pointer rests on or the keyboard reached is likely the next one opened. */
   const readConversationAhead = useCallback((conversationId: string) => {
-    if (!cloudSession || cloudSession.signal.aborted || conversationId === controller.getState().conversationId) return;
-    askgConversationListStore.readAhead(conversationId, askgDrawsPanes());
-  }, [cloudSession, controller]);
+    if (!cloudSession || cloudSession.signal.aborted) return;
+    const targetId = askgLiveRuns.resolveId(conversationId);
+    if (targetId === session.getState().conversationId || askgLiveRuns.find(targetId) || askgLiveRuns.isPendingId(targetId)) return;
+    askgConversationListStore.readAhead(targetId, askgDrawsPanes());
+  }, [cloudSession, session]);
 
   const openConversation = useCallback((conversationId: string) => {
     setSidebarFocused(false);
+    setSidebarSearchFocused(false);
+    setSidebarSearchQuery("");
     setSidebarCursorId(null);
     if (focusedRef.current) focusInput();
     showConversation(conversationId).catch(logFailure("cloud.askg.pane", "Open a conversation failed"));
@@ -1364,9 +1469,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     resetTimeline();
     setAttached(null);
     askgConversationListStore.rememberOpen(null);
-    controller.startConversation();
+    session.startConversation();
     if (focusedRef.current) focusInput();
-  }, [cloudSession, controller, focusInput, resetTimeline, setAttached]);
+  }, [cloudSession, focusInput, resetTimeline, session, setAttached]);
 
   // The question a pane opens with goes in the field, ready to edit or send.
   const setComposerText = useCallback((text: string) => {
@@ -1393,17 +1498,18 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     }
     resetTimeline();
     setSidebarFocused(false);
+    setSidebarSearchFocused(false);
     setSidebarCursorId(null);
     setResultFocused(false);
     askgConversationListStore.rememberOpen(null);
-    controller.startConversation();
+    session.startConversation();
     const next = attachPane(pane);
     setAttached(next);
     setComposerText(ASKG_PANE_QUESTION);
     // A pane with the user's own data asks first, so its answer owns the keyboard.
     if (next.consent === "pending") blurInput();
     else if (focusedRef.current) focusInput();
-  }, [blurInput, cloudSession, controller, focusInput, getAppState, notify, resetTimeline, setAttached, setComposerText]);
+  }, [blurInput, cloudSession, focusInput, getAppState, notify, resetTimeline, session, setAttached, setComposerText]);
 
   const answerPaneConsent = useCallback((attach: boolean) => {
     const current = attachedRef.current;
@@ -1428,14 +1534,22 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       width: 48,
     });
     if (!confirmed || cloudSession.signal.aborted) return false;
-    if (conversationId === state.conversationId) {
+    const targetId = askgLiveRuns.resolveId(conversationId);
+    const liveRun = askgLiveRuns.find(targetId);
+    const isCurrent = targetId === session.getState().conversationId
+      || (liveRun !== null && liveRun.controller === session.controller);
+    if (isCurrent) {
       resetTimeline();
       setAttached(null);
-      controller.startConversation();
+      session.cancel();
+      session.startConversation();
     }
-    void askgConversationListStore.delete(conversationId);
+    askgLiveRuns.cancelAndRemove(targetId);
+    if (!askgLiveRuns.isPendingId(targetId)) {
+      askgConversationListStore.delete(targetId).catch(logFailure("cloud.askg.pane", "Delete a conversation failed"));
+    }
     return true;
-  }, [cloudSession, controller, dialog, resetTimeline, setAttached, state.conversationId]);
+  }, [cloudSession, dialog, resetTimeline, session, setAttached]);
 
   // Typing lands in the composer as soon as the pane has the keyboard: when it opens, when it is focused again, once the account is ready.
   const keyboardReady = focused && accountReady;
@@ -1448,18 +1562,32 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
 
   useEffect(() => {
     if (!focused && inputFocused) blurInput();
-  }, [blurInput, focused, inputFocused]);
+    if (!focused && sidebarSearchFocused) setSidebarSearchFocused(false);
+  }, [blurInput, focused, inputFocused, sidebarSearchFocused]);
 
   useEffect(() => () => {
-    dispatch({ type: "SET_INPUT_CAPTURED", captured: false });
+    dispatch({ type: "SET_INPUT_CAPTURED", captured: false, owner: inputCaptureOwnerRef.current });
   }, [dispatch]);
 
-  // Every Ask Gloom pane hears a hand-off, and one answers it: the Ask tab
-  // while it is on offer, which is where a question then opens.
+  // Every Ask Gloom pane hears a hand-off, and one answers it: a targeted
+  // hand-off goes to that pane; an untargeted one goes to the Ask tab when on,
+  // or the focused / main Ask pane. If the pane is already answering, that
+  // answer keeps finishing in the background and the new question starts fresh.
   useEffect(() => {
-    if (!takesRequests || !questionRequest || !cloudSession) return;
-    if (askgQuestionHandoff.take(questionRequest, cloudSession)) ask(questionRequest.value);
-  }, [ask, cloudSession, questionRequest, takesRequests]);
+    if (!questionRequest || !cloudSession) return;
+    const targeted = questionRequest.targetPaneId !== undefined;
+    const eligible = targeted
+      ? questionRequest.targetPaneId === paneId
+      : takesRequests && (fullView || focused || paneId === "askg:main");
+    if (!eligible) return;
+    if (!askgQuestionHandoff.take(questionRequest, cloudSession)) return;
+    if (isTurnRunning(session.getState())) {
+      resetTimeline();
+      setAttached(null);
+      session.startConversation();
+    }
+    ask(questionRequest.value);
+  }, [ask, cloudSession, focused, fullView, paneId, questionRequest, resetTimeline, session, setAttached, takesRequests]);
 
   useEffect(() => {
     if (!takesRequests || !attachmentRequest || !cloudSession || running) return;
@@ -1473,20 +1601,26 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (session.restored || !cloudSession || cloudSession.signal.aborted) return;
     session.restored = true;
     const remembered = askgConversationListStore.rememberedOpen();
-    if (!remembered || (takesRequests && (questionRequest || attachmentRequest)) || controller.getState().turns.length > 0) return;
+    if (!remembered
+      || askgLiveRuns.isOpenInOtherPane(remembered, paneId)
+      || (takesRequests && (questionRequest || attachmentRequest))
+      || questionRequest?.targetPaneId === paneId
+      || session.getState().turns.length > 0) return;
+    if (session.openLiveConversation(remembered)) return;
     const panes = askgDrawsPanes();
     const kept = askgConversationListStore.keptTranscript(remembered, panes);
     void (kept ? Promise.resolve(kept) : askgConversationListStore.readTranscript(remembered, panes)).then((conversation) => {
       if (cloudSession.signal.aborted) return;
-      const current = controller.getState();
+      const current = session.getState();
       // A pane asked about meanwhile has the pane to itself.
       if (!conversation || current.turns.length > 0 || current.conversationId || attachedRef.current
+        || askgLiveRuns.isOpenInOtherPane(remembered, paneId)
         || (takesRequests && askgAttachmentHandoff.getSnapshot())) return;
-      controller.openConversation(conversation);
+      session.openConversation(conversation);
     }).catch((error: unknown) => {
       if (!cloudSession.signal.aborted) logFailure("cloud.askg.pane", "Restore the last open conversation failed")(error);
     });
-  }, [attachedRef, attachmentRequest, cloudSession, controller, questionRequest, session, takesRequests]);
+  }, [attachedRef, attachmentRequest, cloudSession, paneId, questionRequest, session, takesRequests]);
 
   useEffect(() => {
     if (cloudSession && !cloudSession.signal.aborted && state.conversationId) askgConversationListStore.rememberOpen(state.conversationId);
@@ -1520,12 +1654,13 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   }, [cloudSession, state.conversationId]);
 
   // The stored title and message count only settle once the turn is recorded,
-  // so the list is reread exactly when one finishes.
-  const wasRunningRef = useRef(false);
+  // so the list is reread when the displayed controller finishes a turn.
+  const wasRunningRef = useRef<{ controller: typeof controller; running: boolean } | null>(null);
   useEffect(() => {
     if (!cloudSession || cloudSession.signal.aborted) return;
-    const finished = wasRunningRef.current && !running;
-    wasRunningRef.current = running;
+    const previous = wasRunningRef.current;
+    const finished = previous?.controller === controller && previous.running && !running;
+    wasRunningRef.current = { controller, running };
     if (finished) askgConversationListStore.refresh();
     // The names the answer was about are read by the first look from now on (asked.ts), unless Data Signals is off.
     if (finished && ownsWorkspace && signalFeedOn) {
@@ -1552,6 +1687,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   useEffect(() => {
     if (!listRoom && sidebarFocused) {
       setSidebarFocused(false);
+      setSidebarSearchFocused(false);
       setSidebarCursorId(null);
     }
   }, [listRoom, sidebarFocused]);
@@ -1565,13 +1701,13 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   // is asked; the composer keeps the keyboard for the next one.
   const submitInput = useCallback(() => {
     const trimmed = readDraft().trim();
-    if (!trimmed || isTurnRunning(controller.getState())) return;
+    if (!trimmed || isTurnRunning(session.getState())) return;
     setInputValue("");
     inputRef.current?.editBuffer.setText?.("");
     resetTimeline();
     settlePaneConsent();
     ask(trimmed);
-  }, [ask, controller, readDraft, resetTimeline, settlePaneConsent]);
+  }, [ask, readDraft, resetTimeline, session, settlePaneConsent]);
 
   // The terminal textarea reports edits only through `onContentChange`, and
   // the composer grows with what it holds, so the pane binds whichever
@@ -1686,18 +1822,44 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
 
   const leaveSidebar = useCallback(() => {
     setSidebarFocused(false);
+    setSidebarSearchFocused(false);
     setSidebarCursorId(null);
   }, []);
 
+  const focusSidebarSearch = useCallback(() => {
+    if (!listRoom) return;
+    if (inputFocused) blurInput();
+    setResultFocused(false);
+    setRailOpen(true);
+    setSidebarFocused(true);
+    setSidebarSearchFocused(true);
+    setSidebarSearchFocusToken((token) => token + 1);
+  }, [blurInput, inputFocused, listRoom, setRailOpen]);
+
+  const blurSidebarSearchToList = useCallback(() => {
+    setSidebarSearchFocused(false);
+    setSidebarCursorId((current) => {
+      if (visibleConversations.length === 0) return null;
+      const resolved = current ? askgLiveRuns.resolveId(current) : null;
+      if (resolved && visibleConversations.some((row) => row.id === resolved)) return resolved;
+      return visibleConversations[0]?.id ?? null;
+    });
+  }, [visibleConversations]);
+
+  const clearSidebarSearch = useCallback(() => {
+    setSidebarSearchQuery("");
+    setSidebarSearchFocused(false);
+  }, []);
+
   const moveSidebarCursor = useCallback((direction: -1 | 1) => {
-    const rows = conversations.conversations;
+    const rows = visibleConversations;
     if (rows.length === 0) return;
     const index = rows.findIndex((row) => row.id === sidebarCursorId);
     const nextIndex = index < 0
       ? 0
       : (index + direction + rows.length) % rows.length;
     setSidebarCursorId(rows[nextIndex]?.id ?? null);
-  }, [conversations.conversations, sidebarCursorId]);
+  }, [sidebarCursorId, visibleConversations]);
 
   const focusSidebar = useCallback(() => {
     if (!listRoom) return;
@@ -1705,9 +1867,14 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     setResultFocused(false);
     setRailOpen(true);
     setSidebarFocused(true);
-    // The list opens on the conversation on screen, else on the newest one.
-    setSidebarCursorId(state.conversationId ?? conversations.conversations[0]?.id ?? null);
-  }, [blurInput, conversations.conversations, inputFocused, listRoom, setRailOpen, state.conversationId]);
+    setSidebarSearchFocused(false);
+    // The list opens on the conversation on screen, else on the newest visible one.
+    const currentId = state.conversationId;
+    const initial = currentId && visibleConversations.some((row) => row.id === currentId)
+      ? currentId
+      : visibleConversations[0]?.id ?? null;
+    setSidebarCursorId(initial);
+  }, [blurInput, inputFocused, listRoom, setRailOpen, state.conversationId, visibleConversations]);
 
   // What the person wrote about how they invest: read with every question, theirs to change or clear.
   const { runtime: pluginRuntime } = usePluginRenderContext();
@@ -1763,21 +1930,22 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     setRailOpen((open) => !open);
   }, [leaveSidebar, setRailOpen]);
 
-  // The row the sidebar's keyboard is on, or the open conversation.
-  const sidebarTargetId = sidebarCursorId ?? state.conversationId;
+  // The row the sidebar's keyboard is on, or the open conversation when it matches the filter.
+  const sidebarTargetId = sidebarCursorId
+    ?? (state.conversationId && visibleConversations.some((row) => row.id === state.conversationId) ? state.conversationId : null);
   useEffect(() => {
     if (sidebarCursorId) readConversationAhead(sidebarCursorId);
   }, [readConversationAhead, sidebarCursorId]);
   const deleteSidebarConversation = useCallback(() => {
-    const rows = conversations.conversations;
+    const rows = visibleConversations;
     const index = rows.findIndex((row) => row.id === sidebarTargetId);
     if (index < 0 || !sidebarTargetId) return;
     // The cursor stays on the list: the row after, or the one before the last.
     const neighbor = rows[index + 1]?.id ?? rows[index - 1]?.id ?? null;
-    void deleteConversation(sidebarTargetId).then((deleted) => {
+    deleteConversation(sidebarTargetId).then((deleted) => {
       if (deleted) setSidebarCursorId(neighbor);
-    });
-  }, [conversations.conversations, deleteConversation, sidebarTargetId]);
+    }).catch(logFailure("cloud.askg.pane", "Delete a conversation failed"));
+  }, [deleteConversation, sidebarTargetId, visibleConversations]);
 
   const answerTexts = useMemo(
     () => state.turns.map((turn) => turn.answer).filter(Boolean),
@@ -2007,12 +2175,26 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const composerCells = nativePaneChrome ? draftLines + (firstLookField || !fullView ? 2 : 1) : draftLines;
   const composerHeight = fullView ? askFieldHeight(draftLines) : composerCells;
   const composerBlockHeight = nativePaneChrome ? composerCells : composerCells + 2;
+  // Typing only a suggested follow-up's number (`1`, `2`, `3`) in an empty
+  // composer offers Tab completion to fill the full question; typing anything else stays text.
+  const followUpCompletion = useMemo(() => (
+    inputFocused && !showSidebar && !confirmation && !feedbackFollowUp
+      ? followUpCompletionForDraft(inputValue, followUps, running)
+      : null
+  ), [confirmation, feedbackFollowUp, followUps, inputFocused, inputValue, running, showSidebar]);
+  const acceptFollowUpCompletion = useCallback(() => {
+    if (!followUpCompletion) return;
+    setComposerText(followUpCompletion.question);
+    inputRef.current?.focus?.();
+  }, [followUpCompletion, setComposerText]);
+
+  const followUpHintHeight = followUpCompletion ? 1 : 0;
   // The conversation keeps a readable slice no matter what else is open.
   const confirmationPreview = confirmation
-    ? confirmationPreviewRows(confirmation, height - composerBlockHeight - attachedHeight - confirmationBlockHeight(0) - 6)
+    ? confirmationPreviewRows(confirmation, height - composerBlockHeight - attachedHeight - followUpHintHeight - confirmationBlockHeight(0) - 6)
     : 0;
   const confirmationHeight = confirmation ? confirmationBlockHeight(confirmationPreview) : 0;
-  const detailBudget = height - composerBlockHeight - confirmationHeight - attachedHeight - 6;
+  const detailBudget = height - composerBlockHeight - confirmationHeight - attachedHeight - followUpHintHeight - 6;
   const detailHeight = expandedRow && expandedHasRows && detailBudget >= MIN_DETAIL_HEIGHT
     ? Math.min(Math.floor(height / 2), detailBudget, Math.max(MIN_DETAIL_HEIGHT, expandedNeed))
     : 0;
@@ -2069,6 +2251,15 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (!selectedId && timelineIds.length > 0) setSelectedId(timelineIds[timelineIds.length - 1] ?? null);
   }, [blurInput, examples.length, selectedId, state.turns.length, timelineIds]);
 
+  // Intercept Tab before the textarea or global focus switch consumes it when a follow-up completion is active.
+  useShortcut((event) => {
+    if (!focused || !accountReady || !followUpCompletion) return;
+    if (!isPlainKey(event, "tab")) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    acceptFollowUpCompletion();
+  }, { allowEditable: true, phase: "before" });
+
   useShortcut((event) => {
     // Behind the sign-in wall the keys are the wall's (Enter logs in).
     if (!focused || !accountReady) return;
@@ -2085,8 +2276,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     const pageKey = isPlainKey(event, "home", "end", "pageup", "pagedown");
     if (confirmation) {
       if (pageKey) return run();
-      if (isPlainKey(event, "y")) return run(() => controller.resolveConfirmation(confirmation.toolCallId, true));
-      if (isPlainKey(event, "n", "escape")) return run(() => controller.resolveConfirmation(confirmation.toolCallId, false));
+      if (isPlainKey(event, "y")) return run(() => session.controller.resolveConfirmation(confirmation.toolCallId, true));
+      if (isPlainKey(event, "n", "escape")) return run(() => session.controller.resolveConfirmation(confirmation.toolCallId, false));
     }
     // A pane's contents wait on a yes or a no, unless the field was clicked
     // into instead: then what is typed is the question.
@@ -2097,7 +2288,20 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     // The sidebar owns the keyboard while it has focus, so the same arrows
     // that walk the tool timeline walk the conversation list instead.
     if (showSidebar) {
-      if (isPlainKey(event, "escape", "right")) return run(() => { leaveSidebar(); focusInput(); });
+      // While typing in the search field, InputSearchBar handles characters, Down, Enter and Esc.
+      if (sidebarSearchFocused) return;
+      if (isPlainKey(event, "/")) return run(focusSidebarSearch);
+      if (isPlainKey(event, "escape")) {
+        return run(() => {
+          if (trimmedSearch) {
+            setSidebarSearchQuery("");
+            return;
+          }
+          leaveSidebar();
+          focusInput();
+        });
+      }
+      if (isPlainKey(event, "right")) return run(() => { leaveSidebar(); focusInput(); });
       if (isPlainKey(event, "enter", "return")) {
         return run(() => {
           const target = sidebarTargetId;
@@ -2107,7 +2311,16 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         });
       }
       if (isPlainKey(event, "j", "down")) return run(() => moveSidebarCursor(1));
-      if (isPlainKey(event, "k", "up")) return run(() => moveSidebarCursor(-1));
+      if (isPlainKey(event, "k", "up")) {
+        return run(() => {
+          const index = visibleConversations.findIndex((row) => row.id === sidebarCursorId);
+          if (event.name === "up" && (visibleConversations.length === 0 || index <= 0)) {
+            focusSidebarSearch();
+            return;
+          }
+          moveSidebarCursor(-1);
+        });
+      }
       if (isPlainKey(event, "n")) return run(() => { leaveSidebar(); newConversation(); });
       if (isPlainKey(event, "d", "delete")) return run(deleteSidebarConversation);
       // `<` and `>` fall through to the sidebar kit, which resizes it.
@@ -2198,7 +2411,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (isPlainKey(event, "n") && state.turns.length > 0 && !confirmation) return run(newConversation);
     if (event.name === UPGRADE_KEY && !event.ctrl && !event.meta && !event.alt && needsUpgrade) return run(upgrade);
     if (isPlainKey(event, "r") && retryableTurn) return run(() => retryAndCompose(retryableTurn.id));
-    if (isPlainKey(event, "c") && running) run(() => controller.cancel());
+    if (isPlainKey(event, "c") && running) run(() => session.cancel());
   }, { allowEditable: true });
 
   // Hints follow the keyboard: the composer keeps only the conversation's own
@@ -2219,12 +2432,29 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       );
     }
     if (showSidebar) {
+      if (sidebarSearchFocused) {
+        list.push(
+          { id: "search-results", key: "↓", label: " results", title: "Jump to Results", onPress: blurSidebarSearchToList },
+          { id: "search-clear", key: "Esc", label: " clear", title: "Clear Search", onPress: clearSidebarSearch },
+        );
+        return list;
+      }
+      list.push({ id: "search", key: "/", label: " search", title: "Search Conversations", onPress: focusSidebarSearch });
       // While a write waits, n answers it.
       if (!confirmation) list.push({ id: "new", key: "n", label: "ew conversation", onPress: () => { leaveSidebar(); newConversation(); } });
       if (sidebarTargetId) list.push({ id: "delete", key: "d", label: "elete", onPress: deleteSidebarConversation });
       return list;
     }
-    if (running) list.push({ id: "cancel", key: "c", label: "ancel", title: "Stop Answer", onPress: () => controller.cancel() });
+    if (followUpCompletion) {
+      list.push({
+        id: "complete-follow-up",
+        key: "Tab",
+        label: " complete",
+        title: tf("Fill: {question}", { question: followUpCompletion.question }),
+        onPress: acceptFollowUpCompletion,
+      });
+    }
+    if (running) list.push({ id: "cancel", key: "c", label: "ancel", title: "Stop Answer", onPress: () => session.cancel() });
     if (retryableTurn) list.push({ id: "retry", key: "r", label: retryableTurn.status === "cancelled" ? " ask again" : "etry", title: "Ask Again", onPress: () => retryAndCompose(retryableTurn.id) });
     if (needsUpgrade) list.push({ id: "upgrade", key: UPGRADE_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade });
     if (!inputFocused) {
@@ -2303,14 +2533,17 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     if (copyKeyActive && copyAnswer) list.push({ id: "copy-answer", key: "C", label: "opy answer", title: "Copy Answer", onPress: copyAnswer });
     return list;
   }, [
+    acceptFollowUpCompletion,
     accountReady,
     answerPaneConsent,
     askAndCompose,
     answerTickers.length,
+    blurSidebarSearchToList,
     canOpenPane,
     chooseAnswerSource,
     chooseAnswerTicker,
     chooseFeedbackReason,
+    clearSidebarSearch,
     confirmation,
     controller,
     copyAnswer,
@@ -2321,6 +2554,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     feedbackFollowUp,
     feedbackTarget,
     focusSidebar,
+    focusSidebarSearch,
+    followUpCompletion,
     followUps,
     inputFocused,
     leaveSidebar,
@@ -2340,8 +2575,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     scrollTimeline,
     selectedGroupTurn,
     selectedRow,
+    session,
     shareAnswer,
     showSidebar,
+    sidebarSearchFocused,
     sidebarTargetId,
     state.turns.length,
     toggleGroup,
@@ -2546,11 +2783,19 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
           }}
         />
       ) : null}
+
+      {followUpCompletion ? (
+        <FollowUpCompletionHint
+          question={followUpCompletion.question}
+          width={promptWidth}
+          onAccept={acceptFollowUpCompletion}
+        />
+      ) : null}
     </>
   );
 
   const sendControl = (
-    <AskSendControl running={running} ready={inputValue.trim().length > 0} onSend={submitInput} onStop={() => controller.cancel()} />
+    <AskSendControl running={running} ready={inputValue.trim().length > 0} onSend={submitInput} onStop={() => session.cancel()} />
   );
   const composer = (
     <MessageComposer
@@ -2578,27 +2823,43 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     />
   );
 
+  const activeRunId = liveRuns.find((run) => run.controller === controller)?.id ?? null;
+  const currentConversationId = state.conversationId ?? activeRunId;
+
   if (fullView) {
     // A row is the open one from the press, before its transcript is here. The
     // title over the column changes with what the column shows.
-    const shownId = openingId ?? state.conversationId;
+    const shownId = openingId ?? currentConversationId;
     const waitingId = openingId && openingWaits ? openingId : null;
-    const titledId = waitingId ?? state.conversationId;
-    const openSummary = conversations.conversations.find((conversation) => conversation.id === titledId);
+    const titledId = waitingId ?? currentConversationId;
+    const openSummary = allConversations.find((conversation) => conversation.id === titledId);
     const lowQuota = quota !== null && quota <= LOW_QUOTA;
+    const railNote = conversations.error
+      ? "List unavailable"
+      : sidebarSearching && visibleConversations.length === 0
+        ? "Searching…"
+        : trimmedSearch && visibleConversations.length === 0
+          ? "No matches"
+          : allConversations.length > 0
+            ? null
+            : conversations.loaded ? "No conversations yet" : "Loading";
     return (
       <AskFullViewFrame
         rail={(
           <AskRail
-            conversations={conversations.conversations}
+            conversations={visibleConversations}
             openId={shownId}
-            cursorId={showSidebar ? sidebarCursorId : null}
-            note={conversations.error
-              ? "List unavailable"
-              : conversations.conversations.length > 0
-                ? null
-                : conversations.loaded ? "No conversations yet" : "Loading"}
+            cursorId={showSidebar && !sidebarSearchFocused ? sidebarCursorId : null}
+            note={railNote}
             profile={profile}
+            focused={focused}
+            searchQuery={sidebarSearchQuery}
+            searchFocused={sidebarSearchFocused}
+            searchFocusToken={sidebarSearchFocusToken}
+            onSearchChange={setSidebarSearchQuery}
+            onSearchFocus={focusSidebarSearch}
+            onSearchBlur={() => setSidebarSearchFocused(false)}
+            onSearchNavigateDown={blurSidebarSearchToList}
             onEditProfile={editProfile}
             onNew={() => {
               leaveSidebar();
@@ -2656,10 +2917,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         caption={activeSignal
           ? [railFits ? t("↑↓ Browse") : "↑↓", t("Enter Ticker"), activeSignal.card?.research && t("E Evidence"),
             quota !== 0 && !activeSignal.locked && t("A Ask"), railFits ? t("Esc Back") : "Esc"].filter(Boolean).join(railFits ? "   " : " ")
-          : lowQuota
-          ? remainingQuestions(quota)
-          : null}
-        captionTone={lowQuota && quota === 0 ? "warning" : "muted"}
+          : followUpCompletion
+            ? t("Tab Complete follow-up · Enter Send")
+            : lowQuota
+              ? remainingQuestions(quota)
+              : null}
+        captionTone={lowQuota && quota === 0 && !activeSignal && !followUpCompletion ? "warning" : "muted"}
         onPressColumn={leaveSidebar}
       />
     );
@@ -2674,12 +2937,26 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     >
       {showSidebar ? (
         <ASKGConversationSidebar
-          activeConversationId={sidebarCursorId ?? openingId ?? state.conversationId}
+          conversations={visibleConversations}
+          activeConversationId={sidebarSearchFocused ? null : (sidebarCursorId ?? openingId ?? currentConversationId)}
+          searchQuery={sidebarSearchQuery}
+          searchFocused={sidebarSearchFocused}
+          searchFocusToken={sidebarSearchFocusToken}
+          searching={sidebarSearching}
           width={sidebarWidth}
           paneWidth={width}
           height={height}
           focused={focused}
-          keyboardFocused={focused}
+          keyboardFocused={focused && !sidebarSearchFocused}
+          onSearchChange={setSidebarSearchQuery}
+          onSearchFocus={() => {
+            if (inputFocused) blurInput();
+            setResultFocused(false);
+            setSidebarFocused(true);
+            setSidebarSearchFocused(true);
+          }}
+          onSearchBlur={() => setSidebarSearchFocused(false)}
+          onSearchNavigateDown={blurSidebarSearchToList}
           onSelect={openConversation}
           onFocusRequest={() => {
             if (inputFocused) blurInput();
@@ -2690,7 +2967,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
             leaveSidebar();
             newConversation();
           }}
-          onDelete={(conversationId) => void deleteConversation(conversationId)}
+          onDelete={(conversationId) => {
+            deleteConversation(conversationId).catch(logFailure("cloud.askg.pane", "Delete a conversation failed"));
+          }}
         />
       ) : null}
 
@@ -2705,7 +2984,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         flexShrink={nativePaneChrome ? 1 : undefined}
         minWidth={0}
         overflow="hidden"
-        onMouseDown={() => setSidebarFocused(false)}
+        onMouseDown={leaveSidebar}
       >
       <ScrollBox ref={scrollRef} flexGrow={1} minHeight={0} scrollY stickyScroll={state.turns.length > 0} stickyStart="bottom" focusable={false} paddingX={1}>
         {openStateBody ?? (state.turns.length === 0 ? (

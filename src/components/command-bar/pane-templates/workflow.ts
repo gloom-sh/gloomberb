@@ -203,7 +203,12 @@ export function useCommandBarPaneTemplateActions({
       openPaneTemplateWorkflow(template, { arg: trimmedArg });
       return;
     }
-    await openPaneTemplateDirect(template, trimmedArg || preset.preset ? { ...(trimmedArg ? { arg: trimmedArg } : {}), ...preset } : undefined);
+    await openPaneTemplateDirect(
+      template,
+      trimmedArg || preset.preset || forceNewPane
+        ? { ...(trimmedArg ? { arg: trimmedArg } : {}), ...preset, ...(forceNewPane ? { forceNewPane: true } : {}) }
+        : undefined,
+    );
   }, [
     activeCollectionId,
     activeTickerSymbol,

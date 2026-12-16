@@ -346,17 +346,15 @@ export class ASKGSessionController {
     }
   }
 
-  /** Replaces the open transcript with a stored one. */
+  /** Replaces the open transcript with a stored one while no turn is streaming. */
   openConversation(conversation: ASKGConversationDetail): void {
-    if (this.disposed) return;
-    this.cancel();
+    if (this.disposed || isTurnRunning(this.state)) return;
     this.dispatch({ type: "conversation-opened", conversation });
   }
 
-  /** Clears the pane for a new conversation without dropping the session. */
+  /** Clears the pane for a new conversation without dropping the session while idle. */
   startConversation(): void {
-    if (this.disposed) return;
-    this.cancel();
+    if (this.disposed || isTurnRunning(this.state)) return;
     this.dispatch({ type: "conversation-started" });
   }
 

@@ -263,7 +263,7 @@ export function buildPaneTemplateItem(options: {
     shortcutQuery: options.template.shortcut?.prefix,
     searchText,
     action,
-    ...(options.shortcutExecution && arg && getPaneTemplateArgKind(options.template) === "ticker" ? {
+    ...(options.shortcutExecution && ((arg && getPaneTemplateArgKind(options.template) === "ticker") || options.template.id === "askg-pane") ? {
       secondaryAction: () => options.runPaneTemplateShortcut(options.template, arg, options.createOptions?.preset, true),
     } : {}),
   };

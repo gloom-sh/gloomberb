@@ -29,6 +29,9 @@ import type { DesktopSharedStateSnapshot } from "../../../../types/desktop-windo
 import { createASKGToolExecutor, type ASKGToolExecutor } from "./executor";
 import { ASKG_FULL_VIEW_PANE_ID } from "./full-view";
 import { askRailGroup } from "./full-view-layout";
+import { followUpCompletionForDraft } from "./answer-follow-ups";
+import { ASKGLiveRunRegistry, filterConversations, mergeConversationsWithLiveRuns } from "./live-runs";
+import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
 import { marketContextFromRegistry } from "./host";
 import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } from "./pane-session";
 import { askgConversationListStore } from "./conversation-store";
@@ -1485,5 +1488,276 @@ describe("an Ask Gloom answer on the desktop", () => {
     } finally {
       setReaderClockZone(null);
     }
+  });
+});
+
+describe("Ask Gloom background answers, concurrent panes, search, and follow-up completion", () => {
+  function makeMultiStreamTransport() {
+    const streams = new Map<string, {
+      request: { input: string; conversationId?: string };
+      emit: (event: ASKGSseEvent) => void;
+      finish: () => void;
+      signal: AbortSignal;
+    }>();
+    const cancelled: string[] = [];
+    let sessionSeq = 0;
+    const transport: ASKGTransport = {
+      isStreamingSupported: () => true,
+      startSession: async () => ({ ...SESSION, sessionId: `s-${++sessionSeq}` }),
+      async streamTurn(_sessionId, request, streamOptions) {
+        const { promise, resolve, reject } = Promise.withResolvers<void>();
+        const signal = streamOptions.signal!;
+        signal.addEventListener("abort", () => reject(new Error("aborted")));
+        streams.set(request.turnId, {
+          request: { input: request.input, conversationId: request.conversationId },
+          emit: (event) => streamOptions.onEvent(event),
+          finish: resolve,
+          signal,
+        });
+        await promise;
+        return "complete";
+      },
+      postToolResult: async () => "accepted",
+      cancelTurn: async (_sessionId, turnId) => {
+        cancelled.push(turnId);
+      },
+      listConversations: async () => [],
+      loadConversation: async () => null,
+      renameConversation: async () => null,
+      deleteConversation: async () => false,
+      sendFeedback: async () => null,
+    };
+    return { transport, streams, cancelled };
+  }
+
+  test("switching to a new or existing conversation lets a streaming answer finish in the background and saves it", async () => {
+    const { transport, streams, cancelled } = makeMultiStreamTransport();
+    const runs = new ASKGLiveRunRegistry();
+    const state = createInitialState(createConfig());
+    let turnSeq = 0;
+    const session = createASKGPaneSession(
+      {
+        config: state.config,
+        remoteHandler: null,
+        getAppState: () => state,
+        dispatch: () => {},
+        context: { symbol: null, paneId: "askg:main" },
+      },
+      {
+        transport,
+        loadManifest: async () => MANIFEST,
+        getExecutor: () => null,
+        createId: () => `turn-${++turnSeq}`,
+        canAsk: () => true,
+      },
+      null,
+      runs,
+    );
+
+    try {
+      // 1) Ask a question, then start a new conversation BEFORE any server frame arrives.
+      const ask1 = session.controller.ask("Why is 0700:HKEX moving?");
+      await settle(() => streams.has("turn-1"));
+      const firstStream = streams.get("turn-1")!;
+      session.startConversation();
+
+      // The in-flight turn was NOT aborted or cancelled.
+      expect(firstStream.signal.aborted).toBe(false);
+      expect(cancelled).toEqual([]);
+      expect(session.getState().turns).toEqual([]);
+
+      // The conversation list already shows it as answering under its question title.
+      let list = mergeConversationsWithLiveRuns([], runs.getSnapshot());
+      expect(list).toHaveLength(1);
+      expect(list[0]?.title).toBe("Why is 0700:HKEX moving?");
+      expect(list[0]?.runStatus).toBe("answering");
+
+      // 2) Server announces conversationId while running in the background; alias resolves cleanly.
+      firstStream.emit({
+        seq: 1,
+        type: "session",
+        sessionId: "s-1",
+        turnId: "turn-1",
+        conversationId: "conv-bg-1",
+        model: "gloom-1",
+        promptVersion: "v1",
+      });
+      firstStream.emit({ seq: 2, type: "text-delta", turnId: "turn-1", delta: "Gaming revenue beat." });
+
+      // Refreshing with a stale server list (without conv-bg-1 yet) keeps it in the sidebar.
+      list = mergeConversationsWithLiveRuns([
+        { id: "conv-old", title: "Old thread", messageCount: 2, lastMessageAt: "2026-12-01T00:00:00Z", createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" },
+      ], runs.getSnapshot());
+      expect(list.map((c) => [c.id, c.runStatus])).toEqual([
+        ["conv-bg-1", "answering"],
+        ["conv-old", undefined],
+      ]);
+
+      // 3) Meanwhile, ask a second question in the new foreground conversation, then open a stored one.
+      const ask2 = session.controller.ask("Compare NVDA and AMD");
+      await settle(() => streams.has("turn-2"));
+      session.openConversation({
+        id: "conv-old",
+        title: "Old thread",
+        messageCount: 2,
+        lastMessageAt: "2026-12-01T00:00:00Z",
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-01T00:00:00Z",
+        messages: [
+          { seq: 1, role: "user", text: "Old question", tools: [], turnId: "old-1", createdAt: "2026-12-01T00:00:00Z" },
+          { seq: 2, role: "assistant", text: "Old answer", tools: [], turnId: "old-1", createdAt: "2026-12-01T00:00:00Z" },
+        ],
+      });
+      expect(streams.get("turn-2")!.signal.aborted).toBe(false);
+      expect(cancelled).toEqual([]);
+
+      // 4) First background turn finishes -> marked as "done" in the list.
+      firstStream.emit({ seq: 3, type: "done", turnId: "turn-1", reason: "complete" });
+      firstStream.finish();
+      await ask1;
+      list = mergeConversationsWithLiveRuns([
+        { id: "conv-bg-1", title: "Why is 0700:HKEX moving?", messageCount: 2, lastMessageAt: "2026-12-06T00:00:00Z", createdAt: "2026-12-06T00:00:00Z", updatedAt: "2026-12-06T00:00:00Z" },
+      ], runs.getSnapshot());
+      expect(list.find((c) => c.id === "conv-bg-1")?.runStatus).toBe("done");
+
+      // 5) Opening conv-bg-1 re-attaches with its full answer and clears the unread "done" mark.
+      expect(session.openLiveConversation("conv-bg-1")).toBe(true);
+      expect(session.getState().turns[0]?.answer).toBe("Gaming revenue beat.");
+      list = mergeConversationsWithLiveRuns([
+        { id: "conv-bg-1", title: "Why is 0700:HKEX moving?", messageCount: 2, lastMessageAt: "2026-12-06T00:00:00Z", createdAt: "2026-12-06T00:00:00Z", updatedAt: "2026-12-06T00:00:00Z" },
+      ], runs.getSnapshot());
+      expect(list.find((c) => c.id === "conv-bg-1")?.runStatus).toBeUndefined();
+
+      // Finish second background turn cleanly.
+      const secondStream = streams.get("turn-2")!;
+      secondStream.emit({ seq: 1, type: "text-delta", turnId: "turn-2", delta: "NVDA leads on margin." });
+      secondStream.emit({ seq: 2, type: "done", turnId: "turn-2", reason: "complete" });
+      secondStream.finish();
+      await ask2;
+    } finally {
+      disposeASKGPaneSession(session);
+      runs.clear();
+    }
+  });
+
+  test("explicitly stopped turn before output stays visible and reopens as cancelled", () => {
+    const opened = askgReducer(EMPTY_ASKG_CONVERSATION, {
+      type: "conversation-opened",
+      conversation: {
+        id: "conv-stopped",
+        title: "Check BOJ rate path",
+        messageCount: 2,
+        lastMessageAt: "2026-12-06T00:00:00Z",
+        createdAt: "2026-12-06T00:00:00Z",
+        updatedAt: "2026-12-06T00:00:00Z",
+        messages: [
+          { seq: 1, role: "user", text: "Check BOJ rate path", tools: [], turnId: "t-stop", createdAt: "2026-12-06T00:00:00Z" },
+          { seq: 2, role: "assistant", text: "", tools: [], turnId: "t-stop", createdAt: "2026-12-06T00:00:00Z" },
+        ],
+      },
+    });
+    expect(opened.turns).toHaveLength(1);
+    expect(opened.turns[0]?.prompt).toBe("Check BOJ rate path");
+    expect(opened.turns[0]?.status).toBe("cancelled");
+  });
+
+  test("two Ask Gloom panes run questions concurrently without interfering", async () => {
+    const { transport, streams } = makeMultiStreamTransport();
+    const runs = new ASKGLiveRunRegistry();
+    const state = createInitialState(createConfig());
+    let turnSeq = 0;
+    const makeSession = (paneId: string) => createASKGPaneSession(
+      {
+        config: state.config,
+        remoteHandler: null,
+        getAppState: () => state,
+        dispatch: () => {},
+        context: { symbol: null, paneId },
+      },
+      {
+        transport,
+        loadManifest: async () => MANIFEST,
+        getExecutor: () => null,
+        createId: () => `turn-${++turnSeq}`,
+        canAsk: () => true,
+      },
+      null,
+      runs,
+    );
+    const paneA = makeSession("askg:main");
+    const paneB = makeSession("askg:second");
+    try {
+      const p1 = paneA.controller.ask("Summarize AAPL earnings");
+      const p2 = paneB.controller.ask("Summarize MSFT cloud growth");
+      await settle(() => streams.has("turn-1") && streams.has("turn-2"));
+
+      const s1 = streams.get("turn-1")!;
+      const s2 = streams.get("turn-2")!;
+      s1.emit({ seq: 1, type: "session", sessionId: "s-1", turnId: "turn-1", conversationId: "c-a", model: "gloom-1", promptVersion: "v1" });
+      s2.emit({ seq: 1, type: "session", sessionId: "s-2", turnId: "turn-2", conversationId: "c-b", model: "gloom-1", promptVersion: "v1" });
+
+      expect(runs.isOpenInOtherPane("c-a", "askg:second")).toBe(true);
+      expect(runs.isOpenInOtherPane("c-a", "askg:main")).toBe(false);
+
+      const list = mergeConversationsWithLiveRuns([], runs.getSnapshot());
+      expect(list.map((item) => [item.id, item.runStatus]).sort()).toEqual([
+        ["c-a", "answering"],
+        ["c-b", "answering"],
+      ]);
+
+      s1.emit({ seq: 2, type: "text-delta", turnId: "turn-1", delta: "Services grew 14%." });
+      s2.emit({ seq: 2, type: "text-delta", turnId: "turn-2", delta: "Azure grew 33%." });
+      s1.emit({ seq: 3, type: "done", turnId: "turn-1", reason: "complete" });
+      s2.emit({ seq: 3, type: "done", turnId: "turn-2", reason: "complete" });
+      s1.finish();
+      s2.finish();
+      await Promise.all([p1, p2]);
+
+      expect(paneA.getState().turns[0]?.answer).toBe("Services grew 14%.");
+      expect(paneB.getState().turns[0]?.answer).toBe("Azure grew 33%.");
+    } finally {
+      disposeASKGPaneSession(paneA);
+      disposeASKGPaneSession(paneB);
+      runs.clear();
+    }
+  });
+
+  test("conversation list search filters titles and cached/live message text", () => {
+    const items = [
+      { id: "c1", title: "Nvidia Q3 earnings", messageCount: 2, lastMessageAt: "2026-12-06T02:00:00Z", createdAt: "2026-12-06T02:00:00Z", updatedAt: "2026-12-06T02:00:00Z" },
+      { id: "c2", title: "Japan rates", messageCount: 2, lastMessageAt: "2026-12-06T01:00:00Z", createdAt: "2026-12-06T01:00:00Z", updatedAt: "2026-12-06T01:00:00Z" },
+    ];
+    const transcripts: Record<string, string> = {
+      c1: "Blackwell supply ramped sharply with 74.8% gross margin.",
+      c2: "BOJ held short-term policy rate unchanged at 0.50%.",
+    };
+    expect(filterConversations(items, "nvidia").map((c) => c.id)).toEqual(["c1"]);
+    expect(filterConversations(items, "blackwell margin", (id) => transcripts[id] ?? "").map((c) => c.id)).toEqual(["c1"]);
+    expect(filterConversations(items, "boj 0.50%", (id) => transcripts[id] ?? "").map((c) => c.id)).toEqual(["c2"]);
+    expect(filterConversations(items, "nonexistent", (id) => transcripts[id] ?? "")).toEqual([]);
+  });
+
+  test("composer follow-up completion triggers only for a bare follow-up digit when idle", () => {
+    const followUps = [
+      "Compare gross margins with AMD",
+      "Break down data center revenue by quarter",
+      "Check upcoming earnings dates",
+    ];
+    expect(followUpCompletionForDraft("", followUps, false)).toBeNull();
+    expect(followUpCompletionForDraft("1", followUps, false)).toEqual({
+      key: "1",
+      question: "Compare gross margins with AMD",
+    });
+    expect(followUpCompletionForDraft("3", followUps, false)).toEqual({
+      key: "3",
+      question: "Check upcoming earnings dates",
+    });
+    // Out-of-range digit or any extra text stays normal composer input.
+    expect(followUpCompletionForDraft("4", followUps, false)).toBeNull();
+    expect(followUpCompletionForDraft("10", followUps, false)).toBeNull();
+    expect(followUpCompletionForDraft("1 ", followUps, false)).toBeNull();
+    expect(followUpCompletionForDraft("10-K filing", followUps, false)).toBeNull();
+    expect(followUpCompletionForDraft("1", followUps, true)).toBeNull();
+    expect(followUpCompletionForDraft("1", [], false)).toBeNull();
   });
 });
