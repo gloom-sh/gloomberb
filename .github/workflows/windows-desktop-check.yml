@@ -62,6 +62,8 @@ on:
       - "scripts/build-windows-desktop-package.ps1"
       - "scripts/build-windows-installer.ps1"
       - "scripts/windows-installer.iss"
+      - "scripts/verify-windows-desktop.ps1"
+      - "scripts/verify-windows-diagnostics.test.ps1"
       - "scripts/verify-windows-url.ps1"
   push:
     branches:
@@ -79,6 +81,8 @@ on:
       - "scripts/build-windows-desktop-package.ps1"
       - "scripts/build-windows-installer.ps1"
       - "scripts/windows-installer.iss"
+      - "scripts/verify-windows-desktop.ps1"
+      - "scripts/verify-windows-diagnostics.test.ps1"
       - "scripts/verify-windows-url.ps1"
 
 concurrency:
@@ -103,6 +107,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.app_ref }}
+
+      - name: Test Windows verification diagnostics
+        if: inputs.app_ref == ''
+        shell: pwsh
+        run: ./scripts/verify-windows-diagnostics.test.ps1
 
       # The Inno Setup install comes from this run's commit even when the app
       # comes from another, which may be older than the pin.

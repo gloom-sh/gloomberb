@@ -221,6 +221,8 @@ function Test-MainLaunchDiagnostics {
     param($FilePath, $WorkingDirectory, $ArgumentList, $RedirectStandardOutput, $RedirectStandardError, [switch]$Wait, [switch]$PassThru)
     if ($Wait) {
       New-Item -ItemType Directory -Force (Join-Path $InstallDir "bin") | Out-Null
+      New-Item -ItemType Directory -Path $ProtocolKey | Out-Null
+      "test shortcut" | Set-Content -LiteralPath $StartMenuShortcut
       # The installer ships the command under both names.
       "test CLI" | Set-Content (Join-Path $InstallDir "bin\gloom.cmd")
       "test CLI" | Set-Content (Join-Path $InstallDir "bin\gloomberb.cmd")
@@ -280,6 +282,9 @@ function Test-MainLaunchDiagnostics {
     $BundleDir = Join-Path $RootTestDir "unused-bundle"
     $PreviousGloomberbHome = $env:GLOOMBERB_HOME
     $InstallDir = Join-Path $script:GuiArtifactDir "install"
+    # Give the installer and cleanup disposable paths for the handler and shortcut.
+    $StartMenuShortcut = Join-Path $script:GuiArtifactDir "Gloom.lnk"
+    $ProtocolKey = Join-Path $script:GuiArtifactDir "protocol"
     $InstallerPath = Join-Path $RootTestDir "unused-installer.exe"
     $InstallLog = Join-Path $RootTestDir "unused-install.log"
     $GuiProcess = $null
@@ -290,6 +295,8 @@ function Test-MainLaunchDiagnostics {
     try { Invoke-Expression $MainVerification[0].Extent.Text } catch { $ObservedFailure = $_.Exception.Message }
     $ExpectedFailure = if ($Mode -in @("main-launcher-exit", "main-partial-exit")) { "Original main window timeout" } else { "Original main verification failure" }
     Assert-Condition ($ObservedFailure -eq $ExpectedFailure) "Main diagnostics changed the failure: $ObservedFailure"
+    Assert-Condition (-not (Test-Path -LiteralPath $StartMenuShortcut)) "Main cleanup left the shortcut behind"
+    Assert-Condition (-not (Test-Path -LiteralPath $ProtocolKey)) "Main cleanup left the URL handler behind"
     Assert-Condition ($script:Stopped -and $script:Events.Contains("dispose-101")) "Main failure did not clean up and dispose launcher"
     Assert-Condition ($script:Events.IndexOf("refresh-101") -ge 0 -and $script:Events.IndexOf("refresh-101") -lt $script:Events.IndexOf("cleanup")) "Main process evidence was collected after cleanup"
     if ($Mode -ne "main-launcher-exit") {
