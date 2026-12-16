@@ -228,10 +228,10 @@ export function tickerSearchFailureItems(error: unknown, query: string, localIte
   }];
 }
 
-const ROOT_INSTRUMENTS_CATEGORY = "Instruments";
+export const ROOT_INSTRUMENTS_CATEGORY = "Instruments";
 
 /** Enough to surface the listing the user means without burying the sections below. */
-const ROOT_INSTRUMENTS_LIMIT = 5;
+export const ROOT_INSTRUMENTS_LIMIT = 5;
 
 function isInstrumentItem(item: ResultItem): boolean {
   return item.kind === "ticker" || item.kind === "search";

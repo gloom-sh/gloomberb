@@ -9,7 +9,7 @@ import {
   runCli,
   searchCandidatesForCli,
 } from "./cli/index";
-import { searchCandidateRows } from "./cli/commands/search";
+import { search as searchCommand, searchCandidateRows } from "./cli/commands/search";
 import { loadListingQuoteAnswer } from "./cli/listing-arg/parse";
 import { resolveCliListing } from "./cli/listing-arg/resolve";
 import { createDefaultConfig } from "./types/config";
@@ -553,6 +553,19 @@ describe("CLI portfolio commands", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('Portfolio "IBKR Account" is broker-managed and cannot be modified manually.');
   });
+});
+
+test("search reports mainland ambiguity before limiting rows and preserves literal ticker priority", async () => {
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "PAYH"
+      ? [{ symbol: "PAYH", exchange: "BATS", name: "Literal ETF", type: "ETF", providerId: "test" }] : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider });
+  await searchCommand("ylgf", { ...context, limit: 1 });
+  expect(printed[0]?.result.data).toHaveLength(1);
+  expect(printed[0]?.result.metadata?.mainlandMatchCount).toBeGreaterThan(5);
+  await searchCommand("PAYH", context);
+  expect(printed[1]?.result.data.map((row: { symbol: string }) => row.symbol)).toEqual(["PAYH", "000001:SZSE"]);
 });
 
 describe("CLI search helpers", () => {

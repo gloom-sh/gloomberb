@@ -1,3 +1,4 @@
+import { readMainlandNames } from "./mainland-names";
 import { instrumentTypeLabel } from "../instrument-kind";
 import { describe, expect, jest, test } from "bun:test";
 import type { DataProvider } from "../../types/data-provider";
@@ -2214,4 +2215,26 @@ describe("ticker-search utilities", () => {
       expect(resolved, query).toMatchObject({ kind: "provider", symbol: "XU100.IS", result: { exchange: "BIST" } });
     }
   });
+});
+
+test("mainland readings fold full-width input, disambiguate words and preserve homophones", async () => {
+  const keys = async (query: string) => (await readMainlandNames(query))?.listings.map((listing) => listing.key) ?? [];
+  for (const query of ["贵州茅台", "ＧＺＭＴ", "guizhoumaotai", "gzmt:SSE", "GZMT.SH"]) {
+    expect(await keys(query)).toEqual(["600519:SSE"]);
+  }
+  expect(await keys("pinganyinhang")).toContain("000001:SZSE");
+  expect(await keys("chongqingyinhang")).toContain("601963:SSE");
+  expect(await keys("zhongqingyinxing")).not.toContain("601963:SSE");
+  expect(await keys("zhonghekeji")).toEqual(expect.arrayContaining(["000777:SZSE", "000925:SZSE"]));
+  expect(await keys("ZGYH")).toEqual(expect.arrayContaining(["601881:SSE", "601988:SSE"]));
+  expect(await keys("yunlügufen")).toContain("000807:SZSE");
+  expect(await keys("yunlvgufen")).toContain("000807:SZSE");
+  expect(await keys("wan ke a")).toEqual([]);
+  expect(await keys("wankea")).toContain("000002:SZSE");
+  expect(await keys("mokea")).toContain("000002:SZSE");
+  expect(await keys("BYD")).toEqual(["002594:SZSE"]);
+  expect((await keys("ylgf")).length).toBeGreaterThan(5);
+  for (const query of ["gz", "000001", "GZMT:SZSE", "GZMT:NYSE", "PAYH:HKEX", "AW GZMT", "BYD ETF"]) {
+    expect(await keys(query)).toEqual([]);
+  }
 });

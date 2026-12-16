@@ -116,6 +116,7 @@ export const zhCN: Record<string, string> = {
   "Debug": "调试",
   "Did you mean": "您是不是要找",
   "Exact Match": "精确匹配",
+  "Instruments": "金融工具",
   "Focused Pane": "聚焦面板",
   "Funds & Derivatives": "基金与衍生品",
   "Layout": "布局",
@@ -134,6 +135,7 @@ export const zhCN: Record<string, string> = {
   "Suggested": "推荐",
   "Themes": "主题",
   "Tickers": "股票",
+  "{count} mainland matches · refine or choose a listing": "沪深共 {count} 项匹配 · 请继续输入或选择证券",
   "Core Panes": "核心面板",
   "Plugin Shortcuts": "插件快捷键",
 

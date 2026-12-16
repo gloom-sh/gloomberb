@@ -6,13 +6,14 @@ import { listingChoiceQuery, symbolSearchQuery } from "../../../../tickers/searc
 import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { isAssistPlaceholderRow, type AssistRowHandlers } from "../../assist/model";
 import { matchPrefix, type Command } from "../../commands/registry";
-import { isDefaultSelectable, type ResultItem } from "../../list/model";
+import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import type { CommandBarCategoryPriorities } from "../../view-model";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
 import { exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
+import { appendMainlandRows, useMainlandNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel } from "./results";
 import { useRootProviderSearch } from "./provider-search";
@@ -150,7 +151,7 @@ export function useCommandBarRootRuntime({
 
   const {
     tickerSearchPending,
-    tickerSearchResults,
+    tickerSearchResults: routeResults,
   } = useTickerSearchRouteResults({
     brokerId: activePortfolio?.brokerId,
     brokerInstanceId: activePortfolio?.brokerInstanceId,
@@ -303,6 +304,15 @@ export function useCommandBarRootRuntime({
     tickers: state.tickers,
     writeTickerSearchCache,
   });
+  const routeNames = currentRoute?.kind === "mode" && currentRoute.screen === "ticker-search"
+    && (!currentRoute.payload?.action || currentRoute.payload.action === "security-description");
+  const plainNameQuery = rootPlainTickerSearchArg && !rootTickerReading ? rootQuery : null;
+  const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootSecurityDescriptionArg ?? plainNameQuery;
+  const matches = useMainlandNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
+  const tickerSearchResults = useMemo(
+    () => appendMainlandRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut),
+    [matches, routeNames, routeResults, runSecurityDescriptionShortcut],
+  );
   const rootSearching = tickerSearching || providerSearching;
   // A symbol whose search has not answered: the rows on screen are what the
   // letters match locally (a pane whose example names AAPL), not the symbol,
@@ -317,10 +327,13 @@ export function useCommandBarRootRuntime({
     && (rootTickerReading !== null || rootListingChoice !== null || readsAsSymbol(rootPlainTickerSearchArg, answeredRootResults))));
   // Nor does the AI hold a place for itself meanwhile: its Thinking row would
   // lead the list until the symbol's rows came in above it.
-  const orderedRootResults = useMemo(
-    () => (rootSymbolAnswerPending ? answeredRootResults.filter((item) => !isAssistPlaceholderRow(item)) : answeredRootResults),
-    [answeredRootResults, rootSymbolAnswerPending],
-  );
+  const orderedRootResults = useMemo(() => {
+    const literal = rootSymbolAnswerPending ? answeredRootResults.filter((item) => !isAssistPlaceholderRow(item)) : answeredRootResults;
+    if (currentRoute || !matches) return literal;
+    return orderListResults(appendMainlandRows(literal, matches, runSecurityDescriptionShortcut), {
+      sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
+    });
+  }, [answeredRootResults, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut]);
 
   useLayoutEffect(() => {
     if (currentRoute) return;
