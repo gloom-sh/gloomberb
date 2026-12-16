@@ -9,7 +9,7 @@ import { cliPlainLabel, cliStyles, renderTable, setCliColorEnabledOverride, setC
 import { withoutControlCharacters } from "../utils/untrusted-text";
 import { buildDomPaneReportFromRender, headingRows } from "./pane-functions/dom";
 import type { CliGlobalOptions } from "./options";
-import { captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
+import { venueMarketLine, captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { inferCadence, trailingPayments } from "../utils/trailing-dividend";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness, valuationFreshness } from "./freshness";
@@ -131,6 +131,20 @@ import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
+
+test("a localized reopen keeps each clock on its own day and leaves report labels intact", () => {
+  const now = Date.parse("2026-12-19T12:00:00Z");
+  const labels = new Map([["Mon", "周一"], ["Tue", "周二"], ["ET", "美东时间"]]);
+  setReaderClockZone("Pacific/Auckland");
+  try {
+    const line = venueMarketLine("NYSE", now, (label) => labels.get(label) ?? label);
+    expect(line?.reopens).toBe("周二 03:30 NZT, 周一 09:30 美东时间");
+    expect(line?.reopensShort).toBe("周二 03:30 NZT");
+    expect(venueMarketLine("NYSE", now)?.reopens).toBe("Tue 03:30 NZT, Mon 09:30 ET");
+  } finally {
+    setReaderClockZone("UTC");
+  }
+});
 
 test("a computed EV moves only by the change in its displayed equity value", () => {
   const quote = createTestQuote({ currency: "USD", price: 99, regularClose: 100, regularChange: 1, listingExchangeName: "NASDAQ",

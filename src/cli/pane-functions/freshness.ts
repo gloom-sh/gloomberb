@@ -970,20 +970,22 @@ const twoDigits = (value: number) => String(value).padStart(2, "0");
  * The next open on the reader's clock, then on the venue's where that is another (`Mon 22:30 SGT, 09:30 ET`);
  * `short` keeps the reader's alone.
  */
-function reopenText(market: ReportMarket, now: number, short: boolean): string | null {
+function reopenText(market: ReportMarket, now: number, short: boolean, labelFor = (text: string) => text): string | null {
   if (!market.reopensAt || !market.reopensOn) return null;
   const at = parseInstant(market.reopensAt);
   if (!Number.isFinite(at)) return null;
   const date = readerDate(at);
-  const day = date === readerDate(now) ? "" : at - now > WEEKDAY_ONLY_MS ? `${dayText(date)} ` : `${dayText(date).slice(0, 4)}`;
-  const reader = `${day}${formatReaderClockLabel(at)}`;
+  const day = date === readerDate(now) ? ""
+    : at - now > WEEKDAY_ONLY_MS ? `${dayText(date)} `
+      : `${labelFor(dayText(date).slice(0, 3))} `;
+  const reader = `${day}${formatReaderClock(at)} ${labelFor(readerZoneLabel(at))}`;
   const zone = market.reopensTimeZone;
   const label = zone ? timeZoneLabel(zone, at) : null;
   if (short || !zone || !label || label === readerZoneLabel(at)) return reader;
   const venue = zonedDateTimeParts(at, zone);
   const venueDay = `${venue.year}-${twoDigits(venue.month)}-${twoDigits(venue.day)}`;
-  const weekday = venueDay === date ? "" : `${WEEKDAYS[new Date(`${venueDay}T00:00:00Z`).getUTCDay()]} `;
-  return `${reader}, ${weekday}${twoDigits(venue.hour)}:${twoDigits(venue.minute)} ${label}`;
+  const weekday = venueDay === date ? "" : `${labelFor(WEEKDAYS[new Date(`${venueDay}T00:00:00Z`).getUTCDay()]!)} `;
+  return `${reader}, ${weekday}${twoDigits(venue.hour)}:${twoDigits(venue.minute)} ${labelFor(label)}`;
 }
 
 /** Formats market state and regular-session open (or futures `reopens` for Sunday first trade). */
@@ -1022,12 +1024,12 @@ function marketText(market: ReportMarket, now: number, short: boolean): string {
 }
 
 /** Market state and reopen strings for a single `exchange` when no dated rows are present (e.g. scanners). */
-export function venueMarketLine(exchange: string, now: number): {
+export function venueMarketLine(exchange: string, now: number, labelFor?: (text: string) => string): {
   state: ReportMarket["state"]; text: string; reopens: string | null; reopensShort: string | null;
 } | null {
   const { market } = reportMarketSession([{ exchange, time: null }], now);
-  return market ? { state: market.state, text: marketText(market, now, false), reopens: reopenText(market, now, false),
-    reopensShort: reopenText(market, now, true) } : null;
+  return market ? { state: market.state, text: marketText(market, now, false), reopens: reopenText(market, now, false, labelFor),
+    reopensShort: reopenText(market, now, true, labelFor) } : null;
 }
 
 function sameMarketText(markets: readonly VenueMarket[], now: number): boolean {

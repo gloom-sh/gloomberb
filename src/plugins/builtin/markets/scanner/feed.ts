@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from "react";
+import { zonedDateKey } from "../../../../utils/zoned-date-time";
 import { apiClient } from "../../../../api-client";
 import type {
   ScannerFlowPayload,
@@ -27,19 +28,24 @@ export interface ScannerFeedState<T extends Pick<ScannerPayload, "status" | "acc
 
 const INITIAL_STATE = { payload: null, denied: false, deniedReason: null } as const;
 
-function useScannerFeed<T extends ScannerPayload>(scanner: "hilo" | "flow"): ScannerFeedState<T> & { identity: string; cacheScope: string | null } {
+function useScannerFeed<T extends ScannerPayload>(scanner: "hilo" | "flow", closed = false): ScannerFeedState<T> & { identity: string; cacheScope: string | null } {
   const scope = useCloudDisplayScope();
-  const identity = JSON.stringify([scanner, scope]);
+  const identity = closed ? "closed" : JSON.stringify([scanner, scope]);
   // A hidden app drops the subscription like every other stream; the last
   // payload stays on screen until the server resends on return.
   const appVisible = useAppVisible();
   const override = useContext(ScannerClientContext);
   const client = override ?? apiClient;
-  const cacheScope = override ? null : scope;
+  const cacheScope = override || closed ? null : scope;
   const key = useMemo(() => cacheScope ? { key: ["scanner-feed", scanner, cacheScope] } : null, [cacheScope, scanner]);
   const open = () => {
     const saved = key ? readSavedCopy<T>(key) : null;
-    const state: ScannerFeedState<T> = saved ? { ...INITIAL_STATE, payload: saved.value, savedAt: saved.fetchedAt } : INITIAL_STATE;
+    // A saved HILO list belongs to one New York trading day. FLOW has its own history.
+    const previousDay = scanner === "hilo" && saved && (
+      !Number.isFinite(saved.value.asOf)
+      || zonedDateKey(saved.value.asOf, "America/New_York") !== zonedDateKey(Date.now(), "America/New_York")
+    );
+    const state: ScannerFeedState<T> = saved && !previousDay ? { ...INITIAL_STATE, payload: saved.value, savedAt: saved.fetchedAt } : INITIAL_STATE;
     return { identity, client, state };
   };
   const [current, setState] = useState(open);
@@ -48,7 +54,7 @@ function useScannerFeed<T extends ScannerPayload>(scanner: "hilo" | "flow"): Sca
   const { state } = view;
 
   useEffect(() => {
-    if (!appVisible || (!override && !scope)) return;
+    if (closed || !appVisible || (!override && !scope)) return;
     let active = true;
     const unsubscribe = client.subscribeScanner(scanner, (event) => {
       if (!active) return;
@@ -63,14 +69,14 @@ function useScannerFeed<T extends ScannerPayload>(scanner: "hilo" | "flow"): Sca
       setState({ identity, client, state: { ...INITIAL_STATE, payload } });
     });
     return () => { active = false; unsubscribe(); };
-  }, [appVisible, client, identity, key, override, scanner, scope]);
+  }, [appVisible, client, closed, identity, key, override, scanner, scope]);
 
   useSavedCopyFooter(state.savedAt, appVisible);
   return { ...state, identity, cacheScope };
 }
 
-export function useHiloFeed(): ScannerFeedState<ScannerHiloPayload> {
-  return useScannerFeed<ScannerHiloPayload>("hilo");
+export function useHiloFeed(closed: boolean): ScannerFeedState<ScannerHiloPayload> {
+  return useScannerFeed<ScannerHiloPayload>("hilo", closed);
 }
 
 export function useFlowFeed() {
@@ -89,7 +95,7 @@ export function useScannerStatusFooter(
   closed = false,
 ): void {
   const delayed = state.payload?.access === "delayed";
-  const { hint: upgradeHint, segment } = useCloudAccessFooter({
+  const { access, hint: upgradeHint, segment } = useCloudAccessFooter({
     delayLabel: tf("{count}m", { count: state.payload?.delayMinutes || CLOUD_QUOTE_DELAY_MINUTES }),
     degraded: delayed,
     showDelayLabel: true,
@@ -117,12 +123,13 @@ export function useScannerStatusFooter(
     return [{ id: "scanner-status", parts: [{ text: "degraded", tone: "warning" as const }] }];
   }, [closed, delayed, state.denied, state.deniedReason, state.payload?.status, state.savedAt]);
 
-  // The upgrade segment carries the delay for free accounts; a delayed feed reaching Pro still says so.
-  const delayMinutes = delayed ? state.payload?.delayMinutes || CLOUD_QUOTE_DELAY_MINUTES : null;
+  // The free delay segment stays visible even when focus moves and its shortcut disappears.
+  // A trial segment shows the plan instead, so a delayed trial feed still needs its own label.
+  const delayMinutes = delayed && (!segment || access.isTrialActive) ? state.payload?.delayMinutes || CLOUD_QUOTE_DELAY_MINUTES : null;
   const asOf = state.payload?.status !== "starting" ? state.payload?.asOf : null;
   const info = useMemo<PaneFooterSegment[]>(
     () => {
-      const delay = delayMinutes != null && !upgradeHint ? delayedFooterSegment({
+      const delay = delayMinutes != null ? delayedFooterSegment({
           id: "scanner-delay",
           detail: tf("{delay} delayed", { delay: tf("{count}m", { count: delayMinutes }) }),
           delay: tf("{count}m", { count: delayMinutes }),

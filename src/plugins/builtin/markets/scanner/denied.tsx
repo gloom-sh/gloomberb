@@ -1,3 +1,4 @@
+import { t } from "../../../../i18n";
 import { ProWall, SignInWall } from "../../../cloud-ui";
 import { FLOW_PRO_NOTE } from "../../shared/options-pro-copy";
 import { FLOW_LOCK } from "./lock-note";
@@ -21,8 +22,8 @@ export function ScannerDeniedState({ scanner, reason, placement, width, height }
     <ProWall
       placement={placement}
       width={width} height={height}
-      title="Options flow is part of Gloom Cloud Pro."
-      message="Real-time sweeps, blocks and large premium prints across US options exchanges."
+      title={flow ? "Options flow is part of Gloom Cloud Pro." : t("Real-time highs and lows require Gloom Cloud Pro.")}
+      message={flow ? "Real-time sweeps, blocks and large premium prints across US options exchanges." : t("Track US stocks making new session highs and lows.")}
       lock={flow ? FLOW_LOCK : undefined}
     />
   );
