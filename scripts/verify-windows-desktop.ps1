@@ -16,6 +16,7 @@ $LegacyInstallerPath = Join-Path $Root "artifacts\stable-$Platform-GloomberbSetu
 $UpdateManifestPath = Join-Path $Root "artifacts\stable-$Platform-update.json"
 # Electrobun's folder for the app, where the installer installs (windows-installer.iss).
 $ManagedAppDir = Join-Path $env:LOCALAPPDATA "com.vincelwt.gloomberb\stable\app"
+$ProtocolKey = "HKCU:\Software\Classes\gloomberb"
 $GuiArtifactDir = Join-Path $Root "artifacts\windows-gui-verification"
 $BundleAppIconPath = Join-Path $BundleDir "Resources\app.ico"
 $BundleLogoIconPath = Join-Path $BundleDir "Resources\gloomberb-logo.ico"
@@ -1298,6 +1299,7 @@ function Assert-InstallerReplacesEarlierInstall {
     } finally {
       Remove-Item -Recurse -Force $EarlierDir -ErrorAction SilentlyContinue
       Remove-Item -Recurse -Force (Split-Path -Parent $ManagedAppDir) -ErrorAction SilentlyContinue
+      Remove-Item -Path $ProtocolKey -Recurse -Force -ErrorAction SilentlyContinue
       Remove-Item -Path $UninstallKey -Recurse -Force -ErrorAction SilentlyContinue
       Remove-Item -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk") -ErrorAction SilentlyContinue
       [Environment]::SetEnvironmentVariable("Path", $PreviousUserPath, "User")
@@ -1760,6 +1762,8 @@ function Assert-TuiStarts {
 
 $RequiredPaths = @(
   (Join-Path $BundleDir "bin\launcher.exe"),
+  (Join-Path $BundleDir "bin\gloom-url.exe"),
+  (Join-Path $BundleDir "Resources\uninstall-url.ps1"),
   (Join-Path $BundleDir "bin\bun.exe"),
   (Join-Path $BundleDir "bin\gloom.cmd"),
   (Join-Path $BundleDir "bin\gloomberb.cmd"),
@@ -1824,6 +1828,7 @@ if (-not $NativeLibraries) {
   throw "Missing OpenTUI Windows native DLL in $CoreDir"
 }
 
+if (Test-Path $ProtocolKey) { throw "Refusing to overwrite an existing Gloom URL handler" }
 $InstallDir = Join-Path $SmokeRoot "installed app with spaces"
 $InstallLog = Join-Path $SmokeRoot "install.log"
 $UninstallLog = Join-Path $SmokeRoot "uninstall.log"
@@ -2061,6 +2066,7 @@ try {
   # first start in Electrobun's folder writes Electrobun's, and this install
   # is elsewhere. What it added goes by hand.
   Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -Path $ProtocolKey -Recurse -Force -ErrorAction SilentlyContinue
   $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
   $InstallBin = (Join-Path $InstallDir "bin").ToLowerInvariant()
   [Environment]::SetEnvironmentVariable("Path", ((@($UserPath -split ";") | Where-Object { $_ -and ($_.Trim().TrimEnd("\").ToLowerInvariant() -ne $InstallBin) }) -join ";"), "User")

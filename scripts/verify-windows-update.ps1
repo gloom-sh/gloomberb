@@ -46,6 +46,7 @@ $ChannelRoot = Join-Path $env:LOCALAPPDATA "$Identifier\stable"
 $AppDir = Join-Path $ChannelRoot "app"
 $EarlierDir = Join-Path $env:LOCALAPPDATA "Programs\Gloom"
 $InstallerKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7B2304C-840B-4E5F-956A-3D1C66E67B35}_is1"
+$ProtocolKey = "HKCU:\Software\Classes\gloomberb"
 $ElectrobunKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Identifier.stable"
 $StartMenuShortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk"
 $DesktopShortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "Gloom.lnk"
@@ -542,13 +543,18 @@ try {
   }
   Write-Host "This build updated itself in place in $AppDir."
 
+  if (-not (Wait-Until 60 {
+    (Test-Path "$ProtocolKey\shell\open\command") -and
+      ((Get-ItemProperty $ElectrobunKey).QuietUninstallString -like "*uninstall-url.ps1*")
+  })) { throw "The updated app did not register the URL handler and uninstall command" }
+
   # 3. Electrobun's uninstall entry removes the app, its shortcuts and its entry.
   Stop-ProcessesUnder @($AppDir)
   $Quiet = [string](Get-ItemProperty -Path $ElectrobunKey).QuietUninstallString
   if ($Quiet -notmatch '^"([^"]+)"\s*(.*)$') { throw "Electrobun's entry uninstalls with '$Quiet'" }
   $Uninstall = Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -Wait -PassThru
   $Gone = Wait-Until 120 {
-    (-not (Test-Path $ElectrobunKey)) -and (-not (Test-Path -LiteralPath $AppDir)) -and
+    (-not (Test-Path $ProtocolKey)) -and (-not (Test-Path $ElectrobunKey)) -and (-not (Test-Path -LiteralPath $AppDir)) -and
       (-not (Test-Path -LiteralPath $StartMenuShortcut)) -and (-not (Test-Path -LiteralPath $DesktopShortcut))
   }
   $State = Save-InstallState "uninstalled"

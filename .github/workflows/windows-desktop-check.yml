@@ -62,6 +62,7 @@ on:
       - "scripts/build-windows-desktop-package.ps1"
       - "scripts/build-windows-installer.ps1"
       - "scripts/windows-installer.iss"
+      - "scripts/verify-windows-url.ps1"
   push:
     branches:
       - main
@@ -78,6 +79,7 @@ on:
       - "scripts/build-windows-desktop-package.ps1"
       - "scripts/build-windows-installer.ps1"
       - "scripts/windows-installer.iss"
+      - "scripts/verify-windows-url.ps1"
 
 concurrency:
   group: windows-desktop-check-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}-${{ inputs.app_ref }}-${{ inputs.installer_run }}
@@ -144,6 +146,12 @@ jobs:
         run: |
           ./scripts/build-windows-installer.ps1
           exit $LASTEXITCODE
+
+      - name: Verify installed Windows URL handling and uninstall
+        if: inputs.app_ref == ''
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./scripts/verify-windows-url.ps1
 
       # The installer under check, to install and try by hand.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
