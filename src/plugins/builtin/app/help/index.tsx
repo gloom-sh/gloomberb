@@ -1,6 +1,8 @@
+import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatActionChords, hasKeybindingCaptureRequest, subscribeKeybindingCapture, useKeybindings } from "../../../../app/keybindings";
 import { Notice, usePaneFooter, usePaneMenuItems, usePaneTabs, type PaneHint, type TableSection } from "../../../../components";
+import { useAppLanguage } from "../../../../i18n/react";
 import { t, tf } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -174,9 +176,10 @@ function HelpPane({ focused, width, height }: PaneProps) {
   }, [rendererHost]);
 
   // Each tab's actions. `l` moves between tabs, so layout actions take `a`.
+  const language = useAppLanguage();
   const tabHints = useMemo<PaneHint[]>(() => {
     if (activeTabId === "basics") {
-      return [{ id: "docs", key: "d", label: "ocs", title: "Open Docs", onPress: openDocs }];
+      return [{ id: "docs", key: "d", label: translatedHintLabel("Docs", "ocs"), title: t("Open Docs"), onPress: openDocs }];
     }
     // The layout rows are here, so their action is.
     if (activeTabId === "reference") {
@@ -193,7 +196,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
       ];
     }
     return [];
-  }, [activeTabId, openDebugLog, openDocs, openIssues, openLayoutActions, openPluginManager]);
+  }, [activeTabId, language, openDebugLog, openDocs, openIssues, openLayoutActions, openPluginManager]);
 
   // The footer binds each hint's key; a search field keeps its typing.
   usePaneFooter("help:tab", () => tabHints.length > 0 ? { hints: tabHints } : null, [tabHints]);

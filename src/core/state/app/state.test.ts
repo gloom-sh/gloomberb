@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appReducer, createInitialState, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
 import { cloneLayout, createBlankLayout, createDefaultConfig, createPaneInstance, findPaneInstance } from "../../../types/config";
 import { getLanguage, setLanguage } from "../../../i18n";
+import { withResearchWorkspace } from "../../../layout/research-workspace";
 import { collectionDisplayName, layoutDisplayName } from "../../../i18n/workspace-names";
 import { createManualWatchlist } from "../../../portfolio/mutations";
 import { RECENT_COMMANDS_LIMIT } from "./layout";
@@ -924,6 +925,13 @@ describe("saved layouts", () => {
       expect(layoutDisplayName(legacy, config.layouts)).not.toBe(home.name);
       expect(layoutDisplayName({ ...legacy, layout: createBlankLayout() }, config.layouts)).toBe(home.name);
       expect(layoutDisplayName({ ...legacy, id: "onboarding:desk:options", name: "Options" }, config.layouts)).not.toBe("Options");
+
+      const research = withResearchWorkspace(config).layouts[0]!;
+      expect(layoutDisplayName(research, [research])).toBe("研究");
+      const oldResearch = { name: research.name, layout: research.layout };
+      expect(layoutDisplayName(oldResearch, [oldResearch])).toBe("研究");
+      expect(layoutDisplayName({ ...research, nameIsDefault: false }, [research])).toBe("Research");
+      expect(layoutDisplayName(oldResearch, [oldResearch, { ...home, name: "研究" }])).toBe("Research");
 
       const monitor = { name: "Monitor", layout: cloneLayout(config.layouts[1]!.layout) };
       expect(layoutDisplayName(monitor, config.layouts)).toBe("市场监控");

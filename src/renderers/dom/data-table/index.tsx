@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { t } from "../../../i18n";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
@@ -509,7 +510,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   };
 
   return (
-    <div ref={rootElementRef} data-gloom-role="data-table" data-gloom-ui-node={semanticNodeId ?? undefined} style={rootStyle}>
+    <div ref={rootElementRef} role="group" aria-label={t("Data table")} data-gloom-role="data-table" data-gloom-ui-node={semanticNodeId ?? undefined} style={rootStyle}>
       <div
         ref={bodyElementRef}
         data-gloom-role="data-table-body-scroll"
@@ -674,7 +675,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
         />
       ) : null}
       {horizontalScrollEnabled && overflowEdges.end && items.length ? (
-        <button type="button" aria-label="Show more columns" onClick={() => {
+        <button type="button" aria-label={t("Show more columns")} onClick={() => {
           const body = bodyElementRef.current;
           if (!body) return;
           focusPane();

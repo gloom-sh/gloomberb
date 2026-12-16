@@ -100,6 +100,7 @@ export function withResearchWorkspace(config: AppConfig, screen?: WorkspaceScree
   // A first visit starts with a research workspace around one company.
   const research: SavedLayout = {
     name: "Research",
+    nameIsDefault: true,
     layout: createResearchLayout(entry.symbol, screen),
     paneState: { [STARTER_RESEARCH_PANE_ID]: { activeTabId: entry.tab } },
     focusedPaneId: STARTER_RESEARCH_PANE_ID,

@@ -1,9 +1,10 @@
+import { tf } from "../../../../i18n";
 import type { ScreenPayload } from "../../../../api-client/equity-screener";
 import type { PaneFooterSegment } from "../../../../components";
 
 /** `778 matches`, `1 match`: how many listings the screen found, whole, not the page loaded. */
 function screenMatchesText(matched: number): string {
-  return `${matched.toLocaleString("en-US")} ${matched === 1 ? "match" : "matches"}`;
+  return tf(matched === 1 ? "{count} match" : "{count} matches", { count: matched.toLocaleString("en-US") });
 }
 
 /**

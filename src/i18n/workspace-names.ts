@@ -43,6 +43,7 @@ const setupNames = new Map([
 // Keep the pre-marker signatures fixed even when new installations ship different panes.
 const stockPanes = new Map([
   ["Home", ["portfolio-list:main", "ticker-detail:main", "chat:main", "attention-trending:home"]],
+  ["Research", ["world-indices:main", "sectors:main", "ticker-detail:main", "ticker-news:research", "chart-composer:research", "econ-calendar:main"]],
   ["Monitor", ["news-top:main", "market-movers:main", "world-indices:main", "econ-calendar:main"]],
   ["Macro", ["market-valuation:macro", "fear-greed:macro", "econ-statistics:macro", "volatility-term-structure:macro", "credit-conditions:macro"]],
 ]);

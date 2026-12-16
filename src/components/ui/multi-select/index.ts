@@ -1,3 +1,4 @@
+import { tf } from "../../../i18n";
 
 export interface MultiSelectOption {
   value: string;
@@ -187,5 +188,5 @@ export function summarizeMultiSelectValues({
 
   if (selectedLabels.length === 0) return emptyLabel;
   if (selectedLabels.length <= maxLabels) return selectedLabels.join(", ");
-  return `${selectedLabels.length} selected`;
+  return tf("{count} selected", { count: selectedLabels.length });
 }

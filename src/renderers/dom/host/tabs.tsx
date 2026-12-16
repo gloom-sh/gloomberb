@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { t, tf } from "../../../i18n";
 import {
   useEffect,
   useRef,
@@ -227,6 +228,7 @@ export function WebTabs({
       data-gloom-role="tab-list"
       data-gloom-variant={header ? "header" : undefined}
       role="tablist"
+      aria-label={t("Tabs")}
       onWheel={overflow.onWheel}
       style={{
         display: "flex",
@@ -345,7 +347,7 @@ export function WebTabs({
             {closeVisible && (
               <span
                 data-gloom-role="tab-close"
-                aria-label={`Close ${tab.label}`}
+                aria-label={tf("Close {tab}", { tab: tab.label })}
                 role="button"
                 // The icon button's look (styles.css): a tab's close is a control in its own right.
                 style={{
@@ -371,7 +373,7 @@ export function WebTabs({
           data-dense={dense || compact ? "true" : undefined}
           type="button"
           style={{ flex: "0 0 auto", margin: 0, cursor: "pointer", ...(addLabel === "+" ? { alignSelf: "center" } : {}) }}
-          aria-label={addLabel === "+" ? "Add tab" : undefined}
+          aria-label={addLabel === "+" ? t("Add tab") : undefined}
           onClick={onAdd}
         >
           {addLabel === "+" ? (
@@ -405,12 +407,12 @@ export function WebTabs({
             onOpenChange={setOverflowMenuOpen}
             placement="bottom-end"
             minWidth={170}
-            label="Tabs"
+            label={t("Tabs")}
             density="menu"
             trigger={(
               <WebIconButton
                 icon="chevron-down"
-                label="All tabs"
+                label={t("All tabs")}
                 hasPopup="menu"
                 expanded={overflowMenuOpen}
                 size={10}
@@ -419,7 +421,7 @@ export function WebTabs({
             )}
           >
             <WebMenu
-              label="Tabs"
+              label={t("Tabs")}
               selection="single"
               items={tabs.map((tab) => ({
                 id: tab.value,

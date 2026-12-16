@@ -12,7 +12,7 @@ import { useOptionalPaneInstanceId } from "../../../state/app/context";
 import { registerPaneTableExporter } from "../../../state/pane-table-export-registry";
 import { createDataTableCsv } from "../../data-table/export";
 import { headerCase } from "../header-case";
-import { tPlugin } from "../../../i18n";
+import { t, tPlugin } from "../../../i18n";
 import { useTranslationRevision } from "../../../i18n/react";
 import { assertUtcHeaderReadsUtc, CLOCK_COLUMN_SAMPLE_LIMIT, hasClockText, isClockHeaderCheckEnabled, parseCellInstant, readerZoneLabel, withCellZoneLabel, zoneColumnLabel, zoneColumnLabelBounded } from "../../../utils/utc-time";
 import { maxTimeZoneLabelLength, timeZoneHasSeasonLabels } from "../../../utils/zoned-date-time";
@@ -376,7 +376,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
 
   const semanticNodeId = useRemoteUiNode({
     role: "table",
-    label: "Data table",
+    label: t("Data table"),
     actions: {
       selectRow: (input) => {
         const index = resolveTableIndex(input, props);

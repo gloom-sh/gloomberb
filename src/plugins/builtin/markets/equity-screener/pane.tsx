@@ -1,3 +1,6 @@
+import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
+import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
@@ -73,7 +76,7 @@ import {
 } from "./client";
 import {
   columnWidth,
-  criterionText,
+  formatCriterion,
   DEFAULT_SCREEN,
   dividendYieldBasis,
   formatScreenMetric,
@@ -208,6 +211,10 @@ export function resultColumns(
 const loadFields = () => fetchScreenFields();
 const criterionRowId = (row: { id: string }) => row.id;
 const rowSymbol = (row: { symbol: string }) => row.symbol;
+function criterionText(criterion: ScreenCriterion): string {
+  return formatCriterion(criterion, t(screenLabel(criterion.field)));
+}
+
 const criterionSignature = (row: { criterion: ScreenCriterion }) => JSON.stringify(row.criterion);
 const DETAIL_LABEL_WIDTH = 24;
 /** A long note under a value, wrapped to the detail's width rather than cut: one row per line, the label on the first. */
@@ -523,26 +530,28 @@ function EquityScreenView({
     () => buildSectorOptions(data?.universe.sectors),
     [data?.universe.sectors],
   );
+  const language = useAppLanguage();
   const currencySelectOptions = useMemo(() => {
     const codes = buildCurrencyOptions([
       ...(definition.currency ? [definition.currency] : []),
       ...(data?.universe.currencies ?? []),
     ]);
     return [
-      { value: "all", label: "All currencies" },
+      { value: "all", label: t("All currencies") },
       ...codes.map((entry) => ({ value: entry.value, label: entry.label })),
     ];
-  }, [data?.universe.currencies, definition.currency]);
+  }, [data?.universe.currencies, definition.currency, language]);
   const selectedExchanges = useMemo(() => activeInValues(definition, "exchange"), [definition]);
   const selectedSectors = useMemo(() => activeInValues(definition, "sector"), [definition]);
   const metricOptions = useMemo(
     () => metricFields.length
       ? groupedFieldOptions(metricFields).map((option) => ({
           ...option,
+          label: t(option.label),
           value: option.value as NumericField,
         }))
-      : [{ value: metric, label: screenLabel(metric) }],
-    [metric, metricFields],
+      : [{ value: metric, label: t(screenLabel(metric)) }],
+    [metric, metricFields, language],
   );
   const watchlistNames = useMemo(() => watchlists.map((watchlist) => watchlist.name), [watchlists]);
   // Criteria not already represented by the Exchange / Sector top-bar menus appear as editable pills in the strip.
@@ -630,7 +639,7 @@ function EquityScreenView({
     });
     setActionError(null);
   };
-  const checkHint = { id: "check", key: "t", label: "check ticker", title: "Check ticker", onPress: startCheck, disabled: false };
+  const checkHint = { id: "check", key: "t", label: t("check ticker"), title: t("Check ticker"), onPress: startCheck, disabled: false };
   const startSave = () => {
     if (!access.emailVerified) { switchMode("saved"); return; }
     setName(currentSaved?.name ?? "");
@@ -734,17 +743,17 @@ function EquityScreenView({
             {
               id: "add",
               key: "a",
-              label: "dd filter",
+              label: translatedHintLabel("Add filter", "dd filter"),
               onPress: () => setEditing(-1),
               disabled: !fields.data || definition.criteria.length >= 20,
             },
             ...(fields.data
-              ? [{ id: "currency", key: "c", label: "urrency", onPress: openQueryControl }]
+              ? [{ id: "currency", key: "c", label: translatedHintLabel("Currency", "urrency"), onPress: openQueryControl }]
               : []),
             {
               id: "remove",
               key: "d",
-              label: "elete filter",
+              label: translatedHintLabel("Delete filter", "elete filter"),
               onPress: () => removeCriterionAt(Number(selectedCriterion)),
               disabled: !definition.criteria.length,
             },
@@ -755,7 +764,7 @@ function EquityScreenView({
               {
                 id: "delete",
                 key: "d",
-                label: "elete",
+                label: translatedHintLabel("Delete", "elete"),
                 onPress: () => {
                   void removeSaved();
                 },
@@ -768,7 +777,7 @@ function EquityScreenView({
                     {
                       id: "add-filter",
                       key: "a",
-                      label: "dd filter",
+                      label: translatedHintLabel("Add filter", "dd filter"),
                       onPress: () => setResultsEditing(-1),
                       disabled: !fields.data || definition.criteria.length >= 20,
                     },
@@ -776,15 +785,15 @@ function EquityScreenView({
                 : []),
               // The ranking metric's menu; the query bar hides while a row is open.
               ...(data && !opened
-                ? [{ id: "metric", key: "m", label: "etric", onPress: openQueryControl }]
+                ? [{ id: "metric", key: "m", label: translatedHintLabel("Metric", "etric"), onPress: openQueryControl }]
                 : []),
-              { id: "save", key: "s", label: "ave screen", onPress: startSave },
+              { id: "save", key: "s", label: translatedHintLabel("Save screen", "ave screen"), onPress: startSave },
               checkHint,
               {
                 id: "export",
                 key: "x",
-                label: "port all",
-                title: "Export All",
+                label: translatedHintLabel("Export All", "port all"),
+                title: t("Export All"),
                 onPress: () => {
                   void exportAll();
                 },
@@ -793,7 +802,7 @@ function EquityScreenView({
               {
                 id: "research",
                 key: "o",
-                label: "pen research",
+                label: translatedHintLabel("Open research", "pen research"),
                 onPress: research,
                 disabled: !selected,
               },
@@ -1008,7 +1017,7 @@ function EquityScreenView({
             detailOpen={editing !== null}
             onBack={() => setEditing(null)}
             detailTitle={
-              editingCriterion ? criterionText(editingCriterion) : "New filter"
+              editingCriterion ? criterionText(editingCriterion) : t("New filter")
             }
             detailContent={
               editing !== null ? (
@@ -1040,7 +1049,7 @@ function EquityScreenView({
                       kind: "multi",
                       label: "Exchange",
                       values: selectedExchanges,
-                      emptyLabel: "All",
+                      emptyLabel: t("All"),
                       options: exchangeOptions,
                       onChange: (next) =>
                         applyUpdate(applyExchangeFilter(definition, next, data?.universe.currencies)),
@@ -1050,7 +1059,7 @@ function EquityScreenView({
                       kind: "multi",
                       label: "Sector",
                       values: selectedSectors,
-                      emptyLabel: "All",
+                      emptyLabel: t("All"),
                       options: sectorOptions,
                       onChange: (next) => apply(applySectorFilter(definition, next)),
                     },
@@ -1241,7 +1250,7 @@ function EquityScreenView({
                   kind: "multi",
                   label: "Exchange",
                   values: selectedExchanges,
-                  emptyLabel: "All",
+                  emptyLabel: t("All"),
                   options: exchangeOptions,
                   onChange: (next) =>
                     applyUpdate(applyExchangeFilter(definition, next, data?.universe.currencies)),
@@ -1251,7 +1260,7 @@ function EquityScreenView({
                   kind: "multi",
                   label: "Sector",
                   values: selectedSectors,
-                  emptyLabel: "All",
+                  emptyLabel: t("All"),
                   options: sectorOptions,
                   onChange: (next) => apply(applySectorFilter(definition, next)),
                 },
@@ -1288,7 +1297,7 @@ function EquityScreenView({
             >
               {/* Whole words and whole chips: a narrow pane wraps them onto the next line, never cuts them. */}
               <Box flexShrink={0}>
-                <Text fg={colors.textDim}>Filters:</Text>
+                <Text fg={colors.textDim}>{t("Filters:")}</Text>
               </Box>
               {extraCriteria.map(({ criterion, index }) => {
                 const label = criterionText(criterion);
@@ -1299,15 +1308,15 @@ function EquityScreenView({
                       label={label}
                       variant={resultsEditing === index ? "primary" : "ghost"}
                       compact
-                      title="Click to edit filter"
+                      title={t("Click to edit filter")}
                       onPress={() => setResultsEditing(resultsEditing === index ? null : index)}
                     />
                     <Button
-                      label={`Remove ${label}`}
+                      label={tf("Remove {name}", { name: label })}
                       displayLabel="×"
                       variant="plain"
                       compact
-                      title={`Remove ${label}`}
+                      title={tf("Remove {name}", { name: label })}
                       onPress={() => removeCriterionAt(index)}
                     />
                   </Box>
