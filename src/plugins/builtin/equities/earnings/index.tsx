@@ -1,3 +1,5 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { earningsHint } from "./display";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { useCallback, useMemo } from "react";
 import { PaneStatusBody, usePaneFooter } from "../../../../components";
@@ -22,6 +24,7 @@ const STATE_ID = earningsPluginMeta.stateId ?? earningsPluginMeta.id;
 
 /** `ERN <ticker>`: that company's reports, with the footer's ways into its other panes. */
 function TickerEarnings({ symbol, focused, width, height }: { symbol: string; focused: boolean; width: number; height: number }) {
+  const language = useAppLanguage();
   const { navigateTicker } = usePluginTickerActions();
   useCompanyDisclosureLinks(symbol);
   const { createPaneFromTemplate } = usePluginAppActions();
@@ -30,12 +33,12 @@ function TickerEarnings({ symbol, focused, width, height }: { symbol: string; fo
   usePaneFooter("earnings-actions", () => ({
     order: 10,
     hints: [
-      { id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker(symbol) },
-      { id: "estimates", key: "e", label: "stimates", onPress: () => open("earnings-estimates-pane") },
-      { id: "calls", key: "c", label: "alls", onPress: () => open("earnings-calls-pane") },
-      { id: "analysts", key: "y", label: " analysts", title: "Analysts", onPress: () => open("analyst-research-pane") },
+      { id: "ticker", key: "t", ...earningsHint("Ticker", "icker"), onPress: () => navigateTicker(symbol) },
+      { id: "estimates", key: "e", ...earningsHint("Estimates", "stimates"), onPress: () => open("earnings-estimates-pane") },
+      { id: "calls", key: "c", ...earningsHint("Calls", "alls"), onPress: () => open("earnings-calls-pane") },
+      { id: "analysts", key: "y", ...earningsHint("Analysts", " analysts"), onPress: () => open("analyst-research-pane") },
     ],
-  }), [navigateTicker, open, symbol]);
+  }), [language, navigateTicker, open, symbol]);
   return <EarningsHistoryView symbol={symbol} width={width} height={height} focused={focused} registrationId="earnings-history" />;
 }
 

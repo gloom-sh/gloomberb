@@ -1,5 +1,6 @@
 import type { EarningsTiming } from "../api-client/earnings";
-import { timeZoneLabel, zonedDateTimeParts, zonedWallClockToUtcMs } from "./zoned-date-time";
+import { getLanguage, tf } from "../i18n";
+import { timeZoneLabel, zonedDateKey, zonedDateTimeParts, zonedWallClockToUtcMs } from "./zoned-date-time";
 import { readerClockZone } from "./utc-time";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -50,7 +51,7 @@ export function localReportTiming(
  * the session's words, for a line that already says AMC, BMO or DMH.
  */
 export function readerReportWhen(date: string, timing: EarningsTiming | null | undefined, releaseAt?: string | null): string | null {
-  return reportTimingParts(date, timing, readerClockZone(), releaseAt)?.when ?? null;
+  return reportTimingParts(date, timing, readerClockZone(), releaseAt, getLanguage() === "zh-CN")?.when ?? null;
 }
 
 function reportTimingParts(
@@ -58,10 +59,16 @@ function reportTimingParts(
   timing: EarningsTiming | null | undefined,
   zone: string | null | undefined,
   releaseAt?: string | null,
+  chinese = false,
 ): { words: string | null; when: string } | null {
   const announced = releaseAt ? Date.parse(releaseAt) : NaN;
   if (Number.isFinite(announced)) {
     const shown = zone ?? "UTC";
+    if (chinese) {
+      return { words: null, when: tf("at {time} {zone} {date}", {
+        time: clockText(announced, shown), zone: timeZoneLabel(shown, announced), date: zonedDateKey(announced, shown).slice(5),
+      }) };
+    }
     return { words: null, when: `at ${clockText(announced, shown)} ${timeZoneLabel(shown, announced)} ${dayText(announced, shown)}` };
   }
   if (!timing || !zone || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
@@ -74,7 +81,16 @@ function reportTimingParts(
   const label = timeZoneLabel(zone, at);
   if (times.until) {
     const until = zonedWallClockToUtcMs("America/New_York", year, month, day, times.until[0], times.until[1], 0);
+    if (chinese) {
+      return { words: times.words, when: tf("{start} to {end} {zone} {date}", {
+        start: clockText(at, zone), end: clockText(until, zone), zone: label, date: zonedDateKey(at, zone).slice(5),
+      }) };
+    }
     return { words: times.words, when: `${clockText(at, zone)} to ${clockText(until, zone)} ${label} ${dayText(at, zone)}` };
+  }
+  if (chinese) {
+    const values = { time: clockText(at, zone), zone: label, date: zonedDateKey(at, zone).slice(5) };
+    return { words: times.words, when: timing === "bmo" ? tf("by {time} {zone} {date}", values) : tf("about {time} {zone} {date}", values) };
   }
   return { words: times.words, when: `${timing === "bmo" ? "by" : "about"} ${clockText(at, zone)} ${label} ${dayText(at, zone)}` };
 }

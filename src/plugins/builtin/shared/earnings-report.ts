@@ -38,11 +38,14 @@ export function dateStatusFromEstimateFlag(isDateEstimate: boolean | null | unde
   return isDateEstimate === true ? "projected" : isDateEstimate === false ? "confirmed" : null;
 }
 
-export function reportDateLabel(row: { dateStatus?: EarningsDateStatus | null; dateBasis?: EarningsRecord["dateBasis"] }): string {
+export function reportDateLabel(
+  row: { dateStatus?: EarningsDateStatus | null; dateBasis?: EarningsRecord["dateBasis"] },
+  translate: (text: string) => string = (text) => text,
+): string {
   const status = row.dateStatus;
-  if (!status || status === "reported" || !row.dateBasis) return status ?? "";
+  if (!status || status === "reported" || !row.dateBasis) return status ? translate(status) : "";
   const label = status === "projected" && row.dateBasis.includes("calendar") ? "est" : status;
-  return `${label} · ${row.dateBasis}`;
+  return `${translate(label)} · ${translate(row.dateBasis)}`;
 }
 
 export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "street" | "unknown";

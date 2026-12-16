@@ -1,3 +1,6 @@
+import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { earningsHint, earningsText } from "./display";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DataTableStackView,
@@ -58,14 +61,14 @@ import { BOARD_CURRENCY_EXPORT, boardColumns, boardHasCurrencies, boardSymbolWid
 import { EarningsCalendarView, CALENDAR_GROUP_ROWS, calendarSlotsPerRow } from "./calendar";
 import {
   boardRangeDays,
-  boardRangeLabel,
+  calendarDayLabel,
   boardRangeWeek,
   boardRangeWords,
   CALENDAR_WEEK_OFFSETS,
   calendarDays,
   calendarGroupKey,
   calendarWeekDates,
-  calendarWeekLabel,
+  calendarWeekTitle,
   isBoardRangeDay,
   noCalendarReportsTitle,
   requestedBoardRange,
@@ -136,10 +139,11 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   /** `EVTS <ticker>`: open on this company's report and select its row. */
   highlight?: string | null;
 }) {
+  const language = useAppLanguage();
   const dataProvider = useAssetData();
   const { navigateTicker } = usePluginTickerActions();
   const { createPaneFromTemplate, notify } = usePluginAppActions();
-  usePaneMenuItems("earnings:catalysts", () => [{ id: "catalysts", label: "Catalyst calendar", onSelect: () => createPaneFromTemplate("catalysts-pane") }], [createPaneFromTemplate]);
+  usePaneMenuItems("earnings:catalysts", () => [{ id: "catalysts", label: earningsText("Catalyst calendar"), onSelect: () => createPaneFromTemplate("catalysts-pane") }], [createPaneFromTemplate, language]);
   const tickers = useAppSelector((state) => state.tickers);
   // Ticker records change for many reasons; the board reloads only when the held and watched names do.
   const ownedKey = useMemo(
@@ -180,7 +184,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   const config = usePaneAppConfig();
   const scopeOptions = useMemo(
     () => earningsScopeOptions({ portfolios: config.portfolios, watchlists: config.watchlists }, savedScope == null ? openedOn : null),
-    [config.portfolios, config.watchlists, openedOn, savedScope],
+    [config.portfolios, config.watchlists, language, openedOn, savedScope],
   );
   const scopeOption = readEarningsScope(requestedEarningsScope(savedScope, openedOn, mineOnly), scopeOptions);
   const scoped = scopedSymbols.length > 0;
@@ -295,7 +299,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   }, [data, today]);
   const kind: BoardKind = chosenKind ?? (isBoardKind(requestedKind) ? requestedKind
     : kinds.upcoming.length > 0 || kinds.reported.length === 0 ? "upcoming" : "reported");
-  const rows = useMemo(() => boardRows(kinds[kind], days, sort, order === "mine"), [days, kind, kinds, order, sort]);
+  const rows = useMemo(() => boardRows(kinds[kind], days, sort, order === "mine"), [days, kind, kinds, language, order, sort]);
   const reportRows = useMemo(() => rows.filter((row): row is BoardRow & { kind: "report" } => row.kind === "report"), [rows]);
   const slotsPerRow = calendarSlotsPerRow(width);
   const weekDays = useMemo(
@@ -315,7 +319,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   const currencies = boardHasCurrencies(rows);
   // TICKER fits a listing abroad's key (601939:SSE) when the board has one.
   const symbolWidth = boardSymbolWidth(rows);
-  const columns = useMemo(() => boardColumns(width, { kind, currencies, symbolWidth }), [currencies, kind, symbolWidth, width]);
+  const columns = useMemo(() => boardColumns(width, { kind, currencies, symbolWidth }), [currencies, kind, language, symbolWidth, width]);
   // The move on each report out today, beside its implied move, from the quotes every board reads.
   // Keyed by content: the rows are rebuilt on renders that change nothing, and the quote board reloads on a new list.
   const reportedKey = [...new Set(reportRows.filter((row) => row.report.dateStatus === "reported" && row.report.date === today)
@@ -339,7 +343,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
       },
     };
     return renderBoardCell(row, column, context);
-  }, [logos, statusShown, today]);
+  }, [language, logos, statusShown, today]);
   const rowVersion = useCallback((row: BoardRow) => {
     if (row.kind !== "report") return row.key;
     const state = quotes.get(row.report.symbol);
@@ -379,13 +383,13 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   const highlightMissing = market && highlight && !resource.loading && !highlightedReport.loading && !data?.reports.some((report) => boardRowOf(report, highlight));
   const footerInfo = useMemo(() => [
     ...(highlightMissing ? [{ id: "highlight", capture: true, parts: [{
-      text: highlightedReport.error ? `${highlight}: report date unavailable`
-        : highlightedData ? `${highlight} reports on ${highlightedData.report.date}; not in this range`
-          : `No report date for ${highlight}.`,
+      text: highlightedReport.error ? tf("{symbol}: report date unavailable", { symbol: highlight })
+        : highlightedData ? tf("{symbol} reports on {date}; not in this range", { symbol: highlight, date: highlightedData.report.date })
+          : tf("No report date for {symbol}.", { symbol: highlight }),
       tone: "warning" as const,
     }] }] : []),
     ...(data ? reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }) : []),
-  ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, utcDay]);
+  ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, language, utcDay]);
   usePaneStatusFooter({
     registrationId: "earnings-board",
     enabled: !open,
@@ -430,7 +434,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
       tone: "default",
       onConfirm: async () => { notify(await saveListAlerts(listNames, eventAlertWriter(getSharedRegistry()))); },
     });
-    if (!opened) notify({ body: "Open this from the main window.", type: "info" });
+    if (!opened) notify({ body: t("Open this from the main window."), type: "info" });
   }, [listNames, notify, registry]);
   // The person's own names (Mine, a portfolio, a watchlist), once setup is done: their dates as a calendar link, the
   // account's, which ACM's Calendar tab also has. Never on the market, a fund, named tickers or a list with no names.
@@ -442,23 +446,23 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
     hints: [
       ...symbol
         ? [
-            { id: "catalysts", key: "v", label: "iew catalysts", onPress: () => createPaneFromTemplate("catalysts-pane", { symbol }) },
-            { id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker(symbol) },
-            { id: "estimates", key: "e", label: "stimates", onPress: () => createPaneFromTemplate("earnings-estimates-pane", { symbol }) },
-            { id: "calls", key: "c", label: "alls", onPress: () => createPaneFromTemplate("earnings-calls-pane", { symbol }) },
-            { id: "analysts", key: editable ? "y" : "a", label: editable ? " analysts" : "nalysts", title: "Analysts", onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
+            { id: "catalysts", key: "v", ...earningsHint("View catalysts", "iew catalysts"), onPress: () => createPaneFromTemplate("catalysts-pane", { symbol }) },
+            { id: "ticker", key: "t", ...earningsHint("Ticker", "icker"), onPress: () => navigateTicker(symbol) },
+            { id: "estimates", key: "e", ...earningsHint("Estimates", "stimates"), onPress: () => createPaneFromTemplate("earnings-estimates-pane", { symbol }) },
+            { id: "calls", key: "c", ...earningsHint("Calls", "alls"), onPress: () => createPaneFromTemplate("earnings-calls-pane", { symbol }) },
+            { id: "analysts", key: editable ? "y" : "a", ...earningsHint("Analysts", editable ? " analysts" : "nalysts"), onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
             // ALRT's earnings alert, set to go off when the results are out.
-            ...(alerts ? [{ id: "alert", key: "n", label: "otify", title: "Earnings alert", onPress: () => {
-              if (!openEarningsAlert(symbol)) notify({ body: "Open this from the main window.", type: "info" });
+            ...(alerts ? [{ id: "alert", key: "n", ...earningsHint("Earnings alert", "otify"), onPress: () => {
+              if (!openEarningsAlert(symbol)) notify({ body: t("Open this from the main window."), type: "info" });
             } }] : []),
           ]
         : [],
       // The list's, on the board rather than in a company's history.
-      ...(listAlerts && !open ? [{ id: "list-alerts", key: "s", label: "et alerts", title: "Earnings alerts for the list",
+      ...(listAlerts && !open ? [{ id: "list-alerts", key: "s", ...earningsHint("Earnings alerts for the list", "et alerts"),
         disabled: listNames.length === 0, onPress: setListAlerts }] : []),
-      ...(ownNames && !open ? [{ id: "add-to-calendar", key: "i", label: " add to calendar", title: ADD_TO_CALENDAR, onPress: addToCalendar }] : []),
+      ...(ownNames && !open ? [{ id: "add-to-calendar", key: "i", ...earningsHint(ADD_TO_CALENDAR, " add to calendar"), onPress: addToCalendar }] : []),
     ],
-  }), [addToCalendar, alerts, createPaneFromTemplate, editable, listAlerts, listNames.length, navigateTicker, notify, open, ownNames, setListAlerts, symbol]);
+  }), [addToCalendar, alerts, createPaneFromTemplate, editable, language, listAlerts, listNames.length, navigateTicker, notify, open, ownNames, setListAlerts, symbol]);
 
   const refresh = useCallback(() => { highlightedReport.reload(); resource.reload(); }, [highlightedReport.reload, resource.reload]);
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
@@ -467,31 +471,35 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   const sortColumn = (Object.entries(SORTABLE).find(([, value]) => value === sort.column)?.[0]) ?? null;
   const namesFilter: QueryBarFilter[] = scoped ? [] : [{
     id: "names",
-    label: "Names",
+    label: earningsText("Names"),
     value: scopeOption.value,
     defaultValue: ALL_SCOPE,
-    options: scopeOptions.map(({ value, label, description, group, scope }) => ({ value, label, description, group, short: !desktop && scope.kind === "fund" ? scope.etf : undefined })),
+    options: scopeOptions.map(({ value, label, description, group, scope }) => ({
+      value, label, group, description: description && earningsText(description),
+      short: !desktop && scope.kind === "fund" ? scope.etf : undefined,
+    })),
     onChange: (value: string) => setScope(value),
   }];
-  const orderView: QueryBarView<Order> = { value: order, options: ORDER_OPTIONS, onChange: setOrder };
+  const orderOptions = ORDER_OPTIONS.map(({ value, label }) => ({ value, label: earningsText(label) }));
+  const orderView: QueryBarView<Order> = { value: order, options: orderOptions, onChange: setOrder };
   // The weeks the bar offers, last week to three ahead, and the one on screen when it is another.
   const weekOptions = (shown: number | null) => [...new Set([...CALENDAR_WEEK_OFFSETS, ...(shown == null ? [] : [shown])])]
     .sort((left, right) => left - right)
-    .map((offset) => ({ value: String(offset), label: calendarWeekLabel(today, offset) }));
+    .map((offset) => ({ value: String(offset), label: calendarWeekTitle(today, offset) }));
   // One Range for both views. The table's: the days ahead, a week, or a day asked for (`--date`), which stays a
   // choice once the bar moves off it. The calendar's: the week it draws, a day's own week.
   const rangeDates = [...new Set([requestedDate, range].filter(isBoardRangeDay))];
   const rangeFilter: QueryBarFilter = calendar
-    ? { id: "range", label: "Range", value: String(weekOffset), options: weekOptions(weekOffset), onChange: setRange }
+    ? { id: "range", label: earningsText("Range"), value: String(weekOffset), options: weekOptions(weekOffset), onChange: setRange }
     : {
       id: "range",
-      label: "Range",
+      label: earningsText("Range"),
       value: range,
       defaultValue: "",
       options: [
-        { value: "", label: "Upcoming" },
+        { value: "", label: earningsText("Upcoming") },
         ...weekOptions(range && !isBoardRangeDay(range) ? weekOffset : null),
-        ...rangeDates.map((date) => ({ value: date, label: boardRangeLabel(date, today)! })),
+        ...rangeDates.map((date) => ({ value: date, label: calendarDayLabel(date, today) })),
       ],
       // Another range opens on its reports to come, or on those out when none is.
       onChange: (value: string) => { setRange(value); setSelectedKey(null); setKind(null); },
@@ -503,9 +511,9 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
       filters={[
         ...namesFilter,
         rangeFilter,
-        { id: "order", label: "Order", inline: true, value: order, options: ORDER_OPTIONS, onChange: setOrder },
+        { id: "order", label: earningsText("Order"), inline: true, value: order, options: orderOptions, onChange: setOrder },
       ]}
-      view={{ value: view, options: ERN_VIEWS, onChange: setView }}
+      view={{ value: view, options: ERN_VIEWS.map(({ value, label }) => ({ value, label: earningsText(label) })), onChange: setView }}
     />
   );
   // "last week", "on Thu Oct 15", "in the week of Nov 2": the days the empty board or week is of.
@@ -513,15 +521,15 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   // A view with none of the range's reports says so: all are out, or none is yet.
   const otherKind = kind === "upcoming" ? kinds.reported.length > 0 : kinds.upcoming.length > 0;
   const emptyStateTitle = !calendar && otherKind
-    ? kind === "upcoming" ? `Every report ${rangeWords ?? "these days"} is out.` : "None of these reports is out yet."
+    ? kind === "upcoming" ? tf("Every report {range} is out.", { range: rangeWords ?? earningsText("these days") }) : earningsText("None of these reports is out yet.")
     : market ? noCalendarReportsTitle(rangeWords)
-    : scope.kind === "mine" && named.length === 0 ? "No portfolio or watchlist names."
+    : scope.kind === "mine" && named.length === 0 ? earningsText("No portfolio or watchlist names.")
       : (scope.kind === "portfolio" || scope.kind === "watchlist") && named.length === 0
-        ? scope.deleted ? `This ${scope.kind} was deleted.` : `No tickers in ${scope.name}.`
-        : rangeWords ? `No reports from these companies ${rangeWords}.` : "No upcoming reports.";
+        ? scope.deleted ? earningsText(`This ${scope.kind} was deleted.`) : tf("No tickers in {name}.", { name: scope.name })
+        : rangeWords ? tf("No reports from these companies {range}.", { range: rangeWords }) : earningsText("No upcoming reports.");
   // The table's two views. The week draws both kinds as logos, and a company's report history replaces the board.
   const { strip: kindStrip, rows: kindRows } = usePaneTabs(calendar || open ? null : {
-    tabs: BOARD_KINDS,
+    tabs: BOARD_KINDS.map(({ value, label }) => ({ value, label: earningsText(label) })),
     activeValue: kind,
     onSelect: (value) => { if (isBoardKind(value)) { setKind(value); setSelectedKey(null); } },
     focused,
@@ -577,7 +585,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
         rootWidth={width}
         rootHeight={Math.max(3, height - kindRows)}
         rootBefore={queryBar}
-        status={{ loading: (resource.loading || highlightedReport.loading) && !data, error: !data ? resource.error : null, subject: "the earnings calendar" }}
+        status={{ loading: (resource.loading || highlightedReport.loading) && !data, error: !data ? resource.error : null, subject: earningsText("the earnings calendar") }}
         columns={columns}
         items={rows}
         getItemKey={(row) => row.key}

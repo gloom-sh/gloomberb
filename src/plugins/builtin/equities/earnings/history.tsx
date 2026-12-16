@@ -1,3 +1,5 @@
+import { useAppLanguage } from "../../../../i18n/react";
+import { earningsText } from "./display";
 import { useCallback, useMemo, useRef } from "react";
 import {
   ChartTableHeader,
@@ -74,7 +76,8 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   const payload = resource.data?.payload ?? null;
   const today = listingDay(listing.split(":")[1]);
   const rows = useMemo(() => historyRows(payload, today, upcoming.data ?? null, { abroad: abroad || ownAbroad }), [abroad, ownAbroad, payload, today, upcoming.data]);
-  const columns = useMemo(() => historyColumns(width, rows, { abroad: abroad || ownAbroad }), [abroad, ownAbroad, rows, width]);
+  const language = useAppLanguage();
+  const columns = useMemo(() => historyColumns(width, rows, { abroad: abroad || ownAbroad }), [abroad, language, ownAbroad, rows, width]);
   // A report out today shows its move so far, from the quotes EVTS reads, until its first close after settles it.
   const outToday = rows.some((row) => row.date === today && row.dateStatus === "reported" && row.move == null);
   const quoteSymbols = useMemo(() => (outToday ? [symbol] : []), [outToday, symbol]);
@@ -89,7 +92,7 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
       return move == null && report.date === today && report.dateStatus === "reported" && isBoardRowLoading(quoteRef.current) ? "loading" : move;
     };
     return renderHistoryCell(row, column, liveMove);
-  }, [today]);
+  }, [today, language]);
   const rowVersion = useCallback(
     (row: HistoryRow) => (row.date === today && quoteState ? `${row.key}:${quoteState.quote?.lastUpdated ?? ""}:${quoteState.loading}` : row.key),
     [quoteState, today],
@@ -99,10 +102,10 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   const bars = useMemo(() => chartRows(rows), [rows]);
   // Named as the table names them; the bars are sizes, the MOVE column keeps the direction.
   const series = useMemo(() => bars.length < 2 ? [] : [
-    staticSeries(chartPoints(bars, (row) => row.implied), { id: "implied", label: "Implied", color: colors.borderFocused, style: "columns" }),
-    staticSeries(chartPoints(bars, (row) => (row.move == null ? null : Math.abs(row.move))), { id: "move", label: "Move", color: colors.warning, style: "columns" }),
-  ], [bars]);
-  const axis = useMemo(() => chartAxis(bars), [bars]);
+    staticSeries(chartPoints(bars, (row) => row.implied), { id: "implied", label: earningsText("Implied"), color: colors.borderFocused, style: "columns" }),
+    staticSeries(chartPoints(bars, (row) => (row.move == null ? null : Math.abs(row.move))), { id: "move", label: earningsText("Move"), color: colors.warning, style: "columns" }),
+  ], [bars, language]);
+  const axis = useMemo(() => chartAxis(bars), [bars, language]);
   const link = useChartTableSelection({
     rows, getId: (row) => row.key, getDate: barDate, selectedId: selected?.key ?? null, onSelect: setSelectedId, focused,
   });
@@ -110,7 +113,7 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   const releaseAt = upcoming.data?.releaseAt ?? null;
   // The next report's time on the reader's clock, again when they change it.
   const figures = useMemo(() => historyFigures(rows, today, selected, releaseAt, abroad || ownAbroad),
-    [rows, today, selected, releaseAt, abroad, ownAbroad, clockZone]);
+    [rows, today, selected, releaseAt, abroad, ownAbroad, clockZone, language]);
   // The upcoming report has no bar until it is priced; the legend then reads the latest report's.
   const latestBar = bars.at(-1);
   const cursorDate = link.cursorDate ?? (latestBar ? barDate(latestBar) : null);
@@ -120,18 +123,18 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   } : null, [axis, cursorDate, link, series]);
   // A symbol with no reports on record may be one that never has any (an ETF, an index, a coin): its type says so.
   const bare = !pending && !upcoming.loading && !resource.loading && rows.length === 0;
-  const noEarningsLoader = useCallback(() => (dataProvider ? loadNoEarningsText(dataProvider, symbol, "pane") : Promise.resolve(null)), [dataProvider, symbol]);
+  const noEarningsLoader = useCallback(() => (dataProvider ? loadNoEarningsText(dataProvider, symbol, "pane") : Promise.resolve(null)), [dataProvider, language, symbol]);
   const noEarnings = useAsyncResource(bare && !abroad ? noEarningsLoader : null);
-  const emptyTitle = noEarnings.data ?? "No earnings reports on record.";
+  const emptyTitle = noEarnings.data ?? earningsText("No earnings reports on record.");
   // A coin's history fails (it is no US ticker), which says nothing once its type has answered.
   const historyError = noEarnings.loading || noEarnings.data ? null : resource.error;
   const utcDay = useUtcDay();
   // When the history was read when it is not today, as `fn ERN` ends.
   const footerInfo = useMemo(() => abroad
-    ? [{ id: "us-listings", parts: [{ text: "past reports: US, Hong Kong, Singapore and China A listings only", tone: "muted" as const }] }]
+    ? [{ id: "us-listings", parts: [{ text: earningsText("past reports: US, Hong Kong, Singapore and China A listings only"), tone: "muted" as const }] }]
     : payload ? [
       ...reportFooterInfo(earningsCalendarHeadless, { rows: [], metadata: { asOf: payload.asOf } }),
-    ] : [], [abroad, payload, utcDay]);
+    ] : [], [abroad, language, payload, utcDay]);
   useAutoRefresh(resource.updatedAt, resource.load);
   usePaneRefreshKey(() => { resource.reload(); upcoming.reload(); }, { focused });
   usePaneStatusFooter({
@@ -148,7 +151,7 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
       error={!payload && rows.length === 0 ? historyError : null}
       empty={bare}
       emptyTitle={emptyTitle}
-      subject="earnings history"
+      subject={earningsText("earnings history")}
     >
       <DataTableView<HistoryRow, HistoryColumn>
         focused={focused}

@@ -1,3 +1,5 @@
+import { tf } from "../../../../i18n";
+import { earningsDay, earningsText } from "./display";
 import { reportDateLabel } from "../../shared/earnings-report";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { CompanyLogoMark } from "../../../../components/company-logo";
@@ -93,10 +95,10 @@ function reportTitle(report: BoardReport): string {
   const when = report.timing ? TIMING_LABEL[report.timing] : "time not set";
   // A listing abroad's figures say their currency (CNY for Tencent), as the table's CCY does.
   const currency = report.currency && report.currency !== "USD" ? ` ${report.currency}` : "";
-  const actual = report.epsActual != null ? `EPS ${epsText(report.epsActual)}${currency} (${epsBasisName(report.epsBasis)})` : null;
-  const estimate = report.epsEstimate != null ? `EPS est ${epsText(report.epsEstimate)}${currency} (${estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null })})` : null;
+  const actual = report.epsActual != null ? `EPS ${epsText(report.epsActual)}${currency} (${earningsText(epsBasisName(report.epsBasis))})` : null;
+  const estimate = report.epsEstimate != null ? `${earningsText("EPS est")} ${epsText(report.epsEstimate)}${currency} (${earningsText(estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null }) ?? "unknown")})` : null;
   const figures = [actual, estimate, report.epsSurprise != null ? signedPercent(report.epsSurprise) : null].filter(Boolean).join(", ");
-  return [`${report.symbol} · ${report.name}`, when, reportDateLabel(report), figures].filter(Boolean).join(" · ");
+  return [`${report.symbol} · ${report.name}`, earningsText(when), reportDateLabel(report, earningsText), figures].filter(Boolean).join(" · ");
 }
 
 interface CalendarViewProps {
@@ -193,13 +195,13 @@ export function EarningsCalendarView({
       {days.map((day) => (
         <Box key={day.date} flexGrow={1} flexBasis={0} minWidth={0} flexDirection="row" columnGap={1} overflow="hidden">
           <ClippedText
-            text={`${day.weekday} ${day.label}`}
+            text={earningsDay(day.date)}
             width={20}
             fg={day.today ? colors.textBright : colors.textDim}
             attributes={TextAttributes.BOLD}
           />
           {/* A holiday says so, unless companies report on it anyway; no count before the week is read. */}
-          {day.closed && day.total === 0 ? <Text fg={colors.textMuted}>closed</Text>
+          {day.closed && day.total === 0 ? <Text fg={colors.textMuted}>{earningsText("closed")}</Text>
             : ready ? <Text fg={colors.textMuted}>{String(day.total)}</Text> : null}
         </Box>
       ))}
@@ -209,7 +211,7 @@ export function EarningsCalendarView({
   return (
     <Box flexDirection="column" {...FILL_REST}>
       {header}
-      <PaneStatusBody loading={loading} error={error} empty={ready && empty} emptyTitle={emptyTitle} subject="the earnings calendar">
+      <PaneStatusBody loading={loading} error={error} empty={ready && empty} emptyTitle={emptyTitle} subject={earningsText("the earnings calendar")}>
         <ScrollBox ref={scrollRef} {...FILL_REST} scrollY focusable={false}>
           <Box flexDirection="row" alignItems="flex-start" paddingX={1} columnGap={DAY_GAP_CELLS} data-gloom-role="earnings-calendar-week">
             {days.map((day, dayIndex) => (
@@ -225,7 +227,7 @@ export function EarningsCalendarView({
                 {day.groups.map((group, groupIndex) => (
                   <Box key={group.session ?? "unset"} flexDirection="column" style={{ paddingTop: "var(--gloom-space-sm)" }}>
                     <Box flexDirection="row" columnGap={1} height={1} overflow="hidden">
-                      <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{group.label}</Text>
+                      <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{earningsText(group.label)}</Text>
                       <Text fg={colors.textMuted}>{String(group.reports.length + group.more)}</Text>
                     </Box>
                     {layout[dayIndex]![groupIndex]!.map((slots, rowIndex) => (
@@ -342,7 +344,7 @@ function MoreTile({ count, selected, onPress, tileRef }: {
       backgroundColor={selected ? selectionFill.bg : undefined}
       hoverBackgroundColor={selected ? undefined : "var(--gloom-hover-fill)"}
       onMouseDown={onPress}
-      title={`Show the other ${count}`}
+      title={tf("Show the other {count}", { count })}
       data-gloom-interactive="true"
       data-gloom-role="earnings-calendar-more"
       data-selected={selected ? "true" : undefined}
@@ -351,7 +353,7 @@ function MoreTile({ count, selected, onPress, tileRef }: {
       <Box style={LOGO_STYLE} alignItems="center" justifyContent="center">
         <Text fg={lit ? colors.selectedText : selected ? selectionFill.ink(colors.textDim) : colors.textDim} attributes={TextAttributes.BOLD}>{`+${count}`}</Text>
       </Box>
-      <Text fg={lit ? colors.selectedText : colors.textMuted}>more</Text>
+      <Text fg={lit ? colors.selectedText : colors.textMuted}>{earningsText("more")}</Text>
     </Box>
   );
 }

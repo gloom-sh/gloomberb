@@ -1,5 +1,7 @@
 import { usePaneFooter } from "../../../components";
 import { confirmDialog } from "../../../components/ui";
+import { t, tf } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
 import { useUpdatePaneSettings } from "../../../state/app/context";
 import { appendPaneTicker, formatTickerListInput } from "../../../tickers/list";
 import { useOptionalDialog } from "../../../ui/dialog";
@@ -18,6 +20,7 @@ interface PaneTickerList {
 
 /** Footer hints also supply the pane menu and key bindings. Only an explicit member can be removed. */
 export function usePaneTickerList(list: PaneTickerList | null) {
+  const language = useAppLanguage();
   const dialog = useOptionalDialog();
   const { notify } = usePluginAppActions();
   usePaneFooter("pane-ticker-list", () => {
@@ -30,30 +33,30 @@ export function usePaneTickerList(list: PaneTickerList | null) {
       try {
         const next = appendPaneTicker(symbols, picked, maximum, key);
         if (next) save(next);
-        else notify({ type: "info", body: `${displayTickerKey(picked)} is already in this pane.` });
+        else notify({ type: "info", body: tf("{symbol} is already in this pane.", { symbol: displayTickerKey(picked) }) });
       } catch (error) {
-        notify({ type: "error", body: error instanceof Error ? error.message : "Could not add ticker." });
+        notify({ type: "error", body: error instanceof Error ? error.message : t("Could not add ticker.") });
       }
     };
     const remove = async (symbol: string) => {
       const confirmed = await confirmDialog(dialog, {
-        title: `Remove ${displayTickerKey(symbol)}?`,
-        body: "This changes only the ticker list in this pane.",
-        confirmLabel: "Remove",
+        title: tf("Remove {symbol}?", { symbol: displayTickerKey(symbol) }),
+        body: t("This changes only the ticker list in this pane."),
+        confirmLabel: t("Remove"),
       });
       if (confirmed) save(symbols.filter((entry) => entry !== symbol));
     };
     return {
       hints: [
-        { id: "add-ticker", key: "a", label: "dd", title: "Add ticker",
+        { id: "add-ticker", key: "a", label: language === "en" ? "dd" : ` ${t("Add")}`, title: t("Add ticker"),
           onPress: () => { add().catch(logFailure("pane-ticker-list", "Add ticker failed")); } },
         ...(selected && symbols.length > minimum && symbols.includes(selected) ? [
-          { id: "remove-ticker", key: "d", label: "elete", title: `Remove ${displayTickerKey(selected)}`,
+          { id: "remove-ticker", key: "d", label: language === "en" ? "elete" : ` ${t("Delete")}`, title: tf("Remove {symbol}", { symbol: displayTickerKey(selected) }),
             onPress: () => { remove(selected).catch(logFailure("pane-ticker-list", "Remove ticker failed")); } },
         ] : []),
       ],
     };
-  }, [dialog, list, notify]);
+  }, [dialog, language, list, notify]);
 }
 
 /** Screens whose custom universe is a text setting. A preset or linked collection stays read-only. */
