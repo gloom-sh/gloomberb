@@ -1,5 +1,6 @@
 import { canonicalExchange, isUsListingExchange, usIndexPublisherMarket } from "../../utils/exchanges";
 import {
+  activeMiddayBreak,
   activeUsMarketSession,
   closingPriceTime,
   hasRegularCloseHour,
@@ -19,7 +20,7 @@ import type { ReportTime } from "../../utils/utc-time";
 import type { QuoteIndexSession } from "../../types/financials";
 
 /** Where the venues behind a quote report stand, as a report says it after the delay. */
-type ReportMarketState = "open" | "pre-market" | "after-hours" | "closed";
+type ReportMarketState = "open" | "lunch" | "pre-market" | "after-hours" | "closed";
 
 export interface ReportMarket {
   state: ReportMarketState;
@@ -27,7 +28,7 @@ export interface ReportMarket {
   fixedPrice?: true;
   fixedPriceOpensAt?: string;
   reopeningMarket?: string;
-  /** While no venue is in its regular session: the next regular open of the first to open, when its calendar is known. */
+  /** While no venue is in its regular session: the earliest regular open or midday resumption, when its calendar is known. */
   reopensAt?: string;
   /** That open's date at its venue, so a Monday open in Sydney reads Monday. */
   reopensOn?: string;
@@ -78,6 +79,13 @@ const US_EXCHANGE_TIME_ZONE = "America/New_York";
  */
 function venueSession(exchange: string, { marketState, calendar, cnFixedPriceTrading, optionsCloseOffsetMs = 0 }: SessionObservation, now: number): VenueSession | null {
   if (isAlwaysOpenExchange(exchange)) return { state: "always" };
+  if (exchange === "SSE" || exchange === "SZSE" || exchange === "HKEX") {
+    const pause = activeMiddayBreak(exchange, now);
+    if (pause) {
+      const { end, timeZone } = pause;
+      return { state: "lunch", timeZone, next: { date: zonedDateKey(end, timeZone), open: end } };
+    }
+  }
   // Spot FX trades its week, Sunday 17:00 to Friday 17:00 New York, by the clock as an exchange rate's line has it.
   if (exchange === FX_VENUE) {
     const reopens = nextFxWeekOpen(now);
@@ -258,7 +266,8 @@ export function reportVenueSessionDates(observations: readonly SessionObservatio
   return [...newestByMarket].map(([market, { observation, session }]) => {
     // A venue in its session whose newest row is from an earlier day has not printed today: that row is its last close.
     const exchange = canonicalExchange(observation.exchange);
-    const last = (session.state === "open" && session.timeZone ? lastSessionOf(exchange, now) : undefined) ?? session.last;
+    const inSession = session.state === "open" || session.state === "lunch";
+    const last = (inSession && session.timeZone ? lastSessionOf(exchange, now) : undefined) ?? session.last;
     const closeDate = closeDateOf(observation, { ...session, last }, now);
     const date = closeDate
       ?? (!observation.time.dateOnly && session.timeZone ? zonedDateKey(observation.time.time, session.timeZone) : new Date(observation.time.time).toISOString().slice(0, 10));
@@ -329,7 +338,7 @@ export function reportMarketSession(
   const states = new Set([...sessions.values()].map((session) => session.state));
   if (states.size !== 1 || states.has("always")) return { market: null, closeDate: null, closeMarket: null };
   const state = [...states][0] as ReportMarketState;
-  const reopening = state === "closed" || state === "pre-market"
+  const reopening = state === "closed" || state === "pre-market" || state === "lunch"
     ? [...sessions.values()].reduce<(VenueSession & { exchange: string }) | null>((first, session) => (
       session.next && (!first?.next || session.next.open < first.next.open) ? session : first
     ), null)

@@ -2,13 +2,13 @@ import type { Quote } from "../../types/financials";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import {
+  activeMiddayBreak,
   hasPublishedSessionCalendar,
   isAlwaysOpenExchange,
   isRegularSessionTime,
   isTradingWeekday,
   isVenueTradingDay,
   latestRegularSessionClose,
-  middayBreakOn,
   nextRegularSessionOpen,
   regularSessionCloseOn,
   usLateSessionCloseOn,
@@ -65,8 +65,8 @@ export function venueSessionNow(exchange: string | undefined, now: number, cnFix
   const today = zonedDateKey(now, timeZone);
   if (!hasPublishedSessionCalendar(venue, today)) return null;
   if (isRegularSessionTime(venue, now)) {
-    const pause = middayBreakOn(venue, now);
-    if (pause && now >= pause.start && now < pause.end) return { phase: "lunch", timeZone, opensAt: pause.end };
+    const pause = activeMiddayBreak(venue, now);
+    if (pause) return { phase: "lunch", timeZone, opensAt: pause.end };
     const closesAt = regularSessionCloseOn(venue, today);
     return { phase: "open", timeZone, ...(closesAt != null && closesAt > now ? { closesAt } : {}) };
   }

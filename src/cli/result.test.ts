@@ -61,6 +61,34 @@ test("mixed quotes name the venue for each calendar reopen, including the first 
   expect(formatFreshnessLine(cash)).toContain("HKEX opens Mon 01:30 UTC");
 });
 
+test("Shanghai, Shenzhen and Hong Kong reports resume at 13:00 without dating lunch as a close", () => {
+  const at = (time: string) => Date.parse(`2026-07-06T${time}+08:00`);
+  const listings = [["600519", "SSE"], ["000001", "SZSE"], ["0700", "HKEX"]] as const;
+  const quotes = listings.map(([symbol, listingExchangeName]) => createTestQuote({
+    symbol, listingExchangeName, marketState: "REGULAR", lastUpdated: at("11:30:00"),
+  }));
+  for (const quote of quotes) {
+    const venue = quote.listingExchangeName!;
+    const hk = venue === "HKEX";
+    expect(venueMarketLine(venue, at(hk ? "11:59:59" : "11:29:59"))?.state).toBe("open");
+    for (const now of [at(hk ? "12:00:00" : "11:30:00"), at("12:59:59")]) {
+      const report = quotesFreshness([quote], undefined, now)!;
+      expect(report.market).toEqual({ state: "lunch", reopensAt: "2026-07-06T05:00:00.000Z",
+        reopensOn: "2026-07-06", reopensTimeZone: hk ? "Asia/Hong_Kong" : "Asia/Shanghai" });
+      expect(report.asOfClose).toBeUndefined();
+      expect(formatFreshnessLine(report)).toContain("lunch · reopens 05:00 UTC, 13:00");
+    }
+    expect(venueMarketLine(venue, at("13:00:00"))?.state).toBe("open");
+  }
+  const mixed = quotesFreshness(quotes, { datesEachVenue: true }, at("11:45:00"))!;
+  expect(mixed.markets?.map(m => m.state)).toEqual(["lunch", "lunch", "open"]);
+  expect(formatFreshnessLine(mixed)).toContain("HKEX open");
+  expect(formatFreshnessLine(mixed)).toContain("SSE lunch · reopens");
+  expect(venueMarketLine("HKEX", Date.parse("2026-12-24T12:09:59+08:00"))?.state).toBe("open");
+  expect(venueMarketLine("HKEX", Date.parse("2026-12-24T12:10:00+08:00"))?.state).toBe("closed");
+  expect(venueMarketLine("SSE", Date.parse("2026-10-01T12:00:00+08:00"))?.state).toBe("closed");
+});
+
 test("Shanghai and Shenzhen quote reports keep the regular close during eligible fixed-price trading", () => {
   const at = (time: string) => Date.parse(`2026-09-30T${time}+08:00`);
   const equity = createTestQuote({ symbol: "600519", listingExchangeName: "SSE", currency: "CNY", instrumentType: "EQUITY",
