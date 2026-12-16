@@ -1,6 +1,8 @@
+import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatActionChords, hasKeybindingCaptureRequest, subscribeKeybindingCapture, useKeybindings } from "../../../../app/keybindings";
 import { Notice, usePaneFooter, usePaneMenuItems, usePaneTabs, type PaneHint, type TableSection } from "../../../../components";
+import { useAppLanguage } from "../../../../i18n/react";
 import { t, tf } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -18,7 +20,7 @@ import { FunctionsTable } from "./functions-table";
 import { KeybindingsEditor } from "./keybindings-editor";
 import { ShortcutTable, type ShortcutTableEntry } from "./shortcut-table";
 import { resolveCommandShortcuts, resolveWindowTemplates } from "./shortcut-model";
-import { badgeColumnWidth } from "./table-cells";
+import { badgeColumnWidth, helpBadge, helpText } from "./table-cells";
 import { logFailure } from "../../../../utils/log-failure";
 import { VERSION } from "../../../../version";
 import { getCurrentPluginTarget } from "../../../current-target";
@@ -138,7 +140,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
     setActiveTabId(value as HelpTabId);
   };
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
-    tabs: [...HELP_TABS], activeValue: activeTabId, onSelect: selectTab, focused, compact: true,
+    tabs: HELP_TABS.map((tab) => ({ ...tab, label: helpText(tab.label) })), activeValue: activeTabId, onSelect: selectTab, focused, compact: true,
   });
   const contentHeight = Math.max(0, height - tabRows);
   // The scrolling tab bodies pad by one cell, so their tables get the rest.
@@ -174,26 +176,27 @@ function HelpPane({ focused, width, height }: PaneProps) {
   }, [rendererHost]);
 
   // Each tab's actions. `l` moves between tabs, so layout actions take `a`.
+  const language = useAppLanguage();
   const tabHints = useMemo<PaneHint[]>(() => {
     if (activeTabId === "basics") {
-      return [{ id: "docs", key: "d", label: "ocs", title: "Open Docs", onPress: openDocs }];
+      return [{ id: "docs", key: "d", label: translatedHintLabel("Docs", "ocs"), title: t("Open Docs"), onPress: openDocs }];
     }
     // The layout rows are here, so their action is.
     if (activeTabId === "reference") {
-      return [{ id: "layout-actions", key: "a", label: " layout actions", title: "Layout Actions", onPress: openLayoutActions }];
+      return [{ id: "layout-actions", key: "a", label: translatedHintLabel("Layout Actions", " layout actions"), title: t("Layout Actions"), onPress: openLayoutActions }];
     }
     if (activeTabId === "functions") {
-      return [{ id: "plugins", key: "p", label: "lugins", title: "Manage Plugins", onPress: openPluginManager }];
+      return [{ id: "plugins", key: "p", label: translatedHintLabel("Plugins", "lugins"), title: t("Manage Plugins"), onPress: openPluginManager }];
     }
     if (activeTabId === "issues") {
       return [
-        { id: "send-feedback", key: "s", label: "end feedback", title: "Send Feedback", onPress: () => { requestFeedbackDialog(); } },
-        { id: "debug-log", key: "d", label: "ebug log", title: "Open Debug Log", onPress: openDebugLog },
-        { id: "issues", key: "o", label: "pen GitHub issues", title: "Open GitHub Issues", onPress: openIssues },
+        { id: "send-feedback", key: "s", label: translatedHintLabel("Send Feedback", "end feedback"), title: t("Send Feedback"), onPress: () => { requestFeedbackDialog(); } },
+        { id: "debug-log", key: "d", label: translatedHintLabel("Debug Log", "ebug log"), title: t("Open Debug Log"), onPress: openDebugLog },
+        { id: "issues", key: "o", label: translatedHintLabel("GitHub Issues", "pen GitHub issues"), title: t("Open GitHub Issues"), onPress: openIssues },
       ];
     }
     return [];
-  }, [activeTabId, openDebugLog, openDocs, openIssues, openLayoutActions, openPluginManager]);
+  }, [activeTabId, language, openDebugLog, openDocs, openIssues, openLayoutActions, openPluginManager]);
 
   // The footer binds each hint's key; a search field keeps its typing.
   usePaneFooter("help:tab", () => tabHints.length > 0 ? { hints: tabHints } : null, [tabHints]);
@@ -220,7 +223,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
       label: `${t(row.description)} (${row.query})`,
       onSelect: () => runQuery(row.query),
     }))
-    : null, [activeTabId, runQuery, tryRows]);
+    : null, [activeTabId, language, runQuery, tryRows]);
 
   // What to do first, by task rather than by key: new people leave when they
   // do not know any code or what the data is for. DES leads Try These and the
@@ -234,12 +237,12 @@ function HelpPane({ focused, width, height }: PaneProps) {
     entry("start-top", ["TOP"], "The top market stories, ranked."),
     entry("start-ern", ["ERN"], "Upcoming earnings, with the move options imply."),
     entry("start-eco", ["ECO"], "The economic calendar."),
-    entry("start-askg", ["ASKG", "<question>"], "Ask Gloom: answers that cite filings, calls and news."),
+    entry("start-askg", ["ASKG", helpBadge("<question>")], "Ask Gloom: answers that cite filings, calls and news."),
   ].filter((item) => hasCode(item.badges[0]!)).map((item) => {
     const code = item.badges[0]!;
     // A code that takes words opens the bar with the code typed, ready for them.
     return { ...item, run: item.badges.length > 1 ? () => openCommandBar(`${code} `) : () => runQuery(code) };
-  }), [hasCode, openCommandBar, runQuery]);
+  }), [hasCode, language, openCommandBar, runQuery]);
   const startSections = useMemo<Array<TableSection<ShortcutTableEntry>>>(
     () => startRows.length > 0 ? [{ label: "Start Here", items: startRows }] : [],
     [startRows],
@@ -250,7 +253,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
       label: `${firstClause(t(row.description))} (${row.badges[0]})`,
       onSelect: row.run,
     }))
-    : null, [activeTabId, startRows]);
+    : null, [activeTabId, language, startRows]);
 
   // The app's version and, in the browser, the installed app: kept out of the
   // status bar, which holds only what a new visitor needs.
@@ -261,7 +264,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
     ...(getCurrentPluginTarget() === "web"
       ? [{ ...entry("about-desktop", [], t(DESKTOP_DOWNLOAD_DESCRIPTION)), run: openDesktopDownload }]
       : []),
-  ], [hasCode, openChangelog, openDesktopDownload]);
+  ], [hasCode, language, openChangelog, openDesktopDownload]);
   const aboutSections = useMemo<Array<TableSection<ShortcutTableEntry>>>(
     () => aboutRows.length > 0 ? [{ label: "About", items: aboutRows }] : [],
     [aboutRows],
@@ -275,7 +278,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
     }))
     : null, [activeTabId, aboutRows]);
 
-  const keyEntry = (id: string, badges: string[], description: string) => entry(id, badges.map(keyLabel), description);
+  const keyEntry = (id: string, badges: string[], description: string) => entry(id, badges.map(keyLabel).map(helpBadge), description);
   const referenceSections = useMemo<Array<TableSection<ShortcutTableEntry>>>(() => [
     {
       label: "Command Bar",
@@ -286,9 +289,9 @@ function HelpPane({ focused, width, height }: PaneProps) {
         ...(tickerSearchBadges.length > 0
           ? [entry("cmd-ticker-search", tickerSearchBadges, tf("Ticker search: {enter} changes the focused pane's ticker and the panes linked to it, as a click on the ticker in a pane's title does on the desktop and the web. {key} opens a new pane. From a pane with no ticker it opens DES.", { enter: keyLabel("Enter"), key: keyLabel("Shift+Enter") }))]
           : []),
-        entry("cmd-des", ["DES", "<ticker>"], "Open security details for a specific ticker."),
-        entry("cmd-help-card", ["HELP", "<function>"], "Open a function's help card: what it shows, its keys, how fresh its data is. HELP HELP reaches support."),
-        entry("cmd-docs", ["DOCS", "<function>"], "Read the docs and Academy lessons in the app. The ? on a pane opens its entry."),
+        entry("cmd-des", ["DES", helpBadge("<ticker>")], "Open security details for a specific ticker."),
+        entry("cmd-help-card", ["HELP", helpBadge("<function>")], "Open a function's help card: what it shows, its keys, how fresh its data is. HELP HELP reaches support."),
+        entry("cmd-docs", ["DOCS", helpBadge("<function>")], "Read the docs and Academy lessons in the app. The ? on a pane opens its entry."),
         entry("cmd-upgrade", ["UPGRADE"], tf("Real-time data on Plus or Pro, free for {days} days.", { days: trialDays })),
         entry("cmd-mcp", ["MCP"], "Connect Claude Code, Codex, Cursor or any MCP client to Gloom's research tools."),
         keyEntry("cmd-move", ["Up/Down", "Ctrl+P/N"], "Move through command bar results."),
@@ -419,7 +422,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
         keyEntry("commit", ["Enter", "Esc"], "Commit pending changes or exit window mode."),
       ],
     },
-  ], [askBadges, commandBarBadges, copyBadges, functionHelpBadges, keyLabel, openLayoutActions, pasteBadges, tickerSearchBadges, trialDays, windowMoveBadges, windowResizeBadges, keybindings]);
+  ], [language, askBadges, commandBarBadges, copyBadges, functionHelpBadges, keyLabel, openLayoutActions, pasteBadges, tickerSearchBadges, trialDays, windowMoveBadges, windowResizeBadges, keybindings]);
 
   // A tab's key column is as wide as its own longest group of chips: Basics names codes (CMP AAPL MSFT), Reference
   // names chords twice as long, and a column sized for those left Basics half empty with its descriptions cut.

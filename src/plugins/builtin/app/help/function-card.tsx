@@ -14,7 +14,9 @@ import { DialogFrame } from "../../../../components/ui/frame";
 import { ShortcutHint } from "../../../../components/ui/shortcut-hint";
 import { getPaneFooter } from "../../../../components/layout/pane/footer";
 import { PANE_NAVIGATION_MENU_PREFIX } from "../../../../components/layout/pane/view-keys";
-import { t } from "../../../../i18n";
+import { t, tc } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { helpText } from "./table-cells";
 import { useViewport } from "../../../../react/input";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useRendererHost, useUiHost } from "../../../../ui";
@@ -74,7 +76,7 @@ function CardRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Box flexDirection="row">
       <Box width={LABEL_WIDTH} flexShrink={0}>
-        <Text fg={colors.textDim}>{t(label)}</Text>
+        <Text fg={colors.textDim}>{helpText(label)}</Text>
       </Box>
       <Box flexDirection="column" flexGrow={1} flexShrink={1}>
         {children}
@@ -85,10 +87,16 @@ function CardRow({ label, children }: { label: string; children: ReactNode }) {
 
 function KeysRow({ keys }: { keys: readonly FunctionHelpKey[] }) {
   // In the terminal a wrapped line of keys follows the one before it: a gap there is two blank rows.
+  useAppLanguage();
   const spacing = useUiHost().KeyHint ? { gap: 2 } : { columnGap: 2, rowGap: 0 };
   return (
     <Box flexDirection="row" flexWrap="wrap" {...spacing}>
-      {keys.map((hint) => <ShortcutHint key={`${hint.key}${hint.label}`} hotkey={hint.key} label={hint.label} words={keyHintWords(hint)} />)}
+      {keys.map((hint) => {
+        const action = keyHintWords(hint);
+        const words = tc("help-key:", action);
+        const label = words === action ? hint.label : " " + words;
+        return <ShortcutHint key={hint.key + hint.label} hotkey={hint.key} label={label} words={words} />;
+      })}
     </Box>
   );
 }
@@ -156,6 +164,7 @@ function FunctionHelpCard({ fn, dismiss, dialogId, width, compact = false, inApp
     else openDocs();
   }, { scope: dialogId });
 
+  useAppLanguage();
   const help = fn.help;
   return (
     <DialogFrame title={`${fn.code} · ${t(fn.name)}`} onClose={dismiss}>
@@ -164,7 +173,7 @@ function FunctionHelpCard({ fn, dismiss, dialogId, width, compact = false, inApp
         <Box flexDirection="column">
           <CardRow label="Usage">
             {usageLines(fn).map((line) => <Text key={line} fg={colors.textBright}>{line}</Text>)}
-            {fn.aliases.length > 0 && <Text fg={colors.textDim}>{`${t("also")} ${fn.aliases.join(", ")}`}</Text>}
+            {fn.aliases.length > 0 && <Text fg={colors.textDim}>{`${helpText("also")} ${fn.aliases.join(", ")}`}</Text>}
           </CardRow>
           {keys.length > 0 && (
             <CardRow label="Keys">

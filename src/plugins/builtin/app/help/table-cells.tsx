@@ -1,10 +1,19 @@
 /** Key and prefix cells for the Help tables. */
 import type { DataTableCell } from "../../../../components";
 import { Badge } from "../../../../components";
-import { t } from "../../../../i18n";
+import { t, tc } from "../../../../i18n";
 import { Box, Text } from "../../../../ui";
 import { displayWidth } from "../../../../utils/format";
 import { wrapTextLines } from "../../../../utils/text-wrap";
+
+export const helpText = (text: string) => tc("help:", text);
+
+/** Commands like CHG and DM are literal. Only known placeholders and gestures have display names. */
+export function helpBadge(text: string): string {
+  const key = "help:" + text;
+  const translated = t(key);
+  return translated === key ? text : translated;
+}
 
 /** A badge is its label plus one cell of padding on each side. */
 const BADGE_CHROME_WIDTH = 2;
@@ -47,7 +56,7 @@ export function badgeCell(
     content: (
       <Box flexDirection="row" gap={BADGE_GAP} width={width} height={1} overflow="hidden">
         {(options.wholeOnly ? wholeBadges(labels, width) : labels).map((label, index) => (
-          <Badge key={`${label}:${index}`} label={label} variant="solid" tone={options.tone ?? "neutral"} />
+          <Badge key={`${label}:${index}`} label={label} translate={false} variant="solid" tone={options.tone ?? "neutral"} />
         ))}
       </Box>
     ),

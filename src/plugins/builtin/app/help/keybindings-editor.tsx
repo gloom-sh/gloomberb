@@ -44,6 +44,7 @@ import {
   type DataTableKeyEvent,
   type SectionedRow,
 } from "../../../../components";
+import { useAppLanguage } from "../../../../i18n/react";
 import { t, tf } from "../../../../i18n";
 import { useShortcut } from "../../../../react/input";
 import { useAppDispatch, useAppSelector, useAppStateRef } from "../../../../state/app/context";
@@ -57,7 +58,7 @@ import { logFailure } from "../../../../utils/log-failure";
 import { detectShortcutPlatform, getShortcutDisplayMode } from "../../../../utils/shortcut-labels";
 import { getSharedRegistry } from "../../../registry";
 import { usePluginAppActions } from "../../../runtime";
-import { badgeCell, badgeColumnWidth, helpRowLines, helpTextWidth, mutedCell, type HelpRowLine } from "./table-cells";
+import { helpText, badgeCell, badgeColumnWidth, helpRowLines, helpTextWidth, mutedCell, type HelpRowLine } from "./table-cells";
 
 const CAPTURE_SCOPE = "help-keybinding-capture";
 const FOOTER_ID = "help-keybindings";
@@ -139,6 +140,7 @@ export function KeybindingsEditor({
   height: number;
 }) {
   const colors = useThemeColors();
+  const language = useAppLanguage();
   const uiHost = useUiHost();
   const dispatch = useAppDispatch();
   const stateRef = useAppStateRef();
@@ -167,7 +169,7 @@ export function KeybindingsEditor({
     }
     const action = resolved.actionsById.get(target);
     return shortActionLabel(action?.def ? t(action.def.description) : action?.pluginShortcut?.description ?? target);
-  }, [resolved]);
+  }, [language, resolved]);
 
   const rows = useMemo<EditorRow[]>(() => {
     const actionRow = (action: ResolvedKeybindingAction): BindableRow => {
@@ -203,18 +205,18 @@ export function KeybindingsEditor({
     });
 
     return buildSectionedRows<BindableRow>([
-      { label: "Global Keys", items: core.filter((action) => action.def!.category === "Global Keys").map(actionRow) },
-      { label: "Layouts", items: core.filter((action) => action.def!.category === "Layouts").map(actionRow) },
-      { label: "Navigation", items: core.filter((action) => action.def!.category === "Navigation").map(actionRow) },
-      { label: "Pane Management", items: core.filter((action) => action.def!.category === "Pane Management").map(actionRow) },
+      { key: "Global Keys", label: helpText("Global Keys"), items: core.filter((action) => action.def!.category === "Global Keys").map(actionRow) },
+      { key: "Layouts", label: helpText("Layouts"), items: core.filter((action) => action.def!.category === "Layouts").map(actionRow) },
+      { key: "Navigation", label: helpText("Navigation"), items: core.filter((action) => action.def!.category === "Navigation").map(actionRow) },
+      { key: "Pane Management", label: helpText("Pane Management"), items: core.filter((action) => action.def!.category === "Pane Management").map(actionRow) },
       {
-        label: "Custom Commands",
+        key: "Custom Commands", label: helpText("Custom Commands"),
         items: commandRows,
         emptyLabel: "No commands bound yet. Type one in the command bar and choose Bind a key.",
       },
-      ...(plugin.length > 0 ? [{ label: "Plugin Shortcuts", items: plugin.map(actionRow) }] : []),
+      ...(plugin.length > 0 ? [{ key: "Plugin Shortcuts", label: helpText("Plugin Shortcuts"), items: plugin.map(actionRow) }] : []),
     ], (row) => row.id);
-  }, [describeTarget, formatChord, isDesktop, resolved]);
+  }, [describeTarget, formatChord, isDesktop, language, resolved]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const bindableRows = useMemo(() => rows.filter(isSectionedItemRow).map((row) => row.item), [rows]);
@@ -364,15 +366,15 @@ export function KeybindingsEditor({
       ? [{ id: "status", parts: [{ text: status.text, tone: status.tone === "warning" ? "warning" as const : "muted" as const }] }]
       : [],
     hints: capture
-      ? [{ id: "cancel", key: "Esc", label: "cancel", onPress: () => setCapture(null) }]
+      ? [{ id: "cancel", key: "Esc", label: helpText("cancel"), onPress: () => setCapture(null) }]
       : [
-        { id: "rebind", key: "Enter", label: "rebind", onPress: () => selectedRow && startCapture({ kind: "row", row: selectedRow }), disabled: !selectedRow },
+        { id: "rebind", key: "Enter", label: helpText("rebind"), onPress: () => selectedRow && startCapture({ kind: "row", row: selectedRow }), disabled: !selectedRow },
         // Not Backspace: that is the back key, and unbinding takes no confirmation.
-        { id: "unbind", key: "x", label: "unbind", title: "Unbind", onPress: unbindSelected, disabled: !selectedRow },
-        { id: "default", key: "0", label: "default", onPress: resetSelected, disabled: !canReset },
-        { id: "bind-command", key: "n", label: "ew command key", onPress: bindNewCommand },
+        { id: "unbind", key: "x", label: helpText("unbind"), title: helpText("Unbind"), onPress: unbindSelected, disabled: !selectedRow },
+        { id: "default", key: "0", label: helpText("default"), onPress: resetSelected, disabled: !canReset },
+        { id: "bind-command", key: "n", label: language === "zh-CN" ? " " + helpText("New command key") : "ew command key", onPress: bindNewCommand },
       ],
-  }), [bindNewCommand, canReset, capture, resetSelected, selectedRow, startCapture, status, unbindSelected]);
+  }), [bindNewCommand, canReset, capture, language, resetSelected, selectedRow, startCapture, status, unbindSelected]);
 
   const handleRootKey = useCallback((event: DataTableKeyEvent): boolean | void => {
     if (capture) return;
@@ -411,12 +413,12 @@ export function KeybindingsEditor({
       : [row]));
   }, [keyColumnWidth, nativePaneChrome, rows, showNotes, width]);
   const columns = useMemo<KeybindingColumn[]>(() => [
-    { id: "key", label: "KEY", width: keyColumnWidth, align: "left" },
-    { id: "action", label: "ACTION", width: 20, align: "left", flexGrow: 1 },
+    { id: "key", label: "KEY", displayLabel: helpText("KEY"), width: keyColumnWidth, align: "left" },
+    { id: "action", label: "ACTION", displayLabel: helpText("ACTION"), width: 20, align: "left", flexGrow: 1 },
     ...(showNotes
-      ? [{ id: "note" as const, label: "NOTE", width: NOTE_COLUMN_WIDTH, align: "left" as const }]
+      ? [{ id: "note" as const, label: "NOTE", displayLabel: helpText("NOTE"), width: NOTE_COLUMN_WIDTH, align: "left" as const }]
       : []),
-  ], [keyColumnWidth, showNotes]);
+  ], [keyColumnWidth, language, showNotes]);
 
   const renderCell = useCallback((
     row: EditorRow,
@@ -446,7 +448,7 @@ export function KeybindingsEditor({
       text: row.item.note,
       color: row.item.noteTone === "warning" ? colors.warning : colors.textMuted,
     };
-  }, [capture, colors, effectiveSelectedId]);
+  }, [capture, colors, effectiveSelectedId, language]);
 
   return (
     <DataTableView<EditorRow, KeybindingColumn>
