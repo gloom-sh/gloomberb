@@ -1,3 +1,4 @@
+import { formatTemplate, tc, tf } from "../../../../i18n";
 import { MISSING_VALUE } from "../../../../utils/format";
 import {
   LIVE_SCAN_INDEXES,
@@ -124,63 +125,88 @@ export function parseUniverseValue(value: string): LiveScanUniverse {
   return { kind: "all" };
 }
 
+export function scanText(text: string): string {
+  return tc("scan:", text);
+}
+
+export function scanOption<T extends { label: string }>(option: T): T {
+  return { ...option, label: scanText(option.label) };
+}
+
 export function universeOptions(watchlists: ReadonlyArray<{ id: string; name: string }>): Array<{ value: string; label: string }> {
   return [
-    { value: "all", label: "All US stocks" },
-    ...LIVE_SCAN_INDEXES.map((index) => ({ value: `index:${index}`, label: INDEX_LABELS[index] })),
-    ...LIVE_SCAN_SECTORS.map((sector) => ({ value: `sector:${sector}`, label: sector })),
-    ...watchlists.map((list) => ({ value: `watch:${list.id}`, label: `Watchlist · ${list.name}` })),
+    { value: "all", label: scanText("All US stocks") },
+    ...LIVE_SCAN_INDEXES.map((index) => ({ value: `index:${index}`, label: scanText(INDEX_LABELS[index]) })),
+    ...LIVE_SCAN_SECTORS.map((sector) => ({ value: `sector:${sector}`, label: scanText(sector) })),
+    ...watchlists.map((list) => ({ value: `watch:${list.id}`, label: `${scanText("Watchlist")} · ${list.name}` })),
   ];
 }
 
-export function universeLabel(universe: LiveScanUniverse, watchlists: ReadonlyArray<{ id: string; name: string }>): string {
+export function universeLabel(
+  universe: LiveScanUniverse,
+  watchlists: ReadonlyArray<{ id: string; name: string }>,
+  label = scanText,
+): string {
   switch (universe.kind) {
     case "all":
-      return "All US stocks";
+      return label("All US stocks");
     case "index":
-      return INDEX_LABELS[universe.index];
+      return label(INDEX_LABELS[universe.index]);
     case "sector":
-      return universe.sector;
+      return label(universe.sector);
     case "watchlist":
-      return `Watchlist · ${watchlists.find((list) => list.id === universe.id)?.name ?? "removed"}`;
+      return `${label("Watchlist")} · ${watchlists.find((list) => list.id === universe.id)?.name ?? label("removed")}`;
   }
 }
 
-const windowText = (window: LiveScanWindow) => `${window} min`;
-
-/** A condition in words, as the Conditions tab lists it and an alert names it. */
+/** Reports and CSV use the original wording regardless of the current UI language. */
 export function conditionText(condition: LiveScanCondition): string {
+  return formatCondition(condition, formatTemplate);
+}
+
+export function conditionLabel(condition: LiveScanCondition): string {
+  return formatCondition(condition, tf);
+}
+
+export function conditionList(conditions: readonly LiveScanCondition[]): string {
+  return conditions.map(conditionLabel).join(scanText("; "));
+}
+
+function formatCondition(condition: LiveScanCondition, format: typeof tf): string {
   switch (condition.kind) {
     case "move": {
-      const verb = condition.direction === "up" ? "Up" : condition.direction === "down" ? "Down" : "Moved";
-      return `${verb} ${condition.percent}% or more in ${windowText(condition.window)}`;
+      const template = condition.direction === "up" ? "Up {percent}% or more in {minutes} min"
+        : condition.direction === "down" ? "Down {percent}% or more in {minutes} min" : "Moved {percent}% or more in {minutes} min";
+      return format(template, { percent: condition.percent, minutes: condition.window });
     }
     case "volume_spike":
       return condition.window === "day"
-        ? `Volume ${condition.ratio}x the average pace today`
-        : `Volume ${condition.ratio}x average in ${windowText(condition.window)}`;
+        ? format("Volume {ratio}x the average pace today", { ratio: condition.ratio })
+        : format("Volume {ratio}x average in {minutes} min", { ratio: condition.ratio, minutes: condition.window });
     case "new_high":
-      return `New session high in the last ${windowText(condition.within)}`;
+      return format("New session high in the last {minutes} min", { minutes: condition.within });
     case "new_low":
-      return `New session low in the last ${windowText(condition.within)}`;
+      return format("New session low in the last {minutes} min", { minutes: condition.within });
     case "vwap_cross": {
-      const side = condition.direction === "either" ? "" : ` ${condition.direction}`;
-      return `Crossed${side} VWAP in the last ${windowText(condition.within)}`;
+      const template = condition.direction === "above" ? "Crossed above VWAP in the last {minutes} min"
+        : condition.direction === "below" ? "Crossed below VWAP in the last {minutes} min" : "Crossed VWAP in the last {minutes} min";
+      return format(template, { minutes: condition.within });
     }
     case "gap": {
-      const verb = condition.direction === "up" ? "Gapped up" : condition.direction === "down" ? "Gapped down" : "Gapped";
-      return `${verb} ${condition.percent}% or more`;
+      const template = condition.direction === "up" ? "Gapped up {percent}% or more"
+        : condition.direction === "down" ? "Gapped down {percent}% or more" : "Gapped {percent}% or more";
+      return format(template, { percent: condition.percent });
     }
   }
 }
 
 /** The column a condition's figure reads in, named short enough for the header. */
-export function conditionColumnLabel(condition: LiveScanCondition): string {
+export function conditionColumnLabel(condition: LiveScanCondition, format = formatTemplate): string {
   switch (condition.kind) {
     case "move":
-      return `${condition.window}M CHG`;
+      return format("{minutes}M CHG", { minutes: condition.window });
     case "volume_spike":
-      return condition.window === "day" ? "RVOL" : `VOL ${condition.window}M`;
+      return condition.window === "day" ? "RVOL" : format("VOL {minutes}M", { minutes: condition.window });
     case "new_high":
       return "NEW HIGH";
     case "new_low":
@@ -211,9 +237,9 @@ export function formatMultiple(value: number | null | undefined): string {
  * started recently), as a list to read: `5 min, 15 min`. Empty when there are
  * none, or when the scanner is not running a session.
  */
-export function warmingWindowsText(payload: LiveScanPayload | null): string {
+export function warmingWindowsText(payload: LiveScanPayload | null, format = formatTemplate): string {
   const windows = payload?.status === "live" || payload?.status === "degraded" ? payload.warmingWindows : [];
-  return (windows ?? []).map((window) => `${window} min`).join(", ");
+  return (windows ?? []).map((minutes) => format("{minutes} min", { minutes })).join(", ");
 }
 
 /** A time of day the scanner saw something, to the second. */
@@ -268,10 +294,10 @@ export function toWireScan(scan: LiveScan, tickers: Iterable<TickerRecord>): Wir
   const unique = [...new Set(symbols)].sort();
   const problem = unique.length === 0
     ? skipped.length
-      ? "This watchlist has no US stocks to scan."
-      : "This watchlist is empty."
+      ? scanText("This watchlist has no US stocks to scan.")
+      : scanText("This watchlist is empty.")
     : unique.length > LIVE_SCAN_MAX_SYMBOLS
-      ? `Only the first ${LIVE_SCAN_MAX_SYMBOLS.toLocaleString("en-US")} symbols of this watchlist are scanned.`
+      ? tf("Only the first {count} symbols of this watchlist are scanned.", { count: LIVE_SCAN_MAX_SYMBOLS.toLocaleString("en-US") })
       : null;
   return {
     definition: { ...base, universe: { kind: "symbols", symbols: unique.slice(0, LIVE_SCAN_MAX_SYMBOLS) } },

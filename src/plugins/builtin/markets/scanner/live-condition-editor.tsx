@@ -1,10 +1,11 @@
+import { t, tf } from "../../../../i18n";
 import { useRef, useState } from "react";
 import { Button, Notice, NumberField, SelectButton, useFieldRing, type SelectControl } from "../../../../components";
 import { useInputCapture, useShortcut } from "../../../../public/react";
 import { Box, ScrollBox, type ScrollBoxRenderable } from "../../../../ui";
 import { useDialogState } from "../../../../ui/dialog";
 import { LIVE_SCAN_WINDOWS, type LiveScanCondition } from "../../../../api-client/live-scan";
-import { readCondition } from "./live-model";
+import { readCondition, scanOption, scanText } from "./live-model";
 
 type Kind = LiveScanCondition["kind"];
 
@@ -16,8 +17,6 @@ const KIND_OPTIONS: Array<{ value: Kind; label: string }> = [
   { value: "vwap_cross", label: "VWAP cross" },
   { value: "gap", label: "Gap from previous close" },
 ];
-const WINDOW_OPTIONS = LIVE_SCAN_WINDOWS.map((window) => ({ value: String(window), label: `${window} min` }));
-const VOLUME_WINDOW_OPTIONS = [...WINDOW_OPTIONS, { value: "day", label: "Session so far" }];
 const MOVE_DIRECTIONS = [
   { value: "either", label: "Either way" },
   { value: "up", label: "Up" },
@@ -137,6 +136,8 @@ export function LiveConditionEditor({
     setError(null);
   };
   const fieldWidth = Math.max(20, Math.min(44, width - 4));
+  const windows = LIVE_SCAN_WINDOWS.map((minutes) => ({ value: String(minutes), label: tf("{minutes} min", { minutes }) }));
+  if (draft.kind === "volume_spike") windows.push({ value: "day", label: scanText("Session so far") });
   const windowLabel = draft.kind === "move" || draft.kind === "volume_spike" ? "Over the last" : "Within the last";
   const amountLabel = draft.kind === "volume_spike" ? "Times average volume" : "Percent, at least";
   return (
@@ -146,9 +147,9 @@ export function LiveConditionEditor({
           <SelectButton
             variant="form"
             width={fieldWidth}
-            label="Condition"
+            label={scanText("Condition")}
             value={draft.kind}
-            options={KIND_OPTIONS}
+            options={KIND_OPTIONS.map(scanOption)}
             onChange={(kind) => {
               const next = draftOf(null);
               update({
@@ -168,9 +169,9 @@ export function LiveConditionEditor({
             <SelectButton
               variant="form"
               width={fieldWidth}
-              label={windowLabel}
+              label={scanText(windowLabel)}
               value={draft.window}
-              options={draft.kind === "volume_spike" ? VOLUME_WINDOW_OPTIONS : WINDOW_OPTIONS}
+              options={windows}
               onChange={(window) => update({ window })}
               controlRef={windowControl}
               onFocus={() => setActive("window")}
@@ -183,9 +184,9 @@ export function LiveConditionEditor({
             <SelectButton
               variant="form"
               width={fieldWidth}
-              label="Direction"
+              label={scanText("Direction")}
               value={draft.direction}
-              options={draft.kind === "vwap_cross" ? VWAP_DIRECTIONS : MOVE_DIRECTIONS}
+              options={(draft.kind === "vwap_cross" ? VWAP_DIRECTIONS : MOVE_DIRECTIONS).map(scanOption)}
               onChange={(direction) => update({ direction })}
               controlRef={directionControl}
               onFocus={() => setActive("direction")}
@@ -196,7 +197,7 @@ export function LiveConditionEditor({
         {hasAmount ? (
           <Box ref={ring.nodeRef("amount")}>
             <NumberField
-              label={amountLabel}
+              label={scanText(amountLabel)}
               value={draft.amount}
               onChange={(amount) => update({ amount })}
               onSubmit={save}
@@ -207,13 +208,13 @@ export function LiveConditionEditor({
             />
           </Box>
         ) : null}
-        {error ? <Notice tone="negative">{error}</Notice> : null}
+        {error ? <Notice tone="negative">{scanText(error)}</Notice> : null}
         <Box flexDirection="row" gap={1}>
           <Box ref={ring.nodeRef("save")}>
-            <Button label="Save condition" variant="primary" active={focused && active === "save"} onPress={save} />
+            <Button label={scanText("Save condition")} variant="primary" active={focused && active === "save"} onPress={save} />
           </Box>
           <Box ref={ring.nodeRef("cancel")}>
-            <Button label="Cancel" variant="secondary" active={focused && active === "cancel"} onPress={onCancel} />
+            <Button label={t("Cancel")} variant="secondary" active={focused && active === "cancel"} onPress={onCancel} />
           </Box>
         </Box>
       </Box>

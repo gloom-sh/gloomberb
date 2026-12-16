@@ -17,6 +17,7 @@ import { buildDefiColumns } from "../crypto/crypto-board/defi";
 import { buildCryptoColumns } from "../crypto/crypto-board/model";
 import { calendarColumns } from "../equities/earnings-calls/calendar";
 import { secondHopLayout } from "../equities/earnings-ripple/pane";
+import { getLanguage, setLanguage } from "../../../i18n";
 import { DEFAULT_SCREEN } from "../markets/equity-screener/model";
 import { resultColumns } from "../markets/equity-screener/pane";
 import { buildIpoColumns } from "../markets/ipo-calendar/model";
@@ -25,6 +26,9 @@ import { fitPutColumns } from "../derivatives/options-scenario/csp-screen-pane";
 import { depthColumns, liquidationColumns, printCell, printColumns } from "../crypto/perps/cascade";
 import { boardColumns, compareColumns, rankingColumns } from "../crypto/perps/model";
 import { eligiblePortfolioColumns, fitPortfolioColumns } from "../portfolio/portfolio-list/table";
+import { displayWidth } from "../../../utils/format";
+import { conditionLabel, conditionText, DEFAULT_LIVE_SCAN, readLiveScan, toWireScan, universeOptions } from "../markets/scanner/live-model";
+import { liveScanAlertText, liveScanFiredAlert } from "../markets/scanner/live-track";
 import { liveScanColumns } from "../markets/scanner/live-pane";
 import { tableColumns as supplyChainColumns } from "../alt-data/supply-chain/pane";
 import { themeColumns } from "../markets/themes/model";
@@ -83,6 +87,62 @@ const fittedTables: [string, (width: number) => readonly DataTableColumn[]][] = 
 ];
 
 describe("CSV from pane-fitted tables", () => {
+  test("SCAN keeps report keys and watchlist names when the displayed conditions change language", () => {
+    const previous = getLanguage();
+    const conditions = DEFAULT_LIVE_SCAN.conditions;
+    const csv = () => createDataTableCsv({
+      columns: liveScanColumns(110, conditions, true),
+      items: [1],
+      renderCell: (_, column) => ({ text: column.id }),
+    });
+    try {
+      setLanguage("en");
+      const english = csv();
+      setLanguage("zh-CN");
+      const columns = liveScanColumns(110, conditions, true);
+      expect(columns.find((column) => column.id === "c:0")?.displayLabel).toBe("5分钟涨跌");
+      expect(columns.find((column) => column.id === "c:1")?.displayLabel).toBe("5分钟量比");
+      expect(csv()).toBe(english);
+      expect(conditionLabel(conditions[0]!)).toContain("1%");
+      expect(conditionText(conditions[0]!)).toBe("Moved 1% or more in 5 min");
+      const options = universeOptions([{ id: "test", name: "Technology" }]);
+      expect(options.find((option) => option.value === "sector:Technology")?.label).toBe("科技");
+      expect(options.find((option) => option.value === "watch:test")?.label).toBe("自选列表 · Technology");
+      // Every visible SCAN header fits inside its column width in zh-CN (including optional GAP).
+      for (const column of liveScanColumns(180, conditions, true)) {
+        expect(column.width, column.id).toBeGreaterThanOrEqual(displayWidth(column.displayLabel ?? column.label));
+      }
+      // Persisted live scan configs and fired alert history stay canonical English while notifications localize.
+      const saved = readLiveScan({ ...DEFAULT_LIVE_SCAN, universe: { kind: "sector", sector: "Technology" } });
+      expect(toWireScan(saved, []).definition?.universe).toEqual({ kind: "sector", sector: "Technology" });
+      const sampleMatch = {
+        symbol: "NVDA", name: "NVIDIA", exchange: "NASDAQ", price: 150, changePercent: 3.5,
+        volume: 10_000_000, relativeVolume: 2.5, vwapPercent: 1.2, gapPercent: 1.8,
+        signalAt: Date.parse("2026-12-15T15:00:00Z"), at: Date.parse("2026-12-15T15:00:00Z"),
+        values: [2.1, 3.2],
+      };
+      const matches = [
+        sampleMatch,
+        { ...sampleMatch, symbol: "AMD" },
+        { ...sampleMatch, symbol: "AVGO" },
+        { ...sampleMatch, symbol: "TSM" },
+        { ...sampleMatch, symbol: "MSFT" },
+      ] as const;
+      const toast = liveScanAlertText("实时扫描", matches, conditions, 15);
+      expect(toast.body).toContain("符合以下条件");
+      expect(toast.body).toContain("延迟 15 分钟");
+      const fired = liveScanFiredAlert(matches, {
+        ruleId: "scan-1", rule: "Live scan · All US stocks", conditions, delayMinutes: 15, firedAt: Date.parse("2026-12-15T15:01:00Z"),
+      });
+      expect(fired.rule).toBe("NVDA, AMD, AVGO, TSM and 1 more · Live scan · All US stocks");
+      expect(fired.detail).toBe("Moved 1% or more in 5 min; Volume 2x average in 5 min");
+      expect(fired.rule).not.toMatch(/\p{Script=Han}/u);
+      expect(fired.detail).not.toMatch(/\p{Script=Han}/u);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test.each(fittedTables)("%s retains the wide table's CSV when columns stop fitting", (_name, fit) => {
     const narrow = fit(32);
     const wide = fit(320);
