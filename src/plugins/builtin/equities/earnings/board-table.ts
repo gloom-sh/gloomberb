@@ -2,7 +2,7 @@ import { earningsBasisCell, earningsCell, earningsColumn, earningsDate, earnings
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { withCompanyLogo } from "../../../../components/company-logo";
-import { TABLE_COLUMN_GAP, tableColumnLeadGap, tableColumnWidth } from "../../../../components/ui/table-layout";
+import { dropColumnsToFit, TABLE_COLUMN_GAP, tableColumnLeadGap, tableColumnWidth } from "../../../../components/ui/table-layout";
 import { colors } from "../../../../theme/colors";
 import { notMeaningfulCell } from "../../../../components/ui/not-meaningful";
 import { isNotMeaningful } from "../../../../utils/growth";
@@ -103,19 +103,16 @@ export function boardColumns(
 ): BoardColumn[] {
   // Every column but the name, with the space a left-aligned column keeps from a right-aligned one before it (BASIS
   // after EPS ACT), so the last column is never cut at the pane's edge.
-  const fixed = (list: BoardColumn[]) =>
+  const fixed = (list: readonly BoardColumn[]) =>
     list.reduce((sum, column, index) =>
       sum + tableColumnLeadGap(list, index, TABLE_COLUMN_GAP) + (column.id === "name" ? 0 : tableColumnWidth(column)) + TABLE_COLUMN_GAP, 2);
   // Beside figures in yuan or Hong Kong dollars, the cap says it is in dollars.
-  let columns = ALL_COLUMNS.filter((column) => KIND_COLUMNS[kind].has(column.id)).map((column) =>
+  const eligible = ALL_COLUMNS.filter((column) => KIND_COLUMNS[kind].has(column.id)).map((column) =>
     column.id === "cap" && currencies ? { ...column, label: "MKT CAP $", width: 9 }
       : column.id === "symbol" ? { ...column, width: symbolWidth }
         : currencies && CURRENCY_FIGURES.has(column.id) ? { ...column, width: column.width + CURRENCY_CODE_WIDTH }
           : column).map(earningsColumn);
-  for (const id of DROP_ORDER[kind]) {
-    if (fixed(columns) + NAME_MIN_WIDTH <= width) break;
-    columns = columns.filter((column) => column.id !== id);
-  }
+  const columns = dropColumnsToFit(eligible, width, DROP_ORDER[kind], (shown) => fixed(shown) + NAME_MIN_WIDTH);
   // The name takes what the other columns leave.
   const nameWidth = Math.max(NAME_MIN_WIDTH, width - fixed(columns));
   return columns.map((column) => (column.id === "name" ? { ...column, width: nameWidth } : column));

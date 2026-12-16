@@ -1,4 +1,4 @@
-import { tf } from "../../../../i18n";
+import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { earningsHint, earningsText } from "./display";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -434,7 +434,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
       tone: "default",
       onConfirm: async () => { notify(await saveListAlerts(listNames, eventAlertWriter(getSharedRegistry()))); },
     });
-    if (!opened) notify({ body: "Open this from the main window.", type: "info" });
+    if (!opened) notify({ body: t("Open this from the main window."), type: "info" });
   }, [listNames, notify, registry]);
   // The person's own names (Mine, a portfolio, a watchlist), once setup is done: their dates as a calendar link, the
   // account's, which ACM's Calendar tab also has. Never on the market, a fund, named tickers or a list with no names.
@@ -453,7 +453,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
             { id: "analysts", key: editable ? "y" : "a", ...earningsHint("Analysts", editable ? " analysts" : "nalysts"), onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
             // ALRT's earnings alert, set to go off when the results are out.
             ...(alerts ? [{ id: "alert", key: "n", ...earningsHint("Earnings alert", "otify"), onPress: () => {
-              if (!openEarningsAlert(symbol)) notify({ body: "Open this from the main window.", type: "info" });
+              if (!openEarningsAlert(symbol)) notify({ body: t("Open this from the main window."), type: "info" });
             } }] : []),
           ]
         : [],

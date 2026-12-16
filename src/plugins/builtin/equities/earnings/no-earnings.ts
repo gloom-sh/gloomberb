@@ -1,3 +1,4 @@
+import { tc, tf } from "../../../../i18n";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { TickerInstrumentKind } from "../../../../types/instrument";
 import { classifyInstrumentType, kindFromListingSyntax } from "../../../../tickers/instrument-kind";
@@ -34,8 +35,11 @@ export type NoEarningsSurface = "cli" | "pane";
 function noEarningsText(symbol: string, instrumentType: string | null | undefined, surface: NoEarningsSurface): string | null {
   const kind = classifyInstrumentType(instrumentType) ?? kindFromListingSyntax(symbol);
   const name = kind ? wrappedFund(instrumentType) ?? NO_EARNINGS[kind] : null;
-  const command = surface === "cli" ? `\`fn ERN ${EXAMPLE}\`` : `ERN ${EXAMPLE}`;
-  return name ? `${symbol} is ${name.one}; ${name.many} have no earnings. Try ${command}.` : null;
+  if (!name) return null;
+  if (surface === "cli") return `${symbol} is ${name.one}; ${name.many} have no earnings. Try \`fn ERN ${EXAMPLE}\`.`;
+  return tf("{symbol} is {instrument}; {instruments} have no earnings. Try {command}.", {
+    symbol, instrument: tc("earnings", name.one), instruments: name.many, command: `ERN ${EXAMPLE}`,
+  });
 }
 
 /** `noEarningsText` for a symbol whose type is read from its quote; its listing syntax (`^GSPC`, `CL=F`) answers when the quote cannot. */

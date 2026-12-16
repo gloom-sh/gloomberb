@@ -21,6 +21,9 @@ import type { ThirteenFFormSummary } from "../../plugins/builtin/filings/thirtee
 import { onboardingCoachRows } from "../../components/onboarding/onboarding-frame";
 import { getLanguage, setLanguage } from "../../i18n";
 import { createDataTableCsv } from "../../components/data-table/export";
+import { boardReport, type BoardRow } from "../../plugins/builtin/equities/earnings/board-model";
+import { boardColumns, renderBoardCell } from "../../plugins/builtin/equities/earnings/board-table";
+import { loadNoEarningsText } from "../../plugins/builtin/equities/earnings/no-earnings";
 import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
 import { catalystDateBasis } from "../../plugins/builtin/filings/catalysts/model";
@@ -217,6 +220,41 @@ test("reported quarters past the pending window show EPS unavailable instead of 
     expect(qByDate.get("2027-02-10")?.detail).toBe("projected, After Hours, 12 analysts");
   } finally {
     setSystemTime();
+  }
+});
+
+test("the earnings board CSV keeps analyst counts when translated headers take more room", () => {
+  const report = boardReport({
+    symbol: "AAPL", name: "Apple", date: "2027-03-10", dateStatus: "projected", fiscalPeriod: "2027-01", timing: "amc",
+    timingSource: "history", reportedAt: null, marketCap: null, epsEstimate: 2.31, epsAnalysts: 24, epsActual: null,
+    revenueEstimate: null, revenueAnalysts: null, revenueActual: null, implied: null, realized: null, averageMove: 0.03, averageReports: 8,
+  }, new Map());
+  const items: BoardRow[] = [{ kind: "report", key: report.key, report, showDay: true }];
+  const csv = () => createDataTableCsv({
+    columns: boardColumns(140, { kind: "upcoming" }), items, renderCell: (row, column) => renderBoardCell(row, column),
+  });
+  const language = getLanguage();
+  try {
+    setLanguage("en");
+    const english = csv();
+    expect(english).toContain(",ESTS,");
+    expect(english).toContain(",24,");
+    setLanguage("zh-CN");
+    expect(csv()).toBe(english);
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("ERN explains an ETF in the pane language and keeps the command-line hint in English", async () => {
+  const provider = { getQuote: async () => createTestQuote({ symbol: "SPY", instrumentType: "ETF" }) };
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    expect(await loadNoEarningsText(provider, "SPY", "pane")).toBe("SPY 是 ETF，不发布财报。请试试 ERN AAPL。");
+    expect(await loadNoEarningsText(provider, "SPY", "cli")).toBe("SPY is an ETF; ETFs have no earnings. Try `fn ERN AAPL`.");
+  } finally {
+    setLanguage(language);
   }
 });
 
