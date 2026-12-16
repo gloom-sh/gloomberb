@@ -44,7 +44,8 @@ function fxProxySection(proxy: FxVolProxy, reading: FxProxyReading, symbol: stri
       : `${proxy.iv30.date}${closeDetail ? ` (${closeDetail})` : ""}${stale ? ", stale" : ""}`;
   return { title: "FX vol proxy", entries: [
     { label: "Proxy", value: proxy.fund, formatted: fxProxyNote(proxy) },
-    { label: fxProxyLabel(proxy), value: proxy.iv30?.value ?? null, formatted: percent(proxy.iv30?.value) },
+    { label: fxProxyLabel(proxy), value: proxy.iv30?.value ?? null,
+      formatted: proxy.iv30 && fromCloseSurface ? formatCloseSurfaceAtmIv({ value: proxy.iv30.value, sessionDate: proxy.iv30.date }, percent) : percent(proxy.iv30?.value) },
     { label: "Close", value: proxy.iv30?.date ?? null, formatted: closeFormatted },
     { label: fxProxyChainLabel(proxy), value: chain?.closed ? null : (proxy.expiries?.usable ?? null), formatted: fxProxyChainText(proxy, now) },
     { label: hvLabel, value: hv20, formatted: percent(hv20) },

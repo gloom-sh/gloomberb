@@ -1,5 +1,4 @@
 import { MISSING_VALUE } from "../../../../utils/format";
-import { formatShortDate } from "../../../../utils/datetime-format";
 import { closeSurfaceTag } from "../vol-surface/stored";
 import { formatDay } from "../../../../utils/day-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -239,10 +238,9 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
         : reference.basis === "stored-close" && reference.closeDate
           ? `${formatDay(reference.closeDate, "no-year")} stored close`
           : `${Math.round(reference.daysToExpiry)}d`,
-      ...(reference.basis === "close-surface" && reference.closeDate
-        ? { detailVariants: [formatShortDate(reference.closeDate, { year: false, utc: true })] }
-        : reference.basis === "stored-close" && reference.closeDate
-          ? { detailVariants: [`${formatDay(reference.closeDate, "no-year")} close`] } : {}),
+      // A close-surface ATM IV has no shorter form: a bare date would read as a live figure's.
+      ...(reference.basis === "stored-close" && reference.closeDate
+        ? { detailVariants: [`${formatDay(reference.closeDate, "no-year")} close`] } : {}),
     }]
       : proxyData ? [
         // A stale IV30 is marked here and said in the footer ("FXB has no IV30 since 2026-05-18").
@@ -252,10 +250,8 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
               ? closeSurfaceTag(proxyData.iv30.date)
               : `${formatDay(proxyData.iv30.date, "no-year")} ${proxyChain?.closed ? "last session" : "close"}`
             : undefined,
-          ...(proxyData.iv30 && proxyData.iv30.method === "close-surface"
-            ? { detailVariants: [formatShortDate(proxyData.iv30.date, { year: false, utc: true })] }
-            : proxyData.iv30 && proxyChain?.closed
-              ? { detailVariants: [`${formatDay(proxyData.iv30.date, "no-year")} close`] } : {}),
+          ...(proxyData.iv30 && proxyData.iv30.method !== "close-surface" && proxyChain?.closed
+            ? { detailVariants: [`${formatDay(proxyData.iv30.date, "no-year")} close`] } : {}),
           tone: proxySpread.stale ? "warning" : undefined },
         { id: "proxy-spread", label: fxProxySpreadLabel(proxyData), value: proxySpread.spread == null ? MISSING_VALUE : points(proxySpread.spread),
           detail: proxySpread.hvBasis === "roll-adjusted" ? `pts (${model.symbol} roll-adj)`
