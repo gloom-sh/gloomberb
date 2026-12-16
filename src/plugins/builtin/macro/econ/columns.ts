@@ -28,7 +28,7 @@ export function countryColumnShown(countryFilter: CountryFilter): boolean {
  * The calendar's columns at `width` cells for the events listed (`events`): `columns` the table draws,
  * `exportColumns` all of them, as Export CSV writes them, in the reader's column order where `exportInReaderOrder`.
  */
-export function econCalendarColumns({ width, events, countryFilter, impactFilter, flagged, readerZone, actualNote = 0, upcoming = false }: {
+export function econCalendarColumns({ width, events, countryFilter, impactFilter, flagged, readerZone, actualNote = 0, upcoming = false, displayNameWidth }: {
   width: number;
   events: readonly EconEvent[];
   countryFilter: CountryFilter;
@@ -36,6 +36,7 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   flagged: boolean;
   readerZone: string | null;
   actualNote?: number;
+  displayNameWidth?: number;
   upcoming?: boolean;
 }): { columns: EconCalendarColumn[]; exportColumns: EconCalendarColumn[]; exportInReaderOrder: boolean } {
   // Named by its zone, as the reader's column is by its city: "TIME (UTC)" took 13
@@ -125,7 +126,7 @@ export function econCalendarColumns({ width, events, countryFilter, impactFilter
   };
 
   const figureColumns = figureColumnsFor(actualNote);
-  const longestName = longestEventName(events, showCountry);
+  const longestName = displayNameWidth ?? longestEventName(events, showCountry);
   const { shown, figures } = arrange(figureColumns, longestName, actualNote);
   const displayFigures: EconCalendarColumn[] = figures.length === 1
     ? [{ id: "release", label: "ACT/EST", title: "Actual or upcoming estimate (Est)", align: "right",
