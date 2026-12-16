@@ -1,3 +1,4 @@
+import { newsLabel } from "../news-labels";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Box } from "../../../../../../ui";
 import { apiClient } from "../../../../../../api-client";
@@ -243,7 +244,7 @@ function NewsPresetPane({
       })
       .catch((err) => {
         if (controller.signal.aborted || scope !== regionalCache.current()) return;
-        setRegionalResult({ scope, region, error: err instanceof Error ? err.message : "Unable to load regional news." });
+        setRegionalResult({ scope, region, error: err instanceof Error ? err.message : newsLabel("Unable to load regional news.") });
       });
     return () => controller.abort();
   }, [region, scope, useRegional]);
@@ -328,7 +329,7 @@ function NewsPresetPane({
           loading={loading}
           error={error}
           empty
-          subject={title}
+          subject={title === "Breaking news" ? newsLabel(title) : t(title)}
           emptyTitle={emptyCopy.title}
           emptyMessage={emptyCopy.hint}
         />

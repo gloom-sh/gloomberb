@@ -9,7 +9,7 @@ import { filterNewsArticles } from "../filter-articles";
 type ListPosition = { list: string; query: string; index: number };
 
 export function useNewsListSearch<T extends NewsArticle>(articles: readonly T[], paneKey: string, list = paneKey) {
-  useAppLanguage();
+  const language = useAppLanguage();
   const searchKey = list === paneKey ? `${paneKey}:search` : `${paneKey}:search:${list}`;
   const [searchQuery, setSearchQuery] = usePluginPaneState(searchKey, "");
   const [position, setPosition] = useDebouncedPluginPaneState<ListPosition | null>(`${paneKey}:scroll`, null);
@@ -22,7 +22,7 @@ export function useNewsListSearch<T extends NewsArticle>(articles: readonly T[],
   const { active, focus, blur, searchProps } = useQueryBarSearch();
   const filteredArticles = useMemo(
     () => filterNewsArticles(articles, searchQuery),
-    [articles, searchQuery],
+    [articles, searchQuery, language],
   );
 
   return {
@@ -41,9 +41,10 @@ export function useNewsListSearch<T extends NewsArticle>(articles: readonly T[],
 }
 
 export function useNewsListSearchHint(registrationId: string, visible: boolean, onPress: () => void) {
+  const language = useAppLanguage();
   usePaneFooter(`${registrationId}:search`, () => (
     visible
-      ? { hints: [{ id: "search", key: "/", label: "search", onPress }] }
+      ? { hints: [{ id: "search", key: "/", label: language === "en" ? "search" : t("Search"), onPress }] }
       : null
-  ), [onPress, registrationId, visible]);
+  ), [language, onPress, registrationId, visible]);
 }

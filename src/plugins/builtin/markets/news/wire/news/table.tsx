@@ -1,3 +1,6 @@
+import { useAppLanguage } from "../../../../../../i18n/react";
+import { translatedHintLabel } from "../../../../../../components/ui/key-hint-words";
+import { newsLabel } from "../news-labels";
 import { MISSING_VALUE } from "../../../../../../utils/format";
 import { useCallback, useEffect, useMemo, type ReactNode, type RefObject } from "react";
 import type { ScrollBoxRenderable } from "../../../../../../ui";
@@ -307,8 +310,13 @@ export function NewsArticleStackView({
   const selectedIdx = sortedArticles.findIndex((article) => article.id === selectedArticleId);
   // The TIME header names the zone the rows' times are on, which `config set timezone` can change while the pane is open.
   const clockZone = useReaderClockZone();
-  const columns = useMemo(() => buildNewsColumns(width, columnIds, clockZone, sortedArticles).map((column) => impliedCategory && column.id === "categories"
-    ? { ...column, omitWhenEmpty: true } : column), [clockZone, columnIds, impliedCategory, sortedArticles, width]);
+  const language = useAppLanguage();
+  const columns = useMemo(() => buildNewsColumns(width, columnIds, clockZone, sortedArticles).map((column) => ({
+    ...column,
+    displayLabel: newsLabel(column.clockLabel ?? column.label),
+    title: column.title ? newsLabel(column.title) : undefined,
+    ...(impliedCategory && column.id === "categories" ? { omitWhenEmpty: true } : {}),
+  })), [clockZone, columnIds, impliedCategory, language, sortedArticles, width]);
 
   const openArticle = useCallback((article: MarketNewsItem) => {
     onArticleRead?.(article.id);
@@ -356,8 +364,8 @@ export function NewsArticleStackView({
     : collectNewsDisplayTickers(sortedArticles[selectedIdx]!.tickers).join(" ");
   usePaneFooter("news-table:ticker", () => (rowTickersKey ? {
     order: -1,
-    hints: [{ id: "ticker", key: "t", label: "icker", onPress: () => openTickerChoice(rowTickersKey.split(" ")) }],
-  } : null), [openTickerChoice, rowTickersKey]);
+    hints: [{ id: "ticker", key: "t", label: translatedHintLabel("Ticker", "icker"), onPress: () => openTickerChoice(rowTickersKey.split(" ")) }],
+  } : null), [language, openTickerChoice, rowTickersKey]);
 
   const renderCell = useCallback((
     item: MarketNewsItem,
@@ -392,16 +400,22 @@ export function NewsArticleStackView({
       }
       case "categories": {
         const category = formatNewsCategoryForColumn(item.categories[0]);
+        const hidden = category && category === impliedCategory;
+        const label = newsLabel(category);
         return {
-          text: category && category === impliedCategory ? "" : category || MISSING_VALUE,
-          ...(category && category === impliedCategory ? { value: category } : {}),
+          text: hidden ? "" : label || MISSING_VALUE,
+          ...(hidden || label !== category ? { value: category } : {}),
+          ...(!hidden && label !== category ? { reportText: category } : {}),
           color: colors.textDim,
         };
       }
       case "sentiment": {
         const sentiment = item.sentiment;
+        const raw = sentiment ? sentiment.slice(0, 3) : MISSING_VALUE;
+        const text = sentiment && language === "zh-CN" ? newsLabel(sentiment) : raw;
         return {
-          text: sentiment ? sentiment.slice(0, 3) : MISSING_VALUE,
+          text,
+          ...(text !== raw ? { value: raw, reportText: raw } : {}),
           color: sentiment === "positive"
             ? colors.positive
             : sentiment === "negative"
@@ -415,7 +429,7 @@ export function NewsArticleStackView({
           color: item.importance >= 80 ? colors.positive : colors.textDim,
         };
     }
-  }, [impliedCategory, readArticleIds, titleForArticle]);
+  }, [impliedCategory, language, readArticleIds, titleForArticle, clockZone]);
 
   return (
     <DataTableStackView<MarketNewsItem, NewsTableColumn>

@@ -1,3 +1,4 @@
+import { translatedHintLabel } from "../../../../../../components/ui/key-hint-words";
 import { useMemo } from "react";
 import type { PaneFooterSegment } from "../../../../../../components";
 import { delayedFooterSegment } from "../../../../../../components/layout/pane/footer/model";
@@ -94,7 +95,7 @@ export function useNewsArticleFooter({
     parts: [{ text: tf("{count} more with Pro", { count: regionalAccess.locked }), tone: "warning" as const }],
     onPress: openPro,
     ...(access.isTrialActive ? {} : { shortcut: CLOUD_PLAN_KEY, label: "Upgrade to Pro" }),
-  }] : []), ...(info ?? [])], [access.isTrialActive, accessInfo, info, openPro, preview, regionalAccess]);
+  }] : []), ...(info ?? [])], [access.isTrialActive, accessInfo, info, language, openPro, preview, regionalAccess]);
 
   // The story's header names its source, so the footer keeps to the link.
   usePaneStatusLinkFooter({
@@ -105,7 +106,7 @@ export function useNewsArticleFooter({
     // [o]pen is appended after these, so the story's own actions stay rightmost.
     hints: [
       ...(upgradeHint ? [upgradeHint] : []),
-      ...(onPopOut ? [{ id: "pop-out", key: "p", label: "op out", onPress: onPopOut }] : []),
+      ...(onPopOut ? [{ id: "pop-out", key: "p", label: translatedHintLabel("Pop Out", "op out"), onPress: onPopOut }] : []),
     ],
     showOpenHint: true,
     loading,
