@@ -34,12 +34,13 @@ export function detectPlatform(hint?: string): DesktopPlatform {
 /** A phone or a tablet, as its browser names itself. */
 const HANDHELD = /android|iphone|ipad|ipod|mobile|tablet|silk|kindle|windows phone/i;
 
-/** Whether the browser runs on a computer whose desktop app opens a `gloomberb://` link, as the browser says: a Mac. */
+/** Whether the browser runs on a computer whose desktop app opens `gloomberb://` links. */
 export function desktopAppOpensLinks(
   navigatorLike: NavigatorLike | undefined = (globalThis as { navigator?: NavigatorLike }).navigator,
 ): boolean {
   if (!navigatorLike) return false;
   if (navigatorLike.userAgentData?.mobile === true || HANDHELD.test(navigatorLike.userAgent ?? "")) return false;
-  if (classifyPlatform(navigatorPlatform(navigatorLike)) !== "darwin") return false;
-  return (navigatorLike.maxTouchPoints ?? 0) <= 1;
+  const platform = classifyPlatform(navigatorPlatform(navigatorLike));
+  // An iPad can identify as a Mac. Windows laptops can have touchscreens too.
+  return platform === "win32" || (platform === "darwin" && (navigatorLike.maxTouchPoints ?? 0) <= 1);
 }
