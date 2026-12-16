@@ -26,7 +26,11 @@ export function useCommandBarListNavigation({
   const moveListSelection = useCallback((delta: number) => {
     const listState = visibleListStateRef.current;
     if (!listState || listState.results.length === 0 || delta === 0) return;
-    const nextIndex = clampIndex(listState.selectedIdx + delta, listState.results.length);
+    let nextIndex = clampIndex(listState.selectedIdx + delta, listState.results.length);
+    while (listState.results[nextIndex]?.disabled) {
+      nextIndex += Math.sign(delta);
+      if (nextIndex < 0 || nextIndex >= listState.results.length) return;
+    }
     const selectionChanged = nextIndex !== listState.selectedIdx;
     const hoverChanged = listState.hoveredIdx !== null;
     if (!selectionChanged && !hoverChanged) return;
