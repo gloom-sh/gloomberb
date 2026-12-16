@@ -255,6 +255,10 @@ export async function supplementUsFundHomeListings(
  */
 export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   if (isQualifiedTickerQuery(query)) return items;
+  // A numeric code names a listing. The service also sends it as a search alias
+  // on other lines of the issuer (002594 on BYD's Hong Kong line, 1211).
+  const code = query.trim();
+  if (/^\d+$/.test(code) && items.some((item) => item.symbol === code)) return items;
   const namedHome = items.find((item) => item.result?.preferredNameMatch === true && item.homeListing === true
     && item.instrumentClass === "equity" && isEquityListing(item) && item.result && namedByService(query, item.result));
   if (namedHome && items[0] && !items[0].saved) return namedHome === items[0] ? items : moveAhead(items, namedHome, items[0]);
@@ -368,9 +372,10 @@ export function withHomeVenueLead<T extends TickerSearchCandidate>(items: T[], q
   const venue = canonicalExchange(homeVenue ?? "");
   if (!venue || isUsListingExchange(venue) || isQualifiedTickerQuery(query)) return items;
   const typed = normalizeTickerSymbol(query);
+  const numeric = /^\d+$/.test(typed);
   const lead = items.filter((item) => isListedEquity(item) && item.instrumentClass === "equity" && !!item.result
     && candidateExchange(item) === venue && listingDistance(item) === 0
-    && (namedByService(query, item.result) || normalizeTickerSymbol(item.symbol) === typed));
+    && (normalizeTickerSymbol(item.symbol) === typed || (!numeric && namedByService(query, item.result))));
   if (lead.length === 0) return items;
   // Behind the saved rows the list opens with.
   const rest = items.filter((item) => !lead.includes(item));
