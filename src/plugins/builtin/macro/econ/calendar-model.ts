@@ -432,39 +432,26 @@ export function awaitsConsensus(event: Pick<EconEvent, "actual" | "forecast" | "
 }
 
 const AWAITING_FIGURE_MS = 24 * 60 * 60_000;
-/** Scheduled releases align on 5-minute marks; off-grid times indicate tentative/unconfirmed schedules. */
-const RELEASE_GRID_MS = 5 * 60_000;
 
 function awaitsFigure(
   event: Pick<EconEvent, "actual" | "forecast" | "prior" | "date" | "time" | "timeNote">,
   now: number,
 ): boolean {
   if (event.actual?.trim() || (!event.forecast?.trim() && !event.prior?.trim()) || hasNoReleaseTime(event)) return false;
-  if (event.date.getTime() % RELEASE_GRID_MS !== 0) return false;
   const late = now - event.date.getTime();
   return late >= 0 && late < AWAITING_FIGURE_MS;
 }
 
-const FIGURE_WAIT_MS = 2 * 60 * 60_000;
-const SIBLING_FIGURE_WAIT_MS = 15 * 60_000;
-
 /**
- * Classifies a missing post-release actual as `"awaiting"` or `"none"` (after 2h, or after 15m
- * once a sibling row from the same timestamp + publisher already printed), or null if not due.
+ * Classifies a missing post-release actual as `"awaiting"` while it is past due
+ * within 24 hours, or null if not due.
  */
 export function figureGap(
   event: Pick<EconEvent, "actual" | "forecast" | "prior" | "date" | "time" | "timeNote" | "country" | "source">,
   now: number,
-  calendar: readonly Pick<EconEvent, "actual" | "date" | "country" | "source">[] = [],
+  _calendar: readonly Pick<EconEvent, "actual" | "date" | "country" | "source">[] = [],
 ): "awaiting" | "none" | null {
-  if (!awaitsFigure(event, now)) return null;
-  const since = now - event.date.getTime();
-  if (since >= FIGURE_WAIT_MS) return "none";
-  if (since < SIBLING_FIGURE_WAIT_MS) return "awaiting";
-  const publisher = event.source?.name?.trim();
-  const releaseIn = !!publisher && calendar.some((row) => row !== event && !!row.actual?.trim()
-    && row.date.getTime() === event.date.getTime() && row.country === event.country && row.source?.name?.trim() === publisher);
-  return releaseIn ? "none" : "awaiting";
+  return awaitsFigure(event, now) ? "awaiting" : null;
 }
 
 function actualMayBeBlank(

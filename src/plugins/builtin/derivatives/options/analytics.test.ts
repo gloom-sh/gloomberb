@@ -9,6 +9,8 @@ import { loadCalculatorSurfaceVol } from "../options-calculator/surface";
 import { formatOptionCellText } from "./table";
 import { optionsHeadless } from "./headless";
 import { volSurfaceHeadless } from "../vol-surface/headless";
+import { loadVolatilitySurface } from "../vol-surface/client";
+import { valueChainAtModelSpot } from "../../../../cli/commands/options-chain";
 import { screenHv } from "../iv-history/client";
 import { projectRichCheap } from "../iv-history/model";
 import { reportFailure } from "../../../../cli/pane-functions";
@@ -1221,4 +1223,189 @@ test("compact put Greeks sign only a nonzero displayed magnitude", () => {
   expect(cell(-0.00002)).toBe(".000");
   expect(cell(-0.0006)).toBe("-.001");
   expect(cell(0.00002)).toBe(".000");
+});
+
+test("optionModelSpot, options-chain, and vol-surface keep the chain's closing session spot and never apply pre-market prints to closed quotes", async () => {
+  const preMarketNow = Date.parse("2026-12-16T11:20:00Z"); // 06:20 ET pre-market
+  const tueClose = "2026-12-15T21:14:50.000Z";
+  const expiration = Date.UTC(2027, 0, 15) / 1000;
+  const instrument = { symbol: "FXE", exchange: "ARCA", instrumentType: "ETF" };
+  const tueChain: OptionsChain = {
+    underlyingSymbol: "FXE",
+    expirationDates: [expiration],
+    asOf: tueClose,
+    calls: [{ ...contract(99, 0.07, 10, 100), expiration, bid: 1.05, ask: 1.15, lastPrice: 1.1 }],
+    puts: [{ ...contract(99, 0.07, 10, 100), expiration, bid: 0.70, ask: 0.80, lastPrice: 0.75 }],
+  };
+
+  // Streamed pre-market tick cleared regularClose, leaving previousClose + previousCloseDate for Tue 15 Dec.
+  const streamedPreQuote = createTestQuote({
+    symbol: "FXE",
+    exchangeName: "ARCA",
+    instrumentType: "ETF",
+    price: 98.86,
+    preMarketPrice: 98.86,
+    previousClose: 99.35,
+    previousCloseDate: "2026-12-15",
+    regularClose: undefined,
+    regularCloseSessionDate: undefined,
+    marketState: "PRE",
+    lastUpdated: preMarketNow,
+  });
+  expect(optionModelSpot(streamedPreQuote, tueChain, preMarketNow, "ARCA", instrument)).toMatchObject({
+    price: 99.35,
+    basis: "close",
+    session: null,
+    sessionDate: "2026-12-15",
+  });
+
+  // Same recovery when previousCloseDate is absent but changeSessionDate is Wed 16 Dec (previous US session = Tue 15 Dec).
+  const changeDateQuote = createTestQuote({
+    ...streamedPreQuote,
+    previousCloseDate: undefined,
+    changeSessionDate: "2026-12-16",
+  });
+  expect(optionModelSpot(changeDateQuote, tueChain, preMarketNow, "ARCA", instrument)).toMatchObject({
+    price: 99.35,
+    basis: "close",
+    session: null,
+    sessionDate: "2026-12-15",
+  });
+
+  // Same recovery from settled dailyHistory when both regularClose and previousClose are absent.
+  const preOnlyQuote = createTestQuote({
+    symbol: "FXE",
+    exchangeName: "ARCA",
+    instrumentType: "ETF",
+    price: 98.86,
+    preMarketPrice: 98.86,
+    previousClose: undefined,
+    previousCloseDate: undefined,
+    regularClose: undefined,
+    regularCloseSessionDate: undefined,
+    marketState: "PRE",
+    lastUpdated: preMarketNow,
+  });
+  expect(optionModelSpot(preOnlyQuote, tueChain, preMarketNow, "ARCA", instrument, [
+    { date: new Date("2026-12-15T00:00:00Z"), close: 99.35 },
+  ])).toMatchObject({
+    price: 99.35,
+    basis: "close",
+    session: null,
+    sessionDate: "2026-12-15",
+  });
+
+  // Without any matching session close, never substitute pre-market 98.86 onto closed quotes.
+  expect(optionModelSpot(preOnlyQuote, tueChain, preMarketNow, "ARCA", instrument)).toBeNull();
+  const valued = valueChainAtModelSpot(tueChain, { spot: 98.86, quote: preOnlyQuote }, preMarketNow, "ARCA");
+  expect(valued.spot).toBeNull();
+  expect(valued.chain.calls[0]?.impliedVolatility).toBe(0.07);
+
+  // loadVolatilitySurface also refuses to fit off raw request.spot when quote is pre-market only.
+  const surface = await loadVolatilitySurface(
+    { instrument: { symbol: "FXE", exchange: "ARCA" }, quote: preOnlyQuote, spot: 98.86 },
+    {
+      loadOptions: async () => ({
+        key: "FXE", phase: "ready", data: tueChain, lastGoodData: null, source: "test", attempts: [], staleAt: null, fetchedAt: preMarketNow, error: null,
+      }),
+      loadYieldCurve: async () => [{ maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-12-15" }],
+      now: () => preMarketNow,
+    },
+  );
+  expect(surface.expiries.some((expiry) => expiry.fit)).toBe(false);
+  expect(surface.failures.some((failure) => failure.message.includes("extended-hours print not substituted"))).toBe(true);
+});
+
+test("volSurfaceHeadless falls back to latest stored close surface when live quotes fail cleaning and succeeds on thin --tab skew", async () => {
+  const preMarketNow = Date.parse("2026-12-16T11:20:00Z");
+  setSystemTime(new Date(preMarketNow));
+  try {
+    const exp = Date.UTC(2027, 5, 17) / 1000;
+    const quote = createTestQuote({
+      symbol: "FXE", exchangeName: "ARCA", instrumentType: "ETF",
+      price: 99.35, regularClose: 99.35, regularCloseSessionDate: "2026-12-15", marketState: "PRE", lastUpdated: preMarketNow,
+    });
+    const uncleanChain: OptionsChain = {
+      underlyingSymbol: "FXE", expirationDates: [exp], asOf: "2026-12-15T21:14:00Z",
+      calls: [{ ...contract(100, 0, 0, 0), expiration: exp, bid: 0, ask: 1.0, lastPrice: 0.5 }],
+      puts: [{ ...contract(100, 0, 0, 0), expiration: exp, bid: 0, ask: 1.0, lastPrice: 0.5 }],
+    };
+    const storedPayload = {
+      version: 1,
+      symbol: "FXE",
+      sessionDate: "2026-12-15",
+      capturedAt: "2026-12-15T21:15:00Z",
+      spot: 99.35,
+      surface: {
+        version: 1,
+        symbol: "FXE",
+        spot: 99.35,
+        spotAsOf: "2026-12-15T21:00:00Z",
+        capturedAt: "2026-12-15T21:15:00Z",
+        source: "stored close capture",
+        failures: [],
+        expiries: [{
+          expiration: exp,
+          years: 184 / 365,
+          rate: 0.04,
+          rateMethod: "treasury-interpolated",
+          rateAsOf: ["2026-12-15"],
+          forward: 101.0,
+          dividendYield: 0.02,
+          atmIV: 0.068,
+          termSlope: null,
+          skew: { put25: null, call25: null, riskReversal: null, butterfly: null, moneynessSkew: null },
+          expectedMove: { strike: 101, straddle: null, straddlePercent: null, sigma: 4.8, sigmaPercent: 4.83 },
+          fit: {
+            method: "svi",
+            years: 184 / 365,
+            residual: 0.0005,
+            points: [
+              { strike: 99, logMoneyness: Math.log(99 / 101), volatility: 0.068, totalVariance: 0.068 * 0.068 * (184 / 365) },
+              { strike: 101, logMoneyness: 0, volatility: 0.068, totalVariance: 0.068 * 0.068 * (184 / 365) },
+              { strike: 103, logMoneyness: Math.log(103 / 101), volatility: 0.069, totalVariance: 0.069 * 0.069 * (184 / 365) },
+            ],
+            droppedPoints: 0,
+            parameters: { a: 0.0023, b: 0.01, rho: -0.1, m: 0, sigma: 0.1 },
+            slopes: [],
+            fallbackReason: null,
+          },
+          filterCounts: { total: 6, accepted: 3, missingQuote: 0, crossedQuote: 0, wideSpread: 0, noOpenInterest: 0, deepItm: 0, solverFailed: 0 },
+          warnings: [],
+          asOf: "2026-12-15T21:14:00Z",
+          points: [
+            [99, 0, 0.068, 1.2, 1.15, 1.25, 100, "FXE270617P00099000"],
+            [101, 1, 0.068, 2.0, 1.95, 2.05, 100, "FXE270617C00101000"],
+            [103, 1, 0.069, 1.1, 1.05, 1.15, 100, "FXE270617C00103000"],
+          ],
+        }],
+      },
+    };
+    const ctx: HeadlessPaneContext = {
+      marketData: createTestDataProvider({
+        getQuote: async () => quote,
+        getOptionsChain: async () => uncleanChain,
+      }),
+      apiClient: {
+        getCloudYieldCurve: async () => [{ maturity: "1Y", maturityYears: 1, yield: 4, asOf: "2026-12-15" }],
+        impliedVolatility: async (path: string) => (path.startsWith("surface-dates")
+          ? { version: 1, symbol: "FXE", dates: ["2026-12-15"] }
+          : storedPayload),
+      } as unknown as HeadlessPaneContext["apiClient"],
+      config: createDefaultConfig("."),
+      signal: new AbortController().signal,
+    };
+
+    const baseOptions = { tab: "surface", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 };
+    const surfaceReport = await volSurfaceHeadless.load({ rawArgument: "FXE", argument: "FXE", symbols: ["FXE"], options: baseOptions }, ctx);
+    expect(surfaceReport.failed).toBeUndefined();
+    expect(surfaceReport.freshness?.asOf).toBe("2026-12-15");
+    expect(surfaceReport.notes?.some((note) => note.includes("2026-12-15 stored close surface"))).toBe(true);
+
+    const skewReport = await volSurfaceHeadless.load({ rawArgument: "FXE", argument: "FXE", symbols: ["FXE"], options: { ...baseOptions, tab: "skew" } }, ctx);
+    expect(skewReport.failed).toBeUndefined();
+    expect(skewReport.freshness?.asOf).toBe("2026-12-15");
+  } finally {
+    setSystemTime();
+  }
 });

@@ -75,9 +75,11 @@ import { loadOptionsEnrichment } from "./enrichment-client";
 import type { OptionsEnrichmentSnapshot } from "./enrichment-model";
 import { isStaleOptionLast, optionQuoteSide, optionSpread } from "./market-reference";
 import {
+  extendedSession,
   formatModelSpotPrice,
   formatSpotTime,
   isVixOptionUnderlying,
+  latestOptionSpot,
   modelSpotExtendedPrint,
   modelSpotLabel,
   modelSpotStamp,
@@ -186,6 +188,16 @@ function spotSummaryEntry(
       label: "Spot",
       value: modelSpot.price,
       formatted: `${formatMarketPrice(modelSpot.price, options)} · ${detail}`,
+      ...(quote.currency ? { unit: quote.currency } : {}),
+    };
+  }
+  if (!modelSpot && extendedSession(quote) != null) {
+    const ext = latestOptionSpot(quote);
+    return {
+      key: "spot",
+      label: "Spot",
+      value: null,
+      formatted: `${MISSING_VALUE} · ${ext.session} ${formatMarketPrice(ext.price, options)} (not applied)`,
       ...(quote.currency ? { unit: quote.currency } : {}),
     };
   }
@@ -532,7 +544,7 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const sessionInstrument = { symbol: effectiveTicker, exchange: effectiveExchange, instrumentType };
     const vxCurve = await vxCurvePromise;
 
-    const rawModelSpot = optionModelSpot(underlyingQuote, strikeChain, now, effectiveExchange, sessionInstrument);
+    const rawModelSpot = optionModelSpot(underlyingQuote, strikeChain, now, effectiveExchange, sessionInstrument, financials?.priceHistory);
     const chainValuationTime = optionChainValuationTime(strikeChain, now, effectiveExchange, sessionInstrument);
     const modelSpot = isVixOptions
       ? vixOptionModelSpot(rawModelSpot, selectedExpiration, vxCurve, chainValuationTime)
@@ -586,7 +598,7 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const volatilities = solveChainVolatilities(strikeChain, greeksSpot, greeksDividendYield, modelSpot?.valuationTime, { useSpotAsForward });
 
     const allStrikes = buildStrikeList(strikeChain);
-    const windowCenter = resolveDefaultStrikeTarget(parsed?.strike, underlyingQuote?.price);
+    const windowCenter = resolveDefaultStrikeTarget(parsed?.strike, greeksSpot ?? underlyingQuote?.price);
     const windowDeltas = strikeWindow.kind === "delta"
       ? chainDeltasByStrike(strikeChain, greeksSpot, greeksDividendYield, modelSpot?.valuationTime, { useSpotAsForward })
       : null;

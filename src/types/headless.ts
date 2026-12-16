@@ -474,6 +474,8 @@ export interface HeadlessSeries {
   notMeaningful?: { reason: string; asOf: string };
   /** Observation date (`YYYY-MM-DD`) of the latest value when its point is dated by period start (e.g., partial monthly bar). */
   latestDate?: string;
+  /** Epoch ms of the last print observed inside a still-forming intraday bar. */
+  latestPrintAt?: number;
   /** Latest yield bar's move from the previous session's close. */
   latestChangeBasisPoints?: number;
   /** Full-series latest point and observation count preserved when `--limit`/`--tail` truncates text output (omitted in JSON). */
