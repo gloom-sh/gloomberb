@@ -1,3 +1,5 @@
+import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
+import { t, tc, tf } from "../../../../i18n";
 import { Box, useUiCapabilities, TextAttributes, type ScrollBoxRenderable } from "../../../../ui";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "../../../../components/ui";
@@ -501,16 +503,16 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   usePaneFooter("econ-calendar:filters", () => {
     if (!listOpen) return null;
     const filters = [
-      { id: "impact", key: "f", label: " impact", title: "Next Impact", onPress: () => cycleImpactFilter(1) },
-      { id: "region", key: "c", label: " region", title: "Next Region", onPress: () => cycleCountryFilter(1) },
+      { id: "impact", key: "f", label: translatedHintLabel("Impact", " impact"), title: t("Next Impact"), onPress: () => cycleImpactFilter(1) },
+      { id: "region", key: "c", label: translatedHintLabel("Region", " region"), title: t("Next Region"), onPress: () => cycleCountryFilter(1) },
       // The day to list from, as GC and CTM take theirs.
-      { id: "date", key: "d", label: "ate", title: "List From a Date", onPress: dateField.focus },
+      { id: "date", key: "d", label: translatedHintLabel("Date", "ate"), title: t("List From a Date"), onPress: dateField.focus },
     ];
     return {
       hints: compact ? [] : filters,
       keys: [
         ...(compact ? filters : []),
-        ...(collapsedSearch ? [{ id: "search", key: "/", label: "Search", onPress: searchFocus.focus }] : []),
+        ...(collapsedSearch ? [{ id: "search", key: "/", label: t("Search"), onPress: searchFocus.focus }] : []),
         { id: "impact-back", key: "Shift+F", label: "", onPress: () => cycleImpactFilter(-1) },
         { id: "region-back", key: "Shift+C", label: "", onPress: () => cycleCountryFilter(-1) },
       ],
@@ -593,12 +595,12 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     }
   }, [compact, countryShown, events, flagged, now, readerZone, upcoming]);
 
-  const dateControl = draftTextFilter(dateField, focused && !detailEvent, "date", "Date", "today", selectDate, fromDay);
+  const dateControl = draftTextFilter(dateField, focused && !detailEvent, "date", "Date", t("today"), selectDate, fromDay);
   const dateRange = {
     id: "dates", label: "Dates", inline: desktop, navigation: false as const, value: fromDay || (upcoming ? "next" : "all"),
-    options: [{ value: "next", label: "Upcoming" }, { value: "all", label: "All dates" },
+    options: [{ value: "next", label: t("Upcoming") }, { value: "all", label: t("All dates") },
       ...(fromDay ? [{ value: fromDay, label: fromDay }] : []),
-      { value: "date", label: "Go to date…" }],
+      { value: "date", label: t("Go to date…") }],
     onChange: (choice: string) => {
       if (choice === "date" || choice === fromDay) { dateField.focus(); return; }
       setDateError(null);
@@ -613,7 +615,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     <QueryBar
       width={width}
       leading={desktop && collapsedSearch && !editingDate ? (
-        <Button label="Search releases" title="Search releases (/)" compact flush variant="plain" onPress={searchFocus.focus}>
+        <Button label="Search releases" title={t("Search releases (/)")} compact flush variant="plain" onPress={searchFocus.focus}>
           <Icon name="search" color={colors.textDim} />
         </Button>
       ) : undefined}
@@ -621,12 +623,14 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       filters={compact && editingDate ? [dateControl] : compact && searchFocus.active ? [] : [
         ...(compact ? [dateRange] : []),
         { id: "impact", label: "Impact", inline: desktop || !compact, value: impactFilter, defaultValue: DEFAULT_IMPACT_FILTER,
-          options: FILTER_CYCLE.map((value) => ({ value, label: value === "all" && hiddenCount ? `All (+${hiddenCount})` : fullLabels ? `${IMPACT_LABELS[value]} impact` : IMPACT_LABELS[value] })),
+          options: FILTER_CYCLE.map((value) => ({ value, label: value === "all" && hiddenCount
+            ? tf("All (+{count})", { count: hiddenCount })
+            : tc("calendar", fullLabels ? `${IMPACT_LABELS[value]} impact` : IMPACT_LABELS[value]) })),
           onChange: (value: string) => selectImpactFilter(value as ImpactFilter) },
         { id: "region", label: "Region", inline: desktop || !compact, value: countryFilter, defaultValue: "all",
           // Countries a command named stay a choice beside the regions while they are shown.
           options: [...COUNTRY_CYCLE, ...(COUNTRY_CYCLE.includes(countryFilter) ? [] : [countryFilter])]
-            .map((value) => ({ value, label: value === "all" ? (fullLabels ? "All countries" : "All") : value.split(",").join(", ") })),
+            .map((value) => ({ value, label: value === "all" ? t(fullLabels ? "All countries" : "All") : value.split(",").join(", ") })),
           onChange: (value: string) => selectCountryFilter(value as CountryFilter) },
         ...(compact ? [] : [dateControl]),
       ]}

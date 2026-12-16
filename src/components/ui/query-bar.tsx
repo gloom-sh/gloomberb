@@ -2,6 +2,8 @@ import { useCallback, useImperativeHandle, useMemo, useRef, useState, type Compo
 import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
 import type { HostQueryBarItem, HostQueryBarProps } from "../../ui/host";
 import { assignRef } from "../../react/assign-ref";
+import { t, tf } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { useThemeColors } from "../../theme/theme-context";
 import { InputSearchBar } from "../input-search-bar";
@@ -170,23 +172,23 @@ function collapsibleInline(filter: QueryBarFilter): filter is QueryBarSelectFilt
 }
 
 const segmentCells = (options: readonly { label: string; short?: string; hint?: string }[]) =>
-  options.reduce((sum, option) => sum + (keyedStrip(options) && option.hint ? option.hint.length + 1 : 0) + displayWidth(option.short ?? option.label) + 2, 0);
+  options.reduce((sum, option) => sum + (keyedStrip(options) && option.hint ? displayWidth(option.hint) + 1 : 0) + displayWidth(option.short ?? option.label) + 2, 0);
 
 /** Cells one filter takes in a terminal row, drawn in full (`menu`: an inline filter collapsed to its menu). */
 function terminalFilterCells(filter: QueryBarFilter, menu: boolean): number {
   if (filter.kind === "text") {
     const submitCells = filter.submitLabel && filter.onSubmit ? displayWidth(filter.submitLabel) + 3 : 0;
-    return textFieldCells(filter) + filter.label.length + 1 + submitCells;
+    return textFieldCells(filter) + displayWidth(filter.label) + 1 + submitCells;
   }
   // `  [✓] Label`, and a multi's ` Label: summary ` button.
   if (filter.kind === "toggle") return displayWidth(filter.short ?? filter.label) + 6;
   if (filter.kind === "multi") {
-    const summary = summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: filter.emptyLabel ?? "All" });
+    const summary = summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: t(filter.emptyLabel ?? "All") });
     return displayWidth(` ${filter.label}: ${summary} `);
   }
-  if (filter.inline && !menu) return filter.label.length + 1 + segmentCells(filter.options);
+  if (filter.inline && !menu) return displayWidth(filter.label) + 1 + segmentCells(filter.options);
   const current = filter.options.find((option) => option.value === filter.value);
-  return filter.label.length + displayWidth(current?.short ?? current?.label ?? "") + 1;
+  return displayWidth(filter.label) + displayWidth(current?.short ?? current?.label ?? "") + 1;
 }
 
 const MAX_TERMINAL_SEARCH_CELLS = 48;
@@ -217,7 +219,7 @@ function terminalRowCells(width: number, { search, filters = [], view, asOf }: P
     ...view ? [viewMenu
       ? displayWidth(view.options.find((option) => option.value === view.value)?.label ?? "")
       : segmentCells(view.options)] : [],
-    ...asOf ? [asOf.length] : [],
+    ...asOf ? [displayWidth(asOf)] : [],
   ];
   return 2 + parts.reduce((sum, part) => sum + part, 0) + 2 * Math.max(0, parts.length - 1);
 }
@@ -245,12 +247,12 @@ function omittedTerminalFilters(
   const scrolls = (options: readonly unknown[]) => options.length > TERMINAL_SEGMENT_LIMIT;
   const scrollingStrip = (filter: QueryBarFilter) => !filterMenus && collapsibleInline(filter) && scrolls(filter.options);
   const filterCells = (filter: QueryBarFilter) => scrollingStrip(filter)
-    ? filter.label.length + 1 + SCROLLING_STRIP_MIN_CELLS
+    ? displayWidth(filter.label) + 1 + SCROLLING_STRIP_MIN_CELLS
     : terminalFilterCells(filter, filterMenus);
   const viewAtEnd = !!view && !view.start;
   const fixed = [
     ...search ? [baseTerminalSearchCells(width)] : [],
-    ...clear ? ["clear".length] : [],
+    ...clear ? [displayWidth(t("clear"))] : [],
     ...view ? [viewMenu ? displayWidth(view.options.find((option) => option.value === view.value)?.label ?? "")
       : scrolls(view.options) ? SCROLLING_STRIP_MIN_CELLS : segmentCells(view.options)] : [],
     // The spacer before the as-of, and the context that gives way to nothing: each still costs its gap.
@@ -417,8 +419,15 @@ export function useQueryBarSearch(): QueryBarSearchFocus {
  * same everywhere. The desktop draws soft chips with menus; the terminal keeps
  * text controls and the choice dialogs.
  */
-export function QueryBar({ width, search, filters = [], view, meta, asOf: given, leading }: QueryBarProps) {
-  usePaneViewNavigation(view && view.navigation !== false ? view : null, "view");
+export function QueryBar({ width, search, filters: rawFilters = [], view: rawView, meta, asOf: given, leading }: QueryBarProps) {
+  const language = useAppLanguage();
+  // Measure and render the same captions. Option labels can be symbols or user names.
+  const filters = useMemo(() => rawFilters.map((filter) => ({
+    ...filter,
+    label: t(filter.label),
+  })), [rawFilters, language]);
+  const view = rawView && { ...rawView, label: t(rawView.label ?? (rawView.chartRange ? "Range" : "View")) };
+  usePaneViewNavigation(rawView && rawView.navigation !== false ? rawView : null, "view");
   const selector = filters.find((filter): filter is QueryBarSelectFilter => (
     (filter.kind === undefined || filter.kind === "select")
     && filter.navigation !== false
@@ -486,7 +495,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
 
   useRemoteUiNode({
     role: "query-bar",
-    label: "Query bar",
+    label: t("Query bar"),
     actions: { clear: resetAll },
     metadata: { narrowing: narrowingCount, search: search?.value ?? null, view: view?.value ?? null, selections },
   });
@@ -508,7 +517,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
     const usedParts = [
       base,
       ...filters.map((filter) => terminalFilterCells(filter, collapseInline)),
-      ...(narrowingCount >= 2 ? ["clear".length] : []),
+      ...(narrowingCount >= 2 ? [displayWidth(t("clear"))] : []),
       ...(view ? [collapseView
         ? displayWidth(view.options.find((option) => option.value === view.value)?.label ?? "")
         : segmentCells(view.options)] : []),
@@ -548,7 +557,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
         value={filter.value}
         focused={filter.focused}
         active={filter.active}
-        width={HostQueryBar ? "100%" : textFieldCells(filter) + filter.label.length + 1}
+        width={HostQueryBar ? "100%" : textFieldCells(filter) + displayWidth(filter.label) + 1}
         focusToken={filter.focusToken ?? 0}
         inputRef={filter.inputRef ?? fallbackTextRef}
         placeholder={filter.placeholder}
@@ -607,7 +616,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
         id: filter.id,
         kind: "multi",
         label: filter.label,
-        valueLabel: summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: filter.emptyLabel ?? "All" }),
+        valueLabel: summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: t(filter.emptyLabel ?? "All") }),
         narrowing: filter.values.length > 0,
         options: filter.options.map((option) => ({
           value: option.value,
@@ -682,7 +691,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
             else if (view.chartRange) resetChartView();
           },
           start: view.start,
-          label: view.label ?? (view.chartRange ? "Range" : undefined),
+          label: view.label,
         } : undefined}
         onClearAll={narrowingCount >= 2 ? resetAll : undefined}
         meta={meta}
@@ -694,7 +703,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
   }
 
   const viewStrip = view ? collapseView ? (
-    <SelectButton label={view.label ?? "View"} showLabel={false} value={view.value} options={view.options} onChange={(value) => choose(view, value)} />
+    <SelectButton label={view.label} showLabel={false} value={view.value} options={view.options} onChange={(value) => choose(view, value)} />
   ) : (
     <Box flexShrink={view.options.length > TERMINAL_SEGMENT_LIMIT ? 1 : 0} minWidth={0}>
       <TerminalChoiceStrip
@@ -708,7 +717,10 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
   ) : null;
   const viewAtEnd = !!view && !view.start;
   const omittedIds = new Set(omitted.map((filter) => filter.id));
-  const omittedLabel = `${omitted.length} more ${omitted.length === 1 ? "filter" : "filters"}: ${omitted.map(queryBarFilterSummary).join(", ")}`;
+  const omittedLabel = tf(omitted.length === 1 ? "{count} more filter: {filters}" : "{count} more filters: {filters}", {
+    count: omitted.length,
+    filters: omitted.map(queryBarFilterSummary).join(", "),
+  });
   return (
     <Box height={1} width={width} flexDirection="row" gap={2} paddingX={1} overflow="hidden" flexShrink={0}>
       {view?.start ? viewStrip : null}
@@ -752,7 +764,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
               title={filter.title ?? filter.label}
               options={[...filter.options]}
               selectedValues={filter.values}
-              emptyLabel={filter.emptyLabel ?? "All"}
+              emptyLabel={t(filter.emptyLabel ?? "All")}
               onOpenChange={filter.onOpenChange}
               onChange={(values: string[]) => filter.onChange(values)}
             />
@@ -791,7 +803,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
       )}
       {narrowingCount >= 2 && (
         // Whole or not at all, as every control is: the context after it gives way first (`cle` read as nothing).
-        <Box flexShrink={0} onMouseDown={resetAll} cursor="pointer"><Text fg={colors.textDim}>clear</Text></Box>
+        <Box flexShrink={0} onMouseDown={resetAll} cursor="pointer"><Text fg={colors.textDim}>{t("clear")}</Text></Box>
       )}
       {(viewAtEnd || meta || showAsOf) && <Box flexGrow={1} />}
       {/* The as-of keeps its width; the context after it gives way before the controls when the row runs short. */}

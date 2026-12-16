@@ -19,6 +19,7 @@ import { useNewsArticleFooter } from "./footer";
 import { useNewsReadState } from "../read-state";
 import { usePersistedNewsArticles } from "../persisted-articles";
 import { t } from "../../../../../../i18n";
+import { useAppLanguage } from "../../../../../../i18n/react";
 import { newsListEmptyCopy } from "../filter-articles";
 import { useNewsListSearch, useNewsListSearchHint } from "./list-search";
 import { newsMutesApplyToFeed, useNewsMuteFilter } from "../mutes";
@@ -298,18 +299,18 @@ function NewsPresetPane({
       : { title: t(emptyStateTitle), hint: t(emptyStateHint) },
   });
 
-  const regionLabel = t("Region");
+  const language = useAppLanguage();
   const filters: QueryBarFilter[] | undefined = useMemo(() => {
     if (!regionalFilter) return undefined;
     return [{
       kind: "select",
       id: "region",
-      label: regionLabel,
+      label: "Region",
       value: region,
-      options: LOCAL_NEWS_REGIONS.map((item) => ({ value: item.value, label: item.label })),
+      options: LOCAL_NEWS_REGIONS.map((item) => ({ value: item.value, label: t(item.label) })),
       onChange: setRegion,
     }];
-  }, [region, regionLabel, regionalFilter, setRegion]);
+  }, [language, region, regionalFilter, setRegion]);
 
   return (
     <NewsArticleStackView

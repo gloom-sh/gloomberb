@@ -16,6 +16,7 @@ import type { SelectControl } from "./select-button";
 import { OnboardingWizard } from "../onboarding/onboarding-wizard";
 import { FormFieldRow } from "../form-modal/field-row";
 import { PluginRegistry } from "../../plugins/registry";
+import { getLanguage, setLanguage } from "../../i18n";
 
 const tui = createOpenTuiTestHarness();
 
@@ -517,5 +518,71 @@ test("FormFieldRow number fields accept leading minus only when allowNegative is
     });
     await settleFrame(tui.setup(), 4);
     expect(latest).toBe(allowNegative ? "-10" : "10");
+  }
+});
+
+test("QueryBar translates multi-select emptyLabel and measures CJK filter widths before omitting behind +N", async () => {
+  const previous = getLanguage();
+  let registry: RemoteUiRegistry | null = null;
+  function Registry() {
+    registry = useRemoteUiRegistry();
+    return null;
+  }
+  const filters: QueryBarFilter[] = [
+    {
+      kind: "multi",
+      id: "exchange",
+      label: "交易所",
+      values: [],
+      emptyLabel: "All",
+      options: [{ value: "NYSE", label: "NYSE" }],
+      onChange: () => {},
+    },
+    {
+      kind: "multi",
+      id: "sector",
+      label: "行业",
+      values: [],
+      emptyLabel: "All",
+      options: [{ value: "Tech", label: "科技" }],
+      onChange: () => {},
+    },
+  ];
+  try {
+    setLanguage("zh-CN");
+    const wide = await tui.createRoot({ width: 40, height: 6 });
+    await act(async () => {
+      wide.root.render(
+        <RemoteUiRegistryProvider>
+          <Registry />
+          <TestDialogProvider><QueryBar width={40} filters={filters} /></TestDialogProvider>
+        </RemoteUiRegistryProvider>,
+      );
+    });
+    await settleFrame(tui.setup(), 4);
+    expect(tui.frame()).toContain("交易所: 全部");
+    expect(tui.frame()).toContain("行业: 全部");
+    expect(tui.frame()).not.toContain("+1");
+
+    // 14 cells for " 交易所: 全部 " + 12 cells for " 行业: 全部 " + chrome > 24 cells, so the second filter collapses to +1.
+    const narrow = await tui.createRoot({ width: 24, height: 6 });
+    await act(async () => {
+      narrow.root.render(
+        <RemoteUiRegistryProvider>
+          <Registry />
+          <TestDialogProvider><QueryBar width={24} filters={filters} /></TestDialogProvider>
+        </RemoteUiRegistryProvider>,
+      );
+    });
+    await settleFrame(tui.setup(), 4);
+    expect(tui.frame()).toContain("交易所: 全部");
+    expect(tui.frame()).toContain("+1");
+    expect(tui.frame()).not.toContain("行业: 全部");
+    const more = registry!.snapshot().find((node) => node.role === "button" && node.label === "另有 1 个筛选项：行业");
+    expect(more?.actions).toEqual(["press"]);
+  } finally {
+    await act(async () => {
+      setLanguage(previous);
+    });
   }
 });
