@@ -526,7 +526,7 @@ describe("current ATM IV reference", () => {
     expect(fxProxyLabel({ fund: "FXE", iv30: { value: 0.069, date: "2026-12-15", method: "trade-close" } })).toBe("FXE IV30");
     expect(fxProxySpreadLabel({ iv30: { value: 0.069, date: "2026-12-15", method: "trade-close" } })).toBe("IV30 - HV20");
 
-    // Report section prints "FXE ATM IV", "close surface 2026-12-15", and "ATM IV - HV20 (pts)".
+    // Report section prints "FXE ATM IV" tagged as every close-surface ATM IV is, "close surface 2026-12-15", and "ATM IV - HV20 (pts)".
     const ctx: HeadlessPaneContext = {
       marketData: createTestDataProvider({
         getPriceHistoryForResolution: async () => history(400, Date.UTC(2026, 11, 15)),
@@ -548,7 +548,7 @@ describe("current ATM IV reference", () => {
       );
       const proxySection = report.sections.find((section) => section.title === "FX vol proxy");
       if (!proxySection || !("entries" in proxySection) || !proxySection.entries) throw new Error("Missing FX vol proxy section");
-      expect(proxySection.entries.map((entry) => [entry.label, entry.formatted])).toContainEqual(["FXE ATM IV", "6.83%"]);
+      expect(proxySection.entries.map((entry) => [entry.label, entry.formatted])).toContainEqual(["FXE ATM IV", "6.83% · close surface 15 Dec"]);
       expect(proxySection.entries.map((entry) => [entry.label, entry.formatted])).toContainEqual(["Close", "close surface 2026-12-15"]);
       expect(proxySection.entries.some((entry) => entry.label === "ATM IV - HV20 (pts)")).toBe(true);
       expect(proxySection.entries.some((entry) => entry.label.includes("IV30"))).toBe(false);

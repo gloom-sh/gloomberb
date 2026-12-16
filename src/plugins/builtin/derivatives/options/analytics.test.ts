@@ -25,6 +25,8 @@ import { titleCase } from "../../../../components/ui/header-case";
 import { buildChainCalcParams } from "./calc-seed";
 import { latestOptionSpot, modelSpotExtendedPrint, modelSpotStamp, optionChainValuationTime, optionHeaderSpot, optionModelSpot, vixOptionModelSpot } from "./model-spot";
 import { isStaleOptionLast } from "./market-reference";
+import { optionsStatBand, optionsSummaryItems } from "./summary-band";
+import { statDetailFits } from "../../../../components/ui/stat-grid";
 import {
   calculateOptionGreeks,
   calculateOptionsSummary,
@@ -1447,6 +1449,33 @@ test("volSurfaceHeadless falls back to latest stored close surface when live quo
     });
     const omonText = renderHeadlessPaneText(optionsHeadless, omonReport, omonArgs, "OMON");
     expect(omonText).toContain("6.8% · close surface 15 Dec");
+
+    // The OMON and DES Options pane band says it the same way at every width, never the bare
+    // "15 Dec" of a live figure: a cell too narrow for the tag gives the figure a whole row instead.
+    const figures = optionsSummaryItems({
+      spot: { id: "spot", label: "Spot", value: "98.52", detail: "-0.83 -0.84%" },
+      summary: null,
+      closeSurfaceAtm: { value: 0.068, sessionDate: "2026-12-15", capturedAt: "2026-12-15T21:15:00Z", spot: 99.35, expiration: exp, daysToExpiry: 184, matchedExpiry: true },
+      enrichment: null,
+      currency: "USD",
+      ivRank: { stats: null },
+    });
+    const atmFigure = figures.find((item) => item.id === "atm-iv")!;
+    expect([atmFigure.value, atmFigure.detail, atmFigure.detailVariants]).toEqual(["6.8%", "close surface 15 Dec", undefined]);
+    const expiryItem = { id: "expiry", label: "Expiry", value: "18 Dec '26", detail: "(2d)" };
+    const placements = [40, 64, 80, 100, 125, 160, 220].map((width) => {
+      const statWidth = width - 2;
+      const band = optionsStatBand({ figures, expiryItem, width, statWidth });
+      const atm = band.items.find((item) => item.id === "atm-iv")!;
+      expect(atm.detail).toBe("close surface 15 Dec");
+      // A whole row goes after the cells, where the tag has the row's width.
+      if (atm.wide) expect(band.items.slice(band.items.indexOf(atm)).every((item) => item.wide)).toBe(true);
+      else expect(statDetailFits(band.items, statWidth, band.columns, atm)).toBe(true);
+      return atm.wide ? "row" : "cell";
+    });
+    // The 1000 px DES tab (125 cells) has four columns, too narrow for the tag in a cell; 220 cells has room.
+    expect(placements[4]).toBe("row");
+    expect(placements.at(-1)).toBe("cell");
   } finally {
     setSystemTime();
   }
