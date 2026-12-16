@@ -27,6 +27,8 @@ if (-not $env:RUNNER_TEMP) {
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 # A quote of each kind PowerShell reads in a path the script carries.
 $Work = Join-Path $env:LOCALAPPDATA ("gloom installer folder O'Brien" + [char]0x2019 + "s")
+$ProtocolKey = "HKCU:\Software\Classes\gloomberb"
+if ($Installer -and (Test-Path $ProtocolKey)) { throw "Refusing to overwrite an existing Gloom URL handler" }
 $EntryKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7B2304C-840B-4E5F-956A-3D1C66E67B35}_is1"
 $DefaultFolder = Join-Path $env:LOCALAPPDATA "Programs\Gloom"
 $ElectrobunRoot = Join-Path $env:LOCALAPPDATA "com.vincelwt.gloomberb"
@@ -257,6 +259,7 @@ public static class FakeUninstaller {
   if (Test-Path -LiteralPath $EntryKey) { Remove-Item -LiteralPath $EntryKey -Recurse -Force -ErrorAction SilentlyContinue }
   foreach ($Shortcut in @($StartMenuShortcut, $DesktopShortcut)) { Remove-Item -LiteralPath $Shortcut -Force -ErrorAction SilentlyContinue }
   Remove-Item -LiteralPath $Work, $DefaultFolder, $ElectrobunRoot -Recurse -Force -ErrorAction SilentlyContinue
+  if ($Installer) { Remove-Item -LiteralPath $ProtocolKey -Recurse -Force -ErrorAction SilentlyContinue }
   Set-RawUserPath $SavedPath
   Remove-Item Env:GLOOM_RETIRE_SCRIPT -ErrorAction SilentlyContinue
 }

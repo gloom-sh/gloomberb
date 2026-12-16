@@ -19,6 +19,8 @@ bun run desktop:dev   # desktop app
 
 Re-run `bun run desktop:sync` after any `electrobun` upgrade. On macOS, desktop builds also compile `src/renderers/electrobun/native/url-open-relay.c` with `clang` (Xcode Command Line Tools) for `gloomberb://` deep links. CI uses `bun run desktop:sync:pinned` against `scripts/electrobun-toolchain.json`.
 
+Windows desktop builds compile `src/renderers/electrobun/native/windows-url-relay.cs` with the .NET Framework compiler included with Windows. Run `pwsh -File scripts/verify-windows-url.ps1` to test URL argument parsing locally. On a clean Windows CI runner the script also installs the app, opens two links and uninstalls it.
+
 To develop against a throwaway profile without touching `~/.gloomberb` or sending telemetry:
 
 ```bash
