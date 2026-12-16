@@ -1,11 +1,11 @@
 import { expect, setSystemTime, test } from "bun:test";
 import { getLanguage, setLanguage } from "../i18n";
-import { historyDisplayDate, historyGapLabels, historyIntegrityLabel, historyText } from "../plugins/builtin/equities/ticker-detail/data-panes/history-display";
+import { historyDisplayDate, historyGapLabels, historyIntegrityLabel, historyText, historyVolumeLabel } from "../plugins/builtin/equities/ticker-detail/data-panes/history-display";
 import type { PricePoint } from "../types/financials";
 import type { HeadlessPaneContext } from "../types/headless";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import { createTestCliContext } from "../test-support/cli-context";
-import { closeOnlyCount, missingVolumeBars, missingVolumeNotice, pricePointIntegrity, pricePointValues } from "../utils/price-history-integrity";
+import { closeOnlyCount, missingVolumeBars, missingVolumeNotice, priceHistoryRescaleNotice, pricePointIntegrity, pricePointValues, rescaledBarCount } from "../utils/price-history-integrity";
 import { historicalPricesHeadless, returnsHeadless } from "../plugins/builtin/equities/ticker-detail/headless";
 import { loadChartPaneModel } from "../plugins/builtin/equities/chart-composer/headless";
 import { extractPriceSeries } from "./market";
@@ -67,6 +67,25 @@ test("HP gap notices keep the comparison base and the report's original dates", 
     expect(historyMissingPeriodsNote(times, "1mo")).toBe("No bars for 2026-02 to 2026-03 (2 months)");
     expect(historyChangeBaseNote(times, "1mo")).toBe("CHG marked * spans the missing bars: 2026-04 is from 2026-01");
     expect(historyIntegrityLabel([{ flag: "high<close", close: 90 }])).toContain("最高价低于开盘价或收盘价");
+
+    // Weekly and daily gaps share the CLI's holeRange boundaries across languages.
+    const weeklyTimes = ["2026-01-05", "2026-01-19"].map(Date.parse);
+    expect(historyMissingPeriodsNote(weeklyTimes, "1wk")).toBe("No bar for the week of 2026-01-12");
+    expect(historyGapLabels(weeklyTimes, "1wk", [])[0]).toContain("2026-01-12");
+    const dailyTimes = ["2026-01-02", "2026-01-26"].map(Date.parse);
+    expect(historyMissingPeriodsNote(dailyTimes, "1d")).toBe("No bars for 2026-01-03 to 2026-01-25 (3 weeks)");
+    expect(historyGapLabels(dailyTimes, "1d", [])[0]).toContain("2026-01-03 至 2026-01-25（3 周）");
+
+    // Shared rescale counter matches the CLI rescale notice and ignores invalid or unit factors.
+    const rescaledPoints = [{ rescaled: 10 }, { rescaled: 1 }, { rescaled: 0 }, { rescaled: Number.NaN }, { rescaled: 100 }];
+    expect(rescaledBarCount(rescaledPoints)).toBe(2);
+    expect(priceHistoryRescaleNotice(rescaledPoints)).toContain("2 bars");
+
+    // English helpers stay free of Chinese punctuation and keep sentence spacing.
+    setLanguage("en");
+    expect(historyGapLabels(times, "1mo", ["2026-04-01 (GCJ26)"])[0]).not.toContain("、");
+    expect(historyIntegrityLabel([{ flag: "high<close", close: 90 }, { flag: "low>high", close: null }])).not.toContain("、");
+    expect(historyVolumeLabel(5, 10, 2)).toContain("(—). 2 of these");
   } finally {
     setLanguage(language);
   }

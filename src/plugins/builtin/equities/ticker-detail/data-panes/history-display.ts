@@ -1,4 +1,4 @@
-import { tc, tf } from "../../../../../i18n";
+import { getLanguage, tc, tf } from "../../../../../i18n";
 import { historyFlagSummary, historyGapDetails } from "../../../../../cli/history-rows";
 import { isoFromDayText } from "../../../../../utils/day-format";
 import type { BarPeriodToDate } from "../../../../../market-data/market/bar-period";
@@ -6,6 +6,7 @@ import type { HistoryBarSize } from "./history-bars";
 import type { HistoricalPriceRow } from "./historical-prices";
 
 export const historyText = (label: string) => tc("history:", label);
+const listSeparator = () => (getLanguage() === "zh-CN" ? "、" : ", ");
 
 /** Session dates stay on the exchange calendar. Timed bars already use the reader's clock. */
 export function historyDisplayDate(row: Pick<HistoricalPriceRow, "timed" | "date" | "exportDate" | "partial">, size: HistoryBarSize): string {
@@ -34,10 +35,11 @@ export function historyGapLabels(times: number[], size: HistoryBarSize, rolls: s
       });
     });
     const changes = holes.map(({ before, after }) => tf("{after} vs {before}", { after, before }));
-    notes.push(tf("Missing bars for {ranges}", { ranges: ranges.join("、") }));
-    notes.push(tf("Changes marked * span missing bars: {changes}", { changes: changes.join("、") }));
+    const sep = listSeparator();
+    notes.push(tf("Missing bars for {ranges}", { ranges: ranges.join(sep) }));
+    notes.push(tf("Changes marked * span missing bars: {changes}", { changes: changes.join(sep) }));
   }
-  if (rolls.length) notes.push(tf("No change calculated on contract rolls: {rolls}", { rolls: rolls.join("、") }));
+  if (rolls.length) notes.push(tf("No change calculated on contract rolls: {rolls}", { rolls: rolls.join(listSeparator()) }));
   return notes;
 }
 
@@ -46,12 +48,13 @@ export function historyIntegrityLabel(rows: Parameters<typeof historyFlagSummary
   if (!summary) return null;
   const { flagged, kept, kinds } = summary;
   return tf("{count} of {total} bars have inconsistent source prices ({issues}). Open, high and low are blank. {kept} retain a close.", {
-    count: flagged.length, total: rows.length, issues: kinds.map(historyText).join("、"), kept: kept.length,
+    count: flagged.length, total: rows.length, issues: kinds.map(historyText).join(listSeparator()), kept: kept.length,
   });
 }
 
 export function historyVolumeLabel(missing: number, total: number, closeOnly: number): string {
   if (closeOnly === missing) return tf("{missing} of {total} bars report only a close, without volume.", { missing, total });
   const note = tf("{missing} of {total} bars have no reported volume (—).", { missing, total });
-  return closeOnly ? note + tf("{count} of these also lack open, high and low.", { count: closeOnly }) : note;
+  const spacer = getLanguage() === "zh-CN" ? "" : " ";
+  return closeOnly ? `${note}${spacer}${tf("{count} of these also lack open, high and low.", { count: closeOnly })}` : note;
 }
