@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { firstRunWatchlist } from "../components/onboarding/first-run-workspace";
 import { createInitialState } from "../core/state/app/state";
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../market-data/coordinator";
 import { createTestDataProvider } from "../test-support/data-provider";
@@ -411,6 +412,7 @@ describe("core sync contributors", () => {
     const saved = JSON.parse(JSON.stringify(normalizeConfigForSave(merged)));
     const reloaded = normalizeLoadedConfig(saved, config.dataDir).config;
     expect(reloaded.watchlists).toEqual([config.watchlists[0]!, { id: "ideas", name: "Ideas" }]);
+    expect(firstRunWatchlist(reloaded, new Map()).watchlistId).not.toBe("watchlist");
     expect(reloaded.layouts.map(({ name, nameIsDefault }) => [name, nameIsDefault])).toEqual([
       ["Home", true], ["Macro", true], ["Monitor", false],
     ]);

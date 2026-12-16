@@ -4,6 +4,9 @@ import type { PaneDef } from "../types/plugin";
 import type { DockLayoutNode, LayoutConfig } from "../types/config";
 import { buildAskGloomPaneAttachment } from "../ask-gloom/pane-context";
 import { buildDockStack } from "../layout/pane-manager/dock-stack";
+import { getLanguage, setLanguage } from "../i18n";
+import { buildOwnedEntries } from "../layout-marketplace/model";
+import { buildPaneSharePayload } from "./pane";
 import { layoutContentFingerprint } from "../layout-marketplace/cloud";
 import { findReusablePaneInstance } from "../components/command-bar/workflow/pane-reuse";
 import { attachPane, attachedPaneContext } from "../plugins/builtin/cloud/askg/pane-attachment";
@@ -133,6 +136,32 @@ function validEntry() {
 }
 
 describe("layout marketplace payloads", () => {
+  test("switching display language leaves shared layout and collection pane data unchanged", () => {
+    const previous = getLanguage();
+    try {
+      const config = createDefaultConfig(":memory:");
+      const def = portfolioListModule.panes![0]!;
+      const registry = { panes: new Map([[def.id, def]]), paneTemplates: new Map() };
+      const share = () => {
+        const [home] = buildOwnedEntries(config.layouts, 0);
+        const pane = home!.layout.instances.find((instance) => instance.paneId === def.id)!;
+        return {
+          name: home!.name,
+          layout: publishableMarketplaceLayout(home!.layout, {}, registry.panes, { config }),
+          pane: buildPaneSharePayload(registry, pane, {}, null, { config }),
+        };
+      };
+      setLanguage("en");
+      const original = share();
+      expect(original.name).toBe("Home");
+      expect(original.pane?.data.title).toBe("Portfolio");
+      setLanguage("zh-CN");
+      expect(share()).toEqual(original);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("projects one pane through the same privacy contract", () => {
     const pane = publishableMarketplacePane({
       instanceId: "twitter-feed:private-source",

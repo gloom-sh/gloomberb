@@ -1,4 +1,4 @@
-import { hasDefaultLayoutPanes, type AppConfig, type SavedLayout } from "../types/config";
+import { normalizePaneId, type AppConfig, type SavedLayout } from "../types/config";
 import type { Portfolio, Watchlist } from "../types/ticker";
 import { tc } from "./index";
 
@@ -40,9 +40,20 @@ const setupNames = new Map([
   ["onboarding:desk:active", "Trading"],
 ]);
 
+// Keep the pre-marker signatures fixed even when new installations ship different panes.
+const stockPanes = new Map([
+  ["Home", ["portfolio-list:main", "ticker-detail:main", "chat:main", "attention-trending:home"]],
+  ["Monitor", ["news-top:main", "market-movers:main", "world-indices:main", "econ-calendar:main"]],
+  ["Macro", ["market-valuation:macro", "fear-greed:macro", "econ-statistics:macro", "volatility-term-structure:macro", "credit-conditions:macro"]],
+]);
+
 function isLegacyDefault(saved: SavedLayout): boolean {
   const setupName = saved.id && setupNames.get(saved.id);
-  return setupName ? saved.name === setupName : hasDefaultLayoutPanes(saved);
+  if (setupName) return saved.name === setupName;
+  const panes = stockPanes.get(saved.name === "Default" ? "Home" : saved.name);
+  const { instances } = saved.layout;
+  return !!panes && panes.length === instances.length && panes.every((id) =>
+    instances.some((pane) => pane.instanceId === id && pane.paneId === normalizePaneId(id.split(":")[0]!)));
 }
 
 export function layoutDisplayName(saved: SavedLayout): string {
