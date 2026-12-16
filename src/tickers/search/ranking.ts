@@ -112,16 +112,25 @@ export function findExactTickerSearchMatch<T extends Pick<TickerSearchRankableIt
   if (isQualifiedTickerQuery(query)) {
     return items.find((item) => matchesQualifiedTicker(item, query)) ?? null;
   }
+  // Preserve provider-declared padding variants (00700 for 0700), but a
+  // different numeric listing of the same company is only a search hit.
+  const digits = /^\d+$/.test(query.trim()) ? query.trim().replace(/^0+/, "") : null;
   const aliasForms = buildSymbolAliases(query);
   const normalizedAliases = new Set(aliasForms.map((value) => normalizeSearchText(value)));
   const compactAliases = new Set(aliasForms.map((value) => compactSearchText(value)));
 
-  return items.find((item) => !isExplicitMarketSymbol(item.symbol || item.label) && !isCryptoInstrumentType(item.instrumentType) &&
-    getItemSearchAliases(item).some((alias) =>
+  return items.find((item) => {
+    const symbol = item.symbol || item.label;
+    if (isExplicitMarketSymbol(symbol) || isCryptoInstrumentType(item.instrumentType)) return false;
+    if (digits != null) {
+      const code = parsePublicTickerKey(symbol).symbol;
+      if (/^\d+$/.test(code) && code.replace(/^0+/, "") !== digits) return false;
+    }
+    return getItemSearchAliases(item).some((alias) =>
       normalizedAliases.has(normalizeSearchText(alias))
       || compactAliases.has(compactSearchText(alias))
-    )
-  ) ?? null;
+    );
+  }) ?? null;
 }
 
 export function isCryptoInstrumentType(type?: string): boolean {

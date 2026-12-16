@@ -73,14 +73,16 @@ export function useCommandBarTickerSearchActions({
     })();
   }, [pickTicker, pluginRegistry, resolveSearchTicker]);
 
-  const mapTickerSearchCandidateToResultItem = useCallback((candidate: TickerSearchCandidate): ResultItem => {
+  const mapTickerSearchCandidateToResultItem = useCallback((candidate: TickerSearchCandidate, showCurrency = false): ResultItem => {
     const detail = formatTickerSearchDetail(candidate);
     // The class lives in the badge, so the trailing text carries only the venue rather than saying "Equity" twice on one row.
     const badge = formatInstrumentBadge(candidate);
     const right = candidate.exchangeLabel || candidate.primaryExchangeLabel || candidate.right || undefined;
     // The candidate's detail leads with the name; the rest repeats the badge or venue.
     const leadingName = candidate.detail.split(" | ")[0]?.trim();
-    const name = leadingName && leadingName.toUpperCase() !== candidate.label.toUpperCase() ? leadingName : undefined;
+    const company = leadingName && leadingName.toUpperCase() !== candidate.label.toUpperCase() ? leadingName : undefined;
+    const currency = showCurrency ? candidate.result?.currency ?? candidate.ticker?.metadata.currency : undefined;
+    const name = currency && company ? `${currency} · ${company}` : company ?? currency;
     // A listing that no longer trades says so under its row, with its last session, or when and why its exchange withdrew it.
     const delisting = parseListingDelisting(candidate.result?.delisting);
     const withdrawal = delisting ? undefined : parseListingWithdrawal(candidate.result?.withdrawal);
@@ -128,9 +130,11 @@ export function useCommandBarTickerSearchActions({
     };
   }, [openTickerResearch, pickTicker, pluginRegistry, resolveSearchTicker]);
 
-  const buildTickerSearchResultItems = useCallback((candidates: TickerSearchCandidate[], query: string): ResultItem[] => (
-    candidates.length > 0
-      ? candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate))
+  const buildTickerSearchResultItems = useCallback((candidates: TickerSearchCandidate[], query: string): ResultItem[] => {
+    const showCurrency = /^\d+$/.test(query.trim())
+      && new Set(candidates.map((row) => row.exchangeLabel || row.primaryExchangeLabel)).size > 1;
+    return candidates.length > 0
+      ? candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate, showCurrency))
       : [{
         id: "no-results",
         label: `No matches for "${query}"`,
@@ -138,8 +142,8 @@ export function useCommandBarTickerSearchActions({
         category: "Search",
         kind: "info",
         action: () => {},
-      }]
-  ), [mapTickerSearchCandidateToResultItem]);
+      }];
+  }, [mapTickerSearchCandidateToResultItem]);
 
   const readTickerSearchCache = useCallback((
     query: string,

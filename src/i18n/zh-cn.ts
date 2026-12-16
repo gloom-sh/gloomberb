@@ -116,6 +116,7 @@ export const zhCN: Record<string, string> = {
   "Debug": "调试",
   "Did you mean": "您是不是要找",
   "Exact Match": "精确匹配",
+  "Instruments": "金融工具",
   "Focused Pane": "聚焦面板",
   "Funds & Derivatives": "基金与衍生品",
   "Layout": "布局",

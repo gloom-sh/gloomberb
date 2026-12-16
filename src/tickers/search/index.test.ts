@@ -36,6 +36,47 @@ function makeSearchResult(
   };
 }
 
+test("a numeric listing leads its issuer's other codes regardless of provider order or home venue", () => {
+  const stock = makeSearchResult("002594", "BYD Company Limited", { exchange: "SZSE", currency: "CNY", homeListing: true });
+  const other = makeSearchResult("1211", stock.name, { exchange: "HKEX", currency: "HKD", searchAliases: ["002594"] });
+  for (const providerResults of [[stock, other], [other, stock]]) {
+    for (const homeVenue of [undefined, "HKEX"]) {
+      const options = { query: "002594", providerResults, homeVenue, tickers: new Map() };
+      const items = buildTickerSearchCandidates(options);
+      expect(items.map((item) => item.symbol)).toEqual(["002594", "1211"]);
+      expect(items[0]?.category).toBe("Primary Listing");
+      expect(buildTickerSearchCandidates({ ...options, totalLimit: 1 })[0]?.symbol).toBe("002594");
+      expect(findExactTickerSearchMatch(items.slice(1), "002594")).toBeNull();
+      expect(findExactTickerSearchMatch(items, "1211:HKEX")?.symbol).toBe("1211");
+    }
+  }
+});
+
+test("a zero-padded home listing still leads its bare code over another venue's same digits", () => {
+  const regional = makeSearchResult("700", "Certara Inc.", { exchange: "XHAM", currency: "EUR" });
+  const tencent = makeSearchResult("0700", "Tencent Holdings Limited", { exchange: "HKEX", currency: "HKD",
+    homeListing: true, preferredNameMatch: true, searchAliases: ["700"] });
+  for (const homeVenue of [undefined, "HKEX"]) {
+    const items = buildTickerSearchCandidates({ query: "700", providerResults: [regional, tencent], homeVenue, tickers: new Map() });
+    expect(items.map((item) => item.symbol)).toEqual(["0700", "700"]);
+  }
+});
+
+test("saving the other line of a numeric listing never makes its alias the requested code", () => {
+  const saved = createTestTicker("1211", "BYD Company Limited", { exchange: "HKEX", currency: "HKD" });
+  const items = buildTickerSearchCandidates({
+    query: "002594",
+    tickers: new Map([["1211", saved]]),
+    homeVenue: "HKEX",
+    providerResults: [
+      makeSearchResult("1211", saved.metadata.name, { exchange: "HKEX", searchAliases: ["002594"] }),
+      makeSearchResult("002594", saved.metadata.name, { exchange: "SZSE" }),
+    ],
+  });
+  expect(items[0]?.symbol).toBe("002594");
+  expect(items.find((row) => row.symbol === "1211")?.saved).toBe(true);
+});
+
 test("a fresh exact coin-name search offers spot before tracker listings, without rewriting explicit searches", () => {
   const tracker = makeSearchResult("BITCOIN.XBT", "Bitcoin Tracker One XBT Provider", { exchange: "SFB", type: "ETF" });
   const spot = makeSearchResult("BTC-USD", "Bitcoin", { exchange: "CCC", type: "CRYPTOCURRENCY" });

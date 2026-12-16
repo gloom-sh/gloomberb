@@ -522,3 +522,14 @@ test("ticker-search route preserves literal US preferreds and company-name looku
   expect(ford.effectiveQuery).toBe("ford de");
   expect(ford.candidates[0]).toMatchObject({ symbol: "F", exchangeLabel: "NYSE" });
 });
+
+test("numeric aliases keep other listings selectable without marking a different code exact", () => {
+  const hk = { ...resultItem("hk", "0981", "HKEX", "search"), searchAliases: ["688981"], category: "Other Listings" };
+  const sh = resultItem("sh", "688981", "SSE", "search");
+  const items = mergeTickerSearchResultItems("688981", [hk, sh], []);
+  const rows = mergePlainRootTickerResults("688981", items, []);
+  expect(rows.map((row) => row.id)).toEqual(["sh", "hk"]);
+  expect(rows.filter((row) => row.category === "Exact Match").map((row) => row.id)).toEqual(["sh"]);
+  const padded = { ...hk, label: "0700", searchAliases: ["700", "00700"] };
+  expect(mergeTickerSearchResultItems("00700", [padded], [])[0]?.category).toBe("Exact Match");
+});
