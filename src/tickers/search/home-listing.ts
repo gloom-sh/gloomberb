@@ -1,5 +1,5 @@
 import type { InstrumentSearchResult } from "../../types/instrument";
-import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
+import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { companyLines, companyNameExtraWords, companyNameMatch, namedByService, otherLegalFormCompany, runTogether, type CompanyLineFacts } from "../company-name";
 import { majorListings } from "./major-listings";
 import { answersOnlyByKeyword, classifyInstrumentKind, getIssuerGroupKey, isPlaceholderLine, isQualifiedTickerQuery, normalizeSearchText, normalizeTickerSymbol, readsAsUsTicker } from "./ranking";
@@ -255,10 +255,23 @@ export async function supplementUsFundHomeListings(
  */
 export function withHomeListingLead<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   if (isQualifiedTickerQuery(query)) return items;
+  const led = leadWithHomeListing(items, query);
   // A numeric code names a listing. The service also sends it as a search alias
-  // on other lines of the issuer (002594 on BYD's Hong Kong line, 1211).
-  const code = query.trim();
-  if (/^\d+$/.test(code) && items.some((item) => item.symbol === code)) return items;
+  // on other lines of the issuer (002594 on BYD's Hong Kong line, 1211), so no
+  // other code leads the one typed; a zero-padded spelling is the same code (700 is 0700).
+  const typed = /^\d+$/.test(query.trim()) ? numericListingCode(query.trim()) : null;
+  if (typed == null || led === items || !items.some((item) => numericListingCode(item.symbol) === typed)) return led;
+  const moved = led.find((item, index) => items[index] !== item);
+  return moved && numericListingCode(moved.symbol) !== typed ? items : led;
+}
+
+/** The digits of a numeric listing code without its zero padding, or null for any other symbol. */
+function numericListingCode(symbol: string): string | null {
+  const code = parsePublicTickerKey(symbol).symbol;
+  return /^\d+$/.test(code) ? code.replace(/^0+(?=\d)/, "") : null;
+}
+
+function leadWithHomeListing<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   const namedHome = items.find((item) => item.result?.preferredNameMatch === true && item.homeListing === true
     && item.instrumentClass === "equity" && isEquityListing(item) && item.result && namedByService(query, item.result));
   if (namedHome && items[0] && !items[0].saved) return namedHome === items[0] ? items : moveAhead(items, namedHome, items[0]);
@@ -372,10 +385,12 @@ export function withHomeVenueLead<T extends TickerSearchCandidate>(items: T[], q
   const venue = canonicalExchange(homeVenue ?? "");
   if (!venue || isUsListingExchange(venue) || isQualifiedTickerQuery(query)) return items;
   const typed = normalizeTickerSymbol(query);
-  const numeric = /^\d+$/.test(typed);
+  // A code in digits leads only with its own listing, zero padding aside (700 is 0700).
+  const code = /^\d+$/.test(typed) ? numericListingCode(typed) : null;
   const lead = items.filter((item) => isListedEquity(item) && item.instrumentClass === "equity" && !!item.result
     && candidateExchange(item) === venue && listingDistance(item) === 0
-    && (normalizeTickerSymbol(item.symbol) === typed || (!numeric && namedByService(query, item.result))));
+    && (code != null ? numericListingCode(item.symbol) === code
+      : normalizeTickerSymbol(item.symbol) === typed || namedByService(query, item.result)));
   if (lead.length === 0) return items;
   // Behind the saved rows the list opens with.
   const rest = items.filter((item) => !lead.includes(item));

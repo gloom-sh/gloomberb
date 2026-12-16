@@ -52,6 +52,16 @@ test("a numeric listing leads its issuer's other codes regardless of provider or
   }
 });
 
+test("a zero-padded home listing still leads its bare code over another venue's same digits", () => {
+  const regional = makeSearchResult("700", "Certara Inc.", { exchange: "XHAM", currency: "EUR" });
+  const tencent = makeSearchResult("0700", "Tencent Holdings Limited", { exchange: "HKEX", currency: "HKD",
+    homeListing: true, preferredNameMatch: true, searchAliases: ["700"] });
+  for (const homeVenue of [undefined, "HKEX"]) {
+    const items = buildTickerSearchCandidates({ query: "700", providerResults: [regional, tencent], homeVenue, tickers: new Map() });
+    expect(items.map((item) => item.symbol)).toEqual(["0700", "700"]);
+  }
+});
+
 test("saving the other line of a numeric listing never makes its alias the requested code", () => {
   const saved = createTestTicker("1211", "BYD Company Limited", { exchange: "HKEX", currency: "HKD" });
   const items = buildTickerSearchCandidates({
