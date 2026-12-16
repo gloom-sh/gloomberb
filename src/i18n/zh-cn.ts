@@ -1160,7 +1160,7 @@ export const zhCN: Record<string, string> = {
   "scan:VOLUME": "成交量",
   "scan:RVOL": "量比",
   "scan:VS VWAP": "距VWAP%",
-  "scan:GAP": "跳空幅度",
+  "scan:GAP": "跳空%",
   "scan:NEW HIGH": "日内新高",
   "scan:NEW LOW": "日内新低",
   "scan:VWAP CROSS": "穿越VWAP",

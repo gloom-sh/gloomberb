@@ -1,7 +1,7 @@
 import { tf } from "../../../../i18n";
 import type { LiveScanCondition, LiveScanMatch, LiveScanPayload } from "../../../../api-client/live-scan";
 import type { FiredAlertInput } from "../../app/alerts/fired-log";
-import { conditionList, conditionUnit, matchValue, scanText } from "./live-model";
+import { conditionList, conditionText, conditionUnit, matchValue, scanText } from "./live-model";
 
 /**
  * What a pane remembers of a running scan through the session: when each symbol first matched, which
@@ -116,10 +116,13 @@ export interface LiveScanAlertText {
 }
 
 /** The symbols of an alert, the first few by name: `NVDA, AMD and 3 more`. */
-function namedSymbols(matches: readonly LiveScanMatch[]): string {
+function namedSymbols(matches: readonly LiveScanMatch[], localize = true): string {
   const named = matches.slice(0, NAMED_SYMBOLS).map((match) => match.symbol);
   const more = matches.length - named.length;
-  return more > 0 ? tf("{symbols} and {count} more", { symbols: named.join(", "), count: more }) : named.join(", ");
+  if (more <= 0) return named.join(", ");
+  return localize
+    ? tf("{symbols} and {count} more", { symbols: named.join(", "), count: more })
+    : `${named.join(", ")} and ${more} more`;
 }
 
 /** One notification per refresh, however many symbols it brings. */
@@ -159,11 +162,12 @@ export function liveScanFiredAlert(
     kind: "live_scan",
     ruleId,
     // History shows the rule and no symbol column, so the rule names the symbols, as a price alert's does.
-    rule: `${namedSymbols(matches)} · ${rule}`,
+    // Persisted alert records stay canonical English regardless of UI language.
+    rule: `${namedSymbols(matches, false)} · ${rule}`,
     firedAt,
     value: unit === "time" ? match.price : figure,
     unit: unit === "time" ? "USD" : unit === "multiple" ? "x avg volume" : "%",
-    detail: conditionList(conditions),
+    detail: conditions.map(conditionText).join("; "),
     quoteAt: match.at != null && match.at > 0 ? new Date(match.at).toISOString() : null,
     source: delayMinutes > 0 ? `${delayMinutes} min delayed` : "real-time",
     symbol: match.symbol,

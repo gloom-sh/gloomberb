@@ -129,7 +129,10 @@ export function liveScanColumns(width: number, conditions: readonly LiveScanCond
   let columns = order([...base, ...own]);
   const optional = OPTIONAL_COLUMNS
     .filter(({ id }) => !repeats.has(id) && (id !== "status" || withStatus))
-    .map((column) => ({ ...column, displayLabel: scanText(column.label) }));
+    .map((column) => {
+      const displayLabel = scanText(column.label);
+      return { ...column, displayLabel, width: Math.max(column.width, displayWidth(displayLabel)) };
+    });
   for (const column of optional) {
     const next = order([...columns, column]);
     if (getTableWidth(next) > width) return keepUnfittedTableColumns(columns, order([...base, ...own, ...optional]));
@@ -337,7 +340,8 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       ...(step.loud ? { sound: "Glass" } : {}),
       action: { label: t("Open"), onClick: () => focusPane(paneId) },
     });
-    const rule = `${scanName} · ${universeLabel(scan.universe, watchlists)}`;
+    const storedScanName = currentSaved?.name ?? "Live scan";
+    const rule = `${storedScanName} · ${universeLabel(scan.universe, watchlists, (label) => label)}`;
     recordFiredAlertFor(
       runtime,
       [liveScanFiredAlert([first, ...rest], {
