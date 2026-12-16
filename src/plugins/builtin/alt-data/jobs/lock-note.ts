@@ -1,3 +1,4 @@
+import { tf } from "../../../../i18n";
 import type { PaneLock } from "../../../../types/plugin";
 import { proLockNote, type FreeRoute, type ProLock } from "../../shared/pro-lock-note";
 
@@ -14,7 +15,7 @@ const ALT_DATA_INSTALL_CMD = "gloom install gloom-sh/gloom-alt-data";
 const HIRE_ROUTE: FreeRoute = {
   text: (ticker, company) =>
     `${ALT_DATA_INSTALL_CMD} adds HIRE, which previews ${company}'s hiring with its latest roles, without the full history (then run gloom fn HIRE ${ticker}).`,
-  wall: () => `install ${ALT_DATA_PLUGIN_DIR} for HIRE, which previews hiring with the latest roles`,
+  wall: () => tf("install {plugin} for HIRE, which previews hiring with the latest roles", { plugin: ALT_DATA_PLUGIN_DIR }),
   answers: async (symbol, context) => {
     const data = await context.apiClient.requestJson<HiringPreviewCheck>(
       `/cloud/hiring/${encodeURIComponent(symbol)}`,
