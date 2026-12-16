@@ -99,7 +99,7 @@ import { AnswerSources, answerSourceLabel } from "./answer-sources";
 import { AnswerArtifacts, PlacedBlock, useBlockColumn } from "./answer-artifacts";
 import { ANSWER_BLOCK_INSET_CELLS, ANSWER_LEAD_STYLE, ANSWER_TABLE_STYLE, answerLead } from "./answer-block";
 import { answerSegments } from "./placed-blocks";
-import type { AppConfig } from "../../../../types/config";
+import { findPaneInstance, type AppConfig } from "../../../../types/config";
 import { AnswerPane } from "./answer-pane";
 import { createAnswerPaneReader, type ASKGAnswerPane } from "./answer-panes";
 import { AnswerSignal } from "./answer-signal";
@@ -144,7 +144,7 @@ import {
   LEAVE_OUT_PANE_KEY,
 } from "./attached-pane";
 import { ASKGConversationSidebar } from "./sidebar";
-import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, setAskFullViewAttention } from "./full-view";
+import { ASKG_FULL_VIEW_PANE_ID, askFullViewOffered, openAskFullView, setAskFullViewAttention } from "./full-view";
 import { ASK_PROFILE_CLOUD_PLUGIN_ID, ASK_PROFILE_SETTING, askProfile, hasUnownedAskProfile, saveAskProfile } from "./profile";
 import { askgStarterCards, askgStarters, type AskStarter } from "./starters";
 import { askgFirstLookNames, askgNames, askgSignals, firstLookRequests, type ASKGSignal } from "./signals";
@@ -1393,6 +1393,26 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   const showConversation = useCallback(async (conversationId: string) => {
     if (!cloudSession || cloudSession.signal.aborted) return;
     const targetId = askgLiveRuns.resolveId(conversationId);
+    const ownerPaneId = askgLiveRuns.ownerPaneId(targetId);
+    if (ownerPaneId && ownerPaneId !== paneId) {
+      if (ownerPaneId === ASKG_FULL_VIEW_PANE_ID) {
+        openAskFullView();
+      } else {
+        const currentState = getAppState();
+        if (findPaneInstance(currentState.config.layout, ownerPaneId)) {
+          dispatch({ type: "FOCUS_PANE", paneId: ownerPaneId });
+        } else {
+          const layoutIndex = currentState.config.layouts.findIndex((saved) => !!findPaneInstance(saved.layout, ownerPaneId));
+          if (layoutIndex >= 0) {
+            dispatch({ type: "SWITCH_LAYOUT", index: layoutIndex });
+            dispatch({ type: "FOCUS_PANE", paneId: ownerPaneId });
+          } else {
+            notify({ body: "This conversation is already open in another Ask Gloom pane.", type: "info" });
+          }
+        }
+      }
+      return;
+    }
     if (session.openLiveConversation(targetId)) {
       resetTimeline();
       setAttached(null);
@@ -1445,7 +1465,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       if (!fresh) askgConversationListStore.refresh();
       else if (!sameTranscript(fresh, kept)) session.refreshOpenConversation(fresh);
     }).catch(logFailure("cloud.askg.pane", "Reread a kept conversation failed"));
-  }, [cloudSession, dropOpenFailure, resetTimeline, session, setAttached]);
+  }, [cloudSession, dispatch, dropOpenFailure, getAppState, notify, paneId, resetTimeline, session, setAttached]);
 
   /** A row the pointer rests on or the keyboard reached is likely the next one opened. */
   const readConversationAhead = useCallback((conversationId: string) => {

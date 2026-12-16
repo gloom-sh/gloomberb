@@ -14,9 +14,11 @@ import { askHiddenBrokerScope } from "./broker-scope";
 import type { ASKGPlaceablePane } from "./protocol";
 import {
   ASKGSessionController,
+  DETACHED_TOOL_DENIED_NOTE,
   type ASKGControllerManifest,
   type ASKGControllerOptions,
   type ASKGToolGuard,
+  type ASKGToolGuardContext,
 } from "./controller";
 import { askgConversationListStore } from "./conversation-store";
 import { createASKGRendererToolExecutor, loadASKGClientManifest } from "./host";
@@ -46,6 +48,7 @@ export function askgDrawsPanes(): boolean {
 }
 
 let placeableCache: { registry: PluginRegistry; panes: ASKGPlaceablePane[] } | null = null;
+const fullViewGuards = new WeakMap<ASKGSessionController, ASKGToolGuard>();
 
 /** The functions this client draws in an answer, listed once per registry. */
 function drawablePanes(): ASKGPlaceablePane[] {
@@ -96,11 +99,53 @@ export interface ASKGPaneSession {
 }
 
 /**
+ * Denies UI-mutating, gated (`silent`/`ask`), non-read, or confirmation-requiring
+ * tool calls while a conversation runs in the background (detached from every pane).
+ * Read-only calls may continue so background answers can finish normally.
+ */
+function createDetachedToolGuard(isDetached: () => boolean): ASKGToolGuard {
+  return {
+    check(call, context?: ASKGToolGuardContext) {
+      if (!isDetached()) return null;
+      const guarded = call.writeTier !== "read"
+        || !context
+        || context.takesTurns
+        || context.manifestWriteTier !== "read"
+        || context.requiresConfirmation === true
+        || context.gate?.kind === "silent"
+        || context.gate?.kind === "ask";
+      return guarded ? DETACHED_TOOL_DENIED_NOTE : null;
+    },
+  };
+}
+
+function composeToolGuards(guards: readonly (ASKGToolGuard | undefined)[]): ASKGToolGuard | undefined {
+  const active = guards.filter((guard): guard is ASKGToolGuard => Boolean(guard));
+  if (active.length === 0) return undefined;
+  if (active.length === 1) return active[0];
+  return {
+    check(call, context) {
+      for (const guard of active) {
+        const denied = guard.check(call, context);
+        if (denied) return denied;
+      }
+      return null;
+    },
+    noteLayoutNavigation(call) {
+      for (const guard of active) guard.noteLayoutNavigation?.(call);
+    },
+    reset() {
+      for (const guard of active) guard.reset?.();
+    },
+  };
+}
+
+/**
  * Gates delegated tool calls while the full-window Ask tab is hidden, while
  * allowing a turn that hid the tab itself (for example via `layout.switch`) to
  * finish its work on the layout it switched to.
  */
-function createFullViewToolGuard(bindings: ASKGPaneBindings): ASKGToolGuard {
+function createFullViewToolGuard(bindings: ASKGPaneBindings, isAttachedToFullView: () => boolean): ASKGToolGuard {
   let selfHiddenTurnId: string | null = null;
   const isVisible = () => {
     const state = bindings.getAppState();
@@ -109,6 +154,7 @@ function createFullViewToolGuard(bindings: ASKGPaneBindings): ASKGToolGuard {
   };
   return {
     check(call) {
+      if (!isAttachedToFullView()) return null;
       if (isVisible()) {
         selfHiddenTurnId = null;
         return null;
@@ -117,7 +163,7 @@ function createFullViewToolGuard(bindings: ASKGPaneBindings): ASKGToolGuard {
       return "The Ask tab is hidden, so this tool call did not run.";
     },
     noteLayoutNavigation(call) {
-      if (isVisible()) selfHiddenTurnId = call.turnId;
+      if (isAttachedToFullView() && isVisible()) selfHiddenTurnId = call.turnId;
     },
     reset() {
       selfHiddenTurnId = null;
@@ -141,7 +187,7 @@ export function createASKGPaneSession(
   const bindings = { ...initial };
   const attached: ASKGPaneSession["attached"] = { current: null };
   const listeners = createListenerSet();
-  const fullViewGuards = new Set<ASKGToolGuard>();
+  const { toolGuard: customToolGuard, ...restControllerOptions } = controllerOptions;
 
   // Each call and each undo gets a fresh executor, so the tokens live here:
   // an executor's own manager would forget them as soon as its call returned.
@@ -154,15 +200,28 @@ export function createASKGPaneSession(
   const paneId = () => bindings.context.paneId;
 
   const createController = (): ASKGSessionController => {
-    const fullViewGuard = paneId() === ASKG_FULL_VIEW_PANE_ID
-      ? createFullViewToolGuard(bindings)
-      : undefined;
-    if (fullViewGuard) fullViewGuards.add(fullViewGuard);
-    return new ASKGSessionController({
+    let controllerRef: ASKGSessionController | null = null;
+    const isDetached = (): boolean => {
+      if (!controllerRef) return false;
+      if (runRegistry.hasController(controllerRef)) {
+        return !runRegistry.isAttached(controllerRef);
+      }
+      return disposed || activeController !== controllerRef;
+    };
+    const isAttachedToFullView = (): boolean => {
+      if (!controllerRef) return false;
+      if (runRegistry.hasController(controllerRef)) {
+        return runRegistry.isAttachedToPane(controllerRef, ASKG_FULL_VIEW_PANE_ID);
+      }
+      return !disposed && activeController === controllerRef && paneId() === ASKG_FULL_VIEW_PANE_ID;
+    };
+    const detachedGuard = createDetachedToolGuard(isDetached);
+    const fullViewGuard = createFullViewToolGuard(bindings, isAttachedToFullView);
+    const toolGuard = composeToolGuards([detachedGuard, fullViewGuard, customToolGuard]);
+    const controller = new ASKGSessionController({
       transport: apiClient.askg,
       accountSignal: cloudSession?.signal,
       canAsk: () => !!cloudSession && !cloudSession.signal.aborted,
-      ...(fullViewGuard ? { toolGuard: fullViewGuard } : {}),
       loadManifest: () => loadASKGClientManifest(),
       getExecutor: (manifest: ASKGControllerManifest) => {
         const handler = bindings.remoteHandler;
@@ -214,8 +273,12 @@ export function createASKGPaneSession(
           ...person,
         };
       },
-      ...controllerOptions,
+      ...restControllerOptions,
+      ...(toolGuard ? { toolGuard } : {}),
     });
+    controllerRef = controller;
+    fullViewGuards.set(controller, fullViewGuard);
+    return controller;
   };
 
   const onRunFinished = (run: ASKGLiveConversation) => {
@@ -238,6 +301,10 @@ export function createASKGPaneSession(
 
   const syncActiveState = () => {
     if (disposed) return;
+    if (activeController.isDisposed()) {
+      bindActive(createController());
+      return;
+    }
     const state = activeController.getState();
     const running = isTurnRunning(state);
     reportBusy(session, running);
@@ -266,6 +333,7 @@ export function createASKGPaneSession(
    * Returns true when the caller must bind a fresh controller rather than reusing the old one.
    */
   const detachCurrent = (): boolean => {
+    fullViewGuards.get(activeController)?.reset?.();
     const state = activeController.getState();
     const running = isTurnRunning(state);
     const lastTurn = activeTurn(state);
@@ -327,6 +395,8 @@ export function createASKGPaneSession(
         runRegistry.markSeen(id);
         return true;
       }
+      const owner = runRegistry.ownerPaneId(id);
+      if (owner && owner !== paneId()) return false;
       detachCurrent();
       const attachedRun = runRegistry.attachToPane(id, paneId());
       if (!attachedRun) return false;
@@ -346,7 +416,7 @@ export function createASKGPaneSession(
     ...(paneId() === ASKG_FULL_VIEW_PANE_ID
       ? {
         noteFullViewShown: () => {
-          for (const guard of fullViewGuards) guard.reset?.();
+          fullViewGuards.get(activeController)?.reset?.();
         },
       }
       : {}),
@@ -355,8 +425,8 @@ export function createASKGPaneSession(
       disposed = true;
       unsubscribeActive?.();
       unsubscribeActive = null;
+      fullViewGuards.get(activeController)?.reset?.();
       runRegistry.disposeForClosedPane(activeController, paneId());
-      fullViewGuards.clear();
       listeners.clear();
     },
   };

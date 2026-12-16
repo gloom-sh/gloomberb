@@ -95,13 +95,24 @@ export class ASKGLiveRunRegistry {
     return this.byController.has(controller);
   }
 
-  isSharedController(controller: ASKGSessionController, paneId: string): boolean {
+  /** True when `controller` is currently attached to an Ask Gloom pane. */
+  isAttached(controller: ASKGSessionController): boolean {
     const entry = this.byController.get(controller);
-    if (!entry) return false;
-    for (const attached of entry.run.attachedPaneIds) {
-      if (attached !== paneId) return true;
-    }
-    return false;
+    return entry ? entry.run.attachedPaneIds.size > 0 : false;
+  }
+
+  /** True when `controller` is attached to `paneId`. */
+  isAttachedToPane(controller: ASKGSessionController, paneId: string): boolean {
+    const entry = this.byController.get(controller);
+    return entry ? entry.run.attachedPaneIds.has(paneId) : false;
+  }
+
+  /** The single pane currently displaying this live conversation, or null when detached/not live. */
+  ownerPaneId(id: string): string | null {
+    const entry = this.byId.get(this.resolveId(id));
+    if (!entry) return null;
+    for (const paneId of entry.run.attachedPaneIds) return paneId;
+    return null;
   }
 
   /** Records which conversation a mounted pane is currently showing (idle or running). */
@@ -136,7 +147,9 @@ export class ASKGLiveRunRegistry {
   ): ASKGLiveConversation {
     const existing = this.byController.get(controller);
     if (existing) {
-      existing.run.attachedPaneIds.add(options.paneId);
+      if (existing.run.attachedPaneIds.size === 0 || existing.run.attachedPaneIds.has(options.paneId)) {
+        existing.run.attachedPaneIds.add(options.paneId);
+      }
       existing.run.unseenDone = false;
       if (options.onFinished) existing.onFinished = options.onFinished;
       if (options.title && !existing.run.title) existing.run.title = options.title;
@@ -192,11 +205,17 @@ export class ASKGLiveRunRegistry {
     return run;
   }
 
-  /** Attaches `paneId` to an existing live/background conversation and clears its unread done mark. */
+  /**
+   * Attaches `paneId` to an existing live/background conversation and clears its unread done mark.
+   * Refuses if another pane already owns the live controller so two panes never cancel or mutate each other's run.
+   */
   attachToPane(id: string, paneId: string): ASKGLiveConversation | null {
     const resolved = this.resolveId(id);
     const entry = this.byId.get(resolved);
     if (!entry) return null;
+    if (entry.run.attachedPaneIds.size > 0 && !entry.run.attachedPaneIds.has(paneId)) {
+      return null;
+    }
     entry.run.attachedPaneIds.add(paneId);
     const changed = entry.run.unseenDone;
     entry.run.unseenDone = false;
@@ -220,6 +239,9 @@ export class ASKGLiveRunRegistry {
     const entry = this.byController.get(controller);
     if (!entry) return false;
     entry.run.attachedPaneIds.delete(paneId);
+    if (entry.run.attachedPaneIds.size === 0) {
+      controller.denyPendingConfirmations();
+    }
     const state = controller.getState();
     const running = isTurnRunning(state);
     const lastTurn = activeTurn(state);

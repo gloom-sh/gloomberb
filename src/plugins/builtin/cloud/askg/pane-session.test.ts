@@ -26,7 +26,8 @@ import {
   type LayoutConfig,
 } from "../../../../types/config";
 import type { DesktopSharedStateSnapshot } from "../../../../types/desktop-window";
-import { createASKGToolExecutor, type ASKGToolExecutor } from "./executor";
+import { createASKGToolExecutor, type ASKGToolExecutor, type ASKGToolGate } from "./executor";
+import { DETACHED_TOOL_DENIED_NOTE } from "./controller";
 import { ASKG_FULL_VIEW_PANE_ID } from "./full-view";
 import { askRailGroup } from "./full-view-layout";
 import { followUpCompletionForDraft } from "./answer-follow-ups";
@@ -1500,6 +1501,7 @@ describe("Ask Gloom background answers, concurrent panes, search, and follow-up 
       signal: AbortSignal;
     }>();
     const cancelled: string[] = [];
+    const posted: ToolResultPayload[] = [];
     let sessionSeq = 0;
     const transport: ASKGTransport = {
       isStreamingSupported: () => true,
@@ -1517,7 +1519,10 @@ describe("Ask Gloom background answers, concurrent panes, search, and follow-up 
         await promise;
         return "complete";
       },
-      postToolResult: async () => "accepted",
+      postToolResult: async (_sessionId, payload) => {
+        posted.push(payload);
+        return "accepted";
+      },
       cancelTurn: async (_sessionId, turnId) => {
         cancelled.push(turnId);
       },
@@ -1527,7 +1532,7 @@ describe("Ask Gloom background answers, concurrent panes, search, and follow-up 
       deleteConversation: async () => false,
       sendFeedback: async () => null,
     };
-    return { transport, streams, cancelled };
+    return { transport, streams, cancelled, posted };
   }
 
   test("switching to a new or existing conversation lets a streaming answer finish in the background and saves it", async () => {
@@ -1759,5 +1764,329 @@ describe("Ask Gloom background answers, concurrent panes, search, and follow-up 
     expect(followUpCompletionForDraft("10-K filing", followUps, false)).toBeNull();
     expect(followUpCompletionForDraft("1", followUps, true)).toBeNull();
     expect(followUpCompletionForDraft("1", [], false)).toBeNull();
+  });
+
+  test("a detached run denies ui-write, gated, and confirmation calls without invoking the executor, allows reads, and runs writes again after openLiveConversation", async () => {
+    const { transport, streams, posted } = makeMultiStreamTransport();
+    const runs = new ASKGLiveRunRegistry();
+    const state = createInitialState(createConfig());
+    const extraTools: ClientToolManifest[] = [
+      ...TOOLS,
+      {
+        name: "watchlist.add",
+        source: "remote-op",
+        title: "Add to watchlist",
+        description: "Add symbol to watchlist",
+        writeTier: "user-data",
+        confirm: "always",
+        timeoutMs: 30_000,
+      },
+    ];
+    const manifest = { tools: extraTools, manifestHash: "sha256:guard-test" };
+    const acceptedTransport: ASKGTransport = {
+      ...transport,
+      startSession: async () => ({
+        ...SESSION,
+        sessionId: "s-guard",
+        manifestHash: manifest.manifestHash,
+        acceptedTools: extraTools.map((tool) => tool.name),
+      }),
+    };
+
+    let getExecutorCalls = 0;
+    const gateCalls: string[] = [];
+    const executeCalls: string[] = [];
+    let nextGate: ASKGToolGate | null = null;
+    const executor: ASKGToolExecutor = {
+      async gate(call) {
+        gateCalls.push(call.name);
+        return nextGate;
+      },
+      async execute(call) {
+        executeCalls.push(call.name);
+        return {
+          turnId: call.turnId,
+          toolCallId: call.toolCallId,
+          status: "ok",
+          result: { ran: call.name },
+          truncated: false,
+          elapsedMs: 1,
+        };
+      },
+      async undo() {
+        return { status: "ok", elapsedMs: 0 };
+      },
+    };
+
+    let turnSeq = 0;
+    const session = createASKGPaneSession(
+      {
+        config: state.config,
+        remoteHandler: null,
+        getAppState: () => state,
+        dispatch: () => {},
+        context: { symbol: null, paneId: "askg:main" },
+      },
+      {
+        transport: acceptedTransport,
+        loadManifest: async () => manifest,
+        getExecutor: () => {
+          getExecutorCalls += 1;
+          return executor;
+        },
+        createId: () => `turn-${++turnSeq}`,
+        canAsk: () => true,
+      },
+      null,
+      runs,
+    );
+
+    let seq = 0;
+    const emitTool = async (
+      stream: { emit: (event: ASKGSseEvent) => void },
+      turnId: string,
+      name: string,
+      writeTier: "read" | "ui-write" | "user-data",
+      requiresConfirmation = false,
+    ) => {
+      seq += 1;
+      const before = posted.length;
+      stream.emit({
+        seq,
+        type: "tool-call",
+        turnId,
+        toolCallId: `tc-${seq}`,
+        name,
+        args: {},
+        writeTier,
+        requiresConfirmation,
+        preview: { operation: name },
+        timeoutMs: 30_000,
+        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+      });
+      await settle(() => posted.length > before);
+      return posted[posted.length - 1]!;
+    };
+
+    try {
+      const askPromise = session.controller.ask("Switch layouts and summarize NVDA");
+      await settle(() => streams.has("turn-1"));
+      const stream = streams.get("turn-1")!;
+      stream.emit({
+        seq: ++seq,
+        type: "session",
+        sessionId: "s-guard",
+        turnId: "turn-1",
+        conversationId: "conv-bg-guard",
+        model: "gloom-1",
+        promptVersion: "v1",
+      });
+
+      // Detach into the background by starting a new conversation.
+      session.startConversation();
+      expect(runs.find("conv-bg-guard")?.attachedPaneIds.size).toBe(0);
+
+      // 1) ui-write call while detached: executor is never invoked, denied result is posted.
+      const uiWrite = await emitTool(stream, "turn-1", "layout.switch", "ui-write");
+      expect(uiWrite).toMatchObject({ status: "denied", note: DETACHED_TOOL_DENIED_NOTE });
+      expect(getExecutorCalls).toBe(0);
+      expect(gateCalls).toEqual([]);
+      expect(executeCalls).toEqual([]);
+
+      // 2) Confirmation-requiring user-data call while detached: denied immediately, executor never invoked.
+      const confirmWrite = await emitTool(stream, "turn-1", "watchlist.add", "user-data", true);
+      expect(confirmWrite).toMatchObject({ status: "denied", note: DETACHED_TOOL_DENIED_NOTE });
+      expect(getExecutorCalls).toBe(0);
+      expect(executeCalls).toEqual([]);
+
+      // 3) Read call whose gate returns "silent" while detached: denied, execute never invoked.
+      nextGate = { kind: "silent", recheck: async () => null };
+      const silentGated = await emitTool(stream, "turn-1", "app.get_resource", "read");
+      expect(silentGated).toMatchObject({ status: "denied", note: DETACHED_TOOL_DENIED_NOTE });
+      expect(executeCalls).toEqual([]);
+
+      // 4) Read call whose gate returns "ask" while detached: denied immediately without waiting for approval.
+      nextGate = { kind: "ask", title: "Approve action", lines: [], recheck: async () => null };
+      const askGated = await emitTool(stream, "turn-1", "app.get_resource", "read");
+      expect(askGated).toMatchObject({ status: "denied", note: DETACHED_TOOL_DENIED_NOTE });
+      expect(executeCalls).toEqual([]);
+
+      // 5) Pure read call while detached: continues normally.
+      nextGate = null;
+      const readRes = await emitTool(stream, "turn-1", "app.get_resource", "read");
+      expect(readRes).toMatchObject({ status: "ok", result: { ran: "app.get_resource" } });
+      expect(executeCalls).toEqual(["app.get_resource"]);
+
+      // 6) Reattach the same run via openLiveConversation -> ui-write runs normally again.
+      expect(session.openLiveConversation("conv-bg-guard")).toBe(true);
+      expect(runs.find("conv-bg-guard")?.attachedPaneIds.size).toBe(1);
+      const reattachedWrite = await emitTool(stream, "turn-1", "layout.switch", "ui-write");
+      expect(reattachedWrite).toMatchObject({ status: "ok", result: { ran: "layout.switch" } });
+      expect(executeCalls).toEqual(["app.get_resource", "layout.switch"]);
+
+      stream.emit({ seq: ++seq, type: "done", turnId: "turn-1", reason: "complete" });
+      stream.finish();
+      await askPromise;
+    } finally {
+      disposeASKGPaneSession(session);
+      runs.clear();
+    }
+  });
+
+  test("detaching a run that already has an open confirmation prompt denies it immediately", async () => {
+    const { transport, streams, posted } = makeMultiStreamTransport();
+    const runs = new ASKGLiveRunRegistry();
+    const state = createInitialState(createConfig());
+    const confirmTools: ClientToolManifest[] = [
+      {
+        name: "watchlist.add",
+        source: "remote-op",
+        title: "Add to watchlist",
+        description: "Add symbol to watchlist",
+        writeTier: "user-data",
+        confirm: "always",
+        timeoutMs: 30_000,
+      },
+    ];
+    const manifest = { tools: confirmTools, manifestHash: "sha256:confirm-bg" };
+    const acceptedTransport: ASKGTransport = {
+      ...transport,
+      startSession: async () => ({
+        ...SESSION,
+        sessionId: "s-confirm",
+        manifestHash: manifest.manifestHash,
+        acceptedTools: ["watchlist.add"],
+      }),
+    };
+    const executeCalls: string[] = [];
+    const executor: ASKGToolExecutor = {
+      gate: async () => null,
+      preview: async () => ({ kind: "change", summary: "Add NVDA to Core", confirmKey: "k1" }),
+      execute: async (call) => {
+        executeCalls.push(call.name);
+        return { turnId: call.turnId, toolCallId: call.toolCallId, status: "ok", truncated: false, elapsedMs: 1 };
+      },
+      undo: async () => ({ status: "ok", elapsedMs: 0 }),
+    };
+
+    let turnSeq = 0;
+    const session = createASKGPaneSession(
+      {
+        config: state.config,
+        remoteHandler: null,
+        getAppState: () => state,
+        dispatch: () => {},
+        context: { symbol: null, paneId: "askg:main" },
+      },
+      {
+        transport: acceptedTransport,
+        loadManifest: async () => manifest,
+        getExecutor: () => executor,
+        createId: () => `turn-${++turnSeq}`,
+        canAsk: () => true,
+      },
+      null,
+      runs,
+    );
+
+    try {
+      const askPromise = session.controller.ask("Add NVDA to my watchlist");
+      await settle(() => streams.has("turn-1"));
+      const stream = streams.get("turn-1")!;
+      stream.emit({
+        seq: 1,
+        type: "tool-call",
+        turnId: "turn-1",
+        toolCallId: "tc-confirm",
+        name: "watchlist.add",
+        args: { symbol: "NVDA" },
+        writeTier: "user-data",
+        requiresConfirmation: true,
+        preview: { operation: "watchlist.add" },
+        timeoutMs: 30_000,
+        expiresAt: new Date(Date.now() + 30_000).toISOString(),
+      });
+      await settle(() => session.getState().turns[0]?.tools[0]?.status === "awaiting-confirmation");
+
+      // User starts a new conversation while the confirmation is open -> denied immediately, not left to time out.
+      session.startConversation();
+      await settle(() => posted.length === 1);
+      expect(posted[0]).toMatchObject({ toolCallId: "tc-confirm", status: "denied", note: DETACHED_TOOL_DENIED_NOTE });
+      expect(executeCalls).toEqual([]);
+
+      stream.emit({ seq: 2, type: "done", turnId: "turn-1", reason: "complete" });
+      stream.finish();
+      await askPromise;
+    } finally {
+      disposeASKGPaneSession(session);
+      runs.clear();
+    }
+  });
+
+  test("deleting a pending run before conversationId cancels it server-side and two panes cannot share one live controller", async () => {
+    const { transport, streams, cancelled } = makeMultiStreamTransport();
+    const runs = new ASKGLiveRunRegistry();
+    const state = createInitialState(createConfig());
+    let turnSeq = 0;
+    const makeSession = (paneId: string) => createASKGPaneSession(
+      {
+        config: state.config,
+        remoteHandler: null,
+        getAppState: () => state,
+        dispatch: () => {},
+        context: { symbol: null, paneId },
+      },
+      {
+        transport,
+        loadManifest: async () => MANIFEST,
+        getExecutor: () => null,
+        createId: () => `turn-${++turnSeq}`,
+        canAsk: () => true,
+      },
+      null,
+      runs,
+    );
+
+    const paneA = makeSession("askg:main");
+    const paneB = makeSession("askg:second");
+    try {
+      // 1) Ask in paneA; streamTurn is in flight, before any session/conversationId frame arrives.
+      const ask1 = paneA.controller.ask("Pending question");
+      await settle(() => streams.has("turn-1"));
+      const pendingRun = runs.getSnapshot()[0]!;
+      expect(runs.isPendingId(pendingRun.id)).toBe(true);
+      expect(runs.ownerPaneId(pendingRun.id)).toBe("askg:main");
+
+      // 2) paneB cannot attach to paneA's active live controller, so cancel in paneB never stops paneA.
+      expect(paneB.openLiveConversation(pendingRun.id)).toBe(false);
+      paneB.cancel();
+      expect(streams.get("turn-1")!.signal.aborted).toBe(false);
+      expect(cancelled).toEqual([]);
+
+      // 3) Deleting the pending run before conversationId still cancels turn-1 on the server.
+      runs.cancelAndRemove(pendingRun.id);
+      expect(streams.get("turn-1")!.signal.aborted).toBe(true);
+      expect(cancelled).toEqual(["turn-1"]);
+      await ask1;
+
+      // 4) Once paneA detaches a live run, paneB can attach to it exclusively.
+      const ask2 = paneA.controller.ask("Second question");
+      await settle(() => streams.has("turn-2"));
+      const s2 = streams.get("turn-2")!;
+      s2.emit({ seq: 1, type: "session", sessionId: "s-2", turnId: "turn-2", conversationId: "conv-handoff", model: "gloom-1", promptVersion: "v1" });
+      paneA.startConversation();
+      expect(runs.ownerPaneId("conv-handoff")).toBeNull();
+      expect(paneB.openLiveConversation("conv-handoff")).toBe(true);
+      expect(runs.ownerPaneId("conv-handoff")).toBe("askg:second");
+      expect(paneA.openLiveConversation("conv-handoff")).toBe(false);
+
+      s2.emit({ seq: 2, type: "done", turnId: "turn-2", reason: "complete" });
+      s2.finish();
+      await ask2;
+    } finally {
+      disposeASKGPaneSession(paneA);
+      disposeASKGPaneSession(paneB);
+      runs.clear();
+    }
   });
 });
