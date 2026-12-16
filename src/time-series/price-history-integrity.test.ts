@@ -1,4 +1,6 @@
 import { expect, setSystemTime, test } from "bun:test";
+import { getLanguage, setLanguage } from "../i18n";
+import { historyDisplayDate, historyGapLabels, historyIntegrityLabel, historyText } from "../plugins/builtin/equities/ticker-detail/data-panes/history-display";
 import type { PricePoint } from "../types/financials";
 import type { HeadlessPaneContext } from "../types/headless";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
@@ -16,7 +18,7 @@ import { buildPriceReturnFields } from "../market-data/performance";
 import { pricePointsToResolvedSeries } from "../components/chart/composite/price-series";
 import { applyCompositeChartCursor, buildCompositeChartScene } from "../components/chart/composite/scene";
 import { CHART_SPEC_VERSION, type ChartSpec, type ResolvedSeries, type SeriesPeriod, type SeriesTransform } from "./types";
-import { historyContractDrawdown, historyMissingVolumeNote, historyRolls, historyRows } from "../cli/history-rows";
+import { historyChangeBaseNote, historyMissingPeriodsNote, historyContractDrawdown, historyMissingVolumeNote, historyRolls, historyRows } from "../cli/history-rows";
 import { exportRowsTable, renderReportCsv } from "../cli/report-tables";
 import { withShotPriceHistory } from "../cli/pane-functions/data";
 import { marketDataCliCommands } from "../cli/commands/market";
@@ -37,6 +39,38 @@ const history: PricePoint[] = [
   { date: new Date("2026-09-14T13:30:00Z"), close: 761 },
 ];
 const source = { kind: "security" as const, instrument: { symbol: "SPY", exchange: "ARCX" }, fieldId: "market.ohlcv" };
+
+test("Chinese HP dates distinguish trading days from reader-local times and mark partial bars", () => {
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    expect(historyText("OPEN")).toBe("开盘价");
+    const row = { timed: true, date: "16 Dec 2026 04:55", exportDate: "2026-12-15 20:55", partial: false };
+    expect(historyDisplayDate(row, "5m")).toBe("2026-12-16 04:55");
+    const daily = { ...row, timed: false, exportDate: "2026-12-15", date: "15 Dec 2026" };
+    expect(historyDisplayDate(daily, "1d")).toBe("2026-12-15");
+    expect(historyDisplayDate({ ...daily, partial: true }, "1mo")).toBe("2026-12 至今");
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("HP gap notices keep the comparison base and the report's original dates", () => {
+  const language = getLanguage();
+  const times = ["2026-01-01", "2026-04-01"].map(Date.parse);
+  try {
+    setLanguage("zh-CN");
+    const [gap, change, roll] = historyGapLabels(times, "1mo", ["2026-04-01 (GCJ26)"]);
+    expect(gap).toContain("2026-02 至 2026-03（2 个月）");
+    expect(change).toContain("2026-04 相对 2026-01");
+    expect(roll).toContain("2026-04-01 (GCJ26)");
+    expect(historyMissingPeriodsNote(times, "1mo")).toBe("No bars for 2026-02 to 2026-03 (2 months)");
+    expect(historyChangeBaseNote(times, "1mo")).toBe("CHG marked * spans the missing bars: 2026-04 is from 2026-01");
+    expect(historyIntegrityLabel([{ flag: "high<close", close: 90 }])).toContain("最高价低于开盘价或收盘价");
+  } finally {
+    setLanguage(language);
+  }
+});
 
 test("HP keeps history's trading dates, contract runs and last-trade flags at the same range", async () => {
   const points: PricePoint[] = [
