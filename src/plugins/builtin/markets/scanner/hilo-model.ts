@@ -1,6 +1,11 @@
-import { MISSING_VALUE } from "../../../../utils/format";
+import { t, tc, tf } from "../../../../i18n";
+import { MISSING_VALUE, padTo } from "../../../../utils/format";
 import type { ScannerHiloExtreme, ScannerHiloPayload, ScannerStatus } from "../../../../api-client";
 import { venueMarketLine } from "../../../../cli/pane-functions/freshness";
+
+export function hiloText(text: string): string {
+  return tc("hilo:", text);
+}
 
 type HiloWindowKey = keyof ScannerHiloPayload["windows"];
 export type HiloMinPrice = "off" | "1" | "5";
@@ -55,8 +60,7 @@ const MIN_HALF_WIDTH = 4;
 
 /** The window label centred by padding, so both renderers leave the same gap to the counts. */
 export function hiloWindowLabel(label: string): string {
-  const lead = Math.max(0, Math.floor((HILO_LABEL_WIDTH - label.length) / 2));
-  return label.padStart(label.length + lead).padEnd(HILO_LABEL_WIDTH);
+  return padTo(hiloText(label), HILO_LABEL_WIDTH, "center");
 }
 
 export interface HiloBarLayout {
@@ -91,14 +95,18 @@ export function filterHiloRows(
     : [...filtered].sort((left, right) => right.at - left.at);
 }
 
-/** What an empty table says. */
+/** The shared message covers both lists when neither has a row. */
 export function hiloEmptyState(
-  { filtered, status, now }: { filtered: boolean; status: ScannerStatus | undefined; now: number },
+  { filtered, status, now, side }: { filtered: boolean; status: ScannerStatus | undefined; now: number; side?: "highs" | "lows" },
 ): { title: string; hint?: string } {
-  if (filtered || status !== "closed") return { title: "Nothing above the price filter yet." };
-  const line = venueMarketLine("NYSE", now);
+  if (filtered) return { title: t("Nothing above the price filter yet.") };
+  if (status !== "closed") {
+    if (!side) return { title: t("No new highs or lows yet.") };
+    return { title: t(side === "highs" ? "No new highs yet." : "No new lows yet.") };
+  }
+  const line = venueMarketLine("NYSE", now, hiloText);
   return {
-    title: line?.state !== "closed" ? "Market closed." : line.reopens ? `Markets closed until ${line.reopens}.` : "Markets closed.",
-    hint: "New highs and lows resume at the open.",
+    title: line?.state !== "closed" ? hiloText("Market closed.") : line.reopens ? tf("Markets closed until {time}.", { time: line.reopens }) : hiloText("Markets closed."),
+    hint: t("New highs and lows resume at the open."),
   };
 }
