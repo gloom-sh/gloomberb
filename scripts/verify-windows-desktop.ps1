@@ -16,6 +16,7 @@ $LegacyInstallerPath = Join-Path $Root "artifacts\stable-$Platform-GloomberbSetu
 $UpdateManifestPath = Join-Path $Root "artifacts\stable-$Platform-update.json"
 # Electrobun's folder for the app, where the installer installs (windows-installer.iss).
 $ManagedAppDir = Join-Path $env:LOCALAPPDATA "com.vincelwt.gloomberb\stable\app"
+$StartMenuShortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk"
 $ProtocolKey = "HKCU:\Software\Classes\gloomberb"
 $GuiArtifactDir = Join-Path $Root "artifacts\windows-gui-verification"
 $BundleAppIconPath = Join-Path $BundleDir "Resources\app.ico"
@@ -1290,8 +1291,7 @@ function Assert-InstallerReplacesEarlierInstall {
       if (Test-Path $UninstallKey) {
         throw "The installer left the earlier install's record"
       }
-      $Shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk"
-      $Target = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut).TargetPath
+      $Target = (New-Object -ComObject WScript.Shell).CreateShortcut($StartMenuShortcut).TargetPath
       if ($Target -ne (Join-Path $ManagedAppDir "bin\launcher.exe")) {
         throw "The Start menu shortcut opens '$Target', not the app in $ManagedAppDir"
       }
@@ -1301,7 +1301,7 @@ function Assert-InstallerReplacesEarlierInstall {
       Remove-Item -Recurse -Force (Split-Path -Parent $ManagedAppDir) -ErrorAction SilentlyContinue
       Remove-Item -Path $ProtocolKey -Recurse -Force -ErrorAction SilentlyContinue
       Remove-Item -Path $UninstallKey -Recurse -Force -ErrorAction SilentlyContinue
-      Remove-Item -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk") -ErrorAction SilentlyContinue
+      Remove-Item -Force -LiteralPath $StartMenuShortcut -ErrorAction SilentlyContinue
       [Environment]::SetEnvironmentVariable("Path", $PreviousUserPath, "User")
     }
   }
@@ -2070,7 +2070,7 @@ try {
   $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
   $InstallBin = (Join-Path $InstallDir "bin").ToLowerInvariant()
   [Environment]::SetEnvironmentVariable("Path", ((@($UserPath -split ";") | Where-Object { $_ -and ($_.Trim().TrimEnd("\").ToLowerInvariant() -ne $InstallBin) }) -join ";"), "User")
-  Remove-Item -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk") -ErrorAction SilentlyContinue
+  Remove-Item -Force -LiteralPath $StartMenuShortcut -ErrorAction SilentlyContinue
 }
 
 Assert-InstallerReplacesEarlierInstall
