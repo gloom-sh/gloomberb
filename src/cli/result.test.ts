@@ -2109,3 +2109,18 @@ test("shared formatters never emit minus zero across carry percents, ratios, mon
   expect(formatFractionPercentCell(-0.00001)).toBe("0.00%");
   expect(Object.is(roundedPercent(-0.001), 0)).toBe(true);
 });
+
+test("unpublished mainland weekdays require a current feed state and never project another open", () => {
+  const now = Date.parse("2099-01-05T10:00:00+08:00");
+  for (const exchange of ["SSE", "SZSE"]) {
+    expect(venueMarketLine(exchange, now)).toBeNull();
+    const quote = createTestQuote({ symbol: "000001", listingExchangeName: exchange, currency: "CNY",
+      marketState: "REGULAR", lastUpdated: now });
+    expect(quotesFreshness([quote], undefined, now)?.market).toEqual({ state: "open" });
+    expect(quotesFreshness([{ ...quote, stale: true }], undefined, now)?.market).toBeUndefined();
+    expect(quotesFreshness([{ ...quote, lastUpdated: now - 86400000 }], undefined, now)?.market).toBeUndefined();
+    const closed = quotesFreshness([{ ...quote, marketState: "CLOSED" }], undefined, now);
+    expect(closed?.market).toEqual({ state: "closed" });
+    expect(closed?.asOfClose).toBeUndefined();
+  }
+});

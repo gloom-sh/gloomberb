@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { closingPriceTime, latestRegularSessionClose } from "./freshness";
+import { closingPriceTime, hasPublishedSessionCalendar, isRegularSessionTime, latestRegularSessionClose, middayBreakOn, nextRegularSessionOpen } from "./freshness";
 import { latestSessionStart, latestTradingSessionOpen, priorSessionClose } from "./trading-sessions";
 import { barPeriodToDate } from "./bar-period";
 import { venueSessionNow } from "./venue-session";
@@ -174,4 +174,22 @@ describe("weekend weekly and monthly bar finality (barPeriodToDate)", () => {
     expect(isPublishedApacClosure("XKOS", "2026-01-01")).toBe(true);
     expect(isPublishedApacClosure("XKON", "2026-01-01")).toBe(true);
   });
+});
+
+test("mainland calendars stop at the published year without losing the final session", () => {
+  for (const venue of ["SSE", "SZSE"]) {
+    let year = 2026;
+    while (hasPublishedSessionCalendar(venue, (year + 1) + "-01-01")) year++;
+    const end = Date.parse(year + "-12-31T17:00:00+08:00");
+    expect(nextRegularSessionOpen(venue, end)).toBeNull();
+    expect(venueSessionNow(venue, end)?.opensAt).toBeUndefined();
+    const at = (time: string) => Date.parse(`2026-12-31T${time}+08:00`);
+    expect(venueSessionNow(venue, at("14:59"), true)?.phase).toBe("open");
+    expect(venueSessionNow(venue, at("15:05"), true)?.phase).toBe("after-hours");
+    expect(venueSessionNow(venue, at("15:30"), true)?.phase).toBe("closed");
+    const unknown = Date.parse("2099-01-05T12:00:00+08:00");
+    expect(isRegularSessionTime(venue, unknown)).toBeNull();
+    expect(middayBreakOn(venue, unknown)).toBeNull();
+    expect(venueSessionNow(venue, unknown)).toBeNull();
+  }
 });
