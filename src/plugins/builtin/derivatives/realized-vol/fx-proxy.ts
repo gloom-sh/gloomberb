@@ -9,7 +9,7 @@ import { errorMessage } from "../../../../utils/errors";
 import { loadIvHistory, type ImpliedVolatilityApi, type IvHistoryPayload, type IvMethod } from "../iv-history/client";
 import { staleness } from "../iv-history/model";
 import { realizedVolatilityResult } from "../../shared/volatility";
-import { optionsClosedText, usOptionsReopen } from "../../shared/volatility/live-session";
+import { usOptionsReopen } from "../../shared/volatility/live-session";
 import { createSurfaceDependencies, loadVolatilitySurface, type SurfaceLoaderDependencies } from "../vol-surface/client";
 import type { SurfaceSnapshot } from "../vol-surface/model";
 
@@ -178,23 +178,21 @@ export function fxProxyIvLessRv(
 /**
  * The fund's chain as its cell says it: how many of its expiries price an ATM
  * IV (`2 of 4`), and outside the options session with none priced, when
- * options reopen (`reopen`). The count leads: none priced is what the last
- * session's quotes gave, which the open is no promise to change. Null when its
- * chains could not be read.
+ * options reopen (`reopen`). Null when its chains could not be read.
  */
 export function fxProxyChain(proxy: Pick<FxVolProxy, "expiries">, now: number):
-  { count: string; reopen: { at: string | null; short: string | null } | null } | null {
+  { count: string; closed: boolean; reopen: { at: string | null; short: string | null } | null } | null {
   if (!proxy.expiries) return null;
-  const count = `${proxy.expiries.usable} of ${proxy.expiries.read}`;
-  return { count, reopen: proxy.expiries.usable === 0 ? usOptionsReopen(now) : null };
+  const reopen = proxy.expiries.usable === 0 ? usOptionsReopen(now) : null;
+  return { count: `${proxy.expiries.usable} of ${proxy.expiries.read}`, closed: reopen != null, reopen };
 }
 
-/** The report's line for the chain: `2 of 4 expiries with ATM IV`, or `0 of 4 expiries with ATM IV from the last session's quotes. Options closed until ….` */
+/** The report's line for the chain: `2 of 4 expiries with ATM IV`, or outside the session when the surface fills at the open. */
 export function fxProxyChainText(proxy: Pick<FxVolProxy, "expiries">, now: number): string {
   const chain = fxProxyChain(proxy, now);
   if (!chain) return MISSING_VALUE;
   if (!chain.reopen) return `${chain.count} expiries with ATM IV`;
-  return `${chain.count} expiries with ATM IV from the last session's quotes. ${optionsClosedText(chain.reopen)}`;
+  return chain.reopen.at ? `Surface fills at the open (${chain.reopen.at})` : "Options closed; surface fills at the open";
 }
 
 /** "FXY chain", the label the fund's chain reads under. */

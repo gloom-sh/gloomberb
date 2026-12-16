@@ -3,7 +3,7 @@ import { getExtendedSessionDisplay, type ExtendedSession } from "../../../../mar
 import { activeUsMarketSession, isAlwaysOpenExchange } from "../../../../market-data/market/freshness";
 import { getPublishedUsEquitySession } from "../../../../market-data/published-us-sessions";
 import { verifiedIndexCloseTime } from "../../../../market-data/quotes/freshness";
-import type { OptionsChain, Quote } from "../../../../types/financials";
+import type { OptionsChain, PricePoint, Quote } from "../../../../types/financials";
 import { expiryIsoDate } from "../../../../utils/option-expiry";
 import { zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 import { formatReaderDayTime, readerClockZone, readerZoneLabel } from "../../../../utils/utc-time";
@@ -28,6 +28,8 @@ export interface OptionModelSpot {
   basis: "close" | "last" | "future";
   /** The session the latest price is from, when it is not the regular one. */
   session: "pre-market" | "after hours" | "overnight" | null;
+  /** Exchange-local New York date (`YYYY-MM-DD`) of the official close when `basis === "close"`. */
+  sessionDate?: string;
   /** Matched futures contract symbol when `basis === "future"` (e.g. `VX/Z6`). */
   futureSymbol?: string;
   /** ISO expiry date matched or attempted for VIX options. */
@@ -158,6 +160,46 @@ function regularCloseTime(exchange: string | undefined, date: string): number {
   return zonedWallClockToUtcMs("America/New_York", year, month, day, 16, 0, 0);
 }
 
+/** Previous US equity session date (`YYYY-MM-DD`) strictly before `date`, or null when outside the published calendar. */
+function previousUsSessionDate(exchange: string | undefined, date: string): string | null {
+  if (!ISO_DATE.test(date)) return null;
+  const venue = exchange || "NYSE";
+  let cursor = Date.parse(`${date}T12:00:00Z`);
+  for (let step = 0; step < 10; step += 1) {
+    cursor -= 86_400_000;
+    const candidate = new Date(cursor).toISOString().slice(0, 10);
+    const session = getPublishedUsEquitySession(venue, candidate);
+    if (session?.kind === "session") return candidate;
+    if (!session) {
+      const weekday = new Date(cursor).getUTCDay();
+      if (weekday !== 0 && weekday !== 6) return candidate;
+    }
+  }
+  return null;
+}
+
+function dailyHistoryCloseOn(
+  history: readonly Pick<PricePoint, "date" | "close" | "partial">[] | null | undefined,
+  sessionDate: string | null | undefined,
+): number | null {
+  if (!history?.length || !sessionDate) return null;
+  for (let index = history.length - 1; index >= 0; index -= 1) {
+    const bar = history[index]!;
+    if (bar.partial || !positive(bar.close)) continue;
+    const time = bar.date instanceof Date ? bar.date.getTime() : Date.parse(String(bar.date));
+    if (!Number.isFinite(time)) continue;
+    // Date-only daily bars are stamped at 00:00 UTC (whose NY date is the prior calendar day);
+    // use the NY exchange date only when the bar carries an intraday or close timestamp.
+    const barDay = time % 86_400_000 === 0
+      ? new Date(time).toISOString().slice(0, 10)
+      : newYorkDate.format(time);
+    if (barDay === sessionDate) return bar.close;
+  }
+  return null;
+}
+
+const EXTENDED_MARKET_STATES = new Set<Quote["marketState"]>(["PRE", "POST", "PREPRE", "POSTPOST"]);
+
 /** The session a quote's price is from when it is not the regular one; null in the regular session or when nothing traded outside it. */
 export function extendedSession(quote: Quote): OptionModelSpot["session"] {
   return latestOptionSpot(quote).session;
@@ -170,13 +212,14 @@ export function latestOptionSpot(quote: Quote) {
     : { price: quote.price, session: null };
 }
 
-/** The spot the chain is valued at; null without a current underlying price. */
+/** The spot the chain is valued at; null without a matching underlying price. */
 export function optionModelSpot(
   quote: Quote | null | undefined,
   chain: Pick<OptionsChain, "asOf" | "venue"> & { underlyingSymbol?: string } | null | undefined,
   now: number,
   exchange?: string,
   instrument?: OptionsSessionInstrument | null,
+  dailyHistory?: readonly Pick<PricePoint, "date" | "close" | "partial">[] | null,
 ): OptionModelSpot | null {
   if (!quote || quote.stale === true || !positive(quote.price)) return null;
   const alwaysOpen = Boolean(chain?.venue) || (Boolean(exchange) && isAlwaysOpenExchange(exchange!));
@@ -189,26 +232,58 @@ export function optionModelSpot(
   const chainDate = Number.isFinite(chainTime) ? newYorkDate.format(chainTime) : null;
   if (!alwaysOpen && !isUsOptionsSessionOpen(now, sessionInstrument)) {
     const closedSession = latestClosedUsOptionsSession(now, sessionInstrument);
-    const closeDate = quote.regularCloseSessionDate;
-    const matchesClosingSession = Boolean(
-      closeDate && positive(quote.regularClose) && (
-        (chainDate === closeDate && chainTime <= now)
-        || (closedSession != null && closeDate === closedSession.date
+    const matchesClosingSession = (candidateDate: string | null | undefined): candidateDate is string => Boolean(
+      candidateDate && (
+        (chainDate === candidateDate && chainTime <= now)
+        || (closedSession != null && candidateDate === closedSession.date
           && (!Number.isFinite(chainTime) || (chainTime >= closedSession.open && chainTime <= now)))
       ),
     );
-    if (matchesClosingSession && closeDate && positive(quote.regularClose)) {
-      const observedAt = regularCloseTime(exchange, closeDate);
-      const optionsCloseAt = closedSession?.date === closeDate
+    const resolvedClose = ((): { price: number; date: string } | null => {
+      if (positive(quote.regularClose) && matchesClosingSession(quote.regularCloseSessionDate)) {
+        return { price: quote.regularClose, date: quote.regularCloseSessionDate };
+      }
+      if (positive(quote.previousClose)) {
+        if (matchesClosingSession(quote.previousCloseDate)) {
+          return { price: quote.previousClose, date: quote.previousCloseDate };
+        }
+        if (!quote.previousCloseDate && !quote.previousCloseUndated && quote.changeSessionDate) {
+          const prevSession = previousUsSessionDate(sessionInstrument.exchange ?? undefined, quote.changeSessionDate);
+          if (matchesClosingSession(prevSession)) {
+            return { price: quote.previousClose, date: prevSession };
+          }
+        }
+      }
+      const targetCloseDate = chainDate && chainTime <= now ? chainDate : closedSession?.date ?? null;
+      const historyClose = dailyHistoryCloseOn(dailyHistory, targetCloseDate);
+      if (historyClose != null && targetCloseDate) {
+        return { price: historyClose, date: targetCloseDate };
+      }
+      return null;
+    })();
+    if (resolvedClose) {
+      const observedAt = regularCloseTime(exchange, resolvedClose.date);
+      const optionsCloseAt = closedSession?.date === resolvedClose.date
         ? closedSession.close
         : observedAt + (hasExtendedUsOptionsClose(sessionInstrument) ? EXTENDED_US_OPTIONS_CLOSE_MS : 0);
       // A snapshot stamped during the instrument's own options session (16:00 ET equities, 16:15 ET ETF/index)
       // keeps its exact timestamp; a weekend or post-close re-stamp aligns back to the closing session's close.
-      const valuationTime = Number.isFinite(chainTime) && chainDate === closeDate
+      const valuationTime = Number.isFinite(chainTime) && chainDate === resolvedClose.date
         && chainTime <= optionsCloseAt
         ? chainTime
         : observedAt;
-      return { price: quote.regularClose, observedAt, valuationTime, basis: "close", session: null };
+      return { price: resolvedClose.price, observedAt, valuationTime, basis: "close", session: null, sessionDate: resolvedClose.date };
+    }
+    const latest = latestOptionSpot(quote);
+    const quoteSessionDate = quote.regularCloseSessionDate ?? quote.changeSessionDate ?? null;
+    // Outside the US options session, never mix an extended-hours underlying print (pre-market, after hours,
+    // overnight) or a newer session's quote into closed option quotes.
+    if (
+      latest.session != null
+      || EXTENDED_MARKET_STATES.has(quote.marketState)
+      || (chainDate != null && quoteSessionDate != null && quoteSessionDate > chainDate)
+    ) {
+      return null;
     }
   }
   return { ...latestOptionSpot(quote), observedAt: positive(quote.lastUpdated) ? quote.lastUpdated : now,

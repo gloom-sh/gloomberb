@@ -198,6 +198,11 @@ export async function loadPortfolioOptionBook(
         market.chain,
         now,
         exchange ?? market.exchange,
+        market.underlyingQuote ? {
+          symbol: market.chain.underlyingSymbol ?? market.underlyingQuote.symbol,
+          exchange: exchange ?? market.exchange ?? market.underlyingQuote.listingExchangeName ?? market.underlyingQuote.exchangeName,
+          instrumentType: market.underlyingQuote.instrumentType,
+        } : undefined,
       );
       if (!valuation)
         throw new Error(

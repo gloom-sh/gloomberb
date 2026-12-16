@@ -6,7 +6,13 @@ import { parseCliGlobalArgs } from "./options";
 import { inferCliErrorOptions } from "./errors";
 import { cliPlainEnabled, plainByDefault, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { dateOptionError, isoDateOption, readCalendarDate } from "../utils/calendar-date";
-import { compactReleaseName, econFigureCell, isUpcomingRelease, COUNTRY_FILTER_HINT, ecoFunctionCommand, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
+import { compactReleaseName, econFigureCell, figureGap, figureGapText, isUpcomingRelease, COUNTRY_FILTER_HINT, ecoFunctionCommand, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
+import { renderHeadlessPaneText, seriesLatestReading } from "./pane-functions/headless";
+import { withLatestQuoteDay } from "../plugins/builtin/equities/chart-composer/headless";
+import type { HeadlessSeries } from "../types/headless";
+import { quoteBarNotes } from "../market-data/quotes/intraday-bar";
+import { setReaderClockZone } from "../utils/utc-time";
+import type { Quote } from "../types/financials";
 import { priorWithPeriod, withFedUpperBound } from "../plugins/builtin/macro/econ/figures";
 import { resolveFredMapping } from "../plugins/builtin/macro/econ/fred-series-map";
 import { econCalendarColumns } from "../plugins/builtin/macro/econ/columns";
@@ -290,5 +296,138 @@ describe("economic calendar figures", () => {
     // At 80 columns the figures come first; with an IMPACT column the clock waits for a wider pane than without one.
     expect(shownFrom("all")).toBeGreaterThan(80);
     expect(shownFrom("all")).toBeGreaterThan(shownFrom("high")!);
+  });
+
+  test("past-due releases without actuals stay awaiting figure across off-5m times and past 2h", () => {
+    const now = Date.parse("2026-12-16T11:33:00Z");
+    const jp: EconEvent = {
+      id: "jp", date: new Date("2026-12-16T04:30:00Z"), time: "04:30", country: "JP",
+      event: "Tertiary Industry Activity m/m", actual: null, forecast: "0.7%", prior: "-0.5%", impact: "low",
+      source: { name: "METI" },
+    };
+    const sibling: EconEvent = {
+      id: "jp-sib", date: new Date("2026-12-16T04:30:00Z"), time: "04:30", country: "JP",
+      event: "Tertiary Industry Index YoY NSA", actual: "-0.4%", forecast: null, prior: "3.5%", impact: "low",
+      source: { name: "METI" },
+    };
+    const offGrid: EconEvent = {
+      id: "au", date: new Date("2026-12-16T00:02:00Z"), time: "00:02", country: "AU",
+      event: "MI Leading Index m/m", actual: null, forecast: null, prior: "0.0%", impact: "low",
+    };
+    expect(figureGap(jp, now, [jp, sibling])).toBe("awaiting");
+    expect(figureGapText(jp, "awaiting")).toBe("due 04:30 UTC, awaiting figure");
+    expect(figureGap(offGrid, now, [offGrid])).toBe("awaiting");
+    expect(figureGapText(offGrid, "awaiting")).toBe("due 00:02 UTC, awaiting figure");
+    expect(econFigureCell("actual", jp, now, [jp, sibling]).text).toBe("awaiting");
+    expect(econFigureCell("actual", offGrid, now, [offGrid]).text).toBe("awaiting");
+  });
+});
+
+describe("forming intraday bar labels", () => {
+  test("labels forming intraday bars as forming with last print time rather than bar close", () => {
+    setReaderClockZone("UTC");
+    try {
+      const barStart = Date.parse("2026-12-16T10:45:00Z");
+      const barEnd = Date.parse("2026-12-16T11:00:00Z");
+      const printAt = Date.parse("2026-12-16T10:57:00Z");
+      const formingPoint = { date: new Date(barStart), barStart: new Date(barStart), availableAt: new Date(barEnd), partial: true, close: 1.07 };
+      expect(seriesLatestReading({ id: "eur", label: "EURUSD=X", interval: "15m", latestPrintAt: printAt, points: [formingPoint] }, formingPoint, printAt))
+        .toBe("2026-12-16 10:45–11:00 UTC (15-minute bar forming, as of 10:57 UTC)");
+      expect(seriesLatestReading({ id: "eur", label: "EURUSD=X", interval: "1h", points: [{ ...formingPoint, availableAt: new Date(barStart + 3_600_000) }] },
+        { ...formingPoint, availableAt: new Date(barStart + 3_600_000) }, printAt))
+        .toBe("2026-12-16 10:45–11:45 UTC (hourly bar forming)");
+      const closedPoint = { date: new Date(barStart), barStart: new Date(barStart), availableAt: new Date(barEnd), close: 1.07 };
+      expect(seriesLatestReading({ id: "eur", label: "EURUSD=X", interval: "15m", points: [closedPoint] }, closedPoint, barEnd + 60_000))
+        .toBe("2026-12-16 10:45–11:00 UTC (15-minute bar close)");
+
+      const quote = { symbol: "USD/BRL", price: 5.5, currency: "BRL", change: 0, changePercent: 0, lastUpdated: barEnd,
+        intradayBar: { start: barStart, minutes: 15 } } as Quote;
+      expect(quoteBarNotes("USD/BRL", quote, printAt)[0]).toContain("bar forming, quotes paused");
+      expect(quoteBarNotes("USD/BRL", quote, barEnd + 60_000)[0]).toContain("bar close, quotes paused");
+
+      // Delayed intraday series whose wall clock has passed barEnd still renders as forming when freshness.delayMinutes puts the feed clock inside the bar.
+      const delayedPoint = { date: new Date(barStart), barStart: new Date(barStart), availableAt: new Date(barEnd), close: 1.07 };
+      const text = renderHeadlessPaneText(
+        { shape: "series", options: [], load: async () => ({ series: [] }) },
+        { series: [{ id: "eur", label: "EURUSD=X", interval: "15m", latestPrintAt: printAt, points: [delayedPoint] }] },
+        { symbols: ["EURUSD=X"], raw: "EURUSD=X", options: {} },
+        "Custom Chart",
+        {
+          source: "Gloom Cloud",
+          retrievedAt: new Date(barEnd + 3 * 60_000).toISOString(),
+          asOf: new Date(printAt).toISOString(),
+          status: "delayed",
+          delayMinutes: 10,
+        },
+      );
+      expect(text).toContain("10:45–11:00 UTC (15-minute bar forming, as of 10:57 UTC)");
+      expect(text).not.toContain("bar close");
+
+      // withLatestQuoteDay keeps a closed bar as "bar close" once the feed clock has passed barEnd,
+      // even for an illiquid symbol on a delayed feed during REGULAR session whose last print was inside the bar.
+      const bar5Start = Date.parse("2026-12-16T10:55:00Z");
+      const bar5End = Date.parse("2026-12-16T11:00:00Z");
+      const lastTrade = Date.parse("2026-12-16T10:57:00Z");
+      const fiveMinSeries: HeadlessSeries & { historyResolution: "5m" } = {
+        id: "illiquid",
+        label: "ILLQ",
+        interval: "5m",
+        historyResolution: "5m",
+        points: [{ date: new Date(bar5Start), barStart: new Date(bar5Start), availableAt: new Date(bar5End), close: 42.1 }],
+      };
+      const delayedQuote = {
+        symbol: "ILLQ",
+        price: 42.1,
+        currency: "USD",
+        change: 0,
+        changePercent: 0,
+        marketState: "REGULAR",
+        dataSource: "delayed",
+        providerId: "gloomberb-cloud",
+        exchangeName: "NYSE",
+        lastUpdated: lastTrade,
+      } as Quote;
+      const at1300 = Date.parse("2026-12-16T13:00:00Z");
+      const closedAfterDelay = withLatestQuoteDay(fiveMinSeries, delayedQuote, at1300);
+      expect(closedAfterDelay.points.at(-1)?.partial).toBeUndefined();
+      expect(seriesLatestReading(closedAfterDelay, closedAfterDelay.points.at(-1)!, at1300))
+        .toBe("2026-12-16 10:55–11:00 UTC (5-minute bar close)");
+
+      // Unknown delay on a delayed quote is capped at the standard 15-minute quote delay.
+      const unknownDelayQuote = { ...delayedQuote, providerId: "custom-delayed" } as Quote;
+      const stillFormingAt1110 = withLatestQuoteDay(fiveMinSeries, unknownDelayQuote, Date.parse("2026-12-16T11:10:00Z"));
+      expect(stillFormingAt1110.points.at(-1)?.partial).toBe(true);
+      expect(seriesLatestReading(stillFormingAt1110, stillFormingAt1110.points.at(-1)!, Date.parse("2026-12-16T11:10:00Z")))
+        .toBe("2026-12-16 10:55–11:00 UTC (5-minute bar forming, as of 10:57 UTC)");
+      const closedAt1120 = withLatestQuoteDay(fiveMinSeries, unknownDelayQuote, Date.parse("2026-12-16T11:20:00Z"));
+      expect(closedAt1120.points.at(-1)?.partial).toBeUndefined();
+      expect(seriesLatestReading(closedAt1120, closedAt1120.points.at(-1)!, Date.parse("2026-12-16T11:20:00Z")))
+        .toBe("2026-12-16 10:55–11:00 UTC (5-minute bar close)");
+
+      // When a slower-delay venue (e.g. 20m nominal lag) delivers a forming 15m bar slightly ahead of nominal lag
+      // so feedNow < barStart < barEnd <= now, the bar is still forming while feedNow < barEnd.
+      const dxyStart = Date.parse("2026-12-16T12:45:00Z");
+      const dxyEnd = Date.parse("2026-12-16T13:00:00Z");
+      const dxyPrint = Date.parse("2026-12-16T12:53:00Z");
+      const dxySeries: HeadlessSeries & { historyResolution: "15m" } = {
+        id: "dxy",
+        label: "DX-Y.NYB",
+        interval: "15m",
+        historyResolution: "15m",
+        points: [{ date: new Date(dxyStart), barStart: new Date(dxyStart), availableAt: new Date(dxyEnd), close: 106.3 }],
+      };
+      const dxyQuote = {
+        ...delayedQuote,
+        symbol: "DX-Y.NYB",
+        exchangeName: "ICE",
+        lastUpdated: dxyPrint,
+      } as Quote;
+      const dxyAt1304 = withLatestQuoteDay(dxySeries, dxyQuote, Date.parse("2026-12-16T13:04:00Z"));
+      expect(dxyAt1304.points.at(-1)?.partial).toBe(true);
+      expect(seriesLatestReading(dxyAt1304, dxyAt1304.points.at(-1)!, Date.parse("2026-12-16T13:04:00Z")))
+        .toBe("2026-12-16 12:45–13:00 UTC (15-minute bar forming, as of 12:53 UTC)");
+    } finally {
+      setReaderClockZone(null);
+    }
   });
 });

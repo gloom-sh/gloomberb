@@ -47,7 +47,7 @@ import type { ResolvedPaneFunction } from "./resolver";
 import { isRecord } from "../../utils/guards";
 import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
-import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderSpan, formatReaderTime, hasClockText, parseCellInstant, parseInstant, readerColumnZoneLabel, readerDate, readerZoneLabel, withCellZoneLabel } from "../../utils/utc-time";
+import { assertUtcHeaderReadsUtc, formatReaderClock, formatReaderClockLabel, formatReaderSpan, formatReaderTime, hasClockText, parseCellInstant, parseInstant, readerColumnZoneLabel, readerDate, readerZoneLabel, withCellZoneLabel } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
 import { MISSING_VALUE, formatCompact, formatFixed, formatSignificant, signedFixed } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
@@ -373,9 +373,28 @@ function isLockedSection(section: HeadlessBundleSection): boolean {
 function markFormingBar(points: HeadlessSeries["points"], freshness?: ReportFreshness) {
   const last = points.at(-1);
   if (!last?.barStart || !last.availableAt || last.partial || !freshness) return points;
-  const through = parseInstant(freshness.retrievedAt) - (freshness.delayMinutes ?? 0) * 60_000;
-  return parseCellInstant(last.barStart) <= through && through < parseCellInstant(last.availableAt)
+  const retrievedAt = parseInstant(freshness.retrievedAt);
+  const through = retrievedAt - (freshness.delayMinutes ?? 0) * 60_000;
+  return parseCellInstant(last.barStart) <= retrievedAt && through < parseCellInstant(last.availableAt)
     ? [...points.slice(0, -1), { ...last, partial: true }] : points;
+}
+
+function withFormingBars(result: HeadlessSeriesResult, freshness?: ReportFreshness): HeadlessSeriesResult {
+  if (!freshness) return result;
+  let changed = false;
+  const series = result.series.map((entry) => {
+    const points = markFormingBar(entry.points, freshness);
+    const latestWhole = entry.textWhole?.latest;
+    const markedWhole = latestWhole ? markFormingBar([latestWhole], freshness)[0] : undefined;
+    if (points === entry.points && markedWhole === latestWhole) return entry;
+    changed = true;
+    return {
+      ...entry,
+      points,
+      ...(entry.textWhole && markedWhole !== latestWhole ? { textWhole: { ...entry.textWhole, latest: markedWhole ?? null } } : {}),
+    };
+  });
+  return changed ? { ...result, series } : result;
 }
 
 export function serializeHeadlessPaneResult(
@@ -529,12 +548,30 @@ function seriesLatestDate(series: HeadlessSeries, date: SeriesPointDate): string
   return barLastSession(observationDate(time, calendar), period, venue, Date.now()) ?? series.latestDate ?? seriesPointDate(series, date);
 }
 
-function seriesLatestReading(series: HeadlessSeries, point: HeadlessSeriesPoint): string {
-  if (point.barStart != null && point.availableAt != null && chartBarSizeParts(series.interval)) {
+export function seriesLatestReading(series: HeadlessSeries, point: HeadlessSeriesPoint, now = Date.now()): string {
+  const barSize = chartBarSizeParts(series.interval);
+  if (barSize && point.barStart != null && point.availableAt != null) {
     const startTime = seriesPointTime(point.barStart), endTime = seriesPointTime(point.availableAt);
     if (Number.isFinite(startTime) && Number.isFinite(endTime)) {
-      return `${formatReaderSpan(startTime, endTime)} (${chartBarSizeName(series.interval as ChartBarSize)} bar close)`;
+      const sizeName = chartBarSizeName(series.interval as ChartBarSize);
+      const forming = point.partial === true || (startTime <= now && now < endTime);
+      if (forming) {
+        const printAt = series.latestPrintAt != null && Number.isFinite(series.latestPrintAt)
+          && series.latestPrintAt >= startTime && series.latestPrintAt < endTime
+          ? series.latestPrintAt : null;
+        const asOf = printAt != null ? `, as of ${formatReaderClockLabel(printAt)}` : "";
+        return `${formatReaderSpan(startTime, endTime)} (${sizeName} bar forming${asOf})`;
+      }
+      return `${formatReaderSpan(startTime, endTime)} (${sizeName} bar close)`;
     }
+  }
+  if (barSize && point.partial === true && (barSize.unit === "m" || barSize.unit === "h")) {
+    const startTime = seriesPointTime(point.date);
+    const sizeName = chartBarSizeName(series.interval as ChartBarSize);
+    const printAt = Number.isFinite(startTime) && series.latestPrintAt != null && Number.isFinite(series.latestPrintAt)
+      && series.latestPrintAt >= startTime ? series.latestPrintAt : null;
+    const asOf = printAt != null ? `, as of ${formatReaderClockLabel(printAt)}` : "";
+    return `${seriesPointDate(series, point.date)} (${sizeName} bar forming${asOf})`;
   }
   return seriesLatestDate(series, point.date);
 }
@@ -1070,7 +1107,7 @@ export function headlessReportTables(
       });
       break;
     case "series": {
-      const seriesResult = result as HeadlessSeriesResult;
+      const seriesResult = withFormingBars(result as HeadlessSeriesResult, freshness);
       const days = seriesLastDays(seriesResult.series);
       tables = seriesResult.series.map((series, index) => {
         const table = seriesTable(series);
@@ -1181,7 +1218,7 @@ export function renderHeadlessPaneText(
       lines.push(...renderBundle(definition, (result as HeadlessBundleResult).sections));
       break;
     case "series":
-      lines.push(...renderSeries(result as HeadlessSeriesResult, showSeriesPoints));
+      lines.push(...renderSeries(withFormingBars(result as HeadlessSeriesResult, freshness), showSeriesPoints));
       break;
     case "snapshot": {
       const snapshot = result as HeadlessSnapshotResult;

@@ -9,7 +9,7 @@ import { ESTIMATOR_OPTIONS, selectedWindows } from "./settings";
 import { DAILY_CLOSES } from "../../shared/report-freshness";
 import { currentIvCoverageNote, fxVolatilityPair } from "../../../../market-data/options-alternatives";
 import {
-  fxProxyChainLabel, fxProxyChainText, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy, type FxProxyReading, type FxVolProxy,
+  fxProxyChain, fxProxyChainLabel, fxProxyChainText, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy, type FxProxyReading, type FxVolProxy,
 } from "./fx-proxy";
 import type { HeadlessBundleSection } from "../../../../types/headless";
 import type { Quote } from "../../../../types/financials";
@@ -27,15 +27,21 @@ const percent = (value: number | null | undefined) => value == null ? MISSING_VA
  */
 function fxProxySection(proxy: FxVolProxy, reading: FxProxyReading, symbol: string): HeadlessBundleSection {
   const { hv20, spread, stale, hvBasis } = reading;
+  const now = Date.now();
+  const chain = fxProxyChain(proxy, now);
   const hvLabel = hvBasis === "roll-adjusted" ? `${symbol} HV20 (roll-adj)`
     : hvBasis === "unadjusted" ? `${symbol} HV20 (as traded)`
       : "Pair HV20";
+  const closeDetail = [
+    ...(chain?.closed ? ["last session"] : []),
+    ...(proxy.iv30?.method === "quote-mid" ? ["quote mid"] : []),
+  ].join(", ");
   return { title: "FX vol proxy", entries: [
     { label: "Proxy", value: proxy.fund, formatted: fxProxyNote(proxy) },
     { label: fxProxyLabel(proxy), value: proxy.iv30?.value ?? null, formatted: percent(proxy.iv30?.value) },
     { label: "Close", value: proxy.iv30?.date ?? null,
-      formatted: proxy.iv30 ? `${proxy.iv30.date}${proxy.iv30.method === "quote-mid" ? " (quote mid)" : ""}${stale ? ", stale" : ""}` : MISSING_VALUE },
-    { label: fxProxyChainLabel(proxy), value: proxy.expiries?.usable ?? null, formatted: fxProxyChainText(proxy, Date.now()) },
+      formatted: proxy.iv30 ? `${proxy.iv30.date}${closeDetail ? ` (${closeDetail})` : ""}${stale ? ", stale" : ""}` : MISSING_VALUE },
+    { label: fxProxyChainLabel(proxy), value: chain?.closed ? null : (proxy.expiries?.usable ?? null), formatted: fxProxyChainText(proxy, now) },
     { label: hvLabel, value: hv20, formatted: percent(hv20) },
     // In points of volatility, which the label names, so an export writes the bare number.
     { label: "IV30 - HV20 (pts)", value: spread, formatted: spread == null ? MISSING_VALUE : `${spread >= 0 ? "+" : ""}${(spread * 100).toFixed(2)}` },
@@ -101,7 +107,7 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
         try {
           const quote = await listingQuote();
           if (quote.stale || !(quote.price > 0) || !Number.isFinite(quote.price)) throw new Error("Underlying quote is missing or stale");
-          return await loadCurrentAtmIv({ instrument, spot: quote.price, spotAsOf: quote.lastUpdated, signal: ctx.signal, ivApi: ctx.apiClient },
+          return await loadCurrentAtmIv({ instrument, quote, spot: quote.price, spotAsOf: quote.lastUpdated, signal: ctx.signal, ivApi: ctx.apiClient },
             createSurfaceDependencies(ctx.marketData, ctx.apiClient));
         } catch (error) {
           ctx.signal.throwIfAborted();

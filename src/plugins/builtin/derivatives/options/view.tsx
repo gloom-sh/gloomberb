@@ -93,7 +93,7 @@ import { useOptionsSessionOpen, useThrottledValue } from "../../shared/volatilit
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { optionCarry, optionCostOfSpot } from "./carry";
 import {
-  formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionChainValuationTime, optionHeaderSpot, optionModelSpot,
+  extendedSession, formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, latestOptionSpot, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionChainValuationTime, optionHeaderSpot, optionModelSpot,
   vixOptionModelSpot, type OptionModelSpot,
 } from "./model-spot";
 import { chainOpenInterestAsOf, loadListedOpenInterest, openInterestAsOfLabel, readListedOpenInterest, statedOpenInterestAsOf, volumeSessionLabel } from "./open-interest-as-of";
@@ -158,6 +158,17 @@ function spotItem(
       detail: extended ? `${stamp} · ${extended}` : stamp,
       detailVariants: extended ? [stamp, ...shorter] : shorter,
       color: quote.stale ? colors.textDim : priceColor(Number.isFinite(move) ? move! : 0),
+    };
+  }
+  if (!modelSpot && extendedSession(quote) != null) {
+    const ext = latestOptionSpot(quote);
+    return {
+      id: "spot",
+      label: "Spot",
+      value: MISSING_VALUE,
+      detail: `${ext.session} ${formatMarketPrice(ext.price, options)} (not applied)`,
+      detailVariants: [`${ext.session} (not applied)`, "session close missing"],
+      color: colors.textDim,
     };
   }
   const change = Number.isFinite(quote.change) ? quote.change : 0;
@@ -510,13 +521,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // The window is read once per chain snapshot, and again when a price first
   // arrives, so streamed quotes never move strikes in or out under the cursor.
   const underlyingPrice = underlying?.quote?.price;
-  const windowCenter = useMemo(
-    () => resolveDefaultStrikeTarget(parsed?.strike, underlyingPrice),
-    [strikeChain, parsed?.strike, underlyingPrice == null],
-  );
   // The band reads deltas at the spot and instant the chain's Greeks are valued at, so a strike in it prints a delta in it.
-  const rawWindowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange, sessionInstrument),
-    [strikeChain, spot == null, sessionInstrument]);
+  const rawWindowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange, sessionInstrument, underlying?.priceHistory),
+    [strikeChain, spot == null, sessionInstrument, underlying?.priceHistory]);
   const windowChainValuationTime = useMemo(
     () => optionChainValuationTime(strikeChain, Date.now(), effectiveExchange, sessionInstrument),
     [strikeChain, effectiveExchange, sessionInstrument],
@@ -524,6 +531,10 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const windowSpot = useMemo(
     () => isVixOptions ? vixOptionModelSpot(rawWindowSpot, selectedExpiration ?? null, vxCurve.data, windowChainValuationTime) : rawWindowSpot,
     [isVixOptions, rawWindowSpot, selectedExpiration, vxCurve.data, windowChainValuationTime],
+  );
+  const windowCenter = useMemo(
+    () => resolveDefaultStrikeTarget(parsed?.strike, windowSpot?.price ?? underlyingPrice),
+    [strikeChain, parsed?.strike, (windowSpot?.price ?? underlyingPrice) == null],
   );
   const windowUseSpotAsForward = windowSpot?.basis === "future";
   const windowDividendYield = windowUseSpotAsForward && strikeChain ? optionChainRate(strikeChain) : dividendYield;
@@ -687,8 +698,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // stated explicitly when unmatched), else the close a chain from the close
   // was quoted against, else the latest price (docs/research-data.md#greeks-spot-and-time).
   const underlyingQuote = underlyingStale ? null : underlying?.quote;
-  const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange, sessionInstrument) : null,
-    [liveChain, underlyingQuote, effectiveExchange, sessionInstrument]);
+  const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange, sessionInstrument, underlying?.priceHistory) : null,
+    [liveChain, underlyingQuote, effectiveExchange, sessionInstrument, underlying?.priceHistory]);
   const chainValuationTime = useMemo(
     () => optionChainValuationTime(liveChain, Date.now(), effectiveExchange, sessionInstrument),
     [liveChain, effectiveExchange, sessionInstrument],
@@ -963,22 +974,22 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const scenarioContract = selectedSide === "put" ? selectedRow?.put : selectedSide === "call" ? selectedRow?.call : null;
   const scenarioMid = scenarioContract ? optionMid(scenarioContract) : null;
   const scenarioVolatility = selectedRow?.impliedVolatility ?? 0;
-  const scenarioAvailable = !!calcParams && scenarioMid != null && !!scenarioContract
+  const scenarioAvailable = !!calcParams && greeksSpot != null && scenarioMid != null && !!scenarioContract
     && !!scenarioContract.currency && scenarioContract.currency === underlying?.quote?.currency;
   const openScenario = useCallback(() => {
     const contract = scenarioContract;
-    if (!contract || !scenarioAvailable || !selectedSide || scenarioMid == null) return;
+    if (!contract || !scenarioAvailable || !selectedSide || scenarioMid == null || greeksSpot == null) return;
     const leg = { id: crypto.randomUUID(), side: selectedSide, quantity: 1, strike: contract.strike,
       expiration: contract.expiration, price: scenarioMid, volatility: scenarioVolatility, multiplier: 100 };
     createPaneFromTemplate("options-scenario-pane", { symbol: canonicalTickerKey(effectiveTicker, effectiveExchange),
-      values: { seedLeg: JSON.stringify(leg), spot: String(spot),
+      values: { seedLeg: JSON.stringify(leg), spot: String(greeksSpot),
         currency: contract.currency,
         ...(dividendYield == null ? {} : { dividendYield: String(dividendYield * 100) }),
-        // The scenario values at the underlying's print; the chain's quote time goes with the leg, so a roll from an earlier session shows.
+        // The scenario values at the chain's model spot and valuation time so closed quotes never mix with extended prints.
         ...(Number.isFinite(chainAsOfMs) ? { optionQuotesAt: new Date(chainAsOfMs).toISOString() } : {}),
-        asOf: new Date(underlying?.quote?.lastUpdated ?? Date.now()).toISOString() } });
+        asOf: new Date(modelSpot?.valuationTime ?? underlying?.quote?.lastUpdated ?? Date.now()).toISOString() } });
   }, [scenarioContract, scenarioAvailable, scenarioMid, scenarioVolatility, createPaneFromTemplate, dividendYield, effectiveTicker,
-    effectiveExchange, selectedSide, spot, underlying?.quote?.lastUpdated, chainAsOfMs]);
+    effectiveExchange, selectedSide, greeksSpot, modelSpot?.valuationTime, underlying?.quote?.lastUpdated, chainAsOfMs]);
 
   // A contract opens as its own listing: quote, chart and Trade. It stays on
   // the chain's broker while that profile is on, else it opens by its symbol.
@@ -1044,7 +1055,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
 
   // Back to where the chain opens: the held contract's strike, else the money.
   const defaultStrikeIndex = strikes.length === 0 ? -1 : (() => {
-    const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, spot);
+    const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, greeksSpot ?? spot);
     return targetStrike == null ? -1 : findNearestStrikeIndex(strikes, targetStrike);
   })();
   const goToDefaultStrike = useCallback(() => {
@@ -1123,12 +1134,12 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
 
   useEffect(() => {
     if (strikes.length === 0 || userSelectedStrikeRef.current) return;
-    const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, spot);
+    const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, greeksSpot ?? spot);
     if (targetStrike == null) return;
     setScrollToIndexAlign("center");
     setStrikeIdx(findNearestStrikeIndex(strikes, targetStrike));
     setAutoScrollVersion((version) => version + 1);
-  }, [selectedExpiration, parsed?.strike, spot, strikes]);
+  }, [selectedExpiration, parsed?.strike, greeksSpot, spot, strikes]);
 
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped || event.targetEditable) return;

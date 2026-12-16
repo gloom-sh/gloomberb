@@ -3,7 +3,7 @@ import { getSharedMarketDataCoordinator, MarketDataCoordinator, resolveEntryValu
 import type { ChartRequest, InstrumentRef } from "../../../../market-data/request-types";
 import type { QueryEntry } from "../../../../market-data/result-types";
 import type { DataProvider } from "../../../../types/data-provider";
-import type { PricePoint } from "../../../../types/financials";
+import type { PricePoint, Quote } from "../../../../types/financials";
 import { loadIvHistory, type ImpliedVolatilityApi, type IvHistoryPayload, type IvMethod } from "../iv-history/client";
 import { staleness } from "../iv-history/model";
 import { createSurfaceDependencies, loadVolatilitySurface, type SurfaceLoaderDependencies } from "../vol-surface/client";
@@ -68,6 +68,8 @@ export async function loadRealizedVolatilityHistory(
 export interface CurrentAtmIvRequest extends RealizedHistoryRequest {
   spot: number;
   spotAsOf?: string | number | null;
+  /** Underlying quote so closed option chains value at the matching regular-session close rather than extended prints. */
+  quote?: Quote | null;
   /** Optional IV history client for stored close IV30 fallback when live option quotes yield no clean ATM IV. */
   ivApi?: ImpliedVolatilityApi;
 }

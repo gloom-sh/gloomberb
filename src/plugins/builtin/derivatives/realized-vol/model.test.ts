@@ -5,7 +5,7 @@ import { realizedVolatility, REALIZED_VOLATILITY_WINDOWS } from "../../shared/vo
 import { DEFAULT_SURFACE_SETTINGS, pendingSurfaceExpiry, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
 import { atmIvObservedLabel, projectCurrentAtmIv, projectRealizedVolatility, realizedVolatilityCloseFooter } from "./model";
 import { loadCurrentAtmIv } from "./client";
-import { fxProxyIvLessRv } from "./fx-proxy";
+import { fxProxyChain, fxProxyChainText, fxProxyIvLessRv } from "./fx-proxy";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
@@ -337,5 +337,16 @@ describe("current ATM IV reference", () => {
       stale: false,
     });
     expect(fallback.warnings[0]).toContain("stored close IV30 (2026-12-04)");
+  });
+
+  test("fxProxyChain reports surface fills at the open outside US options hours instead of 0 of N", () => {
+    const preMarketNow = Date.parse("2026-12-16T11:20:00Z"); // 06:20 ET
+    const chain = fxProxyChain({ expiries: { usable: 0, read: 4 } }, preMarketNow);
+    expect(chain?.closed).toBe(true);
+    const text = fxProxyChainText({ expiries: { usable: 0, read: 4 } }, preMarketNow);
+    expect(text).toContain("Surface fills at the open");
+    expect(text).not.toContain("0 of 4");
+    const openNow = Date.parse("2026-12-16T15:00:00Z"); // 10:00 ET
+    expect(fxProxyChainText({ expiries: { usable: 2, read: 4 } }, openNow)).toBe("2 of 4 expiries with ATM IV");
   });
 });

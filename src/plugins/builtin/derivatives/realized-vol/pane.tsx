@@ -85,7 +85,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const ivLoader = useCallback(async (force: boolean, signal: AbortSignal) => {
     ivController.current?.abort();
     const currentQuote = quoteRef.current!;
-    return loadCurrentAtmIv({ instrument: instrument!, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
+    return loadCurrentAtmIv({ instrument: instrument!, quote: currentQuote, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
       forceRefresh: force, signal });
   }, [instrumentKey, spotAvailable]);
   const proxyLoader = useCallback(async (_force: boolean, signal: AbortSignal) => (
@@ -119,7 +119,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     const controller = new AbortController();
     ivController.current = controller;
     const owner = ivLoader;
-    const data = await refreshCurrentAtmIv({ instrument, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
+    const data = await refreshCurrentAtmIv({ instrument, quote: currentQuote, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
       signal: controller.signal }, previous);
     if (!controller.signal.aborted) setRefreshedIv({ owner, at: Date.now(), data });
   }, [ivLoader]);
@@ -234,15 +234,17 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
       : proxyData ? [
         // A stale IV30 is marked here and said in the footer ("FXB has no IV30 since 2026-05-18").
         { id: "proxy-iv", label: fxProxyLabel(proxyData), value: percent(proxyData.iv30?.value),
-          detail: proxyData.iv30 ? `${formatDay(proxyData.iv30.date, "no-year")} close` : undefined, tone: proxySpread.stale ? "warning" : undefined },
+          detail: proxyData.iv30 ? `${formatDay(proxyData.iv30.date, "no-year")} ${proxyChain?.closed ? "last session" : "close"}` : undefined,
+          ...(proxyData.iv30 && proxyChain?.closed ? { detailVariants: [`${formatDay(proxyData.iv30.date, "no-year")} close`] } : {}),
+          tone: proxySpread.stale ? "warning" : undefined },
         { id: "proxy-spread", label: "IV30 - HV20", value: proxySpread.spread == null ? MISSING_VALUE : points(proxySpread.spread),
           detail: proxySpread.hvBasis === "roll-adjusted" ? `pts (${model.symbol} roll-adj)`
             : proxySpread.hvBasis === "unadjusted" ? "unadjusted"
               : "pts",
           detailVariants: proxySpread.hvBasis === "unadjusted" ? ["unadjusted"] : ["pts"] },
         { id: "proxy-chain", label: fxProxyChainLabel(proxyData), ...(!proxyChain ? { value: MISSING_VALUE }
-          : proxyChain.reopen ? { value: proxyChain.count, detail: proxyChain.reopen.short ? `closed until ${proxyChain.reopen.short}` : "closed",
-            detailVariants: ["closed"] }
+          : proxyChain.reopen ? { value: "At open", detail: proxyChain.reopen.short ? `fills ${proxyChain.reopen.short}` : "surface fills at open",
+            detailVariants: [proxyChain.reopen.short ?? "at open"] }
             : { value: proxyChain.count, detail: "expiries with ATM IV", detailVariants: ["with ATM IV"] }) },
       ] : [];
   const contentHeight = Math.max(4, height - 1 - tabRows - statGridRows(coneStats, width));
