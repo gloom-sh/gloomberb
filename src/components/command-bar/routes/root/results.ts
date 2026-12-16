@@ -156,11 +156,11 @@ function pastedListItem(
   executeCollectionCommand: RootResultModelOptions["executeCollectionCommand"],
 ): ResultItem {
   const shown = symbols.slice(0, 6).join(", ");
-  const listed = symbols.length > 6 ? `${shown} and ${symbols.length - 6} more` : shown;
+  const listed = symbols.length > 6 ? tf("{shown} and {count} more", { shown, count: symbols.length - 6 }) : shown;
   return {
     id: `pasted-list:${symbols.length}:${symbols[0]}`,
-    label: `Add ${symbols.length} symbols to a watchlist`,
-    detail: skipped.length > 0 ? `${listed} · leaves out ${skipped.join(" ")}` : listed,
+    label: tf("Add {count} symbols to a watchlist", { count: symbols.length }),
+    detail: skipped.length > 0 ? tf("{listed} · leaves out {skipped}", { listed, skipped: skipped.join(" ") }) : listed,
     category: PASTED_LIST_CATEGORY,
     kind: "action",
     action: () => { void executeCollectionCommand("add-watchlist", symbols.join(", ")); },

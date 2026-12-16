@@ -1,3 +1,4 @@
+import { formatTemplate } from "../i18n";
 import type { DataProvider } from "../types/data-provider";
 import type { TickerRecord } from "../types/ticker";
 import { listingFields, listingVenues, savedListingName, type ListingChoice } from "./listing-arg";
@@ -320,7 +321,9 @@ export const NO_MATCH = /^No ticker match found for /;
  * count is always there, the others when there are any, and the symbols that
  * went nowhere are named so the list can be fixed.
  */
-export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repeated: number, { names = Infinity }: {
+export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repeated: number, { names = Infinity, format = formatTemplate }: {
+  /** The interactive add notice passes its translator. CLI output stays in English. */
+  format?: typeof formatTemplate;
   /** The most symbols a group names, the rest counted (`and 12 more`): a notice has room for a few lines. */
   names?: number;
 } = {}): string {
@@ -328,35 +331,37 @@ export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repe
   const inputs = (status: SymbolStatus) => rows.filter((row) => row.status === status)
     .map((row) => status === "not_a_symbol" || status === "not_looked_up" ? row.input.trim() : symbolInputKey(row.input));
   const listed = (named: readonly string[], separator = ", ") => named.length > names
-    ? `${named.slice(0, names).join(separator)} and ${named.length - names} more`
+    ? format("{shown} and {count} more", { shown: named.slice(0, names).join(separator), count: named.length - names })
     : named.join(separator);
   const counts = SETTLED[verb]
     .map(([status, word], index) => ({ count: inputs(status).length, word, index }))
     .filter(({ count, index }) => index === 0 || count > 0)
-    .map(({ count, word }) => `${count} ${word}`);
+    .map(({ count, word }) => format(`{count} ${word}`, { count }));
   const missing = inputs("not_found");
-  if (missing.length > 0) counts.push(`${missing.length} not found: ${listed(missing)}`);
+  if (missing.length > 0) counts.push(format("{count} not found: {symbols}", { count: missing.length, symbols: listed(missing) }));
   const groups = [counts.join(", ")];
   const choices = inputs("needs_choice");
-  if (choices.length > 0) groups.push(`${choices.length} need${choices.length === 1 ? "s" : ""} a choice: ${listed(choices)}`);
+  if (choices.length > 0) groups.push(format(choices.length === 1 ? "{count} needs a choice: {symbols}" : "{count} need a choice: {symbols}", { count: choices.length, symbols: listed(choices) }));
   const failed = inputs("failed");
   // Codes left for a choice of exchange that all list on one venue: the flag that adds them there.
   const shared = verb === "add" ? sharedExchangeChoice(rows) : null;
   const flag = shared
     ? ` (${shared.inputs.length === failed.length ? "each lists" : `${shared.inputs.length} of them list`} on ${shared.exchange}: add them with --exchange ${shared.exchange})`
     : "";
-  if (failed.length > 0) groups.push(`${failed.length} not ${verb === "add" ? "added" : "removed"}: ${listed(failed)}${flag}`);
+  if (failed.length > 0) groups.push(format(verb === "add" ? "{count} not added: {symbols}" : "{count} not removed: {symbols}", { count: failed.length, symbols: listed(failed) }) + flag);
   const unanswered = inputs("not_looked_up");
-  if (unanswered.length > 0) groups.push(`${unanswered.length} not looked up: ${listed(unanswered)}`);
+  if (unanswered.length > 0) groups.push(format("{count} not looked up: {symbols}", { count: unanswered.length, symbols: listed(unanswered) }));
   const junk = inputs("not_a_symbol");
   if (junk.length > 0) {
-    groups.push(`${junk.length} not ${junk.length === 1 ? "a symbol" : "symbols"}: ${listed(junk, junk.some((input) => input.includes(",")) ? "; " : ", ")}`);
+    groups.push(format(junk.length === 1 ? "{count} not a symbol: {symbols}" : "{count} not symbols: {symbols}", {
+      count: junk.length, symbols: listed(junk, junk.some((input) => input.includes(",")) ? "; " : ", "),
+    }));
   }
-  if (repeated > 0) groups.push(`${repeated} repeat${repeated === 1 ? "" : "s"} skipped`);
+  if (repeated > 0) groups.push(format(repeated === 1 ? "{count} repeat skipped" : "{count} repeats skipped", { count: repeated }));
   // An add names the rows that landed off the list's main venues, to check or name with their venue (BP:LSE).
   const off = verb === "add" ? offVenueSummary(rows, listed) : null;
   if (off) groups.push(off);
-  return `${groups.join("; ")}.`;
+  return format("{summary}.", { summary: groups.join("; ") });
 }
 
 /** Rows a list must have before the venues most of them landed on are its main ones. */

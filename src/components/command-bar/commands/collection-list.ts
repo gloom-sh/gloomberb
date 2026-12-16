@@ -1,3 +1,5 @@
+import { t, tf } from "../../../i18n";
+import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
 import { splitSymbolArgs, splitSymbolWords, symbolInputKey, uniqueSymbols } from "../../../cli/symbol-args";
@@ -187,7 +189,7 @@ async function namesOneCompany(words: readonly string[], dataProvider: DataProvi
 /** An ambiguous symbol asks which listing is meant; a list has no room for the choice, so it is left for the single add. */
 function ambiguityFailure(error: Error): Error {
   if (error instanceof AmbiguousContractError) return error;
-  if (error instanceof AmbiguousTickerError) return new Error(`${error.query}: several listings, add it on its own to choose one.`);
+  if (error instanceof AmbiguousTickerError) return new Error(tf("{symbol}: several listings, add it on its own to choose one.", { symbol: error.query }));
   return error;
 }
 
@@ -231,7 +233,11 @@ export function describeListAdd(
   repeated: number,
   notes: readonly string[] = [],
 ): { body: string; type: "success" | "info" | "error"; duration?: number } {
-  const summary = `${collection.kind === "portfolio" ? "Portfolio" : "Watchlist"} "${collection.name}": ${summarizeSymbolRows(rows, "add", repeated, { names: REPORT_NAMES })}`;
+  const summary = collection.kind === "watchlist"
+    ? tf('Watchlist "{name}": {summary}', {
+      name: collection.name, summary: summarizeSymbolRows(rows, "add", repeated, { names: REPORT_NAMES, format: tf }),
+    })
+    : `Portfolio "${collection.name}": ${summarizeSymbolRows(rows, "add", repeated, { names: REPORT_NAMES })}`;
   // Why a symbol was left out comes before what an added one says, and how a code was read comes last.
   const every = rows.map((row) => [reasonLine(row), reasonRank(row)] as const)
     .filter((entry): entry is readonly [string, number] => !!entry[0])
@@ -239,7 +245,7 @@ export function describeListAdd(
     .map(([line]) => line);
   // A notice grows up from the foot of the window: a line for each of 60 rows left out ran its summary off the top.
   const reasons = every.length > REPORT_REASONS
-    ? [...every.slice(0, REPORT_REASONS), `${every.length - REPORT_REASONS} more reasons not shown.`]
+    ? [...every.slice(0, REPORT_REASONS), tf("{count} more reasons not shown.", { count: every.length - REPORT_REASONS })]
     : every;
   const unanswered = rows.filter((row) => row.status === "not_looked_up").length;
   const added = rows.some((row) => row.status === "added");
@@ -405,13 +411,13 @@ export async function addPastedListToWatchlist(options: {
   if (!targetId) {
     const targets = getCollectionTargetOptions(state, "watchlist", "add", null);
     if (targets.length === 0) {
-      notify("No watchlists are available.", { type: "info" });
+      notify(t("No watchlists are available."), { type: "info" });
       return true;
     }
     options.pushRoute({
       kind: "picker",
       pickerId: "collection-target",
-      title: `Add ${symbols.length} tickers to Watchlist`,
+      title: tf("Add {count} tickers to Watchlist", { count: symbols.length }),
       query: "",
       selectedIdx: 0,
       hoveredIdx: null,
@@ -427,8 +433,8 @@ export async function addPastedListToWatchlist(options: {
     return true;
   }
 
-  const watchlistName = state.config.watchlists.find((entry) => entry.id === targetId)?.name ?? targetId;
-  if (symbols.length > SLOW_LIST) notify(`Adding ${symbols.length} tickers to "${watchlistName}"...`, { type: "info" });
+  const watchlistName = collectionDisplayNameById(state.config, targetId) ?? targetId;
+  if (symbols.length > SLOW_LIST) notify(tf('Adding {count} tickers to "{name}"...', { count: symbols.length, name: watchlistName }), { type: "info" });
 
   const before = new Map(deps.getState().tickers);
   const { rows } = await addSymbolList({

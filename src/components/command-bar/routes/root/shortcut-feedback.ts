@@ -1,3 +1,4 @@
+import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import { t, tf } from "../../../../i18n";
 import type { AppState } from "../../../../state/app/context";
 import { commandPromptTicker } from "../../../../layout/selected-ticker";
@@ -106,11 +107,7 @@ export function buildRootShortcutFeedback({
         localTicker,
       )
       : null);
-    const preferredTargetName = preferredTargetId
-      ? (kind === "watchlist"
-        ? state.config.watchlists.find((entry) => entry.id === preferredTargetId)?.name
-        : state.config.portfolios.find((entry) => entry.id === preferredTargetId)?.name)
-      : null;
+    const preferredTargetName = collectionDisplayNameById(state.config, preferredTargetId);
     if (displayTicker) {
       if (preferredTargetName) {
         return tf(action === "add" ? 'Shortcut: Add {symbol} to "{name}"' : 'Shortcut: Remove {symbol} from "{name}"', {

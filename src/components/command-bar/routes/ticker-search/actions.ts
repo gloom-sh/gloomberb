@@ -1,3 +1,4 @@
+import { t, tf } from "../../../../i18n";
 import { useCallback, useEffect, useRef } from "react";
 import { tickerSelectionFromSearchResult } from "../../../../tickers/selection";
 import type { AppState } from "../../../../state/app/context";
@@ -137,8 +138,8 @@ export function useCommandBarTickerSearchActions({
       ? candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate, showCurrency))
       : [{
         id: "no-results",
-        label: `No matches for "${query}"`,
-        detail: "Try a symbol, company name, exchange, or asset type",
+        label: tf('No matches for "{query}"', { query }),
+        detail: t("Try a symbol, company name, exchange, or asset type"),
         category: "Search",
         kind: "info",
         action: () => {},
