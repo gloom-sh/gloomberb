@@ -145,7 +145,7 @@ export function pastListingRows(events: readonly Pick<EconEvent, "pastListing" |
 }
 
 /** Groups time-sorted events under UTC day separators and inserts a `NOW` marker before the next upcoming event. */
-export function calendarDisplayRows(sorted: readonly EconEvent[], now: number): DisplayRow[] {
+export function calendarDisplayRows(sorted: readonly EconEvent[], now: number, formatDay = dayLabel): DisplayRow[] {
   const today = new Date(now);
   const todayKey = dateKey(today);
   const hasPast = sorted.some((event) => event.date.getTime() <= now);
@@ -161,7 +161,7 @@ export function calendarDisplayRows(sorted: readonly EconEvent[], now: number): 
     }
     if (key !== lastDateKey) {
       lastDateKey = key;
-      rows.push({ kind: "separator", key: `separator-${key}`, label: dayLabel(event.date, today) });
+      rows.push({ kind: "separator", key: `separator-${key}`, label: formatDay(event.date, today) });
     }
     if (upcoming && nowPending) {
       rows.push({ kind: "now", key: "now" });

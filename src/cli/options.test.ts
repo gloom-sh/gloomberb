@@ -16,6 +16,9 @@ import type { Quote } from "../types/financials";
 import { priorWithPeriod, withFedUpperBound } from "../plugins/builtin/macro/econ/figures";
 import { resolveFredMapping } from "../plugins/builtin/macro/econ/fred-series-map";
 import { econCalendarColumns } from "../plugins/builtin/macro/econ/columns";
+import { getLanguage, setLanguage } from "../i18n";
+import { calendarText, matchesRelease, releaseDay, releaseName } from "../plugins/builtin/macro/econ/display";
+import { displayWidth } from "../utils/format";
 import type { EconEvent } from "../plugins/builtin/macro/econ/types";
 
 describe("--decimal", () => {
@@ -235,6 +238,49 @@ describe("economic calendar figures", () => {
     const fed = { country: "US", event: "Fed Interest Rate Decision", actual: null, forecast: "4.25%", prior: "3.75-4.00%" };
     expect(withFedUpperBound([fed])[0]).toMatchObject({ forecast: "4.25%", prior: "4.00%" });
     expect(withFedUpperBound([{ ...fed, country: "GB" }])[0]!.prior).toBe("3.75-4.00%");
+  });
+
+  test("localized calendar searches keep the original names, qualifiers and UTC calendar day", () => {
+    const language = getLanguage();
+    const event: EconEvent = { id: "cpi", date: new Date("2026-12-10T23:30:00Z"), time: "23:30", country: "EU",
+      event: "Italian Inflation Rate YoY Prel", actual: null, forecast: "2.9%", prior: "2.6%", impact: "high" };
+    try {
+      setLanguage("zh-CN");
+      expect(releaseName(event)).toBe("意大利通胀率 同比 初值");
+      expect(releaseName(event, true)).toBe("通胀率 同比 初值");
+      expect(matchesRelease(event, "通胀 YoY")).toBe(true);
+      expect(matchesRelease(event, "就业 OR 通胀")).toBe(true);
+      expect(matchesRelease(event, "零售")).toBe(false);
+      expect(matchesRelease(event, "Italian Inflation")).toBe(true);
+      expect(releaseDay(event.date, new Date("2026-12-11T00:10:00Z"))).toContain("昨天");
+      expect(releaseName({ ...event, event: "Unknown Survey YoY" })).toBe("Unknown Survey YoY");
+      expect(releaseName({ ...event, country: "US", event: "Federal Funds Rate" })).toContain("上限");
+      // Cross-day localized reader times ("次日 07:30", "前日 18:30") and compact ACT/EST headers fit whole.
+      expect(displayWidth(`${calendarText("Next day")} 07:30`)).toBe(10);
+      expect(displayWidth(`${calendarText("Previous day")} 18:30`)).toBe(10);
+      const wideZh = econCalendarColumns({
+        width: 120, events: [event], countryFilter: "all", impactFilter: "all", flagged: false,
+        readerZone: "Asia/Tokyo", readerCrossDayWidth: 10, minCompactValueWidth: 4,
+      });
+      expect(wideZh.columns.find((column) => column.id === "readerTime")?.width).toBeGreaterThanOrEqual(10);
+      const compactZh = econCalendarColumns({
+        width: 54, events: [{ ...event, actual: "2%", forecast: "2%", prior: "2%" }], countryFilter: "US", impactFilter: "high", flagged: false,
+        readerZone: null, readerCrossDayWidth: 10, minCompactValueWidth: 4,
+      });
+      for (const id of ["actual", "forecast"] as const) {
+        const col = compactZh.columns.find((column) => column.id === id);
+        if (col) expect(col.width).toBeGreaterThanOrEqual(displayWidth(calendarText(col.label)));
+      }
+      setLanguage("en");
+      expect(releaseName(event)).toBe(event.event);
+      const wideEn = econCalendarColumns({
+        width: 120, events: [event], countryFilter: "all", impactFilter: "all", flagged: false,
+        readerZone: "Asia/Tokyo",
+      });
+      expect(wideEn.columns.find((column) => column.id === "readerTime")?.width).toBe(9);
+    } finally {
+      setLanguage(language);
+    }
   });
 
   test("a single calendar figure labels upcoming estimates and gives way to the print", () => {

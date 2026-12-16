@@ -28,7 +28,9 @@ import { errorMessage } from "../../../../utils/errors";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useAutoRefresh } from "../../../../react/auto-refresh";
 import { usePaneVisible } from "../../../../state/app/activity";
-import { formatCountdown } from "../../../../utils/datetime-format";
+import * as i18n from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { calendarText, matchesRelease, releaseCountdown, releaseDay, releaseGap, releaseName } from "./display";
 import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { colors, blendHex } from "../../../../theme/colors";
@@ -48,10 +50,8 @@ import {
   attachEconCalendarPersistence,
   awaitsConsensus,
   figureGap,
-  figureGapText,
   calendarDisplayRows,
   dateKey,
-  dayLabel,
   econEventName,
   econFigureCell,
   listedEventName,
@@ -68,7 +68,6 @@ import {
   loadCalendarFrom,
   parseEcoArgument,
   matchesCountry,
-  matchesEventSearch,
   matchesImpact,
   NO_CONSENSUS_NOTE,
   countriesNotInCalendar,
@@ -80,7 +79,6 @@ import {
   pastListingRows,
   resetEconCalendarPersistence,
   shortCalendarEnd,
-  shortDayLabel,
   timeLabel,
   type CountryFilter,
   type DisplayRow,
@@ -88,7 +86,7 @@ import {
   type EconCalendarLoadResult,
   type ImpactFilter,
 } from "./calendar-model";
-import { MISSING_VALUE } from "../../../../utils/format";
+import { displayWidth, MISSING_VALUE } from "../../../../utils/format";
 import { usePaneStatusFooter } from "../../../../components/layout/pane/status-footer";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
@@ -114,6 +112,8 @@ const cachedEvents = () => getCalendarCache();
 function EconCalendarPane({ focused, width, height }: PaneProps) {
   // loadCalendar serves a fresh cache without a request, so the pane can always
   // ask and still follow the global cadence once the cache goes stale.
+  const language = useAppLanguage();
+  const chinese = language === "zh-CN";
   const paneVisible = usePaneVisible();
   const calendar = useAsyncResource<CalendarResult>(loadEvents, { initialData: cachedEvents, deferLoad: !paneVisible });
   // A load made elsewhere, such as the print watch asking while a release is
@@ -167,9 +167,9 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const awaitingStored = !!pastFrom && !stored && !storedResource.error;
   // A server that keeps no past releases, or one that could not be reached, lists the current calendar instead, and says so.
   const storedUnread = !pastFrom ? null
-    : storedResource.error ? `${storedResource.error}; listing the current calendar`
-    : stored && !stored.events ? (stored.failure ? `Past releases could not be read (${stored.failure}); listing the current calendar`
-      : "This server keeps no past releases; listing the current calendar")
+    : storedResource.error ? i18n.tf("{error}; listing the current calendar", { error: storedResource.error })
+    : stored && !stored.events ? (stored.failure ? i18n.tf("Past releases could not be read ({error}); listing the current calendar", { error: stored.failure })
+      : calendarText("This server keeps no past releases; listing the current calendar"))
     : null;
   const events = storedEvents ?? currentEvents;
   const loading = awaitingStored || calendar.loading || (!shown && !calendar.error);
@@ -177,7 +177,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // A day before the first the stored calendar lists says where it starts.
   const storedFrom = stored?.events ? stored.listedFrom ?? stored.storedFrom : null;
   const listedBefore = pastFrom && stored?.events && (storedFrom == null || storedFrom > pastFrom)
-    ? storedFrom ? `Listed from ${shortDayLabel(dayStart(storedFrom))}; nothing earlier is stored` : "No past releases are stored"
+    ? storedFrom ? i18n.tf("Listed from {day}; nothing earlier is stored", { day: releaseDay(dayStart(storedFrom)) }) : calendarText("No past releases are stored")
     : null;
   const [openKey, setOpenKey] = usePluginPaneState<string | null>("openKey", null);
   const [search, setSearch] = usePluginPaneState("search", "");
@@ -205,9 +205,9 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   }, [paneVisible]);
 
   const filtered = useMemo(() => events
-    .filter((ev) => (!upcoming || isUpcomingRelease(ev, now)) && matchesImpact(ev, impactFilter) && matchesCountry(ev, countryFilter) && (!search.trim() || matchesEventSearch(ev, search)))
+    .filter((ev) => (!upcoming || isUpcomingRelease(ev, now)) && matchesImpact(ev, impactFilter) && matchesCountry(ev, countryFilter) && (!search.trim() || matchesRelease(ev, search)))
     .sort((a, b) => a.date.getTime() - b.date.getTime()),
-  [countryFilter, events, impactFilter, search, upcoming, now]);
+  [countryFilter, events, impactFilter, search, upcoming, now, language]);
   const detailEvent = useMemo(
     () => (openKey ? events.find((ev) => ev.id === openKey) ?? null : null),
     [events, openKey],
@@ -215,19 +215,18 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
 
   // Day headers and the NOW marker between the past and the upcoming events.
   const today = new Date(now);
-  const rows = calendarDisplayRows(filtered, now).filter((row) => !upcoming || row.kind !== "now");
+  const rows = calendarDisplayRows(filtered, now, releaseDay).filter((row) => !upcoming || row.kind !== "now");
   // Rows group by UTC day, so today starts at UTC midnight.
   const todayStart = Math.floor(now / 86_400_000) * 86_400_000;
   // A calendar that stops short of a week ahead says where it stops.
   const listedEnd = shortCalendarEnd(events, todayStart);
-  const listedAfter = listedEnd ? `No events listed after ${shortDayLabel(dayStart(listedEnd))}` : null;
+  const listedAfter = listedEnd ? i18n.tf("No events listed after {day}", { day: releaseDay(dayStart(listedEnd)) }) : null;
   // Past the listing's end Gloom Cloud lists each central bank's next decision and each country's next CPI release:
   // where the rows shown run past it, the footer says where the releases end and what follows, as the CLI does under
   // its table.
   const releasesThrough = useMemo(() => listingEnd(events), [events]);
   const pastRows = useMemo(() => pastListingRows(filtered, true), [filtered]);
   const pastRowsInFull = useMemo(() => pastListingRows(filtered), [filtered]);
-  const showsPastListing = pastRows != null;
 
   // Map from eventIdx to flat row index (for scroll tracking)
   const eventIdxToRowIdx = new Map<number, number>();
@@ -294,7 +293,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   }, [fromDay, returnToPresent, setSelectedKey]);
   const selectDate = useCallback((value: string) => {
     try {
-      const next = econCalendarDay(value);
+      const next = econCalendarDay(value.trim() === calendarText("Today") ? "" : value);
       setFromDay(next);
       dateField.setDraft(next);
       setDateError(null);
@@ -326,7 +325,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     if (upcoming && !isUpcomingRelease(release, now)) setAllDates(true);
     if (!matchesImpact(release, impactFilter)) setImpactFilter("all");
     if (!matchesCountry(release, countryFilter)) setCountryFilter("all");
-    if (search.trim() && !matchesEventSearch(release, search)) setSearch("");
+    if (search.trim() && !matchesRelease(release, search)) setSearch("");
     const index = eventIdxToRowIdx.get(filtered.indexOf(release));
     if (index == null) return;
     clearCalendarReleaseRequest();
@@ -334,7 +333,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     setSelectedKey(release.id);
     releasesShown.current += 1;
     setPresentAnchor({ index, version: -releasesShown.current, align: "center" });
-  }, [countryFilter, events, filtered, impactFilter, requestedRelease, search, upcoming, now, setAllDates]);
+  }, [countryFilter, events, filtered, impactFilter, requestedRelease, search, upcoming, now, setAllDates, language]);
 
   const selectImpactFilter = useCallback((value: ImpactFilter) => {
     setImpactFilter(value);
@@ -385,11 +384,23 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const readerZone = readerTimeZone(useReaderClockZone());
   // `awaiting` under Actual on a release past its time: the column keeps the word whole.
   const actualNote = useMemo(() => actualNoteWidth(filtered, now, events), [events, filtered, now]);
-  const { columns, exportColumns, exportInReaderOrder } = useMemo(
-    () => econCalendarColumns({ width, events: filtered, countryFilter, impactFilter, flagged, readerZone, actualNote, upcoming }),
-    [actualNote, countryFilter, filtered, flagged, impactFilter, readerZone, width, upcoming],
-  );
   const countryShown = countryColumnShown(countryFilter);
+  const displayNameWidth = useMemo(() => chinese
+    ? filtered.reduce((max, event) => Math.max(max, displayWidth(releaseName(event, countryShown))), 0)
+    : undefined, [chinese, filtered, countryShown]);
+  const { columns: rawColumns, exportColumns, exportInReaderOrder } = useMemo(
+    () => econCalendarColumns({
+      width, events: filtered, countryFilter, impactFilter, flagged, readerZone, actualNote, upcoming, displayNameWidth,
+      readerCrossDayWidth: chinese ? 10 : 9,
+      minCompactValueWidth: chinese ? 4 : 3,
+    }),
+    [actualNote, chinese, countryFilter, filtered, flagged, impactFilter, readerZone, width, upcoming, displayNameWidth],
+  );
+  const columns = useMemo(() => rawColumns.map((column) => ({
+    ...column,
+    displayLabel: calendarText(column.label),
+    title: column.title ? calendarText(column.title) : undefined,
+  })), [rawColumns, language]);
   const separatorBg = blendHex(colors.bg, colors.border, 0.3);
   // The calendar has events and the filters hid them all: say which, with the way back.
   // Countries named one by one with nothing in the calendar: a quiet window there, or one the calendar does not cover
@@ -397,16 +408,31 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   const unscheduled = useMemo(() => countriesWithoutEvents(countryFilter, events), [countryFilter, events]);
   const absent = useMemo(() => countriesNotInCalendar(countryFilter, events), [countryFilter, events]);
   const quiet = unscheduled.filter((code) => !absent.includes(code));
-  const filterEmptyTitle = events.length === 0 ? null
-    : unscheduled.length > 0 && unscheduled.length === countryFilter.split(",").length
-      ? [absent.length > 0 ? notInCalendarMessage(absent) : null,
-        quiet.length > 0 ? noScheduledReleasesMessage(quiet, releasesThrough ? shortDayLabel(dayStart(releasesThrough)) : null) : null]
-        .filter(Boolean).join(" ").replace(/\.$/, "")
-    : search.trim() ? `No releases matching “${search.trim()}” with these filters` : filteredEmptyTitle(impactFilter, countryFilter);
+  function emptyTitle() {
+    if (!events.length) return null;
+    if (unscheduled.length && unscheduled.length === countryFilter.split(",").length) {
+      const notes: string[] = [];
+      if (absent.length) notes.push(chinese
+        ? i18n.tf("{regions} not in calendar", { regions: absent.join("、") })
+        : notInCalendarMessage(absent));
+      if (quiet.length) {
+        const day = releasesThrough ? releaseDay(dayStart(releasesThrough)) : null;
+        if (chinese) {
+          notes.push(i18n.tf("No scheduled releases for {regions} in this window", { regions: quiet.join("、") }));
+          if (day) notes.push(i18n.tf("releases through {day}", { day }));
+        } else notes.push(noScheduledReleasesMessage(quiet, day));
+      }
+      return notes.join(chinese ? "，" : " ").replace(/\.$/, "");
+    }
+    if (search.trim()) return i18n.tf("No releases matching “{query}” with these filters", { query: search.trim() });
+    const title = filteredEmptyTitle(impactFilter, countryFilter);
+    return chinese && title ? calendarText("No events match these filters") : title;
+  }
+  const filterEmptyTitle = !filtered.length ? emptyTitle() : null;
   const emptyStateHint = !loading && !error
     ? [
-        impactFilter !== "all" ? `impact: ${impactFilter}` : null,
-        countryFilter !== "all" ? `country: ${countryFilter}` : null,
+        impactFilter !== "all" ? i18n.tf("impact: {level}", { level: calendarText(impactFilter) }) : null,
+        countryFilter !== "all" ? i18n.tf("country: {region}", { region: countryFilter }) : null,
       ].filter(Boolean).join(" · ") || undefined
     : undefined;
 
@@ -418,12 +444,12 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     ? selectedEvent : undefined;
   const countdownEvent = compactEvent ?? nextEvent;
   const countdown = !countdownEvent || countdownEvent.actual ? null
-    : hasNoReleaseTime(countdownEvent) ? shortDayLabel(countdownEvent.date)
-    : countdownEvent.date.getTime() > now ? formatCountdown(countdownEvent.date.getTime() - now) : null;
+    : hasNoReleaseTime(countdownEvent) ? releaseDay(countdownEvent.date)
+    : countdownEvent.date.getTime() > now ? releaseCountdown(countdownEvent.date.getTime() - now) : null;
   const prior = compactEvent?.prior ? econFigureCell("prior", compactEvent, now, events).text : null;
   const nextText = compactEvent
-    ? [prior ? `Prior ${prior}` : null, countdown?.replace(/^in /, "In "), !prior && countdown && !upcoming ? econEventName(compactEvent) : null].filter(Boolean).join(" · ")
-    : nextEvent && countdown ? `Next ${countdown} · ${econEventName(nextEvent)}` : null;
+    ? [prior ? i18n.tf("Prior {figure}", { figure: prior }) : null, countdown?.replace(/^in /, "In "), !prior && countdown && !upcoming ? releaseName(compactEvent) : null].filter(Boolean).join(" · ")
+    : nextEvent && countdown ? i18n.tf("Next {when} · {name}", { when: countdown, name: releaseName(nextEvent) }) : null;
   // The cached first paint is being replaced; its age only counts once a load has answered.
   const showStale = stale && shown?.source !== "stale-fallback" && (!loading || calendar.updatedAt !== null);
   // An empty list says it in its empty state instead.
@@ -436,35 +462,37 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // The row in hand is past its time and its figure is not in yet: when it was due, or that the source has none.
   const focusedGap = focusedEvent ? figureGap(focusedEvent, now, events) : null;
   // A US CPI y/y BLS could not publish says why, as `econ` does under its table.
-  const unpublished = focusedEvent ? cpiCalendarYearGapReason(focusedEvent) : null;
-  const awaitedFigure = focusedEvent && focusedGap ? figureGapText(focusedEvent, focusedGap) : null;
+  const unpublished = focusedEvent ? calendarText(cpiCalendarYearGapReason(focusedEvent) ?? "") : null;
+  const awaitedFigure = focusedEvent && focusedGap ? releaseGap(focusedEvent, focusedGap) : null;
   // The blank time on the row in hand, with why: a bank whose calendar gives the day and not the time.
-  const noTimeNote = focusedEvent && hasNoStatedTime(focusedEvent) ? noTimeNoteText(focusedEvent.timeNote!) : null;
-  const pastListingStatus = (!upcoming || (focusedEvent && releasesThrough && dateKey(focusedEvent.date) > releasesThrough)) && showsPastListing && releasesThrough && !detailEvent && !listedAfterStatus
-    ? `releases listed through ${shortDayLabel(dayStart(releasesThrough))}, then ${pastRows}` : null;
+  const noTimeNote = focusedEvent && hasNoStatedTime(focusedEvent)
+    ? (chinese ? calendarText(focusedEvent.timeNote!) : noTimeNoteText(focusedEvent.timeNote!))
+    : null;
+  const pastListingStatus = (!upcoming || (focusedEvent && releasesThrough && dateKey(focusedEvent.date) > releasesThrough)) && pastRows && releasesThrough && !detailEvent && !listedAfterStatus
+    ? i18n.tf("releases listed through {day}, then {items}", { day: releaseDay(dayStart(releasesThrough)), items: calendarText(pastRows) }) : null;
   const calendarStatus = useMemo<PaneFooterSegment[]>(() => [
     ...(nextText && !detailEvent ? [{ id: "next", parts: [{ text: nextText, tone: "muted" as const }] }] : []),
     ...(upcoming && selectedEvent && !detailEvent ? [{
-      id: "details", parts: [{ text: "Details ↵" }], label: "Release details", onPress: () => setOpenKey(selectedEvent.id),
+      id: "details", parts: [{ text: calendarText("Details ↵") }], label: calendarText("Release details"), onPress: () => setOpenKey(selectedEvent.id),
     }] : []),
     ...(listedAfterStatus ? [{ id: "listed-after", parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
     ...(pastListingStatus ? [{ id: "listed-through", parts: [{ text: pastListingStatus, tone: "muted" as const }],
-      variants: [[{ text: `releases through ${shortDayLabel(dayStart(releasesThrough!))}`, tone: "muted" as const }]] }] : []),
-    ...(showStale ? [{ id: "stale", parts: [{ text: "STALE", tone: "warning" as const }] }] : []),
+      variants: [[{ text: i18n.tf("releases through {day}", { day: releaseDay(dayStart(releasesThrough!)) }), tone: "muted" as const }]] }] : []),
+    ...(showStale ? [{ id: "stale", parts: [{ text: calendarText("STALE"), tone: "warning" as const }] }] : []),
     ...(storedUnread ? [{ id: "stored-unread", parts: [{ text: storedUnread, tone: "warning" as const }],
-      variants: [[{ text: "past releases unread", tone: "warning" as const }]] }] : []),
+      variants: [[{ text: calendarText("past releases unread"), tone: "warning" as const }]] }] : []),
     ...(listedBefore && !detailEvent ? [{ id: "listed-before", parts: [{ text: listedBefore, tone: "warning" as const }] }] : []),
     // Behind the warnings, so a narrow footer gives it up before them.
     // The blank time first: of the row in hand's notes it is the one the row cannot say itself.
     ...(noTimeNote ? [{ id: "no-time", parts: [{ text: noTimeNote, tone: "muted" as const }],
-      variants: [[{ text: "no time stated", tone: "muted" as const }]] }] : []),
+      variants: [[{ text: calendarText("no time stated"), tone: "muted" as const }]] }] : []),
     ...(unpublished ? [{ id: "not-published", parts: [{ text: unpublished, tone: "muted" as const }],
-      variants: [[{ text: "not published", tone: "muted" as const }]] }] : []),
+      variants: [[{ text: calendarText("not published"), tone: "muted" as const }]] }] : []),
     ...(awaitedFigure && !unpublished ? [{ id: "awaiting-figure", parts: [{ text: awaitedFigure, tone: "warning" as const }],
-      variants: [[{ text: focusedGap === "none" ? "no figure" : "awaiting figure", tone: "warning" as const }]] }] : []),
-    ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: NO_CONSENSUS_NOTE, tone: "muted" as const }],
-      variants: [[{ text: "no consensus yet", tone: "muted" as const }]] }] : []),
-  ], [awaitedFigure, detailEvent, upcoming, selectedEvent, setOpenKey, unpublished, focusedGap, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread]);
+      variants: [[{ text: focusedGap === "none" ? calendarText("no figure") : calendarText("awaiting figure"), tone: "warning" as const }]] }] : []),
+    ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: calendarText(NO_CONSENSUS_NOTE), tone: "muted" as const }],
+      variants: [[{ text: calendarText("no consensus yet"), tone: "muted" as const }]] }] : []),
+  ], [language, awaitedFigure, detailEvent, upcoming, selectedEvent, setOpenKey, unpublished, focusedGap, listedAfterStatus, listedBefore, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, storedUnread]);
   // A report of the pane (`gloom fn ECO`) says it too.
   const listedThrough = listedEnd;
   useRemoteUiNode(listedAfter && listedThrough ? {
@@ -536,15 +564,15 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       // A filled band instead of repeated rule characters, so the desktop
       // webview paints a real background rather than terminal glyphs.
       return {
-        text: " NOW ",
+        text: " " + calendarText("NOW") + " ",
         color: colors.warning,
         backgroundColor: blendHex(colors.bg, colors.warning, 0.22),
         attributes: TextAttributes.BOLD,
       };
     }
     return null;
-  }, [separatorBg, upcoming]);
-  const renderCell = useCallback((
+  }, [separatorBg, upcoming, language]);
+  const rawCell = useCallback((
     row: DisplayRow,
     column: EconCalendarColumn,
   ): DataTableCell => {
@@ -634,15 +662,35 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
           onChange: (value: string) => selectCountryFilter(value as CountryFilter) },
         ...(compact ? [] : [dateControl]),
       ]}
-      meta={!compact && selectedEvent ? dayLabel(selectedEvent.date, today) : undefined}
+      meta={!compact && selectedEvent ? releaseDay(selectedEvent.date, today) : undefined}
     />
   );
   const rootBefore = dateError ? (
     <Box flexDirection="column" width={width}>
       {filterControls}
-      <Notice tone="negative">{dateError}</Notice>
+      <Notice tone="negative">{chinese ? calendarText("Enter a valid start date (YYYY-MM-DD) or today.") : dateError}</Notice>
     </Box>
   ) : filterControls;
+
+  // The export reads the original release and figure cells, including the publisher's full name.
+  const renderCell = useCallback((row: DisplayRow, column: EconCalendarColumn): DataTableCell => {
+    const cell = rawCell(row, column);
+    if (!chinese || row.kind !== "event") return cell;
+    const event = row.event;
+    let text = cell.text;
+    if (column.id === "event") {
+      const name = releaseName(event, countryShown);
+      text = compact && name === listedEventName(event, countryShown) ? compactReleaseName(name) : name;
+    } else if (column.id === "readerTime" && readerZone && !hasNoReleaseTime(event)) {
+      const clock = zonedClock(event.date.getTime(), readerZone);
+      if (clock.date !== dateKey(event.date)) text = calendarText(clock.date > dateKey(event.date) ? "Next day" : "Previous day") + " " + clock.time;
+    } else if (column.id === "release" && text.startsWith("Est ")) {
+      text = i18n.tf("Est {figure}", { figure: text.slice(4) });
+    } else if (column.id === "impact" || column.id === "time" || cell.value === null) {
+      text = calendarText(text);
+    }
+    return text === cell.text ? cell : { ...cell, text, reportText: cell.text };
+  }, [rawCell, chinese, compact, countryShown, readerZone]);
 
   const detailContent = detailEvent ? (
     <EconDetailView
@@ -661,7 +709,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       focused={focused && !searchFocus.active && !dateField.active}
       detailOpen={!!detailEvent}
       onBack={() => setOpenKey(null)}
-      detailTitle={detailEvent ? econEventName(detailEvent) : undefined}
+      detailTitle={detailEvent ? releaseName(detailEvent) : undefined}
       detailContent={detailContent}
       rootWidth={width}
       rootHeight={Math.max(1, height - 1 - (dateError ? 1 : 0))}
@@ -696,16 +744,16 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       // Export CSV keeps every figure and the reader's clock at any width: only the table drawn leaves columns out,
       // and what it fits beside the names never decides what the file holds. A column the reader moved stays moved.
       exportCsv={(inReaderOrder) => createDataTableCsv({
-        columns: exportInReaderOrder ? inReaderOrder(exportColumns) : exportColumns, items: rows, renderCell, renderSectionHeader,
+        columns: exportInReaderOrder ? inReaderOrder(exportColumns) : exportColumns, items: rows, renderCell: rawCell, renderSectionHeader,
       })}
       selectedTextOverridesCellColor
-      status={{ loading: loading && !rows.length, error: !loading && !events.length ? error : null, subject: "economic events" }}
+      status={{ loading: loading && !rows.length, error: !loading && !events.length ? error : null, subject: calendarText("economic events") }}
       emptyContent={filterEmptyTitle ? (
         <Box width="100%" paddingX={1} paddingY={1}>
           <EmptyState title={filterEmptyTitle} actions={<Button label="Show all" compact onPress={showAllEvents} />} />
         </Box>
       ) : undefined}
-      emptyStateTitle={listedAfter ?? "No events"}
+      emptyStateTitle={listedAfter ?? calendarText("No events")}
       emptyStateHint={emptyStateHint}
     />
   );
