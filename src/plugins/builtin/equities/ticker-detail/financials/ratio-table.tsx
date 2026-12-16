@@ -1,4 +1,5 @@
-import { formatDay } from "../../../../../utils/day-format";
+import { useAppLanguage } from "../../../../../i18n/react";
+import { displayedPeriodEnd, financialDay, financialText } from "./display";
 import { Box, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../../../ui";
 import { useCallback, useEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
 import {
@@ -19,7 +20,7 @@ import { PERIOD_END_ROW_ID } from "../../../../../utils/financial-statements";
 import { displayWidth, padTo } from "../../../../../utils/format";
 import { useBoundTicker, useTickerRequest } from "../../../shared/ticker-request";
 import type { FinancialTableStatement } from "./aggregation";
-import { FINANCIAL_COL_W, financialLabelWidth, financialPeriodEndLabel, financialPeriodHeaderLabel, type FinancialGrowthBasis } from "./model";
+import { FINANCIAL_COL_W, financialLabelWidth, financialPeriodHeaderLabel, type FinancialGrowthBasis } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
   ratioCellText,
@@ -45,13 +46,15 @@ export interface PeriodEndRow {
 export const PERIOD_END_ROW: PeriodEndRow = { kind: "period-end", id: PERIOD_END_ROW_ID };
 
 /** The period-end row's name, in the metric column: under the column's own header, as its second line. */
-export const PERIOD_END_NAME_CELL: DataTableCell = { text: "Period end", color: colors.textMuted };
+export function periodEndNameCell(): DataTableCell {
+  return { text: financialText("Period end"), value: "Period end", reportText: "Period end", color: colors.textMuted };
+}
 
 /** A statement's period-end cell: the day, centred in the cells the header over it is centred in. */
 export function periodEndCell(end: string | undefined, width: number, flush: boolean, filingUrl?: string, growthBasis?: FinancialGrowthBasis | null): DataTableCell {
   if (!end) return { text: "" };
-  const shown = formatDay(end);
-  const day = financialPeriodHeaderLabel(financialPeriodEndLabel(end, growthBasis), width);
+  const shown = financialDay(end);
+  const day = financialPeriodHeaderLabel(displayedPeriodEnd(end, growthBasis), width);
   const padded = flush ? day : `${day} `;
   const start = day.indexOf(shown);
   return {
@@ -167,6 +170,7 @@ export function RatioTable({
   rootBefore: ReactNode;
 }) {
   const { rows, cells } = model;
+  const language = useAppLanguage();
   const { nativePaneChrome } = useUiCapabilities();
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   useEffect(() => {
@@ -178,7 +182,7 @@ export function RatioTable({
 
   const renderCell = useCallback((row: RatioTableViewRow, column: RatioTableColumn): DataTableCell => {
     if (row.kind === "period-end") {
-      if (column.kind === "metric") return PERIOD_END_NAME_CELL;
+      if (column.kind === "metric") return periodEndNameCell();
       return periodEndCell(ratioPeriodEnd(column.statement), column.width, nativePaneChrome || column === columns[columns.length - 1]);
     }
     if (column.kind === "metric") {
@@ -209,7 +213,7 @@ export function RatioTable({
       text: padTo(ratioCellText(row, cell), FINANCIAL_COL_W, "right"),
       color: amountColor(cell.value, tone),
     };
-  }, [cells, columns, nativePaneChrome, onToggle]);
+  }, [language, cells, columns, nativePaneChrome, onToggle]);
 
   const selectedIndex = useMemo(() => rows.findIndex((row) => row.id === selectedRowId), [rows, selectedRowId]);
   const tableRows = useMemo<RatioTableViewRow[]>(() => rows.length ? [PERIOD_END_ROW, ...rows] : rows, [rows]);
@@ -245,7 +249,7 @@ export function RatioTable({
         if (row.kind !== "period-end") onToggle(row.kind === "ratio" ? row.id : row.def.id);
       }}
       renderCell={renderCell}
-      emptyStateTitle="No financial data"
+      emptyStateTitle={financialText("No financial data")}
       getExportMetadata={exportMetadata}
       showHorizontalScrollbar
       resetScrollKey={resetScrollKey}
@@ -256,5 +260,5 @@ export function RatioTable({
 }
 
 export function ratioMetricColumn(width: number): RatioTableColumn {
-  return { id: "metric", kind: "metric", label: "Ratio", width: financialLabelWidth(width), align: "left" };
+  return { id: "metric", kind: "metric", label: "Ratio", displayLabel: financialText("Ratio"), width: financialLabelWidth(width), align: "left" };
 }

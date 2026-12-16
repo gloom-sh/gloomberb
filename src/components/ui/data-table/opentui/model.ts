@@ -1,3 +1,4 @@
+import { t } from "../../../../i18n";
 import { displayWidth } from "../../../../utils/format";
 import { fitTableCellText, tableColumnLeadGap, tableColumnStarts } from "../../table-layout";
 
@@ -194,7 +195,7 @@ export function resolveMoreColumnsHint({
     const rowsEnd = labelStart === lastEnd && lastPadded ? lastEnd : labelStart - 1;
     return { text: ` ${label}`, left: labelStart - 1 - scrollLeft, reserve: Math.max(0, right - rowsEnd), fits: rowsEnd >= lastEnd };
   };
-  const fitted = MORE_COLUMNS_LABELS.map(place).find((candidate) => candidate.fits);
+  const fitted = MORE_COLUMNS_LABELS.map((label) => place(t(label))).find((candidate) => candidate.fits);
   if (fitted) return { text: fitted.text, left: fitted.left, reserve: fitted.reserve };
   // The last column ends at the header's edge: the arrow takes its label's trailing blank, the rows keep it.
   if (lastPadded && headerRight === lastEnd) return { text: MORE_COLUMNS_LABELS[2], left: lastEnd - 1 - scrollLeft, reserve: 0 };
@@ -249,14 +250,15 @@ export function resolveEarlierColumnsHint({
     if (shown <= 0 || (column.align ?? "left") !== "left" || shown < displayWidth(column.label)) past = true;
   });
   if (!past) return null;
+  const labels = EARLIER_COLUMNS_LABELS.map((label) => t(label));
   if (frozen) {
     // In the frozen header's own blank, after its label and a blank, ending where the frozen column does.
     const end = horizontalPadding + frozen.width;
     const labelEnd = horizontalPadding + displayWidth(frozen.label);
-    const label = EARLIER_COLUMNS_LABELS.find((candidate) => end - displayWidth(candidate) - 1 >= labelEnd);
+    const label = labels.find((candidate) => end - displayWidth(candidate) - 1 >= labelEnd);
     if (label) return { text: ` ${label}`, left: end - displayWidth(label) - 1, reserve: 0 };
   }
-  const label = EARLIER_COLUMNS_LABELS.find((candidate) => edge + displayWidth(candidate) + 1 <= firstWhole);
+  const label = labels.find((candidate) => edge + displayWidth(candidate) + 1 <= firstWhole);
   return label ? { text: `${label} `, left: edge - scrollLeft, reserve: displayWidth(label) + 1 } : null;
 }
 

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { getLanguage, setLanguage } from "../../../../../i18n";
+import { financialLineLabel } from "./display";
 import type { CorporateActionsData, FinancialStatement, Quote, TickerFinancials } from "../../../../../types/financials";
 import type { HeadlessPaneContext } from "../../../../../types/headless";
 import { createTestDataProvider } from "../../../../../test-support/data-provider";
@@ -114,6 +116,23 @@ test("an uncontradicted reporting currency supports known zero and loss comparis
   expect(netIncome.growthText.trim()).toBe("N/M");
   expect(table.rows.find(({ key }) => key === "basicEps")!.cells[0]).toMatchObject({ value: 0, growth: -1 });
   expect(table.rows.find(({ key }) => key === "eps")!.cells[0]).toMatchObject({ value: 0, growth: -1 });
+});
+
+test("statement labels distinguish PPE spending from the asset and retain share units", () => {
+  const statement: FinancialStatement = { date: "2026-03-31", netPPEPurchaseAndSale: -3e9, netPPE: 12e9, basicShares: 19e9 };
+  const rows = FINANCIAL_SUB_TABS.flatMap((tab) => buildFinancialRows(tab.rows, [statement], new Set()));
+  const lines = rows.filter((row) => row.label === "Net PPE");
+  const shares = rows.find((row) => row.kind === "metric" && row.key === "basicShares")!;
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    expect(lines.map(financialLineLabel)).toEqual(["固定资产买卖净额 (bn)", "固定资产净值 (bn)"]);
+    expect(financialLineLabel(shares)).toBe("基本加权平均股数 (bn)");
+    setLanguage("en");
+    expect(lines.map(financialLineLabel)).toEqual(["Net PPE (bn)", "Net PPE (bn)"]);
+  } finally {
+    setLanguage(language);
+  }
 });
 
 test("a report reads each statement figure as the number its cell draws, in the unit it draws it in", () => {
