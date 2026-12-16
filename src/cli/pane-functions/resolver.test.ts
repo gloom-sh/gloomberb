@@ -19,6 +19,8 @@ import { loadBrowserRows, sliceLatestFilingsPage } from "../../plugins/builtin/f
 import { buildBrowserRows } from "../../plugins/builtin/filings/thirteenf/model";
 import type { ThirteenFFormSummary } from "../../plugins/builtin/filings/thirteenf/types";
 import { onboardingCoachRows } from "../../components/onboarding/onboarding-frame";
+import { getLanguage, setLanguage } from "../../i18n";
+import { createDataTableCsv } from "../../components/data-table/export";
 import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
 import { catalystDateBasis } from "../../plugins/builtin/filings/catalysts/model";
@@ -254,6 +256,18 @@ test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue
     const rows = historyRows(payload, today, null);
     const basis = historyColumns(160, rows).find((column) => column.id === "basis")!;
     expect(renderHistoryCell(rows[0]!, basis).text).toBe("–/adj");
+    const historyCsv = () => createDataTableCsv({
+      columns: historyColumns(240, rows), items: rows, renderCell: (row, column) => renderHistoryCell(row, column),
+    });
+    const language = getLanguage();
+    const original = historyCsv();
+    try {
+      setLanguage("zh-CN");
+      expect(renderHistoryCell(rows[0]!, basis).text).not.toBe("–/adj");
+      expect(historyCsv()).toBe(original);
+    } finally {
+      setLanguage(language);
+    }
     for (const args of [["ERN", ticker], ["EVT", ticker]]) {
       const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(args), { command: "fn" });
       const report = await buildFunctionReport(resolved, market, ticker, catalog);

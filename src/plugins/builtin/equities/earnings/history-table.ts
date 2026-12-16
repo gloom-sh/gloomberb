@@ -1,3 +1,4 @@
+import { earningsBasisCell, earningsCell, earningsColumn, earningsDate } from "./display";
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { dropColumnsToFit, TABLE_COLUMN_GAP, tableColumnWidth } from "../../../../components/ui/table-layout";
@@ -5,7 +6,7 @@ import { colors } from "../../../../theme/colors";
 import { TextAttributes } from "../../../../ui";
 import { datedYear, epsText, impliedText, moneyText, TIMING_LABEL, type Surprise } from "./format";
 import { signedSurpriseCell } from "./board-table";
-import { ACTUAL_PENDING, actualPending, epsBasisName, epsBasisPair, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS_SHORT } from "../../shared/earnings-report";
+import { ACTUAL_PENDING, actualPending, epsBasisName, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS_SHORT } from "../../shared/earnings-report";
 import { periodText, type HistoryRow } from "./history-model";
 
 type HistoryColumnId =
@@ -89,7 +90,7 @@ export function historyColumns(width: number, rows: readonly HistoryRow[], optio
       return { ...column, label: "PERIOD", width: Math.max(column.width, "PERIOD".length, ...rows.map((row) => periodText(row).length)) };
     }
     return column;
-  });
+  }).map(earningsColumn);
   const used = (list: readonly HistoryColumn[]) => list.reduce((sum, column) => sum + tableColumnWidth(column) + TABLE_COLUMN_GAP, 2);
   return dropColumnsToFit(columns, width, DROP_ORDER, used);
 }
@@ -105,23 +106,24 @@ export function renderHistoryCell(row: HistoryRow, column: HistoryColumn, liveMo
   const dim = colors.textDim;
   switch (column.id) {
     case "date":
-      return { text: datedYear(row.date), color: row.upcoming ? colors.textBright : colors.text, attributes: row.upcoming ? TextAttributes.BOLD : undefined };
+      return { ...earningsCell(datedYear(row.date), earningsDate(row.date, true)), color: row.upcoming ? colors.textBright : colors.text, attributes: row.upcoming ? TextAttributes.BOLD : undefined };
     case "when":
-      return { text: row.timing ? TIMING_LABEL[row.timing] : MISSING_VALUE, color: row.expectedTiming ? colors.textMuted : dim };
+      return { ...earningsCell(row.timing ? TIMING_LABEL[row.timing] : MISSING_VALUE), color: row.expectedTiming ? colors.textMuted : dim };
     case "period":
       return { text: periodText(row), color: dim };
     case "epsEstimate":
       // A reported quarter with no consensus on record says so; its surprise stays blank.
-      return { text: lacksConsensus(row) ? NO_CONSENSUS_SHORT : inCurrency(epsText(row.epsEstimate), row), color: dim };
+      if (lacksConsensus(row)) return { ...earningsCell(NO_CONSENSUS_SHORT), color: dim };
+      return { text: inCurrency(epsText(row.epsEstimate), row), color: dim };
     case "analysts":
       return { text: row.epsAnalysts == null ? MISSING_VALUE : String(row.epsAnalysts), color: dim };
     case "epsActual":
       // A report out with no actual yet says so; the company's press release's figure reads quieter until the calendar's replaces it.
       // A listing abroad's rows carry their own currency; a US listing's are dollars (null).
-      if (actualPending(row, row.currency != null)) return { text: ACTUAL_PENDING, color: dim };
+      if (actualPending(row, row.currency != null)) return { ...earningsCell(ACTUAL_PENDING), color: dim };
       return { text: inCurrency(epsText(row.epsActual), row), color: row.provisional ? colors.textMuted : colors.text };
     case "basis":
-      return { text: epsBasisPair(row.epsActual == null ? null : row.epsDilution === "basic" ? "basic" : epsBasisName(row.epsBasis),
+      return { ...earningsBasisCell(row.epsActual == null ? null : row.epsDilution === "basic" ? "basic" : epsBasisName(row.epsBasis),
         estimateEarningsEpsBasis(row)), color: dim };
     case "epsSurprise":
       return signedSurpriseCell(row.epsSurprise);

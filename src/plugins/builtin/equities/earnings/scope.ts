@@ -1,3 +1,4 @@
+import { earningsText } from "./display";
 import type { FundMember } from "../../../../api-client/members";
 import type { PanePersonalData } from "../../../../types/plugin";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
@@ -81,30 +82,30 @@ export function earningsScopeOptions(
 ): EarningsScopeOption[] {
   const lists = [
     ...collections.portfolios.map((portfolio): EarningsScopeOption => ({
-      value: collectionScope("portfolio", portfolio.id), label: portfolio.name, description: collectionKindNote(portfolio.name, "Portfolio"), group: "Your lists",
+      value: collectionScope("portfolio", portfolio.id), label: portfolio.name, description: collectionKindNote(portfolio.name, "Portfolio"), group: earningsText("Your lists"),
       scope: { kind: "portfolio", id: portfolio.id, name: portfolio.name },
     })),
     ...collections.watchlists.map((watchlist): EarningsScopeOption => ({
-      value: collectionScope("watchlist", watchlist.id), label: watchlist.name, description: collectionKindNote(watchlist.name, "Watchlist"), group: "Your lists",
+      value: collectionScope("watchlist", watchlist.id), label: watchlist.name, description: collectionKindNote(watchlist.name, "Watchlist"), group: earningsText("Your lists"),
       scope: { kind: "watchlist", id: watchlist.id, name: watchlist.name },
     })),
   ];
   const gone = collectionOf(openedOn);
   if (gone && !lists.some((option) => option.value === openedOn)) {
-    const label = gone.kind === "portfolio" ? "Deleted portfolio" : "Deleted watchlist";
-    lists.push({ value: openedOn!, label, group: "Your lists", scope: { ...gone, name: label, deleted: true } });
+    const label = gone.kind === "portfolio" ? earningsText("Deleted portfolio") : earningsText("Deleted watchlist");
+    lists.push({ value: openedOn!, label, group: earningsText("Your lists"), scope: { ...gone, name: label, deleted: true } });
   }
   return [
-    { value: ALL_SCOPE, label: "All", scope: { kind: "all" } },
-    { value: MINE_SCOPE, label: "Mine", description: "Portfolios and watchlists", scope: { kind: "mine" } },
+    { value: ALL_SCOPE, label: earningsText("All"), scope: { kind: "all" } },
+    { value: MINE_SCOPE, label: earningsText("Mine"), description: earningsText("Portfolios and watchlists"), scope: { kind: "mine" } },
     ...lists,
     ...getSectorCollection("sectors").items.map((sector): EarningsScopeOption => ({
       // Keep the saved sector choice when switching to that fund's own holdings.
-      value: `sector:${sector.etf}`, label: `${sector.name} (${sector.etf})`, group: "Sectors",
+      value: `sector:${sector.etf}`, label: `${earningsText(sector.name)} (${sector.etf})`, group: earningsText("Sectors"),
       scope: { kind: "fund", etf: sector.etf, name: sector.name },
     })),
     ...INDUSTRIES.map((industry): EarningsScopeOption => ({
-      value: `industry:${industry.etf}`, label: `${industry.name} (${industry.etf})`, group: "Industries",
+      value: `industry:${industry.etf}`, label: `${earningsText(industry.name)} (${industry.etf})`, group: earningsText("Industries"),
       scope: { kind: "fund", etf: industry.etf, name: industry.name },
     })),
   ];

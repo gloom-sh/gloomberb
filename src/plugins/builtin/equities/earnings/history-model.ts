@@ -1,3 +1,5 @@
+import { getLanguage, tf } from "../../../../i18n";
+import { earningsDate, earningsText } from "./display";
 import type { EarningsHistoryPayload, EarningsPeriodKind, EarningsTiming } from "../../../../api-client/earnings";
 import type { StatItem } from "../../../../components";
 import { scalarPoint } from "../../../../components/chart/static/series";
@@ -9,7 +11,7 @@ import { reportDateLabel, displayEarningsEpsBasis, earningsDateStatus, earningsE
 import { resolveReportRows, type ReportRowAdapter } from "../../shared/earnings-calendar";
 import { addDays, MIN_AVERAGE_REPORTS } from "./board-model";
 import { fiscalQuarterOf, fiscalPeriodText, placedPeriod, type FiscalQuarter } from "./fiscal-quarter";
-import { datedYear, epsText, fiscalMonth, impliedText, moveSize, shortDate, surprise, TIMING_LABEL, type Surprise } from "./format";
+import { epsText, fiscalMonth, impliedText, moveSize, surprise, TIMING_LABEL, type Surprise } from "./format";
 import { readerReportWhen } from "../../../../utils/report-timing";
 
 export interface HistoryRow extends FilingEpsDetails {
@@ -299,7 +301,7 @@ function mean(values: readonly number[]): number | null {
 
 function daysUntil(date: string, today: string): string {
   const days = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
-  return days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
+  return days <= 0 ? earningsText("today") : days === 1 ? earningsText("tomorrow") : tf("in {days} days", { days });
 }
 
 /**
@@ -311,11 +313,11 @@ function daysUntil(date: string, today: string): string {
 export function historyFigures(rows: readonly HistoryRow[], today: string, selected?: HistoryRow | null, releaseAt?: string | null, abroad = false): StatItem[] {
   if (selected?.streetEps || selected?.gaapEps != null) {
     return [
-      { id: "filed", label: "Company EPS", value: epsText(selected.epsActual), detail: selected.epsBasis === "gaap" ? "GAAP diluted" : "non-GAAP diluted" },
-      ...(selected.gaapEps == null ? [] : [{ id: "gaap", label: "GAAP diluted", value: epsText(selected.gaapEps) }]),
+      { id: "filed", label: earningsText("Company EPS"), value: epsText(selected.epsActual), detail: selected.epsBasis === "gaap" ? earningsText("GAAP diluted") : earningsText("non-GAAP diluted") },
+      ...(selected.gaapEps == null ? [] : [{ id: "gaap", label: earningsText("GAAP diluted"), value: epsText(selected.gaapEps) }]),
       ...(selected.streetEps ? [
-        { id: "street", label: "Street actual", value: epsText(selected.streetEps.actual), detail: selected.streetEps.actualBasis === "including-stock-compensation" ? "includes stock comp" : undefined },
-        { id: "street-estimate", label: "Street estimate", value: epsText(selected.streetEps.estimate), detail: "basis unconfirmed" },
+        { id: "street", label: earningsText("Street actual"), value: epsText(selected.streetEps.actual), detail: selected.streetEps.actualBasis === "including-stock-compensation" ? earningsText("includes stock comp") : undefined },
+        { id: "street-estimate", label: earningsText("Street estimate"), value: epsText(selected.streetEps.estimate), detail: earningsText("basis unconfirmed") },
       ] : []),
     ];
   }
@@ -326,37 +328,37 @@ export function historyFigures(rows: readonly HistoryRow[], today: string, selec
   const beats = past.filter((row) => row.epsSurprise != null && row.epsActual != null && row.epsEstimate != null);
   const figures: StatItem[] = [];
   if (next) {
-    const estimate = next.epsEstimate == null ? null : `EPS est ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${estimateEarningsEpsBasis(next)})`;
+    const estimate = next.epsEstimate == null ? null : `${earningsText("EPS est")} ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${earningsText(estimateEarningsEpsBasis(next) ?? "unknown")})`;
     const when = readerReportWhen(next.date, abroad ? null : next.timing, releaseAt);
     const variants = [[when, estimate].filter(Boolean).join(", "), ...(when && estimate ? [when] : [])].filter(Boolean);
     figures.push({
       id: "next",
-      label: "Next report",
-      value: `${shortDate(next.date)}${next.timing ? ` ${TIMING_LABEL[next.timing]}` : ""}`,
-      detail: [next.dateStatus === "reported" ? null : reportDateLabel(next), when, estimate, daysUntil(next.date, today)].filter(Boolean).join(", "),
+      label: earningsText("Next report"),
+      value: `${earningsDate(next.date)}${next.timing ? ` ${earningsText(TIMING_LABEL[next.timing])}` : ""}`,
+      detail: [next.dateStatus === "reported" ? null : reportDateLabel(next, earningsText), when, estimate, daysUntil(next.date, today)].filter(Boolean).join(", "),
       ...(variants.length ? { detailVariants: variants } : {}),
     });
     if (next.implied != null) {
       figures.push({
         id: "implied",
-        label: "Implied",
+        label: earningsText("Implied"),
         value: impliedText(next.implied),
-        detail: next.impliedExpiry ? `${shortDate(next.impliedExpiry)} expiry` : undefined,
+        detail: next.impliedExpiry ? tf("{date} expiry", { date: earningsDate(next.impliedExpiry) }) : undefined,
       });
     }
   }
   if (moves.length >= MIN_AVERAGE_REPORTS) {
-    figures.push({ id: "average", label: "Avg move", value: moveSize(mean(moves)), detail: `last ${moves.length}` });
+    figures.push({ id: "average", label: earningsText("Avg move"), value: moveSize(mean(moves)), detail: tf("last {count}", { count: moves.length }) });
   }
   if (implied.length >= MIN_AVERAGE_REPORTS) {
-    figures.push({ id: "average-implied", label: "Avg implied", value: impliedText(mean(implied)), detail: `last ${implied.length}` });
+    figures.push({ id: "average-implied", label: earningsText("Avg implied"), value: impliedText(mean(implied)), detail: tf("last {count}", { count: implied.length }) });
   }
   if (beats.length >= MIN_AVERAGE_REPORTS) {
     figures.push({
       id: "beats",
-      label: "EPS beats",
+      label: earningsText("EPS beats"),
       // A beat is an actual above the estimate, a loss narrower than expected too (its surprise N/M).
-      value: `${beats.filter((row) => row.epsActual! > row.epsEstimate!).length} of ${beats.length}`,
+      value: tf("{beats} of {total}", { beats: beats.filter((row) => row.epsActual! > row.epsEstimate!).length, total: beats.length }),
     });
   }
   return figures;
@@ -394,10 +396,10 @@ export function chartPoints(bars: readonly HistoryRow[], value: (row: HistoryRow
 export function chartAxis(bars: readonly HistoryRow[]) {
   const slots = bars.length + 1;
   return {
-    ticks: bars.map((row, index) => ({ label: formatMonthYear(row.date), ratio: (index + 1) / slots })),
+    ticks: bars.map((row, index) => ({ label: getLanguage() === "zh-CN" ? row.date.slice(0, 7) : formatMonthYear(row.date), ratio: (index + 1) / slots })),
     formatCursor: (ratio: number) => {
       const row = bars[Math.max(0, Math.min(bars.length - 1, Math.round(ratio * slots) - 1))];
-      return row ? datedYear(row.date) : "";
+      return row ? earningsDate(row.date, true) : "";
     },
   };
 }

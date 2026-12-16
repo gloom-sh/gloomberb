@@ -101,6 +101,8 @@ export function getBasePaneDisplayTitle(
     return ticker ? `${mnemonic} ${titleTickerKey(ticker)}` : mnemonic;
   }
 
+  // ERN and EVTS store the default name as an explicit title, including in saved layouts.
+  if (instance.paneId === "earnings-calendar" && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.title) return displayStoredTitle(instance.title);
 
   if (instance.paneId === "portfolio-list") {
