@@ -27,9 +27,9 @@ export function ccassParticipantCell(name: string, id: string | null): DataTable
   return { ...ccassCell(name + suffix, name + keepEnd), keepEnd };
 }
 
-export function ccassDay(value: string) {
+export function ccassDay(value: string): DataTableCell {
   const cell = dayCell(value);
-  return getLanguage() === "zh-CN" && typeof cell.value === "string" ? { ...cell, text: cell.value } : cell;
+  return getLanguage() === "zh-CN" && typeof cell.value === "string" ? { ...cell, text: cell.value, reportText: cell.text } : cell;
 }
 
 export function ccassHint(title: string, suffix: string) {

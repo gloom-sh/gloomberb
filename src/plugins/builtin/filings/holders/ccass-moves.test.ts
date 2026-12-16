@@ -4,7 +4,7 @@ import type { HkCcassBigChangeRow, HkCcassBigChangesOptions, HkCcassMovesScope }
 import { getLanguage, setLanguage } from "../../../../i18n";
 import { clipKeepingEnd } from "../../../../components/ui/table-layout";
 import { createDataTableCsv } from "../../../../components/data-table/export";
-import { ccassParticipantCell, ccassStockCell } from "./ccass-display";
+import { ccassDay, ccassParticipantCell, ccassStockCell } from "./ccass-display";
 import { createCcassMovesLoader, readLatestCcassSession, type CcassMovesClient, type CcassMovesFilters } from "./ccass-moves";
 
 function move(date: string, code: string, partId = "B01955"): HkCcassBigChangeRow {
@@ -157,6 +157,27 @@ test("CCASS keeps both Connect routes distinguishable on narrow rows and exports
     expect(clipped[0]).toContain("沪");
     expect(clipped[1]).toContain("深");
     expect(csv()).toBe(original);
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("CCASS dates keep day-first report text and an ISO CSV value in both languages", () => {
+  const language = getLanguage();
+  const day = "2026-12-15";
+  try {
+    for (const locale of ["en", "zh-CN"] as const) {
+      setLanguage(locale);
+      const cell = ccassDay(day);
+      expect(cell.text).toBe(locale === "en" ? "15 Dec 2026" : day);
+      expect(cell.reportText ?? cell.text).toBe("15 Dec 2026");
+      const csv = createDataTableCsv({
+        columns: [{ id: "date", label: "DATE", width: 12, align: "left" }],
+        items: [day],
+        renderCell: ccassDay,
+      });
+      expect(csv.trim().split(/\r?\n/)).toEqual(["DATE", day]);
+    }
   } finally {
     setLanguage(language);
   }
