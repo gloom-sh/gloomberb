@@ -86,6 +86,25 @@ const fittedTables: [string, (width: number) => readonly DataTableColumn[]][] = 
   ["Volatility", volatilityColumns],
 ];
 
+test("EQS localizes visible headers while keeping the same English export at both widths", () => {
+  const previous = getLanguage();
+  const columns = (width: number) => resultColumns(width, DEFAULT_SCREEN, "marketCap", true, [], "31 Dec", ["returnYtdPercent"]);
+  const csv = (width: number) => createDataTableCsv({
+    columns: columns(width), items: [1], renderCell: (_, column) => ({ text: column.id }),
+  });
+  try {
+    setLanguage("en");
+    const english = csv(220);
+    expect(english).toContain("MKT CAP");
+    setLanguage("zh-CN");
+    expect(columns(220).find((column) => column.id === "m:marketCap")?.displayLabel).toBe("市值");
+    expect(csv(220)).toBe(english);
+    expect(csv(42)).toBe(english);
+  } finally {
+    setLanguage(previous);
+  }
+});
+
 describe("CSV from pane-fitted tables", () => {
   test("SCAN keeps report keys and watchlist names when the displayed conditions change language", () => {
     const previous = getLanguage();

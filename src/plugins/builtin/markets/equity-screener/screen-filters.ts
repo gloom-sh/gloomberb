@@ -1,3 +1,5 @@
+import { tf } from "../../../../i18n";
+import { screenText } from "./labels";
 import {
   ATTENTION_FIELDS,
   BUYBACK_FIELDS,
@@ -255,19 +257,25 @@ export function buildExchangeOptions(exchanges: readonly string[] | undefined): 
       return {
         value: code,
         label: code,
-        group: EXCHANGE_REGION[code] ?? "Other",
+        group: screenText(EXCHANGE_REGION[code] ?? "Other"),
         ...(description ? { description } : {}),
       };
     });
 }
 
+function categoryOption(value: string): MultiSelectOption {
+  const label = screenText(value);
+  // Multi-select searches the description too. Keep the API spelling searchable.
+  return label === value ? { value, label } : { value, label, description: value };
+}
+
 export function buildSectorOptions(sectors: readonly string[] | undefined): MultiSelectOption[] {
   const list = [...new Set([...SCREEN_SECTORS, ...(sectors ?? [])])].sort((a, b) => a.localeCompare(b));
-  return list.map((sector) => ({ value: sector, label: sector }));
+  return list.map(categoryOption);
 }
 
 export function buildIndustryOptions(): MultiSelectOption[] {
-  return SCREEN_INDUSTRIES.map((industry) => ({ value: industry, label: industry }));
+  return SCREEN_INDUSTRIES.map(categoryOption);
 }
 
 export function buildCurrencyOptions(currencies: readonly string[] | undefined): MultiSelectOption[] {
@@ -338,7 +346,7 @@ export function applyExchangeFilter(
           currency: targetCurrency,
           criteria: nextCriteria,
         },
-        note: `Currency switched to ${targetCurrency} for ${exchanges.join(", ")}.`,
+        note: tf("Currency switched to {currency} for {exchanges}.", { currency: targetCurrency, exchanges: exchanges.join(", ") }),
       };
     }
     return { definition: { ...definition, criteria: nextCriteria } };
@@ -401,7 +409,7 @@ export function applyCurrencyFilter(
     ...(needsSortSwitch ? { nextMetric: "changePercent" as NumericField } : {}),
     ...(needsSortSwitch || droppedMonetary
       ? {
-          note: "All currencies selected: monetary thresholds cleared and sorted by Change % (pick one currency to rank by Market cap).",
+          note: screenText("All currencies selected: monetary thresholds cleared and sorted by Change % (pick one currency to rank by Market cap)."),
         }
       : {}),
   };
@@ -433,7 +441,7 @@ export function applySortMetric(
       currency: fallbackCurrency,
       sort: nextSort,
     },
-    note: `Currency set to ${fallbackCurrency} to rank by monetary metric.`,
+    note: tf("Currency set to {currency} to rank by monetary metric.", { currency: fallbackCurrency }),
   };
 }
 
@@ -523,12 +531,16 @@ export function groupedFieldOptions(fields: readonly ScreenFieldDefinition[]): S
   };
   return [...fields]
     .sort((a, b) => rank(a.id) - rank(b.id))
-    .map((field) => ({
-      value: field.id,
-      label: field.access === "pro" ? `${field.label} · Pro` : field.label,
-      group: fieldGroupName(field.id),
-      ...(SCREEN_FIELD_KEYWORDS[field.id] ? { keywords: SCREEN_FIELD_KEYWORDS[field.id] } : {}),
-    }));
+    .map((field) => {
+      const label = screenText(field.label);
+      const keywords = SCREEN_FIELD_KEYWORDS[field.id] ?? [];
+      return {
+        value: field.id,
+        label: field.access === "pro" ? `${label} · Pro` : label,
+        group: screenText(fieldGroupName(field.id)),
+        keywords: label === field.label ? keywords : [field.label, ...keywords],
+      };
+    });
 }
 
 /** Most intuitive default operator when picking a field in the criterion builder. */

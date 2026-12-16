@@ -32,7 +32,7 @@ import { yearToDateBaseLabel } from "../../../../market-data/market/year-to-date
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey, typedExchangeVenue } from "../../../../utils/exchanges";
 import { SCREEN_INDUSTRIES, SCREEN_SECTORS } from "./categories";
 import { LATEST_DISTRIBUTION, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
-import { MISSING_VALUE, formatCompact, formatFixed, formatNumber, formatPercentRaw } from "../../../../utils/format";
+import { displayWidth, MISSING_VALUE, formatCompact, formatFixed, formatNumber, formatPercentRaw } from "../../../../utils/format";
 import { currencyPriceMinDigits, formatMarketPrice } from "../../../../market-data/market/format";
 import { formatPriceEarnings, NOT_MEANINGFUL } from "../../../../utils/price-earnings";
 import { ATTENTION_LISTED } from "../../alt-data/attention/listing";
@@ -243,17 +243,20 @@ const MEMBERSHIP = new Set<NumericField>(MEMBERSHIP_FIELDS);
 /** Shown after the screen's own criteria when the pane has room. */
 const CONTEXT_FIELDS: NumericField[] = ["marketCap", "price", "changePercent", "trailingPE", "revenueGrowthPercent", "operatingMarginPercent", "dividendYieldPercent"];
 
+// Headless reports keep the source labels even when the UI uses another language.
+const originalText = (text: string) => text;
+
 /** A value as a cell prints it. */
-export function formatScreenValue(field: NumericField, value: number | null, quotedUnitDivisor?: number, currency?: string): string {
+export function formatScreenValue(field: NumericField, value: number | null, quotedUnitDivisor?: number, currency?: string, translate = originalText): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   if (field === "price") return formatMarketPrice(value, { currency, quotedUnitDivisor, minimumFractionDigits: currencyPriceMinDigits(currency) });
   if (COMPACT.has(field)) return formatCompact(value, { fixedDecimals: true });
   if (DAILY_COUNTS.has(field)) return value < 1_000 ? formatFixed(value, 0) : formatCompact(value, { fixedDecimals: true });
   if (RATIOS.has(field)) return `${formatFixed(value, 1)}x`;
   if (COUNTS.has(field)) return formatNumber(value, 0);
-  if (MEMBERSHIP.has(field)) return value === 1 ? "Yes" : "No";
+  if (MEMBERSHIP.has(field)) return translate(value === 1 ? "Yes" : "No");
   if (LETTER_GRADES.has(field)) return gradeLetter(value) ?? MISSING_VALUE;
-  if (field === "gradeComposite") return `${formatNumber(value, 2)} ${compositeLabel(value)}`;
+  if (field === "gradeComposite") return `${formatNumber(value, 2)} ${translate(compositeLabel(value))}`;
   if (HUNDREDTHS.has(field)) return formatNumber(value, 2);
   // A buyback is often a fraction of a percent of the tape; one decimal would read 0.06% as 0.1.
   if (field === "buybackVolume5dPercent") return formatNumber(value, 2);
@@ -265,20 +268,21 @@ export function formatScreenValue(field: NumericField, value: number | null, quo
 }
 
 /** A row's metric as a cell prints it: N/M for a multiple that is not meaningful, as RV and `valuation` print it. */
-export function formatScreenMetric(field: NumericField, metric: Pick<ScreenMetric, "value" | "notMeaningful"> & Partial<Pick<ScreenMetric, "reason" | "unit">>, quotedUnitDivisor?: number): string {
-  const text = metric.value == null && metric.notMeaningful ? formatPriceEarnings(NOT_MEANINGFUL) : formatScreenValue(field, metric.value, quotedUnitDivisor, metric.unit);
+export function formatScreenMetric(field: NumericField, metric: Pick<ScreenMetric, "value" | "notMeaningful"> & Partial<Pick<ScreenMetric, "reason" | "unit">>, quotedUnitDivisor?: number, translate = originalText): string {
+  const text = metric.value == null && metric.notMeaningful ? formatPriceEarnings(NOT_MEANINGFUL) : formatScreenValue(field, metric.value, quotedUnitDivisor, metric.unit, translate);
   return field === "dividendGrowthYears" && metric.value != null && /^At least \d+: the stored history starts \d{4}-\d{2}-\d{2}$/.test(metric.reason ?? "") ? `${text}+` : text;
 }
 
 /** A metric as a company's detail prints it: with its unit, but a grade or the composite reads as itself (B+, 4.72 Top). */
-export function screenDetailValue(field: NumericField, metric: Pick<ScreenMetric, "value" | "notMeaningful" | "unit"> & Partial<Pick<ScreenMetric, "reason">>, quotedUnitDivisor?: number): string {
+export function screenDetailValue(field: NumericField, metric: Pick<ScreenMetric, "value" | "notMeaningful" | "unit"> & Partial<Pick<ScreenMetric, "reason">>, quotedUnitDivisor?: number, translate = originalText): string {
   // A missing value is just "--", without the unit it would have had; N/M says so.
   if (metric.value == null) return metric.notMeaningful ? formatScreenMetric(field, metric) : formatScreenValue(field, null);
-  const text = formatScreenMetric(field, metric, quotedUnitDivisor);
+  const text = formatScreenMetric(field, metric, quotedUnitDivisor, translate);
   if (GRADE_DISPLAY_FIELDS.has(field)) return text;
+  if ((metric.unit === "%" || metric.unit === "x") && text.endsWith(metric.unit)) return text;
   // A count of one is singular: 1 year, 1 day.
   const unit = metric.value === 1 && COUNT_UNITS.has(metric.unit) ? metric.unit.slice(0, -1) : metric.unit;
-  return unit ? `${text} ${unit}` : text;
+  return unit ? `${text} ${translate(unit)}` : text;
 }
 const COUNT_UNITS: ReadonlySet<string> = new Set(["years", "days", "sessions", "weeks", "months"]);
 
@@ -412,7 +416,7 @@ export function screenColumnLabel(field: NumericField, ytdBase: string | null, f
 
 /** Prices get room for a separated six-figure quote (757,398.00), the composite for its label (3.36 Neutral). */
 export const columnWidth = (field: NumericField, label = SHORT_LABELS[field]) =>
-  Math.max(field === "price" ? 10 : field === "gradeComposite" ? 12 : 8, label.length);
+  Math.max(field === "price" ? 10 : field === "gradeComposite" ? 12 : 8, displayWidth(label));
 
 /** Valuation multiples, where the cheapest is what a screen looks for first. */
 const VALUATION_MULTIPLE_FIELDS: ReadonlySet<string> = new Set(["trailingPE", "forwardPE", "enterpriseToRevenue", "priceToBook", "evToEbitda"]);
@@ -461,12 +465,26 @@ export const DEFAULT_SCREEN: ScreenDefinition = {
 export function screenCurrencyEmpty(
   definition: ScreenDefinition,
   universe: Pick<ScreenPayload["universe"], "covered" | "currencies">,
+  translate?: (template: string, params: Record<string, string>) => string,
 ): { title: string; detail: string; base: ScreenDefinition } | null {
   const currency = definition.currency;
   const baseCurrency = DEFAULT_SCREEN.currency!;
   if (!currency || currency === baseCurrency) return null;
   const quoted = universe.currencies.filter(Boolean);
   const none = quoted.length > 0 && !quoted.includes(currency);
+  if (translate) {
+    const count = universe.covered.toLocaleString("en-US");
+    const detail = none
+      ? translate("Currency {currency} keeps only the listings quoted in {currency} and converts nothing; the covered listings are quoted in {currencies}.", { currency, currencies: quoted.join(", ") })
+      : translate("Currency {currency} keeps only the listings quoted in {currency} and converts nothing.", { currency });
+    return {
+      title: none
+        ? translate("None of the {count} covered listings is quoted in {currency}.", { count, currency })
+        : translate("No listing quoted in {currency} matches.", { currency }),
+      detail,
+      base: { ...definition, currency: baseCurrency },
+    };
+  }
   return {
     title: none
       ? `None of the ${universe.covered.toLocaleString("en-US")} covered listings is quoted in ${currency}.`
@@ -790,9 +808,9 @@ export function criterionInputText(criterion: ScreenCriterion | null): string {
   return Array.isArray(criterion.value) ? criterion.value.map(shown).join(", ") : shown(criterion.value);
 }
 /** What the value field asks for: the grade's range for a grade, else the field's unit. */
-export function criterionValueLabel(field: Pick<ScreenFieldDefinition, "id" | "unit">): string {
+export function criterionValueLabel(field: Pick<ScreenFieldDefinition, "id" | "unit">, translate = originalText): string {
   const unit = LETTER_GRADES.has(field.id as NumericField) ? "F to A+" : field.unit;
-  return `Value${unit ? ` (${unit})` : ""}`;
+  return `${translate("Value")}${unit ? ` (${translate(unit)})` : ""}`;
 }
 /** An example value: a letter for a grade, a score or label for the composite. */
 export function criterionValueHint(field: Pick<ScreenFieldDefinition, "id">, operator: ScreenOperator): string {
@@ -820,6 +838,10 @@ function listText(items: readonly string[]): string {
 }
 
 export function criterionText(criterion: ScreenCriterion): string {
+  return formatCriterion(criterion, originalText);
+}
+
+export function formatCriterion(criterion: ScreenCriterion, translate: (text: string) => string): string {
   const symbols = {
     gte: ">=",
     lte: "<=",
@@ -831,21 +853,23 @@ export function criterionText(criterion: ScreenCriterion): string {
     present: "present",
     missing: "missing",
   };
+  const categoryValue = (item: string) =>
+    criterion.field === "sector" || criterion.field === "industry" ? translate(item) : item;
   const value = !("value" in criterion)
     ? ""
     // Membership is 1 or 0: `S&P 500 member = yes`.
     : MEMBERSHIP.has(criterion.field as NumericField) && typeof criterion.value === "number" && [0, 1].includes(criterion.value)
-      ? ` ${criterion.value === 1 ? "yes" : "no"}`
+      ? ` ${translate(criterion.value === 1 ? "yes" : "no")}`
     // A grade reads as its letter: `Value grade >= B+`.
     : LETTER_GRADES.has(criterion.field as NumericField)
       ? ` ${criterionInputText(criterion)}`
     // The composite names the label a threshold starts: `Grade composite >= 4.5 (Top)`.
     : criterion.field === "gradeComposite" && typeof criterion.value === "number"
-      ? ` ${thresholdText(criterion.value)}${COMPOSITE_BANDS.some((band) => band.from === criterion.value && band.from > 1) ? ` (${compositeLabel(criterion.value)})` : ""}`
+      ? ` ${thresholdText(criterion.value)}${COMPOSITE_BANDS.some((band) => band.from === criterion.value && band.from > 1) ? ` (${translate(compositeLabel(criterion.value))})` : ""}`
     : Array.isArray(criterion.value)
-      ? ` ${listText(criterion.value.map((item) => (typeof item === "number" ? thresholdText(item) : item)))}`
+      ? ` ${listText(criterion.value.map((item) => (typeof item === "number" ? thresholdText(item) : categoryValue(item))))}`
       : ` ${thresholdText(criterion.value)}`;
-  return `${screenLabel(criterion.field)} ${symbols[criterion.op]}${value}`;
+  return `${translate(screenLabel(criterion.field))} ${translate(symbols[criterion.op])}${value}`;
 }
 /** Insider activity is an observed subset: it can show activity, never prove its absence. */
 const OBSERVED_SUBSET_FIELDS: readonly string[] = ["insiderPurchases90d", "insiderSales90d"];
