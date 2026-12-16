@@ -188,8 +188,12 @@ function dailyHistoryCloseOn(
     if (bar.partial || !positive(bar.close)) continue;
     const time = bar.date instanceof Date ? bar.date.getTime() : Date.parse(String(bar.date));
     if (!Number.isFinite(time)) continue;
-    const utcDay = new Date(time).toISOString().slice(0, 10);
-    if (utcDay === sessionDate || newYorkDate.format(time) === sessionDate) return bar.close;
+    // Date-only daily bars are stamped at 00:00 UTC (whose NY date is the prior calendar day);
+    // use the NY exchange date only when the bar carries an intraday or close timestamp.
+    const barDay = time % 86_400_000 === 0
+      ? new Date(time).toISOString().slice(0, 10)
+      : newYorkDate.format(time);
+    if (barDay === sessionDate) return bar.close;
   }
   return null;
 }

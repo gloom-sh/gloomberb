@@ -39,6 +39,7 @@ import { loadStatementCurrency } from "../../shared/statement-currency";
 import { canonicalExchange, isKnownExchangeCode, isUsListingExchange, parsePublicTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { zonedDateKey, zonedDateTimeParts } from "../../../../utils/zoned-date-time";
 import { futuresSessionOpenMinute } from "../../../../market-data/market/trading-sessions";
+import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../../api-client/plan-rules";
 import { isAlwaysOpenExchange, isRegularSessionTime, quoteFeedDelayMinutes } from "../../../../market-data/market/freshness";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { isCurrencyPairListing } from "../../../../utils/fx-market-hours";
@@ -647,12 +648,12 @@ function newestBar(entry: HeadlessSeries & Partial<Pick<ResolvedSeries, "history
  * its latest value is from (`latestDate`): the trading day of the quote the
  * bar ends on. As it was for any other series, or with no such quote.
  */
-function withLatestQuoteDay(series: HeadlessSeries, quote: Quote | undefined): HeadlessSeries {
+export function withLatestQuoteDay(series: HeadlessSeries, quote: Quote | undefined, now = Date.now()): HeadlessSeries {
   const entry = series as HeadlessSeries & Partial<Pick<ResolvedSeries, "historyResolution" | "timeBasis" | "listing">>;
   const bar = newestBar(entry);
   if (!quote || !bar) return series;
   if (entry.historyResolution === "1wk" || entry.historyResolution === "1mo") {
-    if (!formingHistoryBar(entry.historyResolution, bar.day, bar.venue, Date.now())) return series;
+    if (!formingHistoryBar(entry.historyResolution, bar.day, bar.venue, now)) return series;
     const day = quoteTradingDay(quote) ?? (Number.isFinite(quote.lastUpdated) ? new Date(quote.lastUpdated).toISOString().slice(0, 10) : null);
     return day && day >= bar.day ? { ...series, latestDate: day } : series;
   }
@@ -660,23 +661,19 @@ function withLatestQuoteDay(series: HeadlessSeries, quote: Quote | undefined): H
   if (!last || !Number.isFinite(quote.lastUpdated)) return series;
   const startTime = last.barStart != null ? new Date(last.barStart).getTime() : new Date(last.date).getTime();
   const endTime = last.availableAt != null ? new Date(last.availableAt).getTime() : Number.NaN;
-  const now = Date.now();
-  const delayMinutes = quoteFeedDelayMinutes(quote) ?? 0;
+  const delayMinutes = quote.dataSource === "delayed"
+    ? (quoteFeedDelayMinutes(quote) ?? CLOUD_QUOTE_DELAY_MINUTES)
+    : (quoteFeedDelayMinutes(quote) ?? 0);
   const feedNow = now - delayMinutes * 60_000;
-  const delayed = delayMinutes > 0 || quote.dataSource === "delayed";
   const hasSpan = Number.isFinite(startTime) && Number.isFinite(endTime) && endTime > startTime;
-  const printInsideBar = Number.isFinite(startTime) && quote.lastUpdated >= startTime
-    && (!hasSpan || quote.lastUpdated < endTime);
-  const formingByClock = hasSpan && (
-    (startTime <= now && now < endTime)
-    || (startTime <= feedNow && feedNow < endTime)
-    || (delayed && quote.marketState === "REGULAR" && printInsideBar)
-  );
+  const formingByClock = hasSpan && startTime <= now && feedNow < endTime;
   const formingIntraday = last.partial === true || formingByClock;
   if (!formingIntraday || !Number.isFinite(startTime)) return series;
   const points = last.partial === true
     ? series.points
     : [...series.points.slice(0, -1), { ...last, partial: true }];
+  const printInsideBar = quote.lastUpdated >= startTime
+    && (!hasSpan || quote.lastUpdated < endTime);
   if (printInsideBar) {
     return { ...series, points, latestPrintAt: quote.lastUpdated };
   }

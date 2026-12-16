@@ -373,8 +373,9 @@ function isLockedSection(section: HeadlessBundleSection): boolean {
 function markFormingBar(points: HeadlessSeries["points"], freshness?: ReportFreshness) {
   const last = points.at(-1);
   if (!last?.barStart || !last.availableAt || last.partial || !freshness) return points;
-  const through = parseInstant(freshness.retrievedAt) - (freshness.delayMinutes ?? 0) * 60_000;
-  return parseCellInstant(last.barStart) <= through && through < parseCellInstant(last.availableAt)
+  const retrievedAt = parseInstant(freshness.retrievedAt);
+  const through = retrievedAt - (freshness.delayMinutes ?? 0) * 60_000;
+  return parseCellInstant(last.barStart) <= retrievedAt && through < parseCellInstant(last.availableAt)
     ? [...points.slice(0, -1), { ...last, partial: true }] : points;
 }
 

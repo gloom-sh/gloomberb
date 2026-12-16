@@ -1273,6 +1273,7 @@ test("optionModelSpot, options-chain, and vol-surface keep the chain's closing s
   });
 
   // Same recovery from settled dailyHistory when both regularClose and previousClose are absent.
+  // A non-partial Wed 00:00Z bar (NY date Tue) must never be mistaken for Tuesday's close.
   const preOnlyQuote = createTestQuote({
     symbol: "FXE",
     exchangeName: "ARCA",
@@ -1288,6 +1289,19 @@ test("optionModelSpot, options-chain, and vol-surface keep the chain's closing s
   });
   expect(optionModelSpot(preOnlyQuote, tueChain, preMarketNow, "ARCA", instrument, [
     { date: new Date("2026-12-15T00:00:00Z"), close: 99.35 },
+    { date: new Date("2026-12-16T00:00:00Z"), close: 98.86 },
+  ])).toMatchObject({
+    price: 99.35,
+    basis: "close",
+    session: null,
+    sessionDate: "2026-12-15",
+  });
+  expect(optionModelSpot(preOnlyQuote, tueChain, preMarketNow, "ARCA", instrument, [
+    { date: new Date("2026-12-16T00:00:00Z"), close: 98.86 },
+  ])).toBeNull();
+  // A non-midnight bar stamped at Tuesday's NY close still matches Tue 15 Dec.
+  expect(optionModelSpot(preOnlyQuote, tueChain, preMarketNow, "ARCA", instrument, [
+    { date: new Date("2026-12-15T21:00:00Z"), close: 99.35 },
   ])).toMatchObject({
     price: 99.35,
     basis: "close",

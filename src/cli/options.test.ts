@@ -8,6 +8,8 @@ import { cliPlainEnabled, plainByDefault, setCliColorEnabledOverride, setCliPlai
 import { dateOptionError, isoDateOption, readCalendarDate } from "../utils/calendar-date";
 import { compactReleaseName, econFigureCell, figureGap, figureGapText, isUpcomingRelease, COUNTRY_FILTER_HINT, ecoFunctionCommand, parseEcoArgument } from "../plugins/builtin/macro/econ/calendar-model";
 import { renderHeadlessPaneText, seriesLatestReading } from "./pane-functions/headless";
+import { withLatestQuoteDay } from "../plugins/builtin/equities/chart-composer/headless";
+import type { HeadlessSeries } from "../types/headless";
 import { quoteBarNotes } from "../market-data/quotes/intraday-bar";
 import { setReaderClockZone } from "../utils/utc-time";
 import type { Quote } from "../types/financials";
@@ -360,6 +362,70 @@ describe("forming intraday bar labels", () => {
       );
       expect(text).toContain("10:45–11:00 UTC (15-minute bar forming, as of 10:57 UTC)");
       expect(text).not.toContain("bar close");
+
+      // withLatestQuoteDay keeps a closed bar as "bar close" once the feed clock has passed barEnd,
+      // even for an illiquid symbol on a delayed feed during REGULAR session whose last print was inside the bar.
+      const bar5Start = Date.parse("2026-12-16T10:55:00Z");
+      const bar5End = Date.parse("2026-12-16T11:00:00Z");
+      const lastTrade = Date.parse("2026-12-16T10:57:00Z");
+      const fiveMinSeries: HeadlessSeries & { historyResolution: "5m" } = {
+        id: "illiquid",
+        label: "ILLQ",
+        interval: "5m",
+        historyResolution: "5m",
+        points: [{ date: new Date(bar5Start), barStart: new Date(bar5Start), availableAt: new Date(bar5End), close: 42.1 }],
+      };
+      const delayedQuote = {
+        symbol: "ILLQ",
+        price: 42.1,
+        currency: "USD",
+        change: 0,
+        changePercent: 0,
+        marketState: "REGULAR",
+        dataSource: "delayed",
+        providerId: "gloomberb-cloud",
+        exchangeName: "NYSE",
+        lastUpdated: lastTrade,
+      } as Quote;
+      const at1300 = Date.parse("2026-12-16T13:00:00Z");
+      const closedAfterDelay = withLatestQuoteDay(fiveMinSeries, delayedQuote, at1300);
+      expect(closedAfterDelay.points.at(-1)?.partial).toBeUndefined();
+      expect(seriesLatestReading(closedAfterDelay, closedAfterDelay.points.at(-1)!, at1300))
+        .toBe("2026-12-16 10:55–11:00 UTC (5-minute bar close)");
+
+      // Unknown delay on a delayed quote is capped at the standard 15-minute quote delay.
+      const unknownDelayQuote = { ...delayedQuote, providerId: "custom-delayed" } as Quote;
+      const stillFormingAt1110 = withLatestQuoteDay(fiveMinSeries, unknownDelayQuote, Date.parse("2026-12-16T11:10:00Z"));
+      expect(stillFormingAt1110.points.at(-1)?.partial).toBe(true);
+      expect(seriesLatestReading(stillFormingAt1110, stillFormingAt1110.points.at(-1)!, Date.parse("2026-12-16T11:10:00Z")))
+        .toBe("2026-12-16 10:55–11:00 UTC (5-minute bar forming, as of 10:57 UTC)");
+      const closedAt1120 = withLatestQuoteDay(fiveMinSeries, unknownDelayQuote, Date.parse("2026-12-16T11:20:00Z"));
+      expect(closedAt1120.points.at(-1)?.partial).toBeUndefined();
+      expect(seriesLatestReading(closedAt1120, closedAt1120.points.at(-1)!, Date.parse("2026-12-16T11:20:00Z")))
+        .toBe("2026-12-16 10:55–11:00 UTC (5-minute bar close)");
+
+      // When a slower-delay venue (e.g. 20m nominal lag) delivers a forming 15m bar slightly ahead of nominal lag
+      // so feedNow < barStart < barEnd <= now, the bar is still forming while feedNow < barEnd.
+      const dxyStart = Date.parse("2026-12-16T12:45:00Z");
+      const dxyEnd = Date.parse("2026-12-16T13:00:00Z");
+      const dxyPrint = Date.parse("2026-12-16T12:53:00Z");
+      const dxySeries: HeadlessSeries & { historyResolution: "15m" } = {
+        id: "dxy",
+        label: "DX-Y.NYB",
+        interval: "15m",
+        historyResolution: "15m",
+        points: [{ date: new Date(dxyStart), barStart: new Date(dxyStart), availableAt: new Date(dxyEnd), close: 106.3 }],
+      };
+      const dxyQuote = {
+        ...delayedQuote,
+        symbol: "DX-Y.NYB",
+        exchangeName: "ICE",
+        lastUpdated: dxyPrint,
+      } as Quote;
+      const dxyAt1304 = withLatestQuoteDay(dxySeries, dxyQuote, Date.parse("2026-12-16T13:04:00Z"));
+      expect(dxyAt1304.points.at(-1)?.partial).toBe(true);
+      expect(seriesLatestReading(dxyAt1304, dxyAt1304.points.at(-1)!, Date.parse("2026-12-16T13:04:00Z")))
+        .toBe("2026-12-16 12:45–13:00 UTC (15-minute bar forming, as of 12:53 UTC)");
     } finally {
       setReaderClockZone(null);
     }
