@@ -929,7 +929,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
         value: portfolio.id,
         options: portfolios.length
           ? portfolios.map((row) => ({ value: row.id, label: portfolioTabLabel(row, config), translate: false }))
-          : [{ value: portfolio.id, label: portfolio.name, translate: false }],
+          : [{ value: portfolio.id, label: portfolioTabLabel(portfolio, config), translate: false }],
         onChange: (id: string) => {
           setPortfolio(id);
           setOpen(null);

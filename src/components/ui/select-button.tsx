@@ -172,7 +172,9 @@ export function SelectButton<T extends string = string>({
 
   // The terminal draws a form select as it draws an inline one.
   if (variant === "field" || variant === "well") {
-    return <Button label={showLabel ? `${label}: ${current?.short ?? current?.label ?? ""}` : current?.short ?? current?.label ?? label} width={width} variant={variant === "well" ? "quiet" : undefined} active={emphasized} disabled={disabled} onPress={openDialog} stopPropagation />;
+    const valueLabel = current?.short ?? current?.label ?? "";
+    const fieldLabel = showLabel ? `${label}: ${valueLabel}` : valueLabel || label;
+    return <Button label={fieldLabel} displayLabel={current?.translate === false ? fieldLabel : undefined} width={width} variant={variant === "well" ? "quiet" : undefined} active={emphasized} disabled={disabled} onPress={openDialog} stopPropagation />;
   }
 
   return (
