@@ -1,6 +1,6 @@
 import type { DefiTvlChain, DefiTvlPayload, DefiTvlProtocol } from "../../../../api-client/crypto-markets";
 import type { DataTableColumn } from "../../../../components";
-import { getTableWidth, markHiddenTableColumns } from "../../../../components/ui/table-layout";
+import { fitCryptoColumns } from "./display";
 import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../../utils/format";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
 import { formatReaderTime } from "../../../../utils/utc-time";
@@ -282,16 +282,5 @@ export function defiHasIncome(payload: DefiTvlPayload | null | undefined): boole
  */
 export function buildDefiColumns(width: number, list: DefiList, income = false): DefiColumn[] {
   const specs = list === "chain" ? CHAIN_COLUMNS : income ? PROTOCOL_COLUMNS : PROTOCOL_COLUMNS.filter((column) => !INCOME_COLUMNS.has(column.id));
-  const optional = specs.flatMap((column) => column.optional ?? []).sort((a, b) => b - a);
-  const dropped = new Set<number>();
-  const visible = () => specs.filter((column) => !column.optional || !dropped.has(column.optional));
-  for (const priority of optional) {
-    if (getTableWidth(visible()) <= width) break;
-    dropped.add(priority);
-  }
-  const columns = visible();
-  const spare = Math.max(0, width - getTableWidth(columns));
-  const column = ({ optional: _optional, ...rest }: DefiColumnSpec): DefiColumn => rest;
-  return markHiddenTableColumns(specs.map(column), columns.map(column).map((entry) =>
-    entry.id === "name" ? { ...entry, width: Math.min(MAX_NAME_WIDTH, entry.width + spare) } : entry));
+  return fitCryptoColumns<DefiColumn>(specs, width, MAX_NAME_WIDTH);
 }

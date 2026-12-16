@@ -290,7 +290,8 @@ export const DEFI_TVL_CACHES = [defiTvlCache] as const;
 const changes = (entry: { change7d: unknown; change7dPercent: unknown; change30d: unknown; change30dPercent: unknown }) =>
   [entry.change7d, entry.change7dPercent, entry.change30d, entry.change30dPercent].every(isNullableFinite);
 
-const INCOME_FIELDS = ["fees24h", "fees7d", "fees30d", "revenue24h", "revenue7d", "revenue30d"] as const;
+const FEE_FIELDS = ["fees24h", "fees7d", "fees30d"] as const;
+const REVENUE_FIELDS = ["revenue24h", "revenue7d", "revenue30d"] as const;
 
 function validateDefiTvl(data: DefiTvlPayload): DefiTvlPayload {
   const history = data?.history;
@@ -316,7 +317,9 @@ function validateDefiTvl(data: DefiTvlPayload): DefiTvlPayload {
       && isNullableFinite(protocol.change1dPercent)
       && changes(protocol)
       // Fees and revenue: absent from servers before them, otherwise USD or null.
-      && INCOME_FIELDS.every((field) => protocol[field] === undefined || isNullableNonNegative(protocol[field])))
+      && FEE_FIELDS.every((field) => protocol[field] === undefined || isNullableNonNegative(protocol[field]))
+      // A protocol can report negative revenue even with positive fees.
+      && REVENUE_FIELDS.every((field) => protocol[field] === undefined || isNullableFinite(protocol[field])))
     || !isNullableIsoInstant(data.protocolsAsOf)
     || !(data.incomeAsOf === undefined || isNullableIsoInstant(data.incomeAsOf))
     || !Array.isArray(data.chains)

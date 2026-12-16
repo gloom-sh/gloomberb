@@ -70,12 +70,13 @@ export function delayedFooterSegment({
   quoteStatus?: boolean;
   showLabel?: boolean;
 }): PaneFooterSegment {
+  const shortDelay = delay ? tf("{delay} delayed", { delay }) : t("delayed");
   return {
     id,
     ...(showLabel ? {} : { icon: "clock" }),
     label: detail,
     title: detail,
-    parts: [{ text: showLabel ? detail : `${DELAYED_FOOTER_GLYPH}${delay ?? ""} delayed`, tone: "warning" }],
+    parts: [{ text: showLabel ? detail : `${DELAYED_FOOTER_GLYPH}${delay ? "" : " "}${shortDelay}`, tone: "warning" }],
     ...(onPress ? { onPress } : {}),
     ...(quoteStatus ? { quoteStatus } : {}),
   };
