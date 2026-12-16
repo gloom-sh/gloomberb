@@ -171,8 +171,8 @@ describe("pane function CLI args", () => {
   test("research tab ids and labels win over ratio aliases without changing --statement", () => {
     const saved = knownResearchTabs();
     try {
-      setDiscoveredResearchTabs([{ id: "returns", name: "Returns" }, { id: "debt", name: "Credit" }]);
-      for (const tab of ["returns", "Returns", "Credit"]) {
+      setDiscoveredResearchTabs([{ id: "returns", name: "Returns" }, { id: "analyst-research", name: "Coverage" }]);
+      for (const tab of ["returns", "Returns", "Coverage"]) {
         expect(optionPaneState({ tab })).toEqual({ activeTabId: tab });
       }
       expect(optionPaneState({ statement: "returns" })).toEqual({ activeTabId: "financials", financialSubTab: "profitability" });
