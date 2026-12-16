@@ -179,10 +179,13 @@ const closing = (read: BalanceLine) => ({ statement }: RatioPeriod): RatioAmount
 const equity = line("totalEquity", "commonStockEquity");
 /**
  * Book value as P/B reads it: the common shareholders' equity, without the preferred stock (and a bank's
- * perpetual bonds) that total equity holds, else total equity. Return on equity keeps total equity, as the
- * net income it divides still includes what is due to those holders.
+ * perpetual bonds) that total equity holds, where it is positive; else total equity, as P/B read it before.
+ * Return on equity keeps total equity, as the net income it divides still includes what is due to those holders.
  */
-const commonEquity = line("commonStockEquity", "totalEquity");
+const commonEquity: BalanceLine = (statement) => {
+  const common = finite(statement.commonStockEquity);
+  return common !== undefined && common > 0 ? common : line("totalEquity", "commonStockEquity")(statement);
+};
 /** Total equity at both ends, or common equity at both, never one of each. */
 const equityLines = [line("totalEquity"), line("commonStockEquity")];
 const equityEnds = balanceEnds(...equityLines);

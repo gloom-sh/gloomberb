@@ -137,6 +137,8 @@ describe("financial ratios", () => {
     // Book value is the common shareholders': 32 of the 40 once 8 of preferred stock is left out.
     expect(evaluateRatio(ratio("pb"), period({ ...statement, commonStockEquity: 32 }, undefined, { price: 20 })))
       .toEqual({ value: 6.25, inputs: [200, 32] });
+    // A common equity line at or below zero beside a positive total keeps P/B on total equity, as before.
+    expect(evaluateRatio(ratio("pb"), period({ ...statement, commonStockEquity: -3 }, undefined, { price: 20 })).value).toBe(5);
     expect(evaluateRatio(ratio("fcf-yield"), priced).value).toBe(0.025);
     // A quarterly column reads its trailing year, never the quarter's EPS times four.
     const quarter = { price: 20, quarterly: true };
