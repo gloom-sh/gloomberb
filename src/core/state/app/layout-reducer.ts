@@ -152,6 +152,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       );
       const newLayout: SavedLayout = {
         name: action.name,
+        nameIsDefault: false,
         layout: createBlankLayout(),
         paneState: {},
       };
@@ -178,7 +179,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       );
       const installed: SavedLayout = {
         name: availableLayoutName(action.name, currentConfig.layouts),
-        ...(action.nameIsDefault ? { nameIsDefault: true } : {}),
+        nameIsDefault: action.nameIsDefault ?? false,
         layout: cloneLayout(action.layout),
         paneState: clonePaneStateMap(action.paneState),
         ...(action.origin ? { origin: action.origin } : {}),
@@ -350,6 +351,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       ));
       layouts.push({
         name: availableLayoutName(action.name, layouts),
+        nameIsDefault: false,
         layout: move.target,
         paneState: movedPaneState,
         focusedPaneId: action.paneId,

@@ -5,9 +5,42 @@ import {
   rankTickerSearchItems,
   resolveCommandBarMode,
 } from "./view-model";
+import { getLanguage, setLanguage } from "../../i18n";
+import { createBlankLayout, createDefaultConfig } from "../../types/config";
+import { createInitialState } from "../../state/app/context";
+import { buildOwnedEntries, filterGalleryEntries } from "../../layout-marketplace/model";
+import type { PluginRegistry } from "../../plugins/registry";
+import { buildLayoutResultItems } from "./layout-items";
 import { commands } from "./commands/registry";
 
 describe("command bar view model helpers", () => {
+  test("layout search adds only distinct translations and keeps the saved name for sharing", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("en");
+      const config = createDefaultConfig(":memory:");
+      config.layouts.push({ name: "Alpha", layout: createBlankLayout() });
+      const state = createInitialState(config);
+      const panes = new Map();
+      const search = (query: string) => buildLayoutResultItems({
+        query, state, getState: () => state, pluginRegistry: { panes } as PluginRegistry,
+        dispatch: () => {}, closeAll: () => {}, duplicatePane: () => {}, openBuiltInWorkflow: () => {},
+        openInlineConfirm: () => {}, persistLayoutChange: () => {}, pushRoute: () => {},
+      }).filter((item) => item.id.startsWith("layout-switch:")).map((item) => item.label);
+      const gallery = (query: string) => filterGalleryEntries(buildOwnedEntries(config.layouts, 0), query, panes);
+      expect(search("alpha")).toEqual(["Alpha"]);
+      expect(search("alphaalpha")).toEqual([]);
+      expect(gallery("alphaalpha")).toEqual([]);
+      setLanguage("zh-CN");
+      for (const query of ["Home", "首页"]) {
+        expect(search(query)).toContain("首页");
+        expect(gallery(query)[0]).toMatchObject({ name: "Home", displayName: "首页" });
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("resolves prefix-driven modes", () => {
     expect(resolveCommandBarMode("")).toMatchObject({ kind: "default", badge: "BROWSE" });
     expect(resolveCommandBarMode("DES NVDA")).toMatchObject({ kind: "search", badge: "DES" });

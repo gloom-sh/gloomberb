@@ -69,7 +69,10 @@ export function buildLayoutResultItems({
   ];
 
   return query
-    ? fuzzyFilter(layoutItems, query, (item) => `${item.label} ${item.detail} ${item.right || ""} ${item.searchAliases?.join(" ") ?? ""}`)
+    ? fuzzyFilter(layoutItems, query, (item) => {
+      const text = `${item.label} ${item.detail} ${item.right || ""}`;
+      return item.searchAliases ? `${text} ${item.searchAliases.join(" ")}` : text;
+    })
     : layoutItems;
 }
 
@@ -78,19 +81,22 @@ function buildSavedLayoutItems({
   dispatch,
   state,
 }: LayoutItemsContext): ResultItem[] {
-  return state.config.layouts.map((savedLayout, index) => ({
-    id: `layout-switch:${index}`,
-    label: layoutDisplayName(savedLayout),
-    translate: false,
-    searchAliases: [savedLayout.name],
-    detail: index === state.config.activeLayoutIndex ? "Current layout" : "Switch to this saved layout",
-    right: getLayoutPreview(savedLayout.layout),
-    category: "Saved Layouts",
-    kind: "action",
-    current: index === state.config.activeLayoutIndex,
-    action: () => {
-      dispatch({ type: "SWITCH_LAYOUT", index });
-      closeAll({ revertThemePreview: false });
-    },
-  }));
+  return state.config.layouts.map((savedLayout, index) => {
+    const label = layoutDisplayName(savedLayout);
+    return {
+      id: `layout-switch:${index}`,
+      label,
+      translate: false,
+      ...(label !== savedLayout.name ? { searchAliases: [savedLayout.name] } : {}),
+      detail: index === state.config.activeLayoutIndex ? "Current layout" : "Switch to this saved layout",
+      right: getLayoutPreview(savedLayout.layout),
+      category: "Saved Layouts",
+      kind: "action",
+      current: index === state.config.activeLayoutIndex,
+      action: () => {
+        dispatch({ type: "SWITCH_LAYOUT", index });
+        closeAll({ revertThemePreview: false });
+      },
+    };
+  });
 }

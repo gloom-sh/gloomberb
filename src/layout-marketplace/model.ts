@@ -142,7 +142,7 @@ function galleryEntrySearchText(
 ): string {
   return [
     entry.name,
-    entry.displayName ?? "",
+    ...(entry.displayName && entry.displayName !== entry.name ? [entry.displayName] : []),
     entry.author ?? "",
     ...summarizeLayoutPanes(entry.layout, panes).map((pane) => `${pane.paneId} ${pane.name}`),
   ].join(" ");

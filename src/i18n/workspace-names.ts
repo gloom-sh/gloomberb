@@ -1,4 +1,4 @@
-import type { AppConfig, SavedLayout } from "../types/config";
+import { hasDefaultLayoutPanes, type AppConfig, type SavedLayout } from "../types/config";
 import type { Portfolio, Watchlist } from "../types/ticker";
 import { tc } from "./index";
 
@@ -36,18 +36,10 @@ const setupNames = new Map([
   ["onboarding:desk:fx", "FX & Macro"],
   ["onboarding:desk:active", "Trading"],
 ]);
-const stockPanes = new Map([
-  ["Home", ["portfolio-list:main", "ticker-detail:main"]],
-  ["Default", ["portfolio-list:main", "ticker-detail:main"]],
-  ["Monitor", ["news-top:main", "market-movers:main"]],
-  ["Macro", ["market-valuation:macro", "fear-greed:macro"]],
-]);
 
 function isLegacyDefault(saved: SavedLayout): boolean {
   const setupName = saved.id && setupNames.get(saved.id);
-  if (setupName) return saved.name === setupName;
-  const panes = stockPanes.get(saved.name);
-  return !!panes && panes.every((id) => saved.layout.instances.some((pane) => pane.instanceId === id));
+  return setupName ? saved.name === setupName : hasDefaultLayoutPanes(saved);
 }
 
 export function layoutDisplayName(saved: SavedLayout): string {

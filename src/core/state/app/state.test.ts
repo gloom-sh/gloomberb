@@ -925,6 +925,12 @@ describe("saved layouts", () => {
       expect(layoutDisplayName({ ...legacy, layout: createBlankLayout() })).toBe(home.name);
       expect(layoutDisplayName({ ...legacy, id: "onboarding:desk:options", name: "Options" })).not.toBe("Options");
 
+      const monitor = { name: "Monitor", layout: cloneLayout(config.layouts[1]!.layout) };
+      expect(layoutDisplayName(monitor)).toBe("市场监控");
+      // A renamed copy can still have both news-top:main and market-movers:main.
+      monitor.layout.instances.find((pane) => pane.instanceId === "world-indices:main")!.paneId = "chat";
+      expect(layoutDisplayName(monitor)).toBe("Monitor");
+
       let state = createInitialState(config);
       state = appReducer(state, { type: "RENAME_LAYOUT", index: 0, name: "Options" });
       state = appReducer(state, { type: "REORDER_LAYOUT", fromIndex: 0, toIndex: 1 });
@@ -968,13 +974,14 @@ describe("saved layouts", () => {
       "Overview Copy",
     ]);
     expect(state.config.activeLayoutIndex).toBe(3);
+    expect(state.config.layouts.at(-1)?.nameIsDefault).toBe(false);
 
     state = appReducer(state, { type: "SWITCH_LAYOUT", index: 1 });
     expect(state.config.activeLayoutIndex).toBe(1);
     expect(state.config.layouts[state.config.activeLayoutIndex]?.name).toBe("News");
 
     state = appReducer(state, { type: "NEW_LAYOUT", name: "Scratch" });
-    expect(state.config.layouts.at(-1)?.name).toBe("Scratch");
+    expect(state.config.layouts.at(-1)).toMatchObject({ name: "Scratch", nameIsDefault: false });
     expect(state.config.activeLayoutIndex).toBe(4);
     expect(state.config.layout).toEqual(createBlankLayout());
 
@@ -1020,7 +1027,7 @@ describe("saved layouts", () => {
       },
     });
 
-    expect(installed.config.layouts.at(-1)?.name).toBe("Research (3)");
+    expect(installed.config.layouts.at(-1)).toMatchObject({ name: "Research (3)", nameIsDefault: false });
     expect(installed.config.activeLayoutIndex).toBe(installed.config.layouts.length - 1);
     expect(installed.config.layout.dockRoot).toMatchObject({ kind: "split", ratio: 0.72 });
     expect(installed.paneState["ticker-detail:main"]).toMatchObject({

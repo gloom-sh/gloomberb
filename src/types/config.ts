@@ -593,6 +593,15 @@ const DEFAULT_MONITOR_LAYOUT: LayoutConfig = {
   detached: [],
 };
 
+/** Older saved tabs lack a name marker. Only recognize the full set of shipped pane instances. */
+export function hasDefaultLayoutPanes({ name, layout }: SavedLayout): boolean {
+  const stock = name === "Home" || name === "Default" ? DEFAULT_HOME_LAYOUT
+    : name === "Monitor" ? DEFAULT_MONITOR_LAYOUT
+    : name === "Macro" ? DEFAULT_MACRO_LAYOUT : undefined;
+  return !!stock && stock.instances.length === layout.instances.length
+    && stock.instances.every(({ instanceId, paneId }) => findPaneInstance(layout, instanceId)?.paneId === paneId);
+}
+
 export const DEFAULT_LAYOUT = DEFAULT_HOME_LAYOUT;
 const BLANK_LAYOUT: LayoutConfig = {
   dockRoot: null,

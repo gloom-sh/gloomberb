@@ -3,7 +3,7 @@ import { apiClient } from "../../../api-client";
 import { getPortfolioPositionMetrics, resolvePortfolioPositionPnl } from "../../../portfolio/position-metrics";
 import { convertCurrency } from "../../../utils/format";
 import type { Dispatch } from "react";
-import { createInitialState, type AppAction, type AppState } from "../../../state/app/context";
+import { appReducer, createInitialState, type AppAction, type AppState } from "../../../state/app/context";
 import { createDefaultConfig, type AppConfig } from "../../../types/config";
 import type { DataProvider } from "../../../types/data-provider";
 import type { TickerPosition, TickerRecord } from "../../../types/ticker";
@@ -12,7 +12,9 @@ import type { PluginRegistry } from "../../../plugins/registry";
 import { createCommandBarCollectionWorkflowActions } from "./collection-actions";
 import { createTestTicker } from "../../../test-support/ticker";
 import { buildAddToPortfolioWorkflow, buildSetPortfolioPositionWorkflow, openedListingMeta, readOpenedListingKey } from "./portfolio-position";
-import { buildSetPortfolioPositionRoute } from "./builtin";
+import { getLanguage, setLanguage } from "../../../i18n";
+import { submitCommandBarWorkflow } from "./submit";
+import { buildLayoutNameWorkflowRoute, buildSetPortfolioPositionRoute } from "./builtin";
 import { applyFormValue } from "../../form-modal/model";
 import { sanitizeNumberInput } from "../../ui/fields";
 import { loadFuturesContractTermsCached } from "../../../market-data/futures-contract";
@@ -66,8 +68,28 @@ function createHarness(
     },
   });
 
-  return { actions, order, payloads, saved };
+  return { actions, order, payloads, saved, pluginRegistry };
 }
+
+test("submitting the displayed layout name unchanged keeps its canonical name", async () => {
+  const previous = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    let state = createInitialState(createDefaultConfig(":memory:"));
+    const { actions, pluginRegistry } = createHarness(ticker("AAPL"), { config: state.config });
+    const route = buildLayoutNameWorkflowRoute("rename-layout", state.config.layouts, 0);
+    expect(route.values.name).toBe("首页");
+    await submitCommandBarWorkflow({
+      route, visibleFields: route.fields, activeLayoutIndex: 0,
+      dispatch: (action) => { state = appReducer(state, action); },
+      pluginRegistry, collectionWorkflowActions: actions,
+      extractBrokerWorkflowValues: () => ({}), getFieldStringValue: (_, value) => String(value), notify: () => {},
+    });
+    expect(state.config.layouts[0]).toMatchObject({ name: "Home", nameIsDefault: true });
+  } finally {
+    setLanguage(previous);
+  }
+});
 
 describe("command-bar collection workflow actions", () => {
   test("rejects empty acquisition cost before persistence while accepting an explicit zero", async () => {
