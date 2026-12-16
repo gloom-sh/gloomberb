@@ -1,3 +1,4 @@
+import { getLanguage, tf } from "../../../../i18n";
 import { apiClient } from "../../../../api-client";
 import type { PaneFooterSegment } from "../../../../components";
 import { formatShortDate } from "../../../../utils/datetime-format";
@@ -56,18 +57,33 @@ export function quarterFallbackText(data: QuarterFallback, now = new Date()): st
 /**
  * The note and its shorter forms, longest first, for a footer row with less room.
  */
-function quarterFallbackForms(data: QuarterFallback, now: Date): [string, ...string[]] | null {
+function quarterFallbackForms(data: QuarterFallback, now: Date, localize = false): [string, ...string[]] | null {
   if (!data || !quarterEnd.test(data.period)) return null;
   const latest = newestDueQuarter(now).period;
   const requested = data.fallbackFromPeriod ?? "";
   const target = latest > data.period || !quarterEnd.test(requested) ? latest : requested;
   if (target <= data.period) return null;
   const year = target.slice(0, 4) !== data.period.slice(0, 4) ? "numeric" : false;
+  const due = thirteenFDueDate(target);
+  const overdue = due < zonedDateKey(now.getTime(), "America/New_York");
+  // Reports always use the English wording, even when captured from a translated pane.
+  if (localize && getLanguage() === "zh-CN") {
+    const date = (day: string) => year ? day : day.slice(5);
+    const dates = { newer: date(target), shown: date(data.period), due: date(due) };
+    return overdue ? [
+      tf("{newer} holders still being indexed; showing {shown}", dates),
+      tf("{newer} indexing; showing {shown}", dates),
+      tf("{newer} indexing", dates),
+    ] : [
+      tf("{newer} holders not indexed yet (13Fs due {due}); showing {shown}", dates),
+      tf("{newer} not indexed; showing {shown}", dates),
+      tf("{newer} not indexed yet", dates),
+    ];
+  }
   const date = (period: string) => formatShortDate(period, { utc: true, year });
   const newer = date(target);
   const shown = `showing ${date(data.period)}`;
-  const due = thirteenFDueDate(target);
-  if (due < zonedDateKey(now.getTime(), "America/New_York")) return [
+  if (overdue) return [
     `${newer} holders still being indexed; ${shown}`,
     `${newer} still indexing; ${shown}`,
     `${newer} indexing; ${shown}`,
@@ -83,7 +99,7 @@ function quarterFallbackForms(data: QuarterFallback, now: Date): [string, ...str
 }
 
 export function quarterFallbackFooter(data: QuarterFallback, now = new Date()): PaneFooterSegment[] {
-  const forms = quarterFallbackForms(data, now);
+  const forms = quarterFallbackForms(data, now, true);
   if (!forms) return [];
   const [text, ...shorter] = forms;
   return [{ id: "quarter-fallback", parts: [{ text, tone: "warning" }], variants: shorter.map((form) => [{ text: form, tone: "warning" as const }]) }];

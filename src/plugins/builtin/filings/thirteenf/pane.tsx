@@ -670,7 +670,7 @@ export function FundDetailView({
           { id: "section", label: ownershipText("Show"), inline: true, value: activeTab, options: FUND_DETAIL_TABS.map(({ label, value }) => ({ label: ownershipText(label), value })), onChange: selectDetailTab },
           ...(activeTab === "holdings" ? [{ id: "mine", kind: "toggle" as const, label: ownershipText("Mine"), value: mineOnly, onChange: setMineOnly }] : []),
         ]}
-        meta={data?.name && data.name !== seed.name ? data.name : undefined}
+        meta={data?.name && data.name !== seed.name && !(language === "zh-CN" && activeTab === "overlap" && width < 80) ? data.name : undefined}
       />
       {activeTab === "overlap" && data ? data.loading?.positions || data.loading?.comparison ? (
         <PaneStatusBody loading align="center" loadingLabel={ownershipText("Loading 13F filing...")} />

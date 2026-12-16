@@ -1,4 +1,5 @@
 import { tf } from "../../../../i18n";
+import { tableColumnWidth } from "../../../../components/ui/table-layout";
 import { useLocalizedColumns } from "../../shared/column-fit";
 import { ownershipCell, ownershipDay, ownershipText, ownershipWarning } from "../ownership-display";
 import { MISSING_VALUE, signedFixed } from "../../../../utils/format";
@@ -184,7 +185,10 @@ export function ThirteenFCrowdingPane({ focused, width, height }: Pick<PaneProps
     { id: "holderCount", label: "FUNDS", width: 6, align: "right" }, { id: "newCount", label: "NEW", width: 5, align: "right" }, { id: "exitCount", label: "EXIT", width: 5, align: "right" },
     { id: "weightChange", label: "DELTA PP", width: 11, align: "right" }, { id: "comparedFunds", label: "COMP", width: 5, align: "right" }, { id: "totalValue", label: "VALUE", width: 12, align: "right" },
   ];
-  const columns = useLocalizedColumns(baseColumns, "ownership");
+  // Reserve room for the translated heading and sort arrow before fitting the table.
+  const columns = useLocalizedColumns(baseColumns, "ownership").map((column) => column.displayLabel
+    ? { ...column, width: tableColumnWidth({ ...column, label: column.displayLabel }) }
+    : column);
   return <Box flexDirection="column" width={width} height={height}>
     <QueryBar width={width} filters={[{ id: "mine", kind: "toggle", label: ownershipText("Mine"), value: mineOnly, onChange: setMineOnly }]}
       view={{ value: ranking, options: [

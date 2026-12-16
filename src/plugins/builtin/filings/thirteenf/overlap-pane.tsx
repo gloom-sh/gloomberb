@@ -245,7 +245,7 @@ function EtfOverlapDetail({ data, etf, file, overlap, loading, focused, width, m
             : column.id === "etfWeight" ? etfWeightText(row)
               : column.id === "shared" ? formatWeightMaybe(row.shared)
                 : String(row[column.id as "ticker" | "issuer"] || "");
-        return { text, color: state.selected ? colors.selectedText : unmatched ? colors.textDim : colors.text };
+        return { ...(unmatched ? ownershipCell(text) : { text }), color: state.selected ? colors.selectedText : unmatched ? colors.textDim : colors.text };
       }}
       emptyStateTitle={loading ? tf("Loading {symbol} holdings...", { symbol: etf.symbol }) : ownershipText("No share positions to compare.")}
     />

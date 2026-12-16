@@ -1,5 +1,6 @@
 import { useLocalizedColumns } from "../../shared/column-fit";
-import { ownershipHint, ownershipText } from "../ownership-display";
+import { getLanguage } from "../../../../i18n";
+import { ownershipHint, ownershipStakeNote, ownershipText } from "../ownership-display";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import {
@@ -432,13 +433,18 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   // The 13D/G, disclosures and CCASS tabs register their own footers.
   usePaneFooter("holders", () => {
     if (viewMode === "13dg" || viewMode === "disclosures" || viewMode === "ccass") return null;
+    const asOf = timestampFooterSegment("as-of", ownershipText("as of"), reportPeriod);
+    if (asOf && getLanguage() === "zh-CN" && reportPeriod && /^\d{4}-\d{2}-\d{2}$/.test(reportPeriod)) {
+      asOf.parts = [{ text: `${ownershipText("as of")} ${reportPeriod}`, tone: "muted" }];
+      asOf.variants = [[{ text: reportPeriod, tone: "muted" }]];
+    }
     return {
       info: [
         ...quarterFallbackFooter(quarterStatus),
         // One date only when every holder's row is of it; the PERIOD column dates each row.
         ...(periodsDiffer
           ? [{ id: "as-of", capture: true, parts: [{ text: ownershipText("latest period per holder"), tone: "muted" as const }] }]
-          : [timestampFooterSegment("as-of", ownershipText("as of"), reportPeriod)].filter((segment) => segment !== null)),
+          : asOf ? [asOf] : []),
         // The index's first page replaces the source's list, so it is loading too; a failed one leaves that list.
         ...loadingErrorFooterInfo(loading || (indexPending && !!data), listData ? error : null),
         ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: ownershipText("loading more"), tone: "muted" as const }] }] : []),
@@ -447,7 +453,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           ? [{ id: "more-error", parts: [{ text: ownershipText("more holders could not be read"), tone: "warning" as const }] }]
           : []),
         ...(fundMatching ? [{ id: "fund-matching", parts: [{ text: ownershipText("13F matching"), tone: "muted" as const }] }] : []),
-        ...(heldNote ? [{ id: "held", parts: [{ text: heldNote, tone: "muted" as const }] }] : []),
+        ...(heldNote ? [{ id: "held", parts: [{ text: ownershipStakeNote(heldNote), tone: "muted" as const }] }] : []),
         ...(shortListShown ? [indexUnreadFooter(capture ? null : updatedAt, savedAt !== null)] : []),
       ],
       // The title-bar tabs (or the query bar inside Ticker Research) switch
