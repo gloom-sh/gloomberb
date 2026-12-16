@@ -11,13 +11,15 @@ import {
   type DataTableColumn,
   type SectionedRow,
 } from "../../../../components";
+import { useAppLanguage } from "../../../../i18n/react";
+import { FUNCTION_HELP } from "../../../../cli/pane-functions/function-help";
 import { t } from "../../../../i18n";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { useUiCapabilities } from "../../../../ui";
 import { glossaryNamesFunction } from "../../../../cli/glossary";
 import { matchesFunctionSearch } from "../../../../utils/function-search";
 import { groupShortcutEntries, type HelpShortcutEntry } from "./shortcut-model";
-import { badgeCell, badgeColumnWidth, helpRowLines, helpTextWidth, type HelpRowLine } from "./table-cells";
+import { helpBadge, helpText, badgeCell, badgeColumnWidth, helpRowLines, helpTextWidth, type HelpRowLine } from "./table-cells";
 
 type FunctionsColumnId = "prefix" | "argument" | "description";
 type FunctionsColumn = DataTableColumn & { id: FunctionsColumnId };
@@ -45,7 +47,7 @@ const ARGUMENT_COLUMN_MIN_TABLE_WIDTH = 64;
 /** Entry badges are `[prefix]` or `[prefix, <arg>]`; the argument is the one wrapped in angle brackets. */
 function splitEntryBadges(badges: readonly string[]): { prefix: string[]; argument: string } {
   const argument = badges.find((badge) => badge.startsWith("<")) ?? "";
-  return { prefix: badges.filter((badge) => badge !== argument), argument };
+  return { prefix: badges.filter((badge) => badge !== argument), argument: helpBadge(argument) };
 }
 
 function toEntries(entries: HelpShortcutEntry[], namespace: string): FunctionEntry[] {
@@ -53,12 +55,16 @@ function toEntries(entries: HelpShortcutEntry[], namespace: string): FunctionEnt
     id: `${namespace}:${entry.id}`,
     ...splitEntryBadges(entry.badges),
     description: entry.description,
-    searchFields: entry.searchFields ?? [],
+    searchFields: [...entry.badges, ...(entry.searchFields ?? []), ...(entry.searchFields ?? []).map(t)],
   }));
 }
 
 function matchesQuery(entry: FunctionEntry, needle: string): boolean {
-  return matchesFunctionSearch(needle, [...entry.prefix, entry.argument, entry.description, t(entry.description), ...entry.searchFields])
+  if (!needle) return true;
+  const summary = FUNCTION_HELP[entry.prefix[0] ?? ""]?.summary ?? "";
+  return matchesFunctionSearch(needle, [
+    ...entry.prefix, entry.argument, entry.description, t(entry.description), summary, t(summary), ...entry.searchFields,
+  ])
     || entry.prefix.some((code) => glossaryNamesFunction(code, needle));
 }
 
@@ -84,6 +90,7 @@ export function FunctionsTable({
   onRunPrefix: (prefix: string) => void;
 }) {
   const colors = useThemeColors();
+  const language = useAppLanguage();
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const rows = useMemo<FunctionsRow[]>(() => {
@@ -99,11 +106,11 @@ export function FunctionsTable({
     add(windowTemplates, "template");
     return buildSectionedRows<FunctionEntry>(
       [...sections]
-        .map(([label, items]) => ({ label, items: items.filter((entry) => matchesQuery(entry, needle)) }))
+        .map(([label, items]) => ({ key: label, label: helpText(label), items: items.filter((entry) => matchesQuery(entry, needle)) }))
         .filter((section) => section.items.length > 0),
       (entry) => entry.id,
     );
-  }, [commandShortcuts, needle, windowTemplates]);
+  }, [commandShortcuts, language, needle, windowTemplates]);
 
   const entries = useMemo(() => rows.filter(isSectionedItemRow).map((row) => row.item), [rows]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -118,12 +125,12 @@ export function FunctionsTable({
     [entries],
   );
   const columns = useMemo<FunctionsColumn[]>(() => [
-    { id: "prefix", label: "FN", width: prefixWidth, align: "left" },
+    { id: "prefix", label: "FN", displayLabel: helpText("FN"), width: prefixWidth, align: "left" },
     ...(showArgument
-      ? [{ id: "argument" as const, label: "ARG", width: argumentWidth, align: "left" as const }]
+      ? [{ id: "argument" as const, label: "ARG", displayLabel: helpText("ARG"), width: argumentWidth, align: "left" as const }]
       : []),
-    { id: "description", label: "OPENS", width: 20, align: "left", flexGrow: 1 },
-  ], [argumentWidth, prefixWidth, showArgument]);
+    { id: "description", label: "OPENS", displayLabel: helpText("OPENS"), width: 20, align: "left", flexGrow: 1 },
+  ], [argumentWidth, language, prefixWidth, showArgument]);
   const { nativePaneChrome } = useUiCapabilities();
   // The terminal goes on under a row rather than cutting its argument or what it opens; the desktop lays it out in CSS.
   const displayRows = useMemo<FunctionsRow[]>(() => {
@@ -162,7 +169,7 @@ export function FunctionsTable({
       text: line ? line.text : t(row.item.description),
       color: selected ? colors.selectedText : colors.text,
     };
-  }, [colors, effectiveSelectedId]);
+  }, [colors, effectiveSelectedId, language]);
 
   return (
     <DataTableView<FunctionsRow, FunctionsColumn>
@@ -175,7 +182,7 @@ export function FunctionsTable({
           search={{
             value: query,
             onChange: setQuery,
-            placeholder: ["function or description", "search functions"],
+            placeholder: [t("function or description"), t("search functions")],
             focused,
             active: searching,
             onActiveChange: onSearchingChange,
@@ -207,7 +214,7 @@ export function FunctionsTable({
       getItemKey={(row) => row.key}
       renderSectionHeader={renderSectionedRowHeader}
       renderCell={renderCell}
-      emptyStateTitle={needle ? "No functions match." : "No command prefixes are registered."}
+      emptyStateTitle={t(needle ? "No functions match." : "No command prefixes are registered.")}
     />
   );
 }

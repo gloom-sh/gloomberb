@@ -60,6 +60,7 @@ test("catalog examples supply runnable arguments and use supported options acros
   }
 });
 import { appCommandPointer, appCommandStop, commandPointer, commandPointerLeads } from "../known-gaps";
+import { getLanguage, setLanguage } from "../../i18n";
 import { buildRegistryHelpIndex, parseHelpArgument } from "../../plugins/builtin/app/help/function-index";
 import { resolveCommandShortcuts } from "../../plugins/builtin/app/help/shortcut-model";
 import { matchesFunctionSearch } from "../../utils/function-search";
@@ -589,6 +590,34 @@ test("RDCF's report explains its trailing base, the EV it solves against, FCF yi
   // RV and the screener divide FCF by the market cap; RDCF by the EV, and says so.
   expect(terms.find((entry) => entry.term === "Free cash flow")?.definition).toContain("RDCF's FCF yield is over the enterprise value");
   for (const query of ["reverse dcf", "implied fcf growth", "priced-in growth"]) expect(lookupGlossary(query).exact[0]?.term, query).toBe("Reverse DCF");
+});
+
+test("HELP finds translated names and summaries without changing commands or their examples", () => {
+  const previous = getLanguage();
+  const index = buildRegistryHelpIndex({ commands: new Map(), paneTemplates: new Map([
+    ["financials", { id: "financials", paneId: "financial-analysis", label: "Financial Analysis",
+      description: "Company statements", shortcut: { prefix: "FA", argKind: "ticker" } }],
+    ["screener", { id: "screener", paneId: "equity-screener", label: "Equity Screener",
+      description: "Filter stocks; compare alongside FA and Financial Analysis", shortcut: { prefix: "EQS" } }],
+  ]) });
+  try {
+    setLanguage("zh-CN");
+    for (const query of ["财务分析", "资产负债表", "Financial Analysis", "季度 cash"]) {
+      const request = parseHelpArgument(query, index);
+      expect(request.kind === "search" && request.matches[0]?.code).toBe("FA");
+    }
+    // Exact function codes outrank translated summary/description matches, both alone and in multi-word searches.
+    expect(parseHelpArgument("FA", index)).toMatchObject({ kind: "function", fn: { code: "FA" } });
+    expect(parseHelpArgument("FA MSFT", index)).toMatchObject({ kind: "function", fn: { code: "FA", help: { usage: ["FA MSFT"] } } });
+    const multiWord = parseHelpArgument("财务 FA", index);
+    expect(multiWord.kind === "search" && multiWord.matches[0]?.code).toBe("FA");
+    expect(parseHelpArgument("HELP", index).kind).toBe("support");
+    expect(parseHelpArgument("help", index).kind).toBe("support");
+    setLanguage("en");
+    expect(parseHelpArgument("资产负债表", index)).toEqual({ kind: "search", query: "资产负债表", matches: [] });
+  } finally {
+    setLanguage(previous);
+  }
 });
 
 test("font, text size, zoom and accessibility find the font size, FONT+ and FONT-, in catalog and in HELP", () => {

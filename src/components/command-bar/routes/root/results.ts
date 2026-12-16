@@ -1,4 +1,4 @@
-import { t } from "../../../../i18n";
+import { t, tf } from "../../../../i18n";
 import type { AppState } from "../../../../state/app/context";
 import type {
   CommandDef,
@@ -180,10 +180,10 @@ function buildBindKeyItem(
     : intent.prefix;
   return {
     id: `bind-key:${query}`,
-    label: `Bind a key to ${query}`,
+    label: tf("Bind a key to {query}", { query }),
     detail: intent.kind === "inferred-complete"
-      ? `${intent.label} for the focused ticker, on a key of your choice`
-      : `${intent.label}, on a key of your choice`,
+      ? tf("{action} for the focused ticker, on a key of your choice", { action: t(intent.label) })
+      : tf("{action}, on a key of your choice", { action: t(intent.label) }),
     category: "Keybindings",
     kind: "action",
     defaultSelectable: false,

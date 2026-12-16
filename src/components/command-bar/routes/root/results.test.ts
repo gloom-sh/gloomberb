@@ -70,6 +70,24 @@ test("settings can be found by their translated label and their original name af
   }
 });
 
+test("exact function codes still rank first in the command bar over translated matches in zh-CN", () => {
+  const previous = getLanguage();
+  const availableCommands: Command[] = [
+    { id: "financial-analysis", prefix: "FA", label: "Financial Analysis", description: "Company statements", category: "Research", hasArg: true },
+    { id: "equity-screener", prefix: "EQS", label: "Equity Screener", description: "Screen stocks with FA metrics", category: "Markets" },
+    { id: "help", prefix: "HELP", label: "Help", description: "Support and shortcuts", category: "App" },
+  ];
+  try {
+    setLanguage("zh-CN");
+    for (const [code, expectedId] of [["FA", "financial-analysis"], ["EQS", "equity-screener"], ["HELP", "help"]] as const) {
+      const ordered = orderListResults(buildRootResultModel(rootOptions({ rootQuery: code, availableCommands })).items);
+      expect(ordered[0]?.id, code).toBe(expectedId);
+    }
+  } finally {
+    setLanguage(previous);
+  }
+});
+
 test("the lowercase word new names a creation command rather than the NEW listing", () => {
   const command: Command = {
     id: "new-portfolio", prefix: "", label: "New Portfolio", description: "Create a new portfolio", category: "Create",
