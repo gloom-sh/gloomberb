@@ -489,7 +489,7 @@ export function readRootTickerQuery(query: string): RootTickerReading | null {
   const suffixVenue = listingSuffixExchange(symbol);
   const meant = (item: ResultItem) => (ofSymbol(root)(item) && (!suffixVenue || rowListing(item).exchange === suffixVenue))
     || (isInstrument(item) && isExactTickerResultMatch(item, nearMiss.symbol));
-  return { search: nearMiss.symbol, names: () => false, meant };
+  return { search: nearMiss.symbol, names: nearMiss.exact ? meant : () => false, meant };
 }
 
 function venueMatchesSuffix(item: ResultItem, suffix: string): boolean {
