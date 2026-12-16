@@ -921,29 +921,27 @@ export async function phraseSearchReport(phrase: string, context: MarketContext,
   return buildSearchReport({ query: phrase, candidates, series, functions, pointToCatalog: true });
 }
 
-/** Append local name hits only to the read-only search report, after all provider ranking and limits. */
+/**
+ * Append local name hits only to the read-only search report, after all provider ranking and limits.
+ * A listing the provider already returned keeps its row as the provider named it, so `--json` never depends on the chunk.
+ */
 function withMainlandNames(
   candidates: TickerSearchCandidate[], matches: MainlandMatches | null, limit: number,
-): TickerSearchCandidate[] {
-  if (!matches) return candidates;
-  const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
-  const rows = candidates.map((row) => {
-    const key = mainlandListingKey(row.symbol, candidateExchange(row));
-    const listing = remaining.get(key);
-    if (!listing) return row;
-    remaining.delete(key);
-    if (isSavedCandidate(row) || row.detail.includes(listing.name)) return row;
-    return { ...row, detail: listing.name + " · " + row.detail };
-  });
-  for (const listing of remaining.values()) {
+): { rows: TickerSearchCandidate[]; added: number } {
+  if (!matches) return { rows: candidates, added: 0 };
+  const listed = new Set(candidates.map((row) => mainlandListingKey(row.symbol, candidateExchange(row))));
+  const rows = [...candidates];
+  for (const listing of matches.listings) {
     if (rows.length >= limit) break;
+    if (listed.has(listing.key)) continue;
+    listed.add(listing.key);
     rows.push({
       id: `mainland:${listing.key}`, kind: "search", category: "Other Matches",
       label: listing.code, symbol: listing.code, exchangeLabel: listing.exchange, right: listing.exchange,
       detail: listing.name, instrumentClass: "equity", instrumentType: "EQUITY", saved: false, searchAliases: [],
     });
   }
-  return rows;
+  return { rows, added: rows.length - candidates.length };
 }
 
 export async function search(query: string, dependencies: SearchCommandDependencies = {}) {
@@ -1005,8 +1003,9 @@ export async function search(query: string, dependencies: SearchCommandDependenc
     // A cold or failed optional chunk must never hold a literal result.
     const matches = literal.length || fate.stopped || functions.length || series.length || bank
       ? await Promise.race([names, Promise.resolve(null)]) : await names;
-    const candidates = withMainlandNames(literal, matches, dependencies.limit ?? 10);
-    const count = matches?.listings.length ?? 0;
+    const { rows: candidates, added } = withMainlandNames(literal, matches, dependencies.limit ?? 10);
+    // Only a report that shows a mainland row counts them: literal rows that fill the limit (GLD, HYG) read as before.
+    const count = added ? matches?.listings.length ?? 0 : 0;
     const matchNote = count > 1 ? `${count} mainland listings match. Use the exchange-qualified code to select one.` : undefined;
     const reportNote = [readAs, offlineNote, matchNote].filter(Boolean).join(" ") || undefined;
     if (offlineNote || (!candidates.length && !fate.stopped && !series.length && !functions.length && !bank && !commandPointer(trimmedQuery))) {

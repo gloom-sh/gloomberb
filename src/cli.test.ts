@@ -10,6 +10,7 @@ import {
   searchCandidatesForCli,
 } from "./cli/index";
 import { search as searchCommand, searchCandidateRows } from "./cli/commands/search";
+import { readMainlandNames } from "./tickers/search/mainland-names";
 import { loadListingQuoteAnswer } from "./cli/listing-arg/parse";
 import { resolveCliListing } from "./cli/listing-arg/resolve";
 import { createDefaultConfig } from "./types/config";
@@ -566,6 +567,24 @@ test("search reports mainland ambiguity before limiting rows and preserves liter
   expect(printed[0]?.result.metadata?.mainlandMatchCount).toBeGreaterThan(5);
   await searchCommand("PAYH", context);
   expect(printed[1]?.result.data.map((row: { symbol: string }) => row.symbol)).toEqual(["PAYH", "000001:SZSE"]);
+});
+
+test("search leaves provider rows and a full literal answer as the provider gave them", async () => {
+  const row = (symbol: string, exchange: string, name: string) => ({ symbol, exchange, name, type: "ETF", providerId: "test" });
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "GLD" ? [row("GLD", "ARCA", "SPDR Gold Shares"), row("GLD", "BMV", "SPDR Gold Shares")]
+      : query === "BYD" ? [{ ...row("002594", "SZSE", "BYD Company Limited"), type: "EQUITY" }] : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider });
+  // A loaded chunk answers before the provider, as it does in a real run.
+  expect((await readMainlandNames("gld"))?.listings.length).toBe(2);
+  await searchCommand("GLD", { ...context, limit: 2 });
+  expect(printed[0]?.result.data).toHaveLength(2);
+  expect(printed[0]?.result.metadata?.mainlandMatchCount).toBeUndefined();
+  expect(printed[0]?.result.warnings ?? []).toEqual([]);
+  await searchCommand("BYD", context);
+  expect(printed[1]?.result.data.map((entry: { name: string }) => entry.name)).toEqual(["BYD Company Limited"]);
+  expect(printed[1]?.result.metadata?.mainlandMatchCount).toBeUndefined();
 });
 
 describe("CLI search helpers", () => {
