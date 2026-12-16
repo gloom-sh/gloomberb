@@ -597,6 +597,8 @@ test("HELP finds translated names and summaries without changing commands or the
   const index = buildRegistryHelpIndex({ commands: new Map(), paneTemplates: new Map([
     ["financials", { id: "financials", paneId: "financial-analysis", label: "Financial Analysis",
       description: "Company statements", shortcut: { prefix: "FA", argKind: "ticker" } }],
+    ["screener", { id: "screener", paneId: "equity-screener", label: "Equity Screener",
+      description: "Filter stocks; compare alongside FA and Financial Analysis", shortcut: { prefix: "EQS" } }],
   ]) });
   try {
     setLanguage("zh-CN");
@@ -604,8 +606,13 @@ test("HELP finds translated names and summaries without changing commands or the
       const request = parseHelpArgument(query, index);
       expect(request.kind === "search" && request.matches[0]?.code).toBe("FA");
     }
+    // Exact function codes outrank translated summary/description matches, both alone and in multi-word searches.
+    expect(parseHelpArgument("FA", index)).toMatchObject({ kind: "function", fn: { code: "FA" } });
     expect(parseHelpArgument("FA MSFT", index)).toMatchObject({ kind: "function", fn: { code: "FA", help: { usage: ["FA MSFT"] } } });
+    const multiWord = parseHelpArgument("财务 FA", index);
+    expect(multiWord.kind === "search" && multiWord.matches[0]?.code).toBe("FA");
     expect(parseHelpArgument("HELP", index).kind).toBe("support");
+    expect(parseHelpArgument("help", index).kind).toBe("support");
     setLanguage("en");
     expect(parseHelpArgument("资产负债表", index)).toEqual({ kind: "search", query: "资产负债表", matches: [] });
   } finally {
