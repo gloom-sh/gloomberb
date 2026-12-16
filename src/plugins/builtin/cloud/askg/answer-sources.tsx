@@ -1,3 +1,4 @@
+import { t } from "../../../../i18n";
 import {
   DesktopPaneLinkChip,
   openUrl,
@@ -29,13 +30,13 @@ function answerSourceChip(
     const detailParts = [destination?.hostname ?? citation.source, citation.date ? citation.date.slice(0, 10) : null].filter(Boolean);
     return {
       title: citation.title.length > 48 ? `${citation.title.slice(0, 47)}…` : citation.title,
-      detail: detailParts.join(" · ") || "Source",
+      detail: detailParts.join(" · ") || t("Source"),
       icon,
     };
   }
-  if (!source.row) return { title: "Not found", detail: "No read carries this number", icon };
+  if (!source.row) return { title: t("Not found"), detail: t("No read carries this number"), icon };
   const view = describeToolRow(source.row, context);
-  return { title: [view.title, view.subject].filter(Boolean).join(" "), detail: "No pane shows this read", icon };
+  return { title: [view.title, view.subject].filter(Boolean).join(" "), detail: t("No pane shows this read"), icon };
 }
 
 /** One source as a line of text: `[2] HP NVDA --range 6M`, or what was read when no pane shows it. */
@@ -72,7 +73,7 @@ export function AnswerSources({
   if (sources.length === 0) {
     return readNothing ? (
       <Box paddingTop={1}>
-        <Text fg={colors.textMuted}>No sources: this answer read no data</Text>
+        <Text fg={colors.textMuted}>{t("No sources: this answer read no data")}</Text>
       </Box>
     ) : null;
   }

@@ -128,7 +128,7 @@ export function TextFieldDialog(props: TextFieldDialogProps) {
       <TextField
         inputRef={inputRef}
         value={value}
-        placeholder={field.placeholder}
+        placeholder={field.placeholder && t(field.placeholder)}
         focused
         width={isDesktop ? 56 : undefined}
         onChange={setValue}
@@ -138,7 +138,7 @@ export function TextFieldDialog(props: TextFieldDialogProps) {
         ? <Text fg={colors.negative} wrapText style={desktopText()}>{error}</Text>
         : <Box height={1}><Text fg={colors.negative}>{error}</Text></Box>)}
       {!isDesktop && field.description && (
-        <Box height={1}><Text fg={colors.textDim}>{field.description}</Text></Box>
+        <Box height={1}><Text fg={colors.textDim}>{t(field.description)}</Text></Box>
       )}
       {isDesktop ? (
         <Box flexDirection="row" justifyContent="flex-end" style={{ marginTop: 12 }}>
@@ -153,7 +153,7 @@ export function TextFieldDialog(props: TextFieldDialogProps) {
     </Box>
   );
   return isDesktop
-    ? <DesktopDialogSurface title={field.label} subtitle={field.description} dismiss={dismiss}>{body}</DesktopDialogSurface>
+    ? <DesktopDialogSurface title={field.label} subtitle={field.description && t(field.description)} dismiss={dismiss}>{body}</DesktopDialogSurface>
     : <DialogFrame title={field.label}>{body}</DialogFrame>;
 }
 

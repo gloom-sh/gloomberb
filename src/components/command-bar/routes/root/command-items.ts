@@ -268,15 +268,18 @@ export function createRootCommandItemBuilder({
 
   return (command, arg = "") => {
     if (!shouldShow(command)) return null;
+    const label = smartLabel(command);
+    const translated = t(label);
+    const keywords = smartSearchText(command);
     return {
       id: command.id,
-      label: smartLabel(command),
+      label,
       detail: smartDetail(command),
       category: command.category,
       kind: "command",
       right: smartRight(command, arg),
       shortcutQuery: command.prefix || undefined,
-      searchText: smartSearchText(command),
+      searchText: translated === label ? keywords : `${translated} ${keywords}`.trim(),
       commandWords: ["new-portfolio", "new-watchlist", "new-window"].includes(command.id) ? ["new"] : undefined,
       ...(command.id === "check-for-updates" && state.updateProgress?.phase === "error"
         ? { lines: failedUpdateLines(state.updateProgress) }

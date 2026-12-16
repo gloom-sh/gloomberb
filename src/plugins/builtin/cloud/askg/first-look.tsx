@@ -1,3 +1,4 @@
+import { t, tf } from "../../../../i18n";
 import { useEffect, useRef } from "react";
 import { Button, Icon, IconButton } from "../../../../components";
 import { CompanyLogoMark } from "../../../../components/company-logo";
@@ -89,9 +90,9 @@ function PositionsCard({ offer }: { offer: AskPositionsOffer }) {
   return (
     <Box flexDirection="row" alignItems="center" data-gloom-role="askg-positions" style={POSITIONS_STYLE}>
       <Box flexDirection="column" flexGrow={1} flexShrink={1} style={POSITIONS_WORDS_STYLE}>
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false} style={NAME_STYLE}>Connect your positions</Text>
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD} selectable={false} style={NAME_STYLE}>{t("Connect your positions")}</Text>
         <Text fg={colors.textDim} wrapText selectable={false} style={POSITIONS_LINE_STYLE}>
-          Signals then lead with what you hold, and answers can read your portfolio.
+          {t("Signals then lead with what you hold, and answers can read your portfolio.")}
         </Text>
       </Box>
       {offer.onConnect ? <Button label="Connect a broker" variant="primary" onPress={offer.onConnect} /> : null}
@@ -131,8 +132,8 @@ function ListingLink({ listing, onOpen, chip, compact }: {
   const { symbol, exchange, name } = listing;
   const showName = !compact && name && name !== symbol;
   return (
-    <Button compact flush variant="plain" stopPropagation height="auto" label={`Open ${symbol} in Ticker Research`}
-      title={[`Open ${name || symbol}`, exchange].filter(Boolean).join(" · ")} onPress={() => onOpen(symbol, exchange)}>
+    <Button compact flush variant="plain" stopPropagation height="auto" label={tf("Open {symbol} in Ticker Research", { symbol })}
+      title={[tf("Open {label}", { label: name || symbol }), exchange].filter(Boolean).join(" · ")} onPress={() => onOpen(symbol, exchange)}>
       <Box flexDirection="row" alignItems="center" style={chip ? CHIP_STYLE : ROW_STYLE}>
         <ListingMark listing={listing} small={chip} />
         {showName && <Text fg={colors.textBright} attributes={chip ? undefined : TextAttributes.BOLD} style={NAME_STYLE}>{name}</Text>}
@@ -151,6 +152,7 @@ function SignalCard({ signal, activeSignal, onOpen, onAsk, onUnlock, exhausted }
     if (active) ref.current?.scrollIntoView?.({ block: "nearest" });
   }, [active]);
   const { card, locked, move, priceSummary } = signal;
+  const tieLabel = TIE_WORDS[signal.tie];
   const changeColor = signal.direction === "up" ? colors.positive : signal.direction === "down" ? colors.negative : colors.text;
   return (
     <Box ref={ref} flexDirection="column" data-gloom-role="askg-signal" data-active={active ? "true" : undefined}
@@ -160,7 +162,7 @@ function SignalCard({ signal, activeSignal, onOpen, onAsk, onUnlock, exhausted }
           <ListingLink listing={signal} onOpen={onOpen} />
         </Box>
         <Box flexGrow={1} />
-        {TIE_WORDS[signal.tie] && <Text fg={colors.textDim} style={ASK_LABEL_STYLE}>{TIE_WORDS[signal.tie]}</Text>}
+        {tieLabel && <Text fg={colors.textDim} style={ASK_LABEL_STYLE}>{t(tieLabel)}</Text>}
         {card && <Text fg={colors.textMuted} style={ASK_DATA_FACE} title={formatDay(card.day)}>{formatDay(card.day, "no-year")}</Text>}
       </Box>
       {card?.research ? (
@@ -185,11 +187,11 @@ function SignalCard({ signal, activeSignal, onOpen, onAsk, onUnlock, exhausted }
           <Button compact flush variant="plain" stopPropagation label="Open ticker" onPress={() => onOpen(signal.symbol, signal.exchange)}>
             <Box flexDirection="row" alignItems="center" style={INLINE_STYLE}>
               <Icon name="chevron-right" color={colors.textDim} />
-              <Text fg={colors.text}>Ticker</Text>
+              <Text fg={colors.text}>{t("Ticker")}</Text>
             </Box>
           </Button>
           {locked ? <Box data-gloom-ui="pro-lock" data-gloom-lock-plan={locked}>
-            <Button compact flush variant="plain" stopPropagation desktopShortcut={active ? "O" : undefined} label={`See the figures with ${PLAN_NAMES[locked]}`} onPress={() => onUnlock(locked)}>
+            <Button compact flush variant="plain" stopPropagation desktopShortcut={active ? "O" : undefined} label={tf("See the figures with {plan}", { plan: PLAN_NAMES[locked] })} onPress={() => onUnlock(locked)}>
               <Box flexDirection="row" alignItems="center" style={INLINE_STYLE}>
                 <Icon name="lock" size={11} color="var(--gloom-locked)" />
                 <Text fg="var(--gloom-locked)">{PLAN_NAMES[locked]}</Text>
@@ -256,7 +258,7 @@ function SignalGroup({ label, lead, signals, onExplain, onBrowse, ...actions }: 
     <Box flexDirection="column" flexShrink={0} data-gloom-role="askg-signal-group">
       <Box flexDirection="row" alignItems="center" style={HEAD_STYLE}>
         {lead ? <Box style={DOT_STYLE} /> : null}
-        <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>{label}</Text>
+        <Text fg={colors.textDim} selectable={false} style={ASK_LABEL_STYLE}>{t(label)}</Text>
         {lead && <IconButton icon="info" label="What Ask sends" hasPopup="dialog" color={colors.textMuted} onPress={onExplain} />}
         {lead && onBrowse && !actions.activeSignal && <>
           <Box flexGrow={1} />

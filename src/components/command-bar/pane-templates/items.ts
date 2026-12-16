@@ -6,6 +6,7 @@ import type {
   ShortcutArgError,
 } from "../../../types/plugin";
 import { glossaryNamesFunction } from "../../../cli/glossary";
+import { t } from "../../../i18n";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
 import { matchesFunctionSearch, paneTemplateSearchFields } from "../../../utils/function-search";
 import { discoveryOpening, discoveryOpeningWithArg } from "../../../utils/lookup-token";
@@ -201,6 +202,7 @@ export function buildPaneTemplateItem(options: {
   const pluginId = options.pluginRegistry.getPaneTemplatePluginId(options.template.id);
   const pluginName = pluginId ? options.pluginRegistry.allPlugins.get(pluginId)?.name : null;
   const displayLabel = getPaneTemplateDisplayLabel(options.template);
+  const translated = t(displayLabel);
   const shortcutLabel = options.template.shortcut
     ? [options.template.shortcut.prefix, options.template.shortcut.argPlaceholder && `<${options.template.shortcut.argPlaceholder}>`]
       .filter(Boolean)
@@ -211,6 +213,7 @@ export function buildPaneTemplateItem(options: {
   const searchText = [
     ...paneTemplateSearchFields(options.template, options.pluginRegistry.panes?.get(options.template.paneId)),
     displayLabel,
+    translated !== displayLabel ? translated : "",
     shortcutLabel || "",
     pluginName || "",
   ].filter(Boolean).join(" ");
