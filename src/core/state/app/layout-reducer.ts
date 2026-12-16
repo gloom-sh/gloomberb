@@ -152,6 +152,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       );
       const newLayout: SavedLayout = {
         name: action.name,
+        nameIsDefault: false,
         layout: createBlankLayout(),
         paneState: {},
       };
@@ -178,6 +179,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       );
       const installed: SavedLayout = {
         name: availableLayoutName(action.name, currentConfig.layouts),
+        nameIsDefault: action.nameIsDefault ?? false,
         layout: cloneLayout(action.layout),
         paneState: clonePaneStateMap(action.paneState),
         ...(action.origin ? { origin: action.origin } : {}),
@@ -252,7 +254,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       );
       const replaced: SavedLayout = {
         ...currentConfig.layouts[action.index]!,
-        ...(action.name ? { name: action.name } : {}),
+        ...(action.name ? { name: action.name, nameIsDefault: false } : {}),
         layout: cloneLayout(action.layout),
         paneState: clonePaneStateMap(action.paneState),
         focusedPaneId: null,
@@ -292,7 +294,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
         config: {
           ...currentConfig,
           layouts: currentConfig.layouts.map((savedLayout, index) => (
-            index === action.index ? { ...savedLayout, name: action.name } : savedLayout
+            index === action.index ? { ...savedLayout, name: action.name, nameIsDefault: false } : savedLayout
           )),
         },
       };
@@ -310,6 +312,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       const duplicate: SavedLayout = {
         ...cloneSavedLayout(source),
         name: `${source.name} Copy`,
+        nameIsDefault: false,
       };
       const layouts = [...currentConfig.layouts, duplicate];
       return withFocusedPane({
@@ -348,6 +351,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       ));
       layouts.push({
         name: availableLayoutName(action.name, layouts),
+        nameIsDefault: false,
         layout: move.target,
         paneState: movedPaneState,
         focusedPaneId: action.paneId,

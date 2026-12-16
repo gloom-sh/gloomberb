@@ -86,7 +86,7 @@ function leadingSignature(leading: ReactNode): string | number {
 function registrationSignature(registration: PaneHeaderTabsRegistration | null): string {
   if (!registration) return "";
   return JSON.stringify([
-    registration.tabs.map((tab) => [tab.value, tab.label, tab.disabled === true, !!tab.onClose, tab.fg ?? "", tab.reorderable !== false, leadingSignature(tab.leading)]),
+    registration.tabs.map((tab) => [tab.value, tab.label, tab.translate, tab.disabled === true, !!tab.onClose, tab.fg ?? "", tab.reorderable !== false, leadingSignature(tab.leading)]),
     registration.activeValue,
     registration.focused === true,
     registration.dense === true,

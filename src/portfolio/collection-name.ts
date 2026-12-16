@@ -37,7 +37,7 @@ export function findNamedCollection<T extends { id: string; name: string }>(
 }
 
 /** The collections whose name starts with `wanted`, in their order. */
-function collectionsStartingWith<T extends { id: string; name: string }>(collections: readonly T[], wanted: string): T[] {
+export function collectionsStartingWith<T extends { id: string; name: string }>(collections: readonly T[], wanted: string): T[] {
   const start = wanted.trim().toLowerCase();
   if (!start) return [];
   return collections.filter((entry) => entry.name.trim().toLowerCase().startsWith(start));

@@ -5,9 +5,82 @@ import {
   rankTickerSearchItems,
   resolveCommandBarMode,
 } from "./view-model";
+import { getLanguage, setLanguage } from "../../i18n";
+import { createBlankLayout, createDefaultConfig } from "../../types/config";
+import { createInitialState, type AppAction } from "../../state/app/context";
+import { buildOwnedEntries, filterGalleryEntries } from "../../layout-marketplace/model";
+import type { PluginRegistry } from "../../plugins/registry";
+import { layoutManagerModule, setLayoutManagerDispatch } from "../../plugins/builtin/app/layout-manager";
+import type { CommandDef, GloomPluginContext } from "../../types/plugin";
+import { buildLayoutNameWorkflowRoute } from "./workflow/builtin";
+import { buildLayoutResultItems } from "./layout-items";
 import { commands } from "./commands/registry";
 
 describe("command bar view model helpers", () => {
+  test("layout search adds only distinct translations and keeps the saved name for sharing", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("en");
+      const config = createDefaultConfig(":memory:");
+      config.layouts.push({ name: "Alpha", layout: createBlankLayout() });
+      const state = createInitialState(config);
+      const panes = new Map();
+      const search = (query: string) => buildLayoutResultItems({
+        query, state, getState: () => state, pluginRegistry: { panes } as PluginRegistry,
+        dispatch: () => {}, closeAll: () => {}, duplicatePane: () => {}, openBuiltInWorkflow: () => {},
+        openInlineConfirm: () => {}, persistLayoutChange: () => {}, pushRoute: () => {},
+      }).filter((item) => item.id.startsWith("layout-switch:")).map((item) => item.label);
+      const gallery = (query: string) => filterGalleryEntries(buildOwnedEntries(config.layouts, 0), query, panes);
+      expect(search("alpha")).toEqual(["Alpha"]);
+      expect(search("alphaalpha")).toEqual([]);
+      expect(gallery("alphaalpha")).toEqual([]);
+      setLanguage("zh-CN");
+      for (const query of ["Home", "首页"]) {
+        expect(search(query)).toContain("首页");
+        expect(gallery(query)[0]).toMatchObject({ name: "Home", displayName: "首页" });
+      }
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("a personal 首页 keeps its name and each delete confirmation identifies the right tab", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const config = createDefaultConfig(":memory:");
+      config.layouts = [config.layouts[0]!, { name: "首页", nameIsDefault: false, layout: createBlankLayout() }];
+      const registered: CommandDef[] = [];
+      const actions: AppAction[] = [];
+      await layoutManagerModule.setup!({
+        getConfig: () => config,
+        registerCommand: (command) => { registered.push(command); },
+        notify: () => {},
+      } as GloomPluginContext);
+      setLayoutManagerDispatch(
+        (action) => actions.push(action),
+        () => ({ layout: config.layout, termWidth: 120, termHeight: 40, focusedPaneId: null }),
+        (layout) => layout,
+      );
+      const remove = registered.find((command) => command.id === "delete-layout")!;
+      const entries = buildOwnedEntries(config.layouts, 0);
+      for (const [index, name] of [[0, "Home"], [1, "首页"]] as const) {
+        config.activeLayoutIndex = index;
+        expect(entries[index]).toMatchObject({ index, name, displayName: name });
+        expect(buildLayoutNameWorkflowRoute("rename-layout", config.layouts, index).values.name).toBe(name);
+        const prompt = typeof remove.confirm === "function"
+          ? remove.confirm({ config, layout: config.layout, activeTicker: null, activeCollectionId: null })
+          : remove.confirm;
+        expect(prompt?.body.join(" ")).toContain(name);
+        await remove.execute();
+        expect(actions.pop()).toEqual({ type: "DELETE_LAYOUT", index });
+      }
+    } finally {
+      layoutManagerModule.dispose?.();
+      setLanguage(previous);
+    }
+  });
+
   test("resolves prefix-driven modes", () => {
     expect(resolveCommandBarMode("")).toMatchObject({ kind: "default", badge: "BROWSE" });
     expect(resolveCommandBarMode("DES NVDA")).toMatchObject({ kind: "search", badge: "DES" });

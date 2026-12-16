@@ -64,9 +64,9 @@ export function firstRunWatchlist(
   const members = new Set([...tickers.values()]
     .filter((ticker) => ticker.metadata.watchlists.includes(first.id))
     .map((ticker) => ticker.metadata.ticker));
-  const appsOwn = members.size === 0
+  const appsOwn = first.nameIsDefault !== false && (members.size === 0
     ? first.id === STOCK_WATCHLIST.id && first.name === STOCK_WATCHLIST.name
-    : members.size >= SEEDED_LIST_MIN_STARTERS && [...members].every((symbol) => STARTER_SYMBOLS.has(symbol));
+    : members.size >= SEEDED_LIST_MIN_STARTERS && [...members].every((symbol) => STARTER_SYMBOLS.has(symbol)));
   if (appsOwn) return { config, watchlistId: first.id };
   const taken = (name: string) => config.watchlists.some((watchlist) => watchlist.name.toLowerCase() === name.toLowerCase());
   const name = taken(STOCK_WATCHLIST.name) ? STARTER_WATCHLIST_NAME : STOCK_WATCHLIST.name;
@@ -395,8 +395,8 @@ export function applyFirstRunLayout(
   const kept = earlier >= 0 || rerun ? users : users.slice(1);
   const layouts = [
     ...kept.slice(0, at),
-    { ...home, id: ONBOARDING_HOME_LAYOUT_ID },
-    ...desks,
+    { ...home, id: ONBOARDING_HOME_LAYOUT_ID, nameIsDefault: true },
+    ...desks.map((desk) => ({ ...desk, nameIsDefault: true })),
     ...kept.slice(at),
   ];
   return {

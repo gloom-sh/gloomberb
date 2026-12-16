@@ -1,3 +1,4 @@
+import { layoutDisplayName } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
 import {
@@ -70,7 +71,8 @@ export function buildLayoutNameWorkflowRoute(
   layoutIndex: number,
 ): CommandBarWorkflowRoute {
   const renaming = actionId === "rename-layout";
-  const currentName = renaming ? layouts[layoutIndex]?.name ?? "" : "";
+  const current = renaming ? layouts[layoutIndex] : undefined;
+  const currentName = current ? layoutDisplayName(current, layouts) : "";
   return buildCommandBarWorkflowRoute({
     workflowId: `builtin:${actionId}`,
     title: renaming ? "Rename Layout" : "New Layout",

@@ -29,14 +29,20 @@ export function withLocalSessionLayoutState(
   pulled: SavedLayout[],
   local: SavedLayout[],
 ): SavedLayout[] {
+  const localById = new Map(local.filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
   const localByName = new Map(local.map((savedLayout) => [savedLayout?.name, savedLayout]));
   return pulled.map((savedLayout, index) => {
     if (!isRecord(savedLayout)) return savedLayout;
     const stripped = withoutSessionLayoutState(savedLayout);
+    const matching = savedLayout.id ? localById.get(savedLayout.id)
+      : local[index]?.name === savedLayout.name ? local[index] : localByName.get(savedLayout.name);
     const source = localByName.get(savedLayout.name) ?? local[index];
     if (!source) return stripped;
     return {
       ...stripped,
+      // Session state can fall back to tab position. A name marker belongs only to the same name.
+      ...(stripped.nameIsDefault === undefined && matching?.name === stripped.name && matching.nameIsDefault !== undefined
+        ? { nameIsDefault: matching.nameIsDefault } : {}),
       paneState: source.paneState,
       focusedPaneId: source.focusedPaneId,
     };

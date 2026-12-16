@@ -40,6 +40,7 @@ export interface CommandBarSectionOptions {
 }
 
 export interface CommandBarItemView {
+  translate?: boolean;
   id: string;
   label: string;
   detail: string;
@@ -159,7 +160,7 @@ export function getRowPresentation(item: CommandBarItemView, selected: boolean, 
 
   return {
     glyph,
-    label: t(item.label),
+    label: item.translate === false ? item.label : t(item.label),
     trailing: t(trailing),
     selected,
     primaryMuted,

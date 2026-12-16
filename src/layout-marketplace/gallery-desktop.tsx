@@ -122,7 +122,7 @@ function EntryRow({
   return (
     <PaneSidebarRow
       active={selected}
-      ariaLabel={tf("{name}, {panes} panes", { name: entry.name, panes: String(panes.length) })}
+      ariaLabel={tf("{name}, {panes} panes", { name: entry.displayName ?? entry.name, panes: String(panes.length) })}
       onSelect={(event?: { detail?: number }) => {
         select();
         // A double click opens the layout, like Enter.
@@ -139,7 +139,7 @@ function EntryRow({
           alignItems="center"
           role="button"
           tabIndex={0}
-          aria-label={tf("{name}, {panes} panes", { name: entry.name, panes: String(panes.length) })}
+          aria-label={tf("{name}, {panes} panes", { name: entry.displayName ?? entry.name, panes: String(panes.length) })}
           aria-current={selected ? "true" : undefined}
           data-gloom-role="layout-gallery-row"
           data-gloom-interactive="true"
@@ -164,7 +164,7 @@ function EntryRow({
             selectable={false}
             style={{ ...ELLIPSIS, minWidth: 0, flexShrink: 1 }}
           >
-            {entry.name}
+            {entry.displayName ?? entry.name}
           </Text>
           <Box flexGrow={1} minWidth={0} />
           <Text> </Text>
@@ -292,7 +292,7 @@ function PreviewPane({ controller, entry }: { controller: LayoutGalleryControlle
             attributes={TextAttributes.BOLD}
             style={{ ...ELLIPSIS, minWidth: 0, flexShrink: 1 }}
           >
-            {entry.name}
+            {entry.displayName ?? entry.name}
           </Text>
           {entry.active && <Badge label={t("Active")} tone="accent" />}
         </Box>

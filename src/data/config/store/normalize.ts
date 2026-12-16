@@ -573,6 +573,7 @@ function sanitizeSavedLayouts(
       return {
         id: typeof entry.id === "string" ? entry.id : undefined,
         name: entry.name,
+        ...(typeof entry.nameIsDefault === "boolean" ? { nameIsDefault: entry.nameIsDefault } : {}),
         layout,
         paneState,
         focusedPaneId: typeof entry.focusedPaneId === "string"

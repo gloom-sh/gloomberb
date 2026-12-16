@@ -31,6 +31,7 @@ function resolveCollectionIdForKind(context: PaneTemplateContext, kind: "portfol
 
 /** `PF Nope`: no portfolio or watchlist has that name or id, so the bar names those that do. */
 function unknownCollectionArg(arg: string, context: PaneTemplateContext): ShortcutArgError | null {
+  if (findCollection(context.config, arg, { prefix: true })) return null;
   return unknownCollectionArgError(arg, [...context.config.portfolios, ...context.config.watchlists], "portfolio or watchlist", undefined, { prefix: true });
 }
 

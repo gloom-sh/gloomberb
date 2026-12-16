@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../../i18n/workspace-names";
 import type { PaneSettingOption, PaneSettingsDef, PaneTemplateContext } from "../../../../types/plugin";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, type AppConfig, type ColumnConfig } from "../../../../types/config";
 import { PRICE_SPARKLINE_COLUMN_ID, PRICE_SPARKLINE_PERIOD_LABEL } from "../../../../components/price-sparkline/view";
@@ -25,6 +26,7 @@ export interface PortfolioPaneSettings {
 }
 
 export interface CollectionEntry {
+  displayName: string;
   id: string;
   name: string;
   kind: "portfolio" | "watchlist";
@@ -174,7 +176,7 @@ function filterCollectionEntries(entries: CollectionEntry[], settings: Portfolio
 function resolveCollectionOptions(entries: CollectionEntry[]): PaneSettingOption[] {
   return entries.map((entry) => ({
     value: entry.id,
-    label: entry.name,
+    label: entry.displayName,
     description: t(entry.kind === "portfolio" ? "Portfolio" : "Watchlist"),
   }));
 }
@@ -250,11 +252,13 @@ export function getCollectionEntries(config: AppConfig): CollectionEntry[] {
     ...config.portfolios.map((portfolio) => ({
       id: portfolio.id,
       name: portfolio.name,
+      displayName: collectionDisplayName(portfolio, config),
       kind: "portfolio" as const,
     })),
     ...config.watchlists.map((watchlist) => ({
       id: watchlist.id,
       name: watchlist.name,
+      displayName: collectionDisplayName(watchlist, config),
       kind: "watchlist" as const,
     })),
   ];

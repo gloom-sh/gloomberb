@@ -10,6 +10,8 @@ import { useDialog } from "../../ui/dialog";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { hoverBg } from "../../theme/colors";
 import { t, tf } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
+import { layoutDisplayName } from "../../i18n/workspace-names";
 import { useThemeColors } from "../../theme/theme-context";
 import { useAppDispatch, useAppSelector } from "../../state/app/context";
 import { useAppChromeShown } from "./presentation";
@@ -130,6 +132,8 @@ export function StatusBar() {
   const dispatch = useAppDispatch();
   const { width: termWidth } = useViewport();
   const layouts = useAppSelector((state) => state.config.layouts);
+  const language = useAppLanguage();
+  const layoutNames = useMemo(() => layouts.map((layout) => layoutDisplayName(layout, layouts)), [language, layouts]);
   const pluginConfig = useAppSelector((state) => state.config.pluginConfig);
   const activeLayoutIdx = useAppSelector((state) => state.config.activeLayoutIndex);
   const statusBarVisible = useAppChromeShown().statusBar;
@@ -180,12 +184,12 @@ export function StatusBar() {
     ? linkedLayoutMarker(linkedLayoutStatus(layout, registry.panes, remoteRevisions.get(layout.origin.layoutId), { pluginConfig }))
     : ""));
   const layoutTab = (index: number, nameWidth: number, activeCut?: ActiveTabCut) => {
-    const layout = layouts[index]!;
     const cut = index === activeLayoutIdx ? activeCut : undefined;
     const key = cut?.key === false ? "" : tabKey(index);
     return {
-      label: `${key}${truncate(layout.name, cut?.nameWidth ?? nameWidth)}${layoutMarkers[index] ?? ""}`,
+      label: `${key}${truncate(layoutNames[index]!, cut?.nameWidth ?? nameWidth)}${layoutMarkers[index] ?? ""}`,
       ...(key ? { keyPrefix: key } : {}),
+      translate: false,
       value: String(index),
       reorderable: true,
     };
@@ -216,7 +220,7 @@ export function StatusBar() {
   // A narrow terminal (45 columns) keeps the widgets' room (the account's Log in, the delay clock) and the tab in
   // front, its name to a length that still reads: Tidy Windows drops its key first, then leaves the bar, still on
   // its key and in the command bar, rather than crush either.
-  const activeName = layouts[activeLayoutIdx]?.name ?? "";
+  const activeName = layoutNames[activeLayoutIdx] ?? "";
   // Counted in cells, as the tabs are: a name in wide characters (`日本株`) takes two a character.
   const activeTabFloor = hasMultipleLayouts ? Math.min(displayWidth(activeName), LAYOUT_NAME_MIN) + 2 : 0;
   const tidyRoom = termWidth - 1 - (displayWidth(TERMINAL_NEW_LAYOUT_LABEL) + 1) - feedbackWidth - STATUS_WIDGET_COLUMNS - activeTabFloor;
@@ -341,15 +345,15 @@ export function StatusBar() {
     if (!layout || layouts.length <= 1) return;
     const confirmed = await confirmDialog(dialog, {
       title: t("Delete Layout"),
-      body: [`Delete layout "${layout.name}"? This cannot be undone.`],
+      body: [tf('Delete layout "{name}"? This cannot be undone.', { name: layoutNames[index]! })],
       confirmLabel: t("Delete Layout"),
       cancelLabel: t("Cancel"),
       width: 48,
     });
     if (!confirmed) return;
     dispatch({ type: "DELETE_LAYOUT", index });
-    registry?.notify({ body: `Layout "${layout.name}" deleted`, type: "success" });
-  }, [dialog, dispatch, layouts, registry]);
+    registry?.notify({ body: tf('Layout "{name}" deleted', { name: layoutNames[index]! }), type: "success" });
+  }, [dialog, dispatch, layoutNames, layouts, registry]);
 
   const layoutContextMenuItems = useCallback((index: number): ContextMenuItem[] => {
     const layout = layouts[index];
@@ -365,7 +369,7 @@ export function StatusBar() {
     if (!active) {
       items.push({
         id: "layout:switch",
-        label: tf("Switch to {name}", { name: layout.name }),
+        label: tf("Switch to {name}", { name: layoutNames[index]! }),
         onSelect: () => dispatch({ type: "SWITCH_LAYOUT", index }),
       });
       items.push(contextMenuDivider("layout:switch-divider"));
@@ -436,7 +440,7 @@ export function StatusBar() {
     );
 
     return items;
-  }, [activeLayoutIdx, dispatch, layouts, registry, requestDeleteLayout]);
+  }, [activeLayoutIdx, dispatch, layoutNames, layouts, registry, requestDeleteLayout]);
 
   const openLayoutContextMenu = useCallback((
     index: number,

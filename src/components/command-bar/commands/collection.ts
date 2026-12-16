@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
 import {
@@ -129,12 +130,13 @@ export async function executeCollectionCommandAction(options: {
         hoveredIdx: null,
         options: manualPortfolios.map((portfolio) => {
           const isMember = resolvedTicker.ticker.metadata.portfolios.includes(portfolio.id);
+          const label = collectionDisplayName(portfolio, stateForCommand.config);
           const description = isMember
-            ? `Update position in "${portfolio.name}"`
-            : `Add to "${portfolio.name}"`;
+            ? `Update position in "${label}"`
+            : `Add to "${label}"`;
           return {
             id: portfolio.id,
-            label: portfolio.name,
+            label,
             detail: description,
             description,
           };
@@ -247,9 +249,9 @@ export async function executeCollectionCommandAction(options: {
     }
   }
 
-  const targetName = (kind === "watchlist"
-    ? stateForCommand.config.watchlists.find((entry) => entry.id === targetId)?.name
-    : stateForCommand.config.portfolios.find((entry) => entry.id === targetId)?.name) || targetId;
+  const targets = kind === "watchlist" ? stateForCommand.config.watchlists : stateForCommand.config.portfolios;
+  const target = targets.find((entry) => entry.id === targetId);
+  const targetName = target ? collectionDisplayName(target, stateForCommand.config) : targetId;
   if (changed) {
     options.notify(
       `${action === "add" ? "Added" : "Removed"} ${resolvedTicker.symbol} ${action === "add" ? "to" : "from"} "${targetName}".`,

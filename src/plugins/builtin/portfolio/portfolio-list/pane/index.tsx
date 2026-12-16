@@ -22,6 +22,7 @@ import { useAnsweredSnapshots, useFxRatesMap, useTickerFinancialsMap } from "../
 import { buildPortfolioFinancialsMap } from "../../../../../market-data/portfolio-financials";
 import { useAppActive, useAppVisible, usePaneVisible } from "../../../../../state/app/activity";
 import { t, tf } from "../../../../../i18n";
+import { useAppLanguage } from "../../../../../i18n/react";
 import { useDialog } from "../../../../../ui/dialog";
 import {
   useAppDispatch,
@@ -214,9 +215,10 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     () => getPortfolioPaneSettings(paneInstance?.settings),
     [paneInstance?.settings],
   );
+  const language = useAppLanguage();
   const collectionEntries = useMemo(
     () => getCollectionEntries(config),
-    [config],
+    [config, language],
   );
   const visibleCollections = useMemo(
     () => resolveScopedCollectionEntries(collectionEntries, paneSettings),
@@ -603,7 +605,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     // A broker account's tab leads with its broker's logo on the desktop and the web.
     const logo = portfolio ? brokerPortfolioLogo(portfolio, config.brokerInstances, getBrokerAdapter, getBrokerLogo) : null;
     return {
-      label: collection.name,
+      label: collection.displayName,
+      translate: false,
       value: collection.id,
       ...(logo ? { leading: <LogoMark src={logo.src} name={logo.name} /> } : {}),
     };
@@ -1033,7 +1036,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     <QuickAddTickerInput
       collectionId={activeCollectionId}
       collectionKind={quickAddCollectionKind}
-      collectionName={activeCollectionEntry.name}
+      collectionName={activeCollectionEntry.displayName}
       focused={focused}
       width={width}
       onAdded={handleTickerAdded}

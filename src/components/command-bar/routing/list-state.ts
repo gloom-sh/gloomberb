@@ -16,7 +16,7 @@ import {
 } from "../list/model";
 import type { matchPrefix } from "../commands/registry";
 import { fuzzyFilter } from "../../../utils/fuzzy-search";
-import type { CommandBarRoute } from "../workflow/types";
+import type { CommandBarPickerRoute, CommandBarRoute } from "../workflow/types";
 import { t, tc } from "../../../i18n";
 import { HEADER_MARKET_TITLE, isHeaderMarketRoute } from "../routes/header-market";
 import { tickerSearchTitle } from "../routes/ticker-search/title";
@@ -172,40 +172,42 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
     }
   }
 
-  if (currentRoute.kind === "picker") {
-    const filteredOptions = currentRoute.query
-      ? fuzzyFilter(currentRoute.options, currentRoute.query, (option) => `${option.label} ${t(option.label)} ${option.name || ""} ${option.detail || ""} ${option.description || ""}`)
-      : currentRoute.options;
-    const filtered = filteredOptions.map((option) => ({
-      id: option.id,
-      label: option.label,
-      ...(option.name ? { name: option.name } : {}),
-      detail: option.detail || "",
-      category: tc("picker-heading", "Options"),
-      kind: "action" as const,
-      disabled: option.disabled,
-      current: option.current,
-      action: () => {},
-    }));
-    const selectedIdx = filtered.length === 0
-      ? 0
-      : Math.max(0, Math.min(currentRoute.selectedIdx, filtered.length - 1));
-    return {
-      kind: "picker",
-      title: currentRoute.title,
-      query: currentRoute.query,
-      selectedIdx,
-      hoveredIdx: currentRoute.hoveredIdx,
-      results: orderListResults(filtered),
-      searching: false,
-      emptyLabel: "No matches",
-      emptyDetail: "Adjust the filter to see more options.",
-      footerLeft: getScreenFooterLeft(currentRoute),
-      footerRight: getScreenFooterRight(currentRoute),
-    };
-  }
+  return currentRoute.kind === "picker" ? buildPickerListState(currentRoute) : null;
+}
 
-  return null;
+export function buildPickerListState(currentRoute: CommandBarPickerRoute): ListScreenState {
+  const filteredOptions = currentRoute.query
+    ? fuzzyFilter(currentRoute.options, currentRoute.query, (option) => `${option.label} ${t(option.label)} ${option.name || ""} ${option.detail || ""} ${option.description || ""}`)
+    : currentRoute.options;
+  const filtered = filteredOptions.map((option) => ({
+    id: option.id,
+    label: option.label,
+    translate: currentRoute.pickerId !== "collection-target"
+      && currentRoute.pickerId !== "delete-portfolio" && currentRoute.pickerId !== "delete-watchlist",
+    ...(option.name ? { name: option.name } : {}),
+    detail: option.detail || "",
+    category: tc("picker-heading", "Options"),
+    kind: "action" as const,
+    disabled: option.disabled,
+    current: option.current,
+    action: () => {},
+  }));
+  const selectedIdx = filtered.length === 0
+    ? 0
+    : Math.max(0, Math.min(currentRoute.selectedIdx, filtered.length - 1));
+  return {
+    kind: "picker",
+    title: currentRoute.title,
+    query: currentRoute.query,
+    selectedIdx,
+    hoveredIdx: currentRoute.hoveredIdx,
+    results: orderListResults(filtered),
+    searching: false,
+    emptyLabel: "No matches",
+    emptyDetail: "Adjust the filter to see more options.",
+    footerLeft: getScreenFooterLeft(currentRoute),
+    footerRight: getScreenFooterRight(currentRoute),
+  };
 }
 
 export function useRouteListState(options: BuildRouteListStateOptions): ListScreenState | null {

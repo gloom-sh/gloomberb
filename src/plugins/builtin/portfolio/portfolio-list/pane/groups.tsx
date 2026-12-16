@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { useCallback, useMemo, useRef } from "react";
 import { confirmDialog, usePaneFooter, usePaneMenuItems } from "../../../../../components";
 import { choiceDialog, textPromptDialog } from "../../../../../components/ui";
@@ -154,7 +155,7 @@ export function useWatchlistGroupActions({
       }
       if (choice == null) return;
       const name = choice === NEW_GROUP_CHOICE
-        ? await askName(t("New Group"), tf("{symbol} moves to it in {watchlist}.", { symbol, watchlist: list.name }), t("Move"))
+        ? await askName(t("New Group"), tf("{symbol} moves to it in {watchlist}.", { symbol, watchlist: collectionDisplayName(list, stateRef.current.config) }), t("Move"))
         : choice;
       if (name != null) moveTo(symbol, name);
     } finally {

@@ -1,3 +1,4 @@
+import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import { resolveCollectionForPane, resolveTickerForPane, type AppState } from "../../../state/app/context";
 import { t, tf } from "../../../i18n";
 import {
@@ -86,8 +87,7 @@ export function getBasePaneDisplayTitle(
     const ticker = resolveTickerForPane(state as AppState, instance.instanceId);
     if (ticker) return titleTickerKey(ticker);
     const collectionId = resolveCollectionForPane(state as AppState, instance.instanceId);
-    return state.config.portfolios.find((portfolio) => portfolio.id === collectionId)?.name
-      ?? state.config.watchlists.find((watchlist) => watchlist.id === collectionId)?.name
+    return collectionDisplayNameById(state.config, collectionId)
       ?? instance.title
       ?? t(paneDef.name);
   }
@@ -105,8 +105,7 @@ export function getBasePaneDisplayTitle(
 
   if (instance.paneId === "portfolio-list") {
     const collectionId = resolveCollectionForPane(state as AppState, instance.instanceId);
-    return state.config.portfolios.find((portfolio) => portfolio.id === collectionId)?.name
-      ?? state.config.watchlists.find((watchlist) => watchlist.id === collectionId)?.name
+    return collectionDisplayNameById(state.config, collectionId)
       ?? t(paneDef.name);
   }
 

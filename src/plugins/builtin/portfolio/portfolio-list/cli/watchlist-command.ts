@@ -4,7 +4,6 @@ import { withConfigData } from "../../../../../cli/scoped-context";
 import { withCollectionConfigData, withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
 import { countCollectionTickers, findWatchlist } from "../../../../../cli/helpers";
 import { windowTextRows } from "../../../../../cli/row-window";
-import { slugifyName } from "../../../../../utils/slugify";
 import { takeFlagOption, takeOption } from "../../../../../cli/commands/command-utils";
 import { EXCHANGE_OPTION, loadSavedListingOf, requireSavedListing, savedListingCandidates, savedListingName } from "../../../../../cli/listing-arg";
 import {
@@ -19,6 +18,7 @@ import type { TickerRecord, Watchlist } from "../../../../../types/ticker";
 import type { ConfigContext, MarketContext } from "../../../../../cli/types";
 import {
   addTickerToWatchlist,
+  createManualWatchlist,
   deleteWatchlist as deleteWatchlistConfig,
   removeTickerFromWatchlist as removeWatchlistMembership,
 } from "../../../../../portfolio/mutations";
@@ -88,7 +88,8 @@ async function createWatchlist(name: string, ctx: CliCommandContext) {
     const trimmedName = name.trim();
     if (!trimmedName) ctx.fail("Usage: gloom watchlist create <name>");
 
-    const id = slugifyName(trimmedName, "watchlist");
+    const watchlist = createManualWatchlist(trimmedName);
+    const { id } = watchlist;
     const duplicate = config.watchlists.some((watchlist) =>
       watchlist.id === id || watchlist.name.toLowerCase() === trimmedName.toLowerCase()
     );
@@ -96,7 +97,7 @@ async function createWatchlist(name: string, ctx: CliCommandContext) {
 
     const nextConfig = {
       ...config,
-      watchlists: [...config.watchlists, { id, name: trimmedName }],
+      watchlists: [...config.watchlists, watchlist],
     };
     await saveConfig(nextConfig);
     console.log(cliStyles.success(`Created watchlist "${trimmedName}".`));

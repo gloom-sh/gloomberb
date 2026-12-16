@@ -504,6 +504,7 @@ export function addWindow(state: WindowLayouts, windowId: string, options: { lay
   const tab: SavedLayout = {
     id: createSavedLayoutId(),
     name: uniqueTabName(state.config.layouts, "Layout"),
+    nameIsDefault: false,
     layout: createBlankLayout(),
     paneState: {},
     focusedPaneId: null,

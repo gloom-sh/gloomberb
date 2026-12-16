@@ -1,3 +1,5 @@
+import { tf } from "../i18n";
+import { useAppLanguage } from "../i18n/react";
 import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { usePaneFooter, type PaneHint } from "../components/layout/pane/footer";
 import { choiceDialog } from "../components/ui/choice-dialog";
@@ -125,10 +127,11 @@ export function LayoutMarketplaceGallery({
   const panes = pluginRegistry.panes;
   // A capture's active layout holds the captured pane alone (`shot LAY`): the reader's own layouts are the others.
   const capture = usePaneCapture();
+  const language = useAppLanguage();
   const owned = useMemo(
     () => filterGalleryEntries(buildOwnedEntries(layouts, activeIndex, { panes, teams, remoteRevisions, config: { pluginConfig } }), query, panes)
       .filter((entry) => !capture || entry.index !== activeIndex),
-    [activeIndex, capture, layouts, panes, pluginConfig, query, remoteRevisions, teams],
+    [activeIndex, capture, language, layouts, panes, pluginConfig, query, remoteRevisions, teams],
   );
   const community = useMemo(
     () => filterGalleryEntries(buildCommunityEntries(discover.state.items), query, panes),
@@ -429,9 +432,9 @@ export function LayoutMarketplaceGallery({
       title: "Rename Layout",
       label: "Layout Name",
       confirmLabel: "Rename Layout",
-      initialValue: entry.name,
+      initialValue: entry.displayName ?? entry.name,
     });
-    if (!name || name === entry.name) return;
+    if (!name || name === (entry.displayName ?? entry.name)) return;
     dispatch({ type: "RENAME_LAYOUT", index: entry.index, name });
   }, [dispatch, layouts, promptName]);
 
@@ -439,20 +442,20 @@ export function LayoutMarketplaceGallery({
     if (entry.index === null) return;
     close();
     dispatch({ type: "DUPLICATE_LAYOUT", index: entry.index });
-    pluginRegistry.notify({ body: `Layout "${entry.name}" duplicated`, type: "success" });
+    pluginRegistry.notify({ body: tf('Layout "{name}" duplicated', { name: entry.displayName ?? entry.name }), type: "success" });
   }, [close, dispatch, pluginRegistry]);
 
   const deleteLayout = useCallback(async (entry: GalleryEntry) => {
     if (entry.index === null || layouts.length <= 1) return;
     const confirmed = await confirmDialog(dialog, {
       title: "Delete Layout",
-      body: [`Delete layout "${entry.name}"? This cannot be undone.`],
+      body: [tf('Delete layout "{name}"? This cannot be undone.', { name: entry.displayName ?? entry.name })],
       confirmLabel: "Delete Layout",
       width: 48,
     });
     if (!confirmed) return;
     dispatch({ type: "DELETE_LAYOUT", index: entry.index });
-    pluginRegistry.notify({ body: `Layout "${entry.name}" deleted`, type: "success" });
+    pluginRegistry.notify({ body: tf('Layout "{name}" deleted', { name: entry.displayName ?? entry.name }), type: "success" });
   }, [dialog, dispatch, layouts.length, pluginRegistry]);
 
   const moveLayout = useCallback((entry: GalleryEntry, delta: -1 | 1) => {

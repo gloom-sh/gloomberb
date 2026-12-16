@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { appReducer, createInitialState, resolveCollectionForPane, resolveTickerForPane, type AppState } from "./state";
 import { cloneLayout, createBlankLayout, createDefaultConfig, createPaneInstance, findPaneInstance } from "../../../types/config";
+import { getLanguage, setLanguage } from "../../../i18n";
+import { collectionDisplayName, layoutDisplayName } from "../../../i18n/workspace-names";
+import { createManualWatchlist } from "../../../portfolio/mutations";
 import { RECENT_COMMANDS_LIMIT } from "./layout";
 import { isPaneChoice, pluginChoiceKey, shownPaneChoice } from "./pane-choices";
 import type { AppSessionSnapshot } from "../session-persistence";
@@ -911,6 +914,39 @@ describe("saved layouts", () => {
     expect(next.layoutHistory[2]?.past[0]?.dockRoot).toMatchObject({ kind: "split", ratio: 0.41 });
   });
 
+  test("default labels follow the language, but a renamed tab and a recreated list stay literal after reload", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const config = createDefaultConfig("/tmp/gloomberb-labels");
+      const home = config.layouts[0]!;
+      const legacy = { name: home.name, layout: home.layout };
+      expect(layoutDisplayName(legacy, config.layouts)).not.toBe(home.name);
+      expect(layoutDisplayName({ ...legacy, layout: createBlankLayout() }, config.layouts)).toBe(home.name);
+      expect(layoutDisplayName({ ...legacy, id: "onboarding:desk:options", name: "Options" }, config.layouts)).not.toBe("Options");
+
+      const monitor = { name: "Monitor", layout: cloneLayout(config.layouts[1]!.layout) };
+      expect(layoutDisplayName(monitor, config.layouts)).toBe("市场监控");
+      // A renamed copy can still have both news-top:main and market-movers:main.
+      monitor.layout.instances.find((pane) => pane.instanceId === "world-indices:main")!.paneId = "chat";
+      expect(layoutDisplayName(monitor, config.layouts)).toBe("Monitor");
+
+      let state = createInitialState(config);
+      state = appReducer(state, { type: "RENAME_LAYOUT", index: 0, name: "Options" });
+      state = appReducer(state, { type: "REORDER_LAYOUT", fromIndex: 0, toIndex: 1 });
+      const saved = loadedConfig({ ...state.config, watchlists: [createManualWatchlist("Watchlist")] });
+      expect(layoutDisplayName(saved.layouts[1]!, saved.layouts)).toBe("Options");
+      expect(layoutDisplayName(saved.layouts[0]!, saved.layouts)).not.toBe(saved.layouts[0]!.name);
+      expect(collectionDisplayName(saved.watchlists[0]!, saved)).toBe("Watchlist");
+      expect(collectionDisplayName(config.watchlists[0]!, config)).not.toBe("Watchlist");
+      setLanguage("en");
+      expect(layoutDisplayName(saved.layouts[0]!, saved.layouts)).toBe("Monitor");
+      expect(collectionDisplayName(config.watchlists[0]!, config)).toBe("Watchlist");
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("keeps saved layout operations coherent after a reorder", () => {
     const config = createDefaultConfig("/tmp/gloomberb-layout-operations-test");
     const baseLayout = cloneLayout(config.layout);
@@ -938,13 +974,14 @@ describe("saved layouts", () => {
       "Overview Copy",
     ]);
     expect(state.config.activeLayoutIndex).toBe(3);
+    expect(state.config.layouts.at(-1)?.nameIsDefault).toBe(false);
 
     state = appReducer(state, { type: "SWITCH_LAYOUT", index: 1 });
     expect(state.config.activeLayoutIndex).toBe(1);
     expect(state.config.layouts[state.config.activeLayoutIndex]?.name).toBe("News");
 
     state = appReducer(state, { type: "NEW_LAYOUT", name: "Scratch" });
-    expect(state.config.layouts.at(-1)?.name).toBe("Scratch");
+    expect(state.config.layouts.at(-1)).toMatchObject({ name: "Scratch", nameIsDefault: false });
     expect(state.config.activeLayoutIndex).toBe(4);
     expect(state.config.layout).toEqual(createBlankLayout());
 
@@ -990,7 +1027,7 @@ describe("saved layouts", () => {
       },
     });
 
-    expect(installed.config.layouts.at(-1)?.name).toBe("Research (3)");
+    expect(installed.config.layouts.at(-1)).toMatchObject({ name: "Research (3)", nameIsDefault: false });
     expect(installed.config.activeLayoutIndex).toBe(installed.config.layouts.length - 1);
     expect(installed.config.layout.dockRoot).toMatchObject({ kind: "split", ratio: 0.72 });
     expect(installed.paneState["ticker-detail:main"]).toMatchObject({

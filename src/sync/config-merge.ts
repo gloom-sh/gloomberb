@@ -38,7 +38,7 @@ import {
   WATCHLISTS_CARRY_GROUPS,
   withLocalOtherCash,
   withLocalPluginSecrets,
-  withLocalWatchlistGroups,
+  withLocalWatchlistFields,
 } from "./sanitize";
 
 export function collectCoreConfigPayload(config: AppConfig) {
@@ -171,7 +171,7 @@ export function mergeConfigPayload(
   if ("watchlists" in payload && canApply("watchlists")) {
     // One entry per id, a team's list with its team: an older build's copy may hold a team list once per sync it went through.
     next.watchlists = Array.isArray(payload.watchlists)
-      ? mergeDuplicateCollections(withLocalWatchlistGroups(payload.watchlists, config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true))
+      ? withLocalWatchlistFields(mergeDuplicateCollections(payload.watchlists), config.watchlists, payload[WATCHLISTS_CARRY_GROUPS] === true)
       : payload.watchlists as Watchlist[];
   }
   assign("disabledSources");

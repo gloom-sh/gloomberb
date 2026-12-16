@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../i18n/workspace-names";
 import { indexRootSuggestion, uncarriedIndexFor, uncarriedIndexLine } from "../../../tickers/index-roots";
 import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../../../state/app/context";
@@ -113,13 +114,14 @@ export function getCollectionTargetOptions(
       const isMember = membershipIds.has(collection.id);
       return action === "add" ? !isMember : isMember;
     })
-    .map((collection) => ({
-      id: collection.id,
-      label: collection.name,
-      description: action === "add"
-        ? `Add to "${collection.name}"`
-        : `Remove from "${collection.name}"`,
-    }));
+    .map((collection) => {
+      const label = collectionDisplayName(collection, state.config);
+      return {
+        id: collection.id,
+        label,
+        description: action === "add" ? `Add to "${label}"` : `Remove from "${label}"`,
+      };
+    });
 }
 
 export function resolvePreferredCollectionTarget(

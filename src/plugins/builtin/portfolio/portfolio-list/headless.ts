@@ -63,7 +63,7 @@ import { resolvePortfolioTotalsCurrency } from "./summary/totals";
 import { bookSource, brokerNameOf, quoteFreshnessFields } from "../../shared/report-freshness";
 import { extendedPriceColumn, extendedPrintTimeColumn } from "../../shared/extended-print";
 import { importedFromText } from "./imported-from";
-import { describeCollections } from "../../../../portfolio/collection-name";
+import { collectionsStartingWith, describeCollections } from "../../../../portfolio/collection-name";
 import { currentListingName } from "../../../../tickers/listing-name";
 import { clampLimit, limitOption } from "../../shared/headless-options";
 import { readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
@@ -259,6 +259,10 @@ function resolveTarget(rawArgument: string, ctx: HeadlessPaneContext): Collectio
   const match = findCollection(config, raw, { prefix: true });
   if (match) return match;
   const collections = [...config.portfolios, ...config.watchlists];
+  const started = collectionsStartingWith(collections, raw);
+  if (started.length > 1) {
+    throw new Error(`"${raw}" starts more than one portfolio or watchlist. Type more of ${describeCollections(started)}.`);
+  }
   throw new Error(
     collections.length
       ? `Unknown portfolio or watchlist "${raw}". Portfolios and watchlists: ${describeCollections(collections)}.`

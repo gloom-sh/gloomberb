@@ -1,3 +1,4 @@
+import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { createBaseConverter, type BaseConversion } from "../../../../../cli/base-converter";
 import { baseConversionLabel } from "../../../../../cli/base-conversion-label";
@@ -62,7 +63,7 @@ import type { AppConfig } from "../../../../../types/config";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { CliCommandContext } from "../../../../../types/plugin";
 import type { MarketContext } from "../../../../../cli/types";
-import type { Portfolio, TickerPosition, TickerRecord } from "../../../../../types/ticker";
+import type { Portfolio, TickerPosition, TickerRecord, Watchlist } from "../../../../../types/ticker";
 import type { Quote, TickerFinancials } from "../../../../../types/financials";
 import type { TickerInstrumentKind } from "../../../../../types/instrument";
 import { resolveTickerInstrumentKind } from "../../../../../tickers/instrument-kind";
@@ -103,7 +104,7 @@ import {
 } from "../../../../../portfolio/allocation";
 import { findCachedPortfolioAccount } from "../cached-account";
 import { importedFromText } from "../imported-from";
-import { findNamedCollection, watchlistMemberSymbol, type CollectionNameOptions } from "../../../../../portfolio/collection-name";
+import { collectionsStartingWith, findNamedCollection, watchlistMemberSymbol, type CollectionNameOptions } from "../../../../../portfolio/collection-name";
 import { isoDateToday } from "../../../../../utils/calendar-date";
 import { lastTradeDate } from "../../../../../tickers/listing-fate";
 import type { PriceWindow } from "../../../../../utils/price-window";
@@ -288,13 +289,16 @@ export function findCollection(config: AppConfig, name: string, { prefix = false
   if (watchlist) return { kind: "watchlist", id: watchlist.id, name: watchlist.name };
   if (!prefix) return null;
   // The start of one name, among portfolios and watchlists together: `PF family` is Family Office.
-  const started = findNamedCollection<{ id: string; name: string; kind: "portfolio" | "watchlist" }>([
-    ...config.portfolios.map((entry) => ({ id: entry.id, name: entry.name, kind: "portfolio" as const })),
-    ...config.watchlists.map((entry) => ({ id: entry.id, name: entry.name, kind: "watchlist" as const })),
-  ], name, { prefix: true });
-  if (!started) return null;
-  const book = started.kind === "portfolio" ? config.portfolios.find((entry) => entry.id === started.id) : undefined;
-  return book ? { kind: "portfolio", id: book.id, name: book.name, portfolio: book } : { kind: "watchlist", id: started.id, name: started.name };
+  const started = collectionsStartingWith<Portfolio | Watchlist>([...config.portfolios, ...config.watchlists], name);
+  if (started.length > 1) return null;
+  // A displayed default is an alias only when no stored name starts with the argument.
+  const wanted = name.trim().toLowerCase();
+  const matches = (entry: Portfolio | Watchlist) => collectionDisplayName(entry, config).toLowerCase() === wanted;
+  const match = started[0] ?? config.portfolios.find(matches) ?? config.watchlists.find(matches);
+  if (!match) return null;
+  return "currency" in match
+    ? { kind: "portfolio", id: match.id, name: match.name, portfolio: match }
+    : { kind: "watchlist", id: match.id, name: match.name };
 }
 
 type CollectionQuote = Awaited<ReturnType<DataProvider["getQuote"]>>;
