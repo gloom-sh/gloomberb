@@ -52,6 +52,7 @@ SetupLogging=yes
 SetupIconFile={#SourceDir}\Resources\gloomberb-logo.ico
 WizardStyle=modern
 ChangesEnvironment=yes
+ChangesAssociations=yes
 #ifdef SignSetup
 ; A release's setup is signed, with the copy of Inno's engine it runs from the
 ; temp folder: Windows' Smart App Control blocks that copy unsigned, with no
@@ -62,6 +63,12 @@ SignedUninstaller=yes
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+; Electrobun owns uninstall. The app attaches uninstall-url.ps1 to its entry.
+Root: HKCU; Subkey: "Software\Classes\gloomberb"; ValueType: string; ValueData: "URL:Gloom"
+Root: HKCU; Subkey: "Software\Classes\gloomberb"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\gloomberb\shell\open\command"; ValueType: string; ValueData: """{app}\bin\gloom-url.exe"" --open ""%1"""
 
 [InstallDelete]
 ; The app's folders hold one build, whole, as the updater leaves them.

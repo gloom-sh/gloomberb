@@ -1,3 +1,8 @@
+import { once } from "node:events";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { listenForWindowsLinks } from "./windows-deep-links";
 import { describe, expect, test } from "bun:test";
 import { createDeepLinkInbox, MAX_PENDING_DEEP_LINKS } from "./deep-link-inbox";
 
@@ -70,4 +75,37 @@ describe("desktop deep link inbox", () => {
     inbox.flush();
     expect(opened).toEqual(links.slice(2));
   });
+});
+
+test("the Windows relay hands cold and warm links to the same inbox and acknowledges each once", async () => {
+  const { inbox, opened, ready } = mainWindow();
+  const pipe = process.platform === "win32" ? `\\\\.\\pipe\\gloom-test-${process.pid}` : join(tmpdir(), `gloom-${process.pid}.sock`);
+  const server = listenForWindowsLinks(pipe, inbox.receive);
+  async function send(line: string) {
+    const client = connect(pipe);
+    try {
+      await once(client, "connect");
+      client.write(line.slice(0, 5));
+      client.write(line.slice(5) + "\n");
+      const reply: number[] = [];
+      for await (const chunk of client) reply.push(...chunk);
+      return reply;
+    } finally {
+      client.destroy();
+    }
+  }
+  try {
+    if (!server.listening) await once(server, "listening");
+    expect(await send(LAUNCH_LINK)).toEqual([1]);
+    expect(opened).toEqual([]);
+    ready();
+    inbox.flush();
+    const warm = "gloomberb://chat/channel/東京?message=123&source=email";
+    expect(await send(warm)).toEqual([1]);
+    expect(await send("https://gloom.sh")).toEqual([]);
+    expect(await send(LAUNCH_LINK + "\n" + warm)).toEqual([]);
+    expect(opened).toEqual([LAUNCH_LINK, warm]);
+  } finally {
+    server.close();
+  }
 });

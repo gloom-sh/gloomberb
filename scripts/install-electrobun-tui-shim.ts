@@ -294,6 +294,23 @@ const WINDOWS_EXECUTABLES = [
   "zig-zstd.exe",
 ];
 
+function installWindowsUrlRelay(runtimePath: string, resourcesPath: string): void {
+  const native = join(import.meta.dir, "../src/renderers/electrobun/native");
+  const compiler = join(process.env.SystemRoot ?? "C:\\Windows", "Microsoft.NET/Framework64/v4.0.30319/csc.exe");
+  const result = Bun.spawnSync({
+    cmd: [
+      compiler, "/nologo", "/target:winexe", "/platform:anycpu", "/optimize+",
+      `/win32icon:${join(resourcesPath, "gloomberb-logo.ico")}`,
+      `/out:${join(runtimePath, "gloom-url.exe")}`,
+      join(native, "windows-url-relay.cs"),
+    ],
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (!result.success) throw new Error("Could not compile the Windows URL relay");
+  cpSync(join(native, "uninstall-url.ps1"), join(resourcesPath, "uninstall-url.ps1"));
+}
+
 function embedWindowsIcons(runtimePath: string, resourcesPath: string): void {
   const iconPath = createWindowsIcon(resourcesPath);
   const rceditPath = rceditExecutablePath();
@@ -357,6 +374,7 @@ for (const bundlePath of bundleCandidates(os)) {
   if (os === "win") {
     normalizeWindowsExecutableNames(runtimePath);
     embedWindowsIcons(runtimePath, resourcesPath);
+    installWindowsUrlRelay(runtimePath, resourcesPath);
   }
 
   if (os === "darwin") {
