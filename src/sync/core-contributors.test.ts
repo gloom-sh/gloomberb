@@ -7,7 +7,8 @@ import { removePane, removeUnavailablePaneTypes, restoreHiddenPanes } from "../l
 import type { PricePoint } from "../types/financials";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
 import { mergeSuffixedListings } from "../portfolio/suffixed-listings";
-import { clearPortfolioCash, setPortfolioCash } from "../portfolio/mutations";
+import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
+import { clearPortfolioCash, createManualWatchlist, setPortfolioCash } from "../portfolio/mutations";
 import { portfolioCashBalances } from "../portfolio/cash-balances";
 import {
   __syncContributorInternalsForTests,
@@ -387,6 +388,32 @@ describe("core sync contributors", () => {
     const merged = __syncContributorInternalsForTests.mergeConfigPayload(config, pushed);
 
     expect(merged?.portfolios).toEqual(elsewhere.portfolios);
+  });
+
+  test("an older device can update lists and reorder tabs without losing who named them", () => {
+    const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const config = createDefaultConfig("/tmp/gloomberb-sync");
+    config.watchlists = [createManualWatchlist("Watchlist")];
+    config.layouts[1] = { ...config.layouts[1]!, id: "personal", nameIsDefault: false };
+    const pushed = collectCoreConfigPayload(config) as Pick<AppConfig, "watchlists" | "layouts">;
+    expect(pushed.watchlists[0]?.nameIsDefault).toBe(false);
+    expect(pushed.layouts.map((layout) => layout.nameIsDefault)).toEqual([true, false, true]);
+
+    const { nameIsDefault: _marker, ...manual } = pushed.watchlists[0]!;
+    const [home, monitor, macro] = pushed.layouts.map(({ nameIsDefault: _flag, ...layout }) => layout);
+    const older = {
+      ...pushed,
+      watchlists: [manual, manual, { id: "ideas", name: "Ideas" }],
+      layouts: [home, macro, monitor],
+      activeLayoutIndex: 0,
+    };
+    const merged = mergeConfigPayload(config, older, config, pushed)!;
+    const saved = JSON.parse(JSON.stringify(normalizeConfigForSave(merged)));
+    const reloaded = normalizeLoadedConfig(saved, config.dataDir).config;
+    expect(reloaded.watchlists).toEqual([config.watchlists[0]!, { id: "ideas", name: "Ideas" }]);
+    expect(reloaded.layouts.map(({ name, nameIsDefault }) => [name, nameIsDefault])).toEqual([
+      ["Home", true], ["Macro", true], ["Monitor", false],
+    ]);
   });
 
   test("a watchlist's groups reach the account's other devices whatever they are named, and a list without them pushes as before", async () => {

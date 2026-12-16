@@ -94,13 +94,19 @@ export function withLocalOtherCash(pulled: unknown[], local: readonly Portfolio[
 /** Set on every payload this build pushes with watchlists: its lists carry their groups, so one without `groups` has none. */
 export const WATCHLISTS_CARRY_GROUPS = "watchlistsCarryGroups";
 
-/** Pulled watchlists, each list an older build pushed (no `WATCHLISTS_CARRY_GROUPS`) keeping the groups it has here. */
-export function withLocalWatchlistGroups(pulled: unknown[], local: readonly Watchlist[], carriesGroups: boolean): Watchlist[] {
-  if (carriesGroups) return pulled as Watchlist[];
+/** Older builds may know about groups but still omit the origin of a list's name. */
+export function withLocalWatchlistFields(pulled: Watchlist[], local: readonly Watchlist[], carriesGroups: boolean): Watchlist[] {
+  const localById = new Map(local.map((list) => [list.id, list]));
   return pulled.map((entry) => {
-    if (!isRecord(entry) || entry.groups !== undefined) return entry as unknown as Watchlist;
-    const groups = local.find((watchlist) => watchlist.id === entry.id)?.groups;
-    return (groups ? { ...entry, groups } : entry) as unknown as Watchlist;
+    const source = localById.get(entry.id);
+    if (!source) return entry;
+    const groups = !carriesGroups && entry.groups === undefined ? source.groups : undefined;
+    const nameIsDefault = entry.nameIsDefault === undefined && entry.name === source.name ? source.nameIsDefault : undefined;
+    return {
+      ...entry,
+      ...(groups ? { groups } : {}),
+      ...(nameIsDefault !== undefined ? { nameIsDefault } : {}),
+    };
   });
 }
 
@@ -110,7 +116,7 @@ export function sanitizeWatchlist(watchlist: Watchlist): Watchlist {
   return {
     id: watchlist.id,
     name: watchlist.name,
-    ...(watchlist.nameIsDefault === false ? { nameIsDefault: false } : {}),
+    ...(typeof watchlist.nameIsDefault === "boolean" ? { nameIsDefault: watchlist.nameIsDefault } : {}),
     description: watchlist.description,
     // A team's list says so: without it a pull reads the copy as personal and the team's refresh adds the list again, once per sync.
     ...(watchlist.teamId ? { teamId: watchlist.teamId } : {}),
