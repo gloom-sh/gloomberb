@@ -305,7 +305,7 @@ function validateDefiTvl(data: DefiTvlPayload): DefiTvlPayload {
     || !data.source
     || typeof data.source.name !== "string"
     || typeof data.source.url !== "string"
-    || (data.total !== null && (!data.total || !isFiniteNumber(data.total.tvl) || !changes(data.total)))
+    || (data.total !== null && (!data.total || !isNonNegative(data.total.tvl) || !changes(data.total)))
     || !Array.isArray(data.protocols)
     || data.protocols.length > 500
     || !data.protocols.every((protocol) => !!protocol
