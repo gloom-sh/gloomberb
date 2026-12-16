@@ -1,5 +1,6 @@
 import type {
   ASKGConversationDetail,
+  ASKGConversationSearchResult,
   ASKGConversationSummary,
   ASKGTransport,
 } from "../../../../api-client/askg";
@@ -108,6 +109,25 @@ class ASKGConversationListStore extends SidebarWidthSnapshotStore<ASKGConversati
   ensureLoaded(): void {
     if (this.snapshot.loaded || this.inFlight) return;
     this.refresh();
+  }
+
+  /** Queries server-side title and message text search when supported by the transport. */
+  async search(query: string, signal?: AbortSignal): Promise<ASKGConversationSearchResult> {
+    const session = this.session;
+    if (!session || session.signal.aborted || !session.transport.searchConversations) {
+      return { items: [], searched: false };
+    }
+    const combinedSignal = signal ? AbortSignal.any([session.signal, signal]) : session.signal;
+    return session.transport.searchConversations(query, { signal: combinedSignal });
+  }
+
+  /** Plain text of any cached transcript for `id`, used for instant local search. */
+  keptTranscriptText(id: string): string {
+    if (!this.session || this.session.signal.aborted) return "";
+    const detail = this.transcripts.get(transcriptKey(id, true))
+      ?? this.transcripts.get(transcriptKey(id, false));
+    if (!detail) return "";
+    return detail.messages.map((message) => message.text).filter(Boolean).join("\n");
   }
 
   async rename(id: string, title: string | null): Promise<void> {

@@ -269,6 +269,40 @@ describe("CloudASKGApi.sendFeedback", () => {
   });
 });
 
+describe("CloudASKGApi.searchConversations", () => {
+  test("queries /askg/conversations?q= and distinguishes server search from older servers", async () => {
+    const paths: string[] = [];
+    const summary = {
+      id: "c1",
+      title: "Nvidia margins",
+      messageCount: 2,
+      lastMessageAt: "2026-12-06T00:00:00Z",
+      createdAt: "2026-12-06T00:00:00Z",
+      updatedAt: "2026-12-06T00:00:00Z",
+    };
+    const modern = new CloudASKGApi({
+      request: async <T>(path: string) => {
+        paths.push(path);
+        return { count: 1, items: [summary], searched: true } as T;
+      },
+      openStream: async () => new Response(""),
+      isStreamingSupported: () => true,
+    });
+    const matched = await modern.searchConversations("blackwell 74%");
+    expect(paths).toEqual(["/askg/conversations?q=blackwell%2074%25"]);
+    expect(matched).toEqual({ items: [summary], searched: true });
+
+    const older = new CloudASKGApi({
+      request: async <T>() => ({ count: 1, items: [summary] }) as T,
+      openStream: async () => new Response(""),
+      isStreamingSupported: () => true,
+    });
+    const fallback = await older.searchConversations("blackwell");
+    expect(fallback.searched).toBe(false);
+    expect(fallback.items).toEqual([summary]);
+  });
+});
+
 describe("classifyASKGRequestError", () => {
   test("maps the documented statuses onto handled codes", () => {
     expect(

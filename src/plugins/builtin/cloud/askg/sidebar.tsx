@@ -1,47 +1,99 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   getPaneSidebarWidthRange,
+  InputSearchBar,
   PaneSidebar,
   PaneSidebarAction,
   PaneSidebarRow,
 } from "../../../../components";
 import { t } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
-import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities, type InputRenderable } from "../../../../ui";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
+import { displayWidth } from "../../../../utils/format";
 import { truncateWithEllipsis } from "../../../../utils/text-wrap";
 import {
   askgConversationLabel,
   askgConversationListStore,
 } from "./conversation-store";
+import type { ASKGConversationListItem, ASKGConversationRunStatus } from "./live-runs";
 
 /** Leading gutter plus the one column active marker every row carries. */
 const ROW_INDENT = 2;
 /** Width of the delete affordance, so a label truncates clear of it. */
 const ROW_ACTION_WIDTH = 3;
+/** Narrow sidebars collapse status words to a single glyph. */
+const COMPACT_TERMINAL_STATUS_WIDTH = 22;
+const COMPACT_DESKTOP_STATUS_WIDTH = 15;
 
-/** A row's text on the desktop and the web gives way to the action after it, cut in CSS. */
+/** A row's text on the desktop and the web gives way to the status badge and action after it, cut in CSS. */
 const LABEL_CLIP_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
+const BADGE_STYLE = { flexShrink: 0, fontSize: "var(--gloom-type-caption)" } as const;
+
+export function runStatusDisplay(
+  status: ASKGConversationRunStatus | undefined,
+  active: boolean,
+  compact: boolean,
+): { text: string; color: string; aria: string } | null {
+  if (!status) return null;
+  if (status === "answering") {
+    return {
+      text: compact ? "…" : `● ${t("answering")}`,
+      color: active ? (colors.selectedWarning ?? colors.selectedText) : colors.warning,
+      aria: t("answering"),
+    };
+  }
+  if (status === "done") {
+    return {
+      text: compact ? "✓" : `✓ ${t("done")}`,
+      color: active ? (colors.selectedPositive ?? colors.selectedText) : colors.positive,
+      aria: t("done"),
+    };
+  }
+  return {
+    text: compact ? "!" : t("failed"),
+    color: active ? (colors.selectedNegative ?? colors.selectedText) : colors.negative,
+    aria: t("failed"),
+  };
+}
 
 export function ASKGConversationSidebar({
+  conversations,
   activeConversationId,
+  searchQuery,
+  searchFocused,
+  searchFocusToken,
+  searching,
   width,
   paneWidth,
   height,
   focused,
   keyboardFocused,
+  onSearchChange,
+  onSearchFocus,
+  onSearchBlur,
+  onSearchNavigateDown,
   onSelect,
   onFocusRequest,
   onNewConversation,
   onDelete,
 }: {
+  conversations: readonly ASKGConversationListItem[];
   activeConversationId: string | null;
+  searchQuery: string;
+  searchFocused: boolean;
+  searchFocusToken: number;
+  searching: boolean;
   width: number;
   /** Width of the whole pane, which caps how far the sidebar can grow. */
   paneWidth: number;
   height: number;
   focused: boolean;
   keyboardFocused: boolean;
+  onSearchChange: (query: string) => void;
+  onSearchFocus: () => void;
+  onSearchBlur: () => void;
+  onSearchNavigateDown: () => void;
   onSelect: (conversationId: string) => void;
   onFocusRequest: () => void;
   onNewConversation: () => void;
@@ -49,6 +101,7 @@ export function ASKGConversationSidebar({
 }) {
   const { nativePaneChrome } = useUiCapabilities();
   const clip = nativePaneChrome ? LABEL_CLIP_STYLE : undefined;
+  const searchInputRef = useRef<InputRenderable | null>(null);
   const snapshot = useSyncExternalStore(
     (onChange) => askgConversationListStore.subscribe(onChange),
     () => askgConversationListStore.getSnapshot(),
@@ -56,16 +109,17 @@ export function ASKGConversationSidebar({
   );
   const widthRange = getPaneSidebarWidthRange(paneWidth);
 
-  // More conversations than rows: show a window of them that follows the row
-  // the keyboard is on, and scrolls with the wheel.
-  const conversations = snapshot.conversations;
-  const statusRow = !!snapshot.error || (snapshot.loading && focused);
-  const capacity = Math.max(1, height - 1 - (statusRow ? 1 : 0));
+  // Header row + search row take 2 lines; optional status row takes 1.
+  const statusRow = !!snapshot.error || searching || (snapshot.loading && focused);
+  const capacity = Math.max(1, height - 2 - (statusRow ? 1 : 0));
   const maxStart = Math.max(0, conversations.length - capacity);
   const activeIndex = conversations.findIndex((conversation) => conversation.id === activeConversationId);
   const [scrollStart, setScrollStart] = useState(0);
   useEffect(() => {
-    if (activeIndex < 0) return;
+    if (activeIndex < 0) {
+      setScrollStart(0);
+      return;
+    }
     setScrollStart((start) => (
       activeIndex < start ? activeIndex : activeIndex >= start + capacity ? activeIndex - capacity + 1 : start
     ));
@@ -87,7 +141,12 @@ export function ASKGConversationSidebar({
       }}
     >
       {({ backgroundColor, listWidth }) => {
-        const labelWidth = Math.max(listWidth - ROW_INDENT - ROW_ACTION_WIDTH, 1);
+        const compactStatus = listWidth < (nativePaneChrome ? COMPACT_DESKTOP_STATUS_WIDTH : COMPACT_TERMINAL_STATUS_WIDTH);
+        const emptyText = searching
+          ? t("Searching…")
+          : searchQuery.trim()
+            ? t("No matches")
+            : t("No conversations yet");
         return (
           <>
             <Box
@@ -112,6 +171,24 @@ export function ASKGConversationSidebar({
                 )}
               </PaneSidebarAction>
             </Box>
+            <InputSearchBar
+              value={searchQuery}
+              focused={focused}
+              active={searchFocused}
+              width={listWidth}
+              focusToken={searchFocusToken}
+              inputRef={searchInputRef}
+              placeholder={[t("Search conversations…"), t("Search…")]}
+              debounceMs={0}
+              onFocus={() => {
+                onFocusRequest();
+                onSearchFocus();
+              }}
+              onBlur={onSearchBlur}
+              onQueryChange={onSearchChange}
+              onNavigateDown={onSearchNavigateDown}
+              onSubmit={onSearchNavigateDown}
+            />
             <Box
               flexDirection="column"
               width={listWidth}
@@ -121,55 +198,69 @@ export function ASKGConversationSidebar({
                 setScrollStart(Math.min(Math.max(0, start + (direction === "up" ? -3 : 3)), maxStart));
               }}
             >
-            {visibleConversations.map((conversation) => {
-              const active = conversation.id === activeConversationId;
-              const label = askgConversationLabel(conversation);
-              return (
-                <PaneSidebarRow
-                  key={conversation.id}
-                  active={active}
-                  ariaLabel={label}
-                  onSelect={() => {
-                    onFocusRequest();
-                    onSelect(conversation.id);
-                  }}
-                >
-                  {({ foregroundColor, onMouseDown }) => (
-                    <>
-                      <Text fg={foregroundColor} selectable={false} onMouseDown={onMouseDown}>
-                        {active ? " ›" : "  "}
-                      </Text>
-                      <Text
-                        fg={foregroundColor}
-                        attributes={active ? TextAttributes.BOLD : 0}
-                        selectable={false}
-                        onMouseDown={onMouseDown}
-                        style={clip}
-                      >
-                        {nativePaneChrome ? label : truncateWithEllipsis(label, labelWidth)}
-                      </Text>
-                      <Box flexGrow={1} onMouseDown={onMouseDown} />
-                      <PaneSidebarAction
-                        width={ROW_ACTION_WIDTH}
-                        ariaLabel={`${t("Delete")} ${label}`}
-                        highlightOnHover={false}
-                        onPress={() => onDelete(conversation.id)}
-                      >
-                        {({ foregroundColor: actionColor, hovered, onMouseDown: onActionMouseDown }) => (
-                          <Text
-                            fg={hovered ? colors.negative : actionColor}
-                            selectable={false}
-                            onMouseDown={onActionMouseDown}
-                          >
-                            {hovered ? "x" : " "}
+              {visibleConversations.length === 0 ? (
+                <Box height={1} width={listWidth} paddingLeft={1}>
+                  <Text fg={colors.textMuted} style={clip}>
+                    {nativePaneChrome ? emptyText : truncateWithEllipsis(emptyText, Math.max(1, listWidth - 2))}
+                  </Text>
+                </Box>
+              ) : visibleConversations.map((conversation) => {
+                const active = conversation.id === activeConversationId;
+                const label = askgConversationLabel(conversation);
+                const badge = runStatusDisplay(conversation.runStatus, active, compactStatus);
+                const badgeCells = badge ? displayWidth(badge.text) + 1 : 0;
+                const labelWidth = Math.max(listWidth - ROW_INDENT - ROW_ACTION_WIDTH - badgeCells, 1);
+                return (
+                  <PaneSidebarRow
+                    key={conversation.id}
+                    active={active}
+                    ariaLabel={badge ? `${label} (${badge.aria})` : label}
+                    onSelect={() => {
+                      onFocusRequest();
+                      onSelect(conversation.id);
+                    }}
+                  >
+                    {({ foregroundColor, onMouseDown }) => (
+                      <>
+                        <Text fg={foregroundColor} selectable={false} onMouseDown={onMouseDown}>
+                          {active ? " ›" : "  "}
+                        </Text>
+                        <Text
+                          fg={foregroundColor}
+                          attributes={active ? TextAttributes.BOLD : 0}
+                          selectable={false}
+                          onMouseDown={onMouseDown}
+                          style={clip}
+                        >
+                          {nativePaneChrome ? label : truncateWithEllipsis(label, labelWidth)}
+                        </Text>
+                        <Box flexGrow={1} onMouseDown={onMouseDown} />
+                        {badge ? (
+                          <Text fg={badge.color} selectable={false} onMouseDown={onMouseDown} style={nativePaneChrome ? BADGE_STYLE : undefined}>
+                            {` ${badge.text}`}
                           </Text>
-                        )}
-                      </PaneSidebarAction>
-                    </>
-                  )}
-                </PaneSidebarRow>
-              );
-            })}
+                        ) : null}
+                        <PaneSidebarAction
+                          width={ROW_ACTION_WIDTH}
+                          ariaLabel={`${t("Delete")} ${label}`}
+                          highlightOnHover={false}
+                          onPress={() => onDelete(conversation.id)}
+                        >
+                          {({ foregroundColor: actionColor, hovered, onMouseDown: onActionMouseDown }) => (
+                            <Text
+                              fg={hovered ? colors.negative : actionColor}
+                              selectable={false}
+                              onMouseDown={onActionMouseDown}
+                            >
+                              {hovered ? "x" : " "}
+                            </Text>
+                          )}
+                        </PaneSidebarAction>
+                      </>
+                    )}
+                  </PaneSidebarRow>
+                );
+              })}
             </Box>
             <Box flexGrow={1} />
             {snapshot.error ? (
@@ -177,6 +268,10 @@ export function ASKGConversationSidebar({
                 <Text fg={colors.negative} style={clip}>
                   {` ${nativePaneChrome ? t("List unavailable") : truncateWithEllipsis(t("List unavailable"), Math.max(1, listWidth - 1))}`}
                 </Text>
+              </Box>
+            ) : searching ? (
+              <Box height={1} width={listWidth}>
+                <Text fg={colors.textDim}>{` ${t("searching")}`}</Text>
               </Box>
             ) : snapshot.loading && focused ? (
               <Box height={1} width={listWidth}>

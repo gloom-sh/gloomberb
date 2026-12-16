@@ -141,16 +141,23 @@ const askgModule: PluginModule = {
     shortcut: { prefix: "ASKG", argPlaceholder: "question", argKind: "text" },
     // createInstance asks the open pane a question, so catalog discovery must not run it with a sample one.
     catalogSettings: {},
-    createInstance: (_context, options) => {
+    createInstance: (context, options) => {
+      // With the Ask tab on, a normal open goes there; Shift+Enter (`forceNewPane`)
+      // still opens an independent floating Ask Gloom pane for concurrent questions.
+      if (!options?.forceNewPane && openAskFullView()) {
+        askGloomQuestion(options?.arg ?? "");
+        return null;
+      }
+      const existingMain = context.layout.instances.some((entry) => entry.instanceId === "askg:main");
+      const instanceId = options?.forceNewPane && existingMain
+        ? `askg:${globalThis.crypto.randomUUID().slice(0, 8)}`
+        : "askg:main";
       // The question is handed to the pane directly, so it is never persisted
       // with the layout and never replayed on the next launch.
-      askGloomQuestion(options?.arg ?? "");
-      // With the Ask tab on, the question (or the pane asked about) goes
-      // there, and no window opens over the layout.
-      if (openAskFullView()) return null;
-      // One assistant: a second question focuses the conversation already open
-      // and asks there instead of stacking another pane.
-      return { placement: "floating", instanceId: "askg:main" };
+      askGloomQuestion(options?.arg ?? "", options?.forceNewPane ? instanceId : undefined);
+      // One assistant by default: a second question focuses the conversation already open
+      // instead of stacking another pane unless a new pane was requested.
+      return { placement: "floating", instanceId };
     },
   }],
 };

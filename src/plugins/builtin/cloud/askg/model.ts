@@ -748,6 +748,8 @@ function turnsFromConversation(
       remoteTurnId: message.turnId ?? turn.remoteTurnId,
       answer: message.text,
       tools,
+      // A saved turn with neither text nor tools was stopped before output.
+      status: message.text.trim().length === 0 && tools.length === 0 ? "cancelled" : turn.status,
       ...(feedback ? { feedback } : {}),
       ...drawn,
     };
