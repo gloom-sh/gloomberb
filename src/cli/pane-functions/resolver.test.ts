@@ -74,7 +74,7 @@ import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { deriveHeadlessFreshness } from "./freshness";
 import { cotHeadless } from "../../plugins/builtin/commodities/cot/headless";
 import type { CotContractPayload } from "../../api-client/cot";
-import { buildHeadlessFunctionReport, reportCoverage, reportGaps } from "./headless";
+import { buildHeadlessFunctionReport, headlessReportTables, reportCoverage, reportGaps } from "./headless";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
 import { appCommandPointer } from "../known-gaps";
 import { createMovedSymbolsProvider } from "../../test-support/moved-symbols";
@@ -1121,9 +1121,9 @@ test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, an
     status: "available" as const,
     probabilityAssumption: "Conditional two-outcome",
     current: {
-      effr: { value: 3.89, asOf: "2026-12-03", percentile: 98, samples: 251, source: "policy", stale: false },
-      targetLower: { value: 3.75, asOf: "2026-12-04", percentile: 88, samples: 366, source: "policy", stale: false },
-      targetUpper: { value: 4.0, asOf: "2026-12-04", percentile: 88, samples: 366, source: "policy", stale: false },
+      effr: { value: 3.89, asOf: "2026-12-03", percentile: 98, samples: 251, source: "nyfed", stale: false },
+      targetLower: { value: 3.75, asOf: "2026-12-04", percentile: 88, samples: 366, source: "fred", stale: false },
+      targetUpper: { value: 4.0, asOf: "2026-12-04", percentile: 88, samples: 366, source: "fred", stale: false },
     },
     meetings: [
       { date: "2026-12-09", impliedRate: 4.14, targetMidpoint: 4.125, changeBps: 25, percentile: 95, samples: 251, asOf: "2026-12-03", probabilities: [], method: "ff", reason: null },
@@ -1183,6 +1183,13 @@ test("WIRP surfaces mixed estimate dates in headline range, notes, freshness, an
   );
   expect(loaded.notes?.some((note) => note.includes("03 Dec 2026"))).toBe(true);
   expect(loaded.freshness?.observations?.some((obs) => obs.asOf === "2026-12-03")).toBe(true);
+  const freshness = { source: "CME futures", status: "delayed" as const, asOf: payload.asOf, retrievedAt: payload.fetchedAt };
+  const tables = headlessReportTables(ratePathHeadless, loaded, { argument: null, rawArgument: "", symbols: [], options: {} },
+    "WIRP", freshness, { complete: true, unavailableSymbols: [] });
+  const csv = renderReportCsv(tables, freshness).split("\n").filter((line) => line && !line.startsWith("#"));
+  const source = csv[0]!.split(",").indexOf("source");
+  expect(csv.slice(1, 4).map((line) => line.split(",")[source])).toEqual(["New York Fed", "FRED", "FRED"]);
+  expect(csv.find((line) => line.startsWith("ZQZ26,"))).toContain(",CME futures,");
   const meetingsSection = loaded.sections.find((section) => section.title === "FOMC meetings");
   const asOfCol = meetingsSection?.columns.find((col) => col.key === "asOf");
   expect(asOfCol?.stackPriority).toBe(1);

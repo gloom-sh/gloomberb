@@ -7,6 +7,9 @@ import {
   RATIO_TAB_KEYS,
   resolveFinancialSectionKey,
 } from "../../plugins/builtin/equities/ticker-detail/financials/ratios";
+import { knownResearchTabs } from "../../plugins/registry/shared";
+import { researchTabChoices } from "../../plugins/builtin/equities/ticker-detail/research-groups";
+import { matchOptionChoice } from "../../utils/option-choice";
 import type { PaneRuntimeState } from "../../core/state/app/state";
 import type { NormalizedPaneFunctionOptions } from "./capabilities";
 import type { CliListing } from "../listing-arg";
@@ -397,7 +400,10 @@ export function optionPaneState(options: PaneOptionValues | NormalizedPaneFuncti
 
   const tab = optionString(options, "tab");
   // `--tab income` names a statement; `--tab financials --statement income` names both, and the tab stands.
-  const tabStatement = normalizeFinancialSubTabOption(tab);
+  const candidate = normalizeFinancialSubTabOption(tab);
+  // A registered view (including its translated labels) takes precedence over a statement shorthand.
+  const tabStatement = tab && candidate && matchOptionChoice(researchTabChoices(knownResearchTabs()), tab)
+    ? undefined : candidate;
   const financialTab = normalizeFinancialSubTabOption(
     optionString(options, "statement")
       ?? optionString(options, "financialStatement"),
