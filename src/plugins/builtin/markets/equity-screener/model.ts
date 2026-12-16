@@ -820,10 +820,6 @@ function listText(items: readonly string[]): string {
 }
 
 export function criterionText(criterion: ScreenCriterion): string {
-  return formatCriterion(criterion, screenLabel(criterion.field));
-}
-
-export function formatCriterion(criterion: ScreenCriterion, label: string): string {
   const symbols = {
     gte: ">=",
     lte: "<=",
@@ -849,7 +845,7 @@ export function formatCriterion(criterion: ScreenCriterion, label: string): stri
     : Array.isArray(criterion.value)
       ? ` ${listText(criterion.value.map((item) => (typeof item === "number" ? thresholdText(item) : item)))}`
       : ` ${thresholdText(criterion.value)}`;
-  return `${label} ${symbols[criterion.op]}${value}`;
+  return `${screenLabel(criterion.field)} ${symbols[criterion.op]}${value}`;
 }
 /** Insider activity is an observed subset: it can show activity, never prove its absence. */
 const OBSERVED_SUBSET_FIELDS: readonly string[] = ["insiderPurchases90d", "insiderSales90d"];

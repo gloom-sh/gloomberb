@@ -183,7 +183,7 @@ function terminalFilterCells(filter: QueryBarFilter, menu: boolean): number {
   // `  [✓] Label`, and a multi's ` Label: summary ` button.
   if (filter.kind === "toggle") return displayWidth(filter.short ?? filter.label) + 6;
   if (filter.kind === "multi") {
-    const summary = summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: filter.emptyLabel ?? t("All") });
+    const summary = summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: t(filter.emptyLabel ?? "All") });
     return displayWidth(` ${filter.label}: ${summary} `);
   }
   if (filter.inline && !menu) return displayWidth(filter.label) + 1 + segmentCells(filter.options);
@@ -616,7 +616,7 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
         id: filter.id,
         kind: "multi",
         label: filter.label,
-        valueLabel: summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: filter.emptyLabel ?? t("All") }),
+        valueLabel: summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: t(filter.emptyLabel ?? "All") }),
         narrowing: filter.values.length > 0,
         options: filter.options.map((option) => ({
           value: option.value,
@@ -764,7 +764,7 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
               title={filter.title ?? filter.label}
               options={[...filter.options]}
               selectedValues={filter.values}
-              emptyLabel={filter.emptyLabel ?? t("All")}
+              emptyLabel={t(filter.emptyLabel ?? "All")}
               onOpenChange={filter.onOpenChange}
               onChange={(values: string[]) => filter.onChange(values)}
             />
