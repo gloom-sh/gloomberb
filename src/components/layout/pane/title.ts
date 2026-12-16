@@ -72,6 +72,8 @@ export function getBasePaneDisplayTitle(
   paneDef: PaneDef,
   panes?: ReadonlyMap<string, PaneDef>,
 ): string {
+  // CCASSM saves its default title when reusing the scanner across tabs.
+  if (instance.paneId === "ccass-market" && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.paneId === "chat") {
     const channelId = typeof instance.settings?.channelId === "string" && instance.settings.channelId.trim()
       ? instance.settings.channelId.trim()

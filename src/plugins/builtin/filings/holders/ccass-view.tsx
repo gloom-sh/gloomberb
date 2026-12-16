@@ -1,9 +1,10 @@
-import { dayCell } from "../../../../components/ui/day-cell";
+import { tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { ccassCell, ccassDay, ccassHint, ccassParticipantCell, ccassText, useCcassColumns } from "./ccass-display";
 import { useCallback, useMemo, useState } from "react";
 import { apiClient } from "../../../../api-client";
 import {
   HK_CCASS_BUCKET_SHORT,
-  ccassParticipantSuffix,
   type HkCcassBucket,
   type HkCcassHoldingRow,
 } from "../../../../api-client/hk-ccass";
@@ -72,7 +73,7 @@ function fmtSignedCompact(value: number | null | undefined): string {
 function sharesDetail(shares: number | null | undefined): Pick<StatItem, "detail" | "detailVariants"> {
   if (shares == null) return {};
   const count = formatCompact(shares);
-  return { detail: `${count} sh`, detailVariants: [count] };
+  return { detail: tf("{count} sh", { count }), detailVariants: [count] };
 }
 
 function deltaColor(value: number | null | undefined): string {
@@ -93,6 +94,7 @@ export function CcassStockView({
   width: number;
   onCycle: () => void;
 }) {
+  const language = useAppLanguage();
   const { createPaneFromTemplate } = usePluginAppActions();
   const [windowMode, setWindowMode] = useState<DiffWindow>("1d");
   const [bucketFilter, setBucketFilter] = useState<HkCcassBucket | "all">("all");
@@ -161,9 +163,9 @@ export function CcassStockView({
           text: payload
             ? [
                 `HKEX CCASS ${payload.asOfDate}`,
-                viaAdr ? `via ${viaAdr}` : null,
-                payload.compareFromDate ? `vs ${payload.compareFromDate}` : null,
-                "Archive: Webb-site (CC BY 4.0)",
+                viaAdr ? tf("via {symbol}", { symbol: viaAdr }) : null,
+                payload.compareFromDate ? tf("vs {date}", { date: payload.compareFromDate }) : null,
+                ccassText("Archive: Webb-site (CC BY 4.0)"),
               ].filter(Boolean).join(" · ")
             : "HKEX CCASS",
           tone: "muted" as const,
@@ -172,10 +174,10 @@ export function CcassStockView({
       ...loadingErrorFooterInfo(loading, payload ? error : null),
     ],
     hints: [
-      ...(selectedRow ? [{ id: "broker", key: "o", label: "pen broker", onPress: () => openBroker(selectedRow) }] : []),
-      { id: "market", key: "m", label: "arket scanner", onPress: openMarketScanner },
+      ...(selectedRow ? [{ id: "broker", key: "o", ...ccassHint("Open broker", "pen broker"), onPress: () => openBroker(selectedRow) }] : []),
+      { id: "market", key: "m", ...ccassHint("Market scanner", "arket scanner"), onPress: openMarketScanner },
     ],
-  }), [error, loading, openBroker, openMarketScanner, payload, selectedRow, viaAdr]);
+  }), [error, language, loading, openBroker, openMarketScanner, payload, selectedRow, viaAdr]);
 
   // A capture and `fn CCASS` are dated by the settlement day the holdings are of, not the quote the page loaded.
   const settlement = ccassSettlementFreshness(payload?.asOfDate);
@@ -205,13 +207,13 @@ export function CcassStockView({
       {
         id: "in-ccass",
         essential: true,
-        label: "In CCASS",
+        label: ccassText("In CCASS"),
         value: fmtPct(payload.ccassPct),
         ...sharesDetail(payload.ccassShares),
       },
       {
         id: "outside",
-        label: "Outside CCASS",
+        label: ccassText("Outside CCASS"),
         value: fmtPct(payload.outsideCcassPct),
         ...sharesDetail(payload.outsideCcassShares),
       },
@@ -219,28 +221,28 @@ export function CcassStockView({
         id: "conc",
         essential: true,
         // The label names the value alone: Top 5 names itself in the detail, which a narrow cell leaves out.
-        label: "Top 10",
+        label: ccassText("Top 10"),
         value: fmtPct(payload.top10Pct),
-        detail: `Top 5 ${fmtPct(payload.top5Pct)}`,
+        detail: tf("Top 5 {share}", { share: fmtPct(payload.top5Pct) }),
       },
       {
         id: "southbound",
         essential: true,
-        label: "Southbound",
+        label: ccassText("Southbound"),
         value: fmtPct(payload.southboundPct),
         ...sharesDetail(payload.southboundShares),
       },
       {
         id: "net-delta",
-        label: "Net CCASS Δ",
+        label: ccassText("Net CCASS Δ"),
         value: fmtSignedPct(payload.ccassDeltaPct),
         detail: fmtSignedCompact(payload.ccassDeltaShares),
         tone: deltaTone,
       },
     ];
-  }, [payload]);
+  }, [language, payload]);
 
-  const columns: Array<DataTableColumn & { id: CcassSortId }> = useMemo(() => {
+  const baseColumns: Array<DataTableColumn & { id: CcassSortId }> = useMemo(() => {
     const idWidth = 8;
     const groupWidth = 11;
     const sharesWidth = 10;
@@ -262,18 +264,16 @@ export function CcassStockView({
     ];
   }, [width]);
 
+  const columns = useCcassColumns(baseColumns, width);
   const renderCell = useCallback(
     (row: HkCcassHoldingRow, column: DataTableColumn & { id: CcassSortId }): DataTableCell => {
       switch (column.id) {
         case "partId":
           return { text: row.ccassId ?? "CIP", color: colors.textDim };
-        case "name": {
-          // The two China clearing house rows share a name: the link each holds for tells them apart.
-          const suffix = ccassParticipantSuffix(row.ccassId);
-          return { text: `${row.name}${suffix}`, ...(suffix ? { keepEnd: suffix } : {}), color: colors.textBright, attributes: TextAttributes.BOLD };
-        }
+        case "name":
+          return { ...ccassParticipantCell(row.name, row.ccassId), color: colors.textBright, attributes: TextAttributes.BOLD };
         case "bucket":
-          return { text: HK_CCASS_BUCKET_SHORT[row.bucket], color: colors.textMuted };
+          return { ...ccassCell(HK_CCASS_BUCKET_SHORT[row.bucket]), color: colors.textMuted };
         case "shares":
           return { text: formatCompact(row.shares), color: colors.text };
         case "pct":
@@ -283,10 +283,10 @@ export function CcassStockView({
         case "deltaPct":
           return { text: fmtSignedPct(row.deltaPct), color: deltaColor(row.deltaPct) };
         case "lastChanged":
-          return { ...dayCell(row.lastChanged), color: colors.textDim };
+          return { ...ccassDay(row.lastChanged), color: colors.textDim };
       }
     },
-    [],
+    [language],
   );
 
   return (
@@ -297,16 +297,16 @@ export function CcassStockView({
           {
             id: "bucket",
             kind: "select",
-            label: "Group",
+            label: ccassText("Group"),
             value: bucketFilter,
-            options: BUCKET_OPTIONS,
+            options: BUCKET_OPTIONS.map(({ value, label }) => ({ value, label: ccassText(label) })),
             onChange: setBucketFilter,
           },
         ]}
         view={{
-          label: "Window",
+          label: ccassText("Window"),
           value: windowMode,
-          options: WINDOW_OPTIONS,
+          options: WINDOW_OPTIONS.map(({ value, label }) => ({ value, label: ccassText(label) })),
           onChange: setWindowMode,
           focused,
         }}
@@ -316,9 +316,9 @@ export function CcassStockView({
       <PaneStatusBody
         loading={loading && !payload}
         error={payload ? null : error}
-        subject="Hong Kong CCASS custody"
+        subject={ccassText("Hong Kong CCASS custody")}
         empty={!!payload && filteredRows.length === 0}
-        emptyTitle="No CCASS participant holdings match this filter."
+        emptyTitle={ccassText("No CCASS participant holdings match this filter.")}
       >
         {stats.length > 0 ? <StatGrid items={stats} width={width} columns={Math.min(5, Math.max(2, Math.floor(width / 22)))} /> : null}
         <DataTableView<HkCcassHoldingRow, DataTableColumn & { id: CcassSortId }>
@@ -345,7 +345,7 @@ export function CcassStockView({
           }}
           renderCell={renderCell}
           selectedTextOverridesCellColor
-          emptyStateTitle="No CCASS participant holdings."
+          emptyStateTitle={ccassText("No CCASS participant holdings.")}
         />
       </PaneStatusBody>
     </Box>
