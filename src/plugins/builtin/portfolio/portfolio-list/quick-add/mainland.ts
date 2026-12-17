@@ -1,9 +1,12 @@
 import { resolveCollectionTicker } from "../../../../../components/command-bar/workflow/collection-ticker";
 import { parseListingWithdrawal } from "../../../../../market-data/quotes/delisting";
 import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerCandidates, type ResolvedTickerSearch } from "../../../../../tickers/search";
-import { mainlandListingKey, mainlandNameQuery, readMainlandNames } from "../../../../../tickers/search/mainland-names";
+import { readListingNames } from "../../../../../tickers/search/listing-names";
+import { isNetworkFailure } from "../../../../../utils/network-failure";
+import { isProviderBusy } from "../../../../../sources/provider-errors";
+import { equityListingKey } from "../../../../../tickers/search/mainland-names";
 import { searchContractKey } from "../../../../../tickers/search/identity";
-import { classifyInstrumentKind } from "../../../../../tickers/search/ranking";
+import { classifyInstrumentKind, parseExplicitVenueQuery } from "../../../../../tickers/search/ranking";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { Quote } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
@@ -13,34 +16,53 @@ export interface QuickAddListing {
   key: string;
   name: string;
   disabled?: boolean;
+  description?: string;
   verify?: { currency?: string; companyId?: string; type?: string };
 }
 
-/** Only complete names/readings enter the add flow. A spelling is never a symbol alias. */
-export async function mainlandChoices(query: string, tickers: Map<string, TickerRecord>, dataProvider: DataProvider) {
-  const matches = await readMainlandNames(query, { required: true });
-  if (!matches?.exact) return null;
-  const { exchange, text } = mainlandNameQuery(query)!;
+/** Only local names use the dialog. Explicit codes keep their normal listing picker. */
+export function localNameQuery(raw: string) {
+  const explicit = parseExplicitVenueQuery(raw);
+  const query = explicit?.baseQuery ?? raw;
+  const suffix = /\.(SS|SH|SZ|HK)$/i.exec(query)?.[1]?.toUpperCase();
+  const text = (suffix ? query.slice(0, -suffix.length - 1) : query).trim();
+  if (!text || /^\d+$/.test(text) || text.includes(":")) return null;
+  const venues: Record<string, string> = { HK: "HKEX", SS: "SSE", SH: "SSE", SZ: "SZSE" };
+  const exchange = explicit?.exactVenue ?? venues[suffix ?? ""];
+  if (explicit && !["HKEX", "SSE", "SZSE"].includes(exchange ?? "")) return null;
+  return { text: text.toUpperCase(), exchange };
+}
+
+export async function listingChoices(query: string, tickers: Map<string, TickerRecord>, dataProvider: DataProvider) {
+  const parsed = localNameQuery(query);
+  if (!parsed) return null;
+  const { exchange, text } = parsed;
+  const matches = await readListingNames(query, { required: true });
+  if (!matches) return null;
+  if (!matches.exact && !matches.fundCount && !/\p{Script=Han}/u.test(text)) return null;
   const choices = new Map<string, QuickAddListing>();
   const candidates = await searchTickerCandidates({
-    query: text.toUpperCase(), tickers, dataProvider, includeOptionContracts: false,
+    query: text, tickers, dataProvider, includeOptionContracts: false,
     localLimit: tickers.size, totalLimit: tickers.size + LISTING_SEARCH_LIMIT,
     searchContext: { limit: LISTING_SEARCH_LIMIT, interactive: true },
+  }).catch((error) => {
+    if (isNetworkFailure(error) || isProviderBusy(error)) return [];
+    throw error;
   });
-  const literal = (symbol: string) => parsePublicTickerKey(symbol).symbol.toLowerCase() === text;
+  const literal = (symbol: string) => parsePublicTickerKey(symbol).symbol === text;
   candidates.sort((a, b) => Number(literal(b.symbol)) - Number(literal(a.symbol)));
-  // A Latin spelling that is also a ticker offers that ticker's best listing, not its every venue.
+  // A Latin spelling that is also a ticker offers that ticker's best listing.
   let literalOffered = false;
   for (const row of candidates) {
     const venue = candidateExchange(row);
-    if (!venue || (exchange && exchange !== venue)) continue;
+    if (!venue || (exchange && canonicalExchange(exchange) !== venue)) continue;
     const symbol = parsePublicTickerKey(row.symbol).symbol;
     const { result, ticker } = row;
     const name = ticker?.metadata.name || result?.name || symbol;
-    if (![symbol, name, ...row.searchAliases].some((word) => word.toLowerCase() === text)) continue;
-    const key = mainlandListingKey(symbol, venue);
-    if (choices.has(key)) continue;
-    if (!exchange && symbol.toLowerCase() === text && venue !== "SSE" && venue !== "SZSE") {
+    if (![symbol, name, ...row.searchAliases].some((word) => word.toUpperCase() === text)) continue;
+    const key = equityListingKey(symbol, venue);
+    if (choices.has(key) || matches.otherCounters?.has(key)) continue;
+    if (!exchange && literal(symbol) && venue !== "SSE" && venue !== "SZSE") {
       if (literalOffered) continue;
       literalOffered = true;
     }
@@ -50,9 +72,16 @@ export async function mainlandChoices(query: string, tickers: Map<string, Ticker
       verify: { companyId: result?.companyId, currency: result?.currency ?? ticker?.metadata.currency, type: row.instrumentType },
     });
   }
-  for (const { key, name } of matches.listings) {
+  for (const listing of matches.listings) {
+    const { key, name } = listing;
     const existing = choices.get(key);
-    choices.set(key, { ...existing, key, name, verify: { ...existing?.verify, currency: "CNY", type: "EQUITY" } });
+    const currency = listing.exchange === "HKEX" ? listing.currency : "CNY";
+    const type = "type" in listing ? listing.type : "EQUITY";
+    const description = "manager" in listing ? listing.manager : undefined;
+    choices.set(key, {
+      ...existing, key, name, description,
+      verify: { ...existing?.verify, currency, type },
+    });
   }
   return [...choices.values()];
 }
@@ -65,16 +94,25 @@ export function verifiedListing(choice: QuickAddListing, found: ResolvedTickerSe
   const { symbol, exchange } = parsePublicTickerKey(choice.key);
   const { result } = found;
   const { currency, companyId, type } = choice.verify;
+  const quoted = parsePublicTickerKey(quote.symbol);
+  const contract = result.brokerContract;
   if (found.symbol !== symbol || result.symbol !== symbol || canonicalExchange(listingExchange(result)) !== exchange
+    || (contract?.primaryExchange && canonicalExchange(contract.primaryExchange) !== exchange)
+    || (contract?.currency && contract.currency !== quote.currency)
     || searchContractKey(result) || result.delisting || parseListingWithdrawal(result.withdrawal)
     || (companyId && companyId !== result.companyId)
     || (currency && currency !== quote.currency) || (result.currency && result.currency !== quote.currency)
-    || quote.symbol !== symbol || canonicalExchange(quote.listingExchangeName || quote.exchangeName) !== exchange
+    || quoted.symbol !== symbol || (quoted.exchange && quoted.exchange !== exchange)
+    || canonicalExchange(quote.listingExchangeName || quote.exchangeName) !== exchange
     || quote.stale || quote.delisting || !Number.isFinite(quote.lastUpdated) || quote.lastUpdated <= 0
     || !Number.isFinite(quote.price) || quote.price <= 0) return false;
   if (exchange === "SSE" || exchange === "SZSE") {
+    if (type === "ETF" || type === "INDEX") {
+      return quote.currency === "CNY" && result.type?.toUpperCase() === type && quote.instrumentType?.toUpperCase() === type;
+    }
     return quote.currency === "CNY" && isCommonStock(result.type) && isCommonStock(quote.instrumentType);
   }
+  if (exchange === "HKEX" && type === "EQUITY") return isCommonStock(result.type) && isCommonStock(quote.instrumentType);
   const kind = classifyInstrumentKind(result.type);
   return (!type || classifyInstrumentKind(type) === kind) && (!quote.instrumentType || classifyInstrumentKind(quote.instrumentType) === kind);
 }
@@ -88,7 +126,7 @@ export function savedChoice(
   companyId?: string,
 ) {
   const { symbol, exchange } = parsePublicTickerKey(choice.key);
-  const rows = [...tickers.values()].filter(({ metadata }) => mainlandListingKey(metadata.ticker, metadata.exchange) === choice.key);
+  const rows = [...tickers.values()].filter(({ metadata }) => equityListingKey(metadata.ticker, metadata.exchange) === choice.key);
   const bare = tickers.get(symbol);
   if (bare && !bare.metadata.exchange) throw new Error("Unknown saved venue");
   for (const { metadata } of rows) {
@@ -97,7 +135,7 @@ export function savedChoice(
       || (brokerContract.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== exchange)
       || (brokerContract.currency && brokerContract.currency !== quote.currency));
     if (contractConflict || (metadata.exchange && canonicalExchange(metadata.exchange) !== exchange)
-      || (/^\d{6}\.(SS|SZ)$/.test(metadata.ticker) && mainlandListingKey(metadata.ticker) !== choice.key)
+      || (/^\d+\.(SS|SZ|HK)$/.test(metadata.ticker) && equityListingKey(metadata.ticker) !== choice.key)
       || (metadata.currency && metadata.currency !== quote.currency)
       || (metadata.assetCategory && classifyInstrumentKind(metadata.assetCategory) !== classifyInstrumentKind(quote.instrumentType))
       || (metadata.isin && companyId?.startsWith("isin:") && metadata.isin !== companyId.slice(5))) {

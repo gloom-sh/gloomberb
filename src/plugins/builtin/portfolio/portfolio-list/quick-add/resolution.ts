@@ -1,4 +1,4 @@
-import { mainlandChoices, savedChoice, verifiedListing, type QuickAddListing } from "./mainland";
+import { listingChoices, localNameQuery, savedChoice, verifiedListing, type QuickAddListing } from "./mainland";
 import { logFailure } from "../../../../../utils/log-failure";
 import { foldTypedText, hasNonLatinLetters } from "../../../../../utils/typed-text";
 import { getSharedRegistry } from "../../../../registry";
@@ -9,8 +9,8 @@ import {
   resolveTickerSearch,
   type ResolvedTickerSearch,
 } from "../../../../../tickers/search";
+import { readListingNames } from "../../../../../tickers/search/listing-names";
 import { findListingOfCompanyName, isCompanyNameInput } from "../../../../../tickers/company-name-listing";
-import { mainlandNameQuery } from "../../../../../tickers/search/mainland-names";
 import { readExactJapaneseName, readJapaneseName, type JapaneseNameReading } from "../../../../../tickers/search/japanese-names";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { Quote } from "../../../../../types/financials";
@@ -96,10 +96,20 @@ export function mayBeQuickAddList(value: string): boolean {
   return QUICK_ADD_LIST_SEPARATOR.test(folded) || isCompanyNameInput(folded);
 }
 
+/** A single exchange name can itself contain spaces. Keep explicit lists on the batch path. */
+export async function isSpacedListingName(value: string): Promise<boolean> {
+  const text = foldTypedText(value).trim();
+  if (QUICK_ADD_LIST_SEPARATOR.test(text) || text.length > QUICK_ADD_MAX_QUERY_LENGTH) return false;
+  if (!/\p{Script=Han}/u.test(text) && !/^\d+\s+ETF$/i.test(text)) return false;
+  const matches = await readListingNames(text, { required: true });
+  return !!(matches?.exact || matches?.fundCount);
+}
+
 export function isPlausibleListingQuery(query: string): boolean {
-  return query.length > 0
-    && query.length <= QUICK_ADD_MAX_QUERY_LENGTH
-    && (QUICK_ADD_SYMBOL_RE.test(query) || QUICK_ADD_NAME_RE.test(query) || !!mainlandNameQuery(query)?.chinese);
+  if (!query || query.length > QUICK_ADD_MAX_QUERY_LENGTH) return false;
+  if (QUICK_ADD_SYMBOL_RE.test(query) || QUICK_ADD_NAME_RE.test(query)) return true;
+  const name = localNameQuery(query);
+  return !!name && /\p{Script=Han}/u.test(name.text) && /^[\p{Script=Han}A-Z0-9*()& -]+$/u.test(name.text);
 }
 
 async function resolveQuickAddListing(query: string, tickers: Map<string, TickerRecord>, dataProvider: DataProvider) {
@@ -225,10 +235,13 @@ export async function resolveQuickAddValidation({
 
   try {
     if (collectionKind !== "pane" && !selected) {
-      const listings = await mainlandChoices(query, tickers, registry.marketData);
+      const listings = await listingChoices(query, tickers, registry.marketData);
       if (listings) return { status: "choose", query, listings };
       // An exchange suffix without a matching name belongs to the original listing picker.
-      if (mainlandNameQuery(query)?.exchange && listingChoiceQuery(query)) return { status: "choose", query };
+      if (localNameQuery(query)?.exchange) {
+        if (listingChoiceQuery(query)) return { status: "choose", query };
+        if (hasNonLatinLetters(query)) return { status: "missing", query, message: "No exact ticker match" };
+      }
     }
     if (selected?.verify && collectionKind !== "pane") {
       const found = await resolveQuickAddListing(query, new Map(), registry.marketData);
@@ -238,10 +251,12 @@ export async function resolveQuickAddValidation({
       const quote = await registry.marketData.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
       if (!verifiedListing(selected, found, quote)) return failure;
       const ticker = savedChoice(selected, tickers, collectionKind, collectionId, quote, found.result.companyId);
+      // Some index listings omit currency. Only fill it from the independently verified quote.
+      const listing = found.result.currency ? found : { ...found, result: { ...found.result, currency: quote.currency } };
       return {
         status: tickerBelongsToCollection(ticker, collectionKind, collectionId) ? "duplicate" : "ready",
         query, symbol: ticker?.metadata.ticker ?? symbol, ticker, quote, change: null,
-        resolved: ticker ? { kind: "local", symbol: ticker.metadata.ticker, ticker } : withQuotedListingName(found, quote),
+        resolved: ticker ? { kind: "local", symbol: ticker.metadata.ticker, ticker } : withQuotedListingName(listing, quote),
       };
     }
     // Beside the search, so a symbol that changed (FB is now META) costs no wait.
