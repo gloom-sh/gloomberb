@@ -67,6 +67,7 @@ export function sanitizeTickerMetadata(metadata: TickerMetadata, financials?: Ti
     tags: [...metadata.tags],
     // What a listing's row took from a suffixed key's row, so a device that merges it later never counts a lot twice.
     ...metadata.mergedLots ? { mergedLots: metadata.mergedLots } : {},
+    ...metadata.mergedDisplayNames ? { mergedDisplayNames: { ...metadata.mergedDisplayNames } } : {},
     quote: sanitizeQuote(financials),
   };
 }

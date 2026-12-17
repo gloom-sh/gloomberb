@@ -73,6 +73,9 @@ export function hydrateTickerMetadata(data: Record<string, unknown>): TickerMeta
     custom: data.custom && typeof data.custom === "object" ? { ...(data.custom as Record<string, unknown>) } : {},
     tags: Array.isArray(data.tags) ? [...data.tags] : [],
     ...hydrateMergedLots(data.mergedLots),
+    ...(data.mergedDisplayNames && typeof data.mergedDisplayNames === "object" && !Array.isArray(data.mergedDisplayNames)
+      ? { mergedDisplayNames: Object.fromEntries(Object.entries(data.mergedDisplayNames)
+        .filter((entry): entry is [string, string] => typeof entry[1] === "string")) } : {}),
   };
 }
 

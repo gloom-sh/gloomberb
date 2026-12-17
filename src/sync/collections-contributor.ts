@@ -168,6 +168,7 @@ function mergePulledSuffixedListings(
 ): { config: AppConfig | null; destinations: Set<string> } {
   const merged = mergeSuffixedListings([...tickers.values()], config);
   if (!merged) return { config: null, destinations: new Set() };
+  if (merged.conflicts.length) throw new Error(merged.conflicts[0]);
   // Persist destinations and their receipts before clearing any source, even
   // when the server sent the old key first. A retry can then finish the move.
   const moved = new Set(merged.saves.map((row) => row.metadata.ticker));
