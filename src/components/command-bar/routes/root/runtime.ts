@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type { AppState } from "../../../../state/app/context";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { PaneTemplateDef } from "../../../../types/plugin";
-import { listingChoiceQuery, symbolSearchQuery } from "../../../../tickers/search";
+import { listingChoiceQuery, parseExplicitVenueQuery, symbolSearchQuery } from "../../../../tickers/search";
 import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { isAssistPlaceholderRow, type AssistRowHandlers } from "../../assist/model";
 import { matchPrefix, type Command } from "../../commands/registry";
@@ -250,6 +250,9 @@ export function useCommandBarRootRuntime({
     if (renamedListingFor(rootQuery)) return null;
     return listingChoiceQuery(rootQuery);
   }, [activeMatch, currentRoute, rootQuery, rootShortcutIntent.kind]);
+  const rootExplicitVenue = useMemo(() => (
+    currentRoute || activeMatch || rootShortcutIntent.kind !== "none" ? null : parseExplicitVenueQuery(rootQuery)
+  ), [activeMatch, currentRoute, rootQuery, rootShortcutIntent.kind]);
   // `VOD LN`, `AAPL GP` and `700.HK` search the symbol they are read as, and the rows say which listing they name.
   const rootTickerReading = useMemo(() => (
     currentRoute || activeMatch || rootShortcutIntent.kind !== "none" || rootListingChoice ? null : readRootTickerQuery(rootQuery)
@@ -326,7 +329,7 @@ export function useCommandBarRootRuntime({
   const shortcutNeedsListing = shortcutTickerQuery !== null
     && !rootResultModel.items.some((item) => exactFunctionShortcut(shortcutTickerQuery, item));
   const rootSymbolAnswerPending = !rootResultsCurrent && (shortcutNeedsListing || rootSecurityDescriptionArg !== null || (rootPlainTickerSearchArg !== null
-    && (rootTickerReading !== null || rootListingChoice !== null || readsAsSymbol(rootPlainTickerSearchArg, answeredRootResults))));
+    && (rootTickerReading !== null || rootListingChoice !== null || rootExplicitVenue !== null || readsAsSymbol(rootPlainTickerSearchArg, answeredRootResults))));
   // Nor does the AI hold a place for itself meanwhile: its Thinking row would
   // lead the list until the symbol's rows came in above it.
   const orderedRootResults = useMemo(() => {
@@ -401,9 +404,9 @@ export function useCommandBarRootRuntime({
     const pinned = pinnedRootRowRef.current;
     if (pinned && pinned.answer !== activeRootProviderResultsKey
       && orderedRootResults.some((item) => item.id === pinned.id)) return;
-    const first = orderedRootResults.findIndex(isDefaultSelectable);
-    setRootSelectedIdx(first);
-    const top = orderedRootResults[first];
+    const defaultIdx = orderedRootResults.findIndex(isDefaultSelectable);
+    setRootSelectedIdx(defaultIdx);
+    const top = defaultIdx >= 0 ? orderedRootResults[defaultIdx] : undefined;
     pinnedRootRowRef.current = top ? { id: top.id, answer: activeRootProviderResultsKey } : null;
     setRootHoveredIdx(null);
     nativeListScrollRef.current?.scrollTo(0);

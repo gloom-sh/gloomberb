@@ -5,6 +5,7 @@ import { tickerDetailModule } from "../../../../plugins/builtin/equities/ticker-
 import type { Command } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
 import { orderListResults, type ResultItem } from "../../list/model";
+import { OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templates/items";
 import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-model";
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
@@ -752,5 +753,94 @@ describe("a pasted list in the root result model", () => {
       expect(rows.some((item) => item.id.startsWith("pasted-list:")), rootQuery).toBe(false);
       expect(rows.some((item) => item.category === ASSIST_CATEGORY), rootQuery).toBe(true);
     }
+  });
+
+  test("explicit-venue queries never auto-open off-venue rows on Enter and suppress Ask AI", () => {
+    const offVenueRow: ResultItem = {
+      id: "search:0700:hkex",
+      label: "0700",
+      detail: "Tencent Holdings Limited",
+      category: OTHER_VENUES_CATEGORY,
+      kind: "search",
+      right: "HKEX",
+      otherVenue: true,
+      defaultSelectable: false,
+      action: () => {},
+    };
+    const onVenueRow: ResultItem = {
+      id: "search:3988:hkex",
+      label: "3988",
+      detail: "Bank of China Limited",
+      category: "Exact Match",
+      kind: "search",
+      right: "HKEX",
+      action: () => {},
+    };
+
+    const unnavigated = rootEnterSelection({
+      query: "腾讯控股:NYSE",
+      renderedQuery: "腾讯控股:NYSE",
+      intent: { kind: "none" },
+      highlighted: offVenueRow,
+      navigated: false,
+      searchPending: false,
+      resolveTyped: () => null,
+    });
+    expect(unnavigated.selected).toBeUndefined();
+
+    const navigated = rootEnterSelection({
+      query: "腾讯控股:NYSE",
+      renderedQuery: "腾讯控股:NYSE",
+      intent: { kind: "none" },
+      highlighted: offVenueRow,
+      navigated: true,
+      searchPending: false,
+      resolveTyped: () => null,
+    });
+    expect(navigated.selected).toBe(offVenueRow);
+
+    const onVenue = rootEnterSelection({
+      query: "中国银行:HKEX",
+      renderedQuery: "中国银行:HKEX",
+      intent: { kind: "none" },
+      highlighted: onVenueRow,
+      navigated: false,
+      searchPending: false,
+      resolveTyped: () => null,
+    });
+    expect(onVenue.selected).toBe(onVenueRow);
+
+    const { items } = buildRootResultModel(rootOptions({ rootQuery: "腾讯控股:NYSE", assist }));
+    expect(items.some((item) => item.category === ASSIST_CATEGORY)).toBe(false);
+
+    const gpRow: ResultItem = {
+      id: "pane-template:gp",
+      label: "Price Chart",
+      detail: "Chart 3988:HKEX",
+      category: "Panes",
+      kind: "action",
+      right: "GP 3988:HKEX",
+      action: () => {},
+    };
+    const gpEnter = rootEnterSelection({
+      query: "GP 3988:HKEX",
+      renderedQuery: "GP 3988:HKEX",
+      intent: {
+        kind: "complete",
+        source: "pane-template",
+        prefix: "GP",
+        label: "Price Chart",
+        description: "",
+        argKind: "ticker",
+        argText: "3988:HKEX",
+        completionQuery: null,
+        template: { id: "gp" } as unknown as PaneTemplateDef,
+      },
+      highlighted: gpRow,
+      navigated: false,
+      searchPending: false,
+      resolveTyped: () => gpRow,
+    });
+    expect(gpEnter.selected).toBe(gpRow);
   });
 });

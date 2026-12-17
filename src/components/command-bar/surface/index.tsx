@@ -23,7 +23,7 @@ import { useRootPickPrefetch } from "../routes/root/pick-prefetch";
 import { createQuickLookTickerCandidates } from "../routes/ticker-search/results";
 import { useCommandSearchReport } from "../routes/root/search-report";
 import { useAppStateRef } from "../../../state/app/context";
-import { listingChoiceQuery } from "../../../tickers/search";
+import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
@@ -221,6 +221,9 @@ export function CommandBar({
   const listingChoice = !currentRoute && rootShortcutIntent.kind === "none"
     ? listingChoiceQuery(rootQuery)
     : null;
+  const explicitVenue = !currentRoute && rootShortcutIntent.kind === "none"
+    ? parseExplicitVenueQuery(rootQuery)
+    : null;
 
   // Runs the typed text again once a plugin installed from the bar is in, the way a key bound to it would.
   const rerunQuery = useCallback((query: string) => {
@@ -256,6 +259,7 @@ export function CommandBar({
   // could not claim — otherwise the user is mid-command, not mid-question.
   const assistAutoAsk = !currentRoute
     && !listingChoice
+    && !explicitVenue
     && planAccess.emailVerified
     && shouldAutoAskAssist({ query: rootQuery, hasShortcutIntent: rootShortcutIntent.kind !== "none" });
   // The server keeps a question unless told not to, so the answer always
@@ -370,8 +374,8 @@ export function CommandBar({
   const { providerResultItems, providerMatchItems, providerSearching } = useCommandBarSearchProviders({
     providers: searchProviders,
     query: rootQuery,
-    // A colon is the venue list.
-    enabled: !currentRoute && !listingChoice,
+    // A colon or explicit venue query is a listing lookup, not a free-text corpus search.
+    enabled: !currentRoute && !listingChoice && !explicitVenue,
     // A resolved prefix means the user is running a command, so free-text
     // providers neither ask the network nor add rows, unless they asked to
     // answer after that code.

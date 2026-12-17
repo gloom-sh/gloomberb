@@ -3,7 +3,7 @@ import type {
   PaneTemplateCreateOptions,
   PaneTemplateDef,
 } from "../../../../types/plugin";
-import { listingChoiceQuery, normalizeTickerInput } from "../../../../tickers/search";
+import { listingChoiceQuery, matchesExplicitVenue, normalizeTickerInput, parseExplicitVenueQuery } from "../../../../tickers/search";
 import { isKnownExchangeCode, typedExchangeVenue } from "../../../../utils/exchanges";
 import { matchPrefix, type Command } from "../../commands/registry";
 import {
@@ -13,7 +13,7 @@ import {
   SECURITY_DESCRIPTION_SEARCH,
   type CollectionCommandId,
 } from "../../helpers";
-import type { ResultItem } from "../../list/model";
+import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
 import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
 import { overviewResult, type OpenDescription } from "./shortcut-items";
@@ -43,14 +43,21 @@ export function rootEnterSelection({
   const listing = listingChoiceQuery((tickerArgument === null ? null : normalizeTickerInput(null, tickerArgument)) ?? query);
   const choosingVenue = listing && !isKnownExchangeCode(listing.suffix) && !typedExchangeVenue(listing.suffix);
   const namedListing = tickerArgument !== null && !choosingVenue ? listing : null;
-  const isOtherListing = namedListing && highlighted && !navigated && !isNamedListingRow(highlighted, namedListing);
+  const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? query);
+  const isTickerHighlight = highlighted?.kind === "ticker" || highlighted?.kind === "search";
+  const offVenueHighlight = isTickerHighlight && !navigated
+    && (highlighted.otherVenue === true || (explicitVenue != null && !matchesExplicitVenue(highlighted, explicitVenue)));
+  const isOtherListing = offVenueHighlight || (namedListing && highlighted && !navigated && !isNamedListingRow(highlighted, namedListing));
+  const selectableHighlight = highlighted && (navigated || isDefaultSelectable(highlighted)) && !offVenueHighlight
+    ? highlighted
+    : undefined;
   const listingHighlighted = !queryChanged && !isOtherListing
-    && (highlighted?.kind === "ticker" || highlighted?.kind === "search");
+    && (selectableHighlight?.kind === "ticker" || selectableHighlight?.kind === "search");
   const writtenAsSymbol = tickerArgument !== null && /^\^?[A-Z0-9][A-Z0-9=.\-/]*$/.test(tickerArgument.trim());
   const nameAwaitingAnswer = searchPending && !queryChanged && tickerArgument !== null && !namedListing && !writtenAsSymbol;
   const typed = !listingHighlighted && (queryChanged || (!navigated && !choosingVenue && tickerArgument !== null))
     && !nameAwaitingAnswer ? resolveTyped(query) : null;
-  const selected = typed ?? highlighted;
+  const selected = typed ?? selectableHighlight;
   return { selected, typed: typed !== null, listingHighlighted, wait: !selected && searchPending && !navigated };
 }
 
