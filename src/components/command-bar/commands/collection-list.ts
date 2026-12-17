@@ -255,7 +255,9 @@ export function describeListAdd(
       summary,
       ...reasons,
       ...notes,
-      ...unanswered > 0 ? [`Gloom Cloud did not answer for ${unanswered === 1 ? "one symbol" : `${unanswered} symbols`}; add ${unanswered === 1 ? "it" : "them"} again in a minute.`] : [],
+      ...unanswered > 0 ? [tf(unanswered === 1
+        ? "Gloom Cloud did not answer for one symbol; add it again in a minute."
+        : "Gloom Cloud did not answer for {count} symbols; add them again in a minute.", { count: unanswered })] : [],
     ].join("\n"),
     type: added && !unresolved ? "success" : unresolved && !added ? "error" : "info",
     duration: unresolved ? SKIPPED_REPORT_MS : undefined,

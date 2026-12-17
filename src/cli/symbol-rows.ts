@@ -346,7 +346,10 @@ export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repe
   // Codes left for a choice of exchange that all list on one venue: the flag that adds them there.
   const shared = verb === "add" ? sharedExchangeChoice(rows) : null;
   const flag = shared
-    ? ` (${shared.inputs.length === failed.length ? "each lists" : `${shared.inputs.length} of them list`} on ${shared.exchange}: add them with --exchange ${shared.exchange})`
+    ? format(shared.inputs.length === failed.length
+      ? " (each lists on {exchange}: add them with --exchange {exchange})"
+      : " ({count} of them list on {exchange}: add them with --exchange {exchange})",
+      { count: shared.inputs.length, exchange: shared.exchange })
     : "";
   if (failed.length > 0) groups.push(format(verb === "add" ? "{count} not added: {symbols}" : "{count} not removed: {symbols}", { count: failed.length, symbols: listed(failed) }) + flag);
   const unanswered = inputs("not_looked_up");
@@ -359,7 +362,7 @@ export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repe
   }
   if (repeated > 0) groups.push(format(repeated === 1 ? "{count} repeat skipped" : "{count} repeats skipped", { count: repeated }));
   // An add names the rows that landed off the list's main venues, to check or name with their venue (BP:LSE).
-  const off = verb === "add" ? offVenueSummary(rows, listed) : null;
+  const off = verb === "add" ? offVenueSummary(rows, listed, format) : null;
   if (off) groups.push(off);
   return format("{summary}.", { summary: groups.join("; ") });
 }
@@ -425,14 +428,20 @@ export function sharedExchangeChoice(rows: readonly SymbolRow[]): { exchange: st
 const UNVENUED = new Set(["CCY", "CRYPTO", "FX"]);
 
 /** "8 landed outside the list's main venues (LSE, JPX): BP:NYSE, NTT:WSE, ...", each as typed beside the listing it went to. */
-function offVenueSummary(rows: readonly SymbolRow[], listed: (named: readonly string[]) => string = (named) => named.join(", ")): string | null {
+function offVenueSummary(
+  rows: readonly SymbolRow[],
+  listed: (named: readonly string[]) => string,
+  format: typeof formatTemplate,
+): string | null {
   const off = offVenueRows(rows);
   if (!off) return null;
   const named = off.rows.map((row) => {
     const typed = symbolInputKey(row.input);
-    return row.listing && typed !== row.listing ? `${typed} as ${row.listing}` : row.listing ?? typed;
+    return row.listing && typed !== row.listing ? format("{typed} as {listing}", { typed, listing: row.listing }) : row.listing ?? typed;
   });
-  return `${off.rows.length} landed outside the list's main venues (${off.main.join(", ")}): ${listed(named)}`;
+  return format("{count} landed outside the list's main venues ({venues}): {symbols}", {
+    count: off.rows.length, venues: off.main.join(", "), symbols: listed(named),
+  });
 }
 
 /** A message in a line's parentheses, without the subject the line already names or its closing stop. */
