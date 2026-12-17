@@ -1552,6 +1552,38 @@ describe("core sync contributors", () => {
       return { store, controller, cloud, stop, choose, disk, uploaded };
     }
 
+    test.each(["local", "pulled"] as const)("removing a profile honors the %s choice on disk and upload", async (side) => {
+      const remote = createInitialState(deviceConfig(300));
+      remote.config.brokerInstances = [demo];
+      remote.config.portfolios = remote.config.portfolios.filter((portfolio) => portfolio.id !== signedInId);
+      const { controller, stop, cloud, store, disk, uploaded, choose } = await syncBooks(
+        brokerBook(200, 10, 4), brokerBook(200, 10, 7), remote,
+      );
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([7]);
+        expect(disk()).toEqual([10, 7]);
+        await choose(side);
+        expect(controller.getStatus().phase).toBe("synced");
+        if (!cloud.pushes.length) await controller.requestSync({ force: true });
+        const payload = cloud.pushes.at(-1)!.contributors["core.collections"]!.payload as { portfolios: AppConfig["portfolios"] };
+        const home = (portfolios: AppConfig["portfolios"]) => portfolios.find((p) => p.id === signedInId);
+        for (const portfolios of [store.current.config.portfolios, configSaves.at(-1)!.portfolios, payload.portfolios]) {
+          const kept = home(portfolios);
+          if (side === "local") {
+            expect(kept?.name).toBe("ACC");
+            expect(kept?.brokerId).toBeUndefined();
+            expect(kept?.brokerInstanceId).toBeUndefined();
+            expect(kept?.lastSyncedAt).toBeUndefined();
+          } else expect(kept).toBeUndefined();
+        }
+        expect(disk()).toEqual(side === "local" ? [7] : undefined);
+        expect(uploaded()).toEqual(side === "local" ? [7] : undefined);
+      } finally {
+        stop();
+      }
+    });
+
     test.each([200, undefined])("Keep local on a sanitized receiving device keeps newer imports (stamp %s)", async (stamp) => {
       const receiver = (manual: number) => {
         const state = brokerBook(200, 10, manual);

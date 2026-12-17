@@ -580,7 +580,12 @@ export class CloudSyncController {
         this.assertSnapshotCompatible(response.snapshot, contributors);
         // Config records broker refresh times. Refuse conflicting purchases
         // before any contributor advances those times or changes disk state.
-        const manualLotChoice = (key: string) => reviewed.get(key);
+        const keptManualPortfolios = new Set<string>();
+        const manualLotChoice = (key: string, portfolioId?: string) => {
+          const choice = reviewed.get(key);
+          if (choice === "local" && portfolioId) keptManualPortfolios.add(portfolioId);
+          return choice;
+        };
         for (const { contributor } of contributors) {
           const entry = response.snapshot.contributors[contributor.id];
           if (!entry || !contributor.apply || !contributor.preflight) continue;
@@ -600,7 +605,7 @@ export class CloudSyncController {
           let checkpoint: { value: unknown } | undefined;
           await entry.contributor.apply(contributorPayload.payload, {
             snapshot: response.snapshot,
-            manualLotChoice,
+            manualLotChoice, keptManualPortfolios,
             baselineState,
             baselinePayload: previous ?? null,
             state: initial,

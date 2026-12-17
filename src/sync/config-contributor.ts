@@ -27,7 +27,7 @@ export const coreConfigSyncContributor: SyncContributor = {
     const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
     if (edit) memo.set(edit);
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, state, getState, isCurrent, dispatch, tickerRepository, memo }) => {
+  apply: async (payload, { snapshot, baselinePayload, baselineState, state, getState, isCurrent, dispatch, tickerRepository, memo, keptManualPortfolios }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const merge = (config: AppConfig) => {
       const next = mergeConfigPayload(config, payload, baselineState.config, baselinePayload, {
@@ -55,7 +55,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       const cleanTickers = () => persistTickerCleanup({
         tickerRepository,
         getTickers: () => getState().tickers,
-        transform: (ticker) => withoutRemovedBrokerHoldings(ticker, removed),
+        transform: (ticker) => withoutRemovedBrokerHoldings(ticker, removed, keptManualPortfolios),
         publish: (symbol, ticker) => {
           const tickers = new Map(getState().tickers);
           if (ticker) tickers.set(symbol, ticker);
@@ -82,7 +82,13 @@ export const coreConfigSyncContributor: SyncContributor = {
         nextConfig = {
           ...merged,
           brokerInstances: merged.brokerInstances.filter((instance) => !removed.instanceIds.has(instance.id)),
-          portfolios: merged.portfolios.filter((portfolio) => !removed.portfolioIds.has(portfolio.id)),
+          portfolios: [
+            ...merged.portfolios.filter((portfolio) => !removed.portfolioIds.has(portfolio.id)),
+            // A chosen purchase needs a home. Keep the portfolio as manual,
+            // without the removed connection, balances or refresh time.
+            ...source.portfolios.filter((p) => removed.portfolioIds.has(p.id) && keptManualPortfolios?.has(p.id))
+              .map(({ id, name, currency }) => ({ id, name, currency })),
+          ],
         };
         await saveConfigImmediately(nextConfig);
         savedRemoval = true;

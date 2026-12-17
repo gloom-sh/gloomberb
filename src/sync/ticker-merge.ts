@@ -45,7 +45,7 @@ function holdingIn(positions: readonly TickerPosition[], links: readonly unknown
 }
 
 export interface PulledTickersMerge {
-  manualLotChoice?: (key: string) => ManualLotSide | undefined;
+  manualLotChoice?: (key: string, portfolioId?: string) => ManualLotSide | undefined;
   lastSyncedTickers: Map<string, Record<string, unknown>> | null;
   /** Broker portfolios, including accounts linked only on another device, each with the side holding its latest broker sync. */
   brokerPortfolios: ReadonlyMap<string, "local" | "pulled">;
@@ -168,7 +168,7 @@ function manualLotSide(
   // Counts cannot distinguish an edit from a sale followed by a purchase.
   const key = stableStringify([local.ticker, portfolioId, local.exchange, pulled.exchange, local.isin, pulled.isin,
     local.currency, pulled.currency, !!merge.lastSyncedTickers, base, here, there]);
-  const choice = merge.manualLotChoice?.(key);
+  const choice = merge.manualLotChoice?.(key, here.length ? portfolioId : undefined);
   if (choice) return choice;
   throw new ManualLotConflict(key, local.ticker, portfolioId, here, there);
 }

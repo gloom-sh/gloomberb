@@ -63,7 +63,9 @@ export class ManualLotConflict extends Error {
 }
 
 interface SyncApplyContext {
-  manualLotChoice?: (key: string) => ManualLotSide | undefined;
+  manualLotChoice?: (key: string, portfolioId?: string) => ManualLotSide | undefined;
+  /** Portfolios with local lots explicitly retained during this pull's preflight. */
+  keptManualPortfolios?: ReadonlySet<string>;
   snapshot: SyncSnapshot;
   baselineState: AppState;
   /** The payload this device last pushed for this contributor, or null when it never synced. */
