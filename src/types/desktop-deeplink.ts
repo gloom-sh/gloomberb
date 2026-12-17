@@ -8,6 +8,19 @@ export interface DesktopDeepLink {
   landing?: boolean;
 }
 
+/** The link a visitor arrived on, and when. */
+interface LandingLink {
+  url: string;
+  at: number;
+}
+
+/** Where the link a visitor arrived on is kept, so that a reload of the page does not forget it. */
+export interface LandingLinkStore {
+  load(): LandingLink | null;
+  save(link: LandingLink | null): void;
+}
+
 export interface DesktopDeepLinkBridge {
   subscribe(listener: (deeplink: DesktopDeepLink) => void): () => void;
+  landingLinks?: LandingLinkStore;
 }

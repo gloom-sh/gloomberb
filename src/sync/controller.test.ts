@@ -1598,7 +1598,9 @@ test("a link's view is opened again on the layout a first sync takes, and reache
   const shownOn = (config: AppState["config"] | undefined) => config?.layout.instances.some((pane) => pane.instanceId === view.instanceId);
   const opened: string[] = [];
   let dialogOpen = false;
+  let keptLink: string | null = null;
   const keeper = createLandingViewKeeper({
+    links: { load: () => null, save: (link) => { keptLink = link?.url ?? null; } },
     now: Date.now,
     mergedPulls: browser.mergedPulls,
     syncIdle: browser.whenIdle,
@@ -1623,9 +1625,7 @@ test("a link's view is opened again on the layout a first sync takes, and reache
   };
   try {
     keeper.landed("gloomberb://fn/HELP");
-    keeper.settle();
-    opened.length = 0;
-    expect(shownOn(browser.state.config)).toBe(false);
+    expect({ keptLink, shown: shownOn(browser.state.config) }).toEqual({ keptLink: "gloomberb://fn/HELP", shown: false });
 
     // The sign-in dialog is still up when the first sync puts the Mac's layout on screen.
     dialogOpen = true;
@@ -1645,6 +1645,8 @@ test("a link's view is opened again on the layout a first sync takes, and reache
     await browser.sync("poll");
     await settled();
     expect({ underPull, shown: shownOn(browser.state.config), opened }).toEqual({ underPull: false, shown: true, opened: ["gloomberb://fn/HELP"] });
+    // The view is back on the account's merged workspace: a reload has nothing left to bring back.
+    expect(keptLink).toBeNull();
     await browser.sync("state-change");
     expect({ layouts: cloudLayoutNames(cloud), shown: shownOn(cloud.config()) }).toEqual({ layouts: edited, shown: true });
 

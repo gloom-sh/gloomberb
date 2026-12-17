@@ -1,6 +1,6 @@
 import { marketplaceLayoutIdFromSearch } from "../../layout-marketplace/api";
 import { paneShareIdFromSearch } from "../../shares/location";
-import type { DesktopDeepLinkBridge } from "../../types/desktop-deeplink";
+import type { DesktopDeepLinkBridge, LandingLinkStore } from "../../types/desktop-deeplink";
 import { tickerDeepLink } from "../../app/runtime/deeplink-action";
 import { functionEntryFromSearch, researchEntryFromSearch } from "../../app/runtime/research-entry";
 
@@ -44,6 +44,33 @@ export function restartBrowserForPluginRecovery(): void {
   location.replace(url.href);
 }
 
+const LANDING_LINK_KEY = "gloomberb:landing-link";
+
+/**
+ * Kept with the tab. A phone reloads a page it put away while its owner fetched a password, and the reloaded page
+ * no longer shows the link they arrived on in its address.
+ */
+const landingLinks: LandingLinkStore = {
+  load() {
+    try {
+      const saved: unknown = JSON.parse(window.sessionStorage.getItem(LANDING_LINK_KEY) ?? "null");
+      const { url, at } = (saved ?? {}) as { url?: unknown; at?: unknown };
+      return typeof url === "string" && typeof at === "number" ? { url, at } : null;
+    } catch {
+      // Intentional ignore: without the tab's storage the link is kept until the page is reloaded.
+      return null;
+    }
+  },
+  save(link) {
+    try {
+      if (link) window.sessionStorage.setItem(LANDING_LINK_KEY, JSON.stringify(link));
+      else window.sessionStorage.removeItem(LANDING_LINK_KEY);
+    } catch {
+      // Intentional ignore: without the tab's storage the link is kept until the page is reloaded.
+    }
+  },
+};
+
 export function createBrowserDeepLinkBridge(navigationType: () => string | undefined = pageNavigationType): DesktopDeepLinkBridge {
   consumeHandoffParams(window.location.search, [PLUGIN_RECOVERY_PARAM]);
   // Restoring a saved pane can update the address before App subscribes.
@@ -54,6 +81,7 @@ export function createBrowserDeepLinkBridge(navigationType: () => string | undef
   // it saved, and one only Pro opens stays behind a free one (pane-choices.ts).
   const restoring = restoresWorkspace(navigationType());
   return {
+    landingLinks,
     subscribe(listener) {
       let initial = true;
       const emit = () => {

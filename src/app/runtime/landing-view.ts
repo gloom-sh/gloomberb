@@ -1,5 +1,6 @@
 import type { AppAction } from "../../state/app/context";
 import type { AppConfig } from "../../types/config";
+import type { LandingLinkStore } from "../../types/desktop-deeplink";
 import { createListenerSet } from "../../utils/listeners";
 import { logFailure } from "../../utils/log-failure";
 
@@ -40,10 +41,12 @@ export interface LandingViewDeps {
   /** Something is in the way of opening a view now: a dialog. */
   blocked(): boolean;
   open(url: string): void;
+  /** Keeps the link through a reload of the page, where there is somewhere to keep it. */
+  links?: LandingLinkStore;
 }
 
 export interface LandingViewKeeper {
-  /** A link opened its view; null for a link that opens none to keep. */
+  /** The visitor arrived on a link that opened its view; null for one that opens none to keep. */
   landed(url: string | null): void;
   workspaceSwapped(): void;
   /** Sync moved on, or what was in the way of opening a view is gone. */
@@ -55,10 +58,17 @@ export function createLandingViewKeeper(deps: LandingViewDeps): LandingViewKeepe
   let swapped = false;
   let waiting = false;
 
+  const keep = (url: string | null, at = deps.now()) => {
+    landing = url ? { url, at, mergedPulls: deps.mergedPulls() } : null;
+    deps.links?.save(url ? { url, at } : null);
+  };
   const kept = () => {
-    if (landing && deps.now() - landing.at > LANDING_VIEW_KEPT_MS) landing = null;
+    if (landing && Math.abs(deps.now() - landing.at) > LANDING_VIEW_KEPT_MS) keep(null);
     return landing;
   };
+  // The page was reloaded since the visitor arrived: its workspace still shows the view, its address may not.
+  const saved = deps.links?.load();
+  if (saved) landing = { ...saved, mergedPulls: deps.mergedPulls() };
 
   const reopen = () => {
     const view = kept();
@@ -69,7 +79,7 @@ export function createLandingViewKeeper(deps: LandingViewDeps): LandingViewKeepe
     }
     // Once the cloud's copy has been merged in and the view is back on it, the workspace is the account's as it
     // stands: what changes it from here on is an edit, made here or on another device, and no longer the sign-in.
-    if (!swapped && deps.mergedPulls() > view.mergedPulls) landing = null;
+    if (!swapped && deps.mergedPulls() > view.mergedPulls) keep(null);
   };
 
   const settle = () => {
@@ -87,7 +97,7 @@ export function createLandingViewKeeper(deps: LandingViewDeps): LandingViewKeepe
   return {
     landed(url) {
       swapped = false;
-      landing = url ? { url, at: deps.now(), mergedPulls: deps.mergedPulls() } : null;
+      keep(url);
     },
     workspaceSwapped() {
       if (!kept()) return;

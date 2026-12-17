@@ -459,14 +459,14 @@ export function useDesktopDeepLinkRuntime({
       // A function's pane opens through the command bar, which stays shut under a dialog.
       blocked: isDialogOpen,
       open: (url) => handleDesktopDeepLink(url, options),
+      links: desktopDeepLinkBridge.landingLinks,
     });
     landingView.current = keeper;
     const stopSwaps = subscribeWorkspaceSwapped(keeper.workspaceSwapped);
     const stopSync = cloudSyncController.subscribe(keeper.settle);
     const stopLinks = desktopDeepLinkBridge.subscribe((deeplink) => {
       handleDesktopDeepLink(deeplink.url, options);
-      // Any later link is the visitor moving on from the one they arrived on.
-      keeper.landed(deeplink.landing && opensViewToKeep(deeplink.url, pluginRegistry) ? deeplink.url : null);
+      if (deeplink.landing) keeper.landed(opensViewToKeep(deeplink.url, pluginRegistry) ? deeplink.url : null);
     });
     return () => {
       stopLinks();
