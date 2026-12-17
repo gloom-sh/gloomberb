@@ -120,6 +120,9 @@ test("a collection stores exchange names separately and personal labels survive 
     const fresh = createTestQuote({ symbol: "0700", currency: "HKD", exchangeName: "HKEX", name: "Tencent Holdings" });
     setLanguage("en");
     expect(collectionListingName(saved, fresh)).toBe("我的核心仓");
+    const routed = { metadata: { ...saved.metadata, exchange: "SMART" } };
+    expect(collectionListingName(routed)).toBe("我的核心仓");
+    expect(collectionListingName({ metadata: { ...routed.metadata, ticker: "80700.HK", currency: "CNY" } })).not.toBe("我的核心仓");
     const automatic = withCustomListingName(saved, "");
     expect(automatic.metadata.custom).toEqual({ note: "keep" });
     expect(collectionListingName(automatic, fresh)).toBe("Tencent Holdings");

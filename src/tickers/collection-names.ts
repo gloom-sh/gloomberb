@@ -24,7 +24,7 @@ function listingKey(symbol: string, exchange: string): string {
 }
 
 function directoryKey(row: TickerMetadata): string | null {
-  const key = listingKey(row.ticker, row.exchange);
+  const key = listingKey(row.ticker, canonicalExchange(row.exchange) === "SMART" ? "" : row.exchange);
   if (!/^(?:\d{4,5}:HKEX|\d{6}:(SSE|SZSE))$/.test(key)) return null;
   const venue = canonicalExchange(row.exchange);
   return venue && venue !== "SMART" && !key.endsWith(":" + venue) ? null : key;
@@ -91,7 +91,11 @@ export async function withCollectionName(metadata: TickerMetadata): Promise<Tick
 export function customListingName(metadata: TickerMetadata): string | undefined {
   const value = metadata.custom?.collectionDisplayName;
   if (!value || typeof value !== "object" || !("key" in value) || !("name" in value)
-    || value.key !== listingKey(metadata.ticker, metadata.exchange) || typeof value.name !== "string") return undefined;
+    || typeof value.name !== "string" || typeof value.key !== "string") return undefined;
+  if (value.key !== listingKey(metadata.ticker, metadata.exchange)) {
+    if (canonicalExchange(metadata.exchange) !== "SMART" || metadata.broker_contracts?.length
+      || value.key !== directoryKey(metadata)) return undefined;
+  }
   return value.name.trim() || undefined;
 }
 
