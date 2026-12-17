@@ -1,7 +1,7 @@
 import type { AppConfig } from "../types/config";
 import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/ticker";
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
-import { conflictingListingRows, savedListingGroups } from "./saved-listing";
+import { conflictingListingRows, savedListingGroups, savedListingIdentity } from "./saved-listing";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 
@@ -73,7 +73,8 @@ function lotWithoutRate(lot: TickerPosition): string {
   return lotFingerprint({ ...lot, costFxRate: undefined, costFxCurrency: undefined });
 }
 
-function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig): Set<string> {
+function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig) {
+  const destinations = new Map<string, string>();
   const blocked = new Set<string>();
   const referenced = new Set<string>();
   for (const portfolio of config?.portfolios ?? []) {
@@ -88,18 +89,38 @@ function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<stri
     if (!rows.some((row) => tickerHasListingSuffix(parsePublicTickerKey(row.ticker).symbol))) continue;
     const { symbol, exchange } = parsePublicTickerKey(key);
     // An unqualified bare holding cannot establish which market should receive its lots.
-    const bare = byKey.get(symbol)?.metadata;
-    const unverified = bare && !canonicalExchange(bare.exchange) && isFiled(bare);
-    const target = publicTickerKey(symbol, exchange);
-    const orphanTarget = referenced.has(target) && !byKey.has(target);
+    const symbols = new Set([symbol]);
+    for (const row of rows) {
+      const parsed = parsePublicTickerKey(row.ticker);
+      const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? row.exchange);
+      if (venue) symbols.add(venue.symbol);
+    }
+    const unverified = [...symbols].some((code) => {
+      const bare = byKey.get(code)?.metadata;
+      return bare && !savedListingIdentity(bare) && isFiled(bare)
+        && ["", "SMART", "AUTO", "BEST"].includes(canonicalExchange(bare.exchange));
+    });
+    const orphanTarget = [...symbols].some((code) => {
+      const target = publicTickerKey(code, exchange);
+      return referenced.has(target) && !byKey.has(target);
+    });
     const owners = rows.filter((row) => isFiled(row) || referenced.has(row.ticker));
-    const overlap = owners.length > 1 && !(owners.length === 2
-      && (recordedReplay(owners[0]!, owners[1]!) || recordedReplay(owners[1]!, owners[0]!)));
+    // A later search may have created an empty bare row. Only the original
+    // destination has the receipts needed to consume a replay safely.
+    const replay = owners.length === 2 && owners.some((source, i) => {
+      const destination = owners[1 - i]!;
+      if (!tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)
+        || tickerHasListingSuffix(parsePublicTickerKey(destination.ticker).symbol)
+        || !recordedReplay(source, destination)) return false;
+      destinations.set(source.ticker, destination.ticker);
+      return true;
+    });
+    const overlap = owners.length > 1 && !replay;
     if (unverified || orphanTarget || overlap || rows.some(isBrokerRow) || conflictingListingRows(rows)) {
       for (const row of rows) blocked.add(row.ticker);
     }
   }
-  return blocked;
+  return { blocked, destinations };
 }
 
 function union(left: readonly string[], right: readonly string[]): string[] {
@@ -148,7 +169,7 @@ function listingKey(
  */
 export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?: AppConfig): SuffixedListingMerge | null {
   const rows = new Map(tickers.map((ticker) => [ticker.metadata.ticker, ticker] as const));
-  const blocked = protectedRows(tickers, rows, config);
+  const { blocked, destinations } = protectedRows(tickers, rows, config);
   const keysBySymbol = new Map<string, string[]>();
   const index = (key: string) => {
     const { symbol } = parsePublicTickerKey(key);
@@ -166,8 +187,11 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
     const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixed.exchange);
     if (!venue) continue;
     const filed = isFiled(suffixed);
-    const key = listingKey(venue.symbol, venue.exchange, rows, keysBySymbol, filed);
+    const key = destinations.get(suffixed.ticker) ?? listingKey(venue.symbol, venue.exchange, rows, keysBySymbol, filed);
     if (!key || blocked.has(key)) continue;
+    const target = rows.get(key)?.metadata;
+    const source = savedListingIdentity(suffixed);
+    if (source && target && savedListingIdentity(target)?.key !== source.key) continue;
     moved.set(suffixed.ticker, key);
     if (!filed) continue;
     const existing = rows.get(key)?.metadata;

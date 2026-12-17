@@ -565,6 +565,18 @@ describe("legacy listing identity", () => {
     expect(mergeSuffixedListings([source, hk("0700")], config)).toBeNull();
   });
 
+  test("a bare search result cannot intercept a replay or override a conflicting venue", () => {
+    const source = hk("0700.HK", { portfolios: ["main"], positions: [lot] });
+    const destination = mergeSuffixedListings([source])!.saves[0]!;
+    for (const rows of [[hk("0700"), source, destination], [destination, source, hk("0700")]]) {
+      const replay = mergeSuffixedListings(rows)!;
+      expect(replay.moved.get("0700.HK")).toBe("0700:XHKG");
+      expect(replay.saves.flatMap((row) => row.metadata.positions)).toEqual([lot]);
+    }
+    expect(mergeSuffixedListings([source, hk("0700:NYSE")])).toBeNull();
+    expect(mergeSuffixedListings([source, hk("0700", { exchange: "SMART", positions: [lot] })])).toBeNull();
+  });
+
   test("separate counters and mainland venues stay independent on repeated loads", () => {
     const source = hk("0700.HK", { exchange: "SEHK", portfolios: ["main"], positions: [lot, { ...lot }] });
     const other = hk("80700", { currency: "CNY", portfolios: ["main"], positions: [lot] });
