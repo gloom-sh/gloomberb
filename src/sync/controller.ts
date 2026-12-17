@@ -149,6 +149,7 @@ export class CloudSyncController {
   private baselineLoaded = false;
   private pulledContributors: SyncSnapshot["contributors"] = {};
   private appliedRevision: number | null = null;
+  private mergedPulls = 0;
   private status: CloudSyncStatus = {
     phase: "idle",
     transportId: null,
@@ -254,6 +255,24 @@ export class CloudSyncController {
 
   isChangingWorkspace(): boolean {
     return this.workspaceChange !== null;
+  }
+
+  /**
+   * Resolves once nothing is being synced: the pass that is running, the one queued behind it and an account's
+   * workspace taking the screen have all finished. What is opened then lands on the merged workspace as an edit
+   * made here, instead of being merged over or pushed in its place.
+   */
+  async whenIdle(): Promise<void> {
+    for (;;) {
+      const running = this.inFlight ?? this.workspaceChange;
+      if (!running) return;
+      await running.then(() => {}, () => {});
+    }
+  }
+
+  /** How many times the cloud's copy has been read and merged into this workspace. */
+  getMergedPullCount(): number {
+    return this.mergedPulls;
   }
 
   private async prepareWorkspace(runtime: SyncRuntime, store: AccountWorkspaceStore): Promise<void> {
@@ -550,6 +569,7 @@ export class CloudSyncController {
       }
 
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      this.mergedPulls += 1;
       this.setStatus({
         phase: response.snapshot ? "synced" : "idle",
         transportId: transport.id,

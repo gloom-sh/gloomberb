@@ -54,6 +54,7 @@ export function createBrowserDeepLinkBridge(navigationType: () => string | undef
   // it saved, and one only Pro opens stays behind a free one (pane-choices.ts).
   const restoring = restoresWorkspace(navigationType());
   return {
+    keepsLandingView: true,
     subscribe(listener) {
       let initial = true;
       const emit = () => {
