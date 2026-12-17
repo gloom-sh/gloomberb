@@ -4,7 +4,8 @@ import type { TickerFinancials } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
 import { hydrateTickerMetadata } from "../tickers/metadata";
-import type { SyncContributor } from "./types";
+import { ManualLotConflict, type SyncContributor } from "./types";
+import { stableStringify } from "../utils/hash";
 import { isFiniteNumber, isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
 import { mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
@@ -81,6 +82,48 @@ function deletedHolding(previous: Record<string, unknown> | undefined): TickerRe
   return { metadata: hydrateTickerMetadata({ ...previous, positions: [], portfolios: [], watchlists: [] }) };
 }
 
+/** Resolve ambiguous aliases per portfolio, preserving imported positions
+ * and unrelated purchases. A choice applies only to the two reviewed rows. */
+function reviewAliases(
+  previous: ReadonlyMap<string, TickerRecord>, projected: Map<string, TickerRecord>,
+  choice: PulledTickersMerge["manualLotChoice"], changed?: TickerRecord[],
+): void {
+  checkListingOverlap(previous, [...projected.values()], "before", choice && ((a, b) => {
+    const [left, right] = previous.has(a.ticker) ? [a.ticker, b.ticker] : [b.ticker, a.ticker];
+    const manual = (key: string) => projected.get(key)!.metadata.positions.filter((lot) => lot.broker === "manual");
+    for (const id of new Set(manual(left).map((lot) => lot.portfolio))) {
+      const here = manual(left).filter((lot) => lot.portfolio === id);
+      const there = manual(right).filter((lot) => lot.portfolio === id);
+      if (!there.length) continue;
+      const identity = (symbol: string) => {
+        const { exchange, currency, isin } = projected.get(symbol)!.metadata;
+        return [symbol, exchange, currency, isin];
+      };
+      const key = stableStringify(["aliases", identity(left), identity(right), id, here, there]);
+      const side = choice(key, id);
+      if (!side) throw new ManualLotConflict(key, left, id, here, there, [left, right]);
+      const [keep, drop] = side === "local" ? [left, right] : [right, left];
+      const row = projected.get(drop)!;
+      const positions = row.metadata.positions.filter((lot) => lot.broker !== "manual" || lot.portfolio !== id);
+      const portfolios = positions.some((lot) => lot.portfolio === id)
+        ? row.metadata.portfolios : row.metadata.portfolios.filter((value) => value !== id);
+      // The selected alias may migrate back into this row. Its old
+      // receipts must not consume the purchases the user just selected.
+      const mergedLots = row.metadata.mergedLots && { ...row.metadata.mergedLots };
+      if (mergedLots?.[keep]) {
+        mergedLots[keep] = mergedLots[keep].filter((receipt) => !receipt.startsWith("[" + JSON.stringify(id) + ","));
+      }
+      const updated = { metadata: { ...row.metadata, positions, portfolios, mergedLots } };
+      projected.set(drop, updated);
+      if (changed) {
+        const index = changed.indexOf(row);
+        if (index < 0) changed.push(updated);
+        else changed[index] = updated;
+      }
+    }
+  }));
+}
+
 const collectionRows: SyncContributor = {
   id: "core.collections",
   schemaVersion: 1,
@@ -122,7 +165,7 @@ const collectionRows: SyncContributor = {
       const kept = withoutUnpulledHoldings(ticker, { ...merge, known }, present);
       if (kept) projected.set(key, kept);
     }
-    checkListingOverlap(state.tickers, [...projected.values()], "before");
+    reviewAliases(state.tickers, projected, manualLotChoice);
   },
   apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, manualLotChoice }) => {
     if (!isRecord(payload)) return;
@@ -178,7 +221,7 @@ const collectionRows: SyncContributor = {
       nextTickers.set(next.metadata.ticker, next);
       changed.push(next);
     }
-    if (changed.length) checkListingOverlap(state.tickers, [...nextTickers.values()], "before");
+    if (changed.length) reviewAliases(state.tickers, nextTickers, manualLotChoice, changed);
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
     if (changed.length === 0 && !suffixed.config) return;
     for (const record of changed) pendingSaves.add(record);

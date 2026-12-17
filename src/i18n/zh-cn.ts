@@ -4798,6 +4798,8 @@ export const zhCN: Record<string, string> = {
   "This device": "本机",
   "Cloud": "云端",
   "L keep local · C keep cloud · ↑↓ scroll · Esc close": "L 保留本机记录 · C 保留云端记录 · ↑↓ 滚动 · Esc 关闭",
+  "Keep {ticker}": "保留 {ticker}",
+  "L keep first · C keep second · ↑↓ scroll · Esc close": "L 保留第一项 · C 保留第二项 · ↑↓ 滚动 · Esc 关闭",
   "Keep local": "保留本机记录",
   "Keep cloud": "保留云端记录",
   "Included": "包含",

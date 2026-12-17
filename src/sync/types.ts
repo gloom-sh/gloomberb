@@ -57,6 +57,7 @@ export class ManualLotConflict extends Error {
     readonly portfolioId: string,
     readonly local: TickerPosition[],
     readonly pulled: TickerPosition[],
+    readonly listings?: readonly [string, string],
   ) {
     super(`Sync paused. Choose which manual lots to keep for ${ticker} in ${portfolioId}.`);
   }

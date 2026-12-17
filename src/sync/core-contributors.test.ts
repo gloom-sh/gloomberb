@@ -1731,7 +1731,7 @@ describe("core sync contributors", () => {
       }
     });
 
-    test("an acknowledged alias replay is not a deletion of the migrated holding", async () => {
+    test.each([true, false])("an acknowledged alias replay counts purchases once on retry (addition %s)", async (addition) => {
       const legacy = createTestTicker("0700.HK", "Tencent", {
         portfolios: ["main"], exchange: "HKEX", currency: "HKD", positions: [{ ...mainPosition, currency: "HKD" }],
       });
@@ -1739,6 +1739,7 @@ describe("core sync contributors", () => {
       const local = createInitialState(deviceConfig(200));
       local.tickers.set(migrated.metadata.ticker, migrated);
       const old = createInitialState(deviceConfig(200));
+      if (addition) legacy.metadata.positions.push({ ...mainPosition, currency: "HKD", shares: 3 });
       old.tickers.set("0700.HK", legacy);
       const { controller, stop, store, cloud } = await syncBooks(local, local, old);
       cloud.onPush = () => {
@@ -1749,6 +1750,38 @@ describe("core sync contributors", () => {
         expect(controller.getStatus().phase).toBe("synced");
         expect(store.disk.get("0700:XHKG")?.metadata.positions).toEqual(legacy.metadata.positions);
         expect(store.disk.get("0700.HK")?.metadata.positions).toEqual([]);
+        expect(cloud.pushes).toHaveLength(2);
+        for (const snapshot of cloud.pushes) {
+          const sent = snapshot.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
+          expect(sent.tickers.flatMap((ticker) => ticker.positions.map((p) => p.shares))).toEqual(addition ? [4, 3] : [4]);
+        }
+      } finally {
+        stop();
+      }
+    });
+
+    test.each(["local", "pulled"] as const)("ambiguous alias edits can resume with the %s lots", async (side) => {
+      const legacy = createTestTicker("0700.HK", "Tencent", {
+        portfolios: ["main"], exchange: "HKEX", currency: "HKD", positions: [{ ...mainPosition, currency: "HKD" }],
+      });
+      const migrated = mergeSuffixedListings([legacy])!.saves[0]!;
+      const local = createInitialState(deviceConfig(200));
+      local.tickers.set(migrated.metadata.ticker, migrated);
+      const old = createInitialState(deviceConfig(200));
+      legacy.metadata.positions = [{ ...mainPosition, currency: "HKD", shares: 7 }];
+      old.tickers.set("0700.HK", legacy);
+      const { controller, stop, store, cloud, choose } = await syncBooks(local, local, old);
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()?.listings).toEqual(["0700:XHKG", "0700.HK"]);
+        expect(store.saved).toEqual([]);
+        expect(cloud.pushes).toEqual([]);
+        await choose(side);
+        expect(controller.getStatus().phase).toBe("synced");
+        const shares = side === "local" ? 4 : 7;
+        expect(store.disk.get("0700:XHKG")?.metadata.positions.map((p) => p.shares)).toEqual([shares]);
+        const sent = cloud.pushes.at(-1)!.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
+        expect(sent.tickers.flatMap((ticker) => ticker.positions.map((p) => p.shares))).toEqual([shares]);
       } finally {
         stop();
       }

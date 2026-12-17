@@ -57,19 +57,20 @@ function LotComparison({ conflict, title, resolve, dismiss }: PromptContext<Manu
         : <Text fg={colors.textDim}>{t("No manual lots")}</Text>}
     </Box>
   );
+  const aliases = conflict.listings?.map(plainUntrustedLine);
   const rows = conflict.local.length + conflict.pulled.length + 4;
   return (
     <Box flexDirection="column" {...nativePaneChrome ? { style: { width: fitDialogWidth(64) }, maxHeight: "calc(100vh - 50px)" } : {}}>
       <DialogFrame title={title} subtitle={t("The selected manual lots will replace the other copy.")}
-        footer={t("L keep local · C keep cloud · ↑↓ scroll · Esc close")} desktopFooter={null} onClose={dismiss} shrinkable>
+        footer={aliases ? t("L keep first · C keep second · ↑↓ scroll · Esc close") : t("L keep local · C keep cloud · ↑↓ scroll · Esc close")} desktopFooter={null} onClose={dismiss} shrinkable>
         <ScrollBox ref={scroll} scrollY focusable={false}
           {...nativePaneChrome ? { style: { overflowX: "hidden" } } : { height: Math.max(2, Math.min(rows, viewport.height - 15)) }}>
-          {group(t("This device"), conflict.local)}
-          {group(t("Cloud"), conflict.pulled)}
+          {group(aliases?.[0] ?? t("This device"), conflict.local)}
+          {group(aliases?.[1] ?? t("Cloud"), conflict.pulled)}
         </ScrollBox>
         <DialogActions wrap>
-          <Button label={t("Keep local")} variant="secondary" desktopShortcut="L" onPress={() => resolve("local")} />
-          <Button label={t("Keep cloud")} variant="secondary" desktopShortcut="C" onPress={() => resolve("pulled")} />
+          <Button label={aliases ? tf("Keep {ticker}", { ticker: aliases[0]! }) : t("Keep local")} variant="secondary" desktopShortcut="L" onPress={() => resolve("local")} />
+          <Button label={aliases ? tf("Keep {ticker}", { ticker: aliases[1]! }) : t("Keep cloud")} variant="secondary" desktopShortcut="C" onPress={() => resolve("pulled")} />
         </DialogActions>
       </DialogFrame>
     </Box>
