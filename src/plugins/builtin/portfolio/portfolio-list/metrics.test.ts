@@ -9,7 +9,7 @@ import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
-import { costBasisFxLabel, costBasisFxNotes, valuePortfolioPositions } from "./cli/render";
+import { costBasisFxLabel, costBasisFxNotes, costFxColumns, directFxFields, valuePortfolioPositions } from "./cli/render";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
   calculatePortfolioSummaryTotals,
@@ -1069,6 +1069,42 @@ test("a lira book's day move holds the dollar's move on the day for a dollar hol
     { ...context, futuresTerms: terms, futuresTermsVersion: 1 })).toBeCloseTo(50 * 10 * 50, 6);
 });
 
+test("cost FX stays in lot units and only current conversions inherit the spot timestamp", async () => {
+  const rate = 0.8547137087238649;
+  const observed = Date.UTC(2026, 11, 17, 12, 32);
+  const marks = [{ currency: "HKD", baseCurrency: "CNY", rate, asOf: observed, stale: true }];
+  const ticker = createTestTicker("0700", "Tencent", {
+    exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [
+      { portfolio: "main", broker: "manual", shares: 10, currency: "HKD", avgCost: 300 },
+      { portfolio: "main", broker: "manual", shares: 2, currency: "USD", avgCost: 40,
+        costFxRate: 7.1, costFxCurrency: "CNY", costFxSource: "manual" },
+      { portfolio: "main", broker: "manual", shares: 3, currency: "HKD", avgCost: 290, dateAcquired: "2026-12-12",
+        costFxRate: 0.85, costFxCurrency: "CNY", costFxSource: "close", costFxDate: "2026-12-11" },
+      { portfolio: "main", broker: "manual", shares: 4, currency: "HKD" },
+    ],
+  });
+  const value = (spot: number) => valuePortfolioPositions({
+    tickers: [ticker], portfolioId: "main", currency: "CNY", baseCurrency: "CNY",
+    quotes: new Map([["0700", createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", price: 342 })]]),
+    toBase: async (v, c) => v * (c === "HKD" ? spot : 7.2),
+  });
+  const { positions } = await value(rate);
+  const fields = positions.map((entry) => costFxColumns(entry, "CNY", marks));
+  expect(fields[3]).toMatchObject({ costFxSource: "unavailable", costFxAppliedRateExact: null });
+  expect(fields[0]).toMatchObject({
+    costFxRate: null, costFxSource: "current", costFxAsOf: "2026-12-17T12:32:00.000Z", costFxStale: true,
+    costFxAppliedRateExact: String(rate), costFxFromCurrency: "HKD", costFxToCurrency: "CNY",
+  });
+  expect(fields[1]).toMatchObject({ costFxSource: "manual", costFxDate: null, costFxFromCurrency: "USD", costFxAppliedRate: 7.1 });
+  expect(fields[2]).toMatchObject({ costFxSource: "close", costFxDate: "2026-12-11", costFxAppliedRate: 0.85 });
+  expect(fields[2]).not.toHaveProperty("costFxAsOf");
+  expect(costBasisFxLabel(positions[2]!)).toContain("11 Dec 2026 close");
+  expect(directFxFields(rate)).toEqual({ directRate: rate, directRateExact: String(rate) });
+  const missing = await value(Number.NaN);
+  expect(costFxColumns(missing.positions[0]!, "CNY", [])).toMatchObject({ costFxSource: "unavailable", costFxAppliedRate: null });
+  expect(missing.positions[2]!.row.costBasis).toBe(739.5);
+});
+
 test("multi-currency CHF portfolio footer surfaces active FX rate and date, and cost-basis FX notes reflect actual close provenance and observation date", async () => {
   const asOf = Date.UTC(2026, 11, 4, 21, 59, 0);
   const now = Date.UTC(2026, 11, 6, 6, 0, 0);
@@ -1140,6 +1176,12 @@ test("multi-currency CHF portfolio footer surfaces active FX rate and date, and 
   expect(costBasisFxLabel(bySymbol.get("XBI")!)).toBe("USD/CHF 0.7912 · 12 Jun 2026 close");
   expect(costBasisFxLabel(bySymbol.get("COGT")!)).toBe("USD/CHF 0.8 (recorded)");
   expect(costBasisFxLabel(bySymbol.get("ROP")!)).toBeNull();
+  expect(costFxColumns(bySymbol.get("XBI")!, "CHF", [])).toMatchObject({
+    costFxSource: "close", costFxDate: "2026-06-12", costFxFromCurrency: "USD", costFxToCurrency: "CHF",
+    costFxAppliedRate: 0.7912, costFxAppliedRateExact: "0.7912",
+  });
+  expect(costFxColumns(bySymbol.get("COGT")!, "CHF", [])).toMatchObject({ costFxSource: "saved", costFxDate: null });
+  expect(costFxColumns(bySymbol.get("ROP")!, "CHF", [])).toEqual({});
   expect(costBasisFxNotes(valuation, (symbols) => [...symbols].join(", "))).toEqual([
     "Cost-basis FX: USD/CHF 0.79474 · 15 Jun 2026 close (MLYS)",
     "Cost-basis FX: USD/CHF 0.7912 · 12 Jun 2026 close (XBI)",

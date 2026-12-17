@@ -1,4 +1,4 @@
-import type { TickerPosition, TickerRecord } from "../types/ticker";
+import type { PositionCostFx, TickerPosition, TickerRecord } from "../types/ticker";
 import { normalizeHeldCurrencyCode } from "../utils/currency-units";
 import { parseDisplayDate } from "../utils/datetime-format";
 import { signedPositionDirection } from "./position-metrics";
@@ -31,16 +31,28 @@ export interface MergedLotCostTerms {
   /** The earliest purchase date of the lots that have one. */
   dateAcquired?: string;
   /** One unit of `currency` in `costFx.currency`, weighted so the position's cost converts to what the lots' costs did. */
-  costFx?: { rate: number; currency: string };
+  costFx?: PositionCostFx;
   /** The lots' common currency, the one `costFx` is a rate of. */
   currency?: string;
   costFxConflict?: LotCostFxConflict;
 }
 
-function lotCostFx(lot: TickerPosition): { rate: number; currency: string } | null {
+export function costFxFields(fx: PositionCostFx) {
+  return {
+    costFxRate: fx.rate, costFxCurrency: fx.currency.trim().toUpperCase(),
+    ...(fx.source ? { costFxSource: fx.source } : {}),
+    ...(fx.source === "close" && fx.date ? { costFxDate: fx.date } : {}),
+  };
+}
+
+function lotCostFx(lot: TickerPosition): PositionCostFx | null {
   const rate = lot.costFxRate;
   const currency = lot.costFxCurrency?.trim().toUpperCase();
-  return typeof rate === "number" && Number.isFinite(rate) && rate > 0 && currency ? { rate, currency } : null;
+  return typeof rate === "number" && Number.isFinite(rate) && rate > 0 && currency ? {
+    rate, currency,
+    ...(lot.costFxSource ? { source: lot.costFxSource } : {}),
+    ...(lot.costFxSource === "close" && lot.costFxDate ? { date: lot.costFxDate } : {}),
+  } : null;
 }
 
 /**
@@ -58,21 +70,27 @@ export function mergeLotCostTerms(lots: readonly TickerPosition[]): MergedLotCos
   const currencies = new Set(held.map((lot) => normalizeHeldCurrencyCode(lot.currency)));
   const currency = currencies.size === 1 ? { currency: [...currencies][0]! } : {};
   const rates = held.map(lotCostFx);
-  const rated = rates.filter((rate): rate is { rate: number; currency: string } => rate !== null);
+  const rated = rates.filter((rate): rate is PositionCostFx => rate !== null);
   if (rated.length === 0) return { ...date, ...currency };
   if (rated.length < held.length) return { ...date, ...currency, costFxConflict: "todays-rate" };
   if (currencies.size > 1) return { ...date, costFxConflict: "lot-currencies" };
   const into = new Set(rated.map((rate) => rate.currency));
   if (into.size > 1) return { ...date, ...currency, costFxConflict: "rate-currencies" };
   const costFxCurrency = rated[0]!.currency;
-  if (rated.every((rate) => rate.rate === rated[0]!.rate)) return { ...date, ...currency, costFx: { rate: rated[0]!.rate, currency: costFxCurrency } };
+  const first = rated[0]!;
+  if (rated.every((fx) => fx.rate === first.rate && fx.source === first.source && fx.date === first.date)) {
+    return { ...date, ...currency, costFx: first };
+  }
+  if (rated.every((fx) => fx.rate === first.rate)) {
+    return { ...date, ...currency, costFx: { rate: first.rate, currency: costFxCurrency, source: "blended" } };
+  }
   const costs = held.map((lot) => Math.abs(lot.shares) * (lot.avgCost ?? Number.NaN));
   const costed = costs.every((cost) => Number.isFinite(cost) && cost >= 0) && costs.some((cost) => cost > 0);
   const weights = costed ? costs : held.map((lot) => Math.abs(lot.shares));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   const rate = tidyNumber(weights.reduce((sum, weight, index) => sum + weight * rated[index]!.rate, 0) / total);
   return Number.isFinite(rate) && rate > 0
-    ? { ...date, ...currency, costFx: { rate, currency: costFxCurrency } }
+    ? { ...date, ...currency, costFx: { rate, currency: costFxCurrency, source: "blended" } }
     : { ...date, ...currency, costFxConflict: "todays-rate" };
 }
 
@@ -127,7 +145,7 @@ export function getManualPortfolioPositionPrefill(ticker: TickerRecord, portfoli
       ...(currencies[0] && lots.some((lot) => lot.currency?.trim()) ? { currency: currencies[0] } : {}),
       broker: "manual",
       ...(terms.dateAcquired ? { dateAcquired: terms.dateAcquired } : {}),
-      ...(terms.costFx ? { costFxRate: terms.costFx.rate, costFxCurrency: terms.costFx.currency } : {}),
+      ...(terms.costFx ? costFxFields(terms.costFx) : {}),
       ...(multiplier !== undefined ? { multiplier } : {}),
     },
     ...(terms.costFxConflict ? { costFxConflict: terms.costFxConflict } : {}),
