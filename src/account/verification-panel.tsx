@@ -81,6 +81,6 @@ export function CloudVerificationPanel({ onVerified, onContinueFree, sendOnOpen 
       <Button label="I've confirmed" variant="primary" shortcut="Enter" onPress={() => { void check(); }} />
       <Button label={cooldown ? "Email sent" : "Resend email"} shortcut="r" disabled={sending || cooldown} onPress={resend} />
     </Box>
-    <Button label="Keep using the terminal" variant="ghost" shortcut="c" onPress={onContinueFree} />
+    <Button label="Keep using Gloom" variant="ghost" shortcut="c" onPress={onContinueFree} />
   </Box>;
 }

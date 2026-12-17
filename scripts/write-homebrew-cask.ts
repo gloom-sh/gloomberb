@@ -58,7 +58,7 @@ function renderCask({ version, sha256 }: Pick<Options, "version" | "sha256">): s
   # homepage on its own now and warns that the parameter is deprecated (#916).
   url "https://github.com/gloom-sh/gloomberb/releases/download/v#{version}/stable-macos-arm64-Gloom.app.zip"
   name "Gloom"
-  desc "Open-source finance terminal"
+  desc "Open-source stock research app"
   homepage "https://gloom.sh"
 
   livecheck do

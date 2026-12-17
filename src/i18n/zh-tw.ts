@@ -608,7 +608,6 @@ export const zhTW: Record<string, string> = {
   "Submit multiline command forms.": "提交多行命令表單。",
 
   // ── Onboarding ───────────────────────────────────────────────
-  "The open terminal for modern finance.": "現代金融的開源終端機。",
   "Let's set things up (~30s).": "來做個快速設定（約 30 秒）。",
   "Theme": "主題",
   "Change it later from the command bar with ": "之後可在命令列修改：",
@@ -1412,7 +1411,7 @@ export const zhTW: Record<string, string> = {
   "We'll email you a verification link.": "我們會透過電子郵件寄送驗證連結。",
   "show": "顯示",
   "hide": "隱藏",
-  "Signs this terminal in to your account.": "將此終端登入到你的帳戶。",
+  "Signs this app in to your account.": "將此應用程式登入到你的帳戶。",
   "Skip for now": "暫時略過",
   "Scan QR with the mobile app": "用手機應用程式掃描 QR 碼",
   "Approve from your phone, no typing": "在手機上確認，無需輸入",

@@ -607,7 +607,6 @@ export const es: Record<string, string> = {
   "Submit multiline command forms.": "Enviar formularios de comando multilínea.",
 
   // ── Onboarding ───────────────────────────────────────────────
-  "The open terminal for modern finance.": "La terminal abierta para las finanzas modernas.",
   "Let's set things up (~30s).": "Configuremos todo (~30 s).",
   "Theme": "Tema",
   "Change it later from the command bar with ": "Cámbialo luego desde la barra de comandos con ",
@@ -1410,7 +1409,7 @@ export const es: Record<string, string> = {
   "hide": "ocultar",
   "signing in...": "iniciando sesión...",
   "Could not sign you in.": "No se pudo iniciar tu sesión.",
-  "Signs this terminal in to your account.": "Inicia sesión en tu cuenta desde esta terminal.",
+  "Signs this app in to your account.": "Inicia sesión en tu cuenta desde esta app.",
   "Email and password — that's it": "Correo y contraseña: nada más",
   "Email or password is incorrect.": "El correo o la contraseña no son correctos.",
   "Enter your email address.": "Introduce tu correo electrónico.",

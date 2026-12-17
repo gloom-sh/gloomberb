@@ -2,7 +2,7 @@
   "name": "gloomberb",
   "version": "0.21.2",
   "packageManager": "bun@1.4.4",
-  "description": "Market research and portfolio tracker for the terminal",
+  "description": "Open-source stock research and portfolio tracking, from the keyboard",
   "module": "src/public/index.ts",
   "type": "module",
   "exports": {
