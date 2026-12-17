@@ -79,7 +79,8 @@ export type IsinListing =
 
 /** The venue a search row is a listing on: the primary exchange when a broker routes through SMART. */
 function venueOf(row: Pick<InstrumentSearchResult, "exchange" | "primaryExchange">): string {
-  return canonicalExchange(row.exchange === "SMART" ? row.primaryExchange || row.exchange : row.exchange || row.primaryExchange || "");
+  const venue = canonicalExchange(row.exchange);
+  return venue && venue !== "SMART" ? venue : canonicalExchange(row.primaryExchange);
 }
 
 function majorCurrency(code: string | null | undefined): string {
@@ -132,7 +133,12 @@ function ordered(rows: readonly InstrumentSearchResult[], currency: string | nul
 export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchResult[], hints: IsinListingHints): IsinListing {
   const { codes: venues, own } = readBrokerVenue(hints.exchange);
   const seen = new Set<string>();
-  const candidates = rows.filter((row) => {
+  // Use the listing venue for both validation and staging. Routing remains
+  // on the nested broker contract, where order entry needs it.
+  const candidates = rows.map((row) => {
+    const exchange = canonicalExchange(row.exchange);
+    return exchange && exchange !== "SMART" ? row : { ...row, exchange: venueOf(row) };
+  }).filter((row) => {
     const venue = venueOf(row);
     if (!row.symbol || !venue || row.delisting || parseListingWithdrawal(row.withdrawal)) return false;
     if (isUsOtcVenue(venue) && !venues.includes(venue)) return false;

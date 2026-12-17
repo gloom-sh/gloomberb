@@ -268,6 +268,33 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("SMART routing uses the primary venue for automatic and selected ISIN listings", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const file = parsePositionsFile("ISIN,Symbol,Exchange,Shares,Trading Currency\nUS0378331005,AAPL,NASDAQ,8,USD", NOW);
+      const key = file.positions[0]!.lookupSymbol;
+      for (const primaryExchange of ["NASDAQ", "XNAS", "NYSE", undefined]) {
+        const dataProvider = createTestDataProvider({
+          search: async () => [listing("AAPL", "SMART", "USD", { primaryExchange, type: "STK" })],
+        });
+        for (const listings of [undefined, new Map([[key, "AAPL:NASDAQ"]])]) {
+          const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, listings });
+          const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "replace" });
+          if (primaryExchange === "NASDAQ" || primaryExchange === "XNAS") {
+            expect(plan.rows[0]?.ticker.metadata).toMatchObject({ ticker: "AAPL", exchange: "NASDAQ" });
+            expect(plan.skipped).toEqual([]);
+          } else {
+            expect(plan.rows).toEqual([]);
+            expect(plan.replaceBlockers).toHaveLength(1);
+          }
+        }
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
   test.each(["pins", "choices"])("same-symbol ISIN siblings get distinct keys through %s", async (selection) => {
     const persistence = new AppPersistence(":memory:");
     try {
