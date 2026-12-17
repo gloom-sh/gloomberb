@@ -47,6 +47,18 @@ describe("broker exports", () => {
     ].join("\n"), NOW)).toThrow(/activity history/);
   });
 
+  test("IBKR summaries cover only lots from the same account and listing", () => {
+    const file = parsePositionsFile([
+      "ClientAccountID,Symbol,Position,CurrencyPrimary,ListingExchange,Cost Currency,LevelOfDetail",
+      "A,SHOP,1,USD,NASDAQ,USD,SUMMARY",
+      "A,SHOP,1,USD,NASDAQ,USD,LOT",
+      "A,SHOP,2,CAD,TSX,USD,LOT",
+    ].join("\n"), NOW);
+    expect(file.skipped).toEqual([]);
+    expect(file.positions.map(({ exchange, listingCurrency, shares }) => [exchange, listingCurrency, shares]))
+      .toEqual([["NASDAQ", "USD", 1], ["TSX", "CAD", 2]]);
+  });
+
   test("IBKR Flex: native currency not base, signed shares, per-share or total basis, lots without a summary", () => {
     const mixed = parsePositionsFile([
       "CurrencyPrimary,Symbol,ListingExchange,Position,CostBasisPrice,Cost Currency,Trading Currency",

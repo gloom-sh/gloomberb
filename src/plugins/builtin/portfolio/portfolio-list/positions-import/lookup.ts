@@ -14,7 +14,7 @@ import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { chunked, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { errorMessage } from "../../../../../utils/errors";
-import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey } from "../../../../../utils/exchanges";
+import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey, usShareClassSpellings } from "../../../../../utils/exchanges";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
@@ -33,8 +33,9 @@ const ISIN_SEARCH_CONCURRENCY = 4;
 
 /** A symbol with the venue the file names, where the venue is one the app knows: SAP and Xetra look up SAP:XETRA. */
 function withVenue(symbol: string, exchange: string | null): string {
-  if (!exchange || symbol.includes(":") || tickerHasListingSuffix(symbol)) return symbol;
+  if (!exchange || symbol.includes(":")) return symbol;
   const venue = brokerVenueCodes(exchange).find((code) => isKnownExchangeCode(code));
+  if (venue && tickerHasListingSuffix(symbol) && !usShareClassSpellings(symbol, venue)) return symbol;
   return venue ? `${symbol}:${venue}` : symbol;
 }
 
@@ -168,8 +169,8 @@ export async function lookUpFilePositions(
     } else if (choice?.kind === "choose") {
       const options: ListingOption[] = [];
       for (const result of choice.results) {
-        // Each its own staging, so each is saved under its own symbol when picked, as `portfolio add` would save it.
-        const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(store), result);
+        // Reserve keys across all choices. Only selected rows leave this temporary store.
+        const { ticker, created } = await upsertTickerFromSearchResult(staging, result);
         if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
         noteUnsaved(ticker);
         if (await valid(position, ticker, result)) options.push({ ticker, detail: listingChoiceDetail(result) });
