@@ -165,9 +165,14 @@ export async function importPositionsFileCommand(
       );
       const original = snapshot(before);
       const staged = new StagedTickerRepository(store);
+      // Preserve the migration's write order at commit time. A config pointing
+      // at a new listing must never reach disk before its migration receipt.
+      const migrationRows: TickerRecord[] = [];
+      let beforeConfig: TickerRecord[] = [];
       const merged = await mergeSavedSuffixedListings(before, initial, {
-        config: async () => {},
+        config: async () => { beforeConfig = migrationRows.slice(); },
         tickers: async (rows) => {
+          migrationRows.push(...rows);
           for (const row of rows) await staged.saveTicker(row);
         },
       });
@@ -228,6 +233,7 @@ export async function importPositionsFileCommand(
         });
         for (const ticker of applied.tickers) await staged.saveTicker(ticker);
         const nextConfig = applied.config ?? created?.config ?? config;
+        if (beforeConfig.length) await store.saveTickers(beforeConfig);
         if (nextConfig !== initial) await saveConfig(nextConfig);
         await staged.commit();
       }
