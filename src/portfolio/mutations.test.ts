@@ -28,6 +28,8 @@ import {
 } from "./position-metrics";
 import { getColumnValue, getSortValue, type ColumnContext } from "./column-values";
 import { portfolioCashBalances } from "./cash-balances";
+import { savedListingIdentity } from "./saved-listing";
+import { mergeSavedSuffixedListings, mergeSuffixedListings } from "./suffixed-listings";
 import { createTestTicker } from "../test-support/ticker";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
 
@@ -474,5 +476,83 @@ describe("portfolio-list mutations", () => {
     expect(positionContractMultiplier(sizedFop, sizedFop.metadata.positions[0]!)).toBe(50);
     expect(hasUnknownOptionMultiplier(sizedFop, "main")).toBe(false);
     expect(getPortfolioPositionMetrics(sizedFop, "main", "USD").totalCost).toBeCloseTo(1_500, 6);
+  });
+});
+
+describe("legacy listing identity", () => {
+  const lot: TickerPosition = {
+    portfolio: "main", broker: "manual", shares: 8, avgCost: 35, currency: "USD",
+    costFxRate: 7.013, costFxCurrency: "CNY", dateAcquired: "2026-12-12",
+  };
+  const hk = (ticker: string, extra: Partial<TickerRecord["metadata"]> = {}) =>
+    createTestTicker(ticker, "Tencent", { exchange: "HKEX", currency: "HKD", assetCategory: "STK", ...extra });
+
+  test("equivalent spellings share a read-only key without guessing a market from digits", () => {
+    const key = (ticker: string, exchange: string) => savedListingIdentity(hk(ticker, { exchange }).metadata);
+    for (const symbol of ["700", "00700.HK", "0700:XHKG"]) {
+      expect(key(symbol, "SEHK")).toMatchObject({ key: "0700:HKEX", conflict: false });
+    }
+    expect(key("80700.HK", "SMART")?.key).toBe("80700:HKEX");
+    expect(key("0700.HK", "NYSE")?.conflict).toBe(true);
+    expect(key("000001", "")).toBeNull();
+    expect(key("000001.SZ", "XSHG")?.conflict).toBe(true);
+    for (const symbol of ["600519.SH", "600519.SS", "SH600519", "SH.600519", "600519:XSHG"]) {
+      expect(key(symbol, "SSE")?.key).toBe("600519:SSE");
+    }
+  });
+
+  test("conflicting identities cannot move lots, targets or groups, even when the source is first", async () => {
+    const source = hk("0700.HK", {
+      exchange: "SMART", isin: "KYG875721634", portfolios: ["main"], positions: [lot, { ...lot }],
+      watchlists: ["saved"], custom: { collectionDisplayName: { key: "0700:HKEX", name: "我的腾讯" } },
+    });
+    const config = createDefaultConfig(":memory:");
+    config.portfolios = [{ id: "main", name: "Main", currency: "CNY", targetWeights: { "0700.HK": 10 } }];
+    config.watchlists = [{ id: "saved", name: "Saved", groups: [{ name: "科技", symbols: ["0700.HK"] }] }];
+    for (const target of [
+      hk("0700", { exchange: "", positions: [lot] }), hk("0700", { currency: "" }),
+      hk("0700", { currency: "CNY" }), hk("0700", { isin: "US0378331005" }),
+      hk("0700", { assetCategory: "ETF" }), hk("0700", { assetCategory: "INDEX" }),
+      hk("0700", { broker_contracts: [{ brokerId: "ibkr", symbol: "700", exchange: "SMART", conId: 1 }] }),
+      hk("00700:XHKG", { portfolios: ["main"], positions: [lot] }),
+      hk("700.HK", { watchlists: ["saved"] }),
+      hk("0700", { custom: { collectionDisplayName: { key: "0700:HKEX", name: "旧名称" } } }),
+    ]) {
+      for (const rows of [[source, target], [target, source]]) {
+        const before = structuredClone({ rows, config });
+        const writes: unknown[] = [];
+        const merged = await mergeSavedSuffixedListings(rows, config, {
+          tickers: async (value) => { writes.push(value); },
+          config: async (value) => { writes.push(value); },
+        });
+        expect(merged).toBeNull();
+        expect(writes).toEqual([]);
+        expect({ rows, config }).toEqual(before);
+      }
+    }
+  });
+
+  test("configuration alone can own an otherwise empty destination", () => {
+    const source = hk("0700.HK", { portfolios: ["main"], positions: [lot] });
+    const config = createDefaultConfig(":memory:");
+    config.portfolios = [{ id: "main", name: "Main", currency: "CNY", targetWeights: { "0700.HK": 5, "0700:XHKG": 7 } }];
+    expect(mergeSuffixedListings([source], config)).toBeNull();
+    config.portfolios[0]!.targetWeights = { "0700.HK": 5 };
+    config.watchlists = [{ id: "saved", name: "Saved", groups: [{ name: "Other", symbols: ["0700"] }] }];
+    expect(mergeSuffixedListings([source, hk("0700")], config)).toBeNull();
+  });
+
+  test("separate counters and mainland venues stay independent on repeated loads", () => {
+    const source = hk("0700.HK", { exchange: "SEHK", portfolios: ["main"], positions: [lot, { ...lot }] });
+    const other = hk("80700", { currency: "CNY", portfolios: ["main"], positions: [lot] });
+    const sz = hk("000001.SZ", { exchange: "XSHE", currency: "CNY", portfolios: ["main"] });
+    const sh = hk("000001", { exchange: "SSE", assetCategory: "INDEX", currency: "CNY", watchlists: ["saved"] });
+    const merged = mergeSuffixedListings([source, other, sz, sh])!;
+    expect(merged.moved.get("0700.HK")).toBe("0700:XHKG");
+    expect(merged.moved.get("000001.SZ")).toBe("000001:XSHE");
+    const target = merged.saves.find((row) => row.metadata.ticker === "0700:XHKG")!;
+    expect(target.metadata.positions).toEqual([lot, lot]);
+    const replay = mergeSuffixedListings([target, source, other])!;
+    expect(replay.saves.find((row) => row.metadata.ticker === "0700:XHKG")?.metadata.positions).toEqual([lot, lot]);
   });
 });
