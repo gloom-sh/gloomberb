@@ -250,6 +250,39 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("HK counter padding preserves the held key and its target in merge and replace", async () => {
+    for (const [saved, symbol, exchange] of [
+      ["0700", "00700", "HKEX"], ["00700", "700", "HKG"], ["700:XHKG", "0700", "SEHK"],
+      ["0700.HK", "00700", "XHKG"], ["0700", "00700.HK", "HKEX"],
+    ] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        const isin = "KYG875721634";
+        const holding = createTestTicker(saved, "Tencent", {
+          exchange: "HKEX", currency: "HKD", isin, portfolios: ["main"], positions: [lot(8, 320, "HKD")],
+        });
+        await store.saveTicker(holding);
+        await store.saveTicker(createTestTicker("80700", "Tencent RMB", { exchange: "HKEX", currency: "CNY", isin }));
+        const file = parsePositionsFile(`ISIN,Symbol,Exchange,Shares,Trading Currency\n${isin},0700,HKEX,8,HKD`, NOW);
+        const dataProvider = createTestDataProvider({ search: async () => [listing(symbol, exchange, "HKD", { type: "STK" })] });
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        const target = { ...portfolio, targetWeights: { [saved]: 20 } };
+        for (const mode of ["merge", "replace"] as const) {
+          const plan = buildPositionsImportPlan({ file, resolutions, portfolio: target, holdings: [holding], mode });
+          expect(plan.rows.map((row) => [row.ticker.metadata.ticker, row.heldShares])).toEqual([[saved, 8]]);
+          expect(plan.removed).toEqual([]);
+          const config = { ...createDefaultConfig(":memory:"), portfolios: [target] };
+          const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings: [holding], current: () => holding });
+          expect(applied.config).toBeNull();
+          expect((applied.tickers[0] ?? holding).metadata.positions).toEqual(holding.metadata.positions);
+        }
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
   test("a listing named for a key the file never mentions is reported, any case", () => {
     const file = parsePositionsFile("Ticker;ISIN;Quantity;Exchange\nIWDA;IE00B4L5Y983;10;AMS\nEUNL;IE00B4L5Y983;5;XETRA\nSAP;DE0007164600;3;\n", NOW);
     expect(unmatchedListingKeys(file.positions, ["ie00b4l5y983", "IE00B4L5Y983@eunl/xetra", "sap", "DE0007164601", "AAPL"])).toEqual(["DE0007164601", "AAPL"]);

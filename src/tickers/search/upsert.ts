@@ -10,7 +10,7 @@ import {
 } from "./result";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
 import { scopedBrokerContractIdentityKey } from "../../utils/instrument-identity";
-import { listingSuffixVenue } from "../../sources/listing-symbols";
+import { hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
 import { coinPairQuoteCurrency, exchangeLineCoinListing, isCoinRowType } from "../../utils/crypto-pair";
 
 /**
@@ -63,6 +63,12 @@ export async function upsertTickerFromSearchResult(
     const saved = await firstSavedSpelling(tickerRepository, spellings);
     symbol = saved ?? spellings[0]!;
     result = { ...result, symbol };
+  }
+  // HKEX uses both four- and five-digit renderings of the same counter.
+  // Keep the key that owns the lots, including a previously migrated venue key.
+  if (!options.tickerSymbol && canonicalExchange(listingVenue(result)) === "HKEX") {
+    const saved = await savedHongKongCounter(tickerRepository, symbol, result);
+    if (saved) symbol = saved;
   }
   let ticker = await tickerRepository.loadTicker(symbol);
   const otherListingKey = otherListingTickerKey(result, symbol, ticker);
@@ -122,6 +128,29 @@ async function venueKeyedRow(tickerRepository: AppTickerRepositoryPort, result: 
   if (!exchange || parsePublicTickerKey(symbol).exchange) return null;
   const row = await tickerRepository.loadTicker(publicTickerKey(symbol, exchange));
   return row && canonicalExchange(row.metadata.exchange) === exchange ? row : null;
+}
+
+async function savedHongKongCounter(
+  store: AppTickerRepositoryPort, symbol: string, result: InstrumentSearchResult,
+): Promise<string | undefined> {
+  const codeOf = (key: string) => {
+    const parsed = parsePublicTickerKey(key);
+    if (parsed.exchange && parsed.exchange !== "HKEX") return null;
+    return hongKongWorkingCode(parsed.symbol.replace(/\.HK$/, ""));
+  };
+  const code = codeOf(symbol);
+  if (!code) return;
+  const matches = (await store.loadAllTickers()).map((row) => row.metadata).filter((row) =>
+    canonicalExchange(row.exchange) === "HKEX" && codeOf(row.ticker) === code);
+  const held = matches.filter((row) => row.positions.length || row.portfolios.length);
+  const saved = held[0] ?? matches.find((row) => row.ticker === symbol) ?? matches[0];
+  if (!saved) return;
+  const isin = result.companyId?.match(/^isin:(.+)$/i)?.[1];
+  if (held.length > 1 || (saved.currency && result.currency && saved.currency !== result.currency)
+    || (saved.isin && isin && saved.isin.toUpperCase() !== isin.toUpperCase())) {
+    throw new Error(`Review the saved listings for ${code} on HKEX before importing this counter.`);
+  }
+  return saved.ticker;
 }
 
 /** The first of a share class's spellings a row is saved under, or null. */
