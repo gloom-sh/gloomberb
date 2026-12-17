@@ -59,6 +59,19 @@ describe("broker exports", () => {
       .toEqual([["NASDAQ", "USD", 1], ["TSX", "CAD", 2]]);
   });
 
+  test("IBKR rollups match shared identifiers across partial and repeated rows", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const both = "A,AAPL,US0378331005,2,USD,NASDAQ";
+    for (const partial of ["A,,US0378331005,2,USD,NASDAQ", "A,AAPL,,2,USD,US", "A,US0378331005,,2,,SMART"]) {
+      for (const [summary, lot] of [[both, partial], [partial, both]]) {
+        const file = parsePositionsFile([header, summary + ",SUMMARY", header, lot + ",LOT"].join("\n"), NOW);
+        expect(file.positions.map((row) => row.shares)).toEqual([2]);
+      }
+    }
+    expect(() => parsePositionsFile([header, both + ",SUMMARY", "A,AAPL,US0378331005,2,USD,SMART,SUMMARY"].join("\n"), NOW))
+      .toThrow(/Ambiguous IBKR/);
+  });
+
   test("IBKR rollups accept a unique partial listing or venue alias and reject ambiguous matches", () => {
     const header = "ClientAccountID,Symbol,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     for (const detail of ["USD,", "USD,XNAS", "usd,NDQ", ",NASDAQ", "USD,SMART", "USD,AUTO"]) {
@@ -375,22 +388,28 @@ describe("European headers and numbers", () => {
     expect(named.positions[0]!.lookupSymbol).toBe("IE00B4L5Y983");
   });
 
-  test("rows of one ISIN on different listings stay apart, each with a key of its own; rows that agree or say nothing add up", () => {
+  test("rows of one ISIN on different listings stay apart, each with a key of its own; a partial row cannot choose between siblings", () => {
     const file = parsePositionsFile([
       "Ticker;ISIN;Quantity;Exchange;Currency",
       "IWDA;IE00B4L5Y983;10;AMS;EUR",
       "EUNL;IE00B4L5Y983;5;XETRA;EUR",
-      ";IE00B4L5Y983;2;;EUR",
+      ";IE00B4L5Y983;2;AMS;EUR",
       "SAP;DE0007164600;3;Xetra;EUR",
       "SAP;DE0007164600;4;XETRA;EUR",
     ].join("\n"), NOW);
     expect(file.positions.map((position) => [position.lookupSymbol, position.symbol, position.shares, position.exchange, position.lines])).toEqual([
-      // The third row names no ticker or venue: it is the first listing's.
+      // The third row identifies the Amsterdam listing by venue.
       ["IE00B4L5Y983@IWDA/AMS/EUR", "IWDA", 12, "AMS", [2, 4]],
       ["IE00B4L5Y983@EUNL/XETRA/EUR", "EUNL", 5, "XETRA", [3]],
       // Xetra and XETRA are one venue.
       ["DE0007164600", "SAP", 7, "Xetra", [5, 6]],
     ]);
+    for (const partialFirst of [true, false]) {
+      const partial = ";IE00B4L5Y983;2;;EUR";
+      const siblings = ["IWDA;IE00B4L5Y983;10;AMS;EUR", "EUNL;IE00B4L5Y983;5;XETRA;EUR"];
+      expect(() => parsePositionsFile(["Ticker;ISIN;Quantity;Exchange;Currency",
+        ...partialFirst ? [partial, ...siblings] : [...siblings, partial]].join("\n"), NOW)).toThrow(/Ambiguous rows/);
+    }
     // A symbol on two venues is two positions too. Keys have no spaces, so --listing can name each: a venue's
     // own spaces become dashes, and two that would read alike take their line.
     const shell = parsePositionsFile("Symbol,Quantity,Exchange\nSHEL,10,Euronext Amsterdam\nSHEL,4,LSE\nSHEL,2,London Stock Exchange\n", NOW);
