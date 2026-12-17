@@ -1002,6 +1002,27 @@ describe("core sync contributors", () => {
       expect(cleared.state.tickers.get("0700")?.metadata.custom).toEqual({});
     });
 
+    test("replaying a migrated HK lot twice respects a display name reset", async () => {
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+        positions: [{ ...mainPosition, currency: "HKD", shares: 12 }],
+        custom: { collectionDisplayName: { key: "0700:HKEX", name: "Old" } },
+      });
+      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      expect(migrated.metadata.custom).toEqual(alias.metadata.custom);
+      migrated.metadata.custom = {};
+      let state = createInitialState(deviceConfig(200));
+      state.tickers.set("0700:XHKG", migrated);
+      const payload = { tickers: [sanitizeTickerMetadata(alias.metadata)] };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const base = await coreCollectionsSyncContributor.collect({ state });
+        state = (await pull(state, payload, base)).state;
+        expect(state.tickers.get("0700:XHKG")!.metadata.custom).toEqual({});
+        expect(state.tickers.get("0700:XHKG")!.metadata.positions).toHaveLength(1);
+        expect(state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
+      }
+    });
+
     async function pull(state: AppState, pulled: unknown, baselinePayload: unknown) {
       const store = deviceStore(state);
       await coreCollectionsSyncContributor.apply?.(pulled, store.context(baselinePayload));
