@@ -7,6 +7,7 @@ import {
   useAppDispatch,
   useAppSelector,
   useAppStateRef,
+  type AppAction,
   type AppState,
 } from "./state/app/context";
 import { bindAppActivity, isAppVisible, setAppActive, subscribeAppVisibility, useAppActive, useAppVisible } from "./state/app/activity";
@@ -46,6 +47,7 @@ import { attachNotificationLog } from "./notifications/notification-log";
 import { attachListingIndex } from "./tickers/search/listing-index";
 import { useBrokerImportRuntime } from "./app/runtime/broker-import";
 import { useDesktopDeepLinkRuntime } from "./app/runtime/desktop-deeplink";
+import { noteSyncDispatch } from "./app/runtime/landing-view";
 import { useDesktopApplicationMenuRuntime } from "./app/runtime/desktop-menu";
 import { useAppGlobalShortcuts } from "./app/global-shortcuts";
 import { bindFullViewHost } from "./full-views/registry";
@@ -211,12 +213,19 @@ function AppInner({
   otherWindowTabsRef.current = otherWindowTabs;
   const syncState = useMemo(() => withOtherWindowTabs(state, otherWindowTabs), [state, otherWindowTabs]);
   const getSyncState = useCallback(() => withOtherWindowTabs(stateRef.current, desktopWindows?.otherWindowTabs() ?? []), [desktopWindows, stateRef]);
-  const syncDispatch = useMemo(() => createSyncConfigDispatch({
-    dispatch,
-    otherWindowTabs: () => otherWindowTabsRef.current,
-    currentConfig: () => stateRef.current.config,
-    onSaveFailure: () => pluginRegistry.notify({ type: "error", body: t("Could not save the tabs synced to your other windows.") }),
-  }), [dispatch, pluginRegistry, stateRef]);
+  const syncDispatch = useMemo(() => {
+    const apply = createSyncConfigDispatch({
+      dispatch,
+      otherWindowTabs: () => otherWindowTabsRef.current,
+      currentConfig: () => stateRef.current.config,
+      onSaveFailure: () => pluginRegistry.notify({ type: "error", body: t("Could not save the tabs synced to your other windows.") }),
+    });
+    return (action: AppAction) => {
+      // Before it applies: a link's view the swap takes off screen is opened again (landing-view.ts).
+      noteSyncDispatch(action, stateRef.current.config);
+      apply(action);
+    };
+  }, [dispatch, pluginRegistry, stateRef]);
   const appActive = useAppActive();
   const appVisible = useAppVisible();
   const appActiveRef = useRef(appActive);
