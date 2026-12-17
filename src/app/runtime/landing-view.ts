@@ -59,17 +59,28 @@ export function createLandingViewKeeper(deps: LandingViewDeps): LandingViewKeepe
     return landing;
   };
 
-  const settle = () => {
+  const reopen = () => {
     const view = kept();
-    if (!view || waiting) return;
-    if (swapped) {
-      if (deps.blocked()) return;
+    if (!view) return;
+    if (swapped && !deps.blocked()) {
       swapped = false;
       deps.open(view.url);
     }
-    // Once the cloud's copy has been merged in, the workspace is the account's as it stands: what changes it from
-    // here on is an edit, made here or on another device, and no longer the sign-in.
-    if (landing === view && deps.mergedPulls() > view.mergedPulls) landing = null;
+    // Once the cloud's copy has been merged in and the view is back on it, the workspace is the account's as it
+    // stands: what changes it from here on is an edit, made here or on another device, and no longer the sign-in.
+    if (!swapped && deps.mergedPulls() > view.mergedPulls) landing = null;
+  };
+
+  const settle = () => {
+    if (!kept() || waiting) return;
+    if (!swapped) return reopen();
+    // The view is opened only while nothing is being synced: one opened under a merge would be merged over, and one
+    // opened under a browser's first pull would date its whole layout as newer than the account's and push it over.
+    waiting = true;
+    void deps.syncIdle().then(() => {}, () => {}).then(() => {
+      waiting = false;
+      reopen();
+    });
   };
 
   return {
@@ -80,14 +91,7 @@ export function createLandingViewKeeper(deps: LandingViewDeps): LandingViewKeepe
     workspaceSwapped() {
       if (!kept()) return;
       swapped = true;
-      if (waiting) return;
-      // Opened only once the merge is done: a view opened under it would be merged over, or would date this
-      // device's whole layout as newer than the one being pulled and push it in its place.
-      waiting = true;
-      void deps.syncIdle().then(() => {}, () => {}).then(() => {
-        waiting = false;
-        settle();
-      });
+      settle();
     },
     settle,
   };

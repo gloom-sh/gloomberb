@@ -15,6 +15,7 @@ import {
   coreConfigSyncContributor,
 } from "./core-contributors";
 import { CloudSyncController } from "./controller";
+import { createLandingViewKeeper, noteSyncDispatch, subscribeWorkspaceSwapped } from "../app/runtime/landing-view";
 import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { createTestTicker } from "../test-support/ticker";
@@ -1442,6 +1443,8 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
     online: true,
     duringPull: undefined as (() => void) | undefined,
     beforePush: undefined as (() => Promise<void>) | undefined,
+    /** Sees what sync is about to apply, as the app does before it applies it. */
+    onSyncDispatch: undefined as ((action: AppAction) => void) | undefined,
     get state() { return state; },
     dispatch: (action: AppAction) => {
       state = appReducer(state, terminal && action.type === "SET_CONFIG"
@@ -1449,6 +1452,8 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
         : action);
     },
     sync: (reason: string) => controller!.requestSync({ reason }),
+    whenIdle: () => controller!.whenIdle(),
+    mergedPulls: () => controller!.getMergedPullCount(),
     /** Quits, then launches again from config.json, read the way a launch reads it. */
     restart: () => {
       config = state?.config ?? config;
@@ -1460,7 +1465,10 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
         transport: cloud.transport(device),
         contributors: [coreConfigSyncContributor],
         getState: () => state,
-        dispatch: device.dispatch,
+        dispatch: (action) => {
+          device.onSyncDispatch?.(action);
+          device.dispatch(action);
+        },
         baselineStore: {
           load: () => baseline,
           save: (payloads) => { baseline = payloads; },
@@ -1574,6 +1582,87 @@ test("a device's first sync takes the cloud's layout instead of pushing its own"
 
   const edited = [...DEFAULT_LAYOUT_NAMES, "Mac edit"];
   expect({ laptop: laptop.layoutNames(), cloud: cloudLayoutNames(cloud) }).toEqual({ laptop: edited, cloud: edited });
+});
+
+// A link in an email lands its reader in the web app on the view it names, signed out. They sign in, and this
+// browser's first sync takes the layout the account's other devices saved, which never held that view.
+test("a link's view is opened again on the layout a first sync takes, and reaches the cloud as an edit", async () => {
+  const cloud = createSharedCloud();
+  const mac = createDevice(cloud, "mac");
+  await mac.sync("startup");
+  mac.dispatch({ type: "NEW_LAYOUT", name: "Mac edit" });
+  await mac.sync("state-change");
+
+  const browser = createDevice(cloud, "browser");
+  const view = createPaneInstance("help", { instanceId: "help:link" });
+  const shownOn = (config: AppState["config"] | undefined) => config?.layout.instances.some((pane) => pane.instanceId === view.instanceId);
+  const opened: string[] = [];
+  let dialogOpen = false;
+  const keeper = createLandingViewKeeper({
+    now: Date.now,
+    mergedPulls: browser.mergedPulls,
+    syncIdle: browser.whenIdle,
+    blocked: () => dialogOpen,
+    open: (url) => {
+      opened.push(url);
+      // As in the app, opening a view that is on screen adds no second one.
+      if (shownOn(browser.state.config)) return;
+      const layout = browser.state.config.layout;
+      browser.dispatch({ type: "UPDATE_LAYOUT", layout: {
+        ...layout,
+        instances: [...layout.instances, view],
+        floating: [...layout.floating, { instanceId: view.instanceId, x: 4, y: 3, width: 55, height: 17 }],
+      } });
+    },
+  });
+  browser.onSyncDispatch = (action) => noteSyncDispatch(action, browser.state.config);
+  const stop = subscribeWorkspaceSwapped(keeper.workspaceSwapped);
+  const settled = async () => {
+    await browser.whenIdle();
+    await Bun.sleep(0);
+  };
+  try {
+    keeper.landed("gloomberb://fn/HELP");
+    keeper.settle();
+    opened.length = 0;
+    expect(shownOn(browser.state.config)).toBe(false);
+
+    // The sign-in dialog is still up when the first sync puts the Mac's layout on screen.
+    dialogOpen = true;
+    await browser.sync("startup");
+    await settled();
+    const edited = [...DEFAULT_LAYOUT_NAMES, "Mac edit"];
+    expect({ layouts: browser.layoutNames(), shown: shownOn(browser.state.config), opened }).toEqual({ layouts: edited, shown: false, opened: [] });
+
+    // The dialog closes while the next pass is still reading the cloud: the view waits for that pass too.
+    let underPull: unknown;
+    browser.duringPull = () => {
+      browser.duringPull = undefined;
+      dialogOpen = false;
+      keeper.settle();
+      underPull = shownOn(browser.state.config);
+    };
+    await browser.sync("poll");
+    await settled();
+    expect({ underPull, shown: shownOn(browser.state.config), opened }).toEqual({ underPull: false, shown: true, opened: ["gloomberb://fn/HELP"] });
+    await browser.sync("state-change");
+    expect({ layouts: cloudLayoutNames(cloud), shown: shownOn(cloud.config()) }).toEqual({ layouts: edited, shown: true });
+
+    // From here the workspace is the account's: a layout another device saves later is not the sign-in.
+    await mac.sync("poll");
+    const macLayout = mac.state.config.layout;
+    mac.dispatch({ type: "UPDATE_LAYOUT", layout: {
+      ...macLayout,
+      instances: macLayout.instances.filter((pane) => pane.instanceId !== view.instanceId),
+      floating: macLayout.floating.filter((entry) => entry.instanceId !== view.instanceId),
+    } });
+    await mac.sync("state-change");
+    await browser.sync("poll");
+    await settled();
+    expect({ shown: shownOn(browser.state.config), opened: opened.length }).toEqual({ shown: false, opened: 1 });
+  } finally {
+    stop();
+  }
 });
 
 test("a layout edited offline wins over an older cloud edit and gives way to a newer one", async () => {
