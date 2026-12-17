@@ -6,7 +6,7 @@ import { hongKongWorkingCode, listingSuffixExchange, resolvedListingKey } from "
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
-import { parsePublicTickerKey, canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue } from "../../utils/exchanges";
+import { parsePublicTickerKey, canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, usShareClassSpellings } from "../../utils/exchanges";
 
 /** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
 const GERMAN = ["XETRA", "FWB2"] as const;
@@ -104,7 +104,8 @@ export function matchesFileListing(
   if (!venue) return false;
   const actual = parsePublicTickerKey(symbol);
   if (actual.exchange && actual.exchange !== venue) return false;
-  const suffix = listingSuffixExchange(actual.symbol);
+  // A US class letter can also be a vendor suffix on another market (MKC.V).
+  const suffix = usShareClassSpellings(actual.symbol, venue) ? undefined : listingSuffixExchange(actual.symbol);
   if (suffix && suffix !== venue) return false;
   const venues = brokerVenueCodes(hints.exchange);
   if (hints.exchange && !venues.includes(venue)) return false;
@@ -112,8 +113,9 @@ export function matchesFileListing(
   if (hints.listingCurrency && majorCurrency(hints.listingCurrency) !== majorCurrency(currency)) return false;
   if (!hints.ticker) return true;
   const parsed = parsePublicTickerKey(hints.ticker);
-  const explicit = parsed.exchange ?? listingSuffixExchange(parsed.symbol);
-  if (explicit && explicit !== venue) return false;
+  if (parsed.exchange && parsed.exchange !== venue) return false;
+  const hintedSuffix = usShareClassSpellings(parsed.symbol, venue) ? undefined : listingSuffixExchange(parsed.symbol);
+  if (hintedSuffix && hintedSuffix !== venue) return false;
   return importListingKey(hints.ticker, venue) === importListingKey(symbol, venue);
 }
 

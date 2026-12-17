@@ -111,6 +111,18 @@ describe("the listing of a position named by ISIN", () => {
   const hints = (given: Partial<IsinListingHints>): IsinListingHints => ({ exchange: null, listingCurrency: null, costCurrency: null, ticker: null, ...given });
   const picked = (result: ReturnType<typeof chooseIsinListing>) => result.kind === "listing" ? `${result.result.symbol}:${result.result.exchange}` : result;
 
+  test("NYSE voting shares keep their class even when the class letter is a foreign suffix", () => {
+    const choose = (symbol: string, ticker: string, exchange = "NYSE") =>
+      chooseIsinListing("US5797802064", [listing(symbol, exchange, "USD")], hints({ exchange: "NYSE", ticker })).kind;
+    expect(choose("MKC.V", "MKC.V")).toBe("listing");
+    expect(choose("MKC.V", "MKC-V")).toBe("listing");
+    expect(choose("MKC-V", "MKC.V:NYSE")).toBe("listing");
+    expect(choose("MKC", "MKC.V")).toBe("none");
+    expect(choose("MKC.V", "MKC.V:TSXV")).toBe("none");
+    expect(choose("MKC.V", "MKC.V", "TSXV")).toBe("none");
+    expect(choose("MKC.HK", "MKC.HK")).toBe("none");
+  });
+
   test("an ISIN override must identify the same counter as every explicit field", async () => {
     const persistence = new AppPersistence(":memory:");
     try {
