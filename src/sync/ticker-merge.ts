@@ -129,6 +129,33 @@ function withLocalPriceBasis(local: TickerRecord["metadata"], remote: Record<str
   return { ...remote, positions };
 }
 
+/** Only advance groups that actually adopted the cloud purchase terms. An
+ * unsent edit in another portfolio, or a lot moved to a different listing
+ * key during migration, must not become the next comparison point. */
+export function acceptedManualBaseline(
+  current: TickerRecord | undefined, previous: Record<string, unknown> | undefined,
+  remote: Record<string, unknown> | undefined, privateIds?: ReadonlySet<string>,
+): TickerPosition[] | null {
+  const prior: TickerPosition[] = Array.isArray(previous?.positions) ? previous.positions : [];
+  const received = remote && current ? withLocalPriceBasis(current.metadata, remote) : remote;
+  const incoming: TickerPosition[] = Array.isArray(received?.positions) ? received.positions : [];
+  const manual = (lots: TickerPosition[]) => lots.filter((lot) => lot.broker === "manual");
+  const here = manual(current?.metadata.positions ?? []);
+  const base = manual(prior);
+  const there = manual(incoming);
+  const changed = new Set<string>();
+  for (const id of new Set([...base, ...there].map((lot) => lot.portfolio))) {
+    if (privateIds?.has(id)) continue;
+    const pulled = holdingIn(there, [], id);
+    if (!sameAsStored(holdingIn(base, [], id), pulled) && sameAsStored(holdingIn(here, [], id), pulled)) changed.add(id);
+  }
+  if (!changed.size) return null;
+  return [
+    ...prior.filter((lot) => lot.broker !== "manual" || !changed.has(lot.portfolio)),
+    ...there.filter((lot) => changed.has(lot.portfolio)),
+  ];
+}
+
 /** A known snapshot with no row means the holding started empty. Without
  * history, a watchlist alone still provides no evidence of a sale. */
 function manualLotSide(
@@ -283,7 +310,9 @@ export function mergePulledTicker(
  * A ticker the pull did not carry: without what removed broker profiles left, and without positions in
  * a broker portfolio whose later sync elsewhere no longer reports the ticker.
  */
-export function withoutUnpulledHoldings(ticker: TickerRecord, merge: PulledTickersMerge): TickerRecord | null {
+export function withoutUnpulledHoldings(
+  ticker: TickerRecord, merge: PulledTickersMerge, present: ReadonlyMap<string, Record<string, unknown>>,
+): TickerRecord | null {
   const sold = (portfolioId: string) => merge.brokerPortfolios.get(portfolioId) === "pulled";
   const { metadata } = ticker;
   // A complete snapshot omits a ticker when its final holding was removed.
@@ -296,6 +325,13 @@ export function withoutUnpulledHoldings(ticker: TickerRecord, merge: PulledTicke
     const previous = withLocalPriceBasis(metadata, baseline);
     for (const id of new Set((baseline.positions as TickerPosition[]).filter((lot) => lot.broker === "manual").map((lot) => lot.portfolio))) {
       if (merge.localOnly?.portfolioIds.has(id)) continue;
+      // Older devices still use the key on the migration receipt. Leave the
+      // destination intact for the replay and overlap checks below.
+      const legacy = Object.keys(metadata.mergedLots ?? {}).some((key) => {
+        const lots = present.get(key)?.positions;
+        return Array.isArray(lots) && lots.some((lot) => lot.portfolio === id && lot.broker === "manual");
+      });
+      if (legacy) continue;
       if (manualLotSide(metadata, empty, previous, id, merge) !== "local") removed.add(id);
     }
   }

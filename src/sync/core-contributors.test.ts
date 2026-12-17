@@ -1658,6 +1658,107 @@ describe("core sync contributors", () => {
       }
     });
 
+    test("an acknowledged alias replay is not a deletion of the migrated holding", async () => {
+      const legacy = createTestTicker("0700.HK", "Tencent", {
+        portfolios: ["main"], exchange: "HKEX", currency: "HKD", positions: [{ ...mainPosition, currency: "HKD" }],
+      });
+      const migrated = mergeSuffixedListings([legacy])!.saves[0]!;
+      const local = createInitialState(deviceConfig(200));
+      local.tickers.set(migrated.metadata.ticker, migrated);
+      const old = createInitialState(deviceConfig(200));
+      old.tickers.set("0700.HK", legacy);
+      const { controller, stop, store, cloud } = await syncBooks(local, local, old);
+      cloud.onPush = () => {
+        if (cloud.pushes.length === 1) throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync();
+        expect(controller.getStatus().phase).toBe("synced");
+        expect(store.disk.get("0700:XHKG")?.metadata.positions).toEqual(legacy.metadata.positions);
+        expect(store.disk.get("0700.HK")?.metadata.positions).toEqual([]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a failed broker row write is retried before acknowledging the refresh", async () => {
+      const { controller, stop, store, cloud, disk } = await syncBooks(brokerBook(200, 10, 4), brokerBook(200, 10, 4), brokerBook(300, 30, 4));
+      const stamp = () => store.current.config.portfolios.find((p) => p.id === signedInId)?.lastSyncedAt;
+      try {
+        store.beforeWrite = () => { throw new Error("write failed"); };
+        await controller.requestSync();
+        expect(controller.getStatus().phase).toBe("error");
+        expect(cloud.pushes).toEqual([]);
+        expect(stamp()).toBe(200);
+        expect(disk()).toEqual([10, 4]);
+        store.beforeWrite = undefined;
+        await controller.requestSync();
+        expect(disk()).toEqual([30, 4]);
+        expect(stamp()).toBe(300);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a cloud deletion followed by a repurchase across revision retries is not a local sale", async () => {
+      const local = manualBook(4);
+      local.tickers.set("NEW", createTestTicker("NEW", "New", { portfolios: ["main"], positions: [mainPosition] }));
+      const { controller, stop, cloud, disk, uploaded } = await syncBooks(manualBook(4), local, manualBook());
+      cloud.onPush = () => {
+        if (cloud.pushes.length === 3) return;
+        cloud.remote = manualBook(cloud.pushes.length === 1 ? 4 : 9);
+        throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync();
+        expect(controller.getStatus().phase).toBe("synced");
+        expect(disk()).toEqual([9]);
+        expect(uploaded()).toEqual([9]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a concurrent edit to a locally removed ticker requires a choice even after the empty row is gone", async () => {
+      const local = manualBook();
+      local.tickers.clear();
+      const { controller, stop, choose, disk, cloud } = await syncBooks(manualBook(4), local, manualBook(4, 3));
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()?.local).toEqual([]);
+        expect(cloud.pushes).toEqual([]);
+        await choose("pulled");
+        expect(disk()).toEqual([4, 3]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a retry checkpoints only cloud lots and reviews a real edit during the push", async () => {
+      const local = manualBook(4);
+      local.tickers.get("AAPL")!.metadata.tags = ["unpublished"];
+      const { controller, stop, store, cloud, choose, disk } = await syncBooks(manualBook(4), local, manualBook(7));
+      cloud.onPush = () => {
+        if (cloud.pushes.length > 1) return;
+        cloud.remote = manualBook(8);
+        store.current = manualBook(9);
+        store.disk = new Map(store.current.tickers);
+        throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync();
+        const history = cloud.baseline["core.collections"] as { tickers: TickerRecord["metadata"][] };
+        expect(history.tickers[0]?.positions[0]?.shares).toBe(7);
+        expect(history.tickers[0]?.tags).toEqual([]);
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([9]);
+        expect(controller.getManualLotConflict()?.pulled.map((p) => p.shares)).toEqual([8]);
+        await choose("local");
+        expect(disk()).toEqual([9]);
+      } finally {
+        stop();
+      }
+    });
+
     test("broker bond lots keep their price basis on fresh and legacy pulls", async () => {
       const sender = createInitialState(deviceConfig(300));
       const bond = createTestTicker("NOTE", "Treasury", {
