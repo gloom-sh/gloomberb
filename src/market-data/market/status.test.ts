@@ -631,13 +631,17 @@ test("fn WEI dates each index row as the WEI pane's TIME column does", async () 
   const longest = Math.max(...WORLD_INDICES.filter((entry) => entry.shortName !== "DJIA").map((entry) => entry.name.length));
   expect(fitted(54).map(({ id }) => id)).toEqual(["status", "symbol", "name", "price", "changePercent"]);
   expect(nameWidth(54)).toBeGreaterThanOrEqual(longest - 1);
-  expect(fitted(67).map(({ id }) => id)).not.toContain("change");
-  for (const width of [68, 72, 81, 96, 120]) {
+  expect(fitted(65).map(({ id }) => id)).not.toContain("change");
+  for (const width of [66, 68, 72, 79, 81, 96, 120]) {
     expect(fitted(width).map(({ id }) => id)).toContain("change");
     expect(nameWidth(width)).toBeGreaterThanOrEqual(longest);
   }
-  expect(fitted(80).map(({ id }) => id)).not.toContain("time");
-  expect(fitted(96).map(({ id }) => id)).toEqual(["status", "symbol", "name", "price", "change", "changePercent", "time"]);
+  // A column that showed beside cut names still shows, beside whole ones: the figures give up their spare cells first.
+  const every = ["status", "symbol", "name", "price", "change", "changePercent", "time"];
+  expect(fitted(78).map(({ id }) => id)).not.toContain("time");
+  for (const width of [79, 80, 83, 87, 96]) expect(fitted(width).map(({ id }) => id)).toEqual(every);
+  // The session word takes eight more cells from 84, so the time waits for 87.
+  expect(fitted(86).map(({ id }) => id)).not.toContain("time");
   expect(csvOf(54, "desc")[0]).toEqual(expect.arrayContaining(["LAST", "CHG", "CHG%", "TIME UTC"]));
   expect(csvOf(40, "desc")[0]).toEqual(expect.arrayContaining(["LAST", "CHG", "CHG%", "TIME UTC"]));
 });

@@ -26,6 +26,8 @@ const NAME_WIDTH = 21;
 /** Under this a name says too little to keep: the index code names the row alone. */
 const NAME_MIN_WIDTH = 6;
 export const INDEX_DROP_ORDER = ["time", "change", "name", "price"] as const;
+/** How much air the columns keep: `tight` trims the code and the point change to what their values need. */
+type WorldIndexFit = "roomy" | "compact" | "tight";
 
 /** A colored dot needs a legend; the session word does not, so wide panes spell it out. */
 export function usesSessionText(width: number): boolean {
@@ -35,20 +37,22 @@ export function usesSessionText(width: number): boolean {
 /**
  * The board's columns for a pane `width` cells wide. A name is read whole before a figure is added beside it: the
  * time, then the point change, leave while the name has under NAME_WIDTH cells, and the percent change still says
- * how far each index moved. The figures take their wider columns only where every column fits beside whole names.
+ * how far each index moved. The figures take their wider columns only where every column fits beside whole names,
+ * and give up their spare cells (`tight`) before a column leaves, which keeps the time in an 80-cell pane.
  * Narrower than that the name keeps what the code, the level and the percent leave it.
  */
 export function createWorldIndexColumns(width: number): WorldIndexColumn[] {
   const sessionText = usesSessionText(width);
-  const build = (roomy: boolean, nameWidth: number): WorldIndexColumn[] => [
+  const build = (fit: WorldIndexFit, nameWidth: number): WorldIndexColumn[] => [
     { id: "status", label: sessionText ? "SESSION" : "", title: "Session", width: sessionText ? 9 : 1, align: "left" },
-    { id: "symbol", label: "INDEX", width: width < 50 ? 7 : 8, align: "left" },
+    { id: "symbol", label: "INDEX", width: width < 50 || fit === "tight" ? 7 : 8, align: "left" },
     // The leftover width lands here rather than being spread across the number
     // columns, which is what left a dead zone between NAME and LAST.
     { id: "name", label: "NAME", width: nameWidth, align: "left", flexGrow: 1 },
-    { id: "price", label: "LAST", width: roomy ? 15 : 10, align: "right" },
-    { id: "change", label: "CHG", width: 12, align: "right" },
-    { id: "changePercent", label: "CHG%", width: roomy ? 9 : 7, align: "right" },
+    { id: "price", label: "LAST", width: fit === "roomy" ? 15 : 10, align: "right" },
+    // A point change up to "-99,999.99" is ten characters.
+    { id: "change", label: "CHG", width: fit === "tight" ? 11 : 12, align: "right" },
+    { id: "changePercent", label: "CHG%", width: fit === "roomy" ? 9 : 7, align: "right" },
     // An 8-char TIME SGT header over a 5-char time (or a 6-char "Sep 18" date): the shared table's floating-pane
     // width accounting runs a few cells long, and the slack keeps the header intact.
     // Left-aligned on purpose: the shared table trims a few cells off the right
@@ -58,18 +62,20 @@ export function createWorldIndexColumns(width: number): WorldIndexColumn[] {
   const room = width - 1;
   const without = (columns: readonly WorldIndexColumn[], left: readonly WorldIndexColumnId[]) =>
     columns.filter((column) => !left.includes(column.id));
-  const sets: Array<{ roomy: boolean; left: WorldIndexColumnId[] }> = [
-    { roomy: true, left: [] },
-    { roomy: false, left: [] },
-    { roomy: false, left: ["time"] },
-    { roomy: false, left: ["time", "change"] },
+  const sets: Array<{ fit: WorldIndexFit; left: WorldIndexColumnId[] }> = [
+    { fit: "roomy", left: [] },
+    { fit: "compact", left: [] },
+    { fit: "tight", left: [] },
+    { fit: "compact", left: ["time"] },
+    { fit: "tight", left: ["time"] },
+    { fit: "compact", left: ["time", "change"] },
   ];
-  for (const { roomy, left } of sets) {
-    const columns = build(roomy, NAME_WIDTH);
+  for (const { fit, left } of sets) {
+    const columns = build(fit, NAME_WIDTH);
     const shown = without(columns, left);
     if (getTableWidth(shown) <= room) return markHiddenTableColumns(columns, shown);
   }
-  const columns = build(false, NAME_MIN_WIDTH);
+  const columns = build("compact", NAME_MIN_WIDTH);
   const narrow = without(columns, ["time", "change"]);
   // What the other columns leave the name, its own gap taken off: the width the Dow's short form goes by.
   const nameRoom = room - getTableWidth(without(narrow, ["name"])) - TABLE_COLUMN_GAP;
