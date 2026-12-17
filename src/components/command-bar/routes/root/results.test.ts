@@ -13,10 +13,37 @@ import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
 import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
+import { buildRootShortcutFeedback } from "./shortcut-feedback";
+import { buildRootShortcutItem } from "./shortcut-items";
 import { parseRootShortcutIntent } from "./shortcuts";
 
 /** The AI's rows, as the assist model files them. */
 const ASSIST_CATEGORY = "Ask AI";
+
+test("AW localizes the destination while preserving literal names, the command and English fallback", () => {
+  const previous = getLanguage();
+  const command: Command = { id: "add-watchlist", prefix: "AW", label: "Add to Watchlist", description: "", hasArg: true,
+    argPlaceholder: "ticker", category: "Portfolio" };
+  const query = "AW 贵州茅台";
+  const intent = parseRootShortcutIntent({ query, commands: [command], pluginCommands: [], paneTemplates: [], activeTicker: null });
+  const options = rootOptions({ rootQuery: query, rootShortcutIntent: intent, availableCommands: [command] });
+  const state = { ...options.state, tickers: new Map(), config: { ...options.state.config, watchlists: [{ id: "watchlist", name: "Watchlist" }] } };
+  const item = () => buildRootShortcutItem({ ...options, state });
+  const preview = () => buildRootShortcutFeedback({ ...options, currentRoute: null, state });
+  try {
+    setLanguage("zh-CN");
+    expect(item()).toMatchObject({ label: "将 贵州茅台 添加到自选列表", detail: "目标“自选列表”", right: "AW" });
+    expect(preview()).toContain("“自选列表”");
+    state.config.watchlists = [{ id: "mine", name: "Settings" }];
+    expect(preview()).toContain("“Settings”");
+    expect(item()?.detail).toBe("目标“Settings”");
+    setLanguage("en");
+    expect(item()).toMatchObject({ label: "Add 贵州茅台 to Watchlist", detail: 'Target "Settings"' });
+    expect(preview()).toBe('Shortcut: Add 贵州茅台 to "Settings"');
+  } finally {
+    setLanguage(previous);
+  }
+});
 
 test("Enter runs a typed DES symbol while the listing search is in flight", async () => {
   const command: Command = {

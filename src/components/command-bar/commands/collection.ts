@@ -1,3 +1,4 @@
+import { getLanguage, tf } from "../../../i18n";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
@@ -193,8 +194,8 @@ export async function executeCollectionCommandAction(options: {
     if (targetOptions.length === 0) {
       options.notify(
         action === "add" && kind === "watchlist" && resolvedTicker.ticker.metadata.watchlists.length > 0
-          ? `${resolvedTicker.symbol} is already on your watchlist.`
-          : action === "add" ? `No ${kind}s are available for ${resolvedTicker.symbol}.`
+          ? tf("{symbol} is already on your watchlist.", { symbol: resolvedTicker.symbol })
+          : action === "add" ? tf(kind === "watchlist" ? "No watchlists are available for {symbol}." : "No portfolios are available for {symbol}.", { symbol: resolvedTicker.symbol })
           : `${resolvedTicker.symbol} is not in any ${kind}.`,
         { type: "info" },
       );
@@ -203,7 +204,9 @@ export async function executeCollectionCommandAction(options: {
     options.pushRoute({
       kind: "picker",
       pickerId: "collection-target",
-      title: `${getCollectionCommandVerb(action)} ${resolvedTicker.symbol} ${action === "add" ? "to" : "from"} ${kind === "watchlist" ? "Watchlist" : "Portfolio"}`,
+      title: options.commandId === "add-watchlist"
+        ? tf("Add {symbol} to Watchlist", { symbol: resolvedTicker.symbol })
+        : `${getCollectionCommandVerb(action)} ${resolvedTicker.symbol} ${action === "add" ? "to" : "from"} ${kind === "watchlist" ? "Watchlist" : "Portfolio"}`,
       query: "",
       selectedIdx: 0,
       hoveredIdx: null,
@@ -252,9 +255,12 @@ export async function executeCollectionCommandAction(options: {
   const targets = kind === "watchlist" ? stateForCommand.config.watchlists : stateForCommand.config.portfolios;
   const target = targets.find((entry) => entry.id === targetId);
   const targetName = target ? collectionDisplayName(target, stateForCommand.config) : targetId;
+  const collection = getLanguage() === "en" ? `"${targetName}"` : targetName;
   if (changed) {
     options.notify(
-      `${action === "add" ? "Added" : "Removed"} ${resolvedTicker.symbol} ${action === "add" ? "to" : "from"} "${targetName}".`,
+      action === "add"
+        ? tf("Added {symbol} to {collection}.", { symbol: resolvedTicker.symbol, collection })
+        : `Removed ${resolvedTicker.symbol} from "${targetName}".`,
       { type: "success" },
     );
     if (action === "add") {
@@ -265,7 +271,7 @@ export async function executeCollectionCommandAction(options: {
   } else {
     options.notify(
       action === "add"
-        ? `${resolvedTicker.symbol} is already in "${targetName}".`
+        ? tf("{symbol} is already in {collection}.", { symbol: resolvedTicker.symbol, collection })
         : `${resolvedTicker.symbol} is not in "${targetName}".`,
       { type: "info" },
     );

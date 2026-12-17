@@ -1,3 +1,4 @@
+import { tf } from "../../../i18n";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import { indexRootSuggestion, uncarriedIndexFor, uncarriedIndexLine } from "../../../tickers/index-roots";
 import type { Dispatch } from "react";
@@ -119,7 +120,7 @@ export function getCollectionTargetOptions(
       return {
         id: collection.id,
         label,
-        description: action === "add" ? `Add to "${label}"` : `Remove from "${label}"`,
+        description: tf(action === "add" ? 'Add to "{name}"' : 'Remove from "{name}"', { name: label }),
       };
     });
 }

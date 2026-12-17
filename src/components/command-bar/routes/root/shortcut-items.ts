@@ -1,3 +1,5 @@
+import { t, tf } from "../../../../i18n";
+import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
 import type { AppState } from "../../../../state/app/context";
 import type {
   CommandDef,
@@ -148,22 +150,20 @@ export function buildRootShortcutItem({
         ? resolveSoleCollectionTarget(state, kind, action, localTicker)
         : null)
     );
-  const preferredTargetName = preferredTargetId
-    ? (kind === "watchlist"
-      ? state.config.watchlists.find((entry) => entry.id === preferredTargetId)?.name
-      : state.config.portfolios.find((entry) => entry.id === preferredTargetId)?.name)
-    : null;
+  const preferredTargetName = collectionDisplayNameById(state.config, preferredTargetId);
 
   return {
     id: `shortcut:${command.id}:${displayTicker || ""}`,
     label: displayTicker
-      ? `${getCollectionCommandVerb(action)} ${displayTicker} ${action === "add" ? "to" : "from"} ${displayName}`
+      ? commandId === "add-watchlist"
+        ? tf("Add {symbol} to Watchlist", { symbol: displayTicker })
+        : `${getCollectionCommandVerb(action)} ${displayTicker} ${action === "add" ? "to" : "from"} ${displayName}`
       : command.label,
     detail: preferredTargetName
-      ? `${action === "add" ? "Target" : "Current"} "${preferredTargetName}"`
+      ? tf(action === "add" ? 'Target "{name}"' : 'Current "{name}"', { name: preferredTargetName })
       : displayTicker
-        ? `Choose a ${displayName.toLowerCase()}`
-        : "Choose a ticker",
+        ? t(kind === "watchlist" ? "Choose a watchlist" : "Choose a portfolio")
+        : t("Choose a ticker"),
     category: command.category,
     kind: "command",
     right: command.prefix,

@@ -146,8 +146,8 @@ export function useCommandBarTickerSearchActions({
     const explicitVenue = parseExplicitVenueQuery(query);
     return [{
       id: "no-results",
-      label: explicitVenue ? tf("No listing on {venue}", { venue: explicitVenue.venueLabel }) : `No matches for "${query}"`,
-      detail: explicitVenue ? t("Change the exchange or choose a listing on another venue") : "Try a symbol, company name, exchange, or asset type",
+      label: explicitVenue ? tf("No listing on {venue}", { venue: explicitVenue.venueLabel }) : tf('No matches for "{query}"', { query }),
+      detail: explicitVenue ? t("Change the exchange or choose a listing on another venue") : t("Try a symbol, company name, exchange, or asset type"),
       category: "Search",
       kind: "info",
       ...(explicitVenue ? { translate: false, disabled: true, defaultSelectable: false } : {}),
