@@ -113,6 +113,7 @@ export async function resolveTickerOpenTarget({
       dataProvider,
       searchContext,
       savedRow: !!shown && symbol === shown.metadata.ticker.toUpperCase(),
+      allowPeerUsListingVenues: true,
     });
   } catch (error) {
     if (error instanceof AmbiguousTickerError) throw error;
@@ -121,7 +122,9 @@ export async function resolveTickerOpenTarget({
   }
 
   if (resolved?.kind === "local") {
-    if (preserveListingKey && resolved.symbol !== symbol) {
+    const sameVenue = !requested.exchange || !resolved.ticker.metadata.exchange
+      || canonicalExchange(resolved.ticker.metadata.exchange) === requested.exchange;
+    if (preserveListingKey && sameVenue && resolved.symbol !== symbol) {
       const metadata = resolved.ticker.metadata;
       const { ticker, created } = await upsertTickerFromSearchResult(tickerRepository, {
         providerId: dataProvider.id,
@@ -141,13 +144,16 @@ export async function resolveTickerOpenTarget({
     // Search validates the listing, but its provider symbol may omit the venue.
     // Keep the explicit key that an incoming layout and its followers reference,
     // except when the requested prefix was a company name rather than a symbol
-    // (e.g. "中国银行:HKEX" resolves to 3988:XHKG, not a ticker named "中国银行:XHKG").
-    const preserveAsTyped = preserveListingKey
-      && (/^[A-Z0-9^][A-Z0-9.\-/=]*$/.test(requested.symbol) || tickerHasListingSuffix(symbol));
+    // (e.g. "中国银行:HKEX" resolves to 3988:XHKG, not a ticker named "中国银行:XHKG")
+    // or when a US query matched a peer US listing exchange (e.g. "SPY:NYSE" -> "SPY" on ARCA).
     const resolvedVenue = listingExchange(resolved.result) || requested.exchange;
+    const sameVenue = !requested.exchange || !resolvedVenue || canonicalExchange(resolvedVenue) === requested.exchange;
+    const preserveAsTyped = preserveListingKey
+      && sameVenue
+      && (/^[A-Z0-9^][A-Z0-9.\-/=]*$/.test(requested.symbol) || tickerHasListingSuffix(symbol));
     const tickerSymbol = preserveAsTyped
       ? symbol
-      : preserveListingKey
+      : preserveListingKey && !isUsListingExchange(resolvedVenue)
         ? publicTickerKey(resolved.result.symbol, resolvedVenue)
         : undefined;
     const { ticker, created } = await upsertTickerFromSearchResult(tickerRepository, resolved.result, {
@@ -173,9 +179,11 @@ export async function resolveTickerOpenTarget({
   }
 
   try {
-    const quoteSymbol = preserveListingKey ? symbol : normalizeTickerSymbol(quote.symbol || symbol);
+    const sameQuoteVenue = !requested.exchange || !quoteExchange || canonicalExchange(quoteExchange) === requested.exchange;
+    const quoteSymbol = preserveListingKey && sameQuoteVenue ? symbol : normalizeTickerSymbol(quote.symbol || symbol);
+    const quoteVenue = sameQuoteVenue ? (requested.exchange ?? quoteExchange ?? "") : (quoteExchange ?? requested.exchange ?? "");
     const selection = publicOnly ? tickerSelectionFromSearchResult({ providerId: dataProvider.id, symbol: quoteSymbol,
-      name: quote.name || quoteSymbol, exchange: requested.exchange ?? quoteExchange ?? "", currency: quote.currency, type: quote.instrumentType || "" }) : {};
+      name: quote.name || quoteSymbol, exchange: quoteVenue, currency: quote.currency, type: quote.instrumentType || "" }) : {};
     const existing = await tickerRepository.loadTicker(quoteSymbol);
     if (existing) {
       return { symbol: existing.metadata.ticker, ticker: existing, created: false, ...selection };
@@ -183,7 +191,7 @@ export async function resolveTickerOpenTarget({
 
     const ticker = await tickerRepository.createTicker({
       ticker: quoteSymbol,
-      exchange: requested.exchange ?? quote.listingExchangeName ?? quote.exchangeName ?? "",
+      exchange: quoteVenue,
       currency: quote.currency || "",
       name: quote.name || quoteSymbol,
       assetCategory: undefined,
@@ -225,10 +233,18 @@ export async function resolveTickerOpenTarget({
         tickers: new Map(),
         dataProvider,
         searchContext: { ...searchContext, preferBroker: false },
+        allowPeerUsListingVenues: true,
       });
       if (listed?.kind !== "provider" || listed.result.brokerContract) return null;
+      const resolvedVenue = listingExchange(listed.result) || requested.exchange;
+      const sameVenue = !requested.exchange || !resolvedVenue || canonicalExchange(resolvedVenue) === requested.exchange;
+      const tickerSymbol = preserveListingKey && sameVenue
+        ? symbol
+        : preserveListingKey && !isUsListingExchange(resolvedVenue)
+          ? publicTickerKey(listed.result.symbol, resolvedVenue)
+          : undefined;
       const { ticker, created } = await upsertTickerFromSearchResult(tickerRepository, listed.result, {
-        tickerSymbol: preserveListingKey ? symbol : undefined,
+        tickerSymbol,
       });
       return { symbol: ticker.metadata.ticker, ticker, created, ...tickerSelectionFromSearchResult(listed.result) };
     } catch (error) {

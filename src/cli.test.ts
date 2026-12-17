@@ -877,6 +877,17 @@ describe("CLI search helpers", () => {
       providerId: "test", symbol: "3988", name: "Bank of China Limited", exchange: "HKEX", type: "Common Stock", currency: "HKD",
       searchAliases: ["中国银行"],
     };
+    const tencentOtc = {
+      providerId: "test", symbol: "TCEHY", name: "Tencent Holdings Limited", exchange: "OTC", type: "Common Stock", currency: "USD",
+      searchAliases: ["腾讯控股"],
+    };
+    const spyArca = { providerId: "test", symbol: "SPY", name: "SPDR S&P 500 ETF Trust", exchange: "ARCA", type: "ETF", currency: "USD" };
+    const spyAsx = { providerId: "test", symbol: "SPY", name: "SPDR S&P 500 ETF Trust", exchange: "ASX", type: "ETF", currency: "AUD" };
+    const qqqNasdaq = { providerId: "test", symbol: "QQQ", name: "Invesco QQQ Trust", exchange: "NASDAQ", type: "ETF", currency: "USD" };
+    const qqqByma = { providerId: "test", symbol: "QQQ", name: "Invesco QQQ Trust", exchange: "BYMA", type: "ETF", currency: "ARS" };
+    const arkkBats = { providerId: "test", symbol: "ARKK", name: "ARK Innovation ETF", exchange: "BATS", type: "ETF", currency: "USD" };
+    const arkkKuwait = { providerId: "test", symbol: "ARKK", name: "Arkan Al-Kuwait Real Estate", exchange: "KUWAIT", type: "Common Stock", currency: "KWD" };
+    const brkNyse = { providerId: "test", symbol: "BRK.B", name: "Berkshire Hathaway Inc.", exchange: "NYSE", type: "Common Stock", currency: "USD" };
     const bocSh = {
       providerId: "test", symbol: "601988", name: "Bank of China Limited", exchange: "SSE", type: "Common Stock", currency: "CNY",
       homeListing: true, searchAliases: ["中国银行", "中国银行:HKEX"],
@@ -894,7 +905,11 @@ describe("CLI search helpers", () => {
     };
     const dataProvider = createTestDataProvider({
       search: async (query) => {
-        if (query.includes("腾讯控股")) return [tencent];
+        if (query.includes("腾讯控股")) return [tencent, tencentOtc];
+        if (query.toUpperCase().startsWith("SPY")) return [spyArca, spyAsx];
+        if (query.toUpperCase().startsWith("QQQ")) return [qqqNasdaq, qqqByma];
+        if (query.toUpperCase().startsWith("ARKK")) return [arkkKuwait, arkkBats];
+        if (query.toUpperCase().startsWith("BRK.B")) return [brkNyse];
         if (query.includes("中国银行")) return [bocSh, bocHk];
         if (query.includes("510300")) return [csi300];
         if (query.toLowerCase().includes("apple")) return [appleUs, appleLse];
@@ -915,7 +930,10 @@ describe("CLI search helpers", () => {
     expect(tencentNyse.printed.metadata).toMatchObject({
       query: "腾讯控股:NYSE",
       requestedExchange: "NYSE",
-      otherVenues: [expect.objectContaining({ category: "Other Venues", symbol: "0700:HKEX", exchange: "HKEX" })],
+      otherVenues: expect.arrayContaining([
+        expect.objectContaining({ category: "Other Venues", symbol: "0700:HKEX", exchange: "HKEX" }),
+        expect.objectContaining({ category: "Other Venues", symbol: "TCEHY", exchange: "OTC" }),
+      ]),
     });
     const tencentCandidates = await searchCandidatesForCli({ query: "腾讯控股:NYSE", tickers: [], dataProvider });
     const tencentText = buildSearchReport({ query: "腾讯控股:NYSE", candidates: tencentCandidates });
@@ -955,6 +973,23 @@ describe("CLI search helpers", () => {
 
     const bareTencent = await runJson("腾讯控股");
     expect(bareTencent.exitCode).toBe(0);
-    expect(bareTencent.printed.data).toEqual([expect.objectContaining({ symbol: "0700:HKEX", exchange: "HKEX" })]);
+    expect(bareTencent.printed.data[0]).toEqual(expect.objectContaining({ symbol: "0700:HKEX", exchange: "HKEX" }));
+
+    for (const [query, symbol, exchange, otherExchange] of [
+      ["SPY:NYSE", "SPY", "ARCA", "ASX"],
+      ["SPY:AMEX", "SPY", "ARCA", "ASX"],
+      ["QQQ:NYSE", "QQQ", "NASDAQ", "BYMA"],
+      ["ARKK:NYSE", "ARKK", "BATS", "KUWAIT"],
+      ["BRK.B:NYSE", "BRK.B", "NYSE", null],
+    ] as const) {
+      const result = await runJson(query);
+      expect(result.exitCode, query).toBe(0);
+      expect(result.printed.data, query).toEqual([expect.objectContaining({ symbol, exchange })]);
+      if (otherExchange) {
+        expect(result.printed.metadata, query).toMatchObject({
+          otherVenues: [expect.objectContaining({ category: "Other Venues", exchange: otherExchange })],
+        });
+      }
+    }
   });
 });

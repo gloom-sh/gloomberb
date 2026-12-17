@@ -96,7 +96,7 @@ export function isExactTickerResultMatch(item: ResultItem, rawQuery: string): bo
   const assetClass = parseAssetClassQuery(rawQuery);
   const marketSymbol = assetClass ? assetClassMarketSymbol(assetClass) : null;
   return [assetClass?.symbolQuery ?? rawQuery, ...(marketSymbol ? [marketSymbol] : [])].some((query) => (
-    findExactTickerSearchMatch([item], query) != null
+    findExactTickerSearchMatch([item], query, { allowPeerUsListingVenues: true }) != null
     || parsePublicTickerKey(item.label).symbol === query.trim().toUpperCase()
     // IBOV is how the Ibovespa is typed; its own symbol is ^BVSP.
     || answersToIndexCode(item, query)
@@ -519,7 +519,10 @@ function venueMatchesSuffix(item: ResultItem, suffix: string): boolean {
   const canonicalDisplayed = canonicalExchange(displayed);
   const targets = [displayed, canonicalDisplayed, fromLabel, publicExchange(canonicalDisplayed || displayed)];
   if (targets.some((value) => value.startsWith(suffix))) return true;
-  // Another spelling of the venue (XPAR, PAR), or a code that names several (TSE: Toronto or Tokyo).
+  // Another spelling of the venue (XPAR, PAR), a code that names several (TSE: Toronto or Tokyo),
+  // or a US primary listing exchange (NYSE, NASDAQ, AMEX, ARCA, BATS; never OTC).
+  const explicit = parseExplicitVenueQuery(`_:${suffix}`);
+  if (explicit) return matchesExplicitVenue(item, explicit);
   const venues = exchangeCodeVenues(suffix).filter((venue) => venue !== suffix);
   return targets.some((value) => venues.includes(canonicalExchange(value)));
 }
@@ -546,6 +549,14 @@ export function venueDropdownResults(symbol: string, items: ResultItem[], suffix
     if (!isExactTickerResultMatch(item, symbol) && !isCurrencyVenuePair(item, symbol)) continue;
     if (!venueMatchesSuffix(item, suffix)) continue;
     rows.push(item.category === "Exact Match" ? item : { ...item, category: "Exact Match" });
+  }
+  const exactVenue = suffix ? parseExplicitVenueQuery(`_:${suffix}`)?.exactVenue : undefined;
+  if (exactVenue && rows.length > 1) {
+    const isExactVenue = (item: ResultItem) => {
+      const fromLabel = parsePublicTickerKey(item.label.trim().toUpperCase()).exchange;
+      return canonicalExchange(fromLabel || item.right) === exactVenue;
+    };
+    rows.sort((left, right) => Number(isExactVenue(right)) - Number(isExactVenue(left)));
   }
   return rows.length > 0 ? rows : searchStatusRows(items);
 }

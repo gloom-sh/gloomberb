@@ -12,9 +12,11 @@ import {
   isPredictionMarketExchange,
   isSharedExchangeCode,
   isUsListingExchange,
+  isUsOtcVenue,
   parsePublicTickerKey,
   typedExchangeCode,
   typedExchangeVenue,
+  US_LISTING_EXCHANGES,
 } from "../../utils/exchanges";
 import { foldTypedText } from "../../utils/typed-text";
 import { assetClassKeeps, assetClassMarketSymbol, instrumentClassCode, parseAssetClassQuery } from "./asset-classes";
@@ -117,11 +119,12 @@ interface SearchQueryIntent {
 export function findExactTickerSearchMatch<T extends Pick<TickerSearchRankableItem, "label"> & Partial<TickerSearchRankableItem>>(
   items: T[],
   query: string,
+  options?: { allowPeerUsListingVenues?: boolean },
 ): T | null {
   const literal = items.find((item) => normalizeTickerSymbol(item.symbol || item.label) === normalizeTickerSymbol(query));
   if (literal) return literal;
   if (isQualifiedTickerQuery(query)) {
-    return items.find((item) => matchesQualifiedTicker(item, query)) ?? null;
+    return items.find((item) => matchesQualifiedTicker(item, query, options?.allowPeerUsListingVenues)) ?? null;
   }
   // Preserve provider-declared padding variants (00700 for 0700), but a
   // different numeric listing of the same company is only a search hit.
@@ -155,8 +158,23 @@ export interface ExplicitVenueQuery {
   typedCode: string;
   /** Display venue label for messages ("NYSE", "HKEX", or shared code like "TSE"). */
   venueLabel: string;
-  /** Canonical exchange codes that satisfy this venue constraint (e.g. ["TSX", "JPX"] for TSE). */
+  /** Canonical exchange codes that satisfy this venue constraint (e.g. ["TSX", "JPX"] for TSE, or all US listing venues for NYSE). */
   venues: readonly string[];
+  /** Specific canonical venue named when the code belongs to a wider market (e.g. "NYSE" inside US listing venues), for tie-breaking. */
+  exactVenue?: string;
+}
+
+/**
+ * Canonical venues that satisfy an explicit typed exchange code.
+ * The US primary listing venues (NYSE, NASDAQ, AMEX, ARCA, BATS) share one
+ * market for this constraint; OTC does not count as one of them.
+ */
+function explicitVenueCodes(typedCode: string): string[] {
+  const venues = exchangeCodeVenues(typedCode);
+  if (venues.some((venue) => isUsListingExchange(venue))) {
+    return [...new Set([...venues, ...US_LISTING_EXCHANGES])];
+  }
+  return venues;
 }
 
 /**
@@ -182,12 +200,31 @@ export function parseExplicitVenueQuery(rawQuery: string): ExplicitVenueQuery | 
     baseQuery = baseQuery.slice(0, nested).trim();
   }
   if (!baseQuery) return null;
-  const venues = exchangeCodeVenues(typedCode);
+  const venues = explicitVenueCodes(typedCode);
   if (venues.length === 0) return null;
   const venueLabel = isSharedExchangeCode(typedCode)
     ? typedCode
     : typedExchangeVenue(typedCode) ?? canonical;
-  return { baseQuery, typedCode, venueLabel, venues };
+  const exactVenue = isSharedExchangeCode(typedCode) ? undefined : venueLabel;
+  return { baseQuery, typedCode, venueLabel, venues, exactVenue };
+}
+
+function itemCanonicalVenues(
+  item: Partial<Pick<TickerSearchRankableItem, "label" | "symbol" | "exchangeLabel" | "primaryExchangeLabel" | "right">> & {
+    listing?: { exchange?: string; primaryExchange?: string };
+  },
+): string[] {
+  const fromSymbol = parsePublicTickerKey(normalizeTickerSymbol(item.symbol || item.label || "")).exchange;
+  const exchangeLabel = item.exchangeLabel ?? item.listing?.exchange;
+  const primaryExchangeLabel = item.primaryExchangeLabel ?? item.listing?.primaryExchange;
+  const raw = exchangeLabel === "SMART"
+    ? [fromSymbol, primaryExchangeLabel]
+    : (exchangeLabel || primaryExchangeLabel)
+      ? [fromSymbol, exchangeLabel, primaryExchangeLabel]
+      : [fromSymbol, item.right];
+  return raw
+    .map((value) => canonicalExchange(value))
+    .filter((value) => !!value && value !== "SMART");
 }
 
 /** Whether a search item trades on one of the venues named by an explicit-venue query. */
@@ -197,18 +234,10 @@ export function matchesExplicitVenue(
   },
   explicit: Pick<ExplicitVenueQuery, "venues">,
 ): boolean {
-  const fromSymbol = parsePublicTickerKey(normalizeTickerSymbol(item.symbol || item.label || "")).exchange;
-  const exchangeLabel = item.exchangeLabel ?? item.listing?.exchange;
-  const primaryExchangeLabel = item.primaryExchangeLabel ?? item.listing?.primaryExchange;
-  const raw = exchangeLabel === "SMART"
-    ? [fromSymbol, primaryExchangeLabel]
-    : (exchangeLabel || primaryExchangeLabel)
-      ? [fromSymbol, exchangeLabel, primaryExchangeLabel]
-      : [fromSymbol, item.right];
-  const venues = raw
-    .map((value) => canonicalExchange(value))
-    .filter((value) => !!value && value !== "SMART");
-  return venues.some((venue) => explicit.venues.includes(venue));
+  const venues = itemCanonicalVenues(item);
+  return venues.some((venue) => explicit.venues.includes(venue)
+    || (venue === "IOB" && explicit.venues.includes("LSE"))
+    || (explicit.venues.includes("OTC") && isUsOtcVenue(venue)));
 }
 
 /** A query that names its venue or market: SYM:EXCH, a listing suffix (7203.T), a future or a pair. */
@@ -231,6 +260,7 @@ export function getForexQuoteCurrency(symbol: string): string | undefined {
 function matchesQualifiedTicker(
   item: Pick<TickerSearchRankableItem, "label"> & Partial<TickerSearchRankableItem>,
   query: string,
+  allowPeerUsListingVenues = false,
 ): boolean {
   const normalized = normalizeTickerSymbol(foldTypedText(query));
   const symbol = normalizeTickerSymbol(item.symbol || item.label);
@@ -244,9 +274,17 @@ function matchesQualifiedTicker(
   if (requested.exchange) {
     // EURUSD:CCY and EURUSD:FX name the pair listed as EURUSD=X on CCY.
     const pair = currencyPairCode(requested.symbol, requested.exchange);
-    // A code that names several venues (TSE: Toronto or Tokyo) matches a row on any of them.
-    const venues = exchangeCodeVenues(typedExchangeCode(normalized));
-    const matchingExchanges = exchanges.filter((exchange) => venues.includes(canonicalExchange(exchange)));
+    // A code that names several venues (TSE: Toronto or Tokyo) matches a row on
+    // any of them; in search contexts, US primary listing venues (NYSE, NASDAQ,
+    // AMEX, ARCA, BATS; never OTC) also share one market.
+    const typedCode = typedExchangeCode(normalized);
+    const venues = allowPeerUsListingVenues ? explicitVenueCodes(typedCode) : exchangeCodeVenues(typedCode);
+    const matchingExchanges = exchanges.filter((exchange) => {
+      const canonical = canonicalExchange(exchange);
+      return venues.includes(canonical)
+        || (canonical === "IOB" && venues.includes("LSE"))
+        || (venues.includes("OTC") && isUsOtcVenue(canonical));
+    });
     if (matchingExchanges.length === 0) return false;
     // A search row carrying its venue suffix (XU100.IS on BIST) matches the venue-qualified form (XU100:BIST).
     const suffixed = matchingExchanges.some((exchange) =>
@@ -342,8 +380,10 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
       const wordsScore = labelScore + detailScore + aliasScore > 0 ? 0
         : scoreAllWords(intent, [item.label, item.detail, ...(explicitVenue ? [] : [item.right ?? ""]), ...(item.searchKeywords ?? [])]);
       const textScore = labelScore + detailScore + aliasScore + Math.max(keywordScore, wordsScore)
-        + (isQualifiedTickerQuery(query) && matchesQualifiedTicker(item, query) ? 100_000 : 0);
+        + (isQualifiedTickerQuery(query) && matchesQualifiedTicker(item, query, true) ? 100_000 : 0);
       const onVenue = !explicitVenue || matchesExplicitVenue(item, explicitVenue);
+      const exactVenueMatch = !!explicitVenue?.exactVenue
+        && itemCanonicalVenues(item).includes(explicitVenue.exactVenue);
       const saved = isSavedSearchItem(item);
       const explicitIntentScore = scoreAssetPreference(intent, item.instrumentClass)
         + scoreExchangePreference(intent, item);
@@ -363,6 +403,7 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
         item,
         index,
         onVenue,
+        exactVenueMatch,
         companyMatchRank,
         companyRank: companyMatchRank,
         companyNameKey,
@@ -376,7 +417,7 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
         normalizedSymbol: normalizeSearchText(item.symbol || item.label),
         symbolMatchRank: scoreSymbolMatchRank(intent, item),
         nameOnly: companyMatchRank > 0 && labelScore + aliasScore <= 0
-          && !(isQualifiedTickerQuery(query) && matchesQualifiedTicker(item, query)),
+          && !(isQualifiedTickerQuery(query) && matchesQualifiedTicker(item, query, true)),
         textScore,
         score: textScore + priorityScore + (textScore > 0 && saved ? SAVED_MATCH_BONUS : 0),
       };
@@ -586,9 +627,15 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
         const bLine = isUsLine(b.item);
         if (aLine !== bLine) return aLine ? -1 : 1;
       }
+      if (explicitVenue?.exactVenue && a.exactVenueMatch !== b.exactVenueMatch) {
+        return a.exactVenueMatch ? -1 : 1;
+      }
     }
     if (b.companyRank !== a.companyRank) {
       return b.companyRank - a.companyRank;
+    }
+    if (explicitVenue?.exactVenue && a.exactVenueMatch !== b.exactVenueMatch) {
+      return a.exactVenueMatch ? -1 : 1;
     }
     const aGroupOrder = groupOrderByIndex.get(a.index) ?? a.index;
     const bGroupOrder = groupOrderByIndex.get(b.index) ?? b.index;
@@ -961,7 +1008,7 @@ function scoreSymbolMatchRank(
   item: Pick<TickerSearchRankableItem, "label"> & Partial<TickerSearchRankableItem>,
 ): number {
   if (normalizeTickerSymbol(item.symbol || item.label) === normalizeTickerSymbol(intent.rawQuery)) return 4;
-  if (isQualifiedTickerQuery(intent.rawQuery)) return matchesQualifiedTicker(item, intent.rawQuery) ? 4 : 0;
+  if (isQualifiedTickerQuery(intent.rawQuery)) return matchesQualifiedTicker(item, intent.rawQuery, true) ? 4 : 0;
   if (parsePublicTickerKey(item.symbol || item.label).symbol === normalizeTickerSymbol(intent.rawQuery)) return 4;
   // Below a real symbol of that name (SPX Technologies), above every partial match (IBOV11).
   if (answersToIndexCode(item, intent.rawQuery)) return 2;

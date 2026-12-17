@@ -515,6 +515,8 @@ interface ResolveTickerSearchOptions {
    * the US listing the same bare symbol typed means (`savedAbroadForBareSymbol`).
    */
   savedRow?: boolean;
+  /** Whether a typed US listing venue (NYSE, NASDAQ, AMEX, ARCA, BATS) matches peer US listing venues (never OTC). */
+  allowPeerUsListingVenues?: boolean;
 }
 
 /** `NET:` asks which NET. `NET:N` narrows that list. `NET:XNYS` already names one. An index (`^VIX:`) is asked the same way. */
@@ -558,9 +560,13 @@ function lookupSpelling(requested: string, tickers: ReadonlyMap<string, TickerRe
 }
 
 /** The saved ticker a symbol names, as written or as a saved listing reads it. */
-function savedTickerFor(symbol: string, tickers: ReadonlyMap<string, TickerRecord>): TickerRecord | null {
+function savedTickerFor(
+  symbol: string,
+  tickers: ReadonlyMap<string, TickerRecord>,
+  allowPeerUsListingVenues = false,
+): TickerRecord | null {
   return tickers.get(symbol)
-    ?? findExactTickerSearchMatch(createLocalTickerSearchCandidates(tickers.values()), symbol)?.ticker
+    ?? findExactTickerSearchMatch(createLocalTickerSearchCandidates(tickers.values()), symbol, { allowPeerUsListingVenues })?.ticker
     ?? null;
 }
 
@@ -654,11 +660,11 @@ const isIndexRow = (result: InstrumentSearchResult | undefined) => /^\s*index\s*
 
 async function resolveTickerSymbol(
   symbol: string,
-  { query, tickers, dataProvider, searchContext, savedRow, includeNameCollisionHint }: ResolveTickerSearchOptions,
+  { query, tickers, dataProvider, searchContext, savedRow, includeNameCollisionHint, allowPeerUsListingVenues = false }: ResolveTickerSearchOptions,
   /** The `NET:` text that asked for every venue, or null to settle on one. */
   pickerQuery: string | null,
 ): Promise<ResolvedTickerSearch | null> {
-  const local = savedTickerFor(symbol, tickers);
+  const local = savedTickerFor(symbol, tickers, allowPeerUsListingVenues);
   if (local) {
     const contracts = new Map((local.metadata.broker_contracts ?? []).flatMap((brokerContract) => {
       const key = searchContractKey({ brokerContract, type: local.metadata.assetCategory || "" });
@@ -694,7 +700,12 @@ async function resolveTickerSymbol(
   const providerItems = createProviderTickerSearchCandidates(results, tickers);
   const literalMatches = providerItems.filter((item) => normalizeTickerSymbol(item.symbol) === symbol);
   let matches = literalMatches.length ? literalMatches
-    : providerItems.filter((item) => findExactTickerSearchMatch([item], symbol));
+    : providerItems.filter((item) => findExactTickerSearchMatch([item], symbol, { allowPeerUsListingVenues }));
+  const requestedExchange = parsePublicTickerKey(symbol).exchange;
+  if (allowPeerUsListingVenues && requestedExchange && matches.length > 1) {
+    const exactVenue = matches.filter((item) => item.result && canonicalExchange(listingExchange(item.result)) === requestedExchange);
+    if (exactVenue.length > 0) matches = exactVenue;
+  }
   // A code search lists only with its venue's suffix is that listing when it is an index (XU100 is the BIST 100,
   // listed as XU100.IS) or the only line: BMW, listed as BMW.DE and BMW.F, stays a code no listing is written as.
   if (!matches.length && !parsePublicTickerKey(symbol).exchange && !tickerHasListingSuffix(symbol)) {

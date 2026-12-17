@@ -566,9 +566,18 @@ test("explicit-venue queries keep off-venue listings non-default under Other Ven
     category: "Primary Listing",
     searchAliases: ["腾讯控股"],
   };
-  const rootOffVenue = orderListResults(mergePlainRootTickerResults("腾讯控股:NYSE", [tencentHk], []), { sectionOrder: "app-first" });
-  expect(rootOffVenue).toHaveLength(1);
-  expect(rootOffVenue[0]).toMatchObject({ id: "tencent", category: OTHER_VENUES_CATEGORY, otherVenue: true, defaultSelectable: false });
+  const tencentOtc: ResultItem = {
+    ...resultItem("tencent-otc", "TCEHY", "OTC", "search"),
+    detail: "Tencent Holdings Limited",
+    category: "Other Listings",
+    searchAliases: ["腾讯控股"],
+  };
+  const rootOffVenue = orderListResults(mergePlainRootTickerResults("腾讯控股:NYSE", [tencentHk, tencentOtc], []), { sectionOrder: "app-first" });
+  expect(rootOffVenue).toHaveLength(2);
+  expect(rootOffVenue.map((row) => [row.id, row.category, row.otherVenue, row.defaultSelectable])).toEqual([
+    ["tencent", OTHER_VENUES_CATEGORY, true, false],
+    ["tencent-otc", OTHER_VENUES_CATEGORY, true, false],
+  ]);
   expect(rootOffVenue.findIndex(isDefaultSelectable)).toBe(-1);
 
   const emptyState = getEmptyState("default", "腾讯控股:NYSE");
@@ -593,6 +602,7 @@ test("explicit-venue queries keep off-venue listings non-default under Other Ven
     ["spacer"],
     ["heading", OTHER_VENUES_CATEGORY],
     ["item"],
+    ["item"],
   ]);
 
   const bocHk: ResultItem = { ...resultItem("boc-hk", "3988", "HKEX", "search"), category: "Primary Listing", detail: "Bank of China Limited", searchAliases: ["中国银行"] };
@@ -613,4 +623,21 @@ test("explicit-venue queries keep off-venue listings non-default under Other Ven
   const csi = resultItem("csi", "510300", "SSE", "search");
   expect(venueDropdownResults("510300", [csi], "HKEX")).toEqual([]);
   expect(venueDropdownResults("510300", [csi], "SSE").map((row) => row.id)).toEqual(["csi"]);
+
+  // US primary listing venues match one another in colon dropdowns while excluding foreign venues and OTC; partial prefixes stay prefix-filtered.
+  const spyArca = resultItem("spy-arca", "SPY", "ARCA", "search");
+  const spyAsx = resultItem("spy-asx", "SPY", "ASX", "search");
+  const qqqNasdaq = resultItem("qqq-nasdaq", "QQQ", "NASDAQ", "search");
+  const qqqByma = resultItem("qqq-byma", "QQQ", "BYMA", "search");
+  const arkkBats = resultItem("arkk-bats", "ARKK", "BATS", "search");
+  const arkkKuwait = resultItem("arkk-kuwait", "ARKK", "KUWAIT", "search");
+  const brkNyse = resultItem("brk-nyse", "BRK.B", "NYSE", "search");
+  expect(venueDropdownResults("SPY", [spyArca, spyAsx], "NYSE").map((row) => row.id)).toEqual(["spy-arca"]);
+  expect(venueDropdownResults("SPY", [spyArca, spyAsx], "AMEX").map((row) => row.id)).toEqual(["spy-arca"]);
+  expect(venueDropdownResults("SPY", [spyArca, spyAsx], "N")).toEqual([]);
+  expect(venueDropdownResults("QQQ", [qqqNasdaq, qqqByma], "NYSE").map((row) => row.id)).toEqual(["qqq-nasdaq"]);
+  expect(venueDropdownResults("ARKK", [arkkKuwait, arkkBats], "NYSE").map((row) => row.id)).toEqual(["arkk-bats"]);
+  expect(venueDropdownResults("BRK.B", [brkNyse], "NYSE").map((row) => row.id)).toEqual(["brk-nyse"]);
+  expect(venueDropdownResults("TCEHY", [tencentOtc], "NYSE")).toEqual([]);
+  expect(venueDropdownResults("TCEHY", [tencentOtc], "OTC").map((row) => row.id)).toEqual(["tencent-otc"]);
 });
