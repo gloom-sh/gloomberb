@@ -14,7 +14,8 @@ import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { chunked, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { errorMessage } from "../../../../../utils/errors";
-import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey, usShareClassSpellings } from "../../../../../utils/exchanges";
+import { compatibleVenues, portfolioVenue } from "../../../../../utils/portfolio-venue";
+import { isKnownExchangeCode, parsePublicTickerKey, usShareClassSpellings } from "../../../../../utils/exchanges";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
@@ -95,22 +96,21 @@ export async function lookUpFilePositions(
   const valid = async (position: FilePosition, { metadata }: TickerRecord, result?: InstrumentSearchResult) => {
     const { ticker, exchange, currency } = metadata;
     const before = saved.get(ticker);
-    if (before?.exchange && canonicalExchange(before.exchange) !== canonicalExchange(exchange)) return false;
-    if (before?.currency && currency && before.currency !== currency) return false;
-    if (position.isin && [before?.isin, metadata.isin].some((id) => id && id.toUpperCase() !== position.isin)) return false;
-    if (result?.currency && currency !== result.currency) return false;
+    if (!compatibleVenues(before?.exchange, exchange)) return false;
+    if (before?.currency?.trim() && currency?.trim() && before.currency.trim().toUpperCase() !== currency.trim().toUpperCase()) return false;
+    if (position.isin && [before?.isin, metadata.isin].some((id) => id?.trim() && id.trim().toUpperCase() !== position.isin)) return false;
     if (result && !matchesFileListing({
-      ticker: result.symbol, exchange: result.exchange === "SMART" ? result.primaryExchange ?? null : result.exchange || result.primaryExchange || null,
+      ticker: result.symbol, exchange: result.exchange || result.primaryExchange || null,
       listingCurrency: result.currency ?? null,
     }, ticker, exchange, currency)) return false;
-    if (canonicalExchange(exchange) === "HKEX") {
+    if ((portfolioVenue(exchange) || parsePublicTickerKey(ticker).exchange || portfolioVenue(position.exchange)) === "HKEX") {
       if (!counters) {
         const { names } = await readExchangeNames();
         counters = new Map(names.filter((row) => row.exchange === "HKEX").map((row) => [row.code, row.currency]));
       }
       const code = parsePublicTickerKey(ticker).symbol.replace(/^HK\./, "").replace(/\.HK$/, "");
       const expected = counters.get(hongKongWorkingCode(code) ?? code);
-      if (expected && currency !== expected) return false;
+      if (expected && [currency, position.listingCurrency, result?.currency].some((value) => value?.trim() && value.trim().toUpperCase() !== expected)) return false;
     }
     return matchesFileListing(position, ticker, exchange, currency);
   };

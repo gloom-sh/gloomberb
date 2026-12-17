@@ -270,6 +270,47 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("broker markets and routes constrain lookup only where the listing is known", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const longbridge = parsePositionsFile([
+        "equity_type,market,currency,code,name,begin_quantity,change_quantity,ledger_quantity,close_price,market_value,margin_rate,margin_value,cost_price,income_amount",
+        "Stock,US,USD,AAPL,Apple,0,2,2,240,480,0,0,220,40",
+      ].join("\n"), NOW);
+      for (const venue of ["NASDAQ", "NYSE", "TSX"]) {
+        const dataProvider = createTestDataProvider({
+          search: async () => [listing("AAPL", venue, "USD", { type: "STK" })],
+          getQuote: async (symbol) => createTestQuote({ symbol, listingExchangeName: venue, currency: "USD" }),
+        });
+        const { resolutions } = await lookUpFilePositions(longbridge.positions, { store, dataProvider });
+        const plan = buildPositionsImportPlan({ file: longbridge, resolutions, portfolio, holdings: [], mode: "replace" });
+        expect(plan.rows.map((row) => row.shares)).toEqual(venue === "TSX" ? [] : [2]);
+        expect(plan.replaceBlockers).toHaveLength(venue === "TSX" ? 1 : 0);
+      }
+      for (const route of ["SMART", "AUTO", "BEST", "US", ""]) {
+        const file = parsePositionsFile("ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail\nA,AAPL,US0378331005,2,USD," + route + ",SUMMARY", NOW);
+        const dataProvider = createTestDataProvider({
+          search: async () => [listing("AAPL", "SMART", "USD", { primaryExchange: "NASDAQ", type: "STK" })],
+        });
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        expect(resolutions.get(file.positions[0]!.lookupSymbol)).toMatchObject({ ticker: { metadata: { exchange: "NASDAQ" } } });
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("market labels allow compatible exchange and vendor spellings without mixing counters", () => {
+    for (const [market, venue, ticker, code] of [
+      ["CN", "SSE", "600519.SH", "600519"], ["CN", "SZSE", "SZ.000001", "000001"],
+      ["HK", "HKEX", "00700.HK", "0700"], ["US", "NYSE", "MKC.V", "MKC-V"],
+    ] as const) {
+      expect(chooseIsinListing(WORLD, [listing(code, venue, "")], hints({ exchange: market, ticker })).kind).toBe("listing");
+      expect(chooseIsinListing(WORLD, [listing(code, "TSX", "")], hints({ exchange: market, ticker })).kind).toBe("none");
+    }
+  });
+
   test("SMART routing uses the primary venue for automatic and selected ISIN listings", async () => {
     const persistence = new AppPersistence(":memory:");
     try {
@@ -283,7 +324,7 @@ describe("the listing of a position named by ISIN", () => {
         for (const listings of [undefined, new Map([[key, "AAPL:NASDAQ"]])]) {
           const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, listings });
           const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "replace" });
-          if (primaryExchange === "NASDAQ" || primaryExchange === "XNAS") {
+          if (primaryExchange !== "NYSE") {
             expect(plan.rows[0]?.ticker.metadata).toMatchObject({ ticker: "AAPL", exchange: "NASDAQ" });
             expect(plan.skipped).toEqual([]);
           } else {

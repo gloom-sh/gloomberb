@@ -837,8 +837,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     return skip("unsupported");
   }
   if (exchangeCell && exchange && exchangeCell !== exchange) {
-    const requested = brokerVenueCodes(exchangeCell);
-    if (requested.length && !brokerVenueCodes(exchange).some((venue) => requested.includes(venue))) return skip("venueConflict");
+    if (!compatibleVenues(fileVenue(exchangeCell), fileVenue(exchange))) return skip("venueConflict");
   }
   if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
