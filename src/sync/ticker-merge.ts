@@ -35,46 +35,56 @@ function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unkn
   return rest;
 }
 
+// A source describes a saved rate. Older devices can omit it without editing a holding.
+function holdingTerms(position: TickerPosition) {
+  return sanitizePosition({ ...position, costFxSource: undefined, costFxDate: undefined });
+}
+
+/** Recover missing provenance only when the listing and the entire lot still match.
+ * A duplicate with a different origin is ambiguous, even if the price is the same. */
+function restoreLotSources(local: readonly TickerPosition[], received: TickerPosition[]): TickerPosition[] {
+  const sources = new Map<string, TickerPosition | null>();
+  const counts = new Map<string, number>();
+  const key = (lot: TickerPosition) => JSON.stringify(holdingTerms(lot));
+  for (const lot of local) {
+    if (lot.broker !== "manual" || !lot.costFxRate) continue;
+    const id = key(lot);
+    const other = sources.get(id);
+    const conflict = other === null || (other && (other.costFxSource !== lot.costFxSource || other.costFxDate !== lot.costFxDate));
+    sources.set(id, conflict ? null : lot);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  for (const lot of received) {
+    const id = key(lot);
+    counts.set(id, (counts.get(id) ?? 0) - 1);
+  }
+  return received.map((lot) => {
+    if (lot.costFxSource || !lot.costFxRate || lot.broker !== "manual") return lot;
+    const id = key(lot);
+    const original = sources.get(id);
+    return original?.costFxSource && counts.get(id) === 0
+      ? { ...lot, costFxSource: original.costFxSource, costFxDate: original.costFxDate } : lot;
+  });
+}
+
 /** One portfolio's part of a ticker: whether it lists the ticker, and the positions it holds in it. */
 function holdingIn(positions: readonly TickerPosition[], links: readonly unknown[], portfolioId: string) {
   return {
     linked: links.includes(portfolioId),
-    positions: positions.filter((position) => position.portfolio === portfolioId).map(sanitizePosition),
+    positions: positions.filter((position) => position.portfolio === portfolioId).map(holdingTerms),
   };
-}
-
-/** Older snapshots omit rate provenance. Only restore it for an unchanged,
- * unambiguous manual lot. A new price, count, date or FX rate breaks the match. */
-function withLocalCostFx(local: readonly TickerPosition[], incoming: TickerPosition[]): TickerPosition[] {
-  const key = (lot: TickerPosition) => JSON.stringify(sanitizePosition({
-    ...lot, costFxSource: undefined, costFxDate: undefined,
-  }));
-  const origins = new Map<string, TickerPosition | null>();
-  for (const lot of local) {
-    if (lot.broker !== "manual" || !lot.costFxRate) continue;
-    const id = key(lot);
-    origins.set(id, origins.has(id) ? null : lot);
-  }
-  return incoming.map((lot) => {
-    if (lot.broker !== "manual" || !lot.costFxRate || lot.costFxSource) return lot;
-    const id = key(lot);
-    const original = origins.get(id);
-    if (!original?.costFxSource) return lot;
-    origins.delete(id);
-    return { ...lot, costFxSource: original.costFxSource, costFxDate: original.costFxDate };
-  });
 }
 
 /** Without a shared baseline, keep both devices' manual lots, matching identical copies one for one. */
 function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPosition[]): TickerPosition[] {
   const unmatched = new Map<string, number>();
   for (const position of local) {
-    const key = JSON.stringify(sanitizePosition(position));
+    const key = JSON.stringify(holdingTerms(position));
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
   }
   const merged = [...local];
   for (const position of pulled) {
-    const key = JSON.stringify(sanitizePosition(position));
+    const key = JSON.stringify(holdingTerms(position));
     const count = unmatched.get(key) ?? 0;
     if (count > 0) unmatched.set(key, count - 1);
     else merged.push(position);
@@ -140,22 +150,20 @@ export function mergePulledTicker(
 
   const localPositions = local?.positions ?? [];
   const localLinks = local?.portfolios ?? [];
-  const received = Array.isArray(pulled.positions)
-    ? mergeLocalBrokerPositionIdentity(localPositions, pulled.positions as TickerPosition[])
-    : localPositions;
   const localVenue = canonicalExchange(local?.exchange);
   const remoteVenue = pulled.exchange ?? local?.exchange;
   const sameVenue = local && !!localVenue && typeof remoteVenue === "string" && canonicalExchange(remoteVenue) === localVenue;
   const sameListing = sameVenue && (!pulled.isin || !local.isin || pulled.isin === local.isin)
     && (!pulled.currency || !local.currency || pulled.currency === local.currency);
+  const received = Array.isArray(pulled.positions)
+    ? mergeLocalBrokerPositionIdentity(localPositions, pulled.positions as TickerPosition[])
+    : localPositions;
   const pulledPositions = sameListing && received !== localPositions
-    ? withLocalCostFx(localPositions, received) : received;
+    ? restoreLotSources(localPositions, received) : received;
   const pulledLinks = Array.isArray(pulled.portfolios)
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
-  const previous = Array.isArray(baseline?.positions) ? baseline.positions as TickerPosition[] : [];
-  // The same omission in the last wire copy must not turn restored provenance into a local edit.
-  const baselinePositions = sameListing ? withLocalCostFx(localPositions, previous) : previous;
+  const baselinePositions = Array.isArray(baseline?.positions) ? baseline.positions as TickerPosition[] : [];
   const baselineLinks = Array.isArray(baseline?.portfolios) ? baseline.portfolios : [];
 
   const portfolioIds = [...new Set([
@@ -187,7 +195,7 @@ export function mergePulledTicker(
       ));
       const localManual = manualIn(localPositions);
       const manualEdited = comparable && !sameAsStored(
-        localManual.map(sanitizePosition), manualIn(baselinePositions).map(sanitizePosition),
+        localManual.map(holdingTerms), manualIn(baselinePositions).map(holdingTerms),
       );
       const pulledManual = manualIn(pulledPositions);
       const manual = !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)

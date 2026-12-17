@@ -933,6 +933,36 @@ describe("core sync contributors", () => {
     type ApplyContext = Parameters<NonNullable<typeof coreCollectionsSyncContributor.apply>>[1];
 
     /** The app's store as the sync controller sees it, with what each pull and edit writes to disk. */
+    test("older collections retain US lots and FX terms across an unrelated write and a later sale", async () => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const us = { portfolio: "main", broker: "manual", shares: 3, avgCost: 150, currency: "USD" };
+      const foreign = { ...us, portfolio: "mixed", costFxRate: 7.01234567890123,
+        costFxCurrency: "CNY", costFxSource: "close" as const, costFxDate: "2026-12-11", dateAcquired: "2026-12-12" };
+      const ticker = createTestTicker("AAPL", "Apple", {
+        portfolios: ["main", "mixed"], positions: [us, { ...us, shares: 4 }, foreign, { ...foreign }],
+      });
+      state.tickers.set("AAPL", ticker);
+      const collect = async (state: AppState) => JSON.parse(JSON.stringify(await coreCollectionsSyncContributor.collect({ state })));
+      const base = await collect(state);
+      const old = structuredClone(base);
+      old.tickers[0].tags = ["changed"];
+      for (const lot of old.tickers[0].positions) {
+        delete lot.costFxSource;
+        delete lot.costFxDate;
+      }
+      const result = await pull(state, old, base);
+      const roundTrip = await collect(result.state);
+      expect(roundTrip.tickers[0].positions).toEqual(base.tickers[0].positions);
+      expect(roundTrip.tickers[0].tags).toEqual(["changed"]);
+      const sale = structuredClone(old);
+      sale.tickers[0].positions.pop();
+      const sold = await pull(result.state, sale, old);
+      expect((await collect(sold.state)).tickers[0].positions).toEqual(sale.tickers[0].positions);
+      const fresh = createInitialState(createDefaultConfig(":memory:"));
+      const loaded = await pull(fresh, old, null);
+      expect((await collect(loaded.state)).tickers[0].positions).toEqual(old.tickers[0].positions);
+    });
+
     function deviceStore(state: AppState) {
       const store = {
         current: state,

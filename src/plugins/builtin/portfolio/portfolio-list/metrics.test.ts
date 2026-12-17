@@ -1246,6 +1246,11 @@ test("multi-currency CHF portfolio footer surfaces active FX rate and date, and 
     ]),
   });
   const bySymbol = new Map(valuation.positions.map((entry) => [entry.ticker.metadata.ticker, entry]));
+  const cost = 370_000 * 0.79474 + 420_000 * 0.7912 + 60_000 * 0.8 + 350_000;
+  const market = (440_000 + 450_000 + 70_000) * 0.85266 + 360_000;
+  expect(valuation.exposure.net).toBeCloseTo(market, 6);
+  expect(valuation.totalPnl).toBeCloseTo(market - cost, 6);
+  expect(bySymbol.get("COGT")!.row).toMatchObject({ shares: 5000, avgCost: 12, positionCurrency: "USD", costBasis: 48000 });
   expect(costBasisFxLabel(bySymbol.get("MLYS")!)).toBe("USD/CHF 0.79474 · 15 Jun 2026 close");
   expect(costBasisFxLabel(bySymbol.get("XBI")!)).toBe("USD/CHF 0.7912 · 12 Jun 2026 close");
   expect(costBasisFxLabel(bySymbol.get("COGT")!)).toBe("USD/CHF 0.8 (recorded)");
@@ -1469,6 +1474,26 @@ test("watchlists keep quote activity and Avg Day without a currency", () => {
   expect(tiles.assets[0]).toMatchObject({ currency: "", volume: 420, changePercent: 4.35 });
   const totals = calculatePortfolioSummaryTotals([ticker], bySymbol, "USD", new Map(), false, "list");
   expect(totals).toMatchObject({ watchlistCount: 1, avgWatchlistChange: 4.35 });
+});
+
+test("US portfolio exports preserve provider names, separate lots and original dollar totals", async () => {
+  const portfolio = { id: "main", name: "Main", currency: "USD" };
+  const config = { ...createDefaultConfig("/unused-book"), portfolios: [portfolio] };
+  const ticker = createTestTicker("AAPL", "Old Name", {
+    portfolios: ["main"], custom: { collectionDisplayName: { key: "AAPL:NASDAQ", name: "Core" } },
+    positions: [2, 3].map((shares) => ({ portfolio: "main", shares, avgCost: 100, currency: "USD", broker: "manual" })),
+  });
+  const result = await collectionHoldingsHeadless.load({ rawArgument: "main", argument: "main", symbols: [], options: {} }, {
+    config, signal: new AbortController().signal, apiClient: {} as HeadlessPaneContext["apiClient"],
+    resolvePortfolio: async () => ({ portfolio, tickers: [ticker] }),
+    marketData: createTestDataProvider({ getQuote: async () => createTestQuote({ symbol: "AAPL", name: "Apple", price: 150 }) }),
+  });
+  expect(result.metadata?.totals).toMatchObject({ costBasis: 500, marketValue: 750, unrealizedPnl: 250, total: 750 });
+  expect(result.rows).toHaveLength(2);
+  for (const row of result.rows) {
+    expect(row).toMatchObject({ symbol: "AAPL", name: "Apple", avgCost: 100, positionCurrency: "USD", priceCurrency: "USD" });
+    expect(row).not.toHaveProperty("costFxRate");
+  }
 });
 
 test("headless net and gross values add fractional longs and shorts in holding order", async () => {
