@@ -9,7 +9,7 @@ export function conflictingListingRows(rows: readonly TickerMetadata[]): boolean
   for (const row of rows) {
     const identity = savedListingIdentity(row);
     if (!identity || identity.conflict) return true;
-    currencies.add(identity.currency);
+    if (identity.currency) currencies.add(identity.currency);
     if (identity.kind) kinds.add(identity.kind);
     if (row.isin?.trim()) isins.add(row.isin.trim().toUpperCase());
     const display = row.custom?.collectionDisplayName;

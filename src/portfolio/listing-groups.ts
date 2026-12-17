@@ -1,16 +1,8 @@
 import { hongKongWorkingCode, listingSuffixExchange } from "../sources/listing-symbols";
 import { classifyInstrumentType } from "../tickers/instrument-kind";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
-import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
-
-function market(value?: string): string {
-  const venue = canonicalExchange(value);
-  if (venue === "HK") return "HKEX";
-  if (venue === "SHG" || venue === "SS" || venue === "SH") return "SSE";
-  if (venue === "SZ") return "SZSE";
-  if (venue === "SMART" || venue === "AUTO" || venue === "BEST") return "";
-  return venue;
-}
+import { parsePublicTickerKey } from "../utils/exchanges";
+import { compatibleVenues, portfolioVenue as market } from "../utils/portfolio-venue";
 
 /** A comparison key only. Keep the stored spelling, including the original lot and group keys. */
 export function savedListingIdentity(metadata: TickerMetadata) {
@@ -28,7 +20,7 @@ export function savedListingIdentity(metadata: TickerMetadata) {
   if (!code || (venue !== "HKEX" && digits.length !== 6)) return null;
   const kind = classifyInstrumentType(metadata.assetCategory);
   const currency = metadata.currency?.trim().toUpperCase();
-  const conflict = venues.some((other) => other !== venue) || !currency
+  const conflict = venues.some((other) => !compatibleVenues(other, venue))
     || (!!metadata.assetCategory?.trim() && kind !== "equity" && kind !== "fund");
   return { key: code + ":" + venue, currency, kind, conflict };
 }

@@ -1699,8 +1699,14 @@ describe("core sync contributors", () => {
       });
       const migrated = mergeSuffixedListings([source])!.saves[0]!;
       expect(migrated.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
+      const incomplete = { ...source.metadata, currency: "" };
+      for (const rows of [[incomplete, migrated.metadata], [migrated.metadata, incomplete]]) {
+        const after = await pull(createInitialState(deviceConfig(200)), { tickers: rows }, null);
+        expect(after.state.tickers.get("0700:XHKG")!.metadata.positions).toEqual(source.metadata.positions);
+        expect(after.state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
+      }
       for (const patch of [
-        { currency: "" },
+        { currency: "CNY" },
         { custom: { collectionDisplayName: { key: "0700:HKEX", name: "腾讯" } } },
       ]) {
         const alias = { metadata: { ...source.metadata, ...patch } };
