@@ -38,7 +38,8 @@ import type { MarketContext } from "../types";
 import type { CliCommandContext, GloomPlugin } from "../../types/plugin";
 import { indexRootTryLine } from "../index-roots";
 import { indexRootFor } from "../../tickers/index-roots";
-import { isCounterName, equityListingKey, readEquityNames, type EquityMatches } from "../../tickers/search/mainland-names";
+import { isCounterName, equityListingKey } from "../../tickers/search/mainland-names";
+import { fundQuery, readListingNames, type ListingMatches } from "../../tickers/search/listing-names";
 import { readNearMissListing } from "../../tickers/terminal-codes";
 import { isTitleCaseWord, readBrokerIndexCode } from "../listing-arg";
 import { knownGapMessage, commandPointer } from "../known-gaps";
@@ -608,6 +609,7 @@ function resolveSearchName(candidate: TickerSearchCandidate): string {
 
 /** The listing's type as the table shows it; a perpetual price a provider types as a coin says what it is. */
 function searchType(candidate: TickerSearchCandidate): string | undefined {
+  if (candidate.snapshotFund) return "ETF";
   return instrumentTypeLabel(candidate.result?.type
     || candidate.result?.brokerContract?.secType
     || candidate.ticker?.metadata.assetCategory || candidate.instrumentType, resolveSearchName(candidate), { symbol: candidate.symbol });
@@ -673,13 +675,19 @@ export function searchCandidateRows(
     category: candidate.category,
     symbol: quotableSearchSymbol(candidate, shared, qualified),
     name: resolveSearchName(candidate),
+    ...(candidate.snapshotFund ? {
+      manager: candidate.snapshotFund.manager,
+      expandedName: candidate.snapshotFund.name,
+      shortName: candidate.snapshotFund.shortName,
+      ...(candidate.snapshotFund.former ? { formerName: candidate.snapshotFund.former.name, formerNameNotice: candidate.snapshotFund.former.notice } : {}),
+    } : {}),
     ...(candidate.snapshotCurrency ? { currency: candidate.snapshotCurrency } : {}),
     exchange: candidate.result?.exchange
       || candidate.result?.primaryExchange
       || candidate.ticker?.metadata.exchange
       || candidate.right
       || "",
-    type: candidate.result?.type
+    type: candidate.snapshotFund?.type || candidate.result?.type
       || candidate.result?.brokerContract?.secType
       || candidate.ticker?.metadata.assetCategory
       || candidate.instrumentType
@@ -901,6 +909,7 @@ export function buildSearchReport({
   for (const category of categories) {
     const categoryRows = orderedCandidates.filter((candidate) => candidate.category === category);
     lines.push("");
+    const showManager = categoryRows.some((row) => row.snapshotFund);
     lines.push(renderSection(category));
     lines.push(renderTable(
       [
@@ -908,6 +917,7 @@ export function buildSearchReport({
         { header: "Name" },
         { header: "Exchange" },
         { header: "Type" },
+        ...(showManager ? [{ header: "Manager" }] : []),
         ...(showSource ? [{ header: "Source" }] : []),
       ],
       categoryRows.map((candidate) => [
@@ -919,6 +929,7 @@ export function buildSearchReport({
           || candidate.right
           || "—",
         searchType(candidate) ?? "—",
+        ...(showManager ? [candidate.snapshotFund?.manager ?? ""] : []),
         ...(showSource ? [searchSourceLabel(candidate) || "—"] : []),
       ]),
     ));
@@ -985,15 +996,27 @@ export async function phraseSearchReport(phrase: string, context: MarketContext,
 
 /**
  * Append local name hits only to the read-only search report, after all provider ranking and limits.
- * A listing the provider already returned keeps its row as the provider named it, so `--json` never depends on the chunk.
+ * For funds, use exchange metadata only on an exact listing key. Keep saved names and provider order.
  */
-function withEquityNames(
-  candidates: TickerSearchCandidate[], matches: EquityMatches | null, limit: number,
+function withListingNames(
+  candidates: TickerSearchCandidate[], matches: ListingMatches | null, limit: number,
 ): { rows: TickerSearchCandidate[]; added: number } {
   if (!matches) return { rows: candidates, added: 0 };
   const { otherCounters } = matches;
   if (otherCounters) {
     candidates = candidates.filter((row) => !otherCounters.has(equityListingKey(row.symbol, candidateExchange(row))));
+  }
+  if (matches.fundCount) {
+    const funds = new Map(matches.listings.map((listing) => [listing.key, listing]));
+    candidates = candidates.map((row) => {
+      const fund = funds.get(equityListingKey(row.symbol, candidateExchange(row)));
+      if (!fund || !("manager" in fund) || row.result?.brokerContract || row.contractKey
+        || row.instrumentClass === "derivative" || row.result?.currency && row.result.currency !== "CNY") return row;
+      return {
+        ...row, snapshotFund: fund, snapshotCurrency: "CNY",
+        detail: isSavedCandidate(row) ? row.detail : fund.name,
+      };
+    });
   }
   const listed = new Set(candidates.map((row) => equityListingKey(row.symbol, candidateExchange(row))));
   const splitAt = candidates.findIndex(isOtherVenueCandidate);
@@ -1004,11 +1027,14 @@ function withEquityNames(
     if (onVenue.length + appended.length >= limit) break;
     if (listed.has(listing.key)) continue;
     listed.add(listing.key);
+    const type = "type" in listing ? listing.type : "EQUITY";
     appended.push({
-      id: `snapshot:${listing.key}`, kind: "search", category: "Other Matches",
+      id: `snapshot:${listing.key}`, kind: "search", category: type === "ETF" ? "Funds & Derivatives" : "Other Matches",
       label: listing.code, symbol: listing.code, exchangeLabel: listing.exchange, right: listing.exchange,
       ...(listing.exchange === "HKEX" ? { snapshotCurrency: listing.currency } : {}),
-      detail: listing.name, instrumentClass: "equity", instrumentType: "EQUITY", saved: false, searchAliases: [],
+      ...("manager" in listing ? { snapshotFund: listing, snapshotCurrency: "CNY" } : {}),
+      detail: listing.name, instrumentClass: type === "ETF" ? "fund" : type === "INDEX" ? "other" : "equity",
+      instrumentType: type, saved: false, searchAliases: [],
     });
   }
   if (appended.length === 0) return { rows: candidates, added: 0 };
@@ -1026,7 +1052,7 @@ export async function search(query: string, dependencies: SearchCommandDependenc
 
   await withMarketData(initMarketDataFn, async (context) => {
     const { store, dataProvider } = context;
-    const names = readEquityNames(trimmedQuery);
+    const names = readListingNames(trimmedQuery);
     const tickers = await store.loadAllTickers();
     // A broker's code for an index (VIX.X, $VIX) searches for the index, as `quote` reads it.
     // So does a symbol written nearly as a listing is (SHY.US, MC.FP, 700.HK): the listing `quote` reads it as.
@@ -1076,9 +1102,11 @@ export async function search(query: string, dependencies: SearchCommandDependenc
     // A cold or failed optional chunk must never hold a literal result.
     const hasLiteralOnVenue = splitExplicitVenueCandidates(queryForVenue, literal).onVenue.length > 0;
     const literalReady = hasLiteralOnVenue || fate.stopped || functions.length || series.length || bank;
-    const matches = literalReady && !isCounterName(trimmedQuery)
+    const fundText = fundQuery(trimmedQuery)?.text;
+    const fundLookup = fundText && (fundText.includes("ETF") || /[\d\p{Script=Han}]/u.test(fundText));
+    const matches = literalReady && !isCounterName(trimmedQuery) && !fundLookup
       ? await Promise.race([names, Promise.resolve(null)]) : await names;
-    const { rows: candidates, added } = withEquityNames(literal, matches, dependencies.limit ?? 10);
+    const { rows: candidates, added } = withListingNames(literal, matches, dependencies.limit ?? 10);
     const { explicitVenue, onVenue, otherVenue } = splitExplicitVenueCandidates(queryForVenue, candidates);
     // Keep literal ticker answers untouched. A provider may already supply the first line of a Chinese name.
     const hasHK = matches?.listings.some((listing) => listing.exchange === "HKEX");
@@ -1087,7 +1115,9 @@ export async function search(query: string, dependencies: SearchCommandDependenc
       return matches?.listings.some((listing) => listing.key === key);
     });
     const count = added || named ? matches?.listings.length ?? 0 : 0;
-    const matchNote = count > 1 ? `${count} ${hasHK ? "local" : "mainland"} listings match. Use the exchange-qualified code to select one.` : undefined;
+    const fundCount = matches?.fundCount ?? 0;
+    const matchNote = fundCount > 1 && !hasHK ? `${fundCount} ETFs match. Use the exchange-qualified code to select one.`
+      : count > 1 ? `${count} ${hasHK ? "local" : "mainland"} listings match. Use the exchange-qualified code to select one.` : undefined;
     const reportNote = [readAs, offlineNote, matchNote].filter(Boolean).join(" ") || undefined;
     if (offlineNote || (!onVenue.length && !fate.stopped && !series.length && !functions.length && !bank && !commandPointer(trimmedQuery))) {
       process.exitCode = 1;
@@ -1097,7 +1127,8 @@ export async function search(query: string, dependencies: SearchCommandDependenc
       const warnings = searchNotes(trimmedQuery, candidates, functions, fate, queryForVenue);
       dependencies.printResult({
         data: [...fate.stopped ? [stoppedListingRow(fate.stopped)] : [], ...searchCandidateRows(onVenue, { exchangeQualified })],
-        metadata: { query: trimmedQuery, ...(count ? { [hasHK ? "localMatchCount" : "mainlandMatchCount"]: count } : {}),
+        metadata: { query: trimmedQuery, ...(fundCount ? { etfMatchCount: fundCount } : {}),
+          ...(count && (!fundCount || hasHK) ? { [hasHK ? "localMatchCount" : "mainlandMatchCount"]: count } : {}),
           ...(explicitVenue ? { requestedExchange: explicitVenue.venueLabel } : {}),
           ...(otherVenue.length ? { otherVenues: searchCandidateRows(otherVenue, { exchangeQualified: true }) } : {}),
           ...(index ? { searched: index.symbol } : {}), ...(series.length ? { series } : {}), ...(functions.length ? { functions } : {}),
@@ -1110,6 +1141,7 @@ export async function search(query: string, dependencies: SearchCommandDependenc
           { key: "name", header: "Name" },
           { key: "exchange", header: "Exchange" },
           { key: "type", header: "Type" },
+          ...(fundCount ? [{ key: "manager", header: "Manager" }] : []),
           { key: "source", header: "Source" },
           ...fate.stopped ? [{ key: "lastTraded", header: "Last traded" }, { key: "lastPrice", header: "Last price" }] : [],
         ],

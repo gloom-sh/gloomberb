@@ -435,7 +435,7 @@ export function bloombergCodeOf(symbol: string, exchange: string): string | null
   return code ? `${symbol} ${code}` : null;
 }
 
-const MAINLAND_INDICES = [
+const MAINLAND_INDICES: { code: string; exchange: "SSE" | "SZSE"; names: string[] }[] = [
   { code: "000001", exchange: "SSE", names: ["上证指数", "上证综指", "上证综合指数", "上海证券综合指数"] },
   { code: "000300", exchange: "SSE", names: ["沪深300", "沪深300指数"] },
   { code: "399001", exchange: "SZSE", names: ["深证成指", "深证成份指数", "深证成分指数"] },
@@ -447,13 +447,17 @@ export function mainlandIndexForCode(code: string) {
   return MAINLAND_INDICES.find((index) => index.code === code);
 }
 
+export function mainlandIndexForName(name: string) {
+  return MAINLAND_INDICES.find((entry) => entry.names.includes(name));
+}
+
 function mainlandListing(typed: string): string | undefined {
   const prefix = /^(SH|SZ)\.?(\d{6})$/.exec(typed);
   if (prefix) return getListingSymbol(prefix[2]!, prefix[1] === "SH" ? "SSE" : "SZSE");
   const shanghai = /^(\d{6})\.SH$/.exec(typed);
   if (shanghai) return getListingSymbol(shanghai[1]!, "SSE");
   const name = typed.replace(/^沪深 300/, "沪深300");
-  const index = MAINLAND_INDICES.find((entry) => entry.names.includes(name));
+  const index = mainlandIndexForName(name);
   return index && getListingSymbol(index.code, index.exchange);
 }
 

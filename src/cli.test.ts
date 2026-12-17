@@ -1,3 +1,4 @@
+import { readListingNames } from "./tickers/search/listing-names";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtemp, mkdir, rm, writeFile } from "fs/promises";
 import { join } from "path";
@@ -554,6 +555,26 @@ describe("CLI portfolio commands", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('Portfolio "IBKR Account" is broker-managed and cannot be modified manually.');
   });
+});
+
+test("fund search counts before limiting rows and only enriches an exact exchange identity", async () => {
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "300ETF" ? [
+      { symbol: "159300", exchange: "SZSE", type: "EQUITY", name: "300ETF", providerId: "test" },
+    ] : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider });
+  await searchCommand("300ETF", { ...context, limit: 1 });
+  expect(printed[0]?.result.metadata?.etfMatchCount).toBeGreaterThan(10);
+  expect(printed[0]?.result.data).toMatchObject([
+    { symbol: "159300:SZSE", type: "ETF", currency: "CNY", manager: "富国基金管理有限公司" },
+  ]);
+  await searchCommand("沪深300", { ...context, limit: 2 });
+  expect(printed[1]?.result.data).toMatchObject([
+    { symbol: "000300:SSE", type: "INDEX" }, { type: "ETF", manager: expect.any(String) },
+  ]);
+  await searchCommand("沪深300ETF", { ...context, limit: 1 });
+  expect(printed[2]?.result.data[0]).toMatchObject({ symbol: "510300:SSE", formerName: "沪深300ETF" });
 });
 
 test("search counts Hong Kong counters before the limit and keeps literal symbols first", async () => {

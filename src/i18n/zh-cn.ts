@@ -142,6 +142,7 @@ export const zhCN: Record<string, string> = {
   "Suggested": "推荐",
   "Themes": "主题",
   "Tickers": "股票",
+  "{count} ETFs · choose a listing": "共 {count} 只 ETF · 请选择基金",
   "{count} local matches · refine or choose a listing": "本地匹配 {count} 项 · 请选择证券",
   "{count} mainland matches · refine or choose a listing": "沪深共 {count} 项匹配 · 请继续输入或选择证券",
   "Core Panes": "核心面板",

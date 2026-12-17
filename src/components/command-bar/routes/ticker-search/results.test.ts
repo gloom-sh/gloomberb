@@ -1,3 +1,4 @@
+import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
 import { appendEquityRows } from "./mainland";
 import { readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
@@ -53,6 +54,22 @@ test("name suggestions leave literal listings first and only open a selected qua
   expect(multiple[0]?.disabled).toBe(true);
   expect(multiple.filter((row) => row.kind === "search")).toHaveLength(5);
   expect(multiple.every((row) => row.disabled || row.defaultSelectable === false)).toBe(true);
+});
+
+test("fund name collisions require a choice and preserve other venues and saved labels", async () => {
+  const opened: string[] = [];
+  const open = (key: string) => { opened.push(key); };
+  const saved = { ...resultItem("saved", "510300", "SSE"), name: "My ETF" };
+  const foreign = resultItem("foreign", "510300", "KRX", "search");
+  const rows = appendEquityRows([foreign, saved], await readListingNames("300ETF"), open);
+  expect(rows[0]).toBe(foreign);
+  expect(rows[1]).toMatchObject({ name: "My ETF", badge: "ETF", defaultSelectable: false });
+  expect(rows.filter(isDefaultSelectable)).toEqual([foreign]);
+  expect(rows[1]?.lines?.[0]?.segments[0]?.text).toBe("华泰柏瑞基金管理有限公司");
+  const one = appendEquityRows([], await readListingNames("159919"), open);
+  expect(one[0]).toMatchObject({ label: "159919:SZSE", badge: "ETF", defaultSelectable: true });
+  await one[0]!.action();
+  expect(opened).toEqual(["159919:SZSE"]);
 });
 
 test("local names preserve the literal row and require a choice between Tencent counters", async () => {

@@ -13,6 +13,7 @@ import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
 import { exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
+import { fundQuery } from "../../../../tickers/search/listing-names";
 import { appendEquityRows, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel } from "./results";
@@ -309,7 +310,7 @@ export function useCommandBarRootRuntime({
   });
   const routeNames = currentRoute?.kind === "mode" && currentRoute.screen === "ticker-search"
     && (!currentRoute.payload?.action || currentRoute.payload.action === "security-description");
-  const plainNameQuery = rootPlainTickerSearchArg && !rootTickerReading ? rootQuery : null;
+  const plainNameQuery = rootPlainTickerSearchArg && (!rootTickerReading || fundQuery(rootQuery)) ? rootQuery : null;
   const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootSecurityDescriptionArg ?? plainNameQuery;
   const matches = useEquityNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
   const rootCategoryPriorities = useMemo(() => matches && !currentRoute
