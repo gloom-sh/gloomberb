@@ -228,9 +228,12 @@ export function mergePulledTicker(
         position.portfolio === portfolioId && position.broker === "manual"
       ));
       const localManual = manualIn(localPositions);
+      const manualEdited = comparable && !sameAsStored(
+        localManual.map(sanitizePosition), manualIn(baselinePositions).map(sanitizePosition),
+      );
       const pulledManual = manualIn(pulledPositions);
       const manual = !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
-        : manualSide === "local" ? localManual : pulledManual;
+        : manualEdited && manualSide !== "pulled" ? localManual : pulledManual;
       positions.push(...sidePositions.filter((position) => position.portfolio === portfolioId && position.broker !== "manual"), ...manual);
       if (sideLinks.includes(portfolioId) || manual.length > 0) portfolios.push(portfolioId);
     } else {
