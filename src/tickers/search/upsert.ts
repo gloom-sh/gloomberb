@@ -134,6 +134,9 @@ async function venueKeyedRow(tickerRepository: AppTickerRepositoryPort, result: 
   return row && canonicalExchange(row.metadata.exchange) === exchange ? row : null;
 }
 
+/** The search result disagrees with a saved holding on this counter. */
+export class HongKongCounterConflict extends Error {}
+
 async function savedHongKongCounter(
   store: AppTickerRepositoryPort, symbol: string, result: InstrumentSearchResult,
 ): Promise<string | undefined> {
@@ -162,7 +165,7 @@ async function savedHongKongCounter(
   const isin = result.companyId?.match(/^isin:(.+)$/i)?.[1];
   if (held.length > 1 || (saved.currency && result.currency && saved.currency !== result.currency)
     || (saved.isin && isin && saved.isin.toUpperCase() !== isin.toUpperCase())) {
-    throw new Error(`Review the saved listings for ${code} on HKEX before selecting this counter.`);
+    throw new HongKongCounterConflict(`Review the saved listings for ${code} on HKEX before selecting this counter.`);
   }
   return saved.ticker;
 }

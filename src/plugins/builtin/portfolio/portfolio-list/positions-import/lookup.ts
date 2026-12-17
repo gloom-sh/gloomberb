@@ -7,7 +7,7 @@ import type { FilePosition } from "../../../../../portfolio/positions-import/par
 import { listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
-import { upsertTickerFromSearchResult } from "../../../../../tickers/search/upsert";
+import { HongKongCounterConflict, upsertTickerFromSearchResult } from "../../../../../tickers/search/upsert";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import type { TickerRecord } from "../../../../../types/ticker";
@@ -90,6 +90,19 @@ export async function lookUpFilePositions(
   const noteUnsaved = (ticker: TickerRecord) => {
     if (tickers && !tickers.has(ticker.metadata.ticker)) unsaved.add(ticker.metadata.ticker);
   };
+  // One conflicting counter invalidates only that search result. Leave
+  // repository failures visible instead of reporting them as bad listings.
+  const stageListing = async (repository: StagedTickerRepository, result: InstrumentSearchResult, isin: string) => {
+    try {
+      const { ticker, created } = await upsertTickerFromSearchResult(repository, result);
+      if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
+      noteUnsaved(ticker);
+      return ticker;
+    } catch (error) {
+      if (error instanceof HongKongCounterConflict) return error;
+      throw error;
+    }
+  };
   /** Symbol lookups, each with the positions it answers for. */
   const queries = new Map<string, string[]>();
   const ask = (query: string, key: string) => queries.set(query, [...queries.get(query) ?? [], key]);
@@ -116,20 +129,21 @@ export async function lookUpFilePositions(
       })
       : null;
     if (choice?.kind === "listing") {
-      const { ticker, created } = await upsertTickerFromSearchResult(staging, choice.result);
-      if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
-      noteUnsaved(ticker);
-      resolutions.set(position.lookupSymbol, { ticker, notes: choice.note ? [choice.note] : [] });
+      const ticker = await stageListing(staging, choice.result, isin);
+      resolutions.set(position.lookupSymbol, ticker instanceof HongKongCounterConflict
+        ? { error: ticker.message }
+        : { ticker, notes: choice.note ? [choice.note] : [] });
     } else if (choice?.kind === "choose") {
       const options: ListingOption[] = [];
+      let conflict: HongKongCounterConflict | undefined;
       for (const result of choice.results) {
-        // Each its own staging, so each is saved under its own symbol when picked, as `portfolio add` would save it.
-        const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(store), result);
-        if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
-        noteUnsaved(ticker);
-        options.push({ ticker, detail: listingChoiceDetail(result) });
+        const ticker = await stageListing(new StagedTickerRepository(store), result, isin);
+        if (ticker instanceof HongKongCounterConflict) conflict = ticker;
+        else options.push({ ticker, detail: listingChoiceDetail(result) });
       }
-      resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason });
+      resolutions.set(position.lookupSymbol, !options.length && conflict
+        ? { error: conflict.message }
+        : { choices: options, reason: choice.reason });
     } else if (position.ticker) {
       // Search knows no listing of the ISIN (or could not answer): the ticker beside it is looked up instead.
       ask(withVenue(position.ticker, position.exchange), position.lookupSymbol);

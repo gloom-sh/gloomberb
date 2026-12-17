@@ -285,7 +285,7 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
-  test("a padded counter cannot inherit a different security’s cost from a saved HK listing", async () => {
+  test.each([undefined, "isin:KYG875721634"])("a conflicting HK counter leaves other choices and rows available (companyId %s)", async (companyId) => {
     const persistence = new AppPersistence(":memory:");
     try {
       const store = new TickerRepository(persistence.tickers);
@@ -295,7 +295,7 @@ describe("the listing of a position named by ISIN", () => {
       await store.saveTicker(holding);
       const isin = "KYG875721634";
       const file = parsePositionsFile(`ISIN,Shares\n${isin},8`, NOW);
-      const padded = listing("00700", "HKEX", "HKD", { type: "STK" });
+      const padded = listing("00700", "HKEX", "HKD", { type: "STK", companyId });
       const lookup = (rows: InstrumentSearchResult[]) => lookUpFilePositions(file.positions, {
         store, dataProvider: createTestDataProvider({ search: async () => rows }),
       });
@@ -307,8 +307,28 @@ describe("the listing of a position named by ISIN", () => {
         if (mode === "replace") expect(replaceRefusal(plan)).toBeTruthy();
       }
       const other = listing("TCEHY", "NYSE", "USD");
-      const offered = (await lookup([padded, other])).resolutions.get(isin);
-      expect(offered && "choices" in offered && offered.choices.map(({ ticker }) => ticker.metadata.ticker)).toEqual(["TCEHY"]);
+      const alternatives = await lookup([padded, other]);
+      const offered = alternatives.resolutions.get(isin);
+      if (!offered || !("choices" in offered)) throw new Error("Expected a valid alternative");
+      expect(offered.choices.map(({ ticker }) => ticker.metadata.ticker)).toEqual(["TCEHY"]);
+      const picked = offered.choices[0]!.ticker;
+      const selected = buildPositionsImportPlan({
+        file, resolutions: alternatives.resolutions, picks: new Map([[isin, picked]]), portfolio, holdings: [holding], mode: "merge",
+      });
+      expect(selected.rows.map((row) => row.ticker.metadata.ticker)).toEqual(["TCEHY"]);
+
+      const mixed = parsePositionsFile("ISIN,Shares\nKYG875721634,8\nIE00B4L5Y983,2", NOW);
+      for (const candidates of [[padded], [padded, { ...padded, symbol: "0700" }]]) {
+        const { resolutions } = await lookUpFilePositions(mixed.positions, {
+          store, dataProvider: createTestDataProvider({
+            search: async (query) => query === isin ? candidates : [listing("IWDA", "LSE", "USD")],
+          }),
+        });
+        expect(resolutions.get(isin)).toMatchObject({ error: expect.stringMatching(/HKEX|ISIN/) });
+        const plan = buildPositionsImportPlan({ file: mixed, resolutions, portfolio, holdings: [holding], mode: "merge" });
+        expect(plan.skipped).toMatchObject([{ kind: "lookup", symbol: isin }]);
+        expect(plan.rows.map((row) => row.ticker.metadata.ticker)).toEqual(["IWDA"]);
+      }
       expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(holding.metadata.positions);
       expect(await store.loadTicker("00700")).toBeNull();
     } finally {
