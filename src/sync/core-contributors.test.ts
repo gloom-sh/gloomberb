@@ -1356,7 +1356,11 @@ describe("core sync contributors", () => {
       }
     });
 
-    test.each(["local", "pulled"] as const)("review before config writes, then retry with %s manual lots and the latest broker refresh", async (side) => {
+    test.each([
+      { side: "local", refreshHere: false },
+      { side: "pulled", refreshHere: false },
+      { side: "pulled", refreshHere: true },
+    ] as const)("review before config writes and retry with the latest broker refresh (%j)", async ({ side, refreshHere }) => {
       const device = (stamp: number, imported: number, shares: number) => {
         const state = createInitialState(deviceConfig(stamp));
         state.tickers.set("AAPL", createTestTicker("AAPL", "Apple", {
@@ -1372,11 +1376,17 @@ describe("core sync contributors", () => {
       const stamp = () => store.current.config.portfolios.find((p) => p.id === signedInId)?.lastSyncedAt;
       const updatedAt = "2026-10-01T00:00:00.000Z";
       let remote = device(300, 30, 6);
+      let refreshDuringPull = false;
       const pushes: SyncSnapshot[] = [];
       const transport: SyncTransport = {
         id: "cloud", isAvailable: () => true,
         pullSnapshot: async () => {
           const payloads = await collect(remote);
+          if (refreshDuringPull) {
+            refreshDuringPull = false;
+            store.current = device(400, 40, 7);
+            store.disk = new Map(store.current.tickers);
+          }
           const snapshot: SyncSnapshot = {
             appId: "gloomberb", schemaVersion: 1, clientId: "other", createdAt: updatedAt,
             contributors: Object.fromEntries(Object.entries(payloads).map(([id, payload]) =>
@@ -1421,12 +1431,13 @@ describe("core sync contributors", () => {
         expect(store.saved).toEqual([]);
         expect(pushes).toEqual([]);
 
+        refreshDuringPull = refreshHere;
         controller.resolveManualLots(latest, side);
         await controller.whenIdle();
         expect(controller.getManualLotConflict()).toBeNull();
         expect(controller.getStatus().phase).toBe("synced");
-        expect(stamp()).toBe(300);
-        const expected = [30, side === "local" ? 7 : 8];
+        expect(stamp()).toBe(refreshHere ? 400 : 300);
+        const expected = [refreshHere ? 40 : 30, side === "local" ? 7 : 8];
         expect(store.disk.get("AAPL")!.metadata.positions.map((lot) => lot.shares)).toEqual(expected);
         // An identical cloud choice can finish without a push. Force a subsequent upload to verify both sides.
         if (!pushes.length) await controller.requestSync({ force: true });
