@@ -1,4 +1,5 @@
-import { readMainlandNames } from "./mainland-names";
+import { decodeNames } from "./name-snapshot";
+import { readExchangeNames, readMainlandNames } from "./mainland-names";
 import { instrumentTypeLabel } from "../instrument-kind";
 import { describe, expect, jest, test } from "bun:test";
 import type { DataProvider } from "../../types/data-provider";
@@ -2459,6 +2460,36 @@ describe("ticker-search utilities", () => {
     expect(await resolveTickerSearch({ query: "RY:TSE", activeTicker: null, tickers: new Map(), dataProvider }))
       .toMatchObject({ kind: "provider", symbol: "RY", result: { exchange: "TSX" } });
   });
+});
+
+test("old A-share snapshots retain aliases and new rows carry their own listing identity", async () => {
+  const legacy = { source: ["fixture"], asOf: "2026-01-01", fetchedAt: "2026-01-01T00:00:00Z",
+    names: [["000001", "平安银行", "ping an yin hang"], ["600887", "XD伊利股", "yi li gu fen", "伊利股份"]] };
+  expect(decodeNames(legacy)).toMatchObject([
+    { code: "000001", exchange: "SZSE", type: "EQUITY", currency: "CNY" },
+    { code: "600887", exchange: "SSE", alias: "伊利股份" },
+  ]);
+  expect(() => decodeNames({ ...legacy, version: 3 })).toThrow();
+  expect(() => decodeNames({ ...legacy, version: 2, names: [["510300", "SSE", "CNY", "ETF", "300ETF", "3 0 0 e t f"]] })).toThrow();
+  const directory = await readExchangeNames();
+  expect(directory.version).toBe(2);
+  expect(Date.parse(directory.fetchedAt)).toBeGreaterThan(0);
+  expect(directory.asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(new Set(directory.source.filter((s) => s.startsWith("https:")).map((s) => new URL(s).hostname)))
+    .toEqual(new Set(["www.hkex.com.hk", "query.sse.com.cn", "www.szse.cn"]));
+  const byKey = new Map(directory.names.map((row) => [row.code + ":" + row.exchange, row]));
+  expect(byKey.size).toBe(directory.names.length);
+  expect(byKey.get("0700:HKEX")).toMatchObject({ type: "EQUITY", currency: "HKD", reading: "teng xun kong gu" });
+  expect(byKey.get("80700:HKEX")).toMatchObject({ type: "EQUITY", currency: "CNY", reading: "teng xun kong gu" });
+  expect(byKey.get("3988:HKEX")?.reading).toBe("zhong guo yin hang");
+  expect(byKey.get("1810:HKEX")?.reading).toBe("xiao mi ji tuan");
+  expect(byKey.get("510300:SSE")).toMatchObject({
+    type: "ETF", currency: "CNY", shortName: "300ETF", name: "沪深300ETF华泰柏瑞", manager: "华泰柏瑞基金管理有限公司",
+    former: { name: "沪深300ETF", notice: expect.stringMatching(/^https:\/\/www\.sse\.com\.cn\/disclosure\//) },
+  });
+  expect(byKey.get("159919:SZSE")).toMatchObject({ type: "ETF", name: "沪深300ETF嘉实", manager: "嘉实基金管理有限公司" });
+  expect(byKey.has("000300:SSE")).toBe(false);
+  expect(byKey.has("2800:HKEX")).toBe(false);
 });
 
 test("mainland readings fold full-width input, disambiguate words and preserve homophones", async () => {

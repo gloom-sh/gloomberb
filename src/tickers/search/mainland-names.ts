@@ -58,3 +58,8 @@ export async function readMainlandNames(raw: string, { required = false } = {}):
     return null;
   }
 }
+
+/** Separate from the A-share lookup, including its quick-add and offline paths. */
+export async function readExchangeNames() {
+  return (await import("./exchange-names.chunk.js")).directory;
+}
