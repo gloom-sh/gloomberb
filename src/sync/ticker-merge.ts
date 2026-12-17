@@ -1,3 +1,4 @@
+import { canonicalExchange } from "../utils/exchanges";
 import { stableStringify } from "../utils/hash";
 import type { AppConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
@@ -163,7 +164,9 @@ export function mergePulledTicker(
   }
 
   // Either copy can predate saved currencies. Keep the known unit only for the same listing.
-  const sameVenue = local && (pulled.exchange ?? local.exchange) === local.exchange;
+  const localVenue = canonicalExchange(local?.exchange);
+  const remoteVenue = pulled.exchange ?? local?.exchange;
+  const sameVenue = local && !!localVenue && typeof remoteVenue === "string" && canonicalExchange(remoteVenue) === localVenue;
   const pulledCurrency = typeof pulled.currency === "string" ? pulled.currency.trim() : "";
   const currency = ownFieldsEdited
     ? local.currency || (sameVenue ? pulledCurrency : "")

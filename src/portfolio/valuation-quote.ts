@@ -46,9 +46,11 @@ export function portfolioQuote(ticker: TickerRecord, quote: Quote | null | undef
   const suffix = listingSuffixExchange(target.symbol);
   const explicit = listingVenue(target.exchange);
   const expectedCurrency = (contract?.currency?.trim() || metadata.currency?.trim())?.toUpperCase();
-  // SMART can leave a Hong Kong RMB counter with only its five-digit code and listing currency.
+  // A routed HK counter may have only a numeric code and the listing currency.
   const rmbCounter = expectedCurrency === "CNY" && /^8\d{4}$/.test(target.symbol);
-  const venue = suffix || explicit || primary || saved || (rmbCounter ? "HKEX" : "");
+  const hkdCounter = expectedCurrency === "HKD" && ROUTES.has(canonicalExchange(metadata.exchange))
+    && !!hongKongWorkingCode(target.symbol);
+  const venue = suffix || explicit || primary || saved || (rmbCounter || hkdCounter ? "HKEX" : "");
   if (venue === "HKEX" || venue === "SSE" || venue === "SZSE") {
     if (!quote.symbol || [explicit, primary, saved].some((value) => value && value !== venue)) return undefined;
     const actual = parsePublicTickerKey(quote.symbol);

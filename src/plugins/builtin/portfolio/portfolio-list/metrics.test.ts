@@ -1457,6 +1457,10 @@ test("routing exchanges leave the listing to the suffix or the portfolio's contr
     return calculatePortfolioSummaryTotals([ticker], new Map([[ticker.metadata.ticker, createTestFinancials({ quote })]]),
       currency, new Map(), true, "main").totalMktValue;
   };
+  const hkd = routed("0700", "HKD");
+  expect(value(hkd, "80700.HK", "CNY")).toBeNaN();
+  expect(value(hkd, "80700", "HKD")).toBeNaN();
+  expect(value(hkd, "00700.HK", "HKD")).toBe(42);
   const bare = routed("80700", "CNY");
   expect(value(bare, "0700.HK", "HKD", "HKEX")).toBeNaN();
   expect(value(bare, "0700", "CNY")).toBeNaN();
