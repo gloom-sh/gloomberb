@@ -1,3 +1,4 @@
+import counterPairs from "../../../../tickers/search/hk-counter-pairs.json";
 import { getRowAsOfIso } from "../../../../portfolio/column-values";
 import { portfolioQuote } from "../../../../portfolio/valuation-quote";
 import { buildPortfolioAllocation } from "../../../../portfolio/allocation";
@@ -1594,4 +1595,60 @@ test("a missing spot rate leaves separately recorded acquisition FX usable", asy
   expect(valuation.positions.map(({ row }) => row.marketValue)).toEqual([null, null]);
   expect([...valuation.unavailableCost]).toEqual(["3988"]);
   expect(valuation.positions[0]?.row.quotePrice).toBe(6);
+});
+
+test("legacy HK stock marks must agree with the published counter independently of lot currency", () => {
+  const day = Date.parse(counterPairs.asOf + "T00:00:00+08:00");
+  const ticker = createTestTicker("80700.HK", "Custom", {
+    currency: "", exchange: "SMART", assetCategory: "STK",
+    positions: [{ portfolio: "fx", broker: "manual", shares: 8, avgCost: 35, currency: "USD", costFxRate: 7.013 }],
+  });
+  const quote = createTestQuote({ symbol: "80700", exchangeName: "SEHK", currency: "CNY" });
+  const before = structuredClone(ticker.metadata);
+  try {
+    setSystemTime(new Date(day));
+    expect(portfolioQuote(ticker, quote)).toBe(quote);
+    for (const patch of [{ currency: "HKD" }, { currency: "" }, { instrumentType: "ETF" }, { symbol: "0700" }]) {
+      expect(portfolioQuote(ticker, { ...quote, ...patch })).toBeUndefined();
+    }
+    expect(ticker.metadata).toEqual(before);
+    const hkd = createTestTicker("700:XHKG", "Custom", { exchange: "SEHK", currency: "", assetCategory: "EQUITY" });
+    const sibling = { ...quote, symbol: "00700.HK" };
+    expect(portfolioQuote(hkd, sibling)).toBeUndefined();
+    expect(portfolioQuote(hkd, { ...sibling, currency: "HKD" })).toBeDefined();
+    const contract = { brokerId: "ibkr", symbol: "80700", primaryExchange: "SEHK", exchange: "SMART", secType: "STK" };
+    for (const patch of [{ symbol: "700" }, { localSymbol: "0700" }, { primaryExchange: "NYSE" }, { secType: "OPT" },
+      { currency: "HKD" }, { symbol: "80700:NYSE" }]) {
+      ticker.metadata.broker_contracts = [{ ...contract, ...patch }];
+      expect(portfolioQuote(ticker, { ...quote, currency: patch.currency ?? "CNY" })).toBeUndefined();
+    }
+    ticker.metadata.broker_contracts = [{ ...contract, currency: "CNY" }];
+    ticker.metadata.currency = "HKD";
+    expect(portfolioQuote(ticker, quote)).toBeUndefined();
+    ticker.metadata.currency = "";
+    ticker.metadata.broker_contracts = [contract];
+    expect(portfolioQuote(ticker, quote)).toBe(quote);
+    ticker.metadata.isin = "XX0000000000";
+    expect(portfolioQuote(ticker, quote)).toBeUndefined();
+    delete ticker.metadata.isin;
+    setSystemTime(new Date(day + 90 * 86400000 - 1));
+    expect(portfolioQuote(ticker, quote)).toBe(quote);
+    for (const now of [day - 1, day + 90 * 86400000]) {
+      setSystemTime(new Date(now));
+      ticker.metadata.currency = "";
+      expect(portfolioQuote(ticker, quote)).toBeUndefined();
+      ticker.metadata.currency = "CNY";
+      expect(portfolioQuote(ticker, quote)).toBe(quote);
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a paired code alone does not establish an HK stock", () => {
+  for (const exchange of ["NYSE", "SMART"]) {
+    const ticker = createTestTicker("80700", "Other", { exchange, currency: "", assetCategory: "STK" });
+    const quote = createTestQuote({ symbol: "80700", exchangeName: exchange, currency: "USD" });
+    expect(portfolioQuote(ticker, quote)).toBe(quote);
+  }
 });

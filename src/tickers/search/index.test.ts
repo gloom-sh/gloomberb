@@ -1,5 +1,6 @@
 import { readListingNames } from "./listing-names";
 import { decodeNames } from "./name-snapshot";
+import counterPairs from "./hk-counter-pairs.json";
 import { readEquityNames, readExchangeNames, readMainlandNames } from "./mainland-names";
 import { instrumentTypeLabel } from "../instrument-kind";
 import { describe, expect, jest, test } from "bun:test";
@@ -2491,6 +2492,15 @@ test("old A-share snapshots retain aliases and new rows carry their own listing 
     .toEqual(new Set(["www.hkex.com.hk", "query.sse.com.cn", "www.szse.cn"]));
   const byKey = new Map(directory.names.map((row) => [row.code + ":" + row.exchange, row]));
   expect(byKey.size).toBe(directory.names.length);
+  expect(counterPairs.asOf).toBe(directory.sourceDates.HKEX);
+  const published = directory.names.filter(row => row.exchange === "HKEX" && row.currency === "CNY");
+  expect(counterPairs.pairs.map(([hkd, cny]) => [hkd, cny]).sort())
+    .toEqual(published.map(row => [row.hkdCounter, row.code]).sort());
+  expect(new Set(counterPairs.pairs.flatMap(([hkd, cny]) => [hkd, cny])).size).toBe(2 * published.length);
+  for (const [hkd, , isin] of counterPairs.pairs) {
+    expect(byKey.get(hkd + ":HKEX")).toMatchObject({ currency: "HKD", type: "EQUITY" });
+    expect(isin).toMatch(/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/);
+  }
   expect(byKey.get("0700:HKEX")).toMatchObject({ type: "EQUITY", currency: "HKD", reading: "teng xun kong gu" });
   expect(byKey.get("80700:HKEX")).toMatchObject({ type: "EQUITY", currency: "CNY", reading: "teng xun kong gu" });
   expect(byKey.get("3988:HKEX")?.reading).toBe("zhong guo yin hang");
