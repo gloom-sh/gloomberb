@@ -2504,6 +2504,15 @@ test("old A-share snapshots retain aliases and new rows carry their own listing 
   expect(byKey.has("2800:HKEX")).toBe(false);
 });
 
+test("read-only local search accepts repeated equivalent venues but rejects conflicting qualifiers", async () => {
+  const keys = async (query: string) => (await readListingNames(query))?.listings.map((row) => row.key) ?? [];
+  expect(await keys("中国银行:HKEX:XHKG")).toEqual(["3988:HKEX"]);
+  expect(await keys("510300:SSE:SSE")).toEqual(["510300:SSE"]);
+  expect(await keys("300ETF:SSE:XSHG")).toEqual(await keys("300ETF:SSE"));
+  expect(await keys("TXKG:HKEX:NYSE")).toEqual([]);
+  expect(await keys("300ETF:HKEX:SSE")).toEqual([]);
+});
+
 test("exchange ETF lookup preserves identifiers, official names and independent index rows", async () => {
   const search = async (query: string) => (await readListingNames(query))?.listings ?? [];
   const short = await search("300ETF");

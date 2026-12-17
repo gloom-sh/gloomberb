@@ -1,3 +1,4 @@
+import { parseExplicitVenueQuery } from "./ranking";
 import { canonicalExchange } from "../../utils/exchanges";
 import { logFailure } from "../../utils/log-failure";
 import { foldTypedText } from "../../utils/typed-text";
@@ -41,9 +42,12 @@ export function fundQuery(raw: string): FundQuery | null {
 
 /** Keep the generated directories out of ticker resolution and collection mutations. */
 export async function readListingNames(raw: string): Promise<ListingMatches | null> {
-  const query = fundQuery(raw);
-  if (!query) return readEquityNames(raw);
-  const stockNames = !query.text.includes("ETF") && !/^\d+$/.test(query.text) ? readEquityNames(raw) : null;
+  // Reuse the provider search parser for spaces and repeated equivalent venue qualifiers.
+  const explicit = parseExplicitVenueQuery(raw);
+  const input = explicit ? explicit.baseQuery + ":" + explicit.typedCode : raw;
+  const query = fundQuery(input);
+  if (!query) return readEquityNames(input);
+  const stockNames = !query.text.includes("ETF") && !/^\d+$/.test(query.text) ? readEquityNames(input) : null;
   try {
     const { findFunds } = await import("./exchange-names.chunk.js");
     const funds = findFunds(query);
@@ -56,5 +60,5 @@ export async function readListingNames(raw: string): Promise<ListingMatches | nu
   } catch (error) {
     logFailure("tickers-search", "Could not load exchange fund names")(error);
   }
-  return stockNames ?? readEquityNames(raw);
+  return stockNames ?? readEquityNames(input);
 }

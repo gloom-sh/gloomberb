@@ -112,5 +112,5 @@ export function equityListingKey(symbol: string, exchange?: string): string {
 }
 
 export function isCounterName(raw: string): boolean {
-  return /\p{Script=Han}.*-[a-z]*r(?::[a-z]+|\.hk)?$/iu.test(foldTypedText(raw).trim());
+  return /\p{Script=Han}.*-[a-z]*r(?::[a-z]+|\.hk)*$/iu.test(foldTypedText(raw).replace(/\s+/g, ""));
 }

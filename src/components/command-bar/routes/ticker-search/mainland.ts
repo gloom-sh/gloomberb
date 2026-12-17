@@ -40,7 +40,10 @@ export function appendEquityRows(
       merged.push(row);
       continue;
     }
-    const key = equityListingKey(row.label, row.listing?.exchange || row.right);
+    const venue = row.listing?.exchange === "SMART"
+      ? row.instrument?.primaryExchange || row.right
+      : row.listing?.exchange || row.right;
+    const key = equityListingKey(row.label, venue);
     if (matches.otherCounters?.has(key)) continue;
     if (!count && key.endsWith(":HKEX")) {
       merged.push({ ...row, defaultSelectable: false });

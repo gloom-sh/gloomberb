@@ -72,6 +72,19 @@ test("fund name collisions require a choice and preserve other venues and saved 
   expect(opened).toEqual(["159919:SZSE"]);
 });
 
+test("SMART routing uses the public venue for deduplication and counter selection", async () => {
+  const smart = {
+    ...resultItem("smart", "0700", "HKEX", "search"),
+    listing: { name: "Tencent", exchange: "SMART", type: "STK", currency: "HKD" },
+  };
+  const rows = appendEquityRows([smart], await readListingNames("TXKG : XHKG"), () => {});
+  expect(rows.filter((row) => row.kind === "search").map((row) => row.label)).toEqual(["0700", "80700:HKEX"]);
+  const rmb = await readListingNames("腾讯控股-R : HKEX");
+  expect(appendEquityRows([smart], rmb, () => {}).map((row) => row.label)).toEqual(["80700:HKEX"]);
+  const foreign = { ...smart, right: "LSE" };
+  expect(appendEquityRows([foreign], rmb, () => {})[0]).toBe(foreign);
+});
+
 test("local names preserve the literal row and require a choice between Tencent counters", async () => {
   const opened: string[] = [];
   const open = (key: string) => { opened.push(key); };
