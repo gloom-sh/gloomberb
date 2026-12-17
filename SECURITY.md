@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report security issues privately through GitHub: open the repository's
-[Security tab](https://github.com/gloom-sh/gloomberb/security) and choose
+[Security tab](https://github.com/gloom-sh/gloom/security) and choose
 **Report a vulnerability**. Please do not open a public issue, pull request or
 discussion for a vulnerability.
 

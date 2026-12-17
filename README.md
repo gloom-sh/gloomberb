@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloomberb logo" width="76" />
+<img src="assets/brand/gloom-logo.svg" alt="Gloom logo" width="76" />
 
-# Gloomberb
+# Gloom
 
 **Open-source finance terminal. Fast, keyboard-driven, and extensible.**
 
@@ -48,12 +48,12 @@ irm https://gloom.sh/install.ps1 | iex
 Or with [Bun](https://bun.sh), on any of them:
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
-`npm install -g @gloom-sh/terminal` works too, but the command runs on Bun, so install [Bun](https://bun.sh) first.
+`npm install -g @gloom-sh/gloom` works too, but the command runs on Bun, so install [Bun](https://bun.sh) first.
 
-Then run `gloom` (or `gloomberb`, except from the Windows PowerShell install). On Apple Silicon the script also installs the desktop app, Gloom.app. Homebrew, the Windows desktop installer and manual downloads are in the [installation guide](docs/installation.md).
+Then run `gloom`. On Apple Silicon the script also installs the desktop app, Gloom.app. Homebrew, the Windows desktop installer and manual downloads are in the [installation guide](docs/installation.md).
 
 Charts draw as images in Kitty-compatible terminals such as Ghostty, Kitty and WezTerm, and as text elsewhere.
 
@@ -71,6 +71,6 @@ Crash reports and usage counts can be turned off: [what is sent](docs/telemetry.
 
 ## Plugins and contributing
 
-Plugins add panes, data sources, brokers and commands. Install one from GitHub with `gloom install gloom-sh/gloom-tv`, or build your own with the [plugin guide](PLUGINS.md#your-first-pane). To work on Gloom itself, clone it with `git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git` and read [CONTRIBUTING.md](CONTRIBUTING.md).
+Plugins add panes, data sources, brokers and commands. Install one from GitHub with `gloom install gloom-sh/gloom-tv`, or build your own with the [plugin guide](PLUGINS.md#your-first-pane). To work on Gloom itself, clone it with `git clone --filter=blob:none https://github.com/gloom-sh/gloom.git` and read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT licensed](LICENSE). Built with [OpenTUI](https://opentui.com/). [Sponsor Gloom](https://gloom.sh/sponsor).

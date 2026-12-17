@@ -16,11 +16,11 @@ function Assert-Condition {
 }
 
 $Asset = 'gloom-windows-x64.exe.gz'
-$Url = "https://github.com/gloom-sh/gloomberb/releases/latest/download/$Asset"
+$Url = "https://github.com/gloom-sh/gloom/releases/latest/download/$Asset"
 $Work = Join-Path ([IO.Path]::GetTempPath()) ("gloom-install-test-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $Work | Out-Null
 $Archive = Join-Path $Work $Asset
-Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://github.com/gloom-sh/gloomberb/releases/latest/download/gloomberb-windows-x64.exe.gz" -OutFile $Archive -UseBasicParsing
+Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://github.com/gloom-sh/gloom/releases/latest/download/gloomberb-windows-x64.exe.gz" -OutFile $Archive -UseBasicParsing
 $Hash = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
 
 # What each URL the installer asks for answers: a file, or, when it is not listed, a 404. Defined

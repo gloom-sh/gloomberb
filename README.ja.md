@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloom のロゴ" width="76" />
+<img src="assets/brand/gloom-logo.svg" alt="Gloom のロゴ" width="76" />
 
 # Gloom
 
@@ -48,12 +48,12 @@ irm https://gloom.sh/install.ps1 | iex
 あるいは、どのプラットフォームでも [Bun](https://bun.sh) で：
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
-`npm install -g @gloom-sh/terminal` でもインストールできますが、コマンドは Bun で動くので、先に [Bun](https://bun.sh) をインストールしてください。
+`npm install -g @gloom-sh/gloom` でもインストールできますが、コマンドは Bun で動くので、先に [Bun](https://bun.sh) をインストールしてください。
 
-それから `gloom` を実行します（以前の名前の `gloomberb` も引き続き使えます。ただし Windows の PowerShell でのインストールを除きます）。Apple Silicon では、スクリプトがデスクトップアプリの Gloom.app もインストールします。Homebrew、Windows のデスクトップ版インストーラー、手動でのダウンロードについては[インストールガイド](docs/installation.md)にあります。
+それから `gloom` を実行します。Apple Silicon では、スクリプトがデスクトップアプリの Gloom.app もインストールします。Homebrew、Windows のデスクトップ版インストーラー、手動でのダウンロードについては[インストールガイド](docs/installation.md)にあります。
 
 チャートは、Ghostty、Kitty、WezTerm など Kitty 互換のターミナルでは画像として、それ以外ではテキストとして描画されます。
 
@@ -71,6 +71,6 @@ bun install -g @gloom-sh/terminal
 
 ## プラグインとコントリビューション
 
-プラグインは、ペイン、データソース、ブローカー、コマンドを追加します。`gloom install gloom-sh/gloom-tv` で GitHub からインストールすることも、[プラグインガイド](PLUGINS.md#your-first-pane)で自分で作ることもできます。Gloom 自体の開発に参加するには、`git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git` でクローンし、[CONTRIBUTING.md](CONTRIBUTING.md) を読んでください。
+プラグインは、ペイン、データソース、ブローカー、コマンドを追加します。`gloom install gloom-sh/gloom-tv` で GitHub からインストールすることも、[プラグインガイド](PLUGINS.md#your-first-pane)で自分で作ることもできます。Gloom 自体の開発に参加するには、`git clone --filter=blob:none https://github.com/gloom-sh/gloom.git` でクローンし、[CONTRIBUTING.md](CONTRIBUTING.md) を読んでください。
 
 [MIT ライセンス](LICENSE)。[OpenTUI](https://opentui.com/) で作られています。[Gloom をスポンサーする](https://gloom.sh/sponsor)。

@@ -66,10 +66,10 @@ gloom install ./hello-pane
 ## Developing a plugin
 
 - External plugins import only from `gloomberb/*` package exports (`gloomberb/ui`, `gloomberb/components`, `gloomberb/react`, `gloomberb/capabilities`, `gloomberb/market-data`, `gloomberb/types/*`, `gloomberb/test-support`). Never import OpenTUI, Electrobun, or DOM APIs directly.
-- Add `"gloomberb"` and `"react"` as `peerDependencies` in `package.json` so TypeScript resolves types cleanly without bundling duplicate React copies.
+- Add `"gloomberb"` and `"react"` as `peerDependencies` in `package.json` so TypeScript resolves types cleanly without bundling duplicate React copies. The host is published as `@gloom-sh/gloom`; for its types under the name plugins import, run `bun add -d gloomberb@npm:@gloom-sh/gloom`.
 - Set `"hosts"` in `gloom.json` (and on `GloomPlugin`) if your plugin fetches external URLs (see [Network access](#network-access)).
 - For plugins bundled into the web app, list pane IDs in `gloom.json` under `contributes.panes`. That lets the browser keep those panes open with an error and a reload action if the plugin module cannot load.
-- Tag public GitHub repositories with the `gloomberb-plugin` topic to appear in the plugin directory (`plugins.gloom.sh`).
+- Tag public GitHub repositories with the `gloom-plugin` topic to appear in the plugin directory (`plugins.gloom.sh`).
 - Use `gloomberb/test-support` in your plugin's tests for shared market-data fakes and headless/render test harnesses.
 
 ## What plugins can contribute

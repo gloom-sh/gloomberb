@@ -3,7 +3,7 @@ import { isRecord } from "../../utils/guards";
 
 /** The one-time line in the terminal's status bar asking to star the repository. */
 
-export const STAR_PROMPT_REPO_URL = "https://github.com/gloom-sh/gloomberb";
+export const STAR_PROMPT_REPO_URL = "https://github.com/gloom-sh/gloom";
 /** The line waits for this many distinct days of use, today included. */
 const STAR_PROMPT_SESSION_DAYS = 3;
 /** On-screen time on the due day before the line shows. */

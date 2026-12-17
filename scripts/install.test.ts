@@ -183,7 +183,7 @@ function linkTarget(path: string): string | undefined {
 }
 
 describe("install.sh architecture detection", () => {
-  // https://github.com/gloom-sh/gloomberb/issues/539: an Intel Mac used to get
+  // https://github.com/gloom-sh/gloom/issues/539: an Intel Mac used to get
   // the arm64 app and only found out at launch, with "Bad CPU type in
   // executable". It now gets the x64 terminal build, never the app bundle.
   test.concurrent("installs the x64 terminal build on a genuine Intel Mac", async () => {
@@ -267,12 +267,12 @@ describe("install.sh architecture detection", () => {
     expect(run.downloadLog).not.toMatch(/gloom-linux-(x64|arm64)\.gz/);
     // Downloads fail here, as they would against a release without musl builds.
     expect(run.exitCode).not.toBe(0);
-    expect(run.stderr).toContain("bun install -g @gloom-sh/terminal");
+    expect(run.stderr).toContain("bun install -g @gloom-sh/gloom");
   });
 });
 
 const linuxMachine = { unameSystem: "Linux", unameMachine: "x86_64" };
-const latestRelease = "https://github.com/gloom-sh/gloomberb/releases/latest/download";
+const latestRelease = "https://github.com/gloom-sh/gloom/releases/latest/download";
 const assetName = "gloom-linux-x64.gz";
 const assetUrl = `${latestRelease}/${assetName}`;
 const binary = "#!/bin/sh\necho installed\n";

@@ -5,7 +5,7 @@ import { menuAcceleratorFor } from "../../../../app/keybindings/labels";
 import { resolveKeybindings, type ResolvedKeybindings } from "../../../../app/keybindings/resolve";
 
 export const ELECTROBUN_APPLICATION_MENU_ACTION = "gloom.application-menu.select";
-const GITHUB_ISSUE_URL = "https://github.com/gloom-sh/gloomberb/issues/new/choose";
+const GITHUB_ISSUE_URL = "https://github.com/gloom-sh/gloom/issues/new/choose";
 
 export type ElectrobunApplicationMenuCommand =
   | DesktopApplicationMenuCommand

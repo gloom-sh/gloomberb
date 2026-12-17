@@ -2,7 +2,7 @@
 main() {
   set -e
 
-  REPO="gloom-sh/gloomberb"
+  REPO="gloom-sh/gloom"
   INSTALL_DIR="${GLOOM_INSTALL_DIR:-${GLOOMBERB_INSTALL_DIR:-$HOME/.local/bin}}"
   APP_DIR="${GLOOM_APP_DIR:-${GLOOMBERB_APP_DIR:-/Applications}}"
   TMP_DIR="$(mktemp -d)"
@@ -360,7 +360,7 @@ main() {
       install_symlink "$APP_CLI" "$DEST_CLI"
       install_symlink "${APP_RESOURCES}/gloomberb" "${INSTALL_DIR}/gloomberb"
       echo "Installed Gloom to ${DEST_APP}"
-      echo "Installed terminal command to ${DEST_CLI} (gloomberb runs it too)"
+      echo "Installed the gloom command to ${DEST_CLI}"
     else
       install_symlink "${APP_RESOURCES}/gloomberb" "${INSTALL_DIR}/gloomberb"
       echo "Installed Gloom to ${DEST_APP}"
@@ -380,11 +380,11 @@ main() {
       if [ "$os" = "darwin" ] && [ "$arch" = "x64" ]; then
         echo "Intel Macs need a release that ships ${ASSET}." >&2
         echo "Run Gloom in the browser meanwhile: https://term.gloom.sh" >&2
-        echo "Intel support: https://github.com/gloom-sh/gloomberb/issues/539" >&2
+        echo "Intel support: https://github.com/gloom-sh/gloom/issues/539" >&2
       fi
       if [ "$variant" = "-musl" ]; then
         echo "musl systems such as Alpine need a release that ships ${ASSET}." >&2
-        echo "Install with Bun meanwhile: bun install -g @gloom-sh/terminal" >&2
+        echo "Install with Bun meanwhile: bun install -g @gloom-sh/gloom" >&2
       fi
       exit 1
     fi
@@ -406,7 +406,7 @@ main() {
     # turns an install from before the rename into a link to the new binary.
     install_symlink "gloom" "$INSTALL_DIR/gloomberb"
 
-    echo "Installed gloom to ${INSTALL_DIR}/gloom (gloomberb runs it too)"
+    echo "Installed gloom to ${INSTALL_DIR}/gloom"
   }
 
   RUN_COMMAND="gloom"

@@ -30,7 +30,7 @@ async function exportDebugLog(
       ? { level: filter.level ?? undefined, source: filter.source ?? undefined }
       : undefined,
   );
-  const filename = `gloomberb-debug-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.log`;
+  const filename = `gloom-debug-${new Date().toISOString().slice(0, 19).replace(/:/g, "-")}.log`;
   try {
     notify({ body: `Exported to ${await saveTextFileToDownloads(filename, text)}`, type: "success" });
   } catch {

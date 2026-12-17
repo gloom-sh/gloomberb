@@ -56,7 +56,7 @@ function renderCask({ version, sha256 }: Pick<Options, "version" | "sha256">): s
 
   # No \`verified:\` here: Homebrew checks a GitHub release URL against the
   # homepage on its own now and warns that the parameter is deprecated (#916).
-  url "https://github.com/gloom-sh/gloomberb/releases/download/v#{version}/stable-macos-arm64-Gloom.app.zip"
+  url "https://github.com/gloom-sh/gloom/releases/download/v#{version}/stable-macos-arm64-Gloom.app.zip"
   name "Gloom"
   desc "Open-source finance terminal"
   homepage "https://gloom.sh"

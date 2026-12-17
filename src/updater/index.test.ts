@@ -13,6 +13,7 @@ import {
   detectUpdateAction,
   discardStagedUpdate,
   getAssetBaseNameForRuntime,
+  packageUpdateCommand,
   performUpdate,
   resolveSelfUpdateTargetPath,
   setUpdateHost,
@@ -99,31 +100,37 @@ describe("detectUpdateAction", () => {
   test("uses manual bun updates for bun-managed installs", () => {
     expect(detectUpdateAction(
       "/opt/homebrew/bin/bun",
-      ["/opt/homebrew/bin/bun", "/Users/ada/.bun/install/global/node_modules/gloomberb/bin/gloomberb"],
+      ["/opt/homebrew/bin/bun", "/Users/ada/.bun/install/global/node_modules/@gloom-sh/gloom/bin/gloom"],
     )).toEqual({
       kind: "manual",
-      command: "bun remove -g gloomberb && bun install -g @gloom-sh/gloom",
+      command: "bun install -g @gloom-sh/gloom@latest",
     });
   });
 
   test("uses manual bun updates for Windows bun-managed installs", () => {
     expect(detectUpdateAction(
       "C:\\Program Files\\Bun\\bun.exe",
-      ["C:\\Program Files\\Bun\\bun.exe", "C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloomberb"],
+      ["C:\\Program Files\\Bun\\bun.exe", "C:\\Users\\ada\\.bun\\install\\global\\node_modules\\@gloom-sh\\gloom\\bin\\gloom"],
     )).toEqual({
       kind: "manual",
-      command: "bun remove -g gloomberb && bun install -g @gloom-sh/gloom",
+      command: "bun install -g @gloom-sh/gloom@latest",
     });
   });
 
   test("uses manual npm updates for node-managed installs", () => {
     expect(detectUpdateAction(
       "/opt/homebrew/bin/node",
-      ["/opt/homebrew/bin/node", "/usr/local/lib/node_modules/gloomberb/bin/gloomberb"],
+      ["/opt/homebrew/bin/node", "/usr/local/lib/node_modules/@gloom-sh/gloom/bin/gloom"],
     )).toEqual({
       kind: "manual",
-      command: "npm uninstall -g gloomberb && npm install -g @gloom-sh/gloom",
+      command: "npm install -g @gloom-sh/gloom@latest",
     });
+  });
+
+  test("moves an install of an earlier package name to @gloom-sh/gloom", () => {
+    // Both install the gloom command, so the old package goes first.
+    expect(packageUpdateCommand("bun", "gloomberb")).toBe("bun remove -g gloomberb && bun install -g @gloom-sh/gloom");
+    expect(packageUpdateCommand("npm", "@gloom-sh/terminal")).toBe("npm uninstall -g @gloom-sh/terminal && npm install -g @gloom-sh/gloom");
   });
 
   test("does not offer self-update for standalone Windows executables", () => {
@@ -472,7 +479,7 @@ describe("performUpdate", () => {
       tagName: "v9.9.9",
       downloadUrl: "https://example.com/gloomberb-darwin-arm64",
       publishedAt: "2026-04-01T00:00:00Z",
-      updateAction: { kind: "manual", command: "bun install -g gloomberb@latest" },
+      updateAction: { kind: "manual", command: "bun install -g @gloom-sh/gloom@latest" },
     };
 
     await performUpdate(release, (entry) => {
@@ -482,7 +489,7 @@ describe("performUpdate", () => {
     expect(progress).toEqual([
       {
         phase: "error",
-        error: "Run bun install -g gloomberb@latest",
+        error: "Run bun install -g @gloom-sh/gloom@latest",
       },
     ]);
   });
@@ -768,7 +775,7 @@ describe("update channels", () => {
       const result = await checkForUpdateDetailed("0.3.1", "stable");
       expect(result).toMatchObject({ kind: "available", release: { version: "0.3.2", tagName: "v0.3.2" } });
       expect(result.kind === "available" && result.release.channel).toBeFalsy();
-      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloomberb/releases/latest"]);
+      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloom/releases/latest"]);
     });
   });
 
@@ -785,7 +792,7 @@ describe("update channels", () => {
         kind: "available",
         release: { version: NIGHTLY_NEW.slice(1), tagName: NIGHTLY_NEW, channel: "nightly", updateAction: { kind: "self" } },
       });
-      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloomberb/releases?per_page=30"]);
+      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloom/releases?per_page=30"]);
       // Already on the newest nightly build: nothing to do.
       await expect(checkForUpdateDetailed(NIGHTLY_NEW.slice(1), "nightly")).resolves.toEqual({ kind: "current" });
     });
@@ -823,7 +830,7 @@ describe("update channels", () => {
         kind: "available",
         release: { version: "0.3.2", updateAction: { kind: "manual" } },
       });
-      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloomberb/releases/latest"]);
+      expect(requests).toEqual(["https://api.github.com/repos/gloom-sh/gloom/releases/latest"]);
     }, bun, argv);
   });
 });

@@ -33,11 +33,11 @@ concurrency:
 env:
   REGISTRY_URL: https://registry.modelcontextprotocol.io
   SERVER_NAME: io.github.gloom-sh/gloom
-  SERVER_VERSION: 1.2.1
-  PREVIOUS_VERSION: 1.2.0
+  SERVER_VERSION: 1.2.2
+  PREVIOUS_VERSION: 1.2.1
   SERVER_URL: https://api.gloom.sh/mcp
-  SNAPSHOT: .github/mcp-registry/server-1.2.1.json
-  SNAPSHOT_SHA256: 8dd8a5ddf6b0dbfa5fd2be90e63618ff335ccfa7b78d658f843eea99735feea8
+  SNAPSHOT: .github/mcp-registry/server-1.2.2.json
+  SNAPSHOT_SHA256: d427ec229b02654f859f0b6ac1d1c3582b9c6e8dc0dd7c0067dd810b927a266d
   MCP_PUBLISHER_VERSION: v1.8.17
   MCP_PUBLISHER_SHA256: 4fbfe8236becd291a7a37b3e2cd7d5a6171ecf25c62a47f4fe92ef9b92007f9b
 
@@ -54,7 +54,7 @@ jobs:
     # matched by login alone, as GitHub gives no account id for it.
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      github.repository == 'gloom-sh/gloomberb' &&
+      github.repository == 'gloom-sh/gloom' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'vincelwt' &&
       github.actor_id == '5092466' &&

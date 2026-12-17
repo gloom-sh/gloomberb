@@ -91,7 +91,7 @@ async function collectShotSeries<T>(
 
 export function defaultScreenshotPath(resolved: ResolvedPaneFunction, rawArg: string): string {
   const suffix = slugifyName([resolved.token, rawArg].filter(Boolean).join("-"), "pane");
-  return resolve(process.cwd(), `gloomberb-${suffix}.png`);
+  return resolve(process.cwd(), `gloom-${suffix}.png`);
 }
 
 /**
