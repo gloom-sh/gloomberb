@@ -1779,6 +1779,11 @@ describe("core sync contributors", () => {
         expect(store.disk.get(key)!.metadata.mergedLots?.[alias]).toHaveLength(2);
         expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
       }
+      const changed = { ...source.metadata, portfolios: ["other"], positions: [next, next] };
+      const writes = store.saved.length;
+      await expect(coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(changed)] },
+        store.context(baseline))).rejects.toThrow("overlap");
+      expect(store.saved).toHaveLength(writes);
       // A third device still has just the original purchase.
       await coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(source.metadata)] }, store.context(baseline));
       expect(store.disk.get(key)!.metadata.positions).toMatchObject([first, next]);

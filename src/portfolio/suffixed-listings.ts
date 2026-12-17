@@ -34,8 +34,16 @@ function recordedReplay(source: TickerMetadata, destination: TickerMetadata): bo
   const recorded = destination.mergedLots?.[source.ticker];
   if (!source.positions.length) return recorded?.length === 0;
   if (!recorded?.length) return false;
-  const receipts = new Set(recorded);
-  return canReplay(source, destination) || source.positions.every((lot) => receipts.has(lotFingerprint(lot)));
+  if (canReplay(source, destination)) return true;
+  // Pass exact copies with a missing destination lot to the conflict
+  // check below, without treating one receipt as proof of multiple lots.
+  const remaining = [...recorded];
+  for (const lot of source.positions) {
+    const index = remaining.indexOf(lotFingerprint(lot));
+    if (index < 0) return false;
+    remaining.splice(index, 1);
+  }
+  return true;
 }
 
 export function replayingAlias(source: TickerMetadata, destination: TickerMetadata): boolean {
