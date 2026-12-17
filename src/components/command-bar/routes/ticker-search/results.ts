@@ -15,7 +15,7 @@ import {
 import type { ResultItem } from "../../list/model";
 import { ASSIST_CATEGORY } from "../../assist/model";
 import { currencyPairCode } from "../../../../utils/currency-pair";
-import { canonicalExchange, exchangeCodeVenues, isUsListingExchange, parsePublicTickerKey, publicExchange } from "../../../../utils/exchanges";
+import { canonicalExchange, exchangeCodeVenues, isKnownExchangeCode, isUsListingExchange, parsePublicTickerKey, publicExchange, typedExchangeCode, typedExchangeVenue } from "../../../../utils/exchanges";
 import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode, unknownBloombergMarket } from "../../../../tickers/terminal-codes";
 import { listingSuffixExchange, tickerHasListingSuffix } from "../../../../sources/listing-symbols";
@@ -166,11 +166,30 @@ export function withTypedInstrumentCandidates(
   return withIndexRootCandidate(query, withMajorCoinCandidate(query, candidates, tickers), tickers);
 }
 
+/** A stale or cached row must still match the complete venue the user has typed. */
+export function scopedTickerRow(query: string) {
+  const code = typedExchangeCode(query.trim().normalize("NFKC"));
+  if (!isKnownExchangeCode(code) && !typedExchangeVenue(code)) return null;
+  const venues = exchangeCodeVenues(code);
+  return (item: ResultItem) => {
+    if (!isInstrumentItem(item)) return true;
+    const labelVenue = parsePublicTickerKey(item.label).exchange;
+    const routing = item.listing?.exchange || item.right;
+    const venue = canonicalExchange(routing === "SMART" ? item.instrument?.primaryExchange : routing) || labelVenue;
+    return !!venue && venues.includes(venue) && (!labelVenue || labelVenue === venue);
+  };
+}
+
 export function mergeTickerSearchResultItems(
   query: string,
   rankedItems: ResultItem[],
   fallbackItems: ResultItem[],
 ): ResultItem[] {
+  const allowed = scopedTickerRow(query);
+  if (allowed) {
+    rankedItems = rankedItems.filter(allowed);
+    fallbackItems = fallbackItems.filter(allowed);
+  }
   const merged: ResultItem[] = [];
   const seen = new Set<string>();
   const addItem = (item: ResultItem) => {

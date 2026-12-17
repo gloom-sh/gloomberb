@@ -87,6 +87,18 @@ test("keeps completed ticker-search results authoritative over provisional rows"
   expect(mergeTickerSearchResultItems("Apple", [noResults], [])).toEqual([noResults]);
 });
 
+test("an explicit market filters both cached and saved rows, even if nothing remains", () => {
+  const hk = resultItem("hk", "3988", "HKEX", "search");
+  const sh = resultItem("sh", "601988", "SSE");
+  expect(mergeTickerSearchResultItems("中国银行:HKEX", [hk], [sh]).map(row => row.id)).toEqual(["hk"]);
+  expect(mergeTickerSearchResultItems("中国银行:NYSE", [hk], [sh])).toEqual([]);
+  expect(mergeTickerSearchResultItems("510300:HKEX", [], [sh])).toEqual([]);
+  expect(mergeTickerSearchResultItems("中国银行", [hk], [sh])).toHaveLength(2);
+  expect(mergeTickerSearchResultItems("中国银行:XHKG", [hk, sh], []).map(row => row.id)).toEqual(["hk"]);
+  expect(mergeTickerSearchResultItems("NET:N", [hk, sh], [])).toHaveLength(2);
+  expect(mergeTickerSearchResultItems("3988:HKEX", [{ ...hk, label: "3988:SSE" }], [])).toEqual([]);
+});
+
 test("exact-match categories preserve a requested listing's venue", () => {
   const items = mergeTickerSearchResultItems("VOD.L", [
     { ...resultItem("london", "VOD", "LSE", "search"), category: "Other Listings" },

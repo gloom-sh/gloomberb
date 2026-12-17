@@ -19,7 +19,7 @@ import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, short
 import { overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
-import { isNamedListingRow } from "../ticker-search/results";
+import { isNamedListingRow, scopedTickerRow } from "../ticker-search/results";
 
 export function rootEnterSelection({
   query, renderedQuery, intent, highlighted, navigated, searchPending, resolveTyped,
@@ -40,6 +40,11 @@ export function rootEnterSelection({
     return { typed: false, listingHighlighted: false, wait: true };
   }
   const tickerArgument = intent.kind !== "none" && intent.argKind === "ticker" ? intent.argText : null;
+  // A previous query may still be highlighted between an edit and its search response.
+  const allowed = scopedTickerRow(tickerArgument ?? query);
+  if (highlighted && allowed && !allowed(highlighted)) {
+    return { typed: false, listingHighlighted: false, wait: searchPending && !navigated };
+  }
   const listing = listingChoiceQuery((tickerArgument === null ? null : normalizeTickerInput(null, tickerArgument)) ?? query);
   const choosingVenue = listing && !isKnownExchangeCode(listing.suffix) && !typedExchangeVenue(listing.suffix);
   const namedListing = tickerArgument !== null && !choosingVenue ? listing : null;
