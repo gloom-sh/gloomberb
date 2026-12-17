@@ -23,10 +23,10 @@ import {
   type BrokerSnapshotBasis,
 } from "../account-metrics";
 import { formatPortfolioAmount, type PortfolioSummaryTotals } from "./totals";
-import { formatAllocationDrift, formatAllocationWeight, type PortfolioCashLine } from "../../../../../portfolio/allocation";
+import { allocationTotal, formatAllocationDrift, formatAllocationWeight, type PortfolioCashLine } from "../../../../../portfolio/allocation";
 import { quoteSourceFooterSegment } from "../../../shared/source-footer";
 import { fxStatusLabel, isFxRateStale, type FxRateStatus } from "../../../../../utils/fx-status";
-import { t } from "../../../../../i18n";
+import { t, tf } from "../../../../../i18n";
 import type { PortfolioValuationBasis } from "../../../../../portfolio/valuation-basis";
 
 /** What the value beside it is priced at, short enough that the header row keeps it with the value. */
@@ -313,10 +313,11 @@ export function buildPortfolioSummarySegments({
     ])
     : null;
 
+  const partial = !!totals.unavailableSymbols?.length || !!totals.unknownContractSizeSymbols?.length;
   // Holdings plus the cash, as weights divide by it; like Net Liq for a broker account.
   if (manualCash) {
     candidates.push(createSummarySegment("total", [
-      { text: "Total", tone: "label" },
+      { text: partial || manualCash.value == null ? "Priced subtotal" : "Total", tone: "label" },
       { text: money(manualCash.total ?? Number.NaN), tone: "value", bold: true },
     ]));
   }
@@ -342,6 +343,15 @@ export function buildPortfolioSummarySegments({
   }]) : createSummarySegment("val", valParts);
   candidates.push(noted);
   const valIndex = candidates.length - 1;
+
+  // Keep the complete value unavailable and name the net subtotal of priced holdings separately.
+  if (partial && !broker && !manualCash && totals.allocationHoldings) {
+    const subtotal = allocationTotal(totals.allocationHoldings, null);
+    if (subtotal != null) candidates.push(createSummarySegment("priced-net", [
+      { text: "Priced net", tone: "label" },
+      { text: money(subtotal), tone: "value", bold: true },
+    ]));
+  }
 
   if (totals.hasShorts && totals.netMktValue != null) {
     candidates.push(createSummarySegment("net-value", [
@@ -595,8 +605,8 @@ export function buildPortfolioSummaryNotices({
   const unpriced = (totals.unavailableSymbols ?? []).filter((symbol) => !unsized.has(symbol));
   const uncosted = (totals.unavailableCostSymbols ?? []).filter((symbol) => !unsized.has(symbol));
   if (unsized.size > 0) notices.push(`No contract size, so not valued: ${listSymbols([...unsized])}`);
-  if (unpriced.length) notices.push(`Market value unavailable: ${listSymbols(unpriced)}`);
-  if (uncosted.length) notices.push(`Cost unavailable: ${listSymbols(uncosted)}`);
+  if (unpriced.length) notices.push(tf("Market value unavailable: {symbols}", { symbols: listSymbols(unpriced) }));
+  if (uncosted.length) notices.push(tf("Cost unavailable: {symbols}", { symbols: listSymbols(uncosted) }));
   return notices;
 }
 

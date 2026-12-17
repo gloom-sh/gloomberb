@@ -1,3 +1,5 @@
+import { buildPortfolioAllocation } from "../../../../portfolio/allocation";
+import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { CollectionSortPreference } from "../../../../state/app/context";
 import { createDefaultConfig, type ColumnConfig } from "../../../../types/config";
@@ -142,6 +144,10 @@ describe("portfolio-metrics", () => {
     expect(buildPortfolioSummaryNotices({ totals: unavailable, accountState: null, baseCurrency: "USD" }))
       .toEqual(["FX unavailable: EUR/USD", "Market value unavailable: SAP"]);
     expect(rendered).toContain("Val —");
+    expect(rendered).toContain("Priced net 1,200");
+    const allocation = buildPortfolioAllocation({ holdings: unavailable.allocationHoldings! });
+    const subtotal = allocationSummaryRows(allocation, { currency: "USD", totals: unavailable }).find((row) => row.id === "total");
+    expect(subtotal?.cells.ticker?.text).toBe("SUBTOTAL");
     expect(rendered).not.toContain("NaN");
     expect(rendered).not.toContain("2.4k");
 
@@ -1331,4 +1337,83 @@ test("portfolio percentages accept decimal commas and small contributions round 
   expect(parseWithholding("27,5%")).toBe(27.5);
   expect(formatPercentRaw(-0.004)).toBe("0.00%");
   expect(formatPercentRaw(-0.006)).toBe("-0.01%");
+});
+
+test("a missing listing currency does not turn a legacy holding into a USD position", async () => {
+  const ticker = { metadata: hydrateTickerMetadata({
+    ticker: "0700", exchange: "HKEX", portfolios: ["main"],
+    positions: [{ portfolio: "main", broker: "manual", shares: 7, avg_cost: 301 }],
+  }) };
+  const quote = createTestQuote({ symbol: "0700:HKEX", currency: "", price: 342 });
+  const quotes = new Map([["0700", quote]]);
+  const valuation = await valuePortfolioPositions({
+    tickers: [ticker], quotes, portfolioId: "main", currency: "CNY", baseCurrency: "USD",
+    toBase: async () => { throw new Error("No conversion without a currency"); },
+  });
+  expect(valuation.positions[0]?.row).toMatchObject({
+    quoteCurrency: null, positionCurrency: null, costBasis: null, marketValue: null, unrealizedPnl: null,
+  });
+  expect([...valuation.unavailableCost]).toEqual(["0700"]);
+  expect([...valuation.unavailableMarketValue]).toEqual(["0700"]);
+  const financials = new Map([["0700", createTestFinancials({ quote })]]);
+  const totals = calculatePortfolioSummaryTotals([ticker], financials, "CNY", new Map([["CNY", 0.14]]), true, "main");
+  expect(totals.netMktValue).toBeNaN();
+  expect(totals.unavailableSymbols).toEqual(["0700"]);
+  expect(totals.unavailableCostSymbols).toEqual(["0700"]);
+
+  // An identified HKD quote restores a legacy lot without a saved currency.
+  const restored = await valuePortfolioPositions({
+    tickers: [ticker], quotes: new Map([["0700", { ...quote, currency: "HKD" }]]),
+    portfolioId: "main", currency: "HKD", baseCurrency: "USD", toBase: async (value) => value,
+  });
+  expect(restored.positions[0]?.row).toMatchObject({ costBasis: 2107, marketValue: 2394, unrealizedPnl: 287 });
+});
+
+test("the HKD sibling cannot price an RMB holding, and cost survives an unavailable quote", async () => {
+  const ticker = createTestTicker("80700", "Tencent", {
+    exchange: "HKEX", currency: "CNY", portfolios: ["main"],
+    positions: [{ portfolio: "main", broker: "manual", shares: 8, avgCost: 265, currency: "CNY" }],
+  });
+  const context = { ...defaultColumnContext, baseCurrency: "CNY", exchangeRates: new Map([["HKD", 0.126], ["CNY", 0.14]]) };
+  const column = (id: string): ColumnConfig => ({ id, label: id, width: 12, align: "right" });
+  const valid = createTestQuote({ symbol: "80700.HK", exchangeName: "HKEX", currency: "CNY", price: 293.8 });
+  const price = (quote: Quote) => getSortValue(column("mkt_value"), ticker, createTestFinancials({ quote }), context);
+  expect(price(valid)).toBeCloseTo(2350.4);
+  expect(price({ ...valid, symbol: "80700:XHKG", currency: "" })).toBeCloseTo(2350.4);
+  expect(getSortValue(column("pnl"), ticker, createTestFinancials({ quote: valid }), context)).toBeCloseTo(230.4);
+  for (const patch of [{ symbol: "0700", currency: "HKD" }, { symbol: "0700" }, { currency: "HKD" },
+    { symbol: "80700:NYSE" }, { exchangeName: "NYSE" }]) {
+    const quote = { ...valid, ...patch };
+    const financials = createTestFinancials({ quote });
+    expect(price(quote)).toBeNull();
+    expect(getSortValue(column("cost_basis"), ticker, financials, context)).toBe(2120);
+    expect(getSortValue(column("pnl"), ticker, financials, context)).toBeNull();
+    const totals = calculatePortfolioSummaryTotals([ticker], new Map([["80700", financials]]), "CNY", context.exchangeRates, true, "main");
+    expect(totals.unavailableSymbols).toEqual(["80700"]);
+    expect(totals.signedCostBasis).toBe(2120);
+    const valuation = await valuePortfolioPositions({
+      tickers: [ticker], quotes: new Map([["80700", quote]]), portfolioId: "main", currency: "CNY", baseCurrency: "USD",
+      toBase: async (value) => value,
+    });
+    expect(valuation.positions[0]?.row).toMatchObject({ marketValue: null, costBasis: 2120, unrealizedPnl: null, dayChange: null });
+  }
+});
+
+test("a missing spot rate leaves separately recorded acquisition FX usable", async () => {
+  const ticker = createTestTicker("3988", "BOC", {
+    exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+    positions: [
+      { portfolio: "main", broker: "manual", shares: 100, avgCost: 4, currency: "HKD", costFxRate: 0.85, costFxCurrency: "CNY" },
+      { portfolio: "main", broker: "manual", shares: 10, avgCost: 4, currency: "HKD" },
+    ],
+  });
+  const quote = createTestQuote({ symbol: "03988.HK", exchangeName: "HKEX", currency: "HKD", price: 6 });
+  const valuation = await valuePortfolioPositions({
+    tickers: [ticker], quotes: new Map([["3988", quote]]), portfolioId: "main", currency: "CNY", baseCurrency: "USD",
+    toBase: async () => Number.NaN,
+  });
+  expect(valuation.positions.map(({ row }) => row.costBasis)).toEqual([340, null]);
+  expect(valuation.positions.map(({ row }) => row.marketValue)).toEqual([null, null]);
+  expect([...valuation.unavailableCost]).toEqual(["3988"]);
+  expect(valuation.positions[0]?.row.quotePrice).toBe(6);
 });

@@ -1,3 +1,4 @@
+import { listingCurrency, portfolioQuote } from "./valuation-quote";
 // Public API: gloomberb/components re-exports getColumnValue, getSortValue and
 // ColumnContext from here, so external plugins depend on their names and shapes.
 import { exportedListingKey, listedSymbol } from "./listed-symbol";
@@ -442,8 +443,8 @@ function rowAsOfTime(
  * CSV dates each row by, so its as_of is its LAST's.
  */
 export function getRowAsOfIso(ticker: TickerRecord, financials: TickerFinancials | undefined, ctx: ColumnContext): string | null {
-  const sent = financials?.quote;
-  const { position: positionMetrics } = rowPositionMetrics(ticker, ctx, sent?.currency || ticker.metadata.currency || "USD", sent);
+  const sent = portfolioQuote(ticker, financials?.quote);
+  const { position: positionMetrics } = rowPositionMetrics(ticker, ctx, listingCurrency(ticker, sent), sent);
   const futures = positionMetrics.isFuture ? ctx.futuresTerms?.get(ticker.metadata.ticker) : undefined;
   return valuationTimeIso(rowAsOfTime(futuresQuoteFromSettle(sent, futures), ctx, positionMetrics, futures?.settlement));
 }
@@ -624,10 +625,10 @@ export function getColumnValue(
   /** LAST's: the extended session of the print the row is at (`AH`), which a view without LAST names beside the move. */
   session?: ExtendedSession;
 } {
-  const sent = financials?.quote;
+  const sent = portfolioQuote(ticker, financials?.quote);
 
   const fundamentals = financials?.fundamentals;
-  const quoteCurrency = sent?.currency || ticker.metadata.currency || "USD";
+  const quoteCurrency = listingCurrency(ticker, sent);
 
   const { position: positionMetrics, base: baseMetrics } = rowPositionMetrics(ticker, ctx, quoteCurrency, sent);
   const futures = positionMetrics.isFuture ? ctx.futuresTerms?.get(ticker.metadata.ticker) : undefined;
@@ -969,10 +970,10 @@ export function getSortValue(
   financials: TickerFinancials | undefined,
   ctx: ColumnContext,
 ): number | string | null {
-  const sent = financials?.quote;
+  const sent = portfolioQuote(ticker, financials?.quote);
 
   const fundamentals = financials?.fundamentals;
-  const quoteCurrency = sent?.currency || ticker.metadata.currency || "USD";
+  const quoteCurrency = listingCurrency(ticker, sent);
 
   const { position: positionMetrics, base: baseMetrics } = rowPositionMetrics(ticker, ctx, quoteCurrency, sent);
   const futures = positionMetrics.isFuture ? ctx.futuresTerms?.get(ticker.metadata.ticker) : undefined;

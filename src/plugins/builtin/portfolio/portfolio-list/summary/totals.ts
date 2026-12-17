@@ -1,3 +1,4 @@
+import { listingCurrency, portfolioQuote } from "../../../../../portfolio/valuation-quote";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { convertCurrency, formatCompactAmount, formatNumber } from "../../../../../utils/format";
@@ -179,10 +180,10 @@ export function calculatePortfolioSummaryTotals(
     const financials = financialsMap.get(ticker.metadata.ticker);
     const terms = futuresTerms?.get(ticker.metadata.ticker);
     // A future's move as FUT and `quote` measure it with its terms.
-    const quote = futuresQuoteFromSettle(financials?.quote, terms);
+    const quote = futuresQuoteFromSettle(portfolioQuote(ticker, financials?.quote), terms);
     const displayedQuote = getActiveQuoteDisplay(quote);
     let activeQuote = displayedQuote && Number.isFinite(displayedQuote.price) ? displayedQuote : null;
-    const quoteCurrency = quote?.currency || ticker.metadata.currency || "USD";
+    const quoteCurrency = listingCurrency(ticker, quote);
 
     if (!isPortfolio) {
       // The CHG% column's value, so Avg Day is the mean of that column; a listing that no longer trades has none.

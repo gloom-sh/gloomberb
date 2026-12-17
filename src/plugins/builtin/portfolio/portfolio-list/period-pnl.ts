@@ -1,3 +1,4 @@
+import { listingCurrency, portfolioQuote } from "../../../../portfolio/valuation-quote";
 import type { Quote } from "../../../../types/financials";
 import { loadCostFxRate, type CostFxHistoryClient } from "../../../../portfolio/cost-fx";
 import { withFuturesContractSize, isFuturesTicker, type PortfolioFuturesTerms } from "../../../../portfolio/futures-positions";
@@ -99,9 +100,13 @@ export async function loadPeriodPnl({
     && position.shares !== 0 && !!position.dateAcquired && position.dateAcquired >= window.from)).map((ticker) => ticker.metadata.ticker);
   const holdings = await mapWithConcurrency(held, PERIOD_HISTORY_READS, async (ticker): Promise<PeriodPnlHolding> => {
     const symbol = ticker.metadata.ticker;
-    const quote = quotes?.get(symbol) ?? null;
+    const quote = portfolioQuote(ticker, quotes?.get(symbol));
     const sized = isFuturesTicker(ticker) ? withFuturesContractSize(ticker, futures?.get(symbol)?.size) : ticker;
-    const quoteCurrency = quote?.currency || ticker.metadata.currency || currency;
+    const quoteCurrency = listingCurrency(ticker, quote);
+    if (!quoteCurrency) {
+      failures.push({ symbol, error: "unknown listing currency" });
+      return { symbol, priceUnits: Number.NaN, currency: "", start: null, end: null, partialEnd: false };
+    }
     const metrics = getPortfolioPositionMetrics(sized, portfolioId, quoteCurrency, undefined, quote);
     const closes = await windowCloses(provider, ticker, window, now, refresh).catch((error: unknown) => {
       failures.push({ symbol, error: errorMessage(error) });
