@@ -213,9 +213,17 @@ export function mergePulledTicker(
   const currency = ownFieldsEdited
     ? local.currency || (sameListing ? pulledCurrency : "")
     : pulledCurrency || (sameListing ? local.currency : "");
+  // An unrelated local tag edit must not undo a remote rename or an explicit reset.
+  const custom = { ...(ownFieldsEdited || !isRecord(pulled.custom) ? local?.custom : pulled.custom) };
+  if (local && baseline && sameListing && isRecord(baseline.custom) && isRecord(pulled.custom)
+    && sameAsStored(local.custom.collectionDisplayName, baseline.custom.collectionDisplayName)) {
+    if ("collectionDisplayName" in pulled.custom) custom.collectionDisplayName = pulled.custom.collectionDisplayName;
+    else delete custom.collectionDisplayName;
+  }
   const record: TickerRecord = {
     metadata: hydrateTickerMetadata({
       ...(ownFieldsEdited ? local : { ...local, ...pulled }),
+      custom,
       currency,
       positions,
       portfolios,

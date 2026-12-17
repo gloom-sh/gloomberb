@@ -51,7 +51,7 @@ import { isIndexLevel, quoteVolumeCurrency, reportedQuoteVolume } from "../marke
 import { futuresQuoteFromSettle } from "../market-data/market/change-basis";
 import { perpetualDisplaySymbol, perpetualListing } from "../tickers/perpetual-listing";
 import { premiumToUnderlying, type PerpetualPremiumRow } from "../market-data/perpetual-premium";
-import { currentListingName } from "../tickers/listing-name";
+import { collectionListingName } from "../tickers/collection-names";
 import { PRICE_SPARKLINE_COLUMN_ID } from "../components/price-sparkline/view";
 import { followLiveSparklinePrice, resolveSparklineHistory, sparklineValues } from "../components/price-sparkline/model";
 import {
@@ -121,6 +121,7 @@ export interface ColumnContext {
   activeTab?: string;
   /** The market most of the list's listings trade in (listHomeMarket): a row outside it shows its venue (BA:LSE). */
   homeMarket?: string;
+  nameVersion?: string;
   /** Money columns convert into this: a portfolio's totals currency, else the base currency. */
   baseCurrency: string;
   exchangeRates: Map<string, number>;
@@ -672,8 +673,7 @@ export function getColumnValue(
       return { text: `${statusDot} ${listedSymbol(ticker, tickerDisplayName(ticker), ctx.homeMarket)}`, value: exportedListingKey(ticker) };
     }
     case "name":
-      // The name the listing's quote gives now, as `quote` and `portfolio show` name it, else the saved one.
-      return { text: compactText(currentListingName(ticker, quote) || ticker.metadata.name || quote?.name) };
+      return { text: compactText(collectionListingName(ticker, quote) || ticker.metadata.name) };
     case "asset_type":
       return { text: compactText(ticker.metadata.assetCategory) };
     case "exchange":
@@ -1000,7 +1000,7 @@ export function getSortValue(
     case "ticker":
       return ticker.metadata.ticker;
     case "name":
-      return currentListingName(ticker, quote) || ticker.metadata.name || quote?.name || null;
+      return collectionListingName(ticker, quote) || ticker.metadata.name || null;
     case "asset_type":
       return ticker.metadata.assetCategory ?? null;
     case "exchange":

@@ -118,6 +118,11 @@ export function applyLanguageFromConfig(config: { language?: string } | null | u
   if (normalized) updateLanguage(normalized);
 }
 
+/** A report can follow the profile without changing the language of its caller. */
+export function languageForReport(preference?: LanguagePreference): AppLanguage {
+  return getEnvironmentLanguageOverride() ?? (preference && preference !== "auto" ? preference : getLanguage());
+}
+
 /** Applies an explicit user language choice at runtime (from the LANG command). */
 export function applyLanguagePreference(preference: LanguagePreference): void {
   updateLanguage(

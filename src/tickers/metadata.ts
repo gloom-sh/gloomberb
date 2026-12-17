@@ -49,6 +49,7 @@ function hydratePosition(raw: Record<string, unknown>): TickerPosition {
 }
 
 export function hydrateTickerMetadata(data: Record<string, unknown>): TickerMetadata {
+  const local = data.chineseName;
   const rawPositions = Array.isArray(data.positions) ? data.positions : [];
   return {
     ...DEFAULT_TICKER_METADATA,
@@ -56,6 +57,10 @@ export function hydrateTickerMetadata(data: Record<string, unknown>): TickerMeta
     exchange: (data.exchange as string) ?? "",
     currency: typeof data.currency === "string" ? data.currency.trim() : "",
     name: (data.name as string) ?? "",
+    ...(local && typeof local === "object" && "key" in local && typeof local.key === "string"
+      && "name" in local && typeof local.name === "string" && "cn" in local && typeof local.cn === "string"
+      && "currency" in local && typeof local.currency === "string" && "type" in local && (local.type === "ETF" || local.type === "EQUITY")
+      ? { chineseName: local as TickerMetadata["chineseName"] } : {}),
     sector: data.sector as string | undefined,
     industry: data.industry as string | undefined,
     assetCategory: (data.assetCategory ?? data.asset_category) as string | undefined,

@@ -1,3 +1,4 @@
+import { withCollectionName } from "../tickers/collection-names";
 import { logFailure } from "../utils/log-failure";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { hydrateTickerMetadata } from "../tickers/metadata";
@@ -50,12 +51,12 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   }
 
   saveTicker(ticker: TickerRecord): Promise<void> {
-    return runTickerWrite(this, ticker.metadata.ticker, () => this.writeTicker(ticker));
+    return runTickerWrite(this, ticker.metadata.ticker, async () => this.writeTicker({ metadata: await withCollectionName(ticker.metadata) }));
   }
 
   createTicker(metadata: TickerMetadata): Promise<TickerRecord> {
-    const ticker = { metadata };
-    return runTickerWrite(this, metadata.ticker, () => {
+    return runTickerWrite(this, metadata.ticker, async () => {
+      const ticker = { metadata: await withCollectionName(metadata) };
       this.writeTicker(ticker);
       return ticker;
     });

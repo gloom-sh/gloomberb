@@ -46,6 +46,8 @@ export interface TickerMetadata {
   exchange: string;
   currency: string;
   name: string;
+  /** Local exchange snapshot, kept independently of provider names and user edits. */
+  chineseName?: { key: string; currency: string; type: "ETF" | "EQUITY"; name: string; cn: string };
   sector?: string;
   industry?: string;
   assetCategory?: string; // STK, ETF, OPT, FUT, BOND, etc.

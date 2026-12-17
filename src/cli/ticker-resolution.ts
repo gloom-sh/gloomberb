@@ -1,3 +1,4 @@
+import { matchesCollectionQuote } from "../tickers/collection-names";
 import { logFailure } from "../utils/log-failure";
 import { ApiRequestError, wasAskedTwice } from "../api-client/errors";
 import { isNoSourceAnswer, isProviderBusy, SEARCH_BUSY_MESSAGE } from "../sources/provider-errors";
@@ -472,6 +473,7 @@ async function nameFromListingQuote(
   const { metadata } = ticker;
   try {
     const quote = known ?? await dataProvider.getQuote(metadata.ticker, metadata.exchange);
+    if (!matchesCollectionQuote(metadata, quote)) return { ticker, quote: null };
     const name = quote.name?.trim();
     const quoteExchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
     const ownExchange = canonicalExchange(metadata.exchange);
