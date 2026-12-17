@@ -4,17 +4,7 @@ import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-s
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 
-/**
- * A lot as the fields sync keeps of it (`sanitizePosition`), so a copy that
- * went through sync, or through an older build, reads as the same lot.
- */
-function lotFingerprint(lot: TickerPosition): string {
-  const costFx = lot.costFxRate != null && lot.costFxCurrency ? [lot.costFxRate, lot.costFxCurrency] : [null, null];
-  return JSON.stringify([
-    lot.portfolio, lot.shares, lot.avgCost ?? null, lot.currency ?? null, lot.dateAcquired ?? null, ...costFx,
-    lot.broker, lot.side ?? null, lot.multiplier ?? null,
-  ]);
-}
+import { lotFingerprint } from "./listing-groups";
 
 interface SuffixedListingMerge {
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */

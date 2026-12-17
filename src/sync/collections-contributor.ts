@@ -34,6 +34,7 @@ import {
   withoutUnpulledHoldings,
   type PulledTickersMerge,
 } from "./ticker-merge";
+import { checkListingOverlap } from "../portfolio/listing-groups";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 
 export function collectCoreCollectionsPayload(
@@ -93,11 +94,15 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       localOnly: localOnlyScope(state.config),
       manualLotChoice,
     };
+    const projected = new Map(state.tickers);
+    const known = knownBrokerHoldings(state.config);
     for (const row of payload.tickers) {
       if (!isRecord(row) || typeof row.ticker !== "string") continue;
       const local = state.tickers.get(row.ticker);
       if (local) checkManualLots(local, row, merge);
+      if (/\d/.test(row.ticker)) projected.set(row.ticker, mergePulledTicker(local, row, { ...merge, known }));
     }
+    checkListingOverlap(state.tickers, [...projected.values()], "before");
   },
   apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, manualLotChoice }) => {
     if (!isRecord(payload)) return;
@@ -151,6 +156,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       nextTickers.set(next.metadata.ticker, next);
       changed.push(next);
     }
+    if (changed.length) checkListingOverlap(state.tickers, [...nextTickers.values()], "before");
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
