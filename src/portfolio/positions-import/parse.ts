@@ -1005,7 +1005,9 @@ function withoutIbkrRollups(section: Section): Section {
     const currency = listingPart(readCurrency(cell(header.listingCurrencyColumn)), true);
     const listing = brokerListing(cleanSymbol(cell(header.columns.symbol)), cell(header.columns.exchange), currency, "ibkr");
     const { symbol, exchange } = parsePublicTickerKey(listing.symbol);
-    const venue = canonicalExchange(exchange || brokerVenueCodes(listing.exchange)[0] || listing.exchange || "");
+    const market = canonicalExchange(exchange || brokerVenueCodes(listing.exchange)[0] || listing.exchange || "");
+    // A routing instruction supplies no evidence of a separate listing.
+    const venue = ["SMART", "AUTO", "BEST"].includes(market) ? "" : market;
     const code = (venue === "HKEX" || !venue ? hongKongWorkingCode(symbol) : null)
       ?? usShareClassSpellings(symbol, venue)?.[0] ?? symbol;
     const key = JSON.stringify([...header.accountColumns.map(cell), code || cell(header.columns.isin)]);
