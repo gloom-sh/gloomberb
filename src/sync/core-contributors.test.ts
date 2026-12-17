@@ -932,6 +932,25 @@ describe("core sync contributors", () => {
     type AppState = ReturnType<typeof createInitialState>;
     type ApplyContext = Parameters<NonNullable<typeof coreCollectionsSyncContributor.apply>>[1];
 
+    test.each([false, true])("older clients strip distinct origins at the same rate (sale=%s)", async (sale) => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const terms = { portfolio: "main", broker: "manual", shares: 4, avgCost: 100, currency: "EUR",
+        costFxRate: 1.1, costFxCurrency: "USD", dateAcquired: "2026-12-12" };
+      const positions: TickerPosition[] = [
+        { ...terms, costFxSource: "manual" },
+        { ...terms, costFxSource: "close", costFxDate: "2026-12-11" },
+      ];
+      state.tickers.set("AAPL", createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions }));
+      const base = await coreCollectionsSyncContributor.collect({ state });
+      const old = JSON.parse(JSON.stringify(base));
+      old.tickers[0].tags = ["edited"];
+      old.tickers[0].positions = sale ? [terms] : [terms, terms];
+      const result = await pull(state, old, base);
+      const saved = result.state.tickers.get("AAPL")!.metadata;
+      expect(saved.tags).toEqual(["edited"]);
+      expect(saved.positions).toEqual(sale ? [terms] : positions);
+    });
+
     /** The app's store as the sync controller sees it, with what each pull and edit writes to disk. */
     test("older collections retain US lots and FX terms across an unrelated write and a later sale", async () => {
       const state = createInitialState(createDefaultConfig(":memory:"));
