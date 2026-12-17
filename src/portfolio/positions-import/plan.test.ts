@@ -253,7 +253,7 @@ describe("the listing of a position named by ISIN", () => {
   test("HK counter padding preserves the held key and its target in merge and replace", async () => {
     for (const [saved, symbol, exchange] of [
       ["0700", "00700", "HKEX"], ["00700", "700", "HKG"], ["700:XHKG", "0700", "SEHK"],
-      ["0700.HK", "00700", "XHKG"], ["0700", "00700.HK", "HKEX"],
+      ["0700:HKG", "700", "XHKG"], ["0700.HK", "00700", "XHKG"], ["0700", "00700.HK", "HKEX"],
     ] as const) {
       const persistence = new AppPersistence(":memory:");
       try {
@@ -280,6 +280,25 @@ describe("the listing of a position named by ISIN", () => {
       } finally {
         persistence.close();
       }
+    }
+  });
+
+  test("the RMB counter stays distinct when its HKD sibling is already held", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const isin = "KYG875721634";
+      const holding = createTestTicker("0700", "Tencent", {
+        exchange: "HKEX", currency: "HKD", isin, portfolios: ["main"], positions: [lot(8, 320, "HKD")],
+      });
+      await store.saveTicker(holding);
+      const file = parsePositionsFile(`ISIN,Symbol,Exchange,Shares,Trading Currency\n${isin},80700,HKEX,4,CNY`, NOW);
+      const dataProvider = createTestDataProvider({ search: async () => [listing("80700", "HKEX", "CNY")] });
+      const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+      const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [holding], mode: "merge" });
+      expect(plan.rows.map((row) => [row.ticker.metadata.ticker, row.heldShares])).toEqual([["80700", null]]);
+    } finally {
+      persistence.close();
     }
   });
 

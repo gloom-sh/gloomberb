@@ -66,9 +66,13 @@ export async function upsertTickerFromSearchResult(
   }
   // HKEX uses both four- and five-digit renderings of the same counter.
   // Keep the key that owns the lots, including a previously migrated venue key.
-  if (!options.tickerSymbol && canonicalExchange(listingVenue(result)) === "HKEX") {
+  if (!options.tickerSymbol && (!result.brokerContract || result.brokerContract.secType === "STK")
+    && canonicalExchange(listingVenue(result)) === "HKEX") {
     const saved = await savedHongKongCounter(tickerRepository, symbol, result);
-    if (saved) symbol = saved;
+    if (saved) {
+      symbol = saved;
+      result = { ...result, exchange: "HKEX" };
+    }
   }
   let ticker = await tickerRepository.loadTicker(symbol);
   const otherListingKey = otherListingTickerKey(result, symbol, ticker);
@@ -140,15 +144,23 @@ async function savedHongKongCounter(
   };
   const code = codeOf(symbol);
   if (!code) return;
-  const matches = (await store.loadAllTickers()).map((row) => row.metadata).filter((row) =>
-    canonicalExchange(row.exchange) === "HKEX" && codeOf(row.ticker) === code);
-  const held = matches.filter((row) => row.positions.length || row.portfolios.length);
-  const saved = held[0] ?? matches.find((row) => row.ticker === symbol) ?? matches[0];
+  // Probe only spellings of this counter. Reading every saved row on each
+  // search would also advance the repository's copy of unrelated holdings.
+  const digits = String(Number(code));
+  const held: TickerMetadata[] = [];
+  for (let length = digits.length; length <= 5; length++) {
+    const spelling = digits.padStart(length, "0");
+    for (const key of [spelling, publicTickerKey(spelling, "HKEX"), spelling + ":HKEX", spelling + ":SEHK", spelling + ":HKG", spelling + ".HK"]) {
+      const row = (await store.loadTicker(key))?.metadata;
+      if (row && canonicalExchange(row.exchange) === "HKEX" && (row.positions.length || row.portfolios.length)) held.push(row);
+    }
+  }
+  const saved = held[0];
   if (!saved) return;
   const isin = result.companyId?.match(/^isin:(.+)$/i)?.[1];
   if (held.length > 1 || (saved.currency && result.currency && saved.currency !== result.currency)
     || (saved.isin && isin && saved.isin.toUpperCase() !== isin.toUpperCase())) {
-    throw new Error(`Review the saved listings for ${code} on HKEX before importing this counter.`);
+    throw new Error(`Review the saved listings for ${code} on HKEX before selecting this counter.`);
   }
   return saved.ticker;
 }
