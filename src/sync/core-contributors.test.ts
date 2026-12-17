@@ -1431,6 +1431,10 @@ describe("core sync contributors", () => {
         expect(store.disk.get(key)!.metadata.mergedLots?.[alias]).toHaveLength(2);
         expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
       }
+      // A third device still has just the original purchase.
+      await coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(source.metadata)] }, store.context(baseline));
+      expect(store.disk.get(key)!.metadata.positions).toMatchObject([first, next]);
+      expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
     });
 
     test("ambiguous HK replays stop before either spelling is saved, in either arrival order", async () => {

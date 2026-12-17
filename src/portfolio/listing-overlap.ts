@@ -28,18 +28,26 @@ export function canReplay(source: TickerMetadata, destination: TickerMetadata): 
     || source.broker_contracts?.length || destination.broker_contracts?.length
     || [...source.positions, ...destination.positions].some((lot) => lot.broker !== "manual")) return false;
 
-  // A legacy device can buy more after migration. Match every receipt
-  // against both live rows, one for one, before accepting extra lots.
-  const sourceLots = [...source.positions];
+  // An older snapshot may repeat only a subset. Consume each copy once
+  // against the live destination. New purchases are safe only when every
+  // receipt is accounted for and the extra lots do not overlap.
+  const remaining = [...receipts];
   const destinationLots = [...destination.positions];
-  for (const receipt of receipts) {
-    for (const lots of [sourceLots, destinationLots]) {
-      const index = lots.findIndex((lot) => lotFingerprint(lot) === receipt);
-      if (index < 0) return false;
-      lots.splice(index, 1);
+  const additions: TickerPosition[] = [];
+  for (const lot of source.positions) {
+    const key = lotFingerprint(lot);
+    const receipt = remaining.indexOf(key);
+    if (receipt < 0) {
+      additions.push(lot);
+      continue;
     }
+    const match = destinationLots.findIndex((other) => lotFingerprint(other) === key);
+    if (match < 0) return false;
+    remaining.splice(receipt, 1);
+    destinationLots.splice(match, 1);
   }
-  return !sourceLots.some((lot) => destinationLots.some((other) => purchase(lot) === purchase(other)));
+  return !additions.length || (!remaining.length
+    && !additions.some((lot) => destinationLots.some((other) => purchase(lot) === purchase(other))));
 }
 
 /** Compare manual purchases even when the same ticker also belongs to a broker.
