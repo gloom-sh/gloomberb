@@ -78,10 +78,10 @@ const COMPANY_COLUMN_IDS: ReadonlySet<string> = new Set([
  * then cost and the sparkline. Keep totals visible even when only ticker, market value and P&L fit.
  */
 const SECONDARY_COLUMNS = ["forward_pe", "pe", "dividend_yield", "market_cap", "cost_basis", PRICE_SPARKLINE_COLUMN_ID];
-const NARROW_BOOK_COLUMN_DROP_ORDER = ["avg_cost", "shares", "pnl_pct", "weight", "currency", "day_pnl", "change_pct", "as_of", "price"] as const;
+const NARROW_BOOK_COLUMN_DROP_ORDER = ["avg_cost", "shares", "pnl_pct", "weight", "currency", "day_pnl", "change_pct", "as_of", "name", "price"] as const;
 const NARROW_BOOK_DROP_ORDER = [...SECONDARY_COLUMNS, ...NARROW_BOOK_COLUMN_DROP_ORDER];
 // A period's contribution belongs next to P&L, ahead of today's price and change.
-const NARROW_PERIOD_DROP_ORDER = [...SECONDARY_COLUMNS, "day_pnl", "change_pct", "avg_cost", "shares", "currency", "as_of", "price"];
+const NARROW_PERIOD_DROP_ORDER = [...SECONDARY_COLUMNS, "day_pnl", "change_pct", "avg_cost", "shares", "currency", "as_of", "name", "price"];
 
 /** Columns of a held position: a list that shows one is a book, whose value outranks its valuation. */
 const POSITION_COLUMN_IDS: ReadonlySet<string> = new Set(["shares", "avg_cost", "cost_basis", "mkt_value", "weight", "day_pnl", "pnl", "pnl_pct"]);

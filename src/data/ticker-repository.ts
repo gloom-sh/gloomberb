@@ -1,3 +1,4 @@
+import { withCollectionName } from "../tickers/collection-names";
 import { logFailure } from "../utils/log-failure";
 import type { TickerRecord, TickerMetadata } from "../types/ticker";
 import type { ResolvedTickerRow, TickerStore } from "./ticker-store";
@@ -63,22 +64,23 @@ export class TickerRepository {
   }
 
   saveTicker(ticker: TickerRecord): Promise<void> {
-    return runTickerWrite(this, ticker.metadata.ticker, () => {
-      this.tickers.saveResolved([this.rowToSave(ticker.metadata)]);
+    return runTickerWrite(this, ticker.metadata.ticker, async () => {
+      this.tickers.saveResolved([this.rowToSave(await withCollectionName(ticker.metadata))]);
     });
   }
 
   /** Saves several tickers in one write. */
   saveTickers(tickers: readonly TickerRecord[]): Promise<void> {
-    return runTickerWrite(this, tickers.map((ticker) => ticker.metadata.ticker), () => {
-      this.tickers.saveResolved(tickers.map((ticker) => this.rowToSave(ticker.metadata)));
+    return runTickerWrite(this, tickers.map((ticker) => ticker.metadata.ticker), async () => {
+      const rows = await Promise.all(tickers.map((ticker) => withCollectionName(ticker.metadata)));
+      this.tickers.saveResolved(rows.map((metadata) => this.rowToSave(metadata)));
     });
   }
 
   createTicker(metadata: TickerMetadata): Promise<TickerRecord> {
-    const ticker: TickerRecord = { metadata };
-    return runTickerWrite(this, metadata.ticker, () => {
-      this.tickers.saveResolved([this.rowToSave(metadata)]);
+    return runTickerWrite(this, metadata.ticker, async () => {
+      const ticker = { metadata: await withCollectionName(metadata) };
+      this.tickers.saveResolved([this.rowToSave(ticker.metadata)]);
       return ticker;
     });
   }

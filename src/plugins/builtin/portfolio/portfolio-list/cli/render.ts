@@ -7,7 +7,8 @@ import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { commandWord } from "../../../../../utils/shell-word";
 import { formatFxRate } from "../../../../../cli/fx-pair";
 import { savedListingName } from "../../../../../cli/listing-arg";
-import { currentListingName } from "../../../../../tickers/listing-name";
+import { languageForReport, type AppLanguage } from "../../../../../i18n";
+import { collectionListingName, loadCollectionNames } from "../../../../../tickers/collection-names";
 import { withMarketData } from "../../../../../cli/scoped-context";
 import { countCollectionTickers } from "../../../../../cli/helpers";
 import { windowTextRows } from "../../../../../cli/row-window";
@@ -159,12 +160,12 @@ export function extendedQuoteFields(extended: ExtendedSessionDisplay | null) {
   };
 }
 
-/**
- * The listing a row is (SAN:EPA, as the Ticker column names it) and its company, as export fields:
- * the name its quote gives now, as `quote` names it, else the one it was saved with.
- */
-function listingColumns(ticker: TickerRecord, quote: CollectionQuote | undefined) {
-  return { listing: listingLabel(ticker), name: currentListingName(ticker, quote) };
+/** Use the same display names across all rows while keeping listing identifiers stable. */
+function listingColumnsFor(language?: AppLanguage) {
+  return (ticker: TickerRecord, quote: CollectionQuote | undefined) => ({
+    listing: listingLabel(ticker),
+    name: collectionListingName(ticker, quote, language),
+  });
 }
 
 /** The Chg column's move as export fields: from the close the headline price is measured against. */
@@ -537,6 +538,7 @@ export function costBasisFxNotes(
  * size `futures` gives for it, and at the close is valued at its settlement.
  */
 export async function valuePortfolioPositions({
+  nameLanguage,
   tickers,
   quotes,
   portfolioId,
@@ -548,6 +550,7 @@ export async function valuePortfolioPositions({
   purchaseDateFx,
   previousRate,
 }: {
+  nameLanguage?: AppLanguage;
   tickers: readonly TickerRecord[];
   quotes: ReadonlyMap<string, CollectionQuote>;
   portfolioId: string;
@@ -569,6 +572,7 @@ export async function valuePortfolioPositions({
    */
   purchaseDateFx?: PurchaseDateCostFx;
 }): Promise<PortfolioValuation> {
+  const listingColumns = listingColumnsFor(nameLanguage);
   const id = portfolioId;
   let totalPnl = 0;
   const unavailablePnl = new Set<string>();
@@ -1155,6 +1159,7 @@ async function showCollectionWithMarketData(
   const futuresHeld = filtered.filter((ticker) => isFuturesTicker(ticker)
     && ticker.metadata.positions.some((position) => position.portfolio === id && position.shares !== 0));
   // A book says what its day's move is from on either basis, and a list's export in its changeBasis column, so their quotes' previous closes are dated.
+  const nameLanguage = languageForReport(config.language);
   const quotesRead = loadCollectionQuotes(filtered, collection, dataProvider, { datesChangeBasis: isPortfolio || structured });
   // What each holding pays a year is read beside its quote, under one deadline from here.
   const dividendsRead = matchedPortfolio && !period
@@ -1182,8 +1187,9 @@ async function showCollectionWithMarketData(
   }
   let freshness = isPortfolio ? undefined : quotesFreshness(quotes.values(), { source: quotedSource, datesEachVenue: true });
 
+  if (nameLanguage.startsWith("zh-")) await loadCollectionNames(filtered);
   const valuation = matchedPortfolio
-    ? await valuePortfolioPositions({ tickers: filtered, quotes, portfolioId: id, currency, baseCurrency: config.baseCurrency, toBase, basis, futures, purchaseDateFx,
+    ? await valuePortfolioPositions({ nameLanguage, tickers: filtered, quotes, portfolioId: id, currency, baseCurrency: config.baseCurrency, toBase, basis, futures, purchaseDateFx,
       previousRate: toBase.previousRate })
     : null;
 
@@ -1657,7 +1663,7 @@ async function showCollectionWithMarketData(
     // A list with groups runs group by group, as PF shows it, and each row names its group.
     const sections = sectionWatchlistItems(watchlistGroups(config.watchlists.find((entry) => entry.id === id)), filtered, (ticker) => ticker.metadata.ticker);
     const groupOf = new Map(sections?.flatMap((section) => section.items.map((ticker) => [ticker.metadata.ticker, section.name] as const)));
-    const valued = await valueWatchlistRows({ tickers: sections ? sections.flatMap((section) => section.items) : filtered, quotes, dataProvider, currency, toBase });
+    const valued = await valueWatchlistRows({ nameLanguage, tickers: sections ? sections.flatMap((section) => section.items) : filtered, quotes, dataProvider, currency, toBase });
     const watched = sections ? valued.map((entry) => ({ ...entry, row: { ...entry.row, group: groupOf.get(entry.ticker.metadata.ticker) ?? null } })) : valued;
     if (structured) {
       // Each row's unit as `quote --csv` and QQ name it: index points, pct for a yield, JPY per USD for a pair.
@@ -1808,18 +1814,21 @@ async function loadPerpetualFunding(tickers: readonly TickerRecord[]): Promise<M
 
 /** Watchlist rows as `watchlist show` prints them, with the market cap the watchlist pane shows. */
 async function valueWatchlistRows({
+  nameLanguage,
   tickers,
   quotes,
   dataProvider,
   currency,
   toBase,
 }: {
+  nameLanguage?: AppLanguage;
   tickers: readonly TickerRecord[];
   quotes: ReadonlyMap<string, CollectionQuote>;
   dataProvider: Pick<DataProvider, "getTickerFinancials" | "getTickerFinancialsBatch">;
   currency: string;
   toBase: ((value: number, fromCurrency: string) => Promise<number>) & { usdRate?: (currency: string) => Promise<unknown> };
 }): Promise<WatchlistRowValue[]> {
+  const listingColumns = listingColumnsFor(nameLanguage);
   // Every currency's rate asked at once, beside the financials, not one after another as the rows reach a new
   // one: a list across five currencies waited a second and more for them.
   const warmRates = (codes: readonly string[]) => toBase.usdRate ? Promise.all([...new Set(codes)].map((code) => toBase.usdRate!(code))) : null;

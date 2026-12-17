@@ -1,3 +1,6 @@
+import { getLanguage, setLanguage } from "../i18n";
+import { collectionListingName, loadCollectionNames, withCustomListingName } from "../tickers/collection-names";
+import { createTestQuote } from "../test-support/data-provider";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtemp, rm } from "fs/promises";
@@ -93,4 +96,49 @@ describe("ticker rows shared with another program", () => {
       persistence.close();
     }
   });
+});
+
+test("a collection stores exchange names separately and personal labels survive fresh quotes and reopening", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "listing-names-"));
+  tempDirs.push(dir);
+  const path = join(dir, "tickers.db");
+  const previous = getLanguage();
+  let persistence = new AppPersistence(path);
+  try {
+    const store = new TickerRepository(persistence.tickers);
+    const tencent = createTestTicker("00700.HK", "Tencent Holdings Limited", {
+      exchange: "HKEX", currency: "HKD", portfolios: ["main"], watchlists: ["watchlist"], custom: { note: "keep" },
+    });
+    const yuan = createTestTicker("80700:XHKG", "Tencent", { exchange: "HKEX", currency: "CNY", portfolios: ["main"] });
+    const fund = createTestTicker("510300.SS", "CSI 300", { exchange: "SSE", assetCategory: "ETF", currency: "CNY", watchlists: ["watchlist"] });
+    await store.saveTickers([withCustomListingName(tencent, "我的核心仓"), yuan, fund]);
+    persistence.close();
+    persistence = new AppPersistence(path);
+    const reopened = new TickerRepository(persistence.tickers);
+    const saved = (await reopened.loadTicker("00700.HK"))!;
+    expect(saved.metadata).toMatchObject({ name: "Tencent Holdings Limited", chineseName: { key: "0700:HKEX", cn: "腾讯控股" } });
+    const fresh = createTestQuote({ symbol: "0700", currency: "HKD", exchangeName: "HKEX", name: "Tencent Holdings" });
+    setLanguage("en");
+    expect(collectionListingName(saved, fresh)).toBe("我的核心仓");
+    const automatic = withCustomListingName(saved, "");
+    expect(automatic.metadata.custom).toEqual({ note: "keep" });
+    expect(collectionListingName(automatic, fresh)).toBe("Tencent Holdings");
+    expect(collectionListingName(automatic, { ...fresh, symbol: "80700", name: "Other line" })).toBe("Tencent Holdings Limited");
+    setLanguage("zh-CN");
+    expect(collectionListingName(saved, fresh)).toBe("我的核心仓");
+    expect(collectionListingName(automatic)).toBe("腾讯控股");
+    expect(collectionListingName((await reopened.loadTicker("80700:XHKG"))!)).toBe("腾讯控股-R");
+    expect(collectionListingName((await reopened.loadTicker("510300.SS"))!)).toBe("沪深300ETF华泰柏瑞");
+    const legacy = createTestTicker("600519.SH", "Kweichow Moutai", { exchange: "SSE", currency: "CNY" });
+    await loadCollectionNames([legacy]);
+    expect(collectionListingName(legacy)).toBe("贵州茅台");
+    expect(collectionListingName({ metadata: { ...legacy.metadata, assetCategory: "INDEX" } })).toBe("Kweichow Moutai");
+    expect(collectionListingName({ metadata: { ...legacy.metadata, exchange: "NYSE" } })).toBe("Kweichow Moutai");
+    setLanguage("zh-TW");
+    expect(collectionListingName(automatic)).toBe("騰訊控股");
+    expect(collectionListingName({ metadata: { ...saved.metadata, exchange: "NYSE", ticker: "0700" } })).toBe("Tencent Holdings Limited");
+  } finally {
+    setLanguage(previous);
+    persistence.close();
+  }
 });

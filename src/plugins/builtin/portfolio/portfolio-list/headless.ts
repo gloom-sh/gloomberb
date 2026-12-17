@@ -64,7 +64,8 @@ import { bookSource, brokerNameOf, quoteFreshnessFields } from "../../shared/rep
 import { extendedPriceColumn, extendedPrintTimeColumn } from "../../shared/extended-print";
 import { importedFromText } from "./imported-from";
 import { collectionsStartingWith, describeCollections } from "../../../../portfolio/collection-name";
-import { currentListingName } from "../../../../tickers/listing-name";
+import { languageForReport } from "../../../../i18n";
+import { collectionListingName, loadCollectionNames } from "../../../../tickers/collection-names";
 import { clampLimit, limitOption } from "../../shared/headless-options";
 import { readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
 import { loadPeriodPnl, periodBasisText, periodBoughtText, periodCurrencyParts, periodFxLabel, periodFxMarks, periodUnpricedText } from "./period-pnl";
@@ -402,8 +403,11 @@ async function portfolioHoldings(
     settlement: basis === "regular-close",
     loadPurchaseDateFx: true,
   });
+  const nameLanguage = languageForReport(ctx.config.language);
+  if (nameLanguage.startsWith("zh-")) await loadCollectionNames(tickers);
   const toBase = createBaseConverter(ctx.marketData, currency);
   const valuation = await valuePortfolioPositions({
+    nameLanguage,
     tickers,
     quotes,
     portfolioId: target.id,
@@ -455,8 +459,7 @@ async function portfolioHoldings(
         // When the price shown was observed, as `quote` dates it (quoteHeadlineTime).
         updatedAt: headlineTime(quotes.get(ticker.metadata.ticker)),
         symbol: ticker.metadata.ticker,
-        // The name the listing's quote gives now, as `quote` names it, else the saved one.
-        name: currentListingName(ticker, quotes.get(ticker.metadata.ticker)) ?? ticker.metadata.name ?? null,
+        name: row.name ?? ticker.metadata.name ?? null,
         exchange: ticker.metadata.exchange || null,
         assetCategory: ticker.metadata.assetCategory ?? null,
         shares: finite(row.shares),
@@ -765,7 +768,11 @@ async function watchlistHoldings(
   if (!members) throw new Error(`Watchlist ${target.id} is not available here.`);
   const tickers = [...members].sort(bySymbol);
   const visible = tickers.slice(0, limit);
-  const quotes = await loadCollectionQuotes(visible, target, ctx.marketData);
+  const nameLanguage = languageForReport(ctx.config.language);
+  const [quotes] = await Promise.all([
+    loadCollectionQuotes(visible, target, ctx.marketData),
+    nameLanguage.startsWith("zh-") ? loadCollectionNames(visible) : undefined,
+  ]);
   ctx.signal.throwIfAborted();
   const shown = visible.map((ticker) => {
     const quote = quotes.get(ticker.metadata.ticker);
@@ -775,7 +782,7 @@ async function watchlistHoldings(
       ...quoteFreshnessFields(quote),
       updatedAt: headlineTime(quote),
       symbol: ticker.metadata.ticker,
-      name: currentListingName(ticker, quote) ?? ticker.metadata.name ?? null,
+      name: collectionListingName(ticker, quote, nameLanguage) ?? ticker.metadata.name ?? null,
       exchange: ticker.metadata.exchange || null,
       price: finite(headline?.price ?? quote?.price),
       priceCurrency: quote?.currency ?? null,

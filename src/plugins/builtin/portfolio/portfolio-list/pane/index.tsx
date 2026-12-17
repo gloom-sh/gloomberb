@@ -1,3 +1,6 @@
+import { logFailure } from "../../../../../utils/log-failure";
+import { textPromptDialog } from "../../../../../components/ui";
+import { customListingName, loadCollectionNames, withCustomListingName, hasCollectionName } from "../../../../../tickers/collection-names";
 import { listHomeMarket } from "../../../../../portfolio/listed-symbol";
 import { Box, useUiCapabilities } from "../../../../../ui";
 import { brokerPortfolioLogo } from "../../../../../brokers/logos";
@@ -243,6 +246,17 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     () => getCollectionTickersFromConfig(config, tickersBySymbol, activeCollectionId),
     [activeCollectionId, config, tickersBySymbol],
   );
+  const [nameRevision, setNameRevision] = useState(0);
+  useEffect(() => {
+    if (!language.startsWith("zh-")) return;
+    let current = true;
+    loadCollectionNames(collectionTickers).then(() => {
+      if (current) setNameRevision((revision) => revision + 1);
+    }).catch(logFailure("portfolio-list", "Load collection names failed"));
+    return () => { current = false; };
+  }, [collectionTickers, language]);
+  const nameVersion = language + "|" + nameRevision;
+
   // Totals, money columns and account values are in the portfolio's currency.
   const totalsCurrency = useMemo(
     () => resolvePortfolioTotalsCurrency(currentPortfolio, config.baseCurrency),
@@ -292,19 +306,24 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const portfolioTargets = currentPortfolio?.targetWeights;
   // A boolean, so a quote tick does not rebuild the columns.
   const otherCurrencies = holdsOtherCurrencies(tickers, financialsMap, totalsCurrency);
+  const columnIds = useMemo(() => {
+    const ids = paneSettings.columnIds;
+    if (ids.length !== DEFAULT_PORTFOLIO_COLUMN_IDS.length || !ids.every((id, index) => id === DEFAULT_PORTFOLIO_COLUMN_IDS[index])) return ids;
+    return collectionTickers.some(hasCollectionName) ? ["ticker", "name", ...ids.slice(1)] : ids;
+  }, [collectionTickers, nameVersion, paneSettings.columnIds]);
   const columns = useMemo(
-    () => resolveVisibleColumns(paneSettings.columnIds, isPortfolioTab, { targetWeights: hasTargetWeights(currentPortfolio), otherCurrencies }),
-    [currentPortfolio, isPortfolioTab, otherCurrencies, paneSettings.columnIds],
+    () => resolveVisibleColumns(columnIds, isPortfolioTab, { targetWeights: hasTargetWeights(currentPortfolio), otherCurrencies }),
+    [currentPortfolio, isPortfolioTab, otherCurrencies, columnIds, language],
   );
   // A header dragged to a new place rewrites the Columns setting, so Settings lists them as the table shows them;
   // back in the default order, the setting goes, so columns later added to the defaults still show.
   const columnReorder = useMemo(() => ({
     control: {
-      order: paneSettings.columnIds,
+      order: columnIds,
       defaultOrder: DEFAULT_PORTFOLIO_COLUMN_IDS,
       onChange: (ids: string[] | undefined) => updateColumnIds(() => ids),
     },
-  }), [paneSettings.columnIds, updateColumnIds]);
+  }), [columnIds, updateColumnIds]);
   const supplementalData = usePortfolioSupplementalData(tickers, columns, appActive, financialsMap);
   // One lookup for the whole list, only while a perpetual column is on screen.
   const showsPerpetuals = viewMode === "table" && columns.some((column) => PERPETUAL_COLUMN_IDS.has(column.id));
@@ -404,6 +423,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   // A row outside the list's home market shows its venue (BA:LSE in a US list).
   const homeMarket = useMemo(() => listHomeMarket(collectionTickers), [collectionTickers]);
   const baseColumnContext = useMemo(() => ({
+    nameVersion,
     activeTab: isPortfolioTab ? activeCollectionId : undefined,
     homeMarket,
     baseCurrency: totalsCurrency,
@@ -428,6 +448,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     exchangeRates,
     fxDayMoves,
     futuresTerms,
+    nameVersion,
     homeMarket,
     isPortfolioTab,
     periodColumns,
@@ -454,7 +475,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     () => candidateSort.tickers.map((ticker) => ticker.metadata.ticker),
     [candidateSort],
   );
-  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}`;
+  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}|${activeSort.columnId === "name" ? nameVersion : ""}`;
   // Rows getting their first figure (the quotes landing after the rows) take their place at once.
   const orderedSymbols = useThrottledTickerOrder(candidateSymbols, orderResetKey, { valuedSymbols: candidateSort.valued });
   // Keyed on the records, not the re-sorted candidates, so the rows keep their
@@ -940,6 +961,42 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     onMoved: showMovedRow,
   });
 
+  const rowMenuItems = useCallback((ticker: TickerRecord) => {
+    const items = groupRowMenuItems?.(ticker) ?? [];
+    if (!removalCollection) return items;
+    const symbol = ticker.metadata.ticker;
+    const editName = async () => {
+      const typed = await textPromptDialog(dialog, {
+        title: tf("Display name for {symbol}", { symbol }),
+        body: [t("Used in watchlists and portfolios. Leave blank to restore the automatic name.")],
+        label: t("Name"),
+        initialValue: customListingName(ticker.metadata) ?? "",
+        allowEmpty: true,
+        confirmLabel: t("Save"),
+        width: 56,
+      });
+      if (typed === undefined) return;
+      const state = appStateRef.current;
+      const current = state.tickers.get(symbol);
+      const collection = removableCollection(state.config, removalCollection.id);
+      const registry = getSharedRegistry();
+      if (!registry || !current || collection?.kind !== removalCollection.kind
+        || current.metadata.exchange !== ticker.metadata.exchange
+        || !(collection.kind === "watchlist" ? current.metadata.watchlists : current.metadata.portfolios).includes(collection.id)) {
+        notify({ type: "error", body: t("Could not verify listing") });
+        return;
+      }
+      const updated = withCustomListingName(current, typed);
+      try {
+        await registry.tickerRepository.saveTicker(updated);
+        dispatch({ type: "UPDATE_TICKER", ticker: updated });
+      } catch {
+        notify({ type: "error", body: t("Could not save display name") });
+      }
+    };
+    return [...items, { id: "collection:display-name", label: t("Set Display Name…"), onSelect: editName }];
+  }, [appStateRef, dialog, dispatch, groupRowMenuItems, language, notify, removalCollection]);
+
   usePaneFooter("portfolio-list", () => ({
     info: [
       ...offlineBrokerFooter.asOf,
@@ -1094,7 +1151,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           columnReorder={columnReorder}
           groups={tableGroups}
           onToggleGroup={toggleGroup}
-          rowMenuItems={groupRowMenuItems}
+          rowMenuItems={rowMenuItems}
         />
       ) : (
         <PortfolioGrid
