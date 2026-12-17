@@ -3,8 +3,7 @@ import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/tick
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
-
-import { lotFingerprint } from "./listing-groups";
+import { lotFingerprint } from "./listing-overlap";
 
 interface SuffixedListingMerge {
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */

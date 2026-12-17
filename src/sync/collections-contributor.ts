@@ -34,7 +34,7 @@ import {
   withoutUnpulledHoldings,
   type PulledTickersMerge,
 } from "./ticker-merge";
-import { checkListingOverlap } from "../portfolio/listing-groups";
+import { checkListingOverlap } from "../portfolio/listing-overlap";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 
 export function collectCoreCollectionsPayload(
@@ -100,7 +100,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       if (!isRecord(row) || typeof row.ticker !== "string") continue;
       const local = state.tickers.get(row.ticker);
       if (local) checkManualLots(local, row, merge);
-      if (/\d/.test(row.ticker)) projected.set(row.ticker, mergePulledTicker(local, row, { ...merge, known }));
+      if (/^(?:(?:SH|SZ)\.?)?\d/i.test(row.ticker)) projected.set(row.ticker, mergePulledTicker(local, row, { ...merge, known }));
     }
     checkListingOverlap(state.tickers, [...projected.values()], "before");
   },
