@@ -1372,7 +1372,11 @@ test("watchlists keep quote activity and Avg Day without a currency", () => {
   expect(getColumnValue(col("change_pct"), ticker, financials, ctx).text).toBe("+4.35%");
   expect(sort("as_of")).toBe(1_700_000_000_000);
   expect(getRowAsOfIso(ticker, financials, ctx)).toBe(new Date(1_700_000_000_000).toISOString());
-  const totals = calculatePortfolioSummaryTotals([ticker], new Map([["ABC", financials]]), "USD", new Map(), false, "list");
+  const bySymbol = new Map([["ABC", financials]]);
+  const tiles = buildPortfolioHeatmapAssets({ tickers: [ticker], financials: bySymbol, collectionId: "list",
+    kind: "watchlist", currency: "USD", exchangeRates: new Map(), sizeBy: "day-move" });
+  expect(tiles.assets[0]).toMatchObject({ currency: "", volume: 420, changePercent: 4.35 });
+  const totals = calculatePortfolioSummaryTotals([ticker], bySymbol, "USD", new Map(), false, "list");
   expect(totals).toMatchObject({ watchlistCount: 1, avgWatchlistChange: 4.35 });
 });
 

@@ -334,7 +334,7 @@ export function buildPortfolioHeatmapAssets({
       showSize: size != null,
       // An index's or a currency pair's 0 is no volume: none, as `quote` gives it.
       volume: reportedQuoteVolume(quote),
-      currency: quote?.currency || ticker.metadata.currency || currency,
+      currency: quote?.currency?.trim() || ticker.metadata.currency,
       exchange: ticker.metadata.exchange || "",
       sector: ticker.metadata.sector ?? null,
       industry: ticker.metadata.industry ?? null,

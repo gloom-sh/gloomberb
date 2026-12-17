@@ -122,12 +122,12 @@ function priceFormatOptions(quote: Parameters<typeof quoteFormatOptions>[0] & { 
 }
 
 /** A Last as `quote` prints it: money in the quote's currency, and an index level in points, padded to two decimals. */
-function formatListPrice(value: number, quote: Parameters<typeof quoteFormatOptions>[0] & { currency: string }, assetCategory?: string): string {
-  const options = priceFormatOptions(quote, assetCategory);
+function formatListPrice(value: number, quote: CollectionQuote, ticker: TickerRecord): string {
+  const options = priceFormatOptions(quote, ticker.metadata.assetCategory);
+  const currency = listingCurrency(ticker, quote);
   if (options.priceBasis === "points") return `${formatMarketPrice(value, options)} pts`;
-  return options.assetCategory?.trim().toUpperCase() === "INDEX"
-    ? formatMarketPrice(value, { ...options, minimumFractionDigits: 2 })
-    : formatMarketPriceWithCurrency(value, quote.currency, options);
+  if (options.assetCategory?.trim().toUpperCase() === "INDEX") return formatMarketPrice(value, { ...options, minimumFractionDigits: 2 });
+  return currency ? formatMarketPriceWithCurrency(value, currency, options) : formatMarketPrice(value, options);
 }
 
 /**
@@ -937,12 +937,12 @@ function extendedCells(
   sessions: readonly ExtendedSession[],
   extended: ExtendedSessionDisplay | null,
   quote: CollectionQuote | undefined,
-  assetCategory: string | undefined,
+  ticker: TickerRecord,
 ): string[] {
   return sessions.map((session) => {
     if (extended?.session !== session || !quote) return "";
     const time = formatExtendedPrintAsOf(quote);
-    return [`${formatListPrice(extended.price, quote, assetCategory)}${extended.mark ? " mid" : ""}`,
+    return [`${formatListPrice(extended.price, quote, ticker)}${extended.mark ? " mid" : ""}`,
       colorBySign(formatPercentRaw(extended.changePercent), extended.change), ...time ? [cliStyles.muted(time)] : []].join(" ");
   });
 }
@@ -1465,10 +1465,10 @@ async function showCollectionWithMarketData(
       const price = position ? priced.valuationPrice : headline?.price;
       const move = position ? valuationChangePercent(holdingMove) : headline?.changePercent;
       const priceText = quote && price != null
-        ? colorBySign(formatListPrice(price, quote, ticker.metadata.assetCategory), move ?? 0)
+        ? colorBySign(formatListPrice(price, quote, ticker), move ?? 0)
         : "—";
       const changeText = move != null ? colorBySign(formatPercentRaw(move), move) : "—";
-      const quoteCells = [priceText, changeText, ...extendedCells(extendedSessions, extended, quote, ticker.metadata.assetCategory)];
+      const quoteCells = [priceText, changeText, ...extendedCells(extendedSessions, extended, quote, ticker)];
       const exported = positionsExport[index]!;
       const symbol = ticker.metadata.ticker;
       const lots = lotCounts.get(symbol) ?? 0;
@@ -1683,7 +1683,7 @@ async function showCollectionWithMarketData(
     const showFunding = shown.some(({ funding }) => funding !== undefined);
     const rows = shown.map(({ ticker, quote, headline, extended, venue, marketCap, funding, stale: rowStale, lastTrade }) => {
       const priceText = quote && headline
-        ? colorBySign(formatListPrice(headline.price, quote, ticker.metadata.assetCategory), headline.change)
+        ? colorBySign(formatListPrice(headline.price, quote, ticker), headline.change)
         : "—";
       // A listing that no longer trades has no day's move: its last session's is years old.
       // A yield moves in basis points (-5.4bp), as `quote` and QQ give it, not a percent of a percent.
@@ -1701,7 +1701,7 @@ async function showCollectionWithMarketData(
         priceText,
         changeText,
         updated,
-        ...extendedCells(extendedSessions, extended, quote, ticker.metadata.assetCategory),
+        ...extendedCells(extendedSessions, extended, quote, ticker),
         ...showFunding ? [funding == null ? "—" : colorBySign(formatPerpetualRate(funding, 4), funding)] : [],
         marketCap == null ? "—" : `${formatCompact(marketCap)} ${currency}`,
       ];
