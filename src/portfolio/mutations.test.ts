@@ -532,6 +532,32 @@ describe("legacy listing identity", () => {
     }
   });
 
+  test("a restart after moving a target or watchlist group finishes the move exactly once", async () => {
+    for (const positions of [[lot], []]) {
+      const source = hk("0700.HK", { positions, portfolios: positions.length ? ["main"] : [], watchlists: ["saved"] });
+      const disk = new Map([[source.metadata.ticker, source]]);
+      let config = createDefaultConfig(":memory:");
+      if (positions.length) config.portfolios = [{ id: "main", name: "Main", currency: "CNY", targetWeights: { "0700.HK": 5 } }];
+      config.watchlists = [{ id: "saved", name: "Saved", groups: [{ name: "Tech", symbols: ["0700.HK"] }] }];
+      let moved = false;
+      const run = () => mergeSavedSuffixedListings([...disk.values()], config, {
+        config: async (value) => { config = value; moved = true; },
+        tickers: async (rows) => {
+          if (moved) throw new Error("interrupted");
+          for (const row of rows) disk.set(row.metadata.ticker, row);
+        },
+      });
+      await expect(run()).rejects.toThrow("interrupted");
+      moved = false;
+      await run();
+      expect(disk.get("0700.HK")?.metadata).toMatchObject({ positions: [], watchlists: [] });
+      expect(disk.get("0700:XHKG")?.metadata).toMatchObject({ positions, watchlists: ["saved"] });
+      expect(config.watchlists[0]?.groups?.[0]?.symbols).toEqual(["0700:XHKG"]);
+      if (positions.length) expect(config.portfolios[0]?.targetWeights).toEqual({ "0700:XHKG": 5 });
+      expect(await run()).toBeNull();
+    }
+  });
+
   test("configuration alone can own an otherwise empty destination", () => {
     const source = hk("0700.HK", { portfolios: ["main"], positions: [lot] });
     const config = createDefaultConfig(":memory:");

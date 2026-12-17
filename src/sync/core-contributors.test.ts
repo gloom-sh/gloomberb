@@ -2167,7 +2167,7 @@ describe("core sync contributors", () => {
 
     let current = state;
     const saved: string[] = [];
-    let configSavedFirst = false;
+    let configSavedBeforeClear = false;
     await coreCollectionsSyncContributor.apply?.(pulled, {
       baselinePayload: JSON.parse(JSON.stringify(pushed)),
       baselineState: state,
@@ -2180,7 +2180,7 @@ describe("core sync contributors", () => {
       },
       tickerRepository: {
         saveTicker: async (record: TickerRecord) => {
-          if (saved.length === 0) configSavedFirst = configSaves.length > 0;
+          if (record.metadata.ticker === "GARAN.IS:BIST") configSavedBeforeClear = configSaves.length > 0;
           saved.push(record.metadata.ticker);
         },
       },
@@ -2188,8 +2188,8 @@ describe("core sync contributors", () => {
 
     expect(current.tickers.get("GARAN")!.metadata.positions.map((position) => position.shares)).toEqual([100, 50, 10]);
     expect(current.tickers.get("GARAN.IS:BIST")!.metadata).toMatchObject({ portfolios: [], positions: [] });
-    expect(saved.sort()).toEqual(["GARAN", "GARAN.IS:BIST"]);
+    expect(saved).toEqual(["GARAN", "GARAN.IS:BIST"]);
     expect(current.config.portfolios[0]!.targetWeights).toEqual({ GARAN: 10 });
-    expect(configSavedFirst).toBe(true);
+    expect(configSavedBeforeClear).toBe(true);
   });
 });

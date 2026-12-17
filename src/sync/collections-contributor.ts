@@ -7,7 +7,7 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
-import { checkPulledListingLots, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
+import { checkPulledListingLots, mergeSuffixedListings, moveTargetWeights, saveListingMove } from "../portfolio/suffixed-listings";
 import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import {
@@ -140,14 +140,19 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
-    // The moved targets first, so a stop before the rows strands none on an emptied key.
-    if (suffixed.config) await saveConfigImmediately(suffixed.config);
-    // Written one at a time, so an edit or a broker sync can replace a row before its turn.
-    for (const record of changed) {
-      if (!isCurrent()) return;
-      if (getState().tickers.get(record.metadata.ticker) !== record) continue;
-      await tickerRepository.saveTicker(record);
-    }
+    await saveListingMove(changed, suffixed.destinations, suffixed.config, {
+      config: async () => {
+        if (isCurrent()) await saveConfigImmediately(getState().config);
+      },
+      tickers: async (rows) => {
+        // An edit or a broker sync can replace a row before its turn.
+        for (const record of rows) {
+          if (!isCurrent()) return;
+          if (getState().tickers.get(record.metadata.ticker) !== record) continue;
+          await tickerRepository.saveTicker(record);
+        }
+      },
+    });
   },
 };
 
@@ -159,9 +164,9 @@ function mergePulledSuffixedListings(
   tickers: Map<string, TickerRecord>,
   changed: TickerRecord[],
   config: AppConfig,
-): { config: AppConfig | null } {
+): { config: AppConfig | null; destinations: Set<string> } {
   const merged = mergeSuffixedListings([...tickers.values()], config);
-  if (!merged) return { config: null };
+  if (!merged) return { config: null, destinations: new Set() };
   for (const row of merged.saves) {
     tickers.set(row.metadata.ticker, row);
     const at = changed.findIndex((record) => record.metadata.ticker === row.metadata.ticker);
@@ -170,5 +175,5 @@ function mergePulledSuffixedListings(
   }
   for (const kept of merged.keptCustom) log.info("sync.suffixed-listing.custom-kept", kept);
   const next = moveWatchlistGroupSymbols(moveTargetWeights(config, merged.moved), merged.moved);
-  return { config: next === config ? null : next };
+  return { config: next === config ? null : next, destinations: new Set(merged.moved.values()) };
 }

@@ -258,7 +258,7 @@ export async function initializeAppState({
   startupLog.info("tickers loaded", { count: tickers.length });
 
   // A collection's rows under a vendor's suffixed key (GARAN.IS) merge into their listing's row (GARAN:BIST).
-  // The moved targets are written before the rows, so a stop in between strands none on an emptied key.
+  // The destination is saved before moving targets and clearing the original row.
   try {
     const merged = await mergeSavedSuffixedListings(tickers, config, {
       config: saveConfigImmediately,

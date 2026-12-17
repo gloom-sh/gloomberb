@@ -40,8 +40,9 @@ function isBrokerRow(metadata: TickerMetadata): boolean {
 
 /** The only safe overlap of two filed rows is an exact replay of a recorded migration. */
 function recordedReplay(source: TickerMetadata, destination: TickerMetadata): boolean {
+  if (!source.positions.length) return destination.mergedLots?.[source.ticker]?.length === 0;
   const remaining = [...destination.mergedLots?.[source.ticker] ?? []];
-  if (!remaining.length || !source.positions.length) return false;
+  if (!remaining.length) return false;
   for (const lot of source.positions) {
     const index = remaining.indexOf(lotFingerprint(lot));
     if (index < 0) return false;
@@ -238,7 +239,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
         positions: [...listing.positions, ...added],
         tags: union(listing.tags, suffixed.tags),
         custom,
-        ...taken.length > 0 ? { mergedLots: { ...listing.mergedLots, [suffixed.ticker]: taken } } : {},
+        ...taken.length > 0 || source ? { mergedLots: { ...listing.mergedLots, [suffixed.ticker]: taken } } : {},
       },
     });
     rows.set(suffixed.ticker, { metadata: { ...suffixed, portfolios: [], watchlists: [], positions: [], tags: [], custom: kept } });
@@ -271,10 +272,23 @@ export function moveTargetWeights(config: AppConfig, moved: ReadonlyMap<string, 
   return changed ? { ...config, portfolios } : config;
 }
 
-/**
- * `mergeSuffixedListings` for a saved profile: the config with its targets moved is saved first, then
- * the rows, the listings' before the ones they took from, so a stop at any point leaves nothing a second run does not finish.
- */
+/** Write receipts (including empty ones for watchlists) before moving references.
+ * Keep the original rows until the new config is durable. */
+export async function saveListingMove(
+  rows: TickerRecord[],
+  destinations: ReadonlySet<string>,
+  config: AppConfig | null,
+  save: { config: (config: AppConfig) => Promise<void>; tickers: (rows: TickerRecord[]) => Promise<void> },
+): Promise<void> {
+  if (config) {
+    const first = rows.filter((row) => destinations.has(row.metadata.ticker));
+    if (first.length) await save.tickers(first);
+    await save.config(config);
+    rows = rows.filter((row) => !destinations.has(row.metadata.ticker));
+  }
+  if (rows.length) await save.tickers(rows);
+}
+
 export async function mergeSavedSuffixedListings(
   tickers: readonly TickerRecord[],
   config: AppConfig,
@@ -285,8 +299,7 @@ export async function mergeSavedSuffixedListings(
   // Target weights and watchlist groups follow their rows to the listing's key.
   const nextConfig = moveWatchlistGroupSymbols(moveTargetWeights(config, merge.moved), merge.moved);
   if (merge.saves.length === 0 && nextConfig === config) return null;
-  if (nextConfig !== config) await save.config(nextConfig);
-  if (merge.saves.length > 0) await save.tickers(merge.saves);
+  await saveListingMove(merge.saves, new Set(merge.moved.values()), nextConfig === config ? null : nextConfig, save);
   const saved = new Map(merge.saves.map((row) => [row.metadata.ticker, row] as const));
   const kept = tickers.map((ticker) => saved.get(ticker.metadata.ticker) ?? ticker);
   const keys = new Set(tickers.map((ticker) => ticker.metadata.ticker));
