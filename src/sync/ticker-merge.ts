@@ -107,26 +107,32 @@ export function latestBrokerPortfolioSyncs(
 
 /** Older snapshots omitted the unit of a bond price. Restore it only for the
  * same listing and matching purchase terms, independently of live broker marks. */
+function sameBasisListing(local: TickerRecord["metadata"], remote: Record<string, unknown>): boolean {
+  return !(remote.exchange && local.exchange && canonicalExchange(String(remote.exchange)) !== canonicalExchange(local.exchange))
+    && !(remote.isin && local.isin && remote.isin !== local.isin)
+    && !(remote.currency && local.currency && remote.currency !== local.currency)
+    && !(remote.assetCategory && local.assetCategory && remote.assetCategory !== local.assetCategory);
+}
+
 function withLocalPriceBasis(local: TickerRecord["metadata"], remote: Record<string, unknown>): Record<string, unknown> {
-  if (!Array.isArray(remote.positions) || !local.positions.some((lot) => lot.priceBasis)
-    || (remote.exchange && canonicalExchange(String(remote.exchange)) !== canonicalExchange(local.exchange))
-    || (remote.isin && local.isin && remote.isin !== local.isin)
-    || (remote.currency && local.currency && remote.currency !== local.currency)
-    || (remote.assetCategory && local.assetCategory && remote.assetCategory !== local.assetCategory)) return remote;
+  if (!Array.isArray(remote.positions) || !local.positions.some((lot) => lot.priceBasis) || !sameBasisListing(local, remote)) return remote;
+  return { ...remote, positions: restorePriceBasis(local.positions, remote.positions) };
+}
+
+function restorePriceBasis(source: TickerPosition[], target: TickerPosition[]): TickerPosition[] {
   const key = (lot: TickerPosition) => JSON.stringify([
     lot.portfolio, lot.broker, lot.side, lot.shares, lot.avgCost, lot.currency, lot.dateAcquired,
     lot.multiplier, lot.costFxRate, lot.costFxCurrency,
   ]);
   const basis = new Map<string, TickerPosition["priceBasis"]>();
-  for (const lot of local.positions) {
+  for (const lot of source) {
     const id = key(lot);
     basis.set(id, basis.has(id) && basis.get(id) !== lot.priceBasis ? undefined : lot.priceBasis);
   }
-  const positions = (remote.positions as TickerPosition[]).map((lot) => {
+  return target.map((lot) => {
     const priceBasis = basis.get(key(lot));
     return lot.priceBasis === undefined && priceBasis ? { ...lot, priceBasis } : lot;
   });
-  return { ...remote, positions };
 }
 
 /** Only advance groups that actually adopted the cloud purchase terms. An
@@ -277,7 +283,11 @@ export function mergePulledTicker(
       const manual = manualSide === "local" ? localManual : manualSide === "pulled" ? pulledManual
         : !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
         : manualEdited ? localManual : pulledManual;
-      const imported = imports(sidePositions);
+      // Equal broker stamps prefer local imports. A missing price unit
+      // can still be filled from the same purchase on a newer client.
+      const imported = !takePulled && local && sameBasisListing(local, pulled)
+        && pulledPositions.some((lot) => lot.priceBasis)
+        ? restorePriceBasis(imports(pulledPositions), imports(sidePositions)) : imports(sidePositions);
       positions.push(...imported, ...manual);
       const links = manualSide === "local" ? localLinks : manualSide === "pulled" ? pulledLinks : sideLinks;
       if (imported.length || manual.length || links.includes(portfolioId)) portfolios.push(portfolioId);

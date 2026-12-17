@@ -1800,6 +1800,29 @@ describe("core sync contributors", () => {
       }
     });
 
+    test.each([true, false])("equal stamps preserve a bond unit on disk and upload (local basis %s)", async (here) => {
+      const book = (basis: boolean) => {
+        const state = brokerBook(300, 1000, 4);
+        state.config.portfolios = state.config.portfolios.map(sanitizePortfolio);
+        const row = state.tickers.get("AAPL")!;
+        row.metadata.assetCategory = "BOND";
+        row.metadata.positions = [{ ...signedInPosition(1000), avgCost: 98, currency: "USD",
+          ...(basis ? { priceBasis: "percent-of-par" as const } : {}) }];
+        state.tickers.set("AAPL", { metadata: hydrateTickerMetadata(sanitizeTickerMetadata(row.metadata)) });
+        return state;
+      };
+      const { controller, stop, store, cloud } = await syncBooks(book(here), book(here), book(!here));
+      try {
+        await controller.requestSync({ force: true });
+        expect(controller.getStatus().phase).toBe("synced");
+        expect(getPortfolioPositionMetrics(store.disk.get("AAPL")!, signedInId, "USD").totalCost).toBe(980);
+        const payload = cloud.pushes[0]!.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
+        expect(payload.tickers[0]?.positions[0]?.priceBasis).toBe("percent-of-par");
+      } finally {
+        stop();
+      }
+    });
+
     test("broker bond lots keep their price basis on fresh and legacy pulls", async () => {
       const sender = createInitialState(deviceConfig(300));
       const bond = createTestTicker("NOTE", "Treasury", {
