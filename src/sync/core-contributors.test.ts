@@ -1,4 +1,8 @@
 import { hydrateTickerMetadata } from "../tickers/metadata";
+import { getPortfolioPositionMetrics } from "../portfolio/position-metrics";
+import { CloudSyncController } from "./controller";
+import { sanitizePortfolio } from "./sanitize";
+import { SyncRevisionConflictError, type SyncSnapshot, type SyncTransport } from "./types";
 import { mergePulledTicker } from "./ticker-merge";
 import { sanitizeTickerMetadata } from "./ticker-payload";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
@@ -13,7 +17,7 @@ import type { PricePoint } from "../types/financials";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
 import { mergeSuffixedListings } from "../portfolio/suffixed-listings";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
-import { clearPortfolioCash, createManualWatchlist, setPortfolioCash } from "../portfolio/mutations";
+import { removeTickerFromPortfolio, clearPortfolioCash, createManualWatchlist, setPortfolioCash } from "../portfolio/mutations";
 import { portfolioCashBalances } from "../portfolio/cash-balances";
 import {
   __syncContributorInternalsForTests,
@@ -1021,6 +1025,33 @@ describe("core sync contributors", () => {
       expect(store.current.config.brokerInstances).toEqual([demo]);
     });
 
+    test("manual replays cannot hide behind broker holdings or alternate market spellings", async () => {
+      for (const [alias, key, exchange, currency] of [
+        ["0700.HK", "0700:XHKG", "HKEX", "HKD"], ["700", "00700:XHKG", "HKEX", "HKD"],
+        ["HK.00700", "700:SEHK", "HKEX", "HKD"], ["000001.SZ", "000001:XSHE", "SZSE", "CNY"],
+        ["600519.SH", "600519:XSHG", "SSE", "CNY"], ["SH600519", "600519.SS", "SSE", "CNY"],
+        ["SZ.000001", "000001:XSHE", "SZSE", "CNY"],
+      ] as const) {
+        const lot = { ...mainPosition, shares: 12, currency };
+        const legacy = createTestTicker(alias, alias, { exchange, currency, portfolios: ["main"], positions: [lot] });
+        for (const broker of [
+          { broker_contracts: [{ brokerId: "ibkr", symbol: key }] },
+          { portfolios: ["main", signedInId], positions: [lot, signedInPosition(6)] },
+        ]) {
+          const holding = createTestTicker(key, key, { exchange, currency, portfolios: ["main"], positions: [lot], ...broker });
+          for (const [local, remote] of [[legacy, holding], [holding, legacy]] as const) {
+            const state = createInitialState(deviceConfig(200));
+            state.tickers.set(local.metadata.ticker, local);
+            const store = deviceStore(state);
+            const payload = { tickers: [sanitizeTickerMetadata(remote.metadata)] };
+            await expect(coreCollectionsSyncContributor.apply!(payload, store.context(null))).rejects.toThrow("overlap");
+            expect(store.current).toBe(state);
+            expect(store.saved).toEqual([]);
+          }
+        }
+      }
+    });
+
     test("profile cleanup waits for a manual position save before reading its row", async () => {
       const config = deviceConfig(200);
       const state = createInitialState(config);
@@ -1308,15 +1339,615 @@ describe("core sync contributors", () => {
       expect(after.tickers.get("CCC")?.metadata).toMatchObject({ portfolios: [], positions: [], watchlists: ["watchlist"] });
     });
 
-    test("a newer broker sync preserves hand-entered lots in pulled and omitted rows", async () => {
+    test("an alias conflict is visible in preflight before applying a newer broker sync timestamp", () => {
+      const state = createInitialState(deviceConfig(200));
+      const row = (ticker: string) => createTestTicker(ticker, "Tencent", {
+        currency: "HKD", exchange: "HKEX", portfolios: ["main"], positions: [{ ...mainPosition, currency: "HKD" }],
+      });
+      state.tickers.set("0700:XHKG", row("0700:XHKG"));
+      const store = deviceStore(state);
+      const payload = { portfolios: deviceConfig(300).portfolios, tickers: [sanitizeTickerMetadata(row("HK.00700").metadata)] };
+      expect(() => coreCollectionsSyncContributor.preflight!(payload, store.context(null))).toThrow("overlap");
+      expect(store.current.config.portfolios.find((item) => item.id === signedInId)?.lastSyncedAt).toBe(200);
+    });
+
+    test.each([false, true])("a concurrent purchase requires review in both directions (replacement=%s)", async (replacement) => {
+      const row = (shares: number[]) => createTestTicker("AAPL", "Apple", {
+        portfolios: ["main"], positions: shares.map((shares) => ({ ...mainPosition, shares })),
+      });
+      const base = { tickers: [sanitizeTickerMetadata(row(replacement ? [4, 2] : [4]).metadata)] };
+      const edit = row(replacement ? [7, 2] : [7]);
+      const purchase = row([4, 3]);
+      for (const [local, remote] of [[edit, purchase], [purchase, edit]] as const) {
+        for (const baseline of [base, null]) {
+          const state = createInitialState(deviceConfig(200));
+          state.tickers.set("AAPL", local);
+          const store = deviceStore(state);
+          const payload = { tickers: [sanitizeTickerMetadata(remote.metadata)] };
+          await expect(coreCollectionsSyncContributor.apply!(payload, store.context(baseline))).rejects.toThrow(/AAPL/);
+          expect(store.current.tickers).toBe(state.tickers);
+          expect(store.saved).toEqual([]);
+        }
+      }
+    });
+
+    test.each(["main", signedInId])("first manual purchases and watchlist additions in %s", async (portfolio) => {
+      const row = (shares?: number) => createTestTicker("AAPL", "Apple", shares
+        ? { portfolios: [portfolio], positions: [{ ...mainPosition, portfolio, shares }] }
+        : { watchlists: ["watchlist"] });
+      const base = { tickers: [] };
+      for (const [here, there] of [[row(4), row()], [row(), row(4)], [row(4), row(4)]] as const) {
+        const state = createInitialState(deviceConfig(200));
+        state.tickers.set("AAPL", here);
+        const remote = { tickers: [sanitizeTickerMetadata(there.metadata)] };
+        const { state: after } = await pull(state, remote, base);
+        const saved = after.tickers.get("AAPL")!.metadata;
+        expect(saved.positions).toMatchObject([{ portfolio, shares: 4 }]);
+        expect(saved.portfolios).toEqual([portfolio]);
+        expect(saved.watchlists).toEqual([...here.metadata.watchlists, ...there.metadata.watchlists]);
+      }
+      for (const [here, there] of [[row(4), row(7)], [row(7), row(4)]] as const) {
+        const state = createInitialState(deviceConfig(200));
+        state.tickers.set("AAPL", here);
+        const store = deviceStore(state);
+        const remote = { tickers: [sanitizeTickerMetadata(there.metadata)] };
+        await expect(coreCollectionsSyncContributor.apply!(remote, store.context(base))).rejects.toThrow("AAPL");
+        expect(store.saved).toEqual([]);
+      }
+    });
+
+    test.each([
+      { side: "local", refreshHere: false },
+      { side: "pulled", refreshHere: false },
+      { side: "pulled", refreshHere: true },
+    ] as const)("review before config writes and retry with the latest broker refresh (%j)", async ({ side, refreshHere }) => {
+      const device = (stamp: number, imported: number, shares: number) => {
+        const state = createInitialState(deviceConfig(stamp));
+        state.tickers.set("AAPL", createTestTicker("AAPL", "Apple", {
+          portfolios: [signedInId], positions: [signedInPosition(imported), { ...mainPosition, portfolio: signedInId, shares }],
+        }));
+        return state;
+      };
+      const contributors = [coreConfigSyncContributor, coreCollectionsSyncContributor];
+      const collect = async (state: AppState) => Object.fromEntries(await Promise.all(contributors.map(async (contributor) =>
+        [contributor.id, await contributor.collect({ state })] as const)));
+      const base = await collect(device(200, 10, 4));
+      const store = deviceStore(device(200, 10, 7));
+      const stamp = () => store.current.config.portfolios.find((p) => p.id === signedInId)?.lastSyncedAt;
+      const updatedAt = "2026-10-01T00:00:00.000Z";
+      let remote = device(300, 30, 6);
+      let refreshDuringPull = false;
+      const pushes: SyncSnapshot[] = [];
+      const transport: SyncTransport = {
+        id: "cloud", isAvailable: () => true,
+        pullSnapshot: async () => {
+          const payloads = await collect(remote);
+          if (refreshDuringPull) {
+            refreshDuringPull = false;
+            store.current = device(400, 40, 7);
+            store.disk = new Map(store.current.tickers);
+          }
+          const snapshot: SyncSnapshot = {
+            appId: "gloomberb", schemaVersion: 1, clientId: "other", createdAt: updatedAt,
+            contributors: Object.fromEntries(Object.entries(payloads).map(([id, payload]) =>
+              [id, { schemaVersion: 1, updatedAt, payload }])),
+          };
+          return { snapshot, revision: 3, updatedAt };
+        },
+        pushSnapshot: async (snapshot) => {
+          pushes.push(snapshot);
+          return { revision: 4, updatedAt };
+        },
+      };
+      const controller = new CloudSyncController();
+      const { getState, dispatch, tickerRepository } = store.context(null);
+      const stop = controller.setRuntime({
+        getState, dispatch, tickerRepository,
+        getContributors: () => contributors.map((contributor) => ({ pluginId: "core", contributor })),
+        getTransport: () => ({ pluginId: "core", transport }),
+        baselineStore: { load: () => base, save: () => {} },
+      });
+      try {
+        await controller.requestSync();
+        await flushPendingPersistence();
+        expect(controller.getStatus().error).toContain("AAPL");
+        const first = controller.getManualLotConflict()!;
+        expect(first.local.map((lot) => lot.shares)).toEqual([7]);
+        expect(first.pulled.map((lot) => lot.shares)).toEqual([6]);
+        expect(stamp()).toBe(200);
+        expect(configSaves).toEqual([]);
+        expect(store.saved).toEqual([]);
+        expect(pushes).toEqual([]);
+
+        // Neither a poll nor a decision made before another purchase can override the new lots.
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()).toBe(first);
+        remote = device(300, 30, 8);
+        controller.resolveManualLots(first, side);
+        await controller.whenIdle();
+        const latest = controller.getManualLotConflict()!;
+        expect(latest.pulled.map((lot) => lot.shares)).toEqual([8]);
+        expect(stamp()).toBe(200);
+        expect(store.saved).toEqual([]);
+        expect(pushes).toEqual([]);
+
+        refreshDuringPull = refreshHere;
+        controller.resolveManualLots(latest, side);
+        await controller.whenIdle();
+        expect(controller.getManualLotConflict()).toBeNull();
+        expect(controller.getStatus().phase).toBe("synced");
+        expect(stamp()).toBe(refreshHere ? 400 : 300);
+        const expected = [refreshHere ? 40 : 30, side === "local" ? 7 : 8];
+        expect(store.disk.get("AAPL")!.metadata.positions.map((lot) => lot.shares)).toEqual(expected);
+        // An identical cloud choice can finish without a push. Force a subsequent upload to verify both sides.
+        if (!pushes.length) await controller.requestSync({ force: true });
+        expect(pushes).toHaveLength(1);
+        const payload = pushes[0]!.contributors["core.collections"]!.payload as { tickers: { positions: TickerPosition[] }[] };
+        expect(payload.tickers[0]!.positions.map((lot) => lot.shares)).toEqual(expected);
+      } finally {
+        stop();
+      }
+    });
+
+    function manualBook(...shares: number[]) {
+      const state = createInitialState(deviceConfig(200));
+      const row = createTestTicker("AAPL", "Apple", {
+        portfolios: ["main"], positions: shares.map((shares) => ({ ...mainPosition, shares })),
+      });
+      state.tickers.set("AAPL", shares.length ? row : removeTickerFromPortfolio(row, "main").ticker);
+      return state;
+    }
+
+    function brokerBook(stamp: number, imported: number, manual: number) {
+      const state = createInitialState(deviceConfig(stamp));
+      state.tickers.set("AAPL", createTestTicker("AAPL", "Apple", {
+        portfolios: [signedInId], positions: [signedInPosition(imported), { ...mainPosition, portfolio: signedInId, shares: manual }],
+      }));
+      return state;
+    }
+
+    async function syncBooks(base: AppState, local: AppState, remote: AppState) {
+      const contributors = [coreConfigSyncContributor, coreCollectionsSyncContributor];
+      const collect = async (state: AppState) => Object.fromEntries(await Promise.all(contributors.map(async (contributor) =>
+        [contributor.id, await contributor.collect({ state })] as const)));
+      const store = deviceStore(local);
+      const cloud = { remote, baseline: await collect(base), pushes: [] as SyncSnapshot[], onPush: () => {} };
+      const updatedAt = "2026-10-01T00:00:00.000Z";
+      let revision = 2;
+      const transport: SyncTransport = {
+        id: "cloud", isAvailable: () => true,
+        pullSnapshot: async () => {
+          const snapshot: SyncSnapshot = {
+            appId: "gloomberb", schemaVersion: 1, clientId: "other", createdAt: updatedAt,
+            contributors: Object.fromEntries(Object.entries(await collect(cloud.remote)).map(([id, payload]) =>
+              [id, { schemaVersion: 1, updatedAt, payload }])),
+          };
+          return { snapshot, revision: ++revision, updatedAt };
+        },
+        pushSnapshot: async (snapshot) => {
+          cloud.pushes.push(snapshot);
+          cloud.onPush();
+          return { revision: ++revision, updatedAt };
+        },
+      };
+      const controller = new CloudSyncController();
+      const { getState, dispatch, tickerRepository } = store.context(null);
+      const stop = controller.setRuntime({
+        getState, dispatch, tickerRepository,
+        getContributors: () => contributors.map((contributor) => ({ pluginId: "core", contributor })),
+        getTransport: () => ({ pluginId: "core", transport }),
+        baselineStore: { load: () => cloud.baseline, save: (rows) => { cloud.baseline = rows; } },
+      });
+      const choose = async (side: "local" | "pulled") => {
+        const conflict = controller.getManualLotConflict();
+        if (!conflict) throw new Error("Expected a choice of manual lots");
+        controller.resolveManualLots(conflict, side);
+        await controller.whenIdle();
+      };
+      const disk = () => store.disk.get("AAPL")?.metadata.positions.map((lot) => lot.shares);
+      const uploaded = () => {
+        const payload = cloud.pushes.at(-1)!.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
+        return payload.tickers.find((ticker) => ticker.ticker === "AAPL")?.positions.map((lot) => lot.shares);
+      };
+      return { store, controller, cloud, stop, choose, disk, uploaded };
+    }
+
+    test.each(["local", "pulled"] as const)("removing a profile honors the %s choice on disk and upload", async (side) => {
+      const remote = createInitialState(deviceConfig(300));
+      remote.config.brokerInstances = [demo];
+      remote.config.portfolios = remote.config.portfolios.filter((portfolio) => portfolio.id !== signedInId);
+      const { controller, stop, cloud, store, disk, uploaded, choose } = await syncBooks(
+        brokerBook(200, 10, 4), brokerBook(200, 10, 7), remote,
+      );
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([7]);
+        expect(disk()).toEqual([10, 7]);
+        await choose(side);
+        expect(controller.getStatus().phase).toBe("synced");
+        if (!cloud.pushes.length) await controller.requestSync({ force: true });
+        const payload = cloud.pushes.at(-1)!.contributors["core.collections"]!.payload as { portfolios: AppConfig["portfolios"] };
+        const home = (portfolios: AppConfig["portfolios"]) => portfolios.find((p) => p.id === signedInId);
+        for (const portfolios of [store.current.config.portfolios, configSaves.at(-1)!.portfolios, payload.portfolios]) {
+          const kept = home(portfolios);
+          if (side === "local") {
+            expect(kept?.name).toBe("ACC");
+            expect(kept?.brokerId).toBeUndefined();
+            expect(kept?.brokerInstanceId).toBeUndefined();
+            expect(kept?.lastSyncedAt).toBeUndefined();
+          } else expect(kept).toBeUndefined();
+        }
+        expect(disk()).toEqual(side === "local" ? [7] : undefined);
+        expect(uploaded()).toEqual(side === "local" ? [7] : undefined);
+      } finally {
+        stop();
+      }
+    });
+
+    test.each([200, undefined])("Keep local on a sanitized receiving device keeps newer imports (stamp %s)", async (stamp) => {
+      const receiver = (manual: number) => {
+        const state = brokerBook(200, 10, manual);
+        const wire = sanitizeTickerMetadata(state.tickers.get("AAPL")!.metadata);
+        state.tickers.set("AAPL", { metadata: hydrateTickerMetadata(wire) });
+        state.config.portfolios = state.config.portfolios.map((portfolio) => portfolio.id === signedInId
+          ? sanitizePortfolio({ ...portfolio, lastSyncedAt: stamp }) : portfolio);
+        return state;
+      };
+      const { controller, stop, choose, disk, uploaded } = await syncBooks(receiver(4), receiver(7), brokerBook(300, 30, 8));
+      try {
+        await controller.requestSync();
+        await choose("local");
+        expect(disk()).toEqual([30, 7]);
+        expect(uploaded()).toEqual([30, 7]);
+      } finally {
+        stop();
+      }
+    });
+
+    test.each(["local", "pulled"] as const)("a deletion during review needs a fresh choice, keeping %s", async (side) => {
+      const { controller, stop, cloud, choose, disk, uploaded } = await syncBooks(manualBook(4), manualBook(4, 3), manualBook(8));
+      try {
+        await controller.requestSync();
+        cloud.remote = manualBook();
+        await choose("pulled");
+        expect(controller.getManualLotConflict()?.pulled).toEqual([]);
+        expect(disk()).toEqual([4, 3]);
+        expect(cloud.pushes).toEqual([]);
+        await choose(side);
+        expect(controller.getManualLotConflict()).toBeNull();
+        expect(disk()).toEqual(side === "local" ? [4, 3] : []);
+        if (!cloud.pushes.length) await controller.requestSync({ force: true });
+        expect(uploaded()).toEqual(side === "local" ? [4, 3] : undefined);
+      } finally {
+        stop();
+      }
+    });
+
+    test("only a complete collection with known lots establishes a deletion", async () => {
+      const state = manualBook(4);
+      const base = await coreCollectionsSyncContributor.collect({ state });
+      const shares = async (payload: unknown, baseline: unknown) =>
+        (await pull(state, payload, baseline)).state.tickers.get("AAPL")!.metadata.positions.map((lot) => lot.shares);
+      expect(await shares({}, base)).toEqual([4]);
+      expect(await shares({ tickers: [] }, null)).toEqual([4]);
+      expect(await shares({ tickers: [] }, { tickers: [] })).toEqual([4]);
+      expect(await shares({ tickers: [] }, base)).toEqual([]);
+      const deleted = manualBook();
+      const purchase = await coreCollectionsSyncContributor.collect({ state: manualBook(4, 3) });
+      await expect(pull(deleted, purchase, base)).rejects.toThrow("AAPL");
+    });
+
+    test("a manual edit during profile cleanup cannot advance the broker stamp before review", async () => {
+      const local = brokerBook(200, 10, 4);
+      local.tickers.set("OLD", createTestTicker("OLD", "Old", {
+        portfolios: [demoId], positions: [demoPosition(5)], watchlists: ["watchlist"],
+      }));
+      const remote = brokerBook(300, 30, 8);
+      remote.config.brokerInstances = [signedIn];
+      remote.config.portfolios = remote.config.portfolios.filter((p) => p.id !== demoId);
+      const { store, controller, stop, choose, disk, uploaded, cloud } = await syncBooks(local, local, remote);
+      const stamp = (config: AppConfig) => config.portfolios.find((p) => p.id === signedInId)?.lastSyncedAt;
+      store.duringFirstWrite = () => {
+        const edited = brokerBook(200, 10, 7).tickers.get("AAPL")!;
+        store.current = { ...store.current, tickers: new Map(store.current.tickers).set("AAPL", edited) };
+        store.disk.set("AAPL", edited);
+      };
+      try {
+        await controller.requestSync();
+        await flushPendingPersistence();
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([7]);
+        expect(cloud.pushes).toEqual([]);
+        expect(stamp(store.current.config)).toBe(200);
+        expect(configSaves.some((config) => stamp(config) === 300)).toBe(false);
+        await choose("local");
+        expect(disk()).toEqual([30, 7]);
+        expect(uploaded()).toEqual([30, 7]);
+        expect(stamp(store.current.config)).toBe(300);
+      } finally {
+        stop();
+      }
+    });
+
+    test.each([8, 4, 0])("a revision retry follows cloud 4 to 7 to %s without losing unsent work", async (next) => {
+      const local = manualBook(4);
+      local.tickers.get("AAPL")!.metadata.tags = ["local"];
+      local.tickers.set("NEW", createTestTicker("NEW", "New", { portfolios: ["main"], positions: [mainPosition] }));
+      const { controller, stop, cloud, disk, uploaded } = await syncBooks(manualBook(4), local, manualBook(7));
+      cloud.onPush = () => {
+        if (cloud.pushes.length > 1) return;
+        cloud.remote = next ? manualBook(next) : manualBook();
+        throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()).toBeNull();
+        expect(disk()).toEqual(next ? [next] : []);
+        expect(uploaded()).toEqual(next ? [next] : undefined);
+        expect(cloud.pushes).toHaveLength(2);
+        const payload = cloud.pushes[1]!.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
+        expect(payload.tickers.some((row) => row.ticker === "NEW")).toBe(true);
+        if (next) expect(payload.tickers.find((row) => row.ticker === "AAPL")?.tags).toEqual(["local"]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a revision retry reuses Keep local only for the exact deletion reviewed", async () => {
+      const { controller, stop, cloud, choose, disk, uploaded } = await syncBooks(manualBook(4), manualBook(4, 3), manualBook());
+      cloud.onPush = () => {
+        if (cloud.pushes.length === 1) {
+          cloud.remote.tickers.set("MSFT", createTestTicker("MSFT", "Microsoft", { watchlists: ["watchlist"] }));
+          throw new SyncRevisionConflictError();
+        }
+      };
+      try {
+        await controller.requestSync();
+        await choose("local");
+        expect(controller.getManualLotConflict()).toBeNull();
+        expect(cloud.pushes).toHaveLength(2);
+        expect(disk()).toEqual([4, 3]);
+        expect(uploaded()).toEqual([4, 3]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("an unstamped import cannot override a manual choice on a device with no history", async () => {
+      const local = brokerBook(200, 10, 7);
+      const remote = brokerBook(300, 30, 8);
+      for (const book of [local, remote]) {
+        book.config.portfolios = book.config.portfolios.map((portfolio) => portfolio.id === signedInId
+          ? sanitizePortfolio({ ...portfolio, lastSyncedAt: undefined }) : portfolio);
+      }
+      const { controller, stop, choose, cloud, disk, uploaded } = await syncBooks(local, local, remote);
+      cloud.baseline = {};
+      try {
+        await controller.requestSync();
+        await choose("local");
+        expect(disk()).toEqual([30, 7]);
+        expect(uploaded()).toEqual([30, 7]);
+      } finally {
+        stop();
+      }
+    });
+
+    test.each([true, false])("an acknowledged alias replay counts purchases once on retry (addition %s)", async (addition) => {
+      const legacy = createTestTicker("0700.HK", "Tencent", {
+        portfolios: ["main"], exchange: "HKEX", currency: "HKD", positions: [{ ...mainPosition, currency: "HKD" }],
+      });
+      const migrated = mergeSuffixedListings([legacy])!.saves[0]!;
+      const local = createInitialState(deviceConfig(200));
+      local.tickers.set(migrated.metadata.ticker, migrated);
+      const old = createInitialState(deviceConfig(200));
+      if (addition) legacy.metadata.positions.push({ ...mainPosition, currency: "HKD", shares: 3 });
+      old.tickers.set("0700.HK", legacy);
+      const { controller, stop, store, cloud } = await syncBooks(local, local, old);
+      cloud.onPush = () => {
+        if (cloud.pushes.length === 1) throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync();
+        expect(controller.getStatus().phase).toBe("synced");
+        expect(store.disk.get("0700:XHKG")?.metadata.positions).toEqual(legacy.metadata.positions);
+        expect(store.disk.get("0700.HK")?.metadata.positions).toEqual([]);
+        expect(cloud.pushes).toHaveLength(2);
+        for (const snapshot of cloud.pushes) {
+          const sent = snapshot.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
+          expect(sent.tickers.flatMap((ticker) => ticker.positions.map((p) => p.shares))).toEqual(addition ? [4, 3] : [4]);
+        }
+      } finally {
+        stop();
+      }
+    });
+
+    test.each(["local", "pulled"] as const)("ambiguous alias edits can resume with the %s lots", async (side) => {
+      const legacy = createTestTicker("0700.HK", "Tencent", {
+        portfolios: ["main"], exchange: "HKEX", currency: "HKD", positions: [{ ...mainPosition, currency: "HKD" }],
+      });
+      const migrated = mergeSuffixedListings([legacy])!.saves[0]!;
+      const local = createInitialState(deviceConfig(200));
+      local.tickers.set(migrated.metadata.ticker, migrated);
+      const old = createInitialState(deviceConfig(200));
+      legacy.metadata.positions = [{ ...mainPosition, currency: "HKD", shares: 7 }];
+      old.tickers.set("0700.HK", legacy);
+      const { controller, stop, store, cloud, choose } = await syncBooks(local, local, old);
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()?.listings).toEqual(["0700:XHKG", "0700.HK"]);
+        expect(store.saved).toEqual([]);
+        expect(cloud.pushes).toEqual([]);
+        await choose(side);
+        expect(controller.getStatus().phase).toBe("synced");
+        const shares = side === "local" ? 4 : 7;
+        expect(store.disk.get("0700:XHKG")?.metadata.positions.map((p) => p.shares)).toEqual([shares]);
+        const sent = cloud.pushes.at(-1)!.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
+        expect(sent.tickers.flatMap((ticker) => ticker.positions.map((p) => p.shares))).toEqual([shares]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a failed broker row write is retried before acknowledging the refresh", async () => {
+      const { controller, stop, store, cloud, disk } = await syncBooks(brokerBook(200, 10, 4), brokerBook(200, 10, 4), brokerBook(300, 30, 4));
+      const stamp = () => store.current.config.portfolios.find((p) => p.id === signedInId)?.lastSyncedAt;
+      try {
+        store.beforeWrite = () => { throw new Error("write failed"); };
+        await controller.requestSync();
+        expect(controller.getStatus().phase).toBe("error");
+        expect(cloud.pushes).toEqual([]);
+        expect(stamp()).toBe(200);
+        expect(disk()).toEqual([10, 4]);
+        store.beforeWrite = undefined;
+        await controller.requestSync();
+        expect(disk()).toEqual([30, 4]);
+        expect(stamp()).toBe(300);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a cloud deletion followed by a repurchase across revision retries is not a local sale", async () => {
+      const local = manualBook(4);
+      local.tickers.set("NEW", createTestTicker("NEW", "New", { portfolios: ["main"], positions: [mainPosition] }));
+      const { controller, stop, cloud, disk, uploaded } = await syncBooks(manualBook(4), local, manualBook());
+      cloud.onPush = () => {
+        if (cloud.pushes.length === 3) return;
+        cloud.remote = manualBook(cloud.pushes.length === 1 ? 4 : 9);
+        throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync();
+        expect(controller.getStatus().phase).toBe("synced");
+        expect(disk()).toEqual([9]);
+        expect(uploaded()).toEqual([9]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a concurrent edit to a locally removed ticker requires a choice even after the empty row is gone", async () => {
+      const local = manualBook();
+      local.tickers.clear();
+      const { controller, stop, choose, disk, cloud } = await syncBooks(manualBook(4), local, manualBook(4, 3));
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()?.local).toEqual([]);
+        expect(cloud.pushes).toEqual([]);
+        await choose("pulled");
+        expect(disk()).toEqual([4, 3]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a retry reviews a local revert during persistence against the dispatched lots", async () => {
+      const { controller, stop, store, cloud, choose, disk, uploaded } = await syncBooks(manualBook(4), manualBook(4), manualBook(7));
+      store.duringFirstWrite = () => {
+        expect(disk()).toEqual([7]);
+        store.current = manualBook(4);
+        store.disk = new Map(store.current.tickers);
+      };
+      cloud.onPush = () => {
+        if (cloud.pushes.length > 1) return;
+        cloud.remote = manualBook(8);
+        throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync({ force: true });
+        const history = cloud.baseline["core.collections"] as { tickers: TickerRecord["metadata"][] };
+        expect(history.tickers[0]?.positions[0]?.shares).toBe(7);
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([4]);
+        expect(controller.getManualLotConflict()?.pulled.map((p) => p.shares)).toEqual([8]);
+        expect(disk()).toEqual([4]);
+        await choose("local");
+        expect(uploaded()).toEqual([4]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a retry checkpoints only cloud lots and reviews a real edit during the push", async () => {
+      const local = manualBook(4);
+      local.tickers.get("AAPL")!.metadata.tags = ["unpublished"];
+      const { controller, stop, store, cloud, choose, disk } = await syncBooks(manualBook(4), local, manualBook(7));
+      cloud.onPush = () => {
+        if (cloud.pushes.length > 1) return;
+        cloud.remote = manualBook(8);
+        store.current = manualBook(9);
+        store.disk = new Map(store.current.tickers);
+        throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync();
+        const history = cloud.baseline["core.collections"] as { tickers: TickerRecord["metadata"][] };
+        expect(history.tickers[0]?.positions[0]?.shares).toBe(7);
+        expect(history.tickers[0]?.tags).toEqual([]);
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([9]);
+        expect(controller.getManualLotConflict()?.pulled.map((p) => p.shares)).toEqual([8]);
+        await choose("local");
+        expect(disk()).toEqual([9]);
+      } finally {
+        stop();
+      }
+    });
+
+    test.each([true, false])("equal stamps preserve a bond unit on disk and upload (local basis %s)", async (here) => {
+      const book = (basis: boolean) => {
+        const state = brokerBook(300, 1000, 4);
+        state.config.portfolios = state.config.portfolios.map(sanitizePortfolio);
+        const row = state.tickers.get("AAPL")!;
+        row.metadata.assetCategory = "BOND";
+        row.metadata.positions = [{ ...signedInPosition(1000), avgCost: 98, currency: "USD",
+          ...(basis ? { priceBasis: "percent-of-par" as const } : {}) }];
+        state.tickers.set("AAPL", { metadata: hydrateTickerMetadata(sanitizeTickerMetadata(row.metadata)) });
+        return state;
+      };
+      const { controller, stop, store, cloud } = await syncBooks(book(here), book(here), book(!here));
+      try {
+        await controller.requestSync({ force: true });
+        expect(controller.getStatus().phase).toBe("synced");
+        expect(getPortfolioPositionMetrics(store.disk.get("AAPL")!, signedInId, "USD").totalCost).toBe(980);
+        const payload = cloud.pushes[0]!.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
+        expect(payload.tickers[0]?.positions[0]?.priceBasis).toBe("percent-of-par");
+      } finally {
+        stop();
+      }
+    });
+
+    test("broker bond lots keep their price basis on fresh and legacy pulls", async () => {
+      const sender = createInitialState(deviceConfig(300));
+      const bond = createTestTicker("NOTE", "Treasury", {
+        assetCategory: "BOND", exchange: "SMART", portfolios: [signedInId],
+        positions: [{ ...signedInPosition(1000), avgCost: 98, priceBasis: "percent-of-par", currency: "USD" }],
+      });
+      sender.tickers.set("NOTE", bond);
+      const payload = JSON.parse(JSON.stringify(await coreCollectionsSyncContributor.collect({ state: sender })));
+      const fresh = await pull(createInitialState(deviceConfig(200)), payload, null);
+      const cost = (state: AppState) => getPortfolioPositionMetrics(state.tickers.get("NOTE")!, signedInId, "USD").totalCost;
+      expect(cost(fresh.state)).toBe(980);
+      const legacy = structuredClone(payload);
+      delete legacy.tickers[0].positions[0].priceBasis;
+      legacy.tickers[0].tags = ["updated"];
+      const restored = await pull(fresh.state, legacy, payload);
+      expect(restored.state.tickers.get("NOTE")?.metadata.tags).toEqual(["updated"]);
+      expect(cost(restored.state)).toBe(980);
+      const changed = structuredClone(legacy);
+      changed.tickers[0].positions[0].priceBasis = "per-unit";
+      const explicit = await pull(restored.state, changed, legacy);
+      expect(cost(explicit.state)).toBe(98000);
+    });
+
+    test("a newer broker sync keeps unsent purchases and respects removal of previously shared lots", async () => {
       const state = createInitialState(deviceConfig(200));
       const manual = { ...mainPosition, portfolio: signedInId };
-      state.tickers = new Map(["AAA", "BBB"].map((symbol) => [symbol, createTestTicker(symbol, symbol, {
+      state.tickers = new Map(["AAA", "BBB", "CCC"].map((symbol) => [symbol, createTestTicker(symbol, symbol, {
         portfolios: [signedInId], positions: symbol === "BBB" ? [signedInPosition(3), manual] : [signedInPosition(3)],
       })]));
       const pushed = await coreCollectionsSyncContributor.collect({ state });
-      const aaa = state.tickers.get("AAA")!;
-      state.tickers.set("AAA", { ...aaa, metadata: { ...aaa.metadata, positions: [...aaa.metadata.positions, manual] } });
+      for (const symbol of ["AAA", "CCC"]) {
+        const row = state.tickers.get(symbol)!;
+        state.tickers.set(symbol, { metadata: { ...row.metadata, positions: [...row.metadata.positions, manual] } });
+      }
       const elsewhere = createInitialState(deviceConfig(300));
       elsewhere.tickers = new Map([["AAA", createTestTicker("AAA", "AAA", {
         portfolios: [signedInId], positions: [signedInPosition(8)],
@@ -1326,26 +1957,30 @@ describe("core sync contributors", () => {
       const { state: after } = await pull(state, pulled, pushed);
 
       expect(after.tickers.get("AAA")?.metadata).toMatchObject({ portfolios: [signedInId], positions: [signedInPosition(8), manual] });
-      expect(after.tickers.get("BBB")?.metadata).toMatchObject({ portfolios: [signedInId], positions: [manual] });
+      expect(after.tickers.get("BBB")?.metadata).toMatchObject({ portfolios: [], positions: [] });
+      expect(after.tickers.get("CCC")?.metadata).toMatchObject({ portfolios: [signedInId], positions: [manual] });
     });
 
-    test("a first pull keeps manual lots from both devices without counting a shared lot twice", async () => {
-      const manual = { ...mainPosition, portfolio: signedInId };
-      const state = createInitialState(deviceConfig(200));
-      state.tickers = new Map([["AAA", createTestTicker("AAA", "AAA", {
-        portfolios: [signedInId], positions: [signedInPosition(3), manual, manual],
-      })]]);
-      const elsewhere = createInitialState(deviceConfig(300));
-      elsewhere.tickers = new Map([["AAA", createTestTicker("AAA", "AAA", {
-        portfolios: [signedInId], positions: [signedInPosition(8), manual, { ...manual, shares: 6 }],
-      })]]);
-      const pulled = await coreCollectionsSyncContributor.collect({ state: elsewhere });
-
-      const { state: after } = await pull(state, pulled, null);
-
-      expect(after.tickers.get("AAA")?.metadata.positions).toMatchObject([
-        signedInPosition(8), manual, manual, { ...manual, shares: 6 },
-      ]);
+    test.each(["local", "pulled"] as const)("first broker pull reviews competing manual purchases, keeping %s", async (side) => {
+      const local = brokerBook(200, 10, 7);
+      const remote = brokerBook(300, 30, 4);
+      remote.tickers.get("AAPL")!.metadata.positions.push({ ...mainPosition, portfolio: signedInId, shares: 3 });
+      const { controller, stop, cloud, disk, uploaded, choose } = await syncBooks(local, local, remote);
+      cloud.baseline = {};
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([7]);
+        expect(controller.getManualLotConflict()?.pulled.map((p) => p.shares)).toEqual([4, 3]);
+        expect(disk()).toEqual([10, 7]);
+        expect(cloud.pushes).toHaveLength(0);
+        await choose(side);
+        const expected = side === "local" ? [30, 7] : [30, 4, 3];
+        expect(disk()).toEqual(expected);
+        if (!cloud.pushes.length) await controller.requestSync({ force: true });
+        expect(uploaded()).toEqual(expected);
+      } finally {
+        stop();
+      }
     });
 
     test.each([100, 300])("hand-entered lots merge independently of a broker sync at %d", async (remoteSyncedAt) => {
@@ -1363,7 +1998,7 @@ describe("core sync contributors", () => {
       }]));
       const elsewhere = createInitialState(deviceConfig(remoteSyncedAt));
       elsewhere.tickers = new Map(symbols.map((symbol) => [symbol, createTestTicker(symbol, symbol, {
-        portfolios: [signedInId], positions: [signedInPosition(8), { ...manual, shares: 6 }],
+        portfolios: [signedInId], positions: [signedInPosition(8), { ...manual, shares: symbol === "UNCHANGED" ? 6 : manual.shares }],
       })]));
       const pulled = await coreCollectionsSyncContributor.collect({ state: elsewhere });
 
@@ -1417,10 +2052,7 @@ describe("core sync contributors", () => {
       expect(saved).toEqual([]);
     });
 
-    // A holding changed on both sides since the last sync keeps this device's
-    // copy, as whole rows did before (it is pushed next); a holding only the
-    // other side changed comes in, where the whole pulled row used to be dropped.
-    test("a position edited here and elsewhere keeps this device's edit, and takes what only the other side changed", async () => {
+    test("divergent edits require a choice but independent portfolio edits still merge", async () => {
       const config = deviceConfig(200);
       config.portfolios = [...config.portfolios, { id: "growth", name: "Growth", currency: "USD" }];
       const growthPosition = { portfolio: "growth", shares: 1, avgCost: 70, currency: "USD", broker: "manual" };
@@ -1436,7 +2068,11 @@ describe("core sync contributors", () => {
 
       const state = createInitialState(config);
       state.tickers = new Map([["AAA", createTestTicker("AAA", "AAA", { portfolios: ["main", "growth"], positions: [{ ...mainPosition, shares: 5 }, growthPosition] })]]);
-      const { state: after } = await pull(state, pulled, pushed);
+      await expect(pull(state, pulled, pushed)).rejects.toThrow("AAA");
+      elsewhere.tickers.get("AAA")!.metadata.positions[0] = mainPosition;
+      const independent = await coreCollectionsSyncContributor.collect({ state: elsewhere });
+      const { state: after } = await pull(state, independent, pushed);
+
 
       expect(after.tickers.get("AAA")?.metadata.positions).toMatchObject([{ portfolio: "main", shares: 5 }, { portfolio: "growth", shares: 3 }]);
     });

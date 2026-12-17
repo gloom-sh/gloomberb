@@ -136,13 +136,17 @@ export function removedBrokerHoldings(before: AppConfig, after: AppConfig): Remo
  * The ticker as the removal on the other device left it: without the removed profiles' positions and
  * contracts, or its place in their portfolios.
  */
-export function withoutRemovedBrokerHoldings(ticker: TickerRecord, removed: RemovedBrokerHoldings): TickerRecord | null {
+export function withoutRemovedBrokerHoldings(
+  ticker: TickerRecord, removed: RemovedBrokerHoldings, keptManualPortfolios?: ReadonlySet<string>,
+): TickerRecord | null {
   const { metadata } = ticker;
   const positions = metadata.positions.filter((position) => (
-    !(position.brokerInstanceId && removed.instanceIds.has(position.brokerInstanceId))
-    && !removed.portfolioIds.has(position.portfolio)
+    (position.broker === "manual" && keptManualPortfolios?.has(position.portfolio))
+    || (!(position.brokerInstanceId && removed.instanceIds.has(position.brokerInstanceId))
+      && !removed.portfolioIds.has(position.portfolio))
   ));
-  const portfolios = metadata.portfolios.filter((portfolioId) => !removed.portfolioIds.has(portfolioId));
+  const portfolios = metadata.portfolios.filter((id) => !removed.portfolioIds.has(id)
+    || positions.some((position) => position.portfolio === id));
   const contracts = (metadata.broker_contracts ?? []).filter((contract) => (
     !(contract.brokerInstanceId && removed.instanceIds.has(contract.brokerInstanceId))
   ));

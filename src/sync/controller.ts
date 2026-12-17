@@ -5,6 +5,8 @@ import { stableStringify } from "../utils/hash";
 import { createListenerSet } from "../utils/listeners";
 import { VERSION } from "../version";
 import {
+  ManualLotConflict,
+  type ManualLotSide,
   SYNC_SNAPSHOT_SCHEMA_VERSION,
   SyncHistoryUnavailableError,
   SyncRevisionConflictError,
@@ -150,6 +152,8 @@ export class CloudSyncController {
   private pulledContributors: SyncSnapshot["contributors"] = {};
   private appliedRevision: number | null = null;
   private mergedPulls = 0;
+  private lotConflict: ManualLotConflict | null = null;
+  private lotChoices = new Map<string, ManualLotSide>();
   private status: CloudSyncStatus = {
     phase: "idle",
     transportId: null,
@@ -220,6 +224,7 @@ export class CloudSyncController {
   /** Retires pending session work without losing unsynced edits for the same account. */
   retireSession(): void {
     this.generation += 1;
+    this.clearLotReview();
     if (this.pushTimer) clearTimeout(this.pushTimer);
     this.pushTimer = null;
     this.inFlight = null;
@@ -332,6 +337,25 @@ export class CloudSyncController {
 
   getStatus(): CloudSyncStatus {
     return this.status;
+  }
+
+  getManualLotConflict(): ManualLotConflict | null {
+    return this.lotConflict;
+  }
+
+  /** Re-read both copies before applying a choice. A changed lot needs a new
+   * decision, and several conflicts can be resolved before the first write. */
+  resolveManualLots(conflict: ManualLotConflict, side: ManualLotSide): void {
+    if (conflict !== this.lotConflict) return;
+    this.lotChoices.set(conflict.key, side);
+    this.lotConflict = null;
+    this.emit();
+    this.startSync({ reason: "manual-lots" });
+  }
+
+  private clearLotReview(): void {
+    this.lotConflict = null;
+    this.lotChoices.clear();
   }
 
   schedulePush(reason: string): void {
@@ -465,11 +489,14 @@ export class CloudSyncController {
       return;
     }
 
+    // A conflicting revision retries the same upload. Retain the decisions
+    // for this attempt only, still keyed by the exact three copies of the lots.
+    const reviewed = new Map(this.lotChoices);
     for (let attempt = 0; ; attempt += 1) {
       // Always pull before push. Another device (TUI, browser, phone) may have
       // written since this process last synced, and contributors already merge
       // so local-only edits survive the apply.
-      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity);
+      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, reviewed);
       if (!pulled || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
       let snapshot: SyncSnapshot | null;
@@ -536,7 +563,10 @@ export class CloudSyncController {
     }
   }
 
-  private async runPull(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): Promise<PullResult | null> {
+  private async runPull(
+    runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined,
+    reviewed: ReadonlyMap<string, ManualLotSide>,
+  ): Promise<PullResult | null> {
     const baselineState = runtime.getState();
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
     const early = this.takeEarlyPull(runtime, transport, generation, sessionIdentity);
@@ -546,29 +576,70 @@ export class CloudSyncController {
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
       if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
-        this.assertSnapshotCompatible(response.snapshot, runtime.getContributors());
+        const contributors = runtime.getContributors();
+        this.assertSnapshotCompatible(response.snapshot, contributors);
+        // Config records broker refresh times. Refuse conflicting purchases
+        // before any contributor advances those times or changes disk state.
+        const keptManualPortfolios = new Set<string>();
+        const manualLotChoice = (key: string, portfolioId?: string) => {
+          const choice = reviewed.get(key);
+          if (choice === "local" && portfolioId) keptManualPortfolios.add(portfolioId);
+          return choice;
+        };
+        for (const { contributor } of contributors) {
+          const entry = response.snapshot.contributors[contributor.id];
+          if (!entry || !contributor.apply || !contributor.preflight) continue;
+          contributor.preflight(entry.payload, {
+            state: runtime.getState(), baselineState, manualLotChoice,
+            baselinePayload: this.loadBaseline(runtime)?.[contributor.id] ?? null,
+          });
+        }
         this.pulledContributors = response.snapshot.contributors;
-        for (const entry of runtime.getContributors()) {
+        for (const entry of contributors) {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const contributorPayload = response.snapshot.contributors[entry.contributor.id];
           if (!contributorPayload || !entry.contributor.apply) continue;
+          const { baselineAfterPull, id } = entry.contributor;
+          const previous = this.loadBaseline(runtime)?.[id];
+          const initial = runtime.getState();
+          let checkpoint: { value: unknown } | undefined;
           await entry.contributor.apply(contributorPayload.payload, {
             snapshot: response.snapshot,
+            manualLotChoice, keptManualPortfolios,
             baselineState,
-            baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
-            state: runtime.getState(),
+            baselinePayload: previous ?? null,
+            state: initial,
             getState: runtime.getState,
             isCurrent: () => this.isCurrent(runtime, transport, generation, sessionIdentity),
-            dispatch: runtime.dispatch,
+            dispatch: (action) => {
+              runtime.dispatch(action);
+              // Capture the adopted lots synchronously. An edit during
+              // persistence belongs to the next comparison, not this pull.
+              if (baselineAfterPull && action.type === "SET_TICKERS") {
+                checkpoint = { value: baselineAfterPull(contributorPayload.payload, previous, runtime.getState()) };
+              }
+            },
             tickerRepository: runtime.tickerRepository,
             memo: this.memoFor(runtime, entry.contributor.id),
           });
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+          // A revision conflict can send us straight back through apply.
+          // Compare against accepted cloud lots, never a freshly collected
+          // snapshot that also contains this device's unsent changes.
+          if (baselineAfterPull) {
+            const next = checkpoint ? checkpoint.value : baselineAfterPull(contributorPayload.payload, previous, initial);
+            if (next !== previous) {
+              this.baseline = { ...this.baseline, [id]: next };
+              this.lastSignature = null;
+              if (!this.writeHistory(runtime, { baseline: this.baseline })) throw new SyncHistoryUnavailableError(SYNC_HISTORY_UNSAVED);
+            }
+          }
         }
         if (response.revision != null) this.appliedRevision = response.revision;
       }
 
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      this.clearLotReview();
       this.mergedPulls += 1;
       this.setStatus({
         phase: response.snapshot ? "synced" : "idle",
@@ -584,6 +655,7 @@ export class CloudSyncController {
       };
     } catch (error) {
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      if (error instanceof ManualLotConflict && this.lotConflict?.key !== error.key) this.lotConflict = error;
       this.setStatus({
         phase: "error",
         transportId: transport.id,
@@ -841,6 +913,7 @@ export class CloudSyncController {
 
   private resetOperations(keepRequest = false): void {
     this.generation += 1;
+    this.clearLotReview();
     if (this.pushTimer) clearTimeout(this.pushTimer);
     this.pushTimer = null;
     if (this.observeTimer) clearTimeout(this.observeTimer);

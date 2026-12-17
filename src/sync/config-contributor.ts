@@ -27,12 +27,25 @@ export const coreConfigSyncContributor: SyncContributor = {
     const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
     if (edit) memo.set(edit);
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, state, getState, isCurrent, dispatch, tickerRepository, memo }) => {
+  apply: async (payload, { snapshot, baselinePayload, baselineState, state, getState, isCurrent, dispatch, tickerRepository, memo, keptManualPortfolios }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
-    const merge = (config: AppConfig) => mergeConfigPayload(config, payload, baselineState.config, baselinePayload, {
-      memo: memo?.get(),
-      pushedAt,
-    }, localOnlyScope(config));
+    const merge = (config: AppConfig) => {
+      const next = mergeConfigPayload(config, payload, baselineState.config, baselinePayload, {
+        memo: memo?.get(),
+        pushedAt,
+      }, localOnlyScope(config));
+      if (!next || !snapshot) return next;
+      // Cleanup can await both ticker and config writes. A later manual edit
+      // may still refuse the collections pull, so even intermediate saves
+      // must describe the broker holdings that have actually been accepted.
+      const stamps = new Map(config.portfolios.map((p) => [p.id, p.lastSyncedAt]));
+      return {
+        ...next,
+        portfolios: next.portfolios.map((portfolio) => (portfolio.brokerId || portfolio.brokerInstanceId)
+          && stamps.get(portfolio.id) !== portfolio.lastSyncedAt
+          ? { ...portfolio, lastSyncedAt: stamps.get(portfolio.id) } : portfolio),
+      };
+    };
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
     const removed = removedBrokerHoldings(state.config, nextConfig);
@@ -42,7 +55,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       const cleanTickers = () => persistTickerCleanup({
         tickerRepository,
         getTickers: () => getState().tickers,
-        transform: (ticker) => withoutRemovedBrokerHoldings(ticker, removed),
+        transform: (ticker) => withoutRemovedBrokerHoldings(ticker, removed, keptManualPortfolios),
         publish: (symbol, ticker) => {
           const tickers = new Map(getState().tickers);
           if (ticker) tickers.set(symbol, ticker);
@@ -69,7 +82,13 @@ export const coreConfigSyncContributor: SyncContributor = {
         nextConfig = {
           ...merged,
           brokerInstances: merged.brokerInstances.filter((instance) => !removed.instanceIds.has(instance.id)),
-          portfolios: merged.portfolios.filter((portfolio) => !removed.portfolioIds.has(portfolio.id)),
+          portfolios: [
+            ...merged.portfolios.filter((portfolio) => !removed.portfolioIds.has(portfolio.id)),
+            // A chosen purchase needs a home. Keep the portfolio as manual,
+            // without the removed connection, balances or refresh time.
+            ...source.portfolios.filter((p) => removed.portfolioIds.has(p.id) && keptManualPortfolios?.has(p.id))
+              .map(({ id, name, currency }) => ({ id, name, currency })),
+          ],
         };
         await saveConfigImmediately(nextConfig);
         savedRemoval = true;
