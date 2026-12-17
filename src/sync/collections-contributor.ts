@@ -159,7 +159,7 @@ function mergePulledSuffixedListings(
   changed: TickerRecord[],
   config: AppConfig,
 ): { config: AppConfig | null } {
-  const merged = mergeSuffixedListings([...tickers.values()]);
+  const merged = mergeSuffixedListings([...tickers.values()], config);
   if (!merged) return { config: null };
   for (const row of merged.saves) {
     tickers.set(row.metadata.ticker, row);

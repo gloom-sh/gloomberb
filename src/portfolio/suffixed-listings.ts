@@ -1,6 +1,7 @@
 import type { AppConfig } from "../types/config";
 import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/ticker";
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
+import { conflictingListingRows, savedListingGroups } from "./saved-listing";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 
@@ -35,6 +36,47 @@ function isFiled(metadata: TickerMetadata): boolean {
 /** A broker's row: the broker keys what it reports, and its next sync writes there again. */
 function isBrokerRow(metadata: TickerMetadata): boolean {
   return (metadata.broker_contracts ?? []).length > 0 || metadata.positions.some((position) => position.broker !== "manual");
+}
+
+/** The only safe overlap of two filed rows is an exact replay of a recorded migration. */
+function recordedReplay(source: TickerMetadata, destination: TickerMetadata): boolean {
+  const remaining = [...destination.mergedLots?.[source.ticker] ?? []];
+  if (!remaining.length || !source.positions.length) return false;
+  for (const lot of source.positions) {
+    const index = remaining.indexOf(lotFingerprint(lot));
+    if (index < 0) return false;
+    remaining.splice(index, 1);
+  }
+  return true;
+}
+
+function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig): Set<string> {
+  const blocked = new Set<string>();
+  const referenced = new Set<string>();
+  for (const portfolio of config?.portfolios ?? []) {
+    for (const key of Object.keys(portfolio.targetWeights ?? {})) referenced.add(key);
+  }
+  for (const list of config?.watchlists ?? []) {
+    for (const group of list.groups ?? []) {
+      for (const key of group.symbols) referenced.add(key);
+    }
+  }
+  for (const [key, rows] of savedListingGroups(tickers)) {
+    if (!rows.some((row) => tickerHasListingSuffix(parsePublicTickerKey(row.ticker).symbol))) continue;
+    const { symbol, exchange } = parsePublicTickerKey(key);
+    // An unqualified bare holding cannot establish which market should receive its lots.
+    const bare = byKey.get(symbol)?.metadata;
+    const unverified = bare && !canonicalExchange(bare.exchange) && isFiled(bare);
+    const target = publicTickerKey(symbol, exchange);
+    const orphanTarget = referenced.has(target) && !byKey.has(target);
+    const owners = rows.filter((row) => isFiled(row) || referenced.has(row.ticker));
+    const overlap = owners.length > 1 && !(owners.length === 2
+      && (recordedReplay(owners[0]!, owners[1]!) || recordedReplay(owners[1]!, owners[0]!)));
+    if (unverified || orphanTarget || overlap || rows.some(isBrokerRow) || conflictingListingRows(rows)) {
+      for (const row of rows) blocked.add(row.ticker);
+    }
+  }
+  return blocked;
 }
 
 function union(left: readonly string[], right: readonly string[]): string[] {
@@ -81,8 +123,9 @@ function listingKey(
  * Rows a portfolio or watchlist holds under a vendor's suffixed key (GARAN.IS on BIST) merged into
  * their listing's own row (GARAN on BIST), which is made when there is none (`listingKey`): memberships, tags and custom fields (`mergeCustom`) join, and lots are added, each once: the listing's row records what it took (`mergedLots`), so a copy sync brings back is not counted twice.
  */
-export function mergeSuffixedListings(tickers: readonly TickerRecord[]): SuffixedListingMerge | null {
+export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?: AppConfig): SuffixedListingMerge | null {
   const rows = new Map(tickers.map((ticker) => [ticker.metadata.ticker, ticker] as const));
+  const blocked = protectedRows(tickers, rows, config);
   const keysBySymbol = new Map<string, string[]>();
   const index = (key: string) => {
     const { symbol } = parsePublicTickerKey(key);
@@ -94,14 +137,14 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const moved = new Map<string, string>();
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
-    if (isBrokerRow(suffixed)) continue;
+    if (isBrokerRow(suffixed) || blocked.has(suffixed.ticker)) continue;
     const parsed = parsePublicTickerKey(suffixed.ticker);
     if (!tickerHasListingSuffix(parsed.symbol)) continue;
     const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixed.exchange);
     if (!venue) continue;
     const filed = isFiled(suffixed);
     const key = listingKey(venue.symbol, venue.exchange, rows, keysBySymbol, filed);
-    if (!key) continue;
+    if (!key || blocked.has(key)) continue;
     moved.set(suffixed.ticker, key);
     if (!filed) continue;
     const existing = rows.get(key)?.metadata;
@@ -178,7 +221,7 @@ export async function mergeSavedSuffixedListings(
   config: AppConfig,
   save: { config: (config: AppConfig) => Promise<void>; tickers: (rows: TickerRecord[]) => Promise<void> },
 ): Promise<{ tickers: TickerRecord[]; config: AppConfig; keptCustom: SuffixedListingMerge["keptCustom"] } | null> {
-  const merge = mergeSuffixedListings(tickers);
+  const merge = mergeSuffixedListings(tickers, config);
   if (!merge) return null;
   // Target weights and watchlist groups follow their rows to the listing's key.
   const nextConfig = moveWatchlistGroupSymbols(moveTargetWeights(config, merge.moved), merge.moved);
