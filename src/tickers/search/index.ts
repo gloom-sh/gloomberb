@@ -21,14 +21,17 @@ import {
   getForexQuoteCurrency,
   isExplicitMarketSymbol,
   isCryptoInstrumentType,
+  matchesExplicitVenue,
   normalizeSearchText,
   normalizeTickerSymbol,
+  parseExplicitVenueQuery,
   rankTickerSearchItems,
   themeQueryWord,
 } from "./ranking";
-import type {
-  ResolvedTickerSearch,
-  TickerSearchCandidate,
+import {
+  OTHER_VENUES_CATEGORY,
+  type ResolvedTickerSearch,
+  type TickerSearchCandidate,
 } from "./types";
 import {
   getSearchResultSymbol,
@@ -50,14 +53,18 @@ import { delistingLabel, parseListingWithdrawal, withdrawalLabel } from "../../m
 import type { ListingWithdrawal } from "../../types/financials";
 import { hasNonLatinLetters } from "../../utils/typed-text";
 import { isNetworkFailure } from "../../utils/network-failure";
-export type {
-  ResolvedTickerSearch,
-  TickerSearchCandidate,
-  TickerSearchInstrumentClass,
+export {
+  OTHER_VENUES_CATEGORY,
+  type ResolvedTickerSearch,
+  type TickerSearchCandidate,
+  type TickerSearchInstrumentClass,
 } from "./types";
 export {
   findExactTickerSearchMatch,
+  matchesExplicitVenue,
+  parseExplicitVenueQuery,
   rankTickerSearchItems,
+  type ExplicitVenueQuery,
 } from "./ranking";
 export { upsertTickerFromSearchResult } from "./upsert";
 export { candidateExchange, listingDistance, otherLegalFormRows, primaryCompanyLine } from "./home-listing";
@@ -477,6 +484,7 @@ function namesFormerIssuer(query: string, former: InstrumentSearchResult["former
  * link keeps its place below. Saved tickers keep theirs.
  */
 function withSuccessorFirst<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
+  if (parseExplicitVenueQuery(query)) return items;
   const successor = items.find((item) => item.kind === "search" && !item.saved && item.instrumentClass === "equity"
     && namesFormerIssuer(query, item.result?.formerIssuer));
   const former = successor?.result?.formerIssuer;
@@ -1057,6 +1065,13 @@ export function providerSearchQueries(rawQuery: string): string[] {
 function buildProviderSearchQueries(query: string): string[] {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return [];
+  const explicitVenue = parseExplicitVenueQuery(trimmedQuery);
+  if (explicitVenue) {
+    const base = /^[A-Za-z0-9.^=\-/]+$/.test(explicitVenue.baseQuery)
+      ? explicitVenue.baseQuery.toUpperCase()
+      : explicitVenue.baseQuery;
+    return [...new Set([`${base}:${explicitVenue.typedCode}`, base])];
+  }
   const qualified = parsePublicTickerKey(trimmedQuery);
   if (qualified.exchange) return [trimmedQuery.toUpperCase(), qualified.symbol];
   if (tickerHasListingSuffix(trimmedQuery.toUpperCase())) return [trimmedQuery.toUpperCase()];
@@ -1155,8 +1170,12 @@ function searchResultKeywords(result: InstrumentSearchResult): string[] | undefi
 
 function assignTickerSearchCategories<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   let assignedPrimaryListing = false;
+  const explicitVenue = parseExplicitVenueQuery(query);
 
   return items.map((item) => {
+    if (explicitVenue && !matchesExplicitVenue(item, explicitVenue)) {
+      return { ...item, category: OTHER_VENUES_CATEGORY, otherVenue: true as const };
+    }
     // A company the theme's funds hold is not another listing of the one searched for, nor a saved row the query
     // names: it is related, whether its listing is saved or not.
     if (item.instrumentClass === "equity" && answersOnlyByKeyword(item, query)) {

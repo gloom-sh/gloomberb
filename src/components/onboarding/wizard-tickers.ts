@@ -80,7 +80,7 @@ export function useOnboardingTickers({
       }).then((found) => {
         if (searchSeqRef.current !== seq) return;
         const seen = new Set<string>();
-        setResults(found.map(searchPick).filter((pick) => {
+        setResults(found.filter((candidate) => !candidate.otherVenue).map(searchPick).filter((pick) => {
           if (!pick.symbol || seen.has(pick.symbol)) return false;
           seen.add(pick.symbol);
           return true;

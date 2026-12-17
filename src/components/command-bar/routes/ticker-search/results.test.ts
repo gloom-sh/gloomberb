@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import { appendMainlandRows } from "./mainland";
 import { readMainlandNames } from "../../../../tickers/search/mainland-names";
-import type { ResultItem } from "../../list/model";
-import { buildTickerSearchCandidates } from "../../../../tickers/search";
+import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
+import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
-import { orderListResults } from "../../list/model";
-import { exactMatchAfterCommands } from "../../view-model";
+import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
 import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
@@ -558,4 +557,60 @@ test("numeric aliases keep other listings selectable without marking a different
   expect(rows.filter((row) => row.category === "Exact Match").map((row) => row.id)).toEqual(["sh"]);
   const padded = { ...hk, label: "0700", searchAliases: ["700", "00700"] };
   expect(mergeTickerSearchResultItems("00700", [padded], [])[0]?.category).toBe("Exact Match");
+});
+
+test("explicit-venue queries keep off-venue listings non-default under Other Venues and announce no listing on the named venue", () => {
+  const tencentHk: ResultItem = {
+    ...resultItem("tencent", "0700", "HKEX", "search"),
+    detail: "Tencent Holdings Limited",
+    category: "Primary Listing",
+    searchAliases: ["腾讯控股"],
+  };
+  const rootOffVenue = orderListResults(mergePlainRootTickerResults("腾讯控股:NYSE", [tencentHk], []), { sectionOrder: "app-first" });
+  expect(rootOffVenue).toHaveLength(1);
+  expect(rootOffVenue[0]).toMatchObject({ id: "tencent", category: OTHER_VENUES_CATEGORY, otherVenue: true, defaultSelectable: false });
+  expect(rootOffVenue.findIndex(isDefaultSelectable)).toBe(-1);
+
+  const emptyState = getEmptyState("default", "腾讯控股:NYSE");
+  expect(emptyState.label).toBe("No listing on NYSE");
+  const listState = {
+    kind: "root" as const,
+    title: "Commands",
+    query: "腾讯控股:NYSE",
+    selectedIdx: -1,
+    hoveredIdx: null,
+    results: rootOffVenue,
+    searching: false,
+    emptyLabel: emptyState.label,
+    emptyDetail: emptyState.detail,
+    footerLeft: "",
+    footerRight: "",
+    sectionOrder: "app-first" as const,
+  };
+  const nativeRows = buildNativeListRows(listState, buildListRows(listState));
+  expect(nativeRows.map((row) => row.kind === "message" || row.kind === "heading" ? [row.kind, row.label] : [row.kind])).toEqual([
+    ["message", "No listing on NYSE"],
+    ["spacer"],
+    ["heading", OTHER_VENUES_CATEGORY],
+    ["item"],
+  ]);
+
+  const bocHk: ResultItem = { ...resultItem("boc-hk", "3988", "HKEX", "search"), category: "Primary Listing", detail: "Bank of China Limited", searchAliases: ["中国银行"] };
+  const bocSh: ResultItem = { ...resultItem("boc-sh", "601988", "SSE", "search"), category: "Other Listings", detail: "Bank of China Limited", searchAliases: ["中国银行", "中国银行:HKEX"] };
+  const mergedBoc = orderListResults(mergePlainRootTickerResults("中国银行:HKEX", [bocSh, bocHk], []), { sectionOrder: "app-first" });
+  expect(mergedBoc.map((row) => [row.id, row.category, row.defaultSelectable !== false])).toEqual([
+    ["boc-hk", "Exact Match", true],
+    ["boc-sh", OTHER_VENUES_CATEGORY, false],
+  ]);
+  expect(mergedBoc.findIndex(isDefaultSelectable)).toBe(0);
+
+  const routeBoc = orderListResults(mergeTickerSearchResultItems("中国银行:HKEX", [bocSh, bocHk], []), { sectionOrder: "ranked" });
+  expect(routeBoc.map((row) => [row.id, row.category, row.defaultSelectable !== false])).toEqual([
+    ["boc-hk", "Exact Match", true],
+    ["boc-sh", OTHER_VENUES_CATEGORY, false],
+  ]);
+
+  const csi = resultItem("csi", "510300", "SSE", "search");
+  expect(venueDropdownResults("510300", [csi], "HKEX")).toEqual([]);
+  expect(venueDropdownResults("510300", [csi], "SSE").map((row) => row.id)).toEqual(["csi"]);
 });

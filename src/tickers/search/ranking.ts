@@ -5,7 +5,18 @@ import type {
 import { getListingSymbol, tickerHasListingSuffix } from "../../sources/listing-symbols";
 import { currencyPairCode } from "../../utils/currency-pair";
 import { typedCoinPairListing } from "../../utils/crypto-pair";
-import { canonicalExchange, exchangeCodeVenues, isUsListingExchange, parsePublicTickerKey, typedExchangeCode } from "../../utils/exchanges";
+import {
+  canonicalExchange,
+  exchangeCodeVenues,
+  isKnownExchangeCode,
+  isPredictionMarketExchange,
+  isSharedExchangeCode,
+  isUsListingExchange,
+  parsePublicTickerKey,
+  typedExchangeCode,
+  typedExchangeVenue,
+} from "../../utils/exchanges";
+import { foldTypedText } from "../../utils/typed-text";
 import { assetClassKeeps, assetClassMarketSymbol, instrumentClassCode, parseAssetClassQuery } from "./asset-classes";
 import { futuresContractByCode } from "../../market-data/futures-board";
 import { legalForm, otherLegalFormCompany, sameCompany } from "../company-name";
@@ -137,10 +148,74 @@ export function isCryptoInstrumentType(type?: string): boolean {
   return ["CRYPTO", "CRYPTOCURRENCY", "DIGITALCURRENCY"].includes((type ?? "").toUpperCase().replace(/[\s_-]/g, ""));
 }
 
+export interface ExplicitVenueQuery {
+  /** The symbol or company name before the venue separator. */
+  baseQuery: string;
+  /** The venue code as typed, upper-cased (e.g. "NYSE", "HKEX", "TSE", "IDX"). */
+  typedCode: string;
+  /** Display venue label for messages ("NYSE", "HKEX", or shared code like "TSE"). */
+  venueLabel: string;
+  /** Canonical exchange codes that satisfy this venue constraint (e.g. ["TSX", "JPX"] for TSE). */
+  venues: readonly string[];
+}
+
+/**
+ * Parses a search query that explicitly names its venue (`NAME:EXCH` or `SYM:EXCH`,
+ * where EXCH is a known exchange code or typed venue alias). Returns null for unqualified
+ * queries, trailing-colon pickers (`NET:`), partial venue prefixes (`NET:N`), series keys
+ * (`FRED:DFII10`), and prediction-market keys (`KALSHI:...`).
+ */
+export function parseExplicitVenueQuery(rawQuery: string): ExplicitVenueQuery | null {
+  const assetClass = parseAssetClassQuery(rawQuery);
+  const folded = foldTypedText(assetClass?.symbolQuery ?? rawQuery).trim();
+  if (!folded) return null;
+  const firstColon = folded.indexOf(":");
+  if (firstColon > 0 && isPredictionMarketExchange(folded.slice(0, firstColon))) return null;
+  const separator = folded.lastIndexOf(":");
+  if (separator <= 0 || separator === folded.length - 1) return null;
+  const typedCode = folded.slice(separator + 1).trim().toUpperCase();
+  if (!typedCode || (!isKnownExchangeCode(typedCode) && !typedExchangeVenue(typedCode))) return null;
+  const canonical = canonicalExchange(typedCode);
+  let baseQuery = folded.slice(0, separator).trim();
+  for (let nested = baseQuery.lastIndexOf(":"); nested > 0; nested = baseQuery.lastIndexOf(":")) {
+    if (canonicalExchange(baseQuery.slice(nested + 1)) !== canonical) break;
+    baseQuery = baseQuery.slice(0, nested).trim();
+  }
+  if (!baseQuery) return null;
+  const venues = exchangeCodeVenues(typedCode);
+  if (venues.length === 0) return null;
+  const venueLabel = isSharedExchangeCode(typedCode)
+    ? typedCode
+    : typedExchangeVenue(typedCode) ?? canonical;
+  return { baseQuery, typedCode, venueLabel, venues };
+}
+
+/** Whether a search item trades on one of the venues named by an explicit-venue query. */
+export function matchesExplicitVenue(
+  item: Partial<Pick<TickerSearchRankableItem, "label" | "symbol" | "exchangeLabel" | "primaryExchangeLabel" | "right">> & {
+    listing?: { exchange?: string; primaryExchange?: string };
+  },
+  explicit: Pick<ExplicitVenueQuery, "venues">,
+): boolean {
+  const fromSymbol = parsePublicTickerKey(normalizeTickerSymbol(item.symbol || item.label || "")).exchange;
+  const exchangeLabel = item.exchangeLabel ?? item.listing?.exchange;
+  const primaryExchangeLabel = item.primaryExchangeLabel ?? item.listing?.primaryExchange;
+  const raw = exchangeLabel === "SMART"
+    ? [fromSymbol, primaryExchangeLabel]
+    : (exchangeLabel || primaryExchangeLabel)
+      ? [fromSymbol, exchangeLabel, primaryExchangeLabel]
+      : [fromSymbol, item.right];
+  const venues = raw
+    .map((value) => canonicalExchange(value))
+    .filter((value) => !!value && value !== "SMART");
+  return venues.some((venue) => explicit.venues.includes(venue));
+}
+
 /** A query that names its venue or market: SYM:EXCH, a listing suffix (7203.T), a future or a pair. */
 export function isQualifiedTickerQuery(query: string): boolean {
-  const symbol = normalizeTickerSymbol(query);
-  return isExplicitMarketSymbol(symbol) || !!parsePublicTickerKey(symbol).exchange || tickerHasListingSuffix(symbol);
+  const symbol = normalizeTickerSymbol(foldTypedText(query));
+  return isExplicitMarketSymbol(symbol) || !!parsePublicTickerKey(symbol).exchange || tickerHasListingSuffix(symbol)
+    || parseExplicitVenueQuery(query) != null;
 }
 
 /** Futures, currency pairs, and indices use punctuation as part of their identity. */
@@ -157,13 +232,15 @@ function matchesQualifiedTicker(
   item: Pick<TickerSearchRankableItem, "label"> & Partial<TickerSearchRankableItem>,
   query: string,
 ): boolean {
-  const normalized = normalizeTickerSymbol(query);
+  const normalized = normalizeTickerSymbol(foldTypedText(query));
   const symbol = normalizeTickerSymbol(item.symbol || item.label);
   if (symbol === normalized) return true;
   const requested = parsePublicTickerKey(normalized);
   const candidate = parsePublicTickerKey(symbol);
-  const exchanges = [candidate.exchange, item.exchangeLabel, item.primaryExchangeLabel, item.right]
-    .filter((value): value is string => !!value);
+  const exchanges = (item.exchangeLabel === "SMART"
+    ? [candidate.exchange, item.primaryExchangeLabel, item.right]
+    : [candidate.exchange, item.exchangeLabel, item.primaryExchangeLabel, item.right])
+    .filter((value): value is string => !!value && value !== "SMART");
   if (requested.exchange) {
     // EURUSD:CCY and EURUSD:FX name the pair listed as EURUSD=X on CCY.
     const pair = currencyPairCode(requested.symbol, requested.exchange);
@@ -202,11 +279,12 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
   // the words before it.
   const assetClass = parseAssetClassQuery(rawQuery);
   const query = assetClass?.symbolQuery ?? rawQuery;
-  const intent = analyzeSearchQuery(query);
+  const explicitVenue = parseExplicitVenueQuery(query);
+  const intent = analyzeSearchQuery(explicitVenue ? explicitVenue.baseQuery : query, query);
   if (!intent.normalizedQuery) return items;
   // A sector word ("defense") is answered by the funds that track it before the small companies whose names
   // contain it; the server's own order of those funds is the best signal of their size.
-  const themeWord = themeQueryWord(items, query);
+  const themeWord = explicitVenue ? null : themeQueryWord(items, query);
   // The rows the server sent for the whole query as a kind of fund ("spot bitcoin ETF" is IBIT, FBTC, ...)
   // carry it as a keyword: they answer it more than a fund whose name happens to hold the words.
   const categoryKeyword = assetClass ? normalizeSearchText(rawQuery) : "";
@@ -246,7 +324,7 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
           substring: 2_600,
           fuzzy: 600,
         }),
-        maxScoreForQueries(textQueries, normalizedRight, {
+        explicitVenue ? 0 : maxScoreForQueries(textQueries, normalizedRight, {
           exact: 1_200,
           prefix: 1_000,
           substring: 700,
@@ -262,9 +340,10 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
       // venue and the themes the row answers to; a theme alone ranks after a name.
       const keywordScore = scoreAllWords(intent, [...(item.searchKeywords ?? [])]) > 0 ? KEYWORD_MATCH_SCORE : 0;
       const wordsScore = labelScore + detailScore + aliasScore > 0 ? 0
-        : scoreAllWords(intent, [item.label, item.detail, item.right ?? "", ...(item.searchKeywords ?? [])]);
+        : scoreAllWords(intent, [item.label, item.detail, ...(explicitVenue ? [] : [item.right ?? ""]), ...(item.searchKeywords ?? [])]);
       const textScore = labelScore + detailScore + aliasScore + Math.max(keywordScore, wordsScore)
         + (isQualifiedTickerQuery(query) && matchesQualifiedTicker(item, query) ? 100_000 : 0);
+      const onVenue = !explicitVenue || matchesExplicitVenue(item, explicitVenue);
       const saved = isSavedSearchItem(item);
       const explicitIntentScore = scoreAssetPreference(intent, item.instrumentClass)
         + scoreExchangePreference(intent, item);
@@ -283,6 +362,7 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
       return {
         item,
         index,
+        onVenue,
         companyMatchRank,
         companyRank: companyMatchRank,
         companyNameKey,
@@ -402,6 +482,7 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
   for (const entry of filtered) {
     const exactSymbolRank = entry.symbolMatchRank >= 2 ? entry.symbolMatchRank : 0;
     const bucketKey = [
+      explicitVenue ? (entry.onVenue ? 1 : 0) : 1,
       exactSymbolRank,
       hasExplicitHint ? entry.explicitIntentScore : 0,
       entry.companyRank,
@@ -445,6 +526,9 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
   }
 
   filtered.sort((a, b) => {
+    // An explicit venue partitions matches first: on-venue listings always lead,
+    // and listings on other venues appear only below them as alternatives.
+    if (explicitVenue && a.onVenue !== b.onVenue) return a.onVenue ? -1 : 1;
     // Precedence is exact symbol, the funds of a kind named in full, explicit query hints, a sector word's funds
     // and then the companies sent with it, each in the server's order, whole-word company relevance, issuer relevance, provider order within that issuer, partial
     // symbol, saved relevance, then stable source order.
@@ -562,7 +646,7 @@ export function rankTickerSearchItems<T extends Pick<TickerSearchRankableItem, "
   if (boardFuture && futureIndex >= 0) {
     deduped.splice(boardFuture.bareCode ? 0 : Math.min(1, futureIndex), 0, ...deduped.splice(futureIndex, 1));
   }
-  return withHeadlineIndexFirst(deduped, rawQuery);
+  return explicitVenue ? deduped : withHeadlineIndexFirst(deduped, rawQuery);
 }
 
 /**
@@ -638,11 +722,13 @@ export function classifyInstrumentKind(rawType?: string): TickerSearchInstrument
   return "other";
 }
 
-function analyzeSearchQuery(query: string): SearchQueryIntent {
+function analyzeSearchQuery(query: string, rawQuery = query): SearchQueryIntent {
   const normalizedQuery = normalizeSearchText(query);
   const compactQuery = compactSearchText(query);
   const tokens = normalizedQuery.split(" ").filter(Boolean);
-  const exchangeHints = Array.from(new Set(tokens.filter((token) => token in EXCHANGE_HINT_ALIASES)));
+  const exchangeHints = rawQuery === query
+    ? Array.from(new Set(tokens.filter((token) => token in EXCHANGE_HINT_ALIASES)))
+    : [];
 
   const assetHints = Array.from(new Set(
     tokens
@@ -651,11 +737,13 @@ function analyzeSearchQuery(query: string): SearchQueryIntent {
   ));
   const assetPreference = assetHints.length === 1 ? assetHints[0]! : null;
 
-  const companyTokens = tokens.filter((token) => !(token in EXCHANGE_HINT_ALIASES) && !(token in ASSET_HINT_MAP));
+  const companyTokens = rawQuery === query
+    ? tokens.filter((token) => !(token in EXCHANGE_HINT_ALIASES) && !(token in ASSET_HINT_MAP))
+    : tokens.filter((token) => !(token in ASSET_HINT_MAP));
   const companyQuery = companyTokens.join(" ");
 
   return {
-    rawQuery: query,
+    rawQuery,
     normalizedQuery,
     compactQuery,
     companyQuery,

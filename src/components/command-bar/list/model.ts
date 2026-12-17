@@ -3,6 +3,7 @@ import type { TickerRecord } from "../../../types/ticker";
 import type { BrokerContractRef, TickerListingRef } from "../../../types/instrument";
 import type { InstrumentRef } from "../../../market-data/request-types";
 import { ASSIST_CATEGORY } from "../assist/model";
+import { OTHER_VENUES_CATEGORY } from "../../../tickers/search/types";
 import {
   buildSections,
   type CommandBarCategoryPriorities,
@@ -41,6 +42,8 @@ export interface ResultItem {
   contractKey?: string;
   /** A listing that no longer trades (delisted, or withdrawn by its exchange): never the exact match a word leads with. */
   stoppedTrading?: boolean;
+  /** Set when the query explicitly named a venue and this listing trades on another venue. */
+  otherVenue?: true;
   instrument?: BrokerContractRef | null;
   listing?: TickerListingRef;
   /** Materialize this exact listing when another command consumes the row. */
@@ -220,11 +223,12 @@ export function resolveListPageTarget(
 }
 
 /**
- * Whether every row is the AI's offer (`Ask AI — sign up to enable`), which
- * no Enter takes: nothing in the list answers what was typed.
+ * Whether every row is a non-default offer or other-venue alternative that plain
+ * Enter never runs: nothing in the list answers what was typed.
  */
-function onlyAssistOffers(results: readonly ResultItem[]): boolean {
-  return results.length > 0 && results.every((item) => item.category === ASSIST_CATEGORY && !isDefaultSelectable(item));
+function onlyNonDefaultOffers(results: readonly ResultItem[]): boolean {
+  return results.length > 0 && results.every((item) =>
+    !isDefaultSelectable(item) && (item.category === ASSIST_CATEGORY || item.category === OTHER_VENUES_CATEGORY));
 }
 
 export function buildNativeListRows(listState: ListScreenState, rows: CommandBarListRow[]): CommandBarListRow[] {
@@ -238,7 +242,7 @@ export function buildNativeListRows(listState: ListScreenState, rows: CommandBar
     return [...rows, { kind: "spinner", id: "searching", label: "Searching…" }];
   }
   // A query nothing matches says so above the offer, rather than leave the offer looking like the answer.
-  if (listState.query.trim() && onlyAssistOffers(listState.results)) {
+  if (listState.query.trim() && onlyNonDefaultOffers(listState.results)) {
     return [{ kind: "message", id: "empty", label: listState.emptyLabel }, { kind: "spacer", id: "spacer:empty" }, ...rows];
   }
   return rows;

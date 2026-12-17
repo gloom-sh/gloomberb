@@ -5,6 +5,7 @@ import type { Quote } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
 import {
   AmbiguousTickerError,
+  listingExchange,
   normalizeTickerInput,
   findExactTickerSearchMatch,
   resolveTickerSearch,
@@ -138,9 +139,19 @@ export async function resolveTickerOpenTarget({
 
   if (resolved?.kind === "provider") {
     // Search validates the listing, but its provider symbol may omit the venue.
-    // Keep the explicit key that an incoming layout and its followers reference.
+    // Keep the explicit key that an incoming layout and its followers reference,
+    // except when the requested prefix was a company name rather than a symbol
+    // (e.g. "中国银行:HKEX" resolves to 3988:XHKG, not a ticker named "中国银行:XHKG").
+    const preserveAsTyped = preserveListingKey
+      && (/^[A-Z0-9^][A-Z0-9.\-/=]*$/.test(requested.symbol) || tickerHasListingSuffix(symbol));
+    const resolvedVenue = listingExchange(resolved.result) || requested.exchange;
+    const tickerSymbol = preserveAsTyped
+      ? symbol
+      : preserveListingKey
+        ? publicTickerKey(resolved.result.symbol, resolvedVenue)
+        : undefined;
     const { ticker, created } = await upsertTickerFromSearchResult(tickerRepository, resolved.result, {
-      tickerSymbol: preserveListingKey ? symbol : undefined,
+      tickerSymbol,
     });
     return { symbol: ticker.metadata.ticker, ticker, created, ...tickerSelectionFromSearchResult(resolved.result) };
   }
