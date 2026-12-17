@@ -142,6 +142,7 @@ export function sanitizePosition(position: TickerPosition): TickerPosition {
     portfolio: position.portfolio,
     shares: position.shares,
     avgCost: position.avgCost,
+    ...(position.priceBasis ? { priceBasis: position.priceBasis } : {}),
     currency: position.currency,
     dateAcquired: position.dateAcquired,
     ...(position.costFxRate != null && position.costFxCurrency ? { costFxRate: position.costFxRate, costFxCurrency: position.costFxCurrency } : {}),

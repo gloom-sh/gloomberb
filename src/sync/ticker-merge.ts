@@ -35,11 +35,45 @@ function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unkn
   return rest;
 }
 
+/** Older snapshots omitted the unit of a quoted price. Only a matching
+ * purchase can supply it. Broker marks and P&L can change between pulls. */
+function restorePriceBasis(source: TickerPosition[], target: TickerPosition[]): TickerPosition[] {
+  if (!source.some((lot) => lot.priceBasis) || !target.some((lot) => !lot.priceBasis)) return target;
+  const key = (lot: TickerPosition) => JSON.stringify([
+    lot.portfolio, lot.broker, lot.side, lot.shares, lot.avgCost, lot.currency, lot.dateAcquired,
+    lot.multiplier, lot.costFxRate, lot.costFxCurrency,
+  ]);
+  const basis = new Map<string, TickerPosition["priceBasis"]>();
+  for (const lot of source) {
+    const id = key(lot);
+    // Indistinguishable lots with different units cannot supply a reliable answer.
+    basis.set(id, basis.has(id) && basis.get(id) !== lot.priceBasis ? undefined : lot.priceBasis);
+  }
+  return target.map((lot) => {
+    const priceBasis = basis.get(key(lot));
+    return lot.priceBasis === undefined && priceBasis ? { ...lot, priceBasis } : lot;
+  });
+}
+
+function sameBasisListing(local: TickerRecord["metadata"], remote: Record<string, unknown>): boolean {
+  return !(remote.exchange && local.exchange && canonicalExchange(String(remote.exchange)) !== canonicalExchange(local.exchange))
+    && !(remote.isin && local.isin && remote.isin !== local.isin)
+    && !(remote.cusip && local.cusip && remote.cusip !== local.cusip)
+    && !(remote.currency && local.currency && remote.currency !== local.currency)
+    && !(remote.assetCategory && local.assetCategory && remote.assetCategory !== local.assetCategory);
+}
+
+// A legacy omission is neither a holding edit nor a separate purchase.
+// Keep the existing lot comparisons independent of the wire addition.
+function holdingTerms(position: TickerPosition) {
+  return sanitizePosition({ ...position, priceBasis: undefined });
+}
+
 /** One portfolio's part of a ticker: whether it lists the ticker, and the positions it holds in it. */
 function holdingIn(positions: readonly TickerPosition[], links: readonly unknown[], portfolioId: string) {
   return {
     linked: links.includes(portfolioId),
-    positions: positions.filter((position) => position.portfolio === portfolioId).map(sanitizePosition),
+    positions: positions.filter((position) => position.portfolio === portfolioId).map(holdingTerms),
   };
 }
 
@@ -47,12 +81,12 @@ function holdingIn(positions: readonly TickerPosition[], links: readonly unknown
 function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPosition[]): TickerPosition[] {
   const unmatched = new Map<string, number>();
   for (const position of local) {
-    const key = JSON.stringify(sanitizePosition(position));
+    const key = JSON.stringify(holdingTerms(position));
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
   }
   const merged = [...local];
   for (const position of pulled) {
-    const key = JSON.stringify(sanitizePosition(position));
+    const key = JSON.stringify(holdingTerms(position));
     const count = unmatched.get(key) ?? 0;
     if (count > 0) unmatched.set(key, count - 1);
     else merged.push(position);
@@ -116,11 +150,15 @@ export function mergePulledTicker(
     ? !sameAsStored(tickerOwnFields(sanitizeTickerMetadata(local)), tickerOwnFields(baseline))
     : isSyncableTicker(sanitizeTickerMetadata(local)));
 
-  const localPositions = local?.positions ?? [];
+  const original = local?.positions ?? [];
   const localLinks = local?.portfolios ?? [];
-  const pulledPositions = Array.isArray(pulled.positions)
-    ? mergeLocalBrokerPositionIdentity(localPositions, pulled.positions as TickerPosition[])
-    : localPositions;
+  const received = Array.isArray(pulled.positions)
+    ? mergeLocalBrokerPositionIdentity(original, pulled.positions as TickerPosition[])
+    : original;
+  // Either copy can win, including the local copy at equal broker stamps.
+  const match = local && sameBasisListing(local, pulled);
+  const localPositions = match ? restorePriceBasis(received, original) : original;
+  const pulledPositions = match ? restorePriceBasis(original, received) : received;
   const pulledLinks = Array.isArray(pulled.portfolios)
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
@@ -150,7 +188,7 @@ export function mergePulledTicker(
       ));
       const localManual = manualIn(localPositions);
       const manualEdited = comparable && !sameAsStored(
-        localManual.map(sanitizePosition), manualIn(baselinePositions).map(sanitizePosition),
+        localManual.map(holdingTerms), manualIn(baselinePositions).map(holdingTerms),
       );
       const pulledManual = manualIn(pulledPositions);
       const manual = !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
