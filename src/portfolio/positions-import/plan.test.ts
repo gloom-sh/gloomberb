@@ -270,6 +270,46 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("legacy holdings and watchlist rows accept missing listing details without weakening preview checks", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const file = parsePositionsFile("ISIN,Symbol,Trading Currency,Shares\nUS0378331005,AAPL,USD,8", NOW);
+      const dataProvider = createTestDataProvider({
+        search: async () => [listing("AAPL", "NASDAQ", "USD", { type: "STK" })],
+      });
+      for (const exchange of ["NASDAQ", "US", "SMART", ""]) {
+        for (const held of [true, false]) {
+          await store.saveTicker(createTestTicker("AAPL", "Apple", {
+            exchange, currency: "", watchlists: ["saved"], portfolios: held ? ["main"] : [], positions: held ? [lot(8, 100)] : [],
+          }));
+          const original = (await store.loadTicker("AAPL"))!;
+          const holdings = held ? [original] : [];
+          const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+          for (const mode of ["merge", "replace"] as const) {
+            const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode });
+            expect(plan.skipped).toEqual([]);
+            expect(plan.removed).toEqual([]);
+            expect(plan.rows[0]!.ticker.metadata).toMatchObject({ ticker: "AAPL", currency: "USD", exchange: "NASDAQ" });
+            const apply = (current: TickerRecord) => applyPositionsImportPlan(plan, {
+              config: createDefaultConfig(":memory:"), portfolioId: "main", holdings, current: () => current,
+            });
+            const saved = apply(original).tickers[0] ?? original;
+            expect(saved.metadata.positions).toMatchObject([{ shares: 8, currency: "USD" }]);
+            expect(saved.metadata.watchlists).toEqual(["saved"]);
+            if (!held) expect(saved.metadata.currency).toBe("USD");
+            for (const change of [{ currency: "CAD" }, { exchange: "NYSE" }, { isin: WORLD }, { positions: [lot(9, 100)] }]) {
+              expect(() => apply({ metadata: { ...original.metadata, ...change } })).toThrow(/changed/);
+            }
+          }
+          expect((await store.loadTicker("AAPL"))!.metadata.currency).toBe("");
+        }
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("broker markets and routes constrain lookup only where the listing is known", async () => {
     const persistence = new AppPersistence(":memory:");
     try {
