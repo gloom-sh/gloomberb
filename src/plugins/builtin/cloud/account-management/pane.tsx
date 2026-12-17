@@ -952,7 +952,8 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
   );
 
   if (!hasSession && !apiClient.isSignedIn()) {
-    return <SignInWall placement="account-signin" action="manage your Gloom Cloud account" />;
+    // Most arrive here from an email's link to their alerts or email settings: the wall says they are behind it.
+    return <SignInWall placement="account-signin" action="manage your account, alerts and email settings" />;
   }
 
   return (
