@@ -30,7 +30,7 @@ import {
 } from "./position-metrics";
 import { getColumnValue, getSortValue, type ColumnContext } from "./column-values";
 import { portfolioCashBalances } from "./cash-balances";
-import { savedListingIdentity } from "./saved-listing";
+import { savedListingIdentity } from "./listing-groups";
 import { mergeSavedSuffixedListings, mergeSuffixedListings } from "./suffixed-listings";
 import { createTestTicker } from "../test-support/ticker";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
