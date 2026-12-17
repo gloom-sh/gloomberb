@@ -17,8 +17,7 @@ import { useDialog, type DialogApi } from "../../../../../ui/dialog";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../../utils/format";
 import { formatMarketPrice, quoteFormatOptions } from "../../../../../market-data/market/format";
-import type { QuickAddListing } from "./mainland";
-import { mainlandNameQuery } from "../../../../../tickers/search/mainland-names";
+import { localNameQuery, type QuickAddListing } from "./mainland";
 import { listingChoiceQuery, upsertTickerFromSearchResult } from "../../../../../tickers/search";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { addTickerToPortfolio, addTickerToWatchlist, isManualPortfolio } from "../../../../../portfolio/mutations";
@@ -37,6 +36,7 @@ import {
   isPlausibleListingQuery,
   exchangeLabelFromValidation,
   mayBeQuickAddList,
+  isSpacedListingName,
   normalizeQuickAddQuery,
   QUICK_ADD_REFUSAL,
   resolveQuickAddValidation,
@@ -46,7 +46,7 @@ import {
 } from "./resolution";
 
 function needsListingPicker(query: string): boolean {
-  return !!listingChoiceQuery(query) && !mainlandNameQuery(query)?.exchange;
+  return !!listingChoiceQuery(query) && !localNameQuery(query)?.exchange;
 }
 
 const QUICK_ADD_DEBOUNCE_MS = 300;
@@ -328,10 +328,11 @@ function QuickAddField(props: (CollectionQuickAddProps | {
   ): Promise<QuickAddValidation> => {
     const query = normalizeQuickAddQuery(value);
     if (collectionKind === "pane" || !mayBeQuickAddList(value)) return validateQuery(query);
-    const registry = getSharedRegistry();
-    const lookups = listLookups();
-    if (!registry || !lookups) return { status: "error", query, message: "Ticker lookup unavailable" };
     try {
+      if (await isSpacedListingName(value)) return validateQuery(query);
+      const registry = getSharedRegistry();
+      const lookups = listLookups();
+      if (!registry || !lookups) return { status: "error", query, message: "Ticker lookup unavailable" };
       const checked = await checkQuickAddList({
         value,
         collectionId,
@@ -502,9 +503,9 @@ function QuickAddField(props: (CollectionQuickAddProps | {
         const key = await choiceDialog(dialog, {
           title: tf("Choose listing for {symbol}", { symbol: currentValidation.query }),
           // The list truncates the label first. Keep the exchange-qualified code in the fixed column.
-          choices: listings.map(({ key, name, disabled, verify }) => verify ? {
+          choices: listings.map(({ key, name, disabled, verify, description }) => verify ? {
             id: key, label: disabled ? t("Delisted") + " · " + name : name, detail: displayTickerKey(key),
-            disabled, translate: false,
+            description: description ?? (verify.type === "INDEX" ? t("Index") : verify.currency), disabled, translate: false,
           } : { id: key, label: displayTickerKey(key), detail: name }),
         });
         const selected = listings.find((listing) => listing.key === key);
