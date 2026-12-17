@@ -1180,32 +1180,6 @@ describe("core sync contributors", () => {
       await expect(pull(state, remote, base)).rejects.toThrow(/80700/);
     });
 
-    test("manual replays cannot hide behind broker holdings or alternate market spellings", async () => {
-      for (const [alias, key, exchange, currency] of [
-        ["0700.HK", "0700:XHKG", "HKEX", "HKD"], ["700", "00700:XHKG", "HKEX", "HKD"],
-        ["600519.SH", "600519:XSHG", "SSE", "CNY"], ["SH600519", "600519.SS", "SSE", "CNY"],
-        ["SZ.000001", "000001:XSHE", "SZSE", "CNY"],
-      ] as const) {
-        const lot = { ...mainPosition, shares: 12, currency };
-        const legacy = createTestTicker(alias, alias, { exchange, currency, portfolios: ["main"], positions: [lot] });
-        for (const broker of [
-          { broker_contracts: [{ brokerId: "ibkr", symbol: key }] },
-          { portfolios: ["main", signedInId], positions: [lot, signedInPosition(6)] },
-        ]) {
-          const holding = createTestTicker(key, key, { exchange, currency, portfolios: ["main"], positions: [lot], ...broker });
-          for (const [local, remote] of [[legacy, holding], [holding, legacy]] as const) {
-            const state = createInitialState(deviceConfig(200));
-            state.tickers.set(local.metadata.ticker, local);
-            const store = deviceStore(state);
-            const payload = { tickers: [sanitizeTickerMetadata(remote.metadata)] };
-            await expect(coreCollectionsSyncContributor.apply!(payload, store.context(null))).rejects.toThrow("overlap");
-            expect(store.current).toBe(state);
-            expect(store.saved).toEqual([]);
-          }
-        }
-      }
-    });
-
     test.each(["save", "delete"])("profile cleanup keeps edits made during its first %s", async (firstWrite) => {
       const config = deviceConfig(200);
       const state = createInitialState(config);
@@ -1242,6 +1216,32 @@ describe("core sync contributors", () => {
       expect(store.current.tickers.has("DDD")).toBe(false);
       expect(store.disk.has("DDD")).toBe(false);
       expect(store.current.config.brokerInstances).toEqual([demo]);
+    });
+
+    test("manual replays cannot hide behind broker holdings or alternate market spellings", async () => {
+      for (const [alias, key, exchange, currency] of [
+        ["0700.HK", "0700:XHKG", "HKEX", "HKD"], ["700", "00700:XHKG", "HKEX", "HKD"],
+        ["600519.SH", "600519:XSHG", "SSE", "CNY"], ["SH600519", "600519.SS", "SSE", "CNY"],
+        ["SZ.000001", "000001:XSHE", "SZSE", "CNY"],
+      ] as const) {
+        const lot = { ...mainPosition, shares: 12, currency };
+        const legacy = createTestTicker(alias, alias, { exchange, currency, portfolios: ["main"], positions: [lot] });
+        for (const broker of [
+          { broker_contracts: [{ brokerId: "ibkr", symbol: key }] },
+          { portfolios: ["main", signedInId], positions: [lot, signedInPosition(6)] },
+        ]) {
+          const holding = createTestTicker(key, key, { exchange, currency, portfolios: ["main"], positions: [lot], ...broker });
+          for (const [local, remote] of [[legacy, holding], [holding, legacy]] as const) {
+            const state = createInitialState(deviceConfig(200));
+            state.tickers.set(local.metadata.ticker, local);
+            const store = deviceStore(state);
+            const payload = { tickers: [sanitizeTickerMetadata(remote.metadata)] };
+            await expect(coreCollectionsSyncContributor.apply!(payload, store.context(null))).rejects.toThrow("overlap");
+            expect(store.current).toBe(state);
+            expect(store.saved).toEqual([]);
+          }
+        }
+      }
     });
 
     test("profile cleanup waits for a manual position save before reading its row", async () => {
