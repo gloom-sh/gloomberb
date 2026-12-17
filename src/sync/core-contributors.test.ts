@@ -1775,6 +1775,32 @@ describe("core sync contributors", () => {
       }
     });
 
+    test("a retry reviews a local revert during persistence against the dispatched lots", async () => {
+      const { controller, stop, store, cloud, choose, disk, uploaded } = await syncBooks(manualBook(4), manualBook(4), manualBook(7));
+      store.duringFirstWrite = () => {
+        expect(disk()).toEqual([7]);
+        store.current = manualBook(4);
+        store.disk = new Map(store.current.tickers);
+      };
+      cloud.onPush = () => {
+        if (cloud.pushes.length > 1) return;
+        cloud.remote = manualBook(8);
+        throw new SyncRevisionConflictError();
+      };
+      try {
+        await controller.requestSync({ force: true });
+        const history = cloud.baseline["core.collections"] as { tickers: TickerRecord["metadata"][] };
+        expect(history.tickers[0]?.positions[0]?.shares).toBe(7);
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([4]);
+        expect(controller.getManualLotConflict()?.pulled.map((p) => p.shares)).toEqual([8]);
+        expect(disk()).toEqual([4]);
+        await choose("local");
+        expect(uploaded()).toEqual([4]);
+      } finally {
+        stop();
+      }
+    });
+
     test("a retry checkpoints only cloud lots and reviews a real edit during the push", async () => {
       const local = manualBook(4);
       local.tickers.get("AAPL")!.metadata.tags = ["unpublished"];

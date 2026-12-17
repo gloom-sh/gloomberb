@@ -594,15 +594,26 @@ export class CloudSyncController {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const contributorPayload = response.snapshot.contributors[entry.contributor.id];
           if (!contributorPayload || !entry.contributor.apply) continue;
+          const { baselineAfterPull, id } = entry.contributor;
+          const previous = this.loadBaseline(runtime)?.[id];
+          const initial = runtime.getState();
+          let checkpoint: { value: unknown } | undefined;
           await entry.contributor.apply(contributorPayload.payload, {
             snapshot: response.snapshot,
             manualLotChoice,
             baselineState,
-            baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
-            state: runtime.getState(),
+            baselinePayload: previous ?? null,
+            state: initial,
             getState: runtime.getState,
             isCurrent: () => this.isCurrent(runtime, transport, generation, sessionIdentity),
-            dispatch: runtime.dispatch,
+            dispatch: (action) => {
+              runtime.dispatch(action);
+              // Capture the adopted lots synchronously. An edit during
+              // persistence belongs to the next comparison, not this pull.
+              if (baselineAfterPull && action.type === "SET_TICKERS") {
+                checkpoint = { value: baselineAfterPull(contributorPayload.payload, previous, runtime.getState()) };
+              }
+            },
             tickerRepository: runtime.tickerRepository,
             memo: this.memoFor(runtime, entry.contributor.id),
           });
@@ -610,10 +621,8 @@ export class CloudSyncController {
           // A revision conflict can send us straight back through apply.
           // Compare against accepted cloud lots, never a freshly collected
           // snapshot that also contains this device's unsent changes.
-          const { baselineAfterPull, id } = entry.contributor;
           if (baselineAfterPull) {
-            const previous = this.loadBaseline(runtime)?.[id];
-            const next = baselineAfterPull(contributorPayload.payload, previous, runtime.getState());
+            const next = checkpoint ? checkpoint.value : baselineAfterPull(contributorPayload.payload, previous, initial);
             if (next !== previous) {
               this.baseline = { ...this.baseline, [id]: next };
               this.lastSignature = null;
