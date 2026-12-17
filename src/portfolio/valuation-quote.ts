@@ -1,5 +1,7 @@
 import { instrumentFromTicker } from "../market-data/request-types";
 import { hongKongWorkingCode, listingSuffixExchange, resolvedListingKey } from "../sources/listing-symbols";
+import counterPairs from "../tickers/search/hk-counter-pairs.json";
+import type { BrokerContractRef } from "../types/instrument";
 import type { Quote } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
@@ -20,6 +22,51 @@ function listingKey(symbol: string, venue: string): string {
   // 03988.HK and 3988 refer to one counter. Keep the leading 8 of 80700.
   if (venue === "HKEX") return hongKongWorkingCode(symbol.replace(/\.HK$/, "")) ?? symbol;
   return resolvedListingKey(symbol, venue);
+}
+
+type Counter = { currency: string; isin: string };
+let counters: Map<string, Counter> | undefined;
+const published = Date.parse(counterPairs.asOf + "T00:00:00+08:00");
+// Limit the lifetime of the veto in case a counter is withdrawn or its code reused.
+const expires = published + 90 * 86400000;
+
+function pairedCounter(code: string): Counter | undefined {
+  if (!counters) {
+    counters = new Map();
+    for (const [hkd, cny, isin] of counterPairs.pairs) {
+      if (!hkd || !cny || !isin) continue;
+      counters.set(hkd, { currency: "HKD", isin });
+      counters.set(cny, { currency: "CNY", isin });
+    }
+  }
+  return counters.get(code);
+}
+
+function isCommonStock(type?: string): boolean {
+  return /^(STK|STOCK|EQUITY|COMMON STOCK)$/i.test(type?.trim() ?? "");
+}
+
+// Consult the projection only for a stock with an independently identified HK venue.
+// Never supply a missing quote currency from a lot, a translated name or the directory.
+function matchesCounter(code: string, metadata: TickerRecord["metadata"], contract: BrokerContractRef | null | undefined,
+  quote: Quote, currency: string): boolean {
+  // Outside the bundled directory's window, rely on portfolioQuote's usual listing checks.
+  const now = Date.now();
+  if (!(now >= published && now < expires)) return true;
+  const counter = pairedCounter(code);
+  if (!counter) return true;
+  const type = metadata.assetCategory?.trim() || contract?.secType;
+  if (type && !isCommonStock(type)) return true;
+  if ((contract?.secType && !isCommonStock(contract.secType)) || (quote.instrumentType && !isCommonStock(quote.instrumentType))) return false;
+  for (const symbol of [contract?.symbol, contract?.localSymbol]) {
+    if (!symbol) continue;
+    const parsed = parsePublicTickerKey(symbol);
+    const market = listingVenue(parsed.exchange);
+    if ((market && market !== "HKEX") || listingKey(parsed.symbol, "HKEX") !== code) return false;
+  }
+  const saved = metadata.currency?.trim().toUpperCase();
+  if (saved && saved !== currency) return false;
+  return currency === counter.currency && (!metadata.isin?.trim() || metadata.isin.trim().toUpperCase() === counter.isin);
 }
 
 export function listingCurrency(ticker: TickerRecord, quote: Quote | undefined): string {
@@ -63,9 +110,12 @@ export function portfolioQuote(ticker: TickerRecord, quote: Quote | null | undef
       listingVenue(quote.tradingExchangeName),
       routed ? "" : listingVenue(quote.exchangeName),
     ];
+    const code = listingKey(target.symbol, venue);
     if (markets.some((market) => market && market !== venue)
-      || listingKey(actual.symbol, venue) !== listingKey(target.symbol, venue)
+      || listingKey(actual.symbol, venue) !== code
       || (expectedCurrency && currency.toUpperCase() !== expectedCurrency)) return undefined;
+    if (venue === "HKEX" && (suffix || explicit || primary || saved)
+      && !matchesCounter(code, metadata, contract, quote, currency.toUpperCase())) return undefined;
   }
   return quote;
 }
