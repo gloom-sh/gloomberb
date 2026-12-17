@@ -24,8 +24,8 @@ import {
   type ColumnContext,
 } from "./metrics";
 import { createTestTicker } from "../../../../test-support/ticker";
-import { sizeWeightedMove, summarizeHeatmapGroups } from "../../markets/market-heatmap/model";
-import { buildPortfolioHeatmapAssets } from "../../markets/market-heatmap/portfolio";
+import { heatmapMove, sizeWeightedMove, summarizeHeatmapGroups } from "../../markets/market-heatmap/model";
+import { buildPortfolioHeatmapAssets, portfolioHeatmapQuoteEntries } from "../../markets/market-heatmap/portfolio";
 import { overlayScreenerQuoteEntries } from "../../../../market-data/quotes/screener-live-quotes";
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import type { QueryEntry } from "../../../../market-data/result-types";
@@ -86,6 +86,32 @@ describe("portfolio-metrics", () => {
     const entries = new Map<string, QueryEntry<Quote>>([[buildQuoteKey(tnx), { phase: "ready", data: streamed, lastGoodData: streamed,
       source: "test", fetchedAt: Date.now(), staleAt: null, error: null, attempts: [] }]]);
     expect(overlayScreenerQuoteEntries([tnx], entries)[0]).toMatchObject({ price: 5.03, volume: null });
+  });
+
+  test("a portfolio tile can use a broker value without displaying another counter's quote", () => {
+    const quote = createTestQuote({ symbol: "0700.HK", exchangeName: "HKEX", currency: "HKD", price: 420,
+      change: 20, changePercent: 5, volume: 300, name: "HKD counter", marketState: "REGULAR" });
+    const symbol = "80700.HK";
+    const financials = new Map([[symbol, createTestFinancials({ quote })]]);
+    for (const marketValue of [undefined, 800]) {
+      const ticker = createTestTicker(symbol, "RMB counter", { exchange: "SMART", currency: "CNY",
+        positions: [{ portfolio: "main", shares: 2, broker: "ibkr", currency: "CNY", marketValue }] });
+      const inputs = { tickers: [ticker], financials, collectionId: "main", currency: "CNY", exchangeRates: new Map([["HKD", 0.125], ["CNY", 0.14]]) };
+      const tile = buildPortfolioHeatmapAssets({ ...inputs, kind: "portfolio" }).assets[0]!;
+      expect(tile).toMatchObject({ name: "RMB counter", currency: "CNY", size: marketValue ?? null,
+        price: 0, change: null, hasChange: false, volume: null, marketState: null });
+      expect(heatmapMove(tile)).toBeNull();
+      const stream = (data: Quote) => {
+        const entries = new Map<string, QueryEntry<Quote>>([[buildQuoteKey(tile), { phase: "ready", data, lastGoodData: data,
+          source: "test", fetchedAt: Date.now(), staleAt: null, error: null, attempts: [] }]]);
+        return overlayScreenerQuoteEntries([tile], portfolioHeatmapQuoteEntries([ticker], "main", entries))[0];
+      };
+      expect(stream(quote)).toBe(tile);
+      expect(stream({ ...quote, symbol, currency: "CNY", price: 390 })?.price).toBe(390);
+      expect(buildPortfolioHeatmapAssets({ ...inputs, kind: "watchlist" }).assets[0]).toMatchObject({
+        currency: "HKD", price: 420, change: 20, hasChange: true,
+      });
+    }
   });
 
   // The watchlist showed ^TNX at -1.06% where `quote` said -5.4bp, and its CSV wrote AGE as "◷1d" beside an ISO as_of.
