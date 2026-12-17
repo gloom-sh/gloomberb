@@ -1221,6 +1221,7 @@ describe("core sync contributors", () => {
     test("manual replays cannot hide behind broker holdings or alternate market spellings", async () => {
       for (const [alias, key, exchange, currency] of [
         ["0700.HK", "0700:XHKG", "HKEX", "HKD"], ["700", "00700:XHKG", "HKEX", "HKD"],
+        ["HK.00700", "700:SEHK", "HKEX", "HKD"], ["000001.SZ", "000001:XSHE", "SZSE", "CNY"],
         ["600519.SH", "600519:XSHG", "SSE", "CNY"], ["SH600519", "600519.SS", "SSE", "CNY"],
         ["SZ.000001", "000001:XSHE", "SZSE", "CNY"],
       ] as const) {
