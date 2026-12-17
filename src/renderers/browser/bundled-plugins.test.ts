@@ -90,8 +90,8 @@ test("startup recovery preserves the incoming research tab without changing manu
     history: { replaceState(_state: unknown, _unused: string, next: string) { url = new URL(next, url); } },
   });
   const getLink = () => {
-    let link: string | undefined;
-    createBrowserDeepLinkBridge(() => navigationType).subscribe((event) => { link = event.url; })();
+    let link: { url: string; landing?: boolean } | undefined;
+    createBrowserDeepLinkBridge(() => navigationType).subscribe((event) => { link = event; })();
     return link;
   };
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -100,11 +100,12 @@ test("startup recovery preserves the incoming research tab without changing manu
     await loadWebBundledPlugins([bundle], { retryDelayMs: 0, async load(url) { missing(url); } });
     expect(navigations).toBe(1);
     await loadWebBundledPlugins([updated], { async load() { return { default: updated }; } });
-    expect(getLink()).toBe("gloomberb://ticker/GPC?tab=executives");
+    expect(getLink()).toEqual({ url: "gloomberb://ticker/GPC?tab=executives", landing: true });
     expect(url.href).toBe(incoming);
 
     fakeWindow.location.reload();
-    expect(getLink()).toBe("gloomberb://ticker/GPC");
+    // A reload shows the address the workspace wrote: nobody arrived on it.
+    expect(getLink()).toEqual({ url: "gloomberb://ticker/GPC", landing: false });
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
     else Reflect.deleteProperty(globalThis, "window");

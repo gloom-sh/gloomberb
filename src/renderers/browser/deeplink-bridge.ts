@@ -54,13 +54,15 @@ export function createBrowserDeepLinkBridge(navigationType: () => string | undef
   // it saved, and one only Pro opens stays behind a free one (pane-choices.ts).
   const restoring = restoresWorkspace(navigationType());
   return {
-    keepsLandingView: true,
     subscribe(listener) {
       let initial = true;
       const emit = () => {
         const first = initial;
         const search = first ? initialSearch : window.location.search;
         initial = false;
+        // The address the page was opened from is where the visitor arrived. A reload, or a step through history,
+        // shows one the workspace wrote itself.
+        const landing = first && !restoring;
         const layoutId = marketplaceLayoutIdFromSearch(search);
         if (layoutId) {
           consumeHandoffParams(search, ["layout"]);
@@ -77,12 +79,12 @@ export function createBrowserDeepLinkBridge(navigationType: () => string | undef
         if (fn) {
           // The pane stays in the saved workspace; a reload must not open a second one.
           consumeHandoffParams(search, ["fn", "arg"]);
-          listener({ url: `gloomberb://fn/${fn.code}${fn.arg ? `?arg=${encodeURIComponent(fn.arg)}` : ""}` });
+          listener({ url: `gloomberb://fn/${fn.code}${fn.arg ? `?arg=${encodeURIComponent(fn.arg)}` : ""}`, landing });
           return;
         }
         const entry = researchEntryFromSearch(search);
         if (!entry) return;
-        listener({ url: tickerDeepLink(entry.symbol, restoring && first ? null : entry.tab) });
+        listener({ url: tickerDeepLink(entry.symbol, restoring && first ? null : entry.tab), landing });
       };
       emit();
       window.addEventListener("popstate", emit);

@@ -452,25 +452,26 @@ export function useDesktopDeepLinkRuntime({
   useEffect(() => {
     if (!initialized || desktopWindowKind === "detached" || !desktopDeepLinkBridge) return;
     const options = { dispatch, pluginRegistry, stateRef };
-    const keeper = desktopDeepLinkBridge.keepsLandingView ? createLandingViewKeeper({
+    const keeper = createLandingViewKeeper({
       now: Date.now,
       mergedPulls: () => cloudSyncController.getMergedPullCount(),
       syncIdle: () => cloudSyncController.whenIdle(),
       // A function's pane opens through the command bar, which stays shut under a dialog.
       blocked: isDialogOpen,
       open: (url) => handleDesktopDeepLink(url, options),
-    }) : null;
+    });
     landingView.current = keeper;
-    const stopSwaps = keeper ? subscribeWorkspaceSwapped(keeper.workspaceSwapped) : null;
-    const stopSync = keeper ? cloudSyncController.subscribe(keeper.settle) : null;
+    const stopSwaps = subscribeWorkspaceSwapped(keeper.workspaceSwapped);
+    const stopSync = cloudSyncController.subscribe(keeper.settle);
     const stopLinks = desktopDeepLinkBridge.subscribe((deeplink) => {
       handleDesktopDeepLink(deeplink.url, options);
-      keeper?.landed(opensViewToKeep(deeplink.url, pluginRegistry) ? deeplink.url : null);
+      // Any later link is the visitor moving on from the one they arrived on.
+      keeper.landed(deeplink.landing && opensViewToKeep(deeplink.url, pluginRegistry) ? deeplink.url : null);
     });
     return () => {
       stopLinks();
-      stopSwaps?.();
-      stopSync?.();
+      stopSwaps();
+      stopSync();
       landingView.current = null;
     };
   }, [desktopDeepLinkBridge, desktopWindowKind, dispatch, initialized, pluginRegistry, stateRef]);

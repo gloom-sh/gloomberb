@@ -1,6 +1,7 @@
 import type { AppAction } from "../../state/app/context";
 import type { AppConfig } from "../../types/config";
 import { createListenerSet } from "../../utils/listeners";
+import { logFailure } from "../../utils/log-failure";
 
 /**
  * The view a link opened, kept through the sign-in that follows it.
@@ -12,12 +13,12 @@ import { createListenerSet } from "../../utils/listeners";
  */
 
 /** How long after a link landed its view is still what the visitor is here for. */
-export const LANDING_VIEW_KEPT_MS = 30 * 60_000;
+const LANDING_VIEW_KEPT_MS = 30 * 60_000;
 
 const swaps = createListenerSet();
 
 /** Whether an action sync dispatches puts another workspace on screen: an account's own, or another device's layout. */
-export function swapsWorkspace(action: AppAction, current: Pick<AppConfig, "layout">): boolean {
+function swapsWorkspace(action: AppAction, current: Pick<AppConfig, "layout">): boolean {
   if (action.type === "REPLACE_ACCOUNT_WORKSPACE") return true;
   // A merge that takes nothing from the pulled layout hands back the one it was given.
   return action.type === "SET_CONFIG" && action.config.layout !== current.layout;
@@ -77,10 +78,10 @@ export function createLandingViewKeeper(deps: LandingViewDeps): LandingViewKeepe
     // The view is opened only while nothing is being synced: one opened under a merge would be merged over, and one
     // opened under a browser's first pull would date its whole layout as newer than the account's and push it over.
     waiting = true;
-    void deps.syncIdle().then(() => {}, () => {}).then(() => {
-      waiting = false;
-      reopen();
-    });
+    void deps.syncIdle()
+      .finally(() => { waiting = false; })
+      .then(reopen)
+      .catch(logFailure("app.runtime.landing-view", "Opening a link's view again after the workspace changed failed"));
   };
 
   return {
