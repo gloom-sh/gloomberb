@@ -952,6 +952,26 @@ describe("core sync contributors", () => {
     });
 
     /** The app's store as the sync controller sees it, with what each pull and edit writes to disk. */
+    test("a tag-only pull cannot undo an explicit FX origin or date edit on either device", async () => {
+      const terms = { ...mainPosition, costFxRate: 7.1, costFxCurrency: "CNY" };
+      const close = { ...terms, costFxSource: "close" as const, costFxDate: "2026-01-02" };
+      const row = (position: typeof close | typeof terms) => createTestTicker("AAPL", "Apple", {
+        portfolios: ["main"], positions: [position],
+      });
+      const base = { tickers: [sanitizeTickerMetadata(row(close).metadata)] };
+      for (const edit of [{ ...terms, costFxSource: "manual" as const }, { ...close, costFxDate: "2026-01-01" }]) {
+        for (const [here, there] of [[edit, close], [close, edit]] as const) {
+          const state = createInitialState(deviceConfig(200));
+          state.tickers.set("AAPL", row(here));
+          const remote = { tickers: [{ ...sanitizeTickerMetadata(row(there).metadata), tags: ["updated"] }] };
+          const result = await pull(state, remote, base);
+          const saved = result.state.tickers.get("AAPL")!.metadata;
+          expect(saved.tags).toEqual(["updated"]);
+          expect(saved.positions).toEqual([edit]);
+        }
+      }
+    });
+
     test("older collections retain US lots and FX terms across an unrelated write and a later sale", async () => {
       const state = createInitialState(createDefaultConfig(":memory:"));
       const us = { portfolio: "main", broker: "manual", shares: 3, avgCost: 150, currency: "USD" };
