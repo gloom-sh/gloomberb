@@ -1297,6 +1297,7 @@ async function showCollectionWithMarketData(
         ...(entry.costFx !== undefined ? { costFxRate: entry.costFx?.rate ?? null, costFxCurrency: entry.costFx?.currency ?? null } : {}),
       };
     });
+    const partial = allocation.unpriced.length > 0 || allocation.unpricedCash.length > 0;
     const totalPnlValue = unavailablePnl.size > 0 ? null : totalPnl;
     // The value's move from the closes before, totalled under Chg and said with its base under the table: at the close
     // that is Last times the shares; at the latest print, an after-hours print included, as Value is.
@@ -1381,7 +1382,7 @@ async function showCollectionWithMarketData(
           cashCurrency: balance.currency, cashAmount: balance.amount, balances: cashBalances.length, balanceWeight: balance.weight }))
           : cashExport ? [{ symbol: CASH_SYMBOL, marketValue: cashExport.value, baseCurrency: currency, weight: cashExport.weight,
             targetWeight: cashExport.targetWeight, drift: cashExport.drift, tradeShares: null, tradeValue: cashExport.tradeValue }] : []),
-        { symbol: "TOTAL", marketValue: allocation.total, unrealizedPnl: totalPnlValue, baseCurrency: currency,
+        { symbol: "TOTAL", partial, marketValue: allocation.total, unrealizedPnl: totalPnlValue, baseCurrency: currency,
           weight: totalWeight(allocation), targetWeight: allocation.targetSum, valuationBasis: basis,
           annualIncome: totalIncome, incomeYield: portfolioYield },
       ];
@@ -1532,7 +1533,7 @@ async function showCollectionWithMarketData(
     const total = allocation.total;
     const totalChange = dayMove?.changePercent != null ? colorBySign(formatPercentRaw(dayMove.changePercent), dayMove.change) : "—";
     rows.push([
-      cliStyles.bold(allocation.unpriced.length || allocation.unpricedCash.length ? "SUBTOTAL" : "TOTAL"), "", totalChange, ...extendedSessions.map(() => ""), "", "",
+      cliStyles.bold(partial ? "SUBTOTAL" : "TOTAL"), "", totalChange, ...extendedSessions.map(() => ""), "", "",
       cliStyles.bold(wholeMoney(total)),
       formatAllocationWeight(totalWeight(allocation)),
       ...(showTargets ? [formatAllocationWeight(allocation.targetSum), "", "", ""] : []),

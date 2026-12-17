@@ -997,6 +997,24 @@ describe("a hedge in the PF pane: long shares and short gold futures", () => {
     expect(gap).toMatchObject({ totalMktValue: 420_000, netMktValue: 420_000, totalCostBasis: 396_000, unrealizedPnl: 24_000, dailyPnl: 4_200,
       unknownContractSizeSymbols: ["GC=F"] });
     expect(gap.unavailableSymbols).toBeUndefined();
+    expect(gap.livePriced).toBe(false);
+
+    const skipped = calculatePortfolioSummaryTotals([unsized], financials, "USD", new Map(), true, "main");
+    expect(skipped.livePriced).toBe(false);
+    expect(skipped.totalCostBasis).toBeNaN();
+    const header = buildPortfolioSummarySegments({ totals: skipped, accountState: null })
+      .map((segment) => segment.parts.map((part) => part.text).join(" ")).join(" ");
+    expect(header).toContain("Gross —");
+    expect(header).toContain("Day —");
+    expect(header).toContain("P&L —");
+    const rows = allocationSummaryRows(buildPortfolioAllocation({ holdings: skipped.allocationHoldings! }), { currency: "USD", totals: skipped });
+    const cells = rows.find((row) => row.id === "total")!.cells;
+    expect(cells.ticker?.text).toBe("SUBTOTAL");
+    expect(cells.mkt_value).toBeUndefined();
+    expect(cells.day_pnl).toBeUndefined();
+    const accountState = { sourceLabel: "Broker", account: { accountId: "main", name: "Main", grossPositionValue: 3250 } };
+    const broker = buildPortfolioSummarySegments({ totals: skipped, accountState });
+    expect(broker.find((segment) => segment.id === "val")?.parts.map((part) => part.text)).toEqual(["Gross", "3,250"]);
   });
 
   test("a future's move is measured as FUT and quote measure it: again from the session before's settlement of the same contract only", () => {
