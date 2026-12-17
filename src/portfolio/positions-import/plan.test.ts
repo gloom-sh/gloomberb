@@ -303,7 +303,7 @@ describe("the listing of a position named by ISIN", () => {
       for (const mode of ["merge", "replace"] as const) {
         const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [holding], mode });
         expect(plan.rows).toEqual([]);
-        expect(plan.skipped[0]?.reason).toContain("ISIN");
+        expect(plan.skipped).toMatchObject([{ kind: "lookup", symbol: isin }]);
         if (mode === "replace") expect(replaceRefusal(plan)).toBeTruthy();
       }
       const other = listing("TCEHY", "NYSE", "USD");
