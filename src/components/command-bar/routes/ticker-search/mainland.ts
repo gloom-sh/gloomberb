@@ -1,57 +1,81 @@
 import { useEffect, useState } from "react";
 import { logFailure } from "../../../../utils/log-failure";
 import { tf } from "../../../../i18n";
-import { mainlandListingKey, readMainlandNames, type MainlandMatches } from "../../../../tickers/search/mainland-names";
+import { isCounterName, equityListingKey, readEquityNames, type EquityMatches } from "../../../../tickers/search/mainland-names";
 import type { ResultItem } from "../../list/model";
 import type { OpenDescription } from "../root/shortcut-items";
 import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID } from "./results";
 
 /** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
-export function useMainlandNames(query: string | null): MainlandMatches | null {
-  const [answer, setAnswer] = useState<{ query: string; matches: MainlandMatches } | null>(null);
+export function useEquityNames(query: string | null): EquityMatches | null {
+  const [answer, setAnswer] = useState<{ query: string; matches: EquityMatches } | null>(null);
   useEffect(() => {
     if (!query) return;
     let current = true;
-    readMainlandNames(query).then((matches) => {
+    readEquityNames(query).then((matches) => {
       if (current && matches) setAnswer({ query, matches });
-    }).catch(logFailure("command-bar", "Could not show mainland name matches"));
+    }).catch(logFailure("command-bar", "Could not show local equity name matches"));
     return () => { current = false; };
   }, [query]);
-  return answer && answer.query === query ? answer.matches : null;
+  if (answer && answer.query === query) return answer.matches;
+  // Until the directory verifies a typed RMB name, a provider can offer its HKD sibling.
+  return query && isCounterName(query) ? { listings: [], exact: false } : null;
 }
 
-export function appendMainlandRows(
-  rows: ResultItem[], matches: MainlandMatches | null, open: OpenDescription,
+export function appendEquityRows(
+  rows: ResultItem[], matches: EquityMatches | null, open: OpenDescription,
 ): ResultItem[] {
   if (!matches) return rows;
+  const count = matches.listings.length;
+  const hasHK = matches.listings.some((listing) => listing.exchange === "HKEX");
   const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
   // A late local answer must precede the non-actionable provider status, even in ranked sections.
   const status = rows.find(row => row.id === SEARCH_ERROR_ITEM_ID || row.id === SEARCH_BUSY_ITEM_ID);
-  const merged = rows.filter((row) => row.id !== "no-results" && row !== status).map((row) => {
-    if (row.kind !== "ticker" && row.kind !== "search") return row;
-    const key = mainlandListingKey(row.label, row.right);
+  const merged: ResultItem[] = [];
+  for (const row of rows) {
+    if ((row.id === "no-results" && count > 0) || row === status) continue;
+    if (row.kind !== "ticker" && row.kind !== "search") {
+      merged.push(row);
+      continue;
+    }
+    const key = equityListingKey(row.label, row.listing?.exchange || row.right);
+    if (matches.otherCounters?.has(key)) continue;
+    if (!count && key.endsWith(":HKEX")) {
+      merged.push({ ...row, defaultSelectable: false });
+      continue;
+    }
     const listing = remaining.get(key);
-    if (!listing) return row;
+    if (!listing) {
+      merged.push(row);
+      continue;
+    }
     remaining.delete(key);
-    if (row.kind === "ticker" || row.name?.includes(listing.name)) return row;
-    return { ...row, name: [listing.name, row.name].filter(Boolean).join(" · ") };
-  });
-  const count = matches.listings.length;
-  if (count > 1 && remaining.size) {
+    const keepName = row.kind === "ticker" || row.name?.includes(listing.name);
     merged.push({
-      id: "mainland:count", kind: "info", category: ROOT_INSTRUMENTS_CATEGORY, disabled: true,
-      label: tf("{count} mainland matches · refine or choose a listing", { count }), detail: "", action: () => {},
+      ...row,
+      ...(!keepName ? { name: [listing.name, row.name].filter(Boolean).join(" · ") } : {}),
+      ...(hasHK && count > 1 ? { defaultSelectable: false } : {}),
     });
   }
-  for (const { name, key } of [...remaining.values()].slice(0, ROOT_INSTRUMENTS_LIMIT)) {
+  if (count > 1 && (remaining.size || hasHK)) {
+    merged.push({
+      id: "mainland:count", kind: "info", category: ROOT_INSTRUMENTS_CATEGORY, disabled: true,
+      label: hasHK ? tf("{count} local matches · refine or choose a listing", { count })
+        : tf("{count} mainland matches · refine or choose a listing", { count }),
+      detail: "", action: () => {},
+    });
+  }
+  for (const listing of [...remaining.values()].slice(0, ROOT_INSTRUMENTS_LIMIT)) {
+    const { name, key } = listing;
     // Use DES's normal qualified lookup only on selection. Snapshot rows are not provider contracts.
     merged.push({
       id: "mainland:" + key, kind: "search", category: ROOT_INSTRUMENTS_CATEGORY,
-      label: key, name, detail: name, badge: "EQ", translate: false,
+      label: key, name, detail: name, badge: listing.exchange === "HKEX" ? listing.currency : "EQ", translate: false,
       defaultSelectable: matches.exact && count === 1,
       action: () => open(key), secondaryAction: () => open(key, { forceNewPane: true }),
     });
   }
+  if (status && !count) return rows;
   if (status) {
     merged.push({
       ...status, disabled: true, category: ROOT_INSTRUMENTS_CATEGORY,

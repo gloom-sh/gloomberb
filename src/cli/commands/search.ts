@@ -38,7 +38,7 @@ import type { MarketContext } from "../types";
 import type { CliCommandContext, GloomPlugin } from "../../types/plugin";
 import { indexRootTryLine } from "../index-roots";
 import { indexRootFor } from "../../tickers/index-roots";
-import { mainlandListingKey, readMainlandNames, type MainlandMatches } from "../../tickers/search/mainland-names";
+import { isCounterName, equityListingKey, readEquityNames, type EquityMatches } from "../../tickers/search/mainland-names";
 import { readNearMissListing } from "../../tickers/terminal-codes";
 import { isTitleCaseWord, readBrokerIndexCode } from "../listing-arg";
 import { knownGapMessage, commandPointer } from "../known-gaps";
@@ -673,6 +673,7 @@ export function searchCandidateRows(
     category: candidate.category,
     symbol: quotableSearchSymbol(candidate, shared, qualified),
     name: resolveSearchName(candidate),
+    ...(candidate.snapshotCurrency ? { currency: candidate.snapshotCurrency } : {}),
     exchange: candidate.result?.exchange
       || candidate.result?.primaryExchange
       || candidate.ticker?.metadata.exchange
@@ -986,11 +987,15 @@ export async function phraseSearchReport(phrase: string, context: MarketContext,
  * Append local name hits only to the read-only search report, after all provider ranking and limits.
  * A listing the provider already returned keeps its row as the provider named it, so `--json` never depends on the chunk.
  */
-function withMainlandNames(
-  candidates: TickerSearchCandidate[], matches: MainlandMatches | null, limit: number,
+function withEquityNames(
+  candidates: TickerSearchCandidate[], matches: EquityMatches | null, limit: number,
 ): { rows: TickerSearchCandidate[]; added: number } {
   if (!matches) return { rows: candidates, added: 0 };
-  const listed = new Set(candidates.map((row) => mainlandListingKey(row.symbol, candidateExchange(row))));
+  const { otherCounters } = matches;
+  if (otherCounters) {
+    candidates = candidates.filter((row) => !otherCounters.has(equityListingKey(row.symbol, candidateExchange(row))));
+  }
+  const listed = new Set(candidates.map((row) => equityListingKey(row.symbol, candidateExchange(row))));
   const splitAt = candidates.findIndex(isOtherVenueCandidate);
   const onVenue = splitAt >= 0 ? candidates.slice(0, splitAt) : [...candidates];
   const otherVenue = splitAt >= 0 ? candidates.slice(splitAt) : [];
@@ -1000,8 +1005,9 @@ function withMainlandNames(
     if (listed.has(listing.key)) continue;
     listed.add(listing.key);
     appended.push({
-      id: `mainland:${listing.key}`, kind: "search", category: "Other Matches",
+      id: `snapshot:${listing.key}`, kind: "search", category: "Other Matches",
       label: listing.code, symbol: listing.code, exchangeLabel: listing.exchange, right: listing.exchange,
+      ...(listing.exchange === "HKEX" ? { snapshotCurrency: listing.currency } : {}),
       detail: listing.name, instrumentClass: "equity", instrumentType: "EQUITY", saved: false, searchAliases: [],
     });
   }
@@ -1020,7 +1026,7 @@ export async function search(query: string, dependencies: SearchCommandDependenc
 
   await withMarketData(initMarketDataFn, async (context) => {
     const { store, dataProvider } = context;
-    const names = readMainlandNames(trimmedQuery);
+    const names = readEquityNames(trimmedQuery);
     const tickers = await store.loadAllTickers();
     // A broker's code for an index (VIX.X, $VIX) searches for the index, as `quote` reads it.
     // So does a symbol written nearly as a listing is (SHY.US, MC.FP, 700.HK): the listing `quote` reads it as.
@@ -1069,13 +1075,19 @@ export async function search(query: string, dependencies: SearchCommandDependenc
     const functions = await searchedFunctions(trimmedQuery, literal, fate, dependencies.plugins, context);
     // A cold or failed optional chunk must never hold a literal result.
     const hasLiteralOnVenue = splitExplicitVenueCandidates(queryForVenue, literal).onVenue.length > 0;
-    const matches = hasLiteralOnVenue || fate.stopped || functions.length || series.length || bank
+    const literalReady = hasLiteralOnVenue || fate.stopped || functions.length || series.length || bank;
+    const matches = literalReady && !isCounterName(trimmedQuery)
       ? await Promise.race([names, Promise.resolve(null)]) : await names;
-    const { rows: candidates, added } = withMainlandNames(literal, matches, dependencies.limit ?? 10);
+    const { rows: candidates, added } = withEquityNames(literal, matches, dependencies.limit ?? 10);
     const { explicitVenue, onVenue, otherVenue } = splitExplicitVenueCandidates(queryForVenue, candidates);
-    // Only a report that shows a mainland row counts them: literal rows that fill the limit (GLD, HYG) read as before.
-    const count = added ? matches?.listings.length ?? 0 : 0;
-    const matchNote = count > 1 ? `${count} mainland listings match. Use the exchange-qualified code to select one.` : undefined;
+    // Keep literal ticker answers untouched. A provider may already supply the first line of a Chinese name.
+    const hasHK = matches?.listings.some((listing) => listing.exchange === "HKEX");
+    const named = hasHK && /\p{Script=Han}/u.test(trimmedQuery) && onVenue.some((row) => {
+      const key = equityListingKey(row.symbol, candidateExchange(row));
+      return matches?.listings.some((listing) => listing.key === key);
+    });
+    const count = added || named ? matches?.listings.length ?? 0 : 0;
+    const matchNote = count > 1 ? `${count} ${hasHK ? "local" : "mainland"} listings match. Use the exchange-qualified code to select one.` : undefined;
     const reportNote = [readAs, offlineNote, matchNote].filter(Boolean).join(" ") || undefined;
     if (offlineNote || (!onVenue.length && !fate.stopped && !series.length && !functions.length && !bank && !commandPointer(trimmedQuery))) {
       process.exitCode = 1;
@@ -1085,7 +1097,7 @@ export async function search(query: string, dependencies: SearchCommandDependenc
       const warnings = searchNotes(trimmedQuery, candidates, functions, fate, queryForVenue);
       dependencies.printResult({
         data: [...fate.stopped ? [stoppedListingRow(fate.stopped)] : [], ...searchCandidateRows(onVenue, { exchangeQualified })],
-        metadata: { query: trimmedQuery, ...(count ? { mainlandMatchCount: count } : {}),
+        metadata: { query: trimmedQuery, ...(count ? { [hasHK ? "localMatchCount" : "mainlandMatchCount"]: count } : {}),
           ...(explicitVenue ? { requestedExchange: explicitVenue.venueLabel } : {}),
           ...(otherVenue.length ? { otherVenues: searchCandidateRows(otherVenue, { exchangeQualified: true }) } : {}),
           ...(index ? { searched: index.symbol } : {}), ...(series.length ? { series } : {}), ...(functions.length ? { functions } : {}),

@@ -7,6 +7,7 @@ export interface SnapshotListing {
   name: string;
   reading: string;
   alias?: string;
+  hkdCounter?: string;
   manager?: string;
   shortName?: string;
   shortReading?: string;
@@ -42,7 +43,7 @@ export function decodeNames(snapshot: NameSnapshot): SnapshotListing[] {
     } else if (currency !== "CNY" || !/^\d{6}$/.test(code)) {
       throw new Error("Invalid mainland listing");
     }
-    const fields = extra as Pick<SnapshotListing, "manager" | "shortName" | "shortReading" | "alias" | "former"> | undefined;
+    const fields = extra as Pick<SnapshotListing, "manager" | "shortName" | "shortReading" | "alias" | "former" | "hkdCounter"> | undefined;
     if (type === "ETF" && (typeof fields?.manager !== "string" || !fields.manager.trim())) {
       throw new Error("Missing ETF manager");
     }

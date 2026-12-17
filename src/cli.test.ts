@@ -10,7 +10,7 @@ import {
   searchCandidatesForCli,
 } from "./cli/index";
 import { search as searchCommand, searchCandidateRows } from "./cli/commands/search";
-import { readMainlandNames } from "./tickers/search/mainland-names";
+import { readEquityNames, readMainlandNames } from "./tickers/search/mainland-names";
 import { loadListingQuoteAnswer } from "./cli/listing-arg/parse";
 import { resolveCliListing } from "./cli/listing-arg/resolve";
 import { createDefaultConfig } from "./types/config";
@@ -554,6 +554,31 @@ describe("CLI portfolio commands", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('Portfolio "IBKR Account" is broker-managed and cannot be modified manually.');
   });
+});
+
+test("search counts Hong Kong counters before the limit and keeps literal symbols first", async () => {
+  const provider = createTestDataProvider({
+    search: async (query) => query === "TXKG"
+      ? [{ symbol: "TXKG", exchange: "NYSE", name: "Literal", type: "Common Stock", providerId: "fixture" }]
+      : [{ symbol: "0700", exchange: "HKEX", name: "Tencent", searchAliases: ["腾讯控股", "腾讯控股-R"], type: "Common Stock", providerId: "fixture" }],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider: provider });
+  // A cold directory may legitimately lose the race to a literal ticker.
+  await searchCommand("TXKG", { ...context, limit: 2 });
+  expect(printed.shift()?.result.data[0]).toMatchObject({ symbol: "TXKG" });
+  await readEquityNames("TXKG");
+  await searchCommand("TXKG", { ...context, limit: 2 });
+  expect(printed[0]?.result.data).toMatchObject([{ symbol: "TXKG" }, { symbol: "0700:HKEX", currency: "HKD" }]);
+  expect(printed[0]?.result.metadata?.localMatchCount).toBe(2);
+  await searchCommand("腾讯控股-R", { ...context, limit: 1 });
+  expect(printed[1]?.result.data).toMatchObject([{ symbol: "80700:HKEX", currency: "CNY" }]);
+  await searchCommand("腾讯控股", { ...context, limit: 1 });
+  expect(printed[2]?.result.metadata?.localMatchCount).toBe(2);
+  expect(printed[2]?.result.data).toMatchObject([{ name: "Tencent" }]);
+  const empty = createTestCliContext({ dataProvider: createTestDataProvider({ search: async () => [] }) });
+  await searchCommand("中国银行", { ...empty.context, limit: 1 });
+  expect(empty.printed[0]?.result.metadata?.localMatchCount).toBe(2);
+  expect(empty.printed[0]?.result.data).toHaveLength(1);
 });
 
 test("search reports mainland ambiguity before limiting rows and preserves literal ticker priority", async () => {

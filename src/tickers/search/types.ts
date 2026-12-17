@@ -59,6 +59,7 @@ export interface TickerSearchCandidate extends TickerSearchRankableItem {
   saved: boolean;
   instrumentClass: TickerSearchInstrumentClass;
   searchAliases: string[];
+  snapshotCurrency?: "HKD" | "CNY";
   nameCollisionHint?: string;
   /** True when the query explicitly named a venue and this listing trades on another venue. */
   otherVenue?: true;

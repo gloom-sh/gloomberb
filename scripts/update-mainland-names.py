@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pypinyin==0.55.0"]
+# dependencies = ["pypinyin==0.55.0", "opencc-python-reimplemented==0.1.7"]
 # ///
 """Refresh A shares with bun run mainland-names:snapshot, or HK equities and ETFs
 with bun run exchange-names:snapshot. Only the generated JSON ships.
@@ -44,6 +44,7 @@ FORMER = {
 # Resolve whole words only. A standalone 行 or 重 keeps its other possible readings.
 WORDS = {
     "銀行": "yin hang", "中國": "zhong guo", "集團": "ji tuan", "重慶": "chong qing",
+    "大行科工": "da xing|hang ke gong",
     "控股": "kong gu", "比亞迪": "bi ya di", "易方达": "yi fang da", "華夏": "hua xia",
     "騰訊": "teng xun", "證券": "zheng quan", "長江": "chang jiang", "長城": "chang cheng",
     "银行": "yin hang", "重庆": "chong qing", "中国": "zhong guo",
@@ -144,6 +145,15 @@ def shenzhen(payload):
         yield code, clean(data["F"]), None
 
 
+def simplified_characters(rows):
+    """Fold only characters occurring in HKEX names. Preserve exchange spelling for display."""
+    from opencc import OpenCC
+
+    converter = OpenCC("t2s")
+    chars = sorted({char for row in rows if row[1] == "HKEX" for char in row[4]})
+    return {char: simple for char in chars if (simple := converter.convert(char)) != char}
+
+
 def hong_kong(payload):
     rows = sheet(payload)
     next(rows)
@@ -177,11 +187,15 @@ def hong_kong(payload):
         raise ValueError("Unpaired HKEX renminbi counter")
     if len(set(counters.values())) != len(counters):
         raise ValueError("Repeated RMB counter")
+    hkd_counters = {other: str(int(primary)).zfill(4) for primary, other in counters.items()}
     result = []
     for code, (name, currency, _) in listings.items():
         # Keep the actual marker in the name, but read 小米集團－Ｗ as xiao mi ji tuan.
         stem = re.sub(r"-(?:SW|W|S|B|P|PF)?R?$", "", clean(name))
-        result.append([str(int(code)).zfill(4), "HKEX", currency, "EQUITY", name, readings(stem)])
+        row = [str(int(code)).zfill(4), "HKEX", currency, "EQUITY", name, readings(stem)]
+        if code in hkd_counters:
+            row.append({"hkdCounter": hkd_counters[code]})
+        result.append(row)
     return as_of, result
 
 
@@ -346,6 +360,7 @@ def main():
                 "names": sorted(rows, key=lambda row: (row[1], row[0]) if dates else row[0])}
     if dates:
         snapshot["sourceDates"] = dates
+        snapshot["simplified"] = simplified_characters(rows)
     with tempfile.TemporaryDirectory(dir=dest.parent) as directory:
         pending = Path(directory) / dest.name
         pending.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf8")

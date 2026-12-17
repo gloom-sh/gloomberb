@@ -1,5 +1,5 @@
 import { decodeNames } from "./name-snapshot";
-import { readExchangeNames, readMainlandNames } from "./mainland-names";
+import { readEquityNames, readExchangeNames, readMainlandNames } from "./mainland-names";
 import { instrumentTypeLabel } from "../instrument-kind";
 import { describe, expect, jest, test } from "bun:test";
 import type { DataProvider } from "../../types/data-provider";
@@ -2490,6 +2490,29 @@ test("old A-share snapshots retain aliases and new rows carry their own listing 
   expect(byKey.get("159919:SZSE")).toMatchObject({ type: "ETF", name: "沪深300ETF嘉实", manager: "嘉实基金管理有限公司" });
   expect(byKey.has("000300:SSE")).toBe(false);
   expect(byKey.has("2800:HKEX")).toBe(false);
+});
+
+test("read-only equity names combine scripts, venue limits and separate Hong Kong counters", async () => {
+  const keys = async (query: string) => (await readEquityNames(query))?.listings.map((row) => row.key) ?? [];
+  for (const query of ["TXKG", "tengxunkonggu", "腾讯控股", "騰訊控股", "ＴＸＫＧ：ＨＫＥＸ", "txkg.HK", "txkg:XHKG"]) {
+    expect(await keys(query)).toEqual(["0700:HKEX", "80700:HKEX"]);
+  }
+  expect(await keys("騰訊控股－Ｒ")).toEqual(["80700:HKEX"]);
+  expect(await keys("小米集团-R")).toEqual(["81810:HKEX"]);
+  expect((await readEquityNames("小米集團－ＷＲ"))?.otherCounters).toEqual(new Set(["1810:HKEX"]));
+  expect(await keys("xmjt")).toEqual(["1810:HKEX", "81810:HKEX"]);
+  expect(await keys("小米集团")).toEqual(await keys("小米集團"));
+  expect(await keys("銀行")).toContain("3988:HKEX");
+  expect(await keys("銀行")).toEqual(await keys("银行"));
+  expect(await keys("集團")).toContain("1810:HKEX");
+  expect(await keys("中國銀行")).toEqual(["601988:SSE", "3988:HKEX"]);
+  expect(await keys("中国银行:HKEX")).toEqual(["3988:HKEX"]);
+  expect(await keys("中國銀行:SSE")).toEqual(["601988:SSE"]);
+  for (const query of ["TX:NYSE", "TXKG:NYSE", "腾讯控股:NYSE", "510300:HKEX", "HKEX:TXKG", "HELP", "TX"]) {
+    expect(await keys(query)).toEqual([]);
+  }
+  expect(await readMainlandNames("TXKG")).toBeNull();
+  expect(await keys("沪深300ETF")).not.toContain("510300:SSE");
 });
 
 test("mainland readings fold full-width input, disambiguate words and preserve homophones", async () => {
