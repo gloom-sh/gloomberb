@@ -66,6 +66,7 @@ import {
   HEATMAP_PICKED_LIST_STATE_KEY,
   PORTFOLIO_HEATMAP_TAB,
   buildPortfolioHeatmapAssets,
+  portfolioHeatmapQuoteEntries,
   fallbackHeatmapCollectionId,
   heatmapCollectionLabel,
   heatmapFollowsCollection,
@@ -504,13 +505,19 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     [boardAssets, liveStreaming, quoteWeights, streamSelection],
   );
   const {
-    entries: liveQuoteEntries,
+    entries: streamedEntries,
     freshnessNow,
     subscriptionStartedAt,
   } = useLiveQuoteEntries(quoteTargets, {
     freshnessScopeKey: `market-heatmap:${activeUniverse}`,
     liveStreaming,
   });
+  const liveQuoteEntries = useMemo(
+    () => portfolioTab && collectionKind === "portfolio" && collectionId
+      ? portfolioHeatmapQuoteEntries(collectionTickers, collectionId, streamedEntries)
+      : streamedEntries,
+    [collectionId, collectionKind, collectionTickers, portfolioTab, streamedEntries],
+  );
   const completedSessionDate = shownBoard?.regularSessionDate ?? null;
   const resolvedAssets = useMemo(
     () => overlayScreenerQuoteEntries(boardAssets, liveQuoteEntries, regularSession

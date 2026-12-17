@@ -1,3 +1,5 @@
+import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import { dayCell, formatDay } from "../../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../../utils/day-format";
@@ -88,11 +90,11 @@ function formatDate(date: Date | null): string {
 function formatFrequency(freq: DividendMetrics["paymentFrequency"]): string {
   if (!freq) return MISSING_VALUE;
   switch (freq) {
-    case "monthly": return "Monthly";
-    case "quarterly": return "Quarterly";
-    case "semi-annual": return "Semi-Annual";
-    case "annual": return "Annual";
-    case "irregular": return "Irregular";
+    case "monthly": return t("Monthly");
+    case "quarterly": return t("Quarterly");
+    case "semi-annual": return t("Semi-Annual");
+    case "annual": return t("Annual");
+    case "irregular": return t("Irregular");
   }
 }
 
@@ -110,7 +112,9 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
     : metrics.forwardYield == null ? null
     : forwardEstimateText(metrics) ?? (metrics.forwardBasis === "uneven" ? UNEVEN_REGULAR_PAYMENTS : forwardDividendNote(metrics.forwardRateAsOf, { declared, currency }));
   // Its day reads first, as the figures' dates do.
-  const dated = basis ? formatDaysInText(basis) : null;
+  const dated = basis?.startsWith("as of ")
+    ? tf("as of {date}", { date: formatDaysInText(basis.slice(6)) })
+    : basis ? formatDaysInText(basis) : null;
   // "not SEC" in the grid: the SEC yield is the next cell, and the long form costs the header a column.
   const notSec = (note: string | null) => bond ? [note, "not SEC"].filter(Boolean).join(", ") : note;
   const forwardNote = metrics.forwardEstimate ? null : notSec(dated);
@@ -142,7 +146,7 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
     { ...growthItem("growth-1y", short ? "1Y chg" : "1Y growth", metrics.growth1Y, metrics.growth1YPayments, metrics.growth1YNotMeaningful), essential: false },
     { ...growthItem("cagr-3y", "3Y CAGR", metrics.growth3Y, metrics.growth3YPayments, metrics.growth3YNotMeaningful), essential: false },
     { id: "payout", essential: false, label: "Payout", value: metrics.payoutNotMeaningful ? PAYOUT_NOT_MEANINGFUL : metrics.payoutRatio != null ? `${(metrics.payoutRatio * 100).toFixed(1)}%` : MISSING_VALUE,
-      detail: PAYOUT_BASIS },
+      detail: t(PAYOUT_BASIS) },
     { id: "cadence", essential: false, label: "Cadence", value: formatFrequency(metrics.paymentFrequency) },
     ...exDate,
     ...(metrics.scheduled ? [{ id: "record", label: "Record date", value: formatDay(metrics.scheduled.recordDate),
@@ -150,7 +154,7 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
     ...(metrics.scheduled && !scheduledPay ? [{ id: "scheduled-pay", label: "Scheduled pay", value: formatDay(metrics.scheduled.payDate),
       essential: true, detail: SCHEDULED_DIVIDEND }] : []),
     // A pay date only the company's other listing states names it (from HSBA:LSE).
-    { id: "next-pay", essential: true, label: "Next pay", value: metrics.nextPayDate ? formatDate(metrics.nextPayDate) : "Unavailable",
+    { id: "next-pay", essential: true, label: "Next pay", value: metrics.nextPayDate ? formatDate(metrics.nextPayDate) : t("Unavailable"),
       ...scheduledPay ? { detail: SCHEDULED_DIVIDEND } : metrics.nextPayDate && metrics.nextPayDateListing ? { detail: `from ${metrics.nextPayDateListing}` } : {} },
   ];
 }
@@ -163,7 +167,7 @@ function labelsClip(items: readonly StatItem[], width: number): boolean {
   if (items.length < 2) return false;
   const columns = statGridColumns([...items], width);
   const cell = Math.floor((width - 2 - 2 * (columns - 1)) / columns);
-  const labels = Math.max(...items.map((item) => displayWidth(item.label)));
+  const labels = Math.max(...items.map((item) => displayWidth(t(item.label))));
   return Math.floor(cell / 2) < labels + 1;
 }
 
@@ -345,7 +349,9 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const sortedRows = useMemo(() => sortRows(rows, sortPreference), [rows, sortPreference]);
   const convertedFrom = historyData?.convertedFrom;
   const convertedSubUnit = historyData?.convertedSubUnit;
-  const columns = useMemo(() => buildDividendColumns(rows, !!convertedFrom, convertedSubUnit, width), [rows, convertedFrom, convertedSubUnit, width]);
+  const language = useAppLanguage();
+  const columns = useMemo(() => buildDividendColumns(rows, !!convertedFrom, convertedSubUnit, width)
+    .map(column => ({ ...column, label: t(column.label) })), [rows, convertedFrom, convertedSubUnit, width, language]);
   const chartPoints = useMemo(
     () => data?.historyAvailable === false ? [] : buildTrailingCashChartPoints(payments),
     [data?.historyAvailable, payments],
@@ -376,8 +382,8 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   // A step through the kit, so an annual raise reads as a stair in the legend's units.
   const series = useMemo(() => [staticSeries(
     chartPoints.map((point) => scalarPoint(point.date, point.close)),
-    { id: "ttm-dividend", label: legendDate ? `TTM dividend (${legendDate})` : "TTM dividend", color: colors.positive, style: "step", calendarSpaced: true },
-  )], [chartPoints, legendDate]);
+    { id: "ttm-dividend", label: legendDate ? `${t("TTM dividend")} (${legendDate})` : t("TTM dividend"), color: colors.positive, style: "step", calendarSpaced: true },
+  )], [chartPoints, legendDate, language]);
   // The header row, plus the scrollbar row once the columns overflow the pane.
   const tableChromeRows = chartTableChromeRows(columns, width);
   // One precision down each amount column, in each unit it writes.

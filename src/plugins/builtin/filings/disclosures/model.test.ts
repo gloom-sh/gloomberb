@@ -9,6 +9,8 @@ import {
   ALL_VALUE,
   ALL_WATCHED_SCOPE,
   disclosureDetailBody,
+  disclosureTitle,
+  formatDisclosureFullLocalTime,
   formatDisclosureLocalTime,
   PAN_ASIA_VALUE,
   parseDisclosuresArg,
@@ -53,6 +55,24 @@ const sampleItem = (overrides: Partial<CloudDisclosureItem> = {}): CloudDisclosu
 });
 
 describe("disclosures pane model", () => {
+  test("Chinese disclosure labels use the original title and the exchange calendar across midnight", () => {
+    const item = sampleItem({
+      title: "分红公告",
+      titleEn: "Dividend announcement",
+      language: "zh-Hans",
+      marketTimezone: "Asia/Shanghai",
+      country: "CN",
+      publishedAt: "2026-11-27T16:05:00.000Z",
+    });
+    const later = new Date("2026-11-29T00:00:00.000Z");
+    expect(disclosureTitle(item, "zh-CN")).toBe(item.title);
+    expect(disclosureTitle(item, "en")).toBe("Dividend announcement");
+    expect(disclosureTitle(sampleItem(), "zh-CN")).toBe("Notice of Revision to Full-Year Earnings Guidance");
+    expect(formatDisclosureLocalTime(item, later, "zh-CN")).toBe("11-28 00:05");
+    expect(formatDisclosureFullLocalTime(item, "zh-CN")).toBe("2026-11-28 00:05 CST");
+    expect(formatDisclosureLocalTime({ ...item, datePrecision: "day" }, later, "zh-CN")).toBe("2026-11-28");
+  });
+
   test("formats local intraday, prior-day, and day-only exchange timestamps accurately", () => {
     const item = sampleItem();
     // Same Tokyo calendar day -> HH:mm JST

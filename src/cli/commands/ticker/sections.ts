@@ -22,6 +22,7 @@ import type { NewsArticle } from "../../../news/types";
 import type { TickerRecord } from "../../../types/ticker";
 import type { CliCommandContext } from "../../../types/plugin";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, lotCostFxRate, resolvePortfolioMarketValue, resolvePortfolioPositionPnl } from "../../../portfolio/position-metrics";
+import { listingCurrency, portfolioQuote } from "../../../portfolio/valuation-quote";
 import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-currency";
 import { isFuturesTicker } from "../../../portfolio/futures-positions";
 import { isOptionTicker, positionContractMultiplier } from "../../../portfolio/position-metrics";
@@ -382,9 +383,8 @@ export function shouldFetchSecFilings(
   });
 }
 
-export async function appendTickerPositions(lines: string[], tickerFile: TickerRecord | null, quote: TickerFinancials["quote"],
+export async function appendTickerPositions(lines: string[], tickerFile: TickerRecord | null, candidate: TickerFinancials["quote"],
   config: AppConfig, toBase: ReportBaseConverter, rates: ReportRateNotes, converterFor: (currency: string) => ReportBaseConverter): Promise<void> {
-  const quoteCurrency = quote?.currency?.trim() || tickerFile?.metadata.currency?.trim() || "";
   const codes = writesCurrencyCodes(config);
   const money = codes ? formatCurrencyCode : formatCurrency;
   const conversions = new Map<string, { convert: ReportBaseConverter; currencies: Set<string> }>();
@@ -394,6 +394,8 @@ export async function appendTickerPositions(lines: string[], tickerFile: TickerR
     const positions = tickerFile.metadata.positions.filter((position) => position.shares !== 0);
 
     for (const [index, position] of positions.entries()) {
+      const quote = portfolioQuote(tickerFile, candidate, position.portfolio);
+      const quoteCurrency = listingCurrency(tickerFile, quote);
       const portfolio = config.portfolios.find((portfolio) => portfolio.id === position.portfolio);
       const portfolioName = portfolio?.name ?? position.portfolio;
       const currency = resolvePortfolioTotalsCurrency(portfolio, config.baseCurrency);

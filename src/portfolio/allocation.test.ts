@@ -139,3 +139,15 @@ test("drift and trades round to their column's precision without a stray sign", 
   expect(formatTradeUnits(0.2, { units: 10 })).toBe("0");
   expect(formatTradeUnits(0.00004, { units: 1, assetCategory: "CRYPTO" })).toBe("0");
 });
+
+test("an entirely unpriced book differs from a priced zero or a partial total", () => {
+  const unpriced = held("80700", null, 10);
+  const zero = held("ZERO", 0, 10);
+  expect(buildPortfolioAllocation({ holdings: [unpriced] })).toMatchObject({ total: null, unpriced: ["80700"] });
+  expect(buildPortfolioAllocation({ holdings: [zero] }).total).toBe(0);
+  const cash = [{ currency: "HKD", amount: 5, value: null }];
+  expect(buildPortfolioAllocation({ holdings: [unpriced], cash }).total).toBeNull();
+  expect(buildPortfolioAllocation({ holdings: [], cash }).total).toBeNull();
+  expect(buildPortfolioAllocation({ holdings: [unpriced, held("601988", 700, 100)] }))
+    .toMatchObject({ total: 700, unpriced: ["80700"] });
+});
