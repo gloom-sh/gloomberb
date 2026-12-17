@@ -3,6 +3,8 @@
  * the first sheet of an Excel one) into the positions it lists: shares, cost and, where the file has one, the purchase date.
  */
 import { brokerVenueCodes } from "./listing";
+import { hongKongWorkingCode } from "../../sources/listing-symbols";
+import { canonicalExchange, parsePublicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
@@ -95,7 +97,7 @@ export interface PositionsFile {
 }
 
 /** Why a file has no positions to import: no positions table, only activity, too many positions, or none. */
-export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty";
+export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty" | "ambiguous";
 
 export class PositionsFileError extends Error {
   constructor(message: string, readonly problem: PositionsFileProblem) {
@@ -993,16 +995,53 @@ function readSections(records: readonly CsvRecord[]): { sections: Section[]; sch
 function withoutIbkrRollups(section: Section): Section {
   const { header, records } = section;
   if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
-  const symbolIndex = header.columns.symbol;
-  const rows = records.filter(({ cells }) => /^(?:summary|lot)?$/i.test(cells[header.detailColumn] ?? ""));
-  const key = ({ cells }: CsvRecord) => JSON.stringify([
-    ...header.accountColumns.map((index) => cells[index]),
-    symbolIndex === undefined ? null : cells[symbolIndex],
-    header.columns.exchange === undefined ? null : cells[header.columns.exchange],
-    header.listingCurrencyColumn === null ? null : cells[header.listingCurrencyColumn],
-  ]);
-  const summaries = new Set(rows.filter(({ cells }) => /^summary$/i.test(cells[header.detailColumn] ?? "")).map(key));
-  return { ...section, records: rows.filter((record) => !/^lot$/i.test(record.cells[header.detailColumn] ?? "") || !summaries.has(key(record))) };
+  type Listing = { venue: string; currency: string | null; summary: boolean; lots: CsvRecord[] };
+  const groups = new Map<string, Map<string, Listing>>();
+  const omitted = new Set<CsvRecord>();
+  for (const record of records) {
+    const { cells } = record;
+    const detail = cells[header.detailColumn]?.trim().toUpperCase();
+    if (!detail) continue;
+    if (detail !== "SUMMARY" && detail !== "LOT") {
+      omitted.add(record);
+      continue;
+    }
+    const cell = (index?: number | null) => index == null ? "" : cells[index]?.trim() ?? "";
+    const currency = listingPart(readCurrency(cell(header.listingCurrencyColumn)), true);
+    const listing = brokerListing(cleanSymbol(cell(header.columns.symbol)), cell(header.columns.exchange), currency, "ibkr");
+    const { symbol, exchange } = parsePublicTickerKey(listing.symbol);
+    const venue = canonicalExchange(exchange || brokerVenueCodes(listing.exchange)[0] || listing.exchange || "");
+    const code = (venue === "HKEX" || !venue ? hongKongWorkingCode(symbol) : null)
+      ?? usShareClassSpellings(symbol, venue)?.[0] ?? symbol;
+    const key = JSON.stringify([...header.accountColumns.map(cell), code || cell(header.columns.isin)]);
+    const group = groups.get(key) ?? new Map<string, Listing>();
+    const id = JSON.stringify([venue, currency]);
+    const entry = group.get(id) ?? { venue, currency, summary: false, lots: [] as CsvRecord[] };
+    if (detail === "SUMMARY") entry.summary = true;
+    else entry.lots.push(record);
+    group.set(id, entry);
+    groups.set(key, group);
+  }
+  for (const listings of groups.values()) {
+    const group = [...listings.values()];
+    const summaries = group.filter((row) => row.summary);
+    if (!summaries.length) continue;
+    const compatible = (a: Listing, b: Listing) => (!a.venue || !b.venue || a.venue === b.venue)
+      && (!a.currency || !b.currency || a.currency === b.currency);
+    for (const lot of group) {
+      if (!lot.lots.length) continue;
+      const matches = summaries.filter((summary) => compatible(lot, summary));
+      if (!matches.length) continue;
+      // A missing field is safe only when it cannot bridge different listings.
+      const candidates = group.filter((row) => compatible(row, lot) || matches.some((summary) => compatible(row, summary)));
+      if (new Set(candidates.map((row) => row.venue).filter(Boolean)).size > 1
+        || new Set(candidates.map((row) => row.currency).filter(Boolean)).size > 1) {
+        throw new PositionsFileError("Ambiguous IBKR summary and lot rows. Export listing exchanges and trading currencies or use summaries only.", "ambiguous");
+      }
+      for (const record of lot.lots) omitted.add(record);
+    }
+  }
+  return { ...section, records: records.filter((row) => !omitted.has(row)) };
 }
 
 function pickDelimiter(text: string): { delimiter: string; records: CsvRecord[] } {

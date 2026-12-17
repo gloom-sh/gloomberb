@@ -59,6 +59,24 @@ describe("broker exports", () => {
       .toEqual([["NASDAQ", "USD", 1], ["TSX", "CAD", 2]]);
   });
 
+  test("IBKR rollups accept a unique partial listing or venue alias and reject ambiguous matches", () => {
+    const header = "ClientAccountID,Symbol,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    for (const detail of ["USD,", "USD,XNAS", "usd,NDQ", ",NASDAQ"]) {
+      const file = parsePositionsFile([
+        header, "A,SHOP,2,USD,NASDAQ,SUMMARY", `A,SHOP,2,${detail},LOT`,
+        "A,SHOP,3,CAD,TSX,LOT", "B,SHOP,5,USD,NASDAQ,LOT",
+      ].join("\n"), NOW);
+      expect(file.positions.map(({ exchange, shares }) => [exchange, shares])).toEqual([["NASDAQ", 7], ["TSX", 3]]);
+    }
+    const hk = parsePositionsFile([
+      header, "A,00700,8,HKD,SEHK,SUMMARY", "A,700,8,HKD,HKEX,LOT", "A,80700,3,CNY,SEHK,LOT",
+    ].join("\n"), NOW);
+    expect(hk.positions.map(({ shares }) => shares)).toEqual([8, 3]);
+    expect(() => parsePositionsFile([
+      header, "A,SHOP,2,USD,NASDAQ,SUMMARY", "A,SHOP,3,CAD,TSX,SUMMARY", "A,SHOP,2,,,LOT",
+    ].join("\n"), NOW)).toThrow(/Ambiguous IBKR/);
+  });
+
   test("IBKR Flex: native currency not base, signed shares, per-share or total basis, lots without a summary", () => {
     const mixed = parsePositionsFile([
       "CurrencyPrimary,Symbol,ListingExchange,Position,CostBasisPrice,Cost Currency,Trading Currency",
