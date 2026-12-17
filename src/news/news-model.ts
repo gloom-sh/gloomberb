@@ -202,7 +202,14 @@ function mergeDuplicateArticle(existing: NewsArticle, item: NewsArticle): NewsAr
   };
 }
 
-export function dedupeNewsArticles(items: NewsArticle[]): NewsArticle[] {
+/** These feeds are ranked before paging. A later article can be less
+ * material, or cover an event that broke earlier. Preserve that order. */
+export function hasNewsRank(query: NewsQuery): boolean {
+  const feed = normalizeNewsFeed(query);
+  return feed === "top" || feed === "breaking" || feed === "ticker";
+}
+
+export function dedupeNewsArticles(items: NewsArticle[], query?: NewsQuery): NewsArticle[] {
   // A publisher can correct a story's URL. Collapse stable IDs first so the
   // same story cannot survive twice under its old and new URLs.
   const byId = new Map<string, NewsArticle>();
@@ -220,7 +227,8 @@ export function dedupeNewsArticles(items: NewsArticle[]): NewsArticle[] {
     }
     byKey.set(key, mergeDuplicateArticle(existing, item));
   }
-  return sortByPublishedAt([...byKey.values()]).slice(0, MAX_ARTICLES);
+  const unique = [...byKey.values()];
+  return (query && hasNewsRank(query) ? unique : sortByPublishedAt(unique)).slice(0, MAX_ARTICLES);
 }
 
 export function mergeNewsArticle(base: NewsArticle, detail: NewsArticle): NewsArticle {

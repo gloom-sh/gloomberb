@@ -31,7 +31,7 @@ import { displayTickerKey } from "../../../../utils/exchanges";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import type { TickerRecord } from "../../../../types/ticker";
 
-const DEFAULT_SORT: NewsSortPreference = { columnId: "time", direction: "desc" };
+const DEFAULT_SORT: NewsSortPreference = { columnId: "rank", direction: "desc" };
 
 export function tickerNewsEmptyCopy(
   ticker: Pick<TickerRecord, "metadata">,
@@ -169,7 +169,7 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
       ) : (
         <Box flexGrow={1} />
       )}
-      columns={["time", "source", "title", "categories", "sentiment"]}
+      columns={["rank", "time", "source", "title", "categories", "sentiment"]}
       rootBefore={(
         <QueryBar
           width={width}

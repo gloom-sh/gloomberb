@@ -60,8 +60,8 @@ const BreakingPane = createNewsPresetPane({
   title: "Breaking news",
   query: NEWS_QUERY_PRESETS.breaking,
   // A story can merge several outlets, so one source name would misattribute it.
-  columns: ["time", "title", "tickers", "categories", "importance"],
-  defaultSort: { columnId: "importance", direction: "desc" },
+  columns: ["rank", "time", "title", "tickers", "categories", "importance"],
+  defaultSort: { columnId: "rank", direction: "desc" },
   emptyStateTitle: "No breaking news",
   emptyStateHint: "Breaking stories appear when high-priority headlines arrive.",
 });

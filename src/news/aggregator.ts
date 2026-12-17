@@ -13,6 +13,7 @@ import {
   createIdleNewsQueryState,
   dedupeNewsArticles,
   filterNewsArticlesForQuery,
+  hasNewsRank,
   markDetailCapableArticle,
   mergeNewsArticle,
   newsArticleRevision,
@@ -69,6 +70,8 @@ interface SourceFetchResult {
 }
 
 interface NewsQueryEntry {
+  /** Rows from the last successful first page, before any explicit load-more. */
+  headLength?: number;
   query: NewsQuery;
   state: NewsQueryState;
   inFlight: Promise<NewsQueryState> | null;
@@ -409,7 +412,7 @@ export class NewsService {
           ...entry.state,
           loadingMore: false,
           articles: filterNewsArticlesForQuery(
-            dedupeNewsArticles([...entry.state.articles, ...result.articles]),
+            dedupeNewsArticles([...entry.state.articles, ...result.articles], normalized),
             normalized,
           ),
           nextCursor: result.nextCursor,
@@ -527,18 +530,24 @@ export class NewsService {
           throw new Error("News sources unavailable.");
         }
         if (entry.loadMoreInFlight && entry.loadMoreGeneration === generation) return entry.state;
-        const incoming = filterNewsArticlesForQuery(dedupeNewsArticles(result.articles), query);
+        const incoming = filterNewsArticlesForQuery(dedupeNewsArticles(result.articles, query), query);
         // Stories read under another session are another feed (held back, or live): the new read replaces them.
         const sameSession = entry.generation === generation;
         // The stories a coin's fallback found are not the pair's own: once stories are filed under it, they replace them.
-        const existing = denied || !sameSession || current.savedAt != null || (incoming.length > 0 && entry.state.articles.length > 0
+        const previous = denied || !sameSession || current.savedAt != null || (incoming.length > 0 && entry.state.articles.length > 0
           && (incoming[0]!.searchedFor ?? null) !== (entry.state.articles[0]!.searchedFor ?? null))
           ? []
           : entry.state.articles;
+        // A superseded or expired story can disappear between polls. Only
+        // carry over rows the reader paged into, never an old ranked head.
+        const ranked = hasNewsRank(query);
+        const replaceHead = ranked && !result.failedSourceIds.length && !result.errors.length;
+        const tail = result.nextCursor && entry.headLength != null ? previous.slice(entry.headLength) : [];
+        const existing = replaceHead ? tail : previous;
         const incomingIds = new Set(incoming.map((article) => article.id));
         const hasOlderPages = existing.some((article) => !incomingIds.has(article.id));
         const articles = existing.length > 0
-          ? filterNewsArticlesForQuery(dedupeNewsArticles([...incoming, ...existing]), query)
+          ? filterNewsArticlesForQuery(dedupeNewsArticles([...incoming, ...existing], query), query)
           : incoming;
         const state: NewsQueryState = {
           phase: "ready",
@@ -560,6 +569,7 @@ export class NewsService {
           companyFrom: result.companyFrom ?? null,
         };
         entry.state = state;
+        if (ranked) entry.headLength = replaceHead ? incoming.length : articles.length;
         entry.generation = generation;
         entry.lastAccessedAt = this.now();
         if (savedKey && !result.denied && incoming.length > 0 && result.sourceIds.every((id) => PUBLIC_NEWS_SOURCES.has(id))) {
@@ -668,7 +678,7 @@ export class NewsService {
     if (result.sourceIds.length === 0 && result.failedSourceIds.length > 0) {
       throw new Error("News sources unavailable.");
     }
-    const articles = filterNewsArticlesForQuery(dedupeNewsArticles(result.articles), normalized);
+    const articles = filterNewsArticlesForQuery(dedupeNewsArticles(result.articles, normalized), normalized);
     const error = [
       result.failedSourceIds.length > 0
         ? `${result.failedSourceIds.length} of ${result.failedSourceIds.length + result.sourceIds.length} news sources unavailable.`
@@ -800,7 +810,7 @@ export class NewsService {
       const entry = this.getOrCreateQueryEntry(query);
       entry.state = {
         phase: "ready",
-        articles: filterNewsArticlesForQuery(dedupeNewsArticles([...entry.state.articles, ...cached]), query),
+        articles: filterNewsArticlesForQuery(dedupeNewsArticles([...entry.state.articles, ...cached], query), query),
         error: null,
         updatedAt: this.now(),
         sourceIds: [...new Set([...entry.state.sourceIds, newsCapabilitySourceId(source)])],
