@@ -324,7 +324,7 @@ export async function loadCollectionQuotes(
   const isPortfolio = collection.kind === "portfolio";
   const quotes = new Map<string, CollectionQuote>();
   const keep = (ticker: TickerRecord, quote: CollectionQuote) => {
-    if (!isPortfolio || portfolioQuote(ticker, quote)) quotes.set(ticker.metadata.ticker, quote);
+    if (!isPortfolio || portfolioQuote(ticker, quote, collection.id)) quotes.set(ticker.metadata.ticker, quote);
   };
   const failed = logFailure("portfolio-list.cli.render", "Load collection quote failed");
   const quoteOne = async (ticker: TickerRecord) => {
@@ -590,7 +590,7 @@ export async function valuePortfolioPositions({
   for (const rawTicker of tickers) {
     const futuresTerms = isFuturesTicker(rawTicker) ? futures?.get(rawTicker.metadata.ticker) ?? { size: null, settlement: null } : null;
     // A future's move as FUT and `quote` measure it with its terms.
-    const quote = futuresQuoteFromSettle(portfolioQuote(rawTicker, quotes.get(rawTicker.metadata.ticker)), futuresTerms);
+    const quote = futuresQuoteFromSettle(portfolioQuote(rawTicker, quotes.get(rawTicker.metadata.ticker), id), futuresTerms);
     // Keep pre-overlay positions so saved --cost-fx rates stay distinct from purchase-date FX closes.
     const rawSized = withFuturesContractSize(rawTicker, futuresTerms?.size);
     const rawPositions = rawSized.metadata.positions.filter((position) => position.portfolio === id && position.shares !== 0);

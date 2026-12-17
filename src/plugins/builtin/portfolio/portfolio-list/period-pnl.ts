@@ -100,7 +100,7 @@ export async function loadPeriodPnl({
     && position.shares !== 0 && !!position.dateAcquired && position.dateAcquired >= window.from)).map((ticker) => ticker.metadata.ticker);
   const holdings = await mapWithConcurrency(held, PERIOD_HISTORY_READS, async (ticker): Promise<PeriodPnlHolding> => {
     const symbol = ticker.metadata.ticker;
-    const quote = portfolioQuote(ticker, quotes?.get(symbol));
+    const quote = portfolioQuote(ticker, quotes?.get(symbol), portfolioId);
     const sized = isFuturesTicker(ticker) ? withFuturesContractSize(ticker, futures?.get(symbol)?.size) : ticker;
     const quoteCurrency = listingCurrency(ticker, quote);
     if (!quoteCurrency) {

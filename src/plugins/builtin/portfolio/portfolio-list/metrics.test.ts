@@ -1,3 +1,4 @@
+import { getRowAsOfIso } from "../../../../portfolio/column-values";
 import { buildPortfolioAllocation } from "../../../../portfolio/allocation";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
@@ -1337,6 +1338,55 @@ test("portfolio percentages accept decimal commas and small contributions round 
   expect(parseWithholding("27,5%")).toBe(27.5);
   expect(formatPercentRaw(-0.004)).toBe("0.00%");
   expect(formatPercentRaw(-0.006)).toBe("-0.01%");
+});
+
+test("watchlists keep quote activity and Avg Day without a currency", () => {
+  const ticker = { metadata: hydrateTickerMetadata({ ticker: "ABC", watchlists: ["list"] }) };
+  const ctx = { ...defaultColumnContext, activeTab: undefined };
+  const financials = createFinancials({ quote: { symbol: "ABC", currency: "", volume: 420, marketState: "REGULAR" } });
+  const col = (id: string): ColumnConfig => ({ id, label: id, width: 16, align: "right" });
+  const sort = (id: string) => getSortValue(col(id), ticker, financials, ctx);
+  expect(sort("currency")).toBeNull();
+  expect(sort("volume")).toBe(420);
+  expect(sort("dollar_volume")).toBeNull();
+  expect(getColumnValue(col("volume"), ticker, financials, ctx).text).toContain("420");
+  expect(sort("change_pct")).toBeCloseTo(4.35);
+  expect(getColumnValue(col("change_pct"), ticker, financials, ctx).text).toBe("+4.35%");
+  expect(sort("as_of")).toBe(1_700_000_000_000);
+  expect(getRowAsOfIso(ticker, financials, ctx)).toBe(new Date(1_700_000_000_000).toISOString());
+  const totals = calculatePortfolioSummaryTotals([ticker], new Map([["ABC", financials]]), "USD", new Map(), false, "list");
+  expect(totals).toMatchObject({ watchlistCount: 1, avgWatchlistChange: 4.35 });
+});
+
+test("routing exchanges leave the listing to the suffix or the portfolio's contract", () => {
+  const position = { portfolio: "main", broker: "manual", shares: 1 };
+  const routed = (symbol: string, currency: string) => createTestTicker(symbol, symbol, {
+    exchange: "SMART", currency, positions: [position],
+  });
+  const value = (ticker: TickerRecord, symbol: string, currency: string, exchangeName = "SMART") => {
+    const quote = createTestQuote({ symbol, exchangeName, currency, price: 42 });
+    return calculatePortfolioSummaryTotals([ticker], new Map([[ticker.metadata.ticker, createTestFinancials({ quote })]]),
+      currency, new Map(), true, "main").totalMktValue;
+  };
+  const rmb = routed("80700.HK", "CNY");
+  expect(value(rmb, "0700.HK", "HKD", "HKEX")).toBeNaN();
+  expect(value(rmb, "80700.HK", "HKD")).toBeNaN();
+  expect(value(rmb, "80700.HK", "CNY")).toBe(42);
+  const broker = createTestTicker("700", "Tencent", {
+    exchange: "SMART", currency: "HKD",
+    positions: [{ ...position, broker: "ibkr", brokerContractId: 2 }],
+    broker_contracts: [
+      { brokerId: "ibkr", symbol: "700", exchange: "SMART", primaryExchange: "NYSE", conId: 1 },
+      { brokerId: "ibkr", symbol: "700", exchange: "SMART", primaryExchange: "SEHK", conId: 2 },
+    ],
+  });
+  expect(value(broker, "80700.HK", "CNY")).toBeNaN();
+  expect(value(broker, "700", "HKD", "NYSE")).toBeNaN();
+  expect(value(broker, "00700.HK", "HKD")).toBe(42);
+  expect(value(routed("0700:HKEX", "HKD"), "0700.HK", "HKD")).toBe(42);
+  expect(value(routed("00700.HK", "HKD"), "700", "HKD", "SEHK")).toBe(42);
+  expect(value(routed("600519.SS", "CNY"), "600519:SSE", "CNY")).toBe(42);
+  expect(value(routed("000001.SZ", "CNY"), "000001.SS", "CNY")).toBeNaN();
 });
 
 test("a missing listing currency does not turn a legacy holding into a USD position", async () => {

@@ -27,7 +27,7 @@ export function getPortfolioPositionValue({
         },
       }
     : ticker;
-  const quote = portfolioQuote(ticker, financials?.quote);
+  const quote = portfolioQuote(ticker, financials?.quote, portfolioId);
 
   const quoteCurrency = listingCurrency(ticker, quote);
   const metrics = getPortfolioPositionMetrics(scopedTicker, undefined, quoteCurrency, {

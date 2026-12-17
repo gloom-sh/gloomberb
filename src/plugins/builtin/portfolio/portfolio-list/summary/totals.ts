@@ -180,7 +180,8 @@ export function calculatePortfolioSummaryTotals(
     const financials = financialsMap.get(ticker.metadata.ticker);
     const terms = futuresTerms?.get(ticker.metadata.ticker);
     // A future's move as FUT and `quote` measure it with its terms.
-    const quote = futuresQuoteFromSettle(portfolioQuote(ticker, financials?.quote), terms);
+    const sent = isPortfolio ? portfolioQuote(ticker, financials?.quote, collectionId) : financials?.quote;
+    const quote = futuresQuoteFromSettle(sent, terms);
     const displayedQuote = getActiveQuoteDisplay(quote);
     let activeQuote = displayedQuote && Number.isFinite(displayedQuote.price) ? displayedQuote : null;
     const quoteCurrency = listingCurrency(ticker, quote);

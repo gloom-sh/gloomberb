@@ -437,13 +437,18 @@ function rowAsOfTime(
   return getPortfolioValuationTime(quote, ctx.valuationBasis, metrics, settlement);
 }
 
+// A watchlist has no position to value. Its volume, time and percent move need no currency.
+function rowQuote(ticker: TickerRecord, quote: Quote | null | undefined, ctx: ColumnContext): Quote | undefined {
+  return ctx.activeTab || ctx.valuationBasis ? portfolioQuote(ticker, quote, ctx.activeTab) : quote ?? undefined;
+}
+
 /**
  * A row's AS OF as an export writes it (an ISO instant in UTC, or the day of
  * a close or settlement the venue gives no hour for): what a list's Export
  * CSV dates each row by, so its as_of is its LAST's.
  */
 export function getRowAsOfIso(ticker: TickerRecord, financials: TickerFinancials | undefined, ctx: ColumnContext): string | null {
-  const sent = portfolioQuote(ticker, financials?.quote);
+  const sent = rowQuote(ticker, financials?.quote, ctx);
   const { position: positionMetrics } = rowPositionMetrics(ticker, ctx, listingCurrency(ticker, sent), sent);
   const futures = positionMetrics.isFuture ? ctx.futuresTerms?.get(ticker.metadata.ticker) : undefined;
   return valuationTimeIso(rowAsOfTime(futuresQuoteFromSettle(sent, futures), ctx, positionMetrics, futures?.settlement));
@@ -625,7 +630,7 @@ export function getColumnValue(
   /** LAST's: the extended session of the print the row is at (`AH`), which a view without LAST names beside the move. */
   session?: ExtendedSession;
 } {
-  const sent = portfolioQuote(ticker, financials?.quote);
+  const sent = rowQuote(ticker, financials?.quote, ctx);
 
   const fundamentals = financials?.fundamentals;
   const quoteCurrency = listingCurrency(ticker, sent);
@@ -960,8 +965,9 @@ function tradedValue(
 ): number | null {
   const volume = reportedQuoteVolume(quote);
   if (volume == null) return null;
-  if (quoteVolumeCurrency(quote)) return toBaseQuote(volume);
-  return displayQuote ? toBaseQuote(displayQuote.price * volume) : null;
+  const value = quoteVolumeCurrency(quote) ? volume : displayQuote ? displayQuote.price * volume : null;
+  const converted = value == null ? null : toBaseQuote(value);
+  return isFiniteNumber(converted) ? converted : null;
 }
 
 export function getSortValue(
@@ -970,7 +976,7 @@ export function getSortValue(
   financials: TickerFinancials | undefined,
   ctx: ColumnContext,
 ): number | string | null {
-  const sent = portfolioQuote(ticker, financials?.quote);
+  const sent = rowQuote(ticker, financials?.quote, ctx);
 
   const fundamentals = financials?.fundamentals;
   const quoteCurrency = listingCurrency(ticker, sent);

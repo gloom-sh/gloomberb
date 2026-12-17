@@ -1,7 +1,16 @@
+import { instrumentFromTicker } from "../market-data/request-types";
 import { hongKongWorkingCode, listingSuffixExchange, resolvedListingKey } from "../sources/listing-symbols";
 import type { Quote } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+
+// A broker's order route says nothing about the listing's venue.
+const ROUTES = new Set(["SMART", "AUTO", "BEST"]);
+
+function listingVenue(exchange?: string): string {
+  const venue = canonicalExchange(exchange);
+  return ROUTES.has(venue) ? "" : venue;
+}
 
 function listingKey(symbol: string, venue: string): string {
   // 03988.HK and 3988 refer to one counter. Keep the leading 8 of 80700.
@@ -14,7 +23,7 @@ export function listingCurrency(ticker: TickerRecord, quote: Quote | undefined):
 }
 
 /** A price needs its own currency or a known listing currency. A lot may have been paid for in a different one. */
-export function portfolioQuote(ticker: TickerRecord, quote: Quote | null | undefined): Quote | undefined {
+export function portfolioQuote(ticker: TickerRecord, quote: Quote | null | undefined, portfolioId?: string | null): Quote | undefined {
   if (!quote) return undefined;
   const { metadata } = ticker;
   const currency = listingCurrency(ticker, quote);
@@ -22,16 +31,27 @@ export function portfolioQuote(ticker: TickerRecord, quote: Quote | null | undef
 
   // A provider may return the issuer's other listing, including the HKD sibling of an RMB counter.
   const target = parsePublicTickerKey(metadata.ticker);
-  const saved = canonicalExchange(metadata.exchange);
-  const venue = target.exchange || saved || listingSuffixExchange(target.symbol);
+  const contracts = metadata.broker_contracts;
+  const scoped = contracts?.length && (portfolioId || contracts.length === 1)
+    ? instrumentFromTicker(ticker, null, { portfolioId }) : undefined;
+  if (scoped === null) return undefined;
+  const contract = scoped?.instrument;
+  const route = contract?.primaryExchange ? canonicalExchange(contract.exchange) : "";
+  const saved = route && route === canonicalExchange(metadata.exchange) ? "" : listingVenue(metadata.exchange);
+  const primary = listingVenue(contract?.primaryExchange) || listingVenue(contract?.exchange);
+  const suffix = listingSuffixExchange(target.symbol);
+  const explicit = listingVenue(target.exchange);
+  const venue = suffix || explicit || primary || saved;
   if (venue === "HKEX" || venue === "SSE" || venue === "SZSE") {
-    if (!quote.symbol || (saved && saved !== "SMART" && saved !== venue)) return undefined;
+    if (!quote.symbol || [explicit, primary, saved].some((value) => value && value !== venue)) return undefined;
     const actual = parsePublicTickerKey(quote.symbol);
-    const reported = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
-    const market = actual.exchange || reported || listingSuffixExchange(actual.symbol);
-    if (market !== venue || (reported && reported !== venue)
-      || listingKey(actual.symbol, market) !== listingKey(target.symbol, venue)
-      || (metadata.currency?.trim() && currency.toUpperCase() !== metadata.currency.trim().toUpperCase())) return undefined;
+    const routed = quote.routingExchangeName && canonicalExchange(quote.routingExchangeName) === canonicalExchange(quote.exchangeName);
+    const reported = listingVenue(quote.listingExchangeName) || (routed ? "" : listingVenue(quote.exchangeName));
+    const markets = [listingVenue(actual.exchange), listingSuffixExchange(actual.symbol), reported].filter(Boolean);
+    const expectedCurrency = contract?.currency?.trim() || metadata.currency?.trim();
+    if (!markets.length || markets.some((market) => market !== venue)
+      || listingKey(actual.symbol, venue) !== listingKey(target.symbol, venue)
+      || (expectedCurrency && currency.toUpperCase() !== expectedCurrency.toUpperCase())) return undefined;
   }
   return quote;
 }
