@@ -3,7 +3,7 @@ import { resolveCounterAdd } from "../../../cli/counter-add";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { Dispatch } from "react";
 import { apiClient } from "../../../api-client";
-import { t } from "../../../i18n";
+import { t, tf } from "../../../i18n";
 import { teamCollectionLocalId } from "../../../team/collections";
 import type { DataProvider } from "../../../types/data-provider";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
@@ -337,7 +337,10 @@ export function createCommandBarCollectionWorkflowActions(options: {
         symbol: result.ticker.metadata.ticker,
         portfolioId: portfolio.id,
       });
-      notify(`Set position for ${displayTickerKey(result.ticker.metadata.ticker)} in "${collectionDisplayName(portfolio, currentState.config)}".`, { type: "success" });
+      notify(tf('Set position for {symbol} in "{portfolio}".', {
+        symbol: displayTickerKey(result.ticker.metadata.ticker),
+        portfolio: collectionDisplayName(portfolio, currentState.config),
+      }), { type: "success" });
     },
 
     async addTickerMembershipFromWorkflow(values, listingKey) {
