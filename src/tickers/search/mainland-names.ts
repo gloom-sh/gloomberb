@@ -31,7 +31,7 @@ export interface MainlandQuery {
 }
 
 /** Search-only. Never pass these spellings to a ticker resolver as symbol aliases. */
-export function mainlandNameQuery(raw: string): MainlandQuery | null {
+function mainlandNameQuery(raw: string): MainlandQuery | null {
   const input = foldTypedText(raw).trim().toLowerCase().replaceAll("ü", "v");
   const match = /^([\p{Script=Han}a-z*]+(?:-uw?)?)(?::(sse|szse)|\.(ss|sh|sz))?$/u.exec(input);
   if (!match) return null;
@@ -44,7 +44,7 @@ export function mainlandNameQuery(raw: string): MainlandQuery | null {
   return { text, chinese, exchange };
 }
 
-export function mainlandListingKey(symbol: string, exchange?: string): string {
+function mainlandListingKey(symbol: string, exchange?: string): string {
   const parsed = parsePublicTickerKey(symbol);
   const suffix = /^(\d{6})\.(SS|SZ)$/.exec(parsed.symbol);
   const venue = parsed.exchange || canonicalExchange(exchange);
@@ -74,32 +74,34 @@ export async function readExchangeNames() {
   return (await import("./exchange-names.chunk.js")).directory;
 }
 
-/** Read-only search combines the complete sets before either surface limits rows. */
-export async function readEquityNames(raw: string): Promise<EquityMatches | null> {
+/** Combine both complete sets before any surface limits rows. */
+export async function readEquityNames(raw: string, required = false): Promise<EquityMatches | null> {
   const input = foldTypedText(raw).trim().toLowerCase().replaceAll("ü", "v");
   const match = /^([\p{Script=Han}a-z0-9()& ]+(?:-[a-z]+)?)(?::([a-z]+)|\.(hk|ss|sh|sz))?$/u.exec(input);
-  if (!match) return readMainlandNames(raw);
+  if (!match) return readMainlandNames(raw, { required });
   const text = match[1]!.trim();
   const chinese = /\p{Script=Han}/u.test(text);
   const suffixes: Record<string, string> = { hk: "HKEX", ss: "SSE", sh: "SSE", sz: "SZSE" };
   const venue = match[2] ? canonicalExchange(match[2].toUpperCase()) : suffixes[match[3] ?? ""];
   if (venue && !["HKEX", "SSE", "SZSE"].includes(venue)) return null;
-  if (!chinese && (!/^[a-z]+$/.test(text) || text.length < (venue ? 2 : 3))) return readMainlandNames(raw);
+  if (!chinese && (!/^[a-z]+$/.test(text) || text.length < (venue ? 2 : 3))) return readMainlandNames(raw, { required });
   if (text.length < 2) return null;
-  if (venue && venue !== "HKEX" && !chinese) return readMainlandNames(text + ":" + venue);
+  if (venue && venue !== "HKEX" && !chinese) return readMainlandNames(text + ":" + venue, { required });
 
   // A mainland company's published spelling may itself contain characters such as 昇 or 乾.
-  const original = venue === "HKEX" ? null : readMainlandNames(venue ? text + ":" + venue : text);
-  const hk = await import("./exchange-names.chunk.js").catch((error) => {
+  const original = venue === "HKEX" ? null : readMainlandNames(venue ? text + ":" + venue : text, { required });
+  const exchangeNames = import("./exchange-names.chunk.js").catch((error) => {
+    if (required) throw error;
     logFailure("tickers-search", "Could not load Hong Kong company names")(error);
     return null;
   });
+  const [hk, literal] = await Promise.all([exchangeNames, original]);
   const folded = hk && chinese ? hk.foldName(text) : text;
   const local = hk && (!venue || venue === "HKEX") ? hk.findHongKongNames(folded, chinese) : null;
   if (venue === "HKEX" || local?.otherCounters) return local;
-  let mainland = await original;
+  let mainland = literal;
   if (!mainland?.exact && folded !== text) {
-    const simplified = await readMainlandNames(venue ? folded + ":" + venue : folded);
+    const simplified = await readMainlandNames(venue ? folded + ":" + venue : folded, { required });
     if (simplified?.exact || !mainland) mainland = simplified;
   }
   if (!local) return mainland;

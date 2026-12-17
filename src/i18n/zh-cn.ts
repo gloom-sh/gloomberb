@@ -5241,6 +5241,7 @@ export const zhCN: Record<string, string> = {
   "needs a choice": "需要选择",
   "not added": "未添加",
   "not a symbol": "不是代码",
+  "Could not verify the HKEX RMB counter for {symbol}. Enter its code and exchange.": "无法核实 {symbol} 的港股人民币柜台。请指定证券代码和交易所。",
   "Could not verify listing": "无法核实证券身份",
   "Ticker lookup failed": "股票代码查询失败",
   "Ticker add failed": "添加股票代码失败",
