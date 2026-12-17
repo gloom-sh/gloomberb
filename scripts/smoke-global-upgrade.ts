@@ -32,11 +32,16 @@ async function run(command: string[], cwd = rootDir): Promise<void> {
   ].filter(Boolean).join("\n"));
 }
 
+/** The current package's name, which the tarball installs under. */
+let packageName = "";
+
 try {
   mkdirSync(packageDir);
   const packageJson = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8")) as {
+    name: string;
     patchedDependencies?: Record<string, string>;
   };
+  packageName = packageJson.name;
   delete packageJson.patchedDependencies;
   writeFileSync(join(packageDir, "package.json"), `${JSON.stringify(packageJson, null, 2)}\n`);
   for (const entry of ["bin", "src", "patches"]) {
@@ -93,7 +98,7 @@ try {
   }
 
   const installedPackage = JSON.parse(readFileSync(
-    join(installDir, "install", "global", "node_modules", "gloomberb", "package.json"),
+    join(installDir, "install", "global", "node_modules", ...packageName.split("/"), "package.json"),
     "utf8",
   )) as { dependencies?: Record<string, string> };
   const incompatiblePackages = ["@opentui-ui/dialog", "@opentui-ui/toast", "opentui-spinner"];
@@ -107,7 +112,7 @@ try {
     const executable = join(installDir, "bin", process.platform === "win32" ? `${command}.exe` : command);
     await run([executable, OPEN_TUI_RUNTIME_SMOKE_COMMAND], smokeDir);
   }
-  console.log("Global upgrade smoke passed: gloomberb 0.5.0 to the current package loaded the OpenTUI runtime graph as gloom and gloomberb.");
+  console.log(`Global upgrade smoke passed: gloomberb 0.5.0 to the current package, ${packageName}, loaded the OpenTUI runtime graph as gloom and gloomberb.`);
 } finally {
   rmSync(smokeDir, { recursive: true, force: true });
 }

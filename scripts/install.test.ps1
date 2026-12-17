@@ -1,5 +1,6 @@
 # Runs install.ps1 as `irm https://gloom.sh/install.ps1 | iex` does, into fresh folders, on the
-# latest release's real gloomberb-windows-x64.exe.gz served beside a checksum file this test writes:
+# latest release's real Windows binary served as gloom-windows-x64.exe.gz beside a checksum file this
+# test writes (read under its older name, gloomberb-windows-x64.exe.gz, which every release carries):
 # - with its checksum, gloom.exe lands and runs, twice over, and its folder is on the user's PATH once;
 # - a checksum file that cannot be read, or that does not match, stops the install, nothing installed.
 # The user's PATH is put back afterwards.
@@ -14,12 +15,12 @@ function Assert-Condition {
   if (-not $Condition) { throw $Message }
 }
 
-$Asset = 'gloomberb-windows-x64.exe.gz'
-$Url = "https://github.com/gloom-sh/gloomberb/releases/latest/download/$Asset"
+$Asset = 'gloom-windows-x64.exe.gz'
+$Url = "https://github.com/gloom-sh/gloom/releases/latest/download/$Asset"
 $Work = Join-Path ([IO.Path]::GetTempPath()) ("gloom-install-test-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $Work | Out-Null
 $Archive = Join-Path $Work $Asset
-Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri $Url -OutFile $Archive -UseBasicParsing
+Microsoft.PowerShell.Utility\Invoke-WebRequest -Uri "https://github.com/gloom-sh/gloom/releases/latest/download/gloomberb-windows-x64.exe.gz" -OutFile $Archive -UseBasicParsing
 $Hash = (Get-FileHash -Path $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
 
 # What each URL the installer asks for answers: a file, or, when it is not listed, a 404. Defined

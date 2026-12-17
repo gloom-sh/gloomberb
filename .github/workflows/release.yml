@@ -8,14 +8,14 @@ on:
       # no workflow, but a nightly tag pushed by hand must not publish to npm
       # or Homebrew either.
       - "!v*-nightly.*"
-  # Publishes @gloom-sh/terminal for a tag that already has a release, when
-  # that step failed or was skipped. It runs only the publish-terminal job:
-  # no build, no asset upload, no Homebrew, no website refresh. It lives in
-  # this file because npm trusted publishing is bound to it.
+  # Publishes @gloom-sh/gloom for a tag that already has a release, when that
+  # step failed. It runs only the publish-package job: no build, no asset
+  # upload, no Homebrew, no website refresh. It lives in this file because npm
+  # trusted publishing is bound to it.
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to publish as @gloom-sh/terminal, e.g. v0.19.0"
+        description: "Existing release tag to publish to npm, e.g. v0.22.0"
         required: true
         type: string
 
@@ -118,6 +118,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun scripts/check-built-files.ts catalog-snapshot
 
+      # Each terminal binary under the Gloom name too, the same bytes:
+      # gloom-linux-x64.gz beside gloomberb-linux-x64.gz. Updaters and install
+      # scripts from this release on read gloom-*; earlier ones read
+      # gloomberb-*, so both stay until those have updated.
+      - name: Name the terminal binaries for Gloom as well
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for file in gloomberb-*.gz; do cp "$file" "gloom-${file#gloomberb-}"; done
+
       # install.sh and install.ps1 read each asset's SHA-256 from
       # `<asset>.sha256` beside it, by its download URL (the API's digests are
       # rate limited), and install nothing without it.
@@ -162,7 +172,7 @@ jobs:
           SHA256="$(sha256sum "$ZIP_PATH" | awk '{print $1}')"
           TAP_DIR="$RUNNER_TEMP/homebrew-tap"
 
-          git config --global user.name "gloomberb-release"
+          git config --global user.name "gloom-release"
           git config --global user.email "actions@users.noreply.github.com"
           gh repo clone vincelwt/homebrew-tap "$TAP_DIR"
           bun run scripts/write-homebrew-cask.ts \
@@ -197,55 +207,38 @@ jobs:
       - name: Install npm 11 (required for trusted publishing)
         run: npm install -g --ignore-scripts npm@11.21.2
 
+      # As @gloom-sh/gloom, the name in package.json; releases before it went
+      # out as gloomberb and @gloom-sh/terminal, whose installs are told to
+      # switch (src/updater). A version already there is skipped, so a rerun
+      # of the release does not fail on it, and a publish that fails without
+      # the version appearing (the provenance log answers 409 now and then)
+      # is tried once more.
       - name: Publish to npm
         run: |
           set -euo pipefail
+          PACKAGE_NAME="$(node -p 'require("./package.json").name')"
           PACKAGE_VERSION="$(node -p 'require("./package.json").version')"
           if [ "v$PACKAGE_VERSION" != "$GITHUB_REF_NAME" ]; then
             echo "package.json is at $PACKAGE_VERSION but the tag is $GITHUB_REF_NAME; tag the commit bump-version.sh made." >&2
             exit 1
           fi
-          if npm view "gloomberb@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-            echo "gloomberb@$PACKAGE_VERSION is already on npm."
+          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+            echo "$PACKAGE_NAME@$PACKAGE_VERSION is already on npm."
             exit 0
           fi
-          npm publish --access public --provenance
-
-      # The same build under a second name, @gloom-sh/terminal, once the
-      # repository variable PUBLISH_GLOOM_TERMINAL is "true". It installs the
-      # same gloom and gloomberb commands. A version already there is skipped,
-      # so a rerun of the release does not fail on it, and a publish that
-      # fails without the version appearing (the provenance log answers 409
-      # now and then) is tried once more.
-      - name: Publish to npm as @gloom-sh/terminal
-        if: ${{ vars.PUBLISH_GLOOM_TERMINAL == 'true' }}
-        run: |
-          set -euo pipefail
-          PACKAGE_VERSION="$(node -p 'require("./package.json").version')"
-          if npm view "@gloom-sh/terminal@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-            echo "@gloom-sh/terminal@$PACKAGE_VERSION is already on npm."
-            exit 0
-          fi
-          npm pkg set "name=@gloom-sh/terminal"
           if ! npm publish --access public --provenance; then
             sleep 30
-            if npm view "@gloom-sh/terminal@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-              echo "@gloom-sh/terminal@$PACKAGE_VERSION is on npm after the failed publish."
+            if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+              echo "$PACKAGE_NAME@$PACKAGE_VERSION is on npm after the failed publish."
               exit 0
             fi
-            echo "Publish failed and @gloom-sh/terminal@$PACKAGE_VERSION is not on npm; trying once more."
+            echo "Publish failed and $PACKAGE_NAME@$PACKAGE_VERSION is not on npm; trying once more."
             npm publish --access public --provenance
           fi
-          git checkout -- package.json
 
-      - name: Note the skipped @gloom-sh/terminal publish
-        if: ${{ vars.PUBLISH_GLOOM_TERMINAL != 'true' }}
-        run: |
-          echo "::notice title=npm::Published as gloomberb only. Set the repository variable PUBLISH_GLOOM_TERMINAL to true to publish releases as @gloom-sh/terminal too."
-
-  # Workflow dispatch only: publishes @gloom-sh/terminal for an existing tag,
-  # the same way the release job does after a push, with nothing else.
-  publish-terminal:
+  # Workflow dispatch only: publishes an existing tag to npm, the same way
+  # the release job does after a push, with nothing else.
+  publish-package:
     environment: release
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
@@ -293,21 +286,21 @@ jobs:
       - name: Install npm 11 (required for trusted publishing)
         run: npm install -g --ignore-scripts npm@11.21.2
 
-      - name: Publish to npm as @gloom-sh/terminal
+      - name: Publish to npm
         run: |
           set -euo pipefail
+          PACKAGE_NAME="$(node -p 'require("./package.json").name')"
           PACKAGE_VERSION="$(node -p 'require("./package.json").version')"
-          if npm view "@gloom-sh/terminal@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-            echo "@gloom-sh/terminal@$PACKAGE_VERSION is already on npm."
+          if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+            echo "$PACKAGE_NAME@$PACKAGE_VERSION is already on npm."
             exit 0
           fi
-          npm pkg set "name=@gloom-sh/terminal"
           if ! npm publish --access public --provenance; then
             sleep 30
-            if npm view "@gloom-sh/terminal@$PACKAGE_VERSION" version >/dev/null 2>&1; then
-              echo "@gloom-sh/terminal@$PACKAGE_VERSION is on npm after the failed publish."
+            if npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version >/dev/null 2>&1; then
+              echo "$PACKAGE_NAME@$PACKAGE_VERSION is on npm after the failed publish."
               exit 0
             fi
-            echo "Publish failed and @gloom-sh/terminal@$PACKAGE_VERSION is not on npm; trying once more."
+            echo "Publish failed and $PACKAGE_NAME@$PACKAGE_VERSION is not on npm; trying once more."
             npm publish --access public --provenance
           fi

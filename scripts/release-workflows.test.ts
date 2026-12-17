@@ -43,7 +43,7 @@ const release = workflow("release");
 const nightly = workflow("nightly");
 const build = workflow("build-release-assets");
 
-const check = release.jobs["publish-terminal"]!.steps!.find((step) => step.name === "Check the tag")!;
+const check = release.jobs["publish-package"]!.steps!.find((step) => step.name === "Check the tag")!;
 
 test.each([
   ["refs/tags/v0.19.0", "v0.19.0", 0],

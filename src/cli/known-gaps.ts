@@ -542,7 +542,7 @@ const APP_COMMANDS: readonly AppCommand[] = [
     label: "Send Feedback",
     names: new Set(["fb", "feedback", "bug", "bugs", "idea", "ideas"]),
     words: new Set(["send", "report", "file", "submit", "give", "suggest", "a", "an"]),
-    elsewhere: "open an issue at https://github.com/gloom-sh/gloomberb/issues",
+    elsewhere: "open an issue at https://github.com/gloom-sh/gloom/issues",
   },
   {
     codes: ["MCP"],

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloom logosu" width="76" />
+<img src="assets/brand/gloom-logo.svg" alt="Gloom logosu" width="76" />
 
 # Gloom
 
@@ -48,12 +48,12 @@ irm https://gloom.sh/install.ps1 | iex
 Her üç işletim sisteminde de [Bun](https://bun.sh) ile:
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
-`npm install -g @gloom-sh/terminal` da çalışır, ancak komut Bun üzerinde çalıştığı için önce [Bun](https://bun.sh) kurun.
+`npm install -g @gloom-sh/gloom` da çalışır, ancak komut Bun üzerinde çalıştığı için önce [Bun](https://bun.sh) kurun.
 
-Ardından `gloom` komutunu çalıştırın (eski adı olan `gloomberb` de hâlâ çalışır, Windows PowerShell kurulumu dışında). Apple Silicon üzerinde betik, masaüstü uygulaması Gloom.app'i de kurar. Homebrew, Windows masaüstü yükleyicisi ve manuel indirmeler [kurulum kılavuzunda](docs/installation.md) yer almaktadır.
+Ardından `gloom` komutunu çalıştırın. Apple Silicon üzerinde betik, masaüstü uygulaması Gloom.app'i de kurar. Homebrew, Windows masaüstü yükleyicisi ve manuel indirmeler [kurulum kılavuzunda](docs/installation.md) yer almaktadır.
 
 Grafikler Ghostty, Kitty ve WezTerm gibi Kitty uyumlu terminallerde görsel olarak, diğerlerinde ise metin olarak çizilir.
 
@@ -71,6 +71,6 @@ Terminalde `gloom quote AAPL` komutu AAPL fiyatını gösterir; betiklerde kulla
 
 ## Eklentiler ve katkıda bulunma
 
-Eklentiler yeni paneller, veri kaynakları, aracı kurumlar ve komutlar ekler. GitHub'dan bir eklentiyi `gloom install gloom-sh/gloom-tv` ile kurabilir veya [eklenti kılavuzu](PLUGINS.md#your-first-pane) ile kendinizinkini oluşturabilirsiniz. Gloom'un kendisi üzerinde çalışmak için `git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git` ile klonlayın ve [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyun.
+Eklentiler yeni paneller, veri kaynakları, aracı kurumlar ve komutlar ekler. GitHub'dan bir eklentiyi `gloom install gloom-sh/gloom-tv` ile kurabilir veya [eklenti kılavuzu](PLUGINS.md#your-first-pane) ile kendinizinkini oluşturabilirsiniz. Gloom'un kendisi üzerinde çalışmak için `git clone --filter=blob:none https://github.com/gloom-sh/gloom.git` ile klonlayın ve [CONTRIBUTING.md](CONTRIBUTING.md) dosyasını okuyun.
 
 [MIT lisanslıdır](LICENSE). [OpenTUI](https://opentui.com/) ile oluşturulmuştur. [Gloom'a Sponsor Olun](https://gloom.sh/sponsor).

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloom 标志" width="76" />
+<img src="assets/brand/gloom-logo.svg" alt="Gloom 标志" width="76" />
 
 # Gloom
 
@@ -50,10 +50,10 @@ irm https://gloom.sh/install.ps1 | iex
 也可在上述任一系统上通过 [Bun](https://bun.sh) 安装：
 
 ```bash
-bun install -g @gloom-sh/terminal
+bun install -g @gloom-sh/gloom
 ```
 
-然后运行 `gloom`（旧名称 `gloomberb` 仍可使用，Windows 上通过 PowerShell 安装的除外）。在 Apple Silicon Mac 上，脚本还会安装桌面应用 Gloom.app。Homebrew、Windows 桌面安装程序与手动下载详见[安装指南（英文）](docs/installation.md)。
+然后运行 `gloom`。在 Apple Silicon Mac 上，脚本还会安装桌面应用 Gloom.app。Homebrew、Windows 桌面安装程序与手动下载详见[安装指南（英文）](docs/installation.md)。
 
 在兼容 Kitty 图形协议的终端（如 Ghostty、Kitty、WezTerm）中，图表以图像显示；在其他终端中以文本显示。
 
@@ -71,6 +71,6 @@ bun install -g @gloom-sh/terminal
 
 ## 插件与贡献
 
-插件可添加面板、数据源、券商连接与命令。用 `gloom install gloom-sh/gloom-tv` 从 GitHub 安装插件，或参考[插件开发指南（英文）](PLUGINS.md#your-first-pane)自己编写。参与 Gloom 开发，请用 `git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git` 克隆源码，并阅读[贡献指南（英文）](CONTRIBUTING.md)。
+插件可添加面板、数据源、券商连接与命令。用 `gloom install gloom-sh/gloom-tv` 从 GitHub 安装插件，或参考[插件开发指南（英文）](PLUGINS.md#your-first-pane)自己编写。参与 Gloom 开发，请用 `git clone --filter=blob:none https://github.com/gloom-sh/gloom.git` 克隆源码，并阅读[贡献指南（英文）](CONTRIBUTING.md)。
 
 采用 [MIT 许可证](LICENSE)。基于 [OpenTUI](https://opentui.com/) 构建。[赞助 Gloom](https://gloom.sh/sponsor)。

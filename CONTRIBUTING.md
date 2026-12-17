@@ -9,8 +9,8 @@ Bug reports and pull requests are welcome. Please follow the [code of conduct](C
 Requires [Bun](https://bun.sh) 1.4.4 (`packageManager` in `package.json`).
 
 ```bash
-git clone --filter=blob:none https://github.com/gloom-sh/gloomberb.git
-cd gloomberb
+git clone --filter=blob:none https://github.com/gloom-sh/gloom.git
+cd gloom
 bun install
 bun run desktop:sync  # downloads Electrobun SDK into .hutch/devkit and applies patches
 bun dev               # terminal app
@@ -105,7 +105,7 @@ Only top-level product areas implement `GloomPlugin`. Larger built-ins compose i
 
 ## Release and browser development
 
-Stable releases publish from `v*` tags via `.github/workflows/release.yml` with build provenance attestations (`gh attestation verify <asset> --repo gloom-sh/gloomberb`).
+Stable releases publish from `v*` tags via `.github/workflows/release.yml` with build provenance attestations (`gh attestation verify <asset> --repo gloom-sh/gloom`).
 
 For local web development:
 

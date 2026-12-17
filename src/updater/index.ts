@@ -2,7 +2,7 @@ import type { UpdateChannel } from "../types/config";
 import { reportUpdateFailure, type UpdateInstallKind } from "../telemetry/update-failures";
 import { detectLinuxLibc, type LinuxLibc } from "../utils/linux-libc";
 import { compareSemver, isPrereleaseVersion } from "../utils/semver";
-import { PACKAGE_NAME } from "../version";
+import { NPM_PACKAGE, PACKAGE_NAME } from "../version";
 import {
   classifyUpdateError,
   httpStatusFailureCode,
@@ -91,6 +91,18 @@ let updateHost: UpdateHost | null = null;
  */
 let stagedSwap: { execPath: string; previousPath: string } | null = null;
 
+/**
+ * The command that updates a global package install. One of an earlier
+ * package name switches to the current one, removing the old one first: both
+ * install the `gloom` command, and installing over it fails with EEXIST.
+ */
+export function packageUpdateCommand(manager: "bun" | "npm", installed: string = PACKAGE_NAME): string {
+  if (installed === NPM_PACKAGE) return `${manager} install -g ${NPM_PACKAGE}@latest`;
+  return manager === "bun"
+    ? `bun remove -g ${installed} && bun install -g ${NPM_PACKAGE}`
+    : `npm uninstall -g ${installed} && npm install -g ${NPM_PACKAGE}`;
+}
+
 export function setUpdateHost(host: UpdateHost | null): void {
   updateHost = host;
 }
@@ -111,11 +123,17 @@ export function getAssetBaseNameForRuntime(
   // A musl system keeps the musl build: the glibc one cannot start there.
   const variant = os === "linux" && libc === "musl" ? "-musl" : "";
   const extension = os === "windows" ? ".exe" : "";
-  return `gloomberb-${os}-${arch}${variant}${extension}`;
+  return `gloom-${os}-${arch}${variant}${extension}`;
 }
 
-function getAssetBaseName(): string {
-  return getAssetBaseNameForRuntime();
+/**
+ * The names a release may carry this runtime's binary under, preferred first:
+ * `gloom-linux-x64`, then `gloomberb-linux-x64`, which every release carries
+ * beside it for a while and releases before it carry alone.
+ */
+function getAssetBaseNames(): string[] {
+  const name = getAssetBaseNameForRuntime();
+  return [name, name.replace(/^gloom-/, "gloomberb-")];
 }
 
 function parseAssetDigest(digest: string | undefined): string | undefined {
@@ -125,17 +143,18 @@ function parseAssetDigest(digest: string | undefined): string | undefined {
 function resolveReleaseAsset(
   assets: GitHubReleaseAsset[],
 ): { name: string; browser_download_url: string; compressed: boolean; checksum?: string } | null {
-  const assetBaseName = getAssetBaseName();
-  const gzAsset = assets.find((asset) => asset.name === `${assetBaseName}.gz`);
-  if (gzAsset) {
-    const { name, browser_download_url, digest } = gzAsset;
-    return { name, browser_download_url, compressed: true, checksum: parseAssetDigest(digest) };
-  }
+  for (const assetBaseName of getAssetBaseNames()) {
+    const gzAsset = assets.find((asset) => asset.name === `${assetBaseName}.gz`);
+    if (gzAsset) {
+      const { name, browser_download_url, digest } = gzAsset;
+      return { name, browser_download_url, compressed: true, checksum: parseAssetDigest(digest) };
+    }
 
-  const rawAsset = assets.find((asset) => asset.name === assetBaseName);
-  if (rawAsset) {
-    const { name, browser_download_url, digest } = rawAsset;
-    return { name, browser_download_url, compressed: false, checksum: parseAssetDigest(digest) };
+    const rawAsset = assets.find((asset) => asset.name === assetBaseName);
+    if (rawAsset) {
+      const { name, browser_download_url, digest } = rawAsset;
+      return { name, browser_download_url, compressed: false, checksum: parseAssetDigest(digest) };
+    }
   }
 
   return null;
@@ -268,7 +287,7 @@ export function detectUpdateAction(
     || entrypoint.includes("/.bun/install/")
     || entrypoint.includes("/install/global/")
   ) {
-    return { kind: "manual", command: `bun install -g ${PACKAGE_NAME}@latest` };
+    return { kind: "manual", command: packageUpdateCommand("bun") };
   }
 
   if (
@@ -291,7 +310,7 @@ export function detectUpdateAction(
     || entrypoint.includes("/lib/node_modules/")
     || entrypoint.includes("/node_modules/")
   ) {
-    return { kind: "manual", command: `npm install -g ${PACKAGE_NAME}@latest` };
+    return { kind: "manual", command: packageUpdateCommand("npm") };
   }
 
   return null;
@@ -400,7 +419,7 @@ export async function checkForUpdateDetailed(
 
     const asset = resolveReleaseAsset(data.assets);
     if (!asset) {
-      return failed(`No compatible release asset found for ${getAssetBaseName()}`, "no_build", version);
+      return failed(`No compatible release asset found for ${getAssetBaseNameForRuntime()}`, "no_build", version);
     }
     if (!asset.checksum) {
       return failed(`Release asset ${asset.name} is missing a valid SHA-256 digest`, "no_build", version);

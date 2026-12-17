@@ -183,7 +183,7 @@ function linkTarget(path: string): string | undefined {
 }
 
 describe("install.sh architecture detection", () => {
-  // https://github.com/gloom-sh/gloomberb/issues/539: an Intel Mac used to get
+  // https://github.com/gloom-sh/gloom/issues/539: an Intel Mac used to get
   // the arm64 app and only found out at launch, with "Bad CPU type in
   // executable". It now gets the x64 terminal build, never the app bundle.
   test.concurrent("installs the x64 terminal build on a genuine Intel Mac", async () => {
@@ -192,12 +192,12 @@ describe("install.sh architecture detection", () => {
       unameMachine: "x86_64",
     });
 
-    expect(run.downloadLog).toContain("gloomberb-darwin-x64.gz");
+    expect(run.downloadLog).toContain("gloom-darwin-x64.gz");
     expect(run.downloadLog).not.toContain("stable-macos-arm64");
     // Downloads always fail here, so this also covers a release that ships no
     // Intel asset: the installer has to explain itself.
     expect(run.exitCode).not.toBe(0);
-    expect(run.stderr).toContain("gloomberb-darwin-x64.gz is not available");
+    expect(run.stderr).toContain("gloom-darwin-x64.gz is not available");
     expect(run.stderr).toContain("https://term.gloom.sh");
   });
 
@@ -230,7 +230,7 @@ describe("install.sh architecture detection", () => {
       unameMachine: "x86_64",
     });
 
-    expect(run.downloadLog).toContain("gloomberb-linux-x64.gz");
+    expect(run.downloadLog).toContain("gloom-linux-x64.gz");
   });
 
   // Git Bash said only "Unsupported OS: MINGW64_NT-10.0-26100".
@@ -248,14 +248,14 @@ describe("install.sh architecture detection", () => {
       unameMachine: "aarch64",
     });
 
-    expect(run.downloadLog).toContain("gloomberb-linux-arm64.gz");
+    expect(run.downloadLog).toContain("gloom-linux-arm64.gz");
   });
 
   // The glibc binary crashed at startup on Alpine: "Error relocating
   // libopentui.so: getcontext: symbol not found".
   test.concurrent.each([
-    ["x86_64", "gloomberb-linux-x64-musl.gz"],
-    ["aarch64", "gloomberb-linux-arm64-musl.gz"],
+    ["x86_64", "gloom-linux-x64-musl.gz"],
+    ["aarch64", "gloom-linux-arm64-musl.gz"],
   ])("installs the musl binary on Alpine (%s)", async (unameMachine, asset) => {
     const run = await runInstall({
       unameSystem: "Linux",
@@ -264,16 +264,16 @@ describe("install.sh architecture detection", () => {
     });
 
     expect(run.downloadLog).toContain(asset);
-    expect(run.downloadLog).not.toMatch(/gloomberb-linux-(x64|arm64)\.gz/);
+    expect(run.downloadLog).not.toMatch(/gloom-linux-(x64|arm64)\.gz/);
     // Downloads fail here, as they would against a release without musl builds.
     expect(run.exitCode).not.toBe(0);
-    expect(run.stderr).toContain("bun install -g @gloom-sh/terminal");
+    expect(run.stderr).toContain("bun install -g @gloom-sh/gloom");
   });
 });
 
 const linuxMachine = { unameSystem: "Linux", unameMachine: "x86_64" };
-const latestRelease = "https://github.com/gloom-sh/gloomberb/releases/latest/download";
-const assetName = "gloomberb-linux-x64.gz";
+const latestRelease = "https://github.com/gloom-sh/gloom/releases/latest/download";
+const assetName = "gloom-linux-x64.gz";
 const assetUrl = `${latestRelease}/${assetName}`;
 const binary = "#!/bin/sh\necho installed\n";
 const compressed = Bun.gzipSync(binary);
@@ -388,7 +388,7 @@ describe("install.sh verification", () => {
 
     expect(run.exitCode).not.toBe(0);
     expect(run.stderr).toContain("SHA-256 mismatch");
-    expect(run.downloadLog).not.toContain("gloomberb-darwin-arm64.gz");
+    expect(run.downloadLog).not.toContain("gloom-darwin-arm64.gz");
     expect(run.installed).toBeUndefined();
     expect(run.legacy).toBe("old binary");
     expect(run.temporaryFiles).toEqual([]);

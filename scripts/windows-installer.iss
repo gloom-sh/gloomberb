@@ -26,8 +26,8 @@ AppName=Gloom
 AppVersion={#AppVersion}
 AppPublisher=Gloom
 AppPublisherURL=https://gloom.sh
-AppSupportURL=https://github.com/gloom-sh/gloomberb/issues
-AppUpdatesURL=https://github.com/gloom-sh/gloomberb/releases
+AppSupportURL=https://github.com/gloom-sh/gloom/issues
+AppUpdatesURL=https://github.com/gloom-sh/gloom/releases
 ; Electrobun's folder for the app, the only one its updater updates. The app's
 ; first start there writes Electrobun's uninstaller, its Apps & features entry
 ; and its Start menu and Desktop shortcuts, so this setup leaves no uninstaller
