@@ -98,17 +98,23 @@ test("the lowercase word new names a creation command rather than the NEW listin
   expect(wordNamesCommand("NEW", model.items)).toBe(false);
 });
 
-test("Enter cannot open a stale listing on a different exchange", () => {
-  const highlighted: ResultItem = { id: "hk", label: "0700", right: "HKEX", kind: "search", category: "Instruments",
-    detail: "Tencent", action: () => {} };
-  const enter = (query: string, searchPending: boolean, navigated = false) => rootEnterSelection({
-    query, renderedQuery: "腾讯控股:HKEX", intent: { kind: "none" }, highlighted, navigated, searchPending,
-    resolveTyped: () => null,
+test.each(["search", "ticker"] as const)("Enter ignores a stale %s row even on the same exchange", (kind) => {
+  const highlighted: ResultItem = {
+    id: "hk", label: "3988", right: "HKEX", kind, category: "Instruments", detail: "Bank of China", action: () => {},
+  };
+  const renderedQuery = "中国银行:HKEX";
+  const enter = (query: string, navigated: boolean, searchPending: boolean) => rootEnterSelection({
+    query, renderedQuery, intent: { kind: "none" }, highlighted, navigated, searchPending, resolveTyped: () => null,
   });
-  expect(enter("腾讯控股:NYSE", true).wait).toBe(true);
-  expect(enter("腾讯控股:NYSE", false).selected).toBeUndefined();
-  expect(enter("腾讯控股:NYSE", false, true).selected).toBeUndefined();
-  expect(enter("腾讯控股:HKEX", false).selected).toBe(highlighted);
+  for (const navigated of [false, true]) {
+    for (const query of ["腾讯控股-R:HKEX", "中国银行:NYSE"]) {
+      const pending = enter(query, navigated, true);
+      expect(pending.selected).toBeUndefined();
+      expect(pending.wait).toBe(true);
+      expect(enter(query, navigated, false).selected).toBeUndefined();
+    }
+    expect(enter(renderedQuery, navigated, false).selected).toBe(highlighted);
+  }
 });
 
 test.each(["CAT", "GE"])("Enter on %s waits for the current result list", (query) => {

@@ -45,11 +45,12 @@ export function rootEnterSelection({
   const namedListing = tickerArgument !== null && !choosingVenue ? listing : null;
   const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? query);
   const isTickerHighlight = highlighted?.kind === "ticker" || highlighted?.kind === "search";
-  // Navigation on the previous query cannot opt into an alternative for the new venue.
-  const offVenueHighlight = isTickerHighlight && (!navigated || queryChanged)
+  // A highlight and any navigation belong to the rendered query, even on the same exchange.
+  const staleTicker = isTickerHighlight && queryChanged;
+  const offVenueHighlight = isTickerHighlight && !navigated
     && (isOtherVenueItem(highlighted) || (explicitVenue != null && !matchesExplicitVenue(highlighted, explicitVenue)));
   const isOtherListing = offVenueHighlight || (namedListing && highlighted && !navigated && !isNamedListingRow(highlighted, namedListing));
-  const selectableHighlight = highlighted && (navigated || isDefaultSelectable(highlighted)) && !offVenueHighlight
+  const selectableHighlight = highlighted && !staleTicker && !offVenueHighlight && (navigated || isDefaultSelectable(highlighted))
     ? highlighted
     : undefined;
   const listingHighlighted = !queryChanged && !isOtherListing
@@ -59,7 +60,7 @@ export function rootEnterSelection({
   const typed = !listingHighlighted && (queryChanged || (!navigated && !choosingVenue && tickerArgument !== null))
     && !nameAwaitingAnswer ? resolveTyped(query) : null;
   const selected = typed ?? selectableHighlight;
-  return { selected, typed: typed !== null, listingHighlighted, wait: !selected && searchPending && !navigated };
+  return { selected, typed: typed !== null, listingHighlighted, wait: !selected && (staleTicker || (searchPending && !navigated)) };
 }
 
 interface PaneTemplateItemOptions {
