@@ -494,6 +494,9 @@ describe("legacy listing identity", () => {
     }
     expect(key("80700.HK", "SMART")?.key).toBe("80700:HKEX");
     expect(key("0700.HK", "NYSE")?.conflict).toBe(true);
+    for (const [symbol, market] of [["000001.SZ", "CN"], ["600519:XSHG", "CN"], ["0700.HK", "HK"], ["0700:XHKG", "SMART"]] as const) {
+      expect(savedListingIdentity(hk(symbol, { exchange: market, currency: "" }).metadata)?.conflict).toBe(false);
+    }
     expect(key("000001", "")).toBeNull();
     expect(key("000001.SZ", "XSHG")?.conflict).toBe(true);
     for (const symbol of ["600519.SH", "600519.SS", "SH600519", "SH.600519", "600519:XSHG"]) {
@@ -510,7 +513,7 @@ describe("legacy listing identity", () => {
     config.portfolios = [{ id: "main", name: "Main", currency: "CNY", targetWeights: { "0700.HK": 10 } }];
     config.watchlists = [{ id: "saved", name: "Saved", groups: [{ name: "科技", symbols: ["0700.HK"] }] }];
     for (const target of [
-      hk("0700", { exchange: "", positions: [lot] }), hk("0700", { currency: "" }),
+      hk("0700", { exchange: "", positions: [lot] }),
       hk("0700", { currency: "CNY" }), hk("0700", { isin: "US0378331005" }),
       hk("0700", { assetCategory: "ETF" }), hk("0700", { assetCategory: "INDEX" }),
       hk("0700", { broker_contracts: [{ brokerId: "ibkr", symbol: "700", exchange: "SMART", conId: 1 }] }),
