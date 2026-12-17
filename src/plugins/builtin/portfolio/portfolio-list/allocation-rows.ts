@@ -1,3 +1,4 @@
+import { t } from "../../../../i18n";
 import { summaryRowKey, type TickerTableSummaryRow } from "../../../../components/ticker/list-table-view";
 import {
   CASH_SYMBOL,
@@ -77,8 +78,9 @@ export function allocationSummaryRows(
   const lines = [...allocation.rows, ...(cash ? [cash] : [])];
   const drift = sumKnown(lines.map((line) => line.drift));
   const tradeValue = sumKnown(lines.map((line) => line.tradeValue));
+  const partial = allocation.rows.some((row) => row.held && row.marketValue == null) || cash?.balances.some((balance) => balance.value == null);
   const totalMarketValue = allocation.total
-    ?? (totals?.hasPositions ? (totals.netMktValue ?? (totals.hasShorts ? null : totals.totalMktValue)) : null);
+    ?? (!partial && totals?.hasPositions ? (totals.netMktValue ?? (totals.hasShorts ? null : totals.totalMktValue)) : null);
   const rawSignedCost = totals?.hasPositions
     ? (totals.signedCostBasis !== undefined ? totals.signedCostBasis : (totals.hasShorts ? Number.NaN : totals.totalCostBasis))
     : Number.NaN;
@@ -95,7 +97,7 @@ export function allocationSummaryRows(
   rows.push({
     id: "total",
     cells: {
-      ticker: { text: "TOTAL" },
+      ticker: { text: partial ? t("SUBTOTAL") : "TOTAL" },
       ...(totalCost !== null ? { cost_basis: { text: formatCompact(totalCost), value: totalCost } } : {}),
       ...(totalMarketValue != null && Number.isFinite(totalMarketValue)
         ? { mkt_value: { text: formatCompactAmount(totalMarketValue), value: totalMarketValue } }

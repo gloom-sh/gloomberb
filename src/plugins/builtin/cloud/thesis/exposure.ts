@@ -4,6 +4,7 @@ import { buildPortfolioFinancialsMap } from "../../../../market-data/portfolio-f
 import { useAppSelector, usePaneAppConfig } from "../../../../state/app/context";
 import { useLiveTickerFinancialsMap } from "../../../../state/hooks/live-ticker-financials";
 import type { TickerRecord } from "../../../../types/ticker";
+import { portfolioQuote } from "../../../../portfolio/valuation-quote";
 import { getPortfolioPositionValue } from "../../../../portfolio/position-value";
 import { isFuturesTicker } from "../../../../portfolio/futures-positions";
 import { isOptionTicker, positionContractMultiplier } from "../../../../portfolio/position-metrics";
@@ -102,7 +103,8 @@ export function useBookExposure(collectionId: string | null): BookExposure {
         })
         : 0;
       const options = holdsOptions(ticker);
-      const spot = financials.get(ticker.metadata.ticker)?.quote?.price;
+      const quote = financials.get(ticker.metadata.ticker)?.quote;
+      const spot = (priced ? portfolioQuote(ticker, quote, portfolioId) : quote)?.price;
       const optionNotional = options && spot
         ? ticker.metadata.positions
           .filter((position) => !portfolioId || position.portfolio === portfolioId)

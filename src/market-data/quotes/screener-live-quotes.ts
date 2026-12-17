@@ -18,6 +18,9 @@ export interface ScreenerQuoteRow {
   price: number | null;
   change: number | null;
   changePercent: number | null;
+  /** Portfolio tiles take move availability from the accepted print, even when the snapshot had no price. */
+  trackLiveChange?: boolean;
+  hasChange?: boolean;
   volume: number | null;
   currency: string;
   exchange: string;
@@ -112,6 +115,7 @@ export function overlayScreenerQuoteEntries<T extends ScreenerQuoteRow>(
     const overlaid = regular
       ? overlayRegularSessionQuote(row, quote, completedSessionDate)
       : extended ? overlaySessionQuote(row, quote) : overlayQuote(row, quote);
+    if (row.trackLiveChange && overlaid !== row) overlaid.hasChange = isFiniteNumber(overlaid.changePercent);
     overlayCache.set(row, { quote, basis, row: overlaid });
     return overlaid;
   });
