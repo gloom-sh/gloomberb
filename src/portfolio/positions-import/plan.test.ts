@@ -256,6 +256,39 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test.each(["pins", "choices"])("same-symbol ISIN siblings get distinct keys through %s", async (selection) => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const file = parsePositionsFile(`ISIN,Exchange,Shares\n${WORLD},AMS,1\n${WORLD},LSE,2\n`, NOW);
+      const listings = new Map(file.positions.map((row) => [row.lookupSymbol, `IWDA:${row.exchange}`]));
+      const dataProvider = createTestDataProvider({ search: async () => [...world, listing("ALT", "AMS", "EUR")] });
+      const { resolutions } = await lookUpFilePositions(file.positions, {
+        store, dataProvider, listings: selection === "pins" ? listings : undefined,
+      });
+      const picks = new Map<string, TickerRecord>();
+      if (selection === "choices") {
+        for (const [key, result] of resolutions) {
+          if (!("choices" in result)) throw new Error("Expected a choice of listings");
+          const option = result.choices.find(({ ticker }) => ticker.metadata.ticker.split(":")[0] === "IWDA")!;
+          picks.set(key, option.ticker);
+        }
+        expect(picks.size).toBe(2);
+      }
+      const plan = buildPositionsImportPlan({ file, resolutions, picks, portfolio, holdings: [], mode: "replace" });
+      expect(plan.skipped).toEqual([]);
+      const applied = applyPositionsImportPlan(plan, {
+        portfolioId: portfolio.id, config: createDefaultConfig(":memory:"), holdings: [], current: () => undefined,
+      });
+      expect(new Set(applied.tickers.map(({ metadata }) => metadata.ticker)).size).toBe(2);
+      expect(applied.tickers.map(({ metadata }) => [metadata.exchange, metadata.positions[0]?.shares]))
+        .toEqual([["AMS", 1], ["LSE", 2]]);
+      expect(await store.loadAllTickers()).toEqual([]);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("one ISIN on two listings stays two positions through lookup, merge and replace; a bare --listing goes only to the one waiting", async () => {
     const persistence = new AppPersistence(":memory:");
     try {

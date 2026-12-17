@@ -168,8 +168,8 @@ export async function lookUpFilePositions(
     } else if (choice?.kind === "choose") {
       const options: ListingOption[] = [];
       for (const result of choice.results) {
-        // Each its own staging, so each is saved under its own symbol when picked, as `portfolio add` would save it.
-        const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(store), result);
+        // Reserve keys across all choices. Only selected rows leave this temporary store.
+        const { ticker, created } = await upsertTickerFromSearchResult(staging, result);
         if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
         noteUnsaved(ticker);
         if (await valid(position, ticker, result)) options.push({ ticker, detail: listingChoiceDetail(result) });
