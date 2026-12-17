@@ -1,12 +1,21 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { cloneLayout, createDefaultConfig, createPaneInstance, findPaneInstance, type LayoutConfig } from "../../../types/config";
-import { createInitialState, type AppState } from "../../../state/app/context";
+import { AppContext, createInitialState, useFocusedTicker, usePaneTicker, type AppState } from "../../../state/app/context";
+import { usePaneTickerIdentity, type PaneTickerIdentity } from "../../../state/hooks/pane-ticker";
+import { createStaticAppStore } from "../../../test-support/app-store";
 import { appendPaneTicker } from "../../../tickers/list";
 import { boardKey } from "../../../plugins/builtin/equities/earnings/board-model";
 import { earningsTitle, scopedSymbolsFromSettings } from "../../../plugins/builtin/equities/earnings/model";
 import { PANE_LOCK_SETTING_KEY, updateTickerListPane } from "../../../pane-settings";
-import { createTestDataProvider } from "../../../test-support/data-provider";
+import { createTestDataProvider, createTestFinancials } from "../../../test-support/data-provider";
 import { applyPaneSettingFieldValue, createPaneTemplateOrThrow, resolveTickerInput, resolveTickerInputOrThrow, resolveTickerListInput } from "./ops";
+import { reconcileBoundListing, tickerForInstrument } from "../../../core/state/app/instrument";
+import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../market-data/coordinator";
+import { createManualFrameDriver, DataFrameScheduler } from "../../../market-data/frame-scheduler";
+import { buildQuoteKey } from "../../../market-data/selectors";
 import type { TickerRecord } from "../../../types/ticker";
 import { addPaneFloating, bringToFront } from "../../../layout/pane-manager/floating-actions";
 import { JsonTickerRepository } from "../../../data/json-ticker-repository";
@@ -352,6 +361,462 @@ describe("createPaneTemplateOrThrow", () => {
     await expect(open("^VIX")).rejects.toThrow("INS covers companies only, and ^VIX is an index.");
     await expect(open("VOO")).rejects.toThrow("INS covers companies only, and VOO is an ETF.");
     await expect(open("AAPL", () => false)).rejects.toThrow("Can't create insider right now.");
+  });
+
+  test("reconciles an existing EQUITY pane binding once the listing quote reports ETF", async () => {
+    const staleListing = { name: "Fullgoal CSI 300ETF", exchange: "SZSE", type: "EQUITY" };
+    const savedStale = createTestTicker("159300:XSHE", "Fullgoal CSI 300ETF", {
+      exchange: "SZSE",
+      currency: "",
+      assetCategory: "EQUITY",
+      broker_contracts: [],
+    });
+    const etfQuote = {
+      symbol: "159300",
+      name: "Fullgoal CSI 300 Index ETF",
+      listingExchangeName: "SZSE",
+      exchangeName: "SHE",
+      currency: "CNY",
+      instrumentType: "ETF",
+      price: 4.12,
+      change: 0.04,
+      changePercent: 0.98,
+      lastUpdated: Date.now(),
+    };
+
+    // Quote overrides a stale EQUITY listing binding and fills missing currency.
+    expect(tickerForInstrument(savedStale, null, staleListing, etfQuote)?.metadata).toMatchObject({
+      exchange: "SZSE",
+      currency: "CNY",
+      assetCategory: "ETF",
+    });
+    expect(reconcileBoundListing(staleListing, savedStale, etfQuote)).toEqual({
+      name: "Fullgoal CSI 300ETF",
+      exchange: "SZSE",
+      type: "ETF",
+      currency: "CNY",
+    });
+
+    // A refreshed same-venue saved ticker also heals the stale listing without waiting for a quote.
+    const savedRefreshed = createTestTicker("159300:XSHE", "Fullgoal CSI 300 Index ETF", {
+      exchange: "SZSE",
+      currency: "CNY",
+      assetCategory: "ETF",
+      broker_contracts: [],
+    });
+    expect(tickerForInstrument(savedRefreshed, null, staleListing)?.metadata).toMatchObject({
+      exchange: "SZSE",
+      currency: "CNY",
+      assetCategory: "ETF",
+    });
+
+    // Cross-venue isolation: a NASDAQ saved ticker or quote must not leak onto an AMS binding.
+    const savedNasdaq = createTestTicker("ASML", "ASML Holding", {
+      exchange: "NASDAQ",
+      currency: "USD",
+      assetCategory: "ETF",
+      broker_contracts: [],
+    });
+    const amsListing = { name: "ASML Holding", exchange: "AMS", type: "EQUITY" };
+    expect(tickerForInstrument(savedNasdaq, null, amsListing, {
+      listingExchangeName: "NASDAQ",
+      currency: "USD",
+      instrumentType: "ETF",
+    })?.metadata).toMatchObject({
+      exchange: "AMS",
+      currency: "",
+      assetCategory: "EQUITY",
+    });
+
+    // Stocks stay equities and already-known ETFs are never downgraded back to EQUITY.
+    const stockQuote = { listingExchangeName: "SSE", currency: "CNY", instrumentType: "Common Stock" };
+    const stockTicker = createTestTicker("600519:XSHG", "Kweichow Moutai", {
+      exchange: "SSE",
+      currency: "",
+      assetCategory: "EQUITY",
+      broker_contracts: [],
+    });
+    expect(tickerForInstrument(stockTicker, null, { name: "Kweichow Moutai", exchange: "SSE", type: "EQUITY" }, stockQuote)?.metadata).toMatchObject({
+      currency: "CNY",
+      assetCategory: "EQUITY",
+    });
+    expect(reconcileBoundListing(
+      { name: "Fullgoal CSI 300 Index ETF", exchange: "SZSE", type: "ETF", currency: "CNY" },
+      savedStale,
+      { listingExchangeName: "SZSE", currency: "CNY", instrumentType: "EQUITY" },
+    )).toMatchObject({ type: "ETF", currency: "CNY" });
+
+    // A broker contract without secType on an empty or SMART-unresolved venue keeps the saved assetCategory.
+    const savedSmartEtf = createTestTicker("SPY", "SPDR S&P 500 ETF", {
+      exchange: "SMART",
+      currency: "USD",
+      assetCategory: "ETF",
+      broker_contracts: [],
+    });
+    expect(tickerForInstrument(savedSmartEtf, {
+      brokerId: "ibkr",
+      symbol: "SPY",
+      exchange: "SMART",
+    })?.metadata).toMatchObject({
+      exchange: "",
+      currency: "USD",
+      assetCategory: "ETF",
+    });
+    const savedNasdaqEtf = createTestTicker("QQQ", "Invesco QQQ Trust", {
+      exchange: "NASDAQ",
+      currency: "USD",
+      assetCategory: "ETF",
+      broker_contracts: [],
+    });
+    expect(tickerForInstrument(savedNasdaqEtf, {
+      brokerId: "ibkr",
+      symbol: "QQQ",
+      exchange: "SMART",
+      currency: "EUR",
+    })?.metadata).toMatchObject({
+      exchange: "",
+      currency: "EUR",
+      assetCategory: "ETF",
+    });
+    expect(tickerForInstrument(savedNasdaqEtf, {
+      brokerId: "ibkr",
+      symbol: "QQQ",
+      exchange: "",
+    })?.metadata).toMatchObject({
+      exchange: "",
+      currency: "USD",
+      assetCategory: "ETF",
+    });
+
+    // End-to-end: from a pane already bound with EQUITY, once the coordinator holds the ETF quote,
+    // company-only functions refuse it as an ETF, template guards see only assetCategory/currency
+    // patched onto the saved record, and newly opened panes inherit the reconciled listing.
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuote: async () => etfQuote,
+    }));
+    setSharedMarketDataCoordinator(coordinator);
+    try {
+      await coordinator.loadQuote({ symbol: "159300:XSHE", exchange: "SZSE", instrument: null });
+      const savedContract = { brokerId: "ibkr", brokerInstanceId: "ibkr-1", conId: 101, symbol: "159300", exchange: "SZSE", currency: "CNY" };
+      const savedPosition = { portfolio: "main", shares: 100, avgCost: 4, broker: "ibkr", brokerInstanceId: "ibkr-1", brokerContractId: 101, currency: "CNY" };
+      const savedWithHoldings = createTestTicker("159300:XSHE", "Saved CSI 300 Name", {
+        exchange: "SZSE",
+        currency: "",
+        assetCategory: "EQUITY",
+        broker_contracts: [savedContract],
+        positions: [savedPosition],
+      });
+      const config = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
+      const layout = cloneLayout(config.layout);
+      layout.instances = [{
+        instanceId: "ticker-detail-pane:1",
+        paneId: "ticker-detail-pane",
+        binding: { kind: "fixed", symbol: "159300:XSHE", instrument: null, listing: staleListing },
+      }] as never;
+      const state = createInitialState({ ...config, layout });
+      state.focusedPaneId = "ticker-detail-pane:1";
+      state.tickers.set("159300:XSHE", savedWithHoldings);
+
+      const insTemplate = insiderModule.paneTemplates![0]!;
+      await expect(createPaneTemplateOrThrow(insTemplate.id, undefined, templateDeps(state, {
+        template: insTemplate as never,
+        pane: { id: "insider", name: "Insider", component: () => null, defaultPosition: "right", instruments: ["equity"] },
+        buildPaneInstance: () => ({ instanceId: "insider:1", paneId: "insider" }),
+      }))).rejects.toThrow("INS covers companies only, and 159300:XSHE is an ETF.");
+
+      let createdBinding: unknown = null;
+      let canCreateTicker: TickerRecord | undefined;
+      let createInstanceTicker: TickerRecord | undefined;
+      await createPaneTemplateOrThrow("chart-pane", undefined, templateDeps(state, {
+        template: {
+          id: "chart-pane",
+          paneId: "chart",
+          label: "Chart",
+          description: "Chart",
+          shortcut: { prefix: "CH", argPlaceholder: "ticker", argKind: "ticker" },
+          canCreate: (_context: unknown, opts?: { ticker?: TickerRecord }) => {
+            canCreateTicker = opts?.ticker;
+            return true;
+          },
+          createInstance: (context: { activeTicker: string | null }, opts?: { ticker?: TickerRecord }) => {
+            createInstanceTicker = opts?.ticker;
+            return {
+              binding: { kind: "fixed", symbol: context.activeTicker ?? "" },
+            };
+          },
+        },
+        pane: { id: "chart", name: "Chart", component: () => null, defaultPosition: "right" },
+        buildPaneInstance: (_paneType: string, opts?: { binding?: unknown }) => {
+          createdBinding = opts?.binding;
+          return { instanceId: "chart:1", paneId: "chart" };
+        },
+      }));
+      expect(canCreateTicker?.metadata).toMatchObject({
+        name: "Saved CSI 300 Name",
+        exchange: "SZSE",
+        currency: "CNY",
+        assetCategory: "ETF",
+        broker_contracts: [savedContract],
+        positions: [savedPosition],
+      });
+      expect(createInstanceTicker).toBe(canCreateTicker);
+      expect(createdBinding).toEqual({
+        kind: "fixed",
+        symbol: "159300:XSHE",
+        instrument: null,
+        listing: { name: "Fullgoal CSI 300ETF", exchange: "SZSE", type: "ETF", currency: "CNY" },
+      });
+    } finally {
+      setSharedMarketDataCoordinator(null);
+      coordinator.destroy();
+    }
+  });
+
+  test("usePaneTicker and useFocusedTicker keep stable object references across re-renders with stripped cached financials", async () => {
+    const testWindow = new Window({ url: "https://gloom.test/" });
+    const prev = {
+      window: globalThis.window,
+      document: globalThis.document,
+      HTMLElement: globalThis.HTMLElement,
+      Node: globalThis.Node,
+      IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
+    };
+    Object.assign(globalThis, {
+      window: testWindow,
+      document: testWindow.document,
+      HTMLElement: testWindow.HTMLElement,
+      Node: testWindow.Node,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    });
+    const container = testWindow.document.createElement("div");
+    testWindow.document.body.appendChild(container);
+    let root: Root | null = null;
+    try {
+      const checkStable = async (state: AppState, paneId: string, expectedError?: string) => {
+        const store = createStaticAppStore(state);
+        const paneSnapshots: Array<ReturnType<typeof usePaneTicker>> = [];
+        const focusedSnapshots: Array<ReturnType<typeof useFocusedTicker>> = [];
+        function Probe({ tick }: { tick: number }) {
+          void tick;
+          paneSnapshots.push(usePaneTicker(paneId));
+          focusedSnapshots.push(useFocusedTicker());
+          return null;
+        }
+        await act(async () => {
+          root = createRoot(container as unknown as Element);
+          root.render(createElement(AppContext.Provider, { value: store }, createElement(Probe, { tick: 0 })));
+        });
+        await act(async () => {
+          root!.render(createElement(AppContext.Provider, { value: store }, createElement(Probe, { tick: 1 })));
+        });
+        expect(paneSnapshots.length).toBeGreaterThanOrEqual(2);
+        const lastPane = paneSnapshots.at(-1)!;
+        const prevPane = paneSnapshots.at(-2)!;
+        const lastFocused = focusedSnapshots.at(-1)!;
+        const prevFocused = focusedSnapshots.at(-2)!;
+        expect(lastPane).toBe(prevPane);
+        expect(lastPane.financials).toBe(prevPane.financials);
+        expect(lastFocused).toBe(prevFocused);
+        expect(lastFocused.financials).toBe(prevFocused.financials);
+        expect(lastPane.error).toBe(expectedError);
+        expect(lastPane.financials?.quote).toBeUndefined();
+        expect(lastPane.financials?.priceHistory).toEqual([]);
+        await act(async () => root!.unmount());
+        root = null;
+      };
+
+      // Case 1: ambiguous broker contracts (contract === undefined, useTickerFinancials(null, null) is null).
+      const ambiguousConfig = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
+      const ambiguousLayout = cloneLayout(ambiguousConfig.layout);
+      ambiguousLayout.instances = [{
+        instanceId: "pane:ambiguous",
+        paneId: "ticker-detail-pane",
+        binding: { kind: "fixed", symbol: "DUAL" },
+      }] as never;
+      const ambiguousState = createInitialState({ ...ambiguousConfig, layout: ambiguousLayout });
+      ambiguousState.focusedPaneId = "pane:ambiguous";
+      ambiguousState.tickers.set("DUAL", createTestTicker("DUAL", "Dual Contract", {
+        assetCategory: "FUT",
+        broker_contracts: [
+          { brokerId: "ibkr", brokerInstanceId: "same", conId: 101, symbol: "DUAL", secType: "FUT", lastTradeDateOrContractMonth: "20261218" },
+          { brokerId: "ibkr", brokerInstanceId: "same", conId: 202, symbol: "DUAL", secType: "FUT", lastTradeDateOrContractMonth: "20270319" },
+        ],
+      }));
+      ambiguousState.financials.set("DUAL", createTestFinancials({
+        quote: { symbol: "DUAL", name: "Dual", price: 10, change: 0, changePercent: 0, lastUpdated: Date.now() },
+        priceHistory: [{ date: new Date("2026-12-01T00:00:00Z"), open: 10, high: 10, low: 10, close: 10, volume: 1 }],
+      }));
+      await checkStable(ambiguousState, "pane:ambiguous", "Choose a contract in search.");
+
+      // Case 2: broker-contract pane with cached financials before coordinator snapshot loads.
+      const contractConfig = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
+      const contractLayout = cloneLayout(contractConfig.layout);
+      const brokerContract = { brokerId: "ibkr", brokerInstanceId: "same", conId: 101, symbol: "AAPL", exchange: "NASDAQ", currency: "USD" };
+      contractLayout.instances = [{
+        instanceId: "pane:contract",
+        paneId: "ticker-detail-pane",
+        binding: { kind: "fixed", symbol: "AAPL", instrument: brokerContract },
+      }] as never;
+      const contractState = createInitialState({ ...contractConfig, layout: contractLayout });
+      contractState.focusedPaneId = "pane:contract";
+      contractState.tickers.set("AAPL", createTestTicker("AAPL", "Apple Inc.", {
+        exchange: "NASDAQ",
+        currency: "USD",
+        broker_contracts: [brokerContract],
+      }));
+      contractState.financials.set("AAPL", createTestFinancials({
+        quote: { symbol: "AAPL", name: "Apple Inc.", price: 200, change: 1, changePercent: 0.5, lastUpdated: Date.now() },
+        priceHistory: [{ date: new Date("2026-12-01T00:00:00Z"), open: 200, high: 200, low: 200, close: 200, volume: 1 }],
+      }));
+      await checkStable(contractState, "pane:contract", undefined);
+    } finally {
+      if (root) await act(async () => root!.unmount());
+      await testWindow.happyDOM.close();
+      Object.assign(globalThis, prev);
+    }
+  });
+
+  test("usePaneTickerIdentity updates on quote identity changes without re-rendering on price-only ticks", async () => {
+    const testWindow = new Window({ url: "https://gloom.test/" });
+    const prev = {
+      window: globalThis.window,
+      document: globalThis.document,
+      HTMLElement: globalThis.HTMLElement,
+      Node: globalThis.Node,
+      IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
+    };
+    Object.assign(globalThis, {
+      window: testWindow,
+      document: testWindow.document,
+      HTMLElement: testWindow.HTMLElement,
+      Node: testWindow.Node,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    });
+    const container = testWindow.document.createElement("div");
+    testWindow.document.body.appendChild(container);
+    let root: Root | null = null;
+    const baseTime = Date.now() - 10_000;
+    let emitStreamQuote: ((quote: {
+      symbol: string;
+      name: string;
+      listingExchangeName: string;
+      exchangeName: string;
+      currency?: string;
+      instrumentType?: string;
+      price: number;
+      change: number;
+      changePercent: number;
+      lastUpdated: number;
+    }) => void) | null = null;
+    const baseQuote = {
+      symbol: "159300:XSHE",
+      name: "Fullgoal CSI 300 Index ETF",
+      listingExchangeName: "SZSE",
+      exchangeName: "SHE",
+      currency: "CNY",
+      price: 4.10,
+      change: 0.02,
+      changePercent: 0.49,
+      lastUpdated: baseTime,
+    };
+    const clock = createManualFrameDriver(100);
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      subscribeQuotes: (targets, onQuote) => {
+        const target = targets[0]!;
+        emitStreamQuote = (quote) => onQuote(target, quote);
+        return () => { emitStreamQuote = null; };
+      },
+    }), { frames: new DataFrameScheduler(clock.driver) });
+    setSharedMarketDataCoordinator(coordinator);
+    let unsubscribeQuotes: (() => void) | null = null;
+    try {
+      const config = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
+      const layout = cloneLayout(config.layout);
+      layout.instances = [{
+        instanceId: "ticker-detail-pane:1",
+        paneId: "ticker-detail-pane",
+        binding: {
+          kind: "fixed",
+          symbol: "159300:XSHE",
+          instrument: null,
+          listing: { name: "Fullgoal CSI 300ETF", exchange: "SZSE", type: "EQUITY" },
+        },
+      }] as never;
+      const state = createInitialState({ ...config, layout });
+      state.focusedPaneId = "ticker-detail-pane:1";
+      state.tickers.set("159300:XSHE", createTestTicker("159300:XSHE", "Fullgoal CSI 300ETF", {
+        exchange: "SZSE",
+        currency: "",
+        assetCategory: "EQUITY",
+        broker_contracts: [],
+      }));
+      const store = createStaticAppStore(state);
+      let renderCount = 0;
+      let latest: PaneTickerIdentity | null = null;
+      function IdentityProbe() {
+        renderCount += 1;
+        latest = usePaneTickerIdentity("ticker-detail-pane:1");
+        return null;
+      }
+
+      const ref = { symbol: "159300:XSHE", exchange: "SZSE", instrument: null };
+      const quoteKey = buildQuoteKey(ref);
+      unsubscribeQuotes = coordinator.subscribeQuotes([{
+        instrument: ref,
+        priority: { surface: "ticker-detail", visible: true, selected: true, weight: 100 },
+      }]);
+
+      await act(async () => {
+        root = createRoot(container as unknown as Element);
+        root.render(createElement(AppContext.Provider, { value: store }, createElement(IdentityProbe)));
+      });
+      expect(latest?.ticker?.metadata).toMatchObject({ assetCategory: "EQUITY", currency: "" });
+
+      const pushStreamTick = async (quote: Parameters<NonNullable<typeof emitStreamQuote>>[0]) => {
+        await act(async () => {
+          emitStreamQuote?.(quote);
+          clock.advance(1000);
+          await Promise.resolve();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      };
+
+      // First streamed quote fills missing currency.
+      await pushStreamTick({ ...baseQuote, lastUpdated: baseTime + 1000 });
+      expect(latest?.ticker?.metadata).toMatchObject({ assetCategory: "EQUITY", currency: "CNY" });
+      const rendersAfterCurrency = renderCount;
+      const versionAfterCurrency = coordinator.getKeyVersion(quoteKey);
+
+      // Streamed price-only ticks advance the quote store without re-rendering usePaneTickerIdentity.
+      await pushStreamTick({ ...baseQuote, price: 4.15, change: 0.07, lastUpdated: baseTime + 2000 });
+      await pushStreamTick({ ...baseQuote, price: 4.22, change: 0.14, lastUpdated: baseTime + 3000 });
+      expect(coordinator.getQuoteEntry(ref).data?.price).toBe(4.22);
+      expect(coordinator.getKeyVersion(quoteKey)).toBeGreaterThan(versionAfterCurrency);
+      expect(renderCount).toBe(rendersAfterCurrency);
+
+      // A streamed quote carrying instrumentType: "ETF" triggers one update.
+      await pushStreamTick({ ...baseQuote, instrumentType: "ETF", price: 4.25, change: 0.17, lastUpdated: baseTime + 4000 });
+      expect(renderCount).toBe(rendersAfterCurrency + 1);
+      expect(latest?.ticker?.metadata).toMatchObject({ assetCategory: "ETF", currency: "CNY" });
+      const rendersAfterEtf = renderCount;
+      const versionAfterEtf = coordinator.getKeyVersion(quoteKey);
+      const tickerAfterEtf = latest?.ticker;
+
+      // Subsequent streamed price-only ticks keep the exact ticker reference and cause zero re-renders.
+      await pushStreamTick({ ...baseQuote, instrumentType: "ETF", price: 4.30, change: 0.22, lastUpdated: baseTime + 5000 });
+      await pushStreamTick({ ...baseQuote, instrumentType: "ETF", price: 4.36, change: 0.28, lastUpdated: baseTime + 6000 });
+      expect(coordinator.getQuoteEntry(ref).data?.price).toBe(4.36);
+      expect(coordinator.getKeyVersion(quoteKey)).toBeGreaterThan(versionAfterEtf);
+      expect(renderCount).toBe(rendersAfterEtf);
+      expect(latest?.ticker).toBe(tickerAfterEtf);
+    } finally {
+      unsubscribeQuotes?.();
+      if (root) await act(async () => root!.unmount());
+      setSharedMarketDataCoordinator(null);
+      coordinator.destroy();
+      await testWindow.happyDOM.close();
+      Object.assign(globalThis, prev);
+    }
   });
 
   test("passes pane template instance ids through to pane creation", async () => {
