@@ -298,8 +298,6 @@ export function buildPositionsImportPlan({
     const prefill = holding ? getManualPortfolioPositionPrefill(holding, portfolio.id) : null;
     const before = prefill?.position ?? null;
     const heldCost = before && typeof before.avgCost === "number" && Number.isFinite(before.avgCost) ? before.avgCost : null;
-    // A file without costs (Vanguard's) leaves a holding's own cost as it was.
-    const keptCost = combined.avgCost === null && heldCost !== null ? before : null;
     const lots = holding ? manualPortfolioLots(holding, portfolio.id) : [];
     const newDate = !!combined.dateAcquired && combined.dateAcquired !== before?.dateAcquired;
     const partialCost = heldCost === null && lots.some((lot) => Number.isFinite(lot.avgCost));
@@ -309,6 +307,9 @@ export function buildPositionsImportPlan({
         reason: "the file gives no cost and the existing lots cannot share one cost" });
       continue;
     }
+    // A trading currency cannot replace the unit of a cost the file omitted.
+    // Even when only some lots have a cost, the unchanged holding keeps them all.
+    const keptCost = combined.avgCost === null && (heldCost !== null || partialCost) ? before : null;
     const avgCost = keptCost ? heldCost : combined.avgCost;
     const currency = keptCost?.currency
       ? keptCost.currency
@@ -317,7 +318,7 @@ export function buildPositionsImportPlan({
     // A legacy lot may rely on the listing's currency. Repeating the same
     // snapshot must not materialize a currency or collapse such lots.
     const implicitUnit = !before?.currency && normalizeHeldCurrencyCode(holding?.metadata.currency) === currency;
-    const unchanged = !!before && (sameUnit || implicitUnit) && !newDate && combined.shares === before.shares
+    const unchanged = !!before && (sameUnit || implicitUnit || !!keptCost) && !newDate && combined.shares === before.shares
       && (avgCost === heldCost || (avgCost !== null && heldCost !== null && sameCost(avgCost, heldCost)));
     const rated = lots.filter((lot) => lot.costFxRate && lot.costFxCurrency);
     let costFxAction: PositionsImportRow["costFxAction"] = null;

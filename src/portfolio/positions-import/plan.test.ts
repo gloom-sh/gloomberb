@@ -110,6 +110,25 @@ test("IBKR snapshots preserve legacy lots and cannot erase a partially known cos
   expect(changed.apply).toThrow();
 });
 
+test("a trading currency without a replacement cost preserves partially costed foreign lots", () => {
+  const positions = [
+    { ...lot(4, 100, "EUR"), costFxRate: 1.1, costFxCurrency: "USD", costFxSource: "manual" as const },
+    { portfolio: "main", shares: 4, currency: "EUR", broker: "manual" },
+  ];
+  const ticker = createTestTicker("AAPL", "Apple", { currency: "USD", portfolios: ["main"], positions });
+  const original = structuredClone(positions);
+  for (const mode of ["merge", "replace"] as const) {
+    const file = parsePositionsFile("Symbol,Shares,Trading Currency\nAAPL,8,USD\n", NOW);
+    const plan = buildPositionsImportPlan({ file, resolutions: new Map([["AAPL", { ticker }]]),
+      portfolio, holdings: [ticker], mode });
+    expect(plan.rows[0]).toMatchObject({ unchanged: true, costFxAction: "keep", currency: "EUR", keptCost: true });
+    expect(applyPositionsImportPlan(plan, {
+      portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [ticker], current: () => ticker,
+    }).tickers).toEqual([]);
+    expect(ticker.metadata.positions).toEqual(original);
+  }
+});
+
 test("re-import preserves dated FX and original lots, and identifies a reset before writing", () => {
   const first = { ...lot(5, 301, "HKD"), dateAcquired: "2026-12-12", costFxRate: 0.905712345678912,
     costFxCurrency: "CNY", costFxSource: "manual" as const };
