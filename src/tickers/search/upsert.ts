@@ -140,7 +140,7 @@ async function savedHongKongCounter(
   const codeOf = (key: string) => {
     const parsed = parsePublicTickerKey(key);
     if (parsed.exchange && parsed.exchange !== "HKEX") return null;
-    return hongKongWorkingCode(parsed.symbol.replace(/\.HK$/, ""));
+    return hongKongWorkingCode(parsed.symbol.replace(/^HK\./, "").replace(/\.HK$/, ""));
   };
   const code = codeOf(symbol);
   if (!code) return;
@@ -150,7 +150,7 @@ async function savedHongKongCounter(
   const held: TickerMetadata[] = [];
   for (let length = digits.length; length <= 5; length++) {
     const spelling = digits.padStart(length, "0");
-    for (const key of [spelling, publicTickerKey(spelling, "HKEX"), spelling + ":HKEX", spelling + ":SEHK", spelling + ":HKG", spelling + ".HK"]) {
+    for (const key of [spelling, publicTickerKey(spelling, "HKEX"), spelling + ":HKEX", spelling + ":SEHK", spelling + ":HKG", spelling + ".HK", "HK." + spelling]) {
       const row = (await store.loadTicker(key))?.metadata;
       if (row && canonicalExchange(row.exchange) === "HKEX" && (row.positions.length || row.portfolios.length)) held.push(row);
     }
