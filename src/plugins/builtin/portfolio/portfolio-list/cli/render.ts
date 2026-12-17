@@ -1,3 +1,4 @@
+import { listingCurrency, portfolioQuote } from "../../../../../portfolio/valuation-quote";
 import { collectionDisplayName } from "../../../../../i18n/workspace-names";
 import { logFailure } from "../../../../../utils/log-failure";
 import { createBaseConverter, type BaseConversion } from "../../../../../cli/base-converter";
@@ -121,12 +122,12 @@ function priceFormatOptions(quote: Parameters<typeof quoteFormatOptions>[0] & { 
 }
 
 /** A Last as `quote` prints it: money in the quote's currency, and an index level in points, padded to two decimals. */
-function formatListPrice(value: number, quote: Parameters<typeof quoteFormatOptions>[0] & { currency: string }, assetCategory?: string): string {
-  const options = priceFormatOptions(quote, assetCategory);
+function formatListPrice(value: number, quote: CollectionQuote, ticker: TickerRecord): string {
+  const options = priceFormatOptions(quote, ticker.metadata.assetCategory);
+  const currency = listingCurrency(ticker, quote);
   if (options.priceBasis === "points") return `${formatMarketPrice(value, options)} pts`;
-  return options.assetCategory?.trim().toUpperCase() === "INDEX"
-    ? formatMarketPrice(value, { ...options, minimumFractionDigits: 2 })
-    : formatMarketPriceWithCurrency(value, quote.currency, options);
+  if (options.assetCategory?.trim().toUpperCase() === "INDEX") return formatMarketPrice(value, { ...options, minimumFractionDigits: 2 });
+  return currency ? formatMarketPriceWithCurrency(value, currency, options) : formatMarketPrice(value, options);
 }
 
 /**
@@ -322,6 +323,9 @@ export async function loadCollectionQuotes(
 ): Promise<Map<string, CollectionQuote>> {
   const isPortfolio = collection.kind === "portfolio";
   const quotes = new Map<string, CollectionQuote>();
+  const keep = (ticker: TickerRecord, quote: CollectionQuote) => {
+    if (!isPortfolio || portfolioQuote(ticker, quote, collection.id)) quotes.set(ticker.metadata.ticker, quote);
+  };
   const failed = logFailure("portfolio-list.cli.render", "Load collection quote failed");
   const quoteOne = async (ticker: TickerRecord) => {
     try {
@@ -330,7 +334,7 @@ export async function loadCollectionQuotes(
       const context = instrument ? toMarketDataContext(instrument) : undefined;
       const quote = await dataProvider.getQuote(ticker.metadata.ticker, ticker.metadata.exchange,
         datesChangeBasis ? { ...context, datesChangeBasis } : context);
-      quotes.set(ticker.metadata.ticker, quote);
+      keep(ticker, quote);
     } catch (error) {
       // A partial quote failure leaves the rest of the table rendering.
       failed(error);
@@ -357,7 +361,7 @@ export async function loadCollectionQuotes(
   tickers.forEach((ticker, index) => {
     const target = targets[index]!;
     const result = answered.get(target) ?? byListing.get(key(target));
-    if (result?.quote) quotes.set(ticker.metadata.ticker, result.quote);
+    if (result?.quote) keep(ticker, result.quote);
     else if (result?.error) failed(result.error);
     else retry.push(ticker);
   });
@@ -459,12 +463,17 @@ export interface PortfolioExposure {
 function portfolioExposure(values: Iterable<number | null | undefined>): PortfolioExposure {
   let long = 0;
   let short = 0;
+  let net = 0;
+  let gross = 0;
   for (const value of values) {
     if (value == null || !Number.isFinite(value)) continue;
+    // Keep lot order for both totals. Combining the two sides first can round away fractional values.
+    net += value;
+    gross += Math.abs(value);
     if (value >= 0) long += value;
     else short += value;
   }
-  return { long, short, net: long + short, gross: long - short };
+  return { long, short, net, gross };
 }
 
 /**
@@ -572,7 +581,6 @@ export async function valuePortfolioPositions({
   quotes,
   portfolioId,
   currency,
-  baseCurrency,
   toBase,
   basis = "latest-print",
   futures,
@@ -618,7 +626,7 @@ export async function valuePortfolioPositions({
   for (const rawTicker of tickers) {
     const futuresTerms = isFuturesTicker(rawTicker) ? futures?.get(rawTicker.metadata.ticker) ?? { size: null, settlement: null } : null;
     // A future's move as FUT and `quote` measure it with its terms.
-    const quote = futuresQuoteFromSettle(quotes.get(rawTicker.metadata.ticker), futuresTerms);
+    const quote = futuresQuoteFromSettle(portfolioQuote(rawTicker, quotes.get(rawTicker.metadata.ticker), id), futuresTerms);
     // Keep pre-overlay positions so saved --cost-fx rates stay distinct from purchase-date FX closes.
     const rawSized = withFuturesContractSize(rawTicker, futuresTerms?.size);
     const rawPositions = rawSized.metadata.positions.filter((position) => position.portfolio === id && position.shares !== 0);
@@ -626,6 +634,7 @@ export async function valuePortfolioPositions({
     // A lot entered without its contract size takes the one the terms state; the entries keep the saved record.
     const sized = withFuturesContractSize(ticker, futuresTerms?.size);
     const positions = sized.metadata.positions.filter((position) => position.portfolio === id && position.shares !== 0);
+    const quoteCurrency = listingCurrency(ticker, quote);
     const displayedQuote = getActiveQuoteDisplay(quote);
     const activeQuote = displayedQuote && Number.isFinite(displayedQuote.price) ? displayedQuote : null;
     // At the close a future's Last is the settlement it is valued at, and its move the one from the settlement before.
@@ -633,7 +642,6 @@ export async function valuePortfolioPositions({
     const { headline, extended } = settledHeadline ? { headline: settledHeadline, extended: null } : collectionQuoteHeadline(quote);
 
     if (positions.length === 0) {
-      const quoteCurrency = quote?.currency || ticker.metadata.currency || baseCurrency;
       // What a holding would be priced at, for the trade that reaches its target.
       const priced = basis === "regular-close" ? headline : activeQuote;
       const unitPrice = priced ? known(await toBase(priced.price, quoteCurrency)) : null;
@@ -653,7 +661,6 @@ export async function valuePortfolioPositions({
     for (let positionIndex = 0; positionIndex < positions.length; positionIndex += 1) {
       const position = positions[positionIndex]!;
       const rawPosition = rawPositions[positionIndex]!;
-      const quoteCurrency = quote?.currency || ticker.metadata.currency || baseCurrency;
       const metrics = getPortfolioPositionMetrics({ ...ticker, metadata: { ...ticker.metadata, positions: [position] } }, id, quoteCurrency, undefined, quote);
       const settlement = futuresTerms?.settlement ?? null;
       const valuationQuote = getPortfolioValuationDisplay(metrics, quote, basis, settlement);
@@ -685,7 +692,7 @@ export async function valuePortfolioPositions({
       const pnl = selectedPnl.value;
       if (metrics.unknownContractSize) unknownContractSize.add(ticker.metadata.ticker);
       else if (atSettlement && !settlement) unsettled.add(ticker.metadata.ticker);
-      if (!metrics.hasCostBasis) unavailableCost.add(ticker.metadata.ticker);
+      if (!metrics.hasCostBasis || !Number.isFinite(costBasisBase)) unavailableCost.add(ticker.metadata.ticker);
       if (known(currentValueBase) === null) unavailableMarketValue.add(ticker.metadata.ticker);
       if (selectedPnl.basis === "broker-snapshot" || selectedPnl.basis === "mixed") brokerPnlSymbols.add(ticker.metadata.ticker);
       if (pnl != null && Number.isFinite(pnl)) totalPnl += pnl;
@@ -708,15 +715,15 @@ export async function valuePortfolioPositions({
           ...(atSettlement && settlement ? { valuationPriceKind: "settle" as const }
             : valuesAtNominalPrice(quote, metrics, basis) ? { valuationPriceKind: "nominal" as const } : {}) },
         row: { symbol: ticker.metadata.ticker, ...listingColumns(ticker, quote), exchange: ticker.metadata.exchange,
-          shares: metrics.totalShares, avgCost: known(position.avgCost), positionCurrency,
+          shares: metrics.totalShares, avgCost: known(position.avgCost), positionCurrency: positionCurrency || null,
           priceBasis: position.priceBasis ?? null, quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : null, quotePriceBasis: quote?.priceBasis ?? null,
           dayChange: dayMove?.change ?? null, dayChangePercent: valuationChangePercent(dayMove),
           // Retain the regular quote separately from the price used for valuation.
-          quotePrice: known(headline?.price), ...quoteMoveColumns(headline), ...extendedQuoteFields(extended), quoteCurrency,
+          quotePrice: known(headline?.price), ...quoteMoveColumns(headline), ...extendedQuoteFields(extended), quoteCurrency: quoteCurrency || null,
           volume: reportedQuoteVolume(quote), quoteAsOf: quote ? quoteHeadlineTime(quote) : null,
           costBasis: known(direction * costBasisBase), marketValue,
           unrealizedPnl: known(pnl), baseCurrency: currency, dateAcquired: position.dateAcquired ?? null,
-          pnlBasis: selectedPnl.basis, brokerUnrealizedPnl: known(position.unrealizedPnl), brokerPnlCurrency: positionCurrency, brokerPnlAsOf: null,
+          pnlBasis: selectedPnl.basis, brokerUnrealizedPnl: known(position.unrealizedPnl), brokerPnlCurrency: positionCurrency || null, brokerPnlAsOf: null,
           // Only at a nominal price: `quoteAsOf` is the last print, older than the session that price is for.
           ...quotePriceKindField(quote), ...extendedTimeField(extended, quote) } });
     }
@@ -972,12 +979,12 @@ function extendedCells(
   sessions: readonly ExtendedSession[],
   extended: ExtendedSessionDisplay | null,
   quote: CollectionQuote | undefined,
-  assetCategory: string | undefined,
+  ticker: TickerRecord,
 ): string[] {
   return sessions.map((session) => {
     if (extended?.session !== session || !quote) return "";
     const time = formatExtendedPrintAsOf(quote);
-    return [`${formatListPrice(extended.price, quote, assetCategory)}${extended.mark ? " mid" : ""}`,
+    return [`${formatListPrice(extended.price, quote, ticker)}${extended.mark ? " mid" : ""}`,
       colorBySign(formatPercentRaw(extended.changePercent), extended.change), ...time ? [cliStyles.muted(time)] : []].join(" ");
   });
 }
@@ -1333,6 +1340,7 @@ async function showCollectionWithMarketData(
         ...costFxColumns(entry, currency, valuationFx),
       };
     });
+    const partial = allocation.unpriced.length > 0 || allocation.unpricedCash.length > 0;
     const totalPnlValue = unavailablePnl.size > 0 ? null : totalPnl;
     // The value's move from the closes before, totalled under Chg and said with its base under the table: at the close
     // that is Last times the shares; at the latest print, an after-hours print included, as Value is.
@@ -1417,7 +1425,7 @@ async function showCollectionWithMarketData(
           cashCurrency: balance.currency, cashAmount: balance.amount, balances: cashBalances.length, balanceWeight: balance.weight }))
           : cashExport ? [{ symbol: CASH_SYMBOL, marketValue: cashExport.value, baseCurrency: currency, weight: cashExport.weight,
             targetWeight: cashExport.targetWeight, drift: cashExport.drift, tradeShares: null, tradeValue: cashExport.tradeValue }] : []),
-        { symbol: "TOTAL", marketValue: allocation.total, unrealizedPnl: totalPnlValue, baseCurrency: currency,
+        { symbol: "TOTAL", partial, marketValue: allocation.total, unrealizedPnl: totalPnlValue, baseCurrency: currency,
           weight: totalWeight(allocation), targetWeight: allocation.targetSum, valuationBasis: basis,
           annualIncome: totalIncome, incomeYield: portfolioYield },
       ];
@@ -1500,10 +1508,10 @@ async function showCollectionWithMarketData(
       const price = position ? priced.valuationPrice : headline?.price;
       const move = position ? valuationChangePercent(holdingMove) : headline?.changePercent;
       const priceText = quote && price != null
-        ? colorBySign(formatListPrice(price, quote, ticker.metadata.assetCategory), move ?? 0)
+        ? colorBySign(formatListPrice(price, quote, ticker), move ?? 0)
         : "—";
       const changeText = move != null ? colorBySign(formatPercentRaw(move), move) : "—";
-      const quoteCells = [priceText, changeText, ...extendedCells(extendedSessions, extended, quote, ticker.metadata.assetCategory)];
+      const quoteCells = [priceText, changeText, ...extendedCells(extendedSessions, extended, quote, ticker)];
       const exported = positionsExport[index]!;
       const symbol = ticker.metadata.ticker;
       const lots = lotCounts.get(symbol) ?? 0;
@@ -1568,7 +1576,7 @@ async function showCollectionWithMarketData(
     const total = allocation.total;
     const totalChange = dayMove?.changePercent != null ? colorBySign(formatPercentRaw(dayMove.changePercent), dayMove.change) : "—";
     rows.push([
-      cliStyles.bold("TOTAL"), "", totalChange, ...extendedSessions.map(() => ""), "", "",
+      cliStyles.bold(partial ? "SUBTOTAL" : "TOTAL"), "", totalChange, ...extendedSessions.map(() => ""), "", "",
       cliStyles.bold(wholeMoney(total)),
       formatAllocationWeight(totalWeight(allocation)),
       ...(showTargets ? [formatAllocationWeight(allocation.targetSum), "", "", ""] : []),
@@ -1718,7 +1726,7 @@ async function showCollectionWithMarketData(
     const showFunding = shown.some(({ funding }) => funding !== undefined);
     const rows = shown.map(({ ticker, quote, headline, extended, venue, marketCap, funding, stale: rowStale, lastTrade }) => {
       const priceText = quote && headline
-        ? colorBySign(formatListPrice(headline.price, quote, ticker.metadata.assetCategory), headline.change)
+        ? colorBySign(formatListPrice(headline.price, quote, ticker), headline.change)
         : "—";
       // A listing that no longer trades has no day's move: its last session's is years old.
       // A yield moves in basis points (-5.4bp), as `quote` and QQ give it, not a percent of a percent.
@@ -1736,7 +1744,7 @@ async function showCollectionWithMarketData(
         priceText,
         changeText,
         updated,
-        ...extendedCells(extendedSessions, extended, quote, ticker.metadata.assetCategory),
+        ...extendedCells(extendedSessions, extended, quote, ticker),
         ...showFunding ? [funding == null ? "—" : colorBySign(formatPerpetualRate(funding, 4), funding)] : [],
         marketCap == null ? "—" : `${formatCompact(marketCap)} ${currency}`,
       ];

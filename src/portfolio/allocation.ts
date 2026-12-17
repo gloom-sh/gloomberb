@@ -163,10 +163,14 @@ export function lotWeight(marketValue: number | null | undefined, total: number 
 export function allocationTotal(holdings: readonly AllocationHolding[], cashValue: number | null | undefined): number | null {
   // Cash that cannot be converted leaves the total unknown rather than smaller.
   if (cashValue != null && !finite(cashValue)) return null;
-  let total = cashValue ?? 0;
+  let total = cashValue;
+  let held = false;
   for (const holding of holdings) {
-    if (holding.held && finite(holding.marketValue)) total += holding.marketValue;
+    if (!holding.held) continue;
+    held = true;
+    if (finite(holding.marketValue)) total = (total ?? 0) + holding.marketValue;
   }
+  if (total == null) return held ? null : 0;
   return Number.isFinite(total) ? total : null;
 }
 
@@ -191,7 +195,9 @@ export function buildPortfolioAllocation({
 }): PortfolioAllocation {
   const balances = cash ?? [];
   const cashValue = pricedCashValue(balances);
-  const total = allocationTotal(holdings, cashValue);
+  const onlyUnpricedCash = balances.length > 0 && !balances.some((balance) => finite(balance.value));
+  const total = onlyUnpricedCash && !holdings.some((holding) => holding.held && finite(holding.marketValue))
+    ? null : allocationTotal(holdings, cashValue);
   const base = allocationWeightBase(holdings, cashValue);
   // Cash is no exposure: against a gross base it keeps its target but has no weight or trade.
   const cashBase = base.basis === "gross" ? null : base.value;

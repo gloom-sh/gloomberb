@@ -246,7 +246,7 @@ export function KellySizerPane({ focused, width, height }: PaneProps) {
   const manualCashKey = manualCash?.balances.map((balance) => balance.currency).join(",") ?? "";
   const manualCashCurrencies = useMemo(() => (manualCashKey ? manualCashKey.split(",") : []), [manualCashKey]);
   // The sized ticker's own currency too: its units are counted at the base currency's rate to it.
-  const sizedCurrency = financials?.quote?.currency || ticker?.metadata.currency || null;
+  const sizedCurrency = positionFinancials?.quote?.currency || ticker?.metadata.currency || null;
   const trackedCurrencies = useMemo(
     () => [...buildTrackedCurrencies(portfolioTickers, portfolioFinancials, accountState, config.baseCurrency, manualCashCurrencies), sizedCurrency],
     [accountState, config.baseCurrency, manualCashCurrencies, portfolioFinancials, portfolioTickers, sizedCurrency],
