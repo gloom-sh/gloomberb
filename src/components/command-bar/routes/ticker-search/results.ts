@@ -3,6 +3,7 @@ import {
   buildTickerSearchCandidates,
   createLocalTickerSearchCandidates,
   findExactTickerSearchMatch,
+  isOtherVenueItem,
   matchesExplicitVenue,
   OTHER_VENUES_CATEGORY,
   parseExplicitVenueQuery,
@@ -89,7 +90,7 @@ export function isLiteralTickerResult(item: ResultItem, query: string): boolean 
 
 export function isExactTickerResultMatch(item: ResultItem, rawQuery: string): boolean {
   if (item.kind !== "ticker" && item.kind !== "search") return false;
-  if (item.otherVenue || item.category === OTHER_VENUES_CATEGORY) return false;
+  if (isOtherVenueItem(item)) return false;
   const explicitVenue = parseExplicitVenueQuery(rawQuery);
   if (explicitVenue && !matchesExplicitVenue(item, explicitVenue)) return false;
   // "ES FUT" names ES, and the future's own spelling ES=F.
@@ -193,7 +194,7 @@ export function mergeTickerSearchResultItems(
   const explicitVenue = parseExplicitVenueQuery(query);
   const collision = merged.find((item) => item.nameCollisionHint);
   return merged.map((item) => {
-    if (item.otherVenue || item.category === OTHER_VENUES_CATEGORY || (explicitVenue && !matchesExplicitVenue(item, explicitVenue))) {
+    if (isOtherVenueItem(item) || (explicitVenue && !matchesExplicitVenue(item, explicitVenue))) {
       return { ...item, category: OTHER_VENUES_CATEGORY, otherVenue: true as const, defaultSelectable: false };
     }
     return isExactTickerResultMatch(item, query) && item.category !== "Saved" && (!collision || item === collision)
@@ -281,8 +282,7 @@ export function mergePlainRootTickerResults(
   const symbolsWithExact = new Set<string>();
   const candidates: ResultItem[] = [];
   const explicitVenue = parseExplicitVenueQuery(query);
-  const isOtherVenue = (item: ResultItem) => item.otherVenue === true
-    || item.category === OTHER_VENUES_CATEGORY
+  const isOtherVenue = (item: ResultItem) => isOtherVenueItem(item)
     || (explicitVenue != null && !matchesExplicitVenue(item, explicitVenue));
   const isExact = reading
     ? (item: ResultItem) => !isOtherVenue(item) && reading.names(item)
