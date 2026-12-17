@@ -694,7 +694,6 @@ function ResolvedOverviewTab({
   const positionRows = buildPositionRows({
     ticker,
     quote,
-    quoteCurrency,
     baseCurrency,
     convert: (value, from, into) => convertCurrency(value, from, into, exchangeRates),
     purchaseDateFx: purchaseDateFx ?? undefined,

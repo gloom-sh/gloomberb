@@ -1,3 +1,4 @@
+import { listingCurrency, portfolioQuote } from "../../../../../portfolio/valuation-quote";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { convertCurrency, formatCompactAmount, formatNumber } from "../../../../../utils/format";
@@ -148,7 +149,7 @@ export function calculatePortfolioSummaryTotals(
   let totalPrevValue = 0;
   let totalCostBasis = 0;
   let signedCostBasis = 0;
-  let valuedCostPositions = 0;
+  let includedPositions = 0;
   let signedDailyPnl = 0;
   let signedUnrealizedPnl = 0;
   let hasPositions = false;
@@ -179,10 +180,11 @@ export function calculatePortfolioSummaryTotals(
     const financials = financialsMap.get(ticker.metadata.ticker);
     const terms = futuresTerms?.get(ticker.metadata.ticker);
     // A future's move as FUT and `quote` measure it with its terms.
-    const quote = futuresQuoteFromSettle(financials?.quote, terms);
+    const sent = isPortfolio ? portfolioQuote(ticker, financials?.quote, collectionId) : financials?.quote;
+    const quote = futuresQuoteFromSettle(sent, terms);
     const displayedQuote = getActiveQuoteDisplay(quote);
     let activeQuote = displayedQuote && Number.isFinite(displayedQuote.price) ? displayedQuote : null;
-    const quoteCurrency = quote?.currency || ticker.metadata.currency || "USD";
+    const quoteCurrency = listingCurrency(ticker, quote);
 
     if (!isPortfolio) {
       // The CHG% column's value, so Avg Day is the mean of that column; a listing that no longer trades has none.
@@ -215,12 +217,13 @@ export function calculatePortfolioSummaryTotals(
       // A future whose contract size is unknown has no value to count, never one unit a contract: it is
       // left out of every total and named, as `portfolio show` does, rather than leaving no total at all.
       unknownContractSizeSymbols.add(ticker.metadata.ticker);
+      livePriced = false;
       allocationHoldings.push({ symbol: ticker.metadata.ticker, held: true, marketValue: null, units: positionMetrics.totalShares, unitPrice: currentUnitPrice });
       continue;
     }
     totalCostBasis += totalCost;
     signedCostBasis += positionMetrics.signedCost;
-    valuedCostPositions += 1;
+    includedPositions += 1;
     if (!positionMetrics.hasCostBasis) unavailableCostSymbols.add(ticker.metadata.ticker);
 
     const positionPnl = resolvePortfolioPositionPnl(positionMetrics, currentUnitPrice);
@@ -286,6 +289,12 @@ export function calculatePortfolioSummaryTotals(
     }
   }
 
+  // If every position was skipped, the accumulators have no observations, including for the day's move.
+  if (hasPositions && includedPositions === 0) {
+    totalMktValue = netMktValue = totalPrevValue = signedDailyPnl = Number.NaN;
+    totalCostBasis = signedUnrealizedPnl = Number.NaN;
+  }
+
   // Each lot adds its value to gross and its signed value to net, so the longs are half their sum and the shorts half their difference.
   const longMktValue = (totalMktValue + netMktValue) / 2;
   const shortMktValue = (netMktValue - totalMktValue) / 2;
@@ -314,7 +323,7 @@ export function calculatePortfolioSummaryTotals(
     ...(dayChangeBasis ? { dayChangeBasis } : {}),
     ...(dayChangeBasis && dayPrints.some((print) => print != null) ? { dayAtExtendedPrint: true } : {}),
     totalCostBasis,
-    signedCostBasis: valuedCostPositions > 0 ? signedCostBasis : Number.NaN,
+    signedCostBasis: includedPositions > 0 ? signedCostBasis : Number.NaN,
     hasPositions,
     unrealizedPnl,
     unrealizedPnlPct,

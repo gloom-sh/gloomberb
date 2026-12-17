@@ -2,7 +2,10 @@ import { useEffect, useMemo } from "react";
 import type { MarketHeatmapAsset, MarketHeatmapUniverseId } from "../../../../api-client/market-discovery";
 import { useAppSelector, usePaneStateValue } from "../../../../state/app/context";
 import type { ColumnConfig } from "../../../../types/config";
-import type { TickerFinancials } from "../../../../types/financials";
+import { portfolioQuote } from "../../../../portfolio/valuation-quote";
+import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
+import type { QueryEntry } from "../../../../market-data/result-types";
+import type { Quote, TickerFinancials } from "../../../../types/financials";
 import {
   getRegularSessionMoveDisplay,
   getTradedSessionMoveDisplay,
@@ -67,6 +70,7 @@ export interface HeatmapBoardAsset extends MarketHeatmapAsset {
   /** False when the tile has no size of its own. The caption must not invent one. */
   showSize?: boolean;
   sizeCaption?: "Value";
+  trackLiveChange?: boolean;
   /** The currency `size` is in, when it is not the quote's. */
   sizeCurrency?: string;
   /** Treemap area, when it is not `size` itself. */
@@ -301,7 +305,7 @@ export function buildPortfolioHeatmapAssets({
     const symbol = ticker.metadata.ticker;
     const label = listedSymbol(ticker, tickerDisplayName(ticker), home);
     const snapshot = financials.get(symbol);
-    const quote = snapshot?.quote;
+    const quote = kind === "portfolio" ? portfolioQuote(ticker, snapshot?.quote, collectionId) : snapshot?.quote;
     // Colored like the market boards: an open extended session's move, else the regular session's.
     const display: (ActiveQuoteDisplay & { session?: ExtendedSession }) | null = regularSession
       ? getRegularSessionMoveDisplay(quote)
@@ -329,12 +333,12 @@ export function buildPortfolioHeatmapAssets({
         ? dayMoveWeight(move)
         : size == null ? undefined : kind === "portfolio" ? size : heatmapSizeWeight(sizeBy, { marketCap: size, move }),
       sizeKind: "market-cap",
-      sizeCaption: kind === "portfolio" ? "Value" : undefined,
+      ...(kind === "portfolio" ? { sizeCaption: "Value" as const, trackLiveChange: true } : {}),
       sizeCurrency: currency,
       showSize: size != null,
       // An index's or a currency pair's 0 is no volume: none, as `quote` gives it.
       volume: reportedQuoteVolume(quote),
-      currency: quote?.currency || ticker.metadata.currency || currency,
+      currency: quote?.currency?.trim() || ticker.metadata.currency,
       exchange: ticker.metadata.exchange || "",
       sector: ticker.metadata.sector ?? null,
       industry: ticker.metadata.industry ?? null,
@@ -353,4 +357,19 @@ export function buildPortfolioHeatmapAssets({
     assets: kept.map((asset) => (asset.size != null || byMove ? asset : { ...asset, weight: floorWeight })),
     omitted: measured.length - kept.length,
   };
+}
+
+/** A streamed price must pass the same listing checks as the snapshot it would replace. */
+export function portfolioHeatmapQuoteEntries(
+  tickers: readonly TickerRecord[],
+  collectionId: string,
+  entries: ReadonlyMap<string, QueryEntry<Quote>>,
+): ReadonlyMap<string, QueryEntry<Quote>> {
+  const accepted = new Map<string, QueryEntry<Quote>>();
+  for (const ticker of tickers) {
+    const key = buildQuoteKey({ symbol: ticker.metadata.ticker, exchange: ticker.metadata.exchange });
+    const entry = entries.get(key);
+    if (entry && portfolioQuote(ticker, resolveEntryData(entry), collectionId)) accepted.set(key, entry);
+  }
+  return accepted;
 }

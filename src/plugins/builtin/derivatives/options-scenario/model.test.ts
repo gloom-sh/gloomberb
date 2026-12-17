@@ -1,3 +1,4 @@
+import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { daysToExpiryFrom, valueOption } from "../../shared/volatility";
 import {
@@ -816,6 +817,8 @@ describe("cash-secured put screen chain freshness", () => {
   });
 
   test("VCA records dropped index symbols with reason, names short-history subset symbols, and prints no signed zero", () => {
+    const legacy = ["SPY", "VOD.L"].map((ticker) => ({ metadata: hydrateTickerMetadata({ ticker, watchlists: ["list"] }) }));
+    expect(vcaUniverse("collection", "", "list", legacy).instruments.map((i) => i.symbol)).toEqual(["SPY"]);
     const u = vcaUniverse("custom", "SPY,^VIX", null, []);
     expect(u.instruments.map((i) => i.symbol)).toEqual(["SPY"]);
     expect(u.dropped).toHaveLength(1);

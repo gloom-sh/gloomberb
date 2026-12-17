@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { apiClient } from "../../../../api-client";
+import { portfolioQuote } from "../../../../portfolio/valuation-quote";
 import type { ASKGConversationSummary } from "../../../../api-client/askg";
 import { getVerifiedCloudSession, getVerifiedCloudSessionVersion, subscribeVerifiedCloudSession, type VerifiedCloudSession } from "../../../../api-client/verified-session";
 import {
@@ -1276,8 +1277,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     const quoteOf = (ticker: TickerRecord) => {
       const { ticker: symbol, exchange } = ticker.metadata;
       const stored = appState.financials.get(symbol)?.quote;
-      if (stored) return stored;
-      return coordinator ? resolveEntryData(coordinator.getQuoteEntry({ symbol, exchange })) : null;
+      const quote = stored ?? (coordinator ? resolveEntryData(coordinator.getQuoteEntry({ symbol, exchange })) : null);
+      // One move is shown for the whole holding, even when several accounts own it.
+      for (const lot of ticker.metadata.positions) {
+        if (lot.shares !== 0 && !portfolioQuote(ticker, quote, lot.portfolio)) return null;
+      }
+      return quote;
     };
     const now = Date.now();
     // Signals and names are the tab's: a pane's first look has no room for them.
