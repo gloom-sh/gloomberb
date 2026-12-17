@@ -1795,6 +1795,8 @@ describe("core sync contributors", () => {
         expect(after.state.tickers.get("0700:XHKG")!.metadata.positions).toEqual(source.metadata.positions);
         expect(after.state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
       }
+      // A concurrent destination edit makes a different alias name ambiguous.
+      migrated.metadata.custom = { collectionDisplayName: { key: "0700:HKEX", name: "Core" } };
       for (const patch of [
         { currency: "CNY" },
         { custom: { collectionDisplayName: { key: "0700:HKEX", name: "腾讯" } } },
@@ -1806,7 +1808,7 @@ describe("core sync contributors", () => {
             if (!fresh) state.tickers.set(first.metadata.ticker, first);
             const store = deviceStore(state);
             const tickers = fresh ? [first.metadata, second.metadata] : [second.metadata];
-            await expect(coreCollectionsSyncContributor.apply!({ tickers }, store.context(null))).rejects.toThrow("overlap");
+            await expect(coreCollectionsSyncContributor.apply!({ tickers }, store.context(null))).rejects.toThrow("custom" in patch ? "display names" : "overlap");
             expect(store.current).toBe(state);
             expect(store.saved).toEqual([]);
           }

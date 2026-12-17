@@ -78,16 +78,19 @@ function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<stri
     const owners = rows.filter((row) => isFiled(row) || referenced.has(row.ticker));
     // A later search may have created an empty bare row. Only the original
     // destination has the receipts needed to consume a replay safely.
+    let aliasWithNameHistory: string | undefined;
     const replay = owners.length === 2 && owners.some((source, i) => {
       const destination = owners[1 - i]!;
       if (!tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)
         || tickerHasListingSuffix(parsePublicTickerKey(destination.ticker).symbol)
         || !recordedReplay(source, destination)) return false;
+      // Only a proven replay with a shared name can resolve a rename below.
+      if (destination.mergedDisplayNames?.[source.ticker] !== undefined) aliasWithNameHistory = source.ticker;
       destinations.set(source.ticker, destination.ticker);
       return true;
     });
     const overlap = owners.length > 1 && !replay;
-    if (unverified || orphanTarget || overlap || rows.some(isBrokerRow) || conflictingListingRows(rows)) {
+    if (unverified || orphanTarget || overlap || rows.some(isBrokerRow) || conflictingListingRows(rows, aliasWithNameHistory)) {
       for (const row of rows) blocked.add(row.ticker);
     }
   }
