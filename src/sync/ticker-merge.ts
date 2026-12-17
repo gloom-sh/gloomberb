@@ -40,29 +40,32 @@ function holdingTerms(position: TickerPosition) {
   return sanitizePosition({ ...position, costFxSource: undefined, costFxDate: undefined });
 }
 
-/** Recover missing provenance only when the listing and the entire lot still match.
- * A duplicate with a different origin is ambiguous, even if the price is the same. */
+/** Older snapshots can strip the origins of an entire group of identical lots.
+ * Restore them one for one only if the group is intact. After a sale we cannot
+ * tell which purchase survived. Explicit incoming origins take precedence. */
 function restoreLotSources(local: readonly TickerPosition[], received: TickerPosition[]): TickerPosition[] {
-  const sources = new Map<string, TickerPosition | null>();
-  const counts = new Map<string, number>();
+  type Group = { originals: TickerPosition[]; count: number; index: number };
+  const groups = new Map<string, Group>();
   const key = (lot: TickerPosition) => JSON.stringify(holdingTerms(lot));
   for (const lot of local) {
     if (lot.broker !== "manual" || !lot.costFxRate) continue;
     const id = key(lot);
-    const other = sources.get(id);
-    const conflict = other === null || (other && (other.costFxSource !== lot.costFxSource || other.costFxDate !== lot.costFxDate));
-    sources.set(id, conflict ? null : lot);
-    counts.set(id, (counts.get(id) ?? 0) + 1);
+    const group: Group = groups.get(id) ?? { originals: [], count: 0, index: 0 };
+    group.originals.push(lot);
+    groups.set(id, group);
   }
   for (const lot of received) {
     const id = key(lot);
-    counts.set(id, (counts.get(id) ?? 0) - 1);
+    const group = groups.get(id);
+    if (!group) continue;
+    if (lot.costFxSource) groups.delete(id);
+    else group.count++;
   }
   return received.map((lot) => {
-    if (lot.costFxSource || !lot.costFxRate || lot.broker !== "manual") return lot;
-    const id = key(lot);
-    const original = sources.get(id);
-    return original?.costFxSource && counts.get(id) === 0
+    const group = groups.get(key(lot));
+    if (!group || group.count !== group.originals.length) return lot;
+    const original = group.originals[group.index++]!;
+    return original.costFxSource
       ? { ...lot, costFxSource: original.costFxSource, costFxDate: original.costFxDate } : lot;
   });
 }
