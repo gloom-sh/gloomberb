@@ -1027,6 +1027,7 @@ describe("core sync contributors", () => {
     test("manual replays cannot hide behind broker holdings or alternate market spellings", async () => {
       for (const [alias, key, exchange, currency] of [
         ["0700.HK", "0700:XHKG", "HKEX", "HKD"], ["700", "00700:XHKG", "HKEX", "HKD"],
+        ["HK.00700", "700:SEHK", "HKEX", "HKD"], ["000001.SZ", "000001:XSHE", "SZSE", "CNY"],
         ["600519.SH", "600519:XSHG", "SSE", "CNY"], ["SH600519", "600519.SS", "SSE", "CNY"],
         ["SZ.000001", "000001:XSHE", "SZSE", "CNY"],
       ] as const) {
@@ -1335,6 +1336,18 @@ describe("core sync contributors", () => {
         positions: [signedInPosition(3), demoPosition(7), mainPosition],
       });
       expect(after.tickers.get("CCC")?.metadata).toMatchObject({ portfolios: [], positions: [], watchlists: ["watchlist"] });
+    });
+
+    test("an alias conflict is visible in preflight before applying a newer broker sync timestamp", () => {
+      const state = createInitialState(deviceConfig(200));
+      const row = (ticker: string) => createTestTicker(ticker, "Tencent", {
+        currency: "HKD", exchange: "HKEX", portfolios: ["main"], positions: [{ ...mainPosition, currency: "HKD" }],
+      });
+      state.tickers.set("0700:XHKG", row("0700:XHKG"));
+      const store = deviceStore(state);
+      const payload = { portfolios: deviceConfig(300).portfolios, tickers: [sanitizeTickerMetadata(row("HK.00700").metadata)] };
+      expect(() => coreCollectionsSyncContributor.preflight!(payload, store.context(null))).toThrow("overlap");
+      expect(store.current.config.portfolios.find((item) => item.id === signedInId)?.lastSyncedAt).toBe(200);
     });
 
     test.each([false, true])("a concurrent purchase requires review in both directions (replacement=%s)", async (replacement) => {

@@ -100,7 +100,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       if (!isRecord(row) || typeof row.ticker !== "string") continue;
       const local = state.tickers.get(row.ticker);
       if (local) checkManualLots(local, row, merge);
-      if (/^(?:(?:SH|SZ)\.?)?\d/i.test(row.ticker)) projected.set(row.ticker, mergePulledTicker(local, row, { ...merge, known }));
+      if (/^(?:(?:SH|SZ|HK)\.?)?\d/i.test(row.ticker)) projected.set(row.ticker, mergePulledTicker(local, row, { ...merge, known }));
     }
     checkListingOverlap(state.tickers, [...projected.values()], "before");
   },
