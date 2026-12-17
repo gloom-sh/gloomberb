@@ -149,7 +149,7 @@ import { forwardDividendBasis } from "../utils/forward-dividend";
 import { dividendYearAmounts } from "../plugins/builtin/equities/research/event-charts";
 import { atRegularSessionPrice, withBridgeAtMarketCap } from "../market-data/quotes/regular-session-valuation";
 import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
-import { buildDividendMetrics, toDividendPayment } from "../plugins/builtin/equities/dividend-yield/client";
+import { buildDividendMetrics, fetchDividendData, toDividendPayment } from "../plugins/builtin/equities/dividend-yield/client";
 import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/equities/dividend-yield/headless";
 import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
 import { exportRowsTable } from "./report-tables";
@@ -206,6 +206,37 @@ test("yen distributions keep fractional split adjustments without giving every r
   const dollars = dividendYearAmounts([{ total: 1.94 }, { total: 2.0425 }, { total: 1234.5 }], "USD");
   expect([dollars.total(1.94), dollars.total(2.0425), dollars.total(1234.5), dollars.amount(1.94)])
     .toEqual(["1.9400", "2.0425", "1234.5000", "$1.9400"]);
+});
+
+test("DVD keeps the issuer notice with its own cash or special payment on a shared ex-date", async () => {
+  const regular = "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0310/2026031000049.pdf";
+  const special = "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0310/2026031000051.pdf";
+  const source = { publisher: "HKEXnews", url: regular, scheduleUrl: "https://www1.hkexnews.hk/schedule.pdf" };
+  const part = (amount: number, special: boolean, url: string) => ({
+    amount, special, type: special ? "Other Special Dividend" : "Final", form: { url, publishedOn: "2026-03-10" },
+  });
+  const cash = part(2.468, false, regular);
+  const extra = part(5.415, true, special);
+  const history = async (parts: typeof cash[], amount = 7.883, withSource = false) => fetchDividendData("3750", null, "HKEX", undefined, {
+    history: Promise.resolve({ status: "success", data: { summary: null, quote: null, actions: {
+      providerId: "gloomberb-cloud", symbol: "3750", currency: "HKD", splits: [], earnings: [],
+      dividends: [{ exDate: "2026-04-10", amount, parts, ...(withSource ? { source } : {}) }],
+    } } }),
+  });
+  const data = await history([extra, cash]);
+  for (const [type, amount, url] of [["cash", 2.468, regular], ["special", 5.415, special]] as const) {
+    const report = projectDividendYieldHeadless(data, { rawArgument: "3750", argument: "3750", symbols: ["3750"], options: { type } });
+    expect(report.sections[1]?.rows).toMatchObject([{ type, amount, source: "HKEXnews", sourceUrl: url }]);
+  }
+  const reversed = await history([cash, extra], 7.883, true);
+  expect(reversed.payments.map(row => row.source)).toEqual([source, { publisher: "HKEXnews", url: special }]);
+
+  for (const url of ["javascript:alert(1)", "https://www1.hkexnews.hk.example.com/a", "invalid", ""]) {
+    const partial = await history([cash, part(5.415, true, url)], 7.883, true);
+    expect(partial.payments.map(row => row.source)).toEqual([source, undefined]);
+  }
+  expect((await history([part(2.468, false, "")], 2.468, true)).payments[0]?.source).toEqual(source);
+  expect((await history([extra, cash], 8, true)).payments).toMatchObject([{ amount: 8, source }]);
 });
 
 test("dividend exports date each observation and keep cash at its stored precision", () => {
