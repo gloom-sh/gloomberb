@@ -1,3 +1,6 @@
+import { isCounterName } from "../tickers/search/mainland-names";
+import { LIST_FINANCIALS_CONCURRENCY, mapWithConcurrency } from "../utils/concurrency";
+import { resolveCounterAdd } from "./counter-add";
 import { formatTemplate } from "../i18n";
 import type { DataProvider } from "../types/data-provider";
 import type { TickerRecord } from "../types/ticker";
@@ -668,7 +671,25 @@ export async function addSymbols({
   const staged = new StagedTickerRepository(store);
   const rejected = new Map(symbols.map((input) => [input, reject?.(input) ?? null] as const));
   const members = member ? (await store.loadAllTickers()).filter(member) : [];
-  const looked = await resolveTickersForCli(symbols.filter((input) => !rejected.get(input)), staged, dataProvider, exchange, { onRetry, onProgress, retry, askWhenAmbiguous });
+  const pending = symbols.filter((input) => !rejected.get(input));
+  const counters: string[] = [];
+  const regular: string[] = [];
+  for (const input of pending) {
+    if (isCounterName(input)) counters.push(input);
+    else regular.push(input);
+  }
+  const looked = await resolveTickersForCli(regular, staged, dataProvider, exchange, {
+    onRetry, onProgress: (count) => onProgress?.(count, pending.length), retry, askWhenAmbiguous,
+  });
+  if (counters.length) {
+    let count = looked.length;
+    const verified = await mapWithConcurrency(counters, LIST_FINANCIALS_CONCURRENCY, async (input) => {
+      const result = await resolveCounterAdd(input, staged, dataProvider, exchange);
+      onProgress?.(++count, pending.length);
+      return result;
+    });
+    looked.push(...verified);
+  }
   // The list's venues, with those of the symbols added beside: a US, HKEX and SGX add keeps a bare ES3 on SGX.
   const venues = listVenues(members, looked.flatMap((resolution) => resolution.error ? [] : [resolution.ticker]));
   const resolutions = await Promise.all(looked.map((resolution) => keepListVenue(resolution, venues, { exchange, staged, dataProvider, retry, waitMs: venueWaitMs })));
@@ -731,7 +752,9 @@ export async function addSymbol(
   let lookup: CliTickerResolution;
   try {
     // A list waits for the symbol's history, which decides whether the match is stored; so does one symbol.
-    lookup = { input, ...await resolveCliTicker(input, staged, dataProvider, exchange, { retry, changeGraceMs: LOOKUP_TIMEOUT_MS }) };
+    lookup = isCounterName(input)
+      ? await resolveCounterAdd(input, staged, dataProvider, exchange)
+      : { input, ...await resolveCliTicker(input, staged, dataProvider, exchange, { retry, changeGraceMs: LOOKUP_TIMEOUT_MS }) };
   } catch (caught) {
     lookup = { input, error: caught instanceof Error ? caught : new Error(String(caught)) };
   }
