@@ -97,6 +97,30 @@ export function latestBrokerPortfolioSyncs(
   return sides;
 }
 
+/** Older snapshots omitted the unit of a bond price. Restore it only for the
+ * same listing and matching purchase terms, independently of live broker marks. */
+function withLocalPriceBasis(local: TickerRecord["metadata"], remote: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(remote.positions) || !local.positions.some((lot) => lot.priceBasis)
+    || (remote.exchange && canonicalExchange(String(remote.exchange)) !== canonicalExchange(local.exchange))
+    || (remote.isin && local.isin && remote.isin !== local.isin)
+    || (remote.currency && local.currency && remote.currency !== local.currency)
+    || (remote.assetCategory && local.assetCategory && remote.assetCategory !== local.assetCategory)) return remote;
+  const key = (lot: TickerPosition) => JSON.stringify([
+    lot.portfolio, lot.broker, lot.side, lot.shares, lot.avgCost, lot.currency, lot.dateAcquired,
+    lot.multiplier, lot.costFxRate, lot.costFxCurrency,
+  ]);
+  const basis = new Map<string, TickerPosition["priceBasis"]>();
+  for (const lot of local.positions) {
+    const id = key(lot);
+    basis.set(id, basis.has(id) && basis.get(id) !== lot.priceBasis ? undefined : lot.priceBasis);
+  }
+  const positions = (remote.positions as TickerPosition[]).map((lot) => {
+    const priceBasis = basis.get(key(lot));
+    return lot.priceBasis === undefined && priceBasis ? { ...lot, priceBasis } : lot;
+  });
+  return { ...remote, positions };
+}
+
 /**
  * A pulled ticker merged with this device's, portfolio by portfolio: this device's part in a portfolio
  * stays when it changed it since it last synced, a live broker portfolio goes to the side with its latest sync, and the rest comes from the pull.
@@ -107,8 +131,10 @@ export function mergePulledTicker(
   merge: PulledTickersMerge,
 ): TickerRecord {
   const local = current?.metadata;
-  const baseline = merge.lastSyncedTickers?.get(String(pulled.ticker));
-  // Nothing to compare with (no copy here, or this device never synced): the pull is taken.
+  const previous = merge.lastSyncedTickers?.get(String(pulled.ticker));
+  const baseline = local && previous ? withLocalPriceBasis(local, previous) : previous;
+  if (local) pulled = withLocalPriceBasis(local, pulled);
+  // Without a baseline, different manual lots cannot safely replace each other.
   const comparable = !!local && !!merge.lastSyncedTickers;
   // No copy last synced means this device never uploaded the ticker: filed
   // locally it is unsynced work, unfiled it is not something sync tracks.
@@ -135,6 +161,22 @@ export function mergePulledTicker(
   const portfolios: string[] = [];
   for (const portfolioId of portfolioIds) {
     const brokerSide = merge.brokerPortfolios.get(portfolioId);
+    if (local && !merge.localOnly?.portfolioIds.has(portfolioId) && (baseline || !brokerSide)) {
+      // Without lot IDs an edit cannot be distinguished from a sale and
+      // repurchase. Never discard an independent addition by choosing a side.
+      const manual = (lots: TickerPosition[]) => holdingIn(
+        lots.filter((lot) => lot.broker === "manual"), [], portfolioId,
+      ).positions;
+      const here = manual(localPositions);
+      const there = manual(pulledPositions);
+      const base = manual(baselinePositions);
+      const concurrent = baseline
+        ? (here.length > base.length || there.length > base.length) && !sameAsStored(here, base) && !sameAsStored(there, base)
+        : here.length > 0;
+      if (concurrent && !sameAsStored(here, there)) {
+        throw new Error(`Review ${local.ticker} in ${portfolioId} on both devices before syncing. The purchase lots differ.`);
+      }
+    }
     const takePulled = merge.localOnly?.portfolioIds.has(portfolioId) ? false : brokerSide
       ? brokerSide === "pulled"
       : !comparable || sameAsStored(

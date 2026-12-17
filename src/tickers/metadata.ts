@@ -24,7 +24,8 @@ function hydratePosition(raw: Record<string, unknown>): TickerPosition {
     portfolio: (raw.portfolio as string) ?? "",
     shares: (raw.shares as number) ?? 0,
     avgCost: typeof avgCost === "number" && Number.isFinite(avgCost) ? avgCost : undefined,
-    priceBasis: raw.priceBasis === "per-unit" || raw.priceBasis === "percent-of-par" ? raw.priceBasis : undefined,
+    priceBasis: raw.priceBasis === "per-unit" || raw.priceBasis === "percent-of-par"
+      || raw.priceBasis === "points" || raw.priceBasis === "thirty-seconds" ? raw.priceBasis : undefined,
     currency: typeof raw.currency === "string" ? raw.currency.trim() : undefined,
     dateAcquired: (raw.dateAcquired ?? raw.date_acquired) as string | undefined,
     ...hydrateCostFx(raw),

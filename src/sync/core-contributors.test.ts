@@ -1,4 +1,5 @@
 import { hydrateTickerMetadata } from "../tickers/metadata";
+import { getPortfolioPositionMetrics } from "../portfolio/position-metrics";
 import { mergePulledTicker } from "./ticker-merge";
 import { sanitizeTickerMetadata } from "./ticker-payload";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
@@ -1306,6 +1307,49 @@ describe("core sync contributors", () => {
         positions: [signedInPosition(3), demoPosition(7), mainPosition],
       });
       expect(after.tickers.get("CCC")?.metadata).toMatchObject({ portfolios: [], positions: [], watchlists: ["watchlist"] });
+    });
+
+    test("an edit and a separate purchase require review before either device writes", async () => {
+      const row = (shares: number[]) => createTestTicker("AAPL", "Apple", {
+        portfolios: ["main"], positions: shares.map((shares) => ({ ...mainPosition, shares })),
+      });
+      const base = { tickers: [sanitizeTickerMetadata(row([4]).metadata)] };
+      const edit = row([7]);
+      const purchase = row([4, 3]);
+      for (const [local, remote] of [[edit, purchase], [purchase, edit]] as const) {
+        for (const baseline of [base, null]) {
+          const state = createInitialState(deviceConfig(200));
+          state.tickers.set("AAPL", local);
+          const store = deviceStore(state);
+          const payload = { tickers: [sanitizeTickerMetadata(remote.metadata)] };
+          await expect(coreCollectionsSyncContributor.apply!(payload, store.context(baseline))).rejects.toThrow(/AAPL/);
+          expect(store.current.tickers).toBe(state.tickers);
+          expect(store.saved).toEqual([]);
+        }
+      }
+    });
+
+    test("broker bond lots keep their price basis on fresh and legacy pulls", async () => {
+      const sender = createInitialState(deviceConfig(300));
+      const bond = createTestTicker("NOTE", "Treasury", {
+        assetCategory: "BOND", exchange: "SMART", portfolios: [signedInId],
+        positions: [{ ...signedInPosition(1000), avgCost: 98, priceBasis: "percent-of-par", currency: "USD" }],
+      });
+      sender.tickers.set("NOTE", bond);
+      const payload = JSON.parse(JSON.stringify(await coreCollectionsSyncContributor.collect({ state: sender })));
+      const fresh = await pull(createInitialState(deviceConfig(200)), payload, null);
+      const cost = (state: AppState) => getPortfolioPositionMetrics(state.tickers.get("NOTE")!, signedInId, "USD").totalCost;
+      expect(cost(fresh.state)).toBe(980);
+      const legacy = structuredClone(payload);
+      delete legacy.tickers[0].positions[0].priceBasis;
+      legacy.tickers[0].tags = ["updated"];
+      const restored = await pull(fresh.state, legacy, payload);
+      expect(restored.state.tickers.get("NOTE")?.metadata.tags).toEqual(["updated"]);
+      expect(cost(restored.state)).toBe(980);
+      const changed = structuredClone(legacy);
+      changed.tickers[0].positions[0].priceBasis = "per-unit";
+      const explicit = await pull(restored.state, changed, legacy);
+      expect(cost(explicit.state)).toBe(98000);
     });
 
     test("a newer broker sync preserves hand-entered lots in pulled and omitted rows", async () => {
