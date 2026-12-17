@@ -1,7 +1,7 @@
 import { parsePublicTickerKey } from "../utils/exchanges";
 import { tickerHasListingSuffix } from "../sources/listing-symbols";
 import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/ticker";
-import { savedListingGroups } from "./listing-groups";
+import { savedListingGroups, savedListingIdentity } from "./listing-groups";
 
 /**
  * A lot as the fields sync keeps of it (`sanitizePosition`), so a copy that
@@ -18,7 +18,8 @@ export function lotFingerprint(lot: TickerPosition): string {
 /** Only a migration that can consume the receipt may count an overlap once. */
 function canReplay(source: TickerMetadata, destination: TickerMetadata): boolean {
   const receipts = destination.mergedLots?.[source.ticker];
-  return !!receipts?.length && tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)
+  if (!receipts?.length || savedListingIdentity(source)?.conflict || savedListingIdentity(destination)?.conflict) return false;
+  return tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)
     && parsePublicTickerKey(source.ticker).symbol.split(".")[0] === parsePublicTickerKey(destination.ticker).symbol
     && !source.broker_contracts?.length && !destination.broker_contracts?.length
     && source.positions.every((lot) => lot.broker === "manual" && receipts.includes(lotFingerprint(lot)))

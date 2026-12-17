@@ -13,7 +13,7 @@ function market(value?: string): string {
 }
 
 /** A comparison key only. Keep the stored spelling, including the original lot and group keys. */
-function savedListingIdentity(metadata: TickerMetadata) {
+export function savedListingIdentity(metadata: TickerMetadata) {
   const parsed = parsePublicTickerKey(metadata.ticker);
   const match = /^(?:(SH|SZ)\.?)?(\d{1,6})(?:\.(HK|SS|SH|SZ))?$/.exec(parsed.symbol);
   if (!match) return null;
