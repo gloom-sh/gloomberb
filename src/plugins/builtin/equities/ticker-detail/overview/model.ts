@@ -44,6 +44,7 @@ import { forwardDividendNote, lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../
 import { readDividendDeclarations, scheduledDividend, SCHEDULED_DIVIDEND } from "../../../../../utils/declared-dividends";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue, resolvePortfolioPositionPnl, portfolioPnlPercent, signedPositionDirection } from "../../../../../portfolio/position-metrics";
 import { withPurchaseDateCostFx, type PurchaseDateCostFx } from "../../../../../portfolio/cost-fx";
+import { listingCurrency, portfolioQuote } from "../../../../../portfolio/valuation-quote";
 import { resolvePortfolioTotalsCurrency } from "../../../../../portfolio/totals-currency";
 import { listingDividendYield, liveForwardPE, liveTrailingPE } from "../../../../../market-data/quotes/live-valuation";
 import { atRegularSessionPrice, regularSessionMarketCapitalization } from "../../../../../market-data/quotes/regular-session-valuation";
@@ -647,8 +648,7 @@ const COMPACT_PRICE_WIDTH = 9;
 
 export function buildPositionRows({
   ticker,
-  quote,
-  quoteCurrency,
+  quote: candidate,
   baseCurrency,
   convert,
   purchaseDateFx,
@@ -656,7 +656,6 @@ export function buildPositionRows({
 }: {
   ticker: TickerRecord;
   quote: Quote | undefined;
-  quoteCurrency: string;
   baseCurrency: string;
   convert: (value: number, from: string, into: string) => number;
   purchaseDateFx?: ReadonlyMap<string, PurchaseDateCostFx>;
@@ -665,6 +664,8 @@ export function buildPositionRows({
   const portfolios = new Map(accountNames.portfolios?.map((portfolio) => [portfolio.id, portfolio]));
   return ticker.metadata.positions.filter((position) => position.shares !== 0).map((lot) => {
     const currency = resolvePortfolioTotalsCurrency(portfolios.get(lot.portfolio), baseCurrency);
+    const quote = portfolioQuote(ticker, candidate, lot.portfolio);
+    const quoteCurrency = listingCurrency(ticker, quote);
     const single = { ...ticker, metadata: { ...ticker.metadata, positions: [lot] } };
     const rates = purchaseDateFx?.get(currency);
     const valued = rates ? withPurchaseDateCostFx([single], rates, currency)[0]! : single;
@@ -697,13 +698,13 @@ export function buildPositionRows({
     // Avg and Mark sit side by side, so both keep the currency's minor unit ($118.40 beside $224.36), whole as the
     // header prints the price (NGN1,323.00) unless fitted to `maxWidth`.
     const prices = (maxWidth: number | undefined) => ({
-      avg: formatMarketCostWithCurrency(position.avgCost, positionCurrency, withCurrencyMinorDigits({
+      avg: positionCurrency ? formatMarketCostWithCurrency(position.avgCost, positionCurrency, withCurrencyMinorDigits({
         assetCategory: ticker.metadata.assetCategory,
         multiplier: position.multiplier,
         priceBasis: metrics.priceBasis,
         maxWidth,
-      }, positionCurrency)),
-      mark: fallbackMarkPrice != null && Number.isFinite(fallbackMarkPrice)
+      }, positionCurrency)) : MISSING_VALUE,
+      mark: fallbackMarkCurrency && fallbackMarkPrice != null && Number.isFinite(fallbackMarkPrice)
         ? formatMarketPriceWithCurrency(fallbackMarkPrice, fallbackMarkCurrency, withCurrencyMinorDigits({
             assetCategory: ticker.metadata.assetCategory,
             multiplier: position.multiplier,
