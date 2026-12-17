@@ -3,6 +3,7 @@
  * trades on several exchanges in several currencies (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in London).
  */
 import { hongKongWorkingCode, listingSuffixExchange, resolvedListingKey } from "../../sources/listing-symbols";
+import { numericBrokerListing } from "./brokers";
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
@@ -96,13 +97,10 @@ function majorCurrency(code: string | null | undefined): string {
 /** Keep share classes and separate counters intact when comparing a file code with a listing. */
 function importListingKey(symbol: string, exchange: string): string {
   const parsed = parsePublicTickerKey(symbol);
-  const code = parsed.symbol;
+  const code = numericBrokerListing(parsed.symbol)?.symbol ?? parsed.symbol;
   if (exchange === "HKEX") {
     const hk = hongKongWorkingCode(code.replace(/^HK\./, "").replace(/\.HK$/, ""));
     if (hk) return resolvedListingKey(hk, exchange);
-  }
-  if (exchange === "SSE" || exchange === "SZSE") {
-    return resolvedListingKey(code.replace(/^(SH|SZ)\.?/, "").replace(/\.(SS|SH|SZ)$/, ""), exchange);
   }
   if (exchange === "US" || !exchange) return usShareClassSpellings(code)?.[0] ?? code;
   return resolvedListingKey(code, exchange);
@@ -110,10 +108,7 @@ function importListingKey(symbol: string, exchange: string): string {
 
 function symbolVenue(code: string, venue: string): string | undefined {
   if (usShareClassSpellings(code, venue === "US" ? "" : venue)) return;
-  if (/^HK\.\d+$/.test(code)) return "HKEX";
-  if (/^(?:SH\.?\d{6}|\d{6}\.SH)$/.test(code)) return "SSE";
-  if (/^SZ\.?\d{6}$/.test(code)) return "SZSE";
-  return listingSuffixExchange(code);
+  return numericBrokerListing(code)?.exchange ?? listingSuffixExchange(code);
 }
 
 export function matchesFileListing(

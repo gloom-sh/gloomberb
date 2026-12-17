@@ -252,9 +252,10 @@ describe("the listing of a position named by ISIN", () => {
         "Symbol,Quantity,Diluted Cost,Currency",
         "700,25,320,HKD",
         "D05.SG,20,31.25,SGD",
+        "7203.T,100,2150,JPY",
         "US.AAPL250117C00200000,1,1.3,USD",
       ].join("\n"), NOW);
-      const listed = [listing("0700", "HKEX", "HKD"), listing("D05", "SGX", "SGD")];
+      const listed = [listing("0700", "HKEX", "HKD"), listing("D05", "SGX", "SGD"), listing("7203", "JPX", "JPY")];
       const dataProvider = createTestDataProvider({
         search: async (query) => listed.filter((row) => row.symbol === query.toUpperCase()),
         getQuote: async (symbol, exchange) => createTestQuote({ symbol, listingExchangeName: exchange, currency: listed.find((row) => row.symbol === symbol)?.currency }),
@@ -262,7 +263,7 @@ describe("the listing of a position named by ISIN", () => {
       const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
       const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "merge" });
       expect(plan.rows.map((row) => [row.ticker.metadata.exchange, row.shares, row.avgCost, row.currency])).toEqual([
-        ["HKEX", 25, 320, "HKD"], ["SGX", 20, 31.25, "SGD"],
+        ["HKEX", 25, 320, "HKD"], ["SGX", 20, 31.25, "SGD"], ["JPX", 100, 2150, "JPY"],
       ]);
       expect(plan.skipped.map(({ label, reason }) => [label, reason])).toEqual([["US.AAPL250117C00200000", "option"]]);
     } finally {
