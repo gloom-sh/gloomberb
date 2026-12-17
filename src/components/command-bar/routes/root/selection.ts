@@ -45,7 +45,8 @@ export function rootEnterSelection({
   const namedListing = tickerArgument !== null && !choosingVenue ? listing : null;
   const explicitVenue = parseExplicitVenueQuery(tickerArgument ?? query);
   const isTickerHighlight = highlighted?.kind === "ticker" || highlighted?.kind === "search";
-  const offVenueHighlight = isTickerHighlight && !navigated
+  // Navigation on the previous query cannot opt into an alternative for the new venue.
+  const offVenueHighlight = isTickerHighlight && (!navigated || queryChanged)
     && (isOtherVenueItem(highlighted) || (explicitVenue != null && !matchesExplicitVenue(highlighted, explicitVenue)));
   const isOtherListing = offVenueHighlight || (namedListing && highlighted && !navigated && !isNamedListingRow(highlighted, namedListing));
   const selectableHighlight = highlighted && (navigated || isDefaultSelectable(highlighted)) && !offVenueHighlight

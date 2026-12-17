@@ -135,6 +135,19 @@ test("keeps completed ticker-search results authoritative over provisional rows"
   expect(mergeTickerSearchResultItems("Apple", [noResults], [])).toEqual([noResults]);
 });
 
+test("an explicit market keeps cached and saved alternatives out of the default selection", () => {
+  const hk = resultItem("hk", "3988", "HKEX", "search");
+  const sh = resultItem("sh", "601988", "SSE");
+  const defaults = (...args: Parameters<typeof mergeTickerSearchResultItems>) =>
+    mergeTickerSearchResultItems(...args).filter(isDefaultSelectable);
+  expect(defaults("中国银行:HKEX", [hk], [sh]).map(row => row.id)).toEqual(["hk"]);
+  expect(defaults("中国银行:NYSE", [hk], [sh])).toEqual([]);
+  expect(defaults("510300:HKEX", [], [sh])).toEqual([]);
+  expect(defaults("中国银行", [hk], [sh])).toHaveLength(2);
+  expect(defaults("中国银行:XHKG", [hk, sh], []).map(row => row.id)).toEqual(["hk"]);
+  expect(defaults("NET:N", [hk, sh], [])).toHaveLength(2);
+});
+
 test("exact-match categories preserve a requested listing's venue", () => {
   const items = mergeTickerSearchResultItems("VOD.L", [
     { ...resultItem("london", "VOD", "LSE", "search"), category: "Other Listings" },

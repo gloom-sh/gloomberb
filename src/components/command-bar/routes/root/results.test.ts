@@ -98,6 +98,19 @@ test("the lowercase word new names a creation command rather than the NEW listin
   expect(wordNamesCommand("NEW", model.items)).toBe(false);
 });
 
+test("Enter cannot open a stale listing on a different exchange", () => {
+  const highlighted: ResultItem = { id: "hk", label: "0700", right: "HKEX", kind: "search", category: "Instruments",
+    detail: "Tencent", action: () => {} };
+  const enter = (query: string, searchPending: boolean, navigated = false) => rootEnterSelection({
+    query, renderedQuery: "腾讯控股:HKEX", intent: { kind: "none" }, highlighted, navigated, searchPending,
+    resolveTyped: () => null,
+  });
+  expect(enter("腾讯控股:NYSE", true).wait).toBe(true);
+  expect(enter("腾讯控股:NYSE", false).selected).toBeUndefined();
+  expect(enter("腾讯控股:NYSE", false, true).selected).toBeUndefined();
+  expect(enter("腾讯控股:HKEX", false).selected).toBe(highlighted);
+});
+
 test.each(["CAT", "GE"])("Enter on %s waits for the current result list", (query) => {
   const result = rootEnterSelection({
     query, renderedQuery: query.slice(0, -1), intent: { kind: "none" }, navigated: false, searchPending: false,
