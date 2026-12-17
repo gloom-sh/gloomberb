@@ -338,7 +338,7 @@ export function buildPortfolioSummarySegments({
     { text: money(totalMarketValue), tone: "value", bold: true },
   ];
   const noted = valuationBasis ? createSummarySegment("val", [...valParts, {
-    text: valuationBasis === "regular-close" && totals.hasFutures ? PRICED_AT_SETTLE_TEXT : PRICED_AT_TEXT[valuationBasis],
+    text: t(valuationBasis === "regular-close" && totals.hasFutures ? PRICED_AT_SETTLE_TEXT : PRICED_AT_TEXT[valuationBasis]),
     tone: "muted",
   }]) : createSummarySegment("val", valParts);
   candidates.push(noted);
