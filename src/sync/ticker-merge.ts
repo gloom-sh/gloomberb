@@ -165,10 +165,13 @@ export function mergePulledTicker(
   // Either copy can predate saved currencies. Keep the known unit only for the same listing.
   const sameVenue = local && (pulled.exchange ?? local.exchange) === local.exchange;
   const pulledCurrency = typeof pulled.currency === "string" ? pulled.currency.trim() : "";
+  const currency = ownFieldsEdited
+    ? local.currency || (sameVenue ? pulledCurrency : "")
+    : pulledCurrency || (sameVenue ? local.currency : "");
   const record: TickerRecord = {
     metadata: hydrateTickerMetadata({
       ...(ownFieldsEdited ? local : { ...local, ...pulled }),
-      ...(sameVenue && (!local.currency || !pulledCurrency) ? { currency: local.currency || pulledCurrency } : {}),
+      currency,
       positions,
       portfolios,
       broker_contracts: local?.broker_contracts ?? [],

@@ -392,6 +392,10 @@ describe("core sync contributors", () => {
     expect(mergePulledTicker({ metadata: known }, saved, merge).metadata.currency).toBe("EUR");
     expect(mergePulledTicker(legacy, known, { ...merge, lastSyncedTickers: new Map() }).metadata.currency).toBe("EUR");
     expect(mergePulledTicker({ metadata: known }, { ...saved, exchange: "NYSE" }, merge).metadata.currency).toBe("");
+    const moved = { ticker: "SAP", exchange: "NYSE" };
+    expect(mergePulledTicker({ metadata: known }, moved, merge).metadata).toMatchObject({ exchange: "NYSE", currency: "" });
+    expect(mergePulledTicker({ metadata: known }, moved, { ...merge, lastSyncedTickers: new Map() }).metadata)
+      .toMatchObject({ exchange: "XETRA", currency: "EUR" });
     expect(mergePulledTicker(undefined, saved, merge).metadata.currency).toBe("");
   });
 
