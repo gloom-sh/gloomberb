@@ -7,7 +7,7 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
-import { mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
+import { checkPulledListingLots, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
 import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import {
@@ -136,6 +136,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       changed.push(next);
     }
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
+    if (changed.length) checkPulledListingLots(state.tickers, [...nextTickers.values()]);
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });

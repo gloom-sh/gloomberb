@@ -50,6 +50,41 @@ function recordedReplay(source: TickerMetadata, destination: TickerMetadata): bo
   return true;
 }
 
+/** A pulled alias can be a copy of a holding that already moved. A changed rate
+ * is a reason to ask for review, never proof that the two lots are the same. */
+export function checkPulledListingLots(
+  previous: ReadonlyMap<string, TickerRecord>,
+  incoming: readonly TickerRecord[],
+): void {
+  // Check what remains after recorded replays have been consumed. Either
+  // spelling may arrive first, including both in a first sync to an empty device.
+  const unchanged = (row: TickerMetadata) => {
+    const before = previous.get(row.ticker)?.metadata.positions ?? [];
+    return before.length === row.positions.length
+      && before.every((lot, index) => lotFingerprint(lot) === lotFingerprint(row.positions[index]!));
+  };
+  for (const rows of savedListingGroups(incoming).values()) {
+    // Conflicting labels or missing currencies prevent consolidation, but do
+    // not establish that two copies are independent purchases.
+    if (rows.length < 2) continue;
+    for (const source of rows) {
+      if (isBrokerRow(source) || !source.positions.length || !tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)) continue;
+      for (const destination of rows) {
+        if (source === destination || isBrokerRow(destination) || !destination.positions.length || (unchanged(source) && unchanged(destination))) continue;
+        const costKeys = new Set(destination.positions.map(lotWithoutRate));
+        if (destination.mergedLots?.[source.ticker]?.length
+          || source.positions.some((lot) => costKeys.has(lotWithoutRate(lot)))) {
+          throw new Error(`Review ${source.ticker} and ${destination.ticker} on the sending device before syncing. Their purchase lots overlap.`);
+        }
+      }
+    }
+  }
+}
+
+function lotWithoutRate(lot: TickerPosition): string {
+  return lotFingerprint({ ...lot, costFxRate: undefined, costFxCurrency: undefined });
+}
+
 function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig) {
   const destinations = new Map<string, string>();
   const blocked = new Set<string>();

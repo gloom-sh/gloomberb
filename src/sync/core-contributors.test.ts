@@ -1377,6 +1377,33 @@ describe("core sync contributors", () => {
       }
     });
 
+    test("ambiguous HK replays stop before either spelling is saved, in either arrival order", async () => {
+      const source = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+        positions: [{ ...mainPosition, currency: "HKD", shares: 12 }],
+        custom: { collectionDisplayName: { key: "0700:HKEX", name: "Tencent" } },
+      });
+      const migrated = mergeSuffixedListings([source])!.saves[0]!;
+      expect(migrated.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
+      for (const patch of [
+        { currency: "" },
+        { custom: { collectionDisplayName: { key: "0700:HKEX", name: "腾讯" } } },
+      ]) {
+        const alias = { metadata: { ...source.metadata, ...patch } };
+        for (const [first, second] of [[alias, migrated], [migrated, alias]] as const) {
+          for (const fresh of [false, true]) {
+            const state = createInitialState(deviceConfig(200));
+            if (!fresh) state.tickers.set(first.metadata.ticker, first);
+            const store = deviceStore(state);
+            const tickers = fresh ? [first.metadata, second.metadata] : [second.metadata];
+            await expect(coreCollectionsSyncContributor.apply!({ tickers }, store.context(null))).rejects.toThrow("overlap");
+            expect(store.current).toBe(state);
+            expect(store.saved).toEqual([]);
+          }
+        }
+      }
+    });
+
     test("a row edited while the pull writes its rows keeps the edit on disk", async () => {
       const config = deviceConfig(200);
       const state = createInitialState(config);
