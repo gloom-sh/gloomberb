@@ -53,6 +53,8 @@ export interface TickerMetadata {
    * GARAN:BIST), by that key, each as the fields sync keeps: a copy an older build or sync brings back is not counted twice.
    */
   mergedLots?: Record<string, string[]>;
+  /** Alias labels at migration, including an explicitly unnamed alias. Used for three-way comparisons. */
+  mergedDisplayNames?: Record<string, string>;
 }
 
 export interface TickerRecord {

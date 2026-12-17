@@ -17,6 +17,7 @@ function lotFingerprint(lot: TickerPosition): string {
 }
 
 interface SuffixedListingMerge {
+  conflicts: string[];
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */
   saves: TickerRecord[];
   /**
@@ -39,6 +40,11 @@ function isBrokerRow(metadata: TickerMetadata): boolean {
 
 function union(left: readonly string[], right: readonly string[]): string[] {
   return [...new Set([...left, ...right])];
+}
+
+function displayName(fields: Record<string, unknown>): string {
+  const value = fields.collectionDisplayName;
+  return value && typeof value === "object" && "name" in value && typeof value.name === "string" ? value.name.trim() : "";
 }
 
 function isEmptyValue(value: unknown): boolean {
@@ -92,6 +98,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const listings = new Set<string>();
   const emptied = new Set<string>();
   const moved = new Map<string, string>();
+  const conflicts: string[] = [];
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
     if (isBrokerRow(suffixed)) continue;
@@ -124,11 +131,23 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
       added.push(lot);
       taken.push(fingerprint);
     }
-    // A receipt means this alias already contributed its name. An empty
-    // destination can be a later reset, including on repeated old-client pulls.
+    // A purchase receipt says nothing about a label. Compare both labels to
+    // the actual name at migration. Older receipts have no such history.
     const fields = { ...suffixed.custom };
-    if (listing.mergedLots?.[suffixed.ticker]) delete fields.collectionDisplayName;
-    const { custom, kept } = mergeCustom(listing.custom, fields);
+    const priorName = listing.mergedDisplayNames?.[suffixed.ticker];
+    const incoming = displayName(fields);
+    const current = displayName(listing.custom);
+    if (incoming && incoming !== current && (priorName !== undefined || listing.mergedLots?.[suffixed.ticker])) {
+      if (incoming === priorName) delete fields.collectionDisplayName;
+      else if (current !== priorName) {
+        conflicts.push(`Review the display names of ${suffixed.ticker} and ${key} before syncing.`);
+        moved.delete(suffixed.ticker);
+        continue;
+      }
+    }
+    const updated = incoming && incoming !== priorName && current === priorName;
+    const destination = updated ? { ...listing.custom, collectionDisplayName: fields.collectionDisplayName } : listing.custom;
+    const { custom, kept } = mergeCustom(destination, fields);
     if (Object.keys(kept).length > 0) keptCustom.push({ from: suffixed.ticker, into: key, fields: Object.keys(kept) });
     rows.set(key, {
       metadata: {
@@ -140,6 +159,8 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
         positions: [...listing.positions, ...added],
         tags: union(listing.tags, suffixed.tags),
         custom,
+        ...((priorName === undefined && !listing.mergedLots?.[suffixed.ticker]) || updated
+          ? { mergedDisplayNames: { ...listing.mergedDisplayNames, [suffixed.ticker]: incoming } } : {}),
         ...taken.length > 0 ? { mergedLots: { ...listing.mergedLots, [suffixed.ticker]: taken } } : {},
       },
     });
@@ -147,9 +168,9 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
     listings.add(key);
     emptied.add(suffixed.ticker);
   }
-  if (moved.size === 0) return null;
+  if (!moved.size && !conflicts.length) return null;
   // The listings' rows first: saved in this order, a stop between them loses nothing.
-  return { saves: [...listings, ...emptied].map((key) => rows.get(key)!), moved, keptCustom };
+  return { conflicts, saves: [...listings, ...emptied].map((key) => rows.get(key)!), moved, keptCustom };
 }
 
 /**
