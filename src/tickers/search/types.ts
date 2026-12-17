@@ -1,3 +1,4 @@
+import type { FundListing } from "./listing-names";
 import type { BrokerContractRef, InstrumentSearchResult, TickerListingRef } from "../../types/instrument";
 import type { Quote } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
@@ -59,6 +60,8 @@ export interface TickerSearchCandidate extends TickerSearchRankableItem {
   saved: boolean;
   instrumentClass: TickerSearchInstrumentClass;
   searchAliases: string[];
+  snapshotFund?: FundListing;
+  snapshotCurrency?: "HKD" | "CNY";
   nameCollisionHint?: string;
   /** True when the query explicitly named a venue and this listing trades on another venue. */
   otherVenue?: true;

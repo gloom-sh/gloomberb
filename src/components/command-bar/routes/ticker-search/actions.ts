@@ -82,7 +82,9 @@ export function useCommandBarTickerSearchActions({
     const detail = formatTickerSearchDetail(candidate);
     // The class lives in the badge, so the trailing text carries only the venue rather than saying "Equity" twice on one row.
     const badge = formatInstrumentBadge(candidate);
-    const right = candidate.exchangeLabel || candidate.primaryExchangeLabel || candidate.right || undefined;
+    const right = candidate.exchangeLabel === "SMART"
+      ? candidate.primaryExchangeLabel || candidate.result?.brokerContract?.primaryExchange || candidate.right
+      : candidate.exchangeLabel || candidate.primaryExchangeLabel || candidate.right;
     // The candidate's detail leads with the name; the rest repeats the badge or venue.
     const leadingName = candidate.detail.split(" | ")[0]?.trim();
     const company = leadingName && leadingName.toUpperCase() !== candidate.label.toUpperCase() ? leadingName : undefined;

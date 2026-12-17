@@ -1,4 +1,6 @@
-import { readMainlandNames } from "./mainland-names";
+import { readListingNames } from "./listing-names";
+import { decodeNames } from "./name-snapshot";
+import { readEquityNames, readExchangeNames, readMainlandNames } from "./mainland-names";
 import { instrumentTypeLabel } from "../instrument-kind";
 import { describe, expect, jest, test } from "bun:test";
 import type { DataProvider } from "../../types/data-provider";
@@ -2470,6 +2472,103 @@ describe("ticker-search utilities", () => {
     expect(await resolveTickerSearch({ query: "RY:TSE", activeTicker: null, tickers: new Map(), dataProvider }))
       .toMatchObject({ kind: "provider", symbol: "RY", result: { exchange: "TSX" } });
   });
+});
+
+test("old A-share snapshots retain aliases and new rows carry their own listing identity", async () => {
+  const legacy = { source: ["fixture"], asOf: "2026-01-01", fetchedAt: "2026-01-01T00:00:00Z",
+    names: [["000001", "平安银行", "ping an yin hang"], ["600887", "XD伊利股", "yi li gu fen", "伊利股份"]] };
+  expect(decodeNames(legacy)).toMatchObject([
+    { code: "000001", exchange: "SZSE", type: "EQUITY", currency: "CNY" },
+    { code: "600887", exchange: "SSE", alias: "伊利股份" },
+  ]);
+  expect(() => decodeNames({ ...legacy, version: 3 })).toThrow();
+  expect(() => decodeNames({ ...legacy, version: 2, names: [["510300", "SSE", "CNY", "ETF", "300ETF", "3 0 0 e t f"]] })).toThrow();
+  const directory = await readExchangeNames();
+  expect(directory.version).toBe(2);
+  expect(Date.parse(directory.fetchedAt)).toBeGreaterThan(0);
+  expect(directory.asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(new Set(directory.source.filter((s) => s.startsWith("https:")).map((s) => new URL(s).hostname)))
+    .toEqual(new Set(["www.hkex.com.hk", "query.sse.com.cn", "www.szse.cn"]));
+  const byKey = new Map(directory.names.map((row) => [row.code + ":" + row.exchange, row]));
+  expect(byKey.size).toBe(directory.names.length);
+  expect(byKey.get("0700:HKEX")).toMatchObject({ type: "EQUITY", currency: "HKD", reading: "teng xun kong gu" });
+  expect(byKey.get("80700:HKEX")).toMatchObject({ type: "EQUITY", currency: "CNY", reading: "teng xun kong gu" });
+  expect(byKey.get("3988:HKEX")?.reading).toBe("zhong guo yin hang");
+  expect(byKey.get("1810:HKEX")?.reading).toBe("xiao mi ji tuan");
+  expect(structuredClone(byKey.get("510300:SSE"))).toMatchObject({
+    type: "ETF", currency: "CNY", shortName: "300ETF", name: "沪深300ETF华泰柏瑞", manager: "华泰柏瑞基金管理有限公司",
+    former: { name: "沪深300ETF", notice: expect.stringMatching(/^https:\/\/www\.sse\.com\.cn\/disclosure\//) },
+  });
+  expect(byKey.get("159919:SZSE")).toMatchObject({ type: "ETF", name: "沪深300ETF嘉实", manager: "嘉实基金管理有限公司" });
+  expect(byKey.has("000300:SSE")).toBe(false);
+  expect(byKey.has("2800:HKEX")).toBe(false);
+});
+
+test("exchange spellings keep punctuation and take precedence over character folding", async () => {
+  for (const [name, key] of [
+    ["香港小輪（集團）", "0050:HKEX"],
+    ["Ｈ＆Ｈ國際控股", "1112:HKEX"],
+    ["Ｋ ＣＡＳＨ集團", "2483:HKEX"],
+    ["昇兴股份", "002752:SZSE"],
+    ["乾照光电", "300102:SZSE"],
+    ["昇辉科技", "300423:SZSE"],
+  ] as const) {
+    const result = await readListingNames(name);
+    expect(result?.listings.map((row) => row.key), name).toContain(key);
+  }
+});
+
+test("read-only local search accepts repeated equivalent venues but rejects conflicting qualifiers", async () => {
+  const keys = async (query: string) => (await readListingNames(query))?.listings.map((row) => row.key) ?? [];
+  expect(await keys("中国银行:HKEX:XHKG")).toEqual(["3988:HKEX"]);
+  expect(await keys("510300:SSE:SSE")).toEqual(["510300:SSE"]);
+  expect(await keys("300ETF:SSE:XSHG")).toEqual(await keys("300ETF:SSE"));
+  expect(await keys("TXKG:HKEX:NYSE")).toEqual([]);
+  expect(await keys("300ETF:HKEX:SSE")).toEqual([]);
+});
+
+test("exchange ETF lookup preserves identifiers, official names and independent index rows", async () => {
+  const search = async (query: string) => (await readListingNames(query))?.listings ?? [];
+  const short = await search("300ETF");
+  expect(await search("HS300")).toMatchObject([{ key: "515390:SSE", shortName: "HS300" }]);
+  expect(short[0]).toMatchObject({ key: "510300:SSE", type: "ETF", shortName: "300ETF" });
+  expect(await search("３００ ＥＴＦ")).toEqual(short);
+  expect(short.some((listing) => listing.key === "159919:SZSE")).toBe(true);
+  expect(new Set(short.map((listing) => listing.key)).size).toBe(short.length);
+  expect((await search("沪深 300 ETF"))[0]).toMatchObject({
+    key: "510300:SSE", former: { name: "沪深300ETF" },
+  });
+  expect(await search("沪深300ETF嘉实")).toMatchObject([{ key: "159919:SZSE", manager: "嘉实基金管理有限公司" }]);
+  expect(await search("１５９９１５．ＳＺ")).toMatchObject([{ name: "创业板ETF易方达", type: "ETF" }]);
+  expect((await search("沪深300"))[0]).toMatchObject({ key: "000300:SSE", type: "INDEX" });
+  expect((await search("300ETF:SZSE")).every((row) => row.exchange === "SZSE")).toBe(true);
+  for (const query of ["510300:HKEX", "159915:SSE", "300ETF:NYSE", "510300.SZ"]) expect(await search(query)).toEqual([]);
+  const mixed = await search("银行");
+  expect(mixed.some((listing) => listing.key === "3988:HKEX")).toBe(true);
+  expect(mixed.some((listing) => listing.key === "515290:SSE")).toBe(true);
+});
+
+test("read-only equity names combine scripts, venue limits and separate Hong Kong counters", async () => {
+  const keys = async (query: string) => (await readEquityNames(query))?.listings.map((row) => row.key) ?? [];
+  for (const query of ["TXKG", "tengxunkonggu", "腾讯控股", "騰訊控股", "ＴＸＫＧ：ＨＫＥＸ", "txkg.HK", "txkg:XHKG"]) {
+    expect(await keys(query)).toEqual(["0700:HKEX", "80700:HKEX"]);
+  }
+  expect(await keys("騰訊控股－Ｒ")).toEqual(["80700:HKEX"]);
+  expect(await keys("小米集团-R")).toEqual(["81810:HKEX"]);
+  expect((await readEquityNames("小米集團－ＷＲ"))?.otherCounters).toEqual(new Set(["1810:HKEX"]));
+  expect(await keys("xmjt")).toEqual(["1810:HKEX", "81810:HKEX"]);
+  expect(await keys("小米集团")).toEqual(await keys("小米集團"));
+  expect(await keys("銀行")).toContain("3988:HKEX");
+  expect(await keys("銀行")).toEqual(await keys("银行"));
+  expect(await keys("集團")).toContain("1810:HKEX");
+  expect(await keys("中國銀行")).toEqual(["601988:SSE", "3988:HKEX"]);
+  expect(await keys("中国银行:HKEX")).toEqual(["3988:HKEX"]);
+  expect(await keys("中國銀行:SSE")).toEqual(["601988:SSE"]);
+  for (const query of ["TX:NYSE", "TXKG:NYSE", "腾讯控股:NYSE", "510300:HKEX", "HKEX:TXKG", "HELP", "TX"]) {
+    expect(await keys(query)).toEqual([]);
+  }
+  expect(await readMainlandNames("TXKG")).toBeNull();
+  expect(await keys("沪深300ETF")).not.toContain("510300:SSE");
 });
 
 test("mainland readings fold full-width input, disambiguate words and preserve homophones", async () => {

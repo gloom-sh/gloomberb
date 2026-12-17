@@ -1,11 +1,12 @@
+import { readListingNames } from "../../../../tickers/search/listing-names";
 import { expect, test } from "bun:test";
-import { appendMainlandRows } from "./mainland";
-import { readMainlandNames } from "../../../../tickers/search/mainland-names";
+import { appendEquityRows } from "./mainland";
+import { readEquityNames, readMainlandNames } from "../../../../tickers/search/mainland-names";
 import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
-import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
@@ -23,21 +24,82 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
   };
 }
 
+test("a local name can receive Enter after a search failure without picking an ambiguous or partial match", async () => {
+  const opened: string[] = [];
+  const failed = tickerSearchFailureItems(new Error("offline"), "GZMT", []);
+  expect(failed.some(isDefaultSelectable)).toBe(false);
+  for (const query of ["guizhoumaotai", "GZMT", "ylgf", "GZM"]) {
+    const rows = appendEquityRows(failed, await readMainlandNames(query), key => { if (key) opened.push(key); });
+    expect(rows.at(-1)).toMatchObject({ id: "search-error", disabled: true, label: "Online search failed · local matches only" });
+    const first = orderListResults(rows).find(isDefaultSelectable);
+    if (query === "ylgf" || query === "GZM") expect(first).toBeUndefined();
+    else await first!.action();
+  }
+  expect(opened).toEqual(["600519:SSE", "600519:SSE"]);
+  expect(appendEquityRows(failed, null, () => {})).toBe(failed);
+});
+
 test("name suggestions leave literal listings first and only open a selected qualified code", async () => {
   const opened: string[] = [];
   const open = (key?: string) => { if (key) opened.push(key); };
   const etf = resultItem("etf", "PAYH", "BATS", "search");
-  const rows = appendMainlandRows([etf], await readMainlandNames("PAYH"), open);
+  const rows = appendEquityRows([etf], await readMainlandNames("PAYH"), open);
   expect(rows[0]).toBe(etf);
   expect(rows[1]).toMatchObject({ label: "000001:SZSE", name: "平安银行", category: "Instruments" });
   await rows[1]!.action();
   expect(opened).toEqual(["000001:SZSE"]);
   const saved = resultItem("saved", "002594:SZSE", "SZSE");
-  expect(appendMainlandRows([saved], await readMainlandNames("byd"), open)).toEqual([saved]);
-  const multiple = appendMainlandRows([], await readMainlandNames("ylgf"), open);
+  expect(appendEquityRows([saved], await readMainlandNames("byd"), open)).toEqual([saved]);
+  const multiple = appendEquityRows([], await readMainlandNames("ylgf"), open);
   expect(multiple[0]?.disabled).toBe(true);
   expect(multiple.filter((row) => row.kind === "search")).toHaveLength(5);
   expect(multiple.every((row) => row.disabled || row.defaultSelectable === false)).toBe(true);
+});
+
+test("fund name collisions require a choice and preserve other venues and saved labels", async () => {
+  const opened: string[] = [];
+  const open = (key: string) => { opened.push(key); };
+  const saved = { ...resultItem("saved", "510300", "SSE"), name: "My ETF" };
+  const foreign = resultItem("foreign", "510300", "KRX", "search");
+  const rows = appendEquityRows([foreign, saved], await readListingNames("300ETF"), open);
+  expect(rows[0]).toBe(foreign);
+  expect(rows[1]).toMatchObject({ name: "My ETF", badge: "ETF", defaultSelectable: false });
+  expect(rows.filter(isDefaultSelectable)).toEqual([foreign]);
+  expect(rows[1]?.lines?.[0]?.segments[0]?.text).toBe("华泰柏瑞基金管理有限公司");
+  const one = appendEquityRows([], await readListingNames("159919"), open);
+  expect(one[0]).toMatchObject({ label: "159919:SZSE", badge: "ETF", defaultSelectable: true });
+  await one[0]!.action();
+  expect(opened).toEqual(["159919:SZSE"]);
+});
+
+test("SMART routing uses the public venue for deduplication and counter selection", async () => {
+  const smart = {
+    ...resultItem("smart", "0700", "HKEX", "search"),
+    listing: { name: "Tencent", exchange: "SMART", type: "STK", currency: "HKD" },
+  };
+  const rows = appendEquityRows([smart], await readListingNames("TXKG : XHKG"), () => {});
+  expect(rows.filter((row) => row.kind === "search").map((row) => row.label)).toEqual(["0700", "80700:HKEX"]);
+  const rmb = await readListingNames("腾讯控股-R : HKEX");
+  expect(appendEquityRows([smart], rmb, () => {}).map((row) => row.label)).toEqual(["80700:HKEX"]);
+  const foreign = { ...smart, right: "LSE" };
+  expect(appendEquityRows([foreign], rmb, () => {})[0]).toBe(foreign);
+});
+
+test("local names preserve the literal row and require a choice between Tencent counters", async () => {
+  const opened: string[] = [];
+  const open = (key: string) => { opened.push(key); };
+  const literal = resultItem("literal", "TXKG", "NYSE", "search");
+  const rows = appendEquityRows([literal], await readEquityNames("TXKG"), open);
+  expect(rows[0]).toBe(literal);
+  expect(rows.filter(isDefaultSelectable)).toEqual([literal]);
+  await rows.find((row) => row.label === "80700:HKEX")!.action();
+  expect(opened).toEqual(["80700:HKEX"]);
+  const hkd = resultItem("hk", "00700", "HKEX", "search");
+  const combined = appendEquityRows([hkd], await readEquityNames("腾讯控股"), open);
+  expect(combined.filter((row) => row.kind === "search")).toHaveLength(2);
+  expect(combined.filter(isDefaultSelectable)).toEqual([]);
+  const rmb = appendEquityRows([hkd], await readEquityNames("腾讯控股-R"), open);
+  expect(rmb.map((row) => row.label)).toEqual(["80700:HKEX"]);
 });
 
 test.each([["MAP", "World Map"], ["FXC", "FX Cross Rates"], ["CAT", "Series Catalog"], ["GE", "P/E Across Tickers"], ["HP", "Price History"], ["BR", "Brokers"], ["G", "Chart"], ["CMP", "Compare"]])(
@@ -84,6 +146,19 @@ test("keeps completed ticker-search results authoritative over provisional rows"
 
   const noResults = resultItem("no-results", "No matches for Apple", "", "info");
   expect(mergeTickerSearchResultItems("Apple", [noResults], [])).toEqual([noResults]);
+});
+
+test("an explicit market keeps cached and saved alternatives out of the default selection", () => {
+  const hk = resultItem("hk", "3988", "HKEX", "search");
+  const sh = resultItem("sh", "601988", "SSE");
+  const defaults = (...args: Parameters<typeof mergeTickerSearchResultItems>) =>
+    mergeTickerSearchResultItems(...args).filter(isDefaultSelectable);
+  expect(defaults("中国银行:HKEX", [hk], [sh]).map(row => row.id)).toEqual(["hk"]);
+  expect(defaults("中国银行:NYSE", [hk], [sh])).toEqual([]);
+  expect(defaults("510300:HKEX", [], [sh])).toEqual([]);
+  expect(defaults("中国银行", [hk], [sh])).toHaveLength(2);
+  expect(defaults("中国银行:XHKG", [hk, sh], []).map(row => row.id)).toEqual(["hk"]);
+  expect(defaults("NET:N", [hk, sh], [])).toHaveLength(2);
 });
 
 test("exact-match categories preserve a requested listing's venue", () => {

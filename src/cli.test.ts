@@ -1,3 +1,4 @@
+import { readListingNames } from "./tickers/search/listing-names";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtemp, mkdir, rm, writeFile } from "fs/promises";
 import { join } from "path";
@@ -554,6 +555,65 @@ describe("CLI portfolio commands", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('Portfolio "IBKR Account" is broker-managed and cannot be modified manually.');
   });
+});
+
+// Run before other searches load the exchange directory.
+test("search --json keeps the entire TXKG response identical on cold and warm lookups", async () => {
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "TXKG"
+      ? [{ symbol: "TXKG", exchange: "NYSE", name: "Literal", type: "Common Stock", providerId: "fixture" }]
+      : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider }, { format: "json" });
+  const lookup = async () => {
+    await searchCommand("TXKG", { ...context, limit: 2 });
+    const { result, options } = printed.shift()!;
+    return serializeCliResult(result, context.cliOptions, options);
+  };
+  const cold = await lookup();
+  await readListingNames("TXKG"); // A regression could let the first search return before the import settles.
+  expect(await lookup()).toBe(cold);
+  expect(JSON.parse(cold)).toMatchObject({
+    data: [{ symbol: "TXKG" }, { symbol: "0700:HKEX", currency: "HKD" }],
+    metadata: { localMatchCount: 2 },
+    warnings: [expect.stringContaining("2 local listings match")],
+  });
+});
+
+test("fund search counts before limiting rows and only enriches an exact exchange identity", async () => {
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "300ETF" ? [
+      { symbol: "159300", exchange: "SZSE", type: "EQUITY", name: "300ETF", providerId: "test" },
+    ] : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider });
+  await searchCommand("300ETF", { ...context, limit: 1 });
+  expect(printed[0]?.result.metadata?.etfMatchCount).toBeGreaterThan(10);
+  expect(printed[0]?.result.data).toMatchObject([
+    { symbol: "159300:SZSE", type: "ETF", currency: "CNY", manager: "富国基金管理有限公司" },
+  ]);
+  await searchCommand("沪深300", { ...context, limit: 2 });
+  expect(printed[1]?.result.data).toMatchObject([
+    { symbol: "000300:SSE", type: "INDEX" }, { type: "ETF", manager: expect.any(String) },
+  ]);
+  await searchCommand("沪深300ETF", { ...context, limit: 1 });
+  expect(printed[2]?.result.data[0]).toMatchObject({ symbol: "510300:SSE", formerName: "沪深300ETF" });
+});
+
+test("search counts Hong Kong counters before the limit and filters the RMB counter", async () => {
+  const provider = createTestDataProvider({
+    search: async () => [{ symbol: "0700", exchange: "HKEX", name: "Tencent", searchAliases: ["腾讯控股", "腾讯控股-R"], type: "Common Stock", providerId: "fixture" }],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider: provider });
+  await searchCommand("腾讯控股-R", { ...context, limit: 1 });
+  expect(printed[0]?.result.data).toMatchObject([{ symbol: "80700:HKEX", currency: "CNY" }]);
+  await searchCommand("腾讯控股", { ...context, limit: 1 });
+  expect(printed[1]?.result.metadata?.localMatchCount).toBe(2);
+  expect(printed[1]?.result.data).toMatchObject([{ name: "Tencent" }]);
+  const empty = createTestCliContext({ dataProvider: createTestDataProvider({ search: async () => [] }) });
+  await searchCommand("中国银行", { ...empty.context, limit: 1 });
+  expect(empty.printed[0]?.result.metadata?.localMatchCount).toBe(2);
+  expect(empty.printed[0]?.result.data).toHaveLength(1);
 });
 
 test("search reports mainland ambiguity before limiting rows and preserves literal ticker priority", async () => {

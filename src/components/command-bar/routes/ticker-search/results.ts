@@ -203,8 +203,8 @@ export function mergeTickerSearchResultItems(
   });
 }
 
-const SEARCH_BUSY_ITEM_ID = "search-busy";
-const SEARCH_ERROR_ITEM_ID = "search-error";
+export const SEARCH_BUSY_ITEM_ID = "search-busy";
+export const SEARCH_ERROR_ITEM_ID = "search-error";
 
 /**
  * The busy or failed row among a search's rows: a list left with no
@@ -224,6 +224,7 @@ export function tickerSearchFailureItems(error: unknown, query: string, localIte
   if (isProviderBusy(error)) {
     return mergeTickerSearchResultItems(query, [{
       id: SEARCH_BUSY_ITEM_ID,
+      disabled: true,
       label: "Search is busy",
       detail: "Try again in a moment",
       category: "Search",
@@ -233,6 +234,7 @@ export function tickerSearchFailureItems(error: unknown, query: string, localIte
   }
   return [{
     id: SEARCH_ERROR_ITEM_ID,
+    disabled: true,
     label: "Search failed",
     detail: "Check your connection",
     category: "Search",

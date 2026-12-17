@@ -7,13 +7,14 @@ import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { isAssistPlaceholderRow, type AssistRowHandlers } from "../../assist/model";
 import { matchPrefix, type Command } from "../../commands/registry";
 import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
-import type { CommandBarCategoryPriorities } from "../../view-model";
+import { assistAfterListings, type CommandBarCategoryPriorities } from "../../view-model";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
 import { exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
-import { appendMainlandRows, useMainlandNames } from "../ticker-search/mainland";
+import { fundQuery } from "../../../../tickers/search/listing-names";
+import { appendEquityRows, useEquityNames } from "../ticker-search/mainland";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel } from "./results";
 import { useRootProviderSearch } from "./provider-search";
@@ -283,7 +284,7 @@ export function useCommandBarRootRuntime({
     activeRootProviderResultsKey,
     orderedRootResults: answeredRootResults,
     rootAnswerTookTop,
-    rootCategoryPriorities,
+    rootCategoryPriorities: providerPriorities,
     rootResultsCurrent,
     rootSearching: tickerSearching,
     rootSectionOrder,
@@ -309,11 +310,13 @@ export function useCommandBarRootRuntime({
   });
   const routeNames = currentRoute?.kind === "mode" && currentRoute.screen === "ticker-search"
     && (!currentRoute.payload?.action || currentRoute.payload.action === "security-description");
-  const plainNameQuery = rootPlainTickerSearchArg && !rootTickerReading ? rootQuery : null;
+  const plainNameQuery = rootPlainTickerSearchArg && (!rootTickerReading || fundQuery(rootQuery)) ? rootQuery : null;
   const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootSecurityDescriptionArg ?? plainNameQuery;
-  const matches = useMainlandNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
+  const matches = useEquityNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
+  const rootCategoryPriorities = useMemo(() => matches && !currentRoute
+    ? assistAfterListings(providerPriorities) : providerPriorities, [currentRoute, matches, providerPriorities]);
   const tickerSearchResults = useMemo(
-    () => appendMainlandRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut),
+    () => appendEquityRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut),
     [matches, routeNames, routeResults, runSecurityDescriptionShortcut],
   );
   const rootSearching = tickerSearching || providerSearching;
@@ -333,7 +336,7 @@ export function useCommandBarRootRuntime({
   const orderedRootResults = useMemo(() => {
     const literal = rootSymbolAnswerPending ? answeredRootResults.filter((item) => !isAssistPlaceholderRow(item)) : answeredRootResults;
     if (currentRoute || !matches) return literal;
-    return orderListResults(appendMainlandRows(literal, matches, runSecurityDescriptionShortcut), {
+    return orderListResults(appendEquityRows(literal, matches, runSecurityDescriptionShortcut), {
       sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
     });
   }, [answeredRootResults, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut]);
@@ -370,7 +373,7 @@ export function useCommandBarRootRuntime({
         return clampIndex(current, resultIds.length);
       }
       const pinnedIdx = pinnedRootRowRef.current ? resultIds.indexOf(pinnedRootRowRef.current.id) : -1;
-      if (pinnedIdx >= 0) return pinnedIdx;
+      if (pinnedIdx >= 0 && isDefaultSelectable(orderedRootResults[pinnedIdx]!)) return pinnedIdx;
       // Untouched, the selection follows the best row on offer until the answer is in.
       const defaultIdx = orderedRootResults.findIndex(isDefaultSelectable);
       if (defaultIdx < 0 || rootSymbolAnswerPending) return -1;
