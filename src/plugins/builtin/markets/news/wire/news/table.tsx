@@ -90,6 +90,7 @@ function compareText(a: string, b: string): number {
 function compareArticle(a: MarketNewsItem, b: MarketNewsItem, columnId: NewsColumnId): number {
   switch (columnId) {
     case "rank":
+      return 0; // rank uses the incoming order directly
     case "importance":
       return a.importance - b.importance;
     case "time":
@@ -114,6 +115,9 @@ function sortNewsArticles(
   articles: MarketNewsItem[],
   preference: NewsSortPreference,
 ): MarketNewsItem[] {
+  if (preference.columnId === "rank") {
+    return preference.direction === "desc" ? articles : [...articles].reverse();
+  }
   return sortStackItems(
     articles,
     preference,
@@ -303,6 +307,9 @@ export function NewsArticleStackView({
   titleForArticle,
   impliedCategory,
 }: NewsArticleStackViewProps) {
+  const ranks = useMemo(() => columnIds.includes("rank")
+    ? new Map(articles.map((item, index) => [item.id, index + 1]))
+    : null, [articles, columnIds]);
   const sortedArticles = useMemo(
     () => sortNewsArticles(articles, sortPreference),
     [articles, sortPreference],
@@ -375,7 +382,7 @@ export function NewsArticleStackView({
   ): DataTableCell => {
     switch (column.id) {
       case "rank":
-        return { text: String(index + 1), color: colors.textDim };
+        return { text: String(ranks?.get(item.id) ?? index + 1), color: colors.textDim };
       case "time":
         return { ...newsTimeCell(item), value: item.publishedAt };
       case "source":
@@ -429,7 +436,7 @@ export function NewsArticleStackView({
           color: item.importance >= 80 ? colors.positive : colors.textDim,
         };
     }
-  }, [impliedCategory, language, readArticleIds, titleForArticle, clockZone]);
+  }, [impliedCategory, language, readArticleIds, titleForArticle, clockZone, ranks]);
 
   return (
     <DataTableStackView<MarketNewsItem, NewsTableColumn>
