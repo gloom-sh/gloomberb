@@ -124,9 +124,13 @@ export function collectionListingName(ticker: TickerRecord, quote?: Quote | null
   const { metadata } = ticker;
   const custom = customListingName(metadata);
   if (custom) return custom;
+  const ownQuote = quote && matchesCollectionQuote(metadata, quote) ? quote : null;
+  const current = currentListingName(ticker, ownQuote);
+  // A verified rename takes precedence over a snapshot from an earlier release.
+  if (ownQuote?.name?.trim() === current && (current !== metadata.name?.trim() || /\p{Script=Han}/u.test(current))) return current;
   if (language === "zh-CN" || language === "zh-TW") {
     const local = verifiedName(metadata);
     if (local) return language === "zh-CN" ? local.cn : local.name;
   }
-  return currentListingName(ticker, quote && matchesCollectionQuote(metadata, quote) ? quote : null);
+  return current;
 }

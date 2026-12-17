@@ -981,6 +981,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       const collection = removableCollection(state.config, removalCollection.id);
       const registry = getSharedRegistry();
       if (!registry || !current || collection?.kind !== removalCollection.kind
+        || customListingName(current.metadata) !== customListingName(ticker.metadata)
         || current.metadata.exchange !== ticker.metadata.exchange
         || !(collection.kind === "watchlist" ? current.metadata.watchlists : current.metadata.portfolios).includes(collection.id)) {
         notify({ type: "error", body: t("Could not verify listing") });

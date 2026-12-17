@@ -977,6 +977,31 @@ describe("core sync contributors", () => {
       return store;
     }
 
+    test("personal listing names sync independently of local tags and cached translations", async () => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const key = "0700:HKEX";
+      const holding = createTestTicker("0700", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+        custom: { collectionDisplayName: { key, name: "Old" } },
+        chineseName: { key, currency: "HKD", type: "EQUITY", name: "騰訊", cn: "腾讯" },
+      });
+      state.tickers.set("0700", holding);
+      const base = JSON.parse(JSON.stringify(await coreCollectionsSyncContributor.collect({ state })));
+      expect(base.tickers[0]).not.toHaveProperty("chineseName");
+      expect(base.tickers[0].custom.collectionDisplayName.name).toBe("Old");
+      const remote = structuredClone(base);
+      holding.metadata.tags = ["local"];
+      remote.tickers[0].custom.collectionDisplayName.name = "New";
+      const updated = await pull(state, remote, base);
+      expect(updated.state.tickers.get("0700")?.metadata).toMatchObject({
+        tags: ["local"], custom: { collectionDisplayName: { key, name: "New" } },
+      });
+      const reset = structuredClone(remote);
+      delete reset.tickers[0].custom.collectionDisplayName;
+      const cleared = await pull(updated.state, reset, remote);
+      expect(cleared.state.tickers.get("0700")?.metadata.custom).toEqual({});
+    });
+
     async function pull(state: AppState, pulled: unknown, baselinePayload: unknown) {
       const store = deviceStore(state);
       await coreCollectionsSyncContributor.apply?.(pulled, store.context(baselinePayload));

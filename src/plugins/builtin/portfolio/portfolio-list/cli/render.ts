@@ -9,6 +9,7 @@ import { commandWord } from "../../../../../utils/shell-word";
 import { formatFxRate } from "../../../../../cli/fx-pair";
 import { savedListingName } from "../../../../../cli/listing-arg";
 import { languageForReport, type AppLanguage } from "../../../../../i18n";
+import { currentListingName } from "../../../../../tickers/listing-name";
 import { collectionListingName, loadCollectionNames } from "../../../../../tickers/collection-names";
 import { withMarketData } from "../../../../../cli/scoped-context";
 import { countCollectionTickers } from "../../../../../cli/helpers";
@@ -165,7 +166,8 @@ export function extendedQuoteFields(extended: ExtendedSessionDisplay | null) {
 function listingColumnsFor(language?: AppLanguage) {
   return (ticker: TickerRecord, quote: CollectionQuote | undefined) => ({
     listing: listingLabel(ticker),
-    name: collectionListingName(ticker, quote, language),
+    name: currentListingName(ticker, quote),
+    displayName: collectionListingName(ticker, quote, language),
   });
 }
 

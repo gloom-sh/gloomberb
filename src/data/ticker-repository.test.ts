@@ -130,6 +130,7 @@ test("a collection stores exchange names separately and personal labels survive 
     setLanguage("zh-CN");
     expect(collectionListingName(saved, fresh)).toBe("我的核心仓");
     expect(collectionListingName(automatic)).toBe("腾讯控股");
+    expect(collectionListingName(automatic, { ...fresh, name: "新名称" })).toBe("新名称");
     expect(collectionListingName((await reopened.loadTicker("80700:XHKG"))!)).toBe("腾讯控股-R");
     expect(collectionListingName((await reopened.loadTicker("510300.SS"))!)).toBe("沪深300ETF华泰柏瑞");
     const legacy = createTestTicker("600519.SH", "Kweichow Moutai", { exchange: "SSE", currency: "CNY" });

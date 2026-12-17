@@ -65,6 +65,7 @@ import { extendedPriceColumn, extendedPrintTimeColumn } from "../../shared/exten
 import { importedFromText } from "./imported-from";
 import { collectionsStartingWith, describeCollections } from "../../../../portfolio/collection-name";
 import { languageForReport } from "../../../../i18n";
+import { currentListingName } from "../../../../tickers/listing-name";
 import { collectionListingName, loadCollectionNames } from "../../../../tickers/collection-names";
 import { clampLimit, limitOption } from "../../shared/headless-options";
 import { readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
@@ -460,7 +461,8 @@ async function portfolioHoldings(
         // When the price shown was observed, as `quote` dates it (quoteHeadlineTime).
         updatedAt: headlineTime(quotes.get(ticker.metadata.ticker)),
         symbol: ticker.metadata.ticker,
-        name: row.name ?? ticker.metadata.name ?? null,
+        name: currentListingName(ticker, quotes.get(ticker.metadata.ticker)) ?? ticker.metadata.name ?? null,
+        displayName: row.displayName,
         exchange: ticker.metadata.exchange || null,
         assetCategory: ticker.metadata.assetCategory ?? null,
         shares: finite(row.shares),
@@ -788,7 +790,8 @@ async function watchlistHoldings(
       ...quoteFreshnessFields(quote),
       updatedAt: headlineTime(quote),
       symbol: ticker.metadata.ticker,
-      name: collectionListingName(ticker, quote, nameLanguage) ?? ticker.metadata.name ?? null,
+      name: currentListingName(ticker, quote) ?? ticker.metadata.name ?? null,
+      displayName: collectionListingName(ticker, quote, nameLanguage),
       exchange: ticker.metadata.exchange || null,
       price: finite(headline?.price ?? quote?.price),
       priceCurrency: quote?.currency ?? null,
