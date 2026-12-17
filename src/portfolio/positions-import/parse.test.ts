@@ -72,6 +72,18 @@ describe("broker exports", () => {
       .toThrow(/Ambiguous IBKR/);
   });
 
+  test("IBKR refuses a symbol-only row against an ISIN-only rollup in either direction", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const symbol = "A,AAPL,,2,USD,NASDAQ";
+    const isin = "A,,US0378331005,2,USD,NASDAQ";
+    for (const [summary, lot] of [[symbol, isin], [isin, symbol]]) {
+      const rows = [summary + ",SUMMARY", lot + ",LOT"];
+      for (const order of [rows, [...rows].reverse()]) {
+        expect(() => parsePositionsFile([header, ...order].join("\n"), NOW)).toThrow(/Ambiguous IBKR/);
+      }
+    }
+  });
+
   test("IBKR rollups accept a unique partial listing or venue alias and reject ambiguous matches", () => {
     const header = "ClientAccountID,Symbol,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     for (const detail of ["USD,", "USD,XNAS", "usd,NDQ", ",NASDAQ", "USD,SMART", "USD,AUTO"]) {
@@ -421,11 +433,27 @@ describe("European headers and numbers", () => {
     const shell = parsePositionsFile("Symbol,Quantity,Exchange\nSHEL,10,Euronext Amsterdam\nSHEL,4,LSE\nSHEL,2,London Stock Exchange\n", NOW);
     expect(shell.positions.map((position) => [position.lookupSymbol, position.ticker, position.shares])).toEqual([
       ["SHEL@SHEL/EURONEXT-AMSTERDAM", "SHEL", 10],
-      ["SHEL@SHEL/LSE", "SHEL", 4],
-      ["SHEL@SHEL/LONDON-STOCK-EXCHANGE", "SHEL", 2],
+      ["SHEL@SHEL/LSE", "SHEL", 6],
     ]);
     const currencies = parsePositionsFile("ISIN;Quantity;Currency\nIE00B4L5Y983;10;GBP\nIE00B4L5Y983;5;EUR\nIE00B4L5Y983;1;CHF\n", NOW);
     expect(currencies.positions.map((position) => position.lookupSymbol)).toEqual(["IE00B4L5Y983@GBP", "IE00B4L5Y983@EUR", "IE00B4L5Y983@CHF"]);
+  });
+
+  test("a partial row joins equivalent venue codes but cannot choose between distinct listings", () => {
+    const header = "Symbol,Shares,Exchange";
+    for (const hint of ["", "US", "SMART"]) {
+      const partial = "AAPL,3," + hint;
+      for (const alias of ["XNAS", "NDQ"]) {
+        const rows = ["AAPL,1,NASDAQ", "AAPL,2," + alias, partial];
+        for (const order of [rows, [...rows].reverse()]) {
+          const file = parsePositionsFile([header, ...order].join("\n"), NOW);
+          expect(file.positions.map((row) => row.shares)).toEqual([6]);
+          expect(file.positions[0]!.exchange).toBe(order === rows ? "NASDAQ" : alias);
+        }
+      }
+      expect(() => parsePositionsFile([header, "AAPL,1,NASDAQ", "AAPL,2,NYSE", partial].join("\n"), NOW))
+        .toThrow(/Ambiguous rows/);
+    }
   });
 
   test("explicit cost and trading currency headers keep their roles across column orders", () => {
