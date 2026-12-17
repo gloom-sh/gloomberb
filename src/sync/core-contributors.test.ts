@@ -1533,6 +1533,33 @@ describe("core sync contributors", () => {
       }
     });
 
+    test("ambiguous HK replays stop before either spelling is saved, in either arrival order", async () => {
+      const source = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+        positions: [{ ...mainPosition, currency: "HKD", shares: 12 }],
+        custom: { collectionDisplayName: { key: "0700:HKEX", name: "Tencent" } },
+      });
+      const migrated = mergeSuffixedListings([source])!.saves[0]!;
+      expect(migrated.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
+      for (const patch of [
+        { currency: "" },
+        { custom: { collectionDisplayName: { key: "0700:HKEX", name: "腾讯" } } },
+      ]) {
+        const alias = { metadata: { ...source.metadata, ...patch } };
+        for (const [first, second] of [[alias, migrated], [migrated, alias]] as const) {
+          for (const fresh of [false, true]) {
+            const state = createInitialState(deviceConfig(200));
+            if (!fresh) state.tickers.set(first.metadata.ticker, first);
+            const store = deviceStore(state);
+            const tickers = fresh ? [first.metadata, second.metadata] : [second.metadata];
+            await expect(coreCollectionsSyncContributor.apply!({ tickers }, store.context(null))).rejects.toThrow("overlap");
+            expect(store.current).toBe(state);
+            expect(store.saved).toEqual([]);
+          }
+        }
+      }
+    });
+
     test("a row edited while the pull writes its rows keeps the edit on disk", async () => {
       const config = deviceConfig(200);
       const state = createInitialState(config);
@@ -2296,7 +2323,7 @@ describe("core sync contributors", () => {
 
     let current = state;
     const saved: string[] = [];
-    let configSavedFirst = false;
+    let configSavedBeforeClear = false;
     await coreCollectionsSyncContributor.apply?.(pulled, {
       baselinePayload: JSON.parse(JSON.stringify(pushed)),
       baselineState: state,
@@ -2309,7 +2336,7 @@ describe("core sync contributors", () => {
       },
       tickerRepository: {
         saveTicker: async (record: TickerRecord) => {
-          if (saved.length === 0) configSavedFirst = configSaves.length > 0;
+          if (record.metadata.ticker === "GARAN.IS:BIST") configSavedBeforeClear = configSaves.length > 0;
           saved.push(record.metadata.ticker);
         },
       },
@@ -2317,8 +2344,8 @@ describe("core sync contributors", () => {
 
     expect(current.tickers.get("GARAN")!.metadata.positions.map((position) => position.shares)).toEqual([100, 50, 10]);
     expect(current.tickers.get("GARAN.IS:BIST")!.metadata).toMatchObject({ portfolios: [], positions: [] });
-    expect(saved.sort()).toEqual(["GARAN", "GARAN.IS:BIST"]);
+    expect(saved).toEqual(["GARAN", "GARAN.IS:BIST"]);
     expect(current.config.portfolios[0]!.targetWeights).toEqual({ GARAN: 10 });
-    expect(configSavedFirst).toBe(true);
+    expect(configSavedBeforeClear).toBe(true);
   });
 });
