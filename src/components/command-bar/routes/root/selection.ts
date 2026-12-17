@@ -3,7 +3,7 @@ import type {
   PaneTemplateCreateOptions,
   PaneTemplateDef,
 } from "../../../../types/plugin";
-import { listingChoiceQuery, matchesExplicitVenue, normalizeTickerInput, parseExplicitVenueQuery } from "../../../../tickers/search";
+import { isOtherVenueItem, listingChoiceQuery, matchesExplicitVenue, normalizeTickerInput, parseExplicitVenueQuery } from "../../../../tickers/search";
 import { isKnownExchangeCode, typedExchangeVenue } from "../../../../utils/exchanges";
 import { matchPrefix, type Command } from "../../commands/registry";
 import {
@@ -47,7 +47,7 @@ export function rootEnterSelection({
   const isTickerHighlight = highlighted?.kind === "ticker" || highlighted?.kind === "search";
   // Navigation on the previous query cannot opt into an alternative for the new venue.
   const offVenueHighlight = isTickerHighlight && (!navigated || queryChanged)
-    && (highlighted.otherVenue === true || (explicitVenue != null && !matchesExplicitVenue(highlighted, explicitVenue)));
+    && (isOtherVenueItem(highlighted) || (explicitVenue != null && !matchesExplicitVenue(highlighted, explicitVenue)));
   const isOtherListing = offVenueHighlight || (namedListing && highlighted && !navigated && !isNamedListingRow(highlighted, namedListing));
   const selectableHighlight = highlighted && (navigated || isDefaultSelectable(highlighted)) && !offVenueHighlight
     ? highlighted

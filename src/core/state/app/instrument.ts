@@ -1,13 +1,93 @@
 import type { AppState } from "./types";
 import { findPaneInstance, type PaneBinding } from "../../../types/config";
+import type { Quote } from "../../../types/financials";
 import type { BrokerContractRef, TickerListingRef } from "../../../types/instrument";
 import type { TickerRecord } from "../../../types/ticker";
 import { instrumentFromTicker, type InstrumentRef } from "../../../market-data/request-types";
 import { heldOnListing, sameBrokerContract } from "../../../utils/instrument-identity";
 import { isBrokerPortfolioId } from "../../../utils/broker-instances";
 import { searchContractKey } from "../../../tickers/search/identity";
-import { canonicalExchange } from "../../../utils/exchanges";
+import { classifyInstrumentType } from "../../../tickers/instrument-kind";
+import { canonicalExchange, exchangeCodeVenues } from "../../../utils/exchanges";
 import { resolveCollectionForPane, resolveTickerForPane } from "./layout";
+
+/** Minimal quote fields needed to reconcile a pane's bound listing identity. */
+export type ListingQuoteIdentity = Partial<Pick<Quote, "instrumentType" | "currency" | "exchangeName" | "listingExchangeName">>;
+
+function sameListingVenue(left: string | null | undefined, right: string | null | undefined): boolean {
+  const leftVenue = canonicalExchange(left ?? undefined);
+  const rightVenue = canonicalExchange(right ?? undefined);
+  if (!leftVenue || !rightVenue || leftVenue === "SMART" || rightVenue === "SMART") return false;
+  if (leftVenue === rightVenue) return true;
+  const rightVenues = exchangeCodeVenues(right ?? undefined);
+  return exchangeCodeVenues(left ?? undefined).some((venue) => rightVenues.includes(venue));
+}
+
+function quoteMatchesListing(exchange: string | null | undefined, quote?: ListingQuoteIdentity | null): boolean {
+  if (!quote) return false;
+  const listingVenue = canonicalExchange(exchange ?? undefined);
+  const quoteVenue = canonicalExchange((quote.listingExchangeName || quote.exchangeName) ?? undefined);
+  if (!listingVenue || listingVenue === "SMART" || !quoteVenue || quoteVenue === "SMART") return true;
+  return sameListingVenue(listingVenue, quoteVenue);
+}
+
+function isSpecificNonEquityType(type: string | null | undefined): boolean {
+  const kind = classifyInstrumentType(type);
+  return kind !== null && kind !== "equity";
+}
+
+function resolveBoundAssetCategory(
+  listingType: string | undefined,
+  contractType: string | undefined,
+  savedType: string | undefined,
+  quoteType: string | undefined,
+  sameSavedVenue: boolean,
+): string | undefined {
+  const savedTrimmed = sameSavedVenue ? savedType?.trim() : undefined;
+  const baseType = listingType?.trim() || contractType?.trim() || savedTrimmed;
+  const quoteTrimmed = quoteType?.trim();
+  // A binding captured from a generic equity row (or broker STK) yields to a specific
+  // non-equity kind once the listing's quote or refreshed same-venue record identifies it,
+  // without downgrading a specific type or guessing a fund from a stock's name.
+  if (!isSpecificNonEquityType(baseType)) {
+    if (isSpecificNonEquityType(quoteTrimmed)) return quoteTrimmed;
+    if (isSpecificNonEquityType(savedTrimmed)) return savedTrimmed;
+  }
+  return baseType || quoteTrimmed || savedTrimmed;
+}
+
+/**
+ * Reconcile a pane's bound listing with its loaded quote or refreshed saved ticker so an older
+ * generic EQUITY binding without currency stops overriding an ETF quote on the same venue.
+ */
+export function reconcileBoundListing(
+  listing: TickerListingRef | undefined,
+  ticker?: TickerRecord | null,
+  quote?: ListingQuoteIdentity | null,
+): TickerListingRef | undefined {
+  if (!listing) return undefined;
+  const sameSavedVenue = !!ticker && (!listing.exchange || sameListingVenue(listing.exchange, ticker.metadata.exchange));
+  const matchedQuote = quoteMatchesListing(listing.exchange || ticker?.metadata.exchange, quote) ? quote : null;
+  const nextType = resolveBoundAssetCategory(
+    listing.type,
+    undefined,
+    ticker?.metadata.assetCategory,
+    matchedQuote?.instrumentType,
+    sameSavedVenue,
+  ) ?? listing.type;
+  const nextCurrency = listing.currency?.trim()
+    || (sameSavedVenue ? ticker?.metadata.currency?.trim() : "")
+    || matchedQuote?.currency?.trim()
+    || undefined;
+  if (nextType === listing.type && (nextCurrency ?? "") === (listing.currency?.trim() ?? "")) {
+    return listing;
+  }
+  return {
+    ...listing,
+    type: nextType,
+    ...(nextCurrency ? { currency: nextCurrency } : {}),
+  };
+}
 
 type InstrumentState = Pick<AppState, "config" | "paneState" | "tickers">;
 
@@ -68,9 +148,35 @@ function contractListingExchange(ticker: TickerRecord, instrument: BrokerContrac
 }
 
 /** A view of one contract, without changing the shared saved ticker record. */
-export function tickerForInstrument(ticker: TickerRecord | null, instrument: BrokerContractRef | null | undefined, listing?: TickerListingRef): TickerRecord | null {
+export function tickerForInstrument(
+  ticker: TickerRecord | null,
+  instrument: BrokerContractRef | null | undefined,
+  listing?: TickerListingRef,
+  quote?: ListingQuoteIdentity | null,
+): TickerRecord | null {
   if (!ticker || instrument === undefined) return null;
-  if (!instrument && !listing && !ticker.metadata.broker_contracts?.length) return ticker;
+  const exchange = listing?.exchange ?? (instrument ? contractListingExchange(ticker, instrument) : ticker.metadata.exchange);
+  const knownExchange = canonicalExchange(exchange);
+  const venueUnknown = !knownExchange || knownExchange === "SMART";
+  const sameSavedVenue = (!listing?.exchange && (!instrument || venueUnknown))
+    || (!!knownExchange && sameListingVenue(knownExchange, ticker.metadata.exchange));
+  const matchedQuote = quoteMatchesListing(exchange, quote) ? quote : null;
+  const currency = listing?.currency?.trim()
+    || instrument?.currency?.trim()
+    || (sameSavedVenue ? ticker.metadata.currency?.trim() : "")
+    || matchedQuote?.currency?.trim()
+    || "";
+  const assetCategory = resolveBoundAssetCategory(
+    listing?.type,
+    instrument?.secType,
+    ticker.metadata.assetCategory,
+    matchedQuote?.instrumentType,
+    sameSavedVenue,
+  ) ?? (!listing ? ticker.metadata.assetCategory : undefined);
+  if (!instrument && !listing && !ticker.metadata.broker_contracts?.length) {
+    if (currency === ticker.metadata.currency && assetCategory === ticker.metadata.assetCategory) return ticker;
+    return { ...ticker, metadata: { ...ticker.metadata, currency, assetCategory } };
+  }
   // A position is this contract's however the broker routed it: SPY held through SMART is the ARCX listing's.
   const positions = ticker.metadata.positions.filter((position) => {
     const selected = instrumentFromTicker({ ...ticker, metadata: { ...ticker.metadata, positions: [position] } }, null, { portfolioId: position.portfolio });
@@ -84,9 +190,9 @@ export function tickerForInstrument(ticker: TickerRecord | null, instrument: Bro
   return { ...ticker, metadata: {
     ...ticker.metadata,
     name: listing?.name ?? ticker.metadata.name,
-    exchange: listing?.exchange ?? (instrument ? contractListingExchange(ticker, instrument) : ticker.metadata.exchange),
-    currency: listing?.currency ?? instrument?.currency ?? (listing ? "" : ticker.metadata.currency),
-    assetCategory: listing?.type ?? instrument?.secType ?? ticker.metadata.assetCategory,
+    exchange,
+    currency,
+    assetCategory,
     broker_contracts: instrument ? [instrument] : [],
     positions,
   } };

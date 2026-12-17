@@ -624,6 +624,25 @@ test("fn WEI dates each index row as the WEI pane's TIME column does", async () 
   // A pane too narrow to spell the session out still names its column.
   expect(csvOf(60, "desc")[0]![0]).toBe("Session");
   expect(createWorldIndexColumns(40).map(({ id }) => id)).toEqual(["status", "symbol", "name", "price", "changePercent"]);
+  // The starter workspace's 54 cells drew a 9-cell name ("Nasdaq Co…", "Hang Seng…") beside a 12-cell point change.
+  // The time, then the point change, leave before a name is cut, and come back where whole names leave them room.
+  const fitted = (width: number) => createWorldIndexColumns(width);
+  const nameWidth = (width: number) => fitted(width).find((column) => column.id === "name")!.width;
+  const longest = Math.max(...WORLD_INDICES.filter((entry) => entry.shortName !== "DJIA").map((entry) => entry.name.length));
+  expect(fitted(54).map(({ id }) => id)).toEqual(["status", "symbol", "name", "price", "changePercent"]);
+  expect(nameWidth(54)).toBeGreaterThanOrEqual(longest - 1);
+  expect(fitted(65).map(({ id }) => id)).not.toContain("change");
+  for (const width of [66, 68, 72, 79, 81, 96, 120]) {
+    expect(fitted(width).map(({ id }) => id)).toContain("change");
+    expect(nameWidth(width)).toBeGreaterThanOrEqual(longest);
+  }
+  // A column that showed beside cut names still shows, beside whole ones: the figures give up their spare cells first.
+  const every = ["status", "symbol", "name", "price", "change", "changePercent", "time"];
+  expect(fitted(78).map(({ id }) => id)).not.toContain("time");
+  for (const width of [79, 80, 83, 87, 96]) expect(fitted(width).map(({ id }) => id)).toEqual(every);
+  // The session word takes eight more cells from 84, so the time waits for 87.
+  expect(fitted(86).map(({ id }) => id)).not.toContain("time");
+  expect(csvOf(54, "desc")[0]).toEqual(expect.arrayContaining(["LAST", "CHG", "CHG%", "TIME UTC"]));
   expect(csvOf(40, "desc")[0]).toEqual(expect.arrayContaining(["LAST", "CHG", "CHG%", "TIME UTC"]));
 });
 
