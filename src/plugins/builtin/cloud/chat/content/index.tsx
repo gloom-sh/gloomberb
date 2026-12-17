@@ -119,7 +119,7 @@ export function ChatContent(props: ChatContentProps) {
     if (isSignedOut(controller.getSnapshot())) void controller.refreshSession({ reuseCheckWithinMs: RECENT_SESSION_CHECK_MS }).catch(() => {});
   }, [controller]);
   if (signedOut) {
-    return <SignInWall placement="chat-signin" action="chat" width={props.width} height={props.height} />;
+    return <SignInWall placement="chat-signin" action="read your messages and chat" width={props.width} height={props.height} />;
   }
   return <ChatConversation {...props} />;
 }
