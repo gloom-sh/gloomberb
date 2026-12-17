@@ -1636,12 +1636,36 @@ test("legacy HK stock marks must agree with the published counter independently 
     delete ticker.metadata.isin;
     setSystemTime(new Date(day + 90 * 86400000 - 1));
     expect(portfolioQuote(ticker, quote)).toBe(quote);
+    expect(portfolioQuote(ticker, { ...quote, currency: "HKD" })).toBeUndefined();
     for (const now of [day - 1, day + 90 * 86400000]) {
       setSystemTime(new Date(now));
       ticker.metadata.currency = "";
-      expect(portfolioQuote(ticker, quote)).toBeUndefined();
+      expect(portfolioQuote(ticker, quote)).toBe(quote);
       ticker.metadata.currency = "CNY";
       expect(portfolioQuote(ticker, quote)).toBe(quote);
+      expect(portfolioQuote(ticker, { ...quote, currency: "HKD" })).toBeUndefined();
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a legacy HK stock without saved currency still values outside the counter directory window", async () => {
+  const day = Date.parse(counterPairs.asOf + "T00:00:00+08:00");
+  const ticker = createTestTicker("0700", "Tencent", {
+    exchange: "HKEX", assetCategory: "STK", currency: "", portfolios: ["main"],
+    positions: [{ portfolio: "main", broker: "manual", shares: 7, avgCost: 301 }],
+  });
+  const quote = createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", price: 342 });
+  try {
+    for (const now of [day - 1, day + 90 * 86400000]) {
+      setSystemTime(new Date(now));
+      const valuation = await valuePortfolioPositions({
+        tickers: [ticker], quotes: new Map([["0700", quote]]), portfolioId: "main",
+        currency: "HKD", baseCurrency: "HKD", toBase: async (value) => value,
+      });
+      expect(valuation.positions[0]?.row).toMatchObject({ marketValue: 2394, costBasis: 2107, unrealizedPnl: 287 });
+      expect(portfolioQuote(ticker, { ...quote, symbol: "80700" })).toBeUndefined();
     }
   } finally {
     setSystemTime();
