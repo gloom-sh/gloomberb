@@ -285,6 +285,37 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("a padded counter cannot inherit a different security’s cost from a saved HK listing", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const holding = createTestTicker("0700", "Other security", {
+        exchange: "HKEX", currency: "HKD", isin: "US0378331005", portfolios: ["main"], positions: [lot(8, 320, "HKD")],
+      });
+      await store.saveTicker(holding);
+      const isin = "KYG875721634";
+      const file = parsePositionsFile(`ISIN,Shares\n${isin},8`, NOW);
+      const padded = listing("00700", "HKEX", "HKD", { type: "STK" });
+      const lookup = (rows: InstrumentSearchResult[]) => lookUpFilePositions(file.positions, {
+        store, dataProvider: createTestDataProvider({ search: async () => rows }),
+      });
+      const { resolutions } = await lookup([padded]);
+      for (const mode of ["merge", "replace"] as const) {
+        const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [holding], mode });
+        expect(plan.rows).toEqual([]);
+        expect(plan.skipped[0]?.reason).toContain("ISIN");
+        if (mode === "replace") expect(replaceRefusal(plan)).toBeTruthy();
+      }
+      const other = listing("TCEHY", "NYSE", "USD");
+      const offered = (await lookup([padded, other])).resolutions.get(isin);
+      expect(offered && "choices" in offered && offered.choices.map(({ ticker }) => ticker.metadata.ticker)).toEqual(["TCEHY"]);
+      expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(holding.metadata.positions);
+      expect(await store.loadTicker("00700")).toBeNull();
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("the RMB counter stays distinct when its HKD sibling is already held", async () => {
     const persistence = new AppPersistence(":memory:");
     try {

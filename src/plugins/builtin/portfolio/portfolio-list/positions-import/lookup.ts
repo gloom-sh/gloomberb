@@ -157,8 +157,30 @@ export async function lookUpFilePositions(
     }
   }
 
+  // The provider may omit companyId. Verify the actual saved key against
+  // the file before exposing an automatic match, a choice or a pinned row.
+  const verified = (): PositionSymbolLookup => {
+    for (const { lookupSymbol, isin } of positions) {
+      const match = resolutions.get(lookupSymbol);
+      if (!isin || !match || "error" in match) continue;
+      const agrees = ({ ticker }: { ticker: TickerRecord }) => {
+        const saved = ticker.metadata.isin?.trim().toUpperCase();
+        return !saved || saved === isin;
+      };
+      if ("choices" in match) {
+        const choices = match.choices.filter(agrees);
+        if (choices.length) {
+          resolutions.set(lookupSymbol, { ...match, choices });
+          continue;
+        }
+      } else if (agrees(match)) continue;
+      resolutions.set(lookupSymbol, { error: `The saved listing has a different ISIN from ${isin}. Review it before importing.` });
+    }
+    return { resolutions, unsaved, conflicts };
+  };
+
   // A conflict refuses the import: the symbols are not looked up for nothing.
-  if (queries.size === 0 || conflicts.length > 0) return { resolutions, unsaved, conflicts };
+  if (queries.size === 0 || conflicts.length > 0) return verified();
   for (const lookup of await resolveTickersForCli([...queries.keys()], staging, dataProvider, undefined, { ...options, currentSnapshot: true })) {
     const keys = queries.get(lookup.input) ?? [lookup.input];
     const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
@@ -177,5 +199,5 @@ export async function lookUpFilePositions(
     noteUnsaved(ticker);
     set({ ticker, notes: change ? [change] : [] });
   }
-  return { resolutions, unsaved, conflicts };
+  return verified();
 }
