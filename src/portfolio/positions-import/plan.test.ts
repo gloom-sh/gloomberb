@@ -88,6 +88,28 @@ test("replace never removes a holding the file names on a row it skipped, and is
   expect([replaceRefusal(clean), clean.kept.map((ticker) => ticker.metadata.ticker)]).toEqual([null, ["SPAXX"]]);
 });
 
+test("IBKR snapshots preserve legacy lots and cannot erase a partially known cost", () => {
+  const held = (cost?: number) => ({ portfolio: "main", broker: "manual", shares: 4, avgCost: cost });
+  const planFor = (positions: ReturnType<typeof held>[], shares: number, price: string) => {
+    const ticker = createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions });
+    const file = parsePositionsFile([
+      "CurrencyPrimary,Symbol,Position,CostBasisPrice,LevelOfDetail",
+      `USD,AAPL,${shares},${price},SUMMARY`,
+    ].join("\n"), NOW);
+    expect(file.layout).toBe("ibkr");
+    const plan = buildPositionsImportPlan({ file, resolutions: new Map([["AAPL", { ticker }]]),
+      portfolio, holdings: [ticker], mode: "replace" });
+    return { plan, apply: () => applyPositionsImportPlan(plan, {
+      portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [ticker], current: () => ticker,
+    }) };
+  };
+  expect(planFor([held(100), held(200)], 8, "150").apply().tickers).toEqual([]);
+  expect(planFor([held(100), held()], 8, "").apply().tickers).toEqual([]);
+  const changed = planFor([held(100), held()], 10, "");
+  expect(changed.plan.replaceBlockers).toHaveLength(1);
+  expect(changed.apply).toThrow();
+});
+
 test("re-import preserves dated FX and original lots, and identifies a reset before writing", () => {
   const first = { ...lot(5, 301, "HKD"), dateAcquired: "2026-12-12", costFxRate: 0.905712345678912,
     costFxCurrency: "CNY", costFxSource: "manual" as const };

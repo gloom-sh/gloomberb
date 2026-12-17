@@ -301,7 +301,10 @@ export function buildPositionsImportPlan({
     // A file without costs (Vanguard's) leaves a holding's own cost as it was.
     const keptCost = combined.avgCost === null && heldCost !== null ? before : null;
     const lots = holding ? manualPortfolioLots(holding, portfolio.id) : [];
-    if (lots.length > 1 && !before && combined.avgCost === null) {
+    const newDate = !!combined.dateAcquired && combined.dateAcquired !== before?.dateAcquired;
+    const partialCost = heldCost === null && lots.some((lot) => Number.isFinite(lot.avgCost));
+    if (lots.length > 1 && combined.avgCost === null
+      && (!before || (partialCost && (combined.shares !== before.shares || newDate)))) {
       skipped.push({ line: combined.lines[0]!, label: combined.symbol, kind: "lookup", symbol: combined.symbol,
         reason: "the file gives no cost and the existing lots cannot share one cost" });
       continue;
@@ -311,8 +314,10 @@ export function buildPositionsImportPlan({
       ? keptCost.currency
       : resolveManualPositionCurrency(combined.currency ?? undefined, group.ticker, portfolio, baseCurrency);
     const sameUnit = normalizeHeldCurrencyCode(before?.currency) === currency;
-    const newDate = !!combined.dateAcquired && combined.dateAcquired !== before?.dateAcquired;
-    const unchanged = !!before && sameUnit && !newDate && combined.shares === before.shares
+    // A legacy lot may rely on the listing's currency. Repeating the same
+    // snapshot must not materialize a currency or collapse such lots.
+    const implicitUnit = !before?.currency && normalizeHeldCurrencyCode(holding?.metadata.currency) === currency;
+    const unchanged = !!before && (sameUnit || implicitUnit) && !newDate && combined.shares === before.shares
       && (avgCost === heldCost || (avgCost !== null && heldCost !== null && sameCost(avgCost, heldCost)));
     const rated = lots.filter((lot) => lot.costFxRate && lot.costFxCurrency);
     let costFxAction: PositionsImportRow["costFxAction"] = null;
@@ -321,7 +326,7 @@ export function buildPositionsImportPlan({
       else if (newDate || !sameUnit || !before?.costFxRate || prefill?.costFxConflict) costFxAction = "reset";
       else costFxAction = lots.length > 1 && before.costFxSource === "blended" ? "blend" : "keep";
     }
-    const notes = group.notes;
+    const notes = [...group.notes];
     const exchange = canonicalExchange(group.ticker.metadata.exchange);
     // A US account's symbol on another market is a different line of the company, or another company.
     if (isUsBrokerLayout(file.layout) && exchange && !isUsEquityExchange(exchange)) {
