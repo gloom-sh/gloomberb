@@ -526,7 +526,9 @@ function readHeader(cells: readonly string[]): Header | null {
   const accountColumns = layout === "ibkr" ? cellNames.flatMap((list, index) =>
     list.some((name) => name === "account id" || name === "client account id" || name === "model") ? [index] : []) : [];
   const header: Header = { columns, names, activity, typeColumn, local, layout, detailColumn, sideColumn, accountColumns, ...currencies.read };
-  header.listingCurrencyColumn = currencies.listing;
+  // Broker defaults fill gaps only. CurrencyPrimary can differ from a named cost currency.
+  header.costCurrencyColumn = currencies.explicitCost ?? header.costCurrencyColumn;
+  header.listingCurrencyColumn = currencies.explicitListing ?? currencies.listing;
   if (activity) return header;
   const identified = columns.symbol !== undefined || columns.description !== undefined || columns.isin !== undefined || columns.wkn !== undefined;
   return identified && columns.quantity !== undefined ? header : null;
@@ -543,7 +545,7 @@ function readCurrencyColumns(
   cells: readonly HeaderCell[],
   names: readonly (readonly string[])[],
   columns: Partial<Record<Role, number>>,
-): { read: Pick<Header, "costCurrency" | "costCurrencyColumn" | "listingCurrencyColumn">; listing: number | null } {
+): { read: Pick<Header, "costCurrency" | "costCurrencyColumn" | "listingCurrencyColumn">; listing: number | null; explicitCost: number | null; explicitListing: number | null } {
   const roleAt = new Map(Object.entries(columns).map(([role, index]) => [index, role as Role]));
   let explicitCost: number | null = null;
   let explicitListing: number | null = null;
@@ -570,12 +572,13 @@ function readCurrencyColumns(
     else if (role === "price" || role === "value" || role === "gain") listing ??= index;
     else both ??= index;
   }
-  listing = explicitListing ?? listing;
+
   const costIndex = columns.costPerShare ?? columns.costTotal;
   const costCurrency = costIndex === undefined ? null : cells[costIndex]?.currency ?? null;
   return {
     // A lone Currency after a price or a value is the cost's too: a table that writes one currency writes it once.
-    read: { costCurrency, costCurrencyColumn: explicitCost ?? cost ?? both ?? listing, listingCurrencyColumn: null },
+    explicitCost, explicitListing,
+    read: { costCurrency, costCurrencyColumn: cost ?? both ?? explicitListing ?? listing, listingCurrencyColumn: null },
     listing: listing ?? both ?? (costCurrency ? cost : null),
   };
 }
