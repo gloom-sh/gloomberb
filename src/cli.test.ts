@@ -571,6 +571,7 @@ test("search --json keeps the entire TXKG response identical on cold and warm lo
     return serializeCliResult(result, context.cliOptions, options);
   };
   const cold = await lookup();
+  await readListingNames("TXKG"); // A regression could let the first search return before the import settles.
   expect(await lookup()).toBe(cold);
   expect(JSON.parse(cold)).toMatchObject({
     data: [{ symbol: "TXKG" }, { symbol: "0700:HKEX", currency: "HKD" }],
