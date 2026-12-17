@@ -7,6 +7,8 @@ import { earningsTitle, scopedSymbolsFromSettings } from "../../../plugins/built
 import { PANE_LOCK_SETTING_KEY, updateTickerListPane } from "../../../pane-settings";
 import { createTestDataProvider } from "../../../test-support/data-provider";
 import { applyPaneSettingFieldValue, createPaneTemplateOrThrow, resolveTickerInput, resolveTickerInputOrThrow, resolveTickerListInput } from "./ops";
+import { reconcileBoundListing, tickerForInstrument } from "../../../core/state/app/instrument";
+import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import type { TickerRecord } from "../../../types/ticker";
 import { addPaneFloating, bringToFront } from "../../../layout/pane-manager/floating-actions";
 import { JsonTickerRepository } from "../../../data/json-ticker-repository";
@@ -352,6 +354,144 @@ describe("createPaneTemplateOrThrow", () => {
     await expect(open("^VIX")).rejects.toThrow("INS covers companies only, and ^VIX is an index.");
     await expect(open("VOO")).rejects.toThrow("INS covers companies only, and VOO is an ETF.");
     await expect(open("AAPL", () => false)).rejects.toThrow("Can't create insider right now.");
+  });
+
+  test("reconciles an existing EQUITY pane binding once the listing quote reports ETF", async () => {
+    const staleListing = { name: "Fullgoal CSI 300ETF", exchange: "SZSE", type: "EQUITY" };
+    const savedStale = createTestTicker("159300:XSHE", "Fullgoal CSI 300ETF", {
+      exchange: "SZSE",
+      currency: "",
+      assetCategory: "EQUITY",
+      broker_contracts: [],
+    });
+    const etfQuote = {
+      symbol: "159300",
+      name: "Fullgoal CSI 300 Index ETF",
+      listingExchangeName: "SZSE",
+      exchangeName: "SHE",
+      currency: "CNY",
+      instrumentType: "ETF",
+      price: 4.12,
+      change: 0.04,
+      changePercent: 0.98,
+      lastUpdated: Date.now(),
+    };
+
+    // Quote overrides a stale EQUITY listing binding and fills missing currency.
+    expect(tickerForInstrument(savedStale, null, staleListing, etfQuote)?.metadata).toMatchObject({
+      exchange: "SZSE",
+      currency: "CNY",
+      assetCategory: "ETF",
+    });
+    expect(reconcileBoundListing(staleListing, savedStale, etfQuote)).toEqual({
+      name: "Fullgoal CSI 300ETF",
+      exchange: "SZSE",
+      type: "ETF",
+      currency: "CNY",
+    });
+
+    // A refreshed same-venue saved ticker also heals the stale listing without waiting for a quote.
+    const savedRefreshed = createTestTicker("159300:XSHE", "Fullgoal CSI 300 Index ETF", {
+      exchange: "SZSE",
+      currency: "CNY",
+      assetCategory: "ETF",
+      broker_contracts: [],
+    });
+    expect(tickerForInstrument(savedRefreshed, null, staleListing)?.metadata).toMatchObject({
+      exchange: "SZSE",
+      currency: "CNY",
+      assetCategory: "ETF",
+    });
+
+    // Cross-venue isolation: a NASDAQ saved ticker or quote must not leak onto an AMS binding.
+    const savedNasdaq = createTestTicker("ASML", "ASML Holding", {
+      exchange: "NASDAQ",
+      currency: "USD",
+      assetCategory: "ETF",
+      broker_contracts: [],
+    });
+    const amsListing = { name: "ASML Holding", exchange: "AMS", type: "EQUITY" };
+    expect(tickerForInstrument(savedNasdaq, null, amsListing, {
+      listingExchangeName: "NASDAQ",
+      currency: "USD",
+      instrumentType: "ETF",
+    })?.metadata).toMatchObject({
+      exchange: "AMS",
+      currency: "",
+      assetCategory: "EQUITY",
+    });
+
+    // Stocks stay equities and already-known ETFs are never downgraded back to EQUITY.
+    const stockQuote = { listingExchangeName: "SSE", currency: "CNY", instrumentType: "Common Stock" };
+    const stockTicker = createTestTicker("600519:XSHG", "Kweichow Moutai", {
+      exchange: "SSE",
+      currency: "",
+      assetCategory: "EQUITY",
+      broker_contracts: [],
+    });
+    expect(tickerForInstrument(stockTicker, null, { name: "Kweichow Moutai", exchange: "SSE", type: "EQUITY" }, stockQuote)?.metadata).toMatchObject({
+      currency: "CNY",
+      assetCategory: "EQUITY",
+    });
+    expect(reconcileBoundListing(
+      { name: "Fullgoal CSI 300 Index ETF", exchange: "SZSE", type: "ETF", currency: "CNY" },
+      savedStale,
+      { listingExchangeName: "SZSE", currency: "CNY", instrumentType: "EQUITY" },
+    )).toMatchObject({ type: "ETF", currency: "CNY" });
+
+    // End-to-end: from a pane already bound with EQUITY, once the coordinator holds the ETF quote,
+    // company-only functions refuse it as an ETF and newly opened panes inherit the reconciled listing.
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getQuote: async () => etfQuote,
+    }));
+    setSharedMarketDataCoordinator(coordinator);
+    try {
+      await coordinator.loadQuote({ symbol: "159300:XSHE", exchange: "SZSE", instrument: null });
+      const config = createDefaultConfig("/tmp/gloomberb-workflow-ops-test");
+      const layout = cloneLayout(config.layout);
+      layout.instances = [{
+        instanceId: "ticker-detail-pane:1",
+        paneId: "ticker-detail-pane",
+        binding: { kind: "fixed", symbol: "159300:XSHE", instrument: null, listing: staleListing },
+      }] as never;
+      const state = createInitialState({ ...config, layout });
+      state.focusedPaneId = "ticker-detail-pane:1";
+      state.tickers.set("159300:XSHE", savedStale);
+
+      const insTemplate = insiderModule.paneTemplates![0]!;
+      await expect(createPaneTemplateOrThrow(insTemplate.id, undefined, templateDeps(state, {
+        template: insTemplate as never,
+        pane: { id: "insider", name: "Insider", component: () => null, defaultPosition: "right", instruments: ["equity"] },
+        buildPaneInstance: () => ({ instanceId: "insider:1", paneId: "insider" }),
+      }))).rejects.toThrow("INS covers companies only, and 159300:XSHE is an ETF.");
+
+      let createdBinding: unknown = null;
+      await createPaneTemplateOrThrow("chart-pane", undefined, templateDeps(state, {
+        template: {
+          id: "chart-pane",
+          paneId: "chart",
+          label: "Chart",
+          description: "Chart",
+          shortcut: { prefix: "CH", argPlaceholder: "ticker", argKind: "ticker" },
+          createInstance: (context: { activeTicker: string | null }) => ({
+            binding: { kind: "fixed", symbol: context.activeTicker ?? "" },
+          }),
+        },
+        pane: { id: "chart", name: "Chart", component: () => null, defaultPosition: "right" },
+        buildPaneInstance: (_paneType: string, opts?: { binding?: unknown }) => {
+          createdBinding = opts?.binding;
+          return { instanceId: "chart:1", paneId: "chart" };
+        },
+      }));
+      expect(createdBinding).toEqual({
+        kind: "fixed",
+        symbol: "159300:XSHE",
+        instrument: null,
+        listing: { name: "Fullgoal CSI 300ETF", exchange: "SZSE", type: "ETF", currency: "CNY" },
+      });
+    } finally {
+      setSharedMarketDataCoordinator(null);
+    }
   });
 
   test("passes pane template instance ids through to pane creation", async () => {

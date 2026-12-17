@@ -5,6 +5,7 @@ import {
   resolveListingForPane,
   tickerForInstrument,
 } from "../../core/state/app/instrument";
+import { useCachedQuoteIdentity } from "../../market-data/hooks";
 import type { BrokerContractRef } from "../../types/instrument";
 import type { TickerRecord } from "../../types/ticker";
 import { resolveTickerForPane, useAppSelector, useOptionalPaneInstanceId } from "../app/context";
@@ -38,7 +39,20 @@ export function usePaneTickerIdentity(paneId?: string): PaneTickerIdentity {
     scopedPaneId ? resolveInstrumentForPane(state, scopedPaneId)?.instrument : undefined
   ));
   const listing = useAppSelector((state) => (scopedPaneId ? resolveListingForPane(state, scopedPaneId) : undefined));
-  const ticker = useMemo(() => tickerForInstrument(savedTicker, contract, listing), [savedTicker, contract, listing]);
+  const baseTicker = useMemo(() => tickerForInstrument(savedTicker, contract, listing), [savedTicker, contract, listing]);
+  const quoteIdentity = useCachedQuoteIdentity(contract === undefined ? null : symbol, contract === undefined ? null : baseTicker);
+  const ticker = useMemo(
+    () => tickerForInstrument(savedTicker, contract, listing, quoteIdentity),
+    [
+      savedTicker,
+      contract,
+      listing,
+      quoteIdentity?.instrumentType,
+      quoteIdentity?.currency,
+      quoteIdentity?.listingExchangeName,
+      quoteIdentity?.exchangeName,
+    ],
+  );
 
   return useMemo(() => {
     if (!scopedPaneId) return NO_IDENTITY;

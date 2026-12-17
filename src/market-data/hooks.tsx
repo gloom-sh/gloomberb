@@ -471,6 +471,29 @@ export function useNoQuoteEnding(ticker: TickerRecord | null | undefined, enable
 }
 
 /**
+ * Observe any already-loaded quote or quote metadata for a listing without
+ * starting a network request.
+ */
+export function useCachedQuoteIdentity(
+  symbol: string | null | undefined,
+  ticker: TickerRecord | null | undefined,
+): Partial<Pick<Quote, "instrumentType" | "currency" | "exchangeName" | "listingExchangeName">> | null {
+  const instrument = useTickerInstrument(symbol, ticker);
+  const instrumentKey = instrument ? instrumentIdentityKey(instrument) : null;
+  const keys = useMemo(
+    () => (instrument ? [buildQuoteKey(instrument), buildSnapshotKey(instrument)] : []),
+    [instrumentKey],
+  );
+  useCoordinatorKeysVersion(keys);
+  const coordinator = getSharedMarketDataCoordinator();
+  if (!coordinator || !instrument) return null;
+  const quote = coordinator.getQuoteEntry(instrument).data;
+  if (quote) return quote;
+  const financials = coordinator.getTickerFinancialsSync(instrument);
+  return financials?.quote ?? financials?.quoteMetadata ?? null;
+}
+
+/**
  * Observe quote entries already populated by the shared stream without issuing
  * one HTTP snapshot request per instrument.
  */
