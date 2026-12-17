@@ -91,7 +91,7 @@ function majorCurrency(code: string | null | undefined): string {
 function importListingKey(symbol: string, exchange: string): string {
   const venue = canonicalExchange(exchange);
   const parsed = parsePublicTickerKey(symbol);
-  const hk = venue === "HKEX" && (!parsed.exchange || parsed.exchange === venue) ? hongKongWorkingCode(parsed.symbol.replace(/\.HK$/, "")) : null;
+  const hk = venue === "HKEX" && (!parsed.exchange || parsed.exchange === venue) ? hongKongWorkingCode(parsed.symbol.replace(/^HK\./, "").replace(/\.HK$/, "")) : null;
   return resolvedListingKey(hk ?? symbol, venue);
 }
 

@@ -61,7 +61,7 @@ describe("broker exports", () => {
 
   test("IBKR rollups accept a unique partial listing or venue alias and reject ambiguous matches", () => {
     const header = "ClientAccountID,Symbol,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
-    for (const detail of ["USD,", "USD,XNAS", "usd,NDQ", ",NASDAQ"]) {
+    for (const detail of ["USD,", "USD,XNAS", "usd,NDQ", ",NASDAQ", "USD,SMART", "USD,AUTO"]) {
       const file = parsePositionsFile([
         header, "A,SHOP,2,USD,NASDAQ,SUMMARY", `A,SHOP,2,${detail},LOT`,
         "A,SHOP,3,CAD,TSX,LOT", "B,SHOP,5,USD,NASDAQ,LOT",
