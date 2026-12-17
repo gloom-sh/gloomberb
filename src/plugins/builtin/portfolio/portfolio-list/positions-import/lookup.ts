@@ -2,6 +2,7 @@ import type { AppTickerRepositoryPort } from "../../../../../core/app-service-po
 import { ListingArgError } from "../../../../../cli/listing-arg";
 import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
+import { numericBrokerListing } from "../../../../../portfolio/positions-import/brokers";
 import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail, matchesFileListing } from "../../../../../portfolio/positions-import/listing";
 import type { FilePosition } from "../../../../../portfolio/positions-import/parse";
 import { listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
@@ -34,6 +35,8 @@ const ISIN_SEARCH_CONCURRENCY = 4;
 
 /** A symbol with the venue the file names, where the venue is one the app knows: SAP and Xetra look up SAP:XETRA. */
 function withVenue(symbol: string, exchange: string | null): string {
+  const numeric = numericBrokerListing(symbol);
+  if (numeric) return `${numeric.symbol}:${numeric.exchange}`;
   if (!exchange || symbol.includes(":")) return symbol;
   const venue = brokerVenueCodes(exchange).find((code) => isKnownExchangeCode(code));
   if (venue && tickerHasListingSuffix(symbol) && !usShareClassSpellings(symbol, venue)) return symbol;
