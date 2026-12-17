@@ -763,6 +763,7 @@ interface ReadRow {
   isin: string | null;
   wkn: string | null;
   exchange: string | null;
+  venue: string;
   listingCurrency: string | null;
   description: string | null;
   shares: number;
@@ -870,6 +871,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       isin,
       wkn,
       exchange,
+      venue: rowVenue(exchange),
       listingCurrency,
       description,
       shares,
@@ -880,10 +882,15 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   };
 }
 
-/** Text two rows can be compared by: Xetra and XETRA, GBX and GBP are one. */
-function listingPart(text: string | null, currency = false): string | null {
-  if (!text) return null;
-  return currency ? resolveCurrencyUnit(text).currency.toUpperCase() : fold(text).replace(/\s+/g, " ").trim();
+function listingCurrency(text: string | null): string | null {
+  return text ? resolveCurrencyUnit(text).currency.toUpperCase() : null;
+}
+
+/** Only an unambiguous venue alias can establish that two rows belong
+ * together. A search fallback (e.g. Tradegate to Xetra) is not an alias. */
+function rowVenue(exchange: string | null): string {
+  const codes = brokerVenueCodes(exchange);
+  return portfolioVenue(codes.length === 1 ? codes[0] : exchange);
 }
 
 /**
@@ -894,8 +901,8 @@ function listingPart(text: string | null, currency = false): string | null {
 function sameListing(left: ReadRow, right: ReadRow): boolean {
   const agree = (a: string | null, b: string | null) => a === null || b === null || a === b;
   return agree(left.ticker, right.ticker)
-    && agree(listingPart(left.exchange), listingPart(right.exchange))
-    && agree(listingPart(left.listingCurrency, true), listingPart(right.listingCurrency, true));
+    && compatibleVenues(left.venue, right.venue)
+    && agree(listingCurrency(left.listingCurrency), listingCurrency(right.listingCurrency));
 }
 
 /**
@@ -937,7 +944,8 @@ function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { ski
       ticker: rows.find((row) => row.ticker)?.ticker ?? null,
       isin: first.isin,
       wkn: rows.find((row) => row.wkn)?.wkn ?? null,
-      exchange: rows.find((row) => row.exchange)?.exchange ?? null,
+      exchange: rows.find((row) => !["", "US", "CN"].includes(row.venue))?.exchange
+        ?? rows.find((row) => row.venue)?.exchange ?? rows.find((row) => row.exchange)?.exchange ?? null,
       listingCurrency: rows.find((row) => row.listingCurrency)?.listingCurrency ?? null,
       description: rows.find((row) => row.description)?.description ?? null,
       shares,
@@ -1044,7 +1052,7 @@ function withoutIbkrRollups(sections: Section[]): Section[] {
       const raw = cell(header.columns.symbol);
       const isin = readIsin(cell(header.columns.isin)) ?? readIsin(raw) ?? readIsin(cell(header.columns.wkn));
       if (!raw && !isin) continue;
-      const currency = listingPart(readCurrency(cell(header.listingCurrencyColumn)), true);
+      const currency = listingCurrency(readCurrency(cell(header.listingCurrencyColumn)));
       const listing = brokerListing(readIsin(raw) ? "" : cleanSymbol(raw), cell(header.columns.exchange), currency, "ibkr");
       const { symbol, exchange } = parsePublicTickerKey(listing.symbol);
       const numeric = numericBrokerListing(symbol);
