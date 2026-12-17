@@ -107,6 +107,56 @@ describe("the listing of a position named by ISIN", () => {
   const hints = (given: Partial<IsinListingHints>): IsinListingHints => ({ exchange: null, listingCurrency: null, costCurrency: null, ticker: null, ...given });
   const picked = (result: ReturnType<typeof chooseIsinListing>) => result.kind === "listing" ? `${result.result.symbol}:${result.result.exchange}` : result;
 
+  test("an ISIN override must identify the same counter as every explicit field", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const hkd = listing("0700", "HKEX", "HKD");
+      const cny = listing("80700", "HKEX", "CNY");
+      const file = parsePositionsFile([
+        "ISIN,Symbol,Exchange,Price,Price Currency,Avg Cost,Cost Currency,Shares",
+        [WORLD, "80700", "HKEX", 293, "CNY", 35, "USD", 8].join(","),
+      ].join("\n"), NOW);
+      const lookup = async (rows: InstrumentSearchResult[], pin?: string) => {
+        const dataProvider = createTestDataProvider({ search: async () => rows });
+        const { resolutions } = await lookUpFilePositions(file.positions, {
+          store, dataProvider, listings: pin ? new Map([[WORLD, pin]]) : undefined,
+        });
+        return buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "replace" });
+      };
+      for (const plan of [
+        await lookup([hkd]), await lookup([cny, hkd], "0700:HKEX"),
+        await lookup([cny], "1810:HKEX"), await lookup([]),
+        await lookup([{ ...cny, companyId: "isin:US0378331005" }]),
+      ]) {
+        expect(plan.rows).toHaveLength(0);
+        expect(replaceRefusal(plan)).toBeTruthy();
+      }
+      const good = await lookup([hkd, cny], "80700:XHKG");
+      expect(good.rows[0]).toMatchObject({ currency: "USD", ticker: { metadata: { ticker: "80700", currency: "CNY" } } });
+      const changed = createTestTicker("80700", "Changed", { exchange: "HKEX", currency: "HKD" });
+      expect(() => applyPositionsImportPlan(good, {
+        portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [], current: () => changed,
+      })).toThrow(/changed/);
+      expect(await store.loadAllTickers()).toEqual([]);
+      await store.saveTicker(createTestTicker("80700", "Other security", {
+        exchange: "HKEX", currency: "CNY", isin: "US0378331005",
+      }));
+      expect((await lookup([cny])).rows).toHaveLength(0);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a cost currency cannot choose a counter or override conflicting listing evidence", () => {
+    const rows = [listing("0700", "HKEX", "HKD"), listing("80700", "HKEX", "CNY")];
+    expect(chooseIsinListing(WORLD, rows.slice(0, 1), hints({ exchange: "HKEX", costCurrency: "CNY" })).kind).toBe("choose");
+    expect(chooseIsinListing(WORLD, rows, hints({ costCurrency: "CNY" })).kind).toBe("choose");
+    expect(chooseIsinListing(WORLD, rows, hints({ exchange: "NYSE" })).kind).toBe("none");
+    expect(chooseIsinListing(WORLD, rows, hints({ ticker: "0700", listingCurrency: "CNY" })).kind).toBe("none");
+    expect(picked(chooseIsinListing(WORLD, rows, hints({ ticker: "00700.HK", listingCurrency: "HKD" })))).toBe("0700:HKEX");
+  });
+
   test("the venue the file names, by a broker's own code or name; a venue no listing is on stands for the next", () => {
     expect(brokerVenueCodes("EAM")).toEqual(["AMS"]);
     expect(brokerVenueCodes("NDQ")).toEqual(["NASDAQ"]);

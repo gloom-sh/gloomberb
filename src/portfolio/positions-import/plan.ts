@@ -2,6 +2,7 @@
  * What importing a broker's positions export into a manual portfolio does, worked out before anything
  * is saved, so the CLI and the app can show it first: each position the file holds with the listing its symbol resolved to, what is skipped and why, and in replace mode the holdings that go.
  */
+import { stableStringify } from "../../utils/hash";
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { canonicalExchange, isUsEquityExchange } from "../../utils/exchanges";
@@ -171,6 +172,8 @@ export function sameCost(left: number, right: number): boolean {
 /** One listing from several of the file's symbols: as the file's own rows of one symbol are added up. */
 function combine(positions: readonly FilePosition[]): FilePosition | { kind: SkipKind; reason: string } {
   if (positions.length === 1) return positions[0]!;
+  const isins = new Set(positions.map((position) => position.isin).filter(Boolean));
+  if (isins.size > 1) return { kind: "lookup", reason: "conflicting ISINs resolve to one listing" };
   const currencies = new Set(positions.map((position) => position.currency ?? ""));
   if (currencies.size > 1) {
     return { kind: "currencies", reason: `the same listing in different currencies (${[...currencies].map((code) => code || "none").join(", ")})` };
@@ -247,6 +250,10 @@ export function buildPositionsImportPlan({
         skipped.push(picked === null
           ? { line, label, reason: "no listing chosen", kind: "skipChoice", symbol: position.symbol }
           : { line, label, reason: resolution.reason, kind: "choose", symbol: position.symbol });
+        continue;
+      }
+      if (!resolution.choices.some((option) => option.ticker === picked)) {
+        skipped.push({ line, label, reason: "listing choice is out of date", kind: "lookup", symbol: position.symbol });
         continue;
       }
       ticker = picked;
@@ -372,7 +379,18 @@ export function applyPositionsImportPlan(
   const empty = !hasOpenPortfolioPositions(portfolioId, holdings);
   const tickers: TickerRecord[] = [];
   for (const row of plan.rows) {
-    const ticker = current(row.ticker.metadata.ticker) ?? row.ticker;
+    const existing = current(row.ticker.metadata.ticker);
+    if (!existing && row.heldShares !== null && !holdings.some((item) => item.metadata.ticker === row.ticker.metadata.ticker)) {
+      throw new Error("The holding was removed. Preview the file again.");
+    }
+    const ticker = existing ?? row.ticker;
+    const preview = row.ticker.metadata;
+    const saved = ticker.metadata;
+    if (canonicalExchange(saved.exchange) !== canonicalExchange(preview.exchange)
+      || saved.currency !== preview.currency || saved.isin !== preview.isin
+      || stableStringify(saved.positions) !== stableStringify(preview.positions)) {
+      throw new Error("The listing or its positions changed. Preview the file again.");
+    }
     tickers.push(setPosition(ticker, portfolioId, {
       shares: row.shares,
       avgCost: row.avgCost,

@@ -2,18 +2,19 @@ import type { AppTickerRepositoryPort } from "../../../../../core/app-service-po
 import { ListingArgError } from "../../../../../cli/listing-arg";
 import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
-import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../../portfolio/positions-import/listing";
+import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail, matchesFileListing } from "../../../../../portfolio/positions-import/listing";
 import type { FilePosition } from "../../../../../portfolio/positions-import/parse";
 import { listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
-import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
+import { hongKongWorkingCode, tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
+import { readExchangeNames } from "../../../../../tickers/search/mainland-names";
 import { upsertTickerFromSearchResult } from "../../../../../tickers/search/upsert";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { chunked, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { errorMessage } from "../../../../../utils/errors";
-import { isKnownExchangeCode } from "../../../../../utils/exchanges";
+import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey } from "../../../../../utils/exchanges";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
@@ -23,7 +24,7 @@ export interface PositionSymbolLookup {
   conflicts: ListingConflict[];
 }
 
-/** The rows one ISIN search returns: every listing of a security fits well within it. */
+/** A full page may omit another listing. Require an explicit pick at the limit. */
 const ISIN_SEARCH_LIMIT = 30;
 /** ISINs in one batched search request, as the service runs them. */
 const ISIN_BATCH_SIZE = 100;
@@ -85,6 +86,33 @@ export async function lookUpFilePositions(
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
   const staging = new StagedTickerRepository(store);
+  const saved = new Map((await store.loadAllTickers()).map(({ metadata }) => {
+    const { ticker, exchange, currency, isin } = metadata;
+    return [ticker, { exchange, currency, isin }];
+  }));
+  let counters: Map<string, string> | undefined;
+  const valid = async (position: FilePosition, { metadata }: TickerRecord, result?: InstrumentSearchResult) => {
+    const { ticker, exchange, currency } = metadata;
+    const before = saved.get(ticker);
+    if (before?.exchange && canonicalExchange(before.exchange) !== canonicalExchange(exchange)) return false;
+    if (before?.currency && currency && before.currency !== currency) return false;
+    if (position.isin && [before?.isin, metadata.isin].some((id) => id && id.toUpperCase() !== position.isin)) return false;
+    if (result?.currency && currency !== result.currency) return false;
+    if (result && !matchesFileListing({
+      ticker: result.symbol, exchange: result.exchange === "SMART" ? result.primaryExchange ?? null : result.exchange || result.primaryExchange || null,
+      listingCurrency: result.currency ?? null,
+    }, ticker, exchange, currency)) return false;
+    if (canonicalExchange(exchange) === "HKEX") {
+      if (!counters) {
+        const { names } = await readExchangeNames();
+        counters = new Map(names.filter((row) => row.exchange === "HKEX").map((row) => [row.code, row.currency]));
+      }
+      const code = parsePublicTickerKey(ticker).symbol.replace(/\.HK$/, "");
+      const expected = counters.get(hongKongWorkingCode(code) ?? code);
+      if (expected && currency !== expected) return false;
+    }
+    return matchesFileListing(position, ticker, exchange, currency);
+  };
   const resolutions = new Map<string, ImportSymbolResolution>();
   const unsaved = new Set<string>();
   const noteUnsaved = (ticker: TickerRecord) => {
@@ -94,24 +122,39 @@ export async function lookUpFilePositions(
   const queries = new Map<string, string[]>();
   const ask = (query: string, key: string) => queries.set(query, [...queries.get(query) ?? [], key]);
   const byIsin: FilePosition[] = [];
+  const byKey = new Map(positions.map((position) => [position.lookupSymbol, position]));
   const targets = listings?.size ? listingTargets(positions, listings) : null;
   for (const position of positions) {
     const chosen = targets?.picked.get(position.lookupSymbol);
-    if (chosen) ask(chosen, position.lookupSymbol);
-    else if (position.isin) byIsin.push(position);
+    if (position.isin) byIsin.push(position);
+    else if (chosen) ask(chosen, position.lookupSymbol);
     // The ticker as `portfolio add` reads it; the lookup key can carry the venue that tells two rows of it apart.
     else ask(withVenue(position.ticker ?? position.lookupSymbol, position.exchange), position.lookupSymbol);
   }
 
+  // An override selects a listing of the ISIN. It cannot substitute a different security.
+  const select = (position: FilePosition, listing: string) => {
+    const resolution = resolutions.get(position.lookupSymbol);
+    const options = resolution && "choices" in resolution ? resolution.choices
+      : resolution && "ticker" in resolution ? [resolution] : [];
+    const matches = options.filter(({ ticker: { metadata } }) => matchesFileListing(
+      { ticker: listing, exchange: null, listingCurrency: null }, metadata.ticker, metadata.exchange, metadata.currency,
+    ));
+    resolutions.set(position.lookupSymbol, matches.length === 1
+      ? { ticker: matches[0]!.ticker }
+      : { error: `Cannot verify ${listing} as a unique listing of ${position.isin} matching the file.` });
+  };
   const isinAnswers = byIsin.length ? await searchIsins([...new Set(byIsin.map((position) => position.isin!))], dataProvider) : new Map();
   for (const position of byIsin) {
     const isin = position.isin!;
     const answer = isinAnswers.get(isin);
+    const chosen = targets?.picked.get(position.lookupSymbol);
     const choice = Array.isArray(answer)
       ? chooseIsinListing(isin, answer, {
         exchange: position.exchange,
         listingCurrency: position.listingCurrency,
         costCurrency: position.currency,
+        requireChoice: !!chosen || answer.length >= ISIN_SEARCH_LIMIT,
         ticker: position.ticker,
       })
       : null;
@@ -119,7 +162,9 @@ export async function lookUpFilePositions(
       const { ticker, created } = await upsertTickerFromSearchResult(staging, choice.result);
       if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
       noteUnsaved(ticker);
-      resolutions.set(position.lookupSymbol, { ticker, notes: choice.note ? [choice.note] : [] });
+      resolutions.set(position.lookupSymbol, await valid(position, ticker, choice.result)
+        ? { ticker, notes: choice.note ? [choice.note] : [] }
+        : { error: "The saved listing conflicts with the file or search result." });
     } else if (choice?.kind === "choose") {
       const options: ListingOption[] = [];
       for (const result of choice.results) {
@@ -127,17 +172,17 @@ export async function lookUpFilePositions(
         const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(store), result);
         if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
         noteUnsaved(ticker);
-        options.push({ ticker, detail: listingChoiceDetail(result) });
+        if (await valid(position, ticker, result)) options.push({ ticker, detail: listingChoiceDetail(result) });
       }
-      resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason });
-    } else if (position.ticker) {
-      // Search knows no listing of the ISIN (or could not answer): the ticker beside it is looked up instead.
-      ask(withVenue(position.ticker, position.exchange), position.lookupSymbol);
+      resolutions.set(position.lookupSymbol, options.length
+        ? { choices: options, reason: choice.reason }
+        : { error: "No listing agrees with the saved security and counter currency." });
     } else {
       resolutions.set(position.lookupSymbol, {
-        error: answer instanceof Error ? `Could not look up ISIN ${isin}: ${errorMessage(answer, "the search failed")}` : `No listing found for ISIN ${isin}.`,
+        error: answer instanceof Error ? `Could not look up ISIN ${isin}: ${errorMessage(answer, "the search failed")}` : `No verified listing for ISIN ${isin} matches the file’s ticker, market and trading currency.`,
       });
     }
+    if (chosen && choice && choice.kind !== "none") select(position, chosen);
   }
 
   const conflicts: ListingConflict[] = [];
@@ -145,13 +190,12 @@ export async function lookUpFilePositions(
   for (const [key, { listing, positions: named }] of targets?.shared ?? []) {
     const waiting = named.filter((position) => {
       const resolution = resolutions.get(position.lookupSymbol);
-      return !!resolution && "choices" in resolution && !answered.has(position.lookupSymbol);
+      return !!resolution && !("ticker" in resolution) && !answered.has(position.lookupSymbol);
     });
     if (waiting.length === 1) {
       const position = waiting[0]!;
       answered.add(position.lookupSymbol);
-      resolutions.delete(position.lookupSymbol);
-      ask(listing, position.lookupSymbol);
+      select(position, listing);
     } else {
       conflicts.push({ key, listing, keys: (waiting.length > 1 ? waiting : named).map((position) => position.lookupSymbol), waiting: waiting.length > 1 });
     }
@@ -175,7 +219,12 @@ export async function lookUpFilePositions(
     const key = lookup.ticker.metadata.ticker;
     const ticker = await staging.loadTicker(key) ?? lookup.ticker;
     noteUnsaved(ticker);
-    set({ ticker, notes: change ? [change] : [] });
+    for (const key of keys) {
+      const position = byKey.get(key);
+      resolutions.set(key, position && await valid(position, ticker)
+        ? { ticker, notes: change ? [change] : [] }
+        : { error: "The resolved listing conflicts with the file or saved holding." });
+    }
   }
   return { resolutions, unsaved, conflicts };
 }
