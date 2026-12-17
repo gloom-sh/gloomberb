@@ -972,6 +972,47 @@ describe("core sync contributors", () => {
       }
     });
 
+    test("a migration replay enriches the original lot and refuses conflicting origins", async () => {
+      const lot = { ...mainPosition, currency: "HKD", costFxRate: 0.85, costFxCurrency: "CNY" };
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [lot],
+      });
+      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      const edited = { ...lot, costFxSource: "manual" as const };
+      alias.metadata.positions = [edited];
+      for (const [here, there] of [[alias, migrated], [migrated, alias]] as const) {
+        const state = createInitialState(deviceConfig(200));
+        state.tickers.set(here.metadata.ticker, here);
+        const result = await pull(state, { tickers: [sanitizeTickerMetadata(there.metadata)] }, null);
+        expect(result.state.tickers.get("0700:XHKG")!.metadata.positions).toEqual([edited]);
+      }
+      migrated.metadata.positions = [{ ...lot, costFxSource: "close", costFxDate: "2026-01-02" }];
+      const state = createInitialState(deviceConfig(200));
+      state.tickers.set(migrated.metadata.ticker, migrated);
+      const store = deviceStore(state);
+      await expect(coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(alias.metadata)] },
+        store.context(null))).rejects.toThrow("FX origins");
+      expect(store.saved).toEqual([]);
+      expect(store.current).toBe(state);
+    });
+
+    test("old tag edits keep purchase origins on qualified and partially described listings", async () => {
+      for (const [key, exchange] of [["0700:XHKG", ""], ["0700.HK", "SMART"], ["AAPL:XNAS", "US"], ["600519:XSHG", "CN"], ["AAPL", ""]] as const) {
+        const state = createInitialState(deviceConfig(200));
+        const lot = { ...mainPosition, costFxRate: 0.85, costFxCurrency: "EUR", costFxSource: "close" as const, costFxDate: "2026-01-02" };
+        const here = createTestTicker(key, key, { exchange, portfolios: ["main"], positions: [lot] });
+        state.tickers.set(key, here);
+        const base = { tickers: [sanitizeTickerMetadata(here.metadata)] };
+        const remote = structuredClone(base);
+        const row = remote.tickers[0]!;
+        row.tags = ["updated"];
+        delete row.positions[0]!.costFxSource;
+        delete row.positions[0]!.costFxDate;
+        const result = await pull(state, remote, base);
+        expect(result.state.tickers.get(key === "0700.HK" ? "0700:XHKG" : key)!.metadata).toMatchObject({ tags: ["updated"], positions: [lot] });
+      }
+    });
+
     test("older collections retain US lots and FX terms across an unrelated write and a later sale", async () => {
       const state = createInitialState(createDefaultConfig(":memory:"));
       const us = { portfolio: "main", broker: "manual", shares: 3, avgCost: 150, currency: "USD" };

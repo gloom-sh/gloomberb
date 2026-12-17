@@ -174,16 +174,39 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
     // Lots the listing's row took from this key before count once: a copy brought back is not added again.
     const taken = [...listing.mergedLots?.[suffixed.ticker] ?? []];
     const unseen = [...taken];
+    const positions = [...listing.positions];
+    const matched = new Set<number>();
+    let ambiguous = false;
     const added: TickerPosition[] = [];
     for (const lot of suffixed.positions) {
       const fingerprint = lotFingerprint(lot);
       const seen = unseen.indexOf(fingerprint);
       if (seen >= 0) {
         unseen.splice(seen, 1);
+        // Receipts identify purchase terms, not the origin of the rate.
+        // Match explicit origins first. Only enrich a uniquely owned lot.
+        if (lot.costFxSource) {
+          const candidates = positions.flatMap((position, index) =>
+            !matched.has(index) && lotFingerprint(position) === fingerprint ? [index] : []);
+          const exact = candidates.find((index) => positions[index]!.costFxSource === lot.costFxSource
+            && positions[index]!.costFxDate === lot.costFxDate);
+          const index = exact ?? (candidates.length === 1 ? candidates[0] : undefined);
+          if (index === undefined || (exact === undefined && positions[index]!.costFxSource)) {
+            ambiguous = true;
+            break;
+          }
+          matched.add(index);
+          positions[index] = { ...positions[index]!, costFxSource: lot.costFxSource, costFxDate: lot.costFxDate };
+        }
         continue;
       }
       added.push(lot);
       taken.push(fingerprint);
+    }
+    if (ambiguous) {
+      conflicts.push(`Review the purchase FX origins of ${suffixed.ticker} and ${key} before syncing.`);
+      moved.delete(suffixed.ticker);
+      continue;
     }
     // A purchase receipt says nothing about a label. Compare both labels to
     // the actual name at migration. Older receipts have no such history.
@@ -210,7 +233,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
         currency: listing.currency || suffixed.currency,
         portfolios: union(listing.portfolios, [...suffixed.portfolios, ...added.map((lot) => lot.portfolio)]),
         watchlists: union(listing.watchlists, suffixed.watchlists),
-        positions: [...listing.positions, ...added],
+        positions: [...positions, ...added],
         tags: union(listing.tags, suffixed.tags),
         custom,
         ...taken.length > 0 || source ? { mergedLots: { ...listing.mergedLots, [suffixed.ticker]: taken } } : {},

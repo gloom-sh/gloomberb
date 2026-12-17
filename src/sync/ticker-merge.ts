@@ -1,4 +1,5 @@
-import { canonicalExchange } from "../utils/exchanges";
+import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+import { compatibleVenues, portfolioVenue } from "../utils/portfolio-venue";
 import { stableStringify } from "../utils/hash";
 import type { AppConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
@@ -63,7 +64,15 @@ function restoreLotSources(
   for (const [id, { previous, incoming, originals }] of groups) {
     if (incoming.length !== originals.length) groups.delete(id);
     else if (incoming.some((lot) => lot.costFxSource)
-      && !sameAsStored(previous.map(origin), incoming.map(origin))) groups.delete(id);
+      && !sameAsStored(previous.map(origin), incoming.map(origin))) {
+      if (originals.some((lot) => lot.costFxSource)
+        && !sameAsStored(originals.map(origin), incoming.map(origin))
+        && (!sameAsStored(previous.map(origin), originals.map(origin))
+          || incoming.some((lot) => !lot.costFxSource))) {
+        throw new Error("Review conflicting purchase FX origins before syncing.");
+      }
+      groups.delete(id);
+    }
   }
   return received.map((lot) => {
     const group = groups.get(key(lot));
@@ -157,11 +166,14 @@ export function mergePulledTicker(
 
   const localPositions = local?.positions ?? [];
   const localLinks = local?.portfolios ?? [];
-  const localVenue = canonicalExchange(local?.exchange);
-  const remoteVenue = pulled.exchange ?? local?.exchange;
-  const sameVenue = local && !!localVenue && typeof remoteVenue === "string" && canonicalExchange(remoteVenue) === localVenue;
-  const sameListing = sameVenue && (!pulled.isin || !local.isin || pulled.isin === local.isin)
-    && (!pulled.currency || !local.currency || pulled.currency === local.currency);
+  const qualified = canonicalExchange(parsePublicTickerKey(String(pulled.ticker)).exchange ?? "");
+  const localVenue = portfolioVenue(local?.exchange) || qualified;
+  const remoteVenue = portfolioVenue(typeof pulled.exchange === "string" ? pulled.exchange : "") || qualified;
+  const sameVenue = local && compatibleVenues(localVenue, remoteVenue)
+    && compatibleVenues(qualified, localVenue) && compatibleVenues(qualified, remoteVenue);
+  const agrees = (a: string | undefined, b: unknown) => !a?.trim() || typeof b !== "string" || !b.trim()
+    || a.trim().toUpperCase() === b.trim().toUpperCase();
+  const sameListing = sameVenue && agrees(local.isin, pulled.isin) && agrees(local.currency, pulled.currency);
   const received = Array.isArray(pulled.positions)
     ? mergeLocalBrokerPositionIdentity(localPositions, pulled.positions as TickerPosition[])
     : localPositions;
