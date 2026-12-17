@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { AppPersistence } from "../../data/app-persistence";
 import { TickerRepository } from "../../data/ticker-repository";
+import { createTestCliContext } from "../../test-support/cli-context";
+import { importPositionsFileCommand } from "../../plugins/builtin/portfolio/portfolio-list/cli/import-positions";
 import { lookUpFilePositions } from "../../plugins/builtin/portfolio/portfolio-list/positions-import/lookup";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createDefaultConfig } from "../../types/config";
@@ -126,6 +128,25 @@ test("a trading currency without a replacement cost preserves partially costed f
       portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [ticker], current: () => ticker,
     }).tickers).toEqual([]);
     expect(ticker.metadata.positions).toEqual(original);
+  }
+});
+
+test("import JSON keeps the existing status for a no-op and reports it separately", async () => {
+  const persistence = new AppPersistence(":memory:");
+  try {
+    const store = new TickerRepository(persistence.tickers);
+    await store.saveTicker(createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions: [lot(8, 100)] }));
+    const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+    const dataProvider = createTestDataProvider({
+      search: async () => [],
+      getQuote: async (symbol, exchange) => createTestQuote({ symbol, exchangeName: exchange, currency: "USD" }),
+    });
+    const { context, printed } = createTestCliContext({ config, store, dataProvider }, { format: "json", dryRun: true });
+    await importPositionsFileCommand({ path: "-", name: portfolio.name, mode: "merge" }, context,
+      async () => new TextEncoder().encode("Symbol,Shares,Avg Cost,Currency\nAAPL,8,100,USD\n"));
+    expect(printed[0]?.result.data.positions[0]).toMatchObject({ status: "updated", unchanged: true });
+  } finally {
+    persistence.close();
   }
 });
 
