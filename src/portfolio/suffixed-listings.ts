@@ -5,7 +5,7 @@ import { conflictingListingRows } from "./saved-listing";
 import { savedListingGroups, savedListingIdentity } from "./listing-groups";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
-import { lotFingerprint } from "./listing-overlap";
+import { canReplay, lotFingerprint } from "./listing-overlap";
 
 interface SuffixedListingMerge {
   conflicts: string[];
@@ -35,7 +35,7 @@ function recordedReplay(source: TickerMetadata, destination: TickerMetadata): bo
   if (!source.positions.length) return recorded?.length === 0;
   if (!recorded?.length) return false;
   const receipts = new Set(recorded);
-  return source.positions.every((lot) => receipts.has(lotFingerprint(lot)));
+  return canReplay(source, destination) || source.positions.every((lot) => receipts.has(lotFingerprint(lot)));
 }
 
 export function replayingAlias(source: TickerMetadata, destination: TickerMetadata): boolean {
