@@ -170,7 +170,9 @@ describe("the listing of a position named by ISIN", () => {
     expect(chooseIsinListing(WORLD, rows, hints({ costCurrency: "CNY" })).kind).toBe("choose");
     expect(chooseIsinListing(WORLD, rows, hints({ exchange: "NYSE" })).kind).toBe("none");
     expect(chooseIsinListing(WORLD, rows, hints({ ticker: "0700", listingCurrency: "CNY" })).kind).toBe("none");
-    expect(picked(chooseIsinListing(WORLD, rows, hints({ ticker: "00700.HK", listingCurrency: "HKD" })))).toBe("0700:HKEX");
+    for (const ticker of ["00700.HK", "HK.00700", "700:SEHK"]) {
+      expect(picked(chooseIsinListing(WORLD, rows, hints({ ticker, listingCurrency: "HKD" })))).toBe("0700:HKEX");
+    }
   });
 
   test("the venue the file names, by a broker's own code or name; a venue no listing is on stands for the next", () => {

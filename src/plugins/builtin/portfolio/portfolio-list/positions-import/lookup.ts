@@ -108,7 +108,7 @@ export async function lookUpFilePositions(
         const { names } = await readExchangeNames();
         counters = new Map(names.filter((row) => row.exchange === "HKEX").map((row) => [row.code, row.currency]));
       }
-      const code = parsePublicTickerKey(ticker).symbol.replace(/\.HK$/, "");
+      const code = parsePublicTickerKey(ticker).symbol.replace(/^HK\./, "").replace(/\.HK$/, "");
       const expected = counters.get(hongKongWorkingCode(code) ?? code);
       if (expected && currency !== expected) return false;
     }
