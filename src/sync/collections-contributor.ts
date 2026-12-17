@@ -135,8 +135,8 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       nextTickers.set(next.metadata.ticker, next);
       changed.push(next);
     }
-    if (changed.length) checkPulledListingLots(state.tickers, [...nextTickers.values()]);
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
+    if (changed.length) checkPulledListingLots(state.tickers, [...nextTickers.values()]);
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });

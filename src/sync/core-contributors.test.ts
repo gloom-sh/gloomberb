@@ -1038,6 +1038,24 @@ describe("core sync contributors", () => {
       return { state: store.current, saved: store.saved };
     }
 
+    test("an old mainland alias arriving first or last cannot double a purchase on a fresh device", async () => {
+      const lot = { portfolio: "main", broker: "manual", shares: 12, avgCost: 301, currency: "CNY" };
+      const row = (ticker: string) => createTestTicker(ticker, "Stock", {
+        exchange: "SZSE", currency: "CNY", portfolios: ["main"], positions: [lot],
+      });
+      const alias = row("000001.SZ");
+      const canonical = row("000001:XSHE");
+      for (const local of [undefined, alias, canonical]) {
+        const state = createInitialState(createDefaultConfig(":memory:"));
+        if (local) state.tickers.set(local.metadata.ticker, local);
+        const store = deviceStore(state);
+        const tickers = [alias, canonical].filter((item) => item !== local).map((item) => sanitizeTickerMetadata(item.metadata));
+        await expect(coreCollectionsSyncContributor.apply!({ tickers }, store.context(null))).rejects.toThrow(/overlap/);
+        expect(store.saved).toEqual([]);
+        expect(store.current.tickers).toBe(state.tickers);
+      }
+    });
+
     test("a changed legacy FX copy is refused before writing either ticker, and an exact retry counts once", async () => {
       const state = createInitialState(createDefaultConfig(":memory:"));
       const lot = { portfolio: "main", broker: "manual", shares: 12, avgCost: 301, currency: "HKD",

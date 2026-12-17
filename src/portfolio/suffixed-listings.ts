@@ -52,16 +52,22 @@ export function checkPulledListingLots(
   previous: ReadonlyMap<string, TickerRecord>,
   incoming: readonly TickerRecord[],
 ): void {
+  // Check what remains after recorded replays have been consumed. Either
+  // spelling may arrive first, including both in a first sync to an empty device.
+  const unchanged = (row: TickerMetadata) => {
+    const before = previous.get(row.ticker)?.metadata.positions ?? [];
+    return before.length === row.positions.length
+      && before.every((lot, index) => lotFingerprint(lot) === lotFingerprint(row.positions[index]!));
+  };
   for (const rows of savedListingGroups(incoming).values()) {
     if (rows.length < 2 || rows.some(isBrokerRow) || conflictingListingRows(rows)) continue;
     for (const source of rows) {
       if (!source.positions.length || !tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)) continue;
-      if (previous.get(source.ticker)?.metadata.positions.length) continue;
       for (const destination of rows) {
-        if (source === destination || !previous.get(destination.ticker)?.metadata.positions.length) continue;
-        if (rows.length === 2 && recordedReplay(source, destination)) continue;
+        if (source === destination || !destination.positions.length || (unchanged(source) && unchanged(destination))) continue;
         const costKeys = new Set(destination.positions.map(lotWithoutRate));
-        if (source.positions.some((lot) => costKeys.has(lotWithoutRate(lot)))) {
+        if (destination.mergedLots?.[source.ticker]?.length
+          || source.positions.some((lot) => costKeys.has(lotWithoutRate(lot)))) {
           throw new Error(`Review ${source.ticker} and ${destination.ticker} on the sending device before syncing. Their purchase lots overlap.`);
         }
       }
