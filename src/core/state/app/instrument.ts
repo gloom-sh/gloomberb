@@ -156,8 +156,10 @@ export function tickerForInstrument(
 ): TickerRecord | null {
   if (!ticker || instrument === undefined) return null;
   const exchange = listing?.exchange ?? (instrument ? contractListingExchange(ticker, instrument) : ticker.metadata.exchange);
-  const sameSavedVenue = (!listing?.exchange && !instrument)
-    || (!!exchange && sameListingVenue(exchange, ticker.metadata.exchange));
+  const knownExchange = canonicalExchange(exchange);
+  const venueUnknown = !knownExchange || knownExchange === "SMART";
+  const sameSavedVenue = (!listing?.exchange && (!instrument || venueUnknown))
+    || (!!knownExchange && sameListingVenue(knownExchange, ticker.metadata.exchange));
   const matchedQuote = quoteMatchesListing(exchange, quote) ? quote : null;
   const currency = listing?.currency?.trim()
     || instrument?.currency?.trim()
@@ -170,7 +172,7 @@ export function tickerForInstrument(
     ticker.metadata.assetCategory,
     matchedQuote?.instrumentType,
     sameSavedVenue,
-  );
+  ) ?? (!listing ? ticker.metadata.assetCategory : undefined);
   if (!instrument && !listing && !ticker.metadata.broker_contracts?.length) {
     if (currency === ticker.metadata.currency && assetCategory === ticker.metadata.assetCategory) return ticker;
     return { ...ticker, metadata: { ...ticker.metadata, currency, assetCategory } };

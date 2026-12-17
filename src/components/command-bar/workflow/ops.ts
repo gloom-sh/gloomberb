@@ -1,3 +1,4 @@
+import type { TickerRecord } from "../../../types/ticker";
 import { type LayoutConfig, type PaneBinding, type PaneInstanceConfig, TICKER_RESEARCH_PANE_ID } from "../../../types/config";
 import type { PaneSettingField, PaneTemplateContext, PaneTemplateCreateOptions, PaneTemplateInstanceConfig, PaneTemplateDef } from "../../../types/plugin";
 import { getFocusedCollectionId, getFocusedTickerSymbol } from "../../../state/app/context";
@@ -12,6 +13,7 @@ import {
 import { resolveTickerOpenTarget, tickerOpenFailureMessage } from "../../../tickers/open-target";
 import { instrumentFromTicker } from "../../../market-data/request-types";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
+import { resolveEntryData } from "../../../market-data/selectors";
 import { scopedBrokerContractIdentityKey } from "../../../utils/instrument-identity";
 import { tickerSelectionFromSearchResult } from "../../../tickers/selection";
 import { tickerInstrumentLabel } from "../../../tickers/instrument-label";
@@ -96,10 +98,44 @@ function loadedQuoteIdentity(
         ? { symbol, exchange: listing.exchange, instrument: null }
         : null;
   if (!ref) return null;
-  const quote = coordinator.getQuoteEntry(ref).data;
-  if (quote) return quote;
-  const financials = coordinator.getTickerFinancialsSync(ref);
-  return financials?.quote ?? financials?.quoteMetadata ?? null;
+  const quote = resolveEntryData(coordinator.getQuoteEntry(ref));
+  const snapshot = resolveEntryData(coordinator.getSnapshotEntry(ref));
+  const snapshotQuote = snapshot?.quote;
+  const meta = snapshot?.quoteMetadata;
+  if (!quote && !snapshotQuote && !meta) return null;
+  return {
+    instrumentType: quote?.instrumentType ?? snapshotQuote?.instrumentType ?? meta?.instrumentType,
+    currency: quote?.currency ?? snapshotQuote?.currency ?? meta?.currency,
+    listingExchangeName: quote?.listingExchangeName ?? snapshotQuote?.listingExchangeName ?? meta?.listingExchangeName,
+    exchangeName: quote?.exchangeName ?? snapshotQuote?.exchangeName,
+  };
+}
+
+/**
+ * Patch only reconciled instrument type and missing currency onto the saved ticker record passed
+ * to template guards, leaving broker_contracts, positions, name and exchange untouched.
+ */
+function reconcileTemplateTicker(
+  ticker: TickerRecord,
+  instrument: PaneTemplateCreateOptions["instrument"],
+  listing: PaneTemplateCreateOptions["listing"],
+  quote: ListingQuoteIdentity | null,
+): TickerRecord {
+  const scoped = instrument !== undefined ? tickerForInstrument(ticker, instrument, listing, quote) : null;
+  if (!scoped) return ticker;
+  const nextCategory = scoped.metadata.assetCategory;
+  const nextCurrency = ticker.metadata.currency?.trim() ? ticker.metadata.currency : scoped.metadata.currency;
+  if (nextCategory === ticker.metadata.assetCategory && nextCurrency === ticker.metadata.currency) {
+    return ticker;
+  }
+  return {
+    ...ticker,
+    metadata: {
+      ...ticker.metadata,
+      assetCategory: nextCategory,
+      currency: nextCurrency,
+    },
+  };
 }
 
 async function resolvePaneTemplateOptions(
@@ -202,11 +238,10 @@ async function resolvePaneTemplateOptions(
   const rawTicker = resolvedOptions?.ticker ?? (activeTicker ? state.tickers.get(activeTicker) ?? undefined : undefined);
   const quoteIdentity = loadedQuoteIdentity(activeTicker, rawTicker, activeInstrument, rawActiveListing);
   const activeListing = reconcileBoundListing(rawActiveListing, rawTicker, quoteIdentity);
-  const reconciledTicker = rawTicker && activeInstrument !== undefined
-    ? tickerForInstrument(rawTicker, activeInstrument, activeListing, quoteIdentity) ?? rawTicker
-    : rawTicker;
   if (resolvedOptions) {
-    const nextTicker = resolvedOptions.ticker ? reconciledTicker : resolvedOptions.ticker;
+    const nextTicker = resolvedOptions.ticker
+      ? reconcileTemplateTicker(resolvedOptions.ticker, activeInstrument, activeListing, quoteIdentity)
+      : resolvedOptions.ticker;
     const nextListing = resolvedOptions.listing ? activeListing : resolvedOptions.listing;
     if (nextTicker !== resolvedOptions.ticker || nextListing !== resolvedOptions.listing) {
       resolvedOptions = {

@@ -43,15 +43,7 @@ export function usePaneTickerIdentity(paneId?: string): PaneTickerIdentity {
   const quoteIdentity = useCachedQuoteIdentity(contract === undefined ? null : symbol, contract === undefined ? null : baseTicker);
   const ticker = useMemo(
     () => tickerForInstrument(savedTicker, contract, listing, quoteIdentity),
-    [
-      savedTicker,
-      contract,
-      listing,
-      quoteIdentity?.instrumentType,
-      quoteIdentity?.currency,
-      quoteIdentity?.listingExchangeName,
-      quoteIdentity?.exchangeName,
-    ],
+    [savedTicker, contract, listing, quoteIdentity],
   );
 
   return useMemo(() => {

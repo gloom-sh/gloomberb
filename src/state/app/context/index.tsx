@@ -284,9 +284,12 @@ function useScopedTicker(scopedPaneId: string | null) {
     symbol ? state.financials.get(symbol) ?? null : null
   ));
   const marketFinancials = useTickerFinancials(contract === undefined ? null : symbol, contract === undefined ? null : baseTicker);
-  const financials = marketFinancials ?? (cachedFinancials && (contract || contract === undefined || savedTicker?.metadata.broker_contracts?.length)
-    ? { ...cachedFinancials, quote: undefined, quoteContributions: undefined, quoteMetadata: undefined, priceHistory: [] }
-    : cachedFinancials);
+  const stripCachedQuote = Boolean(contract || contract === undefined || savedTicker?.metadata.broker_contracts?.length);
+  const financials = useMemo(() => (
+    marketFinancials ?? (cachedFinancials && stripCachedQuote
+      ? { ...cachedFinancials, quote: undefined, quoteContributions: undefined, quoteMetadata: undefined, priceHistory: [] }
+      : cachedFinancials)
+  ), [cachedFinancials, marketFinancials, stripCachedQuote]);
   const quoteIdentity = financials?.quote ?? financials?.quoteMetadata;
   const quoteExchangeName = financials?.quote?.exchangeName;
   const ticker = useMemo(
