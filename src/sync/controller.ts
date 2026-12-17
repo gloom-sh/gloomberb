@@ -489,11 +489,14 @@ export class CloudSyncController {
       return;
     }
 
+    // A conflicting revision retries the same upload. Retain the decisions
+    // for this attempt only, still keyed by the exact three copies of the lots.
+    const reviewed = new Map(this.lotChoices);
     for (let attempt = 0; ; attempt += 1) {
       // Always pull before push. Another device (TUI, browser, phone) may have
       // written since this process last synced, and contributors already merge
       // so local-only edits survive the apply.
-      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity);
+      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, reviewed);
       if (!pulled || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
       let snapshot: SyncSnapshot | null;
@@ -560,7 +563,10 @@ export class CloudSyncController {
     }
   }
 
-  private async runPull(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): Promise<PullResult | null> {
+  private async runPull(
+    runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined,
+    reviewed: ReadonlyMap<string, ManualLotSide>,
+  ): Promise<PullResult | null> {
     const baselineState = runtime.getState();
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
     const early = this.takeEarlyPull(runtime, transport, generation, sessionIdentity);
@@ -574,7 +580,7 @@ export class CloudSyncController {
         this.assertSnapshotCompatible(response.snapshot, contributors);
         // Config records broker refresh times. Refuse conflicting purchases
         // before any contributor advances those times or changes disk state.
-        const manualLotChoice = (key: string) => this.lotChoices.get(key);
+        const manualLotChoice = (key: string) => reviewed.get(key);
         for (const { contributor } of contributors) {
           const entry = response.snapshot.contributors[contributor.id];
           if (!entry || !contributor.apply || !contributor.preflight) continue;

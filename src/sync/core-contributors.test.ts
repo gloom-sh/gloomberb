@@ -1555,6 +1555,8 @@ describe("core sync contributors", () => {
     test.each([200, undefined])("Keep local on a sanitized receiving device keeps newer imports (stamp %s)", async (stamp) => {
       const receiver = (manual: number) => {
         const state = brokerBook(200, 10, manual);
+        const wire = sanitizeTickerMetadata(state.tickers.get("AAPL")!.metadata);
+        state.tickers.set("AAPL", { metadata: hydrateTickerMetadata(wire) });
         state.config.portfolios = state.config.portfolios.map((portfolio) => portfolio.id === signedInId
           ? sanitizePortfolio({ ...portfolio, lastSyncedAt: stamp }) : portfolio);
         return state;
@@ -1653,6 +1655,45 @@ describe("core sync contributors", () => {
         const payload = cloud.pushes[1]!.contributors["core.collections"]!.payload as { tickers: TickerRecord["metadata"][] };
         expect(payload.tickers.some((row) => row.ticker === "NEW")).toBe(true);
         if (next) expect(payload.tickers.find((row) => row.ticker === "AAPL")?.tags).toEqual(["local"]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a revision retry reuses Keep local only for the exact deletion reviewed", async () => {
+      const { controller, stop, cloud, choose, disk, uploaded } = await syncBooks(manualBook(4), manualBook(4, 3), manualBook());
+      cloud.onPush = () => {
+        if (cloud.pushes.length === 1) {
+          cloud.remote.tickers.set("MSFT", createTestTicker("MSFT", "Microsoft", { watchlists: ["watchlist"] }));
+          throw new SyncRevisionConflictError();
+        }
+      };
+      try {
+        await controller.requestSync();
+        await choose("local");
+        expect(controller.getManualLotConflict()).toBeNull();
+        expect(cloud.pushes).toHaveLength(2);
+        expect(disk()).toEqual([4, 3]);
+        expect(uploaded()).toEqual([4, 3]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("an unstamped import cannot override a manual choice on a device with no history", async () => {
+      const local = brokerBook(200, 10, 7);
+      const remote = brokerBook(300, 30, 8);
+      for (const book of [local, remote]) {
+        book.config.portfolios = book.config.portfolios.map((portfolio) => portfolio.id === signedInId
+          ? sanitizePortfolio({ ...portfolio, lastSyncedAt: undefined }) : portfolio);
+      }
+      const { controller, stop, choose, cloud, disk, uploaded } = await syncBooks(local, local, remote);
+      cloud.baseline = {};
+      try {
+        await controller.requestSync();
+        await choose("local");
+        expect(disk()).toEqual([30, 7]);
+        expect(uploaded()).toEqual([30, 7]);
       } finally {
         stop();
       }

@@ -243,14 +243,17 @@ export function mergePulledTicker(
   for (const portfolioId of portfolioIds) {
     // Unstamped imports still merge independently of a manual-lot decision.
     const imports = (lots: TickerPosition[]) => lots.filter((lot) => lot.portfolio === portfolioId && lot.broker !== "manual");
-    const hasImports = imports(localPositions).length || imports(pulledPositions).length;
-    const brokerSide = merge.brokerPortfolios.get(portfolioId) ?? (hasImports
-      ? !comparable || sameAsStored(imports(localPositions).map(sanitizePosition), imports(baselinePositions).map(sanitizePosition))
-        ? "pulled" : "local"
-      : undefined);
+    const stamped = merge.brokerPortfolios.get(portfolioId);
+    let brokerSide = stamped;
+    if (!stamped && (imports(localPositions).length || imports(pulledPositions).length)) {
+      const edited = comparable && !sameAsStored(
+        imports(localPositions).map(sanitizePosition), imports(baselinePositions).map(sanitizePosition),
+      );
+      brokerSide = edited ? "local" : "pulled";
+    }
     const localOnly = merge.localOnly?.portfolioIds.has(portfolioId);
     // A first broker pull with no history already unions manual purchases.
-    const manualSide = local && !localOnly && (comparable || !brokerSide)
+    const manualSide = local && !localOnly && (comparable || !stamped)
       ? manualLotSide(local, pulled, baseline, portfolioId, merge) : undefined;
     const takePulled = localOnly ? false : brokerSide
       ? brokerSide === "pulled"
@@ -271,8 +274,9 @@ export function mergePulledTicker(
         localManual.map(sanitizePosition), manualIn(baselinePositions).map(sanitizePosition),
       );
       const pulledManual = manualIn(pulledPositions);
-      const manual = !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
-        : manualEdited && manualSide !== "pulled" ? localManual : pulledManual;
+      const manual = manualSide === "local" ? localManual : manualSide === "pulled" ? pulledManual
+        : !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
+        : manualEdited ? localManual : pulledManual;
       const imported = imports(sidePositions);
       positions.push(...imported, ...manual);
       const links = manualSide === "local" ? localLinks : manualSide === "pulled" ? pulledLinks : sideLinks;
