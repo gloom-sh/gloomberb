@@ -201,7 +201,13 @@ export function useCommandBarSelectionRuntime({
       return;
     }
 
-    updateTopRoute((route) => ({ ...route, query: nextQuery, selectedIdx: 0, hoveredIdx: null }));
+    updateTopRoute((route) => ({
+      ...route,
+      query: nextQuery,
+      selectedIdx: 0,
+      hoveredIdx: null,
+      ...(route.kind === "mode" ? { navigated: false } : {}),
+    }));
   }, [
     availableCommands,
     clearThemePreview,

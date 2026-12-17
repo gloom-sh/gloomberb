@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import { appendMainlandRows } from "./mainland";
 import { readMainlandNames } from "../../../../tickers/search/mainland-names";
-import type { ResultItem } from "../../list/model";
-import { buildTickerSearchCandidates } from "../../../../tickers/search";
+import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
+import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
-import { orderListResults } from "../../list/model";
-import { exactMatchAfterCommands } from "../../view-model";
+import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
 import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
@@ -87,16 +86,17 @@ test("keeps completed ticker-search results authoritative over provisional rows"
   expect(mergeTickerSearchResultItems("Apple", [noResults], [])).toEqual([noResults]);
 });
 
-test("an explicit market filters both cached and saved rows, even if nothing remains", () => {
+test("an explicit market keeps cached and saved alternatives out of the default selection", () => {
   const hk = resultItem("hk", "3988", "HKEX", "search");
   const sh = resultItem("sh", "601988", "SSE");
-  expect(mergeTickerSearchResultItems("中国银行:HKEX", [hk], [sh]).map(row => row.id)).toEqual(["hk"]);
-  expect(mergeTickerSearchResultItems("中国银行:NYSE", [hk], [sh])).toEqual([]);
-  expect(mergeTickerSearchResultItems("510300:HKEX", [], [sh])).toEqual([]);
-  expect(mergeTickerSearchResultItems("中国银行", [hk], [sh])).toHaveLength(2);
-  expect(mergeTickerSearchResultItems("中国银行:XHKG", [hk, sh], []).map(row => row.id)).toEqual(["hk"]);
-  expect(mergeTickerSearchResultItems("NET:N", [hk, sh], [])).toHaveLength(2);
-  expect(mergeTickerSearchResultItems("3988:HKEX", [{ ...hk, label: "3988:SSE" }], [])).toEqual([]);
+  const defaults = (...args: Parameters<typeof mergeTickerSearchResultItems>) =>
+    mergeTickerSearchResultItems(...args).filter(isDefaultSelectable);
+  expect(defaults("中国银行:HKEX", [hk], [sh]).map(row => row.id)).toEqual(["hk"]);
+  expect(defaults("中国银行:NYSE", [hk], [sh])).toEqual([]);
+  expect(defaults("510300:HKEX", [], [sh])).toEqual([]);
+  expect(defaults("中国银行", [hk], [sh])).toHaveLength(2);
+  expect(defaults("中国银行:XHKG", [hk, sh], []).map(row => row.id)).toEqual(["hk"]);
+  expect(defaults("NET:N", [hk, sh], [])).toHaveLength(2);
 });
 
 test("exact-match categories preserve a requested listing's venue", () => {
@@ -570,4 +570,87 @@ test("numeric aliases keep other listings selectable without marking a different
   expect(rows.filter((row) => row.category === "Exact Match").map((row) => row.id)).toEqual(["sh"]);
   const padded = { ...hk, label: "0700", searchAliases: ["700", "00700"] };
   expect(mergeTickerSearchResultItems("00700", [padded], [])[0]?.category).toBe("Exact Match");
+});
+
+test("explicit-venue queries keep off-venue listings non-default under Other Venues and announce no listing on the named venue", () => {
+  const tencentHk: ResultItem = {
+    ...resultItem("tencent", "0700", "HKEX", "search"),
+    detail: "Tencent Holdings Limited",
+    category: "Primary Listing",
+    searchAliases: ["腾讯控股"],
+  };
+  const tencentOtc: ResultItem = {
+    ...resultItem("tencent-otc", "TCEHY", "OTC", "search"),
+    detail: "Tencent Holdings Limited",
+    category: "Other Listings",
+    searchAliases: ["腾讯控股"],
+  };
+  const rootOffVenue = orderListResults(mergePlainRootTickerResults("腾讯控股:NYSE", [tencentHk, tencentOtc], []), { sectionOrder: "app-first" });
+  expect(rootOffVenue).toHaveLength(2);
+  expect(rootOffVenue.map((row) => [row.id, row.category, row.otherVenue, row.defaultSelectable])).toEqual([
+    ["tencent", OTHER_VENUES_CATEGORY, true, false],
+    ["tencent-otc", OTHER_VENUES_CATEGORY, true, false],
+  ]);
+  expect(rootOffVenue.findIndex(isDefaultSelectable)).toBe(-1);
+
+  const emptyState = getEmptyState("default", "腾讯控股:NYSE");
+  expect(emptyState.label).toBe("No listing on NYSE");
+  const listState = {
+    kind: "root" as const,
+    title: "Commands",
+    query: "腾讯控股:NYSE",
+    selectedIdx: -1,
+    hoveredIdx: null,
+    results: rootOffVenue,
+    searching: false,
+    emptyLabel: emptyState.label,
+    emptyDetail: emptyState.detail,
+    footerLeft: "",
+    footerRight: "",
+    sectionOrder: "app-first" as const,
+  };
+  const nativeRows = buildNativeListRows(listState, buildListRows(listState));
+  expect(nativeRows.map((row) => row.kind === "message" || row.kind === "heading" ? [row.kind, row.label] : [row.kind])).toEqual([
+    ["message", "No listing on NYSE"],
+    ["spacer"],
+    ["heading", OTHER_VENUES_CATEGORY],
+    ["item"],
+    ["item"],
+  ]);
+
+  const bocHk: ResultItem = { ...resultItem("boc-hk", "3988", "HKEX", "search"), category: "Primary Listing", detail: "Bank of China Limited", searchAliases: ["中国银行"] };
+  const bocSh: ResultItem = { ...resultItem("boc-sh", "601988", "SSE", "search"), category: "Other Listings", detail: "Bank of China Limited", searchAliases: ["中国银行", "中国银行:HKEX"] };
+  const mergedBoc = orderListResults(mergePlainRootTickerResults("中国银行:HKEX", [bocSh, bocHk], []), { sectionOrder: "app-first" });
+  expect(mergedBoc.map((row) => [row.id, row.category, row.defaultSelectable !== false])).toEqual([
+    ["boc-hk", "Exact Match", true],
+    ["boc-sh", OTHER_VENUES_CATEGORY, false],
+  ]);
+  expect(mergedBoc.findIndex(isDefaultSelectable)).toBe(0);
+
+  const routeBoc = orderListResults(mergeTickerSearchResultItems("中国银行:HKEX", [bocSh, bocHk], []), { sectionOrder: "ranked" });
+  expect(routeBoc.map((row) => [row.id, row.category, row.defaultSelectable !== false])).toEqual([
+    ["boc-hk", "Exact Match", true],
+    ["boc-sh", OTHER_VENUES_CATEGORY, false],
+  ]);
+
+  const csi = resultItem("csi", "510300", "SSE", "search");
+  expect(venueDropdownResults("510300", [csi], "HKEX")).toEqual([]);
+  expect(venueDropdownResults("510300", [csi], "SSE").map((row) => row.id)).toEqual(["csi"]);
+
+  // US primary listing venues match one another in colon dropdowns while excluding foreign venues and OTC; partial prefixes stay prefix-filtered.
+  const spyArca = resultItem("spy-arca", "SPY", "ARCA", "search");
+  const spyAsx = resultItem("spy-asx", "SPY", "ASX", "search");
+  const qqqNasdaq = resultItem("qqq-nasdaq", "QQQ", "NASDAQ", "search");
+  const qqqByma = resultItem("qqq-byma", "QQQ", "BYMA", "search");
+  const arkkBats = resultItem("arkk-bats", "ARKK", "BATS", "search");
+  const arkkKuwait = resultItem("arkk-kuwait", "ARKK", "KUWAIT", "search");
+  const brkNyse = resultItem("brk-nyse", "BRK.B", "NYSE", "search");
+  expect(venueDropdownResults("SPY", [spyArca, spyAsx], "NYSE").map((row) => row.id)).toEqual(["spy-arca"]);
+  expect(venueDropdownResults("SPY", [spyArca, spyAsx], "AMEX").map((row) => row.id)).toEqual(["spy-arca"]);
+  expect(venueDropdownResults("SPY", [spyArca, spyAsx], "N")).toEqual([]);
+  expect(venueDropdownResults("QQQ", [qqqNasdaq, qqqByma], "NYSE").map((row) => row.id)).toEqual(["qqq-nasdaq"]);
+  expect(venueDropdownResults("ARKK", [arkkKuwait, arkkBats], "NYSE").map((row) => row.id)).toEqual(["arkk-bats"]);
+  expect(venueDropdownResults("BRK.B", [brkNyse], "NYSE").map((row) => row.id)).toEqual(["brk-nyse"]);
+  expect(venueDropdownResults("TCEHY", [tencentOtc], "NYSE")).toEqual([]);
+  expect(venueDropdownResults("TCEHY", [tencentOtc], "OTC").map((row) => row.id)).toEqual(["tencent-otc"]);
 });
