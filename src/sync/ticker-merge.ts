@@ -64,35 +64,41 @@ function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPo
 export interface PulledTickersMerge {
   manualLotChoice?: (key: string) => ManualLotSide | undefined;
   lastSyncedTickers: Map<string, Record<string, unknown>> | null;
-  /** This device's live broker portfolios, each with the side holding its latest broker sync. */
+  /** Broker portfolios, including accounts linked only on another device, each with the side holding its latest broker sync. */
   brokerPortfolios: ReadonlyMap<string, "local" | "pulled">;
   known: KnownBrokerHoldings;
   /** Connections kept on this device: their portfolios' holdings here outlast any pull. */
   localOnly: LocalOnlyScope | null;
 }
 
-/** Which side holds the latest sync of each live broker portfolio. */
-export function latestBrokerPortfolioSyncs(
-  atPullStart: AppConfig,
-  live: AppConfig,
-  pulledPortfolios: unknown,
-): Map<string, "local" | "pulled"> {
+export function brokerSyncStamps(pulledPortfolios: unknown): Map<string, number> {
   const pulledSyncedAt = new Map<string, number>();
   for (const portfolio of Array.isArray(pulledPortfolios) ? pulledPortfolios : []) {
     if (isRecord(portfolio) && typeof portfolio.id === "string" && isFiniteNumber(portfolio.lastSyncedAt)) {
       pulledSyncedAt.set(portfolio.id, portfolio.lastSyncedAt);
     }
   }
+  return pulledSyncedAt;
+}
+
+/** Which side holds the latest sync of each broker portfolio. */
+export function latestBrokerPortfolioSyncs(
+  atPullStart: AppConfig,
+  live: AppConfig,
+  pulledPortfolios: unknown,
+): Map<string, "local" | "pulled"> {
+  const pulledSyncedAt = brokerSyncStamps(pulledPortfolios);
   const sides = new Map<string, "local" | "pulled">();
   for (const portfolio of live.portfolios) {
-    if (!getBrokerInstance(live.brokerInstances, portfolio.brokerInstanceId)) continue;
+    // A receiving device has the stable portfolio id and broker id, but
+    // sanitizePortfolio intentionally strips the local connection.
+    if (!portfolio.brokerId && !getBrokerInstance(live.brokerInstances, portfolio.brokerInstanceId)) continue;
     const localSyncedAt = atPullStart.portfolios.find((entry) => entry.id === portfolio.id)?.lastSyncedAt;
-    // Never synced here: its positions merge like a manual portfolio's.
-    if (!isFiniteNumber(localSyncedAt)) continue;
     const pulled = pulledSyncedAt.get(portfolio.id);
+    if (!isFiniteNumber(localSyncedAt) && !isFiniteNumber(portfolio.lastSyncedAt) && pulled === undefined) continue;
     // Later than this device's copy, and than a sync here that ended while the pull was out.
     const pulledIsLater = pulled !== undefined
-      && pulled > localSyncedAt
+      && (!isFiniteNumber(localSyncedAt) || pulled > localSyncedAt)
       && pulled >= (isFiniteNumber(portfolio.lastSyncedAt) ? portfolio.lastSyncedAt : 0);
     sides.set(portfolio.id, pulledIsLater ? "pulled" : "local");
   }
@@ -208,7 +214,13 @@ export function mergePulledTicker(
   const positions: TickerPosition[] = [];
   const portfolios: string[] = [];
   for (const portfolioId of portfolioIds) {
-    const brokerSide = merge.brokerPortfolios.get(portfolioId);
+    // Unstamped imports still merge independently of a manual-lot decision.
+    const imports = (lots: TickerPosition[]) => lots.filter((lot) => lot.portfolio === portfolioId && lot.broker !== "manual");
+    const hasImports = imports(localPositions).length || imports(pulledPositions).length;
+    const brokerSide = merge.brokerPortfolios.get(portfolioId) ?? (hasImports
+      ? !comparable || sameAsStored(imports(localPositions).map(sanitizePosition), imports(baselinePositions).map(sanitizePosition))
+        ? "pulled" : "local"
+      : undefined);
     const localOnly = merge.localOnly?.portfolioIds.has(portfolioId);
     // A first broker pull with no history already unions manual purchases.
     const manualSide = local && !localOnly && (comparable || !brokerSide)
@@ -234,8 +246,10 @@ export function mergePulledTicker(
       const pulledManual = manualIn(pulledPositions);
       const manual = !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
         : manualEdited && manualSide !== "pulled" ? localManual : pulledManual;
-      positions.push(...sidePositions.filter((position) => position.portfolio === portfolioId && position.broker !== "manual"), ...manual);
-      if (sideLinks.includes(portfolioId) || manual.length > 0) portfolios.push(portfolioId);
+      const imported = imports(sidePositions);
+      positions.push(...imported, ...manual);
+      const links = manualSide === "local" ? localLinks : manualSide === "pulled" ? pulledLinks : sideLinks;
+      if (imported.length || manual.length || links.includes(portfolioId)) portfolios.push(portfolioId);
     } else {
       positions.push(...sidePositions.filter((position) => position.portfolio === portfolioId));
       if (sideLinks.includes(portfolioId)) portfolios.push(portfolioId);
@@ -272,9 +286,23 @@ export function mergePulledTicker(
 export function withoutUnpulledHoldings(ticker: TickerRecord, merge: PulledTickersMerge): TickerRecord | null {
   const sold = (portfolioId: string) => merge.brokerPortfolios.get(portfolioId) === "pulled";
   const { metadata } = ticker;
-  const positions = metadata.positions.filter((position) => position.broker === "manual" || !sold(position.portfolio));
+  // A complete snapshot omits a ticker when its final holding was removed.
+  // Only previously shared manual lots establish a deletion. A local first
+  // purchase, a private account and a payload without history are untouched.
+  const baseline = merge.lastSyncedTickers?.get(metadata.ticker);
+  const removed = new Set<string>();
+  if (baseline && Array.isArray(baseline.positions)) {
+    const empty = { ...baseline, positions: [], portfolios: [] };
+    const previous = withLocalPriceBasis(metadata, baseline);
+    for (const id of new Set((baseline.positions as TickerPosition[]).filter((lot) => lot.broker === "manual").map((lot) => lot.portfolio))) {
+      if (merge.localOnly?.portfolioIds.has(id)) continue;
+      if (manualLotSide(metadata, empty, previous, id, merge) !== "local") removed.add(id);
+    }
+  }
+  const positions = metadata.positions.filter((position) => position.broker === "manual"
+    ? !removed.has(position.portfolio) : !sold(position.portfolio));
   const held = new Set(positions.map((position) => position.portfolio));
-  const portfolios = metadata.portfolios.filter((portfolioId) => held.has(portfolioId) || !sold(portfolioId));
+  const portfolios = metadata.portfolios.filter((id) => held.has(id) || (!sold(id) && !removed.has(id)));
   const kept = positions.length === metadata.positions.length && portfolios.length === metadata.portfolios.length
     ? ticker
     : { ...ticker, metadata: { ...metadata, positions, portfolios } };

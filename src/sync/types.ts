@@ -83,6 +83,9 @@ export interface SyncContributor {
   /** Synchronous checks run across the snapshot before any contributor writes. */
   preflight?(payload: unknown, context: Pick<SyncApplyContext, "state" | "baselineState" | "baselinePayload" | "manualLotChoice">): void;
   apply?(payload: unknown, context: SyncApplyContext): void | Promise<void>;
+  /** Advance only the comparison data established by a successful pull.
+   * Local work is still unsent until the cloud acknowledges the push. */
+  baselineAfterPull?(payload: unknown, previous: unknown, state: AppState): unknown;
   /**
    * Called before every sync attempt and shortly after local changes, online or not, so an edit can be
    * dated when it happens rather than when the network is next reachable.

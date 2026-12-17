@@ -1,11 +1,11 @@
 import { saveConfigImmediately } from "../state/config-save-scheduler";
 import type { AppConfig } from "../types/config";
 import type { TickerFinancials } from "../types/financials";
-import type { TickerRecord } from "../types/ticker";
+import type { TickerPosition, TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
-import { isRecord, recordOrNull } from "../utils/guards";
+import { isFiniteNumber, isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
 import { mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
 import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
@@ -26,6 +26,7 @@ import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
 import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
 import {
+  brokerSyncStamps,
   checkManualLots,
   lastSyncedTickersById,
   latestBrokerPortfolioSyncs,
@@ -68,7 +69,7 @@ export function collectCoreCollectionsPayload(
   };
 }
 
-export const coreCollectionsSyncContributor: SyncContributor = {
+const collectionRows: SyncContributor = {
   id: "core.collections",
   schemaVersion: 1,
   collect: async ({ state, isLocalMarketData }) => {
@@ -96,11 +97,18 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     };
     const projected = new Map(state.tickers);
     const known = knownBrokerHoldings(state.config);
+    const present = new Set<string>();
     for (const row of payload.tickers) {
       if (!isRecord(row) || typeof row.ticker !== "string") continue;
+      present.add(row.ticker);
       const local = state.tickers.get(row.ticker);
       if (local) checkManualLots(local, row, merge);
       if (/^(?:(?:SH|SZ|HK)\.?)?\d/i.test(row.ticker)) projected.set(row.ticker, mergePulledTicker(local, row, { ...merge, known }));
+    }
+    for (const [key, ticker] of state.tickers) {
+      if (present.has(key)) continue;
+      const kept = withoutUnpulledHoldings(ticker, { ...merge, known });
+      if (kept) projected.set(key, kept);
     }
     checkListingOverlap(state.tickers, [...projected.values()], "before");
   },
@@ -118,7 +126,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     const pulledTickers = Array.isArray(payload.tickers) ? payload.tickers : null;
     const merge: PulledTickersMerge = {
       manualLotChoice,
-      lastSyncedTickers: lastSyncedTickersById(baselinePayload),
+      lastSyncedTickers: pulledTickers ? lastSyncedTickersById(baselinePayload) : null,
       brokerPortfolios: pulledTickers
         ? latestBrokerPortfolioSyncs(baselineState.config, state.config, pulledPortfolios)
         : new Map(),
@@ -169,6 +177,54 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       if (getState().tickers.get(record.metadata.ticker) !== record) continue;
       await tickerRepository.saveTicker(record);
     }
+  },
+};
+
+export const coreCollectionsSyncContributor: SyncContributor = {
+  ...collectionRows,
+  baselineAfterPull: (payload, previous, state) => {
+    const incoming = lastSyncedTickersById(payload);
+    if (!incoming) return previous;
+    const rows = lastSyncedTickersById(previous) ?? new Map<string, Record<string, unknown>>();
+    const privateIds = localOnlyScope(state.config)?.portfolioIds;
+    const sharedManual = (lot: TickerPosition) => lot.broker === "manual" && !privateIds?.has(lot.portfolio);
+    let changed = false;
+    for (const key of new Set([...rows.keys(), ...incoming.keys()])) {
+      const before = rows.get(key);
+      const remote = incoming.get(key);
+      if (remote && !Array.isArray(remote.positions)) continue;
+      const prior: TickerPosition[] = Array.isArray(before?.positions) ? before.positions : [];
+      const received: TickerPosition[] = Array.isArray(remote?.positions) ? remote.positions : [];
+      const manual = received.filter(sharedManual);
+      if (sameAsStored(prior.filter(sharedManual), manual)) continue;
+      // Preserve the comparison point for tags, listing identity, broker
+      // holdings and other edits. Never copy the local portfolio into history.
+      rows.set(key, { ...(before ?? remote), positions: [...prior.filter((lot) => !sharedManual(lot)), ...manual] });
+      changed = true;
+    }
+    return changed ? { ...recordOrNull(previous), tickers: [...rows.values()] } : previous;
+  },
+  apply: async (payload, context) => {
+    await collectionRows.apply!(payload, context);
+    if (!context.isCurrent() || !context.snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]
+      || !isRecord(payload) || !Array.isArray(payload.tickers)) return;
+    const { config } = context.getState();
+    const pulled = Array.isArray(payload.portfolios) ? payload.portfolios
+      : recordOrNull(context.snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.payload)?.portfolios;
+    if (!Array.isArray(pulled)) return;
+    const scope = localOnlyScope(config);
+    const sides = latestBrokerPortfolioSyncs(context.baselineState.config, config, pulled);
+    const stamps = brokerSyncStamps(pulled);
+    const portfolios = config.portfolios.map((portfolio) => {
+      const stamp = stamps.get(portfolio.id);
+      if (scope?.portfolioIds.has(portfolio.id) || sides.get(portfolio.id) !== "pulled"
+        || !isFiniteNumber(stamp) || stamp === portfolio.lastSyncedAt) return portfolio;
+      return { ...portfolio, lastSyncedAt: stamp };
+    });
+    if (portfolios.every((p, index) => p === config.portfolios[index])) return;
+    const next = { ...config, portfolios };
+    context.dispatch({ type: "SET_CONFIG", config: next });
+    await saveConfigImmediately(next);
   },
 };
 

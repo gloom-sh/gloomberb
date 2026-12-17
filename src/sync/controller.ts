@@ -601,6 +601,19 @@ export class CloudSyncController {
             memo: this.memoFor(runtime, entry.contributor.id),
           });
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+          // A revision conflict can send us straight back through apply.
+          // Compare against accepted cloud lots, never a freshly collected
+          // snapshot that also contains this device's unsent changes.
+          const { baselineAfterPull, id } = entry.contributor;
+          if (baselineAfterPull) {
+            const previous = this.loadBaseline(runtime)?.[id];
+            const next = baselineAfterPull(contributorPayload.payload, previous, runtime.getState());
+            if (next !== previous) {
+              this.baseline = { ...this.baseline, [id]: next };
+              this.lastSignature = null;
+              if (!this.writeHistory(runtime, { baseline: this.baseline })) throw new SyncHistoryUnavailableError(SYNC_HISTORY_UNSAVED);
+            }
+          }
         }
         if (response.revision != null) this.appliedRevision = response.revision;
       }
