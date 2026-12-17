@@ -84,6 +84,7 @@ test("all exact readings are offered before choosing, restricted to the requeste
 test("literal foreign tickers stay selectable ahead of mainland names, including a dual listing", async () => {
   const rows = [
     { symbol: "PAYH", exchange: "BATS", name: "Income ETF", type: "ETF" },
+    { symbol: "PAYH", exchange: "TSX", name: "Other listing", type: "stock" },
     { symbol: "BYD", exchange: "NYSE", name: "Boyd Gaming", type: "stock" },
     { symbol: "002594", exchange: "SZSE", name: "BYD", type: "stock", searchAliases: ["BYD"] },
     { symbol: "1211", exchange: "HKEX", name: "BYD", type: "stock", searchAliases: ["BYD"] },

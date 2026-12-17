@@ -29,6 +29,8 @@ export async function mainlandChoices(query: string, tickers: Map<string, Ticker
   });
   const literal = (symbol: string) => parsePublicTickerKey(symbol).symbol.toLowerCase() === text;
   candidates.sort((a, b) => Number(literal(b.symbol)) - Number(literal(a.symbol)));
+  // A Latin spelling that is also a ticker offers that ticker's best listing, not its every venue.
+  let literalOffered = false;
   for (const row of candidates) {
     const venue = candidateExchange(row);
     if (!venue || (exchange && exchange !== venue)) continue;
@@ -38,6 +40,10 @@ export async function mainlandChoices(query: string, tickers: Map<string, Ticker
     if (![symbol, name, ...row.searchAliases].some((word) => word.toLowerCase() === text)) continue;
     const key = mainlandListingKey(symbol, venue);
     if (choices.has(key)) continue;
+    if (!exchange && symbol.toLowerCase() === text && venue !== "SSE" && venue !== "SZSE") {
+      if (literalOffered) continue;
+      literalOffered = true;
+    }
     choices.set(key, {
       key, name,
       disabled: !!result?.delisting || !!parseListingWithdrawal(result?.withdrawal),
