@@ -33,7 +33,7 @@ import {
   withoutUnpulledHoldings,
   type PulledTickersMerge,
 } from "./ticker-merge";
-import { checkListingOverlap } from "../portfolio/listing-overlap";
+import { canReplay, checkListingOverlap } from "../portfolio/listing-overlap";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 
 export function collectCoreCollectionsPayload(
@@ -109,6 +109,23 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }),
       localOnly: scope,
     };
+    // A migrated alias can be absent on either device. Reconcile its
+    // receipted purchases and their edits before interpreting a missing
+    // row as a sale. Keep deletion history for unrelated holdings.
+    if (merge.lastSyncedTickers && pulledTickers) {
+      const incoming = new Map<string, TickerRecord["metadata"]>();
+      for (const row of pulledTickers) {
+        if (isRecord(row) && typeof row.ticker === "string") incoming.set(row.ticker, hydrateTickerMetadata({ ...row, ticker: row.ticker }));
+      }
+      const reconcile = (target: TickerRecord["metadata"], other: (key: string) => TickerRecord["metadata"] | undefined) => {
+        for (const key of Object.keys(target.mergedLots ?? {})) {
+          const alias = other(key);
+          if (alias && canReplay(alias, target)) merge.lastSyncedTickers?.delete(key);
+        }
+      };
+      for (const target of incoming.values()) reconcile(target, (key) => state.tickers.get(key)?.metadata);
+      for (const { metadata } of state.tickers.values()) reconcile(metadata, (key) => incoming.get(key));
+    }
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the
     // tickers), so this device never pushes them back.

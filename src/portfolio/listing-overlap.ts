@@ -16,7 +16,7 @@ export function lotFingerprint(lot: TickerPosition): string {
 }
 
 /** Only a migration that can consume the receipt may count an overlap once. */
-function canReplay(source: TickerMetadata, destination: TickerMetadata): boolean {
+export function canReplay(source: TickerMetadata, destination: TickerMetadata): boolean {
   const receipts = destination.mergedLots?.[source.ticker];
   if (!receipts?.length || savedListingIdentity(source)?.conflict || savedListingIdentity(destination)?.conflict) return false;
   return tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)
