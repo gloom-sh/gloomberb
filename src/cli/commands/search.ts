@@ -39,8 +39,8 @@ import type { MarketContext } from "../types";
 import type { CliCommandContext, GloomPlugin } from "../../types/plugin";
 import { indexRootTryLine } from "../index-roots";
 import { indexRootFor } from "../../tickers/index-roots";
-import { isCounterName, equityListingKey } from "../../tickers/search/mainland-names";
-import { fundQuery, readListingNames, type ListingMatches } from "../../tickers/search/listing-names";
+import { equityListingKey } from "../../tickers/search/mainland-names";
+import { readListingNames, type ListingMatches } from "../../tickers/search/listing-names";
 import { readNearMissListing } from "../../tickers/terminal-codes";
 import { isTitleCaseWord, readBrokerIndexCode } from "../listing-arg";
 import { knownGapMessage, commandPointer } from "../known-gaps";
@@ -1096,13 +1096,9 @@ export async function search(query: string, dependencies: SearchCommandDependenc
     const bank = searchedCentralBank(trimmedQuery);
     // A query that names no ticker may name what a function does.
     const functions = await searchedFunctions(trimmedQuery, literal, fate, dependencies.plugins, context);
-    // A cold or failed optional chunk must never hold a literal result.
-    const hasLiteralOnVenue = splitExplicitVenueCandidates(queryForVenue, literal).onVenue.length > 0;
-    const literalReady = hasLiteralOnVenue || fate.stopped || functions.length || series.length || bank;
-    const fundText = fundQuery(trimmedQuery)?.text;
-    const fundLookup = fundText && (fundText.includes("ETF") || /[\d\p{Script=Han}]/u.test(fundText));
-    const matches = literalReady && !isCounterName(trimmedQuery) && !fundLookup
-      ? await Promise.race([names, Promise.resolve(null)]) : await names;
+    // A cold directory must give the same rows and counts as a warm one. The lookup
+    // starts alongside provider search and handles unavailable chunks as no matches.
+    const matches = await names;
     const { rows: candidates, added } = withListingNames(literal, matches, dependencies.limit ?? 10);
     const { explicitVenue, onVenue, otherVenue } = splitExplicitVenueCandidates(queryForVenue, candidates);
     // Keep literal ticker answers untouched. A provider may already supply the first line of a Chinese name.

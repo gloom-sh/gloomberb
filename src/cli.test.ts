@@ -11,7 +11,7 @@ import {
   searchCandidatesForCli,
 } from "./cli/index";
 import { search as searchCommand, searchCandidateRows } from "./cli/commands/search";
-import { readEquityNames, readMainlandNames } from "./tickers/search/mainland-names";
+import { readMainlandNames } from "./tickers/search/mainland-names";
 import { loadListingQuoteAnswer } from "./cli/listing-arg/parse";
 import { resolveCliListing } from "./cli/listing-arg/resolve";
 import { createDefaultConfig } from "./types/config";
@@ -584,11 +584,10 @@ test("search counts Hong Kong counters before the limit and keeps literal symbol
       : [{ symbol: "0700", exchange: "HKEX", name: "Tencent", searchAliases: ["腾讯控股", "腾讯控股-R"], type: "Common Stock", providerId: "fixture" }],
   });
   const { context, printed } = createTestCliContext({ dataProvider: provider });
-  // A cold directory may legitimately lose the race to a literal ticker.
   await searchCommand("TXKG", { ...context, limit: 2 });
-  expect(printed.shift()?.result.data[0]).toMatchObject({ symbol: "TXKG" });
-  await readEquityNames("TXKG");
+  const first = printed.shift()?.result;
   await searchCommand("TXKG", { ...context, limit: 2 });
+  expect(JSON.stringify(printed[0]?.result)).toBe(JSON.stringify(first));
   expect(printed[0]?.result.data).toMatchObject([{ symbol: "TXKG" }, { symbol: "0700:HKEX", currency: "HKD" }]);
   expect(printed[0]?.result.metadata?.localMatchCount).toBe(2);
   await searchCommand("腾讯控股-R", { ...context, limit: 1 });
