@@ -7,8 +7,20 @@ export type TickerSearchInstrumentClass = "equity" | "fund" | "derivative" | "ot
  * `Other Matches`: rows `gloom search` finds for the query that are not a listing
  * of the primary listing's company (another company's DK, a line search names
  * no company for), kept apart from its Other Listings.
+ * `Other Venues`: listings that match the name or symbol on another exchange when
+ * the query explicitly named its venue (`NAME:EXCH` or `SYM:EXCH`).
  */
-type TickerSearchCategory = "Saved" | "Primary Listing" | "Name Match" | "Other Listings" | "Other Matches" | "Funds & Derivatives" | "Related";
+export const OTHER_VENUES_CATEGORY = "Other Venues";
+
+type TickerSearchCategory =
+  | "Saved"
+  | "Primary Listing"
+  | "Name Match"
+  | "Other Listings"
+  | "Other Matches"
+  | "Funds & Derivatives"
+  | "Related"
+  | typeof OTHER_VENUES_CATEGORY;
 
 export interface TickerSearchRankableItem {
   id: string;
@@ -48,6 +60,8 @@ export interface TickerSearchCandidate extends TickerSearchRankableItem {
   instrumentClass: TickerSearchInstrumentClass;
   searchAliases: string[];
   nameCollisionHint?: string;
+  /** True when the query explicitly named a venue and this listing trades on another venue. */
+  otherVenue?: true;
   ticker?: TickerRecord;
   result?: InstrumentSearchResult;
 }

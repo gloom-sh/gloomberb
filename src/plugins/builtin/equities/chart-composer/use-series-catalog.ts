@@ -192,7 +192,7 @@ export function useCatalogUniverse(query: string): {
       });
       setSearch({
         query: instrumentQuery,
-        instruments: candidates.map(candidateToInstrument),
+        instruments: candidates.filter((candidate) => !candidate.otherVenue).map(candidateToInstrument),
         loading: false,
       });
     };
@@ -217,7 +217,7 @@ export function useCatalogUniverse(query: string): {
         if (cancelled) return;
         setSearch({
           query: instrumentQuery,
-          instruments: candidates.map(candidateToInstrument),
+          instruments: candidates.filter((candidate) => !candidate.otherVenue).map(candidateToInstrument),
           loading: false,
         });
       }).catch(() => {
@@ -349,7 +349,7 @@ export function useSeriesCatalogSuggestions({
         if (cancelled) return;
         setSearch({
           query: instrumentQuery,
-          instruments: candidates.map(candidateToInstrument),
+          instruments: candidates.filter((candidate) => !candidate.otherVenue).map(candidateToInstrument),
           loading: false,
           error: null,
         });

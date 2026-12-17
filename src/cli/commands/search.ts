@@ -17,10 +17,14 @@ import {
   candidateExchange,
   LISTING_SEARCH_LIMIT,
   listingDistance,
+  matchesExplicitVenue,
+  OTHER_VENUES_CATEGORY,
   otherLegalFormRows,
+  parseExplicitVenueQuery,
   primaryCompanyLine,
   searchTickerCandidates,
   withExactCoinNameLead,
+  type ExplicitVenueQuery,
   type TickerSearchCandidate,
 } from "../../tickers/search";
 import { initMarketData, withMarketData } from "../context";
@@ -141,9 +145,11 @@ export async function searchCandidatesForCli({
       ? await (quoted ?? loadSearchedQuote(symbol, savedExchange, dataProvider))
       : null;
     // A word written as a name (`Aeon`) whose company search leads with keeps it first, as `quote Aeon` reads it.
+    const explicitVenue = parseExplicitVenueQuery(trimmedQuery);
     const named = leadsWithNamedCompany(trimmedQuery, candidates, quote);
+    const withHome = withHomeListingPrimary(trimmedQuery, withPrimaryListingFirst(symbol, candidates, named ? null : quote));
     const ordered = withLiveCompanyPrimary(symbol,
-      withQuotedNames(symbol, withUsLineOfPrimary(withHomeListingPrimary(trimmedQuery, withPrimaryListingFirst(symbol, candidates, named ? null : quote))), quote),
+      withQuotedNames(symbol, explicitVenue ? withHome : withUsLineOfPrimary(withHome), quote),
       quote);
     const grouped = withExactCoinNameLead(trimmedQuery, withOtherCompaniesApart(ordered, symbol, named ? trimmedQuery : null));
     if (grouped[0]?.nameCollisionHint) {
@@ -369,9 +375,9 @@ function withPrimaryListingFirst(
  */
 function withLiveCompanyPrimary(symbol: string, candidates: TickerSearchCandidate[], quote: Quote | null, now = Date.now()): TickerSearchCandidate[] {
   const primary = candidates.find((candidate) => candidate.category === "Primary Listing");
-  if (!primary || primary.saved || primary.kind !== "search" || primary.symbol.toUpperCase() !== symbol) return candidates;
+  if (!primary || primary.saved || primary.otherVenue || primary.kind !== "search" || primary.symbol.toUpperCase() !== symbol) return candidates;
   if (!primary.delisted && (!quote || tradingListing(quote, now))) return candidates;
-  const marked = (candidate: TickerSearchCandidate) => candidate !== primary && candidate.kind === "search" && !candidate.delisted
+  const marked = (candidate: TickerSearchCandidate) => candidate !== primary && candidate.kind === "search" && !candidate.delisted && !candidate.otherVenue
     && candidate.symbol.toUpperCase() !== symbol && !!candidate.searchAliases?.some((alias) => alias.toUpperCase() === symbol);
   const live = candidates.find((candidate) => marked(candidate) && candidate.homeListing === true) ?? candidates.find(marked);
   if (!live) return candidates;
@@ -426,6 +432,7 @@ function leadsWithNamedCompany(query: string, candidates: readonly TickerSearchC
  * of the same name takes the lead, its home line for a receipt.
  */
 function withHomeListingPrimary(query: string, candidates: TickerSearchCandidate[]): TickerSearchCandidate[] {
+  if (parseExplicitVenueQuery(query)) return candidates;
   const primary = candidates.find((candidate) => candidate.category === "Primary Listing");
   if (!primary || primary.kind !== "search" || primary.result?.homeListing === true
     || primary.symbol.toUpperCase() === query.toUpperCase()) return candidates;
@@ -527,6 +534,7 @@ function withOtherCompaniesApart(candidates: TickerSearchCandidate[], symbol: st
   // A name with more words that another business goes by is not the primary's (`companyLines`): Mitsubishi UFJ
   // Financial Group, which lists in Tokyo beside Mitsubishi Corporation, is not one of its lines.
   const lines = new Set(companyLines(primary, candidates.filter((candidate) => candidate === primary || (candidate.kind === "search"
+    && !isOtherVenueCandidate(candidate)
     && candidate.category !== "Funds & Derivatives" && (candidate.instrumentClass === "equity" || candidate.instrumentClass === "other"))),
   (candidate) => ({
     name: resolveSearchName(candidate), exchange: candidateExchange(candidate),
@@ -741,6 +749,44 @@ function emptySearchHint(query: string): string {
   return hasNonLatinLetters(query) ? OTHER_SCRIPT_NO_MATCH : fundSearchHint(query) ?? catalogHint(query);
 }
 
+function isOtherVenueCandidate(candidate: TickerSearchCandidate): boolean {
+  return candidate.otherVenue === true || candidate.category === OTHER_VENUES_CATEGORY;
+}
+
+function candidateMatchesExplicitVenue(candidate: TickerSearchCandidate, explicitVenue: ExplicitVenueQuery): boolean {
+  return matchesExplicitVenue(candidate, explicitVenue) || explicitVenue.venues.includes(candidateExchange(candidate));
+}
+
+function splitExplicitVenueCandidates(
+  query: string,
+  candidates: TickerSearchCandidate[],
+): {
+  explicitVenue: ExplicitVenueQuery | null;
+  onVenue: TickerSearchCandidate[];
+  otherVenue: TickerSearchCandidate[];
+} {
+  const explicitVenue = parseExplicitVenueQuery(query);
+  if (!explicitVenue) return { explicitVenue: null, onVenue: candidates, otherVenue: [] };
+  const onVenue: TickerSearchCandidate[] = [];
+  const otherVenue: TickerSearchCandidate[] = [];
+  for (const candidate of candidates) {
+    if (isOtherVenueCandidate(candidate) || !candidateMatchesExplicitVenue(candidate, explicitVenue)) {
+      otherVenue.push(
+        candidate.category === OTHER_VENUES_CATEGORY && candidate.otherVenue === true
+          ? candidate
+          : { ...candidate, category: OTHER_VENUES_CATEGORY, otherVenue: true },
+      );
+    } else {
+      onVenue.push(candidate);
+    }
+  }
+  return { explicitVenue, onVenue, otherVenue };
+}
+
+function noListingOnVenueLine(explicitVenue: ExplicitVenueQuery): string {
+  return `No listing on ${explicitVenue.venueLabel}.`;
+}
+
 /**
  * The notes beside the results: the index a bare root names, data the query asks for that no source
  * carries yet, the central bank it names, the setting it names ("light theme"), and for an empty search the catalog, unless one of those or the functions listed already said where to look instead.
@@ -750,14 +796,19 @@ function searchNotes(
   candidates: TickerSearchCandidate[],
   functions: readonly SearchFunctionMatch[],
   fate: SearchFate,
+  venueQuery = query,
 ): string[] {
+  const { explicitVenue, onVenue } = splitExplicitVenueCandidates(venueQuery, candidates);
   const gap = knownGapMessage(query);
   const bank = searchedCentralBank(query);
   const setting = commandPointer(query);
-  const empty = candidates.length === 0 && !fate.stopped;
+  const empty = onVenue.length === 0 && !fate.stopped;
+  const emptyHint = empty && !gap && !bank && !setting && functions.length === 0
+    ? (explicitVenue ? noListingOnVenueLine(explicitVenue) : emptySearchHint(query))
+    : null;
   // A gap line that names the index (TNX's yield line names ^TNX) says it once.
-  return [...fate.notes, ...formerIssuerNotes(candidates, fate), gap ? null : indexRootNote(query, candidates), gap, bank ? centralBankLine(bank) : null, setting,
-    empty && !gap && !bank && !setting && functions.length === 0 ? emptySearchHint(query) : null]
+  return [...fate.notes, ...formerIssuerNotes(onVenue, fate), gap ? null : indexRootNote(query, onVenue), gap, bank ? centralBankLine(bank) : null, setting,
+    emptyHint]
     .filter((note): note is string => !!note);
 }
 
@@ -798,13 +849,15 @@ export function buildSearchReport({
   /** True when the search query targeted an explicit exchange (e.g. `TLT.V`, `TLT:TSXV`). */
   exchangeQualified?: boolean;
 }): string {
+  const { explicitVenue, onVenue, otherVenue } = splitExplicitVenueCandidates(query, candidates);
+  const orderedCandidates = [...onVenue, ...otherVenue];
   // Every note is prose: it wraps to a narrow --width.
   const lines = [renderSection(`Search: ${query}`)];
   if (readAs) lines.push("", wrapToTerminal(readAs));
-  const notes = [...fate.notes, ...formerIssuerNotes(candidates, fate)];
+  const notes = [...fate.notes, ...formerIssuerNotes(onVenue, fate)];
   if (notes.length > 0) lines.push("", ...notes.map((note) => wrapToTerminal(note)));
   const gap = knownGapMessage(query);
-  const indexNote = gap ? null : indexRootNote(query, candidates);
+  const indexNote = gap ? null : indexRootNote(query, onVenue);
   if (indexNote) lines.push("", wrapToTerminal(indexNote));
   if (gap) lines.push("", wrapToTerminal(gap));
   const bank = searchedCentralBank(query);
@@ -815,29 +868,37 @@ export function buildSearchReport({
   // A query that names the data ("carbon", "day-ahead") lists its series first; words that happen to
   // be in a series name ("apple") list them after the tickers.
   const seriesFirst = series.some((match) => match.exact);
-  if (charted && (seriesFirst || candidates.length === 0)) lines.push("", charted);
+  if (charted && (seriesFirst || onVenue.length === 0)) lines.push("", charted);
   // The symbol asked for goes first, though search no longer lists it.
   if (fate.stopped) lines.push("", renderStoppedListing(fate.stopped));
 
-  if (functions.length && candidates.length) lines.push("", renderFunctionMatches(functions, true));
-  if (candidates.length === 0) {
+  if (functions.length && onVenue.length) lines.push("", renderFunctionMatches(functions, true));
+  if (onVenue.length === 0) {
     if (fate.stopped) return lines.join("\n");
-    if (functions.length > 0) lines.push("", renderFunctionMatches(functions));
-    else if (!gap && !bank && !setting && !charted) {
-      return [...lines, ...hasNonLatinLetters(query) ? [cliStyles.muted(OTHER_SCRIPT_NO_MATCH)]
-        : [cliStyles.muted("No matches found."), cliStyles.muted(wrapToTerminal(emptySearchHint(query)))]].join("\n");
+    if (explicitVenue) {
+      lines.push("", cliStyles.muted(wrapToTerminal(noListingOnVenueLine(explicitVenue))));
+      if (otherVenue.length === 0) {
+        if (pointToCatalog) lines.push("", cliStyles.muted(wrapToTerminal(catalogHint(query))));
+        return lines.join("\n");
+      }
+    } else {
+      if (functions.length > 0) lines.push("", renderFunctionMatches(functions));
+      else if (!gap && !bank && !setting && !charted) {
+        return [...lines, ...hasNonLatinLetters(query) ? [cliStyles.muted(OTHER_SCRIPT_NO_MATCH)]
+          : [cliStyles.muted("No matches found."), cliStyles.muted(wrapToTerminal(emptySearchHint(query)))]].join("\n");
+      }
+      if (pointToCatalog) lines.push("", cliStyles.muted(wrapToTerminal(catalogHint(query))));
+      return lines.join("\n");
     }
-    if (pointToCatalog) lines.push("", cliStyles.muted(wrapToTerminal(catalogHint(query))));
-    return lines.join("\n");
   }
 
-  const categories = Array.from(new Set(candidates.map((candidate) => candidate.category)));
-  const shared = sharedLabels(candidates);
+  const categories = Array.from(new Set(orderedCandidates.map((candidate) => candidate.category)));
+  const shared = sharedLabels(orderedCandidates);
   const qualified = exchangeQualified ?? isQualifiedTickerQuery(query);
   // Where a row came from, only when one is saved or from a broker.
-  const showSource = candidates.some((candidate) => searchSourceLabel(candidate));
+  const showSource = orderedCandidates.some((candidate) => searchSourceLabel(candidate));
   for (const category of categories) {
-    const categoryRows = candidates.filter((candidate) => candidate.category === category);
+    const categoryRows = orderedCandidates.filter((candidate) => candidate.category === category);
     lines.push("");
     lines.push(renderSection(category));
     lines.push(renderTable(
@@ -903,8 +964,8 @@ function searchedFunctions(
   plugins: GloomPlugin[] | undefined,
   context: MarketContext,
 ): Promise<SearchFunctionMatch[]> {
-  // Functions are named in English: a name in another script is no function's.
-  return candidates.length === 0 && !fate.stopped && !knownGapMessage(query) && !searchedCentralBank(query) && plugins && !hasNonLatinLetters(query)
+  // Functions are named in English: a name in another script or an explicit-venue lookup is no function's.
+  return candidates.length === 0 && !fate.stopped && !parseExplicitVenueQuery(query) && !knownGapMessage(query) && !searchedCentralBank(query) && plugins && !hasNonLatinLetters(query)
     ? searchFunctionsForCli(query, plugins, context)
     : Promise.resolve([]);
 }
@@ -930,18 +991,23 @@ function withMainlandNames(
 ): { rows: TickerSearchCandidate[]; added: number } {
   if (!matches) return { rows: candidates, added: 0 };
   const listed = new Set(candidates.map((row) => mainlandListingKey(row.symbol, candidateExchange(row))));
-  const rows = [...candidates];
+  const splitAt = candidates.findIndex(isOtherVenueCandidate);
+  const onVenue = splitAt >= 0 ? candidates.slice(0, splitAt) : [...candidates];
+  const otherVenue = splitAt >= 0 ? candidates.slice(splitAt) : [];
+  const appended: TickerSearchCandidate[] = [];
   for (const listing of matches.listings) {
-    if (rows.length >= limit) break;
+    if (onVenue.length + appended.length >= limit) break;
     if (listed.has(listing.key)) continue;
     listed.add(listing.key);
-    rows.push({
+    appended.push({
       id: `mainland:${listing.key}`, kind: "search", category: "Other Matches",
       label: listing.code, symbol: listing.code, exchangeLabel: listing.exchange, right: listing.exchange,
       detail: listing.name, instrumentClass: "equity", instrumentType: "EQUITY", saved: false, searchAliases: [],
     });
   }
-  return { rows, added: rows.length - candidates.length };
+  if (appended.length === 0) return { rows: candidates, added: 0 };
+  const rows = [...onVenue, ...appended, ...otherVenue].slice(0, limit);
+  return { rows, added: appended.length };
 }
 
 export async function search(query: string, dependencies: SearchCommandDependencies = {}) {
@@ -996,27 +1062,32 @@ export async function search(query: string, dependencies: SearchCommandDependenc
     const readAs = index?.readAs ?? (reading ? japaneseNameReadAs(trimmedQuery, reading) : undefined);
     const fate = quote && changes ? await searchFate(symbol, literal, await quote, dataProvider, changes, ending) : NO_SEARCH_FATE;
 
+    const queryForVenue = index?.symbol ?? trimmedQuery;
     const series = findCatalogSeries(dependencies.plugins ?? [], trimmedQuery, "names");
     const bank = searchedCentralBank(trimmedQuery);
     // A query that names no ticker may name what a function does.
     const functions = await searchedFunctions(trimmedQuery, literal, fate, dependencies.plugins, context);
     // A cold or failed optional chunk must never hold a literal result.
-    const matches = literal.length || fate.stopped || functions.length || series.length || bank
+    const hasLiteralOnVenue = splitExplicitVenueCandidates(queryForVenue, literal).onVenue.length > 0;
+    const matches = hasLiteralOnVenue || fate.stopped || functions.length || series.length || bank
       ? await Promise.race([names, Promise.resolve(null)]) : await names;
     const { rows: candidates, added } = withMainlandNames(literal, matches, dependencies.limit ?? 10);
+    const { explicitVenue, onVenue, otherVenue } = splitExplicitVenueCandidates(queryForVenue, candidates);
     // Only a report that shows a mainland row counts them: literal rows that fill the limit (GLD, HYG) read as before.
     const count = added ? matches?.listings.length ?? 0 : 0;
     const matchNote = count > 1 ? `${count} mainland listings match. Use the exchange-qualified code to select one.` : undefined;
     const reportNote = [readAs, offlineNote, matchNote].filter(Boolean).join(" ") || undefined;
-    if (offlineNote || (!candidates.length && !fate.stopped && !series.length && !functions.length && !bank && !commandPointer(trimmedQuery))) {
+    if (offlineNote || (!onVenue.length && !fate.stopped && !series.length && !functions.length && !bank && !commandPointer(trimmedQuery))) {
       process.exitCode = 1;
     }
-    const exchangeQualified = isQualifiedTickerQuery(index?.symbol ?? trimmedQuery);
+    const exchangeQualified = isQualifiedTickerQuery(queryForVenue);
     if (dependencies.printResult) {
-      const warnings = searchNotes(trimmedQuery, candidates, functions, fate);
+      const warnings = searchNotes(trimmedQuery, candidates, functions, fate, queryForVenue);
       dependencies.printResult({
-        data: [...fate.stopped ? [stoppedListingRow(fate.stopped)] : [], ...searchCandidateRows(candidates, { exchangeQualified })],
+        data: [...fate.stopped ? [stoppedListingRow(fate.stopped)] : [], ...searchCandidateRows(onVenue, { exchangeQualified })],
         metadata: { query: trimmedQuery, ...(count ? { mainlandMatchCount: count } : {}),
+          ...(explicitVenue ? { requestedExchange: explicitVenue.venueLabel } : {}),
+          ...(otherVenue.length ? { otherVenues: searchCandidateRows(otherVenue, { exchangeQualified: true }) } : {}),
           ...(index ? { searched: index.symbol } : {}), ...(series.length ? { series } : {}), ...(functions.length ? { functions } : {}),
           ...(bank ? { centralBank: { id: bank.id, name: bank.name, place: bank.place, function: "CBR" } } : {}) },
         warnings: reportNote || warnings.length ? [...reportNote ? [reportNote] : [], ...warnings] : undefined,

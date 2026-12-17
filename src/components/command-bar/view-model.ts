@@ -1,6 +1,7 @@
 import { matchPrefix, type Command } from "./commands/registry";
 import { ASSIST_CATEGORY } from "./assist/model";
 import { t, tf } from "../../i18n";
+import { parseExplicitVenueQuery } from "../../tickers/search/ranking";
 
 export { rankTickerSearchItems } from "../../tickers/search";
 
@@ -129,6 +130,14 @@ export function buildSections<T extends SectionSortableItem>(
 }
 
 export function getEmptyState(mode: CommandBarMode, query: string, searchQuery?: string): { label: string; detail: string } {
+  const activeQuery = mode === "search" ? (searchQuery ?? "") : query;
+  const explicitVenue = mode === "search" || mode === "default" ? parseExplicitVenueQuery(activeQuery) : null;
+  if (explicitVenue) {
+    return {
+      label: tf("No listing on {venue}", { venue: explicitVenue.venueLabel }),
+      detail: t("Change the exchange or choose a listing on another venue"),
+    };
+  }
   switch (mode) {
     case "search":
       if (!searchQuery) {
@@ -236,11 +245,13 @@ function getCategoryPriority(category: string, options?: CommandBarSectionOption
     if (normalized === "primary listing") return 110;
     if (normalized === "other listings") return 120;
     if (normalized === "funds & derivatives") return 130;
+    if (normalized === "other venues") return 140;
   }
   if (normalized === "saved") return -40;
   if (normalized === "primary listing") return -30;
   if (normalized === "other listings") return -20;
   if (normalized === "funds & derivatives") return -10;
+  if (normalized === "other venues") return 10;
   if (normalized.includes("danger")) return 900;
   if (normalized.includes("debug")) return 910;
   return 0;
