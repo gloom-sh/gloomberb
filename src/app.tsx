@@ -61,6 +61,7 @@ import { useTickerRefreshRuntime } from "./app/runtime/ticker-refresh";
 import { useAppUpdateRuntime } from "./app/runtime/update";
 import { resolveUpdateChannel } from "./updater/channel";
 import { createCoreSyncContributors } from "./sync/core-contributors";
+import { useManualLotReview } from "./app/manual-lot-review";
 import { useCloudSyncRuntime } from "./sync/react";
 import { createSyncConfigDispatch, withOtherWindowTabs } from "./sync/other-window-tabs";
 import { getDesktopWindows } from "./state/desktop-windows";
@@ -431,6 +432,8 @@ function AppInner({
     initialized: state.initialized && syncsHere,
     launching: !state.initialized && syncsHere,
   });
+
+  useManualLotReview(syncsHere && initialized && !workspaceBlocked, config.portfolios);
 
   const persistConfig = useCallback((nextConfig: AppState["config"]) => {
     scheduleConfigSave(nextConfig);
