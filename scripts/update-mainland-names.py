@@ -21,8 +21,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from pypinyin import Style, pinyin
-
 DEST = Path(__file__).resolve().parents[1] / "src/tickers/search/mainland-names.json"
 SSE = "https://query.sse.com.cn/sseQuery/commonQuery.do?sqlId=COMMON_SSE_CP_GPJCTPZ_GPLB_GP_L&type=inParams&REG_PROVINCE=&CSRC_CODE=&STOCK_CODE=&pageHelp.cacheSize=1&pageHelp.beginPage=1&STOCK_TYPE={}&COMPANY_STATUS=2%2C4%2C5%2C7%2C8&isPagination=true&pageHelp.pageSize=2000&pageHelp.pageNo=1"
 SZSE = "https://www.szse.cn/api/report/ShowReport?SHOWTYPE=xlsx&CATALOGID=1110&TABKEY=tab1"
@@ -57,6 +55,8 @@ WORDS_RE = re.compile("(" + "|".join(WORDS) + ")")
 
 def readings(name):
     """Spaces separate syllables. Pipes separate alternatives at the same position."""
+    from pypinyin import Style, pinyin
+
     name = re.sub(r"[()\-.*&' ]", "", clean(name))
     parts = []
     for text in WORDS_RE.split(name):
@@ -115,18 +115,21 @@ def shanghai(payload, board):
 
 def sheet(payload):
     """Read both shared and inline strings. Preserve empty columns and leading zeroes."""
+    def string_value(item):
+        # Both shared and inline strings may split a label across rich-text runs.
+        return "".join(node.text or "" for node in item.findall(".//{*}t"))
+
     with zipfile.ZipFile(io.BytesIO(payload)) as book:
         shared = []
         if "xl/sharedStrings.xml" in book.namelist():
-            shared = ["".join(node.text or "" for node in item.iter("{*}t"))
-                      for item in ET.fromstring(book.read("xl/sharedStrings.xml"))]
+            shared = [string_value(item) for item in ET.fromstring(book.read("xl/sharedStrings.xml"))]
         with book.open("xl/worksheets/sheet1.xml") as xml:
             for _, row in ET.iterparse(xml):
                 if not row.tag.endswith("}row"):
                     continue
                 values = {}
                 for cell in row.findall("{*}c"):
-                    value = cell.findtext("{*}v") or cell.findtext(".//{*}t") or ""
+                    value = cell.findtext("{*}v") or string_value(cell)
                     column = re.sub(r"\d+$", "", cell.attrib["r"])
                     values[column] = shared[int(value)] if cell.get("t") == "s" else value
                 row.clear()
