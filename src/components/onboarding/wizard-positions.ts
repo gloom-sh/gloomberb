@@ -1,3 +1,4 @@
+import { isCounterName } from "../../tickers/search/mainland-names";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PluginRegistry } from "../../plugins/registry";
 import {
@@ -249,6 +250,12 @@ export function useOnboardingPositions({
     if (!query) {
       setFieldIdx(0);
       setError(t("Enter a ticker symbol."));
+      return false;
+    }
+    // The wizard only previews symbols. Do not resolve an unverified RMB name as its HKD alias on submit.
+    if (isCounterName(query)) {
+      setFieldIdx(0);
+      setError(t("Use a ticker symbol"));
       return false;
     }
     const shares = parseAmount(current.shares);
