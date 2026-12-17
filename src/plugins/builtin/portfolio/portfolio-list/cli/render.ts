@@ -460,12 +460,17 @@ export interface PortfolioExposure {
 function portfolioExposure(values: Iterable<number | null | undefined>): PortfolioExposure {
   let long = 0;
   let short = 0;
+  let net = 0;
+  let gross = 0;
   for (const value of values) {
     if (value == null || !Number.isFinite(value)) continue;
+    // Keep lot order for both totals. Combining the two sides first can round away fractional values.
+    net += value;
+    gross += Math.abs(value);
     if (value >= 0) long += value;
     else short += value;
   }
-  return { long, short, net: long + short, gross: long - short };
+  return { long, short, net, gross };
 }
 
 /**

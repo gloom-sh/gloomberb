@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { CollectionSortPreference } from "../../../../state/app/context";
 import { createDefaultConfig, type ColumnConfig } from "../../../../types/config";
 import type { Quote, TickerFinancials } from "../../../../types/financials";
+import type { HeadlessPaneContext } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
 import { blendHex, colors } from "../../../../theme/colors";
 import { formatPercentRaw } from "../../../../utils/format";
@@ -14,6 +15,7 @@ import { fitPortfolioColumns } from "./table";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
 import { costBasisFxLabel, costBasisFxNotes, valuePortfolioPositions } from "./cli/render";
+import { collectionHoldingsHeadless } from "./headless";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
   calculatePortfolioSummaryTotals,
@@ -31,7 +33,7 @@ import { overlayScreenerQuoteEntries, type ScreenerQuoteOverlayOptions } from ".
 import { buildPortfolioFinancialsMap } from "../../../../market-data/portfolio-financials";
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import type { QueryEntry } from "../../../../market-data/result-types";
-import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
+import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 import { listOnboardingPositions } from "../../../../components/onboarding/wizard-model";
 import { positionsImportCost } from "../../../../portfolio/positions-import/describe";
 import { ticketMoney, ticketOrderTotal, ticketPreviewCurrency } from "../../broker/broker-trading/ticket-parts";
@@ -1425,6 +1427,24 @@ test("watchlists keep quote activity and Avg Day without a currency", () => {
   expect(tiles.assets[0]).toMatchObject({ currency: "", volume: 420, changePercent: 4.35 });
   const totals = calculatePortfolioSummaryTotals([ticker], bySymbol, "USD", new Map(), false, "list");
   expect(totals).toMatchObject({ watchlistCount: 1, avgWatchlistChange: 4.35 });
+});
+
+test("headless net and gross values add fractional longs and shorts in holding order", async () => {
+  const portfolio = { id: "main", name: "Main", currency: "USD" };
+  const config = { ...createDefaultConfig("/unused-book"), portfolios: [portfolio] };
+  // Grouping the longs first changes the net for 0.005 and the gross for 0.004.
+  for (const fraction of [0.005, 0.004]) {
+    const tickers = ["AAA", "BBB", "CCC"].map((symbol) => createTestTicker(symbol, symbol, {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: symbol === "BBB" ? -1 : 1, broker: "manual", avgCost: 1, currency: "USD" }],
+    }));
+    const result = await collectionHoldingsHeadless.load({ rawArgument: "main", argument: "main", symbols: [], options: {} }, {
+      config, signal: new AbortController().signal, apiClient: {} as HeadlessPaneContext["apiClient"],
+      resolvePortfolio: async () => ({ portfolio, tickers }),
+      marketData: createTestDataProvider({ getQuote: async (symbol) => createTestQuote({ symbol, price: symbol === "CCC" ? fraction : 100 }) }),
+    });
+    expect(result.metadata?.totals).toMatchObject({ marketValue: fraction, grossMarketValue: 200 + fraction, total: fraction });
+  }
 });
 
 test("routing exchanges leave the listing to the suffix or the portfolio's contract", () => {
