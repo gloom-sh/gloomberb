@@ -39,7 +39,7 @@ test("merge: the file sets its listings, keeps a holding's cost it gives none, a
   expect(plan.skipped).toEqual([{ line: 5, label: "NOPE", reason: "No ticker match found for \"NOPE\".", kind: "lookup", symbol: "NOPE" }]);
   expect(plan.removed).toEqual([]);
 
-  const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config: createDefaultConfig("/tmp/x"), holdings: [vti, xom], current: () => undefined });
+  const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config: createDefaultConfig("/tmp/x"), holdings: [vti, xom], current: (symbol) => symbol === "VTI" ? vti : undefined });
   expect(applied.tickers.map((ticker) => [ticker.metadata.ticker, ticker.metadata.portfolios, ticker.metadata.positions.map((position) => [position.shares, position.avgCost])]))
     .toEqual([["VTI", ["main"], [[30, 210]]], ["BRK-B", ["main"], [[5, 380]]]]);
   // The portfolio held positions already: its currency stays.
@@ -55,7 +55,11 @@ test("replace: holdings the file does not list go with their targets; a position
   const plan = buildPositionsImportPlan({ file, resolutions: new Map([["SAP", { ticker: sap }]]), portfolio: withTargets, holdings: [xom], mode: "replace" });
   expect(plan.removed.map((ticker) => ticker.metadata.ticker)).toEqual(["XOM"]);
 
-  const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings: [xom], current: () => undefined });
+  for (const changed of [undefined, { metadata: { ...xom.metadata, positions: [lot(10, 100)] } }]) {
+    expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings: [xom],
+      current: (key) => key === "XOM" ? changed : undefined })).toThrow(/Preview/);
+  }
+  const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings: [xom], current: (key) => key === "XOM" ? xom : undefined });
   const [saved, removed] = applied.tickers;
   expect(saved!.metadata.positions).toEqual([{ portfolio: "main", shares: 8, currency: "EUR", broker: "manual", dateAcquired: "2021-06-01" }]);
   expect(removed!.metadata).toMatchObject({ ticker: "XOM", portfolios: [], positions: [] });

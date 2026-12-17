@@ -129,6 +129,13 @@ export interface PositionsImportRow {
   lines: number[];
 }
 
+function sameListing(left: TickerRecord, right: TickerRecord): boolean {
+  const a = left.metadata;
+  const b = right.metadata;
+  return canonicalExchange(a.exchange) === canonicalExchange(b.exchange)
+    && a.currency === b.currency && a.isin === b.isin;
+}
+
 export interface PositionsImportPlan {
   layout: PositionsLayoutId;
   mode: PositionsImportMode;
@@ -227,6 +234,7 @@ export function buildPositionsImportPlan({
 }): PositionsImportPlan {
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
+  const conflicts = new Set<string>();
   const groups = new Map<string, { ticker: TickerRecord; positions: FilePosition[]; notes: string[] }>();
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
@@ -263,6 +271,7 @@ export function buildPositionsImportPlan({
     }
     const key = ticker.metadata.ticker;
     const group = groups.get(key) ?? { ticker, positions: [], notes: [] };
+    if (!sameListing(group.ticker, ticker)) conflicts.add(key);
     group.positions.push(position);
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
     groups.set(key, group);
@@ -270,6 +279,13 @@ export function buildPositionsImportPlan({
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
+    const holding = held.get(key);
+    if (conflicts.has(key) || (holding && !sameListing(holding, group.ticker))) {
+      for (const position of group.positions) {
+        skipped.push({ line: position.lines[0]!, label: position.symbol, reason: "conflicting listings share a ticker", kind: "lookup", symbol: position.symbol });
+      }
+      continue;
+    }
     const combined = combine(group.positions);
     if ("reason" in combined) {
       for (const position of group.positions) {
@@ -277,7 +293,6 @@ export function buildPositionsImportPlan({
       }
       continue;
     }
-    const holding = held.get(key);
     const prefill = holding ? getManualPortfolioPositionPrefill(holding, portfolio.id) : null;
     const before = prefill?.position ?? null;
     const heldCost = before && typeof before.avgCost === "number" && Number.isFinite(before.avgCost) ? before.avgCost : null;
@@ -376,21 +391,24 @@ export function applyPositionsImportPlan(
     const refusal = replaceRefusal(plan);
     if (refusal) throw new Error(refusal);
   }
+  // Removals need the same stale-preview protection as updates.
+  function checkedTicker(preview: TickerRecord, held: boolean): TickerRecord {
+    const saved = current(preview.metadata.ticker);
+    if (!saved) {
+      if (held) throw new Error("The holding was removed. Preview the file again.");
+      return preview;
+    }
+    if (!sameListing(saved, preview)
+      || stableStringify(saved.metadata.positions) !== stableStringify(preview.metadata.positions)
+      || saved.metadata.portfolios.includes(portfolioId) !== held) {
+      throw new Error("The listing or its positions changed. Preview the file again.");
+    }
+    return saved;
+  }
   const empty = !hasOpenPortfolioPositions(portfolioId, holdings);
   const tickers: TickerRecord[] = [];
   for (const row of plan.rows) {
-    const existing = current(row.ticker.metadata.ticker);
-    if (!existing && row.heldShares !== null && !holdings.some((item) => item.metadata.ticker === row.ticker.metadata.ticker)) {
-      throw new Error("The holding was removed. Preview the file again.");
-    }
-    const ticker = existing ?? row.ticker;
-    const preview = row.ticker.metadata;
-    const saved = ticker.metadata;
-    if (canonicalExchange(saved.exchange) !== canonicalExchange(preview.exchange)
-      || saved.currency !== preview.currency || saved.isin !== preview.isin
-      || stableStringify(saved.positions) !== stableStringify(preview.positions)) {
-      throw new Error("The listing or its positions changed. Preview the file again.");
-    }
+    const ticker = checkedTicker(row.ticker, row.heldShares !== null);
     tickers.push(setPosition(ticker, portfolioId, {
       shares: row.shares,
       avgCost: row.avgCost,
@@ -400,7 +418,7 @@ export function applyPositionsImportPlan(
   }
   let next = config;
   for (const holding of plan.removed) {
-    const result = removeTickerFromPortfolio(current(holding.metadata.ticker) ?? holding, portfolioId);
+    const result = removeTickerFromPortfolio(checkedTicker(holding, true), portfolioId);
     if (result.changed) tickers.push(result.ticker);
     next = clearPortfolioTargetWeights(next, portfolioId, holding.metadata.ticker).config;
   }
