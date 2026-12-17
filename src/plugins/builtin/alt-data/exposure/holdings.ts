@@ -1,3 +1,4 @@
+import { listingCurrency, portfolioQuote } from "../../../../portfolio/valuation-quote";
 import type { ExposureHolding } from "../../../../api-client/exposure";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { Quote } from "../../../../types/financials";
@@ -32,7 +33,7 @@ export async function portfolioHoldings(portfolio: Portfolio, tickers: TickerRec
   for (const t of positions) {
     const category = t.metadata.assetCategory?.toUpperCase();
     if (category && !["STK", "STOCK", "EQUITY", "ETF", "FUND"].includes(category)) throw new Error(`${t.metadata.ticker}: ${category} position needs an explicit underlying exposure weight.`);
-    currencies.add(t.metadata.currency);
+    if (t.metadata.currency) currencies.add(t.metadata.currency);
     t.metadata.positions.filter(p => p.portfolio === portfolio.id).forEach(p => { if (p.currency) currencies.add(p.currency); });
   }
   const rates = new Map<string, number>([["USD", 1]]);
@@ -57,8 +58,8 @@ export async function portfolioHoldings(portfolio: Portfolio, tickers: TickerRec
   await Promise.all([...new Set(quotes.flatMap((quote) => quote?.currency && !rates.has(quote.currency) ? [quote.currency] : []))].map(ensureRate));
   const holdings: ExposureHolding[] = [];
   for (const [index, ticker] of positions.entries()) {
-    const quote = quotes[index] ?? null;
-    const currency = quote?.currency || ticker.metadata.currency;
+    const quote = portfolioQuote(ticker, quotes[index], portfolio.id);
+    const currency = listingCurrency(ticker, quote);
     const metrics = getPortfolioPositionMetrics(ticker, portfolio.id, currency, {
       currency: portfolio.currency, convert: (value, from) => convertCurrency(value, from, portfolio.currency, rates),
     }, quote);

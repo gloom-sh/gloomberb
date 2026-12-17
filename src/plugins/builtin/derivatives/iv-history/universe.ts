@@ -1,3 +1,4 @@
+import { isKnownNonUsListing } from "../../../../utils/sec";
 import { fxVolatilityNote } from "../../../../market-data/options-alternatives";
 import type { InstrumentRef } from "../../../../market-data/request-types";
 import type { TickerRecord } from "../../../../types/ticker";
@@ -14,7 +15,8 @@ export interface VcaUniverse { label: string; instruments: InstrumentRef[]; drop
 /** Stored IV covers US-listed option underlyings; other listings are left out rather than queued. */
 function usListed(ticker: Pick<TickerRecord, "metadata">): boolean {
   const exchange = canonicalExchange(ticker.metadata.exchange);
-  return US_VENUES.has(exchange) || (!exchange && ticker.metadata.currency === "USD");
+  // A legacy bare symbol can still be screened like a custom symbol unless its listing is known to be abroad.
+  return US_VENUES.has(exchange) || (!exchange && !isKnownNonUsListing(ticker));
 }
 
 function droppedCustomReason(instrument: InstrumentRef): string {
