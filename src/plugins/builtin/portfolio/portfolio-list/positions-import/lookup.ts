@@ -95,20 +95,6 @@ export async function lookUpFilePositions(
     const { ticker, exchange, currency, isin } = metadata;
     return [ticker, { exchange, currency, isin }];
   }));
-  // A routing instruction or a country on a saved row must not cause
-  // upsert to allocate a second key for the same listing. Only normalize
-  // the staged copy. Validation still checks the original market above.
-  const stageListing = async (result: InstrumentSearchResult, isin: string) => {
-    const current = await staging.loadTicker(result.symbol);
-    const venue = portfolioVenue(current?.metadata.exchange);
-    if (current && (!venue || venue === "US" || venue === "CN") && result.exchange
-      && compatibleVenues(venue, result.exchange)) {
-      await staging.saveTicker({ ...current, metadata: { ...current.metadata, exchange: result.exchange } });
-    }
-    const { ticker } = await upsertTickerFromSearchResult(staging, result);
-    if (!ticker.metadata.isin?.trim()) ticker.metadata.isin = isin;
-    return ticker;
-  };
   let counters: Map<string, string> | undefined;
   const valid = async (position: FilePosition, { metadata }: TickerRecord, result?: InstrumentSearchResult) => {
     const { ticker, exchange, currency } = metadata;
@@ -135,6 +121,32 @@ export async function lookUpFilePositions(
   const unsaved = new Set<string>();
   const noteUnsaved = (ticker: TickerRecord) => {
     if (tickers && !tickers.has(ticker.metadata.ticker)) unsaved.add(ticker.metadata.ticker);
+  };
+  const stageListing = async (position: FilePosition, result: InstrumentSearchResult) => {
+    // Upsert edits metadata in place. Each alternative must see the original
+    // saved key, even if a previous alternative filled its missing venue.
+    const candidate = new StagedTickerRepository({
+      loadTicker: async (key) => {
+        const row = await staging.loadTicker(key);
+        return row && { ...row, metadata: { ...row.metadata } };
+      },
+      loadAllTickers: () => staging.loadAllTickers(),
+      saveTicker: (row) => staging.saveTicker(row),
+    });
+    const current = await candidate.loadTicker(result.symbol);
+    const venue = portfolioVenue(current?.metadata.exchange);
+    if (current && (!venue || venue === "US" || venue === "CN") && result.exchange
+      && compatibleVenues(venue, result.exchange)) {
+      current.metadata.exchange = result.exchange;
+      await candidate.saveTicker(current);
+    }
+    const { ticker } = await upsertTickerFromSearchResult(candidate, result);
+    if (!ticker.metadata.isin?.trim()) ticker.metadata.isin = position.isin!;
+    if (!await valid(position, ticker, result)) return null;
+    // Reserve only new keys so sibling listings can be selected together.
+    if (!saved.has(ticker.metadata.ticker)) await staging.saveTicker(ticker);
+    noteUnsaved(ticker);
+    return ticker;
   };
   /** Symbol lookups, each with the positions it answers for. */
   const queries = new Map<string, string[]>();
@@ -177,18 +189,15 @@ export async function lookUpFilePositions(
       })
       : null;
     if (choice?.kind === "listing") {
-      const ticker = await stageListing(choice.result, isin);
-      noteUnsaved(ticker);
-      resolutions.set(position.lookupSymbol, await valid(position, ticker, choice.result)
+      const ticker = await stageListing(position, choice.result);
+      resolutions.set(position.lookupSymbol, ticker
         ? { ticker, notes: choice.note ? [choice.note] : [] }
         : { error: "The saved listing conflicts with the file or search result." });
     } else if (choice?.kind === "choose") {
       const options: ListingOption[] = [];
       for (const result of choice.results) {
-        // Reserve keys across all choices. Only selected rows leave this temporary store.
-        const ticker = await stageListing(result, isin);
-        noteUnsaved(ticker);
-        if (await valid(position, ticker, result)) options.push({ ticker, detail: listingChoiceDetail(result) });
+        const ticker = await stageListing(position, result);
+        if (ticker) options.push({ ticker, detail: listingChoiceDetail(result) });
       }
       resolutions.set(position.lookupSymbol, options.length
         ? { choices: options, reason: choice.reason }
