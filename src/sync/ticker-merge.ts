@@ -44,23 +44,6 @@ function holdingIn(positions: readonly TickerPosition[], links: readonly unknown
   };
 }
 
-/** Without a shared baseline, keep both devices' manual lots, matching identical copies one for one. */
-function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPosition[]): TickerPosition[] {
-  const unmatched = new Map<string, number>();
-  for (const position of local) {
-    const key = JSON.stringify(sanitizePosition(position));
-    unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
-  }
-  const merged = [...local];
-  for (const position of pulled) {
-    const key = JSON.stringify(sanitizePosition(position));
-    const count = unmatched.get(key) ?? 0;
-    if (count > 0) unmatched.set(key, count - 1);
-    else merged.push(position);
-  }
-  return merged;
-}
-
 export interface PulledTickersMerge {
   manualLotChoice?: (key: string) => ManualLotSide | undefined;
   lastSyncedTickers: Map<string, Record<string, unknown>> | null;
@@ -203,7 +186,6 @@ export function checkManualLots(
     .filter((lot) => lot.broker === "manual").map((lot) => lot.portfolio));
   for (const id of ids) {
     if (merge.localOnly?.portfolioIds.has(id)) continue;
-    if (!merge.lastSyncedTickers && merge.brokerPortfolios.has(id)) continue;
     manualLotSide(local, remote, baseline, id, merge);
   }
 }
@@ -258,8 +240,7 @@ export function mergePulledTicker(
       brokerSide = edited ? "local" : "pulled";
     }
     const localOnly = merge.localOnly?.portfolioIds.has(portfolioId);
-    // A first broker pull with no history already unions manual purchases.
-    const manualSide = local && !localOnly && (comparable || !stamped)
+    const manualSide = local && !localOnly
       ? manualLotSide(local, pulled, baseline, portfolioId, merge) : undefined;
     const takePulled = localOnly ? false : brokerSide
       ? brokerSide === "pulled"
@@ -281,7 +262,6 @@ export function mergePulledTicker(
       );
       const pulledManual = manualIn(pulledPositions);
       const manual = manualSide === "local" ? localManual : manualSide === "pulled" ? pulledManual
-        : !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
         : manualEdited ? localManual : pulledManual;
       // Equal broker stamps prefer local imports. A missing price unit
       // can still be filled from the same purchase on a newer client.

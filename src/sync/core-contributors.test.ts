@@ -1870,23 +1870,26 @@ describe("core sync contributors", () => {
       expect(after.tickers.get("CCC")?.metadata).toMatchObject({ portfolios: [signedInId], positions: [manual] });
     });
 
-    test("a first pull keeps manual lots from both devices without counting a shared lot twice", async () => {
-      const manual = { ...mainPosition, portfolio: signedInId };
-      const state = createInitialState(deviceConfig(200));
-      state.tickers = new Map([["AAA", createTestTicker("AAA", "AAA", {
-        portfolios: [signedInId], positions: [signedInPosition(3), manual, manual],
-      })]]);
-      const elsewhere = createInitialState(deviceConfig(300));
-      elsewhere.tickers = new Map([["AAA", createTestTicker("AAA", "AAA", {
-        portfolios: [signedInId], positions: [signedInPosition(8), manual, { ...manual, shares: 6 }],
-      })]]);
-      const pulled = await coreCollectionsSyncContributor.collect({ state: elsewhere });
-
-      const { state: after } = await pull(state, pulled, null);
-
-      expect(after.tickers.get("AAA")?.metadata.positions).toMatchObject([
-        signedInPosition(8), manual, manual, { ...manual, shares: 6 },
-      ]);
+    test.each(["local", "pulled"] as const)("first broker pull reviews competing manual purchases, keeping %s", async (side) => {
+      const local = brokerBook(200, 10, 7);
+      const remote = brokerBook(300, 30, 4);
+      remote.tickers.get("AAPL")!.metadata.positions.push({ ...mainPosition, portfolio: signedInId, shares: 3 });
+      const { controller, stop, cloud, disk, uploaded, choose } = await syncBooks(local, local, remote);
+      cloud.baseline = {};
+      try {
+        await controller.requestSync();
+        expect(controller.getManualLotConflict()?.local.map((p) => p.shares)).toEqual([7]);
+        expect(controller.getManualLotConflict()?.pulled.map((p) => p.shares)).toEqual([4, 3]);
+        expect(disk()).toEqual([10, 7]);
+        expect(cloud.pushes).toHaveLength(0);
+        await choose(side);
+        const expected = side === "local" ? [30, 7] : [30, 4, 3];
+        expect(disk()).toEqual(expected);
+        if (!cloud.pushes.length) await controller.requestSync({ force: true });
+        expect(uploaded()).toEqual(expected);
+      } finally {
+        stop();
+      }
     });
 
     test.each([100, 300])("hand-entered lots merge independently of a broker sync at %d", async (remoteSyncedAt) => {
