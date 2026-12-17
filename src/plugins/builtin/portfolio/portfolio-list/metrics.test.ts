@@ -27,6 +27,7 @@ import { createTestTicker } from "../../../../test-support/ticker";
 import { heatmapMove, sizeWeightedMove, summarizeHeatmapGroups } from "../../markets/market-heatmap/model";
 import { buildPortfolioHeatmapAssets, portfolioHeatmapQuoteEntries } from "../../markets/market-heatmap/portfolio";
 import { overlayScreenerQuoteEntries } from "../../../../market-data/quotes/screener-live-quotes";
+import { buildPortfolioFinancialsMap } from "../../../../market-data/portfolio-financials";
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import type { QueryEntry } from "../../../../market-data/result-types";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
@@ -86,6 +87,19 @@ describe("portfolio-metrics", () => {
     const entries = new Map<string, QueryEntry<Quote>>([[buildQuoteKey(tnx), { phase: "ready", data: streamed, lastGoodData: streamed,
       source: "test", fetchedAt: Date.now(), staleAt: null, error: null, attempts: [] }]]);
     expect(overlayScreenerQuoteEntries([tnx], entries)[0]).toMatchObject({ price: 5.03, volume: null });
+  });
+
+  test("portfolio panels exclude a rejected price from cached and live data without losing historical bars", () => {
+    const symbol = "80700.HK";
+    const ticker = createTestTicker(symbol, "RMB counter", { exchange: "SMART", currency: "CNY" });
+    const data = createFinancials({ quote: { symbol: "0700.HK", currency: "HKD" }, priceHistory: [{ date: new Date(), close: 390 }] });
+    const source = new Map([[symbol, data]]);
+    for (const live of [new Map<string, TickerFinancials>(), source]) {
+      const row = buildPortfolioFinancialsMap([ticker], source, live, { portfolioId: "main" }).get(symbol);
+      expect(row?.quote).toBeUndefined();
+      expect(row?.priceHistory).toBe(data.priceHistory);
+      expect(buildPortfolioFinancialsMap([ticker], source, live).get(symbol)?.quote).toBe(data.quote);
+    }
   });
 
   test("a portfolio tile can use a broker value without displaying another counter's quote", () => {
