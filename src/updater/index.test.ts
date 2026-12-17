@@ -13,6 +13,7 @@ import {
   detectUpdateAction,
   discardStagedUpdate,
   getAssetBaseNameForRuntime,
+  packageUpdateCommand,
   performUpdate,
   resolveSelfUpdateTargetPath,
   setUpdateHost,
@@ -124,6 +125,13 @@ describe("detectUpdateAction", () => {
       kind: "manual",
       command: "npm uninstall -g gloomberb && npm install -g @gloom-sh/gloom",
     });
+  });
+
+  test("moves an install of an earlier package name to @gloom-sh/gloom", () => {
+    // Both install the gloom command, so the old package goes first.
+    expect(packageUpdateCommand("bun", "gloomberb")).toBe("bun remove -g gloomberb && bun install -g @gloom-sh/gloom");
+    expect(packageUpdateCommand("npm", "@gloom-sh/terminal")).toBe("npm uninstall -g @gloom-sh/terminal && npm install -g @gloom-sh/gloom");
+    expect(packageUpdateCommand("bun", "@gloom-sh/gloom")).toBe("bun install -g @gloom-sh/gloom@latest");
   });
 
   test("does not offer self-update for standalone Windows executables", () => {
