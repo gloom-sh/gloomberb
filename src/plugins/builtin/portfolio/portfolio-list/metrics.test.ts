@@ -1485,10 +1485,30 @@ test("routing exchanges leave the listing to the suffix or the portfolio's contr
   expect(value(routed("000001.SZ", "CNY"), "000001.SS", "CNY")).toBeNaN();
 });
 
+test("Hong Kong and mainland venue aliases agree on either side of a portfolio quote", () => {
+  for (const { symbol, currency, venue, aliases } of [
+    { symbol: "600519.SS", currency: "CNY", venue: "SSE", aliases: ["SHG", "SS", "SH", "XSHG", "SHH", "SHA"] },
+    { symbol: "000001.SZ", currency: "CNY", venue: "SZSE", aliases: ["SHE", "SZ", "XSHE", "SHZ"] },
+    { symbol: "0700.HK", currency: "HKD", venue: "HKEX", aliases: ["HKG", "SEHK", "HK", "XHKG"] },
+  ]) {
+    const holding = (exchange: string) => createTestTicker(symbol, symbol, { exchange, currency });
+    const quote = createTestQuote({ symbol, currency, exchangeName: venue });
+    for (const alias of aliases) {
+      expect(portfolioQuote(holding(alias), quote), alias).toBe(quote);
+      const reported = { ...quote, exchangeName: alias, listingExchangeName: alias, tradingExchangeName: alias };
+      expect(portfolioQuote(holding(venue), reported), alias).toBe(reported);
+      const bare = createTestTicker(symbol.split(".")[0]!, symbol, { exchange: alias, currency });
+      expect(portfolioQuote(bare, quote), alias).toBe(quote);
+      expect(portfolioQuote(bare, { ...quote, symbol: "999999" }), alias).toBeUndefined();
+    }
+  }
+});
+
 test("a matching listing cannot override a conflicting pricing venue", () => {
   const ticker = createTestTicker("000001.SZ", "Ping An Bank", { exchange: "SMART", currency: "CNY" });
   const quote = createTestQuote({ symbol: "000001", currency: "CNY", listingExchangeName: "SZSE", exchangeName: "SMART" });
   expect(portfolioQuote(ticker, { ...quote, tradingExchangeName: "SSE" }, "main")).toBeUndefined();
+  expect(portfolioQuote(ticker, { ...quote, tradingExchangeName: "SHG" }, "main")).toBeUndefined();
   expect(portfolioQuote(ticker, { ...quote, tradingExchangeName: "XSHE" }, "main")).toBeDefined();
   expect(portfolioQuote(ticker, { ...quote, exchangeName: "SSE" }, "main")).toBeUndefined();
 });

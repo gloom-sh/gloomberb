@@ -9,6 +9,10 @@ const ROUTES = new Set(["SMART", "AUTO", "BEST"]);
 
 function listingVenue(exchange?: string): string {
   const venue = canonicalExchange(exchange);
+  // Listing feeds also use SHG and short market codes outside the exchange alias table.
+  if (venue === "SHG" || venue === "SS" || venue === "SH") return "SSE";
+  if (venue === "SZ") return "SZSE";
+  if (venue === "HK") return "HKEX";
   return ROUTES.has(venue) ? "" : venue;
 }
 
