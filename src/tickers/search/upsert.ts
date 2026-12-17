@@ -150,9 +150,11 @@ async function savedHongKongCounter(
   const held: TickerMetadata[] = [];
   for (let length = digits.length; length <= 5; length++) {
     const spelling = digits.padStart(length, "0");
-    for (const key of [spelling, publicTickerKey(spelling, "HKEX"), spelling + ":HKEX", spelling + ":SEHK", spelling + ":HKG", spelling + ".HK", "HK." + spelling]) {
-      const row = (await store.loadTicker(key))?.metadata;
-      if (row && canonicalExchange(row.exchange) === "HKEX" && (row.positions.length || row.portfolios.length)) held.push(row);
+    for (const form of [spelling, spelling + ".HK", "HK." + spelling]) {
+      for (const key of [form, publicTickerKey(form, "HKEX"), form + ":HKEX", form + ":SEHK", form + ":HKG"]) {
+        const row = (await store.loadTicker(key))?.metadata;
+        if (row && canonicalExchange(row.exchange) === "HKEX" && (row.positions.length || row.portfolios.length)) held.push(row);
+      }
     }
   }
   const saved = held[0];

@@ -253,6 +253,8 @@ describe("the listing of a position named by ISIN", () => {
   test("HK counter padding preserves the held key and its target in merge and replace", async () => {
     for (const [saved, symbol, exchange] of [
       ["0700", "00700", "HKEX"], ["00700", "700", "HKG"], ["700:XHKG", "0700", "SEHK"],
+      ["HK.00700:XHKG", "0700", "HKEX"], ["0700.HK:XHKG", "00700", "HKEX"],
+      ["HK.700:HKG", "0700", "HKEX"], ["00700.HK:SEHK", "700", "HKEX"],
       ["HK.00700", "0700", "HKEX"], ["0700:HKG", "700", "XHKG"], ["0700.HK", "00700", "XHKG"], ["0700", "00700.HK", "HKEX"],
     ] as const) {
       const persistence = new AppPersistence(":memory:");
