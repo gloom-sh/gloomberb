@@ -48,6 +48,12 @@ describe("broker exports", () => {
   });
 
   test("IBKR Flex: native currency not base, signed shares, per-share or total basis, lots without a summary", () => {
+    const mixed = parsePositionsFile([
+      "CurrencyPrimary,Symbol,ListingExchange,Position,CostBasisPrice,Cost Currency,Trading Currency",
+      "HKD,0700,HKEX,8,35,USD,HKD",
+    ].join("\n"), NOW);
+    expect(mixed.layout).toBe("ibkr");
+    expect(mixed.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD", shares: 8, avgCost: 35 });
     const file = fixture("ibkr-flex.csv");
     expect(file.layout).toBe("ibkr");
     expect(positions(file)).toEqual({ "D05:SGX": [20, 31.25, "SGD", null], MSFT: [-3, 420, "USD", null], AAPL: [1, 220, "USD", null] });
