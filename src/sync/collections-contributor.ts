@@ -7,7 +7,7 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
-import { mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
+import { checkPulledListingLots, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
 import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import {
@@ -135,6 +135,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       nextTickers.set(next.metadata.ticker, next);
       changed.push(next);
     }
+    if (changed.length) checkPulledListingLots(state.tickers, [...nextTickers.values()]);
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
@@ -161,12 +162,16 @@ function mergePulledSuffixedListings(
 ): { config: AppConfig | null } {
   const merged = mergeSuffixedListings([...tickers.values()], config);
   if (!merged) return { config: null };
+  // Persist destinations and their receipts before clearing any source, even
+  // when the server sent the old key first. A retry can then finish the move.
+  const moved = new Set(merged.saves.map((row) => row.metadata.ticker));
+  const other = changed.filter((row) => !moved.has(row.metadata.ticker));
+  changed.length = 0;
   for (const row of merged.saves) {
     tickers.set(row.metadata.ticker, row);
-    const at = changed.findIndex((record) => record.metadata.ticker === row.metadata.ticker);
-    if (at >= 0) changed[at] = row;
-    else changed.push(row);
+    changed.push(row);
   }
+  changed.push(...other);
   for (const kept of merged.keptCustom) log.info("sync.suffixed-listing.custom-kept", kept);
   const next = moveWatchlistGroupSymbols(moveTargetWeights(config, merged.moved), merged.moved);
   return { config: next === config ? null : next };

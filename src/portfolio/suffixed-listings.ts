@@ -38,16 +38,39 @@ function isBrokerRow(metadata: TickerMetadata): boolean {
   return (metadata.broker_contracts ?? []).length > 0 || metadata.positions.some((position) => position.broker !== "manual");
 }
 
-/** The only safe overlap of two filed rows is an exact replay of a recorded migration. */
+/** The merge below consumes receipts one for one. Extra identical lots still count. */
 function recordedReplay(source: TickerMetadata, destination: TickerMetadata): boolean {
-  const remaining = [...destination.mergedLots?.[source.ticker] ?? []];
-  if (!remaining.length || !source.positions.length) return false;
-  for (const lot of source.positions) {
-    const index = remaining.indexOf(lotFingerprint(lot));
-    if (index < 0) return false;
-    remaining.splice(index, 1);
+  const recorded = destination.mergedLots?.[source.ticker];
+  if (!recorded?.length) return false;
+  const receipts = new Set(recorded);
+  return source.positions.length > 0 && source.positions.every((lot) => receipts.has(lotFingerprint(lot)));
+}
+
+/** A pulled alias can be a copy of a holding that already moved. A changed rate
+ * is a reason to ask for review, never proof that the two lots are the same. */
+export function checkPulledListingLots(
+  previous: ReadonlyMap<string, TickerRecord>,
+  incoming: readonly TickerRecord[],
+): void {
+  for (const rows of savedListingGroups(incoming).values()) {
+    if (rows.length < 2 || rows.some(isBrokerRow) || conflictingListingRows(rows)) continue;
+    for (const source of rows) {
+      if (!source.positions.length || !tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)) continue;
+      if (previous.get(source.ticker)?.metadata.positions.length) continue;
+      for (const destination of rows) {
+        if (source === destination || !previous.get(destination.ticker)?.metadata.positions.length) continue;
+        if (rows.length === 2 && recordedReplay(source, destination)) continue;
+        const costKeys = new Set(destination.positions.map(lotWithoutRate));
+        if (source.positions.some((lot) => costKeys.has(lotWithoutRate(lot)))) {
+          throw new Error(`Review ${source.ticker} and ${destination.ticker} on the sending device before syncing. Their purchase lots overlap.`);
+        }
+      }
+    }
   }
-  return true;
+}
+
+function lotWithoutRate(lot: TickerPosition): string {
+  return lotFingerprint({ ...lot, costFxRate: undefined, costFxCurrency: undefined });
 }
 
 function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig): Set<string> {

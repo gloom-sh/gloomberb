@@ -983,6 +983,70 @@ describe("core sync contributors", () => {
       return { state: store.current, saved: store.saved };
     }
 
+    test("a changed legacy FX copy is refused before writing either ticker, and an exact retry counts once", async () => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const lot = { portfolio: "main", broker: "manual", shares: 12, avgCost: 301, currency: "HKD",
+        costFxRate: 0.905712345678912, costFxCurrency: "CNY", costFxSource: "manual" as const };
+      const legacy = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [lot],
+      });
+      const launch = mergeSuffixedListings([legacy])!;
+      state.tickers = new Map(launch.saves.map((row) => [row.metadata.ticker, row]));
+      const base = await coreCollectionsSyncContributor.collect({ state });
+      const remote = JSON.parse(JSON.stringify(base));
+      const copy = sanitizeTickerMetadata(legacy.metadata);
+      remote.tickers.unshift(copy);
+      const store = deviceStore(state);
+      copy.positions[0]!.costFxRate = 0.905712345679;
+      await expect(coreCollectionsSyncContributor.apply!(remote, store.context(base))).rejects.toThrow(/0700.HK/);
+      expect(store.current.tickers).toBe(state.tickers);
+      expect(store.saved).toEqual([]);
+      copy.positions[0]!.costFxRate = lot.costFxRate;
+      await coreCollectionsSyncContributor.apply!(remote, store.context(base));
+      expect(store.current.tickers.get("0700:XHKG")!.metadata.positions).toEqual([lot]);
+      expect(store.current.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
+      expect(store.saved).toEqual(["0700:XHKG", "0700.HK"]);
+      copy.positions.push({ ...lot });
+      store.beforeWrite = (_kind, symbol) => {
+        if (symbol === "0700.HK") throw new Error("interrupted");
+      };
+      await expect(coreCollectionsSyncContributor.apply!(remote, store.context(base))).rejects.toThrow("interrupted");
+      expect(store.disk.get("0700:XHKG")!.metadata.positions).toHaveLength(2);
+      store.current = { ...state, tickers: new Map(store.disk) };
+      store.beforeWrite = undefined;
+      await coreCollectionsSyncContributor.apply!(remote, store.context(base));
+      await coreCollectionsSyncContributor.apply!(remote, store.context(base));
+      expect(store.current.tickers.get("0700:XHKG")!.metadata.positions).toHaveLength(2);
+      expect(store.current.tickers.get("0700.HK")!.metadata.positions).toHaveLength(0);
+    });
+
+    test("legacy pulls keep the exact lot's FX source and cannot transplant a local edit to another venue", async () => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const lot = { portfolio: "main", broker: "manual", shares: 8, avgCost: 35, currency: "USD",
+        dateAcquired: "2026-12-12", costFxRate: 7.013, costFxCurrency: "CNY",
+        costFxSource: "close" as const, costFxDate: "2026-12-11" };
+      const holding = createTestTicker("80700", "Tencent", {
+        exchange: "HKEX", currency: "CNY", portfolios: ["main"], positions: [lot],
+      });
+      state.tickers.set("80700", holding);
+      const base = JSON.parse(JSON.stringify(await coreCollectionsSyncContributor.collect({ state })));
+      const remote = structuredClone(base);
+      const row = remote.tickers[0];
+      row.exchange = "SEHK";
+      delete row.positions[0].costFxSource;
+      delete row.positions[0].costFxDate;
+      const restored = await pull(state, remote, base);
+      expect(restored.state.tickers.get("80700")!.metadata.positions).toEqual([lot]);
+      const oldWire = structuredClone(remote);
+      row.positions[0].costFxRate = 7.1;
+      const changed = await pull(restored.state, remote, oldWire);
+      expect(changed.state.tickers.get("80700")!.metadata.positions[0]?.costFxRate).toBe(7.1);
+      expect(changed.state.tickers.get("80700")!.metadata.positions[0]?.costFxDate).toBeUndefined();
+      state.tickers.set("80700", { metadata: { ...holding.metadata, positions: [{ ...lot, shares: 9 }] } });
+      row.exchange = "NYSE";
+      await expect(pull(state, remote, base)).rejects.toThrow(/80700/);
+    });
+
     test.each(["save", "delete"])("profile cleanup keeps edits made during its first %s", async (firstWrite) => {
       const config = deviceConfig(200);
       const state = createInitialState(config);
