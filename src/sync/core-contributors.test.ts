@@ -1027,6 +1027,31 @@ describe("core sync contributors", () => {
       expect(store.current).toBe(state);
     });
 
+    test.each(["", "Reserve"])("an alias edit from Core to '%s' follows the migrated lot in either direction", async (name) => {
+      const key = "0700:HKEX";
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [{ ...mainPosition, currency: "HKD" }],
+        custom: { collectionDisplayName: { key, name: "Core" } },
+      });
+      const base = { tickers: [sanitizeTickerMetadata(alias.metadata)] };
+      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      alias.metadata.custom = name ? { collectionDisplayName: { key, name } } : {};
+      for (const [here, there] of [[alias, migrated], [migrated, alias]] as const) {
+        let state = createInitialState(deviceConfig(200));
+        state.tickers.set(here.metadata.ticker, here);
+        const remote = { tickers: [sanitizeTickerMetadata(there.metadata)] };
+        for (let attempt = 0; attempt < 2; attempt++) {
+          state = (await pull(state, remote, base)).state;
+          const destination = state.tickers.get("0700:XHKG")!.metadata;
+          expect(destination.custom).toEqual(alias.metadata.custom);
+          expect(destination.positions).toHaveLength(1);
+          expect(state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
+          const sent = await coreCollectionsSyncContributor.collect({ state });
+          expect(sent.tickers).toMatchObject([{ ticker: "0700:XHKG", custom: alias.metadata.custom }]);
+        }
+      }
+    });
+
     test("replaying a migrated HK lot twice respects a display name reset", async () => {
       const alias = createTestTicker("0700.HK", "Tencent", {
         exchange: "HKEX", currency: "HKD", portfolios: ["main"],
