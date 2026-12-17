@@ -233,7 +233,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
     const priorName = listing.mergedDisplayNames?.[suffixed.ticker];
     const incoming = displayName(fields);
     const current = displayName(listing.custom);
-    if (incoming && incoming !== current && (priorName !== undefined || listing.mergedLots?.[suffixed.ticker])) {
+    if (incoming !== current && (priorName !== undefined || (incoming && listing.mergedLots?.[suffixed.ticker]))) {
       if (incoming === priorName) delete fields.collectionDisplayName;
       else if (current !== priorName) {
         conflicts.push(`Review the display names of ${suffixed.ticker} and ${key} before syncing.`);
@@ -241,8 +241,10 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
         continue;
       }
     }
-    const updated = incoming && incoming !== priorName && current === priorName;
-    const destination = updated ? { ...listing.custom, collectionDisplayName: fields.collectionDisplayName } : listing.custom;
+    // An empty alias name is also an edit when the shared name was nonempty.
+    const updated = incoming !== priorName && current === priorName;
+    const destination = { ...listing.custom };
+    if (updated) delete destination.collectionDisplayName;
     const { custom, kept } = mergeCustom(destination, fields);
     if (Object.keys(kept).length > 0) keptCustom.push({ from: suffixed.ticker, into: key, fields: Object.keys(kept) });
     rows.set(key, {
