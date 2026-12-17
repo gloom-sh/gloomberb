@@ -1204,11 +1204,13 @@ describe("core sync contributors", () => {
         custom: { collectionDisplayName: { key, name: "Core" } },
       });
       const base = { tickers: [sanitizeTickerMetadata(alias.metadata)] };
-      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      const migration = mergeSuffixedListings([alias])!;
+      const migrated = migration.saves[0]!;
       alias.metadata.custom = name ? { collectionDisplayName: { key, name } } : {};
       for (const [here, there] of [[alias, migrated], [migrated, alias]] as const) {
         let state = createInitialState(deviceConfig(200));
         state.tickers.set(here.metadata.ticker, here);
+        if (here === migrated) state.tickers.set(alias.metadata.ticker, migration.saves[1]!);
         const remote = { tickers: [sanitizeTickerMetadata(there.metadata)] };
         for (let attempt = 0; attempt < 2; attempt++) {
           state = (await pull(state, remote, base)).state;
