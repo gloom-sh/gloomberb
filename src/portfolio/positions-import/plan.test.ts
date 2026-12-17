@@ -501,6 +501,14 @@ describe("the listing of a position named by ISIN", () => {
             expect(plan.rows).toMatchObject([{ heldShares: 8, heldLots: 2, ticker: { metadata: {
               ticker: "IWDA", exchange: "LSE", positions: holding.metadata.positions,
             } } }]);
+            const config = createDefaultConfig(":memory:");
+            config.portfolios = [{ ...portfolio, targetWeights: { IWDA: 25 } }];
+            const applied = applyPositionsImportPlan(plan, {
+              config, portfolioId: portfolio.id, holdings: [holding], current: (key) => key === "IWDA" ? holding : undefined,
+            });
+            expect(applied.tickers).toEqual([]);
+            expect(applied.config).toBeNull();
+            expect(config.portfolios[0]!.targetWeights).toEqual({ IWDA: 25 });
           }
         }
       }
