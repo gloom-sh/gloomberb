@@ -526,7 +526,9 @@ function readHeader(cells: readonly string[]): Header | null {
   const accountColumns = layout === "ibkr" ? cellNames.flatMap((list, index) =>
     list.some((name) => name === "account id" || name === "client account id" || name === "model") ? [index] : []) : [];
   const header: Header = { columns, names, activity, typeColumn, local, layout, detailColumn, sideColumn, accountColumns, ...currencies.read };
-  header.listingCurrencyColumn = currencies.listing;
+  // Broker defaults fill gaps only. CurrencyPrimary can differ from a named cost currency.
+  header.costCurrencyColumn = currencies.explicitCost ?? header.costCurrencyColumn;
+  header.listingCurrencyColumn = currencies.explicitListing ?? currencies.listing;
   if (activity) return header;
   const identified = columns.symbol !== undefined || columns.description !== undefined || columns.isin !== undefined || columns.wkn !== undefined;
   return identified && columns.quantity !== undefined ? header : null;
@@ -543,13 +545,25 @@ function readCurrencyColumns(
   cells: readonly HeaderCell[],
   names: readonly (readonly string[])[],
   columns: Partial<Record<Role, number>>,
-): { read: Pick<Header, "costCurrency" | "costCurrencyColumn" | "listingCurrencyColumn">; listing: number | null } {
+): { read: Pick<Header, "costCurrency" | "costCurrencyColumn" | "listingCurrencyColumn">; listing: number | null; explicitCost: number | null; explicitListing: number | null } {
   const roleAt = new Map(Object.entries(columns).map(([role, index]) => [index, role as Role]));
+  let explicitCost: number | null = null;
+  let explicitListing: number | null = null;
   let cost: number | null = null;
   let listing: number | null = null;
   let both: number | null = null;
   for (let index = 0; index < names.length; index += 1) {
     if (!names[index]!.some((name) => ROLE_NAMES.currency.includes(name))) continue;
+    // Named currencies are independent of column order. Infer only generic Currency or CCY.
+    const labels = names[index]!;
+    if (labels.includes("cost currency") || labels.includes("position currency")) {
+      explicitCost ??= index;
+      continue;
+    }
+    if (labels.includes("price currency") || labels.includes("trading currency") || labels.includes("instrument currency")) {
+      explicitListing ??= index;
+      continue;
+    }
     // The nearest column to its left that has a role says what it is the currency of.
     let left = index - 1;
     while (left >= 0 && !roleAt.has(left)) left -= 1;
@@ -558,11 +572,13 @@ function readCurrencyColumns(
     else if (role === "price" || role === "value" || role === "gain") listing ??= index;
     else both ??= index;
   }
+
   const costIndex = columns.costPerShare ?? columns.costTotal;
   const costCurrency = costIndex === undefined ? null : cells[costIndex]?.currency ?? null;
   return {
     // A lone Currency after a price or a value is the cost's too: a table that writes one currency writes it once.
-    read: { costCurrency, costCurrencyColumn: cost ?? both ?? listing, listingCurrencyColumn: null },
+    explicitCost, explicitListing,
+    read: { costCurrency, costCurrencyColumn: cost ?? both ?? explicitListing ?? listing, listingCurrencyColumn: null },
     listing: listing ?? both ?? (costCurrency ? cost : null),
   };
 }

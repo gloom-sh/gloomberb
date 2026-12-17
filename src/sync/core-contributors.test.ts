@@ -1,3 +1,7 @@
+import { hydrateTickerMetadata } from "../tickers/metadata";
+import { mergePulledTicker } from "./ticker-merge";
+import { sanitizeTickerMetadata } from "./ticker-payload";
+import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import { describe, expect, spyOn, test } from "bun:test";
 import { firstRunWatchlist } from "../components/onboarding/first-run-workspace";
 import { createInitialState } from "../core/state/app/state";
@@ -379,6 +383,41 @@ describe("core sync contributors", () => {
 
   // Cash and targets are entered on one device; a pull that dropped them
   // erased them on every other device.
+  test("an exchange alias on a sync pull keeps the listing currency independently of the lot", () => {
+    const local = hydrateTickerMetadata({
+      ticker: "80700", exchange: "HKEX", currency: "CNY", portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 8, currency: "USD", broker: "manual" }],
+    });
+    const baseline = sanitizeTickerMetadata(local);
+    const merge = { brokerPortfolios: new Map(), known: knownBrokerHoldings(), localOnly: null,
+      lastSyncedTickers: new Map([[local.ticker, baseline]]) };
+    for (const exchange of ["XHKG", "SEHK", "NYSE"]) {
+      const pulled = { ...baseline, exchange, currency: "" };
+      const first = mergePulledTicker({ metadata: local }, pulled, merge);
+      const again = mergePulledTicker(first, pulled, merge);
+      for (const record of [first, again]) {
+        expect(record.metadata.currency).toBe(exchange === "NYSE" ? "" : "CNY");
+        expect(record.metadata.positions[0]?.currency).toBe("USD");
+      }
+    }
+  });
+
+  test("a legacy sync copy cannot erase a known listing currency or supply one across venues", () => {
+    const legacy = { metadata: hydrateTickerMetadata({ ticker: "SAP", exchange: "XETRA", watchlists: ["main"] }) };
+    const saved = sanitizeTickerMetadata(legacy.metadata);
+    expect(saved.currency).toBe("");
+    const merge = { brokerPortfolios: new Map(), known: knownBrokerHoldings(), localOnly: null, lastSyncedTickers: null };
+    const known = { ...saved, currency: "EUR" };
+    expect(mergePulledTicker({ metadata: known }, saved, merge).metadata.currency).toBe("EUR");
+    expect(mergePulledTicker(legacy, known, { ...merge, lastSyncedTickers: new Map() }).metadata.currency).toBe("EUR");
+    expect(mergePulledTicker({ metadata: known }, { ...saved, exchange: "NYSE" }, merge).metadata.currency).toBe("");
+    const moved = { ticker: "SAP", exchange: "NYSE" };
+    expect(mergePulledTicker({ metadata: known }, moved, merge).metadata).toMatchObject({ exchange: "NYSE", currency: "" });
+    expect(mergePulledTicker({ metadata: known }, moved, { ...merge, lastSyncedTickers: new Map() }).metadata)
+      .toMatchObject({ exchange: "XETRA", currency: "EUR" });
+    expect(mergePulledTicker(undefined, saved, merge).metadata.currency).toBe("");
+  });
+
   test("a pulled portfolio keeps its cash and target weights", async () => {
     const elsewhere = createDefaultConfig("/tmp/gloomberb-sync-cash-elsewhere");
     elsewhere.portfolios = [{ id: "main", name: "Main", currency: "USD", cash: { amount: 25_000, currency: "EUR" }, targetWeights: { VTI: 70, CASH: 30 } }];

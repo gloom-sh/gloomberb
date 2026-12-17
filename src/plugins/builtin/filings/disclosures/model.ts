@@ -4,6 +4,7 @@ import type {
   CloudDisclosureItem,
   CloudDisclosuresRequest,
 } from "../../../../api-client/disclosures";
+import { t, tf } from "../../../../i18n";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
 import { canonicalTickerKey } from "../../../../utils/exchanges";
 import {
@@ -175,6 +176,15 @@ function cachedFormatter(key: string, locale: string, options: Intl.DateTimeForm
   return formatter;
 }
 
+function localClock(date: Date, timeZone: string): string {
+  return cachedFormatter(`hhmm:${timeZone}`, "en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(date);
+}
+
 function localDayKey(date: Date, timeZone: string): string {
   try {
     return cachedFormatter(`dayKey:${timeZone}`, "en-CA", {
@@ -198,12 +208,14 @@ export function formatDisclosureLocalTime(
     "publishedAt" | "marketTimezone" | "datePrecision" | "country"
   >,
   now = new Date(),
+  language = "en",
 ): string {
   const date = new Date(item.publishedAt);
   if (!Number.isFinite(date.getTime())) return "—";
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? "";
 
+  if (language === "zh-CN" && item.datePrecision === "day") return localDayKey(date, tz);
   if (item.datePrecision === "day") {
     try {
       return cachedFormatter(`day:${tz}`, "en-GB", {
@@ -219,15 +231,11 @@ export function formatDisclosureLocalTime(
 
   const sameLocalDay = localDayKey(date, tz) === localDayKey(now, tz);
   try {
-    const hhmm = cachedFormatter(`hhmm:${tz}`, "en-GB", {
-      timeZone: tz,
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(date);
+    const hhmm = localClock(date, tz);
     if (sameLocalDay) {
       return abbr ? `${hhmm} ${abbr}` : hhmm;
     }
+    if (language === "zh-CN") return `${localDayKey(date, tz).slice(5)} ${hhmm}`;
     const dayMonth = cachedFormatter(`dayMonth:${tz}`, "en-GB", {
       timeZone: tz,
       day: "2-digit",
@@ -244,12 +252,19 @@ export function formatDisclosureFullLocalTime(
     CloudDisclosureItem,
     "publishedAt" | "marketTimezone" | "datePrecision" | "country"
   >,
+  language = "en",
 ): string {
   const date = new Date(item.publishedAt);
   if (!Number.isFinite(date.getTime())) return "—";
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? tz;
   try {
+    if (language === "zh-CN") {
+      const day = localDayKey(date, tz);
+      if (item.datePrecision === "day") return day;
+      const time = localClock(date, tz);
+      return `${day} ${time} ${abbr}`;
+    }
     if (item.datePrecision === "day") {
       return cachedFormatter(`day:${tz}`, "en-GB", {
         timeZone: tz,
@@ -273,8 +288,14 @@ export function formatDisclosureFullLocalTime(
   }
 }
 
-export function disclosureHeadline(item: CloudDisclosureItem): string {
-  const base = item.titleEn?.trim() || item.title.trim();
+export function disclosureTitle(item: CloudDisclosureItem, language: string): string {
+  const original = item.title.trim();
+  if (language === "zh-CN" && /^zh(?:-|$)/i.test(item.language) && original) return original;
+  return item.titleEn?.trim() || original;
+}
+
+export function disclosureHeadline(item: CloudDisclosureItem, language = "en"): string {
+  const base = disclosureTitle(item, language);
   const prefix = item.priceSensitive ? "★ " : "";
   return `${prefix}${item.companyName}: ${base}`;
 }
@@ -287,8 +308,10 @@ export function disclosureDetailBody(
   item: CloudDisclosureItem,
   summary: DisclosureReaderSummaryState,
   document?: DisclosureReaderDocumentState | null,
+  language = "en",
 ): string {
   return formatDisclosureReaderMarkdown({
+    useOriginalTitle: disclosureTitle(item, language) === item.title.trim(),
     title: item.title,
     titleEn: item.titleEn,
     language: item.language,
@@ -339,19 +362,19 @@ export function buildScopeOptions(
   customSymbols?: string | null,
 ): Array<{ value: string; label: string }> {
   const options: Array<{ value: string; label: string }> = [
-    { value: ALL_VALUE, label: "All names" },
-    { value: ALL_WATCHED_SCOPE, label: "Watchlists & holdings" },
+    { value: ALL_VALUE, label: t("All names") },
+    { value: ALL_WATCHED_SCOPE, label: t("Watchlists & holdings") },
   ];
   for (const w of watchlists) {
-    options.push({ value: `watch:${w.id}`, label: `Watchlist · ${w.name}` });
+    options.push({ value: `watch:${w.id}`, label: tf("Watchlist · {name}", { name: w.name }) });
   }
   for (const p of portfolios) {
-    options.push({ value: `port:${p.id}`, label: `Portfolio · ${p.name}` });
+    options.push({ value: `port:${p.id}`, label: tf("Portfolio · {name}", { name: p.name }) });
   }
   if (customSymbols?.trim()) {
     options.push({
       value: `tickers:${customSymbols.trim()}`,
-      label: `Tickers · ${customSymbols.trim()}`,
+      label: tf("Tickers · {name}", { name: customSymbols.trim() }),
     });
   }
   return options;

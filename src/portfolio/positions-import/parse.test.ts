@@ -48,6 +48,12 @@ describe("broker exports", () => {
   });
 
   test("IBKR Flex: native currency not base, signed shares, per-share or total basis, lots without a summary", () => {
+    const mixed = parsePositionsFile([
+      "CurrencyPrimary,Symbol,ListingExchange,Position,CostBasisPrice,Cost Currency,Trading Currency",
+      "HKD,0700,HKEX,8,35,USD,HKD",
+    ].join("\n"), NOW);
+    expect(mixed.layout).toBe("ibkr");
+    expect(mixed.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD", shares: 8, avgCost: 35 });
     const file = fixture("ibkr-flex.csv");
     expect(file.layout).toBe("ibkr");
     expect(positions(file)).toEqual({ "D05:SGX": [20, 31.25, "SGD", null], MSFT: [-3, 420, "USD", null], AAPL: [1, 220, "USD", null] });
@@ -365,6 +371,22 @@ describe("European headers and numbers", () => {
     ]);
     const currencies = parsePositionsFile("ISIN;Quantity;Currency\nIE00B4L5Y983;10;GBP\nIE00B4L5Y983;5;EUR\nIE00B4L5Y983;1;CHF\n", NOW);
     expect(currencies.positions.map((position) => position.lookupSymbol)).toEqual(["IE00B4L5Y983@GBP", "IE00B4L5Y983@EUR", "IE00B4L5Y983@CHF"]);
+  });
+
+  test("explicit cost and trading currency headers keep their roles across column orders", () => {
+    for (const [columns, values] of [
+      ["Price,Price Currency,Avg Cost,Cost Currency", "342,HKD,265,CNY"],
+      ["Cost Currency,Price Currency,Avg Cost", "CNY,HKD,265"],
+      ["Exchange,Price Currency,Cost Currency,Avg Cost", "HKEX,HKD,CNY,265"],
+      ["Position Currency,Trading Currency,Avg Cost", "CNY,HKD,265"],
+      ["Avg Cost,Instrument Currency,Cost Currency", "265,HKD,CNY"],
+      ["Avg Cost,Cost Currency,Price,Currency", "265,CNY,342,HKD"],
+    ]) {
+      const file = parsePositionsFile("Symbol,Shares," + columns + "\n0700,8," + values + "\n", NOW);
+      expect(file.positions[0]).toMatchObject({ listingCurrency: "HKD", currency: "CNY", avgCost: 265 });
+    }
+    const costOnly = parsePositionsFile("Symbol,Shares,Cost Currency,Avg Cost\n0700,8,CNY,265\n", NOW);
+    expect(costOnly.positions[0]).toMatchObject({ listingCurrency: null, currency: "CNY" });
   });
 
   test("a Currency column after the price or the value is the cost's currency too, and dates the file", () => {
