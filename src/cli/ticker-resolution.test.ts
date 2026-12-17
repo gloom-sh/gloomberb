@@ -1,4 +1,4 @@
-import { addTickerToWatchlist } from "../portfolio/mutations";
+import { addTickerToWatchlist, setManualPortfolioPosition } from "../portfolio/mutations";
 import { afterEach, expect, test } from "bun:test";
 import { AppPersistence } from "../data/app-persistence";
 import { TickerRepository } from "../data/ticker-repository";
@@ -12,7 +12,7 @@ import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connec
 import { ApiRequestError, markAskedTwice } from "../api-client/errors";
 import { createProviderMiss, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../sources/provider-errors";
 import { ListingChoiceError, resolveCliTicker, resolveTickerForCli, resolveTickersForCli } from "./ticker-resolution";
-import { addSymbol, addSymbols, failedReason, failedRow, summarizeSymbolRows, type SymbolRow } from "./symbol-rows";
+import { addSymbol, addSymbols, resolveListTicker, failedReason, failedRow, summarizeSymbolRows, type SymbolRow } from "./symbol-rows";
 import { resetBoardCoins } from "./board-coins";
 import { listLookups, RequestAllowance } from "../tickers/batched-lookups";
 import { resolveCompanyLogoSrc } from "../components/company-logo";
@@ -739,4 +739,28 @@ test("unverified RMB counters leave no records or memberships behind", async () 
   const dataProvider = createTestDataProvider({ getQuote: async () => quote });
   expect((await addSymbol("腾讯控股-R", { store, dataProvider, add, exchange: undefined })).row.status).toBe("failed");
   expect((await store.loadTicker("80700"))?.metadata).toMatchObject({ currency: "HKD", watchlists: [] });
+});
+
+test("setting a position by RMB name preserves the HKD lot and its acquisition rate", async () => {
+  const store = tickerStore();
+  const holding = createTestTicker("0700", "Tencent", {
+    exchange: "HKEX", currency: "HKD", portfolios: ["fx"],
+    positions: [{ portfolio: "fx", broker: "manual", shares: 12, avgCost: 301, currency: "HKD", costFxRate: 0.9057, costFxCurrency: "CNY" }],
+  });
+  await store.saveTicker(holding);
+  const dataProvider = createTestDataProvider({
+    search: async () => [{ symbol: "0700", exchange: "HKEX", name: "Tencent", type: "Common Stock",
+      providerId: "test", currency: "HKD", searchAliases: ["腾讯控股-R"] }],
+    getQuote: async (symbol, exchange) => createTestQuote({ symbol, exchangeName: exchange, currency: "CNY", instrumentType: "EQUITY" }),
+  });
+  const options = { store, dataProvider, exchange: undefined, member: (row: ReturnType<typeof createTestTicker>) => row.metadata.portfolios.includes("fx") };
+  for (const query of ["腾讯控股-R", "騰訊控股－Ｒ：ＨＫＥＸ"]) {
+    const { ticker } = await resolveListTicker(query, options);
+    expect(ticker.metadata.ticker).toBe("80700");
+    await store.saveTicker(setManualPortfolioPosition(ticker, "fx", { shares: 8, avgCost: 265, currency: "CNY" }).ticker);
+  }
+  await expect(resolveListTicker("腾讯控股-R", { ...options, exchange: "NYSE" })).rejects.toThrow();
+  await expect(resolveListTicker("腾讯控股-R", { ...options, dataProvider: createTestDataProvider() })).rejects.toThrow();
+  expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(holding.metadata.positions);
+  expect((await store.loadTicker("80700"))?.metadata.positions).toMatchObject([{ shares: 8, avgCost: 265, currency: "CNY" }]);
 });

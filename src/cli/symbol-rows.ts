@@ -721,7 +721,10 @@ export async function resolveListTicker(
   { store, dataProvider, exchange, member }: { store: TickerSource; dataProvider: DataProvider; exchange: string | undefined; member: BulkSymbolsOptions["member"] },
 ): Promise<CliTicker> {
   const staged = new StagedTickerRepository(store);
-  const looked: CliTickerResolution = { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange) };
+  // Position and target writes need the same counter verification as membership adds.
+  const looked: CliTickerResolution = isCounterName(symbol)
+    ? await resolveCounterAdd(symbol, staged, dataProvider, exchange)
+    : { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange) };
   const members = member ? (await store.loadAllTickers()).filter(member) : [];
   const kept = await keepListVenue(looked, listVenues(members), { exchange, staged, dataProvider });
   if (kept.error) throw kept.error;
