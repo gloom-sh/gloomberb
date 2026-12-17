@@ -472,6 +472,44 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test.each(["pins", "choices"])("rejected and unselected ISIN results leave the held key available for %s", async (selection) => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(createTestTicker("IWDA", "World", {
+        exchange: "", currency: "USD", isin: WORLD, portfolios: ["main"], positions: [lot(3, 40), lot(5, 70)],
+      }));
+      const holding = (await store.loadTicker("IWDA"))!;
+      const file = parsePositionsFile("ISIN,Shares\nIE00B4L5Y983,8", NOW);
+      for (const currency of ["EUR", "USD"]) {
+        const results = [listing("IWDA", "AMS", currency), listing("IWDA", "LSE", "USD")];
+        for (const order of [results, [...results].reverse()]) {
+          const dataProvider = createTestDataProvider({ search: async () => order });
+          const listings = selection === "pins" ? new Map([[WORLD, "IWDA:LSE"]]) : undefined;
+          const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, listings });
+          const picks = new Map<string, TickerRecord>();
+          if (!listings) {
+            const result = resolutions.get(WORLD)!;
+            if (!("choices" in result)) throw new Error("Expected a choice of listings");
+            const option = result.choices.find(({ ticker }) => ticker.metadata.exchange === "LSE")!;
+            picks.set(WORLD, option.ticker);
+          }
+          for (const mode of ["merge", "replace"] as const) {
+            const plan = buildPositionsImportPlan({ file, resolutions, picks, holdings: [holding], portfolio, mode });
+            expect(plan.removed).toEqual([]);
+            expect(plan.skipped).toEqual([]);
+            expect(plan.rows).toMatchObject([{ heldShares: 8, heldLots: 2, ticker: { metadata: {
+              ticker: "IWDA", exchange: "LSE", positions: holding.metadata.positions,
+            } } }]);
+          }
+        }
+      }
+      expect(await store.loadAllTickers()).toEqual([holding]);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test.each(["pins", "choices"])("same-symbol ISIN siblings get distinct keys through %s", async (selection) => {
     const persistence = new AppPersistence(":memory:");
     try {
