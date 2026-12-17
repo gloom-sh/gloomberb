@@ -1,3 +1,4 @@
+import type { TickerPosition } from "../types/ticker";
 import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
@@ -46,7 +47,23 @@ interface SyncObserveContext {
   launch: boolean;
 }
 
+export type ManualLotSide = "local" | "pulled";
+
+/** A choice is valid only for the exact lots and listing the user reviewed. */
+export class ManualLotConflict extends Error {
+  constructor(
+    readonly key: string,
+    readonly ticker: string,
+    readonly portfolioId: string,
+    readonly local: TickerPosition[],
+    readonly pulled: TickerPosition[],
+  ) {
+    super(`Sync paused. Choose which manual lots to keep for ${ticker} in ${portfolioId}.`);
+  }
+}
+
 interface SyncApplyContext {
+  manualLotChoice?: (key: string) => ManualLotSide | undefined;
   snapshot: SyncSnapshot;
   baselineState: AppState;
   /** The payload this device last pushed for this contributor, or null when it never synced. */
@@ -63,6 +80,8 @@ export interface SyncContributor {
   id: string;
   schemaVersion: number;
   collect(context: SyncCollectContext): unknown | Promise<unknown>;
+  /** Synchronous checks run across the snapshot before any contributor writes. */
+  preflight?(payload: unknown, context: Pick<SyncApplyContext, "state" | "baselineState" | "baselinePayload" | "manualLotChoice">): void;
   apply?(payload: unknown, context: SyncApplyContext): void | Promise<void>;
   /**
    * Called before every sync attempt and shortly after local changes, online or not, so an edit can be

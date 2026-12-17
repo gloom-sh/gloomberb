@@ -5,6 +5,8 @@ import { stableStringify } from "../utils/hash";
 import { createListenerSet } from "../utils/listeners";
 import { VERSION } from "../version";
 import {
+  ManualLotConflict,
+  type ManualLotSide,
   SYNC_SNAPSHOT_SCHEMA_VERSION,
   SyncHistoryUnavailableError,
   SyncRevisionConflictError,
@@ -150,6 +152,8 @@ export class CloudSyncController {
   private pulledContributors: SyncSnapshot["contributors"] = {};
   private appliedRevision: number | null = null;
   private mergedPulls = 0;
+  private lotConflict: ManualLotConflict | null = null;
+  private lotChoices = new Map<string, ManualLotSide>();
   private status: CloudSyncStatus = {
     phase: "idle",
     transportId: null,
@@ -220,6 +224,7 @@ export class CloudSyncController {
   /** Retires pending session work without losing unsynced edits for the same account. */
   retireSession(): void {
     this.generation += 1;
+    this.clearLotReview();
     if (this.pushTimer) clearTimeout(this.pushTimer);
     this.pushTimer = null;
     this.inFlight = null;
@@ -332,6 +337,25 @@ export class CloudSyncController {
 
   getStatus(): CloudSyncStatus {
     return this.status;
+  }
+
+  getManualLotConflict(): ManualLotConflict | null {
+    return this.lotConflict;
+  }
+
+  /** Re-read both copies before applying a choice. A changed lot needs a new
+   * decision, and several conflicts can be resolved before the first write. */
+  resolveManualLots(conflict: ManualLotConflict, side: ManualLotSide): void {
+    if (conflict !== this.lotConflict) return;
+    this.lotChoices.set(conflict.key, side);
+    this.lotConflict = null;
+    this.emit();
+    this.startSync({ reason: "manual-lots" });
+  }
+
+  private clearLotReview(): void {
+    this.lotConflict = null;
+    this.lotChoices.clear();
   }
 
   schedulePush(reason: string): void {
@@ -546,14 +570,27 @@ export class CloudSyncController {
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
       if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
-        this.assertSnapshotCompatible(response.snapshot, runtime.getContributors());
+        const contributors = runtime.getContributors();
+        this.assertSnapshotCompatible(response.snapshot, contributors);
+        // Config records broker refresh times. Refuse conflicting purchases
+        // before any contributor advances those times or changes disk state.
+        const manualLotChoice = (key: string) => this.lotChoices.get(key);
+        for (const { contributor } of contributors) {
+          const entry = response.snapshot.contributors[contributor.id];
+          if (!entry || !contributor.apply || !contributor.preflight) continue;
+          contributor.preflight(entry.payload, {
+            state: runtime.getState(), baselineState, manualLotChoice,
+            baselinePayload: this.loadBaseline(runtime)?.[contributor.id] ?? null,
+          });
+        }
         this.pulledContributors = response.snapshot.contributors;
-        for (const entry of runtime.getContributors()) {
+        for (const entry of contributors) {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const contributorPayload = response.snapshot.contributors[entry.contributor.id];
           if (!contributorPayload || !entry.contributor.apply) continue;
           await entry.contributor.apply(contributorPayload.payload, {
             snapshot: response.snapshot,
+            manualLotChoice,
             baselineState,
             baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
             state: runtime.getState(),
@@ -569,6 +606,7 @@ export class CloudSyncController {
       }
 
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      this.clearLotReview();
       this.mergedPulls += 1;
       this.setStatus({
         phase: response.snapshot ? "synced" : "idle",
@@ -584,6 +622,7 @@ export class CloudSyncController {
       };
     } catch (error) {
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      if (error instanceof ManualLotConflict && this.lotConflict?.key !== error.key) this.lotConflict = error;
       this.setStatus({
         phase: "error",
         transportId: transport.id,
@@ -841,6 +880,7 @@ export class CloudSyncController {
 
   private resetOperations(keepRequest = false): void {
     this.generation += 1;
+    this.clearLotReview();
     if (this.pushTimer) clearTimeout(this.pushTimer);
     this.pushTimer = null;
     if (this.observeTimer) clearTimeout(this.observeTimer);

@@ -26,6 +26,7 @@ import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
 import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
 import {
+  checkManualLots,
   lastSyncedTickersById,
   latestBrokerPortfolioSyncs,
   mergePulledTicker,
@@ -84,7 +85,21 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       publicMarketData(state.financials, isLocalMarketData),
     );
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository }) => {
+  preflight: (payload, { state, baselineState, baselinePayload, manualLotChoice }) => {
+    if (!isRecord(payload) || !Array.isArray(payload.tickers)) return;
+    const merge = {
+      lastSyncedTickers: lastSyncedTickersById(baselinePayload),
+      brokerPortfolios: latestBrokerPortfolioSyncs(baselineState.config, state.config, payload.portfolios),
+      localOnly: localOnlyScope(state.config),
+      manualLotChoice,
+    };
+    for (const row of payload.tickers) {
+      if (!isRecord(row) || typeof row.ticker !== "string") continue;
+      const local = state.tickers.get(row.ticker);
+      if (local) checkManualLots(local, row, merge);
+    }
+  },
+  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, manualLotChoice }) => {
     if (!isRecord(payload)) return;
     const scope = localOnlyScope(getState().config);
     hydrateProfileAnalytics(payload);
@@ -97,6 +112,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     // a later sync stamp there must not take this device's broker positions.
     const pulledTickers = Array.isArray(payload.tickers) ? payload.tickers : null;
     const merge: PulledTickersMerge = {
+      manualLotChoice,
       lastSyncedTickers: lastSyncedTickersById(baselinePayload),
       brokerPortfolios: pulledTickers
         ? latestBrokerPortfolioSyncs(baselineState.config, state.config, pulledPortfolios)

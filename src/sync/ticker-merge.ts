@@ -9,6 +9,7 @@ import {
   clearLeftoverBrokerHoldings,
   type KnownBrokerHoldings,
 } from "../brokers/broker-portfolio-sync";
+import { ManualLotConflict, type ManualLotSide } from "./types";
 import type { LocalOnlyScope } from "./local-only";
 import { mergeLocalBrokerPositionIdentity } from "./broker-identity";
 import { sanitizePosition } from "./sanitize";
@@ -61,6 +62,7 @@ function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPo
 }
 
 export interface PulledTickersMerge {
+  manualLotChoice?: (key: string) => ManualLotSide | undefined;
   lastSyncedTickers: Map<string, Record<string, unknown>> | null;
   /** This device's live broker portfolios, each with the side holding its latest broker sync. */
   brokerPortfolios: ReadonlyMap<string, "local" | "pulled">;
@@ -121,6 +123,52 @@ function withLocalPriceBasis(local: TickerRecord["metadata"], remote: Record<str
   return { ...remote, positions };
 }
 
+/** A known snapshot with no row means the holding started empty. Without
+ * history, a watchlist alone still provides no evidence of a sale. */
+function manualLotSide(
+  local: TickerRecord["metadata"],
+  pulled: Record<string, unknown>,
+  baseline: Record<string, unknown> | undefined,
+  portfolioId: string,
+  merge: Pick<PulledTickersMerge, "lastSyncedTickers" | "manualLotChoice">,
+): ManualLotSide | undefined {
+  if (!Array.isArray(pulled.positions)) return;
+  const manual = (lots: TickerPosition[]) => holdingIn(
+    lots.filter((lot) => lot.broker === "manual"), [], portfolioId,
+  ).positions;
+  const here = manual(local.positions);
+  const there = manual(pulled.positions);
+  if (sameAsStored(here, there)) return;
+  const base = manual(Array.isArray(baseline?.positions) ? baseline.positions : []);
+  if (sameAsStored(here, base)) return "pulled";
+  if (sameAsStored(there, base)) return "local";
+
+  // Counts cannot distinguish an edit from a sale followed by a purchase.
+  const key = stableStringify([local.ticker, portfolioId, local.exchange, pulled.exchange, local.isin, pulled.isin,
+    local.currency, pulled.currency, !!merge.lastSyncedTickers, base, here, there]);
+  const choice = merge.manualLotChoice?.(key);
+  if (choice) return choice;
+  throw new ManualLotConflict(key, local.ticker, portfolioId, here, there);
+}
+
+export function checkManualLots(
+  current: TickerRecord,
+  pulled: Record<string, unknown>,
+  merge: Pick<PulledTickersMerge, "lastSyncedTickers" | "manualLotChoice" | "localOnly" | "brokerPortfolios">,
+): void {
+  const local = current.metadata;
+  const previous = merge.lastSyncedTickers?.get(local.ticker);
+  const baseline = previous && withLocalPriceBasis(local, previous);
+  const remote = withLocalPriceBasis(local, pulled);
+  const ids = new Set([...local.positions, ...Array.isArray(remote.positions) ? remote.positions : []]
+    .filter((lot) => lot.broker === "manual").map((lot) => lot.portfolio));
+  for (const id of ids) {
+    if (merge.localOnly?.portfolioIds.has(id)) continue;
+    if (!merge.lastSyncedTickers && merge.brokerPortfolios.has(id)) continue;
+    manualLotSide(local, remote, baseline, id, merge);
+  }
+}
+
 /**
  * A pulled ticker merged with this device's, portfolio by portfolio: this device's part in a portfolio
  * stays when it changed it since it last synced, a live broker portfolio goes to the side with its latest sync, and the rest comes from the pull.
@@ -161,24 +209,13 @@ export function mergePulledTicker(
   const portfolios: string[] = [];
   for (const portfolioId of portfolioIds) {
     const brokerSide = merge.brokerPortfolios.get(portfolioId);
-    if (local && !merge.localOnly?.portfolioIds.has(portfolioId) && (baseline || !brokerSide)) {
-      // Without lot IDs an edit cannot be distinguished from a sale and
-      // repurchase. Never discard an independent addition by choosing a side.
-      const manual = (lots: TickerPosition[]) => holdingIn(
-        lots.filter((lot) => lot.broker === "manual"), [], portfolioId,
-      ).positions;
-      const here = manual(localPositions);
-      const there = manual(pulledPositions);
-      const base = manual(baselinePositions);
-      const concurrent = baseline
-        ? (here.length > base.length || there.length > base.length) && !sameAsStored(here, base) && !sameAsStored(there, base)
-        : here.length > 0;
-      if (concurrent && !sameAsStored(here, there)) {
-        throw new Error(`Review ${local.ticker} in ${portfolioId} on both devices before syncing. The purchase lots differ.`);
-      }
-    }
-    const takePulled = merge.localOnly?.portfolioIds.has(portfolioId) ? false : brokerSide
+    const localOnly = merge.localOnly?.portfolioIds.has(portfolioId);
+    // A first broker pull with no history already unions manual purchases.
+    const manualSide = local && !localOnly && (comparable || !brokerSide)
+      ? manualLotSide(local, pulled, baseline, portfolioId, merge) : undefined;
+    const takePulled = localOnly ? false : brokerSide
       ? brokerSide === "pulled"
+      : manualSide ? manualSide === "pulled"
       : !comparable || sameAsStored(
         holdingIn(localPositions, localLinks, portfolioId),
         holdingIn(baselinePositions, baselineLinks, portfolioId),
@@ -191,12 +228,9 @@ export function mergePulledTicker(
         position.portfolio === portfolioId && position.broker === "manual"
       ));
       const localManual = manualIn(localPositions);
-      const manualEdited = comparable && !sameAsStored(
-        localManual.map(sanitizePosition), manualIn(baselinePositions).map(sanitizePosition),
-      );
       const pulledManual = manualIn(pulledPositions);
       const manual = !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
-        : manualEdited ? localManual : pulledManual;
+        : manualSide === "local" ? localManual : pulledManual;
       positions.push(...sidePositions.filter((position) => position.portfolio === portfolioId && position.broker !== "manual"), ...manual);
       if (sideLinks.includes(portfolioId) || manual.length > 0) portfolios.push(portfolioId);
     } else {
@@ -219,6 +253,9 @@ export function mergePulledTicker(
       currency,
       positions,
       portfolios,
+      // With no shared row, independent watchlist additions can coexist with a purchase.
+      ...(!baseline && local && Array.isArray(pulled.watchlists)
+        ? { watchlists: [...new Set([...local.watchlists, ...pulled.watchlists])] } : {}),
       broker_contracts: local?.broker_contracts ?? [],
     }),
   };
