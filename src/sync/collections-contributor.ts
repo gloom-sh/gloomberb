@@ -108,6 +108,26 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }),
       localOnly: scope,
     };
+    // A row cleared during migration is not a local reset. For unchanged
+    // purchases let the incoming alias reach the shared name comparison.
+    if (merge.lastSyncedTickers && pulledTickers) {
+      const incoming = new Map<string, Record<string, unknown>>();
+      for (const row of pulledTickers) {
+        if (isRecord(row) && typeof row.ticker === "string") incoming.set(row.ticker, row);
+      }
+      for (const { metadata } of state.tickers.values()) {
+        for (const alias of Object.keys(metadata.mergedDisplayNames ?? {})) {
+          const local = state.tickers.get(alias)?.metadata;
+          const row = incoming.get(alias);
+          const base = merge.lastSyncedTickers.get(alias);
+          if (local && !isSyncableTicker(local) && row && base && Array.isArray(row.positions)
+            && sameAsStored(row.positions, base.positions) && sameAsStored(row.exchange, base.exchange)
+            && sameAsStored(row.currency, base.currency) && sameAsStored(row.isin, base.isin)) {
+            merge.lastSyncedTickers.delete(alias);
+          }
+        }
+      }
+    }
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the
     // tickers), so this device never pushes them back.
