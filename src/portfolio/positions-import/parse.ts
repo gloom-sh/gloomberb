@@ -992,7 +992,8 @@ function withoutIbkrRollups(section: Section): Section {
   const key = ({ cells }: CsvRecord) => JSON.stringify([
     ...header.accountColumns.map((index) => cells[index]),
     symbolIndex === undefined ? null : cells[symbolIndex],
-    header.costCurrencyColumn === null ? null : cells[header.costCurrencyColumn],
+    header.columns.exchange === undefined ? null : cells[header.columns.exchange],
+    header.listingCurrencyColumn === null ? null : cells[header.listingCurrencyColumn],
   ]);
   const summaries = new Set(rows.filter(({ cells }) => /^summary$/i.test(cells[header.detailColumn] ?? "")).map(key));
   return { ...section, records: rows.filter((record) => !/^lot$/i.test(record.cells[header.detailColumn] ?? "") || !summaries.has(key(record))) };
