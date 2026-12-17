@@ -15,6 +15,7 @@ import { quotedListingName } from "../../tickers/listing-name";
 import type { TickerRecord } from "../../types/ticker";
 import {
   candidateExchange,
+  isOtherVenueItem,
   LISTING_SEARCH_LIMIT,
   listingDistance,
   matchesExplicitVenue,
@@ -376,9 +377,9 @@ function withPrimaryListingFirst(
  */
 function withLiveCompanyPrimary(symbol: string, candidates: TickerSearchCandidate[], quote: Quote | null, now = Date.now()): TickerSearchCandidate[] {
   const primary = candidates.find((candidate) => candidate.category === "Primary Listing");
-  if (!primary || primary.saved || primary.otherVenue || primary.kind !== "search" || primary.symbol.toUpperCase() !== symbol) return candidates;
+  if (!primary || primary.saved || isOtherVenueItem(primary) || primary.kind !== "search" || primary.symbol.toUpperCase() !== symbol) return candidates;
   if (!primary.delisted && (!quote || tradingListing(quote, now))) return candidates;
-  const marked = (candidate: TickerSearchCandidate) => candidate !== primary && candidate.kind === "search" && !candidate.delisted && !candidate.otherVenue
+  const marked = (candidate: TickerSearchCandidate) => candidate !== primary && candidate.kind === "search" && !candidate.delisted && !isOtherVenueItem(candidate)
     && candidate.symbol.toUpperCase() !== symbol && !!candidate.searchAliases?.some((alias) => alias.toUpperCase() === symbol);
   const live = candidates.find((candidate) => marked(candidate) && candidate.homeListing === true) ?? candidates.find(marked);
   if (!live) return candidates;
@@ -535,7 +536,7 @@ function withOtherCompaniesApart(candidates: TickerSearchCandidate[], symbol: st
   // A name with more words that another business goes by is not the primary's (`companyLines`): Mitsubishi UFJ
   // Financial Group, which lists in Tokyo beside Mitsubishi Corporation, is not one of its lines.
   const lines = new Set(companyLines(primary, candidates.filter((candidate) => candidate === primary || (candidate.kind === "search"
-    && !isOtherVenueCandidate(candidate)
+    && !isOtherVenueItem(candidate)
     && candidate.category !== "Funds & Derivatives" && (candidate.instrumentClass === "equity" || candidate.instrumentClass === "other"))),
   (candidate) => ({
     name: resolveSearchName(candidate), exchange: candidateExchange(candidate),
@@ -758,10 +759,6 @@ function emptySearchHint(query: string): string {
   return hasNonLatinLetters(query) ? OTHER_SCRIPT_NO_MATCH : fundSearchHint(query) ?? catalogHint(query);
 }
 
-function isOtherVenueCandidate(candidate: TickerSearchCandidate): boolean {
-  return candidate.otherVenue === true || candidate.category === OTHER_VENUES_CATEGORY;
-}
-
 function candidateMatchesExplicitVenue(candidate: TickerSearchCandidate, explicitVenue: ExplicitVenueQuery): boolean {
   return matchesExplicitVenue(candidate, explicitVenue) || explicitVenue.venues.includes(candidateExchange(candidate));
 }
@@ -779,7 +776,7 @@ function splitExplicitVenueCandidates(
   const onVenue: TickerSearchCandidate[] = [];
   const otherVenue: TickerSearchCandidate[] = [];
   for (const candidate of candidates) {
-    if (isOtherVenueCandidate(candidate) || !candidateMatchesExplicitVenue(candidate, explicitVenue)) {
+    if (isOtherVenueItem(candidate) || !candidateMatchesExplicitVenue(candidate, explicitVenue)) {
       otherVenue.push(
         candidate.category === OTHER_VENUES_CATEGORY && candidate.otherVenue === true
           ? candidate
@@ -1019,7 +1016,7 @@ function withListingNames(
     });
   }
   const listed = new Set(candidates.map((row) => equityListingKey(row.symbol, candidateExchange(row))));
-  const splitAt = candidates.findIndex(isOtherVenueCandidate);
+  const splitAt = candidates.findIndex(isOtherVenueItem);
   const onVenue = splitAt >= 0 ? candidates.slice(0, splitAt) : [...candidates];
   const otherVenue = splitAt >= 0 ? candidates.slice(splitAt) : [];
   const appended: TickerSearchCandidate[] = [];

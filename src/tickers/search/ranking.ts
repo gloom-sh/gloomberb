@@ -1,6 +1,7 @@
-import type {
-  TickerSearchInstrumentClass,
-  TickerSearchRankableItem,
+import {
+  OTHER_VENUES_CATEGORY,
+  type TickerSearchInstrumentClass,
+  type TickerSearchRankableItem,
 } from "./types";
 import { getListingSymbol, tickerHasListingSuffix } from "../../sources/listing-symbols";
 import { currencyPairCode } from "../../utils/currency-pair";
@@ -209,6 +210,18 @@ export function parseExplicitVenueQuery(rawQuery: string): ExplicitVenueQuery | 
   return { baseQuery, typedCode, venueLabel, venues, exactVenue };
 }
 
+/** Whether a search candidate or command-bar row is an off-venue alternative. */
+export function isOtherVenueItem(item: { otherVenue?: boolean; category?: string }): boolean {
+  return item.otherVenue === true || item.category === OTHER_VENUES_CATEGORY;
+}
+
+/** Whether a canonical exchange code satisfies any venue in `venues` (including IOB on LSE and OTC tiers on OTC). */
+function exchangeMatchesVenues(canonical: string, venues: readonly string[]): boolean {
+  return venues.includes(canonical)
+    || (canonical === "IOB" && venues.includes("LSE"))
+    || (venues.includes("OTC") && isUsOtcVenue(canonical));
+}
+
 function itemCanonicalVenues(
   item: Partial<Pick<TickerSearchRankableItem, "label" | "symbol" | "exchangeLabel" | "primaryExchangeLabel" | "right">> & {
     listing?: { exchange?: string; primaryExchange?: string };
@@ -218,7 +231,7 @@ function itemCanonicalVenues(
   const exchangeLabel = item.exchangeLabel ?? item.listing?.exchange;
   const primaryExchangeLabel = item.primaryExchangeLabel ?? item.listing?.primaryExchange;
   const raw = exchangeLabel === "SMART"
-    ? [fromSymbol, primaryExchangeLabel]
+    ? [fromSymbol, primaryExchangeLabel, item.right]
     : (exchangeLabel || primaryExchangeLabel)
       ? [fromSymbol, exchangeLabel, primaryExchangeLabel]
       : [fromSymbol, item.right];
@@ -235,9 +248,7 @@ export function matchesExplicitVenue(
   explicit: Pick<ExplicitVenueQuery, "venues">,
 ): boolean {
   const venues = itemCanonicalVenues(item);
-  return venues.some((venue) => explicit.venues.includes(venue)
-    || (venue === "IOB" && explicit.venues.includes("LSE"))
-    || (explicit.venues.includes("OTC") && isUsOtcVenue(venue)));
+  return venues.some((venue) => exchangeMatchesVenues(venue, explicit.venues));
 }
 
 /** A query that names its venue or market: SYM:EXCH, a listing suffix (7203.T), a future or a pair. */
@@ -279,12 +290,7 @@ function matchesQualifiedTicker(
     // AMEX, ARCA, BATS; never OTC) also share one market.
     const typedCode = typedExchangeCode(normalized);
     const venues = allowPeerUsListingVenues ? explicitVenueCodes(typedCode) : exchangeCodeVenues(typedCode);
-    const matchingExchanges = exchanges.filter((exchange) => {
-      const canonical = canonicalExchange(exchange);
-      return venues.includes(canonical)
-        || (canonical === "IOB" && venues.includes("LSE"))
-        || (venues.includes("OTC") && isUsOtcVenue(canonical));
-    });
+    const matchingExchanges = exchanges.filter((exchange) => exchangeMatchesVenues(canonicalExchange(exchange), venues));
     if (matchingExchanges.length === 0) return false;
     // A search row carrying its venue suffix (XU100.IS on BIST) matches the venue-qualified form (XU100:BIST).
     const suffixed = matchingExchanges.some((exchange) =>

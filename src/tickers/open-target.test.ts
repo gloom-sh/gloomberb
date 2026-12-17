@@ -169,12 +169,12 @@ test("explicit-venue company name opens only the matching venue under its real s
   expect(await resolveTickerOpenTarget({ query: "510300:HKEX", tickerRepository, tickers: new Map(), dataProvider })).toBeNull();
   expect(await tickerRepository.loadAllTickers()).toEqual([]);
 
-  const boc = await resolveTickerOpenTarget({ query: "中国银行:HKEX", tickerRepository, tickers: new Map(), dataProvider, preserveListingKey: true });
+  const boc = await resolveTickerOpenTarget({ query: "中国银行:HKEX", tickerRepository, tickers: new Map(), dataProvider });
   expect(boc?.symbol).toBe("3988:XHKG");
   expect(boc?.ticker.metadata).toMatchObject({ ticker: "3988:XHKG", exchange: "HKEX" });
   expect(await tickerRepository.loadTicker("中国银行:HKEX")).toBeNull();
 
-  const csi = await resolveTickerOpenTarget({ query: "510300:SSE", tickerRepository, tickers: new Map(), dataProvider, preserveListingKey: true });
+  const csi = await resolveTickerOpenTarget({ query: "510300:SSE", tickerRepository, tickers: new Map(), dataProvider });
   expect(csi?.symbol).toBe("510300:SSE");
 
   // US primary listing venues act as one market without persisting mismatched venue keys (e.g. SPY:NYSE -> SPY on ARCA).
