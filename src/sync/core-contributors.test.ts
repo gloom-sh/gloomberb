@@ -996,6 +996,23 @@ describe("core sync contributors", () => {
       expect(store.current).toBe(state);
     });
 
+    test("a receipt without a matching live lot cannot erase an alias purchase", async () => {
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [{ ...mainPosition, currency: "HKD" }],
+      });
+      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      migrated.metadata.positions = [];
+      for (const [here, there] of [[alias, migrated], [migrated, alias]] as const) {
+        const state = createInitialState(deviceConfig(200));
+        state.tickers.set(here.metadata.ticker, here);
+        const store = deviceStore(state);
+        await expect(coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(there.metadata)] },
+          store.context(null))).rejects.toThrow("Review the purchase lots");
+        expect(store.saved).toEqual([]);
+        expect(store.current).toBe(state);
+      }
+    });
+
     test("old tag edits keep purchase origins on qualified and partially described listings", async () => {
       for (const [key, exchange] of [["0700:XHKG", ""], ["0700.HK", "SMART"], ["AAPL:XNAS", "US"], ["600519:XSHG", "CN"], ["AAPL", ""]] as const) {
         const state = createInitialState(deviceConfig(200));

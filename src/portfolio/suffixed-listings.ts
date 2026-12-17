@@ -181,6 +181,13 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
     const taken = [...listing.mergedLots?.[suffixed.ticker] ?? []];
     const unseen = [...taken];
     const positions = [...listing.positions];
+    // A receipt cannot tell a sale from a later edit. Require a live
+    // counterpart for each purchase before consuming any copy.
+    const available = new Map<string, number>();
+    for (const position of positions) {
+      const key = lotFingerprint(position);
+      available.set(key, (available.get(key) ?? 0) + 1);
+    }
     const matched = new Set<number>();
     let ambiguous = false;
     const added: TickerPosition[] = [];
@@ -189,6 +196,12 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
       const seen = unseen.indexOf(fingerprint);
       if (seen >= 0) {
         unseen.splice(seen, 1);
+        const count = available.get(fingerprint) ?? 0;
+        if (!count) {
+          ambiguous = true;
+          break;
+        }
+        available.set(fingerprint, count - 1);
         // Receipts identify purchase terms, not the origin of the rate.
         // Match explicit origins first. Only enrich a uniquely owned lot.
         if (lot.costFxSource) {
@@ -210,7 +223,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
       taken.push(fingerprint);
     }
     if (ambiguous) {
-      conflicts.push(`Review the purchase FX origins of ${suffixed.ticker} and ${key} before syncing.`);
+      conflicts.push(`Review the purchase lots and FX origins of ${suffixed.ticker} and ${key} before syncing.`);
       moved.delete(suffixed.ticker);
       continue;
     }
