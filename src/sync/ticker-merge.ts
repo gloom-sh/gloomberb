@@ -42,28 +42,32 @@ function holdingTerms(position: TickerPosition) {
 
 /** Older snapshots can strip the origins of an entire group of identical lots.
  * Restore them one for one only if the group is intact. After a sale we cannot
- * tell which purchase survived. Explicit incoming origins take precedence. */
-function restoreLotSources(local: readonly TickerPosition[], received: TickerPosition[]): TickerPosition[] {
-  type Group = { originals: TickerPosition[]; count: number; index: number };
+ * tell which purchase survived. For newer snapshots, an explicit origin
+ * that still matches the baseline must not undo a local provenance edit. */
+function restoreLotSources(
+  local: readonly TickerPosition[], received: TickerPosition[], baseline: readonly TickerPosition[],
+): TickerPosition[] {
+  type Group = { originals: TickerPosition[]; previous: TickerPosition[]; incoming: TickerPosition[]; index: number };
   const groups = new Map<string, Group>();
   const key = (lot: TickerPosition) => JSON.stringify(holdingTerms(lot));
   for (const lot of local) {
     if (lot.broker !== "manual" || !lot.costFxRate) continue;
     const id = key(lot);
-    const group: Group = groups.get(id) ?? { originals: [], count: 0, index: 0 };
+    const group: Group = groups.get(id) ?? { originals: [], previous: [], incoming: [], index: 0 };
     group.originals.push(lot);
     groups.set(id, group);
   }
-  for (const lot of received) {
-    const id = key(lot);
-    const group = groups.get(id);
-    if (!group) continue;
-    if (lot.costFxSource) groups.delete(id);
-    else group.count++;
+  for (const lot of baseline) groups.get(key(lot))?.previous.push(lot);
+  for (const lot of received) groups.get(key(lot))?.incoming.push(lot);
+  const origin = (lot: TickerPosition) => [lot.costFxSource, lot.costFxDate];
+  for (const [id, { previous, incoming, originals }] of groups) {
+    if (incoming.length !== originals.length) groups.delete(id);
+    else if (incoming.some((lot) => lot.costFxSource)
+      && !sameAsStored(previous.map(origin), incoming.map(origin))) groups.delete(id);
   }
   return received.map((lot) => {
     const group = groups.get(key(lot));
-    if (!group || group.count !== group.originals.length) return lot;
+    if (!group) return lot;
     const original = group.originals[group.index++]!;
     return original.costFxSource
       ? { ...lot, costFxSource: original.costFxSource, costFxDate: original.costFxDate } : lot;
@@ -161,12 +165,12 @@ export function mergePulledTicker(
   const received = Array.isArray(pulled.positions)
     ? mergeLocalBrokerPositionIdentity(localPositions, pulled.positions as TickerPosition[])
     : localPositions;
+  const baselinePositions = Array.isArray(baseline?.positions) ? baseline.positions as TickerPosition[] : [];
   const pulledPositions = sameListing && received !== localPositions
-    ? restoreLotSources(localPositions, received) : received;
+    ? restoreLotSources(localPositions, received, baselinePositions) : received;
   const pulledLinks = Array.isArray(pulled.portfolios)
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
-  const baselinePositions = Array.isArray(baseline?.positions) ? baseline.positions as TickerPosition[] : [];
   const baselineLinks = Array.isArray(baseline?.portfolios) ? baseline.portfolios : [];
 
   const portfolioIds = [...new Set([
