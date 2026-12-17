@@ -1,3 +1,4 @@
+import { t, tf } from "../../../i18n";
 import { escapeMarkdown } from "../../../utils/markdown";
 import { isCloudSessionRequired } from "./research-cloud-session";
 
@@ -30,6 +31,7 @@ export interface DisclosureReaderDocumentState {
  */
 export function formatDisclosureReaderMarkdown(input: {
   title: string;
+  useOriginalTitle?: boolean;
   titleEn?: string | null;
   language?: string | null;
   summary: DisclosureReaderSummaryState;
@@ -41,14 +43,14 @@ export function formatDisclosureReaderMarkdown(input: {
   const translatedBody = summary.translatedBodyEn?.trim() || null;
 
   if (summary.loading) {
-    sections.push("## Summary\n\n_Generating English summary and key takeaways..._");
+    sections.push(`## ${t("Summary")}\n\n_${t("Generating English summary and key takeaways...")}_`);
   } else if (summary.summaryEn?.trim()) {
     // Written from the issuer's words in markdown: its own marks stay, its links and headings do not.
     const bullets = summary.summaryPoints.length
-      ? "\n\n### Key Takeaways\n\n" +
+      ? `\n\n### ${t("Key Takeaways")}\n\n` +
         summary.summaryPoints.map((point) => `- ${escapeMarkdown(point, { styles: true })}`).join("\n")
       : "";
-    sections.push(`## Summary\n\n${escapeMarkdown(summary.summaryEn.trim(), { styles: true })}${bullets}`);
+    sections.push(`## ${t("Summary")}\n\n${escapeMarkdown(summary.summaryEn.trim(), { styles: true })}${bullets}`);
   } else if (summary.error) {
     if (
       isCloudSessionRequired(summary.error) ||
@@ -57,43 +59,43 @@ export function formatDisclosureReaderMarkdown(input: {
       )
     ) {
       sections.push(
-        "## Summary\n\n_Sign in to generate an AI summary and English translation. The full document is below._",
+        `## ${t("Summary")}\n\n_${t("Sign in to generate an AI summary and English translation. The full document is below.")}_`,
       );
     } else if (!doc?.text) {
-      sections.push(`## Summary\n\n_Summary unavailable: ${summary.error}_`);
+      sections.push(`## ${t("Summary")}\n\n_${tf("Summary unavailable: {error}", { error: escapeMarkdown(summary.error) })}_`);
     }
   }
 
   if (translatedBody) {
     // Written in markdown: its own marks stay, its links and headings do not.
-    sections.push(`## English Translation\n\n${escapeMarkdown(translatedBody, { styles: true })}`);
+    sections.push(`## ${t("English Translation")}\n\n${escapeMarkdown(translatedBody, { styles: true })}`);
   }
 
   if (doc) {
     const docHeading =
       translatedBody && lang && lang !== "en" && lang !== "auto"
-        ? `## Original Document (${lang.toUpperCase()})`
-        : "## Full Document";
+        ? `## ${t("Original Document")} (${lang.toUpperCase()})`
+        : `## ${t("Full Document")}`;
 
     if (doc.loading && !doc.text) {
-      sections.push(`${docHeading}\n\n_Loading filing document..._`);
+      sections.push(`${docHeading}\n\n_${t("Loading filing document...")}_`);
     } else if (doc.text?.trim()) {
       const truncationNote = doc.truncated
-        ? "\n\n---\n\n_Document preview truncated at 40,000 characters. Use Open filing for the complete source document._"
+        ? `\n\n---\n\n_${t("Document preview truncated at 40,000 characters. Use Open filing for the complete source document.")}_`
         : "";
       sections.push(`${docHeading}\n\n${escapeMarkdown(doc.text.trim())}${truncationNote}`);
     } else if (doc.error) {
       sections.push(
-        `${docHeading}\n\n_Document text unavailable (${doc.error}). Use Open filing to view the original source file._`,
+        `${docHeading}\n\n_${tf("Document text unavailable ({error}). Use Open filing to view the original source file.", { error: escapeMarkdown(doc.error) })}_`,
       );
     } else {
       sections.push(
-        `${docHeading}\n\n_This filing appears to be a scanned image or binary attachment without extractable text. Use Open filing to view the original file._`,
+        `${docHeading}\n\n_${t("This filing appears to be a scanned image or binary attachment without extractable text. Use Open filing to view the original file.")}_`,
       );
     }
   } else if (sections.length === 0) {
     sections.push(
-      "## Summary\n\n_Open the original disclosure document for full details._",
+      `## ${t("Summary")}\n\n_${t("Open the original disclosure document for full details.")}_`,
     );
   }
 
@@ -103,7 +105,9 @@ export function formatDisclosureReaderMarkdown(input: {
     input.titleEn.trim() !== input.title.trim()
   ) {
     const langTag = lang && lang !== "auto" ? ` (${lang.toUpperCase()})` : "";
-    sections.push(`### Original Title${langTag}\n\n${escapeMarkdown(input.title.trim())}`);
+    const heading = input.useOriginalTitle ? t("English Title") : t("Original Title") + langTag;
+    const alternate = input.useOriginalTitle ? input.titleEn.trim() : input.title.trim();
+    sections.push(`### ${heading}\n\n${escapeMarkdown(alternate)}`);
   }
 
   return sections.join("\n\n");

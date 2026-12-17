@@ -1,3 +1,4 @@
+import { listingCurrency, portfolioQuote } from "./valuation-quote";
 import type { TickerFinancials } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
 import { convertCurrency } from "../utils/format";
@@ -26,9 +27,9 @@ export function getPortfolioPositionValue({
         },
       }
     : ticker;
-  const quote = financials?.quote;
+  const quote = portfolioQuote(ticker, financials?.quote, portfolioId);
 
-  const quoteCurrency = quote?.currency || ticker.metadata.currency || baseCurrency;
+  const quoteCurrency = listingCurrency(ticker, quote);
   const metrics = getPortfolioPositionMetrics(scopedTicker, undefined, quoteCurrency, {
     currency: baseCurrency, convert: (value, currency) => convertCurrency(value, currency, baseCurrency, exchangeRates),
   }, quote);

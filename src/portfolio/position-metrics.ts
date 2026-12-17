@@ -249,7 +249,7 @@ export function getPortfolioPositionMetrics(
   const currencyFor = (position: typeof positions[number]) =>
     position.priceBasis === "percent-of-par" || ticker.metadata.assetCategory?.trim().toUpperCase() === "BOND"
       ? position.currency?.trim() || ticker.metadata.currency?.trim() || ""
-      : position.currency || fallbackCurrency;
+      : position.currency?.trim() || fallbackCurrency;
   const currencies = new Set(positions.map(currencyFor));
   const bases = new Set(positions.map(position => resolvePriceBasis(position.priceBasis, ticker.metadata.assetCategory)));
   const priceBasis = bases.size === 0 ? resolvePriceBasis(undefined, ticker.metadata.assetCategory) : bases.size === 1 ? [...bases][0]! : null;

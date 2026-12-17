@@ -250,6 +250,25 @@ describe("CLI collection lists", () => {
 });
 
 describe("CLI portfolio commands", () => {
+  test("CSV and NDJSON keep the TOTAL key and flag partial portfolio values", async () => {
+    const config = { ...createDefaultConfig("/unused-book"), portfolios: [{ id: "main", name: "Main", currency: "USD" }] };
+    for (const partial of [false, true]) {
+      const ticker = createTestTicker("ABC", "ABC", { currency: "", portfolios: ["main"],
+        positions: [{ portfolio: "main", shares: 1, broker: "manual" }] });
+      const quote = createTestQuote({ symbol: "ABC", currency: partial ? "" : "USD" });
+      const cli = createTestCliContext({ config, store: { loadTicker: async () => ticker, loadAllTickers: async () => [ticker] },
+        dataProvider: createTestDataProvider({ getQuote: async () => quote }) }, { format: "csv" });
+      await showCollection("Main", cli.context);
+      const { result, options } = cli.printed[0]!;
+      const csv = serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "csv" }, options).trim().split("\n");
+      const total = csv.find((line) => line.startsWith("TOTAL,"))!.split(",");
+      expect(total[0]).toBe("TOTAL");
+      expect(total[csv[0]!.split(",").indexOf("partial")]).toBe(String(partial));
+      const ndjson = serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "ndjson" }, options);
+      expect(JSON.parse(ndjson.trim().split("\n").at(-1)!)).toMatchObject({ symbol: "TOTAL", partial });
+    }
+  });
+
   test("creates a manual portfolio and persists the generated id", async () => {
     const { dataDir } = await createCliFixture({
       portfolios: [{ id: "main", name: "Main Portfolio", currency: "USD" }],

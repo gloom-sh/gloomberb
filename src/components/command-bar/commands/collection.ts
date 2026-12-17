@@ -1,4 +1,6 @@
-import { getLanguage, tf } from "../../../i18n";
+import { isCounterName, equityListingKey } from "../../../tickers/search/mainland-names";
+import { matchesCounter, resolveCounterAdd } from "../../../cli/counter-add";
+import { getLanguage, t, tf } from "../../../i18n";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
@@ -63,17 +65,26 @@ export async function executeCollectionCommandAction(options: {
     notify: options.notify,
     closeAll: options.closeAll,
   });
-  if (list?.separated && await addList(list)) return;
+  if (list && (list.separated || list.symbols.some(isCounterName)) && await addList(list)) return;
+  const raw = options.rawInput?.trim();
+  const counter = action === "add" && raw && isCounterName(raw)
+    ? await resolveCounterAdd(raw, deps.tickerRepository, deps.dataProvider)
+    : null;
+  if (counter?.error) {
+    options.notify(t("Could not verify listing") + " · " + raw, { type: "error" });
+    return;
+  }
+  const selected = counter?.ticker ?? options.selectedTicker;
   // One typed symbol is decided as a symbol of a pasted list is: a match the list would leave for a choice is not added.
-  const typed = action === "add" && !options.selectedTicker && !list && options.rawInput?.trim()
+  const typed = action === "add" && !selected && !list && options.rawInput?.trim()
     ? await refuseTypedChoice(options.rawInput, deps, options.notify)
     : null;
   if (typed?.refused) {
     options.closeAll({ revertThemePreview: false });
     return;
   }
-  const resolvedInput = options.selectedTicker
-    ? { symbol: options.selectedTicker.metadata.ticker, ticker: options.selectedTicker }
+  const resolvedInput = selected
+    ? { symbol: selected.metadata.ticker, ticker: selected }
     : await resolveTickerInput(
       options.rawInput,
       options.activeTickerSymbol,
@@ -95,6 +106,14 @@ export async function executeCollectionCommandAction(options: {
   const selectSavedOwner = (collectionId?: string | null): boolean => {
     try {
       const ticker = resolveCollectionTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId);
+      if (counter) {
+        const expected = equityListingKey(counter.ticker.metadata.ticker, "HKEX");
+        const current = options.getState().tickers.get(ticker.metadata.ticker);
+        if (!matchesCounter(ticker, expected) || (current && !matchesCounter(current, expected))) {
+          options.notify(t("Could not verify listing"), { type: "error" });
+          return false;
+        }
+      }
       resolvedTicker = { ...resolvedTicker, symbol: ticker.metadata.ticker, ticker };
       return true;
     } catch (error) {
@@ -146,7 +165,7 @@ export async function executeCollectionCommandAction(options: {
           commandId: options.commandId,
           kind,
           action,
-          symbol: resolvedTicker.symbol,
+          symbol: counter?.input ?? resolvedTicker.symbol,
           // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
           ticker: resolvedTicker.ticker,
         },
@@ -155,6 +174,13 @@ export async function executeCollectionCommandAction(options: {
     }
 
     if (!selectSavedOwner(preferredTargetId)) return;
+    // AP submits against the saved key. Without its row the form would look the bare code up again.
+    if (counter && !options.getState().tickers.has(resolvedTicker.symbol)) {
+      const { ticker, symbol } = resolvedTicker;
+      await deps.tickerRepository.saveTicker(ticker);
+      deps.dispatch({ type: "UPDATE_TICKER", ticker });
+      deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
+    }
     options.openAddToPortfolioWorkflow(resolvedTicker.ticker, preferredTargetId);
     return;
   }
@@ -215,7 +241,7 @@ export async function executeCollectionCommandAction(options: {
         commandId: options.commandId,
         kind,
         action,
-        symbol: resolvedTicker.symbol,
+        symbol: counter?.input ?? resolvedTicker.symbol,
       },
     });
     return;
@@ -226,13 +252,17 @@ export async function executeCollectionCommandAction(options: {
   let addedToPortfolio: TickerRecord | null = null;
   if (!selectSavedOwner(targetId)) return;
   if (kind === "watchlist") {
-    ({ changed } = await applyCollectionMembershipChange(
+    const applied = await applyCollectionMembershipChange(
       resolvedTicker.ticker,
       kind,
       action,
       targetId,
       deps,
-    ));
+    );
+    changed = applied.changed;
+    if (counter && changed && !stateForCommand.tickers.has(resolvedTicker.symbol)) {
+      deps.pluginRegistry.events.emit("ticker:added", { symbol: resolvedTicker.symbol, ticker: applied.ticker });
+    }
   } else {
     const portfolio = stateForCommand.config.portfolios.find((entry) => entry.id === targetId);
     if (!portfolio || !isManualPortfolio(portfolio)) {

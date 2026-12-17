@@ -40,25 +40,23 @@ export function fundQuery(raw: string): FundQuery | null {
   return { text, exchange: venue };
 }
 
-/** Keep the generated directories out of ticker resolution and collection mutations. */
-export async function readListingNames(raw: string): Promise<ListingMatches | null> {
+/** A failed chunk cannot rule out ambiguous names when choosing a listing for a collection. */
+export async function readListingNames(raw: string, { required = false } = {}): Promise<ListingMatches | null> {
   // Reuse the provider search parser for spaces and repeated equivalent venue qualifiers.
   const explicit = parseExplicitVenueQuery(raw);
   const input = explicit ? explicit.baseQuery + ":" + explicit.typedCode : raw;
   const query = fundQuery(input);
-  if (!query) return readEquityNames(input);
-  const stockNames = !query.text.includes("ETF") && !/^\d+$/.test(query.text) ? readEquityNames(input) : null;
-  try {
-    const { findFunds } = await import("./exchange-names.chunk.js");
-    const funds = findFunds(query);
-    if (funds) {
-      // A published short name can also be a company or sector name (银行).
-      const stocks = await stockNames;
-      if (!stocks) return funds;
-      return { ...funds, exact: false, listings: [...funds.listings, ...stocks.listings] };
-    }
-  } catch (error) {
+  if (!query) return readEquityNames(input, required);
+  const stockNames = !query.text.includes("ETF") && !/^\d+$/.test(query.text) ? readEquityNames(input, required) : null;
+  const directory = import("./exchange-names.chunk.js").catch((error) => {
+    if (required) throw error;
     logFailure("tickers-search", "Could not load exchange fund names")(error);
-  }
-  return stockNames ?? readEquityNames(input);
+    return null;
+  });
+  const [chunk, stocks] = await Promise.all([directory, stockNames]);
+  const funds = chunk?.findFunds(query);
+  if (!funds) return stockNames ? stocks : readEquityNames(input, required);
+  if (!stocks) return funds;
+  // A published short name can also be a company or sector name (银行).
+  return { ...funds, exact: false, listings: [...funds.listings, ...stocks.listings] };
 }

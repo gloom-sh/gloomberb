@@ -1,7 +1,9 @@
+import { isCounterName } from "../../../tickers/search/mainland-names";
+import { resolveCounterAdd } from "../../../cli/counter-add";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { Dispatch } from "react";
 import { apiClient } from "../../../api-client";
-import { t } from "../../../i18n";
+import { t, tf } from "../../../i18n";
 import { teamCollectionLocalId } from "../../../team/collections";
 import type { DataProvider } from "../../../types/data-provider";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
@@ -131,7 +133,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
     const typed = coerceFieldString(values.ticker);
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
     const opened = listingKey && typed.trim() === listingKey ? currentState.tickers.get(listingKey) : undefined;
-    const resolvedTicker = opened ?? (await resolveTickerInputOrThrow(
+    const counter = isCounterName(typed) ? await resolveCounterAdd(typed, tickerRepository, dataProvider) : null;
+    if (counter?.error) throw new Error(t("Could not verify listing"));
+    const resolvedTicker = counter?.ticker ?? opened ?? (await resolveTickerInputOrThrow(
       typed,
       activeTickerSymbol,
       portfolio.id,
@@ -333,7 +337,10 @@ export function createCommandBarCollectionWorkflowActions(options: {
         symbol: result.ticker.metadata.ticker,
         portfolioId: portfolio.id,
       });
-      notify(`Set position for ${displayTickerKey(result.ticker.metadata.ticker)} in "${collectionDisplayName(portfolio, currentState.config)}".`, { type: "success" });
+      notify(tf('Set position for {symbol} in "{portfolio}".', {
+        symbol: displayTickerKey(result.ticker.metadata.ticker),
+        portfolio: collectionDisplayName(portfolio, currentState.config),
+      }), { type: "success" });
     },
 
     async addTickerMembershipFromWorkflow(values, listingKey) {

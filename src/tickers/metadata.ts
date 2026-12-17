@@ -25,7 +25,7 @@ function hydratePosition(raw: Record<string, unknown>): TickerPosition {
     shares: (raw.shares as number) ?? 0,
     avgCost: typeof avgCost === "number" && Number.isFinite(avgCost) ? avgCost : undefined,
     priceBasis: raw.priceBasis === "per-unit" || raw.priceBasis === "percent-of-par" ? raw.priceBasis : undefined,
-    currency: (raw.currency as string) ?? undefined,
+    currency: typeof raw.currency === "string" ? raw.currency.trim() : undefined,
     dateAcquired: (raw.dateAcquired ?? raw.date_acquired) as string | undefined,
     ...hydrateCostFx(raw),
     broker: (raw.broker as string) ?? "manual",
@@ -48,7 +48,7 @@ export function hydrateTickerMetadata(data: Record<string, unknown>): TickerMeta
     ...DEFAULT_TICKER_METADATA,
     ticker: (data.ticker as string) ?? "",
     exchange: (data.exchange as string) ?? "",
-    currency: (data.currency as string) ?? "USD",
+    currency: typeof data.currency === "string" ? data.currency.trim() : "",
     name: (data.name as string) ?? "",
     ...(local && typeof local === "object" && "key" in local && typeof local.key === "string"
       && "name" in local && typeof local.name === "string" && "cn" in local && typeof local.cn === "string"

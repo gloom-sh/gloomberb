@@ -1,3 +1,5 @@
+import { executeCollectionCommandAction } from "../commands/collection";
+import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { apiClient } from "../../../api-client";
 import { getPortfolioPositionMetrics, resolvePortfolioPositionPnl } from "../../../portfolio/position-metrics";
@@ -99,6 +101,53 @@ test("submitting the displayed layout name unchanged keeps its canonical name", 
 });
 
 describe("command-bar collection workflow actions", () => {
+  test("AW and AP use the RMB listing even when a provider aliases its name to the HKD holding", async () => {
+    const hkd = createTestTicker("0700", "My Tencent", { exchange: "HKEX", currency: "HKD", portfolios: ["main"] });
+    const { state, pluginRegistry } = createHarness(hkd);
+    const dataProvider = createTestDataProvider({
+      search: async () => [{ symbol: "0700", exchange: "HKEX", currency: "HKD", name: "Tencent",
+        providerId: "test", type: "Common Stock", searchAliases: ["腾讯控股-R"] }],
+      getQuote: async (symbol, exchange) => createTestQuote({ symbol, exchangeName: exchange, currency: "CNY", instrumentType: "EQUITY" }),
+    });
+    const opened: TickerRecord[] = [];
+    const saved = new Map(state.tickers);
+    const deps = {
+      getState: () => state, pluginRegistry, dataProvider,
+      dispatch: (action: AppAction) => {
+        if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker);
+      },
+      tickerRepository: {
+        loadTicker: async (key: string) => saved.get(key) ?? null,
+        loadAllTickers: async () => [...saved.values()],
+        saveTicker: async (record: TickerRecord) => { saved.set(record.metadata.ticker, record); },
+        createTicker: async () => { throw new Error("unexpected unverified write"); },
+        deleteTicker: async () => {},
+      },
+    };
+    const run = (commandId: "add-watchlist" | "add-portfolio", rawInput: string) => executeCollectionCommandAction({
+      commandId, rawInput, activeCollectionId: null, activeTickerSymbol: "0700",
+      explicitTargetId: commandId === "add-portfolio" ? "main" : state.config.watchlists[0]!.id,
+      getState: deps.getState, buildWorkflowDeps: () => deps,
+      openAddToPortfolioWorkflow: (row) => opened.push(row),
+      openModeRoute: () => {}, notify: () => {}, pushRoute: () => {}, closeAll: () => {},
+    });
+    await run("add-portfolio", "腾讯控股-R:NYSE");
+    expect(opened).toHaveLength(0);
+    expect(saved.size).toBe(1);
+    await run("add-portfolio", "騰訊控股－Ｒ");
+    expect(opened[0]?.metadata).toMatchObject({ ticker: "80700", currency: "CNY", exchange: "HKEX" });
+    expect(state.tickers.get("80700")?.metadata.portfolios).toEqual([]);
+    await run("add-watchlist", "腾讯控股-R:HKEX");
+    expect(saved.get("80700")?.metadata.watchlists).toEqual([state.config.watchlists[0]!.id]);
+    expect(saved.get("0700")).toEqual(hkd);
+
+    const form = createHarness(hkd, { dataProvider });
+    await form.actions.addTickerMembershipFromWorkflow({ portfolioId: "main", ticker: "小米集团-R" });
+    expect(form.saved[0]?.metadata).toMatchObject({ ticker: "81810", exchange: "HKEX", currency: "CNY", portfolios: ["main"] });
+    await expect(form.actions.addTickerMembershipFromWorkflow({ portfolioId: "main", ticker: "未知-R" })).rejects.toThrow();
+    expect(form.saved).toHaveLength(1);
+  });
+
   test("Delete Watchlist displays and confirms the literal name for the ID it deletes", async () => {
     const previous = getLanguage();
     try {
