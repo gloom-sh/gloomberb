@@ -81,6 +81,12 @@ describe("broker exports", () => {
       ].join("\n"), NOW);
       expect(file.positions.map(({ exchange, shares }) => [exchange, shares])).toEqual([["NASDAQ", 7], ["TSX", 3]]);
     }
+    for (const [symbol, venue, alias] of [
+      ["600519", "XSHG", "600519.SH"], ["000001", "XSHE", "SZ.000001"], ["7203", "JPX", "7203.T"],
+    ]) {
+      const file = parsePositionsFile([header, `A,${symbol},2,,${venue},SUMMARY`, `A,${alias},2,,SMART,LOT`].join("\n"), NOW);
+      expect(file.positions.map((row) => row.shares)).toEqual([2]);
+    }
     const hk = parsePositionsFile([
       header, "A,00700,8,HKD,SEHK,SUMMARY", "A,700,8,HKD,HKEX,LOT", "A,80700,3,CNY,SEHK,LOT",
     ].join("\n"), NOW);

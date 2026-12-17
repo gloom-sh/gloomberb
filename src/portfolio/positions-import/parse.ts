@@ -9,7 +9,7 @@ import { parsePublicTickerKey, usShareClassSpellings } from "../../utils/exchang
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
-import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
+import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, numericBrokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
 import { readPositionsWorkbook } from "./xlsx";
 import { errorMessage } from "../../utils/errors";
 
@@ -1043,8 +1043,11 @@ function withoutIbkrRollups(sections: Section[]): Section[] {
       const currency = listingPart(readCurrency(cell(header.listingCurrencyColumn)), true);
       const listing = brokerListing(readIsin(raw) ? "" : cleanSymbol(raw), cell(header.columns.exchange), currency, "ibkr");
       const { symbol, exchange } = parsePublicTickerKey(listing.symbol);
-      const venue = exchange || fileVenue(listing.exchange);
-      const code = (venue === "HKEX" || !venue ? hongKongWorkingCode(symbol) : null)
+      const numeric = numericBrokerListing(symbol);
+      const given = exchange || fileVenue(listing.exchange);
+      if (numeric && !compatibleVenues(numeric.exchange, given)) ambiguous();
+      const venue = numeric?.exchange || given;
+      const code = numeric?.symbol ?? (venue === "HKEX" || !venue ? hongKongWorkingCode(symbol) : null)
         ?? usShareClassSpellings(symbol, venue === "US" ? "" : venue)?.[0] ?? symbol;
       const account = header.accountColumns.map(cell).filter(Boolean).join("\0");
       const row = { code, isin, venue, currency, account, detail, record };
