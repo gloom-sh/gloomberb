@@ -211,7 +211,11 @@ export function mergePulledTicker(
         localManual.map(holdingTerms), manualIn(baselinePositions).map(holdingTerms),
       );
       const pulledManual = manualIn(pulledPositions);
-      const manual = !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
+      // First-pull matching keeps the local copies. Restore their missing
+      // origins too, using the same intact-group check as the incoming side.
+      const manual = !comparable ? mergeUntrackedManualPositions(
+        sameListing ? restoreLotSources(pulledManual, localManual, []) : localManual, pulledManual,
+      )
         : manualEdited ? localManual : pulledManual;
       positions.push(...sidePositions.filter((position) => position.portfolio === portfolioId && position.broker !== "manual"), ...manual);
       if (sideLinks.includes(portfolioId) || manual.length > 0) portfolios.push(portfolioId);

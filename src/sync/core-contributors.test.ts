@@ -1013,6 +1013,25 @@ describe("core sync contributors", () => {
       }
     });
 
+    test("a first broker pull keeps a shared manual purchase and its FX origin from either device", async () => {
+      const rate = { ...mainPosition, portfolio: signedInId, costFxRate: 0.85, costFxCurrency: "EUR" };
+      const close = { ...rate, costFxSource: "close" as const, costFxDate: "2026-01-02" };
+      const book = (stamp: number, shares: number, manual: TickerPosition) => {
+        const state = createInitialState(deviceConfig(stamp));
+        state.tickers.set("AAPL", createTestTicker("AAPL", "Apple", {
+          exchange: "NASDAQ", currency: "USD", portfolios: [signedInId], positions: [signedInPosition(shares), manual],
+        }));
+        return state;
+      };
+      for (const [here, there] of [[rate, close], [close, rate]] as const) {
+        const payload = await coreCollectionsSyncContributor.collect({ state: book(300, 30, there) });
+        const { state } = await pull(book(200, 10, here), payload, null);
+        expect(state.tickers.get("AAPL")!.metadata.positions).toMatchObject([signedInPosition(30), close]);
+        const sent = await coreCollectionsSyncContributor.collect({ state });
+        expect(sent.tickers).toMatchObject([{ positions: [{ shares: 30 }, close] }]);
+      }
+    });
+
     test("old tag edits keep purchase origins on qualified and partially described listings", async () => {
       for (const [key, exchange] of [["0700:XHKG", ""], ["0700.HK", "SMART"], ["AAPL:XNAS", "US"], ["600519:XSHG", "CN"], ["AAPL", ""]] as const) {
         const state = createInitialState(deviceConfig(200));
