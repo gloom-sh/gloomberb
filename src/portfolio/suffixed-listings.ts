@@ -223,7 +223,11 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
       added.push(lot);
       taken.push(fingerprint);
     }
-    const { custom, kept } = mergeCustom(listing.custom, suffixed.custom);
+    // A receipt means this alias already contributed its name. An empty
+    // destination can be a later reset, including on repeated old-client pulls.
+    const fields = { ...suffixed.custom };
+    if (listing.mergedLots?.[suffixed.ticker]) delete fields.collectionDisplayName;
+    const { custom, kept } = mergeCustom(listing.custom, fields);
     if (Object.keys(kept).length > 0) keptCustom.push({ from: suffixed.ticker, into: key, fields: Object.keys(kept) });
     rows.set(key, {
       metadata: {
