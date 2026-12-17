@@ -462,7 +462,6 @@ async function portfolioHoldings(
         updatedAt: headlineTime(quotes.get(ticker.metadata.ticker)),
         symbol: ticker.metadata.ticker,
         name: currentListingName(ticker, quotes.get(ticker.metadata.ticker)) ?? ticker.metadata.name ?? null,
-        displayName: row.displayName,
         exchange: ticker.metadata.exchange || null,
         assetCategory: ticker.metadata.assetCategory ?? null,
         shares: finite(row.shares),
@@ -493,6 +492,7 @@ async function portfolioHoldings(
             return { contractMultiplier: multiplier, contractSize: multiplier && multiplier > 1 ? optionContractSizeLabel(multiplier) : null };
           })() : {}),
         ...(costFxMark ? { costFxMark } : {}),
+        displayName: row.displayName,
       };
     });
   const shown: HeadlessPaneRow[] = rows.slice(0, limit);
@@ -791,7 +791,6 @@ async function watchlistHoldings(
       updatedAt: headlineTime(quote),
       symbol: ticker.metadata.ticker,
       name: currentListingName(ticker, quote) ?? ticker.metadata.name ?? null,
-      displayName: collectionListingName(ticker, quote, nameLanguage),
       exchange: ticker.metadata.exchange || null,
       price: finite(headline?.price ?? quote?.price),
       priceCurrency: quote?.currency ?? null,
@@ -801,6 +800,7 @@ async function watchlistHoldings(
       extendedChangeBasis: extended ? "from-regular-close" : null,
       ...extendedQuoteFields(extended),
       extendedUpdatedAt: extendedTime(extended, quote),
+      displayName: collectionListingName(ticker, quote, nameLanguage),
     };
   });
   return {

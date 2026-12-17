@@ -162,13 +162,9 @@ export function extendedQuoteFields(extended: ExtendedSessionDisplay | null) {
   };
 }
 
-/** Use the same display names across all rows while keeping listing identifiers stable. */
-function listingColumnsFor(language?: AppLanguage) {
-  return (ticker: TickerRecord, quote: CollectionQuote | undefined) => ({
-    listing: listingLabel(ticker),
-    name: currentListingName(ticker, quote),
-    displayName: collectionListingName(ticker, quote, language),
-  });
+/** Preserve the original listing and provider name columns in every export. */
+function listingColumns(ticker: TickerRecord, quote: CollectionQuote | undefined) {
+  return { listing: listingLabel(ticker), name: currentListingName(ticker, quote) };
 }
 
 /** The Chg column's move as export fields: from the close the headline price is measured against. */
@@ -582,7 +578,6 @@ export async function valuePortfolioPositions({
    */
   purchaseDateFx?: PurchaseDateCostFx;
 }): Promise<PortfolioValuation> {
-  const listingColumns = listingColumnsFor(nameLanguage);
   const id = portfolioId;
   let totalPnl = 0;
   const unavailablePnl = new Set<string>();
@@ -627,7 +622,8 @@ export async function valuePortfolioPositions({
           ...(settledHeadline ? { valuationPriceKind: "settle" as const } : valuesAtNominalPrice(quote, null, basis) ? { valuationPriceKind: "nominal" as const } : {}) },
         row: { symbol: ticker.metadata.ticker, ...listingColumns(ticker, quote), exchange: ticker.metadata.exchange, shares: null, avgCost: null,
           positionCurrency: null, quotePrice: known(headline?.price), ...quoteMoveColumns(headline), ...extendedQuoteFields(extended), quoteCurrency: quote?.currency ?? null,
-          volume: known(quote?.volume), costBasis: null, marketValue: null, unrealizedPnl: null, baseCurrency: currency } });
+          volume: known(quote?.volume), costBasis: null, marketValue: null, unrealizedPnl: null, baseCurrency: currency,
+          displayName: collectionListingName(ticker, quote, nameLanguage) } });
       continue;
     }
 
@@ -700,7 +696,8 @@ export async function valuePortfolioPositions({
           unrealizedPnl: known(pnl), baseCurrency: currency, dateAcquired: position.dateAcquired ?? null,
           pnlBasis: selectedPnl.basis, brokerUnrealizedPnl: known(position.unrealizedPnl), brokerPnlCurrency: positionCurrency || null, brokerPnlAsOf: null,
           // Only at a nominal price: `quoteAsOf` is the last print, older than the session that price is for.
-          ...quotePriceKindField(quote), ...extendedTimeField(extended, quote) } });
+          ...quotePriceKindField(quote), ...extendedTimeField(extended, quote),
+          displayName: collectionListingName(ticker, quote, nameLanguage) } });
     }
   }
 
@@ -1838,7 +1835,6 @@ async function valueWatchlistRows({
   currency: string;
   toBase: ((value: number, fromCurrency: string) => Promise<number>) & { usdRate?: (currency: string) => Promise<unknown> };
 }): Promise<WatchlistRowValue[]> {
-  const listingColumns = listingColumnsFor(nameLanguage);
   // Every currency's rate asked at once, beside the financials, not one after another as the rows reach a new
   // one: a list across five currencies waited a second and more for them.
   const warmRates = (codes: readonly string[]) => toBase.usdRate ? Promise.all([...new Set(codes)].map((code) => toBase.usdRate!(code))) : null;
@@ -1903,6 +1899,7 @@ async function valueWatchlistRows({
         // A listing that no longer trades: its status and last session.
         ...quote?.delisting ? { delisting: quote.delisting } : {},
         ...extendedTimeField(extended, quote),
+        displayName: collectionListingName(ticker, quote, nameLanguage),
       },
     });
   }

@@ -223,8 +223,9 @@ describe("CLI collection lists", () => {
   // A reader of these exports parses quoteAsOf and extendedUpdatedAt as epoch ms; the ISO instant is in as_of, beside them.
   test("a book's and a list's exports keep quoteAsOf and extendedUpdatedAt in epoch ms, and date the row in ISO in as_of", async () => {
     const lmt = createTestTicker("LMT", "Lockheed Martin", { exchange: "NYSE", portfolios: ["main"], watchlists: ["shock"],
+      custom: { collectionDisplayName: { key: "LMT:NYSE", name: "Core" } },
       positions: [{ portfolio: "main", shares: 10, avgCost: 500, currency: "USD", broker: "manual" }] });
-    const quote = createTestQuote({ symbol: "LMT", exchangeName: "NYSE", listingExchangeName: "NYSE", price: 627.11, change: 8.81, changePercent: 1.425,
+    const quote = createTestQuote({ symbol: "LMT", name: "Lockheed Martin Corp", exchangeName: "NYSE", listingExchangeName: "NYSE", price: 627.11, change: 8.81, changePercent: 1.425,
       previousClose: 618.3, marketState: "POST", postMarketPrice: 626.2, postMarketChange: -0.91, postMarketChangePercent: -0.145,
       lastUpdated: Date.parse("2026-12-04T23:30:00Z") });
     const config = { ...createDefaultConfig("/unused-collection-times"), portfolios: [{ id: "main", name: "Main", currency: "USD" }],
@@ -235,6 +236,7 @@ describe("CLI collection lists", () => {
       await showCollection(name, cli.context);
       const { result, options } = cli.printed[0]!;
       const row = (result.data as Array<Record<string, unknown>>)[0]!;
+      expect(row).toMatchObject({ name: "Lockheed Martin Corp", displayName: "Core" });
       expect(typeof row.quoteAsOf, name).toBe("number");
       expect(row.extendedUpdatedAt, name).toBe(quote.lastUpdated);
       const [header, line] = serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "csv" }, options).replace(/^\uFEFF/, "").split("\n");
