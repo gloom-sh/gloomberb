@@ -2,10 +2,11 @@
  * Which listing a position a file names by ISIN is: an ISIN is the security, and the same security
  * trades on several exchanges in several currencies (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in London).
  */
+import { hongKongWorkingCode, listingSuffixExchange, resolvedListingKey } from "../../sources/listing-symbols";
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
-import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue } from "../../utils/exchanges";
+import { parsePublicTickerKey, canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue } from "../../utils/exchanges";
 
 /** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
 const GERMAN = ["XETRA", "FWB2"] as const;
@@ -67,6 +68,8 @@ export interface IsinListingHints {
   costCurrency: string | null;
   /** The ticker the file writes beside the ISIN. */
   ticker: string | null;
+  /** Keep all compatible choices when the user picks one or search hit its limit. */
+  requireChoice?: boolean;
 }
 
 export type IsinListing =
@@ -83,9 +86,35 @@ function majorCurrency(code: string | null | undefined): string {
   return resolveCurrencyUnit(code ?? "").currency;
 }
 
-/** A ticker without its venue's suffix or marks: ASML.AS is ASML, BRK/B is BRK. */
-function tickerRoot(symbol: string): string {
-  return symbol.toUpperCase().split(/[.:\s/-]/)[0] ?? "";
+/** Keep share classes and separate counters intact when comparing a file code with a listing. */
+function importListingKey(symbol: string, exchange: string): string {
+  const venue = canonicalExchange(exchange);
+  const parsed = parsePublicTickerKey(symbol);
+  const hk = venue === "HKEX" && (!parsed.exchange || parsed.exchange === venue) ? hongKongWorkingCode(parsed.symbol.replace(/\.HK$/, "")) : null;
+  return resolvedListingKey(hk ?? symbol, venue);
+}
+
+export function matchesFileListing(
+  hints: Pick<IsinListingHints, "exchange" | "ticker" | "listingCurrency">,
+  symbol: string,
+  exchange: string,
+  currency: string | undefined,
+): boolean {
+  const venue = canonicalExchange(exchange);
+  if (!venue) return false;
+  const actual = parsePublicTickerKey(symbol);
+  if (actual.exchange && actual.exchange !== venue) return false;
+  const suffix = listingSuffixExchange(actual.symbol);
+  if (suffix && suffix !== venue) return false;
+  const venues = brokerVenueCodes(hints.exchange);
+  if (hints.exchange && !venues.includes(venue)) return false;
+  if (venue === "HKEX" && !currency?.trim()) return false;
+  if (hints.listingCurrency && majorCurrency(hints.listingCurrency) !== majorCurrency(currency)) return false;
+  if (!hints.ticker) return true;
+  const parsed = parsePublicTickerKey(hints.ticker);
+  const explicit = parsed.exchange ?? listingSuffixExchange(parsed.symbol);
+  if (explicit && explicit !== venue) return false;
+  return importListingKey(hints.ticker, venue) === importListingKey(symbol, venue);
 }
 
 /** The listings in the order they are offered: the home listing, then by venue. */
@@ -95,8 +124,8 @@ function ordered(rows: readonly InstrumentSearchResult[], currency: string | nul
 }
 
 /**
- * The listing of `isin` the file means, from the rows a search for the ISIN found: the venue it names,
- * else the ticker it writes, else the currency it says the listing trades in, else the cost's currency, else the company's home listing.
+ * Intersect explicit identifiers before ranking. Broker venue preferences, cost currency
+ * and the home listing can only narrow compatible results.
  */
 export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchResult[], hints: IsinListingHints): IsinListing {
   const { codes: venues, own } = readBrokerVenue(hints.exchange);
@@ -105,22 +134,26 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
     const venue = venueOf(row);
     if (!row.symbol || !venue || row.delisting || parseListingWithdrawal(row.withdrawal)) return false;
     if (isUsOtcVenue(venue) && !venues.includes(venue)) return false;
-    const key = `${row.symbol.toUpperCase()}:${venue}`;
+    if (row.companyId?.startsWith("isin:") && row.companyId.slice(5).toUpperCase() !== isin) return false;
+    if (!matchesFileListing(hints, row.symbol, venue, row.currency)) return false;
+    const key = importListingKey(row.symbol, venue);
     return !seen.has(key) && !!seen.add(key);
   });
   if (candidates.length === 0) return { kind: "none" };
-  const several = candidates.length > 1;
+  const several = rows.length > 1;
   const listingCurrency = hints.listingCurrency ? majorCurrency(hints.listingCurrency) : null;
   const costCurrency = hints.costCurrency ? majorCurrency(hints.costCurrency) : null;
   const pick = (result: InstrumentSearchResult, why: string): IsinListing => ({
-    kind: "listing", result, note: several ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null,
+    kind: "listing", result, note: several ? `from ISIN ${isin}, ${why} (${rows.length} listings)` : null,
   });
   const choose = (results: InstrumentSearchResult[], scope: string): IsinListing => ({
     kind: "choose", results: ordered(results, listingCurrency ?? costCurrency), reason: `${results.length} listings ${scope}: choose one`,
   });
-  const byTicker = (list: readonly InstrumentSearchResult[]) => hints.ticker
-    ? list.filter((row) => tickerRoot(row.symbol) === tickerRoot(hints.ticker!))
-    : [];
+  // One published HK line can still be one side of a dual counter absent from this response.
+  const hk = candidates.some((row) => venueOf(row) === "HKEX");
+  if (hints.requireChoice || (hk && !hints.ticker && !listingCurrency)) {
+    return choose(candidates, `for ISIN ${isin}`);
+  }
   const inCurrency = (list: readonly InstrumentSearchResult[], code: string | null) => code
     ? list.filter((row) => majorCurrency(row.currency) === code)
     : [];
@@ -131,25 +164,25 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
     if (onVenue.length === 0) continue;
     const why = index === 0 && own ? `on ${exchangeName(venue)}, as the file says` : `on ${exchangeName(venue)} for the file's ${hints.exchange}`;
     if (onVenue.length === 1) return pick(onVenue[0]!, why);
-    const narrowed = [byTicker(onVenue), inCurrency(onVenue, listingCurrency)].find((list) => list.length === 1);
-    if (narrowed) return pick(narrowed[0]!, why);
     return choose(onVenue, `on ${exchangeName(venue)}`);
   }
-  const ticker = byTicker(candidates);
-  if (ticker.length === 1) return pick(ticker[0]!, `the listing of ${hints.ticker}`);
-  const pool = ticker.length > 1 ? ticker : candidates;
+
+  // A cost may be recorded in either currency of a dual counter, or in a third currency.
+  if (candidates.length > 1 && hk) {
+    return choose(candidates, `for ISIN ${isin}`);
+  }
   for (const code of [listingCurrency, costCurrency]) {
-    const listed = inCurrency(pool, code);
+    const listed = inCurrency(candidates, code);
     if (listed.length === 1) return pick(listed[0]!, `its listing in ${code}`);
     if (listed.length === 0) continue;
     const home = listed.filter((row) => row.homeListing === true);
     if (home.length === 1) return pick(home[0]!, `its home listing, in ${code}`);
     return choose(listed, `in ${code}`);
   }
-  const home = pool.filter((row) => row.homeListing === true);
+  const home = candidates.filter((row) => row.homeListing === true);
   if (home.length === 1) return pick(home[0]!, `its home listing on ${exchangeName(venueOf(home[0]!))}`);
-  if (pool.length === 1) return pick(pool[0]!, `the listing of ${hints.ticker}`);
-  return choose(pool, `for ISIN ${isin}`);
+  if (candidates.length === 1) return pick(candidates[0]!, `matching ${hints.ticker ?? isin}`);
+  return choose(candidates, `for ISIN ${isin}`);
 }
 
 /** How a listing is told apart from the others of its security: its venue and currency. */

@@ -183,9 +183,17 @@ export function usePositionsImport({
           made = portfolio;
         }
       } else {
-        portfolio = existing.portfolio;
+        const saved = current.config.portfolios.find((item) => item.id === existing.portfolio.id);
+        if (!saved || !isManualPortfolio(saved) || saved.currency !== existing.portfolio.currency) {
+          throw new Error("The portfolio changed. Preview the file again.");
+        }
+        portfolio = saved;
       }
       const holdings = target === "new" ? [] : holdingsOf(current.tickers, portfolio.id);
+      if (target !== "new" && existing && (holdings.length !== existing.holdings.length
+        || existing.holdings.some((ticker) => current.tickers.get(ticker.metadata.ticker) !== ticker))) {
+        throw new Error("The holdings changed. Preview the file again.");
+      }
       const applied = applyPositionsImportPlan(plan, {
         portfolioId: portfolio.id,
         config: nextConfig,

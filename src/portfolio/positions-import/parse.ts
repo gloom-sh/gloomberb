@@ -2,6 +2,7 @@
  * Reads a broker's positions export (the CSV a brokerage's positions or holdings page downloads, or
  * the first sheet of an Excel one) into the positions it lists: shares, cost and, where the file has one, the purchase date.
  */
+import { brokerVenueCodes } from "./listing";
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
@@ -118,6 +119,7 @@ export const SKIP_REASONS = {
   unsupported: "not a stock or fund",
   noTicker: "no ticker in the file",
   wknOnly: "a WKN alone, no ISIN or ticker",
+  venueConflict: "the ticker and exchange column name different markets",
   notSymbol: "not a ticker symbol",
   noShares: "no share count",
   zero: "no shares held",
@@ -814,6 +816,10 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   if ((header.layout === "ibkr" || header.layout === "saxo" || header.layout === "webull" || header.layout === "bea")
     && /^(?:fut|futures?|cfd|contracts for difference|crypto(?:currency)?|event|war|warrants?|structured products?)$/i.test(type)) {
     return skip("unsupported");
+  }
+  if (exchangeCell && exchange && exchangeCell !== exchange) {
+    const requested = brokerVenueCodes(exchangeCell);
+    if (requested.length && !brokerVenueCodes(exchange).some((venue) => requested.includes(venue))) return skip("venueConflict");
   }
   if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
