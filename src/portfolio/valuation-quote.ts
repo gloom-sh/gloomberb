@@ -51,7 +51,14 @@ function isCommonStock(type?: string): boolean {
 function matchesCounter(code: string, metadata: TickerRecord["metadata"], contract: BrokerContractRef | null | undefined,
   quote: Quote, currency: string): boolean {
   const counter = pairedCounter(code);
-  if (!counter || !isCommonStock(metadata.assetCategory?.trim() || contract?.secType)) return true;
+  if (!counter) return true;
+  const type = metadata.assetCategory?.trim() || contract?.secType;
+  if (type && !isCommonStock(type)) return true;
+  // Old rows can lack both the asset class and currency. While the directory is
+  // current, a paired HK listing still rules out its sibling's currency.
+  const now = Date.now();
+  const current = now >= published && now < expires;
+  if (!type && !current) return true;
   if ((contract?.secType && !isCommonStock(contract.secType)) || (quote.instrumentType && !isCommonStock(quote.instrumentType))) return false;
   for (const symbol of [contract?.symbol, contract?.localSymbol]) {
     if (!symbol) continue;
@@ -61,8 +68,7 @@ function matchesCounter(code: string, metadata: TickerRecord["metadata"], contra
   }
   const saved = metadata.currency?.trim().toUpperCase();
   if (saved && saved !== currency) return false;
-  const now = Date.now();
-  if (!(now >= published && now < expires)) return !!(saved || contract?.currency?.trim());
+  if (!current) return !!(saved || contract?.currency?.trim());
   return currency === counter.currency && (!metadata.isin?.trim() || metadata.isin.trim().toUpperCase() === counter.isin);
 }
 

@@ -1607,6 +1607,9 @@ test("legacy HK stock marks must agree with the published counter independently 
   const before = structuredClone(ticker.metadata);
   try {
     setSystemTime(new Date(day));
+    const legacy = { metadata: hydrateTickerMetadata({ ticker: "80700", exchange: "HKEX", positions: before.positions }) };
+    expect(portfolioQuote(legacy, { ...quote, currency: "HKD" })).toBeUndefined();
+    expect(portfolioQuote(legacy, quote)).toBe(quote);
     expect(portfolioQuote(ticker, quote)).toBe(quote);
     for (const patch of [{ currency: "HKD" }, { currency: "" }, { instrumentType: "ETF" }, { symbol: "0700" }]) {
       expect(portfolioQuote(ticker, { ...quote, ...patch })).toBeUndefined();
