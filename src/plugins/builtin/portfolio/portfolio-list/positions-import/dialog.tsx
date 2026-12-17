@@ -108,10 +108,11 @@ function planHeadline(plan: PositionsImportPlan, target: PositionsImportTarget, 
   if (target === "replace" && summary.removed > 0) {
     return tf("Replaces the holdings of \"{name}\" with {count}, removing {removed}.", { name: portfolioName, count, removed: summary.removed });
   }
-  if (summary.updated === 0) return tf("Adds {count} to \"{name}\".", { name: portfolioName, count });
-  if (summary.added === 0) return tf("Updates {count} in \"{name}\".", { name: portfolioName, count });
+  if (summary.updated === 0 && summary.added === 0) return t("All positions already match the file.");
+  if (summary.updated === 0 && summary.added === plan.rows.length) return tf("Adds {count} to \"{name}\".", { name: portfolioName, count });
+  if (summary.added === 0 && summary.updated === plan.rows.length) return tf("Updates {count} in \"{name}\".", { name: portfolioName, count });
   return tf("Imports {count} into \"{name}\": {added} new, {updated} updated.", {
-    name: portfolioName, count, added: summary.added, updated: summary.updated,
+    name: portfolioName, count: positionsCount(summary.added + summary.updated), added: summary.added, updated: summary.updated,
   });
 }
 
@@ -134,14 +135,27 @@ function keptLine(tickers: readonly TickerRecord[]): string {
     : tf("Keeps {tickers}: the file lists them on a skipped row.", { tickers: tickerList(tickers) });
 }
 
+function lotWarnings(plan: PositionsImportPlan): string[] {
+  const warnings: string[] = [];
+  for (const row of plan.rows) {
+    if (row.unchanged) continue;
+    const ticker = row.ticker.metadata.ticker;
+    if (row.heldLots > 1) warnings.push(tf("{ticker} combines {count} lots into one position.", { ticker, count: row.heldLots }));
+    if (row.costFxAction === "reset") warnings.push(tf("{ticker} clears recorded purchase FX.", { ticker }));
+    if (row.costFxAction === "blend") warnings.push(tf("{ticker} combines purchase FX rates.", { ticker }));
+  }
+  return warnings;
+}
+
 /** The second step of a replace: what the portfolio holds after it, and what it loses. */
-function replaceConfirmation(plan: PositionsImportPlan, portfolioName: string, heldCount: number): PositionsImportConfirmation {
+function replaceConfirmation(plan: PositionsImportPlan, portfolioName: string, heldCount: number, warnings: string[]): PositionsImportConfirmation {
   const held = heldCount === 1 ? t("1 ticker") : tf("{count} tickers", { count: heldCount });
   return {
     title: tf("Replace {name}?", { name: portfolioName }),
     body: [
       tf("\"{name}\" holds {held}. After the replace it holds the file's {count}.", { name: portfolioName, held, count: positionsCount(plan.rows.length) }),
       ...plan.removed.length > 0 ? [removedLine(plan.removed)] : [],
+      ...warnings,
       ...plan.kept.length > 0 ? [keptLine(plan.kept)] : [],
     ],
     confirmLabel: t("Replace"),
@@ -216,11 +230,16 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const submit = useCallback(async () => {
     if (!plan || !lookup || !ready) return;
     setSaveError(null);
-    if (target === "replace") {
+    const warnings = lotWarnings(plan);
+    if (target === "replace" || warnings.length > 0) {
       setConfirming(true);
       let sure = false;
       try {
-        sure = await confirm(replaceConfirmation(plan, portfolioName, heldCount));
+        sure = await confirm(target === "replace" ? replaceConfirmation(plan, portfolioName, heldCount, warnings) : {
+          title: tf("Update holdings in {name}?", { name: portfolioName }),
+          body: warnings,
+          confirmLabel: t("Apply"),
+        });
       } catch (error) {
         setSaveError(errorMessage(error, t("Could not complete that action.")));
       } finally {
@@ -315,7 +334,11 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
       case "cost": return { text: positionsImportCost(row), color: row.avgCost === null ? colors.textMuted : colors.text, value: row.avgCost };
       case "currency": return { text: row.currency, color: colors.textDim };
       case "bought": return { text: row.dateAcquired ?? "", color: colors.textDim };
-      case "status": return { text: positionsImportStatus(row), color: row.heldShares === null ? colors.positive : colors.textDim };
+      case "status": {
+        const text = row.unchanged ? t("No change")
+          : row.heldLots > 1 ? tf("{count} lots → 1", { count: row.heldLots }) : positionsImportStatus(row);
+        return { text, color: row.heldShares === null ? colors.positive : colors.textDim };
+      }
     }
   }, [colors]);
   const renderChoice = useCallback((choice: PositionsImportChoice, column: ChoiceColumn): DataTableCell => {
@@ -355,6 +378,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     ...withoutCost.length > 0
       ? [tf("No cost in the file for {tickers}: set it with Set Portfolio Position after the import.", { tickers: withoutCost.join(", ") })]
       : [],
+    ...lotWarnings(plan),
     ...plan.rows.flatMap((row) => row.notes.map((note) => `${row.ticker.metadata.ticker}: ${note}`)),
     ...plan.removed.length > 0 && !refusal ? [removedLine(plan.removed)] : [],
     ...plan.kept.length > 0 && !refusal ? [keptLine(plan.kept)] : [],

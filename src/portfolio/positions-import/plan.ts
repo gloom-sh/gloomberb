@@ -6,16 +6,15 @@ import { stableStringify } from "../../utils/hash";
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { canonicalExchange, isUsEquityExchange } from "../../utils/exchanges";
-import { getManualPortfolioPositionPrefill } from "../manual-lots";
+import { normalizeHeldCurrencyCode } from "../../utils/currency-units";
+import { getManualPortfolioPositionPrefill, manualPortfolioLots } from "../manual-lots";
 import {
   adoptFirstPositionCurrency,
   clearPortfolioTargetWeights,
   hasOpenPortfolioPositions,
-  LotCostFxMergeError,
   removeTickerFromPortfolio,
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
-  type SetManualPortfolioPositionInput,
 } from "../mutations";
 import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
@@ -122,6 +121,9 @@ export interface PositionsImportRow {
   /** The holding's cost per share before, when it had one. */
   heldAvgCost: number | null;
   heldDate: string | null;
+  /** An unchanged snapshot needs no write, even when it represents several lots. */
+  unchanged: boolean;
+  costFxAction: "keep" | "blend" | "reset" | null;
   /** The file gives no cost, so the holding's own is kept. */
   keptCost: boolean;
   /** What resolving the symbol said, such as the venue a bare symbol went to. */
@@ -283,21 +285,41 @@ export function buildPositionsImportPlan({
     const heldCost = before && typeof before.avgCost === "number" && Number.isFinite(before.avgCost) ? before.avgCost : null;
     // A file without costs (Vanguard's) leaves a holding's own cost as it was.
     const keptCost = combined.avgCost === null && heldCost !== null ? before : null;
-    const notes = [...group.notes];
+    const lots = holding ? manualPortfolioLots(holding, portfolio.id) : [];
+    if (lots.length > 1 && !before && combined.avgCost === null) {
+      skipped.push({ line: combined.lines[0]!, label: combined.symbol, kind: "lookup", symbol: combined.symbol,
+        reason: "the file gives no cost and the existing lots cannot share one cost" });
+      continue;
+    }
+    const avgCost = keptCost ? heldCost : combined.avgCost;
+    const currency = keptCost?.currency
+      ? keptCost.currency
+      : resolveManualPositionCurrency(combined.currency ?? undefined, group.ticker, portfolio, baseCurrency);
+    const sameUnit = normalizeHeldCurrencyCode(before?.currency) === currency;
+    const newDate = !!combined.dateAcquired && combined.dateAcquired !== before?.dateAcquired;
+    const unchanged = !!before && sameUnit && !newDate && combined.shares === before.shares
+      && (avgCost === heldCost || (avgCost !== null && heldCost !== null && sameCost(avgCost, heldCost)));
+    const rated = lots.filter((lot) => lot.costFxRate && lot.costFxCurrency);
+    let costFxAction: PositionsImportRow["costFxAction"] = null;
+    if (rated.length) {
+      if (unchanged) costFxAction = "keep";
+      else if (newDate || !sameUnit || !before?.costFxRate || prefill?.costFxConflict) costFxAction = "reset";
+      else costFxAction = lots.length > 1 && before.costFxSource === "blended" ? "blend" : "keep";
+    }
+    const notes = group.notes;
     const exchange = canonicalExchange(group.ticker.metadata.exchange);
     // A US account's symbol on another market is a different line of the company, or another company.
     if (isUsBrokerLayout(file.layout) && exchange && !isUsEquityExchange(exchange)) {
       notes.push(`listed on ${exchange}, not in the US; check it is the one the account holds`);
     }
-    if (prefill && prefill.lotCount > 1) notes.push(`its ${prefill.lotCount} lots become one position`);
     rows.push({
       symbols: [...new Set(group.positions.map((position) => position.symbol))],
       ticker: holding ?? group.ticker,
       shares: combined.shares,
-      avgCost: keptCost ? keptCost.avgCost! : combined.avgCost,
-      currency: keptCost?.currency
-        ? keptCost.currency
-        : resolveManualPositionCurrency(combined.currency ?? undefined, group.ticker, portfolio, baseCurrency),
+      avgCost,
+      currency,
+      unchanged,
+      costFxAction,
       dateAcquired: combined.dateAcquired,
       heldShares: heldShares(holding, portfolio.id),
       heldLots: prefill?.lotCount ?? 0,
@@ -347,22 +369,7 @@ export function replaceRefusal(plan: PositionsImportPlan, merge = "Merge instead
   return `Replace needs every position in the file, and ${count} could not be imported (${named}). ${merge}, or ${fix}.`;
 }
 
-function setPosition(ticker: TickerRecord, portfolioId: string, input: SetManualPortfolioPositionInput): TickerRecord {
-  try {
-    return setManualPortfolioPosition(ticker, portfolioId, input).ticker;
-  } catch (error) {
-    // Lots bought at FX rates one position cannot keep: the file's position starts without a rate, as a new one does.
-    if (error instanceof LotCostFxMergeError) return setManualPortfolioPosition(ticker, portfolioId, { ...input, costFx: null }).ticker;
-    throw error;
-  }
-}
-
-/**
- * The tickers to save and the config, when it changes: each row's position
- * set (a dated one starts from its date's FX close, not a rate it had), the
- * removed holdings and their targets gone, and an empty portfolio taking its
- * first position's currency. `current` rereads a ticker as it is now.
- */
+/** Apply exactly the reviewed changes. Equal snapshots leave each original lot intact. */
 export function applyPositionsImportPlan(
   plan: PositionsImportPlan,
   { portfolioId, config, holdings, current }: {
@@ -391,12 +398,14 @@ export function applyPositionsImportPlan(
       || stableStringify(saved.positions) !== stableStringify(preview.positions)) {
       throw new Error("The listing or its positions changed. Preview the file again.");
     }
-    tickers.push(setPosition(ticker, portfolioId, {
+    if (row.unchanged) continue;
+    tickers.push(setManualPortfolioPosition(ticker, portfolioId, {
       shares: row.shares,
       avgCost: row.avgCost,
       currency: row.currency,
-      ...(row.dateAcquired ? { dateAcquired: row.dateAcquired, costFx: null } : {}),
-    }));
+      ...(row.dateAcquired ? { dateAcquired: row.dateAcquired } : {}),
+      ...(row.costFxAction === "reset" ? { costFx: null } : {}),
+    }).ticker);
   }
   let next = config;
   for (const holding of plan.removed) {
@@ -413,7 +422,7 @@ export function applyPositionsImportPlan(
 export function summarizePositionsImport(plan: PositionsImportPlan): { added: number; updated: number; removed: number; skipped: number; withoutCost: number } {
   return {
     added: plan.rows.filter((row) => row.heldShares === null).length,
-    updated: plan.rows.filter((row) => row.heldShares !== null).length,
+    updated: plan.rows.filter((row) => row.heldShares !== null && !row.unchanged).length,
     removed: plan.removed.length,
     skipped: plan.skipped.length,
     withoutCost: plan.rows.filter((row) => row.avgCost === null).length,

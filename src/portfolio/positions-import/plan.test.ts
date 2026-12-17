@@ -84,6 +84,37 @@ test("replace never removes a holding the file names on a row it skipped, and is
   expect([replaceRefusal(clean), clean.kept.map((ticker) => ticker.metadata.ticker)]).toEqual([null, ["SPAXX"]]);
 });
 
+test("re-import preserves dated FX and original lots, and identifies a reset before writing", () => {
+  const first = { ...lot(5, 301, "HKD"), dateAcquired: "2026-12-12", costFxRate: 0.905712345678912,
+    costFxCurrency: "CNY", costFxSource: "manual" as const };
+  const other = { ...first, shares: 7, costFxRate: 0.87, costFxSource: "close" as const, costFxDate: "2026-12-11" };
+  const input = (lots: (typeof first | typeof other)[], row: string) => {
+    const ticker = createTestTicker("0700", "Tencent", { exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: lots });
+    const file = parsePositionsFile("Symbol,Shares,Avg Cost,Cost Currency,Purchase Date\n0700," + row + "\n", new Date("2026-12-17"));
+    const plan = buildPositionsImportPlan({ file, resolutions: new Map([["0700", { ticker }]]),
+      portfolio: { ...portfolio, currency: "CNY" }, holdings: [ticker], mode: "merge" });
+    const result = applyPositionsImportPlan(plan, { portfolioId: "main", config: createDefaultConfig(":memory:"),
+      holdings: [ticker], current: () => ticker });
+    return { row: plan.rows[0]!, writes: result.tickers };
+  };
+  expect(input([first], "5,301,HKD,2026-12-12").writes).toEqual([]);
+  const repeat = input([first, other], "12,301,HKD,2026-12-12");
+  expect(repeat.writes).toEqual([]);
+  expect(positionsImportStatus(repeat.row)).toBe("unchanged");
+  const resized = input([other], "9,301,HKD,2026-12-12");
+  expect(resized.writes[0]!.metadata.positions).toEqual([{ ...other, shares: 9 }]);
+  expect(input([first], "8,,,").writes[0]!.metadata.positions).toEqual([{ ...first, shares: 8 }]);
+  const moved = input([first], "5,301,HKD,2026-12-15");
+  expect(moved.row.costFxAction).toBe("reset");
+  expect(moved.writes[0]!.metadata.positions[0]!.costFxRate).toBeUndefined();
+  const changed = input([first], "5,35,USD,");
+  expect(changed.row.costFxAction).toBe("reset");
+  expect(changed.writes[0]!.metadata.positions[0]!.costFxRate).toBeUndefined();
+  const merged = input([first, other], "10,301,HKD,");
+  expect(merged.row.costFxAction).toBe("blend");
+  expect(merged.writes[0]!.metadata.positions[0]!.costFxSource).toBe("blended");
+});
+
 test("merge says what it does to a holding: lots made one, a new cost, or nothing", () => {
   const lots = createTestTicker("AAPL", "Apple Inc.", { exchange: "NASDAQ", portfolios: ["main"], positions: [lot(20, 100), lot(15, 200)] });
   const one = createTestTicker("MSFT", "Microsoft", { exchange: "NASDAQ", portfolios: ["main"], positions: [lot(5, 300)] });
@@ -92,7 +123,7 @@ test("merge says what it does to a holding: lots made one, a new cost, or nothin
   const resolutions = new Map<string, ImportSymbolResolution>([["AAPL", { ticker: lots }], ["MSFT", { ticker: one }], ["KO", { ticker: same }]]);
   const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [lots, one, same], mode: "merge" });
   expect(plan.rows.map((row) => [row.ticker.metadata.ticker, positionsImportStatus(row), row.notes])).toEqual([
-    ["AAPL", "2 lots → 1", ["its 2 lots become one position"]],
+    ["AAPL", "2 lots → 1", []],
     ["MSFT", "new cost", []],
     ["KO", "unchanged", []],
   ]);
