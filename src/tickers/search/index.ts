@@ -61,6 +61,7 @@ export {
 } from "./types";
 export {
   findExactTickerSearchMatch,
+  isOtherVenueItem,
   matchesExplicitVenue,
   parseExplicitVenueQuery,
   rankTickerSearchItems,

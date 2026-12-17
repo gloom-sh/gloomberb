@@ -10,7 +10,9 @@ import {
   buildTickerSearchCandidates,
   createLocalTickerSearchCandidates,
   findExactTickerSearchMatch,
+  isOtherVenueItem,
   listingChoiceQuery,
+  matchesExplicitVenue,
   normalizeTickerInput,
   OTHER_VENUES_CATEGORY,
   parseExplicitVenueQuery,
@@ -2423,6 +2425,15 @@ describe("ticker-search utilities", () => {
     }
     expect(await resolveTickerSearch({ query: "TCEHY:OTC", activeTicker: null, tickers: new Map(), dataProvider }))
       .toMatchObject({ kind: "provider", symbol: "TCEHY", result: { exchange: "PNK" } });
+
+    // A SMART-routed broker row without primaryExchange still resolves its venue from `right`.
+    const smartBrokerRow = { label: "0700", symbol: "0700", exchangeLabel: "SMART", right: "HKEX" };
+    expect(matchesExplicitVenue(smartBrokerRow, parseExplicitVenueQuery("腾讯控股:HKEX")!)).toBe(true);
+    expect(matchesExplicitVenue(smartBrokerRow, parseExplicitVenueQuery("腾讯控股:NYSE")!)).toBe(false);
+    expect(matchesExplicitVenue({ label: "0700", symbol: "0700", exchangeLabel: "SMART", right: "SMART" }, parseExplicitVenueQuery("腾讯控股:HKEX")!)).toBe(false);
+    expect(isOtherVenueItem({ otherVenue: true })).toBe(true);
+    expect(isOtherVenueItem({ category: OTHER_VENUES_CATEGORY })).toBe(true);
+    expect(isOtherVenueItem({ category: "Primary Listing" })).toBe(false);
 
     const bocCandidates = await searchTickerCandidates({ query: "中国银行:HKEX", tickers: new Map(), dataProvider });
     expect(bocCandidates.map((item) => [item.symbol, item.exchangeLabel, item.category, item.otherVenue])).toEqual([

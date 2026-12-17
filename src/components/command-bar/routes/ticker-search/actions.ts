@@ -11,6 +11,7 @@ import { instrumentFromTicker, type InstrumentRef } from "../../../../market-dat
 import { getSearchResultSymbol } from "../../../../tickers/search/result";
 import { otherListingTickerKey } from "../../../../tickers/search/upsert";
 import {
+  isOtherVenueItem,
   matchesExplicitVenue,
   OTHER_VENUES_CATEGORY,
   parseExplicitVenueQuery,
@@ -93,7 +94,7 @@ export function useCommandBarTickerSearchActions({
     const ended = delisting ? delistingLabel(delisting) : withdrawal ? withdrawalLabel(withdrawal) : null;
     const lines = ended ? [{ segments: [{ text: ended, emphasis: "muted" as const }] }] : undefined;
 
-    const otherVenue = candidate.otherVenue === true || candidate.category === OTHER_VENUES_CATEGORY;
+    const otherVenue = isOtherVenueItem(candidate);
     const base = {
       id: candidate.id,
       contractKey: candidate.contractKey,
