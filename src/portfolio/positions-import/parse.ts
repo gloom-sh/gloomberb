@@ -4,7 +4,8 @@
  */
 import { brokerVenueCodes } from "./listing";
 import { hongKongWorkingCode } from "../../sources/listing-symbols";
-import { canonicalExchange, parsePublicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
+import { parsePublicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
@@ -836,8 +837,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     return skip("unsupported");
   }
   if (exchangeCell && exchange && exchangeCell !== exchange) {
-    const requested = brokerVenueCodes(exchangeCell);
-    if (requested.length && !brokerVenueCodes(exchange).some((venue) => requested.includes(venue))) return skip("venueConflict");
+    if (!compatibleVenues(fileVenue(exchangeCell), fileVenue(exchange))) return skip("venueConflict");
   }
   if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
@@ -992,58 +992,96 @@ function readSections(records: readonly CsvRecord[]): { sections: Section[]; sch
   return { sections, schwabTitle };
 }
 
-function withoutIbkrRollups(section: Section): Section {
-  const { header, records } = section;
-  if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
-  type Listing = { venue: string; currency: string | null; summary: boolean; lots: CsvRecord[] };
-  const groups = new Map<string, Map<string, Listing>>();
+function fileVenue(exchange: string | null): string {
+  const market = portfolioVenue(exchange);
+  return market === "CN" || market === "US" ? market : portfolioVenue(brokerVenueCodes(exchange)[0] ?? market);
+}
+
+/** A Flex export can repeat its header and omit a symbol or ISIN on either
+ * side of a rollup. Compare every shared identifier before grouping lots. */
+function withoutIbkrRollups(sections: Section[]): Section[] {
+  type Listing = {
+    code: string; isin: string | null; venue: string; currency: string | null;
+    account: string; detail: string; record: CsvRecord;
+  };
   const omitted = new Set<CsvRecord>();
-  for (const record of records) {
-    const { cells } = record;
-    const detail = cells[header.detailColumn]?.trim().toUpperCase();
-    if (!detail) continue;
-    if (detail !== "SUMMARY" && detail !== "LOT") {
-      omitted.add(record);
-      continue;
-    }
-    const cell = (index?: number | null) => index == null ? "" : cells[index]?.trim() ?? "";
-    const currency = listingPart(readCurrency(cell(header.listingCurrencyColumn)), true);
-    const listing = brokerListing(cleanSymbol(cell(header.columns.symbol)), cell(header.columns.exchange), currency, "ibkr");
-    const { symbol, exchange } = parsePublicTickerKey(listing.symbol);
-    const market = canonicalExchange(exchange || brokerVenueCodes(listing.exchange)[0] || listing.exchange || "");
-    // A routing instruction supplies no evidence of a separate listing.
-    const venue = ["SMART", "AUTO", "BEST"].includes(market) ? "" : market;
-    const code = (venue === "HKEX" || !venue ? hongKongWorkingCode(symbol) : null)
-      ?? usShareClassSpellings(symbol, venue)?.[0] ?? symbol;
-    const key = JSON.stringify([...header.accountColumns.map(cell), code || cell(header.columns.isin)]);
-    const group = groups.get(key) ?? new Map<string, Listing>();
-    const id = JSON.stringify([venue, currency]);
-    const entry = group.get(id) ?? { venue, currency, summary: false, lots: [] as CsvRecord[] };
-    if (detail === "SUMMARY") entry.summary = true;
-    else entry.lots.push(record);
-    group.set(id, entry);
-    groups.set(key, group);
-  }
-  for (const listings of groups.values()) {
-    const group = [...listings.values()];
-    const summaries = group.filter((row) => row.summary);
-    if (!summaries.length) continue;
-    const compatible = (a: Listing, b: Listing) => (!a.venue || !b.venue || a.venue === b.venue)
-      && (!a.currency || !b.currency || a.currency === b.currency);
-    for (const lot of group) {
-      if (!lot.lots.length) continue;
-      const matches = summaries.filter((summary) => compatible(lot, summary));
-      if (!matches.length) continue;
-      // A missing field is safe only when it cannot bridge different listings.
-      const candidates = group.filter((row) => compatible(row, lot) || matches.some((summary) => compatible(row, summary)));
-      if (new Set(candidates.map((row) => row.venue).filter(Boolean)).size > 1
-        || new Set(candidates.map((row) => row.currency).filter(Boolean)).size > 1) {
-        throw new PositionsFileError("Ambiguous IBKR summary and lot rows. Export listing exchanges and trading currencies or use summaries only.", "ambiguous");
+  const summaries = new Map<string, Listing[]>();
+  const lots: Listing[] = [];
+  const tickerOnly: Listing[] = [];
+  const isinOnly: Listing[] = [];
+  const ambiguous = () => {
+    throw new PositionsFileError("Ambiguous IBKR summary and lot rows. Export account and listing identifiers or use summaries only.", "ambiguous");
+  };
+  const compatible = (a: Listing, b: Listing) => compatibleVenues(a.venue, b.venue)
+    && (!a.currency || !b.currency || a.currency === b.currency);
+  const keys = (row: Listing) => [row.code && "ticker:" + row.code, row.isin && "isin:" + row.isin].filter((key): key is string => !!key);
+  const candidates = (row: Listing) => {
+    const matches = new Set<Listing>();
+    // A symbol-only row and an ISIN-only row cannot be reconciled by
+    // summing their search results after lookup.
+    const unknown = !row.code ? tickerOnly : !row.isin ? isinOnly : [];
+    if (unknown.some((other) => (!row.account || !other.account || row.account === other.account) && compatible(row, other))) ambiguous();
+    for (const key of keys(row)) {
+      for (const other of summaries.get(key) ?? []) {
+        if (row.account !== other.account && row.account && other.account) continue;
+        if (!compatible(row, other)) continue;
+        if (row.account !== other.account || (row.isin && other.isin && row.isin !== other.isin)
+          || (row.code && other.code && row.code !== other.code)) ambiguous();
+        matches.add(other);
       }
-      for (const record of lot.lots) omitted.add(record);
+    }
+    return [...matches];
+  };
+  for (const { header, records } of sections) {
+    if (header.layout !== "ibkr" || header.detailColumn < 0) continue;
+    for (const record of records) {
+      const cell = (index?: number | null) => index == null ? "" : record.cells[index]?.trim() ?? "";
+      const detail = cell(header.detailColumn).toUpperCase();
+      if (detail && detail !== "SUMMARY" && detail !== "LOT") {
+        omitted.add(record);
+        continue;
+      }
+      const raw = cell(header.columns.symbol);
+      const isin = readIsin(cell(header.columns.isin)) ?? readIsin(raw) ?? readIsin(cell(header.columns.wkn));
+      if (!raw && !isin) continue;
+      const currency = listingPart(readCurrency(cell(header.listingCurrencyColumn)), true);
+      const listing = brokerListing(readIsin(raw) ? "" : cleanSymbol(raw), cell(header.columns.exchange), currency, "ibkr");
+      const { symbol, exchange } = parsePublicTickerKey(listing.symbol);
+      const venue = exchange || fileVenue(listing.exchange);
+      const code = (venue === "HKEX" || !venue ? hongKongWorkingCode(symbol) : null)
+        ?? usShareClassSpellings(symbol, venue === "US" ? "" : venue)?.[0] ?? symbol;
+      const account = header.accountColumns.map(cell).filter(Boolean).join("\0");
+      const row = { code, isin, venue, currency, account, detail, record };
+      if (detail !== "SUMMARY") {
+        lots.push(row);
+        continue;
+      }
+      if (candidates(row).length) ambiguous();
+      if (!code) isinOnly.push(row);
+      else if (!isin) tickerOnly.push(row);
+      for (const key of keys(row)) {
+        const group = summaries.get(key) ?? [];
+        group.push(row);
+        summaries.set(key, group);
+      }
     }
   }
-  return { ...section, records: records.filter((row) => !omitted.has(row)) };
+  const covered = new Map<Listing, Listing>();
+  for (const lot of lots) {
+    const matches = candidates(lot);
+    if (!matches.length) continue;
+    const summary = matches[0]!;
+    if (matches.length > 1 || !lot.detail) ambiguous();
+    // A partial summary must not bridge two distinct listings.
+    const previous = covered.get(summary) ?? summary;
+    if (!compatible(lot, previous) || (previous.code && lot.code && previous.code !== lot.code)
+      || (previous.isin && lot.isin && previous.isin !== lot.isin)) ambiguous();
+    covered.set(summary, { ...summary, code: previous.code || lot.code, isin: previous.isin || lot.isin,
+      venue: !previous.venue || ["US", "CN"].includes(previous.venue) ? lot.venue || previous.venue : previous.venue,
+      currency: previous.currency || lot.currency });
+    omitted.add(lot.record);
+  }
+  return sections.map((section) => ({ ...section, records: section.records.filter((row) => !omitted.has(row)) }));
 }
 
 function pickDelimiter(text: string): { delimiter: string; records: CsvRecord[] } {
@@ -1210,7 +1248,7 @@ export function parsePositionsFile(text: string, now = new Date()): PositionsFil
 
 function parsePositionsRecords(records: readonly CsvRecord[], now: Date): PositionsFile {
   const { sections, schwabTitle } = readSections(records);
-  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section)).map(withoutIbkrRollups);
+  const holdings = withoutIbkrRollups(sections.filter((section) => !section.header.activity && !listsTrades(section)));
   if (holdings.length === 0) {
     throw sections.length > 0
       ? activityError(sections)
@@ -1247,6 +1285,11 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   }
   const positions: FilePosition[] = [];
   for (const [key, groups] of bySymbol) {
+    // An underspecified row cannot choose between siblings by file order.
+    if (groups.length > 1 && groups.some((group) => group.some((row) =>
+      groups.some((other) => other !== group && other.every((peer) => sameListing(row, peer)))))) {
+      throw new PositionsFileError(`Ambiguous rows for ${key}. Include a ticker, exchange or trading currency for each listing.`, "ambiguous");
+    }
     const tags = new Set<string>();
     for (const rows of groups) {
       const merged = mergeRows(rows);

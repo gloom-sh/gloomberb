@@ -5,8 +5,9 @@
 import { hongKongWorkingCode, listingSuffixExchange, resolvedListingKey } from "../../sources/listing-symbols";
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
 import type { InstrumentSearchResult } from "../../types/instrument";
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
-import { parsePublicTickerKey, canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, usShareClassSpellings } from "../../utils/exchanges";
+import { parsePublicTickerKey, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, usShareClassSpellings } from "../../utils/exchanges";
 
 /** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
 const GERMAN = ["XETRA", "FWB2"] as const;
@@ -47,7 +48,11 @@ export function brokerVenueCodes(text: string | null | undefined): string[] {
 /** The venue codes a broker's exchange cell names, and whether the first is that venue itself rather than one standing in for it. */
 function readBrokerVenue(text: string | null | undefined): { codes: string[]; own: boolean } {
   const name = (text ?? "").normalize("NFKD").replace(/\p{M}/gu, "").replace(/ß/g, "SS").toUpperCase().replace(/\s+/g, " ").trim();
-  if (!name) return { codes: [], own: false };
+  if (["SG", "SI", "SINGAPORE", "SINGAPORE EXCHANGE"].includes(name)) return { codes: ["SGX"], own: true };
+  if (name === "HONG KONG STOCK EXCHANGE") return { codes: ["HKEX"], own: true };
+  const market = portfolioVenue(name);
+  if (!market || market === "US" || market === "CN") return { codes: [], own: false };
+  if (["HKEX", "SSE", "SZSE"].includes(market)) return { codes: [market], own: true };
   const known = (code: string) => isKnownExchangeCode(code) || exchangeCodeVenues(code).some((venue) => venue !== code);
   const read = (spelling: string): { codes: string[]; own: boolean } => {
     const listed = BROKER_VENUES[spelling];
@@ -79,8 +84,9 @@ export type IsinListing =
 
 /** The venue a search row is a listing on: the primary exchange when a broker routes through SMART. */
 function venueOf(row: Pick<InstrumentSearchResult, "exchange" | "primaryExchange">): string {
-  const venue = canonicalExchange(row.exchange);
-  return venue && venue !== "SMART" ? venue : canonicalExchange(row.primaryExchange);
+  const venue = portfolioVenue(row.exchange);
+  if (!venue || venue === "US" || venue === "CN") return portfolioVenue(row.primaryExchange) || venue;
+  return venue;
 }
 
 function majorCurrency(code: string | null | undefined): string {
@@ -89,10 +95,25 @@ function majorCurrency(code: string | null | undefined): string {
 
 /** Keep share classes and separate counters intact when comparing a file code with a listing. */
 function importListingKey(symbol: string, exchange: string): string {
-  const venue = canonicalExchange(exchange);
   const parsed = parsePublicTickerKey(symbol);
-  const hk = venue === "HKEX" && (!parsed.exchange || parsed.exchange === venue) ? hongKongWorkingCode(parsed.symbol.replace(/^HK\./, "").replace(/\.HK$/, "")) : null;
-  return resolvedListingKey(hk ?? symbol, venue);
+  const code = parsed.symbol;
+  if (exchange === "HKEX") {
+    const hk = hongKongWorkingCode(code.replace(/^HK\./, "").replace(/\.HK$/, ""));
+    if (hk) return resolvedListingKey(hk, exchange);
+  }
+  if (exchange === "SSE" || exchange === "SZSE") {
+    return resolvedListingKey(code.replace(/^(SH|SZ)\.?/, "").replace(/\.(SS|SH|SZ)$/, ""), exchange);
+  }
+  if (exchange === "US" || !exchange) return usShareClassSpellings(code)?.[0] ?? code;
+  return resolvedListingKey(code, exchange);
+}
+
+function symbolVenue(code: string, venue: string): string | undefined {
+  if (usShareClassSpellings(code, venue === "US" ? "" : venue)) return;
+  if (/^HK\.\d+$/.test(code)) return "HKEX";
+  if (/^(?:SH\.?\d{6}|\d{6}\.SH)$/.test(code)) return "SSE";
+  if (/^SZ\.?\d{6}$/.test(code)) return "SZSE";
+  return listingSuffixExchange(code);
 }
 
 export function matchesFileListing(
@@ -101,23 +122,20 @@ export function matchesFileListing(
   exchange: string,
   currency: string | undefined,
 ): boolean {
-  const venue = canonicalExchange(exchange);
-  if (!venue) return false;
   const actual = parsePublicTickerKey(symbol);
-  if (actual.exchange && actual.exchange !== venue) return false;
-  // A US class letter can also be a vendor suffix on another market (MKC.V).
-  const suffix = usShareClassSpellings(actual.symbol, venue) ? undefined : listingSuffixExchange(actual.symbol);
-  if (suffix && suffix !== venue) return false;
+  const parsed = parsePublicTickerKey(hints.ticker ?? "");
   const venues = brokerVenueCodes(hints.exchange);
-  if (hints.exchange && !venues.includes(venue)) return false;
-  if (venue === "HKEX" && !currency?.trim()) return false;
-  if (hints.listingCurrency && majorCurrency(hints.listingCurrency) !== majorCurrency(currency)) return false;
-  if (!hints.ticker) return true;
-  const parsed = parsePublicTickerKey(hints.ticker);
-  if (parsed.exchange && parsed.exchange !== venue) return false;
-  const hintedSuffix = usShareClassSpellings(parsed.symbol, venue) ? undefined : listingSuffixExchange(parsed.symbol);
-  if (hintedSuffix && hintedSuffix !== venue) return false;
-  return importListingKey(hints.ticker, venue) === importListingKey(symbol, venue);
+  const market = portfolioVenue(exchange);
+  const fields = [market, actual.exchange, parsed.exchange,
+    venues.length === 1 ? venues[0] : venues.length ? "" : portfolioVenue(hints.exchange)];
+  const specific = () => fields.find((value) => value && value !== "US" && value !== "CN") || fields.find(Boolean) || "";
+  const given = specific();
+  fields.push(symbolVenue(actual.symbol, given), symbolVenue(parsed.symbol, given));
+  const venue = specific();
+  if (fields.some((value) => !compatibleVenues(value, venue))) return false;
+  if (venues.length && !venues.some((value) => compatibleVenues(value, venue))) return false;
+  if (hints.listingCurrency?.trim() && currency?.trim() && majorCurrency(hints.listingCurrency) !== majorCurrency(currency)) return false;
+  return !hints.ticker?.trim() || importListingKey(hints.ticker, venue) === importListingKey(symbol, venue);
 }
 
 /** The listings in the order they are offered: the home listing, then by venue. */
@@ -136,11 +154,13 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
   // Use the listing venue for both validation and staging. Routing remains
   // on the nested broker contract, where order entry needs it.
   const candidates = rows.map((row) => {
-    const exchange = canonicalExchange(row.exchange);
-    return exchange && exchange !== "SMART" ? row : { ...row, exchange: venueOf(row) };
+    const parsed = parsePublicTickerKey(row.symbol);
+    const exchange = venueOf(row) || parsed.exchange || symbolVenue(parsed.symbol, "")
+      || (venues.length === 1 ? venues[0]! : "");
+    return { ...row, exchange };
   }).filter((row) => {
     const venue = venueOf(row);
-    if (!row.symbol || !venue || row.delisting || parseListingWithdrawal(row.withdrawal)) return false;
+    if (!row.symbol || row.delisting || parseListingWithdrawal(row.withdrawal)) return false;
     if (isUsOtcVenue(venue) && !venues.includes(venue)) return false;
     if (row.companyId?.startsWith("isin:") && row.companyId.slice(5).toUpperCase() !== isin) return false;
     if (!matchesFileListing(hints, row.symbol, venue, row.currency)) return false;
