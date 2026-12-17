@@ -1,21 +1,11 @@
 import type { AppConfig } from "../types/config";
 import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/ticker";
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
-import { conflictingListingRows, savedListingGroups, savedListingIdentity } from "./saved-listing";
+import { conflictingListingRows } from "./saved-listing";
+import { savedListingGroups, savedListingIdentity } from "./listing-groups";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
-
-/**
- * A lot as the fields sync keeps of it (`sanitizePosition`), so a copy that
- * went through sync, or through an older build, reads as the same lot.
- */
-function lotFingerprint(lot: TickerPosition): string {
-  const costFx = lot.costFxRate != null && lot.costFxCurrency ? [lot.costFxRate, lot.costFxCurrency] : [null, null];
-  return JSON.stringify([
-    lot.portfolio, lot.shares, lot.avgCost ?? null, lot.currency ?? null, lot.dateAcquired ?? null, ...costFx,
-    lot.broker, lot.side ?? null, lot.multiplier ?? null,
-  ]);
-}
+import { lotFingerprint } from "./listing-overlap";
 
 interface SuffixedListingMerge {
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */
@@ -49,41 +39,6 @@ function recordedReplay(source: TickerMetadata, destination: TickerMetadata): bo
     remaining.splice(index, 1);
   }
   return true;
-}
-
-/** A pulled alias can be a copy of a holding that already moved. A changed rate
- * is a reason to ask for review, never proof that the two lots are the same. */
-export function checkPulledListingLots(
-  previous: ReadonlyMap<string, TickerRecord>,
-  incoming: readonly TickerRecord[],
-): void {
-  // Check what remains after recorded replays have been consumed. Either
-  // spelling may arrive first, including both in a first sync to an empty device.
-  const unchanged = (row: TickerMetadata) => {
-    const before = previous.get(row.ticker)?.metadata.positions ?? [];
-    return before.length === row.positions.length
-      && before.every((lot, index) => lotFingerprint(lot) === lotFingerprint(row.positions[index]!));
-  };
-  for (const rows of savedListingGroups(incoming).values()) {
-    // Conflicting labels or missing currencies prevent consolidation, but do
-    // not establish that two copies are independent purchases.
-    if (rows.length < 2) continue;
-    for (const source of rows) {
-      if (isBrokerRow(source) || !source.positions.length || !tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)) continue;
-      for (const destination of rows) {
-        if (source === destination || isBrokerRow(destination) || !destination.positions.length || (unchanged(source) && unchanged(destination))) continue;
-        const costKeys = new Set(destination.positions.map(lotWithoutRate));
-        if (destination.mergedLots?.[source.ticker]?.length
-          || source.positions.some((lot) => costKeys.has(lotWithoutRate(lot)))) {
-          throw new Error(`Review ${source.ticker} and ${destination.ticker} on the sending device before syncing. Their purchase lots overlap.`);
-        }
-      }
-    }
-  }
-}
-
-function lotWithoutRate(lot: TickerPosition): string {
-  return lotFingerprint({ ...lot, costFxRate: undefined, costFxCurrency: undefined });
 }
 
 function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig) {
