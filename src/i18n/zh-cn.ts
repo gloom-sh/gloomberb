@@ -5193,6 +5193,7 @@ export const zhCN: Record<string, string> = {
   "needs a choice": "需要选择",
   "not added": "未添加",
   "not a symbol": "不是代码",
+  "Could not verify listing": "无法核实证券身份",
   "Ticker lookup failed": "股票代码查询失败",
   "Ticker add failed": "添加股票代码失败",
   "Ticker symbol is required.": "必须输入股票代码。",

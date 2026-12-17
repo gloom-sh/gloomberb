@@ -17,9 +17,11 @@ import { useDialog, type DialogApi } from "../../../../../ui/dialog";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../../utils/format";
 import { formatMarketPrice, quoteFormatOptions } from "../../../../../market-data/market/format";
+import type { QuickAddListing } from "./mainland";
+import { mainlandNameQuery } from "../../../../../tickers/search/mainland-names";
 import { listingChoiceQuery, upsertTickerFromSearchResult } from "../../../../../tickers/search";
 import type { TickerRecord } from "../../../../../types/ticker";
-import { addTickerToPortfolio, addTickerToWatchlist } from "../../../../../portfolio/mutations";
+import { addTickerToPortfolio, addTickerToWatchlist, isManualPortfolio } from "../../../../../portfolio/mutations";
 import { offerPortfolioPosition } from "../../../../../components/form-modal/position-offer";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { tickerChangeLine } from "../../../../../tickers/ticker-changes";
@@ -42,6 +44,10 @@ import {
   type QuickAddCollectionKind,
   type QuickAddValidation,
 } from "./resolution";
+
+function needsListingPicker(query: string): boolean {
+  return !!listingChoiceQuery(query) && !mainlandNameQuery(query)?.exchange;
+}
 
 const QUICK_ADD_DEBOUNCE_MS = 300;
 /** The pane key that opens the add row, as its footer hint shows it. */
@@ -82,6 +88,8 @@ function QuickAddPreview({
   }
 
   if (validation.status === "choose") {
+    const only = validation.listings?.length === 1 ? validation.listings[0] : null;
+    if (only) return <Text fg={colors.textMuted}>{only.name} {displayTickerKey(only.key)}</Text>;
     return <Text fg={colors.textMuted}>{t("Multiple listings")}</Text>;
   }
 
@@ -304,9 +312,9 @@ function QuickAddField(props: (CollectionQuickAddProps | {
   tickersRef.current = tickers;
   const financialsRef = useRef(financials);
   financialsRef.current = financials;
-  const validateQuery = useCallback((query: string): Promise<QuickAddValidation> => {
+  const validateQuery = useCallback((query: string, selected?: QuickAddListing): Promise<QuickAddValidation> => {
     return resolveQuickAddValidation({
-      query,
+      query, selected,
       ...(picking ? { collectionKind } : { collectionKind, collectionId }),
       tickers: tickersRef.current,
       financials: financialsRef.current,
@@ -352,7 +360,7 @@ function QuickAddField(props: (CollectionQuickAddProps | {
     }
     keepFailureRef.current = false;
 
-    if (!picking && listingChoiceQuery(query)) {
+    if (!picking && needsListingPicker(query)) {
       setValidation(IDLE_VALIDATION);
       const timeoutId = setTimeout(() => {
         if (validationSeqRef.current !== seq) return;
@@ -458,16 +466,20 @@ function QuickAddField(props: (CollectionQuickAddProps | {
     }
   }, [closeAfterAdd, collectionId, collectionKind, collectionName, dispatch, getState, listLookups, notify, onAdded]);
 
+  useEffect(() => () => { validationSeqRef.current += 1; }, [collectionKind, collectionId]);
+
   const dialog = useDialog();
   const submitInput = useCallback(async (submittedValue?: string) => {
     const value = submittedValue ?? inputValue;
     const query = normalizeQuickAddQuery(value);
     if (!query || submitting) return;
-    if (!picking && listingChoiceQuery(query)) {
+    if (!picking && needsListingPicker(query)) {
       handOffListingChoice(query);
       return;
     }
 
+    const sequence = validationSeqRef.current;
+    let selectionTickers: Map<string, TickerRecord> | undefined;
     setSubmitting(true);
     try {
       let currentValidation = (
@@ -482,15 +494,24 @@ function QuickAddField(props: (CollectionQuickAddProps | {
       }
       if (currentValidation.status === "choose") {
         if (!currentValidation.listings) {
-          handOffListingChoice(`${query}:`);
+          handOffListingChoice(listingChoiceQuery(query) ? query : `${query}:`);
           return;
         }
+        if (sequence !== validationSeqRef.current) return;
+        const listings = currentValidation.listings;
         const key = await choiceDialog(dialog, {
           title: tf("Choose listing for {symbol}", { symbol: currentValidation.query }),
-          choices: currentValidation.listings.map(({ key, name }) => ({ id: key, label: displayTickerKey(key), detail: name })),
+          // The list truncates the label first. Keep the exchange-qualified code in the fixed column.
+          choices: listings.map(({ key, name, disabled, verify }) => verify ? {
+            id: key, label: disabled ? t("Delisted") + " · " + name : name, detail: displayTickerKey(key),
+            disabled, translate: false,
+          } : { id: key, label: displayTickerKey(key), detail: name }),
         });
-        if (!key) return;
-        currentValidation = await validateQuery(key);
+        const selected = listings.find((listing) => listing.key === key);
+        if (!selected || selected.disabled || sequence !== validationSeqRef.current) return;
+        if (selected.verify) selectionTickers = tickersRef.current;
+        currentValidation = await validateQuery(selected.key, selected);
+        if (sequence !== validationSeqRef.current) return;
         if (currentValidation.status === "list" || currentValidation.status === "choose") return;
       }
       setValidation(currentValidation);
@@ -513,7 +534,7 @@ function QuickAddField(props: (CollectionQuickAddProps | {
           : currentValidation.status === "checking"
             ? "Ticker lookup is still in progress."
             : currentValidation.message;
-        if (body !== QUICK_ADD_REFUSAL || width < 48) notify({ type: "error", body });
+        if (body !== QUICK_ADD_REFUSAL || width < 48) notify({ type: "error", body: t(body) });
         // Only a symbol nothing lists leaves the field. A lookup that failed (offline) keeps what was typed, to try again.
         if (currentValidation.status === "missing") clearFailedInput(currentValidation);
         return;
@@ -533,6 +554,13 @@ function QuickAddField(props: (CollectionQuickAddProps | {
         onAdded(currentValidation.symbol);
         return;
       }
+      if (sequence !== validationSeqRef.current) return;
+      const { config, tickers: latest } = getState();
+      if (selectionTickers && latest !== selectionTickers) throw new Error("Saved listings changed");
+      const writable = collectionKind === "portfolio"
+        ? config.portfolios.some((portfolio) => portfolio.id === collectionId && isManualPortfolio(portfolio))
+        : config.watchlists.some((list) => list.id === collectionId);
+      if (!writable) return;
       const added = await addReady(currentValidation);
       if (!added) {
         notify({

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { getSharedRegistry, setSharedRegistryForTests, type PluginRegistry } from "../../../../registry";
+import { createTestTicker } from "../../../../../test-support/ticker";
 import { createTestDataProvider, createTestQuote } from "../../../../../test-support/data-provider";
 import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import { AppPersistence } from "../../../../../data/app-persistence";
@@ -41,7 +42,6 @@ beforeEach(() => {
 afterEach(() => setSharedRegistryForTests(previousRegistry));
 
 test.each([
-  ["贵州茅台", "600519", "SSE"],
   ["任天堂", "7974", "JPX"],
   ["삼성전자", "005930", "KRX"],
   ["Газпром", "GAZP", "MOEX"],
@@ -58,6 +58,85 @@ test.each([
       resolved: { kind: "provider", result: { exchange } },
     });
   }
+});
+
+async function choices(query: string) {
+  const result = await resolveQuickAddValidation({ ...collection, collectionKind: "watchlist", query: normalizeQuickAddQuery(query) });
+  if (result.status !== "choose" || !result.listings) throw new Error("Expected a choice for " + query);
+  return result.listings;
+}
+
+test("all exact readings are offered before choosing, restricted to the requested exchange", async () => {
+  for (const input of ["贵州茅台", "贵州茅台:SSE", "GZMT", "guizhoumaotai", "gzmt.sh"]) {
+    expect(await choices(input)).toMatchObject([{ key: "600519:SSE", name: "贵州茅台" }]);
+  }
+  expect(await choices("*ST美丽")).toMatchObject([{ key: "000010:SZSE", name: "*ST美丽" }]);
+  expect((await choices("zhonghekeji")).map(row => row.key)).toEqual(["000777:SZSE", "000925:SZSE"]);
+  expect((await choices("ZGYH")).map(row => row.key)).toEqual(["601881:SSE", "601988:SSE"]);
+  expect(await resolveQuickAddValidation({ ...collection, collectionKind: "watchlist", query: "GZMT:SZSE" }))
+    .toEqual({ status: "choose", query: "GZMT:SZSE" });
+  const all = await choices("ylgf");
+  expect(all.length).toBeGreaterThan(8);
+  expect(await choices("ylgf:SZSE")).toEqual(all.filter(row => row.key.endsWith(":SZSE")));
+  expect(await resolveQuickAddValidation({ tickers: new Map(), financials: new Map(), collectionKind: "pane", query: "GZMT" })).toMatchObject({ status: "missing" });
+});
+
+test("literal foreign tickers stay selectable ahead of mainland names, including a dual listing", async () => {
+  const rows = [
+    { symbol: "PAYH", exchange: "BATS", name: "Income ETF", type: "ETF" },
+    { symbol: "PAYH", exchange: "TSX", name: "Other listing", type: "stock" },
+    { symbol: "BYD", exchange: "NYSE", name: "Boyd Gaming", type: "stock" },
+    { symbol: "002594", exchange: "SZSE", name: "BYD", type: "stock", searchAliases: ["BYD"] },
+    { symbol: "1211", exchange: "HKEX", name: "BYD", type: "stock", searchAliases: ["BYD"] },
+  ].map(row => ({ ...row, providerId: "test" }));
+  const provider = createTestDataProvider({
+    search: async () => rows,
+    getQuote: async () => createTestQuote({ symbol: "PAYH", exchangeName: "BATS", instrumentType: "ETF" }),
+  });
+  setSharedRegistryForTests({ marketData: provider } as PluginRegistry);
+  const payh = await choices("PAYH");
+  expect(payh.map(row => row.key)).toEqual(["PAYH:BATS", "000001:SZSE"]);
+  expect(await resolveQuickAddValidation({
+    ...collection, collectionKind: "watchlist", query: payh[0]!.key, selected: payh[0],
+  })).toMatchObject({ status: "ready", symbol: "PAYH" });
+  const byd = await choices("BYD");
+  expect(byd[0]?.key).toBe("BYD:NYSE");
+  expect(byd.map(row => row.key).sort()).toEqual(["002594:SZSE", "1211:HKEX", "BYD:NYSE"]);
+  expect((await choices("BYD:SZSE")).map(row => row.key)).toEqual(["002594:SZSE"]);
+});
+
+test.each(["portfolio", "watchlist"] as const)("a %s selection needs live confirmation and keeps the saved owner", async (collectionKind) => {
+  const selected = (await choices("GZMT"))[0]!;
+  const quote = createTestQuote({ symbol: "600519", currency: "CNY", exchangeName: "SSE", instrumentType: "EQUITY" });
+  const saved = createTestTicker("600519.SS", "My custom name", { exchange: "SSE", currency: "CNY", assetCategory: "STK" });
+  const tickers = new Map([[saved.metadata.ticker, saved]]);
+  const validate = () => resolveQuickAddValidation({
+    ...collection, collectionKind, query: selected.key, selected, tickers, financials: new Map([[saved.metadata.ticker, { quote }]]),
+  });
+  getQuote.mockResolvedValueOnce(quote);
+  expect(await validate()).toMatchObject({ status: "ready", resolved: { kind: "local", ticker: saved } });
+  saved.metadata.portfolios.push(collection.collectionId);
+  saved.metadata.watchlists.push(collection.collectionId);
+  getQuote.mockResolvedValueOnce(quote);
+  expect(await validate()).toMatchObject({ status: "duplicate", symbol: saved.metadata.ticker });
+  for (const change of [{ stale: true }, { symbol: "600518" }, { exchangeName: "SZSE" }, { instrumentType: "ETF" }, { currency: "USD" }]) {
+    getQuote.mockResolvedValueOnce({ ...quote, ...change });
+    expect((await validate()).status).toBe("error");
+  }
+  getQuote.mockRejectedValueOnce(new Error("offline"));
+  expect((await validate()).status).toBe("error");
+  search.mockResolvedValueOnce([]);
+  expect((await validate()).status).toBe("error");
+  saved.metadata.broker_contracts = [{ brokerId: "test", symbol: "600519", secType: "OPT", exchange: "SSE" }];
+  getQuote.mockResolvedValueOnce(quote);
+  expect((await validate()).status).toBe("error");
+  expect(saved.metadata.name).toBe("My custom name");
+  tickers.clear();
+  const other = createTestTicker("600519", "Different venue");
+  tickers.set("600519", other);
+  getQuote.mockResolvedValueOnce(quote);
+  expect(await validate()).toMatchObject({ status: "ready", ticker: null, resolved: { kind: "provider" } });
+  expect(other.metadata.name).toBe("Different venue");
 });
 
 test("a pane picks a listing without relying on watchlist membership or a stored exchange", async () => {
