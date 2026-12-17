@@ -77,9 +77,9 @@ export async function readExchangeNames() {
 /** Read-only search combines the complete sets before either surface limits rows. */
 export async function readEquityNames(raw: string): Promise<EquityMatches | null> {
   const input = foldTypedText(raw).trim().toLowerCase().replaceAll("ü", "v");
-  const match = /^([\p{Script=Han}a-z0-9]+(?:-[a-z]+)?)(?::([a-z]+)|\.(hk|ss|sh|sz))?$/u.exec(input);
+  const match = /^([\p{Script=Han}a-z0-9()& ]+(?:-[a-z]+)?)(?::([a-z]+)|\.(hk|ss|sh|sz))?$/u.exec(input);
   if (!match) return readMainlandNames(raw);
-  const text = match[1]!;
+  const text = match[1]!.trim();
   const chinese = /\p{Script=Han}/u.test(text);
   const suffixes: Record<string, string> = { hk: "HKEX", ss: "SSE", sh: "SSE", sz: "SZSE" };
   const venue = match[2] ? canonicalExchange(match[2].toUpperCase()) : suffixes[match[3] ?? ""];
@@ -88,7 +88,8 @@ export async function readEquityNames(raw: string): Promise<EquityMatches | null
   if (text.length < 2) return null;
   if (venue && venue !== "HKEX" && !chinese) return readMainlandNames(text + ":" + venue);
 
-  const latin = !chinese && !venue ? readMainlandNames(text) : null;
+  // A mainland company's published spelling may itself contain characters such as 昇 or 乾.
+  const original = venue === "HKEX" ? null : readMainlandNames(venue ? text + ":" + venue : text);
   const hk = await import("./exchange-names.chunk.js").catch((error) => {
     logFailure("tickers-search", "Could not load Hong Kong company names")(error);
     return null;
@@ -96,7 +97,11 @@ export async function readEquityNames(raw: string): Promise<EquityMatches | null
   const folded = hk && chinese ? hk.foldName(text) : text;
   const local = hk && (!venue || venue === "HKEX") ? hk.findHongKongNames(folded, chinese) : null;
   if (venue === "HKEX" || local?.otherCounters) return local;
-  const mainland = await (latin ?? readMainlandNames(venue ? folded + ":" + venue : folded));
+  let mainland = await original;
+  if (!mainland?.exact && folded !== text) {
+    const simplified = await readMainlandNames(venue ? folded + ":" + venue : folded);
+    if (simplified?.exact || !mainland) mainland = simplified;
+  }
   if (!local) return mainland;
   if (!mainland) return local;
   if (mainland.exact !== local.exact) return mainland.exact ? mainland : local;

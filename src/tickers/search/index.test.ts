@@ -2504,6 +2504,20 @@ test("old A-share snapshots retain aliases and new rows carry their own listing 
   expect(byKey.has("2800:HKEX")).toBe(false);
 });
 
+test("exchange spellings keep punctuation and take precedence over character folding", async () => {
+  for (const [name, key] of [
+    ["香港小輪（集團）", "0050:HKEX"],
+    ["Ｈ＆Ｈ國際控股", "1112:HKEX"],
+    ["Ｋ ＣＡＳＨ集團", "2483:HKEX"],
+    ["昇兴股份", "002752:SZSE"],
+    ["乾照光电", "300102:SZSE"],
+    ["昇辉科技", "300423:SZSE"],
+  ] as const) {
+    const result = await readListingNames(name);
+    expect(result?.listings.map((row) => row.key), name).toContain(key);
+  }
+});
+
 test("read-only local search accepts repeated equivalent venues but rejects conflicting qualifiers", async () => {
   const keys = async (query: string) => (await readListingNames(query))?.listings.map((row) => row.key) ?? [];
   expect(await keys("中国银行:HKEX:XHKG")).toEqual(["3988:HKEX"]);
