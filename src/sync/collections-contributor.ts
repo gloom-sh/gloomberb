@@ -7,7 +7,7 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
-import { mergeSuffixedListings, moveTargetWeights, saveListingMove } from "../portfolio/suffixed-listings";
+import { replayingAlias, mergeSuffixedListings, moveTargetWeights, saveListingMove } from "../portfolio/suffixed-listings";
 import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import {
@@ -33,7 +33,7 @@ import {
   withoutUnpulledHoldings,
   type PulledTickersMerge,
 } from "./ticker-merge";
-import { canReplay, checkListingOverlap } from "../portfolio/listing-overlap";
+import { checkListingOverlap } from "../portfolio/listing-overlap";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 
 export function collectCoreCollectionsPayload(
@@ -113,18 +113,25 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     // receipted purchases and their edits before interpreting a missing
     // row as a sale. Keep deletion history for unrelated holdings.
     if (merge.lastSyncedTickers && pulledTickers) {
-      const incoming = new Map<string, TickerRecord["metadata"]>();
+      const incoming = new Map<string, Record<string, unknown>>();
       for (const row of pulledTickers) {
-        if (isRecord(row) && typeof row.ticker === "string") incoming.set(row.ticker, hydrateTickerMetadata({ ...row, ticker: row.ticker }));
+        if (isRecord(row) && typeof row.ticker === "string") incoming.set(row.ticker, row);
       }
-      const reconcile = (target: TickerRecord["metadata"], other: (key: string) => TickerRecord["metadata"] | undefined) => {
-        for (const key of Object.keys(target.mergedLots ?? {})) {
-          const alias = other(key);
-          if (alias && canReplay(alias, target)) merge.lastSyncedTickers?.delete(key);
+      for (const [key, row] of incoming) {
+        if (!isRecord(row.mergedLots)) continue;
+        const target = hydrateTickerMetadata({ ...row, ticker: key });
+        for (const alias of Object.keys(row.mergedLots)) {
+          const local = state.tickers.get(alias)?.metadata;
+          if (!incoming.has(alias) && local && replayingAlias(local, target)) merge.lastSyncedTickers.delete(alias);
         }
-      };
-      for (const target of incoming.values()) reconcile(target, (key) => state.tickers.get(key)?.metadata);
-      for (const { metadata } of state.tickers.values()) reconcile(metadata, (key) => incoming.get(key));
+      }
+      for (const { metadata } of state.tickers.values()) {
+        for (const alias of Object.keys(metadata.mergedLots ?? {})) {
+          const row = incoming.get(alias);
+          if (row && !state.tickers.get(alias)?.metadata.positions.length
+            && replayingAlias(hydrateTickerMetadata({ ...row, ticker: alias }), metadata)) merge.lastSyncedTickers.delete(alias);
+        }
+      }
     }
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the

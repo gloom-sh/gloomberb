@@ -38,6 +38,12 @@ function recordedReplay(source: TickerMetadata, destination: TickerMetadata): bo
   return source.positions.every((lot) => receipts.has(lotFingerprint(lot)));
 }
 
+export function replayingAlias(source: TickerMetadata, destination: TickerMetadata): boolean {
+  const identity = savedListingIdentity(source);
+  return !!identity && identity.key === savedListingIdentity(destination)?.key
+    && !isBrokerRow(source) && !isBrokerRow(destination) && recordedReplay(source, destination);
+}
+
 function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig) {
   const destinations = new Map<string, string>();
   const blocked = new Set<string>();
