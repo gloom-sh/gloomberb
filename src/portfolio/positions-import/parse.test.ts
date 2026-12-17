@@ -367,6 +367,22 @@ describe("European headers and numbers", () => {
     expect(currencies.positions.map((position) => position.lookupSymbol)).toEqual(["IE00B4L5Y983@GBP", "IE00B4L5Y983@EUR", "IE00B4L5Y983@CHF"]);
   });
 
+  test("explicit cost and trading currency headers keep their roles across column orders", () => {
+    for (const [columns, values] of [
+      ["Price,Price Currency,Avg Cost,Cost Currency", "342,HKD,265,CNY"],
+      ["Cost Currency,Price Currency,Avg Cost", "CNY,HKD,265"],
+      ["Exchange,Price Currency,Cost Currency,Avg Cost", "HKEX,HKD,CNY,265"],
+      ["Position Currency,Trading Currency,Avg Cost", "CNY,HKD,265"],
+      ["Avg Cost,Instrument Currency,Cost Currency", "265,HKD,CNY"],
+      ["Avg Cost,Cost Currency,Price,Currency", "265,CNY,342,HKD"],
+    ]) {
+      const file = parsePositionsFile("Symbol,Shares," + columns + "\n0700,8," + values + "\n", NOW);
+      expect(file.positions[0]).toMatchObject({ listingCurrency: "HKD", currency: "CNY", avgCost: 265 });
+    }
+    const costOnly = parsePositionsFile("Symbol,Shares,Cost Currency,Avg Cost\n0700,8,CNY,265\n", NOW);
+    expect(costOnly.positions[0]).toMatchObject({ listingCurrency: null, currency: "CNY" });
+  });
+
   test("a Currency column after the price or the value is the cost's currency too, and dates the file", () => {
     const read = (text: string) => positions(parsePositionsFile(text, NOW));
     expect(read("Symbol,Quantity,Price,Currency,Avg Cost\nVOD.L,100,72.5,GBp,68.2\n")).toEqual({ "VOD.L": [100, 68.2, "GBp", null] });
