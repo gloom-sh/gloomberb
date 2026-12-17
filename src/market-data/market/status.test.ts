@@ -624,6 +624,21 @@ test("fn WEI dates each index row as the WEI pane's TIME column does", async () 
   // A pane too narrow to spell the session out still names its column.
   expect(csvOf(60, "desc")[0]![0]).toBe("Session");
   expect(createWorldIndexColumns(40).map(({ id }) => id)).toEqual(["status", "symbol", "name", "price", "changePercent"]);
+  // The starter workspace's 54 cells drew a 9-cell name ("Nasdaq Co…", "Hang Seng…") beside a 12-cell point change.
+  // The time, then the point change, leave before a name is cut, and come back where whole names leave them room.
+  const fitted = (width: number) => createWorldIndexColumns(width);
+  const nameWidth = (width: number) => fitted(width).find((column) => column.id === "name")!.width;
+  const longest = Math.max(...WORLD_INDICES.filter((entry) => entry.shortName !== "DJIA").map((entry) => entry.name.length));
+  expect(fitted(54).map(({ id }) => id)).toEqual(["status", "symbol", "name", "price", "changePercent"]);
+  expect(nameWidth(54)).toBeGreaterThanOrEqual(longest - 1);
+  expect(fitted(67).map(({ id }) => id)).not.toContain("change");
+  for (const width of [68, 72, 81, 96, 120]) {
+    expect(fitted(width).map(({ id }) => id)).toContain("change");
+    expect(nameWidth(width)).toBeGreaterThanOrEqual(longest);
+  }
+  expect(fitted(80).map(({ id }) => id)).not.toContain("time");
+  expect(fitted(96).map(({ id }) => id)).toEqual(["status", "symbol", "name", "price", "change", "changePercent", "time"]);
+  expect(csvOf(54, "desc")[0]).toEqual(expect.arrayContaining(["LAST", "CHG", "CHG%", "TIME UTC"]));
   expect(csvOf(40, "desc")[0]).toEqual(expect.arrayContaining(["LAST", "CHG", "CHG%", "TIME UTC"]));
 });
 

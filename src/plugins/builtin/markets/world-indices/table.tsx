@@ -1,5 +1,5 @@
 import type { DataTableCell, DataTableColumn, DataTableProps } from "../../../../components";
-import { dropColumnsToFit } from "../../../../components/ui/table-layout";
+import { getTableWidth, markHiddenTableColumns, TABLE_COLUMN_GAP } from "../../../../components/ui/table-layout";
 import { tc } from "../../../../i18n";
 import { colors } from "../../../../theme/colors";
 import type { Quote } from "../../../../types/financials";
@@ -21,6 +21,10 @@ import {
 export type WorldIndexColumn = DataTableColumn & { id: WorldIndexColumnId };
 
 const SESSION_TEXT_MIN_WIDTH = 84;
+/** Every index name whole, the Dow by its short form: "CBOE Volatility Index". */
+const NAME_WIDTH = 21;
+/** Under this a name says too little to keep: the index code names the row alone. */
+const NAME_MIN_WIDTH = 6;
 export const INDEX_DROP_ORDER = ["time", "change", "name", "price"] as const;
 
 /** A colored dot needs a legend; the session word does not, so wide panes spell it out. */
@@ -28,33 +32,49 @@ export function usesSessionText(width: number): boolean {
   return width >= SESSION_TEXT_MIN_WIDTH;
 }
 
+/**
+ * The board's columns for a pane `width` cells wide. A name is read whole before a figure is added beside it: the
+ * time, then the point change, leave while the name has under NAME_WIDTH cells, and the percent change still says
+ * how far each index moved. The figures take their wider columns only where every column fits beside whole names.
+ * Narrower than that the name keeps what the code, the level and the percent leave it.
+ */
 export function createWorldIndexColumns(width: number): WorldIndexColumn[] {
-  const statusWidth = usesSessionText(width) ? 9 : 1;
-  const symbolWidth = width < 50 ? 7 : 8;
-  const priceWidth = width < 62 ? 10 : 15;
-  const changeWidth = 12;
-  const changePercentWidth = width < 62 ? 7 : 9;
-  // An 8-char TIME SGT header over a 5-char time (or a 6-char "Sep 18" date): the shared table's floating-pane
-  // width accounting runs a few cells long, and the slack keeps the header intact.
-  const timeWidth = 11;
-  const trailing: WorldIndexColumn[] = [
-    { id: "price", label: "LAST", width: priceWidth, align: "right" },
-    { id: "change", label: "CHG", width: changeWidth, align: "right" },
-    { id: "changePercent", label: "CHG%", width: changePercentWidth, align: "right" },
-    // Left-aligned on purpose: the shared table trims a few cells off the right
-    // edge of a floating pane, and a right-aligned value would lose digits.
-    { id: "time", label: "TIME UTC", clockLabel: "TIME", width: timeWidth, align: "left" },
-  ];
-
-  const columns: WorldIndexColumn[] = [
-    { id: "status", label: usesSessionText(width) ? "SESSION" : "", title: "Session", width: statusWidth, align: "left" },
-    { id: "symbol", label: "INDEX", width: symbolWidth, align: "left" },
+  const sessionText = usesSessionText(width);
+  const build = (roomy: boolean, nameWidth: number): WorldIndexColumn[] => [
+    { id: "status", label: sessionText ? "SESSION" : "", title: "Session", width: sessionText ? 9 : 1, align: "left" },
+    { id: "symbol", label: "INDEX", width: width < 50 ? 7 : 8, align: "left" },
     // The leftover width lands here rather than being spread across the number
     // columns, which is what left a dead zone between NAME and LAST.
-    { id: "name", label: "NAME", width: width < 62 ? 6 : 12, align: "left", flexGrow: 1 },
-    ...trailing,
+    { id: "name", label: "NAME", width: nameWidth, align: "left", flexGrow: 1 },
+    { id: "price", label: "LAST", width: roomy ? 15 : 10, align: "right" },
+    { id: "change", label: "CHG", width: 12, align: "right" },
+    { id: "changePercent", label: "CHG%", width: roomy ? 9 : 7, align: "right" },
+    // An 8-char TIME SGT header over a 5-char time (or a 6-char "Sep 18" date): the shared table's floating-pane
+    // width accounting runs a few cells long, and the slack keeps the header intact.
+    // Left-aligned on purpose: the shared table trims a few cells off the right
+    // edge of a floating pane, and a right-aligned value would lose digits.
+    { id: "time", label: "TIME UTC", clockLabel: "TIME", width: 11, align: "left" },
   ];
-  return dropColumnsToFit(columns, width - 1, INDEX_DROP_ORDER.slice(0, 3));
+  const room = width - 1;
+  const without = (columns: readonly WorldIndexColumn[], left: readonly WorldIndexColumnId[]) =>
+    columns.filter((column) => !left.includes(column.id));
+  const sets: Array<{ roomy: boolean; left: WorldIndexColumnId[] }> = [
+    { roomy: true, left: [] },
+    { roomy: false, left: [] },
+    { roomy: false, left: ["time"] },
+    { roomy: false, left: ["time", "change"] },
+  ];
+  for (const { roomy, left } of sets) {
+    const columns = build(roomy, NAME_WIDTH);
+    const shown = without(columns, left);
+    if (getTableWidth(shown) <= room) return markHiddenTableColumns(columns, shown);
+  }
+  const columns = build(false, NAME_MIN_WIDTH);
+  const narrow = without(columns, ["time", "change"]);
+  // What the other columns leave the name, its own gap taken off: the width the Dow's short form goes by.
+  const nameRoom = room - getTableWidth(without(narrow, ["name"])) - TABLE_COLUMN_GAP;
+  return markHiddenTableColumns(columns, nameRoom < NAME_MIN_WIDTH ? without(narrow, ["name"])
+    : narrow.map((column) => column.id === "name" ? { ...column, width: nameRoom } : column));
 }
 
 const formatIndexPrice = (quote: Quote) => formatNumber(quote.price, 2);
