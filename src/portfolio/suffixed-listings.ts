@@ -5,7 +5,7 @@ import { conflictingListingRows } from "./saved-listing";
 import { savedListingGroups, savedListingIdentity } from "./listing-groups";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
-import { lotFingerprint } from "./listing-overlap";
+import { canReplay, lotFingerprint } from "./listing-overlap";
 
 interface SuffixedListingMerge {
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */
@@ -28,17 +28,10 @@ function isBrokerRow(metadata: TickerMetadata): boolean {
   return (metadata.broker_contracts ?? []).length > 0 || metadata.positions.some((position) => position.broker !== "manual");
 }
 
-/** The only safe overlap of two filed rows is an exact replay of a recorded migration. */
+/** A legacy client can replay the migrated lots and add new purchases. */
 function recordedReplay(source: TickerMetadata, destination: TickerMetadata): boolean {
   if (!source.positions.length) return destination.mergedLots?.[source.ticker]?.length === 0;
-  const remaining = [...destination.mergedLots?.[source.ticker] ?? []];
-  if (!remaining.length) return false;
-  for (const lot of source.positions) {
-    const index = remaining.indexOf(lotFingerprint(lot));
-    if (index < 0) return false;
-    remaining.splice(index, 1);
-  }
-  return true;
+  return canReplay(source, destination);
 }
 
 function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig) {

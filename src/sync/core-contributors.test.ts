@@ -1404,6 +1404,35 @@ describe("core sync contributors", () => {
       }
     });
 
+    test.each([
+      ["0700.HK", "0700:XHKG", "HKEX", "HKD"],
+      ["600519.SS", "600519:XSHG", "SSE", "CNY"],
+    ] as const)("an older build can replay %s and add a purchase exactly once across retries and restart", async (alias, key, exchange, currency) => {
+      const first = { ...mainPosition, currency };
+      const next = { ...first, portfolio: "other", shares: 3 };
+      const source = createTestTicker(alias, alias, { exchange, currency, portfolios: ["main"], positions: [first] });
+      const state = createInitialState(deviceConfig(200));
+      state.tickers = new Map(mergeSuffixedListings([source])!.saves.map((row) => [row.metadata.ticker, row]));
+      const baseline = await coreCollectionsSyncContributor.collect({ state });
+      const legacy = (shares: number) => ({ tickers: [
+        sanitizeTickerMetadata({ ...state.tickers.get(key)!.metadata, mergedLots: undefined }),
+        sanitizeTickerMetadata({ ...source.metadata, portfolios: ["main", "other"], positions: [{ ...first, shares }, next] }),
+      ] });
+      let store = deviceStore(state);
+      await expect(coreCollectionsSyncContributor.apply!(legacy(5), store.context(baseline))).rejects.toThrow("overlap");
+      expect(store.saved).toEqual([]);
+      const payload = legacy(4);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt === 2) store = deviceStore({ ...state, tickers: structuredClone(store.disk) });
+        await coreCollectionsSyncContributor.apply!(payload, store.context(baseline));
+        expect(store.disk.get(key)!.metadata).toMatchObject({
+          positions: [first, next], portfolios: ["main", "other"],
+        });
+        expect(store.disk.get(key)!.metadata.mergedLots?.[alias]).toHaveLength(2);
+        expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
+      }
+    });
+
     test("ambiguous HK replays stop before either spelling is saved, in either arrival order", async () => {
       const source = createTestTicker("0700.HK", "Tencent", {
         exchange: "HKEX", currency: "HKD", portfolios: ["main"],
