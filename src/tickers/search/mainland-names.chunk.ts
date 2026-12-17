@@ -1,11 +1,11 @@
+import { decodeNames } from "./name-snapshot";
 import snapshot from "./mainland-names.json";
 import type { MainlandQuery, MainlandListing, MainlandMatches } from "./mainland-names";
 
 type Syllables = string[][];
 
-type Row = [code: string, name: string, reading: string, alias?: string];
-const rows = (snapshot.names as Row[]).map(([code, name, reading, alias]) => {
-  const exchange = code.startsWith("6") ? "SSE" : "SZSE";
+const rows = decodeNames(snapshot).map(({ code, exchange, type, name, reading, alias }) => {
+  if (type !== "EQUITY" || exchange === "HKEX") throw new Error("Expected an A share");
   const listing: MainlandListing = { code, name, key: code + ":" + exchange, exchange };
   const syllables = reading.split(" ").map((part) => part.split("|"));
   const initials = syllables.map((variants) => [...new Set(variants.map((word) => word[0]!))]);
