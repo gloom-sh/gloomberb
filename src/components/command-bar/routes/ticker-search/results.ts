@@ -3,6 +3,9 @@ import {
   buildTickerSearchCandidates,
   createLocalTickerSearchCandidates,
   findExactTickerSearchMatch,
+  matchesExplicitVenue,
+  OTHER_VENUES_CATEGORY,
+  parseExplicitVenueQuery,
   queryRequestsOptionContracts,
   type TickerSearchCandidate,
 } from "../../../../tickers/search";
@@ -86,11 +89,14 @@ export function isLiteralTickerResult(item: ResultItem, query: string): boolean 
 
 export function isExactTickerResultMatch(item: ResultItem, rawQuery: string): boolean {
   if (item.kind !== "ticker" && item.kind !== "search") return false;
+  if (item.otherVenue || item.category === OTHER_VENUES_CATEGORY) return false;
+  const explicitVenue = parseExplicitVenueQuery(rawQuery);
+  if (explicitVenue && !matchesExplicitVenue(item, explicitVenue)) return false;
   // "ES FUT" names ES, and the future's own spelling ES=F.
   const assetClass = parseAssetClassQuery(rawQuery);
   const marketSymbol = assetClass ? assetClassMarketSymbol(assetClass) : null;
   return [assetClass?.symbolQuery ?? rawQuery, ...(marketSymbol ? [marketSymbol] : [])].some((query) => (
-    findExactTickerSearchMatch([item], query) != null
+    findExactTickerSearchMatch([item], query, { allowPeerUsListingVenues: true }) != null
     || parsePublicTickerKey(item.label).symbol === query.trim().toUpperCase()
     // IBOV is how the Ibovespa is typed; its own symbol is ^BVSP.
     || answersToIndexCode(item, query)
@@ -184,10 +190,16 @@ export function mergeTickerSearchResultItems(
   fallbackItems.forEach(addItem);
   if (merged.length === 0) return rankedItems.length > 0 ? rankedItems : fallbackItems;
 
+  const explicitVenue = parseExplicitVenueQuery(query);
   const collision = merged.find((item) => item.nameCollisionHint);
-  return merged.map((item) => isExactTickerResultMatch(item, query) && item.category !== "Saved" && (!collision || item === collision)
+  return merged.map((item) => {
+    if (item.otherVenue || item.category === OTHER_VENUES_CATEGORY || (explicitVenue && !matchesExplicitVenue(item, explicitVenue))) {
+      return { ...item, category: OTHER_VENUES_CATEGORY, otherVenue: true as const, defaultSelectable: false };
+    }
+    return isExactTickerResultMatch(item, query) && item.category !== "Saved" && (!collision || item === collision)
       ? { ...item, category: "Exact Match" }
-      : item);
+      : item;
+  });
 }
 
 const SEARCH_BUSY_ITEM_ID = "search-busy";
@@ -268,9 +280,13 @@ export function mergePlainRootTickerResults(
   const seenLooseSymbols = new Set<string>();
   const symbolsWithExact = new Set<string>();
   const candidates: ResultItem[] = [];
+  const explicitVenue = parseExplicitVenueQuery(query);
+  const isOtherVenue = (item: ResultItem) => item.otherVenue === true
+    || item.category === OTHER_VENUES_CATEGORY
+    || (explicitVenue != null && !matchesExplicitVenue(item, explicitVenue));
   const isExact = reading
-    ? (item: ResultItem) => reading.names(item)
-    : (item: ResultItem) => item.category === "Exact Match" || isExactTickerResultMatch(item, query);
+    ? (item: ResultItem) => !isOtherVenue(item) && reading.names(item)
+    : (item: ResultItem) => !isOtherVenue(item) && (item.category === "Exact Match" || isExactTickerResultMatch(item, query));
   for (const item of providerItems) {
     if (!isInstrumentItem(item)) continue;
     const label = item.label.trim().toUpperCase();
@@ -294,7 +310,7 @@ export function mergePlainRootTickerResults(
     const literal = (item: ResultItem) => isLiteralTickerResult(item, query);
     candidates.sort((left, right) => Number(literal(right)) - Number(literal(left)));
   }
-  const named = candidates.filter((item) => item.category === "Name Match");
+  const named = candidates.filter((item) => !isOtherVenue(item) && item.category === "Name Match");
   const instruments = [...named, ...pickRootInstruments(candidates.filter((item) => !named.includes(item)), isExact, new Set(shown), namedForWord)]
     .slice(0, ROOT_INSTRUMENTS_LIMIT);
   const commandNamed = wordNamesCommand(query, rootItems);
@@ -312,17 +328,21 @@ export function mergePlainRootTickerResults(
   const exact = collision ? [collision] : exactRows;
   // `AAPL GY` names a listing search does not have, `700.HK` nearly names one: the row it was read from is offered.
   const meant = reading && exact.length === 0
-    ? instruments.find((item) => reading.meant(item) && !item.stoppedTrading)
-      ?? candidates.find((item) => reading.meant(item) && !item.stoppedTrading)
+    ? instruments.find((item) => !isOtherVenue(item) && reading.meant(item) && !item.stoppedTrading)
+      ?? candidates.find((item) => !isOtherVenue(item) && reading.meant(item) && !item.stoppedTrading)
     : undefined;
   const rest = instruments.filter((item) => !exact.includes(item) && !named.includes(item) && item !== meant);
+  const onVenueRest = rest.filter((item) => !isOtherVenue(item));
+  const otherVenueRows = rest.filter(isOtherVenue);
   return [
     ...exact.map((item) => ({ ...item, category: "Exact Match" })),
     ...named,
     ...meant ? [{ ...meant, category: DID_YOU_MEAN_CATEGORY }] : [],
     ...rootItems,
-    ...[...rest.filter((item) => !item.stoppedTrading), ...rest.filter((item) => item.stoppedTrading)]
+    ...[...onVenueRest.filter((item) => !item.stoppedTrading), ...onVenueRest.filter((item) => item.stoppedTrading)]
       .map((item) => ({ ...item, category: ROOT_INSTRUMENTS_CATEGORY })),
+    ...[...otherVenueRows.filter((item) => !item.stoppedTrading), ...otherVenueRows.filter((item) => item.stoppedTrading)]
+      .map((item) => ({ ...item, category: OTHER_VENUES_CATEGORY, otherVenue: true as const, defaultSelectable: false })),
   ];
 }
 
@@ -499,7 +519,10 @@ function venueMatchesSuffix(item: ResultItem, suffix: string): boolean {
   const canonicalDisplayed = canonicalExchange(displayed);
   const targets = [displayed, canonicalDisplayed, fromLabel, publicExchange(canonicalDisplayed || displayed)];
   if (targets.some((value) => value.startsWith(suffix))) return true;
-  // Another spelling of the venue (XPAR, PAR), or a code that names several (TSE: Toronto or Tokyo).
+  // Another spelling of the venue (XPAR, PAR), a code that names several (TSE: Toronto or Tokyo),
+  // or a US primary listing exchange (NYSE, NASDAQ, AMEX, ARCA, BATS; never OTC).
+  const explicit = parseExplicitVenueQuery(`_:${suffix}`);
+  if (explicit) return matchesExplicitVenue(item, explicit);
   const venues = exchangeCodeVenues(suffix).filter((venue) => venue !== suffix);
   return targets.some((value) => venues.includes(canonicalExchange(value)));
 }
@@ -526,6 +549,14 @@ export function venueDropdownResults(symbol: string, items: ResultItem[], suffix
     if (!isExactTickerResultMatch(item, symbol) && !isCurrencyVenuePair(item, symbol)) continue;
     if (!venueMatchesSuffix(item, suffix)) continue;
     rows.push(item.category === "Exact Match" ? item : { ...item, category: "Exact Match" });
+  }
+  const exactVenue = suffix ? parseExplicitVenueQuery(`_:${suffix}`)?.exactVenue : undefined;
+  if (exactVenue && rows.length > 1) {
+    const isExactVenue = (item: ResultItem) => {
+      const fromLabel = parsePublicTickerKey(item.label.trim().toUpperCase()).exchange;
+      return canonicalExchange(fromLabel || item.right) === exactVenue;
+    };
+    rows.sort((left, right) => Number(isExactVenue(right)) - Number(isExactVenue(left)));
   }
   return rows.length > 0 ? rows : searchStatusRows(items);
 }

@@ -44,8 +44,10 @@ export function useCommandBarListNavigation({
       const next = [...current];
       const top = next[next.length - 1];
       if (!top) return current;
-      if (top.selectedIdx === nextIndex && top.hoveredIdx === null) return current;
-      next[next.length - 1] = { ...top, selectedIdx: nextIndex, hoveredIdx: null };
+      if (top.selectedIdx === nextIndex && top.hoveredIdx === null && (top.kind !== "mode" || top.navigated)) return current;
+      next[next.length - 1] = top.kind === "mode"
+        ? { ...top, selectedIdx: nextIndex, hoveredIdx: null, navigated: true }
+        : { ...top, selectedIdx: nextIndex, hoveredIdx: null };
       return next;
     });
   }, [
@@ -98,8 +100,10 @@ export function useCommandBarListNavigation({
         const next = [...current];
         const route = next[next.length - 1];
         if (!route) return current;
-        if (route.selectedIdx === globalIdx && route.hoveredIdx === globalIdx) return current;
-        next[next.length - 1] = { ...route, selectedIdx: globalIdx, hoveredIdx: globalIdx };
+        if (route.selectedIdx === globalIdx && route.hoveredIdx === globalIdx && (route.kind !== "mode" || route.navigated)) return current;
+        next[next.length - 1] = route.kind === "mode"
+          ? { ...route, selectedIdx: globalIdx, hoveredIdx: globalIdx, navigated: true }
+          : { ...route, selectedIdx: globalIdx, hoveredIdx: globalIdx };
         return next;
       });
     }

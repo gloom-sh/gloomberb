@@ -30,6 +30,7 @@ import { buildRootShortcutItem, overviewResult, type OpenDescription } from "./s
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
+import { parseExplicitVenueQuery } from "../../../../tickers/search";
 
 type RootShortcutIntent = ReturnType<typeof parseRootShortcutIntent>;
 
@@ -136,6 +137,7 @@ function isAssistSectionVisible(
   // A resolved shortcut is the user speaking the command language, so nothing is
   // asked of the AI, and a sign-up offer must not outrank that exact match.
   if (hasShortcutIntent) return false;
+  if (parseExplicitVenueQuery(query) != null) return false;
   if (!assist.enabled) {
     // Text led by a function code (`MOST foo`) is a command gone wrong, not a
     // question, so the sign-up offer would be the only row and take Enter.

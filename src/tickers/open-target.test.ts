@@ -129,3 +129,69 @@ test("ambiguous search cannot fall through to an unqualified quote and create a 
   expect(quoteCalls).toBe(1);
   expect(await tickerRepository.loadAllTickers()).toEqual([]);
 });
+
+test("explicit-venue company name opens only the matching venue under its real symbol key", async () => {
+  const tickerRepository = new JsonTickerRepository();
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      if (query.includes("腾讯控股")) {
+        return [
+          { providerId: "cloud", symbol: "0700", name: "Tencent Holdings Limited", exchange: "HKEX", currency: "HKD", type: "EQUITY", searchAliases: ["腾讯控股"] },
+          { providerId: "cloud", symbol: "TCEHY", name: "Tencent Holdings Limited", exchange: "OTC", currency: "USD", type: "EQUITY", searchAliases: ["腾讯控股"] },
+        ];
+      }
+      if (query.toUpperCase().startsWith("SPY")) {
+        return [{ providerId: "cloud", symbol: "SPY", name: "SPDR S&P 500 ETF Trust", exchange: "ARCA", currency: "USD", type: "ETF" }];
+      }
+      if (query.toUpperCase().startsWith("QQQ")) {
+        return [{ providerId: "cloud", symbol: "QQQ", name: "Invesco QQQ Trust", exchange: "NASDAQ", currency: "USD", type: "ETF" }];
+      }
+      if (query.toUpperCase().startsWith("ARKK")) {
+        return [{ providerId: "cloud", symbol: "ARKK", name: "ARK Innovation ETF", exchange: "BATS", currency: "USD", type: "ETF" }];
+      }
+      if (query.toUpperCase().startsWith("BRK.B")) {
+        return [{ providerId: "cloud", symbol: "BRK.B", name: "Berkshire Hathaway Inc.", exchange: "NYSE", currency: "USD", type: "EQUITY" }];
+      }
+      if (query.includes("中国银行")) {
+        return [
+          { providerId: "cloud", symbol: "601988", name: "Bank of China Limited", exchange: "SSE", currency: "CNY", type: "EQUITY", searchAliases: ["中国银行"] },
+          { providerId: "cloud", symbol: "3988", name: "Bank of China Limited", exchange: "HKEX", currency: "HKD", type: "EQUITY", searchAliases: ["中国银行"] },
+        ];
+      }
+      if (query.includes("510300")) {
+        return [{ providerId: "cloud", symbol: "510300", name: "Huatai-PB CSI 300 ETF", exchange: "SSE", currency: "CNY", type: "ETF" }];
+      }
+      return [];
+    },
+  });
+
+  expect(await resolveTickerOpenTarget({ query: "腾讯控股:NYSE", tickerRepository, tickers: new Map(), dataProvider })).toBeNull();
+  expect(await resolveTickerOpenTarget({ query: "510300:HKEX", tickerRepository, tickers: new Map(), dataProvider })).toBeNull();
+  expect(await tickerRepository.loadAllTickers()).toEqual([]);
+
+  const boc = await resolveTickerOpenTarget({ query: "中国银行:HKEX", tickerRepository, tickers: new Map(), dataProvider, preserveListingKey: true });
+  expect(boc?.symbol).toBe("3988:XHKG");
+  expect(boc?.ticker.metadata).toMatchObject({ ticker: "3988:XHKG", exchange: "HKEX" });
+  expect(await tickerRepository.loadTicker("中国银行:HKEX")).toBeNull();
+
+  const csi = await resolveTickerOpenTarget({ query: "510300:SSE", tickerRepository, tickers: new Map(), dataProvider, preserveListingKey: true });
+  expect(csi?.symbol).toBe("510300:SSE");
+
+  // US primary listing venues act as one market without persisting mismatched venue keys (e.g. SPY:NYSE -> SPY on ARCA).
+  for (const [query, expectedSymbol, expectedExchange] of [
+    ["SPY:NYSE", "SPY", "ARCA"],
+    ["SPY:AMEX", "SPY", "ARCA"],
+    ["QQQ:NYSE", "QQQ", "NASDAQ"],
+    ["ARKK:NYSE", "ARKK", "BATS"],
+    ["BRK.B:NYSE", "BRK.B:NYSE", "NYSE"],
+  ] as const) {
+    const target = await resolveTickerOpenTarget({ query, tickerRepository, tickers: new Map(), dataProvider });
+    expect(target?.symbol, query).toBe(expectedSymbol);
+    expect(target?.ticker.metadata.exchange, query).toBe(expectedExchange);
+  }
+  expect(await tickerRepository.loadTicker("SPY:NYSE")).toBeNull();
+  const savedSpy = (await tickerRepository.loadTicker("SPY"))!;
+  const reusedSpy = await resolveTickerOpenTarget({ query: "SPY:NYSE", tickerRepository, tickers: new Map([["SPY", savedSpy]]), dataProvider });
+  expect(reusedSpy).toMatchObject({ symbol: "SPY", created: false });
+  expect(await tickerRepository.loadTicker("SPY:NYSE")).toBeNull();
+});

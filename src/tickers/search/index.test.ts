@@ -12,6 +12,8 @@ import {
   findExactTickerSearchMatch,
   listingChoiceQuery,
   normalizeTickerInput,
+  OTHER_VENUES_CATEGORY,
+  parseExplicitVenueQuery,
   rankTickerSearchItems,
   resolveTickerSearch,
   searchTickerCandidates,
@@ -2274,6 +2276,188 @@ describe("ticker-search utilities", () => {
       });
       expect(resolved, query).toMatchObject({ kind: "provider", symbol: "XU100.IS", result: { exchange: "BIST" } });
     }
+  });
+
+  test("constrains explicit-venue queries to the named venue and labels off-venue listings under Other Venues", async () => {
+    const usListingVenues = ["NYSE", "NASDAQ", "AMEX", "ARCA", "BATS"];
+    expect(parseExplicitVenueQuery("腾讯控股:NYSE")).toMatchObject({
+      baseQuery: "腾讯控股",
+      venueLabel: "NYSE",
+      exactVenue: "NYSE",
+      venues: usListingVenues,
+    });
+    expect(parseExplicitVenueQuery("腾讯控股：NYSE")).toMatchObject({
+      baseQuery: "腾讯控股",
+      venueLabel: "NYSE",
+      exactVenue: "NYSE",
+      venues: usListingVenues,
+    });
+    expect(parseExplicitVenueQuery("SPY:AMEX")).toMatchObject({
+      baseQuery: "SPY",
+      venueLabel: "AMEX",
+      exactVenue: "AMEX",
+    });
+    expect(parseExplicitVenueQuery("SPY:AMEX")?.venues).toEqual(expect.arrayContaining(usListingVenues));
+    expect(parseExplicitVenueQuery("SPY:NYSE AMERICAN")).toMatchObject({
+      baseQuery: "SPY",
+      venueLabel: "AMEX",
+      exactVenue: "AMEX",
+    });
+    expect(parseExplicitVenueQuery("TCEHY:OTC")).toMatchObject({
+      baseQuery: "TCEHY",
+      venueLabel: "OTC",
+      exactVenue: "OTC",
+      venues: ["OTC"],
+    });
+    expect(parseExplicitVenueQuery("7203:TSE")).toMatchObject({ baseQuery: "7203", venueLabel: "TSE", venues: ["TSX", "JPX"] });
+    for (const nonVenue of ["腾讯控股", "NET:", "NET:N", "FRED:DFII10", "KALSHI:KXBTC"]) {
+      expect(parseExplicitVenueQuery(nonVenue), nonVenue).toBeNull();
+    }
+
+    const tencent = makeSearchResult("0700", "Tencent Holdings Limited", {
+      exchange: "HKEX",
+      currency: "HKD",
+      homeListing: true,
+      searchAliases: ["腾讯控股", "腾讯"],
+    });
+    const tencentOtc = makeSearchResult("TCEHY", "Tencent Holdings Limited", {
+      exchange: "OTC",
+      currency: "USD",
+      searchAliases: ["腾讯控股", "Tencent"],
+    });
+    const tencentPnk = makeSearchResult("TCEHY", "Tencent Holdings Limited", {
+      exchange: "PNK",
+      currency: "USD",
+      searchAliases: ["Tencent"],
+    });
+    const spyArca = makeSearchResult("SPY", "SPDR S&P 500 ETF Trust", { exchange: "ARCA", type: "ETF", currency: "USD" });
+    const spyAsx = makeSearchResult("SPY", "SPDR S&P 500 ETF Trust", { exchange: "ASX", type: "ETF", currency: "AUD" });
+    const qqqNasdaq = makeSearchResult("QQQ", "Invesco QQQ Trust", { exchange: "NASDAQ", type: "ETF", currency: "USD" });
+    const qqqByma = makeSearchResult("QQQ", "Invesco QQQ Trust", { exchange: "BYMA", type: "ETF", currency: "ARS" });
+    const arkkBats = makeSearchResult("ARKK", "ARK Innovation ETF", { exchange: "BATS", type: "ETF", currency: "USD" });
+    const arkkKuwait = makeSearchResult("ARKK", "Arkan Al-Kuwait Real Estate", { exchange: "KUWAIT", type: "Common Stock", currency: "KWD" });
+    const brkNyse = makeSearchResult("BRK.B", "Berkshire Hathaway Inc.", { exchange: "NYSE", type: "Common Stock", currency: "USD", homeListing: true });
+    const brkcArca = makeSearchResult("BRKC", "Direxion Daily BRKB Bull 2X ETF", { exchange: "ARCA", type: "ETF", currency: "USD" });
+    const bocHk = makeSearchResult("3988", "Bank of China Limited", {
+      exchange: "HKEX",
+      currency: "HKD",
+      searchAliases: ["中国银行"],
+    });
+    const bocSh = makeSearchResult("601988", "Bank of China Limited", {
+      exchange: "SSE",
+      currency: "CNY",
+      homeListing: true,
+      searchAliases: ["中国银行", "中国银行:HKEX", "中国银行:NYSE"],
+    });
+    const csi300 = makeSearchResult("510300", "Huatai-PB CSI 300 ETF", {
+      exchange: "SSE",
+      type: "ETF",
+      currency: "CNY",
+    });
+    const appleUs = makeSearchResult("AAPL", "Apple Inc.", {
+      exchange: "NASDAQ",
+      currency: "USD",
+      homeListing: true,
+      popularity: 1000,
+    });
+    const appleLse = makeSearchResult("0R2V", "Apple Inc.", {
+      exchange: "LSE",
+      currency: "USD",
+      popularity: 10,
+    });
+    const toyota = makeSearchResult("7203", "Toyota Motor Corporation", { exchange: "JPX", currency: "JPY", homeListing: true });
+    const rbc = makeSearchResult("RY", "Royal Bank of Canada", { exchange: "TSX", currency: "CAD", homeListing: true });
+    const rbcUs = makeSearchResult("RY", "Royal Bank of Canada", { exchange: "NYSE", currency: "USD" });
+    const roche = makeSearchResult("ROP", "Roche Holding AG", { exchange: "SWX", currency: "CHF", searchAliases: ["ROG"] });
+    const eurusd = makeSearchResult("EURUSD=X", "EUR/USD", { exchange: "CCY", type: "CURRENCY", currency: "USD" });
+
+    const dataProvider = createTestDataProvider({
+      search: async (query) => {
+        const q = query.trim();
+        if (q.includes("腾讯控股")) return [tencent, tencentOtc];
+        if (q.toLowerCase().startsWith("tencent")) return [tencent, tencentOtc];
+        if (q.toUpperCase().startsWith("TCEHY")) return [tencentPnk];
+        if (q.toUpperCase().startsWith("SPY")) return [spyArca, spyAsx];
+        if (q.toUpperCase().startsWith("QQQ")) return [qqqNasdaq, qqqByma];
+        if (q.toUpperCase().startsWith("ARKK")) return [arkkKuwait, arkkBats];
+        if (q.toUpperCase().startsWith("BRK.B")) return [brkcArca, brkNyse];
+        if (q.includes("中国银行")) return [bocSh, bocHk];
+        if (q.includes("510300")) return [csi300];
+        if (q.toLowerCase().includes("apple")) return [appleUs, appleLse];
+        if (q.startsWith("7203")) return [toyota];
+        if (q.toUpperCase().startsWith("RY")) return [rbcUs, rbc];
+        if (q.toUpperCase().startsWith("ROG") || q.toUpperCase().startsWith("ROP")) return [roche];
+        if (q.toUpperCase().startsWith("EURUSD")) return [eurusd];
+        return [];
+      },
+    });
+
+    const savedTencent = new Map([["0700:HKEX", createTestTicker("0700:HKEX", "Tencent Holdings Limited", { exchange: "HKEX", currency: "HKD" })]]);
+    for (const query of ["腾讯控股:NYSE", "腾讯控股：NYSE", "Tencent:NYSE"]) {
+      const candidates = await searchTickerCandidates({ query, tickers: savedTencent, dataProvider });
+      expect(candidates.every((item) => item.category === OTHER_VENUES_CATEGORY && item.otherVenue === true), query).toBe(true);
+      expect(candidates.map((item) => item.exchangeLabel), query).toEqual(expect.arrayContaining(["HKEX", "OTC"]));
+      expect(await resolveTickerSearch({ query, activeTicker: null, tickers: savedTencent, dataProvider }), query).toBeNull();
+    }
+
+    // US primary listing venues (NYSE, NASDAQ, AMEX/NYSE American, ARCA, BATS) act as one market, while OTC stays excluded.
+    for (const [query, symbol, exchange, otherExchange] of [
+      ["SPY:NYSE", "SPY", "ARCA", "ASX"],
+      ["SPY:AMEX", "SPY", "ARCA", "ASX"],
+      ["SPY:NYSE AMERICAN", "SPY", "ARCA", "ASX"],
+      ["QQQ:NYSE", "QQQ", "NASDAQ", "BYMA"],
+      ["ARKK:NYSE", "ARKK", "BATS", "KUWAIT"],
+      ["BRK.B:NYSE", "BRK.B", "NYSE", null],
+    ] as const) {
+      const candidates = await searchTickerCandidates({ query, tickers: new Map(), dataProvider });
+      expect(candidates[0], query).toMatchObject({ symbol, exchangeLabel: exchange });
+      expect(candidates[0]?.otherVenue, query).toBeUndefined();
+      if (otherExchange) {
+        expect(candidates.find((item) => item.exchangeLabel === otherExchange), query).toMatchObject({
+          category: OTHER_VENUES_CATEGORY,
+          otherVenue: true,
+        });
+      }
+      expect(await resolveTickerSearch({ query, activeTicker: null, tickers: new Map(), dataProvider, allowPeerUsListingVenues: true }), query)
+        .toMatchObject({ kind: "provider", symbol, result: { exchange } });
+    }
+    expect(await resolveTickerSearch({ query: "TCEHY:OTC", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "TCEHY", result: { exchange: "PNK" } });
+
+    const bocCandidates = await searchTickerCandidates({ query: "中国银行:HKEX", tickers: new Map(), dataProvider });
+    expect(bocCandidates.map((item) => [item.symbol, item.exchangeLabel, item.category, item.otherVenue])).toEqual([
+      ["3988", "HKEX", "Primary Listing", undefined],
+      ["601988", "SSE", OTHER_VENUES_CATEGORY, true],
+    ]);
+    expect(await resolveTickerSearch({ query: "中国银行:HKEX", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "3988", result: { exchange: "HKEX" } });
+
+    const csiOffVenue = await searchTickerCandidates({ query: "510300:HKEX", tickers: new Map(), dataProvider });
+    expect(csiOffVenue.map((item) => [item.symbol, item.category, item.otherVenue])).toEqual([
+      ["510300", OTHER_VENUES_CATEGORY, true],
+    ]);
+    expect(await resolveTickerSearch({ query: "510300:HKEX", activeTicker: null, tickers: new Map(), dataProvider })).toBeNull();
+    expect(await resolveTickerSearch({ query: "510300:SSE", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "510300", result: { exchange: "SSE" } });
+
+    const bareTencent = await searchTickerCandidates({ query: "腾讯控股", tickers: new Map(), dataProvider });
+    expect(bareTencent[0]).toMatchObject({ symbol: "0700", exchangeLabel: "HKEX", category: "Primary Listing" });
+    expect(bareTencent[0]?.otherVenue).toBeUndefined();
+
+    const appleLondon = await searchTickerCandidates({ query: "Apple:LSE", tickers: new Map(), dataProvider });
+    expect(appleLondon.map((item) => [item.symbol, item.exchangeLabel, item.category, item.otherVenue])).toEqual([
+      ["0R2V", "LSE", "Primary Listing", undefined],
+      ["AAPL", "NASDAQ", OTHER_VENUES_CATEGORY, true],
+    ]);
+
+    expect(await resolveTickerSearch({ query: "ROG:SWX", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "ROP", result: { exchange: "SWX" } });
+    expect(await resolveTickerSearch({ query: "EURUSD:CCY", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "EURUSD=X", result: { exchange: "CCY" } });
+    expect(await resolveTickerSearch({ query: "7203:TSE", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "7203", result: { exchange: "JPX" } });
+    expect(await resolveTickerSearch({ query: "RY:TSE", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "RY", result: { exchange: "TSX" } });
   });
 });
 

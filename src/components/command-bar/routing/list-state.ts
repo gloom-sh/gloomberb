@@ -10,6 +10,7 @@ import {
   getScreenFooterRight,
 } from "../helpers";
 import {
+  isDefaultSelectable,
   orderListResults,
   type ListScreenState,
   type ResultItem,
@@ -123,15 +124,16 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
             ? tickerSearchResults.filter((item) => benchmarks.length === 0 || item.id !== "no-results").map(adaptHeaderMarketResult)
             : [];
           const results = [...benchmarks, ...found];
+          const ordered = orderListResults(results, { sectionOrder: "ranked" });
           const emptyState = getEmptyState("search", query, query);
           return {
             kind: "mode",
             title: HEADER_MARKET_TITLE,
             subtitle: "Pick a benchmark, or search for any ticker.",
             query,
-            selectedIdx: currentRoute.selectedIdx,
+            selectedIdx: currentRoute.navigated ? currentRoute.selectedIdx : ordered.findIndex(isDefaultSelectable),
             hoveredIdx: currentRoute.hoveredIdx,
-            results: orderListResults(results, { sectionOrder: "ranked" }),
+            results: ordered,
             searching: searched && tickerSearchPending,
             emptyLabel: emptyState.label,
             emptyDetail: emptyState.detail,
@@ -142,6 +144,7 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
           };
         }
         const results = tickerSearchResults.map((item) => adaptTickerSearchRouteResult(item, currentRoute.payload));
+        const ordered = orderListResults(results, { sectionOrder: "ranked" });
         const emptyState = getEmptyState("search", currentRoute.query, currentRoute.query);
         const title = tickerSearchTitle(currentRoute.payload, paneTemplateLabel);
         return {
@@ -155,9 +158,9 @@ function buildRouteListState(options: BuildRouteListStateOptions): ListScreenSta
               ? "Resolve a ticker, then open its Ticker Research pane."
               : "Resolve a ticker for the focused pane, or open it in a new pane.",
           query: currentRoute.query,
-          selectedIdx: currentRoute.selectedIdx,
+          selectedIdx: currentRoute.navigated ? currentRoute.selectedIdx : ordered.findIndex(isDefaultSelectable),
           hoveredIdx: currentRoute.hoveredIdx,
-          results: orderListResults(results, { sectionOrder: "ranked" }),
+          results: ordered,
           searching: tickerSearchPending,
           emptyLabel: emptyState.label,
           emptyDetail: emptyState.detail,
