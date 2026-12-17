@@ -27,7 +27,7 @@ import {
 import { createTestTicker } from "../../../../test-support/ticker";
 import { heatmapMove, sizeWeightedMove, summarizeHeatmapGroups } from "../../markets/market-heatmap/model";
 import { buildPortfolioHeatmapAssets, portfolioHeatmapQuoteEntries } from "../../markets/market-heatmap/portfolio";
-import { overlayScreenerQuoteEntries } from "../../../../market-data/quotes/screener-live-quotes";
+import { overlayScreenerQuoteEntries, type ScreenerQuoteOverlayOptions } from "../../../../market-data/quotes/screener-live-quotes";
 import { buildPortfolioFinancialsMap } from "../../../../market-data/portfolio-financials";
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import type { QueryEntry } from "../../../../market-data/result-types";
@@ -116,13 +116,19 @@ describe("portfolio-metrics", () => {
       expect(tile).toMatchObject({ name: "RMB counter", currency: "CNY", size: marketValue ?? null,
         price: 0, change: null, hasChange: false, volume: null, marketState: null });
       expect(heatmapMove(tile)).toBeNull();
-      const stream = (data: Quote) => {
+      const stream = (data: Quote, options?: ScreenerQuoteOverlayOptions) => {
         const entries = new Map<string, QueryEntry<Quote>>([[buildQuoteKey(tile), { phase: "ready", data, lastGoodData: data,
           source: "test", fetchedAt: Date.now(), staleAt: null, error: null, attempts: [] }]]);
-        return overlayScreenerQuoteEntries([tile], portfolioHeatmapQuoteEntries([ticker], "main", entries))[0];
+        return overlayScreenerQuoteEntries([tile], portfolioHeatmapQuoteEntries([ticker], "main", entries), options)[0]!;
       };
       expect(stream(quote)).toBe(tile);
-      expect(stream({ ...quote, symbol, currency: "CNY", price: 390 })?.price).toBe(390);
+      const accepted = { ...quote, symbol, currency: "CNY", price: 390 };
+      expect(stream(accepted).price).toBe(390);
+      expect(heatmapMove(stream(accepted, { regularSession: true }))).toBe(5);
+      expect(heatmapMove(stream(accepted, { extendedSessions: true }))).toBe(5);
+      expect(heatmapMove(stream({ ...accepted, changePercent: 0 }))).toBe(0);
+      expect(heatmapMove(stream({ ...accepted, changePercent: Number.NaN }))).toBeNull();
+      expect(heatmapMove(tile)).toBeNull();
       expect(buildPortfolioHeatmapAssets({ ...inputs, kind: "watchlist" }).assets[0]).toMatchObject({
         currency: "HKD", price: 420, change: 20, hasChange: true,
       });

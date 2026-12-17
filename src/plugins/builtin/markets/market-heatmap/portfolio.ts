@@ -70,6 +70,7 @@ export interface HeatmapBoardAsset extends MarketHeatmapAsset {
   /** False when the tile has no size of its own. The caption must not invent one. */
   showSize?: boolean;
   sizeCaption?: "Value";
+  trackLiveChange?: boolean;
   /** The currency `size` is in, when it is not the quote's. */
   sizeCurrency?: string;
   /** Treemap area, when it is not `size` itself. */
@@ -332,7 +333,7 @@ export function buildPortfolioHeatmapAssets({
         ? dayMoveWeight(move)
         : size == null ? undefined : kind === "portfolio" ? size : heatmapSizeWeight(sizeBy, { marketCap: size, move }),
       sizeKind: "market-cap",
-      sizeCaption: kind === "portfolio" ? "Value" : undefined,
+      ...(kind === "portfolio" ? { sizeCaption: "Value" as const, trackLiveChange: true } : {}),
       sizeCurrency: currency,
       showSize: size != null,
       // An index's or a currency pair's 0 is no volume: none, as `quote` gives it.
