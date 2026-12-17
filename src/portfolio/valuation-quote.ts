@@ -41,17 +41,25 @@ export function portfolioQuote(ticker: TickerRecord, quote: Quote | null | undef
   const primary = listingVenue(contract?.primaryExchange) || listingVenue(contract?.exchange);
   const suffix = listingSuffixExchange(target.symbol);
   const explicit = listingVenue(target.exchange);
-  const venue = suffix || explicit || primary || saved;
+  const expectedCurrency = (contract?.currency?.trim() || metadata.currency?.trim())?.toUpperCase();
+  // SMART can leave a Hong Kong RMB counter with only its five-digit code and listing currency.
+  const rmbCounter = expectedCurrency === "CNY" && /^8\d{4}$/.test(target.symbol);
+  const venue = suffix || explicit || primary || saved || (rmbCounter ? "HKEX" : "");
   if (venue === "HKEX" || venue === "SSE" || venue === "SZSE") {
     if (!quote.symbol || [explicit, primary, saved].some((value) => value && value !== venue)) return undefined;
     const actual = parsePublicTickerKey(quote.symbol);
     const routed = quote.routingExchangeName && canonicalExchange(quote.routingExchangeName) === canonicalExchange(quote.exchangeName);
-    const reported = listingVenue(quote.listingExchangeName) || (routed ? "" : listingVenue(quote.exchangeName));
-    const markets = [listingVenue(actual.exchange), listingSuffixExchange(actual.symbol), reported].filter(Boolean);
-    const expectedCurrency = contract?.currency?.trim() || metadata.currency?.trim();
-    if (!markets.length || markets.some((market) => market !== venue)
+    // A bare response can rely on the holding's venue. Every venue the quote does name must agree.
+    const markets = [
+      listingVenue(actual.exchange),
+      listingSuffixExchange(actual.symbol),
+      listingVenue(quote.listingExchangeName),
+      listingVenue(quote.tradingExchangeName),
+      routed ? "" : listingVenue(quote.exchangeName),
+    ];
+    if (markets.some((market) => market && market !== venue)
       || listingKey(actual.symbol, venue) !== listingKey(target.symbol, venue)
-      || (expectedCurrency && currency.toUpperCase() !== expectedCurrency.toUpperCase())) return undefined;
+      || (expectedCurrency && currency.toUpperCase() !== expectedCurrency)) return undefined;
   }
   return quote;
 }

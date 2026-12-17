@@ -1,4 +1,5 @@
 import { getRowAsOfIso } from "../../../../portfolio/column-values";
+import { portfolioQuote } from "../../../../portfolio/valuation-quote";
 import { buildPortfolioAllocation } from "../../../../portfolio/allocation";
 import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
@@ -1430,6 +1431,11 @@ test("routing exchanges leave the listing to the suffix or the portfolio's contr
     return calculatePortfolioSummaryTotals([ticker], new Map([[ticker.metadata.ticker, createTestFinancials({ quote })]]),
       currency, new Map(), true, "main").totalMktValue;
   };
+  const bare = routed("80700", "CNY");
+  expect(value(bare, "0700.HK", "HKD", "HKEX")).toBeNaN();
+  expect(value(bare, "0700", "CNY")).toBeNaN();
+  expect(value(bare, "80700", "HKD")).toBeNaN();
+  expect(value(bare, "80700", "CNY")).toBe(42);
   const rmb = routed("80700.HK", "CNY");
   expect(value(rmb, "0700.HK", "HKD", "HKEX")).toBeNaN();
   expect(value(rmb, "80700.HK", "HKD")).toBeNaN();
@@ -1445,10 +1451,20 @@ test("routing exchanges leave the listing to the suffix or the portfolio's contr
   expect(value(broker, "80700.HK", "CNY")).toBeNaN();
   expect(value(broker, "700", "HKD", "NYSE")).toBeNaN();
   expect(value(broker, "00700.HK", "HKD")).toBe(42);
+  expect(value(broker, "0700", "HKD")).toBe(42);
+  expect(value(broker, "80700", "HKD")).toBeNaN();
   expect(value(routed("0700:HKEX", "HKD"), "0700.HK", "HKD")).toBe(42);
   expect(value(routed("00700.HK", "HKD"), "700", "HKD", "SEHK")).toBe(42);
   expect(value(routed("600519.SS", "CNY"), "600519:SSE", "CNY")).toBe(42);
   expect(value(routed("000001.SZ", "CNY"), "000001.SS", "CNY")).toBeNaN();
+});
+
+test("a matching listing cannot override a conflicting pricing venue", () => {
+  const ticker = createTestTicker("000001.SZ", "Ping An Bank", { exchange: "SMART", currency: "CNY" });
+  const quote = createTestQuote({ symbol: "000001", currency: "CNY", listingExchangeName: "SZSE", exchangeName: "SMART" });
+  expect(portfolioQuote(ticker, { ...quote, tradingExchangeName: "SSE" }, "main")).toBeUndefined();
+  expect(portfolioQuote(ticker, { ...quote, tradingExchangeName: "XSHE" }, "main")).toBeDefined();
+  expect(portfolioQuote(ticker, { ...quote, exchangeName: "SSE" }, "main")).toBeUndefined();
 });
 
 test("a missing listing currency does not turn a legacy holding into a USD position", async () => {

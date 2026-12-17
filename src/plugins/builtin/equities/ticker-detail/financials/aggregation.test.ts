@@ -359,10 +359,12 @@ test("positions use the portfolio's totals currency, not the app currency", () =
     positions: [{ portfolio: "hk", shares: 3000, avgCost: 360, currency: "HKD", broker: "manual" }],
   } } satisfies TickerRecord;
   const portfolio = { id: "hk", name: "HK", currency: "HKD" } as Portfolio;
-  const quote = { symbol: "0700.HK", price: 342.2, currency: "HKD" } as Quote;
-  const rows = buildPositionRows({ ticker, quote, baseCurrency: "USD",
-    convert: (value, from, into) => from === into ? value : Number.NaN, accountNames: { portfolios: [portfolio] } });
-  expect(rows[0]).toMatchObject({ cost: "HK$1,080,000.00", value: "HK$1,026,600.00", pnl: "-HK$53,400.00", ret: "-4.94%" });
+  const quote = { symbol: "0700", price: 342.2, currency: "HKD" } as Quote;
+  for (const candidate of [quote, { ...quote, symbol: "0700.HK" }, { ...quote, exchangeName: "SMART" }]) {
+    const rows = buildPositionRows({ ticker, quote: candidate, baseCurrency: "USD",
+      convert: (value, from, into) => from === into ? value : Number.NaN, accountNames: { portfolios: [portfolio] } });
+    expect(rows[0]).toMatchObject({ cost: "HK$1,080,000.00", value: "HK$1,026,600.00", pnl: "-HK$53,400.00", ret: "-4.94%" });
+  }
   const wrong = buildPositionRows({ ticker, quote: { ...quote, symbol: "80700.HK", currency: "CNY" },
     baseCurrency: "HKD", convert: (value) => value });
   expect(wrong[0]).toMatchObject({ cost: "HK$1,080,000.00", mark: "—", value: "—", pnl: "—" });
