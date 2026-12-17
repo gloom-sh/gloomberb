@@ -182,6 +182,15 @@ jobs:
       - name: Check the files are the ones built
         run: bun scripts/check-built-files.ts dist
 
+      # Each terminal binary under the Gloom name too, the same bytes:
+      # gloom-linux-x64.gz beside gloomberb-linux-x64.gz. Updaters and install
+      # scripts from this change on read gloom-*; earlier ones read gloomberb-*.
+      - name: Name the terminal binaries for Gloom as well
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for file in gloomberb-*.gz; do cp "$file" "gloom-${file#gloomberb-}"; done
+
       - name: Write release notes
         run: bun run scripts/nightly.ts notes > "$RUNNER_TEMP/nightly-notes.md"
 
