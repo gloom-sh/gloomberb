@@ -5,7 +5,7 @@ import { buildListRows, buildNativeListRows, isDefaultSelectable, orderListResul
 import { buildTickerSearchCandidates, OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { exactMatchAfterCommands, getEmptyState } from "../../view-model";
-import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { tickerSearchFailureItems, DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
@@ -22,6 +22,21 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
     action: () => {},
   };
 }
+
+test("a local name can receive Enter after a search failure without picking an ambiguous or partial match", async () => {
+  const opened: string[] = [];
+  const failed = tickerSearchFailureItems(new Error("offline"), "GZMT", []);
+  expect(failed.some(isDefaultSelectable)).toBe(false);
+  for (const query of ["guizhoumaotai", "GZMT", "ylgf", "GZM"]) {
+    const rows = appendMainlandRows(failed, await readMainlandNames(query), key => { if (key) opened.push(key); });
+    expect(rows.at(-1)).toMatchObject({ id: "search-error", disabled: true, label: "Online search failed · local matches only" });
+    const first = orderListResults(rows).find(isDefaultSelectable);
+    if (query === "ylgf" || query === "GZM") expect(first).toBeUndefined();
+    else await first!.action();
+  }
+  expect(opened).toEqual(["600519:SSE", "600519:SSE"]);
+  expect(appendMainlandRows(failed, null, () => {})).toBe(failed);
+});
 
 test("name suggestions leave literal listings first and only open a selected qualified code", async () => {
   const opened: string[] = [];

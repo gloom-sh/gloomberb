@@ -4,7 +4,7 @@ import { tf } from "../../../../i18n";
 import { mainlandListingKey, readMainlandNames, type MainlandMatches } from "../../../../tickers/search/mainland-names";
 import type { ResultItem } from "../../list/model";
 import type { OpenDescription } from "../root/shortcut-items";
-import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT } from "./results";
+import { ROOT_INSTRUMENTS_CATEGORY, ROOT_INSTRUMENTS_LIMIT, SEARCH_BUSY_ITEM_ID, SEARCH_ERROR_ITEM_ID } from "./results";
 
 /** Separate from provider results and their cache. A late chunk can only contribute to its own query. */
 export function useMainlandNames(query: string | null): MainlandMatches | null {
@@ -25,7 +25,9 @@ export function appendMainlandRows(
 ): ResultItem[] {
   if (!matches) return rows;
   const remaining = new Map(matches.listings.map((listing) => [listing.key, listing]));
-  const merged = rows.filter((row) => row.id !== "no-results").map((row) => {
+  // A late local answer must precede the non-actionable provider status, even in ranked sections.
+  const status = rows.find(row => row.id === SEARCH_ERROR_ITEM_ID || row.id === SEARCH_BUSY_ITEM_ID);
+  const merged = rows.filter((row) => row.id !== "no-results" && row !== status).map((row) => {
     if (row.kind !== "ticker" && row.kind !== "search") return row;
     const key = mainlandListingKey(row.label, row.right);
     const listing = remaining.get(key);
@@ -48,6 +50,12 @@ export function appendMainlandRows(
       label: key, name, detail: name, badge: "EQ", translate: false,
       defaultSelectable: matches.exact && count === 1,
       action: () => open(key), secondaryAction: () => open(key, { forceNewPane: true }),
+    });
+  }
+  if (status) {
+    merged.push({
+      ...status, disabled: true, category: ROOT_INSTRUMENTS_CATEGORY,
+      label: status.id === SEARCH_BUSY_ITEM_ID ? "Online search busy · local matches only" : "Online search failed · local matches only",
     });
   }
   return merged;

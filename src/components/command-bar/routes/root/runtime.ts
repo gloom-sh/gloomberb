@@ -7,7 +7,7 @@ import { renamedListingFor } from "../../../../tickers/renamed-listings";
 import { isAssistPlaceholderRow, type AssistRowHandlers } from "../../assist/model";
 import { matchPrefix, type Command } from "../../commands/registry";
 import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
-import type { CommandBarCategoryPriorities } from "../../view-model";
+import { assistAfterListings, type CommandBarCategoryPriorities } from "../../view-model";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
@@ -283,7 +283,7 @@ export function useCommandBarRootRuntime({
     activeRootProviderResultsKey,
     orderedRootResults: answeredRootResults,
     rootAnswerTookTop,
-    rootCategoryPriorities,
+    rootCategoryPriorities: providerPriorities,
     rootResultsCurrent,
     rootSearching: tickerSearching,
     rootSectionOrder,
@@ -312,6 +312,8 @@ export function useCommandBarRootRuntime({
   const plainNameQuery = rootPlainTickerSearchArg && !rootTickerReading ? rootQuery : null;
   const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootSecurityDescriptionArg ?? plainNameQuery;
   const matches = useMainlandNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
+  const rootCategoryPriorities = useMemo(() => matches && !currentRoute
+    ? assistAfterListings(providerPriorities) : providerPriorities, [currentRoute, matches, providerPriorities]);
   const tickerSearchResults = useMemo(
     () => appendMainlandRows(routeResults, routeNames ? matches : null, runSecurityDescriptionShortcut),
     [matches, routeNames, routeResults, runSecurityDescriptionShortcut],
