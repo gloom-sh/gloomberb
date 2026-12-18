@@ -65,12 +65,7 @@ function restoreLotSources(
     if (incoming.length !== originals.length) groups.delete(id);
     else if (incoming.some((lot) => lot.costFxSource)
       && !sameAsStored(previous.map(origin), incoming.map(origin))) {
-      if (originals.some((lot) => lot.costFxSource)
-        && !sameAsStored(originals.map(origin), incoming.map(origin))
-        && (!sameAsStored(previous.map(origin), originals.map(origin))
-          || incoming.some((lot) => !lot.costFxSource))) {
-        throw new Error("Review conflicting purchase FX origins before syncing.");
-      }
+      // Explicit incoming origins follow the ordinary side selection.
       groups.delete(id);
     }
   }
@@ -226,10 +221,14 @@ export function mergePulledTicker(
   }
 
   // Either copy can predate saved currencies. Keep the known unit only for the same listing.
+  const savedVenue = canonicalExchange(local?.exchange);
+  const currencyVenue = pulled.exchange ?? local?.exchange;
+  const inheritCurrency = local && !!savedVenue && typeof currencyVenue === "string"
+    && canonicalExchange(currencyVenue) === savedVenue && agrees(local.isin, pulled.isin);
   const pulledCurrency = typeof pulled.currency === "string" ? pulled.currency.trim() : "";
   const currency = ownFieldsEdited
-    ? local.currency || (sameVenue ? pulledCurrency : "")
-    : pulledCurrency || (sameVenue ? local.currency : "");
+    ? local.currency || (inheritCurrency ? pulledCurrency : "")
+    : pulledCurrency || (inheritCurrency ? local.currency : "");
   const record: TickerRecord = {
     metadata: hydrateTickerMetadata({
       ...(ownFieldsEdited ? local : { ...local, ...pulled }),
