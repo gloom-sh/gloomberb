@@ -16,7 +16,7 @@ import type { TickerRecord } from "../../../../../types/ticker";
 import { chunked, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { errorMessage } from "../../../../../utils/errors";
 import { compatibleVenues, portfolioVenue } from "../../../../../utils/portfolio-venue";
-import { isKnownExchangeCode, parsePublicTickerKey, usShareClassSpellings } from "../../../../../utils/exchanges";
+import { isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../../../../utils/exchanges";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
@@ -135,15 +135,27 @@ export async function lookUpFilePositions(
     });
     const current = await candidate.loadTicker(result.symbol);
     const venue = portfolioVenue(current?.metadata.exchange);
+    let tickerSymbol: string | undefined;
     if (current && (!venue || venue === "US" || venue === "CN") && result.exchange
       && compatibleVenues(venue, result.exchange)) {
-      current.metadata.exchange = result.exchange;
-      await candidate.saveTicker(current);
+      // Prefer the existing venue key. If the file contains siblings, a
+      // known currency mismatch leaves the bare key for the other row.
+      const qualified = publicTickerKey(result.symbol, result.exchange);
+      const currency = current.metadata.currency?.trim().toUpperCase();
+      const differentUnit = currency && result.currency && currency !== result.currency.toUpperCase();
+      if (saved.has(qualified) || (differentUnit && positions.some((other) =>
+        other !== position && other.isin === position.isin && other.exchange && position.exchange
+        && !compatibleVenues(other.exchange, position.exchange)))) {
+        tickerSymbol = qualified;
+      } else {
+        current.metadata.exchange = result.exchange;
+        await candidate.saveTicker(current);
+      }
     }
-    const { ticker } = await upsertTickerFromSearchResult(candidate, result);
+    const { ticker } = await upsertTickerFromSearchResult(candidate, result, { tickerSymbol });
     if (!ticker.metadata.isin?.trim()) ticker.metadata.isin = position.isin!;
     if (!await valid(position, ticker, result)) return null;
-    // Reserve only new keys so sibling listings can be selected together.
+    // Options may share the saved key until the user actually chooses.
     if (!saved.has(ticker.metadata.ticker)) await staging.saveTicker(ticker);
     noteUnsaved(ticker);
     return ticker;
@@ -208,6 +220,10 @@ export async function lookUpFilePositions(
       });
     }
     if (chosen && choice && choice.kind !== "none") select(position, chosen);
+    // A validated automatic result or pin owns its venue for subsequent
+    // rows. Never reserve a saved key for an unselected alternative.
+    const selected = resolutions.get(position.lookupSymbol);
+    if (selected && "ticker" in selected) await staging.saveTicker(selected.ticker);
   }
 
   const conflicts: ListingConflict[] = [];
