@@ -14,7 +14,7 @@ import {
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
 } from "../mutations";
-import { conflictingIbkrVenues } from "./listing";
+import { conflictingIbkrVenues, specificIbkrListing } from "./listing";
 import { isUsBrokerLayout, readIsin, SKIP_REASONS, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /**
@@ -262,6 +262,14 @@ export function buildPositionsImportPlan({
       notes = resolution.notes ?? [];
     }
     const key = ticker.metadata.ticker;
+    // A venue missing from search can fall back to the conflicted home listing.
+    if (position.requiredListingKey) {
+      const { exchange, isin } = ticker.metadata;
+      if (specificIbkrListing(key, exchange) !== position.requiredListingKey || (isin && readIsin(isin) !== position.isin)) {
+        skipped.push({ line, label, symbol: position.symbol, kind: "venues", reason: SKIP_REASONS.venues });
+        continue;
+      }
+    }
     const group = groups.get(key) ?? { ticker, positions: [], notes: [] };
     group.positions.push(position);
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);

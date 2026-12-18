@@ -7,7 +7,7 @@ import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
 import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
-import { conflictingIbkrVenues, ibkrVenue } from "./listing";
+import { conflictingIbkrVenues, ibkrVenue, specificIbkrListing } from "./listing";
 import { readPositionsWorkbook } from "./xlsx";
 import { errorMessage } from "../../utils/errors";
 
@@ -53,6 +53,8 @@ export interface FilePosition {
    * spelling (a broker's DUAL/N is class N, not the Reuters code DUAL.N).
    */
   lookupSymbol: string;
+  /** A sibling listing of a conflicted IBKR security must resolve to this exact key. */
+  requiredListingKey?: string;
   /** The ticker as it is looked up (the file's own beside an ISIN, to tell its listings apart); null when it writes none. */
   ticker: string | null;
   isin: string | null;
@@ -1260,11 +1262,12 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
     const tags = new Set<string>();
     const blocked = blockedListings.get(key);
     for (const rows of groups) {
-      // A partial total from another account would still overwrite the holding.
-      // A shared ISIN alone cannot identify a named counter. Match aliases
-      // only when the listing key also agrees.
-      if (blockedSymbols.has(key) || rows.some((row) =>
-        blockedSymbols.has(row.symbol) || (blocked && (!row.ticker || blocked.has(listingKey(row)))))) {
+      // Once an ISIN has conflicting venues, a different spelling alone
+      // cannot show that another account's subtotal is safe to import.
+      const required = blocked && specificIbkrListing(rows[0]!.ticker, rows[0]!.exchange);
+      const unverified = blocked && (!required || blocked.has(required)
+        || rows.some((row) => specificIbkrListing(row.ticker, row.exchange) !== required));
+      if (unverified || blockedSymbols.has(key) || rows.some((row) => blockedSymbols.has(row.symbol))) {
         for (const { line, symbol } of rows) skipped.push({ line, label: symbol, symbol, kind: "venues", reason: SKIP_REASONS.venues });
         continue;
       }
@@ -1273,6 +1276,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
         skipped.push(...merged.skipped);
         continue;
       }
+      if (required) merged.position.requiredListingKey = required;
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
       if (groups.length > 1) {
         const tag = listingTag(merged.position);

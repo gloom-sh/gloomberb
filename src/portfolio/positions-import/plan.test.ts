@@ -68,6 +68,30 @@ test("Flex listings from separate sections cannot combine on a fallback venue", 
   }
 });
 
+test("a separate listing of a conflicted Flex security must resolve to that listing", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  for (const [symbol, isin, venue, other, separate, saved, fallback] of [
+    ["SAP.DE", "DE0007164600", "XETRA", "TRADEGATE", "SAP.F", "SAP:XFRA", "SAP"],
+    ["0700", "KYG875721634", "HKEX", "XETRA", "80700", "80700", "0700"],
+  ] as const) {
+    const exchange = venue === "HKEX" ? "HKEX" : "FWB2";
+    const file = parsePositionsFile([
+      header, `A,${symbol},${isin},7,USD,${venue},SUMMARY`, `A,${symbol},${isin},3,USD,${other},LOT`,
+      `B,${separate},${isin},2,USD,${exchange},LOT`,
+    ].join("\n"), NOW);
+    const plan = (ticker: string, market: string, resolvedIsin: string = isin) => buildPositionsImportPlan({
+      file, portfolio, mode: "merge", holdings: [], resolutions: new Map([
+        [file.positions[0]!.lookupSymbol, { ticker: createTestTicker(ticker, symbol, { isin: resolvedIsin, exchange: market }) }],
+      ]),
+    });
+    expect(plan(saved, exchange).rows.map((row) => row.shares)).toEqual([2]);
+    for (const refused of [plan(fallback, venue), plan(saved, exchange, "US0378331005")]) {
+      expect(refused.rows).toHaveLength(0);
+      expect(refused.replaceBlockers.map((r) => r.kind)).toEqual(["venues", "venues", "venues"]);
+    }
+  }
+});
+
 test("replace: holdings the file does not list go with their targets; a position without cost is saved without one", () => {
   const xom = createTestTicker("XOM", "Exxon Mobil", { exchange: "NYSE", portfolios: ["main"], positions: [lot(5, 100)] });
   const sap = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });

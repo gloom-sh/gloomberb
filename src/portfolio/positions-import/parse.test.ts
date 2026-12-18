@@ -97,6 +97,21 @@ describe("broker exports", () => {
     expect(counters.skipped.map((r) => r.kind)).toEqual(["venues", "venues"]);
   });
 
+  test("a Flex subtotal needs a separate listing when its ISIN has conflicting venues", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const summary = "A,SAP.DE,DE0007164600,7,EUR,XETRA,SUMMARY";
+    const lot = "A,SAP.DE,DE0007164600,3,EUR,TRADEGATE,LOT";
+    const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";
+    for (const venue of ["", "SMART", "AUTO", "US", "UNKNOWN", "UNLISTED"]) {
+      const subtotal = `B,SAP,DE0007164600,2,EUR,${venue},LOT`;
+      for (const rows of [[summary, lot, subtotal, apple], [apple, subtotal, lot, summary]]) {
+        const file = parsePositionsFile([header, ...rows].join("\n"), NOW);
+        expect(file.positions).toMatchObject([{ ticker: "AAPL", shares: 8 }]);
+        expect(file.skipped.map((r) => r.kind)).toEqual(["venues", "venues", "venues"]);
+      }
+    }
+  });
+
   test("a Flex summary retains the suppressed lot's venue across sections", () => {
     const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     const summary = "A,SAP,DE0007164600,7,EUR,,SUMMARY";

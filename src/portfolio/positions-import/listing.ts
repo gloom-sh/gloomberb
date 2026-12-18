@@ -3,10 +3,11 @@
  * trades on several exchanges in several currencies (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in London).
  */
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
+import { resolvedListingKey } from "../../sources/listing-symbols";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
-import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue } from "../../utils/exchanges";
+import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, parsePublicTickerKey } from "../../utils/exchanges";
 
 /** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
 const GERMAN = ["XETRA", "FWB2"] as const;
@@ -65,6 +66,16 @@ export function ibkrVenue(exchange: string | null | undefined): string {
   if (!market || market === "US" || market === "CN") return market;
   const { codes, own } = readBrokerVenue(exchange);
   return own && codes.length === 1 ? codes[0]! : market;
+}
+
+/** A bare ticker, route or market label cannot establish a separate listing. */
+export function specificIbkrListing(ticker: string | null, exchange?: string | null): string | null {
+  if (!ticker || (exchange != null && typeof exchange !== "string")) return null;
+  const venue = ibkrVenue(exchange);
+  const key = resolvedListingKey(ticker, venue);
+  const listing = parsePublicTickerKey(key);
+  if (!isKnownExchangeCode(listing.exchange) || (venue && venue !== listing.exchange)) return null;
+  return key;
 }
 
 export function conflictingIbkrVenues(exchanges: readonly (string | null | undefined)[]): boolean {
