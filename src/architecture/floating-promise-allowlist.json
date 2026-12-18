@@ -25,7 +25,6 @@
   "src/components/command-bar/commands/direct/index.ts": ["statement:command.execute()","void:onCheckForUpdates()"],
   "src/components/command-bar/commands/direct/runtime.ts": ["void:rendererHost.controlWindow()"],
   "src/components/command-bar/pane-templates/workflow.ts": ["void:openPaneTemplateDirect()"],
-  "src/components/command-bar/picker-activation.ts": ["void:executeCollectionCommand()"],
   "src/components/command-bar/routes/root/results.ts": ["void:executeCollectionCommand()"],
   "src/components/command-bar/routes/root/search-providers.ts": ["void:function()"],
   "src/components/command-bar/routes/root/selection.ts": ["void:options.executeCollectionCommand()","void:options.runSecurityDescriptionShortcut()","void:options.runSecurityDescriptionShortcut()","void:options.runSecurityDescriptionShortcut()","void:options.runSecurityDescriptionShortcut()"],

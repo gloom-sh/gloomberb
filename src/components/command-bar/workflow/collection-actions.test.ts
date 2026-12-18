@@ -101,6 +101,117 @@ test("submitting the displayed layout name unchanged keeps its canonical name", 
 });
 
 describe("command-bar collection workflow actions", () => {
+  test("AW and AP keep the target through listing selection and discard cancelled or invalid quotes", async () => {
+    const { state, pluginRegistry, actions } = createHarness(ticker("AAPL"));
+    state.config.watchlists.push({ id: "other", name: "Other" });
+    state.config.portfolios.push({ id: "second", name: "Second", currency: "CNY" });
+    const saved: TickerRecord[] = [];
+    const opened: string[] = [];
+    const routes: CommandBarRoute[] = [];
+    let currency = "USD";
+    let current = true;
+    let duringQuote = () => {};
+    let duringSearch = () => {};
+    const dataProvider = createTestDataProvider({
+      search: async () => {
+        duringSearch();
+        return [{ symbol: "159919", exchange: "SZSE", type: "ETF", currency: "CNY",
+          providerId: "test", name: "Harvest", searchAliases: ["300ETF"] }];
+      },
+      getQuote: async () => {
+        duringQuote();
+        return createTestQuote({ symbol: "159919", exchangeName: "SZSE", currency, instrumentType: "ETF" });
+      },
+    });
+    const run = (commandId: "add-watchlist" | "add-portfolio", explicitTargetId?: string, listingKey?: string, rawInput = "300ETF") =>
+      executeCollectionCommandAction({
+        commandId, rawInput, explicitTargetId, listingKey, isCurrent: () => current,
+        activeCollectionId: "main", activeTickerSymbol: null, getState: () => state,
+        buildWorkflowDeps: () => ({
+          dataProvider, pluginRegistry, getState: () => state, dispatch: () => {},
+          tickerRepository: {
+            loadAllTickers: async () => [], loadTicker: async () => null,
+            saveTicker: async row => { saved.push(row); },
+            createTicker: async () => { throw new Error("unexpected create"); }, deleteTicker: async () => {},
+          },
+        }),
+        openAddToPortfolioWorkflow: (row, id) => opened.push(row.metadata.ticker + "/" + id),
+        pushRoute: route => routes.push(route), notify: () => {}, openModeRoute: () => {}, closeAll: () => {},
+      });
+    for (const command of ["add-portfolio", "add-watchlist"] as const) {
+      const target = command === "add-portfolio" ? "second" : "other";
+      await run(command, target);
+      const route = routes.pop();
+      if (route?.kind !== "picker") throw new Error("Expected listing picker");
+      expect(route.payload).toMatchObject({ commandId: command, input: "300ETF", target });
+      expect(route.options.length).toBeGreaterThan(1);
+      let pending: Promise<void> | undefined;
+      activatePickerSelectionAction({
+        route, selectedId: "159919:SZSE", pluginRegistry, layout: state.config.layout,
+        collectionWorkflowActions: actions, closeAll: () => {}, persistLayoutChange: () => {},
+        setBaseCurrency: () => false, openInlineConfirm: () => {},
+        executeCollectionCommand: (id, input, owner, _ticker, _direct, key) => {
+          expect([id, input, owner, key]).toEqual([command, "300ETF", target, "159919:SZSE"]);
+          return pending = run(command, target, key);
+        },
+      });
+      expect(pending).toBeDefined();
+      await pending;
+    }
+    currency = "CNY";
+    for (const command of ["add-portfolio", "add-watchlist"] as const) {
+      const target = command === "add-portfolio" ? "second" : "other";
+      duringQuote = () => { current = false; };
+      await run(command, target, "159919:SZSE");
+      expect(current).toBe(false);
+      current = true;
+      const config = state.config;
+      duringQuote = () => { state.config = { ...config, watchlists: [], portfolios: [] }; };
+      await run(command, target, "159919:SZSE");
+      state.config = config;
+    }
+    // Root commands have no explicit target. Removing the active collection
+    // while resolving the name or quote must not redirect the add to the sole survivor.
+    for (const command of ["add-portfolio", "add-watchlist"] as const) {
+      const original = state.config;
+      const a = { id: "main", name: "Active", currency: "CNY" };
+      const b = { id: "other", name: "Other", currency: "CNY" };
+      const field = command === "add-portfolio" ? "portfolios" : "watchlists";
+      const both = { ...original, [field]: [a, b] };
+      const removeActive = () => { state.config = { ...both, [field]: [b] }; };
+      state.config = both;
+      duringQuote = removeActive;
+      await run(command, undefined, undefined, "沪深300ETF嘉实");
+      expect(state.config[field]).toEqual([b]);
+      expect(routes).toHaveLength(0);
+      expect(saved).toHaveLength(0);
+      expect(opened).toHaveLength(0);
+
+      state.config = both;
+      duringQuote = () => {};
+      duringSearch = removeActive;
+      await run(command);
+      expect(state.config[field]).toEqual([b]);
+      const picker = routes.pop();
+      if (picker?.kind !== "picker") throw new Error("Expected listing picker");
+      expect(picker.payload?.target).toBe("main");
+      duringSearch = () => {};
+      await run(command, String(picker.payload?.target), "159919:SZSE");
+      expect(routes).toHaveLength(0);
+      expect(saved).toHaveLength(0);
+      expect(opened).toHaveLength(0);
+      state.config = original;
+    }
+    duringQuote = () => {};
+    await run("add-portfolio", "removed", "159919:SZSE");
+    expect(saved).toHaveLength(0);
+    expect(opened).toHaveLength(0);
+    await run("add-watchlist", "other", "159919:SZSE");
+    expect(saved[0]?.metadata.watchlists).toEqual(["other"]);
+    await run("add-portfolio", "second", "159919:SZSE");
+    expect(opened).toEqual(["159919/second"]);
+  });
+
   test("AW and AP use the RMB listing even when a provider aliases its name to the HKD holding", async () => {
     const hkd = createTestTicker("0700", "My Tencent", { exchange: "HKEX", currency: "HKD", portfolios: ["main"] });
     const { state, pluginRegistry } = createHarness(hkd);
