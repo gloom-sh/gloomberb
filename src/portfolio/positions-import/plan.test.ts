@@ -77,6 +77,46 @@ test("Flex checks suppressed lot venues when an ISIN and a symbol resolve to one
   }
 });
 
+test("Flex preserves market and exchange constraints from suppressed lots, including within one aggregate", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const row = (shares: number, venue: string, level = "LOT", isin = "US0378331005") =>
+    ["A", "AAPL", isin, shares, "USD", venue, level].join(",");
+  for (const [market, first, second] of [["US", "NASDAQ", "NYSE"], ["CN", "SSE", "SZSE"]] as const) {
+    const home = createTestTicker("AAPL", "Apple", { exchange: first });
+    const other = createTestTicker(`AAPL:${second}`, "Apple", { exchange: second });
+    const summary = [header, row(7, market, "SUMMARY"), row(3, market), row(4, first)];
+    const bare = [header, row(7, "", "SUMMARY"), row(7, market)];
+    const read = (lines: string[]) => parsePositionsFile(lines.join("\n"), NOW);
+    expect(read(summary).positions).toMatchObject([{ shares: 7, exchange: market, ibkrLotVenues: [market, first] }]);
+    expect(read(bare).positions).toMatchObject([{ shares: 7, exchange: null, ibkrLotVenues: [market] }]);
+    expect(read([header, row(7, first, "SUMMARY"), row(7, market)]).positions)
+      .toMatchObject([{ shares: 7, exchange: first, ibkrLotVenues: [market] }]);
+    for (const mode of ["merge", "replace"] as const) {
+      const plan = (lines: string[], split = false) => {
+        const file = read(lines);
+        const resolutions = new Map(file.positions.map((p) => [p.lookupSymbol, { ticker: split && p.exchange === second ? other : home }]));
+        return buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions });
+      };
+      for (const flip of [false, true]) {
+        const sections = (a: string[], b: string[]) => flip ? [...b, ...a] : [...a, ...b];
+        const competing = sections(summary, [header, row(3, second)]);
+        expect(plan(competing).error).toMatch(/conflicting listing venues/i);
+        expect(Object.fromEntries(plan(competing, true).rows.map((r) => [r.ticker.metadata.exchange, r.shares])))
+          .toEqual({ [first]: 7, [second]: 3 });
+        const twoSummaries = sections(summary, [header, row(3, market, "SUMMARY"), row(3, second)]);
+        expect(read(twoSummaries).positions).toHaveLength(1);
+        expect(plan(twoSummaries).error).toMatch(/conflicting listing venues/i);
+        expect(plan(sections(bare, [header, row(3, first)])).rows).toMatchObject([{ shares: 10 }]);
+        for (const isin of ["", "US0378331005"]) {
+          const outside = sections(bare, [header, row(3, "TRADEGATE", "LOT", isin)]);
+          expect(read(outside).positions).toHaveLength(isin ? 1 : 2);
+          expect(plan(outside).error).toMatch(/conflicting listing venues/i);
+        }
+      }
+    }
+  }
+});
+
 test("Flex refuses the whole file before saving even a listing migration when venues collapse", async () => {
   const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
   const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";

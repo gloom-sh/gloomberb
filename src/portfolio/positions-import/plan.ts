@@ -269,9 +269,8 @@ export function buildPositionsImportPlan({
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
-    // Distinct venues can resolve to one fallback ticker. No subtotal in the file is safe to apply.
-    if (file.layout === "ibkr" && group.positions.length > 1
-      && conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...p.ibkrLotVenues ?? []]))) {
+    // Even one resolved position can aggregate a summary and a different venue from another section.
+    if (file.layout === "ibkr" && conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...p.ibkrLotVenues ?? []]))) {
       return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
     }
     const combined = combine(group.positions);

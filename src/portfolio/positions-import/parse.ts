@@ -994,7 +994,14 @@ function readSections(records: readonly CsvRecord[]): { sections: Section[]; sch
   return { sections, schwabTitle };
 }
 
-function withoutIbkrRollups(section: Section, lotVenues: Map<number, string>): Section {
+interface IbkrLotVenues {
+  /** All listing constraints, including market-wide labels, for the destination check. */
+  constraints: string[];
+  /** Only a specific exchange can separate an unqualified summary from a conflicting listing. */
+  splitVenue: string | undefined;
+}
+
+function withoutIbkrRollups(section: Section, lotVenues: Map<number, IbkrLotVenues>): Section {
   const { header, records } = section;
   if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
   const symbolIndex = header.columns.symbol;
@@ -1015,12 +1022,13 @@ function withoutIbkrRollups(section: Section, lotVenues: Map<number, string>): S
     }
     for (const lot of lots) suppressed.add(lot);
     if (exchange === undefined) continue;
-    // A venue-less summary must not absorb a different listing in a later section.
-    const venue = lots.map(({ cells }) => ibkrVenue(cells[exchange])).find((v) => v && v !== "US" && v !== "CN");
-    if (venue) {
-      for (const row of group) {
-        if (!suppressed.has(row) && !ibkrVenue(row.cells[exchange])) lotVenues.set(row.line, venue);
-      }
+    const constraints = [...new Set(lots.map(({ cells }) => ibkrVenue(cells[exchange])).filter(Boolean))];
+    if (!constraints.length) continue;
+    const specific = constraints.find((venue) => venue !== "US" && venue !== "CN");
+    for (const row of group) {
+      if (suppressed.has(row)) continue;
+      const splitVenue = ibkrVenue(row.cells[exchange]) ? undefined : specific;
+      lotVenues.set(row.line, { constraints, splitVenue });
     }
   }
   return { ...section, records: rows.filter((record) => !suppressed.has(record)) };
@@ -1190,7 +1198,7 @@ export function parsePositionsFile(text: string, now = new Date()): PositionsFil
 
 function parsePositionsRecords(records: readonly CsvRecord[], now: Date): PositionsFile {
   const { sections, schwabTitle } = readSections(records);
-  const lotVenues = new Map<number, string>();
+  const lotVenues = new Map<number, IbkrLotVenues>();
   const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section))
     .map((section) => withoutIbkrRollups(section, lotVenues));
   if (holdings.length === 0) {
@@ -1219,12 +1227,12 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
     }
   }
   const bySymbol = new Map<string, ReadRow[][]>();
+  const splitVenue = (row: ReadRow) => lotVenues.get(row.line)?.splitVenue ?? row.exchange;
   for (const [key, entries] of Map.groupBy(positionsRead, (row) => row.lookupSymbol)) {
-    // Use lot evidence only to keep conflicting venues apart. A standalone
-    // summary keeps its own lookup hints even if some lots name an exchange.
-    if (entries.length > 1 && entries.some((row) => lotVenues.has(row.line))
-      && conflictingIbkrVenues(entries.map((row) => lotVenues.get(row.line) ?? row.exchange))) {
-      for (const row of entries) row.exchange = lotVenues.get(row.line) ?? row.exchange;
+    // Only use a concrete lot venue for lookup when it keeps conflicting listings apart.
+    if (entries.length > 1 && entries.some((row) => lotVenues.get(row.line)?.splitVenue)
+      && conflictingIbkrVenues(entries.map(splitVenue))) {
+      for (const row of entries) row.exchange = splitVenue(row);
     }
     const groups: ReadRow[][] = [];
     for (const entry of entries) {
@@ -1250,7 +1258,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       // Another lookup key can still resolve to this ticker. Keep the evidence
       // from every summary in the aggregate without changing its lookup hints.
       if (lotVenues.size) {
-        const venues = merged.position.lines.map((line) => lotVenues.get(line)).filter((venue) => venue !== undefined);
+        const venues = merged.position.lines.flatMap((line) => lotVenues.get(line)?.constraints ?? []);
         if (venues.length) merged.position.ibkrLotVenues = [...new Set(venues)];
       }
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
