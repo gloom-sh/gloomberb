@@ -1088,9 +1088,14 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     if (!summaries.length || !lots.length) return;
     if (entries.some((d) => d.conflict)) return reject(entries);
     let partial = entries.some((d) => d.header !== entries[0]!.header || d.row.isin !== entries[0]!.row.isin);
+    const compatibleVenueSet = (candidates: readonly FlexDetail[]) => {
+      const venues = [...new Set(candidates.map((entry) => entry.venue).filter(Boolean))];
+      return venues.length <= 1 || venues.every((venue, index) =>
+        venues.slice(index + 1).every((other) => compatibleVenues(venue, other)));
+    };
     for (const field of fields) {
       const groups = Map.groupBy(entries, (entry) => entry[field]);
-      if (groups.size === 1) continue;
+      if (groups.size === 1 || (field === "venue" && !groups.has("") && compatibleVenueSet(entries))) continue;
       if (!groups.has("")) {
         // Distinct counters, currencies and venues cannot cover each other.
         for (const group of groups.values()) reconcile(group);
@@ -1111,10 +1116,11 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     const currencies = new Set(entries.map((d) => d.row.currency).filter(Boolean));
     if (total(summaries) !== total(lots) || currencies.size > 1) return reject(entries);
     const venues = new Set(entries.map((d) => d.venue).filter(Boolean));
+    const venueKinds = compatibleVenueSet(entries) ? Math.min(venues.size, 1) : venues.size;
     const anonymousSummary = summaries.some((d) => !d.venue);
-    if (venues.size && anonymousSummary && (summaries.length !== 1 || lots.some((d) => !d.venue))) return reject(entries);
-    if (venues.size > 1 && !anonymousSummary && lots.some((d) => d.venue)) return reject(entries);
-    const breakdown = venues.size > 1 && anonymousSummary;
+    if (venueKinds && anonymousSummary && (summaries.length !== 1 || lots.some((d) => !d.venue))) return reject(entries);
+    if (venueKinds > 1 && !anonymousSummary && lots.some((d) => d.venue)) return reject(entries);
+    const breakdown = venueKinds > 1 && anonymousSummary;
 
     // Keep summary cost/date for a single listing and the lots for a proven
     // multi-venue split. Carry the available identifiers to the lookup.
@@ -1146,7 +1152,7 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
       if (a.model && b.model && a.model !== b.model) return false;
       if (a.account === b.account && a.model === b.model && a.summary === b.summary) return false;
       if (a.row.isin && b.row.isin && a.row.isin !== b.row.isin) return false;
-      return fields.every((key) => !a[key] || !b[key] || a[key] === b[key]);
+      return fields.every((key) => !a[key] || !b[key] || (key === "venue" ? compatibleVenues(a.venue, b.venue) : a[key] === b[key]));
     };
     for (const row of left) if (right.some((peer) => overlaps(row, peer))) reject([row]);
     for (const row of right) if (left.some((peer) => overlaps(row, peer))) reject([row]);

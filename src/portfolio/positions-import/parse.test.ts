@@ -202,6 +202,29 @@ describe("broker exports", () => {
     expect(mixed.skipped.map((row) => row.kind)).toEqual(["flexCoverage", "flexCoverage"]);
   });
 
+  test("Flex reconciles a US market label with its exchange without merging distinct listings", () => {
+    const header = "ClientAccountID,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail,Trading Currency";
+    const rows = (summaryVenue: string, lotVenue: string) => [
+      header,
+      `A,M,AAPL,US0378331005,7,USD,${summaryVenue},SUMMARY,USD`,
+      `A,M,AAPL,US0378331005,7,USD,${lotVenue},LOT,USD`,
+    ];
+    for (const [summaryVenue, lotVenue] of [["US", "NASDAQ"], ["NASDAQ", "US"], ["NASDAQ", "NASDAQ"]]) {
+      for (const lines of [rows(summaryVenue!, lotVenue!), [header, rows(summaryVenue!, lotVenue!)[2]!, rows(summaryVenue!, lotVenue!)[1]!]]) {
+        const file = parsePositionsFile(lines.join("\n"), NOW);
+        expect(file.positions).toMatchObject([{ ticker: "AAPL", isin: "US0378331005", shares: 7 }]);
+        expect(file.skipped).toEqual([]);
+      }
+    }
+    for (const [summaryVenue, lotVenue] of [["NASDAQ", "NYSE"], ["US", "XETRA"]]) {
+      for (const lines of [rows(summaryVenue!, lotVenue!), [header, rows(summaryVenue!, lotVenue!)[2]!, rows(summaryVenue!, lotVenue!)[1]!]]) {
+        const file = parsePositionsFile(lines.join("\n"), NOW);
+        expect(file.positions.map((row) => row.shares)).toEqual([7, 7]);
+        expect(file.skipped).toEqual([]);
+      }
+    }
+  });
+
   test("an ambiguous Flex identity cannot bridge currencies or leave a partial account total", () => {
     const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail,Trading Currency";
     const file = parsePositionsFile([
