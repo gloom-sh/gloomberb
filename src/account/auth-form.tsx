@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { apiClient, type AuthUser, type PaidCloudPlan } from "../api-client";
 import { matchesKeyChord, parseKeyChord } from "../app/keybindings";
 import { Button, Spinner, TextField } from "../components";
-import { fitDialogWidth } from "../components/ui/frame";
 import { t, tf } from "../i18n";
 import { useAppLanguage } from "../i18n/react";
 import { colors } from "../theme/colors";
@@ -13,8 +12,11 @@ import { isPlainKey } from "../utils/keyboard";
 import { validateAccountEmail, type AccountMode } from "./auth-model";
 import { useEmailAuthAttempt, type EmailAuthField } from "./email-auth-attempt";
 
-/** The form's width in cells; the desktop and the web narrow it to fit a phone. */
-const AUTH_FIELD_WIDTH = 42;
+/** The form's width in cells where nothing around it sets one; the desktop and the web narrow it to fit a phone. */
+export const AUTH_FIELD_WIDTH = 42;
+
+/** How tall the desktop and the web draw the form's main actions, the provider buttons over it included. */
+export const AUTH_ACTION_HEIGHT = "calc(var(--gloom-type-title) + var(--gloom-space-xl))";
 
 type ResetState = "idle" | "sending" | "sent";
 
@@ -172,7 +174,9 @@ export function AuthForm({
   const switchToLogin = submitError?.kind === "switch-to-login";
   const error = validationError ?? submitError?.message ?? null;
 
-  const offer = !!reviewingPlan && nativePaneChrome;
+  // The desktop and the web draw one form wherever it shows, with a plan over it or not: fields that carry
+  // their own label, the action under them, the other ways on as plain links below.
+  const roomy = nativePaneChrome;
   const reveal = (
     <Button
       stopPropagation
@@ -180,18 +184,18 @@ export function AuthForm({
       displayLabel={showPassword ? t("hide") : t("show")}
       variant="plain"
       compact
-      height={offer ? 2 : 1}
-      shortcut={offer ? undefined : REVEAL_PASSWORD_KEY}
+      height={roomy ? 2 : 1}
+      shortcut={roomy ? undefined : REVEAL_PASSWORD_KEY}
       onPress={() => setShowPassword((current) => !current)}
     />
   );
   const switchAction = (
     <Button stopPropagation
       label={switchToLogin || mode === "signup" ? t("Log in instead") : t("Sign up instead")}
-      variant={offer ? "plain" : "ghost"}
-      flush={offer}
+      variant={roomy ? "plain" : "ghost"}
+      flush={roomy}
       disabled={submitting}
-      shortcut={offer ? undefined : SWITCH_MODE_KEY}
+      shortcut={roomy ? undefined : SWITCH_MODE_KEY}
       onPress={() => switchMode(mode === "login" ? "signup" : "login")}
     />
   );
@@ -199,27 +203,38 @@ export function AuthForm({
     <Button stopPropagation
       label={mode === "login" ? t("Log In") : reviewingPlan ? t("Create account & continue") : t("Create Account")}
       variant="primary"
-      height={offer ? "calc(var(--gloom-type-title) + var(--gloom-space-xl))" : 1}
+      height={roomy ? AUTH_ACTION_HEIGHT : 1}
       disabled={submitting}
       onPress={submit}
     />
   );
   const stayFree = reviewingPlan && onEscape && (
     <Button label={reviewingPlan === "plus" ? t("Keep delayed quotes") : t("Back to research")}
-      variant="plain" flush={offer} stopPropagation onPress={onEscape} />
+      variant="plain" flush={roomy} stopPropagation onPress={onEscape} />
+  );
+  const forgotAction = mode === "login" && (
+    <Button stopPropagation
+      label={t("Forgot password?")}
+      variant="plain"
+      flush={roomy}
+      disabled={submitting || resetState === "sending"}
+      shortcut={roomy ? undefined : RESET_PASSWORD_KEY}
+      onPress={requestReset}
+    />
   );
 
   return (
-    <Box flexDirection="column" gap={1} style={offer
-      ? { gap: "var(--gloom-space-md)" }
-      : nativePaneChrome ? { width: fitDialogWidth(AUTH_FIELD_WIDTH) } : undefined}>
+    <Box flexDirection="column" gap={1}
+      // Whatever holds the form sets its width from this mark, so the dialog is one width with a plan over it or not.
+      data-gloom-role={roomy ? "account-form" : undefined}
+      style={roomy ? { gap: "var(--gloom-space-md)" } : undefined}>
       {header}
       <TextField
-        label={offer ? undefined : t("Email")}
+        label={roomy ? undefined : t("Email")}
         accessibleLabel={t("Email")}
         value={email}
-        placeholder={offer ? t("Email") : "email@example.com"}
-        size={offer ? "large" : undefined}
+        placeholder={roomy ? t("Email") : "email@example.com"}
+        size={roomy ? "large" : undefined}
         inputRef={emailInputRef}
         focused={activeField === "email" && !submitting}
         width={rowWidth}
@@ -234,7 +249,7 @@ export function AuthForm({
         onSubmit={() => submitField(activeField)}
       />
       <Box flexDirection="column">
-        {!offer && <Box height={1} width={rowWidth} flexDirection="row" justifyContent="space-between">
+        {!roomy && <Box height={1} width={rowWidth} flexDirection="row" justifyContent="space-between">
           <Text
             fg={activeField === "password" ? colors.textBright : colors.textDim}
             attributes={activeField === "password" ? TextAttributes.BOLD : 0}
@@ -244,13 +259,13 @@ export function AuthForm({
           {reveal}
         </Box>}
         <TextField
-          size={offer ? "large" : undefined}
+          size={roomy ? "large" : undefined}
           accessibleLabel={t("Password")}
-          trailing={offer && (password || showPassword || mode === "login"
+          trailing={roomy && (password || showPassword || mode === "login"
             ? reveal : <Text fg={colors.text}>{t("8+ characters")}</Text>)}
           inputRef={passwordInputRef}
           value={password}
-          placeholder={offer ? t("Password") : mode === "signup" ? t("At least 8 characters") : t("Your password")}
+          placeholder={roomy ? t("Password") : mode === "signup" ? t("At least 8 characters") : t("Your password")}
           focused={activeField === "password" && !submitting}
           width={rowWidth}
           type={showPassword ? "text" : "password"}
@@ -263,7 +278,7 @@ export function AuthForm({
           onSubmit={() => submitField(activeField)}
         />
       </Box>
-      {(!offer || submitting || resetState !== "idle" || error) && <Box flexDirection="column" minHeight={offer ? 1 : 2} width={rowWidth}>
+      {(!roomy || submitting || resetState !== "idle" || error) && <Box flexDirection="column" minHeight={roomy ? 1 : 2} width={rowWidth}>
         {submitting ? (
           <Spinner label={mode === "signup" ? t("Creating your account...") : t("Signing you in...")} />
         ) : resetState === "sending" ? (
@@ -281,14 +296,15 @@ export function AuthForm({
           <Text fg={colors.textMuted} wrapText>{reviewingPlan ? t("Confirm your email, then review the plan.") : t("We'll email you a verification link.")}</Text>
         ) : null}
       </Box>}
-      {reviewingPlan ? (
+      {roomy || reviewingPlan ? (
         <>
-          <Box flexDirection="column" style={offer ? { fontSize: "var(--gloom-type-body)" } : undefined}>
+          <Box flexDirection="column" style={roomy ? { fontSize: "var(--gloom-type-body)" } : undefined}>
             {submitAction}
           </Box>
           <Box flexDirection="row" width={rowWidth} justifyContent="space-between" flexWrap="wrap">
             {switchAction}
-            {stayFree}
+            {/* A plan keeps its way out here; without one the lost password takes the place. */}
+            {reviewingPlan ? stayFree : forgotAction}
           </Box>
         </>
       ) : (
@@ -297,15 +313,9 @@ export function AuthForm({
           {submitAction}
         </Box>
       )}
-      {mode === "login" && (
+      {forgotAction && (reviewingPlan || !roomy) && (
         <Box flexDirection="row" width={rowWidth}>
-          <Button stopPropagation
-            label={t("Forgot password?")}
-            variant="plain"
-            disabled={submitting || resetState === "sending"}
-            shortcut={offer ? undefined : RESET_PASSWORD_KEY}
-            onPress={requestReset}
-          />
+          {forgotAction}
         </Box>
       )}
       {footer}

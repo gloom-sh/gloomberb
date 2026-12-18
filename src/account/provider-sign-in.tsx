@@ -8,8 +8,9 @@ import { t } from "../i18n";
 import { useAppLanguage } from "../i18n/react";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import { useThemeColors } from "../theme/theme-context";
-import { Box, Text } from "../ui";
+import { Box, Text, useUiCapabilities } from "../ui";
 import { useDialogKeyboard } from "../ui/dialog";
+import { AUTH_ACTION_HEIGHT } from "./auth-form";
 import type { AccountMode } from "./auth-model";
 
 type Provider = "google" | "github";
@@ -48,6 +49,8 @@ function returnAddress(): string {
 export function ProviderSignIn({ mode }: { mode: AccountMode }) {
   useAppLanguage();
   const colors = useThemeColors();
+  // As tall as the form's own action under them, and like it without a key chip.
+  const { nativePaneChrome: roomy } = useUiCapabilities();
   const [leaving, setLeaving] = useState<Provider | null>(null);
 
   // The back button can show this page again as it was left, still waiting on the redirect.
@@ -74,15 +77,16 @@ export function ProviderSignIn({ mode }: { mode: AccountMode }) {
   }, { allowEditable: true });
 
   return (
-    <Box flexDirection="column" gap={1}>
-      <Box flexDirection="column" style={{ gap: "var(--gloom-space-sm)" }}>
+    <Box flexDirection="column" gap={1} style={roomy ? { gap: "var(--gloom-space-md)" } : undefined}>
+      <Box flexDirection="column" style={{ gap: "var(--gloom-space-sm)", fontSize: roomy ? "var(--gloom-type-body)" : undefined }}>
         {PROVIDERS.map((provider) => (
           <Button
             key={provider.id}
             stopPropagation
             label={provider.label}
             variant="secondary"
-            shortcut={provider.key}
+            height={roomy ? AUTH_ACTION_HEIGHT : 1}
+            shortcut={roomy ? undefined : provider.key}
             disabled={leaving !== null && leaving !== provider.id}
             pending={leaving === provider.id}
             onPress={() => leave(provider.id)}
