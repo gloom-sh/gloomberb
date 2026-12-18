@@ -1,16 +1,16 @@
-import { resolveCollectionTicker } from "../../../../../components/command-bar/workflow/collection-ticker";
-import { parseListingWithdrawal } from "../../../../../market-data/quotes/delisting";
-import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerCandidates, type ResolvedTickerSearch } from "../../../../../tickers/search";
-import { readListingNames } from "../../../../../tickers/search/listing-names";
-import { isNetworkFailure } from "../../../../../utils/network-failure";
-import { isProviderBusy } from "../../../../../sources/provider-errors";
-import { equityListingKey } from "../../../../../tickers/search/mainland-names";
-import { searchContractKey } from "../../../../../tickers/search/identity";
-import { classifyInstrumentKind, parseExplicitVenueQuery } from "../../../../../tickers/search/ranking";
-import type { DataProvider } from "../../../../../types/data-provider";
-import type { Quote } from "../../../../../types/financials";
-import type { TickerRecord } from "../../../../../types/ticker";
-import { canonicalExchange, parsePublicTickerKey } from "../../../../../utils/exchanges";
+import { resolveCollectionTicker } from "../components/command-bar/workflow/collection-ticker";
+import { parseListingWithdrawal } from "../market-data/quotes/delisting";
+import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerCandidates, type ResolvedTickerSearch } from "./search";
+import { readListingNames, type ListingMatches } from "./search/listing-names";
+import { isNetworkFailure } from "../utils/network-failure";
+import { isProviderBusy } from "../sources/provider-errors";
+import { equityListingKey } from "./search/mainland-names";
+import { searchContractKey } from "./search/identity";
+import { classifyInstrumentKind, parseExplicitVenueQuery } from "./search/ranking";
+import type { DataProvider } from "../types/data-provider";
+import type { Quote } from "../types/financials";
+import type { TickerRecord } from "../types/ticker";
+import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 
 export interface QuickAddListing {
   key: string;
@@ -33,11 +33,11 @@ export function localNameQuery(raw: string) {
   return { text: text.toUpperCase(), exchange };
 }
 
-export async function listingChoices(query: string, tickers: Map<string, TickerRecord>, dataProvider: DataProvider) {
+export async function listingChoices(query: string, tickers: Map<string, TickerRecord>, dataProvider: DataProvider, directory?: ListingMatches) {
   const parsed = localNameQuery(query);
   if (!parsed) return null;
   const { exchange, text } = parsed;
-  const matches = await readListingNames(query, { required: true });
+  const matches = directory ?? await readListingNames(query, { required: true });
   if (!matches) return null;
   if (!matches.exact && !matches.fundCount && !/\p{Script=Han}/u.test(text)) return null;
   const choices = new Map<string, QuickAddListing>();

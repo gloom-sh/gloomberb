@@ -153,7 +153,7 @@ async function addTickerToWatchlistCommand(
   await addOneSymbol(ctx, market, {
     symbol,
     exchange,
-    collection: { kind: "watchlist", name: watchlist.name },
+    collection: { kind: "watchlist", id: watchlist.id, name: watchlist.name },
     notes,
     retry: (key) => `gloom watchlist add ${shellWord(watchlist.name)} ${key}`,
     add: (ticker) => {
