@@ -98,12 +98,25 @@ function holdingIn(positions: readonly TickerPosition[], links: readonly unknown
 /** Without a shared baseline, keep both devices' manual lots, matching identical copies one for one. */
 function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPosition[]): TickerPosition[] {
   const unmatched = new Map<string, number>();
+  const exact = new Map<string, number>();
   for (const position of local) {
     const key = JSON.stringify(holdingTerms(position));
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
+    const copy = JSON.stringify(sanitizePosition(position));
+    exact.set(copy, (exact.get(copy) ?? 0) + 1);
   }
+  // Reserve exact copies before a legacy omission can claim a priced lot.
+  const rest = pulled.filter((position) => {
+    const copy = JSON.stringify(sanitizePosition(position));
+    const count = exact.get(copy) ?? 0;
+    if (!count) return true;
+    exact.set(copy, count - 1);
+    const key = JSON.stringify(holdingTerms(position));
+    unmatched.set(key, unmatched.get(key)! - 1);
+    return false;
+  });
   const merged = [...local];
-  for (const position of pulled) {
+  for (const position of rest) {
     const key = JSON.stringify(holdingTerms(position));
     const count = unmatched.get(key) ?? 0;
     if (count > 0) unmatched.set(key, count - 1);

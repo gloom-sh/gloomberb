@@ -1056,6 +1056,21 @@ describe("core sync contributors", () => {
       }
     });
 
+    test("a first pull in a linked portfolio matches the priced manual bond before an unknown copy", async () => {
+      const lot = { ...mainPosition, portfolio: signedInId, shares: 1000, avgCost: 98 };
+      const priced = { ...lot, priceBasis: "percent-of-par" as const };
+      for (const pair of [[lot, priced], [priced, lot]]) {
+        const local = bondBook(200);
+        local.tickers.get("NOTE")!.metadata.positions = [priced];
+        const remote = bondBook(300);
+        remote.tickers.get("NOTE")!.metadata.positions = pair;
+        const { state } = await pull(local, await snapshotOf(remote), null);
+        const ticker = state.tickers.get("NOTE")!;
+        expect(ticker.metadata.positions).toEqual([priced, lot]);
+        expect(getPortfolioPositionMetrics(ticker, signedInId, "USD").totalCost).toBeNaN();
+      }
+    });
+
     test("a missing unit alone cannot hide a later quantity change or duplicate a shared purchase", async () => {
       const local = bondBook(200);
       local.config.portfolios = local.config.portfolios.map(sanitizePortfolio);
