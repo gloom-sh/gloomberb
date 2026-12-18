@@ -251,7 +251,8 @@ describe("the listing of a position named by ISIN", () => {
   });
 
   test("HK counter padding preserves the held key and its target in merge and replace", async () => {
-    for (const [saved, symbol, exchange] of [
+    for (const [saved, symbol, exchange, symbolOnly] of [
+      ["HK.00700:XHKG", "0700", "HKEX", true],
       ["0700", "00700", "HKEX"], ["00700", "700", "HKG"], ["700:XHKG", "0700", "SEHK"],
       ["HK.00700:XHKG", "0700", "HKEX"], ["0700.HK:XHKG", "00700", "HKEX"],
       ["HK.700:HKG", "0700", "HKEX"], ["00700.HK:SEHK", "700", "HKEX"],
@@ -266,8 +267,11 @@ describe("the listing of a position named by ISIN", () => {
         });
         await store.saveTicker(holding);
         await store.saveTicker(createTestTicker("80700", "Tencent RMB", { exchange: "HKEX", currency: "CNY", isin }));
-        const file = parsePositionsFile(`ISIN,Symbol,Exchange,Shares,Trading Currency\n${isin},0700,HKEX,8,HKD`, NOW);
-        const dataProvider = createTestDataProvider({ search: async () => [listing(symbol, exchange, "HKD", { type: "STK" })] });
+        const file = parsePositionsFile(symbolOnly ? "Symbol,Exchange,Shares\n0700,HKEX,8"
+          : `ISIN,Symbol,Exchange,Shares,Trading Currency\n${isin},0700,HKEX,8,HKD`, NOW);
+        const dataProvider = createTestDataProvider(symbolOnly ? {
+          getQuote: async () => createTestQuote({ symbol, listingExchangeName: exchange, name: "Tencent", currency: "HKD" }),
+        } : { search: async () => [listing(symbol, exchange, "HKD", { type: "STK" })] });
         const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
         const target = { ...portfolio, targetWeights: { [saved]: 20 } };
         for (const mode of ["merge", "replace"] as const) {

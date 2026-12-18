@@ -176,7 +176,7 @@ export function snapshotListingKey(listing: { symbol: string; exchange?: string 
   const confirmed = suffix && (!venue || suffix.exchange === venue) ? suffix : null;
   const exchange = confirmed?.exchange ?? venue;
   const symbol = confirmed?.symbol ?? parsed.symbol;
-  return { symbol: hongKongWorkingCode(symbol, exchange) ?? symbol, exchange };
+  return { symbol: hongKongWorkingCode(symbol.replace(/^HK\./, ""), exchange) ?? symbol, exchange };
 }
 
 export async function resolveCliListing(
