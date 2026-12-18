@@ -1,8 +1,10 @@
 import type { AppConfig } from "../types/config";
 import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/ticker";
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
+import { heldCurrencyUnit, normalizeHeldCurrencyCode } from "../utils/currency-units";
+import { compatibleVenues } from "../utils/portfolio-venue";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
-import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
+import { canonicalExchange, exchangeCodeVenues, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../utils/exchanges";
 
 /**
  * A lot as the fields sync keeps of it (`sanitizePosition`), so a copy that
@@ -26,6 +28,30 @@ interface SuffixedListingMerge {
   moved: Map<string, string>;
   /** Custom fields a suffixed row held another value for than its listing's row did: kept on the suffixed row. */
   keptCustom: Array<{ from: string; into: string; fields: string[] }>;
+}
+
+const COMMON_STOCK = /^(STK|STOCK|EQUITY|COMMON STOCK)$/i;
+
+/** A receipt prevents counting a lot twice, even if a stale row disagrees
+ * about the security. Only use its FX metadata when the known details agree. */
+function canShareCostFx(listing: TickerMetadata, alias: TickerMetadata): boolean {
+  if (typeof listing.exchange !== "string" || typeof alias.exchange !== "string"
+    || !compatibleVenues(listing.exchange, alias.exchange)) return false;
+  for (const field of ["isin", "cusip", "assetCategory", "currency"] as const) {
+    const left = listing[field] ?? "";
+    const right = alias[field] ?? "";
+    if (typeof left !== "string" || typeof right !== "string") return false;
+    if (!left.trim() || !right.trim()) continue;
+    if (field === "currency") {
+      const a = heldCurrencyUnit(normalizeHeldCurrencyCode(left));
+      const b = heldCurrencyUnit(normalizeHeldCurrencyCode(right));
+      if (a.currency !== b.currency || a.divisor !== b.divisor) return false;
+      continue;
+    }
+    if (field === "assetCategory" && COMMON_STOCK.test(left.trim()) && COMMON_STOCK.test(right.trim())) continue;
+    if (left.trim().toUpperCase() !== right.trim().toUpperCase()) return false;
+  }
+  return true;
 }
 
 function isFiled(metadata: TickerMetadata): boolean {
@@ -68,12 +94,23 @@ function listingKey(
   keysBySymbol: ReadonlyMap<string, readonly string[]>,
   create: boolean,
 ): string | null {
-  const onVenue = (key: string) => canonicalExchange(rows.get(key)?.metadata.exchange) === exchange;
+  const onVenue = (key: string) => {
+    const saved = rows.get(key)?.metadata.exchange;
+    return typeof saved === "string" && canonicalExchange(saved) === exchange;
+  };
   const venueKey = publicTickerKey(symbol, exchange);
   if (onVenue(symbol)) return symbol;
   if (onVenue(venueKey)) return venueKey;
   const named = keysBySymbol.get(symbol)?.find((key) => !!parsePublicTickerKey(key).exchange && onVenue(key));
   if (named) return named;
+  // A malformed row may hide this listing unless its key identifies a
+  // different venue. Read the original qualifier before aliases like TSE collapse.
+  for (const key of keysBySymbol.get(symbol) ?? []) {
+    if (typeof rows.get(key)?.metadata.exchange === "string") continue;
+    const code = typedExchangeCode(key);
+    const venues = exchangeCodeVenues(code);
+    if (!isKnownExchangeCode(code) || venues.length !== 1 || venues[0] === exchange) return null;
+  }
   return create && !rows.has(venueKey) ? venueKey : null;
 }
 
@@ -94,7 +131,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const moved = new Map<string, string>();
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
-    if (isBrokerRow(suffixed)) continue;
+    if (isBrokerRow(suffixed) || typeof suffixed.exchange !== "string") continue;
     const parsed = parsePublicTickerKey(suffixed.ticker);
     if (!tickerHasListingSuffix(parsed.symbol)) continue;
     const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixed.exchange);
@@ -122,7 +159,8 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
         unseen.splice(seen, 1);
         // A receipt remains valid after an edit or sale. Only enrich a
         // uniquely matched live lot, leaving an explicit origin untouched.
-        if (lot.costFxSource && taken.indexOf(fingerprint) === taken.lastIndexOf(fingerprint)) {
+        if (lot.costFxSource && taken.indexOf(fingerprint) === taken.lastIndexOf(fingerprint)
+          && canShareCostFx(listing, suffixed)) {
           const index = positions.findIndex((position) => lotFingerprint(position) === fingerprint);
           if (index >= 0 && !positions[index]!.costFxSource
             && !positions.some((position, i) => i !== index && lotFingerprint(position) === fingerprint)) {

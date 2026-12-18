@@ -6,7 +6,7 @@ import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopRe
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
 import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
-import { AuthDialogHost, isAuthDialogOpen, requestAuthDialog } from "./auth-dialog";
+import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog } from "./auth-dialog";
 import {
   advanceAccountField,
   classifyAccountError,
@@ -166,5 +166,69 @@ describe("email auth dialog activity", () => {
         activity.mockRestore();
       }
     });
+  });
+});
+
+describe("the account form's way in through the browser", () => {
+  const tui = createOpenTuiTestHarness();
+
+  test("the terminal offers it, points an account without a password to it and hands the request over", async () => {
+    const { setup, root } = await tui.createRoot();
+    await act(async () => { root.render(createElement(AuthDialogHost)); });
+    const signup = spyOn(apiClient, "signUp").mockRejectedValue(new Error("User already exists USER_ALREADY_EXISTS"));
+    const start = spyOn(apiClient, "startDeviceSignIn").mockReturnValue(new Promise(() => {}));
+    try {
+      await act(async () => { expect(requestAuthDialog({ mode: "signup", placement: "command-bar" })).toBe(true); });
+      const form = await tui.waitForFrameToContain("Sign in with the browser instead");
+      // Google and GitHub are the browser app's buttons.
+      expect(form).not.toContain("Continue with Google");
+      expect(form).not.toContain("Signed up with Google or GitHub?");
+
+      await act(async () => { await setup.mockInput.typeText("fixture@example.invalid"); });
+      await tui.emitKeypress({ name: "tab" });
+      await act(async () => { await setup.mockInput.typeText("fixture-password"); });
+      await tui.clickFrameText("Create Account");
+      await tui.waitForFrameToContain("That email already has an account.");
+      await tui.waitForFrameToContain("Signed up with Google or GitHub?");
+
+      await tui.emitKeypress({ name: "g", ctrl: true });
+      await tui.waitForFrameToContain("Continue in your browser or scan the code.");
+      expect(start).toHaveBeenCalledTimes(1);
+      // One request from the first form to the end of the browser's sign-in.
+      expect(isAuthDialogOpen()).toBe(true);
+      await tui.emitKeypress({ name: "escape" });
+      expect(isAuthDialogOpen()).toBe(false);
+    } finally {
+      start.mockRestore();
+      signup.mockRestore();
+      await tui.destroy();
+    }
+  });
+
+  test("a refused password gets the same pointer, a failed request does not", () => {
+    expect(classifyAccountError(new Error("Invalid email or password"), "login").passwordAsked).toBe(true);
+    expect(classifyAccountError(new Error("User already exists USER_ALREADY_EXISTS"), "signup").passwordAsked).toBe(true);
+    expect(classifyAccountError(new Error("fetch failed"), "login").passwordAsked).toBeUndefined();
+    expect(classifyAccountError(new Error("fetch failed"), "signup").passwordAsked).toBeUndefined();
+  });
+
+  test("the browser app keeps its own two buttons instead", async () => {
+    expect(offersBrowserSignIn("web")).toBe(false);
+    for (const target of ["desktop", "tui"] as const) expect(offersBrowserSignIn(target)).toBe(true);
+
+    const previousTarget = getCurrentPluginTarget();
+    setCurrentPluginTarget("web");
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      await act(async () => { expect(requestAuthDialog({ mode: "login", placement: "command-bar" })).toBe(true); });
+      const form = await tui.waitForFrameToContain("Forgot password?");
+      expect(form).not.toContain("Sign in with the browser instead");
+      await tui.emitKeypress({ name: "escape" });
+      expect(isAuthDialogOpen()).toBe(false);
+    } finally {
+      setCurrentPluginTarget(previousTarget);
+      await tui.destroy();
+    }
   });
 });

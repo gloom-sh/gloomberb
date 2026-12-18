@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { isAccessDenied } from "../../../../api-client/errors";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { ActionRow, ColumnGrid, SectionHeading, type ColumnGridCell, type ColumnGridColumn } from "../../../../components";
@@ -72,7 +72,9 @@ function fitColumns(width: number, contentWidths: Partial<Record<Column["id"], n
  * DES's perpetual markets on a stock or a coin: one row per venue (its contracts merged,
  * `venue-markets.ts`), the deepest first, markets with a small share of the open interest folded behind a row that shows them.
  */
-export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, width }: {
+export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, width, render }: {
+  /** Overview offers a disclosure only when there are markets on this stock. */
+  render?: (markets: ReactNode) => ReactNode;
   symbol: string;
   exchange?: string;
   instrumentType?: string;
@@ -101,7 +103,7 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
   const primaries = useMemo(() => visible.map((market) => market.primary), [visible]);
   const live = useLivePerpRows(primaries, { surface: "detail" });
   const now = useAgeClock(resource.updatedAt);
-  if (!assetKey || !markets.length) return null;
+  if (!assetKey || !markets.length) return render?.(null) ?? null;
   // A streamed reading moves the venue's whole row: its mark, and the open interest and volume counted with it.
   const rows = visible.map((market, index) => {
     const row = live.rows[index] ?? market.primary;
@@ -151,9 +153,9 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
   const status = freshnessLine(venueMarketsFreshness(rows.map(({ market }) => market), { now, streaming: live.liveMarkets, refreshFailed: !!resource.data?.stale }), now);
   // Too narrow for every form, the line keeps its venues' times and what is wrong with them, never their labels alone.
   const statusText = statusLineWithin(status.variants, width);
-  return (
+  const content = (
     <Box flexDirection="column" data-gloom-role="perp-markets">
-      <SectionHeading title={t("Perpetuals")} />
+      {!render && <SectionHeading title={t("Perpetuals")} />}
       <ColumnGrid columns={gridColumns} rows={[header, ...body]} width={width} role="perp-markets-grid" header />
       {folded.length > 0 && (
         <ActionRow expanded={expanded} width={width}
@@ -163,4 +165,5 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
       {statusText && <Text fg={status.stale ? colors.warning : colors.textDim}>{statusText}</Text>}
     </Box>
   );
+  return render ? render(content) : content;
 }

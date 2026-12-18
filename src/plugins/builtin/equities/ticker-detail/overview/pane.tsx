@@ -5,10 +5,10 @@ import { loadEarningsCalendar } from "../../earnings/data/cache";
 import { calendarReport, listingDay } from "../../../shared/earnings-calendar";
 import { PerpEquityRow } from "../../../crypto/perps/equity-row";
 import { PerpMarketsSection } from "../../../crypto/perps/markets-section";
-import { TickerNewsHeadlines } from "../../../markets/news/overview-headlines";
+import { TickerNewsHeadlines, type NewsPreview } from "../../../markets/news/overview-headlines";
 import { TICKER_NEWS_TAB_ID, TICKER_NEWS_TEMPLATE_ID } from "../../../markets/news/ticker-news";
 import { perpetualListing } from "../../../../../tickers/perpetual-listing";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import type { TickerResearchTabProps } from "../../../../../types/plugin";
 import {
   useAppDispatch,
@@ -127,8 +127,8 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
       tax={taxRatesFromSettings(paneInstance?.settings)}
       chartScale={parseOverviewChartScaleChoice(chartScale)}
       onChartScaleChange={paneId ? setChartScale : undefined}
-      news={ticker ? (contentWidth: number) => (
-        <TickerNewsHeadlines ticker={ticker} width={contentWidth} openNewsView={openNewsView}>
+      news={ticker ? (contentWidth: number, preview?: (news: NewsPreview) => ReactNode) => (
+        <TickerNewsHeadlines ticker={ticker} width={contentWidth} openNewsView={openNewsView} preview={preview} openAll={() => openFunction(NEWS)}>
           <PaneLinkMenu><FunctionLinkRow link={NEWS} onOpen={openFunction} /></PaneLinkMenu>
         </TickerNewsHeadlines>
       ) : undefined}
@@ -137,8 +137,8 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
       perpetuals={ticker && onContract
         ? <PerpEquityRow symbol={ticker.metadata.ticker} exchange={ticker.metadata.exchange} instrumentType={instrumentType} />
         : undefined}
-      perpetualMarkets={ticker && !onContract ? (contentWidth: number) => (
-        <PerpMarketsSection symbol={ticker.metadata.ticker} exchange={ticker.metadata.exchange} instrumentType={instrumentType} quote={financials?.quote} width={contentWidth} />
+      perpetualMarkets={ticker && !onContract ? (contentWidth: number, render?: (markets: ReactNode) => ReactNode) => (
+        <PerpMarketsSection render={render} symbol={ticker.metadata.ticker} exchange={ticker.metadata.exchange} instrumentType={instrumentType} quote={financials?.quote} width={contentWidth} />
       ) : undefined}
     />
   );

@@ -200,6 +200,10 @@ export function usePositionsImport({
         holdings,
         current: (key) => current.tickers.get(key),
       });
+      if (applied.tickers.length === 0 && !applied.config) {
+        notify({ type: "success", body: t("All positions already match the file.") });
+        return;
+      }
       const savedConfig = applied.config ?? (nextConfig === current.config ? null : nextConfig);
       if (savedConfig) {
         dispatch({ type: "SET_CONFIG", config: savedConfig });
@@ -214,7 +218,8 @@ export function usePositionsImport({
       }
       onImportedRef.current(portfolio.id);
       const name = collectionDisplayName(portfolio, nextConfig);
-      const count = plan.rows.length === 1 ? t("1 position") : tf("{count} positions", { count: plan.rows.length });
+      const total = target === "replace" ? plan.rows.length : plan.rows.filter((row) => !row.unchanged).length;
+      const count = total === 1 ? t("1 position") : tf("{count} positions", { count: total });
       notify({
         type: "success",
         body: target === "replace"

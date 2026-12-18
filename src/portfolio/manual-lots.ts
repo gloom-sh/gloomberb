@@ -45,7 +45,7 @@ export function costFxFields(fx: PositionCostFx) {
   };
 }
 
-function lotCostFx(lot: TickerPosition): PositionCostFx | null {
+export function lotCostFx(lot: TickerPosition): PositionCostFx | null {
   const rate = lot.costFxRate;
   const currency = lot.costFxCurrency?.trim().toUpperCase();
   return typeof rate === "number" && Number.isFinite(rate) && rate > 0 && currency ? {
@@ -55,11 +55,16 @@ function lotCostFx(lot: TickerPosition): PositionCostFx | null {
   } : null;
 }
 
+/** Older manual lots without a cost currency use the listing's unit. */
+export function lotCostCurrency(lot: TickerPosition, listingCurrency: string | undefined): string {
+  return normalizeHeldCurrencyCode(lot.currency?.trim() || listingCurrency);
+}
+
 /**
  * The purchase date and cost FX rate several lots keep when they become one position (a set over
  * several lots, or a team's new count collapsing them).
  */
-export function mergeLotCostTerms(lots: readonly TickerPosition[]): MergedLotCostTerms {
+export function mergeLotCostTerms(lots: readonly TickerPosition[], listingCurrency: string | undefined): MergedLotCostTerms {
   const dated = lots
     .map((lot) => ({ value: lot.dateAcquired, time: parseDisplayDate(lot.dateAcquired)?.getTime() }))
     .filter((entry): entry is { value: string; time: number } => !!entry.value && entry.time != null)
@@ -67,7 +72,7 @@ export function mergeLotCostTerms(lots: readonly TickerPosition[]): MergedLotCos
   const date = dated ? { dateAcquired: dated.value } : {};
   const nonzero = lots.filter((lot) => lot.shares !== 0);
   const held = nonzero.length > 0 ? nonzero : lots;
-  const currencies = new Set(held.map((lot) => normalizeHeldCurrencyCode(lot.currency)));
+  const currencies = new Set(held.map((lot) => lotCostCurrency(lot, listingCurrency)));
   const currency = currencies.size === 1 ? { currency: [...currencies][0]! } : {};
   const rates = held.map(lotCostFx);
   const rated = rates.filter((rate): rate is PositionCostFx => rate !== null);
@@ -114,7 +119,7 @@ export function getManualPortfolioPositionPrefill(ticker: TickerRecord, portfoli
   }
 
   const lotCount = lots.length;
-  const currencies = [...new Set(lots.map((lot) => lot.currency?.trim() || ticker.metadata.currency?.trim() || ""))];
+  const currencies = [...new Set(lots.map((lot) => lotCostCurrency(lot, ticker.metadata.currency)))];
   if (currencies.length > 1) return { lotCount, position: null, currencies };
 
   // A long and a short lot offset each other, and lots of different contract
@@ -134,7 +139,7 @@ export function getManualPortfolioPositionPrefill(ticker: TickerRecord, portfoli
     : undefined;
   const multiplier = held[0]!.multiplier;
   // The purchase date and the rate the cost was bought at carry over as mergeLotCostTerms keeps them.
-  const terms = mergeLotCostTerms(lots);
+  const terms = mergeLotCostTerms(lots, ticker.metadata.currency);
   return {
     lotCount,
     position: {

@@ -1,0 +1,100 @@
+import { Button, Icon, PaneLinkMenu, usePaneLinkMenuEntry } from "../../../../../components";
+import { t } from "../../../../../i18n";
+import { colors } from "../../../../../theme/colors";
+import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
+import { formatDay } from "../../../../../utils/day-format";
+import { displayWidth, truncateToDisplayWidth } from "../../../../../utils/format";
+import type { NewsPreview } from "../../../markets/news/overview-headlines";
+import type { AskFeedCard } from "../../../shared/signals/signal-feed";
+import { signalPreviewLine } from "../../../shared/signals/signal-summary";
+import { OverviewLink } from "./links";
+
+export interface ChangeRow {
+  id: string;
+  when: string;
+  source: string;
+  text: string;
+  action: string;
+  open: () => void;
+  expanded?: boolean;
+  read?: boolean;
+}
+
+function Change({ item, width }: { item: ChangeRow; width: number }) {
+  const { nativePaneChrome: native } = useUiCapabilities();
+  const { id, when, source, text, action, open, expanded } = item;
+  const label = [when, source, text, action].join(" · ");
+  usePaneLinkMenuEntry(id, label, open);
+  const narrow = width < 86;
+  const actionWidth = 2;
+  const sourceWidth = narrow ? Math.max(1, width - displayWidth(when) - actionWidth - 3) : 17;
+  const textWidth = narrow ? width : width - 12 - sourceWidth - actionWidth - 4;
+  const meta = <Box flexDirection="row" gap={1} alignItems="center">
+    <Box width={narrow ? undefined : 11}><Text fg={colors.textDim}>{when}</Text></Box>
+    <Box width={narrow ? undefined : sourceWidth}>
+      <Text fg={colors.textDim} title={source}>{truncateToDisplayWidth(source, sourceWidth)}</Text>
+    </Box>
+  </Box>;
+  const target = <Icon name={expanded == null ? "open" : expanded ? "sort-up" : "chevron-down"} color={colors.borderFocused} />;
+  const headline = <Text fg={item.read ? colors.textDim : colors.text} wrapText={!!native} wrapMode="word"
+    style={native ? { minWidth: 0, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" } : undefined}>
+    {native ? text : truncateToDisplayWidth(text, textWidth)}
+  </Text>;
+  return <Button label={label} title={label} variant="plain" compact flush height={native ? "auto" : narrow ? 2 : 1}
+    stopPropagation expanded={expanded} onPress={open}>
+    <Box width={native ? "100%" : width} flexDirection={narrow ? "column" : "row"}
+      style={native ? { textAlign: "left", minWidth: 0 } : undefined}>
+      {narrow ? <>
+        <Box flexDirection="row" alignItems="center" justifyContent="space-between">{meta}{target}</Box>
+        {headline}
+      </> : <>
+        {meta}
+        <Box minWidth={0} marginX={2} flexGrow={1} flexBasis={0}>{headline}</Box>
+        {target}
+      </>}
+    </Box>
+  </Button>;
+}
+
+/** Reserve a row for each source before filling any leftover room with news or another signal. */
+export function WhatChanged({ news, cards, openSignals, revenue, width, featured, ask }: {
+  news?: NewsPreview;
+  featured?: AskFeedCard;
+  ask?: () => void;
+  cards: AskFeedCard[];
+  openSignals: (id?: string) => void;
+  revenue?: ChangeRow;
+  width: number;
+}) {
+  const { nativePaneChrome: native } = useUiCapabilities();
+  const direct = cards.filter((card) => !card.about && card.id !== featured?.id);
+  const signals = direct.slice(0, 3).map((card): ChangeRow => ({
+    id: card.id, when: formatDay(card.day, card.day.slice(0, 4) === String(new Date().getFullYear()) ? "no-year" : "full"), source: card.research?.family ?? t("Signal"),
+    text: signalPreviewLine(card), action: card.locked ? t("Preview") : t("Evidence"), open: () => openSignals(card.id),
+  }));
+  // For the same reporting day, prefer a complete observation over a cut-off transcript.
+  const lead = signals[0];
+  const compact = signals.findIndex((item) => item.when === lead?.when && displayWidth(item.text) <= 56);
+  if (compact > 0) signals.unshift(signals.splice(compact, 1)[0]!);
+  const headlines = news?.rows ?? [];
+  const items = [signals[0], headlines[0], ...headlines.slice(1), ...signals.slice(1)]
+    .filter((item): item is ChangeRow => !!item).slice(0, revenue ? 2 : 3);
+  if (revenue) items.push(revenue);
+  if (!items.length) return null;
+  return <PaneLinkMenu>
+    <Box flexDirection="column" data-gloom-role="overview-changes"
+      style={native ? { gap: width < 86 ? "var(--gloom-space-sm)" : "var(--gloom-space-xs)" } : undefined}>
+      <Box flexDirection="row" alignItems="center" gap={width >= 65 ? 3 : 1} flexWrap="wrap">
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{t("What changed")}</Text>
+        <Box flexGrow={1} />
+        {!featured && ask && <OverviewLink label={t("Ask Gloom")} onPress={ask} />}
+        {!featured && signals.length > 0 && <OverviewLink label={t("Signals")} onPress={() => openSignals()} plain />}
+        {headlines.length > 0 && news && <Box flexDirection="row" gap={1}>
+          <OverviewLink label={t("News")} onPress={news.openAll} plain />
+          {news.delay && <Text fg={colors.textDim}>{news.delay}</Text>}
+        </Box>}
+      </Box>
+      {items.map((item) => <Change key={item.id} width={width} item={item} />)}
+    </Box>
+  </PaneLinkMenu>;
+}

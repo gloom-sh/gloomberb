@@ -697,6 +697,30 @@ test("an OCC option resolved from its own quote keeps option classification, rea
   });
 });
 
+test("single exchange names require a unique listing and a current matching quote before saving", async () => {
+  const store = tickerStore();
+  const name = "沪深300ETF嘉实";
+  const result = { symbol: "159919", exchange: "SZSE", name: "Harvest", currency: "CNY",
+    providerId: "test", type: "ETF", searchAliases: [name, "300ETF"] };
+  const quote = createTestQuote({ symbol: result.symbol, exchangeName: "SZSE", currency: "CNY", instrumentType: "ETF" });
+  const options = {
+    store, target: { kind: "watchlist" as const, id: "mine" }, exchange: undefined,
+    add: (row: ReturnType<typeof createTestTicker>) => addTickerToWatchlist(row, "mine"),
+    dataProvider: createTestDataProvider({ search: async () => [result], getQuote: async () => quote }),
+  };
+  for (const fault of [{ symbol: "159915" }, { exchangeName: "SSE" }, { currency: "HKD" },
+    { instrumentType: "INDEX" }, { stale: true }, { lastUpdated: Date.now() - 90 * 86400000 }, { price: 0 }]) {
+    const dataProvider = createTestDataProvider({ search: async () => [result], getQuote: async () => ({ ...quote, ...fault }) });
+    expect((await addSymbol(name, { ...options, dataProvider })).row.status).toBe("failed");
+  }
+  expect((await addSymbol(name, { ...options, exchange: "SSE" })).row.status).toBe("failed");
+  expect((await addSymbol("300ETF", options)).row.status).not.toBe("added");
+  await addSymbol(name, { ...options, dryRun: true });
+  expect(await store.loadAllTickers()).toHaveLength(0);
+  expect((await addSymbol(name + ":SZSE", options)).row).toMatchObject({ status: "added", listing: "159919:SZSE" });
+  expect((await store.loadTicker("159919"))?.metadata.watchlists).toEqual(["mine"]);
+});
+
 test("an explicit Hong Kong RMB name binds the counter before adding one or a list", async () => {
   const store = tickerStore();
   const hkd = createTestTicker("0700", "My Tencent", { exchange: "HKEX", currency: "HKD", watchlists: ["mine"] });

@@ -429,6 +429,8 @@ interface Header {
   costCurrency: string | null;
   /** The column that says the cost's currency, and the one that says the listing's (DEGIRO's local value). */
   costCurrencyColumn: number | null;
+  /** Named columns override broker defaults for values, independently of the IBKR rollup key. */
+  positionCurrencyColumn: number | null;
   listingCurrencyColumn: number | null;
   /** Whether its names are in another language than English, whose numbers write a decimal comma. */
   local: boolean;
@@ -511,6 +513,9 @@ function readHeader(cells: readonly string[]): Header | null {
   const activity = ibkrTrades || (!ibkrSection && filled.length >= 3 && ([...names].some((name) => !(broker && name === "side") && ACTIVITY_COLUMN.test(name))
     || ([...names].some((name) => WEAK_ACTIVITY_COLUMN.test(name)) && [...names].some((name) => TIME_COLUMN.test(name)))));
   const currencies = readCurrencyColumns(headerCells, named, columns);
+  const cost = named.findIndex((labels) => labels.includes("cost currency") || labels.includes("position currency"));
+  const trading = named.findIndex((labels) =>
+    labels.includes("trading currency") || labels.includes("price currency") || labels.includes("instrument currency"));
   if (broker) {
     const currencyColumn = broker.currencies.map((name) => cellNames.findIndex((list) => list.includes(name))).find((index) => index >= 0) ?? -1;
     if (currencyColumn >= 0) {
@@ -526,8 +531,33 @@ function readHeader(cells: readonly string[]): Header | null {
   const sideColumn = broker ? cellNames.findIndex((list) => list.includes("side") || list.includes("position side")) : -1;
   const accountColumns = layout === "ibkr" ? cellNames.flatMap((list, index) =>
     list.some((name) => name === "account id" || name === "client account id" || name === "model") ? [index] : []) : [];
-  const header: Header = { columns, names, activity, typeColumn, local, layout, detailColumn, sideColumn, accountColumns, ...currencies.read };
-  header.listingCurrencyColumn = currencies.listing;
+  const header: Header = {
+    columns, names, activity, typeColumn, local, layout, detailColumn, sideColumn, accountColumns, ...currencies.read,
+    positionCurrencyColumn: cost >= 0 ? cost : currencies.read.costCurrencyColumn,
+  };
+  header.listingCurrencyColumn = trading >= 0 ? trading : currencies.listing;
+  if (cost >= 0 && header.listingCurrencyColumn === cost) {
+    // A named cost currency alone is not evidence of the trading currency.
+    const remaining = named.map((labels, index) => index === cost ? [] : labels);
+    header.listingCurrencyColumn = readCurrencyColumns(headerCells, remaining, columns).listing;
+  }
+  // With one explicit unit and one plain currency, the latter supplies the
+  // other unit. Leave broker-specific columns and the Flex rollup key alone.
+  if (!broker && layout !== "degiro" && (cost >= 0) !== (trading >= 0)) {
+    const plain = named.flatMap((labels, index) =>
+      labels.includes("currency") || labels.includes("ccy") ? [index] : []);
+    if (plain.length === 1) {
+      if (cost >= 0) header.listingCurrencyColumn = plain[0]!;
+      else header.positionCurrencyColumn = plain[0]!;
+    }
+  }
+  // In a generic symbol/quantity snapshot a lone Currency can be the
+  // account unit. Only an explicit trading unit establishes listing identity.
+  if (!layout && cost < 0 && trading < 0 && columns.isin === undefined && columns.exchange === undefined
+    && columns.price === undefined && columns.value === undefined && columns.gain === undefined
+    && header.listingCurrencyColumn === header.positionCurrencyColumn && (has("currency") || has("ccy"))) {
+    header.listingCurrencyColumn = null;
+  }
   if (activity) return header;
   const identified = columns.symbol !== undefined || columns.description !== undefined || columns.isin !== undefined || columns.wkn !== undefined;
   return identified && columns.quantity !== undefined ? header : null;
@@ -784,7 +814,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   if ((header.layout === "saxo" || header.layout === "bea") && !rawSymbol && /\bsubtotal\b/i.test(lead)) return { kind: "ignored" };
   // A security named Total (TotalEnergies' old "TOTAL SE") is no total row when it has an ISIN or a WKN.
   if (!isin && !wkn && (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description)))) return { kind: "ignored" };
-  const currency = header.costCurrency ?? readCurrency(at(header.costCurrencyColumn)) ?? options.defaultCurrency;
+  const currency = header.costCurrency ?? readCurrency(at(header.positionCurrencyColumn)) ?? options.defaultCurrency;
   const listingCurrency = readCurrency(at(header.listingCurrencyColumn));
   const exchangeCell = cell("exchange");
   const { symbol: cleaned, exchange } = brokerListing(cleanSymbol(tickerCell), exchangeCell.length <= MAX_SYMBOL_CELL ? exchangeCell : "", listingCurrency ?? currency, header.layout);

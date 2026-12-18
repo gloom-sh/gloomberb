@@ -240,7 +240,7 @@ async function addTickerToPortfolioCommand(
   await addOneSymbol(ctx, market, {
     symbol,
     exchange,
-    collection: { kind: "portfolio", name: portfolio.name },
+    collection: { kind: "portfolio", id: portfolio.id, name: portfolio.name },
     notes,
     retry: (key) => `gloom portfolio add ${shellWord(portfolio.name)} ${key}`,
     reject: cashRefusal(portfolio, exchange),

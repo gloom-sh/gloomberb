@@ -1,0 +1,68 @@
+import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
+import { resolveTickerSearch, upsertTickerFromSearchResult } from "../tickers/search";
+import { listingChoices, savedChoice, verifiedListing, type QuickAddListing } from "../tickers/collection-listings";
+import { readListingNames } from "../tickers/search/listing-names";
+import { equityListingKey } from "../tickers/search/mainland-names";
+import { parseExplicitVenueQuery } from "../tickers/search/ranking";
+import type { DataProvider } from "../types/data-provider";
+import type { TickerRecord } from "../types/ticker";
+import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+import { foldTypedText } from "../utils/typed-text";
+import { StagedTickerRepository, type TickerSource } from "./staged-tickers";
+
+export function isListingName(input: string) {
+  return /\p{Script=Han}|ETF/iu.test(foldTypedText(input));
+}
+
+/** Only exchange names and ETF phrases. Plain codes and other company names keep their usual resolver. */
+export async function namedListings(input: string, tickers: Map<string, TickerRecord>, provider: DataProvider, exchange?: string) {
+  const raw = foldTypedText(input).trim();
+  const explicit = parseExplicitVenueQuery(raw);
+  const base = explicit?.baseQuery ?? raw;
+  const suffix = /\.(HK|SS|SH|SZ)$/i.exec(base);
+  const text = suffix ? base.slice(0, -suffix[0].length) : base;
+  if (!isListingName(text)) return null;
+  // A second, conflicting qualifier must not fall back to a provider alias.
+  const unqualified = text.split(":", 1)[0]!.trim();
+  const matches = await readListingNames(unqualified, { required: true });
+  if (!matches) return null;
+  if (text.includes(":")) throw new Error("Invalid listing exchange");
+
+  const venues = new Set<string>();
+  if (exchange) venues.add(canonicalExchange(exchange));
+  if (explicit) venues.add(explicit.exactVenue ?? explicit.typedCode);
+  if (suffix) {
+    const code = suffix[1]!.toUpperCase();
+    venues.add(code === "HK" ? "HKEX" : code === "SZ" ? "SZSE" : "SSE");
+  }
+  const venue = [...venues][0];
+  if (venues.size > 1 || (venue && !["HKEX", "SSE", "SZSE"].includes(venue))) throw new Error("Conflicting listing exchange");
+  const query = venue ? text + ":" + venue : text;
+  const scoped = venue ? await readListingNames(query, { required: true }) : matches;
+  if (!scoped?.listings.length) throw new Error("No listing on the requested exchange");
+  const choices = await listingChoices(query, tickers, provider, scoped);
+  if (!choices?.length) throw new Error("No matching listing");
+  return { choices, exact: scoped.exact && scoped.listings.length === 1 && choices.length === 1 };
+}
+
+/** Re-resolve the selected key without saved aliases. Never publish a tentative row. */
+export async function verifiedAdd(
+  choice: QuickAddListing, store: TickerSource, provider: DataProvider,
+  kind: "watchlist" | "portfolio", collectionId: string,
+) {
+  const { symbol, exchange } = parsePublicTickerKey(choice.key);
+  if (!exchange) return null;
+  const found = await resolveTickerSearch({ query: choice.key, activeTicker: null, tickers: new Map(), dataProvider: provider });
+  if (found?.kind !== "provider") return null;
+  const quote = await provider.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
+  if (!quote || isQuoteStaleForCurrentSession(quote) || !verifiedListing(choice, found, quote)) return null;
+  const tickers = new Map((await store.loadAllTickers()).map(ticker => [ticker.metadata.ticker, ticker]));
+  const saved = savedChoice(choice, tickers, kind, collectionId, quote, found.result.companyId);
+  if (saved) return saved;
+  const staged = new StagedTickerRepository(store);
+  const { ticker, created } = await upsertTickerFromSearchResult(staged, {
+    ...found.result, currency: quote.currency, exchange,
+  });
+  if (!created || equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange) !== choice.key) return null;
+  return ticker;
+}

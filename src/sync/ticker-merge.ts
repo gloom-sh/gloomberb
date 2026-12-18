@@ -36,9 +36,56 @@ function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unkn
   return rest;
 }
 
-// A source describes a saved rate. Older devices can omit it without editing a holding.
+/** Older snapshots omitted the unit of a quoted price. Only a matching
+ * purchase can supply it. Broker marks and P&L can change between pulls. */
+function restorePriceBasis(source: TickerPosition[], target: TickerPosition[]): TickerPosition[] {
+  if (!source.some((lot) => lot.priceBasis) || !target.some((lot) => !lot.priceBasis)) return target;
+  const key = (lot: TickerPosition) => JSON.stringify([
+    lot.portfolio, lot.broker, lot.side, lot.shares, lot.avgCost, lot.currency, lot.dateAcquired,
+    lot.multiplier, lot.costFxRate, lot.costFxCurrency,
+  ]);
+  type Basis = TickerPosition["priceBasis"];
+  const remaining = new Map<string, Map<Basis, number>>();
+  for (const lot of source) {
+    const id = key(lot);
+    const counts = remaining.get(id) ?? new Map<Basis, number>();
+    counts.set(lot.priceBasis, (counts.get(lot.priceBasis) ?? 0) + 1);
+    remaining.set(id, counts);
+  }
+  const consume = (counts: Map<Basis, number>, basis: Basis) => {
+    const count = counts.get(basis) ?? 0;
+    if (count > 1) counts.set(basis, count - 1);
+    else counts.delete(basis);
+  };
+  // Explicit matches claim their copies first, regardless of lot order.
+  for (const lot of target) {
+    if (!lot.priceBasis) continue;
+    const counts = remaining.get(key(lot));
+    if (counts) consume(counts, lot.priceBasis);
+  }
+  return target.map((lot) => {
+    if (lot.priceBasis !== undefined) return lot;
+    const counts = remaining.get(key(lot));
+    if (counts?.size !== 1) return lot;
+    const priceBasis = counts.keys().next().value;
+    if (!priceBasis) return lot;
+    consume(counts, priceBasis);
+    return { ...lot, priceBasis };
+  });
+}
+
+function sameBasisListing(local: TickerRecord["metadata"], remote: Record<string, unknown>): boolean {
+  if (typeof local.exchange !== "string" || (remote.exchange != null && typeof remote.exchange !== "string")) return false;
+  return !(remote.exchange && local.exchange && canonicalExchange(remote.exchange) !== canonicalExchange(local.exchange))
+    && !(remote.isin && local.isin && remote.isin !== local.isin)
+    && !(remote.cusip && local.cusip && remote.cusip !== local.cusip)
+    && !(remote.currency && local.currency && remote.currency !== local.currency)
+    && !(remote.assetCategory && local.assetCategory && remote.assetCategory !== local.assetCategory);
+}
+
+// Older clients omit the quoted unit and FX provenance without editing the holding.
 function holdingTerms(position: TickerPosition) {
-  return sanitizePosition({ ...position, costFxSource: undefined, costFxDate: undefined });
+  return sanitizePosition({ ...position, priceBasis: undefined, costFxSource: undefined, costFxDate: undefined });
 }
 
 /** Older snapshots can strip the origins of an entire group of identical lots.
@@ -89,12 +136,26 @@ function holdingIn(positions: readonly TickerPosition[], links: readonly unknown
 /** Without a shared baseline, keep both devices' manual lots, matching identical copies one for one. */
 function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPosition[]): TickerPosition[] {
   const unmatched = new Map<string, number>();
+  const exact = new Map<string, number>();
+  const exactKey = (position: TickerPosition) => JSON.stringify({ ...holdingTerms(position), priceBasis: position.priceBasis });
   for (const position of local) {
     const key = JSON.stringify(holdingTerms(position));
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
+    const copy = exactKey(position);
+    exact.set(copy, (exact.get(copy) ?? 0) + 1);
   }
+  // Reserve exact copies before a legacy omission can claim a priced lot.
+  const rest = pulled.filter((position) => {
+    const copy = exactKey(position);
+    const count = exact.get(copy) ?? 0;
+    if (!count) return true;
+    exact.set(copy, count - 1);
+    const key = JSON.stringify(holdingTerms(position));
+    unmatched.set(key, unmatched.get(key)! - 1);
+    return false;
+  });
   const merged = [...local];
-  for (const position of pulled) {
+  for (const position of rest) {
     const key = JSON.stringify(holdingTerms(position));
     const count = unmatched.get(key) ?? 0;
     if (count > 0) unmatched.set(key, count - 1);
@@ -159,7 +220,7 @@ export function mergePulledTicker(
     ? !sameAsStored(tickerOwnFields(sanitizeTickerMetadata(local)), tickerOwnFields(baseline))
     : isSyncableTicker(sanitizeTickerMetadata(local)));
 
-  const localPositions = local?.positions ?? [];
+  const original = local?.positions ?? [];
   const localLinks = local?.portfolios ?? [];
   const qualified = canonicalExchange(parsePublicTickerKey(String(pulled.ticker)).exchange ?? "");
   const localExchange = typeof local?.exchange === "string" ? local.exchange : "";
@@ -171,11 +232,15 @@ export function mergePulledTicker(
     || !a.trim() || !b.trim() || a.trim().toUpperCase() === b.trim().toUpperCase();
   const sameListing = sameVenue && agrees(local.isin, pulled.isin) && agrees(local.currency, pulled.currency);
   const received = Array.isArray(pulled.positions)
-    ? mergeLocalBrokerPositionIdentity(localPositions, pulled.positions as TickerPosition[])
-    : localPositions;
+    ? mergeLocalBrokerPositionIdentity(original, pulled.positions as TickerPosition[])
+    : original;
+  // Either copy can win, including the local copy at equal broker stamps.
+  const match = local && sameBasisListing(local, pulled);
+  const localPositions = match ? restorePriceBasis(received, original) : original;
+  const withBasis = match ? restorePriceBasis(original, received) : received;
   const baselinePositions = Array.isArray(baseline?.positions) ? baseline.positions as TickerPosition[] : [];
-  const pulledPositions = sameListing && received !== localPositions
-    ? restoreLotSources(localPositions, received, baselinePositions) : received;
+  const pulledPositions = sameListing && received !== original
+    ? restoreLotSources(localPositions, withBasis, baselinePositions) : withBasis;
   const pulledLinks = Array.isArray(pulled.portfolios)
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
