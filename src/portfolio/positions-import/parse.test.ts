@@ -117,6 +117,73 @@ describe("broker exports", () => {
       .positions.map((row) => row.ticker)).toEqual(["0700:HKG", "80700:HKG"]);
   });
 
+  test("Flex reconciles compatible partial identifiers before adding rows across headers", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail,Trading Currency";
+    const summary = "A,SAP,DE0007164600,7,EUR,,SUMMARY,EUR";
+    const lot = "A,SAP,DE0007164600,7,EUR,TRADEGATE,LOT,EUR";
+    for (const [first, second] of [
+      [summary.slice(0, -3), lot],
+      [summary.replace("SAP", ""), lot],
+      [summary.replace("DE0007164600", ""), lot],
+      [summary, lot.slice(0, -3)],
+      [summary, lot.replace("SAP", "")],
+      [summary, lot.replace("DE0007164600", "")],
+      [summary.replace(",,SUMMARY", ",TRADEGATE,SUMMARY").replace("DE0007164600", ""), lot],
+      [summary, lot],
+    ] as const) {
+      for (const rows of [[first, second], [second, first]]) {
+        for (const between of [[], [header]]) {
+          const csv = [header, rows[0], ...between, rows[1]].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          expect(file.skipped).toEqual([]);
+          expect(file.positions).toMatchObject([{
+            ticker: "SAP", isin: "DE0007164600", lookupSymbol: "DE0007164600", listingCurrency: "EUR", exchange: "TRADEGATE", shares: 7,
+          }]);
+          const short = parsePositionsFile(csv.replace(",7,EUR,TRADEGATE,LOT", ",4,EUR,TRADEGATE,LOT"), NOW);
+          expect(short.positions).toEqual([]);
+          expect(short.skipped.map((row) => row.kind)).toEqual(["flexCoverage", "flexCoverage"]);
+        }
+      }
+    }
+  });
+
+  test("Flex aliases respect accounts, counters and the broker's own venue", () => {
+    const header = "ClientAccountID,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+    const summary = "A,M,SAP,DE0007164600,7,EUR,TDG,SUMMARY";
+    const lot = "A,M,sap,DE0007164600,7,EUR,TRADEGATE,LOT";
+    expect(read(summary, header, lot).positions).toMatchObject([{ shares: 7 }]);
+    expect(read(summary, header.replace("ClientAccountID,Model", "Model,ClientAccountID"), lot.replace("A,M", "M,A"))
+      .positions).toMatchObject([{ shares: 7 }]);
+    expect(read(summary, lot.replace("sap", "SAP:XETRA")).positions).toEqual([]);
+    expect(read(summary, header, lot.replace("TRADEGATE", "XETRA")).positions.map((row) => row.shares)).toEqual([7, 7]);
+    expect(read(summary, header, lot.replace("A,M", "B,M")).positions.map((row) => row.shares)).toEqual([7, 7]);
+    expect(read(summary, header, lot.replace("A,M", "A,N")).positions.map((row) => row.shares)).toEqual([7, 7]);
+    expect(read("A,M,BRK.B,US0846707026,7,USD,NYSE,SUMMARY", header, "A,M,BRK/B,US0846707026,7,USD,NYSE,LOT")
+      .positions).toMatchObject([{ shares: 7 }]);
+    const hk = read("A,M,00700.HK,KYG875721634,7,HKD,,SUMMARY", header,
+      "A,M,700,KYG875721634,7,HKD,HKEX,LOT", "A,M,80700,KYG875721634,8,CNY,HKEX,LOT");
+    expect(hk.positions.map((row) => [row.ticker, row.shares])).toEqual([["0700:HKG", 7], ["80700:HKG", 8]]);
+  });
+
+  test("an ambiguous Flex identity cannot bridge currencies or leave a partial account total", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail,Trading Currency";
+    const file = parsePositionsFile([
+      header, "A,,DE0007164600,7,EUR,,SUMMARY,", header,
+      "A,SAP,DE0007164600,3,EUR,XETRA,LOT,EUR", "A,SAP,DE0007164600,4,EUR,TRADEGATE,LOT,USD",
+      "B,SAP,,2,EUR,XETRA,LOT,EUR", "B,AAPL,US0378331005,5,USD,NASDAQ,LOT,USD",
+    ].join("\n"), NOW);
+    expect(file.skipped.map((row) => row.kind)).toEqual(Array(4).fill("flexCoverage"));
+    expect(file.positions).toMatchObject([{ symbol: "AAPL", shares: 5 }]);
+
+    const ambiguous = parsePositionsFile([
+      header, "A,SAP,,7,EUR,,SUMMARY,EUR", "A,SAP,DE0007164600,3,EUR,XETRA,LOT,EUR",
+      "A,SAP,US0378331005,4,EUR,TRADEGATE,LOT,EUR", "B,,DE0007164600,2,EUR,XETRA,LOT,EUR",
+    ].join("\n"), NOW);
+    expect(ambiguous.positions).toEqual([]);
+    expect(ambiguous.skipped.map((row) => row.kind)).toEqual(Array(4).fill("flexCoverage"));
+  });
+
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
     const file = fixture("ibkr-activity.csv");
     expect(file.layout).toBe("ibkr");
