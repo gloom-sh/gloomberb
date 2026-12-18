@@ -11,7 +11,7 @@ import { createDefaultConfig, createPaneInstance, type AppConfig, type BrokerExc
 import { removePane, removeUnavailablePaneTypes, restoreHiddenPanes } from "../layout/pane-manager";
 import type { PricePoint } from "../types/financials";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
-import { mergeSuffixedListings } from "../portfolio/suffixed-listings";
+import { mergeSavedSuffixedListings, mergeSuffixedListings } from "../portfolio/suffixed-listings";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
 import { clearPortfolioCash, createManualWatchlist, setPortfolioCash } from "../portfolio/mutations";
 import { portfolioCashBalances } from "../portfolio/cash-balances";
@@ -972,7 +972,7 @@ describe("core sync contributors", () => {
       }
     });
 
-    test("a migration replay enriches the original lot and refuses conflicting origins", async () => {
+    test("a migration replay fills a missing origin and leaves an explicit origin intact", async () => {
       const lot = { ...mainPosition, currency: "HKD", costFxRate: 0.85, costFxCurrency: "CNY" };
       const alias = createTestTicker("0700.HK", "Tencent", {
         exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [lot],
@@ -989,28 +989,63 @@ describe("core sync contributors", () => {
       migrated.metadata.positions = [{ ...lot, costFxSource: "close", costFxDate: "2026-01-02" }];
       const state = createInitialState(deviceConfig(200));
       state.tickers.set(migrated.metadata.ticker, migrated);
-      const store = deviceStore(state);
-      await expect(coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(alias.metadata)] },
-        store.context(null))).rejects.toThrow("FX origins");
-      expect(store.saved).toEqual([]);
-      expect(store.current).toBe(state);
+      const after = await pull(state, { tickers: [sanitizeTickerMetadata(alias.metadata)] }, null);
+      expect(after.state.tickers.get(migrated.metadata.ticker)!.metadata.positions).toEqual(migrated.metadata.positions);
     });
 
-    test("a receipt without a matching live lot cannot erase an alias purchase", async () => {
+    test.each([0, 3, 4])("a stale alias cannot restore an edited or sold lot on load or pull (shares %d)", async (shares) => {
+      const first = { ...mainPosition, currency: "HKD", shares: shares === 4 ? 8 : 4 };
       const alias = createTestTicker("0700.HK", "Tencent", {
-        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [{ ...mainPosition, currency: "HKD" }],
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [first],
       });
       const migrated = mergeSuffixedListings([alias])!.saves[0]!;
-      migrated.metadata.positions = [];
-      for (const [here, there] of [[alias, migrated], [migrated, alias]] as const) {
-        const state = createInitialState(deviceConfig(200));
-        state.tickers.set(here.metadata.ticker, here);
-        const store = deviceStore(state);
-        await expect(coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(there.metadata)] },
-          store.context(null))).rejects.toThrow("Review the purchase lots");
-        expect(store.saved).toEqual([]);
-        expect(store.current).toBe(state);
+      const positions = shares ? [{ ...first, shares }] : [];
+      migrated.metadata.positions = positions;
+      const config = deviceConfig(200);
+      const disk = new Map<string, TickerRecord>();
+      const saved = await mergeSavedSuffixedListings([migrated, alias], config, {
+        config: async () => {}, tickers: async (rows) => { for (const row of rows) disk.set(row.metadata.ticker, row); },
+      });
+      expect(saved!.tickers.flatMap((row) => row.metadata.positions)).toEqual(positions);
+      expect(disk.get("0700.HK")!.metadata.positions).toEqual([]);
+      const state = createInitialState(config);
+      state.tickers.set(migrated.metadata.ticker, migrated);
+      const other = createTestTicker("MSFT", "Microsoft", { portfolios: ["main"], tags: ["updated"] });
+      const remote = { tickers: [alias, other].map((row) => sanitizeTickerMetadata(row.metadata)) };
+      const store = deviceStore(state);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await coreCollectionsSyncContributor.apply!(remote, store.context(null));
+        expect(store.disk.get("0700:XHKG")!.metadata.positions).toEqual(positions);
+        expect(store.disk.get("0700.HK")!.metadata.positions).toEqual([]);
+        expect(store.disk.get("MSFT")!.metadata.tags).toEqual(["updated"]);
       }
+    });
+
+    test("FX origin disagreements never block a first pull or an edit beside a legacy lot", async () => {
+      const terms = { ...mainPosition, costFxRate: 0.85, costFxCurrency: "EUR" };
+      const manual = { ...terms, costFxSource: "manual" as const };
+      const close = { ...terms, costFxSource: "close" as const, costFxDate: "2026-01-02" };
+      const row = (positions: TickerPosition[]) => createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions });
+      for (const rest of [[], [terms]]) {
+        const state = createInitialState(deviceConfig(200));
+        const local = row([manual, ...rest]);
+        state.tickers.set("AAPL", local);
+        const base = rest.length ? { tickers: [sanitizeTickerMetadata(local.metadata)] } : null;
+        const remote = { tickers: [{ ...sanitizeTickerMetadata(row([close, ...rest]).metadata), tags: ["updated"] }] };
+        const after = await pull(state, remote, base);
+        expect(after.state.tickers.get("AAPL")!.metadata).toMatchObject({ positions: [close, ...rest], tags: ["updated"] });
+      }
+    });
+
+    test("a partially known venue never supplies a different bond's currency", async () => {
+      const state = createInitialState(deviceConfig(200));
+      state.tickers.set("NOTE", createTestTicker("NOTE", "Old", { exchange: "", currency: "CAD", isin: "OLD" }));
+      const incoming = createTestTicker("NOTE", "New", {
+        assetCategory: "BOND", exchange: "NYSE", currency: "", isin: "NEW", portfolios: ["main"],
+        positions: [{ ...mainPosition, currency: undefined }],
+      });
+      const after = await pull(state, { tickers: [sanitizeTickerMetadata(incoming.metadata)] }, null);
+      expect(after.state.tickers.get("NOTE")!.metadata.currency).toBe("");
     });
 
     test("a first broker pull keeps a shared manual purchase and its FX origin from either device", async () => {
@@ -1190,11 +1225,35 @@ describe("core sync contributors", () => {
       delete migrated.metadata.mergedDisplayNames;
       const state = createInitialState(deviceConfig(200));
       state.tickers.set(migrated.metadata.ticker, migrated);
-      const store = deviceStore(state);
-      await expect(coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(alias.metadata)] },
-        store.context(null))).rejects.toThrow("display names");
-      expect(store.saved).toEqual([]);
-      expect(store.current).toBe(state);
+      const result = await pull(state, { tickers: [sanitizeTickerMetadata(alias.metadata)] }, null);
+      expect(result.state.tickers.get("0700:XHKG")!.metadata.custom.collectionDisplayName).toEqual(label);
+    });
+
+    test("a label replay preserves the offline correction and advances an agreed reset", async () => {
+      const label = (name: string) => ({ collectionDisplayName: { key: "0700:HKEX", name } });
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], custom: label("Core"),
+        positions: [{ ...mainPosition, currency: "HKD", shares: 10 }],
+      });
+      const base = { tickers: [sanitizeTickerMetadata(alias.metadata)] };
+      alias.metadata.positions[0]!.shares = 12;
+      const migration = mergeSuffixedListings([alias])!;
+      let state = createInitialState(deviceConfig(200));
+      state.tickers = new Map(migration.saves.map((row) => [row.metadata.ticker, row]));
+      const check = async (name: string) => {
+        const custom = name ? label(name) : {};
+        const remote = { tickers: [{ ...base.tickers[0]!, custom }] };
+        state = (await pull(state, remote, base)).state;
+        expect(state.tickers.get("0700:XHKG")!.metadata).toMatchObject({
+          positions: [{ shares: 12 }], custom, mergedDisplayNames: { "0700.HK": name },
+        });
+        expect(state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
+      };
+      await check("Growth");
+      await check("Growth");
+      state.tickers.get("0700:XHKG")!.metadata.custom = {};
+      await check("");
+      await check("Reserve");
     });
 
     test.each(["", "Reserve"])("an alias edit from Core to '%s' follows the migrated lot in either direction", async (name) => {
@@ -1251,25 +1310,7 @@ describe("core sync contributors", () => {
       return { state: store.current, saved: store.saved };
     }
 
-    test("an old mainland alias arriving first or last cannot double a purchase on a fresh device", async () => {
-      const lot = { portfolio: "main", broker: "manual", shares: 12, avgCost: 301, currency: "CNY" };
-      const row = (ticker: string) => createTestTicker(ticker, "Stock", {
-        exchange: "SZSE", currency: "CNY", portfolios: ["main"], positions: [lot],
-      });
-      const alias = row("000001.SZ");
-      const canonical = row("000001:XSHE");
-      for (const local of [undefined, alias, canonical]) {
-        const state = createInitialState(createDefaultConfig(":memory:"));
-        if (local) state.tickers.set(local.metadata.ticker, local);
-        const store = deviceStore(state);
-        const tickers = [alias, canonical].filter((item) => item !== local).map((item) => sanitizeTickerMetadata(item.metadata));
-        await expect(coreCollectionsSyncContributor.apply!({ tickers }, store.context(null))).rejects.toThrow(/overlap/);
-        expect(store.saved).toEqual([]);
-        expect(store.current.tickers).toBe(state.tickers);
-      }
-    });
-
-    test("a changed legacy FX copy is refused before writing either ticker, and an exact retry counts once", async () => {
+    test("a receipted FX lot survives an interrupted write and an exact retry counts once", async () => {
       const state = createInitialState(createDefaultConfig(":memory:"));
       const lot = { portfolio: "main", broker: "manual", shares: 12, avgCost: 301, currency: "HKD",
         costFxRate: 0.905712345678912, costFxCurrency: "CNY", costFxSource: "manual" as const };
@@ -1283,11 +1324,6 @@ describe("core sync contributors", () => {
       const copy = sanitizeTickerMetadata(legacy.metadata);
       remote.tickers.unshift(copy);
       const store = deviceStore(state);
-      copy.positions[0]!.costFxRate = 0.905712345679;
-      await expect(coreCollectionsSyncContributor.apply!(remote, store.context(base))).rejects.toThrow(/0700.HK/);
-      expect(store.current.tickers).toBe(state.tickers);
-      expect(store.saved).toEqual([]);
-      copy.positions[0]!.costFxRate = lot.costFxRate;
       await coreCollectionsSyncContributor.apply!(remote, store.context(base));
       expect(store.current.tickers.get("0700:XHKG")!.metadata.positions).toEqual([lot]);
       expect(store.current.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
@@ -1306,7 +1342,7 @@ describe("core sync contributors", () => {
       expect(store.current.tickers.get("0700.HK")!.metadata.positions).toHaveLength(0);
     });
 
-    test("legacy pulls keep the exact lot's FX source and cannot transplant a local edit to another venue", async () => {
+    test("legacy pulls keep the exact lot's FX source and retain locally edited quantities", async () => {
       const state = createInitialState(createDefaultConfig(":memory:"));
       const lot = { portfolio: "main", broker: "manual", shares: 8, avgCost: 35, currency: "USD",
         dateAcquired: "2026-12-12", costFxRate: 7.013, costFxCurrency: "CNY",
@@ -1330,7 +1366,8 @@ describe("core sync contributors", () => {
       expect(changed.state.tickers.get("80700")!.metadata.positions[0]?.costFxDate).toBeUndefined();
       state.tickers.set("80700", { metadata: { ...holding.metadata, positions: [{ ...lot, shares: 9 }] } });
       row.exchange = "NYSE";
-      await expect(pull(state, remote, base)).rejects.toThrow(/80700/);
+      const edited = await pull(state, remote, base);
+      expect(edited.state.tickers.get("80700")?.metadata.positions).toEqual([{ ...lot, shares: 9 }]);
     });
 
     test.each(["save", "delete"])("profile cleanup keeps edits made during its first %s", async (firstWrite) => {
@@ -1371,7 +1408,7 @@ describe("core sync contributors", () => {
       expect(store.current.config.brokerInstances).toEqual([demo]);
     });
 
-    test("manual replays cannot hide behind broker holdings or alternate market spellings", async () => {
+    test("unverified overlaps never block the rest of a collection pull", async () => {
       for (const [alias, key, exchange, currency] of [
         ["0700.HK", "0700:XHKG", "HKEX", "HKD"], ["700", "00700:XHKG", "HKEX", "HKD"],
         ["HK.00700", "700:SEHK", "HKEX", "HKD"], ["000001.SZ", "000001:XSHE", "SZSE", "CNY"],
@@ -1389,10 +1426,10 @@ describe("core sync contributors", () => {
             const state = createInitialState(deviceConfig(200));
             state.tickers.set(local.metadata.ticker, local);
             const store = deviceStore(state);
-            const payload = { tickers: [sanitizeTickerMetadata(remote.metadata)] };
-            await expect(coreCollectionsSyncContributor.apply!(payload, store.context(null))).rejects.toThrow("overlap");
-            expect(store.current).toBe(state);
-            expect(store.saved).toEqual([]);
+            const other = createTestTicker("MSFT", "Microsoft", { portfolios: ["main"], tags: ["updated"] });
+            const payload = { tickers: [remote, other].map((row) => sanitizeTickerMetadata(row.metadata)) };
+            await coreCollectionsSyncContributor.apply!(payload, store.context(null));
+            expect(store.current.tickers.get("MSFT")!.metadata.tags).toEqual(["updated"]);
           }
         }
       }
@@ -1768,62 +1805,41 @@ describe("core sync contributors", () => {
         sanitizeTickerMetadata({ ...state.tickers.get(key)!.metadata, mergedLots: undefined }),
         sanitizeTickerMetadata({ ...source.metadata, portfolios: ["main", "other"], positions: [{ ...first, shares }, next] }),
       ] });
-      let store = deviceStore(state);
-      await expect(coreCollectionsSyncContributor.apply!(legacy(5), store.context(baseline))).rejects.toThrow("overlap");
-      expect(store.saved).toEqual([]);
       const payload = legacy(4);
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (attempt === 2) store = deviceStore({ ...state, tickers: structuredClone(store.disk) });
-        await coreCollectionsSyncContributor.apply!(payload, store.context(baseline));
-        expect(store.disk.get(key)!.metadata).toMatchObject({
-          positions: [first, next], portfolios: ["main", "other"],
-        });
-        expect(store.disk.get(key)!.metadata.mergedLots?.[alias]).toHaveLength(2);
+      for (const history of [baseline, null]) {
+        let store = deviceStore(state);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt === 2) store = deviceStore({ ...state, tickers: structuredClone(store.disk) });
+          await coreCollectionsSyncContributor.apply!(payload, store.context(history));
+          expect(store.disk.get(key)!.metadata).toMatchObject({
+            positions: [first, next], portfolios: ["main", "other"],
+          });
+          expect(store.disk.get(key)!.metadata.mergedLots?.[alias]).toHaveLength(2);
+          expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
+        }
+        await coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(source.metadata)] }, store.context(history));
+        expect(store.disk.get(key)!.metadata.positions).toMatchObject([first, next]);
         expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
       }
-      const changed = { ...source.metadata, portfolios: ["other"], positions: [next, next] };
-      const writes = store.saved.length;
-      await expect(coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(changed)] },
-        store.context(baseline))).rejects.toThrow("overlap");
-      expect(store.saved).toHaveLength(writes);
-      // A third device still has just the original purchase.
-      await coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(source.metadata)] }, store.context(baseline));
-      expect(store.disk.get(key)!.metadata.positions).toMatchObject([first, next]);
-      expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
     });
 
-    test("ambiguous HK replays stop before either spelling is saved, in either arrival order", async () => {
+    test("a filed watchlist spelling does not prevent a receipted HK replay", async () => {
       const source = createTestTicker("0700.HK", "Tencent", {
         exchange: "HKEX", currency: "HKD", portfolios: ["main"],
         positions: [{ ...mainPosition, currency: "HKD", shares: 12 }],
-        custom: { collectionDisplayName: { key: "0700:HKEX", name: "Tencent" } },
       });
       const migrated = mergeSuffixedListings([source])!.saves[0]!;
-      expect(migrated.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
-      const incomplete = { ...source.metadata, currency: "" };
-      for (const rows of [[incomplete, migrated.metadata], [migrated.metadata, incomplete]]) {
-        const after = await pull(createInitialState(deviceConfig(200)), { tickers: rows }, null);
+      const watch = createTestTicker("700:HKEX", "Tencent", { exchange: "HKEX", currency: "HKD", watchlists: ["saved"] });
+      for (const currency of ["HKD", ""]) {
+        const config = deviceConfig(200);
+        config.watchlists = [{ id: "saved", name: "Saved" }];
+        const state = createInitialState(config);
+        state.tickers.set(watch.metadata.ticker, watch);
+        state.tickers.set(migrated.metadata.ticker, migrated);
+        const after = await pull(state, { tickers: [{ ...source.metadata, currency }] }, null);
         expect(after.state.tickers.get("0700:XHKG")!.metadata.positions).toEqual(source.metadata.positions);
         expect(after.state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
-      }
-      // A concurrent destination edit makes a different alias name ambiguous.
-      migrated.metadata.custom = { collectionDisplayName: { key: "0700:HKEX", name: "Core" } };
-      for (const patch of [
-        { currency: "CNY" },
-        { custom: { collectionDisplayName: { key: "0700:HKEX", name: "腾讯" } } },
-      ]) {
-        const alias = { metadata: { ...source.metadata, ...patch } };
-        for (const [first, second] of [[alias, migrated], [migrated, alias]] as const) {
-          for (const fresh of [false, true]) {
-            const state = createInitialState(deviceConfig(200));
-            if (!fresh) state.tickers.set(first.metadata.ticker, first);
-            const store = deviceStore(state);
-            const tickers = fresh ? [first.metadata, second.metadata] : [second.metadata];
-            await expect(coreCollectionsSyncContributor.apply!({ tickers }, store.context(null))).rejects.toThrow("custom" in patch ? "display names" : "overlap");
-            expect(store.current).toBe(state);
-            expect(store.saved).toEqual([]);
-          }
-        }
+        expect(after.state.tickers.get("700:HKEX")!.metadata.watchlists).toEqual(["saved"]);
       }
     });
 

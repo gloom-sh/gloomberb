@@ -65,12 +65,7 @@ function restoreLotSources(
     if (incoming.length !== originals.length) groups.delete(id);
     else if (incoming.some((lot) => lot.costFxSource)
       && !sameAsStored(previous.map(origin), incoming.map(origin))) {
-      if (originals.some((lot) => lot.costFxSource)
-        && !sameAsStored(originals.map(origin), incoming.map(origin))
-        && (!sameAsStored(previous.map(origin), originals.map(origin))
-          || incoming.some((lot) => !lot.costFxSource))) {
-        throw new Error("Review conflicting purchase FX origins before syncing.");
-      }
+      // Explicit incoming origins follow the ordinary side selection.
       groups.delete(id);
     }
   }
@@ -199,12 +194,6 @@ export function mergePulledTicker(
         holdingIn(localPositions, localLinks, portfolioId),
         holdingIn(baselinePositions, baselineLinks, portfolioId),
       );
-    if (local && comparable && !brokerSide && !merge.localOnly?.portfolioIds.has(portfolioId)
-      && !takePulled && localVenue && !sameListing
-      && typeof remoteVenue === "string" && canonicalExchange(remoteVenue)
-      && localPositions.some((lot) => lot.portfolio === portfolioId && lot.broker === "manual")) {
-      throw new Error(`Review ${local.ticker} before syncing. Its listing changed while a local holding was edited.`);
-    }
     const [sidePositions, sideLinks] = takePulled ? [pulledPositions, pulledLinks] : [localPositions, localLinks];
     if (brokerSide && !merge.localOnly?.portfolioIds.has(portfolioId)) {
       // A broker's timestamp governs imported holdings, never hand-entered
@@ -232,10 +221,14 @@ export function mergePulledTicker(
   }
 
   // Either copy can predate saved currencies. Keep the known unit only for the same listing.
+  const savedVenue = canonicalExchange(local?.exchange);
+  const currencyVenue = pulled.exchange ?? local?.exchange;
+  const inheritCurrency = local && !!savedVenue && typeof currencyVenue === "string"
+    && canonicalExchange(currencyVenue) === savedVenue && agrees(local.isin, pulled.isin);
   const pulledCurrency = typeof pulled.currency === "string" ? pulled.currency.trim() : "";
   const currency = ownFieldsEdited
-    ? local.currency || (sameListing ? pulledCurrency : "")
-    : pulledCurrency || (sameListing ? local.currency : "");
+    ? local.currency || (inheritCurrency ? pulledCurrency : "")
+    : pulledCurrency || (inheritCurrency ? local.currency : "");
   // An unrelated local tag edit must not undo a remote rename or an explicit reset.
   const custom = { ...(ownFieldsEdited || !isRecord(pulled.custom) ? local?.custom : pulled.custom) };
   if (local && baseline && sameListing && isRecord(baseline.custom) && isRecord(pulled.custom)

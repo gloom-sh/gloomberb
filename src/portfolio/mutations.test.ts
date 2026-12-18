@@ -536,12 +536,9 @@ describe("legacy listing identity", () => {
     config.portfolios = [{ id: "main", name: "Main", currency: "CNY", targetWeights: { "0700.HK": 10 } }];
     config.watchlists = [{ id: "saved", name: "Saved", groups: [{ name: "科技", symbols: ["0700.HK"] }] }];
     for (const target of [
-      hk("0700", { exchange: "", positions: [lot] }),
       hk("0700", { currency: "CNY" }), hk("0700", { isin: "US0378331005" }),
       hk("0700", { assetCategory: "ETF" }), hk("0700", { assetCategory: "INDEX" }),
       hk("0700", { broker_contracts: [{ brokerId: "ibkr", symbol: "700", exchange: "SMART", conId: 1 }] }),
-      hk("00700:XHKG", { portfolios: ["main"], positions: [lot] }),
-      hk("700.HK", { watchlists: ["saved"] }),
       hk("0700", { custom: { collectionDisplayName: { key: "0700:HKEX", name: "旧名称" } } }),
     ]) {
       for (const rows of [[source, target], [target, source]]) {
@@ -584,6 +581,28 @@ describe("legacy listing identity", () => {
     }
   });
 
+  test("a receipt wins beside a watchlist row and repairs repeated stale configs without moving more lots", async () => {
+    const alias = hk("0700.HK", { positions: [lot], portfolios: ["main"], watchlists: ["saved"] });
+    const destination = mergeSuffixedListings([alias])!.saves[0]!;
+    const watch = hk("700:HKEX", { watchlists: ["saved"] });
+    const config = createDefaultConfig(":memory:");
+    config.portfolios = [{ id: "main", name: "Main", currency: "HKD", targetWeights: { "0700.HK": 5 } }];
+    config.watchlists = [{ id: "saved", name: "Saved", groups: [{ name: "Tech", symbols: ["0700.HK"] }] }];
+    let rows = [watch, alias, destination];
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const writes: TickerRecord[] = [];
+      const after = await mergeSavedSuffixedListings(rows, config, {
+        config: async () => {}, tickers: async (batch) => { writes.push(...batch); },
+      });
+      expect(after!.config.portfolios[0]!.targetWeights).toEqual({ "0700:XHKG": 5 });
+      expect(after!.config.watchlists[0]!.groups![0]!.symbols).toEqual(["0700:XHKG"]);
+      rows = after!.tickers;
+      expect(rows.flatMap((row) => row.metadata.positions)).toEqual([lot]);
+      expect(rows[0]).toBe(watch);
+      if (attempt) expect(writes).toEqual([]);
+    }
+  });
+
   test("configuration alone can own an otherwise empty destination", () => {
     const source = hk("0700.HK", { portfolios: ["main"], positions: [lot] });
     const config = createDefaultConfig(":memory:");
@@ -603,7 +622,7 @@ describe("legacy listing identity", () => {
       expect(replay.saves.flatMap((row) => row.metadata.positions)).toEqual([lot]);
     }
     expect(mergeSuffixedListings([source, hk("0700:NYSE")])).toBeNull();
-    expect(mergeSuffixedListings([source, hk("0700", { exchange: "SMART", positions: [lot] })])).toBeNull();
+    expect(mergeSuffixedListings([source, hk("0700", { exchange: "SMART", positions: [lot] })])!.moved.get("0700.HK")).toBe("0700:XHKG");
   });
 
   test("separate counters and mainland venues stay independent on repeated loads", () => {

@@ -992,13 +992,8 @@ function extendedCells(
   });
 }
 
-/**
- * The export field that dates a row's extended print (`extendedUpdatedAt`,
- * epoch ms as `quoteAsOf` is), written after every other column so no column
- * an earlier export had moves: `quoteAsOf` dates Last, the close once the
- * session is over, and the print is later.
- */
-const EXTENDED_TIME_APPENDED_KEYS = ["extendedUpdatedAt"] as const;
+/** Preserve every existing column in both exports, including the extended print time. */
+const COLLECTION_APPENDED_KEYS = ["extendedUpdatedAt", "displayName"] as const;
 
 function extendedTimeField(extended: ExtendedSessionDisplay | null, quote: CollectionQuote | undefined): { extendedUpdatedAt: number | null } {
   return { extendedUpdatedAt: extended && quote ? extendedPrintTime(quote) : null };
@@ -1472,7 +1467,7 @@ async function showCollectionWithMarketData(
           ...(fxMarks.length ? [`FX: ${fxMarks.map((mark) => baseConversionLabel(mark)).join("; ")}`] : []),
           ...structuredCostFxNotes,
         ],
-        exportAppendedKeys: EXTENDED_TIME_APPENDED_KEYS, exportIdentity: bookRowIdentity("valuationAsOf") });
+        exportAppendedKeys: COLLECTION_APPENDED_KEYS, exportIdentity: bookRowIdentity("valuationAsOf") });
       return;
     }
 
@@ -1718,7 +1713,7 @@ async function showCollectionWithMarketData(
         data: watched.map((entry) => entry.row),
         metadata: { watchlistId: id, watchlistName: displayName, baseCurrency: currency, ...(explain ? { glossary: [] } : {}) },
         freshness,
-      }, { exportAppendedKeys: EXTENDED_TIME_APPENDED_KEYS, exportIdentity: bookRowIdentity("quoteAsOf", (row) => units.get(row.symbol)) });
+      }, { exportAppendedKeys: COLLECTION_APPENDED_KEYS, exportIdentity: bookRowIdentity("quoteAsOf", (row) => units.get(row.symbol)) });
       return;
     }
     // `--limit` and `--tail` keep rows of the table as every list keeps them, and the line under it says of how many.

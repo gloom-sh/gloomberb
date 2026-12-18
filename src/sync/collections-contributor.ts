@@ -7,7 +7,7 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
-import { replayingAlias, mergeSuffixedListings, moveTargetWeights, saveListingMove } from "../portfolio/suffixed-listings";
+import { mergeSuffixedListings, moveTargetWeights, saveListingMove } from "../portfolio/suffixed-listings";
 import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import {
@@ -33,7 +33,6 @@ import {
   withoutUnpulledHoldings,
   type PulledTickersMerge,
 } from "./ticker-merge";
-import { checkListingOverlap } from "../portfolio/listing-overlap";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 
 export function collectCoreCollectionsPayload(
@@ -109,30 +108,6 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }),
       localOnly: scope,
     };
-    // A migrated alias can be absent on either device. Reconcile its
-    // receipted purchases and their edits before interpreting a missing
-    // row as a sale. Keep deletion history for unrelated holdings.
-    if (merge.lastSyncedTickers && pulledTickers) {
-      const incoming = new Map<string, Record<string, unknown>>();
-      for (const row of pulledTickers) {
-        if (isRecord(row) && typeof row.ticker === "string") incoming.set(row.ticker, row);
-      }
-      for (const [key, row] of incoming) {
-        if (!isRecord(row.mergedLots)) continue;
-        const target = hydrateTickerMetadata({ ...row, ticker: key });
-        for (const alias of Object.keys(row.mergedLots)) {
-          const local = state.tickers.get(alias)?.metadata;
-          if (!incoming.has(alias) && local && replayingAlias(local, target)) merge.lastSyncedTickers.delete(alias);
-        }
-      }
-      for (const { metadata } of state.tickers.values()) {
-        for (const alias of Object.keys(metadata.mergedLots ?? {})) {
-          const row = incoming.get(alias);
-          if (row && !state.tickers.get(alias)?.metadata.positions.length
-            && replayingAlias(hydrateTickerMetadata({ ...row, ticker: alias }), metadata)) merge.lastSyncedTickers.delete(alias);
-        }
-      }
-    }
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the
     // tickers), so this device never pushes them back.
@@ -143,11 +118,21 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     const nextTickers = new Map(state.tickers);
     const changed: TickerRecord[] = [];
     const pulledSymbols = new Set<string>();
+    const aliasNames = new Map<string, unknown>();
+    const retry = new Map<string, TickerRecord>();
     for (const rawTicker of pulledTickers ?? []) {
       if (!isRecord(rawTicker) || typeof rawTicker.ticker !== "string") continue;
       pulledSymbols.add(rawTicker.ticker);
       const current = state.tickers.get(rawTicker.ticker);
+      if (!merge.lastSyncedTickers && !rawTicker.mergedLots && current?.metadata.mergedLots) {
+        retry.set(rawTicker.ticker, current);
+      }
       const record = withoutMissingWatchlists(mergePulledTicker(current, rawTicker, merge), watchlistIds);
+      // A migration clears the old row. Its incoming label can still change
+      // independently of the positions and memberships selected above.
+      if (!isSyncableTicker(record.metadata) && isRecord(rawTicker.custom)) {
+        aliasNames.set(rawTicker.ticker, rawTicker.custom.collectionDisplayName);
+      }
       if (current ? sameAsStored(record.metadata, hydrateTickerMetadata({ ...current.metadata })) : !isSyncableTicker(record.metadata)) continue;
       nextTickers.set(record.metadata.ticker, record);
       changed.push(record);
@@ -160,8 +145,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       nextTickers.set(next.metadata.ticker, next);
       changed.push(next);
     }
-    const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
-    if (changed.length) checkListingOverlap(state.tickers, [...nextTickers.values()], "after");
+    const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config, retry, aliasNames);
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
@@ -189,10 +173,11 @@ function mergePulledSuffixedListings(
   tickers: Map<string, TickerRecord>,
   changed: TickerRecord[],
   config: AppConfig,
+  retry: ReadonlyMap<string, TickerRecord>,
+  aliasNames: ReadonlyMap<string, unknown>,
 ): { config: AppConfig | null; destinations: Set<string> } {
-  const merged = mergeSuffixedListings([...tickers.values()], config);
+  const merged = mergeSuffixedListings([...tickers.values()], config, retry, aliasNames);
   if (!merged) return { config: null, destinations: new Set() };
-  if (merged.conflicts.length) throw new Error(merged.conflicts[0]);
   // Persist destinations and their receipts before clearing any source, even
   // when the server sent the old key first. A retry can then finish the move.
   const moved = new Set(merged.saves.map((row) => row.metadata.ticker));
