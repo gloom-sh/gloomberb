@@ -18,13 +18,14 @@ import { CompanyFigures } from "./overview/company-figures";
 import { OverviewLink } from "./overview/links";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { EmptyState, ExternalLinkText, PaneLinkMenu, PaneStatusBody, SectionHeading, unavailableText, usePaneMenuItems, usePaneNoticeFooter } from "../../../../components";
 import { CompositeChart, createPriceSeriesResolver } from "../../../../components/chart/composite";
 import { CompanyLogo, resolveCompanyLogoSrc } from "../../../../components/company-logo";
 import { bodyLineInk, FigureText, figureLineInk, useFigureCells } from "../../../../components/ui/figure";
 import { PriceReturnStrip } from "../../../../components/price-performance";
 import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { useChartQueries, useFxRateObservations, useNoQuoteEnding, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../../market-data/hooks";
 import { noQuoteLastTradeNote } from "../../../../tickers/listing-fate";
 import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions, quoteFormatOptions } from "../../../../market-data/market/format";
@@ -110,7 +111,9 @@ import { burnsCash, cashRunway, runwayOfferingNote } from "../../../../utils/cas
 import { useRunwayOfferings } from "./financials/offerings";
 import { taxEquivalentFields, useOverviewTaxEquivalent } from "./overview/tax-equivalent";
 import { distributionBasis, type TaxRates } from "../../../../market-data/tax-equivalent";
-import { currentListingName } from "../../../../tickers/listing-name";
+import { collectionNames, nameDirectories } from "../../../../tickers/collection-names";
+import { logFailure } from "../../../../utils/log-failure";
+import { listingIdentity } from "./overview/listing-identity";
 import { isYieldIndexSymbol } from "../../../../tickers/index-roots";
 import { formatBasisPoints } from "../../../../utils/basis-points";
 import { coinPriceVenueText, quoteStatsBasisText } from "../../../../market-data/quotes/export-identity";
@@ -208,6 +211,7 @@ export function OverviewTab(props: OverviewTabProps) {
 
 /** Where a fund's facts open: the ETF function, its facts over its filings. */
 const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
+type ListingNameResolver = NonNullable<Awaited<ReturnType<typeof collectionNames>>>;
 
 function ResolvedOverviewTab({
   width, height, focused = false, linkedChart = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
@@ -236,6 +240,26 @@ function ResolvedOverviewTab({
   const { width: termWidth } = useViewport();
   const { fractionalViewport = false, nativePaneChrome, cellWidthPx = 8, cellHeightPx = 18, pixelRatio = 1 } = useUiCapabilities();
   const figureCells = useFigureCells();
+  const language = useAppLanguage();
+  const chinese = language === "zh-CN" || language === "zh-TW";
+  const { shares: needsShares, exchange: needsExchange } = useMemo(
+    () => chinese ? nameDirectories([ticker]) : { shares: false, exchange: false },
+    [chinese, ticker],
+  );
+  const [directoryNames, setDirectoryNames] = useState<{
+    language: string;
+    shares: boolean;
+    exchange: boolean;
+    resolve: ListingNameResolver;
+  }>();
+  useEffect(() => {
+    if (!needsShares && !needsExchange) return;
+    let active = true;
+    void collectionNames(language, needsShares, needsExchange).then((resolve) => {
+      if (active && resolve) setDirectoryNames({ language, shares: needsShares, exchange: needsExchange, resolve });
+    }).catch(logFailure("ticker-detail.overview", "Could not load listing name directory"));
+    return () => { active = false; };
+  }, [language, needsShares, needsExchange]);
 
   const quote = financials?.quote;
   const quoteDelayMinutes = useDelayedMarkMinutes(quote);
@@ -475,13 +499,18 @@ function ResolvedOverviewTab({
   // The days the venue was closed since that close, under the move: "HKEX closed Mon 19 Oct, holiday".
   const changeBasisNoteText = changeBasisNote(changeBasis);
   // The pane title already names the ticker, so the line leads with the company and drops a name that only repeats it.
-  // The listing's own quote names it first: BA on LSE is BAE Systems, whatever name a search gave the row it was saved from.
-  const companyName = currentListingName(ticker, quote) ?? "";
+  // A verified directory name leads in Chinese; the listing's own quote or saved name stays as the original.
   // A coin's price says where it is from and when, where a listing names its venue: the crypto venue's own code
   // would tell a reader nothing about whose price it is.
   const coinVenue = instrumentKind === "crypto" ? coinPriceVenueText(quote) : "";
   const shownVenue = coinVenue || listingVenue;
-  const venueText = shownVenue ? (companyName ? ` (${shownVenue})` : shownVenue) : "";
+  const directoryName = chinese && directoryNames?.language === language
+    && directoryNames.shares === needsShares && directoryNames.exchange === needsExchange
+    ? directoryNames.resolve(ticker, quote) : undefined;
+  const identity = listingIdentity(ticker, quote, { directoryName, venue: shownVenue });
+  const companyName = identity.name;
+  const venueLabel = chinese ? [shownVenue, identity.currency].filter(Boolean).join(" · ") : shownVenue;
+  const venueText = venueLabel ? (companyName ? ` (${venueLabel})` : venueLabel) : "";
   const sessionLabel = quoteSessionLabel(quote);
   const marketStateText = sessionLabel ? t(sessionLabel) : "";
   // Signed out or free, the headline price is the delayed one. The status bar says so for the
@@ -733,6 +762,15 @@ function ResolvedOverviewTab({
     profile,
     isin: ticker.metadata.isin,
   });
+  // A fund or other non-equity overview has no About disclosure: keep its original identity visible in Profile.
+  if (!companyHeader && identity.localized && identity.originalName && identity.originalName !== identity.name) {
+    profileFields.unshift(
+      { label: "Code", value: identity.code },
+      ...(identity.exchange ? [{ label: "Exchange", value: identity.exchange }] : []),
+      ...(identity.currency ? [{ label: "Quote currency", value: identity.currency }] : []),
+      { label: "Original name", value: identity.originalName },
+    );
+  }
   if (note) {
     profileFields.push({ label: "Structure", value: "Unsecured note", link: FUND_FACTS_LINK },
       { label: "Issuer", value: note.issuer, link: FUND_FACTS_LINK });
@@ -776,7 +814,9 @@ function ResolvedOverviewTab({
       >
         {companyHeader ? (
           <CompanyQuote key={`quote:${publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}`} ticker={ticker} width={contentWidth}
-            name={companyName} venue={shownVenue} quote={quote} options={moneyOptions} close={!!closeDate}
+            name={companyName} originalName={identity.originalName} listingCode={identity.code} venue={shownVenue}
+            quoteCurrency={chinese ? identity.currency : ""}
+            quote={quote} options={moneyOptions} close={!!closeDate}
             referenceLabel={referenceLabel} volume={volume} feature={featured} openSignals={() => setListRequest({ request: signalRequest })}
             profile={profileFields} description={description} source={descriptionSource}
             changeBasis={changeBasis ? changeBasisLabel(changeBasis) : ""} metadata={metadataParts}

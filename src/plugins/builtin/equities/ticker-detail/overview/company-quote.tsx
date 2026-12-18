@@ -28,7 +28,10 @@ const SIGNAL_BESIDE_QUOTE_MIN = 84;
 interface QuoteProps {
   ticker: TickerRecord;
   name: string;
+  originalName?: string;
+  listingCode?: string;
   venue: string;
+  quoteCurrency?: string;
   width: number;
   quote: Quote;
   options: MarketFormatOptions;
@@ -47,10 +50,18 @@ interface QuoteProps {
 }
 
 /** About starts with the business. The full profile also includes identifiers and filing metadata. */
-function CompanyProfile({ profile, description, source, width }: Pick<QuoteProps, "profile" | "description" | "source" | "width">) {
+function CompanyProfile({ profile, description, source, width, name, originalName, listingCode, venue, quoteCurrency }:
+  Pick<QuoteProps, "profile" | "description" | "source" | "width" | "name" | "originalName" | "listingCode" | "venue" | "quoteCurrency">) {
   const [full, setFull] = useState(false);
   const { nativePaneChrome } = useUiCapabilities();
   const columns = width >= 108 ? 3 : width >= 68 ? 2 : 1;
+  const original = originalName?.trim();
+  const identity = original && original !== name ? [
+    listingCode ? `${t("Code")} ${listingCode}` : "",
+    venue ? `${t("Exchange")} ${venue}` : "",
+    quoteCurrency ? `${t("Quote currency")} ${quoteCurrency}` : "",
+    `${t("Original name")} ${original}`,
+  ].filter(Boolean).join(" · ") : "";
   const site = profile.find((field) => field.label === "Website");
   const sic = profile.find((field) => field.label === "SIC");
   const facts = profile.filter((field) => field !== site && field !== sic).map((field) => {
@@ -64,6 +75,7 @@ function CompanyProfile({ profile, description, source, width }: Pick<QuoteProps
   const expand = !!description && (long || facts.length > 0 || !!sic);
   return <Box flexDirection="column" data-gloom-role="company-profile"
     style={nativePaneChrome ? { gap: "var(--gloom-space-sm)" } : undefined}>
+    {identity && <Text fg={colors.textDim} wrapMode="word" wrapText>{identity}</Text>}
     {description && <Text fg={colors.text} wrapMode="word" wrapText
       style={nativePaneChrome ? { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.4 } : undefined}>
       {full || !long ? description : summary}
@@ -82,7 +94,7 @@ function CompanyProfile({ profile, description, source, width }: Pick<QuoteProps
 
 export function CompanyQuote(props: QuoteProps) {
   useReaderClockZone();
-  const { ticker, width, name, venue, quote, options, volume, feature, session, close } = props;
+  const { ticker, width, name, venue, quoteCurrency, quote, options, volume, feature, session, close } = props;
   const { nativePaneChrome: native, cellHeightPx = 18, cellWidthPx = 8 } = useUiCapabilities();
   const [showProfile, setShowProfile] = useState(false);
   // One local preference across company Overviews, independent of the current ticker and About.
@@ -119,26 +131,29 @@ export function CompanyQuote(props: QuoteProps) {
   const stamp = Number.isFinite(at) && at > 0 ? formatDay(readerDate(at)) + " · " + formatReaderClockLabel(at, true) : "";
   const hasProfile = !!props.description || props.profile.length > 0;
   const compact = pair && width - bookWidth < 45;
+  const venueLabel = [venue, quoteCurrency].filter(Boolean).join(" · ");
   const room = width - (pair ? bookWidth + 2 : 0)
     - (native ? Math.ceil(logoRows * cellHeightPx / cellWidthPx) + 1 : 0)
     - (compact || !hasProfile ? 0 : displayWidth(t("About")) + 4)
     - (pair ? 0 : width >= 60 ? Math.max(14, displayWidth(ticker.metadata.ticker) + 11) : 13);
   const short = shortCompanyName(name) || name;
-  const company = displayWidth(name) + (compact ? 0 : displayWidth(venue) + 2) <= room ? name : short;
-  const showVenue = !!venue && !compact && displayWidth(venue) + Math.min(7, displayWidth(company)) + 2 <= room;
+  const company = displayWidth(name) + (compact ? 0 : displayWidth(venueLabel) + 2) <= room ? name : short;
+  const showVenue = !!venueLabel && !compact && displayWidth(venueLabel) + Math.min(7, displayWidth(company)) + 2 <= room;
   const about = hasProfile && <OverviewLink label={t("About")} expanded={showProfile} onPress={() => setShowProfile(!showProfile)} />;
   const identity = <Box flexDirection="column" minWidth={0}>
     <Box flexDirection="row" alignItems="center" gap={1} minWidth={0}>
       <CompanyLogo symbol={ticker.metadata.ticker} exchange={ticker.metadata.exchange} assetCategory={quote.instrumentType}
         name={name} width={cellHeightPx * logoRows / cellWidthPx} height={logoRows} style={{ marginRight: 0 }} />
-      {company && <Text fg={colors.textBright} title={name} attributes={TextAttributes.BOLD}>
-        {truncateToDisplayWidth(company, Math.max(1, room - (showVenue ? displayWidth(venue) + 2 : 0)))}
+      {company && <Text fg={colors.textBright}
+        title={props.originalName && props.originalName !== name ? `${name} · ${props.originalName}` : name}
+        attributes={TextAttributes.BOLD}>
+        {truncateToDisplayWidth(company, Math.max(1, room - (showVenue ? displayWidth(venueLabel) + 2 : 0)))}
       </Text>}
-      {showVenue && <Text fg={colors.textDim}>{venue}</Text>}
+      {showVenue && <Text fg={colors.textDim}>{venueLabel}</Text>}
       {!compact && about}
     </Box>
     {compact && <Box flexDirection="row" gap={1} flexWrap="wrap">
-      {venue && <Text fg={colors.textDim}>{venue}</Text>}{about}
+      {venueLabel && <Text fg={colors.textDim}>{venueLabel}</Text>}{about}
     </Box>}
   </Box>;
   const watch = <WatchCompany ticker={ticker} width={width} />;
