@@ -48,6 +48,26 @@ test("merge: the file sets its listings, keeps a holding's cost it gives none, a
   expect(applied.config).toBeNull();
 });
 
+test("Flex listings from separate sections cannot combine on a fallback venue", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const file = parsePositionsFile([
+    header, "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY",
+    header, "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT",
+  ].join("\n"), NOW);
+  const xetra = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });
+  const tradegate = createTestTicker("SAP:TRADEGATE", "SAP", { exchange: "TRADEGATE", currency: "EUR" });
+  for (const mode of ["merge", "replace"] as const) {
+    const plan = (second: TickerRecord) => buildPositionsImportPlan({
+      file, portfolio, mode, holdings: [], resolutions: new Map(file.positions.map((p) =>
+        [p.lookupSymbol, { ticker: p.exchange === "XETRA" ? xetra : second }])),
+    });
+    expect(plan(tradegate).rows.map((r) => r.shares)).toEqual([7, 3]);
+    const conflict = plan(xetra);
+    expect(conflict.rows).toEqual([]);
+    expect(conflict.replaceBlockers.map((r) => r.kind)).toEqual(["venues", "venues"]);
+  }
+});
+
 test("replace: holdings the file does not list go with their targets; a position without cost is saved without one", () => {
   const xom = createTestTicker("XOM", "Exxon Mobil", { exchange: "NYSE", portfolios: ["main"], positions: [lot(5, 100)] });
   const sap = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });

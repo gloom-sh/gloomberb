@@ -14,7 +14,8 @@ import {
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
 } from "../mutations";
-import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
+import { conflictingIbkrVenues } from "./listing";
+import { isUsBrokerLayout, readIsin, SKIP_REASONS, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /**
  * What a position answers to when a listing is named for it (`--listing <key>=<listing>`), upper case,
@@ -172,8 +173,11 @@ export function sameCost(left: number, right: number): boolean {
 }
 
 /** One listing from several of the file's symbols: as the file's own rows of one symbol are added up. */
-function combine(positions: readonly FilePosition[]): FilePosition | { kind: SkipKind; reason: string } {
+function combine(positions: readonly FilePosition[], layout: PositionsLayoutId): FilePosition | { kind: SkipKind; reason: string } {
   if (positions.length === 1) return positions[0]!;
+  if (layout === "ibkr" && conflictingIbkrVenues(positions.map((position) => position.exchange))) {
+    return { kind: "venues", reason: SKIP_REASONS.venues };
+  }
   const currencies = new Set(positions.map((position) => position.currency ?? ""));
   if (currencies.size > 1) {
     return { kind: "currencies", reason: `the same listing in different currencies (${[...currencies].map((code) => code || "none").join(", ")})` };
@@ -266,7 +270,7 @@ export function buildPositionsImportPlan({
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
-    const combined = combine(group.positions);
+    const combined = combine(group.positions, file.layout);
     if ("reason" in combined) {
       for (const position of group.positions) {
         skipped.push({ line: position.lines[0]!, label: position.symbol, reason: combined.reason, kind: combined.kind, symbol: position.symbol });

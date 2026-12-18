@@ -6,6 +6,7 @@ import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
 import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
+import { conflictingIbkrVenues } from "./listing";
 import { readPositionsWorkbook } from "./xlsx";
 import { errorMessage } from "../../utils/errors";
 
@@ -123,6 +124,7 @@ export const SKIP_REASONS = {
   zero: "no shares held",
   netZero: "rows net to zero shares",
   currencies: "rows in different currencies",
+  venues: "conflicting listing venues in the IBKR export",
 } as const;
 
 export type PositionsColumn =
@@ -991,7 +993,7 @@ function readSections(records: readonly CsvRecord[]): { sections: Section[]; sch
   return { sections, schwabTitle };
 }
 
-function withoutIbkrRollups(section: Section): Section {
+function withoutIbkrRollups(section: Section, conflicts: Set<CsvRecord>): Section {
   const { header, records } = section;
   if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
   const symbolIndex = header.columns.symbol;
@@ -1001,8 +1003,20 @@ function withoutIbkrRollups(section: Section): Section {
     symbolIndex === undefined ? null : cells[symbolIndex],
     header.costCurrencyColumn === null ? null : cells[header.costCurrencyColumn],
   ]);
-  const summaries = new Set(rows.filter(({ cells }) => /^summary$/i.test(cells[header.detailColumn] ?? "")).map(key));
-  return { ...section, records: rows.filter((record) => !/^lot$/i.test(record.cells[header.detailColumn] ?? "") || !summaries.has(key(record))) };
+  const suppressed = new Set<CsvRecord>();
+  const levels = rows.filter(({ cells }) => cells[header.detailColumn]);
+  for (const group of Map.groupBy(levels, key).values()) {
+    const lots = group.filter(({ cells }) => /^lot$/i.test(cells[header.detailColumn]!));
+    if (!lots.length || lots.length === group.length) continue;
+    const exchange = header.columns.exchange;
+    if (exchange !== undefined && conflictingIbkrVenues(group.map(({ cells }) => cells[exchange]))) {
+      // Keep both levels so the conflicting rows can be reported.
+      for (const row of group) conflicts.add(row);
+    } else {
+      for (const lot of lots) suppressed.add(lot);
+    }
+  }
+  return { ...section, records: rows.filter((record) => !suppressed.has(record)) };
 }
 
 function pickDelimiter(text: string): { delimiter: string; records: CsvRecord[] } {
@@ -1169,7 +1183,9 @@ export function parsePositionsFile(text: string, now = new Date()): PositionsFil
 
 function parsePositionsRecords(records: readonly CsvRecord[], now: Date): PositionsFile {
   const { sections, schwabTitle } = readSections(records);
-  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section)).map(withoutIbkrRollups);
+  const venueConflicts = new Set<CsvRecord>();
+  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section))
+    .map((section) => withoutIbkrRollups(section, venueConflicts));
   if (holdings.length === 0) {
     throw sections.length > 0
       ? activityError(sections)
@@ -1180,6 +1196,8 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   const dayFirst = writesDayFirst(holdings, marks.file, layout);
   const skipped: SkippedFileRow[] = [];
   const bySymbol = new Map<string, ReadRow[][]>();
+  const blockedSymbols = new Set<string>();
+  const blockedIsins = new Set<string>();
   for (const section of holdings) {
     const columns = marks.columns.get(section);
     const options: RowOptions = {
@@ -1193,6 +1211,10 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       const reading = readRow(record, section.header, options);
       if (reading.kind === "skipped") skipped.push(reading.skipped);
       if (reading.kind !== "position") continue;
+      if (venueConflicts.has(record)) {
+        blockedSymbols.add(reading.row.symbol);
+        if (reading.row.isin) blockedIsins.add(reading.row.isin);
+      }
       const groups = bySymbol.get(reading.row.lookupSymbol) ?? [];
       const group = groups.find((rows) => rows.every((row) => sameListing(row, reading.row)));
       if (group) group.push(reading.row);
@@ -1208,6 +1230,12 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   for (const [key, groups] of bySymbol) {
     const tags = new Set<string>();
     for (const rows of groups) {
+      // A partial total from another account would still overwrite the holding.
+      // Match by ISIN when a symbol is absent, keeping named counters separate.
+      if (blockedSymbols.has(key) || rows.some((row) => row.ticker ? blockedSymbols.has(row.symbol) : blockedIsins.has(key))) {
+        for (const { line, symbol } of rows) skipped.push({ line, label: symbol, symbol, kind: "venues", reason: SKIP_REASONS.venues });
+        continue;
+      }
       const merged = mergeRows(rows);
       if (!("position" in merged)) {
         skipped.push(...merged.skipped);

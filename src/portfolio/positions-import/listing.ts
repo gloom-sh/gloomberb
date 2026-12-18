@@ -4,6 +4,7 @@
  */
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
 import type { InstrumentSearchResult } from "../../types/instrument";
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue } from "../../utils/exchanges";
 
@@ -56,6 +57,20 @@ function readBrokerVenue(text: string | null | undefined): { codes: string[]; ow
   const whole = read(name);
   // NASDAQ GS, Xetra (EUR), NYSE / Arca: the name before its qualifier.
   return whole.codes.length ? whole : read(name.split(/[\s(/,-]/)[0] ?? "");
+}
+
+/** Compare the venues IBKR names, never the quote fallback for a venue such as Tradegate. */
+export function conflictingIbkrVenues(exchanges: readonly (string | null | undefined)[]): boolean {
+  const venues = new Set<string>();
+  for (const exchange of exchanges) {
+    const market = portfolioVenue(exchange);
+    if (!market) continue;
+    const { codes, own } = readBrokerVenue(exchange);
+    const venue = own && codes.length === 1 && market !== "US" && market !== "CN" ? codes[0]! : market;
+    for (const prior of venues) if (!compatibleVenues(prior, venue)) return true;
+    venues.add(venue);
+  }
+  return false;
 }
 
 export interface IsinListingHints {

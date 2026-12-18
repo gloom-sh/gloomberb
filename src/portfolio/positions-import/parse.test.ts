@@ -50,6 +50,36 @@ describe("broker exports", () => {
     expect(rollup.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD", shares: 8 });
   });
 
+  test("Flex refuses conflicting venues before a summary can hide a lot or leave a partial holding", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+    const summary = "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY";
+    const lot = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
+    const other = "B,SAP,DE0007164600,2,EUR,XETRA,LOT";
+    const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";
+    for (const rows of [
+      [summary, lot, other], [other, lot, summary],
+      [summary, lot, other.replace("SAP", "")],
+      [summary.replace("SAP", ""), lot.replace("SAP", ""), other],
+      [summary.replace("XETRA", "SMART"), lot, lot.replace("TRADEGATE", "XETRA")],
+    ]) {
+      const file = read(...rows, apple);
+      expect(file.positions).toMatchObject([{ ticker: "AAPL", shares: 8 }]);
+      expect(file.skipped.map((r) => r.kind)).toEqual(["venues", "venues", "venues"]);
+    }
+    expect(read(summary, lot.replace("TRADEGATE", "XETRA"), other).positions).toMatchObject([{ shares: 9 }]);
+    expect(read(summary, lot.replace("A,", "B,")).positions.map((p) => p.shares)).toEqual([7, 3]);
+    expect(read(lot, other).positions.map((p) => p.shares)).toEqual([3, 2]);
+    const counter = "A,80700,KYG875721634,9,CNY,HKEX,LOT";
+    for (const route of ["SMART", ""]) {
+      const routed = `A,700,KYG875721634,7,HKD,${route},SUMMARY`;
+      const hk = "A,700,KYG875721634,7,HKD,HKEX,LOT";
+      for (const rows of [[routed, hk], [hk, routed]]) {
+        expect(read(...rows, counter).positions).toMatchObject([{ shares: 7 }, { ticker: "80700:HKG", shares: 9 }]);
+      }
+    }
+  });
+
   test("a Flex summary cannot hide a lot under a repeated header", () => {
     const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     const berkshire = parsePositionsFile([
