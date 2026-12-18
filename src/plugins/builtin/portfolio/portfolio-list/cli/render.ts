@@ -401,10 +401,13 @@ interface PortfolioPositionValue {
    * Only on a lot held in another currency than the portfolio's: the rate its
    * cost converted at (one unit of its currency in the portfolio's, when
    * bought), with provenance (`close` + actual close observation date when read
-   * from purchase-date FX history, `saved` when stored on the lot), or null
+   * from purchase-date FX history, `manual` or `blended` for known inputs,
+   * `saved` for legacy rates with no source), or null
    * when it converted at today's rate.
    */
-  costFx?: { rate: number; currency: string; source?: "close" | "saved"; date?: string } | null;
+  costFx?: { rate: number; currency: string; source: "close" | "saved" | "manual" | "blended"; date?: string } | null;
+  /** The conversion used for this lot, including the current-rate fallback, in its original units. */
+  appliedCostRate?: number;
 }
 
 /** What a row's value is priced at: exported after every other field, so existing columns keep their places. */
@@ -488,6 +491,33 @@ export function costAtTodaysRateNotes(valuation: Pick<PortfolioValuation, "costF
   ];
 }
 
+/** Cost FX is quoted per unit of the lot, independently of the market quote's currency. */
+export function costFxColumns(
+  entry: Pick<PortfolioPositionValue, "costFx" | "appliedCostRate" | "metrics">,
+  into: string,
+  marks: readonly BaseConversion[],
+) {
+  const from = entry.metrics?.positionCurrency;
+  if (!from || entry.costFx === undefined) return {};
+  const rate = entry.metrics?.hasCostBasis ? entry.appliedCostRate : undefined;
+  const applied = rate != null && Number.isFinite(rate) && rate > 0 ? rate : null;
+  const current = entry.costFx === null && applied !== null;
+  const unit = heldCurrencyUnit(from).currency;
+  const mark = current ? marks.find((item) => item.currency === unit && item.baseCurrency === into) : undefined;
+  return {
+    // Keep the original acquisition fields null for lots converted at today's rate.
+    costFxRate: entry.costFx?.rate ?? null,
+    costFxCurrency: entry.costFx?.currency ?? null,
+    costFxSource: entry.costFx?.source ?? (applied === null ? "unavailable" : "current"),
+    costFxDate: entry.costFx?.date ?? null,
+    costFxFromCurrency: from,
+    costFxToCurrency: into,
+    costFxAppliedRate: applied,
+    costFxAppliedRateExact: applied === null ? null : String(applied),
+    ...(current ? { costFxAsOf: mark?.asOf != null ? new Date(mark.asOf).toISOString() : null, costFxStale: mark?.stale ?? null } : {}),
+  };
+}
+
 /**
  * Formats a foreign lot's cost-basis FX rate (quoted in standard market convention)
  * with its observed FX close date when sourced from daily close history, or a
@@ -514,7 +544,8 @@ export function costBasisFxLabel(entry: Pick<PortfolioPositionValue, "costFx" | 
     : Number.NaN;
   const qualifier = Number.isFinite(parsed)
     ? ` · ${COST_FX_DATE_FORMAT.format(parsed)} close`
-    : " (recorded)";
+    : entry.costFx.source === "manual" ? " (manual)"
+    : entry.costFx.source === "blended" ? " (blended)" : " (recorded)";
   return `${quoted.pair} ${formatFxRate(quoted.rate)}${qualifier}`;
 }
 
@@ -652,7 +683,7 @@ export async function valuePortfolioPositions({
       const costFx = boughtRate !== null
         ? closeReading
           ? { rate: boughtRate, currency, source: "close" as const, date: closeReading.date }
-          : { rate: boughtRate, currency, source: "saved" as const }
+          : { rate: boughtRate, currency, source: rawPosition.costFxSource ?? "saved" as const, date: rawPosition.costFxDate }
         : atTodaysRate ? null : undefined;
       const currentValueBase = resolvePortfolioMarketValue(baseMetrics,
         valuationQuote ? await toBase(valuationQuote.price, quoteCurrency) : null)?.gross ?? null;
@@ -677,7 +708,7 @@ export async function valuePortfolioPositions({
       const dayMove = valuationQuote && change != null && Number.isFinite(change)
         ? await positionDayMove(metrics, valuationQuote.price, change, quoteCurrency, toBase, previousRate)
         : null;
-      values.push({ ticker, quote, activeQuote, headline, extended, position, metrics, pnl, futures: futuresTerms, ...(costFx !== undefined ? { costFx } : {}),
+      values.push({ ticker, quote, activeQuote, headline, extended, position, metrics, pnl, futures: futuresTerms, ...(costFx !== undefined ? { costFx, appliedCostRate: boughtRate ?? positionRate } : {}),
         dayMove: dayMove && Number.isFinite(dayMove.change) && Number.isFinite(dayMove.previousValue) ? dayMove : null,
         valuation: { valuationBasis: basis, valuationPrice: known(valuationQuote?.price),
           valuationAsOf: valuationTimeIso(getPortfolioValuationTime(quote, basis, metrics, settlement)),
@@ -814,10 +845,16 @@ function rateAge(asOf: number, now: number): string {
   return hours < 48 ? `${hours}h old` : `${Math.floor(hours / 24)} days old`;
 }
 
+/** The direct multiplier is always baseCurrency per currency. Keep a round-trip decimal beside
+ * the numeric fields because the generic CLI serializer rounds floating point numbers. */
+export function directFxFields(rate: number) {
+  return { directRate: rate, directRateExact: String(rate) };
+}
+
 /** A rate the report converted at, as markets quote the pair and `fx` writes it, for `--json`. */
 function fxRateRecord({ currency, baseCurrency, rate, asOf, stale }: BaseConversion) {
   const quoted = quotedFxPair(currency, baseCurrency, rate);
-  return { currency, baseCurrency, pair: quoted.pair, rate: Number(formatFxRate(quoted.rate)), asOf: asOf == null ? null : new Date(asOf).toISOString(), stale };
+  return { currency, baseCurrency, ...directFxFields(rate), pair: quoted.pair, rate: Number(formatFxRate(quoted.rate)), asOf: asOf == null ? null : new Date(asOf).toISOString(), stale };
 }
 
 /**
@@ -1265,6 +1302,7 @@ async function showCollectionWithMarketData(
     for (const entry of valued) {
       if (entry.position) lotCounts.set(entry.ticker.metadata.ticker, (lotCounts.get(entry.ticker.metadata.ticker) ?? 0) + 1);
     }
+    const valuationFx = toBase.conversions();
     const positionsExport = valued.map((entry, index): Record<string, unknown> & {
       weight: number | null; targetWeight: number | null; drift: number | null; tradeShares: number | null; tradeValue: number | null;
       annualIncome: number | null; incomeYield: number | null;
@@ -1299,7 +1337,7 @@ async function showCollectionWithMarketData(
           return { contractMultiplier: multiplier, contractSize: multiplier && multiplier > 1 ? optionContractSizeLabel(multiplier) : null };
         })() : {}),
         // Only on a lot held in another currency: the rate its cost converted at when bought, null when at today's.
-        ...(entry.costFx !== undefined ? { costFxRate: entry.costFx?.rate ?? null, costFxCurrency: entry.costFx?.currency ?? null } : {}),
+        ...costFxColumns(entry, currency, valuationFx),
       };
     });
     const partial = allocation.unpriced.length > 0 || allocation.unpricedCash.length > 0;

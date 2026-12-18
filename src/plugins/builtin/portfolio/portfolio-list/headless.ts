@@ -33,6 +33,8 @@ import {
   valuePortfolioPositions,
   costAtTodaysRateNotes,
   costBasisFxLabel,
+  costFxColumns,
+  directFxFields,
   costBasisFxNotes,
   unpricedCashNote,
   totalWeight,
@@ -487,6 +489,8 @@ async function portfolioHoldings(
             const multiplier = positionContractMultiplier(ticker, position);
             return { contractMultiplier: multiplier, contractSize: multiplier && multiplier > 1 ? optionContractSizeLabel(multiplier) : null };
           })() : {}),
+        dateAcquired: position?.dateAcquired ?? null,
+        ...costFxColumns(entry, currency, fxMarks),
         ...(costFxMark ? { costFxMark } : {}),
       };
     });
@@ -606,7 +610,7 @@ async function portfolioHoldings(
       collection: { kind: "portfolio", id: target.id, name: target.name, broker },
       ...(target.portfolio.importedFrom ? { importedFrom: target.portfolio.importedFrom } : {}),
       currency,
-      ...(fxMarks.length ? { fxMarks } : {}),
+      ...(fxMarks.length ? { fxMarks: fxMarks.map((mark) => ({ ...mark, ...directFxFields(mark.rate) })) } : {}),
       valuationBasis: basis,
       positions: rows.length,
       ...(valuation.unavailableMarketValue.size ? { unpricedSymbols: [...valuation.unavailableMarketValue] } : {}),

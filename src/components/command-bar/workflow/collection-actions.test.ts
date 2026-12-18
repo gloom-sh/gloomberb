@@ -313,10 +313,10 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
     const history = spyOn(apiClient, "getCloudHistory").mockImplementation(async (symbol) => ({ status: "success",
       data: symbol === "TRY=X" ? [{ date: "2024-03-01T00:00:00.000Z", close: 31.3694 }] : [] }) as never);
     expect(await save(aapl(), { ...buy, dateAcquired: "1.3.2024" }))
-      .toMatchObject({ dateAcquired: "2024-03-01", costFxRate: 31.3694, costFxCurrency: "TRY" });
+      .toMatchObject({ dateAcquired: "2024-03-01", costFxRate: 31.3694, costFxCurrency: "TRY", costFxSource: "close", costFxDate: "2024-03-01" });
     expect(history).toHaveBeenCalled();
     // A typed rate is the one paid, read with either decimal mark, and wins over the date's close.
-    expect(await save(aapl(), { ...buy, dateAcquired: "2024-03-01", costFx: "32,15" })).toMatchObject({ dateAcquired: "2024-03-01", costFxRate: 32.15 });
+    expect(await save(aapl(), { ...buy, dateAcquired: "2024-03-01", costFx: "32,15" })).toMatchObject({ dateAcquired: "2024-03-01", costFxRate: 32.15, costFxSource: "manual" });
     await expect(save(aapl(), { ...buy, costFx: "0.0319" })).rejects.toThrow(
       "Cost FX 0.0319 looks inverted: it is the TRY paid for one USD, and today's is 41.37 TRY per USD. Or give the Purchase Date, and its daily FX close is used.");
     await expect(save(aapl(), { ...buy, currency: "TRY", avgCost: "17000", costFx: "32" }))
