@@ -71,7 +71,7 @@ function SignalFact({ item, width, sales, pick }: {
   const twoRows = sales && (width < 85 || displayWidth(lead) > width - 63
     || displayWidth(about?.symbol ?? "") > 7 || displayWidth(role ? t(role) : "") > 10);
   const stack = !sales && !!figure && displayWidth(lead + figure + caption) + 7 > width;
-  return <Button label={label} title={label} height={native ? "auto" : undefined} variant="plain" compact flush stopPropagation onPress={() => pick(card.id)}>
+  return <Button label={label} title={label} height="auto" variant="plain" compact flush stopPropagation onPress={() => pick(card.id)}>
     <Box flexDirection="row" alignItems="center" gap={1} width={native ? "100%" : width}
       style={native ? { textAlign: "left", paddingBlock: "var(--gloom-space-xs)" } : undefined}>
       <Box flexGrow={1} flexBasis={0} minWidth={0} flexDirection="column"
@@ -86,14 +86,14 @@ function SignalFact({ item, width, sales, pick }: {
             <Text width={7} fg={colors.textMuted}>{about.symbol}</Text>
             <Text width={10} fg={colors.textDim}>{role && t(role)}</Text>
           </>}
-          {figure && <Box flexDirection="row" alignItems="center" gap={1} minWidth={0} flexShrink={stack ? 1 : 0} flexWrap="wrap">
+          {figure && <Box flexDirection="row" alignItems="center" columnGap={1} rowGap={native ? 1 : 0} minWidth={0} flexShrink={stack ? 1 : 0} flexWrap="wrap">
             <Box flexDirection="row" justifyContent="flex-end" width={sales && !twoRows ? 9 : undefined}><Text fg={ink} attributes={TextAttributes.BOLD}>{figure}</Text></Box>
             {caption && !(sales && twoRows) && <Box width={sales ? 32 : undefined} marginLeft={sales ? 1 : 0} minWidth={0}>
               <Text fg={colors.textDim} wrapText wrapMode="word">{caption}</Text>
             </Box>}
           </Box>}
         </Box>
-        {twoRows && about && <Box flexDirection="row" gap={1} flexWrap="wrap" justifyContent="space-between">
+        {twoRows && about && <Box flexDirection="row" columnGap={1} rowGap={native ? 1 : 0} flexWrap="wrap" justifyContent="space-between">
           <Text fg={colors.textMuted}>{role && t(role)} · {about.symbol}</Text>
           <Text fg={colors.textDim} wrapText wrapMode="word">{caption}</Text>
         </Box>}
@@ -114,7 +114,7 @@ export function SignalGroups({ cards, width, pick, historical = false }: {
   const section = ({ title, day, caption, sales, items }: Group, space: number) => (
     <Box key={items[0]!.card.id} flexDirection="column" flexShrink={0} marginBottom={1}
       style={native ? { gap: "var(--gloom-space-xs)", marginBottom: "var(--gloom-space-lg)" } : undefined}>
-      <Box flexDirection="row" alignItems="center" flexWrap="wrap" gap={1}>
+      <Box flexDirection="row" alignItems="center" flexWrap="wrap" columnGap={1} rowGap={native ? 1 : 0}>
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText>{title}</Text>
         {caption && <Text fg={colors.textDim}>{caption}</Text>}
         <Box flexGrow={1} />
