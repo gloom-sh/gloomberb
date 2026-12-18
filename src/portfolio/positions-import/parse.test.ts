@@ -270,6 +270,39 @@ describe("broker exports", () => {
     }
   });
 
+  test("Flex SMART summaries reconcile Hong Kong code spellings with their HKEX lot", () => {
+    const header = "ClientAccountID,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const row = (symbol: string, venue: string, level: string, shares = 7) =>
+      `A,M,${symbol},KYG875721634,${shares},HKD,${venue},${level}`;
+    for (const [summary, lot] of [["00700", "700"], ["700", "00700"], ["00700", "0700"], ["0700", "00700"]] as const) {
+      for (const rows of [
+        [row(summary, "SMART", "SUMMARY"), row(lot, "HKEX", "LOT")],
+        [row(lot, "HKEX", "LOT"), row(summary, "SMART", "SUMMARY")],
+      ]) {
+        const file = parsePositionsFile([header, ...rows].join("\n"), NOW);
+        expect(file.positions).toMatchObject([{ ticker: "0700", isin: "KYG875721634", exchange: "HKEX", shares: 7 }]);
+        expect(file.skipped).toEqual([]);
+        const mismatch = parsePositionsFile([header, row(summary, "SMART", "SUMMARY"), row(lot, "HKEX", "LOT", 4)].join("\n"), NOW);
+        expect(mismatch.positions).toEqual([]);
+        expect(mismatch.skipped.map((entry) => entry.kind)).toEqual(["flexCoverage", "flexCoverage"]);
+      }
+    }
+    const distinctCode = parsePositionsFile([
+      header, row("00700", "SMART", "SUMMARY"),
+      "A,M,80700,KYG875721634,7,CNY,HKEX,LOT",
+    ].join("\n"), NOW);
+    expect(distinctCode.positions.map((position) => [position.ticker, position.exchange, position.shares]))
+      .toEqual([["00700", "SMART", 7], ["80700:HKG", "HKG", 7]]);
+    const distinctVenue = parsePositionsFile([header, row("00700", "SMART", "SUMMARY"), row("0700", "XETRA", "LOT")].join("\n"), NOW);
+    expect(distinctVenue.positions.map((position) => [position.exchange, position.shares]))
+      .toEqual([["SMART", 7], ["XETRA", 7]]);
+    const distinctIsin = parsePositionsFile([
+      header, "A,M,00700,US0378331005,7,HKD,SMART,SUMMARY", "A,M,0700,KYG875721634,7,HKD,HKEX,LOT",
+    ].join("\n"), NOW);
+    expect(distinctIsin.positions.map((position) => [position.isin, position.shares]))
+      .toEqual([["US0378331005", 7], ["KYG875721634", 7]]);
+  });
+
   test("an ambiguous Flex identity cannot bridge currencies or leave a partial account total", () => {
     const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail,Trading Currency";
     const file = parsePositionsFile([

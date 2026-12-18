@@ -384,6 +384,33 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("a SMART-routed Flex summary reconciles with its HKEX lot in merge and replace", async () => {
+    const file = parsePositionsFile([
+      "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail",
+      `A,00700,KYG875721634,7,HKD,SMART,SUMMARY`,
+      `A,700,KYG875721634,7,HKD,HKEX,LOT`,
+    ].join("\n"), NOW);
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const dataProvider = createTestDataProvider({
+        search: async () => [listing("0700", "HKEX", "HKD", { name: "Tencent", type: "STK" })],
+      });
+      const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+      for (const mode of ["merge", "replace"] as const) {
+        const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode });
+        expect(plan.rows).toMatchObject([{ shares: 7, ticker: { metadata: { ticker: "0700", exchange: "HKEX" } } }]);
+        expect(plan.skipped).toEqual([]);
+        const applied = applyPositionsImportPlan(plan, {
+          portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [], current: () => undefined,
+        });
+        expect(applied.tickers[0]?.metadata.positions).toMatchObject([{ portfolio: "main", shares: 7, currency: "HKD" }]);
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("symbol-only imports check the verified counter ISIN on the saved key and its padded alias", async () => {
     const file = parsePositionsFile("Symbol,Shares,Exchange,Trading Currency\n700,9,HKEX,HKD", NOW);
     setSystemTime(new Date(counterPairs.asOf + "T12:00:00+08:00"));

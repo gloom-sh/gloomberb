@@ -1082,6 +1082,22 @@ function flexDetail(row: ReadRow, header: Header, cells: string[]): FlexDetail |
 function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<ReadRow> {
   const suppressed = new Set<ReadRow>();
   if (!details.length) return suppressed;
+  // SMART leaves the listing venue open, so a summary can write a Hong Kong
+  // numeric code differently from its HKEX lot. Reconcile those spellings
+  // only against an HKEX row for the same working code, security and scope.
+  const hongKongVenues = details.flatMap((detail) => {
+    const code = detail.venue === "HKEX" ? hongKongWorkingCode(detail.ticker, "HKEX") : null;
+    return code ? [{ detail, code }] : [];
+  });
+  details = details.map((detail) => {
+    if (detail.venue || !/^\d{1,5}$/.test(detail.ticker)) return detail;
+    const code = hongKongWorkingCode(detail.ticker, "HKEX");
+    if (!code || !hongKongVenues.some((peer) => peer.code === code
+      && (!detail.account || !peer.detail.account || detail.account === peer.detail.account)
+      && (!detail.model || !peer.detail.model || detail.model === peer.detail.model)
+      && (!detail.row.isin || !peer.detail.row.isin || detail.row.isin === peer.detail.row.isin))) return detail;
+    return { ...detail, ticker: code };
+  });
   const fields = ["ticker", "primary", "trading", "venue"] as const;
   const blocked = new Set<string>();
   const reject = (entries: FlexDetail[]) => {
@@ -1156,6 +1172,9 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
       if (!row.listingCurrency && currency) row.listingCurrency = currency;
       if (marketLabel && venue) row.exchange = venue;
       else if (!venue && explicit) row.exchange = explicit.venue;
+      if (row.ticker && /^\d{1,5}$/.test(row.ticker)) {
+        row.ticker = hongKongWorkingCode(row.ticker, row.exchange ?? "") ?? row.ticker;
+      }
     }
     for (const entry of breakdown ? summaries : lots) suppressed.add(entry.row);
   }
