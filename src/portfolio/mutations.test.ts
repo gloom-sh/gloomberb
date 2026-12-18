@@ -1,3 +1,5 @@
+import { hydrateTickerMetadata } from "../tickers/metadata";
+import { sanitizePosition } from "../sync/sanitize";
 import { describe, expect, test } from "bun:test";
 import { createDefaultConfig, type ColumnConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
@@ -222,7 +224,7 @@ describe("portfolio-list mutations", () => {
       lot(10, 410, { dateAcquired: "2024-03-01", costFxRate: 31, costFxCurrency: "TRY" }),
       lot(20, 395, { dateAcquired: "2023-11-15", costFxRate: 34, costFxCurrency: "TRY" }),
     ]);
-    expect(merged).toMatchObject({ dateAcquired: "2023-11-15", costFxCurrency: "TRY" });
+    expect(merged).toMatchObject({ dateAcquired: "2023-11-15", costFxCurrency: "TRY", costFxSource: "blended" });
     expect(merged.costFxRate! * 12_000).toBeCloseTo(4_100 * 31 + 7_900 * 34, 6);
     // A lot without a date leaves the earliest known one; lots with no rate stay without one.
     expect(set([lot(10, 410), lot(20, 395, { dateAcquired: "2024-03-01" })])).toMatchObject({ dateAcquired: "2024-03-01" });
@@ -251,6 +253,27 @@ describe("portfolio-list mutations", () => {
     expect(setManualPortfolioPosition(ticker, "main", { shares: 10, avgCost: 410, currency: "USD", costFx: null }).ticker.metadata.positions[0]!.costFxRate).toBeUndefined();
     expect(setManualPortfolioPosition(ticker, "main", { shares: 10, avgCost: 410, currency: "USD", costFx: { rate: 32.15, currency: "try" } }).ticker.metadata.positions[0])
       .toMatchObject({ costFxRate: 32.15, costFxCurrency: "TRY" });
+  });
+
+  test("an observed FX close survives hydration, sync and quantity edits, and clears on a new rate", () => {
+    const ticker = createTestTicker("0700", "Tencent", { exchange: "HKEX", currency: "HKD" });
+    const input = { shares: 7, avgCost: 301, currency: "HKD" };
+    const saved = setManualPortfolioPosition(ticker, "main", {
+      ...input, dateAcquired: "2026-12-12",
+      costFx: { rate: 0.8531579095244297, currency: "CNY", source: "close", date: "2026-12-11" },
+    }).ticker;
+    const lot = sanitizePosition(saved.metadata.positions[0]!);
+    const reopened = { metadata: hydrateTickerMetadata({ ...saved.metadata, positions: [lot] }) };
+    const changed = setManualPortfolioPosition(reopened, "main", { ...input, shares: 8 }).ticker;
+    expect(changed.metadata.positions[0]).toMatchObject({ dateAcquired: "2026-12-12", costFxSource: "close", costFxDate: "2026-12-11" });
+    const override = setManualPortfolioPosition(changed, "main", {
+      ...input, costFx: { rate: 0.89, currency: "CNY", source: "manual" },
+    }).ticker.metadata.positions[0]!;
+    expect(override.costFxSource).toBe("manual");
+    expect(override.costFxDate).toBeUndefined();
+    const invalid = hydrateTickerMetadata({ positions: [{ ...lot, costFxDate: "2026-02-30" }] }).positions[0]!;
+    expect(invalid.costFxRate).toBe(lot.costFxRate);
+    expect(invalid.costFxSource).toBeUndefined();
   });
 
   test("resolves position currency from explicit, ticker, portfolio, or base currency defaults", () => {

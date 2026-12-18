@@ -1,4 +1,5 @@
-import { canonicalExchange } from "../utils/exchanges";
+import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+import { compatibleVenues, portfolioVenue } from "../utils/portfolio-venue";
 import { stableStringify } from "../utils/hash";
 import type { AppConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
@@ -74,17 +75,54 @@ function restorePriceBasis(source: TickerPosition[], target: TickerPosition[]): 
 }
 
 function sameBasisListing(local: TickerRecord["metadata"], remote: Record<string, unknown>): boolean {
-  return !(remote.exchange && local.exchange && canonicalExchange(String(remote.exchange)) !== canonicalExchange(local.exchange))
+  if (typeof local.exchange !== "string" || (remote.exchange != null && typeof remote.exchange !== "string")) return false;
+  return !(remote.exchange && local.exchange && canonicalExchange(remote.exchange) !== canonicalExchange(local.exchange))
     && !(remote.isin && local.isin && remote.isin !== local.isin)
     && !(remote.cusip && local.cusip && remote.cusip !== local.cusip)
     && !(remote.currency && local.currency && remote.currency !== local.currency)
     && !(remote.assetCategory && local.assetCategory && remote.assetCategory !== local.assetCategory);
 }
 
-// A legacy omission is neither a holding edit nor a separate purchase.
-// Keep the existing lot comparisons independent of the wire addition.
+// Older clients omit the quoted unit and FX provenance without editing the holding.
 function holdingTerms(position: TickerPosition) {
-  return sanitizePosition({ ...position, priceBasis: undefined });
+  return sanitizePosition({ ...position, priceBasis: undefined, costFxSource: undefined, costFxDate: undefined });
+}
+
+/** Older snapshots can strip the origins of an entire group of identical lots.
+ * Restore them one for one only if the group is intact. After a sale we cannot
+ * tell which purchase survived. For newer snapshots, an explicit origin
+ * that still matches the baseline must not undo a local provenance edit. */
+function restoreLotSources(
+  local: readonly TickerPosition[], received: TickerPosition[], baseline: readonly TickerPosition[],
+): TickerPosition[] {
+  type Group = { originals: TickerPosition[]; previous: TickerPosition[]; incoming: TickerPosition[]; index: number };
+  const groups = new Map<string, Group>();
+  const key = (lot: TickerPosition) => JSON.stringify(holdingTerms(lot));
+  for (const lot of local) {
+    if (lot.broker !== "manual" || !lot.costFxRate) continue;
+    const id = key(lot);
+    const group: Group = groups.get(id) ?? { originals: [], previous: [], incoming: [], index: 0 };
+    group.originals.push(lot);
+    groups.set(id, group);
+  }
+  for (const lot of baseline) groups.get(key(lot))?.previous.push(lot);
+  for (const lot of received) groups.get(key(lot))?.incoming.push(lot);
+  const origin = (lot: TickerPosition) => [lot.costFxSource, lot.costFxDate];
+  for (const [id, { previous, incoming, originals }] of groups) {
+    if (incoming.length !== originals.length) groups.delete(id);
+    else if (incoming.some((lot) => lot.costFxSource)
+      && !sameAsStored(previous.map(origin), incoming.map(origin))) {
+      // Explicit incoming origins follow the ordinary side selection.
+      groups.delete(id);
+    }
+  }
+  return received.map((lot) => {
+    const group = groups.get(key(lot));
+    if (!group) return lot;
+    const original = group.originals[group.index++]!;
+    return original.costFxSource
+      ? { ...lot, costFxSource: original.costFxSource, costFxDate: original.costFxDate } : lot;
+  });
 }
 
 /** One portfolio's part of a ticker: whether it lists the ticker, and the positions it holds in it. */
@@ -99,15 +137,16 @@ function holdingIn(positions: readonly TickerPosition[], links: readonly unknown
 function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPosition[]): TickerPosition[] {
   const unmatched = new Map<string, number>();
   const exact = new Map<string, number>();
+  const exactKey = (position: TickerPosition) => JSON.stringify({ ...holdingTerms(position), priceBasis: position.priceBasis });
   for (const position of local) {
     const key = JSON.stringify(holdingTerms(position));
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
-    const copy = JSON.stringify(sanitizePosition(position));
+    const copy = exactKey(position);
     exact.set(copy, (exact.get(copy) ?? 0) + 1);
   }
   // Reserve exact copies before a legacy omission can claim a priced lot.
   const rest = pulled.filter((position) => {
-    const copy = JSON.stringify(sanitizePosition(position));
+    const copy = exactKey(position);
     const count = exact.get(copy) ?? 0;
     if (!count) return true;
     exact.set(copy, count - 1);
@@ -183,17 +222,28 @@ export function mergePulledTicker(
 
   const original = local?.positions ?? [];
   const localLinks = local?.portfolios ?? [];
+  const qualified = canonicalExchange(parsePublicTickerKey(String(pulled.ticker)).exchange ?? "");
+  const localExchange = typeof local?.exchange === "string" ? local.exchange : "";
+  const localVenue = portfolioVenue(localExchange) || qualified;
+  const remoteVenue = portfolioVenue(typeof pulled.exchange === "string" ? pulled.exchange : "") || qualified;
+  const sameVenue = local && compatibleVenues(localVenue, remoteVenue)
+    && compatibleVenues(qualified, localVenue) && compatibleVenues(qualified, remoteVenue);
+  const agrees = (a: unknown, b: unknown) => typeof a !== "string" || typeof b !== "string"
+    || !a.trim() || !b.trim() || a.trim().toUpperCase() === b.trim().toUpperCase();
+  const sameListing = sameVenue && agrees(local.isin, pulled.isin) && agrees(local.currency, pulled.currency);
   const received = Array.isArray(pulled.positions)
     ? mergeLocalBrokerPositionIdentity(original, pulled.positions as TickerPosition[])
     : original;
   // Either copy can win, including the local copy at equal broker stamps.
   const match = local && sameBasisListing(local, pulled);
   const localPositions = match ? restorePriceBasis(received, original) : original;
-  const pulledPositions = match ? restorePriceBasis(original, received) : received;
+  const withBasis = match ? restorePriceBasis(original, received) : received;
+  const baselinePositions = Array.isArray(baseline?.positions) ? baseline.positions as TickerPosition[] : [];
+  const pulledPositions = sameListing && received !== original
+    ? restoreLotSources(localPositions, withBasis, baselinePositions) : withBasis;
   const pulledLinks = Array.isArray(pulled.portfolios)
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
-  const baselinePositions = Array.isArray(baseline?.positions) ? baseline.positions as TickerPosition[] : [];
   const baselineLinks = Array.isArray(baseline?.portfolios) ? baseline.portfolios : [];
 
   const portfolioIds = [...new Set([
@@ -222,7 +272,11 @@ export function mergePulledTicker(
         localManual.map(holdingTerms), manualIn(baselinePositions).map(holdingTerms),
       );
       const pulledManual = manualIn(pulledPositions);
-      const manual = !comparable ? mergeUntrackedManualPositions(localManual, pulledManual)
+      // First-pull matching keeps the local copies. Restore their missing
+      // origins too, using the same intact-group check as the incoming side.
+      const manual = !comparable ? mergeUntrackedManualPositions(
+        sameListing ? restoreLotSources(pulledManual, localManual, []) : localManual, pulledManual,
+      )
         : manualEdited ? localManual : pulledManual;
       positions.push(...sidePositions.filter((position) => position.portfolio === portfolioId && position.broker !== "manual"), ...manual);
       if (sideLinks.includes(portfolioId) || manual.length > 0) portfolios.push(portfolioId);
@@ -233,13 +287,14 @@ export function mergePulledTicker(
   }
 
   // Either copy can predate saved currencies. Keep the known unit only for the same listing.
-  const localVenue = canonicalExchange(local?.exchange);
-  const remoteVenue = pulled.exchange ?? local?.exchange;
-  const sameVenue = local && !!localVenue && typeof remoteVenue === "string" && canonicalExchange(remoteVenue) === localVenue;
+  const savedVenue = canonicalExchange(localExchange);
+  const currencyVenue = pulled.exchange ?? localExchange;
+  const inheritCurrency = local && !!savedVenue && typeof currencyVenue === "string"
+    && canonicalExchange(currencyVenue) === savedVenue && agrees(local.isin, pulled.isin);
   const pulledCurrency = typeof pulled.currency === "string" ? pulled.currency.trim() : "";
   const currency = ownFieldsEdited
-    ? local.currency || (sameVenue ? pulledCurrency : "")
-    : pulledCurrency || (sameVenue ? local.currency : "");
+    ? local.currency || (inheritCurrency ? pulledCurrency : "")
+    : pulledCurrency || (inheritCurrency ? local.currency : "");
   const record: TickerRecord = {
     metadata: hydrateTickerMetadata({
       ...(ownFieldsEdited ? local : { ...local, ...pulled }),

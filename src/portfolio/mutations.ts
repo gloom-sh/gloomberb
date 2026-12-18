@@ -1,5 +1,5 @@
 import type { AppConfig } from "../types/config";
-import type { Portfolio, PortfolioCash, TickerPosition, TickerRecord, Watchlist } from "../types/ticker";
+import type { Portfolio, PortfolioCash, PositionCostFx, TickerPosition, TickerRecord, Watchlist } from "../types/ticker";
 import type { Quote } from "../types/financials";
 import { minorUnitCode, normalizeHeldCurrencyCode, resolveCurrencyUnit, US_CENTS } from "../utils/currency-units";
 import { slugifyName } from "../utils/slugify";
@@ -7,7 +7,7 @@ import { parseCollectionRef } from "../team/collections";
 import { findNamedCollection } from "./collection-name";
 import { isFuturesTicker } from "./futures-positions";
 import { isOptionTicker } from "./position-metrics";
-import { manualPortfolioLots, mergeLotCostTerms, type LotCostFxConflict } from "./manual-lots";
+import { costFxFields, manualPortfolioLots, mergeLotCostTerms, type LotCostFxConflict } from "./manual-lots";
 import { portfolioCashBalances, withPortfolioCashBalances } from "./cash-balances";
 
 export interface DeleteWatchlistResult {
@@ -42,7 +42,7 @@ export interface SetManualPortfolioPositionInput {
   /** The purchase date, YYYY-MM-DD. */
   dateAcquired?: string | null;
   /** The rate the cost was bought at: one unit of `currency` in `costFx.currency`. */
-  costFx?: { rate: number; currency: string } | null;
+  costFx?: PositionCostFx | null;
 }
 
 /**
@@ -489,7 +489,7 @@ export function setManualPortfolioPosition(
     currency: nextCurrency,
     broker: "manual",
     ...(dateAcquired ? { dateAcquired } : {}),
-    ...(costFx ? { costFxRate: costFx.rate, costFxCurrency: costFx.currency.trim().toUpperCase() } : {}),
+    ...(costFx ? costFxFields(costFx) : {}),
     ...(multiplier !== undefined ? { multiplier } : {}),
   });
 

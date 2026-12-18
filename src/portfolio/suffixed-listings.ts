@@ -113,12 +113,22 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
     // Lots the listing's row took from this key before count once: a copy brought back is not added again.
     const taken = [...listing.mergedLots?.[suffixed.ticker] ?? []];
     const unseen = [...taken];
+    const positions = [...listing.positions];
     const added: TickerPosition[] = [];
     for (const lot of suffixed.positions) {
       const fingerprint = lotFingerprint(lot);
       const seen = unseen.indexOf(fingerprint);
       if (seen >= 0) {
         unseen.splice(seen, 1);
+        // A receipt remains valid after an edit or sale. Only enrich a
+        // uniquely matched live lot, leaving an explicit origin untouched.
+        if (lot.costFxSource && taken.indexOf(fingerprint) === taken.lastIndexOf(fingerprint)) {
+          const index = positions.findIndex((position) => lotFingerprint(position) === fingerprint);
+          if (index >= 0 && !positions[index]!.costFxSource
+            && !positions.some((position, i) => i !== index && lotFingerprint(position) === fingerprint)) {
+            positions[index] = { ...positions[index]!, costFxSource: lot.costFxSource, costFxDate: lot.costFxDate };
+          }
+        }
         continue;
       }
       added.push(lot);
@@ -133,7 +143,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
         currency: listing.currency || suffixed.currency,
         portfolios: union(listing.portfolios, [...suffixed.portfolios, ...added.map((lot) => lot.portfolio)]),
         watchlists: union(listing.watchlists, suffixed.watchlists),
-        positions: [...listing.positions, ...added],
+        positions: [...positions, ...added],
         tags: union(listing.tags, suffixed.tags),
         custom,
         ...taken.length > 0 ? { mergedLots: { ...listing.mergedLots, [suffixed.ticker]: taken } } : {},
@@ -143,7 +153,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
     listings.add(key);
     emptied.add(suffixed.ticker);
   }
-  if (moved.size === 0) return null;
+  if (!moved.size) return null;
   // The listings' rows first: saved in this order, a stop between them loses nothing.
   return { saves: [...listings, ...emptied].map((key) => rows.get(key)!), moved, keptCustom };
 }

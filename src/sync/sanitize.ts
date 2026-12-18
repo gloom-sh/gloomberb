@@ -145,7 +145,11 @@ export function sanitizePosition(position: TickerPosition): TickerPosition {
     ...(position.priceBasis ? { priceBasis: position.priceBasis } : {}),
     currency: position.currency,
     dateAcquired: position.dateAcquired,
-    ...(position.costFxRate != null && position.costFxCurrency ? { costFxRate: position.costFxRate, costFxCurrency: position.costFxCurrency } : {}),
+    ...(position.costFxRate != null && position.costFxCurrency ? {
+      costFxRate: position.costFxRate, costFxCurrency: position.costFxCurrency,
+      ...(position.costFxSource ? { costFxSource: position.costFxSource } : {}),
+      ...(position.costFxSource === "close" && position.costFxDate ? { costFxDate: position.costFxDate } : {}),
+    } : {}),
     broker: position.broker,
     side: position.side,
     marketValue: position.marketValue,

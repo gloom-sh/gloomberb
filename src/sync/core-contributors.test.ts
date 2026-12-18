@@ -13,7 +13,7 @@ import { createDefaultConfig, createPaneInstance, type AppConfig, type BrokerExc
 import { removePane, removeUnavailablePaneTypes, restoreHiddenPanes } from "../layout/pane-manager";
 import type { PricePoint } from "../types/financials";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
-import { mergeSuffixedListings } from "../portfolio/suffixed-listings";
+import { mergeSavedSuffixedListings, mergeSuffixedListings } from "../portfolio/suffixed-listings";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
 import { clearPortfolioCash, createManualWatchlist, setPortfolioCash } from "../portfolio/mutations";
 import { portfolioCashBalances } from "../portfolio/cash-balances";
@@ -934,7 +934,203 @@ describe("core sync contributors", () => {
     type AppState = ReturnType<typeof createInitialState>;
     type ApplyContext = Parameters<NonNullable<typeof coreCollectionsSyncContributor.apply>>[1];
 
+    test.each([false, true])("older clients strip distinct origins at the same rate (sale=%s)", async (sale) => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const terms = { portfolio: "main", broker: "manual", shares: 4, avgCost: 100, currency: "EUR",
+        costFxRate: 1.1, costFxCurrency: "USD", dateAcquired: "2026-12-12" };
+      const positions: TickerPosition[] = [
+        { ...terms, costFxSource: "manual" },
+        { ...terms, costFxSource: "close", costFxDate: "2026-12-11" },
+      ];
+      state.tickers.set("AAPL", createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions }));
+      const base = await coreCollectionsSyncContributor.collect({ state });
+      const old = JSON.parse(JSON.stringify(base));
+      old.tickers[0].tags = ["edited"];
+      old.tickers[0].positions = sale ? [terms] : [terms, terms];
+      const result = await pull(state, old, base);
+      const saved = result.state.tickers.get("AAPL")!.metadata;
+      expect(saved.tags).toEqual(["edited"]);
+      expect(saved.positions).toEqual(sale ? [terms] : positions);
+    });
+
     /** The app's store as the sync controller sees it, with what each pull and edit writes to disk. */
+    test("a tag-only pull cannot undo an explicit FX origin or date edit on either device", async () => {
+      const terms = { ...mainPosition, costFxRate: 7.1, costFxCurrency: "CNY" };
+      const close = { ...terms, costFxSource: "close" as const, costFxDate: "2026-01-02" };
+      const row = (position: typeof close | typeof terms) => createTestTicker("AAPL", "Apple", {
+        portfolios: ["main"], positions: [position],
+      });
+      const base = { tickers: [sanitizeTickerMetadata(row(close).metadata)] };
+      for (const edit of [{ ...terms, costFxSource: "manual" as const }, { ...close, costFxDate: "2026-01-01" }]) {
+        for (const [here, there] of [[edit, close], [close, edit]] as const) {
+          const state = createInitialState(deviceConfig(200));
+          state.tickers.set("AAPL", row(here));
+          const remote = { tickers: [{ ...sanitizeTickerMetadata(row(there).metadata), tags: ["updated"] }] };
+          const result = await pull(state, remote, base);
+          const saved = result.state.tickers.get("AAPL")!.metadata;
+          expect(saved.tags).toEqual(["updated"]);
+          expect(saved.positions).toEqual([edit]);
+        }
+      }
+    });
+
+    test("a migration replay fills a missing origin and leaves an explicit origin intact", async () => {
+      const lot = { ...mainPosition, currency: "HKD", costFxRate: 0.85, costFxCurrency: "CNY" };
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [lot],
+      });
+      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      const edited = { ...lot, costFxSource: "manual" as const };
+      alias.metadata.positions = [edited];
+      for (const [here, there] of [[alias, migrated], [migrated, alias]] as const) {
+        const state = createInitialState(deviceConfig(200));
+        state.tickers.set(here.metadata.ticker, here);
+        const result = await pull(state, { tickers: [sanitizeTickerMetadata(there.metadata)] }, null);
+        expect(result.state.tickers.get("0700:XHKG")!.metadata.positions).toEqual([edited]);
+      }
+      migrated.metadata.positions = [{ ...lot, costFxSource: "close", costFxDate: "2026-01-02" }];
+      const state = createInitialState(deviceConfig(200));
+      state.tickers.set(migrated.metadata.ticker, migrated);
+      const after = await pull(state, { tickers: [sanitizeTickerMetadata(alias.metadata)] }, null);
+      expect(after.state.tickers.get(migrated.metadata.ticker)!.metadata.positions).toEqual(migrated.metadata.positions);
+    });
+
+    test.each([0, 3, 4])("a stale alias cannot restore an edited or sold lot on load or pull (shares %d)", async (shares) => {
+      const first = { ...mainPosition, currency: "HKD", shares: shares === 4 ? 8 : 4 };
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [first],
+      });
+      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      const positions = shares ? [{ ...first, shares }] : [];
+      migrated.metadata.positions = positions;
+      const config = deviceConfig(200);
+      const disk = new Map<string, TickerRecord>();
+      const saved = await mergeSavedSuffixedListings([migrated, alias], config, {
+        config: async () => {}, tickers: async (rows) => { for (const row of rows) disk.set(row.metadata.ticker, row); },
+      });
+      expect(saved!.tickers.flatMap((row) => row.metadata.positions)).toEqual(positions);
+      expect(disk.get("0700.HK")!.metadata.positions).toEqual([]);
+      const state = createInitialState(config);
+      state.tickers.set(migrated.metadata.ticker, migrated);
+      const other = createTestTicker("MSFT", "Microsoft", { portfolios: ["main"], tags: ["updated"] });
+      const remote = { tickers: [alias, other].map((row) => sanitizeTickerMetadata(row.metadata)) };
+      const store = deviceStore(state);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await coreCollectionsSyncContributor.apply!(remote, store.context(null));
+        expect(store.disk.get("0700:XHKG")!.metadata.positions).toEqual(positions);
+        expect(store.disk.get("0700.HK")!.metadata.positions).toEqual([]);
+        expect(store.disk.get("MSFT")!.metadata.tags).toEqual(["updated"]);
+      }
+    });
+
+    test("FX origin disagreements never block a first pull or an edit beside a legacy lot", async () => {
+      const terms = { ...mainPosition, costFxRate: 0.85, costFxCurrency: "EUR" };
+      const manual = { ...terms, costFxSource: "manual" as const };
+      const close = { ...terms, costFxSource: "close" as const, costFxDate: "2026-01-02" };
+      const row = (positions: TickerPosition[]) => createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions });
+      for (const rest of [[], [terms]]) {
+        const state = createInitialState(deviceConfig(200));
+        const local = row([manual, ...rest]);
+        state.tickers.set("AAPL", local);
+        const base = rest.length ? { tickers: [sanitizeTickerMetadata(local.metadata)] } : null;
+        const remote = { tickers: [{ ...sanitizeTickerMetadata(row([close, ...rest]).metadata), tags: ["updated"] }] };
+        const after = await pull(state, remote, base);
+        expect(after.state.tickers.get("AAPL")!.metadata).toMatchObject({ positions: [close, ...rest], tags: ["updated"] });
+      }
+    });
+
+    test.each(["isin", "exchange", "currency", "assetCategory"])("a malformed %s does not block a later correction or unrelated tickers", async (field) => {
+      const apple = sanitizeTickerMetadata(createTestTicker("AAPL", "Apple", {
+        exchange: "NASDAQ", currency: "USD", isin: "US0378331005", assetCategory: "STK", portfolios: ["main"],
+      }).metadata);
+      const other = sanitizeTickerMetadata(createTestTicker("MSFT", "Microsoft", { portfolios: ["main"] }).metadata);
+      const first = await pull(createInitialState(deviceConfig(200)), { tickers: [{ ...apple, [field]: 123 }] }, null);
+      expect(first.saved).toEqual(["AAPL"]);
+      const baseline = await coreCollectionsSyncContributor.collect({ state: first.state });
+      const corrected = await pull(first.state, { tickers: [apple, other] }, baseline);
+      expect(corrected.saved).toEqual(["AAPL", "MSFT"]);
+      expect(corrected.state.tickers.get("AAPL")!.metadata).toMatchObject({
+        exchange: "NASDAQ", currency: "USD", isin: "US0378331005", assetCategory: "STK",
+      });
+    });
+
+    test("a partially known venue never supplies a different bond's currency", async () => {
+      const state = createInitialState(deviceConfig(200));
+      state.tickers.set("NOTE", createTestTicker("NOTE", "Old", { exchange: "", currency: "CAD", isin: "OLD" }));
+      const incoming = createTestTicker("NOTE", "New", {
+        assetCategory: "BOND", exchange: "NYSE", currency: "", isin: "NEW", portfolios: ["main"],
+        positions: [{ ...mainPosition, currency: undefined }],
+      });
+      const after = await pull(state, { tickers: [sanitizeTickerMetadata(incoming.metadata)] }, null);
+      expect(after.state.tickers.get("NOTE")!.metadata.currency).toBe("");
+    });
+
+    test("a first broker pull keeps a shared manual purchase and its FX origin from either device", async () => {
+      const rate = { ...mainPosition, portfolio: signedInId, costFxRate: 0.85, costFxCurrency: "EUR" };
+      const close = { ...rate, costFxSource: "close" as const, costFxDate: "2026-01-02" };
+      const book = (stamp: number, shares: number, manual: TickerPosition) => {
+        const state = createInitialState(deviceConfig(stamp));
+        state.tickers.set("AAPL", createTestTicker("AAPL", "Apple", {
+          exchange: "NASDAQ", currency: "USD", portfolios: [signedInId], positions: [signedInPosition(shares), manual],
+        }));
+        return state;
+      };
+      for (const [here, there] of [[rate, close], [close, rate]] as const) {
+        const payload = await coreCollectionsSyncContributor.collect({ state: book(300, 30, there) });
+        const { state } = await pull(book(200, 10, here), payload, null);
+        expect(state.tickers.get("AAPL")!.metadata.positions).toMatchObject([signedInPosition(30), close]);
+        const sent = await coreCollectionsSyncContributor.collect({ state });
+        expect(sent.tickers).toMatchObject([{ positions: [{ shares: 30 }, close] }]);
+      }
+    });
+
+    test("old tag edits keep purchase origins on qualified and partially described listings", async () => {
+      for (const [key, exchange] of [["0700:XHKG", ""], ["0700.HK", "SMART"], ["AAPL:XNAS", "US"], ["600519:XSHG", "CN"], ["AAPL", ""]] as const) {
+        const state = createInitialState(deviceConfig(200));
+        const lot = { ...mainPosition, costFxRate: 0.85, costFxCurrency: "EUR", costFxSource: "close" as const, costFxDate: "2026-01-02" };
+        const here = createTestTicker(key, key, { exchange, portfolios: ["main"], positions: [lot] });
+        state.tickers.set(key, here);
+        const base = { tickers: [sanitizeTickerMetadata(here.metadata)] };
+        const remote = structuredClone(base);
+        const row = remote.tickers[0]!;
+        row.tags = ["updated"];
+        delete row.positions[0]!.costFxSource;
+        delete row.positions[0]!.costFxDate;
+        const result = await pull(state, remote, base);
+        expect(result.state.tickers.get(key === "0700.HK" ? "0700:XHKG" : key)!.metadata).toMatchObject({ tags: ["updated"], positions: [lot] });
+      }
+    });
+
+    test("older collections retain US lots and FX terms across an unrelated write and a later sale", async () => {
+      const state = createInitialState(createDefaultConfig(":memory:"));
+      const us = { portfolio: "main", broker: "manual", shares: 3, avgCost: 150, currency: "USD" };
+      const foreign = { ...us, portfolio: "mixed", costFxRate: 7.01234567890123,
+        costFxCurrency: "CNY", costFxSource: "close" as const, costFxDate: "2026-12-11", dateAcquired: "2026-12-12" };
+      const ticker = createTestTicker("AAPL", "Apple", {
+        portfolios: ["main", "mixed"], positions: [us, { ...us, shares: 4 }, foreign, { ...foreign }],
+      });
+      state.tickers.set("AAPL", ticker);
+      const collect = async (state: AppState) => JSON.parse(JSON.stringify(await coreCollectionsSyncContributor.collect({ state })));
+      const base = await collect(state);
+      const old = structuredClone(base);
+      old.tickers[0].tags = ["changed"];
+      for (const lot of old.tickers[0].positions) {
+        delete lot.costFxSource;
+        delete lot.costFxDate;
+      }
+      const result = await pull(state, old, base);
+      const roundTrip = await collect(result.state);
+      expect(roundTrip.tickers[0].positions).toEqual(base.tickers[0].positions);
+      expect(roundTrip.tickers[0].tags).toEqual(["changed"]);
+      const sale = structuredClone(old);
+      sale.tickers[0].positions.pop();
+      const sold = await pull(result.state, sale, old);
+      expect((await collect(sold.state)).tickers[0].positions).toEqual(sale.tickers[0].positions);
+      const fresh = createInitialState(createDefaultConfig(":memory:"));
+      const loaded = await pull(fresh, old, null);
+      expect((await collect(loaded.state)).tickers[0].positions).toEqual(old.tickers[0].positions);
+    });
+
     function deviceStore(state: AppState) {
       const store = {
         current: state,

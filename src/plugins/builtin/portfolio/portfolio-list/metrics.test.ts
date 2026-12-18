@@ -15,7 +15,7 @@ import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
-import { costBasisFxLabel, costBasisFxNotes, valuePortfolioPositions } from "./cli/render";
+import { costBasisFxLabel, costBasisFxNotes, costFxColumns, directFxFields, valuePortfolioPositions } from "./cli/render";
 import { collectionHoldingsHeadless } from "./headless";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
@@ -1144,6 +1144,42 @@ test("a lira book's day move holds the dollar's move on the day for a dollar hol
     { ...context, futuresTerms: terms, futuresTermsVersion: 1 })).toBeCloseTo(50 * 10 * 50, 6);
 });
 
+test("cost FX stays in lot units and only current conversions inherit the spot timestamp", async () => {
+  const rate = 0.8547137087238649;
+  const observed = Date.UTC(2026, 11, 17, 12, 32);
+  const marks = [{ currency: "HKD", baseCurrency: "CNY", rate, asOf: observed, stale: true }];
+  const ticker = createTestTicker("0700", "Tencent", {
+    exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [
+      { portfolio: "main", broker: "manual", shares: 10, currency: "HKD", avgCost: 300 },
+      { portfolio: "main", broker: "manual", shares: 2, currency: "USD", avgCost: 40,
+        costFxRate: 7.1, costFxCurrency: "CNY", costFxSource: "manual" },
+      { portfolio: "main", broker: "manual", shares: 3, currency: "HKD", avgCost: 290, dateAcquired: "2026-12-12",
+        costFxRate: 0.85, costFxCurrency: "CNY", costFxSource: "close", costFxDate: "2026-12-11" },
+      { portfolio: "main", broker: "manual", shares: 4, currency: "HKD" },
+    ],
+  });
+  const value = (spot: number) => valuePortfolioPositions({
+    tickers: [ticker], portfolioId: "main", currency: "CNY", baseCurrency: "CNY",
+    quotes: new Map([["0700", createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", price: 342 })]]),
+    toBase: async (v, c) => v * (c === "HKD" ? spot : 7.2),
+  });
+  const { positions } = await value(rate);
+  const fields = positions.map((entry) => costFxColumns(entry, "CNY", marks));
+  expect(fields[3]).toMatchObject({ costFxSource: "unavailable", costFxAppliedRateExact: null });
+  expect(fields[0]).toMatchObject({
+    costFxRate: null, costFxSource: "current", costFxAsOf: "2026-12-17T12:32:00.000Z", costFxStale: true,
+    costFxAppliedRateExact: String(rate), costFxFromCurrency: "HKD", costFxToCurrency: "CNY",
+  });
+  expect(fields[1]).toMatchObject({ costFxSource: "manual", costFxDate: null, costFxFromCurrency: "USD", costFxAppliedRate: 7.1 });
+  expect(fields[2]).toMatchObject({ costFxSource: "close", costFxDate: "2026-12-11", costFxAppliedRate: 0.85 });
+  expect(fields[2]).not.toHaveProperty("costFxAsOf");
+  expect(costBasisFxLabel(positions[2]!)).toContain("11 Dec 2026 close");
+  expect(directFxFields(rate)).toEqual({ directRate: rate, directRateExact: String(rate) });
+  const missing = await value(Number.NaN);
+  expect(costFxColumns(missing.positions[0]!, "CNY", [])).toMatchObject({ costFxSource: "unavailable", costFxAppliedRate: null });
+  expect(missing.positions[2]!.row.costBasis).toBe(739.5);
+});
+
 test("multi-currency CHF portfolio footer surfaces active FX rate and date, and cost-basis FX notes reflect actual close provenance and observation date", async () => {
   const asOf = Date.UTC(2026, 11, 4, 21, 59, 0);
   const now = Date.UTC(2026, 11, 6, 6, 0, 0);
@@ -1211,10 +1247,21 @@ test("multi-currency CHF portfolio footer surfaces active FX rate and date, and 
     ]),
   });
   const bySymbol = new Map(valuation.positions.map((entry) => [entry.ticker.metadata.ticker, entry]));
+  const cost = 370_000 * 0.79474 + 420_000 * 0.7912 + 60_000 * 0.8 + 350_000;
+  const market = (440_000 + 450_000 + 70_000) * 0.85266 + 360_000;
+  expect(valuation.exposure.net).toBeCloseTo(market, 6);
+  expect(valuation.totalPnl).toBeCloseTo(market - cost, 6);
+  expect(bySymbol.get("COGT")!.row).toMatchObject({ shares: 5000, avgCost: 12, positionCurrency: "USD", costBasis: 48000 });
   expect(costBasisFxLabel(bySymbol.get("MLYS")!)).toBe("USD/CHF 0.79474 · 15 Jun 2026 close");
   expect(costBasisFxLabel(bySymbol.get("XBI")!)).toBe("USD/CHF 0.7912 · 12 Jun 2026 close");
   expect(costBasisFxLabel(bySymbol.get("COGT")!)).toBe("USD/CHF 0.8 (recorded)");
   expect(costBasisFxLabel(bySymbol.get("ROP")!)).toBeNull();
+  expect(costFxColumns(bySymbol.get("XBI")!, "CHF", [])).toMatchObject({
+    costFxSource: "close", costFxDate: "2026-06-12", costFxFromCurrency: "USD", costFxToCurrency: "CHF",
+    costFxAppliedRate: 0.7912, costFxAppliedRateExact: "0.7912",
+  });
+  expect(costFxColumns(bySymbol.get("COGT")!, "CHF", [])).toMatchObject({ costFxSource: "saved", costFxDate: null });
+  expect(costFxColumns(bySymbol.get("ROP")!, "CHF", [])).toEqual({});
   expect(costBasisFxNotes(valuation, (symbols) => [...symbols].join(", "))).toEqual([
     "Cost-basis FX: USD/CHF 0.79474 · 15 Jun 2026 close (MLYS)",
     "Cost-basis FX: USD/CHF 0.7912 · 12 Jun 2026 close (XBI)",
@@ -1428,6 +1475,26 @@ test("watchlists keep quote activity and Avg Day without a currency", () => {
   expect(tiles.assets[0]).toMatchObject({ currency: "", volume: 420, changePercent: 4.35 });
   const totals = calculatePortfolioSummaryTotals([ticker], bySymbol, "USD", new Map(), false, "list");
   expect(totals).toMatchObject({ watchlistCount: 1, avgWatchlistChange: 4.35 });
+});
+
+test("US portfolio exports preserve provider names, separate lots and original dollar totals", async () => {
+  const portfolio = { id: "main", name: "Main", currency: "USD" };
+  const config = { ...createDefaultConfig("/unused-book"), portfolios: [portfolio] };
+  const ticker = createTestTicker("AAPL", "Old Name", {
+    portfolios: ["main"], custom: { collectionDisplayName: { key: "AAPL:NASDAQ", name: "Core" } },
+    positions: [2, 3].map((shares) => ({ portfolio: "main", shares, avgCost: 100, currency: "USD", broker: "manual" })),
+  });
+  const result = await collectionHoldingsHeadless.load({ rawArgument: "main", argument: "main", symbols: [], options: {} }, {
+    config, signal: new AbortController().signal, apiClient: {} as HeadlessPaneContext["apiClient"],
+    resolvePortfolio: async () => ({ portfolio, tickers: [ticker] }),
+    marketData: createTestDataProvider({ getQuote: async () => createTestQuote({ symbol: "AAPL", name: "Apple", price: 150 }) }),
+  });
+  expect(result.metadata?.totals).toMatchObject({ costBasis: 500, marketValue: 750, unrealizedPnl: 250, total: 750 });
+  expect(result.rows).toHaveLength(2);
+  for (const row of result.rows) {
+    expect(row).toMatchObject({ symbol: "AAPL", name: "Apple", avgCost: 100, positionCurrency: "USD", priceCurrency: "USD" });
+    expect(row).not.toHaveProperty("costFxRate");
+  }
 });
 
 test("headless net and gross values add fractional longs and shorts in holding order", async () => {
