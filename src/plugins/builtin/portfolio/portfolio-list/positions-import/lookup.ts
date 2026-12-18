@@ -116,7 +116,8 @@ export async function lookUpFilePositions(
       const code = parsePublicTickerKey(ticker).symbol;
       const counter = currentHongKongCounter(numericBrokerListing(code)?.symbol ?? hongKongWorkingCode(code) ?? code);
       if (counter) {
-        if (position.isin && position.isin !== counter.isin) return false;
+        if ([position.isin, before?.isin, metadata.isin].some((id) =>
+          id?.trim() && id.trim().toUpperCase() !== counter.isin)) return false;
         if ([currency, position.listingCurrency, result?.currency].some((value) =>
           value?.trim() && value.trim().toUpperCase() !== counter.currency)) return false;
       }

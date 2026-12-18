@@ -71,6 +71,22 @@ describe("broker exports", () => {
     expect(sap.positions.map((row) => [row.exchange, row.shares])).toEqual([["XETRA", 7], ["TRADEGATE", 3]]);
   });
 
+  test("only a usable Flex summary of the same listing suppresses lots in its section", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const lot = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
+    const summary = "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY";
+    const file = parsePositionsFile([header, summary, lot].join("\n"), NOW);
+    expect(file.positions.map((row) => [row.exchange, row.shares])).toEqual([["XETRA", 7], ["TRADEGATE", 3]]);
+    const same = summary.replace("XETRA", "TRADEGATE");
+    for (const rows of [[same, lot], [lot, same]]) {
+      const normal = parsePositionsFile([header, ...rows, lot.replace("A,", "B,")].join("\n"), NOW);
+      expect(normal.positions.map((row) => row.shares)).toEqual([10]);
+    }
+    const malformed = parsePositionsFile([header, same.replace(",7,", ",bad,"), lot].join("\n"), NOW);
+    expect(malformed.skipped.map((row) => row.kind)).toEqual(["noShares"]);
+    expect(malformed.positions).toMatchObject([{ shares: 3, lines: [3] }]);
+  });
+
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
     const file = fixture("ibkr-activity.csv");
     expect(file.layout).toBe("ibkr");

@@ -1006,18 +1006,35 @@ function readSections(records: readonly CsvRecord[]): { sections: Section[]; sch
   return { sections, schwabTitle };
 }
 
-function withoutIbkrRollups(section: Section): Section {
+function ibkrPositionDetails(section: Section): Section {
   const { header, records } = section;
   if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
-  const symbolIndex = header.columns.symbol;
   const rows = records.filter(({ cells }) => /^(?:summary|lot)?$/i.test(cells[header.detailColumn] ?? ""));
-  const key = ({ cells }: CsvRecord) => JSON.stringify([
+  return { ...section, records: rows };
+}
+
+/** Only a summary that parsed as a position can stand in for its lots.
+ * Keep skipped summaries visible to the replace guard. */
+function readSectionRows({ header, records }: Section, options: RowOptions): RowReading[] {
+  const readings = records.map((record) => readRow(record, header, options));
+  if (header.layout !== "ibkr" || header.detailColumn < 0) return readings;
+  const key = (row: ReadRow, cells: string[]) => JSON.stringify([
     ...header.accountColumns.map((index) => cells[index]),
-    symbolIndex === undefined ? null : cells[symbolIndex],
+    header.columns.symbol === undefined ? null : cells[header.columns.symbol],
     header.costCurrencyColumn === null ? null : cells[header.costCurrencyColumn],
+    row.isin, portfolioVenue(row.exchange), row.listingCurrency,
   ]);
-  const summaries = new Set(rows.filter(({ cells }) => /^summary$/i.test(cells[header.detailColumn] ?? "")).map(key));
-  return { ...section, records: rows.filter((record) => !/^lot$/i.test(record.cells[header.detailColumn] ?? "") || !summaries.has(key(record))) };
+  const summaries = new Set<string>();
+  for (const [index, reading] of readings.entries()) {
+    const { cells } = records[index]!;
+    if (reading.kind === "position" && /^summary$/i.test(cells[header.detailColumn] ?? "")) {
+      summaries.add(key(reading.row, cells));
+    }
+  }
+  return readings.filter((reading, index) => {
+    const { cells } = records[index]!;
+    return reading.kind !== "position" || !/^lot$/i.test(cells[header.detailColumn] ?? "") || !summaries.has(key(reading.row, cells));
+  });
 }
 
 function pickDelimiter(text: string): { delimiter: string; records: CsvRecord[] } {
@@ -1184,7 +1201,7 @@ export function parsePositionsFile(text: string, now = new Date()): PositionsFil
 
 function parsePositionsRecords(records: readonly CsvRecord[], now: Date): PositionsFile {
   const { sections, schwabTitle } = readSections(records);
-  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section)).map(withoutIbkrRollups);
+  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section)).map(ibkrPositionDetails);
   if (holdings.length === 0) {
     throw sections.length > 0
       ? activityError(sections)
@@ -1204,8 +1221,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       sectionTitle: section.title,
       now,
     };
-    for (const record of section.records) {
-      const reading = readRow(record, section.header, options);
+    for (const reading of readSectionRows(section, options)) {
       if (reading.kind === "skipped") skipped.push(reading.skipped);
       if (reading.kind !== "position") continue;
       const groups = bySymbol.get(reading.row.lookupSymbol) ?? [];
