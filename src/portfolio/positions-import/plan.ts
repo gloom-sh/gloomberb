@@ -270,7 +270,8 @@ export function buildPositionsImportPlan({
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
     // Distinct venues can resolve to one fallback ticker. No subtotal in the file is safe to apply.
-    if (file.layout === "ibkr" && group.positions.length > 1 && conflictingIbkrVenues(group.positions.map((p) => p.exchange))) {
+    if (file.layout === "ibkr" && group.positions.length > 1
+      && conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...p.ibkrLotVenues ?? []]))) {
       return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
     }
     const combined = combine(group.positions);

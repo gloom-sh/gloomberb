@@ -48,6 +48,35 @@ test("merge: the file sets its listings, keeps a holding's cost it gives none, a
   expect(applied.config).toBeNull();
 });
 
+test("Flex checks suppressed lot venues when an ISIN and a symbol resolve to one ticker", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const summary = "A,SAP,DE0007164600,7,EUR,,SUMMARY";
+  const lotRow = "A,SAP,DE0007164600,7,EUR,XETRA,LOT";
+  const other = "B,SAP,DE0007164600,2,EUR,,SUMMARY";
+  const repeated = [header, "A,SAP,,3,EUR,TRADEGATE,LOT"];
+  const xetra = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });
+  const tradegate = createTestTicker("SAP:TRADEGATE", "SAP", { exchange: "TRADEGATE", currency: "EUR" });
+  for (const rows of [[summary, lotRow], [other, lotRow, summary]]) {
+    const section = [header, ...rows];
+    const shares = rows.includes(other) ? 9 : 7;
+    for (const lines of [[...section, ...repeated], [...repeated, ...section]]) {
+      const file = parsePositionsFile(lines.join("\n"), NOW);
+      expect(file.positions.find((p) => p.isin)).toMatchObject({ exchange: null, shares });
+      for (const mode of ["merge", "replace"] as const) {
+        const plan = (destination: TickerRecord) => buildPositionsImportPlan({
+          file, portfolio, mode, holdings: [], resolutions: new Map([
+            ["DE0007164600", { ticker: xetra }], ["SAP", { ticker: destination }],
+          ]),
+        });
+        expect(plan(xetra).error).toMatch(/Export one level of detail or split the file by listing venue/);
+        const separate = plan(tradegate);
+        expect(Object.fromEntries(separate.rows.map((row) => [row.ticker.metadata.ticker, row.shares])))
+          .toEqual({ SAP: shares, "SAP:TRADEGATE": 3 });
+      }
+    }
+  }
+});
+
 test("Flex refuses the whole file before saving even a listing migration when venues collapse", async () => {
   const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
   const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";

@@ -59,6 +59,8 @@ export interface FilePosition {
   wkn: string | null;
   /** The venue the file names (Xetra, Euronext Paris, NDQ), as it writes it. */
   exchange: string | null;
+  /** Suppressed Flex lot venues for checking resolved destinations only. */
+  ibkrLotVenues?: string[];
   /** The currency the file says the listing trades in, where it says so apart from the cost's. */
   listingCurrency: string | null;
   description: string | null;
@@ -1244,6 +1246,12 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       if (!("position" in merged)) {
         skipped.push(...merged.skipped);
         continue;
+      }
+      // Another lookup key can still resolve to this ticker. Keep the evidence
+      // from every summary in the aggregate without changing its lookup hints.
+      if (lotVenues.size) {
+        const venues = merged.position.lines.map((line) => lotVenues.get(line)).filter((venue) => venue !== undefined);
+        if (venues.length) merged.position.ibkrLotVenues = [...new Set(venues)];
       }
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
       if (groups.length > 1) {
