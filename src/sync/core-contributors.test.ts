@@ -1054,6 +1054,62 @@ describe("core sync contributors", () => {
       });
     });
 
+    test.each(["0700.HK", "0700", "0700:XHKG"])("a malformed exchange on %s defers migration until corrected", async (badKey) => {
+      const destination = badKey === "0700" ? "0700" : "0700:XHKG";
+      const holding = (ticker: string, shares: number) => sanitizeTickerMetadata(createTestTicker(ticker, "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [{ ...mainPosition, shares, currency: "HKD" }],
+      }).metadata);
+      const alias = holding("0700.HK", 5);
+      const rows = [holding(destination, 10), alias];
+      const other = createTestTicker("MSFT", "Microsoft", { portfolios: ["main"], tags: ["updated"] });
+      const tickers = rows.map((row) => row.ticker === badKey ? { ...row, exchange: 42 } : row);
+      const first = await pull(createInitialState(deviceConfig(200)), {
+        tickers: [...tickers, sanitizeTickerMetadata(other.metadata)],
+      }, null);
+      expect(first.saved).toContain("MSFT");
+      expect(first.state.tickers.get("MSFT")!.metadata.tags).toEqual(["updated"]);
+      expect(first.state.tickers.get("0700.HK")!.metadata.positions[0]!.shares).toBe(5);
+      expect(first.state.tickers.get(destination)!.metadata.positions[0]!.shares).toBe(10);
+      expect(mergeSuffixedListings([...first.state.tickers.values()])).toBeNull();
+
+      const baseline = await coreCollectionsSyncContributor.collect({ state: first.state });
+      const fixed = await pull(first.state, { tickers: rows }, baseline);
+      const replay = await pull(fixed.state, { tickers: [alias] }, null);
+      for (const { state } of [fixed, replay]) {
+        expect(state.tickers.get(destination)!.metadata.positions.map((lot) => lot.shares)).toEqual([10, 5]);
+        expect(state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
+      }
+    });
+
+    test("only a distinct qualified venue rules out a malformed destination", () => {
+      const alias = createTestTicker("SHOP.TO", "Shopify", {
+        exchange: "TSX", currency: "CAD", portfolios: ["main"], positions: [mainPosition],
+      });
+      const malformed = (ticker: string) => ({ metadata: hydrateTickerMetadata({ ticker, exchange: 42 }) });
+      for (const key of ["SHOP", "SHOP:XTSE", "SHOP:TSX", "SHOP:TSE", "SHOP:UNKNOWN"]) {
+        expect(mergeSuffixedListings([malformed(key), alias])).toBeNull();
+      }
+      const nasdaq = malformed("SHOP:XNAS");
+      const original = structuredClone(nasdaq);
+      const merged = mergeSuffixedListings([nasdaq, alias])!;
+      expect(merged.moved.get("SHOP.TO")).toBe("SHOP:XTSE");
+      expect(merged.saves.map(({ metadata }) => [metadata.ticker, metadata.positions])).toEqual([
+        ["SHOP:XTSE", [mainPosition]], ["SHOP.TO", []],
+      ]);
+      expect(nasdaq).toEqual(original);
+    });
+
+    test("a malformed bare exchange does not hide a verified destination or block another migration", () => {
+      const malformed = { metadata: hydrateTickerMetadata({ ticker: "0700", exchange: { code: "HKEX" } }) };
+      const rows = ["0700:XHKG", "0700.HK", "3988.HK"].map((ticker) => createTestTicker(ticker, ticker, {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [mainPosition],
+      }));
+      const merged = mergeSuffixedListings([malformed, ...rows])!;
+      expect(merged.moved.get("0700.HK")).toBe("0700:XHKG");
+      expect(merged.moved.get("3988.HK")).toBe("3988:XHKG");
+      expect(merged.saves.some((row) => row.metadata.ticker === "0700")).toBe(false);
+    });
+
     test("a partially known venue never supplies a different bond's currency", async () => {
       const state = createInitialState(deviceConfig(200));
       state.tickers.set("NOTE", createTestTicker("NOTE", "Old", { exchange: "", currency: "CAD", isin: "OLD" }));

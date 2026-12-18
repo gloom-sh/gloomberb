@@ -2,7 +2,7 @@ import type { AppConfig } from "../types/config";
 import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/ticker";
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
-import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
+import { canonicalExchange, exchangeCodeVenues, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../utils/exchanges";
 
 /**
  * A lot as the fields sync keeps of it (`sanitizePosition`), so a copy that
@@ -68,12 +68,23 @@ function listingKey(
   keysBySymbol: ReadonlyMap<string, readonly string[]>,
   create: boolean,
 ): string | null {
-  const onVenue = (key: string) => canonicalExchange(rows.get(key)?.metadata.exchange) === exchange;
+  const onVenue = (key: string) => {
+    const saved = rows.get(key)?.metadata.exchange;
+    return typeof saved === "string" && canonicalExchange(saved) === exchange;
+  };
   const venueKey = publicTickerKey(symbol, exchange);
   if (onVenue(symbol)) return symbol;
   if (onVenue(venueKey)) return venueKey;
   const named = keysBySymbol.get(symbol)?.find((key) => !!parsePublicTickerKey(key).exchange && onVenue(key));
   if (named) return named;
+  // A malformed row may hide this listing unless its key identifies a
+  // different venue. Read the original qualifier before aliases like TSE collapse.
+  for (const key of keysBySymbol.get(symbol) ?? []) {
+    if (typeof rows.get(key)?.metadata.exchange === "string") continue;
+    const code = typedExchangeCode(key);
+    const venues = exchangeCodeVenues(code);
+    if (!isKnownExchangeCode(code) || venues.length !== 1 || venues[0] === exchange) return null;
+  }
   return create && !rows.has(venueKey) ? venueKey : null;
 }
 
@@ -94,7 +105,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const moved = new Map<string, string>();
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
-    if (isBrokerRow(suffixed)) continue;
+    if (isBrokerRow(suffixed) || typeof suffixed.exchange !== "string") continue;
     const parsed = parsePublicTickerKey(suffixed.ticker);
     if (!tickerHasListingSuffix(parsed.symbol)) continue;
     const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixed.exchange);
