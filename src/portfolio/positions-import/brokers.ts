@@ -1,3 +1,4 @@
+import { listingSuffixExchange } from "../../sources/listing-symbols";
 import { isKnownExchangeCode } from "../../utils/exchanges";
 import type { PositionsColumn } from "./parse";
 
@@ -79,6 +80,19 @@ const SG_VENUE = /^(?:SG|SI|SGX|XSES|SINGAPORE(?: EXCHANGE)?)$/;
 function asiaVenue(text: string): "HKG" | "SGX" | null {
   const upper = text.toUpperCase();
   return HK_VENUE.test(upper) ? "HKG" : SG_VENUE.test(upper) ? "SGX" : null;
+}
+
+export function numericBrokerListing(symbol: string): { symbol: string; exchange: string } | null {
+  const match = /^(?:(SH|SZ|HK)\.?)?(\d{1,6})(?:\.([A-Z]+))?$/.exec(symbol);
+  if (!match || (match[1] && match[3])) return null;
+  const code = match[2]!;
+  const market = match[1] || match[3];
+  if (!market) return null;
+  if (market === "HK" && code.length <= 5) return { symbol: String(Number(code)).padStart(4, "0"), exchange: "HKEX" };
+  if (code.length === 6 && (market === "SH" || market === "SS")) return { symbol: code, exchange: "SSE" };
+  if (code.length === 6 && market === "SZ") return { symbol: code, exchange: "SZSE" };
+  const exchange = listingSuffixExchange(symbol);
+  return exchange ? { symbol: code, exchange } : null;
 }
 
 export function brokerListing(symbol: string, exchange: string, currency: string | null, layout: string | null): { symbol: string; exchange: string | null } {

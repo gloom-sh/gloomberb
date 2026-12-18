@@ -39,7 +39,7 @@ test("merge: the file sets its listings, keeps a holding's cost it gives none, a
   expect(plan.skipped).toEqual([{ line: 5, label: "NOPE", reason: "No ticker match found for \"NOPE\".", kind: "lookup", symbol: "NOPE" }]);
   expect(plan.removed).toEqual([]);
 
-  const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config: createDefaultConfig("/tmp/x"), holdings: [vti, xom], current: () => undefined });
+  const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config: createDefaultConfig("/tmp/x"), holdings: [vti, xom], current: (symbol) => symbol === "VTI" ? vti : undefined });
   expect(applied.tickers.map((ticker) => [ticker.metadata.ticker, ticker.metadata.portfolios, ticker.metadata.positions.map((position) => [position.shares, position.avgCost])]))
     .toEqual([["VTI", ["main"], [[30, 210]]], ["BRK-B", ["main"], [[5, 380]]]]);
   // The portfolio held positions already: its currency stays.
@@ -55,7 +55,11 @@ test("replace: holdings the file does not list go with their targets; a position
   const plan = buildPositionsImportPlan({ file, resolutions: new Map([["SAP", { ticker: sap }]]), portfolio: withTargets, holdings: [xom], mode: "replace" });
   expect(plan.removed.map((ticker) => ticker.metadata.ticker)).toEqual(["XOM"]);
 
-  const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings: [xom], current: () => undefined });
+  for (const changed of [undefined, { metadata: { ...xom.metadata, positions: [lot(10, 100)] } }]) {
+    expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings: [xom],
+      current: (key) => key === "XOM" ? changed : undefined })).toThrow(/Preview/);
+  }
+  const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings: [xom], current: (key) => key === "XOM" ? xom : undefined });
   const [saved, removed] = applied.tickers;
   expect(saved!.metadata.positions).toEqual([{ portfolio: "main", shares: 8, currency: "EUR", broker: "manual", dateAcquired: "2021-06-01" }]);
   expect(removed!.metadata).toMatchObject({ ticker: "XOM", portfolios: [], positions: [] });
@@ -106,6 +110,72 @@ describe("the listing of a position named by ISIN", () => {
   const world = [listing("IWDA", "AMS", "USD"), listing("EUNL", "XETRA", "EUR"), listing("SWDA", "LSE", "GBp"), listing("IWDA", "LSE", "USD")];
   const hints = (given: Partial<IsinListingHints>): IsinListingHints => ({ exchange: null, listingCurrency: null, costCurrency: null, ticker: null, ...given });
   const picked = (result: ReturnType<typeof chooseIsinListing>) => result.kind === "listing" ? `${result.result.symbol}:${result.result.exchange}` : result;
+
+  test("NYSE voting shares keep their class even when the class letter is a foreign suffix", () => {
+    const choose = (symbol: string, ticker: string, exchange = "NYSE") =>
+      chooseIsinListing("US5797802064", [listing(symbol, exchange, "USD")], hints({ exchange: "NYSE", ticker })).kind;
+    expect(choose("MKC.V", "MKC.V")).toBe("listing");
+    expect(choose("MKC.V", "MKC-V")).toBe("listing");
+    expect(choose("MKC-V", "MKC.V:NYSE")).toBe("listing");
+    expect(choose("MKC", "MKC.V")).toBe("none");
+    expect(choose("MKC.V", "MKC.V:TSXV")).toBe("none");
+    expect(choose("MKC.V", "MKC.V", "TSXV")).toBe("none");
+    expect(choose("MKC.HK", "MKC.HK")).toBe("none");
+  });
+
+  const TENCENT = "KYG875721634";
+
+  test("an ISIN override must identify the same counter as every explicit field", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const hkd = listing("0700", "HKEX", "HKD");
+      const cny = listing("80700", "HKEX", "CNY");
+      const file = parsePositionsFile([
+        "ISIN,Symbol,Exchange,Price,Price Currency,Avg Cost,Cost Currency,Shares",
+        [TENCENT, "80700", "HKEX", 293, "CNY", 35, "USD", 8].join(","),
+      ].join("\n"), NOW);
+      const lookup = async (rows: InstrumentSearchResult[], pin?: string) => {
+        const dataProvider = createTestDataProvider({ search: async () => rows });
+        const { resolutions } = await lookUpFilePositions(file.positions, {
+          store, dataProvider, listings: pin ? new Map([[TENCENT, pin]]) : undefined,
+        });
+        return buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "replace" });
+      };
+      for (const plan of [
+        await lookup([hkd]), await lookup([cny, hkd], "0700:HKEX"),
+        await lookup([cny], "1810:HKEX"), await lookup([]),
+        await lookup([{ ...cny, companyId: "isin:US0378331005" }]),
+      ]) {
+        expect(plan.rows).toHaveLength(0);
+        expect(replaceRefusal(plan)).toBeTruthy();
+      }
+      const good = await lookup([hkd, cny], "80700:XHKG");
+      expect(good.rows[0]).toMatchObject({ currency: "USD", ticker: { metadata: { ticker: "80700", currency: "CNY" } } });
+      const changed = createTestTicker("80700", "Changed", { exchange: "HKEX", currency: "HKD" });
+      expect(() => applyPositionsImportPlan(good, {
+        portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [], current: () => changed,
+      })).toThrow(/changed/);
+      expect(await store.loadAllTickers()).toEqual([]);
+      await store.saveTicker(createTestTicker("80700", "Other security", {
+        exchange: "HKEX", currency: "CNY", isin: "US0378331005",
+      }));
+      expect((await lookup([cny])).rows).toHaveLength(0);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a cost currency cannot choose a counter or override conflicting listing evidence", () => {
+    const rows = [listing("0700", "HKEX", "HKD"), listing("80700", "HKEX", "CNY")];
+    expect(chooseIsinListing(TENCENT, rows.slice(0, 1), hints({ exchange: "HKEX", costCurrency: "CNY" })).kind).toBe("choose");
+    expect(chooseIsinListing(TENCENT, rows, hints({ costCurrency: "CNY" })).kind).toBe("choose");
+    expect(chooseIsinListing(TENCENT, rows, hints({ exchange: "NYSE" })).kind).toBe("none");
+    expect(chooseIsinListing(TENCENT, rows, hints({ ticker: "0700", listingCurrency: "CNY" })).kind).toBe("none");
+    for (const ticker of ["00700.HK", "HK.00700", "700:SEHK"]) {
+      expect(picked(chooseIsinListing(TENCENT, rows, hints({ ticker, listingCurrency: "HKD" })))).toBe("0700:HKEX");
+    }
+  });
 
   test("the venue the file names, by a broker's own code or name; a venue no listing is on stands for the next", () => {
     expect(brokerVenueCodes("EAM")).toEqual(["AMS"]);
@@ -184,9 +254,10 @@ describe("the listing of a position named by ISIN", () => {
         "Symbol,Quantity,Diluted Cost,Currency",
         "700,25,320,HKD",
         "D05.SG,20,31.25,SGD",
+        "7203.T,100,2150,JPY",
         "US.AAPL250117C00200000,1,1.3,USD",
       ].join("\n"), NOW);
-      const listed = [listing("0700", "HKEX", "HKD"), listing("D05", "SGX", "SGD")];
+      const listed = [listing("0700", "HKEX", "HKD"), listing("D05", "SGX", "SGD"), listing("7203", "JPX", "JPY")];
       const dataProvider = createTestDataProvider({
         search: async (query) => listed.filter((row) => row.symbol === query.toUpperCase()),
         getQuote: async (symbol, exchange) => createTestQuote({ symbol, listingExchangeName: exchange, currency: listed.find((row) => row.symbol === symbol)?.currency }),
@@ -194,9 +265,229 @@ describe("the listing of a position named by ISIN", () => {
       const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
       const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "merge" });
       expect(plan.rows.map((row) => [row.ticker.metadata.exchange, row.shares, row.avgCost, row.currency])).toEqual([
-        ["HKEX", 25, 320, "HKD"], ["SGX", 20, 31.25, "SGD"],
+        ["HKEX", 25, 320, "HKD"], ["SGX", 20, 31.25, "SGD"], ["JPX", 100, 2150, "JPY"],
       ]);
       expect(plan.skipped.map(({ label, reason }) => [label, reason])).toEqual([["US.AAPL250117C00200000", "option"]]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("legacy holdings and watchlist rows accept missing listing details without weakening preview checks", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const file = parsePositionsFile("ISIN,Symbol,Trading Currency,Shares\nUS0378331005,AAPL,USD,8", NOW);
+      const dataProvider = createTestDataProvider({
+        search: async () => [listing("AAPL", "NASDAQ", "USD", { type: "STK" })],
+      });
+      for (const exchange of ["NASDAQ", "US", "SMART", ""]) {
+        for (const held of [true, false]) {
+          await store.saveTicker(createTestTicker("AAPL", "Apple", {
+            exchange, currency: "", watchlists: ["saved"], portfolios: held ? ["main"] : [], positions: held ? [lot(8, 100)] : [],
+          }));
+          const original = (await store.loadTicker("AAPL"))!;
+          const holdings = held ? [original] : [];
+          const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+          for (const mode of ["merge", "replace"] as const) {
+            const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode });
+            expect(plan.skipped).toEqual([]);
+            expect(plan.removed).toEqual([]);
+            expect(plan.rows[0]!.ticker.metadata).toMatchObject({ ticker: "AAPL", currency: "USD", exchange: "NASDAQ" });
+            const apply = (current: TickerRecord) => applyPositionsImportPlan(plan, {
+              config: createDefaultConfig(":memory:"), portfolioId: "main", holdings, current: () => current,
+            });
+            const saved = apply(original).tickers[0] ?? original;
+            expect(saved.metadata.positions).toMatchObject([{ shares: 8, currency: "USD" }]);
+            expect(saved.metadata.watchlists).toEqual(["saved"]);
+            if (!held) expect(saved.metadata.currency).toBe("USD");
+            for (const change of [{ currency: "CAD" }, { exchange: "NYSE" }, { isin: WORLD }, { positions: [lot(9, 100)] }]) {
+              expect(() => apply({ metadata: { ...original.metadata, ...change } })).toThrow(/changed/);
+            }
+          }
+          expect((await store.loadTicker("AAPL"))!.metadata.currency).toBe("");
+        }
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("broker markets and routes constrain lookup only where the listing is known", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const longbridge = parsePositionsFile([
+        "equity_type,market,currency,code,name,begin_quantity,change_quantity,ledger_quantity,close_price,market_value,margin_rate,margin_value,cost_price,income_amount",
+        "Stock,US,USD,AAPL,Apple,0,2,2,240,480,0,0,220,40",
+      ].join("\n"), NOW);
+      for (const venue of ["NASDAQ", "NYSE", "TSX"]) {
+        const dataProvider = createTestDataProvider({
+          search: async () => [listing("AAPL", venue, "USD", { type: "STK" })],
+          getQuote: async (symbol) => createTestQuote({ symbol, listingExchangeName: venue, currency: "USD" }),
+        });
+        const { resolutions } = await lookUpFilePositions(longbridge.positions, { store, dataProvider });
+        const plan = buildPositionsImportPlan({ file: longbridge, resolutions, portfolio, holdings: [], mode: "replace" });
+        expect(plan.rows.map((row) => row.shares)).toEqual(venue === "TSX" ? [] : [2]);
+        expect(plan.replaceBlockers).toHaveLength(venue === "TSX" ? 1 : 0);
+      }
+      for (const route of ["SMART", "AUTO", "BEST", "US", ""]) {
+        const file = parsePositionsFile("ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail\nA,AAPL,US0378331005,2,USD," + route + ",SUMMARY", NOW);
+        const dataProvider = createTestDataProvider({
+          search: async () => [listing("AAPL", "SMART", "USD", { primaryExchange: "NASDAQ", type: "STK" })],
+        });
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        expect(resolutions.get(file.positions[0]!.lookupSymbol)).toMatchObject({ ticker: { metadata: { exchange: "NASDAQ" } } });
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("market labels allow compatible exchange and vendor spellings without mixing counters", () => {
+    for (const [market, venue, ticker, code] of [
+      ["CN", "SSE", "600519.SH", "600519"], ["CN", "SZSE", "SZ.000001", "000001"],
+      ["HK", "HKEX", "00700.HK", "0700"], ["US", "NYSE", "MKC.V", "MKC-V"],
+    ] as const) {
+      expect(chooseIsinListing(WORLD, [listing(code, venue, "")], hints({ exchange: market, ticker })).kind).toBe("listing");
+      expect(chooseIsinListing(WORLD, [listing(code, "TSX", "")], hints({ exchange: market, ticker })).kind).toBe("none");
+    }
+  });
+
+  test("SMART routing uses the primary venue for automatic and selected ISIN listings", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const file = parsePositionsFile("ISIN,Symbol,Exchange,Shares,Trading Currency\nUS0378331005,AAPL,NASDAQ,8,USD", NOW);
+      const key = file.positions[0]!.lookupSymbol;
+      for (const primaryExchange of ["NASDAQ", "XNAS", "NYSE", undefined]) {
+        const dataProvider = createTestDataProvider({
+          search: async () => [listing("AAPL", "SMART", "USD", { primaryExchange, type: "STK" })],
+        });
+        for (const listings of [undefined, new Map([[key, "AAPL:NASDAQ"]])]) {
+          const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, listings });
+          const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "replace" });
+          if (primaryExchange === "NASDAQ" || primaryExchange === "XNAS") {
+            expect(plan.rows[0]?.ticker.metadata).toMatchObject({ ticker: "AAPL", exchange: "NASDAQ" });
+            expect(plan.skipped).toEqual([]);
+          } else {
+            expect(plan.rows).toEqual([]);
+            expect(plan.replaceBlockers).toHaveLength(1);
+          }
+        }
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("resolved ISIN siblings reuse a legacy holding and reserve distinct venues in either order", async () => {
+    for (const currency of ["USD", ""]) for (const savedSibling of [true, false]) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(createTestTicker("IWDA", "World", {
+          exchange: "", currency, isin: WORLD, portfolios: ["main"], positions: [lot(8, 40)],
+        }));
+        if (savedSibling) await store.saveTicker(createTestTicker("IWDA:XAMS", "World", {
+          exchange: "AMS", currency: "EUR", isin: WORLD, portfolios: ["main"], positions: [lot(2, 60, "EUR")],
+        }));
+        const holdings = await store.loadAllTickers();
+        const dataProvider = createTestDataProvider({
+          search: async () => [listing("IWDA", "AMS", "EUR"), listing("IWDA", "LSE", "USD")],
+        });
+        const rows = [WORLD + ",LSE,USD,8", WORLD + ",AMS,EUR,2"];
+        for (const order of [rows, [...rows].reverse()]) {
+          const file = parsePositionsFile(["ISIN,Exchange,Trading Currency,Shares", ...order].join("\n"), NOW);
+          const pins = new Map(file.positions.map((row) => [row.lookupSymbol, "IWDA:" + row.exchange]));
+          for (const listings of [undefined, pins]) {
+            const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, listings });
+            for (const mode of ["merge", "replace"] as const) {
+              const plan = buildPositionsImportPlan({ file, resolutions, holdings, portfolio, mode });
+              expect(plan.skipped).toEqual([]);
+              expect(plan.removed).toEqual([]);
+              const keys = new Map(plan.rows.map(({ ticker }) => [ticker.metadata.exchange, ticker.metadata.ticker]));
+              expect(new Set(keys.values()).size).toBe(2);
+              if (savedSibling || currency) {
+                expect(keys.get("LSE")).toBe("IWDA");
+                expect(keys.get("AMS")).toBe("IWDA:XAMS");
+              }
+            }
+          }
+        }
+        expect(await store.loadAllTickers()).toEqual(holdings);
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test.each(["pins", "choices"])("rejected and unselected ISIN results leave the held key available for %s", async (selection) => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(createTestTicker("IWDA", "World", {
+        exchange: "", currency: "USD", isin: WORLD, portfolios: ["main"], positions: [lot(3, 40), lot(5, 70)],
+      }));
+      const holding = (await store.loadTicker("IWDA"))!;
+      const file = parsePositionsFile("ISIN,Shares\nIE00B4L5Y983,8", NOW);
+      for (const currency of ["EUR", "USD"]) {
+        const results = [listing("IWDA", "AMS", currency), listing("IWDA", "LSE", "USD")];
+        for (const order of [results, [...results].reverse()]) {
+          const dataProvider = createTestDataProvider({ search: async () => order });
+          const listings = selection === "pins" ? new Map([[WORLD, "IWDA:LSE"]]) : undefined;
+          const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, listings });
+          const picks = new Map<string, TickerRecord>();
+          if (!listings) {
+            const result = resolutions.get(WORLD)!;
+            if (!("choices" in result)) throw new Error("Expected a choice of listings");
+            const option = result.choices.find(({ ticker }) => ticker.metadata.exchange === "LSE")!;
+            picks.set(WORLD, option.ticker);
+          }
+          for (const mode of ["merge", "replace"] as const) {
+            const plan = buildPositionsImportPlan({ file, resolutions, picks, holdings: [holding], portfolio, mode });
+            expect(plan.removed).toEqual([]);
+            expect(plan.skipped).toEqual([]);
+            expect(plan.rows).toMatchObject([{ heldShares: 8, heldLots: 2, ticker: { metadata: {
+              ticker: "IWDA", exchange: "LSE", positions: holding.metadata.positions,
+            } } }]);
+          }
+        }
+      }
+      expect(await store.loadAllTickers()).toEqual([holding]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test.each(["pins", "choices"])("same-symbol ISIN siblings get distinct keys through %s", async (selection) => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const file = parsePositionsFile(`ISIN,Exchange,Shares\n${WORLD},AMS,1\n${WORLD},LSE,2\n`, NOW);
+      const listings = new Map(file.positions.map((row) => [row.lookupSymbol, `IWDA:${row.exchange}`]));
+      const dataProvider = createTestDataProvider({ search: async () => [...world, listing("ALT", "AMS", "EUR")] });
+      const { resolutions } = await lookUpFilePositions(file.positions, {
+        store, dataProvider, listings: selection === "pins" ? listings : undefined,
+      });
+      const picks = new Map<string, TickerRecord>();
+      if (selection === "choices") {
+        for (const [key, result] of resolutions) {
+          if (!("choices" in result)) throw new Error("Expected a choice of listings");
+          const option = result.choices.find(({ ticker }) => ticker.metadata.ticker.split(":")[0] === "IWDA")!;
+          picks.set(key, option.ticker);
+        }
+        expect(picks.size).toBe(2);
+      }
+      const plan = buildPositionsImportPlan({ file, resolutions, picks, portfolio, holdings: [], mode: "replace" });
+      expect(plan.skipped).toEqual([]);
+      const applied = applyPositionsImportPlan(plan, {
+        portfolioId: portfolio.id, config: createDefaultConfig(":memory:"), holdings: [], current: () => undefined,
+      });
+      expect(new Set(applied.tickers.map(({ metadata }) => metadata.ticker)).size).toBe(2);
+      expect(applied.tickers.map(({ metadata }) => [metadata.exchange, metadata.positions[0]?.shares]))
+        .toEqual([["AMS", 1], ["LSE", 2]]);
+      expect(await store.loadAllTickers()).toEqual([]);
     } finally {
       persistence.close();
     }

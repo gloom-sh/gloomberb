@@ -1,7 +1,10 @@
 import { readFile, stat } from "fs/promises";
 import { homedir } from "os";
 import { saveConfig } from "../../../../../data/config/store";
-import { withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
+import { withMarketData } from "../../../../../cli/scoped-context";
+import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
+import { mergeSavedSuffixedListings } from "../../../../../portfolio/suffixed-listings";
+import { stableStringify } from "../../../../../utils/hash";
 import { listingFields, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
@@ -48,7 +51,7 @@ export const POSITIONS_IMPORT_HELP = {
   title: "Importing a broker's positions",
   lines: [
     `portfolio import <file> reads holdings exports (CSV or Excel .xlsx) from ${POSITIONS_EXPORT_BROKERS.join(", ")}, and any table with a Symbol (or ISIN) and a Quantity (or Shares). Include a Cost Basis or Avg Cost, Purchase Date, Currency and Exchange when available. It reads French, German, Italian, Spanish and Dutch headers and numbers such as 1.234,56. A Hong Kong or Singapore listing uses its stated market (for example 700 with HKEX becomes 0700:HKG). The limit is ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions. Trade histories, including Robinhood's activity CSV, are not holdings.`,
-    "An ISIN is looked up to its listings and takes the one on the exchange the file names, else in the currency it names, else the company's home listing. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
+    "An ISIN is checked against the file's ticker, market and trading currency. A listing override must match that security. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
     "Each symbol becomes a position of shares at its cost per share; rows of one symbol or ISIN on one listing (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
     "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (the file's positions replace those of the same listings, a holding's lots becoming one position; the rest stay) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
     "--dry-run looks every symbol up and prints the same table without saving. In the app, Import Positions… in the PF pane menu shows the same preview before it saves.",
@@ -150,14 +153,33 @@ export async function importPositionsFileCommand(
     }
     return failPortfolioCommand(ctx, error, `Failed to read ${options.path}.`);
   }
-  await withCollectionMarketData(ctx, async ({ config, store, dataProvider }) => {
+  await withMarketData(ctx, async ({ config: initial, store, dataProvider }) => {
     try {
+      // Preview and commit see the same migrated rows. A refused import must not migrate the store.
+      const before = await store.loadAllTickers();
+      const snapshot = (rows: TickerRecord[]) => stableStringify(
+        Object.fromEntries(rows.map(({ metadata }) => [metadata.ticker, metadata])),
+      );
+      const original = snapshot(before);
+      const staged = new StagedTickerRepository(store);
+      // Preserve the migration's write order at commit time. A config pointing
+      // at a new listing must never reach disk before its migration receipt.
+      const migrationRows: TickerRecord[] = [];
+      let beforeConfig: TickerRecord[] = [];
+      const merged = await mergeSavedSuffixedListings(before, initial, {
+        config: async () => { beforeConfig = migrationRows.slice(); },
+        tickers: async (rows) => {
+          migrationRows.push(...rows);
+          for (const row of rows) await staged.saveTicker(row);
+        },
+      });
+      const config = merged?.config ?? initial;
       const name = options.name ?? defaultImportPortfolioName(file.layout, options.path);
       const existing = findNamedCollection(config.portfolios, name);
       if (existing && !isManualPortfolio(existing)) {
         throw new PortfolioCliError(`Portfolio "${existing.name}" is broker-managed and cannot be imported into.`, "Name another with --name.");
       }
-      const holdings = existing ? (await store.loadAllTickers()).filter((ticker) => ticker.metadata.portfolios.includes(existing.id)) : [];
+      const holdings = existing ? (merged?.tickers ?? before).filter((ticker) => ticker.metadata.portfolios.includes(existing.id)) : [];
       if (existing && holdings.length > 0 && !options.mode) {
         throw new PortfolioCliError(
           `Portfolio "${existing.name}" already holds ${holdings.length} ticker${holdings.length === 1 ? "" : "s"}.`,
@@ -168,7 +190,7 @@ export async function importPositionsFileCommand(
       const portfolio = existing ?? created!.portfolio;
 
       // Looked up as `portfolio add` looks a list up; listings found are kept in memory until the import is saved.
-      const { resolutions, conflicts } = await lookUpFilePositions(file.positions, { store, dataProvider, listings: options.listings },
+      const { resolutions, conflicts } = await lookUpFilePositions(file.positions, { store: staged, dataProvider, listings: options.listings },
         { onRetry: retryNotice(ctx), onProgress: progressNotice(ctx) });
       if (conflicts.length > 0) throw listingConflictError(conflicts);
       // A portfolio that holds nothing has nothing to replace: the file goes into it either way.
@@ -194,17 +216,22 @@ export async function importPositionsFileCommand(
       }
 
       if (!dryRun) {
-        const latest = new Map<string, TickerRecord>([...plan.rows.map((row) => row.ticker), ...holdings]
-          .map((ticker) => [ticker.metadata.ticker, ticker] as const));
+        const current = await store.loadAllTickers();
+        if (original !== snapshot(current)) {
+          throw new PortfolioCliError("Holdings changed during lookup. Preview the file again.");
+        }
+        const latest = new Map((merged?.tickers ?? current).map((ticker) => [ticker.metadata.ticker, ticker]));
         const applied = applyPositionsImportPlan(plan, {
           portfolioId: portfolio.id,
           config: created?.config ?? config,
           holdings,
           current: (key) => latest.get(key),
         });
-        await store.saveTickers(applied.tickers);
-        const nextConfig = applied.config ?? created?.config;
-        if (nextConfig) await saveConfig(nextConfig);
+        for (const ticker of applied.tickers) await staged.saveTicker(ticker);
+        const nextConfig = applied.config ?? created?.config ?? config;
+        if (beforeConfig.length) await store.saveTickers(beforeConfig);
+        if (nextConfig !== initial) await saveConfig(nextConfig);
+        await staged.commit();
       }
 
       const positions = plan.rows.map((row) => ({

@@ -30,7 +30,10 @@ const published = Date.parse(counterPairs.asOf + "T00:00:00+08:00");
 // Limit the lifetime of the veto in case a counter is withdrawn or its code reused.
 const expires = published + 90 * 86400000;
 
-function pairedCounter(code: string): Counter | undefined {
+/** Only veto an inconsistent listing while the HKEX pair directory is current. */
+export function currentHongKongCounter(code: string): Counter | undefined {
+  const now = Date.now();
+  if (!(now >= published && now < expires)) return undefined;
   if (!counters) {
     counters = new Map();
     for (const [hkd, cny, isin] of counterPairs.pairs) {
@@ -50,10 +53,7 @@ function isCommonStock(type?: string): boolean {
 // Never supply a missing quote currency from a lot, a translated name or the directory.
 function matchesCounter(code: string, metadata: TickerRecord["metadata"], contract: BrokerContractRef | null | undefined,
   quote: Quote, currency: string): boolean {
-  // Outside the bundled directory's window, rely on portfolioQuote's usual listing checks.
-  const now = Date.now();
-  if (!(now >= published && now < expires)) return true;
-  const counter = pairedCounter(code);
+  const counter = currentHongKongCounter(code);
   if (!counter) return true;
   const type = metadata.assetCategory?.trim() || contract?.secType;
   if (type && !isCommonStock(type)) return true;

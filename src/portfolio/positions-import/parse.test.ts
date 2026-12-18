@@ -339,17 +339,28 @@ describe("European headers and numbers", () => {
     expect(named.positions[0]!.lookupSymbol).toBe("IE00B4L5Y983");
   });
 
-  test("rows of one ISIN on different listings stay apart, each with a key of its own; rows that agree or say nothing add up", () => {
+  test("an incomplete row cannot choose between distinct listings by file order", () => {
+    const header = "Ticker;ISIN;Quantity;Exchange;Currency";
+    const listings = ["IWDA;IE00B4L5Y983;10;AMS;EUR", "EUNL;IE00B4L5Y983;5;XETRA;EUR"];
+    const partial = ";IE00B4L5Y983;2;;EUR";
+    for (const order of [listings, [...listings].reverse()]) {
+      for (const rows of [[partial, ...order], [...order, partial]]) {
+        expect(() => parsePositionsFile([header, ...rows].join("\n"), NOW)).toThrow(/Ambiguous rows/);
+      }
+    }
+  });
+
+  test("rows of one ISIN on different listings stay apart, each with a key of its own; compatible rows add up", () => {
     const file = parsePositionsFile([
       "Ticker;ISIN;Quantity;Exchange;Currency",
       "IWDA;IE00B4L5Y983;10;AMS;EUR",
       "EUNL;IE00B4L5Y983;5;XETRA;EUR",
-      ";IE00B4L5Y983;2;;EUR",
+      ";IE00B4L5Y983;2;AMS;EUR",
       "SAP;DE0007164600;3;Xetra;EUR",
       "SAP;DE0007164600;4;XETRA;EUR",
     ].join("\n"), NOW);
     expect(file.positions.map((position) => [position.lookupSymbol, position.symbol, position.shares, position.exchange, position.lines])).toEqual([
-      // The third row names no ticker or venue: it is the first listing's.
+      // The third row identifies the Amsterdam listing by venue.
       ["IE00B4L5Y983@IWDA/AMS/EUR", "IWDA", 12, "AMS", [2, 4]],
       ["IE00B4L5Y983@EUNL/XETRA/EUR", "EUNL", 5, "XETRA", [3]],
       // Xetra and XETRA are one venue.

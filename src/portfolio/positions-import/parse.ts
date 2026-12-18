@@ -2,6 +2,8 @@
  * Reads a broker's positions export (the CSV a brokerage's positions or holdings page downloads, or
  * the first sheet of an Excel one) into the positions it lists: shares, cost and, where the file has one, the purchase date.
  */
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
+import { brokerVenueCodes } from "./listing";
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
@@ -94,7 +96,7 @@ export interface PositionsFile {
 }
 
 /** Why a file has no positions to import: no positions table, only activity, too many positions, or none. */
-export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty";
+export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty" | "ambiguous";
 
 export class PositionsFileError extends Error {
   constructor(message: string, readonly problem: PositionsFileProblem) {
@@ -117,6 +119,7 @@ export const SKIP_REASONS = {
   bond: "bond or CD",
   unsupported: "not a stock or fund",
   noTicker: "no ticker in the file",
+  venueConflict: "the ticker and exchange column name different markets",
   wknOnly: "a WKN alone, no ISIN or ticker",
   notSymbol: "not a ticker symbol",
   noShares: "no share count",
@@ -815,6 +818,11 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     && /^(?:fut|futures?|cfd|contracts for difference|crypto(?:currency)?|event|war|warrants?|structured products?)$/i.test(type)) {
     return skip("unsupported");
   }
+  if (exchangeCell && exchange && exchangeCell !== exchange) {
+    const venues = brokerVenueCodes(exchangeCell);
+    const requested = venues.length === 1 ? venues[0] : portfolioVenue(exchangeCell);
+    if (!compatibleVenues(requested, exchange)) return skip("venueConflict");
+  }
   if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
@@ -1189,6 +1197,11 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       if (!("position" in merged)) {
         skipped.push(...merged.skipped);
         continue;
+      }
+      // An incomplete row must not inherit the first listing just because it came first in the file.
+      if (groups.length > 1 && rows.some((row) =>
+        groups.some((other) => other !== rows && other.every((peer) => sameListing(row, peer))))) {
+        throw new PositionsFileError("Ambiguous rows for " + key + ". Include a ticker, exchange or trading currency for each listing.", "ambiguous");
       }
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
       if (groups.length > 1) {
