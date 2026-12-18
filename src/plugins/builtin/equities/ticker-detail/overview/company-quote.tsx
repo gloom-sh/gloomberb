@@ -4,6 +4,7 @@ import { CompanyLogo } from "../../../../../components/company-logo";
 import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
 import { t, tf } from "../../../../../i18n";
 import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, type MarketFormatOptions } from "../../../../../market-data/market/format";
+import { quoteFeedDelayMinutes } from "../../../../../market-data/market/freshness";
 import { getRegularSessionDisplay, quoteHeadlineTime } from "../../../../../market-data/market/status";
 import { formatDatedReaderClock, formatQuoteBookTime } from "../../../../../market-data/quotes/time";
 import { colors, priceColor } from "../../../../../theme/colors";
@@ -20,6 +21,7 @@ import { SignalPanel } from "../../../shared/signals/signal-research";
 import { WatchCompany } from "./company-actions";
 import { FundamentalsGrid, quoteBookPrices } from "./components";
 import { OverviewLink } from "./links";
+import { useEuropePrice } from "./use-europe-price";
 import { quoteText } from "./quote-labels";
 import type { StatField } from "./types";
 
@@ -105,13 +107,17 @@ export function CompanyQuote(props: QuoteProps) {
   const book = quote.ask != null || quote.bid != null;
   const { askPrice, bidPrice, spreadText } = quoteBookPrices(quote, options);
   const price = (value: number | undefined) => formatMarketPriceWithCurrency(value, quote.currency, options);
+  const { minute, eligible } = useEuropePrice(ticker.metadata.ticker, ticker.metadata.exchange ?? "", quote, close);
+  const indicative = minute ? price(minute.price) : "";
+  const minuteLabel = "Cboe · 1m";
   const last = price(regular.price);
   const amount = regular.change != null ? formatMarketChangeWithCurrency(regular.change, quote.currency || ticker.metadata.currency, options, regular.price) : "";
   const percent = regular.changePercent != null ? formatPercentRaw(regular.changePercent) : "";
   const change = [amount, percent].filter(Boolean).join(" ");
-  const label = close ? quoteText("Close") : quoteText("Last");
-  const priceCells = Math.max(displayWidth(askPrice), displayWidth(bidPrice), Math.ceil(displayWidth(last) * (native ? width < 50 ? 1.18 : 1.35 : 1)));
-  const labelCells = Math.max(displayWidth(label), displayWidth(t("Ask")), displayWidth(t("Bid")));
+  const delay = eligible && quoteFeedDelayMinutes(quote);
+  const label = close ? quoteText("Close") : delay ? tf("{minutes}m delay", { minutes: delay }) : quoteText("Last");
+  const priceCells = Math.max(displayWidth(askPrice), displayWidth(bidPrice), Math.ceil(Math.max(displayWidth(last), displayWidth(indicative)) * (native ? width < 50 ? 1.18 : 1.35 : 1)));
+  const labelCells = Math.max(minute ? displayWidth(minuteLabel) : 0, displayWidth(label), displayWidth(t("Ask")), displayWidth(t("Bid")));
   const sizeText = (size?: number, compact = false) => size != null && size > 0 ? formatTradeSize(size, { compact }) + " ×" : "";
   const askSize = quote.ask != null ? quote.askSize : undefined;
   const bidSize = quote.bid != null ? quote.bidSize : undefined;
@@ -162,7 +168,7 @@ export function CompanyQuote(props: QuoteProps) {
     <Box flexDirection="row" alignItems="center" height={1} width={bookWidth} flexShrink={0} gap={1}>
       <Text fg={lead ? colors.textBright : colors.textDim} attributes={lead ? TextAttributes.BOLD : undefined}>{title}</Text>
       <Box flexGrow={1} flexBasis={0} flexDirection="row" justifyContent="flex-end">
-        {middle && <Text fg={lead ? priceColor(regular.change ?? 0) : colors.textDim}>{middle}</Text>}
+        {middle && <Text fg={title === label ? priceColor(regular.change ?? 0) : colors.textDim}>{middle}</Text>}
       </Box>
       <Box flexDirection="row" justifyContent="flex-end" width={priceCells}>
         <Text fg={ink} attributes={lead ? TextAttributes.BOLD : undefined}
@@ -197,11 +203,16 @@ export function CompanyQuote(props: QuoteProps) {
   const sharedDay = day && (bookTime || props.extended) && readings.every(({ value }) => value.startsWith(day + " ")) ? day : "";
   const readingWidth = Math.max(0, ...readings.map((item) => displayWidth(item.label)));
   const hasDetails = fields.length > 0 || readings.length > 0;
-  const priceRow = row(label, last, move, colors.textBright, true);
+  const priceRow = row(label, last, move, colors.textBright, !minute);
+  const minuteTime = minute ? formatReaderClockLabel(minute.end) : "";
   const priceLabel = [label, last, change, stamp].filter(Boolean).join(" ");
   const action = detailed ? quoteText("Hide price breakdown") : quoteText("Show price breakdown");
   const ladder = <Box flexDirection="column" width={bookWidth} alignItems="flex-end" data-gloom-role="quote-book"
     style={native ? { gap: "var(--gloom-space-xs)" } : undefined}>
+    {minute && <>
+      {row(minuteLabel, indicative, displayWidth(minuteTime) <= sideRoom ? minuteTime : "", colors.textBright, true)}
+      {displayWidth(minuteTime) > sideRoom && <Text fg={colors.textDim}>{minuteTime}</Text>}
+    </>}
     {book && row(quoteText("Ask"), askPrice, quantity(askSize), quote.ask == null ? colors.textMuted : colors.negative)}
     {hasDetails ? <Button label={priceLabel + " · " + action} title={tf("{action} · {label}", { action, label: priceLabel })}
       width={bookWidth} expanded={detailed} compact flush stopPropagation variant="plain" onPress={toggleBreakdown}>

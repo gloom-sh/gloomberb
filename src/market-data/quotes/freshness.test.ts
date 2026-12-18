@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { CloudQuotePayload } from "../../api-client/types";
+import { europeanLine } from "./europe-listings";
+import { europeanMinutes, europeanSession, europeanTarget } from "./europe-minute";
 import type { Quote } from "../../types/financials";
 import { quoteServedFromSavedCopy } from "../../data/saved-copies";
 import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
@@ -31,6 +34,60 @@ function quote(overrides: Partial<Quote>): Quote {
     ...overrides,
   };
 }
+
+describe("European minute prices on a delayed home listing", () => {
+  const end = Date.parse("2026-12-18T15:00:00Z");
+  const home = quote({ symbol: "SAP", price: 180, currency: "EUR", listingExchangeName: "XETRA", providerId: "gloomberb-cloud",
+    exchangeName: "XETRA", marketState: "REGULAR", lastUpdated: end - 900_000 });
+  const line = europeanTarget("SAP:XETR", "XETRA", home)!;
+  const bar: CloudQuotePayload = { ...home, symbol: "SAPD", price: 181, listingExchangeName: "CBOE",
+    exchangeName: "CBOE", lastUpdated: end - 60_000, dataSource: "live", providerId: "gloomberb-cloud" };
+
+  test("requires a matching listing, currency and class, and keeps direct prices", () => {
+    expect(line).toEqual({ symbol: "SAPD", currency: "EUR", venue: "XETRA" });
+    expect(europeanLine("SAN:XMAD", "MCE", "EUR")?.symbol).toBe("SANE");
+    expect(europeanLine("SAN:XPAR", "EPA", "EUR")?.symbol).toBe("SANP");
+    expect(europeanLine("SAN:XMAD", "EPA", "EUR")).toBeNull();
+    expect(europeanLine("NOVO-B", "CPH", "DKK")?.symbol).toBe("NOVOBC");
+    expect(europeanLine("HSBA", "LSE", "GBX")).toBeNull();
+    expect(europeanLine("UNKNOWN", "XETRA", "EUR")).toBeNull();
+    for (const change of [{ providerId: "broker" }, { symbol: "SIE" }, { listingExchangeName: "NYSE" }, { currency: "USD" },
+      { stale: true }, { marketState: "CLOSED" }, { dataSource: "live" }] as const) {
+      expect(europeanTarget("SAP", "XETRA", { ...home, ...change })).toBeNull();
+    }
+  });
+
+  test("timestamps the completed minute, ignores old snapshots, and expires a silent stream", () => {
+    const prices = europeanMinutes(line);
+    for (const change of [{ price: NaN }, { stale: true }, { currency: "USD" }, { symbol: "SAP" },
+      { listingExchangeName: "NYSE" }, { dataSource: "delayed" }, { marketState: "CLOSED" },
+      { lastUpdated: end }, { lastUpdated: end - 1 }] as const) {
+      prices.add({ ...bar, ...change }, end + 10_000, home.price);
+      expect(prices.current(end + 10_000, home.lastUpdated)).toBeNull();
+    }
+    prices.add(bar, end + 10_000, home.price);
+    prices.add({ ...bar, price: 179, lastUpdated: end - 120_000 }, end + 11_000, home.price);
+    expect(prices.current(end + 11_000, home.lastUpdated)).toEqual({ end, price: 181 });
+    expect(prices.current(end + 11_000, end)).toBeNull();
+    expect(prices.current(end + 85_000, home.lastUpdated)).toBeNull();
+    expect(europeanSession(line.venue, Date.parse("2026-12-18T16:30:00Z"))).toBe(false);
+    expect(europeanSession(line.venue, Date.parse("2026-12-19T13:00:00Z"))).toBe(false);
+  });
+
+  test("isolated spikes disappear until a return or a second minute confirms the move", () => {
+    const prices = europeanMinutes(line);
+    const read = (offset: number, price: number) => {
+      const now = end + offset * 60_000 + 10_000;
+      prices.add({ ...bar, price, lastUpdated: bar.lastUpdated + offset * 60_000 }, now, home.price);
+      return prices.current(now, home.lastUpdated)?.price;
+    };
+    expect(read(0, 181)).toBe(181);
+    expect(read(1, 176)).toBeUndefined();
+    expect(read(2, 181)).toBe(181);
+    expect(read(3, 184)).toBeUndefined();
+    expect(read(4, 184.5)).toBe(184.5);
+  });
+});
 
 test.each(["OTC", "OQX", "OTC MARKETS OTCQX", "OTCQB", "PINK", "OTC MARKETS OTCID", "PINX", "OTHER OTC"])(
   "%s respects the US full closure without clearing an explicit stale flag", (venue) => {
