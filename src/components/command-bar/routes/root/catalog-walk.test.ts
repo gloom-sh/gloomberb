@@ -13,6 +13,7 @@ import type { AssistRowHandlers } from "../../assist/model";
 import { commands, getCommandPrefixes } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
 import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
+import { getLanguage, setLanguage } from "../../../../i18n";
 import {
   buildPaneShortcutItems,
   buildPaneTemplateContext,
@@ -330,5 +331,43 @@ describe("the catalog's functions in the command bar", () => {
     }
     // A ticker is still a ticker, in either order.
     expect(readQuery("IBIT ETF").intent).toMatchObject({ prefix: "ETF", argText: "IBIT" });
+  });
+
+  test("Chinese synonyms reach FA, DVD, DISC and PF, keeping the existing names and multi-meaning earnings candidates", () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const firstCode = (query: string) => {
+        const opened: Opened[] = [];
+        const rows = rootRows(query, { functions: true, opened });
+        const row = rows.find((item) => isDefaultSelectable(item));
+        row?.action();
+        return opened[0]?.code ?? row?.shortcutQuery;
+      };
+      const synonyms = [
+        ["财务报表", "FA"], ["分红", "DVD"], ["分红记录", "DVD"], ["公告", "DISC"], ["公司公告", "DISC"], ["我的持仓", "PF"],
+      ] as const;
+      for (const [query, code] of [
+        ...synonyms, ["财务分析", "FA"], ["股息率", "DVD"], ["信息披露", "DISC"], ["股票筛选", "EQS"],
+      ] as const) {
+        expect(firstCode(query), query).toBe(code);
+      }
+      for (const [query, code] of synonyms) {
+        expect(filterPaneCatalogEntries(entries, query)[0]?.token, `catalog ${query}`).toBe(code);
+      }
+      const earnings = rootRows("财报", { functions: true }).map((item) => item.shortcutQuery).filter(Boolean);
+      expect(earnings).toEqual(expect.arrayContaining(["ERN", "EVTS", "RIPL", "FA"]));
+      expect(earnings.indexOf("ERN")).toBeLessThan(earnings.indexOf("FA"));
+
+      // The codes and their localized names keep working outside Chinese, as the shipped UI did.
+      setLanguage("en");
+      for (const code of ["FA", "DVD", "DISC", "PF"]) expect(firstCode(code), code).toBe(code);
+      for (const [language, query] of [["zh-TW", "財務分析"], ["es", "Análisis financiero"], ["ja", "財務分析"], ["ko", "재무 분석"]] as const) {
+        setLanguage(language);
+        expect(firstCode(query), `${language} ${query}`).toBe("FA");
+      }
+    } finally {
+      setLanguage(previous);
+    }
   });
 });

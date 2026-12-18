@@ -98,6 +98,7 @@ export const portfolioListModule: PluginModule = {
       keywords: [
         "portfolio", "watchlist", "collection", "pane", "list",
         "portfolio rebalance", "allocation drift", "target weights", "asset allocation", "cash balance",
+        "我的持仓",
       ],
       // The argument is the report's: `PF Book` opens Book, by name or id in any case, or the start of one name.
       shortcut: { prefix: "PF", argError: unknownCollectionArg },
