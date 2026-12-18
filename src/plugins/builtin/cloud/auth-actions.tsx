@@ -103,7 +103,7 @@ function LockState({ none }: { none?: string }) {
 const subscribeWallUser = (listener: () => void) => apiClient.subscribeCurrentUser(listener);
 const getWallUserId = () => apiClient.getCurrentUser()?.id;
 
-function useWallView(placement: string, rendered: boolean): void {
+export function useWallView(placement: string, rendered: boolean): void {
   const visible = usePaneVisible();
   const userId = useSyncExternalStore(subscribeWallUser, getWallUserId, getWallUserId);
   useEffect(() => {

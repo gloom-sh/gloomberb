@@ -31,6 +31,7 @@ import { displayTickerKey } from "../../../../utils/exchanges";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import type { TickerRecord } from "../../../../types/ticker";
 
+const LATEST_SORT: NewsSortPreference = { columnId: "time", direction: "desc" };
 const DEFAULT_SORT: NewsSortPreference = { columnId: "rank", direction: "desc" };
 
 export function tickerNewsEmptyCopy(
@@ -59,6 +60,7 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
     stateKeys.selectedArticleId,
     null,
   );
+  const [order, setOrder] = usePluginPaneState<"rank" | "latest">("ticker-news:order", "latest");
   const [sortPreference, setSortPreference] = usePluginPaneState<NewsSortPreference>(
     "ticker-news:sort",
     DEFAULT_SORT,
@@ -154,7 +156,8 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
       readArticleIds={readArticleIds}
       selectedArticleId={selectedArticleId}
       setSelectedArticleId={setSelectedArticleId}
-      sortPreference={sortPreference}
+      latest={order === "latest"}
+      sortPreference={order === "latest" ? LATEST_SORT : sortPreference}
       setSortPreference={setSortPreference}
       onOpenArticle={openListedArticle}
       onArticleRead={markArticleRead}
@@ -173,6 +176,15 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
       rootBefore={(
         <QueryBar
           width={width}
+          filters={[{
+            id: "order", label: "Sort", inline: true, value: order,
+            options: [{ value: "rank", label: "Top" }, { value: "latest", label: "Latest" }],
+            onChange: (value: "rank" | "latest") => {
+              if (value === "rank") setSortPreference(DEFAULT_SORT);
+              setOrder(value);
+              setSelectedArticleId(null);
+            },
+          }]}
           search={{
             value: search.searchQuery,
             onChange: search.setSearchQuery,
