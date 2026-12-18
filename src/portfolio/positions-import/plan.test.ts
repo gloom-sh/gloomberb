@@ -472,6 +472,47 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("resolved ISIN siblings reuse a legacy holding and reserve distinct venues in either order", async () => {
+    for (const currency of ["USD", ""]) for (const savedSibling of [true, false]) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(createTestTicker("IWDA", "World", {
+          exchange: "", currency, isin: WORLD, portfolios: ["main"], positions: [lot(8, 40)],
+        }));
+        if (savedSibling) await store.saveTicker(createTestTicker("IWDA:XAMS", "World", {
+          exchange: "AMS", currency: "EUR", isin: WORLD, portfolios: ["main"], positions: [lot(2, 60, "EUR")],
+        }));
+        const holdings = await store.loadAllTickers();
+        const dataProvider = createTestDataProvider({
+          search: async () => [listing("IWDA", "AMS", "EUR"), listing("IWDA", "LSE", "USD")],
+        });
+        const rows = [WORLD + ",LSE,USD,8", WORLD + ",AMS,EUR,2"];
+        for (const order of [rows, [...rows].reverse()]) {
+          const file = parsePositionsFile(["ISIN,Exchange,Trading Currency,Shares", ...order].join("\n"), NOW);
+          const pins = new Map(file.positions.map((row) => [row.lookupSymbol, "IWDA:" + row.exchange]));
+          for (const listings of [undefined, pins]) {
+            const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, listings });
+            for (const mode of ["merge", "replace"] as const) {
+              const plan = buildPositionsImportPlan({ file, resolutions, holdings, portfolio, mode });
+              expect(plan.skipped).toEqual([]);
+              expect(plan.removed).toEqual([]);
+              const keys = new Map(plan.rows.map(({ ticker }) => [ticker.metadata.exchange, ticker.metadata.ticker]));
+              expect(new Set(keys.values()).size).toBe(2);
+              if (savedSibling || currency) {
+                expect(keys.get("LSE")).toBe("IWDA");
+                expect(keys.get("AMS")).toBe("IWDA:XAMS");
+              }
+            }
+          }
+        }
+        expect(await store.loadAllTickers()).toEqual(holdings);
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
   test.each(["pins", "choices"])("rejected and unselected ISIN results leave the held key available for %s", async (selection) => {
     const persistence = new AppPersistence(":memory:");
     try {
