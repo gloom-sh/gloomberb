@@ -140,7 +140,8 @@ export async function lookUpFilePositions(
     }
     return [ticker, { exchange, currency, isin }];
   }));
-  const valid = (position: FilePosition, { metadata }: TickerRecord, result?: InstrumentSearchResult) => {
+  type Evidence = { result?: InstrumentSearchResult; liveIsin?: string };
+  const valid = (position: FilePosition, { metadata }: TickerRecord, { result, liveIsin }: Evidence) => {
     const { ticker, exchange, currency } = metadata;
     const before = saved.get(ticker);
     if (malformedExchange(before?.exchange) || malformedExchange(exchange)) return false;
@@ -155,7 +156,7 @@ export async function lookUpFilePositions(
       const code = parsePublicTickerKey(ticker).symbol;
       const counter = currentHongKongCounter(numericBrokerListing(code)?.symbol ?? hongKongWorkingCode(code) ?? code);
       if (counter) {
-        if ([position.isin, before?.isin, metadata.isin].some((id) =>
+        if ([position.isin, before?.isin, metadata.isin, liveIsin].some((id) =>
           id?.trim() && id.trim().toUpperCase() !== counter.isin)) return false;
         if ([currency, position.listingCurrency, result?.currency].some((value) =>
           value?.trim() && value.trim().toUpperCase() !== counter.currency)) return false;
@@ -163,19 +164,21 @@ export async function lookUpFilePositions(
     }
     return matchesFileListing(position, ticker, exchange, currency);
   };
-  const savedListing = (position: FilePosition, ticker: TickerRecord, result?: InstrumentSearchResult) => {
-    if (!valid(position, ticker, result)) return null;
+  const savedListing = (position: FilePosition, ticker: TickerRecord, evidence: Evidence) => {
+    if (!valid(position, ticker, evidence)) return null;
     const found = ticker.metadata;
     const code = hongKongCode(found.ticker, found.exchange);
-    // A differently-spelled numeric key without a verified venue is not an
-    // owner: never duplicate it or let Replace delete it for a verified HKEX row.
+    // Staging may have filled a blank venue even on the exact key. Only the
+    // original saved listing can establish ownership of an HKEX counter.
     const aliasCode = code ?? unverifiedHongKongCode(found.ticker, found.exchange);
-    if (aliasCode && (hkAliases.get(aliasCode) ?? []).some((row) => row.metadata.ticker !== found.ticker)) return null;
+    const unverified = aliasCode && hkAliases.get(aliasCode);
+    if (unverified && (code || portfolioVenue(position.exchange) === "HKEX"
+      || unverified.some((row) => row.metadata.ticker !== found.ticker))) return null;
     const owner = code ? hkOwners.get(code) : undefined;
     if (owner !== undefined) {
       if (!owner) return null;
       if (owner.metadata.ticker === found.ticker) return ticker;
-      if (!valid(position, owner, result)) return null;
+      if (!valid(position, owner, evidence)) return null;
       const prior = owner.metadata;
       if (!compatibleVenues(prior.exchange, "HKEX")
         || (prior.currency && found.currency && prior.currency.toUpperCase() !== found.currency.toUpperCase())
@@ -224,7 +227,7 @@ export async function lookUpFilePositions(
     }
     const { ticker: found } = await upsertTickerFromSearchResult(candidate, result, { tickerSymbol });
     if (!found.metadata.isin?.trim()) found.metadata.isin = position.isin!;
-    const ticker = savedListing(position, found, result);
+    const ticker = savedListing(position, found, { result });
     if (!ticker) return null;
     // Options may share the saved key until the user actually chooses.
     if (!saved.has(ticker.metadata.ticker)) await staging.saveTicker(ticker);
@@ -330,9 +333,10 @@ export async function lookUpFilePositions(
     }
     const key = lookup.ticker.metadata.ticker;
     const found = await staging.loadTicker(key) ?? lookup.ticker;
+    const liveIsin = /^isin:(.+)$/i.exec(lookup.snapshotCompanyId?.trim() ?? "")?.[1];
     for (const key of keys) {
       const position = byKey.get(key);
-      const ticker = position && savedListing(position, found);
+      const ticker = position && savedListing(position, found, { liveIsin });
       if (ticker) noteUnsaved(ticker);
       resolutions.set(key, ticker
         ? { ticker, notes: change ? [change] : [] }

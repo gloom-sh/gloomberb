@@ -386,17 +386,22 @@ describe("the listing of a position named by ISIN", () => {
 
   test("symbol-only imports check the verified counter ISIN on the saved key and its padded alias", async () => {
     const file = parsePositionsFile("Symbol,Shares,Exchange,Trading Currency\n700,9,HKEX,HKD", NOW);
-    const dataProvider = createTestDataProvider({
-      search: async () => [listing("0700", "HKEX", "HKD", { name: "Tencent" })],
-      getQuote: async () => createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", name: "Tencent" }),
-    });
     setSystemTime(new Date(counterPairs.asOf + "T12:00:00+08:00"));
     try {
       for (const key of ["00700", "0700"]) {
         const persistence = new AppPersistence(":memory:");
         try {
           const store = new TickerRepository(persistence.tickers);
-          for (const isin of [WORLD, TENCENT, ""]) {
+          for (const [isin, liveIsin] of [
+            [WORLD, ""], [TENCENT, ""], ["", ""], ["", TENCENT], ["", "US0378331005"],
+          ] as const) {
+            const dataProvider = createTestDataProvider({
+              search: async () => [
+                listing("80700", "HKEX", "CNY", { name: "Tencent", companyId: "isin:US0378331005" }),
+                listing("0700", "HKEX", "HKD", { name: "Tencent", companyId: liveIsin ? `isin:${liveIsin}` : undefined }),
+              ],
+              getQuote: async () => createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", name: "Tencent" }),
+            });
             await store.saveTicker(createTestTicker(key, "Tencent", {
               exchange: "HKEX", currency: "HKD", isin, portfolios: ["main"], positions: [lot(3, 100, "HKD")],
             }));
@@ -404,7 +409,7 @@ describe("the listing of a position named by ISIN", () => {
             const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
             for (const mode of ["merge", "replace"] as const) {
               const plan = buildPositionsImportPlan({ file, resolutions, holdings, portfolio, mode });
-              if (isin === WORLD) {
+              if (isin === WORLD || liveIsin === "US0378331005") {
                 expect(plan.rows).toHaveLength(0);
                 expect(plan.replaceBlockers).toHaveLength(1);
                 const apply = () => applyPositionsImportPlan(plan, {
@@ -439,6 +444,9 @@ describe("the listing of a position named by ISIN", () => {
       ["00700.HK", undefined, true, "HKEX"],
       ["700", "HKEX", true, "HKEX"],
       ["0700.HK", "NYSE", false, "NYSE"],
+      ["0700", "", false, null],
+      ["0700", "SMART", false, null],
+      ["00700", "SMART", false, null],
       ["00700", undefined, false, null],
       ["700", undefined, false, null],
     ] as const) {
@@ -525,6 +533,11 @@ describe("the listing of a position named by ISIN", () => {
     expect(applied.tickers[1]!.metadata.exchange).toBe(42);
     expect(applied.tickers[1]!.metadata.portfolios).toEqual([]);
     expect(applied.tickers[1]!.metadata.positions).toEqual([]);
+    const changed = { metadata: hydrateTickerMetadata({ ...other.metadata, exchange: 43 }) };
+    expect(() => applyPositionsImportPlan(plan, {
+      portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [aapl, changed],
+      current: (key) => key === "AAPL" ? aapl : changed,
+    })).toThrow(/Preview the file again/);
   });
 
   test("CLI replace survives an unrelated malformed venue in preview and reports its removal", async () => {
