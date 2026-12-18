@@ -1,3 +1,5 @@
+import { collectionNames, nameDirectories } from "../../../../tickers/collection-names";
+import { sortTickers } from "./pane/data";
 import counterPairs from "../../../../tickers/search/hk-counter-pairs.json";
 import { getRowAsOfIso } from "../../../../portfolio/column-values";
 import { portfolioQuote } from "../../../../portfolio/valuation-quote";
@@ -64,6 +66,65 @@ const defaultColumnContext: ColumnContext = {
   exchangeRates: new Map([["USD", 1]]),
   now: 1_700_000_010_000,
 };
+
+test("the Name column and sort share read-only, listing-bound translations", async () => {
+  const hk = createTestTicker("0700.HK", "Tencent", {
+    exchange: "SMART", currency: "HKD", portfolios: ["main"], watchlists: ["watchlist"],
+    positions: [{ portfolio: "main", broker: "manual", shares: 5, avgCost: 35, currency: "USD", costFxRate: 7.013, costFxCurrency: "CNY" }],
+  });
+  const bank = createTestTicker("3988:XHKG", "Z Bank", { exchange: "HKEX", currency: "HKD" });
+  const original = structuredClone(hk);
+  const column: ColumnConfig = { id: "name", label: "Name", width: 32, align: "left" };
+  expect(nameDirectories([createTestTicker("AAPL")])).toEqual({ shares: false, exchange: false });
+  expect(nameDirectories([hk, bank])).toEqual({ shares: false, exchange: true });
+  expect(nameDirectories([createTestTicker("600519.SS", "Moutai", { exchange: "" })])).toEqual({ shares: true, exchange: false });
+  for (const [language, name, first] of [
+    ["en", "Tencent", hk], ["zh-CN", "腾讯控股", bank], ["zh-TW", "騰訊控股", bank], ["en", "Tencent", hk],
+  ] as const) {
+    const collectionName = await collectionNames(language, false, true);
+    for (const activeTab of ["main", undefined]) {
+      const ctx = { ...defaultColumnContext, activeTab, collectionName };
+      expect(getColumnValue(column, hk, undefined, ctx).text).toBe(name);
+      expect(getSortValue(column, hk, undefined, ctx)).toBe(name);
+      const sorted = sortTickers([hk, bank], new Map(), { columnId: "name", direction: "asc" }, ctx, [column]);
+      expect(sorted.tickers[0]).toBe(first);
+    }
+  }
+  expect(hk).toEqual(original);
+});
+
+test("Chinese names distinguish counters, markets, types and known listing conflicts", async () => {
+  const resolve = (await collectionNames("zh-CN", true, true))!;
+  const listing = (symbol: string, exchange: string, currency = "CNY", assetCategory?: string) =>
+    createTestTicker(symbol, "Saved", { exchange, currency, assetCategory });
+  for (const [hkd, rmb, isin] of counterPairs.pairs) {
+    const left = listing(hkd!, "HKEX", "HKD");
+    left.metadata.isin = isin;
+    expect(resolve(left)).toBeTruthy();
+    expect(resolve(listing(rmb!, "XHKG"))).toBeTruthy();
+    expect(resolve(listing(rmb!, "HKEX", "HKD"))).toBeUndefined();
+    expect(resolve(listing(hkd!, "HKEX"))).toBeUndefined();
+  }
+  expect(resolve(listing("00700", "HKEX", ""))).toBe("腾讯控股");
+  expect(resolve(listing("80700", "HKEX"))).toBe("腾讯控股-R");
+  expect(resolve(listing("0700", "SMART", "HKD"))).toBeUndefined();
+  expect(resolve(listing("0700.HK", "NYSE", "HKD"))).toBeUndefined();
+  expect(resolve(listing("0700", "HKEX", "HKD", "OPTION"))).toBeUndefined();
+  expect(resolve(listing("000001", "SZSE"))).toBe("平安银行");
+  expect(resolve(listing("000001", "SSE", "CNY", "INDEX"))).toBeUndefined();
+  expect(resolve(listing("159919:XSHE", "SZSE", "CNY", "ETF"))).toBe("沪深300ETF嘉实");
+  expect(resolve(listing("600519", "XSHG"))).toBe("贵州茅台");
+  const fund = listing("159919", "SZSE", "CNY", "ETF");
+  const quote = createTestQuote({ symbol: "159919", exchangeName: "SZSE", currency: "CNY", instrumentType: "EQUITY" });
+  expect(resolve(fund, quote)).toBe("沪深300ETF嘉实");
+  expect(resolve(fund, { ...quote, currency: "HKD" })).toBeUndefined();
+  expect(resolve(fund, { ...quote, instrumentType: "INDEX" })).toBeUndefined();
+  expect(resolve(listing("159919", "SZSE"), quote)).toBeUndefined();
+  const tencent = listing("0700", "HKEX", "HKD");
+  expect(resolve(tencent, createTestQuote({ symbol: "80700", exchangeName: "HKEX", currency: "CNY" }))).toBeUndefined();
+  tencent.metadata.isin = "other";
+  expect(resolve(tencent)).toBeUndefined();
+});
 
 describe("portfolio-metrics", () => {
   // HM > My Lists labelled BAE Systems' London line "BA", Boeing's ticker, only the footer's pound sign telling them apart.

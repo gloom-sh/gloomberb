@@ -1,3 +1,6 @@
+import { collectionNames, nameDirectories } from "../../../../../tickers/collection-names";
+import { logFailure } from "../../../../../utils/log-failure";
+import { objectVersion } from "../../../../../utils/object-version";
 import { listHomeMarket } from "../../../../../portfolio/listed-symbol";
 import { Box, useUiCapabilities } from "../../../../../ui";
 import { brokerPortfolioLogo } from "../../../../../brokers/logos";
@@ -296,6 +299,20 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     () => resolveVisibleColumns(paneSettings.columnIds, isPortfolioTab, { targetWeights: hasTargetWeights(currentPortfolio), otherCurrencies }),
     [currentPortfolio, isPortfolioTab, otherCurrencies, paneSettings.columnIds],
   );
+  const paneVisible = usePaneVisible();
+  const showNames = language.startsWith("zh-") && viewMode === "table" && columns.some(column => column.id === "name")
+    && (!isPortfolioTab || (currentPortfolio && isManualPortfolio(currentPortfolio)));
+  const { shares, exchange } = useMemo(() => nameDirectories(showNames ? collectionTickers : []), [showNames, collectionTickers]);
+  const [names, setNames] = useState<{ language: string; resolve: ColumnContext["collectionName"] }>();
+  useEffect(() => {
+    if (!appActive || !paneVisible || (!shares && !exchange)) return;
+    let active = true;
+    void collectionNames(language, shares, exchange).then(resolve => {
+      if (active) setNames({ language, resolve });
+    }).catch(logFailure("portfolio-list", "Could not prepare the Name column"));
+    return () => { active = false; };
+  }, [appActive, paneVisible, shares, exchange, language]);
+  const collectionName = showNames && names?.language === language ? names.resolve : undefined;
   // A header dragged to a new place rewrites the Columns setting, so Settings lists them as the table shows them;
   // back in the default order, the setting goes, so columns later added to the defaults still show.
   const columnReorder = useMemo(() => ({
@@ -404,6 +421,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   // A row outside the list's home market shows its venue (BA:LSE in a US list).
   const homeMarket = useMemo(() => listHomeMarket(collectionTickers), [collectionTickers]);
   const baseColumnContext = useMemo(() => ({
+    collectionName,
     activeTab: isPortfolioTab ? activeCollectionId : undefined,
     homeMarket,
     baseCurrency: totalsCurrency,
@@ -425,6 +443,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     ...(periodColumns ? { periodPnl: { rows: periodColumns.rows, pending: periodColumns.pending, lines: periodSummaryLines(periodColumns.result) }, periodPnlVersion: periodColumns.version } : {}),
   }), [
     activeCollectionId,
+    collectionName,
     exchangeRates,
     fxDayMoves,
     futuresTerms,
@@ -454,7 +473,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     () => candidateSort.tickers.map((ticker) => ticker.metadata.ticker),
     [candidateSort],
   );
-  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}`;
+  const orderResetKey = `${activeCollectionId}|${activeSort.columnId ?? ""}|${activeSort.direction}|${activeSort.columnId === "name" ? objectVersion(collectionName) : 0}`;
   // Rows getting their first figure (the quotes landing after the rows) take their place at once.
   const orderedSymbols = useThrottledTickerOrder(candidateSymbols, orderResetKey, { valuedSymbols: candidateSort.valued });
   // Keyed on the records, not the re-sorted candidates, so the rows keep their
@@ -502,7 +521,6 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     return prices;
   }, [priceColumn]);
   const appFocused = useAppActive();
-  const paneVisible = usePaneVisible();
   // Away is out of sight, not out of focus: a PF beside the focused pane is still watched.
   const { recap: sinceLastSeen, dismiss: dismissSinceLastSeen } = useSinceLastSeen({
     paneKey: paneInstance?.instanceId,
