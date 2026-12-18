@@ -204,7 +204,7 @@ export async function addOneSymbol(
     symbol: string;
     exchange: string | undefined;
     notes?: readonly string[];
-    collection: CollectionRef;
+    collection: CollectionRef & { id: string };
     /** Whether a saved row is in the list added to (`addSymbol`). */
     member?: (ticker: TickerRecord) => boolean;
     /** The add of one listing, for the choices a failure names. */
@@ -215,7 +215,7 @@ export async function addOneSymbol(
 ): Promise<void> {
   const { dataProvider, store } = market;
   const dryRun = ctx.cliOptions.dryRun;
-  const { row, error, lookup } = await addSymbol(symbol, { exchange, store, dataProvider, reject, retry, dryRun, add, member });
+  const { row, error, lookup } = await addSymbol(symbol, { target: collection, exchange, store, dataProvider, reject, retry, dryRun, add, member });
   if (row.status === "needs_choice") {
     const message = row.message ?? symbol;
     const { successors, matches } = choiceOffers([row], retry);

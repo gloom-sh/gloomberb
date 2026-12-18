@@ -1,3 +1,4 @@
+import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
 import { tf } from "../i18n";
 import { equityListingKey } from "../tickers/search/mainland-names";
 import { classifyInstrumentKind } from "../tickers/search/ranking";
@@ -37,7 +38,7 @@ export async function resolveCounterAdd(
     if (canonicalExchange(quote.listingExchangeName || quote.exchangeName) !== line.exchange
       || equityListingKey(quote.symbol, line.exchange) !== line.key || quote.currency !== line.currency
       || !/^(STK|STOCK|EQUITY|COMMON STOCK)$/i.test(quote.instrumentType ?? "")
-      || quote.stale || quote.delisting || !Number.isFinite(quote.price) || quote.price <= 0
+      || isQuoteStaleForCurrentSession(quote) || quote.delisting || !Number.isFinite(quote.price) || quote.price <= 0
       || !Number.isFinite(quote.lastUpdated) || quote.lastUpdated <= 0) return failure;
 
     const tickers = await store.loadAllTickers();
