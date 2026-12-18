@@ -20,6 +20,7 @@ import { SignalPanel } from "../../../shared/signals/signal-research";
 import { WatchCompany } from "./company-actions";
 import { FundamentalsGrid, quoteBookPrices } from "./components";
 import { OverviewLink } from "./links";
+import { quoteText } from "./quote-labels";
 import type { StatField } from "./types";
 
 /** Space for a readable signal, the price ladder and their gutter. Smaller panes put the signal below both quote columns. */
@@ -96,7 +97,7 @@ export function CompanyQuote(props: QuoteProps) {
   const amount = regular.change != null ? formatMarketChangeWithCurrency(regular.change, quote.currency || ticker.metadata.currency, options, regular.price) : "";
   const percent = regular.changePercent != null ? formatPercentRaw(regular.changePercent) : "";
   const change = [amount, percent].filter(Boolean).join(" ");
-  const label = close ? t("Close") : t("Last");
+  const label = close ? quoteText("Close") : quoteText("Last");
   const priceCells = Math.max(displayWidth(askPrice), displayWidth(bidPrice), Math.ceil(displayWidth(last) * (native ? width < 50 ? 1.18 : 1.35 : 1)));
   const labelCells = Math.max(displayWidth(label), displayWidth(t("Ask")), displayWidth(t("Bid")));
   const sizeText = (size?: number, compact = false) => size != null && size > 0 ? formatTradeSize(size, { compact }) + " ×" : "";
@@ -162,19 +163,19 @@ export function CompanyQuote(props: QuoteProps) {
   const bookTime = formatQuoteBookTime(quote);
   const fields: StatField[] = [
     ...(quote.previousClose != null ? [{ label: props.referenceLabel, value: price(quote.previousClose) }] : []),
-    ...(quote.open != null ? [{ label: "Open", value: detailPrice(quote.open) }] : []),
+    ...(quote.open != null ? [{ label: quoteText("Open"), value: detailPrice(quote.open) }] : []),
     ...(volume ? [volume] : []),
-    ...(spreadText !== MISSING_VALUE ? [{ label: "Spread", value: spreadText }] : []),
-    ...(mid != null ? [{ label: "Midpoint", value: detailPrice(mid) }] : []),
-    ...(change && move !== change ? [{ label: "Change", value: change }] : []),
+    ...(spreadText !== MISSING_VALUE ? [{ label: quoteText("Spread"), value: spreadText }] : []),
+    ...(mid != null ? [{ label: quoteText("Midpoint"), value: detailPrice(mid) }] : []),
+    ...(change && move !== change ? [{ label: quoteText("Change"), value: change }] : []),
   ];
   // The trade, extended print and book can all come from different sessions and feeds.
   const readings = [
     { label, value: [stamp && formatDatedReaderClock(at), props.changeBasis, ...props.metadata].filter(Boolean).join(" · ") },
     props.extended,
-    { label: t("Bid/ask"), value: bookTime },
-    { label: t("Ask"), value: askSize && quantity(askSize) !== sizeText(askSize) && sizeText(askSize) + " " + askPrice },
-    { label: t("Bid"), value: bidSize && quantity(bidSize) !== sizeText(bidSize) && sizeText(bidSize) + " " + bidPrice },
+    { label: quoteText("Bid/ask"), value: bookTime },
+    { label: quoteText("Ask"), value: askSize && quantity(askSize) !== sizeText(askSize) && sizeText(askSize) + " " + askPrice },
+    { label: quoteText("Bid"), value: bidSize && quantity(bidSize) !== sizeText(bidSize) && sizeText(bidSize) + " " + bidPrice },
   ].filter((item): item is { label: string; value: string } => !!item?.value);
   // In a narrow panel share one date only when every timestamp actually carries it.
   const day = stamp && width < 65 ? formatReaderDayTime({ time: Date.parse(readerDate(at)), dateOnly: true }, 0) : "";
@@ -183,16 +184,16 @@ export function CompanyQuote(props: QuoteProps) {
   const hasDetails = fields.length > 0 || readings.length > 0;
   const priceRow = row(label, last, move, colors.textBright, true);
   const priceLabel = [label, last, change, stamp].filter(Boolean).join(" ");
-  const action = detailed ? t("Hide price breakdown") : t("Show price breakdown");
+  const action = detailed ? quoteText("Hide price breakdown") : quoteText("Show price breakdown");
   const ladder = <Box flexDirection="column" width={bookWidth} alignItems="flex-end" data-gloom-role="quote-book"
     style={native ? { gap: "var(--gloom-space-xs)" } : undefined}>
-    {book && row(t("Ask"), askPrice, quantity(askSize), quote.ask == null ? colors.textMuted : colors.negative)}
+    {book && row(quoteText("Ask"), askPrice, quantity(askSize), quote.ask == null ? colors.textMuted : colors.negative)}
     {hasDetails ? <Button label={priceLabel + " · " + action} title={tf("{action} · {label}", { action, label: priceLabel })}
       width={bookWidth} expanded={detailed} compact flush stopPropagation variant="plain" onPress={toggleBreakdown}>
       {priceRow}
     </Button> : priceRow}
-    {book && row(t("Bid"), bidPrice, quantity(bidSize), quote.bid == null ? colors.textMuted : colors.positive)}
-    {session(hasDetails && <OverviewLink label={t("price breakdown")} text={bookWidth >= 29 ? t("Price breakdown") : t("Breakdown")}
+    {book && row(quoteText("Bid"), bidPrice, quantity(bidSize), quote.bid == null ? colors.textMuted : colors.positive)}
+    {session(hasDetails && <OverviewLink label={quoteText("price breakdown")} text={bookWidth >= 29 ? quoteText("Price breakdown") : quoteText("Breakdown")}
       expanded={detailed} onPress={toggleBreakdown} />)}
   </Box>;
   return <PaneLinkMenu>
