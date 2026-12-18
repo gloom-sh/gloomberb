@@ -43,15 +43,33 @@ function restorePriceBasis(source: TickerPosition[], target: TickerPosition[]): 
     lot.portfolio, lot.broker, lot.side, lot.shares, lot.avgCost, lot.currency, lot.dateAcquired,
     lot.multiplier, lot.costFxRate, lot.costFxCurrency,
   ]);
-  const basis = new Map<string, TickerPosition["priceBasis"]>();
+  type Basis = TickerPosition["priceBasis"];
+  const remaining = new Map<string, Map<Basis, number>>();
   for (const lot of source) {
     const id = key(lot);
-    // Indistinguishable lots with different units cannot supply a reliable answer.
-    basis.set(id, basis.has(id) && basis.get(id) !== lot.priceBasis ? undefined : lot.priceBasis);
+    const counts = remaining.get(id) ?? new Map<Basis, number>();
+    counts.set(lot.priceBasis, (counts.get(lot.priceBasis) ?? 0) + 1);
+    remaining.set(id, counts);
+  }
+  const consume = (counts: Map<Basis, number>, basis: Basis) => {
+    const count = counts.get(basis) ?? 0;
+    if (count > 1) counts.set(basis, count - 1);
+    else counts.delete(basis);
+  };
+  // Explicit matches claim their copies first, regardless of lot order.
+  for (const lot of target) {
+    if (!lot.priceBasis) continue;
+    const counts = remaining.get(key(lot));
+    if (counts) consume(counts, lot.priceBasis);
   }
   return target.map((lot) => {
-    const priceBasis = basis.get(key(lot));
-    return lot.priceBasis === undefined && priceBasis ? { ...lot, priceBasis } : lot;
+    if (lot.priceBasis !== undefined) return lot;
+    const counts = remaining.get(key(lot));
+    if (counts?.size !== 1) return lot;
+    const priceBasis = counts.keys().next().value;
+    if (!priceBasis) return lot;
+    consume(counts, priceBasis);
+    return { ...lot, priceBasis };
   });
 }
 

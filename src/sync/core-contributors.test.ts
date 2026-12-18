@@ -1035,6 +1035,27 @@ describe("core sync contributors", () => {
       }
     });
 
+    test.each([true, false])("one known bond basis covers only one identical purchase (local wins %s)", async (localWins) => {
+      const lot = { ...mainPosition, shares: 1000, avgCost: 98 };
+      const priced = { ...lot, priceBasis: "percent-of-par" as const };
+      const book = (positions: TickerPosition[]) => {
+        const state = createInitialState(deviceConfig(200));
+        state.tickers.set("NOTE", createTestTicker("NOTE", "Treasury", {
+          assetCategory: "BOND", portfolios: ["main"], positions,
+        }));
+        return state;
+      };
+      const baseline = await snapshotOf(book([priced]));
+      for (const pair of [[priced, lot], [lot, priced], [lot, lot]]) {
+        const local = localWins ? book(pair) : book([priced]);
+        const remote = localWins ? baseline : await snapshotOf(book(pair));
+        const { state } = await pull(local, remote, baseline);
+        const ticker = state.tickers.get("NOTE")!;
+        expect(ticker.metadata.positions).toEqual(pair[1] === priced ? [lot, priced] : [priced, lot]);
+        expect(getPortfolioPositionMetrics(ticker, "main", "USD").totalCost).toBeNaN();
+      }
+    });
+
     test("a missing unit alone cannot hide a later quantity change or duplicate a shared purchase", async () => {
       const local = bondBook(200);
       local.config.portfolios = local.config.portfolios.map(sanitizePortfolio);
