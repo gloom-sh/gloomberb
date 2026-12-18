@@ -1,3 +1,4 @@
+import { isListingName, namedListings, verifiedAdd } from "../../../cli/named-listings";
 import { isCounterName, equityListingKey } from "../../../tickers/search/mainland-names";
 import { matchesCounter, resolveCounterAdd } from "../../../cli/counter-add";
 import { getLanguage, t, tf } from "../../../i18n";
@@ -35,6 +36,8 @@ export async function executeCollectionCommandAction(options: {
   rawInput?: string;
   explicitTargetId?: string | null;
   selectedTicker?: TickerRecord;
+  listingKey?: string;
+  isCurrent?: () => boolean;
   activeTickerSymbol: string | null;
   activeCollectionId: string | null;
   getState: () => AppState;
@@ -74,7 +77,46 @@ export async function executeCollectionCommandAction(options: {
     options.notify(t("Could not verify listing") + " · " + raw, { type: "error" });
     return;
   }
-  const selected = counter?.ticker ?? options.selectedTicker;
+  let named: TickerRecord | undefined;
+  let listingKey = options.listingKey;
+  if (action === "add" && raw && isListingName(raw) && !counter && !options.selectedTicker && !list?.separated) {
+    try {
+      const matches = await namedListings(raw, stateForCommand.tickers, deps.dataProvider);
+      if (options.isCurrent && !options.isCurrent()) return;
+      if (matches) {
+        if (!listingKey && !matches.exact) {
+          const target = options.explicitTargetId ?? resolvePreferredCollectionTarget(
+            stateForCommand, kind, options.activeCollectionId, action, null,
+          );
+          options.pushRoute({
+            kind: "picker", pickerId: "collection-listing",
+            title: tf("Choose listing for {symbol}", { symbol: raw }) + " (" + matches.choices.length + ")",
+            query: "", selectedIdx: 0, hoveredIdx: null,
+            options: matches.choices.map(({ key, name, verify, description, disabled }) => ({
+              id: key, label: key, name: [name, verify?.currency, description].filter(Boolean).join(" · "), disabled,
+              detail: [verify?.type, verify?.currency, description].filter(Boolean).join(" · "),
+            })),
+            payload: { commandId: options.commandId, input: raw, target },
+          });
+          return;
+        }
+        const choice = listingKey ? matches.choices.find(row => row.key === listingKey) : matches.choices[0];
+        if (!choice || choice.disabled) throw new Error("Unavailable listing");
+        listingKey = choice.key;
+        const ticker = await verifiedAdd(choice, deps.tickerRepository, deps.dataProvider, kind,
+          options.explicitTargetId ?? options.activeCollectionId ?? "");
+        if (!ticker) throw new Error("Unverified listing");
+        named = ticker;
+      } else if (listingKey) {
+        throw new Error("Listing no longer available");
+      }
+    } catch {
+      if (!options.isCurrent || options.isCurrent()) options.notify(t("Could not verify listing") + " · " + raw, { type: "error" });
+      return;
+    }
+  }
+  if ((named || counter) && options.isCurrent && !options.isCurrent()) return;
+  const selected = named ?? counter?.ticker ?? options.selectedTicker;
   // One typed symbol is decided as a symbol of a pasted list is: a match the list would leave for a choice is not added.
   const typed = action === "add" && !selected && !list && options.rawInput?.trim()
     ? await refuseTypedChoice(options.rawInput, deps, options.notify)
@@ -105,7 +147,20 @@ export async function executeCollectionCommandAction(options: {
   let resolvedTicker = resolvedInput;
   const selectSavedOwner = (collectionId?: string | null): boolean => {
     try {
+      if ((named || counter) && collectionId) {
+        const { portfolios, watchlists } = options.getState().config;
+        const targets = kind === "watchlist" ? watchlists : portfolios.filter(isManualPortfolio);
+        if (!targets.some(entry => entry.id === collectionId)) {
+          options.notify(t("Could not verify listing"), { type: "error" });
+          return false;
+        }
+      }
       const ticker = resolveCollectionTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId);
+      if (named && (equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange) !== listingKey
+        || ticker.metadata.currency !== named.metadata.currency)) {
+        options.notify(t("Could not verify listing"), { type: "error" });
+        return false;
+      }
       if (counter) {
         const expected = equityListingKey(counter.ticker.metadata.ticker, "HKEX");
         const current = options.getState().tickers.get(ticker.metadata.ticker);
@@ -122,7 +177,10 @@ export async function executeCollectionCommandAction(options: {
       return false;
     }
   };
-  if (!selectSavedOwner(options.explicitTargetId ?? options.activeCollectionId)) return;
+  const initialTarget = named || counter
+    ? options.explicitTargetId ?? resolvePreferredCollectionTarget(stateForCommand, kind, options.activeCollectionId, action, null)
+    : options.explicitTargetId ?? options.activeCollectionId;
+  if (!selectSavedOwner(initialTarget)) return;
 
   // A venue picked from the add row joins that collection directly. The AP
   // command still asks for the position.
@@ -165,9 +223,10 @@ export async function executeCollectionCommandAction(options: {
           commandId: options.commandId,
           kind,
           action,
-          symbol: counter?.input ?? resolvedTicker.symbol,
+          symbol: named ? raw : counter?.input ?? resolvedTicker.symbol,
+          listingKey,
           // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
-          ticker: resolvedTicker.ticker,
+          ticker: named ? undefined : resolvedTicker.ticker,
         },
       });
       return;
@@ -175,7 +234,7 @@ export async function executeCollectionCommandAction(options: {
 
     if (!selectSavedOwner(preferredTargetId)) return;
     // AP submits against the saved key. Without its row the form would look the bare code up again.
-    if (counter && !options.getState().tickers.has(resolvedTicker.symbol)) {
+    if ((counter || named) && !options.getState().tickers.has(resolvedTicker.symbol)) {
       const { ticker, symbol } = resolvedTicker;
       await deps.tickerRepository.saveTicker(ticker);
       deps.dispatch({ type: "UPDATE_TICKER", ticker });
@@ -241,7 +300,8 @@ export async function executeCollectionCommandAction(options: {
         commandId: options.commandId,
         kind,
         action,
-        symbol: counter?.input ?? resolvedTicker.symbol,
+        symbol: named ? raw : counter?.input ?? resolvedTicker.symbol,
+        listingKey,
       },
     });
     return;
@@ -260,7 +320,7 @@ export async function executeCollectionCommandAction(options: {
       deps,
     );
     changed = applied.changed;
-    if (counter && changed && !stateForCommand.tickers.has(resolvedTicker.symbol)) {
+    if ((counter || named) && changed && !stateForCommand.tickers.has(resolvedTicker.symbol)) {
       deps.pluginRegistry.events.emit("ticker:added", { symbol: resolvedTicker.symbol, ticker: applied.ticker });
     }
   } else {

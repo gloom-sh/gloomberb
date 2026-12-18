@@ -1,4 +1,4 @@
-import { listingChoices, localNameQuery, savedChoice, verifiedListing, type QuickAddListing } from "./mainland";
+import { listingChoices, localNameQuery, savedChoice, verifiedListing, type QuickAddListing } from "../../../../../tickers/collection-listings";
 import { logFailure } from "../../../../../utils/log-failure";
 import { foldTypedText, hasNonLatinLetters } from "../../../../../utils/typed-text";
 import { getSharedRegistry } from "../../../../registry";

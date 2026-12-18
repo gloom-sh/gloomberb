@@ -101,6 +101,68 @@ test("submitting the displayed layout name unchanged keeps its canonical name", 
 });
 
 describe("command-bar collection workflow actions", () => {
+  test("AW and AP keep the target through listing selection and discard cancelled or invalid quotes", async () => {
+    const { state, pluginRegistry, actions } = createHarness(ticker("AAPL"));
+    state.config.watchlists.push({ id: "other", name: "Other" });
+    state.config.portfolios.push({ id: "second", name: "Second", currency: "CNY" });
+    const saved: TickerRecord[] = [];
+    const opened: string[] = [];
+    const routes: CommandBarRoute[] = [];
+    let currency = "USD";
+    let current = true;
+    const dataProvider = createTestDataProvider({
+      search: async () => [{ symbol: "159919", exchange: "SZSE", type: "ETF", currency: "CNY",
+        providerId: "test", name: "Harvest", searchAliases: ["300ETF"] }],
+      getQuote: async () => createTestQuote({ symbol: "159919", exchangeName: "SZSE", currency, instrumentType: "ETF" }),
+    });
+    const run = (commandId: "add-watchlist" | "add-portfolio", explicitTargetId: string, listingKey?: string) =>
+      executeCollectionCommandAction({
+        commandId, rawInput: "300ETF", explicitTargetId, listingKey, isCurrent: () => current,
+        activeCollectionId: "main", activeTickerSymbol: null, getState: () => state,
+        buildWorkflowDeps: () => ({
+          dataProvider, pluginRegistry, getState: () => state, dispatch: () => {},
+          tickerRepository: {
+            loadAllTickers: async () => [], loadTicker: async () => null,
+            saveTicker: async row => { saved.push(row); },
+            createTicker: async () => { throw new Error("unexpected create"); }, deleteTicker: async () => {},
+          },
+        }),
+        openAddToPortfolioWorkflow: (row, id) => opened.push(row.metadata.ticker + "/" + id),
+        pushRoute: route => routes.push(route), notify: () => {}, openModeRoute: () => {}, closeAll: () => {},
+      });
+    for (const command of ["add-portfolio", "add-watchlist"] as const) {
+      const target = command === "add-portfolio" ? "second" : "other";
+      await run(command, target);
+      const route = routes.pop();
+      if (route?.kind !== "picker") throw new Error("Expected listing picker");
+      expect(route.payload).toMatchObject({ commandId: command, input: "300ETF", target });
+      expect(route.options.length).toBeGreaterThan(1);
+      let pending: Promise<void> | undefined;
+      activatePickerSelectionAction({
+        route, selectedId: "159919:SZSE", pluginRegistry, layout: state.config.layout,
+        collectionWorkflowActions: actions, closeAll: () => {}, persistLayoutChange: () => {},
+        setBaseCurrency: () => false, openInlineConfirm: () => {},
+        executeCollectionCommand: (id, input, owner, _ticker, _direct, key) => {
+          expect([id, input, owner, key]).toEqual([command, "300ETF", target, "159919:SZSE"]);
+          return pending = run(command, target, key);
+        },
+      });
+      expect(pending).toBeDefined();
+      await pending;
+    }
+    currency = "CNY";
+    current = false;
+    await run("add-watchlist", "other", "159919:SZSE");
+    current = true;
+    await run("add-portfolio", "removed", "159919:SZSE");
+    expect(saved).toHaveLength(0);
+    expect(opened).toHaveLength(0);
+    await run("add-watchlist", "other", "159919:SZSE");
+    expect(saved[0]?.metadata.watchlists).toEqual(["other"]);
+    await run("add-portfolio", "second", "159919:SZSE");
+    expect(opened).toEqual(["159919/second"]);
+  });
+
   test("AW and AP use the RMB listing even when a provider aliases its name to the HKD holding", async () => {
     const hkd = createTestTicker("0700", "My Tencent", { exchange: "HKEX", currency: "HKD", portfolios: ["main"] });
     const { state, pluginRegistry } = createHarness(hkd);

@@ -74,6 +74,7 @@ export interface CommandBarPickerRoute extends CommandBarRouteBase {
     | "delete-watchlist"
     | "delete-portfolio"
     | "disconnect-broker"
+    | "collection-listing"
     | "collection-target"
     | "broker-type"
     | "base-currency";

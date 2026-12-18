@@ -17,7 +17,7 @@ import { useDialog, type DialogApi } from "../../../../../ui/dialog";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../../utils/format";
 import { formatMarketPrice, quoteFormatOptions } from "../../../../../market-data/market/format";
-import { localNameQuery, type QuickAddListing } from "./mainland";
+import { localNameQuery, type QuickAddListing } from "../../../../../tickers/collection-listings";
 import { listingChoiceQuery, upsertTickerFromSearchResult } from "../../../../../tickers/search";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { addTickerToPortfolio, addTickerToWatchlist, isManualPortfolio } from "../../../../../portfolio/mutations";

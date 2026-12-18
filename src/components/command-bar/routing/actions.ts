@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { useAppGetState } from "../../../state/app/context";
 import { t } from "../../../i18n";
@@ -17,6 +17,7 @@ import type { OpenInlineConfirm } from "./confirm";
 
 interface UseCommandBarRouteActionsOptions {
   env: CommandBarEnvironment;
+  navigation: Pick<import("./navigation-state").CommandBarNavigationState, "currentRouteRef" | "rootQueryRef">;
   buildSharedWorkflowDeps: Parameters<typeof executeCollectionCommandAction>[0]["buildWorkflowDeps"];
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   duplicatePane: (paneId: string) => void;
@@ -32,6 +33,7 @@ interface UseCommandBarRouteActionsOptions {
 
 export function useCommandBarRouteActions({
   env,
+  navigation: { currentRouteRef, rootQueryRef },
   buildSharedWorkflowDeps,
   closeAll,
   duplicatePane,
@@ -92,28 +94,40 @@ export function useCommandBarRouteActions({
     pluginRegistry.openPaneSettings(paneId, fieldKey ? { fieldKey } : undefined);
   }, [closeAll, notify, pluginRegistry]);
 
+  const collectionRequest = useRef(0);
   const executeCollectionCommand = useCallback(async (
     commandId: CollectionCommandId,
     rawInput?: string,
     explicitTargetId?: string | null,
     selectedTicker?: TickerRecord,
     directMembership?: boolean,
-  ) => executeCollectionCommandAction({
-    activeCollectionId,
-    activeTickerSymbol,
-    buildWorkflowDeps: buildSharedWorkflowDeps,
-    closeAll,
-    commandId,
-    directMembership,
-    explicitTargetId,
-    getState: () => stateRef.current,
-    notify,
-    openAddToPortfolioWorkflow,
-    openModeRoute,
-    pushRoute,
-    rawInput,
-    selectedTicker,
-  }), [
+    listingKey?: string,
+  ) => {
+    const request = ++collectionRequest.current;
+    const route = currentRouteRef.current;
+    const query = rootQueryRef.current;
+    return executeCollectionCommandAction({
+      listingKey,
+      isCurrent: () => request === collectionRequest.current && stateRef.current.commandBarOpen
+        && currentRouteRef.current === route && rootQueryRef.current === query,
+      activeCollectionId,
+      activeTickerSymbol,
+      buildWorkflowDeps: buildSharedWorkflowDeps,
+      closeAll,
+      commandId,
+      directMembership,
+      explicitTargetId,
+      getState: () => stateRef.current,
+      notify,
+      openAddToPortfolioWorkflow,
+      openModeRoute,
+      pushRoute,
+      rawInput,
+      selectedTicker,
+    });
+  }, [
+    currentRouteRef,
+    rootQueryRef,
     activeCollectionId,
     activeTickerSymbol,
     buildSharedWorkflowDeps,
