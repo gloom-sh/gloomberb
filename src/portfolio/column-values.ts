@@ -118,6 +118,7 @@ function positionDayPnl(
 }
 
 export interface ColumnContext {
+  collectionName?: (ticker: TickerRecord, quote?: Quote | null) => string | undefined;
   activeTab?: string;
   /** The market most of the list's listings trade in (listHomeMarket): a row outside it shows its venue (BA:LSE). */
   homeMarket?: string;
@@ -671,9 +672,11 @@ export function getColumnValue(
       // An export names the listing with its venue, without the dot: BA:LSE, never a bare BA read as Boeing.
       return { text: `${statusDot} ${listedSymbol(ticker, tickerDisplayName(ticker), ctx.homeMarket)}`, value: exportedListingKey(ticker) };
     }
-    case "name":
-      // The name the listing's quote gives now, as `quote` and `portfolio show` name it, else the saved one.
-      return { text: compactText(currentListingName(ticker, quote) || ticker.metadata.name || quote?.name) };
+    case "name": {
+      const name = ctx.collectionName?.(ticker, quote);
+      const original = currentListingName(ticker, quote) || ticker.metadata.name || quote?.name;
+      return name ? { text: name, value: original ?? "" } : { text: compactText(original) };
+    }
     case "asset_type":
       return { text: compactText(ticker.metadata.assetCategory) };
     case "exchange":
@@ -1000,7 +1003,7 @@ export function getSortValue(
     case "ticker":
       return ticker.metadata.ticker;
     case "name":
-      return currentListingName(ticker, quote) || ticker.metadata.name || quote?.name || null;
+      return ctx.collectionName?.(ticker, quote) || currentListingName(ticker, quote) || ticker.metadata.name || quote?.name || null;
     case "asset_type":
       return ticker.metadata.assetCategory ?? null;
     case "exchange":
