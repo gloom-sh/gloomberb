@@ -28,8 +28,11 @@ export function ThemeProvider({
 }) {
   syncTheme(themeId);
   setRuntimeMarketDirectionColors(marketDirectionColors);
-  const themeColors = useMemo(() => getThemeColors(themeId), [themeId]);
   const effectiveDirectionColors = effectiveMarketDirectionColors(marketDirectionColors, themeId);
+  // Callers memoize colours and chart scales by palette identity. A fresh
+  // frozen palette when direction colours change invalidates those caches
+  // without making system status tokens follow the market preference.
+  const themeColors = useMemo(() => getThemeColors(themeId), [themeId, effectiveDirectionColors]);
   const value = useMemo(
     () => ({ themeId, colors: themeColors, marketDirectionColors: effectiveDirectionColors }),
     [themeColors, themeId, effectiveDirectionColors],
