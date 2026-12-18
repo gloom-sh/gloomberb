@@ -50,7 +50,6 @@ export async function executeCollectionCommandAction(options: {
   notify: (body: string, options?: { type?: "info" | "success" | "error"; duration?: number }) => void;
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
 }): Promise<void> {
-  const stateForCommand = options.getState();
   const kind = getCollectionCommandKind(options.commandId);
   const action = getCollectionCommandAction(options.commandId);
   const deps = options.buildWorkflowDeps();
@@ -81,12 +80,12 @@ export async function executeCollectionCommandAction(options: {
   let listingKey = options.listingKey;
   if (action === "add" && raw && isListingName(raw) && !counter && !options.selectedTicker && !list?.separated) {
     try {
-      const matches = await namedListings(raw, stateForCommand.tickers, deps.dataProvider);
+      const matches = await namedListings(raw, options.getState().tickers, deps.dataProvider);
       if (options.isCurrent && !options.isCurrent()) return;
       if (matches) {
         if (!listingKey && !matches.exact) {
           const target = options.explicitTargetId ?? resolvePreferredCollectionTarget(
-            stateForCommand, kind, options.activeCollectionId, action, null,
+            options.getState(), kind, options.activeCollectionId, action, null,
           );
           options.pushRoute({
             kind: "picker", pickerId: "collection-listing",
@@ -144,6 +143,7 @@ export async function executeCollectionCommandAction(options: {
     return;
   }
 
+  const stateForCommand = options.getState();
   let resolvedTicker = resolvedInput;
   const selectSavedOwner = (collectionId?: string | null): boolean => {
     try {
@@ -239,6 +239,7 @@ export async function executeCollectionCommandAction(options: {
       await deps.tickerRepository.saveTicker(ticker);
       deps.dispatch({ type: "UPDATE_TICKER", ticker });
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
+      if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
     }
     options.openAddToPortfolioWorkflow(resolvedTicker.ticker, preferredTargetId);
     return;

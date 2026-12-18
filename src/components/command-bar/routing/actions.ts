@@ -17,7 +17,7 @@ import type { OpenInlineConfirm } from "./confirm";
 
 interface UseCommandBarRouteActionsOptions {
   env: CommandBarEnvironment;
-  navigation: Pick<import("./navigation-state").CommandBarNavigationState, "currentRouteRef" | "rootQueryRef">;
+  navigation: Pick<import("./navigation-state").CommandBarNavigationState, "currentRouteRef" | "rootQueryRef" | "routeVisitRef">;
   buildSharedWorkflowDeps: Parameters<typeof executeCollectionCommandAction>[0]["buildWorkflowDeps"];
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   duplicatePane: (paneId: string) => void;
@@ -33,7 +33,7 @@ interface UseCommandBarRouteActionsOptions {
 
 export function useCommandBarRouteActions({
   env,
-  navigation: { currentRouteRef, rootQueryRef },
+  navigation: { currentRouteRef, rootQueryRef, routeVisitRef },
   buildSharedWorkflowDeps,
   closeAll,
   duplicatePane,
@@ -46,7 +46,7 @@ export function useCommandBarRouteActions({
   pluginRegistry,
   pushRoute,
 }: UseCommandBarRouteActionsOptions) {
-  const { activeCollectionId, activeFinancials, activeTickerData, activeTickerSymbol, dispatch, state, stateRef } = env;
+  const { activeCollectionId, activeFinancials, activeTickerData, activeTickerSymbol, dispatch, state } = env;
   const getState = useAppGetState();
   const buildWindowModeItems = useCallback((arg: string): ResultItem[] => buildWindowModeResultItems({
     arg,
@@ -104,12 +104,13 @@ export function useCommandBarRouteActions({
     listingKey?: string,
   ) => {
     const request = ++collectionRequest.current;
-    const route = currentRouteRef.current;
+    const visit = routeVisitRef.current;
+    const routeQuery = currentRouteRef.current?.query;
     const query = rootQueryRef.current;
     return executeCollectionCommandAction({
       listingKey,
-      isCurrent: () => request === collectionRequest.current && stateRef.current.commandBarOpen
-        && currentRouteRef.current === route && rootQueryRef.current === query,
+      isCurrent: () => request === collectionRequest.current && getState().commandBarOpen
+        && routeVisitRef.current === visit && currentRouteRef.current?.query === routeQuery && rootQueryRef.current === query,
       activeCollectionId,
       activeTickerSymbol,
       buildWorkflowDeps: buildSharedWorkflowDeps,
@@ -117,7 +118,7 @@ export function useCommandBarRouteActions({
       commandId,
       directMembership,
       explicitTargetId,
-      getState: () => stateRef.current,
+      getState,
       notify,
       openAddToPortfolioWorkflow,
       openModeRoute,
@@ -136,7 +137,8 @@ export function useCommandBarRouteActions({
     openAddToPortfolioWorkflow,
     openModeRoute,
     pushRoute,
-    stateRef,
+    getState,
+    routeVisitRef,
   ]);
 
   const buildPaneSettingItems = useCallback((

@@ -110,10 +110,14 @@ describe("command-bar collection workflow actions", () => {
     const routes: CommandBarRoute[] = [];
     let currency = "USD";
     let current = true;
+    let duringQuote = () => {};
     const dataProvider = createTestDataProvider({
       search: async () => [{ symbol: "159919", exchange: "SZSE", type: "ETF", currency: "CNY",
         providerId: "test", name: "Harvest", searchAliases: ["300ETF"] }],
-      getQuote: async () => createTestQuote({ symbol: "159919", exchangeName: "SZSE", currency, instrumentType: "ETF" }),
+      getQuote: async () => {
+        duringQuote();
+        return createTestQuote({ symbol: "159919", exchangeName: "SZSE", currency, instrumentType: "ETF" });
+      },
     });
     const run = (commandId: "add-watchlist" | "add-portfolio", explicitTargetId: string, listingKey?: string) =>
       executeCollectionCommandAction({
@@ -151,9 +155,18 @@ describe("command-bar collection workflow actions", () => {
       await pending;
     }
     currency = "CNY";
-    current = false;
-    await run("add-watchlist", "other", "159919:SZSE");
-    current = true;
+    for (const command of ["add-portfolio", "add-watchlist"] as const) {
+      const target = command === "add-portfolio" ? "second" : "other";
+      duringQuote = () => { current = false; };
+      await run(command, target, "159919:SZSE");
+      expect(current).toBe(false);
+      current = true;
+      const config = state.config;
+      duringQuote = () => { state.config = { ...config, watchlists: [], portfolios: [] }; };
+      await run(command, target, "159919:SZSE");
+      state.config = config;
+    }
+    duringQuote = () => {};
     await run("add-portfolio", "removed", "159919:SZSE");
     expect(saved).toHaveLength(0);
     expect(opened).toHaveLength(0);
