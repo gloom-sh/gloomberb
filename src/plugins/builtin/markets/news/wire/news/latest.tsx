@@ -10,7 +10,8 @@ import { colors } from "../../../../../../theme/colors";
 import type { MarketNewsItem } from "../../../../../../types/news-source";
 import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../../../../ui";
 import { formatDay } from "../../../../../../utils/day-format";
-import { MISSING_VALUE } from "../../../../../../utils/format";
+import { clipToDisplayWidth, displayWidth, MISSING_VALUE } from "../../../../../../utils/format";
+import { wrapTextLines } from "../../../../../../utils/text-wrap";
 import { isPlainKey } from "../../../../../../utils/keyboard";
 import { formatReaderClock, readerDate, readerZoneLabel } from "../../../../../../utils/utc-time";
 import { newsHeadlineCell } from "./row";
@@ -43,6 +44,15 @@ function newsDays(articles: MarketNewsItem[]): NewsListRow[] {
     else if (!heading?.detail) row.publisher = row.article.source;
   }
   return rows;
+}
+
+// OpenTUI has no line clamp. Fit text to the same fixed rows the list
+// scrolls by, with the full headline still on the item and in its detail.
+function terminalHeadline(text: string, cells: number, narrow: boolean): string {
+  const title = text.replace(/\s+/g, " ").trim();
+  if (!narrow || displayWidth(title) <= cells) return clipToDisplayWidth(title, cells);
+  const first = wrapTextLines(title, cells, 1)[0] ?? "";
+  return first + "\n" + clipToDisplayWidth(title.slice(first.length).trimStart(), cells);
 }
 
 export function LatestNewsList({
@@ -128,23 +138,32 @@ export function LatestNewsList({
           if (!article) return (
             <Box flexDirection="row" width="100%" height="100%" gap={1} alignItems="center" justifyContent="space-between">
               <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{item.label}</Text>
-              <Text fg={colors.textMuted} truncate flexShrink={1}>{item.detail}</Text>
+              <Text fg={colors.textMuted} truncate wrapMode="none" flexShrink={1}>
+                {nativePaneChrome ? item.detail : clipToDisplayWidth(item.detail ?? "", width - displayWidth(item.label) - 2)}
+              </Text>
             </Box>
           );
           const quiet = muted(article) || readIds?.has(article.id);
+          const title = narrow && publisher ? publisher + " · " + item.label : item.label;
+          // The scrollbar, clock and gap, then an optional byline and gap.
+          const cells = Math.max(1, width - 8 - (!narrow && publisher ? 16 : 0));
           return (
             <Box flexDirection="row" width="100%" height="100%" gap={1} alignItems="center"
               onMouseOver={() => warm(article)} onMouseOut={cancel}>
               <Text fg={colors.textDim} width={6}>{item.detail}</Text>
               <Box flexGrow={1} flexBasis={0} minWidth={0} overflow="hidden">
                 <Text fg={quiet ? colors.textMuted : colors.text} attributes={state.selected ? TextAttributes.BOLD : undefined}
-                  wrapText wrapMode="word" style={{
+                  wrapText={!!nativePaneChrome} wrapMode={nativePaneChrome ? "word" : "none"} style={{
                     fontFamily: "var(--gloom-font-reading)", fontSize: narrow ? "var(--gloom-type-body)" : "var(--gloom-type-ui)",
                     minWidth: 0, lineHeight: 1.3, display: "-webkit-box", WebkitBoxOrient: "vertical",
                     WebkitLineClamp: narrow ? 2 : 1, overflow: "hidden",
-                  }}>{narrow && publisher ? publisher + " · " : ""}{item.label}</Text>
+                  }}>{nativePaneChrome ? title : terminalHeadline(title, cells, narrow)}</Text>
               </Box>
-              {!narrow && publisher && <Text width={15} fg={colors.textDim} truncate>{publisher}</Text>}
+              {!narrow && publisher && (
+                <Text width={15} fg={colors.textDim} truncate wrapMode="none">
+                  {nativePaneChrome ? publisher : clipToDisplayWidth(publisher, 15)}
+                </Text>
+              )}
             </Box>
           );
         }} />
