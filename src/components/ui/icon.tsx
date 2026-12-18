@@ -6,6 +6,7 @@ import { useFocusOwningPane } from "../../state/app/context";
 import { t } from "../../i18n";
 
 export type IconName =
+  | "open"
   | "more"
   | "help"
   | "info"
@@ -55,6 +56,7 @@ export type IconName =
 
 /** Terminal glyph for each icon; the desktop host draws SVG. */
 export const ICON_GLYPHS: Record<IconName, string> = {
+  open: "↗",
   more: "...",
   help: "?",
   // What a thing does with your data, said in full on a press.

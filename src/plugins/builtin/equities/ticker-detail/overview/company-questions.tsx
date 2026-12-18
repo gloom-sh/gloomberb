@@ -8,7 +8,7 @@ import { useAppLanguage } from "../../../../../i18n/react";
 import { useAppSelector } from "../../../../../state/app/context";
 import { colors } from "../../../../../theme/colors";
 import { shortCompanyName } from "../../../../../tickers/company-name";
-import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
+import { Box, Text, useUiCapabilities } from "../../../../../ui";
 import { useOptionalDialog } from "../../../../../ui/dialog";
 import { displayWidth } from "../../../../../utils/format";
 import { logFailure } from "../../../../../utils/log-failure";
@@ -22,12 +22,13 @@ interface CompanyQuestionsProps {
   us: boolean;
   width: number;
   driver?: { term: string; year: number };
+  pe?: string;
   symbol: string;
   name: string;
 }
 
 /** Keep all available questions in the pane menu, even when only the first fits in Overview. */
-export function CompanyQuestions({ onOpen, us, width, driver, symbol, name }: CompanyQuestionsProps) {
+export function CompanyQuestions({ onOpen, us, width, driver, pe, symbol, name }: CompanyQuestionsProps) {
   const { createPaneFromTemplate } = usePluginAppActions();
   const open = useCallback((link: OverviewFunctionLink) => {
     if (driver && link.templateId === "earnings-calls-pane") {
@@ -45,11 +46,13 @@ export function CompanyQuestions({ onOpen, us, width, driver, symbol, name }: Co
   const [menuOpen, setOpen] = useState(false);
   const language = useAppLanguage();
   const questions = useMemo(() => {
-    if (!prompts && !hasProAccess) return [];
+    const band = pe ? [{ name: "P/E Band", templateId: "pe-band-pane", hint: "PEB",
+      label: tf("Is a {pe}× P/E high for {symbol}?", { pe, symbol }) }] : [];
     const short = shortCompanyName(name);
     const company = short && displayWidth(short) <= 16 ? short : symbol;
 
-    const entries = [
+    const entries = !prompts && !hasProAccess ? band : [
+      ...band,
       { name: "Call highlights", templateId: "earnings-calls-pane", hint: "CALLS",
         label: driver ? tf("Find {term} in the Q4 call", { term: driver.term })
           : tf("What changed on {company}’s last earnings call?", { company }) },
@@ -60,7 +63,7 @@ export function CompanyQuestions({ onOpen, us, width, driver, symbol, name }: Co
     ];
     return entries.filter(({ templateId }) => !registry || (registry.paneTemplates?.has(templateId)
       && !registry.getDisabledPaneTemplateOwner?.(templateId, disabled)));
-  }, [prompts, hasProAccess, registry, disabled, name, symbol, driver?.term, us, language]);
+  }, [pe, prompts, hasProAccess, registry, disabled, name, symbol, driver?.term, us, language]);
 
   usePaneMenuItems("overview:research", () => questions.map((entry) => ({
     id: entry.templateId, label: entry.label, onSelect: () => open(entry),
@@ -88,16 +91,22 @@ export function CompanyQuestions({ onOpen, us, width, driver, symbol, name }: Co
       </Box>
     </Button>
   );
-  const room = width - (hasProAccess ? 0 : 5) - (others.length ? 9 : 0);
+  const band = first.hint === "PEB";
+  const pro = !band && !hasProAccess;
+  const room = width - (pro ? 5 : 0) - (others.length ? 9 : 0);
   const shortLabel = first.hint === "CALLS" ? (driver ? t("Search the Q4 call") : t("What changed on the call?")) : t(first.name);
+  const showTarget = band && displayWidth(first.label) + 12 <= room;
   const label = [first.label, shortLabel, t(first.name)].find((text) => displayWidth(text) <= room) ?? first.hint;
   return (
-    <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}
-      style={nativePaneChrome ? { borderTop: "1px solid var(--gloom-hairline)", paddingBlock: "var(--gloom-space-xs)" } : undefined}>
-      {!hasProAccess && <Text fg={colors.warning} attributes={TextAttributes.BOLD}>PRO</Text>}
+    <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+      {pro && <Icon name="lock" color={colors.textDim} />}
       <Box flexGrow={1} flexShrink={1} minWidth={0} alignItems="flex-start">
-        <Button label={first.label} title={first.label} variant="plain" flush compact stopPropagation onPress={() => open(first)}>
-          <Text fg={colors.text}>{label}{displayWidth(label) + 2 <= room ? " →" : ""}</Text>
+        <Button label={pro ? first.label + " · Pro" : first.label} title={pro ? first.label + " · Pro" : first.label} variant="plain" flush compact stopPropagation onPress={() => open(first)}>
+          <Box flexDirection="row" gap={1} alignItems="center">
+            <Text fg={colors.text}>{label}</Text>
+            {showTarget && <Text fg={colors.borderFocused}>{first.name}</Text>}
+            {displayWidth(label) + 2 <= room && <Icon name="open" color={colors.borderFocused} />}
+          </Box>
         </Button>
       </Box>
       {others.length > 0 && (nativePaneChrome ? (
