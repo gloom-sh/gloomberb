@@ -1079,6 +1079,24 @@ describe("core sync contributors", () => {
       }
     });
 
+    test("only a distinct qualified venue rules out a malformed destination", () => {
+      const alias = createTestTicker("SHOP.TO", "Shopify", {
+        exchange: "TSX", currency: "CAD", portfolios: ["main"], positions: [mainPosition],
+      });
+      const malformed = (ticker: string) => ({ metadata: hydrateTickerMetadata({ ticker, exchange: 42 }) });
+      for (const key of ["SHOP", "SHOP:XTSE", "SHOP:TSX", "SHOP:TSE", "SHOP:UNKNOWN"]) {
+        expect(mergeSuffixedListings([malformed(key), alias])).toBeNull();
+      }
+      const nasdaq = malformed("SHOP:XNAS");
+      const original = structuredClone(nasdaq);
+      const merged = mergeSuffixedListings([nasdaq, alias])!;
+      expect(merged.moved.get("SHOP.TO")).toBe("SHOP:XTSE");
+      expect(merged.saves.map(({ metadata }) => [metadata.ticker, metadata.positions])).toEqual([
+        ["SHOP:XTSE", [mainPosition]], ["SHOP.TO", []],
+      ]);
+      expect(nasdaq).toEqual(original);
+    });
+
     test("a malformed bare exchange does not hide a verified destination or block another migration", () => {
       const malformed = { metadata: hydrateTickerMetadata({ ticker: "0700", exchange: { code: "HKEX" } }) };
       const rows = ["0700:XHKG", "0700.HK", "3988.HK"].map((ticker) => createTestTicker(ticker, ticker, {
