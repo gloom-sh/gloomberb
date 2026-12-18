@@ -50,6 +50,51 @@ describe("broker exports", () => {
     expect(rollup.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD", shares: 8 });
   });
 
+  test("Flex refuses conflicting venues before a summary can hide a lot or leave a partial holding", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+    const summary = "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY";
+    const lot = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
+    const other = "B,SAP,DE0007164600,2,EUR,XETRA,LOT";
+    const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";
+    for (const rows of [
+      [summary, lot, other],
+      [summary, lot, other.replace("SAP", "SAP.DE")],
+      [summary, lot, "B,SAP,DE0007164600,11,EUR,FWB2,LOT", "C,SAP.F,DE0007164600,2,EUR,FWB2,LOT"],
+      [summary.replace("SAP", "SAP.DE"), lot.replace("SAP", "SAP.DE"), "B,SAP,,2,EUR,XETRA,LOT"],
+      [summary.replace("SAP", ""), lot.replace("SAP", ""), other],
+      [summary.replace("XETRA", "SMART"), lot, lot.replace("TRADEGATE", "XETRA")],
+    ]) {
+      for (const order of [[...rows, apple], [apple, ...rows.toReversed()]]) {
+        expect(() => read(...order)).toThrow(/Export one level of detail or split the file by listing venue/);
+      }
+    }
+    expect(read(summary, lot.replace("TRADEGATE", "XETRA"), other).positions).toMatchObject([{ shares: 9 }]);
+    expect(read(summary, lot.replace("A,", "B,")).positions.map((p) => p.shares)).toEqual([7, 3]);
+    expect(read(lot, other).positions.map((p) => p.shares)).toEqual([3, 2]);
+    const counter = "A,80700,KYG875721634,9,CNY,HKEX,LOT";
+    for (const route of ["SMART", ""]) {
+      const routed = `A,700,KYG875721634,7,HKD,${route},SUMMARY`;
+      const hk = "A,700,KYG875721634,7,HKD,HKEX,LOT";
+      for (const rows of [[routed, hk], [hk, routed]]) {
+        expect(read(...rows, counter).positions).toMatchObject([{ shares: 7 }, { ticker: "80700:HKG", shares: 9 }]);
+      }
+    }
+  });
+
+  test("a Flex summary retains the suppressed lot's venue across sections", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const summary = "A,SAP,DE0007164600,7,EUR,,SUMMARY";
+    const xetra = "A,SAP,DE0007164600,7,EUR,XETRA,LOT";
+    const tradegate = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
+    const standalone = parsePositionsFile([header, summary, xetra].join("\n"), NOW);
+    expect(standalone.positions).toMatchObject([{ exchange: null, shares: 7 }]);
+    for (const lines of [[header, summary, xetra, header, tradegate], [header, tradegate, header, xetra, summary]]) {
+      const file = parsePositionsFile(lines.join("\n"), NOW);
+      expect(file.positions.map((p) => [p.exchange, p.shares]).sort()).toEqual([["TRADEGATE", 3], ["XETRA", 7]]);
+    }
+  });
+
   test("a Flex summary cannot hide a lot under a repeated header", () => {
     const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     const berkshire = parsePositionsFile([

@@ -4,8 +4,10 @@
  */
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
 import type { InstrumentSearchResult } from "../../types/instrument";
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
-import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue } from "../../utils/exchanges";
+import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, typedExchangeVenue } from "../../utils/exchanges";
+import { asiaVenue } from "./brokers";
 
 /** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
 const GERMAN = ["XETRA", "FWB2"] as const;
@@ -43,9 +45,13 @@ export function brokerVenueCodes(text: string | null | undefined): string[] {
   return readBrokerVenue(text).codes;
 }
 
+function brokerVenueName(text: string | null | undefined): string {
+  return (text ?? "").normalize("NFKD").replace(/\p{M}/gu, "").replace(/ß/g, "SS").toUpperCase().replace(/\s+/g, " ").trim();
+}
+
 /** The venue codes a broker's exchange cell names, and whether the first is that venue itself rather than one standing in for it. */
 function readBrokerVenue(text: string | null | undefined): { codes: string[]; own: boolean } {
-  const name = (text ?? "").normalize("NFKD").replace(/\p{M}/gu, "").replace(/ß/g, "SS").toUpperCase().replace(/\s+/g, " ").trim();
+  const name = brokerVenueName(text);
   if (!name) return { codes: [], own: false };
   const known = (code: string) => isKnownExchangeCode(code) || exchangeCodeVenues(code).some((venue) => venue !== code);
   const read = (spelling: string): { codes: string[]; own: boolean } => {
@@ -56,6 +62,47 @@ function readBrokerVenue(text: string | null | undefined): { codes: string[]; ow
   const whole = read(name);
   // NASDAQ GS, Xetra (EUR), NYSE / Arca: the name before its qualifier.
   return whole.codes.length ? whole : read(name.split(/[\s(/,-]/)[0] ?? "");
+}
+
+/** The venue IBKR names, never a quote fallback such as Xetra for Tradegate. */
+export function ibkrVenue(exchange: string | null | undefined): string {
+  // Raw lot cells and summaries already normalized by brokerListing must agree.
+  const venue = asiaVenue(exchange?.trim() ?? "") ?? exchange;
+  const market = portfolioVenue(venue);
+  if (!market || market === "US" || market === "CN") return market;
+  const { codes, own } = readBrokerVenue(venue);
+  return own && codes.length === 1 ? codes[0]! : market;
+}
+
+// Only exact aliases establish identity. Distinct venues can share an entire
+// quote search order, including gettex and Munich or Tradegate and LS Exchange.
+const GERMAN_VENUE_ALIASES: Readonly<Record<string, string>> = {
+  TDG: "TRADEGATE", TGAT: "TRADEGATE", "TRADEGATE EXCHANGE": "TRADEGATE",
+  "LANG & SCHWARZ": "L&S", "LANG UND SCHWARZ": "L&S", "LS EXCHANGE": "LSX",
+  MUNCHEN: "MUNICH", "BORSE STUTTGART": "XSTU", DUSSELDORF: "XDUS",
+  HAMBURG: "XHAM", HANNOVER: "HANOVER", BERLIN: "XBER",
+};
+const GERMAN_VENUE_IDS = new Set(Object.values(GERMAN_VENUE_ALIASES));
+
+/** Compare Flex constraints without changing the broker hint used for lookup. */
+export function ibkrVenueIdentity(hint: string): string {
+  const name = brokerVenueName(hint);
+  const typed = typedExchangeVenue(name);
+  if (typed && GERMAN_VENUE_IDS.has(typed)) return typed;
+  return GERMAN_VENUE_ALIASES[name] ?? hint;
+}
+
+export const IBKR_VENUE_CONFLICT = "Conflicting listing venues in the IBKR file. Export one level of detail or split the file by listing venue.";
+
+export function conflictingIbkrVenues(exchanges: readonly (string | null | undefined)[]): boolean {
+  const venues = new Set<string>();
+  for (const exchange of exchanges) {
+    const venue = ibkrVenueIdentity(ibkrVenue(exchange));
+    if (!venue) continue;
+    for (const prior of venues) if (!compatibleVenues(prior, venue)) return true;
+    venues.add(venue);
+  }
+  return false;
 }
 
 export interface IsinListingHints {
