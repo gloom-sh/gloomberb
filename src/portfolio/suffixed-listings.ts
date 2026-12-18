@@ -1,7 +1,6 @@
 import type { AppConfig } from "../types/config";
 import type { TickerMetadata, TickerPosition, TickerRecord } from "../types/ticker";
 import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-symbols";
-import { classifyInstrumentType } from "../tickers/instrument-kind";
 import { heldCurrencyUnit, normalizeHeldCurrencyCode } from "../utils/currency-units";
 import { compatibleVenues } from "../utils/portfolio-venue";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
@@ -31,6 +30,8 @@ interface SuffixedListingMerge {
   keptCustom: Array<{ from: string; into: string; fields: string[] }>;
 }
 
+const COMMON_STOCK = /^(STK|STOCK|EQUITY|COMMON STOCK)$/i;
+
 /** A receipt prevents counting a lot twice, even if a stale row disagrees
  * about the security. Only use its FX metadata when the known details agree. */
 function canShareCostFx(listing: TickerMetadata, alias: TickerMetadata): boolean {
@@ -47,10 +48,7 @@ function canShareCostFx(listing: TickerMetadata, alias: TickerMetadata): boolean
       if (a.currency !== b.currency || a.divisor !== b.divisor) return false;
       continue;
     }
-    if (field === "assetCategory") {
-      const kind = classifyInstrumentType(left);
-      if (kind && kind === classifyInstrumentType(right)) continue;
-    }
+    if (field === "assetCategory" && COMMON_STOCK.test(left.trim()) && COMMON_STOCK.test(right.trim())) continue;
     if (left.trim().toUpperCase() !== right.trim().toUpperCase()) return false;
   }
   return true;

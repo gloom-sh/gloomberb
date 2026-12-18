@@ -980,11 +980,13 @@ describe("core sync contributors", () => {
       { scenario: "different ISIN", incoming: { isin: "HK0002" }, enrich: false },
       { scenario: "different currency", incoming: { currency: "CNY" }, enrich: false },
       { scenario: "different asset", incoming: { assetCategory: "BOND" }, enrich: false },
+      { scenario: "warrant and CFD", savedCategory: "WAR", incoming: { assetCategory: "CFD" }, enrich: false },
+      { scenario: "ETF and ETN", savedCategory: "ETF", incoming: { assetCategory: "ETN" }, enrich: false },
       { scenario: "malformed identifier", incoming: { isin: 42 }, enrich: false },
-    ])("a migration receipt cannot transfer FX provenance across listings: $scenario", async ({ incoming, enrich }) => {
+    ])("a migration receipt cannot transfer FX provenance across listings: $scenario", async ({ incoming, enrich, savedCategory = "STK" }) => {
       const lot = { ...mainPosition, currency: "HKD", costFxRate: 0.91, costFxCurrency: "CNY" };
       const alias = createTestTicker("0700.HK", "Tencent", {
-        exchange: "HKEX", currency: "HKD", isin: "HK0001", cusip: "LOCAL", assetCategory: "STK", portfolios: ["main"], positions: [lot],
+        exchange: "HKEX", currency: "HKD", isin: "HK0001", cusip: "LOCAL", assetCategory: savedCategory, portfolios: ["main"], positions: [lot],
       });
       const migrated = mergeSuffixedListings([alias])!.saves[0]!;
       const state = createInitialState(deviceConfig(200));
