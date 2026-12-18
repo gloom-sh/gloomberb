@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { applyTheme, colors, getCurrentThemeId, getThemeColors, priceColor, shownPriceColor } from "./colors";
+import {
+  applyTheme,
+  clearTransientThemePreview,
+  colors,
+  getCurrentThemeId,
+  getThemeColors,
+  previewTheme,
+  priceColor,
+  shownPriceColor,
+  syncTheme,
+} from "./colors";
 import {
   effectiveMarketDirectionColors,
   setRuntimeMarketDirectionColors,
@@ -40,6 +50,44 @@ describe("market direction colour preference", () => {
     }
     expect(effectiveMarketDirectionColors("red-up-green-down", "white")).toBe("red-up-green-down");
     expect(effectiveMarketDirectionColors("theme", "white")).toBe("theme");
+  });
+
+  test("an explicit palette keeps its own theme identity instead of inheriting the active theme", () => {
+    applyTheme("white");
+    setRuntimeMarketDirectionColors("red-up-green-down");
+    for (const id of ["colorblind", "colorblind-light", "high-contrast"]) {
+      const palette = getThemeColors(id);
+      expect(priceColor(1, palette), id).toBe(palette.positive);
+      expect(priceColor(-1, palette), id).toBe(palette.negative);
+      expect(shownPriceColor(0.005, 2, palette), id).toBe(palette.positive);
+    }
+    const white = getThemeColors("white");
+    expect(priceColor(1, white)).toBe(white.negative);
+    expect(priceColor(1, getThemeColors("colorblind"), "theme")).toBe(getThemeColors("colorblind").positive);
+  });
+
+  test("theme preview, cancel and commit keep colour-blind-safe tones", () => {
+    applyTheme("white");
+    setRuntimeMarketDirectionColors("red-up-green-down");
+
+    previewTheme("colorblind");
+    const safe = getThemeColors("colorblind");
+    expect(priceColor(1)).toBe(safe.positive);
+    expect(priceColor(1, safe)).toBe(safe.positive);
+
+    clearTransientThemePreview();
+    applyTheme("white");
+    const white = getThemeColors("white");
+    expect(priceColor(1)).toBe(white.negative);
+    expect(priceColor(-1)).toBe(white.positive);
+
+    previewTheme("colorblind-light");
+    const safeLight = getThemeColors("colorblind-light");
+    expect(priceColor(1)).toBe(safeLight.positive);
+    clearTransientThemePreview();
+    syncTheme("colorblind-light");
+    expect(priceColor(1)).toBe(safeLight.positive);
+    expect(priceColor(-1)).toBe(safeLight.negative);
   });
 
   test("display rounding chooses the sign before applying the preference", () => {

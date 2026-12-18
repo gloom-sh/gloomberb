@@ -113,6 +113,15 @@ export function formatPortfolioAmount(
   return `${sign}${getCurrencySymbol(currency)}${text.slice(sign.length)}`;
 }
 
+/** The decimal places formatPortfolioAmount rounds an amount to, for judging displayed direction. */
+export function portfolioAmountDecimals(value: number, currency: string): number {
+  const minor = currencyMinorDigits(currency);
+  if (!Number.isFinite(value)) return minor;
+  const abs = Math.abs(value);
+  if (abs >= COMPACT_AMOUNT_FROM) return 2;
+  return Number(abs.toFixed(minor)) >= WHOLE_AMOUNT_FROM ? 0 : minor;
+}
+
 /**
  * Totals over the collection, every amount converted into `totalsCurrency`,
  * valued at `valuationBasis`: the latest print unless given, or the regular

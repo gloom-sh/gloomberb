@@ -22,7 +22,7 @@ import {
   resolvePortfolioNetLiquidation,
   type BrokerSnapshotBasis,
 } from "../account-metrics";
-import { formatPortfolioAmount, type PortfolioSummaryTotals } from "./totals";
+import { formatPortfolioAmount, portfolioAmountDecimals, type PortfolioSummaryTotals } from "./totals";
 import { allocationTotal, formatAllocationDrift, formatAllocationWeight, type PortfolioCashLine } from "../../../../../portfolio/allocation";
 import { quoteSourceFooterSegment } from "../../../shared/source-footer";
 import { fxStatusLabel, isFxRateStale, type FxRateStatus } from "../../../../../utils/fx-status";
@@ -378,7 +378,7 @@ export function buildPortfolioSummarySegments({
   if (period) {
     candidates.push(createSummarySegment("pnl", [
       { text: period.label, tone: "label" },
-      { text: money(period.total ?? Number.NaN, true), tone: "value", color: period.total == null ? undefined : priceColor(period.total), bold: true },
+      { text: money(period.total ?? Number.NaN, true), tone: "value", color: period.total == null ? undefined : shownPriceColor(period.total, portfolioAmountDecimals(period.total, currency)), bold: true },
       { text: `(${formatPercentRaw(period.contribution ?? Number.NaN)})`, tone: "muted", color: period.contribution == null ? undefined : shownPriceColor(period.contribution, 2) },
     ]));
   }
@@ -386,7 +386,7 @@ export function buildPortfolioSummarySegments({
   const holdingsOnly = !!manualCash && !broker;
   candidates.push(createSummarySegment("day", [
     { text: "Day", tone: "label" },
-    { text: money(accountMetrics.dailyPnl, true), tone: "value", color: priceColor(accountMetrics.dailyPnl), bold: true },
+    { text: money(accountMetrics.dailyPnl, true), tone: "value", color: shownPriceColor(accountMetrics.dailyPnl, portfolioAmountDecimals(accountMetrics.dailyPnl, currency)), bold: true },
     { text: `(${formatPercentRaw(accountMetrics.dailyPnlPct)}${holdingsOnly ? " ex cash" : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.dailyPnlPct, 2) },
     // The broker's own day is from its account's close, not the quotes': it names none.
     ...(dayNamesBasis ? dayBasisPart(totals) : []),
@@ -401,7 +401,7 @@ export function buildPortfolioSummarySegments({
       && totals.unrealizedPnlBasis === "broker-snapshot" ? "Broker P&L"
       : !Number.isFinite(account?.unrealizedPnl)
         && totals.unrealizedPnlBasis === "mixed" ? "Mixed P&L" : "P&L", tone: "label" },
-    { text: money(accountMetrics.unrealizedPnl, true), tone: "value", color: priceColor(accountMetrics.unrealizedPnl), bold: true },
+    { text: money(accountMetrics.unrealizedPnl, true), tone: "value", color: shownPriceColor(accountMetrics.unrealizedPnl, portfolioAmountDecimals(accountMetrics.unrealizedPnl, currency)), bold: true },
     { text: `(${formatPercentRaw(accountMetrics.unrealizedPnlPct)}${holdingsOnly ? " on cost" : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.unrealizedPnlPct, 2) },
   ]));
 
@@ -430,7 +430,7 @@ export function buildPortfolioSummarySegments({
   const realized = accountMetrics.realizedPnl != null
     ? createSummarySegment("realized", [
       { text: "Realized", tone: "label" },
-      { text: money(accountMetrics.realizedPnl, true), tone: "value", color: priceColor(accountMetrics.realizedPnl), bold: true },
+      { text: money(accountMetrics.realizedPnl, true), tone: "value", color: shownPriceColor(accountMetrics.realizedPnl, portfolioAmountDecimals(accountMetrics.realizedPnl, currency)), bold: true },
     ])
     : null;
   return [

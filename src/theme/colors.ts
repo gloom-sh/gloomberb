@@ -6,9 +6,13 @@ import type { MarketDirectionColors } from "../types/config";
 
 export type ThemeColors = Readonly<Omit<Theme, "name" | "description">>;
 
+const paletteThemeIds = new WeakMap<ThemeColors, string>();
+
 export function getThemeColors(id: string): ThemeColors {
   const { name: _name, description: _description, ...palette } = getTheme(id);
-  return Object.freeze(palette);
+  const frozen = Object.freeze(palette);
+  paletteThemeIds.set(frozen, id);
+  return frozen;
 }
 
 /** Soft violet the AI section is tinted with, before per-theme contrast fixup. */
@@ -297,6 +301,12 @@ export function paneTitleText(focused: boolean, floating = false, palette: Theme
   return blendForContrast(preferred, background, fallback, focused ? 5.2 : 4.5);
 }
 
+function themeIdForPalette(palette: ThemeColors, themeId?: string): string {
+  if (themeId) return themeId;
+  if (palette === colors) return currentThemeId;
+  return paletteThemeIds.get(palette) ?? currentThemeId;
+}
+
 /**
  * Returns the current market direction colour for a move: the theme's positive
  * (green) for gains and negative (red) for losses by default, or swapped when
@@ -307,9 +317,9 @@ export function priceColor(
   value: number,
   palette: ThemeColors = colors,
   preference: MarketDirectionColors = runtimeMarketDirectionPreference(),
-  themeId: string = currentThemeId,
+  themeId?: string,
 ): string {
-  return marketDirectionColor(value, palette, preference, themeId);
+  return marketDirectionColor(value, palette, preference, themeIdForPalette(palette, themeId));
 }
 
 /**
@@ -321,7 +331,7 @@ export function shownPriceColor(
   digits: number,
   palette: ThemeColors = colors,
   preference: MarketDirectionColors = runtimeMarketDirectionPreference(),
-  themeId: string = currentThemeId,
+  themeId?: string,
 ): string {
   return priceColor(Number(value.toFixed(digits)), palette, preference, themeId);
 }
