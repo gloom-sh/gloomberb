@@ -1399,6 +1399,7 @@ export const ko: Record<string, string> = {
   "Min 8 characters": "8자 이상",
   "Portfolios, watchlists and layouts sync to this account.": "포트폴리오, 관심목록, 레이아웃이 이 계정에 동기화됩니다.",
   "Press enter to log in with this email.": "enter를 누르면 이 이메일로 로그인합니다.",
+  "Signed up with Google or GitHub? Sign in with the browser.": "Google 또는 GitHub로 가입하셨나요? 브라우저로 로그인하세요.",
   "Signed in as {email}": "{email}(으)로 로그인됨",
   "Signed in to Gloom Cloud": "Gloom Cloud에 로그인됨",
   "Signing you in...": "로그인하는 중...",

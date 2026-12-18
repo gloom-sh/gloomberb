@@ -42,6 +42,8 @@ import { installWindowUsageFlush } from "../../telemetry/usage-counts-dom";
 import type { AppConfig } from "../../types/config";
 import { logFailure } from "../../utils/log-failure";
 import { errorMessage } from "../../utils/errors";
+import { apiClient } from "../../api-client";
+import { resumeProviderSignIn } from "../../account/provider-sign-in";
 
 // Declared here rather than sniffed: the desktop view and the hosted browser
 // app are both browser contexts but differ in what plugins may do.
@@ -101,6 +103,8 @@ async function boot(): Promise<void> {
   const savedResources = openBrowserResources();
   await restoreBrowserCloudSession();
   recordResearchActivity("workspace_opened");
+  // Back from Google or GitHub signed in: what the account dialog does once an account is in.
+  resumeProviderSignIn(apiClient.getCurrentUser());
   // Nothing was restored on a first visit, only the starter workspace shown.
   if (!savedLayout) recordRestoredFunctions([]);
   applyLanguageFromConfig(config);

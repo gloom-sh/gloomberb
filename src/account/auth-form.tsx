@@ -9,7 +9,7 @@ import { colors } from "../theme/colors";
 import { Box, Text, TextAttributes, useUiCapabilities, type InputRenderable } from "../ui";
 import { useDialogKeyboard } from "../ui/dialog";
 import { isPlainKey } from "../utils/keyboard";
-import { validateAccountEmail, type AccountMode } from "./auth-model";
+import { forgotPasswordPlacement, validateAccountEmail, type AccountMode } from "./auth-model";
 import { useEmailAuthAttempt, type EmailAuthField } from "./email-auth-attempt";
 
 /** The form's width in cells where nothing around it sets one; the desktop and the web narrow it to fit a phone. */
@@ -24,9 +24,12 @@ type ResetState = "idle" | "sending" | "sent";
 const SWITCH_MODE_KEY = "Ctrl+L";
 const RESET_PASSWORD_KEY = "Ctrl+R";
 const REVEAL_PASSWORD_KEY = "Ctrl+O";
+/** The same chord as the sign-in gate's other way in. */
+const BROWSER_SIGN_IN_KEY = "Ctrl+G";
 const SWITCH_MODE_CHORD = parseKeyChord(SWITCH_MODE_KEY)!;
 const RESET_PASSWORD_CHORD = parseKeyChord(RESET_PASSWORD_KEY)!;
 const REVEAL_PASSWORD_CHORD = parseKeyChord(REVEAL_PASSWORD_KEY)!;
+const BROWSER_SIGN_IN_CHORD = parseKeyChord(BROWSER_SIGN_IN_KEY)!;
 
 export interface AuthFormProps {
   initialMode: AccountMode;
@@ -44,6 +47,11 @@ export interface AuthFormProps {
   header?: ReactNode;
   /** Extra actions below the buttons, e.g. the gate's QR alternative. */
   footer?: ReactNode;
+  /**
+   * Leaves the form for the sign-in that goes through the browser, where the app has one. It is the way in
+   * for an account made with Google or GitHub, which has no password to type here.
+   */
+  onBrowserSignIn?: () => void;
   reviewingPlan?: PaidCloudPlan;
   /** Whether anything is typed in it, so a dialog holding it closes on a stray click only while nothing would be lost. */
   onTypedChange?: (typed: boolean) => void;
@@ -59,6 +67,7 @@ export function AuthForm({
   onRefused,
   header,
   footer,
+  onBrowserSignIn,
   reviewingPlan,
   onTypedChange,
 }: AuthFormProps) {
@@ -158,6 +167,11 @@ export function AuthForm({
       setShowPassword((current) => !current);
       return;
     }
+    if (onBrowserSignIn && matchesKeyChord(BROWSER_SIGN_IN_CHORD, event)) {
+      consume();
+      if (!submitting) onBrowserSignIn();
+      return;
+    }
     const shiftTab = event.name === "tab" && event.shift && !event.ctrl && !event.alt && !event.meta && !event.super;
     const forward = isPlainKey(event, "tab") || (!event.targetEditable && isPlainKey(event, "down", "j"));
     const backward = shiftTab || (!event.targetEditable && isPlainKey(event, "up", "k"));
@@ -212,7 +226,8 @@ export function AuthForm({
     <Button label={reviewingPlan === "plus" ? t("Keep delayed quotes") : t("Back to research")}
       variant="plain" flush={roomy} stopPropagation onPress={onEscape} />
   );
-  const forgotAction = mode === "login" && (
+  const forgotPlacement = forgotPasswordPlacement({ mode, roomy: !!roomy, reviewingPlan: !!reviewingPlan });
+  const forgotAction = forgotPlacement && (
     <Button stopPropagation
       label={t("Forgot password?")}
       variant="plain"
@@ -222,6 +237,18 @@ export function AuthForm({
       onPress={requestReset}
     />
   );
+  const browserAction = onBrowserSignIn && (
+    <Button stopPropagation
+      label={t("Sign in with the browser instead")}
+      variant={roomy ? "plain" : "ghost"}
+      flush={roomy}
+      disabled={submitting}
+      shortcut={roomy ? undefined : BROWSER_SIGN_IN_KEY}
+      onPress={onBrowserSignIn}
+    />
+  );
+  // A password it does not have is what an account made with Google or GitHub gets asked for here.
+  const browserHint = browserAction && !validationError && submitError?.passwordAsked;
 
   return (
     <Box flexDirection="column" gap={1}
@@ -287,6 +314,7 @@ export function AuthForm({
           <>
             <Text fg={colors.negative} wrapText>{error}</Text>
             {switchToLogin ? <Text fg={colors.textMuted} wrapText>{t("Press enter to log in with this email.")}</Text> : null}
+            {browserHint ? <Text fg={colors.textMuted} wrapText>{t("Signed up with Google or GitHub? Sign in with the browser.")}</Text> : null}
           </>
         ) : resetState === "sent" ? (
           <Text fg={colors.positive} wrapText>
@@ -304,7 +332,7 @@ export function AuthForm({
           <Box flexDirection="row" width={rowWidth} justifyContent="space-between" flexWrap="wrap">
             {switchAction}
             {/* A plan keeps its way out here; without one the lost password takes the place. */}
-            {reviewingPlan ? stayFree : forgotAction}
+            {reviewingPlan ? stayFree : forgotPlacement === "links-row" ? forgotAction : null}
           </Box>
         </>
       ) : (
@@ -313,9 +341,14 @@ export function AuthForm({
           {submitAction}
         </Box>
       )}
-      {forgotAction && (reviewingPlan || !roomy) && (
+      {forgotPlacement === "own-row" && (
         <Box flexDirection="row" width={rowWidth}>
           {forgotAction}
+        </Box>
+      )}
+      {browserAction && (
+        <Box flexDirection="row" width={rowWidth}>
+          {browserAction}
         </Box>
       )}
       {footer}

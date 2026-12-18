@@ -1424,6 +1424,7 @@ export const es: Record<string, string> = {
   "Min 8 characters": "Mínimo 8 caracteres",
   "Use at least 8 characters.": "Usa al menos 8 caracteres.",
   "Press enter to log in with this email.": "Pulsa intro para iniciar sesión con este correo.",
+  "Signed up with Google or GitHub? Sign in with the browser.": "¿Te registraste con Google o GitHub? Inicia sesión con el navegador.",
   "enter to log in": "intro para iniciar sesión",
   "enter to retry": "intro para reintentar",
   "esc to go back — this step is optional": "esc para volver: este paso es opcional",

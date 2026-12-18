@@ -1399,6 +1399,7 @@ export const ja: Record<string, string> = {
   "Min 8 characters": "8文字以上",
   "Portfolios, watchlists and layouts sync to this account.": "ポートフォリオ・ウォッチリスト・レイアウトがこのアカウントに同期されます。",
   "Press enter to log in with this email.": "enter を押すとこのメールアドレスでログインします。",
+  "Signed up with Google or GitHub? Sign in with the browser.": "Google または GitHub で登録した場合は、ブラウザーでサインインしてください。",
   "Signed in as {email}": "{email} でログイン中",
   "Signed in to Gloom Cloud": "Gloom Cloud にログイン中",
   "Signing you in...": "ログイン中...",

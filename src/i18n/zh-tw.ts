@@ -1399,6 +1399,7 @@ export const zhTW: Record<string, string> = {
   "Min 8 characters": "至少 8 個字元",
   "Portfolios, watchlists and layouts sync to this account.": "投資組合、自選清單和版面將同步到此帳戶。",
   "Press enter to log in with this email.": "按 enter 使用該電子郵件登入。",
+  "Signed up with Google or GitHub? Sign in with the browser.": "用 Google 或 GitHub 註冊的？請改用瀏覽器登入。",
   "Signed in as {email}": "已登入：{email}",
   "Signed in to Gloom Cloud": "已登入 Gloom 雲端",
   "Signing you in...": "正在登入...",

@@ -18,6 +18,8 @@ import type { AccountMode } from "./auth-model";
 import { CloudVerificationPanel } from "./verification-panel";
 import { ProviderSignIn, offersProviderSignIn } from "./provider-sign-in";
 import { markHeardFromDue } from "./heard-from";
+import { promptDeviceSignIn } from "./device-signin-dialog";
+import { getCurrentPluginTarget } from "../plugins/current-target";
 
 interface PlanPreview {
   plan: PaidCloudPlan;
@@ -38,12 +40,15 @@ function AuthDialog({
   onModeChange,
   onSubmit,
   onRefused,
+  onBrowserSignIn,
 }: PromptContext<AuthUser | undefined> & {
   initialMode: AccountMode;
   reason?: string;
   offer?: PlanPreview;
   /** Opens on the confirmation step for this signed-in account, with a fresh link on its way. */
   confirm?: AuthUser;
+  /** Closes the form for the sign-in that goes through the browser, where the app has one. */
+  onBrowserSignIn?: () => void;
   onCleanChange: (clean: boolean) => void;
   /** The account the form signed in or up, before its email is confirmed too. */
   onAccount: (user: AuthUser) => void;
@@ -113,8 +118,8 @@ function AuthDialog({
       )}
       <AuthForm
         reviewingPlan={plan}
-        // A plan's sign-up goes on to its checkout, which a trip through a provider's page would drop.
-        header={!plan && offersProviderSignIn() ? <ProviderSignIn mode={mode} /> : undefined}
+        header={offersProviderSignIn(plan) ? <ProviderSignIn mode={mode} /> : undefined}
+        onBrowserSignIn={onBrowserSignIn}
         initialMode={initialMode}
         onModeChange={(nextMode) => { setMode(nextMode); onModeChange(nextMode); }}
         onSubmit={onSubmit}
@@ -172,6 +177,14 @@ export function isAuthDialogOpen(): boolean {
   return openAuthDialogs > 0;
 }
 
+/**
+ * Whether the form offers the sign-in that goes through the browser (a link or a QR code, approved on a
+ * page that also takes Google and GitHub). The browser app has those two buttons on the form itself.
+ */
+export function offersBrowserSignIn(target = getCurrentPluginTarget()): boolean {
+  return target !== "web";
+}
+
 export function AuthDialogHost() {
   const dialog = useDialog();
   const openRef = useRef(false);
@@ -186,6 +199,9 @@ export function AuthDialogHost() {
       let mode = initialMode;
       let opened = false;
       let submitted = false;
+      // The form was left for the browser's sign-in, which takes over as the same request.
+      let throughBrowser = false;
+      let signedIn = false;
       const record = request.confirm ? undefined : createAuthDialogActivity(request.placement);
       const onOpen = () => {
         if (opened) return;
@@ -204,6 +220,10 @@ export function AuthDialogHost() {
               reason={request.reason}
               offer={request.offer}
               confirm={request.confirm}
+              onBrowserSignIn={request.confirm || !offersBrowserSignIn() ? undefined : () => {
+                throughBrowser = true;
+                (context as PromptContext<AuthUser | undefined>).dismiss();
+              }}
               onCleanChange={setClean}
               onOpen={onOpen}
               onModeChange={(nextMode) => { mode = nextMode; }}
@@ -218,17 +238,19 @@ export function AuthDialogHost() {
             />
           ),
         })
-        .then((user) => {
+        .then(async (formUser) => {
+          const user = formUser || !throughBrowser ? formUser : await promptDeviceSignIn(dialog);
+          signedIn = !!user;
           if (user) request.onSignedIn?.(user);
           // Where it heard about Gloom, once the dialog and what follows it have closed.
           // An account that only came back to confirm its email was asked when it signed up.
-          const signedIn = user ?? account;
-          if (signedIn && !request.checkout && !request.confirm) markHeardFromDue(signedIn.id);
+          const entered = user ?? account;
+          if (entered && !request.checkout && !request.confirm) markHeardFromDue(entered.id);
         })
         .finally(() => {
           openRef.current = false;
           openAuthDialogs -= 1;
-          if (opened && !submitted) record?.("auth_dialog_closed_without_submit", mode);
+          if (opened && !submitted && !signedIn) record?.("auth_dialog_closed_without_submit", mode);
         });
     };
     authDialogListeners.add(listener);
