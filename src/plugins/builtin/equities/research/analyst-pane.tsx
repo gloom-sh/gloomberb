@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Text, TextAttributes, useUiCapabilities } from "../../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import {
   chartTableChromeRows,
   ChartTableHeader,
@@ -13,16 +13,20 @@ import {
   type ChartTableSelection,
   type DataTableCell,
   type DataTableKeyEvent,
-  type StatItem,
+  QueryBar,
+  RangeTrack,
+  SplitBar,
 } from "../../../../components";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import type { AnalystResearchData } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
 import { useTickerFinancials } from "../../../../market-data/hooks";
 import { useLiveTickerFinancials } from "../../../../state/hooks/live-ticker-financials";
-import { blendHex, colors } from "../../../../theme/colors";
+import { colors } from "../../../../theme/colors";
+import { OverviewLink } from "../ticker-detail/overview/links";
+import { keepUnfittedTableColumns } from "../../../../components/ui/table-layout";
 import { dayCell } from "../../../../components/ui/day-cell";
-import { MISSING_VALUE, formatPercent } from "../../../../utils/format";
+import { displayWidth, MISSING_VALUE, formatPercent } from "../../../../utils/format";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { useAssetData } from "../../../runtime";
 import { handleRefreshKey, useClampSelectedIndex } from "../../../../components/data-table/table-pane";
@@ -35,6 +39,7 @@ import {
   DEFAULT_RATING_SORT,
   analystReferencePrice,
   analystTargetCurrency,
+  analystTargetRange,
   formatAnalystPrice,
   formatPriceTarget,
   buildAnalystFooterInfo,
@@ -68,9 +73,40 @@ function ratingActionColor(action: string | undefined): string {
   return colors.textDim;
 }
 
-function ratingTargetBackground(delta: number | null): string | undefined {
-  if (delta == null || delta === 0) return undefined;
-  return blendHex(colors.bg, delta > 0 ? colors.positive : colors.negative, 0.42);
+type ActionView = "all" | "rating" | "target";
+
+function actionMatches(row: RatingRow, view: ActionView): boolean {
+  if (view === "rating") return /^(upgrade|downgrade)$/i.test(row.action?.trim() ?? "");
+  if (view === "target") return !!ratingTargetDelta(row);
+  return true;
+}
+
+function actionColumns(rows: RatingRow[], currency: string | undefined, width: number, view: ActionView) {
+  const compact = width < 86;
+  const year = String(new Date().getFullYear());
+  const shortDates = compact && rows.every((row) => !row.date || row.date.startsWith(year));
+  const columns = buildRatingColumns(rows, currency)
+    .filter((column) => view !== "rating" || !["target", "prior"].includes(column.id))
+    .map((column): RatingColumn => {
+      switch (column.id) {
+        case "date": return shortDates ? { ...column, width: 7 } : column;
+        case "firm": return compact
+          ? { ...column, width: 17, flexGrow: 1, fitFloor: 10 }
+          : column;
+        case "current": return view === "rating"
+          ? { ...column, label: "RATING CHANGE", width: 29, flexGrow: 1, fitFloor: 17 }
+          : { ...column, width: Math.min(column.width, compact ? 12 : 13) };
+        case "target": return {
+          ...column, align: "right",
+          // An outlying pair of prices with decimals shouldn't narrow every firm.
+          width: compact ? Math.max(12, column.targetCurrentWidth ?? 0) : Math.max(8, column.width - 2),
+        };
+        default: return column;
+      }
+    });
+  // Leave the room for the name and the new rating, retaining full export columns.
+  const shown = columns.filter(({ id }) => id !== "prior" && (!compact || (id !== "action" && id !== "reason")));
+  return keepUnfittedTableColumns(shown, columns);
 }
 
 const historyDate = (point: AnalystTargetHistoryPoint) => Date.parse(`${point.date}T00:00:00Z`);
@@ -80,15 +116,10 @@ interface AnalystQuoteBinding {
   ticker: TickerRecord | null;
 }
 
-/**
- * The reported consensus, its upside and the Buy/Hold/Sell split, then the
- * mean-target line over the rating actions. The upside moves with the live
- * price, so this header (not the ratings table) re-renders on it. The line is
- * rebuilt from each firm's latest dated target, which is not the reported
- * consensus: its legend names it and counts the firms in it at the cursor,
- * and leaves the level to the axis so the consensus is the one target figure.
- */
-function AnalystHeader({ data, history, series, currency, width, height, tableRows, tableChromeRows, binding, link }: {
+/** The reported target and live upside are separate from the reconstructed mean by firm. */
+function AnalystHeader({ data, history, series, currency, width, height, tableRows, tableChromeRows, binding, link, view, onChange }: {
+  view: ActionView;
+  onChange: (view: ActionView) => void;
   data: AnalystResearchData | null;
   history: readonly AnalystTargetHistoryPoint[];
   series: ResolvedSeries[];
@@ -102,53 +133,105 @@ function AnalystHeader({ data, history, series, currency, width, height, tableRo
 }) {
   const financials = useTickerFinancials(binding.ticker ? binding.symbol : null, binding.ticker);
   const target = data?.priceTarget;
-  const upside = targetUpside(target, analystReferencePrice(data, financials?.quote).price);
+  const reference = analystReferencePrice(data, financials?.quote);
+  const upside = targetUpside(target, reference.price);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const formatValue = useCallback(() => "", []);
   const formatAxisValue = useMemo(
     () => spanAxisFormatter((value, digits) => formatPriceTarget(Number(value.toFixed(digits)), currency), 2),
     [currency],
   );
-  // The terminal grid gives a label half its cell, so two columns under 44
-  // cells shorten the label rather than clip it.
-  const { nativePaneChrome } = useUiCapabilities();
-  const consensusLabel = !nativePaneChrome && width < 44 ? "Cons." : "Consensus";
   const split = ratingSplit(data);
-  // The table body already reports loading, error, and empty states.
-  const figures: StatItem[] = hasAnalystCoverage(data) ? [
-    { id: "target", label: consensusLabel, value: formatAnalystPrice(target?.average, currency) },
-    {
-      id: "upside",
-      label: "Upside",
-      value: upside != null ? formatPercent(upside) : MISSING_VALUE,
-      tone: upside == null || upside === 0 ? "muted" : upside > 0 ? "positive" : "negative",
-    },
-    ...(split ? [{
-      id: "ratings",
-      label: "Ratings",
-      value: `${split.buy} Buy · ${split.hold} Hold · ${split.sell} Sell`,
-      split: [
-        { id: "buy", value: split.buy, color: colors.positive },
-        { id: "hold", value: split.hold, color: colors.textMuted },
-        { id: "sell", value: split.sell, color: colors.negative },
-      ],
-      ...(split.period ? { detail: split.period } : {}),
-    }] : []),
-  ] : [];
+  const range = analystTargetRange(target);
+  const low = formatPriceTarget(range?.low, currency);
+  const high = formatPriceTarget(range?.high, currency);
+  const canChart = history.length >= MIN_CHART_POINTS;
   const cursorTime = link.cursorDate?.getTime();
   const shown = cursorTime == null ? history.at(-1)
     : history.findLast((point) => historyDate(point) <= cursorTime) ?? history[0];
+  const referenceLabel = !reference.live ? "reference price" : reference.close ? "close" : "last";
   const firms = shown ? `${shown.firms} firms` : "";
+  if (!hasAnalystCoverage(data)) return null;
+  const compact = height < 14;
   return (
-    <ChartTableHeader width={width} height={height} tableRows={tableRows} tableChromeRows={tableChromeRows} figures={figures}
-      chart={history.length >= MIN_CHART_POINTS ? {
-        series, formatValue, formatAxisValue, remoteKind: "analyst-mean-target", ...link,
-        legendAccessory: <Text fg={colors.textMuted}>{firms}</Text>, legendAccessoryWidth: firms.length,
-      } : null} />
+    <Box flexDirection="column" flexShrink={0}>
+      {(target || split || canChart) && (
+        <Box flexDirection="column" paddingX={1} style={{
+          paddingBlock: compact ? "var(--gloom-space-xs)" : "var(--gloom-space-md)",
+          gap: compact ? 0 : "var(--gloom-space-sm)",
+        }}>
+          {(target || canChart) && (
+            <Box flexDirection="row" alignItems="center" justifyContent="space-between">
+              <Text fg={colors.textDim}>{target ? "Consensus target" : "Price targets"}</Text>
+              {canChart && <OverviewLink expanded={historyOpen} label="target history" text="Target history"
+                onPress={() => setHistoryOpen((open) => !open)} />}
+            </Box>
+          )}
+          {target && (
+            <Box flexDirection="row" alignItems="baseline" flexWrap="wrap" gap={1}>
+              <Text fg={colors.textBright} attributes={TextAttributes.BOLD} style={{ fontSize: "var(--gloom-type-title)", lineHeight: 1.2 }}>
+                {formatAnalystPrice(target.average, currency)}
+              </Text>
+              {upside != null && <>
+                <Text attributes={TextAttributes.BOLD} fg={upside === 0 ? colors.text : upside > 0 ? colors.positive : colors.negative}>
+                  {formatPercent(upside)}
+                </Text>
+                <Text fg={colors.textDim}>
+                  {`vs ${formatAnalystPrice(reference.price, currency)} ${referenceLabel}`}
+                </Text>
+              </>}
+            </Box>
+          )}
+          {range && (
+            <Box flexDirection="row" alignItems="center" gap={1}>
+              <Text fg={colors.textDim}>{low}</Text>
+              <Box flexGrow={1} flexDirection="column" minWidth={0}>
+                <RangeTrack position={range.position} markerColor={colors.borderFocused} outside fill
+                  width={width - displayWidth(low) - displayWidth(high) - 4} />
+              </Box>
+              <Text fg={colors.textDim}>{high}</Text>
+            </Box>
+          )}
+          {split && (
+            <Box flexDirection="column" style={{ gap: "var(--gloom-space-xs)" }}>
+              {split.period && <Text fg={colors.textDim}>{split.period}</Text>}
+              <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap={1}>
+                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.buy} Buy</Text>
+                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.hold} Hold</Text>
+                <Text fg={colors.text} attributes={TextAttributes.BOLD}>{split.sell} Sell</Text>
+              </Box>
+              <SplitBar width={width - 2} parts={[
+                { id: "buy", value: split.buy, color: colors.positive },
+                { id: "hold", value: split.hold, color: colors.textMuted },
+                { id: "sell", value: split.sell, color: colors.negative },
+              ]} />
+            </Box>
+          )}
+        </Box>
+      )}
+      {historyOpen && canChart && (
+        <ChartTableHeader width={width} height={Math.max(1, height - 7)} tableRows={tableRows} tableChromeRows={tableChromeRows}
+          chart={{
+            series, formatValue, formatAxisValue, remoteKind: "analyst-mean-target", ...link,
+            legendAccessory: <Text fg={colors.textMuted}>{firms}</Text>, legendAccessoryWidth: firms.length,
+          }} />
+      )}
+      {!!data?.ratings.length && (
+        <QueryBar width={width} view={{
+          label: "Actions", start: true, value: view, onChange,
+          options: [
+            { label: "All", value: "all" },
+            { label: "Rating changes", value: "rating" },
+            { label: "Target changes", value: "target" },
+          ],
+        }} />
+      )}
+    </Box>
   );
 }
 
 /**
- * Streams the bound symbol and keeps the status bar's reference price on it.
+ * Stream the bound symbol and keep the status bar's price freshness current.
  * Rendered beside the table so a tick redraws the footer, not the ratings.
  * The selected action's reason, when coverage gave one, is a link there.
  */
@@ -170,7 +253,7 @@ function AnalystFooter({ data, loading, error, width, binding, focused, reason }
   const reference = analystReferencePrice(data, financials?.quote);
   const info = useMemo(
     () => buildAnalystFooterInfo(data, { width: width - ratingReasonFooterWidth(reason), loading, error, reference }),
-    [data, error, loading, reason, reference.freshness, reference.live, reference.price, width],
+    [data, error, loading, reason, reference.close, reference.freshness, reference.live, reference.price, reference.sessionDate, reference.time?.time, width],
   );
   useExternalLinkFooter({
     registrationId: "analyst-research",
@@ -203,16 +286,26 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   const noCoverage = !!data && !hasAnalystCoverage(data);
   // A failure with nothing loaded is the body's to say; one behind data on screen (a refresh), the footer's.
   const failedEmpty = !!symbol && !data && !loading && !!error && !authWall;
-  const rows = useMemo(() => sortRatingRows(data?.ratings ?? [], sortPreference), [data?.ratings, sortPreference]);
+  const [view, setView] = useState<ActionView>("all");
+  const rows = useMemo(() => sortRatingRows(
+    (data?.ratings ?? []).filter((row) => actionMatches(row, view)), sortPreference,
+  ), [data?.ratings, sortPreference, view]);
   const ratingCurrency = analystTargetCurrency(data);
   // The terminal draws every column and scrolls to the ones past its edge, so it has no fit to make room for.
   const { nativePaneChrome } = useUiCapabilities();
   const columns = useMemo(() => {
-    const set = buildRatingColumns(data?.ratings ?? [], ratingCurrency);
+    const set = actionColumns(rows, ratingCurrency, width, view);
     return nativePaneChrome ? fitRatingColumns(set, width) : set;
-  }, [data?.ratings, nativePaneChrome, ratingCurrency, width]);
+  }, [rows, nativePaneChrome, ratingCurrency, width, view]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   useEffect(() => { setSelectedIdx(0); }, [symbol, exchange]);
+  const changeView = useCallback((next: ActionView) => {
+    setView(next);
+    setSelectedIdx(0);
+    if (next === "rating" && (sortPreference.columnId === "target" || sortPreference.columnId === "prior")) {
+      setSortPreference(DEFAULT_RATING_SORT);
+    }
+  }, [sortPreference.columnId]);
   useClampSelectedIndex(rows.length, selectedIdx, setSelectedIdx);
 
   const targetHistory = useMemo(() => buildMeanTargetHistory(data?.ratings ?? []), [data?.ratings]);
@@ -224,7 +317,7 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
       : last > first ? colors.positive : colors.negative;
     return [staticSeries(
       targetHistory.map((point) => scalarPoint(new Date(historyDate(point)), point.average)),
-      { id: "mean-target", label: "Mean target", color, style: "step", calendarSpaced: true },
+      { id: "mean-target", label: "Mean of latest targets · 12M", color, style: "step", calendarSpaced: true },
     )];
   }, [targetHistory]);
   // Each action sits on the line at its date; one before the line starts has no point.
@@ -247,35 +340,56 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   const renderCell = useCallback((
     row: RatingRow,
     column: RatingColumn,
-    _index: number,
+    index: number,
     rowState: { selected: boolean },
   ): DataTableCell => {
     switch (column.id) {
-      case "date":
-        return { ...dayCell(row.date), color: colors.textDim };
+      case "date": {
+        const day = dayCell(row.date);
+        const repeated = !!row.date && rows[index - 1]?.date === row.date && !rowState.selected;
+        const text = repeated ? "" : column.width < 11 ? dayCell(row.date, "no-year").text : day.text;
+        return { ...day, text, reportText: day.text, mayBeBlank: repeated, color: colors.textDim };
+      }
       case "firm":
         return { text: row.firm, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "action":
         return { text: row.action ?? MISSING_VALUE, color: ratingActionColor(row.action) };
-      case "current":
-        return { text: row.current ?? MISSING_VALUE, color: colors.text };
+      case "current": {
+        if (view !== "rating") return { text: row.current ?? MISSING_VALUE, color: colors.text };
+        const before = row.prior ? row.prior + " → " : "";
+        const after = row.current || row.action || MISSING_VALUE;
+        return {
+          text: before + after,
+          content: <Box flexDirection="row" width="100%">
+            {before && <Text fg={colors.textMuted} flexShrink={1} truncate style={{ minWidth: 0 }}>{row.prior}</Text>}
+            {before && <Text fg={colors.textMuted}> → </Text>}
+            <Text fg={ratingActionColor(row.action)} flexShrink={0} attributes={TextAttributes.BOLD}>{after}</Text>
+          </Box>,
+        };
+      }
       case "target": {
         const delta = ratingTargetDelta(row);
-        const hasTarget = row.currentPriceTarget != null || row.priorPriceTarget != null;
+        const text = formatRatingTarget(row, ratingCurrency).trim();
+        if (text === MISSING_VALUE) return { text, color: colors.textDim };
+        const current = formatPriceTarget(row.currentPriceTarget ?? row.priorPriceTarget, ratingCurrency);
+        const color = !delta ? colors.textBright : delta > 0 ? colors.positive : colors.negative;
         return {
-          text: formatRatingTarget(row, ratingCurrency, column),
-          color: hasTarget ? colors.textBright : colors.textDim,
-          backgroundColor: rowState.selected ? undefined : ratingTargetBackground(delta),
-          attributes: hasTarget ? TextAttributes.BOLD : undefined,
+          text, color, attributes: TextAttributes.BOLD,
+          content: <Box flexDirection="row" width="100%" justifyContent="flex-end">
+            {!!delta && displayWidth(text) <= column.width && (
+              <Text fg={colors.textMuted}>{formatPriceTarget(row.priorPriceTarget, ratingCurrency)} → </Text>
+            )}
+            <Text fg={color} attributes={TextAttributes.BOLD}>{current}</Text>
+          </Box>,
         };
       }
       case "prior":
         return { text: row.prior ?? MISSING_VALUE, color: colors.textDim };
       case "reason":
-        // Blank, not a dash: no coverage gave a reason.
+        // Leave the cell blank where coverage gave no reason.
         return { text: ratingReason(row)?.text ?? "", color: colors.textDim };
     }
-  }, [ratingCurrency]);
+  }, [ratingCurrency, rows, view]);
 
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => {
     return handleRefreshKey(event, reload, { stopPropagation: true });
@@ -287,9 +401,12 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
   }, []);
 
   const selectedRow = rows.length > 0 ? rows[selectedIdx] : undefined;
-  const actionsEmptyTitle = loading ? "Loading analyst data..." : error ?? (data && symbol ? noAnalystActionsText(symbol, exchange) : "No analyst data");
+  const filteredEmpty = !!data?.ratings.length && !rows.length;
+  const actionsEmptyTitle = filteredEmpty
+    ? view === "rating" ? "No rating changes" : "No target changes"
+    : loading ? "Loading analyst data..." : error ?? (data && symbol ? noAnalystActionsText(symbol, exchange) : "No analyst data");
   // Consensus target and ratings rendered while the lower actions table is empty (e.g. non-North-American listings).
-  const hasCoverageWithoutActions = !!symbol && !authWall && !loading && !error && !noCoverage && hasAnalystCoverage(data) && rows.length === 0;
+  const hasCoverageWithoutActions = !!symbol && !authWall && !loading && !error && !noCoverage && hasAnalystCoverage(data) && !data?.ratings.length;
   const confirmedNoCoverage = !!symbol && !authWall && !loading && !error && noCoverage;
   const emptyAnswerText = confirmedNoCoverage
     ? noAnalystCoverageText(symbol ?? data?.symbol ?? "")
@@ -336,6 +453,8 @@ export function AnalystResearchView({ focused, width, height }: { focused: boole
         rootHeight={height}
         rootBefore={(
           <AnalystHeader
+            view={view}
+            onChange={changeView}
             data={data}
             history={targetHistory}
             series={series}

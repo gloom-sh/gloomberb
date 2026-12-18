@@ -3,9 +3,10 @@ import { translatedHintLabel } from "../../../../../../components/ui/key-hint-wo
 import { newsLabel } from "../news-labels";
 import { MISSING_VALUE } from "../../../../../../utils/format";
 import { useCallback, useEffect, useMemo, type ReactNode, type RefObject } from "react";
-import type { ScrollBoxRenderable } from "../../../../../../ui";
+import { Box, type ScrollBoxRenderable } from "../../../../../../ui";
 import {
   DataTableStackView,
+  PageStackView,
   TickerBadgeList,
   sortStackItems,
   usePaneFooter,
@@ -26,6 +27,7 @@ import { formatNewsCategoryForColumn } from "../categories";
 import { useOpenTickerChoice } from "../../../../shared/ticker-choice";
 import { usePinnedList } from "../../../../../../components/use-pinned-moment";
 import { useReaderClockZone } from "../../../../../../components/use-reader-clock-zone";
+import { LatestNewsList } from "./latest";
 import { MIN_HEADLINE_WIDTH, NEWS_SOURCE_WIDTH, NEWS_TIME_WIDTH, newsHeadlineCell, newsSourceCell, newsTimeCell } from "./row";
 
 export type NewsColumnId =
@@ -255,6 +257,8 @@ export function buildNewsColumns(
 }
 
 interface NewsArticleStackViewProps extends NewsArticleStackBaseProps {
+  /** Ticker news offers a reading list in addition to its sortable table. */
+  latest?: boolean;
   /**
    * The category the feed is chosen by (M&A for NI MNA): a story of it shows
    * no category, since the topic says it, and a list of only such stories has
@@ -279,6 +283,7 @@ interface NewsArticleStackViewProps extends NewsArticleStackBaseProps {
 
 export function NewsArticleStackView({
   articles,
+  latest,
   focused,
   width,
   readArticleIds,
@@ -307,9 +312,9 @@ export function NewsArticleStackView({
   titleForArticle,
   impliedCategory,
 }: NewsArticleStackViewProps) {
-  const ranks = useMemo(() => columnIds.includes("rank")
+  const ranks = useMemo(() => !latest && columnIds.includes("rank")
     ? new Map(articles.map((item, index) => [item.id, index + 1]))
-    : null, [articles, columnIds]);
+    : null, [articles, columnIds, latest]);
   const sortedArticles = useMemo(
     () => sortNewsArticles(articles, sortPreference),
     [articles, sortPreference],
@@ -318,12 +323,12 @@ export function NewsArticleStackView({
   // The TIME header names the zone the rows' times are on, which `config set timezone` can change while the pane is open.
   const clockZone = useReaderClockZone();
   const language = useAppLanguage();
-  const columns = useMemo(() => buildNewsColumns(width, columnIds, clockZone, sortedArticles).map((column) => ({
+  const columns = useMemo(() => latest ? [] : buildNewsColumns(width, columnIds, clockZone, sortedArticles).map((column) => ({
     ...column,
     displayLabel: newsLabel(column.clockLabel ?? column.label),
     title: column.title ? newsLabel(column.title) : undefined,
     ...(impliedCategory && column.id === "categories" ? { omitWhenEmpty: true } : {}),
-  })), [clockZone, columnIds, impliedCategory, language, sortedArticles, width]);
+  })), [clockZone, columnIds, impliedCategory, language, latest, sortedArticles, width]);
 
   const openArticle = useCallback((article: MarketNewsItem) => {
     onArticleRead?.(article.id);
@@ -438,6 +443,22 @@ export function NewsArticleStackView({
     }
   }, [impliedCategory, language, readArticleIds, titleForArticle, clockZone, ranks]);
 
+  if (latest && scrollRef) {
+    return (
+      <PageStackView focused={focused} detailOpen={detailOpen} onBack={onBack} detailTitle={detailTitle}
+        detailContent={detailContent} rootContent={(
+          <Box flexDirection="column" flexGrow={1} minHeight={0}>
+            {rootBefore}
+            {sortedArticles.length > 0 ? (
+              <LatestNewsList articles={sortedArticles} selectedId={selectedArticleId} onSelect={setSelectedArticleId}
+                onOpen={openArticle} prefetch={prefetchStory} readIds={readArticleIds} muted={isAfterPin}
+                width={width} focused={focused && !detailOpen} clockZone={clockZone} scrollRef={scrollRef}
+                onScroll={onBodyScrollActivity} listKey={visibleRangeKey} />
+            ) : emptyContent}
+          </Box>
+        )} />
+    );
+  }
   return (
     <DataTableStackView<MarketNewsItem, NewsTableColumn>
       focused={focused}

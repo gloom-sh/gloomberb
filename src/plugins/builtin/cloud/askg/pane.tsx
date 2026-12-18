@@ -1,5 +1,10 @@
 import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
+import { requestAuthDialog } from "../../../../account/auth-dialog";
+import { recordWallCtaClicked } from "../../../../api-client/research-activity";
+import { useCloudPromptsActive } from "../../../cloud-prompts";
+import { useWallView } from "../auth-actions";
+import { GuestExamples } from "./guest-examples";
 import { CLOUD_PLAN_KEY, SignInWall, useCloudUpgradeAction } from "../../../cloud-ui";
 import {
   Fragment,
@@ -850,7 +855,7 @@ function TurnView({
 export function ASKGPane(props: PaneProps) {
   useAppLanguage();
   const version = useSyncExternalStore(subscribeVerifiedCloudSession, getVerifiedCloudSessionVersion, getVerifiedCloudSessionVersion);
-  return <ASKGAccountPane key={version} {...props} cloudSession={getVerifiedCloudSession()} />;
+  return <ASKGAccountPane key={version} {...props} cloudSession={getVerifiedCloudSession()} version={version} />;
 }
 
 /**
@@ -891,7 +896,10 @@ function useAskSignalFeed(body: string | null, reads: boolean, cloudSession: Ver
   return answer && answer.scope === scope && answer.body === body ? answer.cards : NO_FEED;
 }
 
-function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneProps & { cloudSession: VerifiedCloudSession | null }) {
+function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version }: PaneProps & {
+  cloudSession: VerifiedCloudSession | null;
+  version: number;
+}) {
   const { nativePaneChrome } = useUiCapabilities();
   const fullView = !!nativePaneChrome && paneId === ASKG_FULL_VIEW_PANE_ID;
   const dispatch = useAppDispatch();
@@ -948,7 +956,22 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
 
   // What is in the composer and which row of the conversation the keyboard is
   // on go with the conversation, so a dock change leaves them where they were.
-  const [inputValue, setInputValue] = usePaneSessionState("askg:draft", "", paneId);
+  // Signing in can remount the entire pane. Only a guest draft crosses that
+  // boundary, in memory for this pane and the very next verified session.
+  const guestDraft = usePaneSession(
+    "askg-ui:guest-draft", () => ({ text: "", forVersion: -1 }), undefined, paneId,
+  );
+  const [inputValue, setInputValue] = usePaneSessionState("askg:draft", () =>
+    accountReady && guestDraft.forVersion === version ? guestDraft.text : "", paneId);
+  useLayoutEffect(() => {
+    if (accountReady) {
+      guestDraft.text = "";
+      guestDraft.forVersion = -1;
+    } else if (!planAccess.signedIn) {
+      guestDraft.text = inputValue;
+      guestDraft.forVersion = version + 1;
+    }
+  }, [accountReady, guestDraft, inputValue, planAccess.signedIn, version]);
   const [inputFocused, setInputFocused] = useState(false);
   // A tool row or a turn's folded calls; j/k walk them.
   const [selectedId, setSelectedId] = usePaneSessionState<string | null>("askg:selected", null, paneId);
@@ -1577,7 +1600,11 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   }, [cloudSession, dialog, resetTimeline, session, setAttached]);
 
   // Typing lands in the composer as soon as the pane has the keyboard: when it opens, when it is focused again, once the account is ready.
-  const keyboardReady = focused && accountReady;
+  const cloudPrompts = useCloudPromptsActive();
+  const showGuest = cloudPrompts && !accountReady && !planAccess.signedIn && !queuedQuestion
+    && questionRequest?.targetPaneId !== paneId && !(takesRequests && attachmentRequest);
+  useWallView("gp-signin", showGuest);
+  const keyboardReady = focused && (accountReady || showGuest);
   const wasReadyRef = useRef(false);
   useEffect(() => {
     const gained = keyboardReady && !wasReadyRef.current;
@@ -1721,6 +1748,14 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
     () => inputRef.current?.editBuffer.getText() ?? inputValue,
     [inputValue],
   );
+
+  const signInToAsk = useCallback(() => {
+    if (!readDraft().trim()) return;
+    recordWallCtaClicked("gp-signin", "login");
+    if (!requestAuthDialog({ mode: "login", placement: "gp-signin", reason: t("Your question stays in the draft.") })) {
+      openCommandBar("Log In");
+    }
+  }, [openCommandBar, readDraft]);
 
   // The question stays in the composer while Gloom answers, and goes once it
   // is asked; the composer keeps the keyboard for the next one.
@@ -2286,13 +2321,18 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
   }, { allowEditable: true, phase: "before" });
 
   useShortcut((event) => {
-    // Behind the sign-in wall the keys are the wall's (Enter logs in).
-    if (!focused || !accountReady) return;
+    if (!focused) return;
     const run = (action?: () => void) => {
       event.preventDefault();
       event.stopPropagation();
       action?.();
     };
+    if (showGuest) {
+      if (inputFocused && isPlainKey(event, "escape")) return run(blurInput);
+      if (!inputFocused && isPlainKey(event, "enter", "return")) return run(focusInput);
+      return;
+    }
+    if (!accountReady) return;
     if (nativePaneChrome && matchesKeyChord(ASK_NEW_CONVERSATION, event)) {
       // The same action as the button, including keeping a draft. Never
       // dismiss a pending approval or consent request with a shortcut.
@@ -2669,7 +2709,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       ],
   }), [accountReady, askAndCompose, confirmation, copyAnswer, copyKeyActive, displayContext, editProfile, examples, explainData, fullView, hints, openSource, openableSources, profile, quota, running, setSignalFeedOn, signalFeedOn, state]);
 
-  if (!accountReady) {
+  if (!accountReady && !showGuest) {
     return (
       <SignInWall
         placement="gp-signin"
@@ -2694,6 +2734,47 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
       : fullView
         ? (promptWidth < 68 ? t("Ask about a ticker…") : t("Ask about a holding, a ticker, a sector or the market…"))
         : t("Ask Gloom a question…");
+
+  const sendControl = showGuest && inputValue.trim()
+    ? <Button label={t("Sign in to ask")} variant="primary" stopPropagation onPress={signInToAsk} />
+    : <AskSendControl running={running} ready={inputValue.trim().length > 0} onSend={submitInput} onStop={() => session.cancel()} />;
+  const composer = (
+    <MessageComposer
+      inputRef={inputRef}
+      initialValue={inputValue}
+      focused={inputFocused && focused}
+      placeholder={placeholder}
+      width="100%"
+      height={showGuest ? composerCells : composerHeight}
+      terminalPrefix=" > "
+      terminalBottomInset={nativePaneChrome ? 0 : 1}
+      onFocusRequest={focusInput}
+      onInput={setInputValue}
+      keyBindings={[
+        { name: "return", action: "submit" },
+        { name: "linefeed", action: "submit" },
+        { name: "return", shift: true, action: "newline" },
+        { name: "linefeed", shift: true, action: "newline" },
+      ]}
+      onSubmit={showGuest ? signInToAsk : submitInput}
+      wrapText
+      // The Ask tab draws the field's surface. Its one control, which sends or stops, ends the field.
+      bare={fullView && !showGuest}
+      accessory={fullView || showGuest ? sendControl : undefined}
+    />
+  );
+
+  if (showGuest) {
+    return (
+      <Box flexDirection="column" flexGrow={1} minHeight={0}>
+        <GuestExamples width={width} context={displayContext} onOpen={openSource} />
+        {composer}
+        {!nativePaneChrome && !!inputValue.trim() && (
+          <Button label={t("Sign in to ask")} variant="primary" stopPropagation onPress={signInToAsk} />
+        )}
+      </Box>
+    );
+  }
 
   const turns = state.turns.map((turn, index) => (
     <TurnView
@@ -2817,35 +2898,6 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession }: PaneP
         />
       ) : null}
     </>
-  );
-
-  const sendControl = (
-    <AskSendControl running={running} ready={inputValue.trim().length > 0} onSend={submitInput} onStop={() => session.cancel()} />
-  );
-  const composer = (
-    <MessageComposer
-      inputRef={inputRef}
-      initialValue={inputValue}
-      focused={inputFocused && focused}
-      placeholder={placeholder}
-      width="100%"
-      height={composerHeight}
-      terminalPrefix=" > "
-      terminalBottomInset={nativePaneChrome ? 0 : 1}
-      onFocusRequest={focusInput}
-      onInput={setInputValue}
-      keyBindings={[
-        { name: "return", action: "submit" },
-        { name: "linefeed", action: "submit" },
-        { name: "return", shift: true, action: "newline" },
-        { name: "linefeed", shift: true, action: "newline" },
-      ]}
-      onSubmit={submitInput}
-      wrapText
-      // The Ask tab draws the field's surface. Its one control, which sends or stops, ends the field.
-      bare={fullView}
-      accessory={fullView ? sendControl : undefined}
-    />
   );
 
   const activeRunId = liveRuns.find((run) => run.controller === controller)?.id ?? null;
