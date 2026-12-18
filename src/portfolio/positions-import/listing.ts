@@ -10,8 +10,10 @@ import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { parsePublicTickerKey, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, usShareClassSpellings } from "../../utils/exchanges";
 
-/** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
+/** Fallbacks for German trading venues absent from search results. */
 const GERMAN = ["XETRA", "FWB2"] as const;
+const TRADEGATE_CODES = ["TRADEGATE", "TGATE", "TGAT", "TDG"];
+const TRADEGATE = [...TRADEGATE_CODES, ...GERMAN];
 
 /**
  * Venues as brokers write them, by name or by their own codes (DEGIRO's NDQ and EAM), and the venue
@@ -19,10 +21,11 @@ const GERMAN = ["XETRA", "FWB2"] as const;
  */
 const BROKER_VENUES: Readonly<Record<string, readonly string[]>> = {
   NDQ: ["NASDAQ"], NAS: ["NASDAQ"], NSQ: ["NASDAQ"], NSY: ["NYSE"], NYS: ["NYSE"], ASE: ["AMEX"],
-  XET: ["XETRA"], EAM: ["AMS"], EBR: ["BRU"], ELI: ["LIS"], MIL: ["BIT"], TDG: GERMAN, FRA: ["FWB2"],
+  XET: ["XETRA"], EAM: ["AMS"], EBR: ["BRU"], ELI: ["LIS"], MIL: ["BIT"], TDG: TRADEGATE, FRA: ["FWB2"],
   OMX: ["SFB"], HSE: ["HEL"], MAD: ["MCE"], MCE: ["MCE"], BME: ["MCE"], SIBE: ["MCE"],
   FRANKFURT: ["FWB2"], "BORSE FRANKFURT": ["FWB2"], "FRANKFURT STOCK EXCHANGE": ["FWB2"], "FRANKFURTER WERTPAPIERBORSE": ["FWB2"],
-  TRADEGATE: GERMAN, "TRADEGATE EXCHANGE": GERMAN, TGAT: GERMAN, "LS EXCHANGE": GERMAN, "LANG & SCHWARZ": GERMAN,
+  TRADEGATE, "TRADEGATE EXCHANGE": TRADEGATE, TGAT: TRADEGATE, TGATE: TRADEGATE,
+  "LS EXCHANGE": GERMAN, "LANG & SCHWARZ": GERMAN,
   "LANG UND SCHWARZ": GERMAN, "L&S": GERMAN, LSX: GERMAN, QUOTRIX: GERMAN, BAADER: GERMAN, DIREKTHANDEL: GERMAN,
   AUSSERBORSLICH: GERMAN, GETTEX: ["MUNICH", ...GERMAN], MUNCHEN: ["MUNICH", ...GERMAN], MUNICH: ["MUNICH", ...GERMAN],
   STUTTGART: ["XSTU", ...GERMAN], "BORSE STUTTGART": ["XSTU", ...GERMAN], DUSSELDORF: ["XDUS", ...GERMAN],
@@ -39,8 +42,7 @@ const BROKER_VENUES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * The venue codes a broker's exchange cell names, in the order a listing is looked for: Tradegate is
- * the German listing, Xetra first.
+ * The venue codes a broker's exchange cell names, in the order a listing is looked for.
  */
 export function brokerVenueCodes(text: string | null | undefined): string[] {
   return readBrokerVenue(text).codes;
@@ -148,11 +150,17 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
   const seen = new Set<string>();
   // Use the listing venue for both validation and staging. Routing remains
   // on the nested broker contract, where order entry needs it.
-  const candidates = rows.map((row) => {
+  const listings = rows.map((row) => {
     const parsed = parsePublicTickerKey(row.symbol);
     const exchange = venueOf(row) || parsed.exchange || symbolVenue(parsed.symbol, "") || "";
     return { ...row, exchange };
-  }).filter((row) => {
+  });
+  // A published Tradegate listing takes precedence even for manual picks.
+  // An incompatible exact listing must not silently fall back to Xetra.
+  const exact = venues[0] === "TRADEGATE"
+    ? listings.filter((row) => TRADEGATE_CODES.includes(row.exchange))
+    : [];
+  const candidates = (exact.length ? exact : listings).filter((row) => {
     const venue = venueOf(row);
     if (!row.symbol || !venue || row.delisting || parseListingWithdrawal(row.withdrawal)) return false;
     if (isUsOtcVenue(venue) && !venues.includes(venue)) return false;
@@ -180,7 +188,7 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
     ? list.filter((row) => majorCurrency(row.currency) === code)
     : [];
 
-  // The venue the file names; for one no listing is on (Tradegate), the next it stands for (Xetra).
+  // Try the broker's fallbacks only when its own venue is absent.
   for (const [index, venue] of venues.entries()) {
     const onVenue = candidates.filter((row) => venueOf(row) === venue);
     if (onVenue.length === 0) continue;

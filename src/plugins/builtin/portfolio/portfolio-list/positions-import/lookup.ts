@@ -38,7 +38,7 @@ function withVenue(symbol: string, exchange: string | null): string {
   const numeric = numericBrokerListing(symbol);
   if (numeric) return `${numeric.symbol}:${numeric.exchange}`;
   if (!exchange || symbol.includes(":")) return symbol;
-  const venue = brokerVenueCodes(exchange).find((code) => isKnownExchangeCode(code));
+  const venue = brokerVenueCodes(exchange).find((code) => code === "TRADEGATE" || isKnownExchangeCode(code));
   if (venue && tickerHasListingSuffix(symbol) && !usShareClassSpellings(symbol, venue)) return symbol;
   return venue ? `${symbol}:${venue}` : symbol;
 }
@@ -91,8 +91,15 @@ export async function lookUpFilePositions(
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
   const staging = new StagedTickerRepository(store);
-  const saved = new Map((await store.loadAllTickers()).map(({ metadata }) => {
+  // A numeric HKEX code can be filed with four or five digits. Index the
+  // original rows, never staged alternatives, and refuse duplicate owners.
+  const hkOwners = new Map<string, TickerRecord | null>();
+  const saved = new Map((await store.loadAllTickers()).map((row) => {
+    const { metadata } = row;
     const { ticker, exchange, currency, isin } = metadata;
+    const key = parsePublicTickerKey(ticker);
+    const code = hongKongWorkingCode(key.symbol, key.exchange || portfolioVenue(exchange));
+    if (code) hkOwners.set(code, hkOwners.has(code) ? null : row);
     return [ticker, { exchange, currency, isin }];
   }));
   const valid = (position: FilePosition, { metadata }: TickerRecord, result?: InstrumentSearchResult) => {
@@ -115,6 +122,21 @@ export async function lookUpFilePositions(
       }
     }
     return matchesFileListing(position, ticker, exchange, currency);
+  };
+  const savedListing = (position: FilePosition, ticker: TickerRecord, result?: InstrumentSearchResult) => {
+    if (!valid(position, ticker, result)) return null;
+    const found = ticker.metadata;
+    const key = parsePublicTickerKey(found.ticker);
+    const code = hongKongWorkingCode(key.symbol, key.exchange || portfolioVenue(found.exchange));
+    const owner = code ? hkOwners.get(code) : undefined;
+    if (owner === undefined || owner?.metadata.ticker === found.ticker) return ticker;
+    if (!owner || !valid(position, owner, result)) return null;
+    const prior = owner.metadata;
+    if (!compatibleVenues(prior.exchange, "HKEX")
+      || (prior.currency && found.currency && prior.currency.toUpperCase() !== found.currency.toUpperCase())
+      || (prior.isin && found.isin && prior.isin.toUpperCase() !== found.isin.toUpperCase())) return null;
+    return { ...owner, metadata: { ...prior, exchange: prior.exchange || found.exchange,
+      currency: prior.currency || found.currency, isin: prior.isin || found.isin } };
   };
   const resolutions = new Map<string, ImportSymbolResolution>();
   const unsaved = new Set<string>();
@@ -151,9 +173,10 @@ export async function lookUpFilePositions(
         await candidate.saveTicker(current);
       }
     }
-    const { ticker } = await upsertTickerFromSearchResult(candidate, result, { tickerSymbol });
-    if (!ticker.metadata.isin?.trim()) ticker.metadata.isin = position.isin!;
-    if (!valid(position, ticker, result)) return null;
+    const { ticker: found } = await upsertTickerFromSearchResult(candidate, result, { tickerSymbol });
+    if (!found.metadata.isin?.trim()) found.metadata.isin = position.isin!;
+    const ticker = savedListing(position, found, result);
+    if (!ticker) return null;
     // Options may share the saved key until the user actually chooses.
     if (!saved.has(ticker.metadata.ticker)) await staging.saveTicker(ticker);
     noteUnsaved(ticker);
@@ -257,11 +280,12 @@ export async function lookUpFilePositions(
       continue;
     }
     const key = lookup.ticker.metadata.ticker;
-    const ticker = await staging.loadTicker(key) ?? lookup.ticker;
-    noteUnsaved(ticker);
+    const found = await staging.loadTicker(key) ?? lookup.ticker;
     for (const key of keys) {
       const position = byKey.get(key);
-      resolutions.set(key, position && valid(position, ticker)
+      const ticker = position && savedListing(position, found);
+      if (ticker) noteUnsaved(ticker);
+      resolutions.set(key, ticker
         ? { ticker, notes: change ? [change] : [] }
         : { error: "The resolved listing conflicts with the file or saved holding." });
     }

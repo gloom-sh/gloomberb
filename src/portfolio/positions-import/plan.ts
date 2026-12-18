@@ -16,6 +16,7 @@ import {
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
 } from "../mutations";
+import { brokerVenueCodes } from "./listing";
 import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /**
@@ -199,6 +200,12 @@ export function sameCost(left: number, right: number): boolean {
 /** One listing from several of the file's symbols: as the file's own rows of one symbol are added up. */
 function combine(positions: readonly FilePosition[]): FilePosition | { kind: SkipKind; reason: string } {
   if (positions.length === 1) return positions[0]!;
+  // A fallback for a missing Tradegate listing cannot absorb a separate
+  // position the file explicitly reports on that fallback venue.
+  const venues = new Set(positions.map((position) => brokerVenueCodes(position.exchange)[0]));
+  if (venues.has("TRADEGATE") && (venues.has("XETRA") || venues.has("FWB2"))) {
+    return { kind: "lookup", reason: "distinct trading venues resolve to one listing" };
+  }
   const isins = new Set(positions.map((position) => position.isin).filter(Boolean));
   if (isins.size > 1) return { kind: "lookup", reason: "conflicting ISINs resolve to one listing" };
   const currencies = new Set(positions.map((position) => position.currency ?? ""));

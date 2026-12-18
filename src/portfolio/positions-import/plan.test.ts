@@ -312,6 +312,83 @@ describe("the listing of a position named by ISIN", () => {
 
   const TENCENT = "KYG875721634";
 
+  test("a verified HKEX counter uses its unique saved key and keeps other portfolios intact", async () => {
+    const file = parsePositionsFile("ISIN,Quantity,Trading Currency,Exchange\nKYG875721634,9,HKD,HKEX", NOW);
+    const dataProvider = createTestDataProvider({
+      search: async () => [listing("80700", "HKEX", "CNY"), listing("0700", "HKEX", "HKD")],
+    });
+    const other = { ...lot(13, 30, "HKD"), portfolio: "other" };
+    for (const conflict of [null, "duplicate", "isin", "currency"]) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(createTestTicker("00700", "Tencent", {
+          exchange: "HKEX", currency: conflict === "currency" ? "CNY" : "HKD", isin: conflict === "isin" ? WORLD : TENCENT,
+          portfolios: ["main", "other"], positions: [lot(3, 100, "HKD"), other],
+        }));
+        await store.saveTicker(createTestTicker("80700", "Tencent RMB", {
+          exchange: "HKEX", currency: "CNY", isin: TENCENT, portfolios: ["other"], positions: [{ ...other, currency: "CNY" }],
+        }));
+        if (conflict === "duplicate") await store.saveTicker(createTestTicker("0700", "Tencent", {
+          exchange: "HKEX", currency: "HKD", isin: TENCENT,
+        }));
+        const before = await store.loadAllTickers();
+        const current = new Map(before.map((ticker) => [ticker.metadata.ticker, ticker]));
+        const { resolutions, unsaved } = await lookUpFilePositions(file.positions, { store, tickers: current, dataProvider });
+        expect(unsaved.size).toBe(0);
+        for (const mode of ["merge", "replace"] as const) {
+          const holdings = [current.get("00700")!];
+          const plan = buildPositionsImportPlan({ file, resolutions, holdings, portfolio, mode });
+          const apply = () => applyPositionsImportPlan(plan, {
+            portfolioId: "main", config: createDefaultConfig(":memory:"), holdings, current: (key) => current.get(key),
+          });
+          if (conflict) {
+            expect(plan.rows).toHaveLength(0);
+            if (mode === "replace") expect(apply).toThrow(/Replace needs/);
+            else expect(apply().tickers).toHaveLength(0);
+          } else {
+            expect(plan.removed).toHaveLength(0);
+            expect(apply().tickers).toMatchObject([{ metadata: {
+              ticker: "00700", positions: [other, { portfolio: "main", shares: 9, avgCost: 100, currency: "HKD" }],
+            } }]);
+          }
+        }
+        expect(await store.loadAllTickers()).toEqual(before);
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("SAP on Tradegate and Xetra stays two positions even when a broker repeats the header", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+      const file = parsePositionsFile([
+        header, "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY", header, "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT",
+      ].join("\n"), NOW);
+      const xetra = listing("SAP", "XETRA", "EUR");
+      const tradegate = listing("SAP", "TRADEGATE", "EUR");
+      for (const rows of [[xetra, tradegate], [tradegate, xetra], [xetra]]) {
+        const dataProvider = createTestDataProvider({ search: async () => rows });
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        for (const mode of ["merge", "replace"] as const) {
+          const plan = buildPositionsImportPlan({ file, resolutions, holdings: [], portfolio, mode });
+          if (rows.length === 1) {
+            expect(plan.rows).toHaveLength(0);
+            expect(plan.replaceBlockers).toHaveLength(2);
+          } else {
+            expect(plan.rows.map((row) => [row.ticker.metadata.exchange, row.shares])).toEqual([["XETRA", 7], ["TRADEGATE", 3]]);
+          }
+        }
+      }
+      expect(await store.loadAllTickers()).toEqual([]);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("an ISIN override must identify the same counter as every explicit field", async () => {
     const persistence = new AppPersistence(":memory:");
     try {
