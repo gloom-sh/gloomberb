@@ -50,7 +50,8 @@ export const POSITIONS_IMPORT_HELP = {
     `portfolio import <file> reads holdings exports (CSV or Excel .xlsx) from ${POSITIONS_EXPORT_BROKERS.join(", ")}, and any table with a Symbol (or ISIN) and a Quantity (or Shares). Include a Cost Basis or Avg Cost, Purchase Date, Currency and Exchange when available. It reads French, German, Italian, Spanish and Dutch headers and numbers such as 1.234,56. A Hong Kong or Singapore listing uses its stated market (for example 700 with HKEX becomes 0700:HKG). The limit is ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions. Trade histories, including Robinhood's activity CSV, are not holdings.`,
     "An ISIN is looked up to its listings and takes the one on the exchange the file names, else in the currency it names, else the company's home listing. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
     "Each symbol becomes a position of shares at its cost per share; rows of one symbol or ISIN on one listing (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
-    "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (the file's positions replace those of the same listings, a holding's lots becoming one position; the rest stay) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
+    "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (changed holdings become one position each; unchanged lots stay separate) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
+    "Re-importing the same date and cost currency preserves purchase FX. Preview a new purchase date, a cost currency change or lots with incompatible rates before importing: these can reset recorded FX.",
     "--dry-run looks every symbol up and prints the same table without saving. In the app, Import Positions… in the PF pane menu shows the same preview before it saves.",
   ],
 };
@@ -121,11 +122,13 @@ function importHeadline(plan: PositionsImportPlan, portfolio: Portfolio, created
   const summary = summarizePositionsImport(plan);
   const count = `${plan.rows.length} position${plan.rows.length === 1 ? "" : "s"}`;
   const source = `from ${positionsImportSource(plan.layout, path)}`;
+  if (plan.rows.every((row) => row.unchanged) && !plan.removed.length) return `No changes to the holdings of "${portfolio.name}".`;
   if (created) return `${dryRun ? "Would create" : "Created"} portfolio "${portfolio.name}" with ${count} ${source}.`;
   if (plan.mode === "replace" && summary.removed > 0) {
     return `${dryRun ? "Would replace" : "Replaced"} the holdings of "${portfolio.name}" with ${count} ${source}, removing ${summary.removed}.`;
   }
-  return `${dryRun ? "Would import" : "Imported"} ${count} into "${portfolio.name}" ${source} (${summary.added} new, ${summary.updated} updated).`;
+  const changed = summary.added + summary.updated;
+  return `${dryRun ? "Would import" : "Imported"} ${changed} position${changed === 1 ? "" : "s"} into "${portfolio.name}" ${source} (${summary.added} new, ${summary.updated} updated).`;
 }
 
 /**
@@ -193,7 +196,8 @@ export async function importPositionsFileCommand(
         );
       }
 
-      if (!dryRun) {
+      const changes = plan.rows.some((row) => !row.unchanged) || plan.removed.length > 0;
+      if (!dryRun && changes) {
         const latest = new Map<string, TickerRecord>([...plan.rows.map((row) => row.ticker), ...holdings]
           .map((ticker) => [ticker.metadata.ticker, ticker] as const));
         const applied = applyPositionsImportPlan(plan, {
@@ -215,11 +219,16 @@ export async function importPositionsFileCommand(
         currency: row.currency,
         dateAcquired: row.dateAcquired,
         status: row.heldShares === null ? "new" : "updated",
+        unchanged: row.unchanged,
+        costFxAction: row.costFxAction,
+        lotsCombined: !row.unchanged && row.heldLots > 1,
         heldShares: row.heldShares,
         heldLots: row.heldLots,
         costKept: row.keptCost,
         lines: row.lines,
-        ...(row.notes.length > 0 ? { notes: row.notes } : {}),
+        ...!row.unchanged && row.heldLots > 1
+          ? { notes: [...row.notes, `its ${row.heldLots} lots become one position`] }
+          : row.notes.length > 0 ? { notes: row.notes } : {},
       }));
       const removed = plan.removed.map((ticker) => listingFields(savedListingName(ticker)));
       const kept = plan.kept.map((ticker) => listingFields(savedListingName(ticker)));
@@ -227,7 +236,7 @@ export async function importPositionsFileCommand(
       const dated = plan.rows.some((row) => row.dateAcquired);
       ctx.printResult({
         data: {
-          changed: !dryRun,
+          changed: !dryRun && changes,
           dryRun,
           action: created ? "created" : options.mode ?? "merge",
           portfolio: portfolio.name,
@@ -273,7 +282,10 @@ export async function importPositionsFileCommand(
               ];
             }),
           ),
-          ...plan.rows.flatMap((row) => row.notes.map((note) => cliStyles.muted(`${savedListingName(row.ticker).key}: ${note}`))),
+          ...plan.rows.flatMap((row) => row.costFxAction === "reset" || row.costFxAction === "blend"
+            ? [cliStyles.warning(`${savedListingName(row.ticker).key}: ${row.costFxAction === "reset" ? "clears recorded purchase FX" : "combines purchase FX rates"}`)]
+            : []),
+          ...positions.flatMap((row) => (row.notes ?? []).map((note) => cliStyles.muted(`${row.listing}: ${note}`))),
           ...plan.skipped.length > 0
             ? ["", cliStyles.warning(`Skipped ${plan.skipped.length} row${plan.skipped.length === 1 ? "" : "s"}:`),
               renderTable([{ header: "Line", align: "right" }, { header: "Row" }, { header: "Reason" }],

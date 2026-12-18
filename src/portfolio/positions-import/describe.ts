@@ -75,12 +75,13 @@ export function positionsImportShowsCurrency(rows: readonly PositionsImportRow[]
 
 /** What the import does to a holding: new, its lots made one, its shares, cost or date changed, or nothing. */
 export function positionsImportStatus(row: PositionsImportRow): string {
+  if (row.unchanged) return "unchanged";
   if (row.heldShares === null) return "new";
   if (row.heldLots > 1) return `${row.heldLots} lots → 1`;
   if (row.heldShares !== row.shares) return `was ${formatMarketQuantity(row.heldShares)}`;
   if (!row.keptCost && row.avgCost !== null && (row.heldAvgCost === null || !sameCost(row.heldAvgCost, row.avgCost))) return "new cost";
   if (row.dateAcquired && row.dateAcquired !== row.heldDate) return "new date";
-  return "unchanged";
+  return "updated";
 }
 
 /** The line under a skipped list cut at `PREVIEW_ROWS_SHOWN`, or null when it lists them all. */

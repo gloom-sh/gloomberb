@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { AppPersistence } from "../../data/app-persistence";
 import { TickerRepository } from "../../data/ticker-repository";
+import { createTestCliContext } from "../../test-support/cli-context";
+import { importPositionsFileCommand } from "../../plugins/builtin/portfolio/portfolio-list/cli/import-positions";
 import { lookUpFilePositions } from "../../plugins/builtin/portfolio/portfolio-list/positions-import/lookup";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createDefaultConfig } from "../../types/config";
@@ -84,6 +86,122 @@ test("replace never removes a holding the file names on a row it skipped, and is
   expect([replaceRefusal(clean), clean.kept.map((ticker) => ticker.metadata.ticker)]).toEqual([null, ["SPAXX"]]);
 });
 
+test("IBKR snapshots preserve legacy lots and cannot erase a partially known cost", () => {
+  const held = (cost?: number) => ({ portfolio: "main", broker: "manual", shares: 4, avgCost: cost });
+  const planFor = (positions: ReturnType<typeof held>[], shares: number, price: string) => {
+    const ticker = createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions });
+    const file = parsePositionsFile([
+      "CurrencyPrimary,Symbol,Position,CostBasisPrice,LevelOfDetail",
+      `USD,AAPL,${shares},${price},SUMMARY`,
+    ].join("\n"), NOW);
+    expect(file.layout).toBe("ibkr");
+    const plan = buildPositionsImportPlan({ file, resolutions: new Map([["AAPL", { ticker }]]),
+      portfolio, holdings: [ticker], mode: "replace" });
+    return { plan, apply: () => applyPositionsImportPlan(plan, {
+      portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [ticker], current: () => ticker,
+    }) };
+  };
+  expect(planFor([held(100), held(200)], 8, "150").apply().tickers).toEqual([]);
+  expect(planFor([held(100), held()], 8, "").apply().tickers).toEqual([]);
+  const changed = planFor([held(100), held()], 10, "");
+  expect(changed.plan.replaceBlockers).toHaveLength(1);
+  expect(changed.apply).toThrow();
+});
+
+test("a trading currency without a replacement cost preserves partially costed foreign lots", () => {
+  const positions = [
+    { ...lot(4, 100, "EUR"), costFxRate: 1.1, costFxCurrency: "USD", costFxSource: "manual" as const },
+    { portfolio: "main", shares: 4, currency: "EUR", broker: "manual" },
+  ];
+  const ticker = createTestTicker("AAPL", "Apple", { currency: "USD", portfolios: ["main"], positions });
+  const original = structuredClone(positions);
+  for (const mode of ["merge", "replace"] as const) {
+    const file = parsePositionsFile("Symbol,Shares,Trading Currency\nAAPL,8,USD\n", NOW);
+    const plan = buildPositionsImportPlan({ file, resolutions: new Map([["AAPL", { ticker }]]),
+      portfolio, holdings: [ticker], mode });
+    expect(plan.rows[0]).toMatchObject({ unchanged: true, costFxAction: "keep", currency: "EUR", keptCost: true });
+    expect(applyPositionsImportPlan(plan, {
+      portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [ticker], current: () => ticker,
+    }).tickers).toEqual([]);
+    expect(ticker.metadata.positions).toEqual(original);
+  }
+});
+
+test("import JSON keeps the existing status for a no-op and reports it separately", async () => {
+  const persistence = new AppPersistence(":memory:");
+  try {
+    const store = new TickerRepository(persistence.tickers);
+    await store.saveTicker(createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions: [lot(8, 100)] }));
+    const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+    const dataProvider = createTestDataProvider({
+      search: async () => [],
+      getQuote: async (symbol, exchange) => createTestQuote({ symbol, exchangeName: exchange, currency: "USD" }),
+    });
+    const { context, printed } = createTestCliContext({ config, store, dataProvider }, { format: "json", dryRun: true });
+    await importPositionsFileCommand({ path: "-", name: portfolio.name, mode: "merge" }, context,
+      async () => new TextEncoder().encode("Symbol,Shares,Avg Cost,Currency\nAAPL,8,100,USD\n"));
+    expect(printed[0]?.result.data.positions[0]).toMatchObject({ status: "updated", unchanged: true });
+  } finally {
+    persistence.close();
+  }
+});
+
+test("re-import preserves dated FX and original lots, and identifies a reset before writing", () => {
+  const first = { ...lot(5, 301, "HKD"), dateAcquired: "2026-12-12", costFxRate: 0.905712345678912,
+    costFxCurrency: "CNY", costFxSource: "manual" as const };
+  const other = { ...first, shares: 7, costFxRate: 0.87, costFxSource: "close" as const, costFxDate: "2026-12-11" };
+  const input = (lots: (typeof first | typeof other)[], row: string) => {
+    const ticker = createTestTicker("0700", "Tencent", { exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: lots });
+    const file = parsePositionsFile("Symbol,Shares,Avg Cost,Cost Currency,Purchase Date\n0700," + row + "\n", new Date("2026-12-17"));
+    const plan = buildPositionsImportPlan({ file, resolutions: new Map([["0700", { ticker }]]),
+      portfolio: { ...portfolio, currency: "CNY" }, holdings: [ticker], mode: "merge" });
+    const result = applyPositionsImportPlan(plan, { portfolioId: "main", config: createDefaultConfig(":memory:"),
+      holdings: [ticker], current: () => ticker });
+    return { row: plan.rows[0]!, writes: result.tickers };
+  };
+  expect(input([first], "5,301,HKD,2026-12-12").writes).toEqual([]);
+  const repeat = input([first, other], "12,301,HKD,2026-12-12");
+  expect(repeat.writes).toEqual([]);
+  expect(positionsImportStatus(repeat.row)).toBe("unchanged");
+  const resized = input([other], "9,301,HKD,2026-12-12");
+  expect(resized.writes[0]!.metadata.positions).toEqual([{ ...other, shares: 9 }]);
+  expect(input([first], "8,,,").writes[0]!.metadata.positions).toEqual([{ ...first, shares: 8 }]);
+  const moved = input([first], "5,301,HKD,2026-12-15");
+  expect(moved.row.costFxAction).toBe("reset");
+  expect(moved.writes[0]!.metadata.positions[0]!.costFxRate).toBeUndefined();
+  const changed = input([first], "5,35,USD,");
+  expect(changed.row.costFxAction).toBe("reset");
+  expect(changed.writes[0]!.metadata.positions[0]!.costFxRate).toBeUndefined();
+  const merged = input([first, other], "10,301,HKD,");
+  expect(merged.row.costFxAction).toBe("blend");
+  expect(merged.writes[0]!.metadata.positions[0]!.costFxSource).toBe("blended");
+});
+
+test("a mixed import writes only the changed holding and preserves other purchase rates", () => {
+  const first = { ...lot(5, 300, "HKD"), dateAcquired: "2026-12-12", costFxCurrency: "CNY",
+    costFxRate: 0.91, costFxSource: "manual" as const };
+  const second = { ...first, shares: 7, costFxRate: 0.87, costFxSource: "close" as const, costFxDate: "2026-12-11" };
+  const holdings = [
+    createTestTicker("0700", "Tencent", { currency: "HKD", portfolios: ["main"], positions: [first, second] }),
+    createTestTicker("1810", "Xiaomi", { currency: "HKD", portfolios: ["main"], positions: [first] }),
+  ];
+  const resolutions = new Map(holdings.map((ticker) => [ticker.metadata.ticker, { ticker }]));
+  const file = parsePositionsFile([
+    "Symbol,Shares,Avg Cost,Cost Currency,Purchase Date",
+    "0700,12,300,HKD,2026-12-12",
+    "1810,9,300,HKD,2026-12-12",
+  ].join("\n"), new Date("2026-12-17"));
+  for (const mode of ["merge", "replace"] as const) {
+    const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode });
+    const applied = applyPositionsImportPlan(plan, {
+      portfolioId: "main", config: createDefaultConfig(":memory:"), holdings,
+      current: (key) => resolutions.get(key)?.ticker,
+    });
+    expect(applied.tickers.map((ticker) => ticker.metadata.ticker)).toEqual(["1810"]);
+    expect(applied.tickers[0]!.metadata.positions).toEqual([{ ...first, shares: 9 }]);
+  }
+});
+
 test("merge says what it does to a holding: lots made one, a new cost, or nothing", () => {
   const lots = createTestTicker("AAPL", "Apple Inc.", { exchange: "NASDAQ", portfolios: ["main"], positions: [lot(20, 100), lot(15, 200)] });
   const one = createTestTicker("MSFT", "Microsoft", { exchange: "NASDAQ", portfolios: ["main"], positions: [lot(5, 300)] });
@@ -92,7 +210,7 @@ test("merge says what it does to a holding: lots made one, a new cost, or nothin
   const resolutions = new Map<string, ImportSymbolResolution>([["AAPL", { ticker: lots }], ["MSFT", { ticker: one }], ["KO", { ticker: same }]]);
   const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [lots, one, same], mode: "merge" });
   expect(plan.rows.map((row) => [row.ticker.metadata.ticker, positionsImportStatus(row), row.notes])).toEqual([
-    ["AAPL", "2 lots → 1", ["its 2 lots become one position"]],
+    ["AAPL", "2 lots → 1", []],
     ["MSFT", "new cost", []],
     ["KO", "unchanged", []],
   ]);
