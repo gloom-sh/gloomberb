@@ -33,7 +33,6 @@ import {
   withoutUnpulledHoldings,
   type PulledTickersMerge,
 } from "./ticker-merge";
-import { checkListingOverlap } from "../portfolio/listing-overlap";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 
 export function collectCoreCollectionsPayload(
@@ -119,10 +118,14 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     const nextTickers = new Map(state.tickers);
     const changed: TickerRecord[] = [];
     const pulledSymbols = new Set<string>();
+    const retry = new Map<string, TickerRecord>();
     for (const rawTicker of pulledTickers ?? []) {
       if (!isRecord(rawTicker) || typeof rawTicker.ticker !== "string") continue;
       pulledSymbols.add(rawTicker.ticker);
       const current = state.tickers.get(rawTicker.ticker);
+      if (!merge.lastSyncedTickers && !rawTicker.mergedLots && current?.metadata.mergedLots) {
+        retry.set(rawTicker.ticker, current);
+      }
       const record = withoutMissingWatchlists(mergePulledTicker(current, rawTicker, merge), watchlistIds);
       if (current ? sameAsStored(record.metadata, hydrateTickerMetadata({ ...current.metadata })) : !isSyncableTicker(record.metadata)) continue;
       nextTickers.set(record.metadata.ticker, record);
@@ -136,8 +139,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       nextTickers.set(next.metadata.ticker, next);
       changed.push(next);
     }
-    const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
-    if (changed.length) checkListingOverlap(state.tickers, [...nextTickers.values()], "after");
+    const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config, retry);
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
@@ -165,8 +167,9 @@ function mergePulledSuffixedListings(
   tickers: Map<string, TickerRecord>,
   changed: TickerRecord[],
   config: AppConfig,
+  retry: ReadonlyMap<string, TickerRecord>,
 ): { config: AppConfig | null; destinations: Set<string> } {
-  const merged = mergeSuffixedListings([...tickers.values()], config);
+  const merged = mergeSuffixedListings([...tickers.values()], config, retry);
   if (!merged) return { config: null, destinations: new Set() };
   for (const row of merged.saves) {
     tickers.set(row.metadata.ticker, row);

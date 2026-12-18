@@ -5,7 +5,7 @@ import { conflictingListingRows } from "./saved-listing";
 import { savedListingGroups, savedListingIdentity } from "./listing-groups";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
-import { canReplay, lotFingerprint } from "./listing-overlap";
+import { lotFingerprint, replayedPurchases } from "./listing-overlap";
 
 interface SuffixedListingMerge {
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */
@@ -28,12 +28,6 @@ function isBrokerRow(metadata: TickerMetadata): boolean {
   return (metadata.broker_contracts ?? []).length > 0 || metadata.positions.some((position) => position.broker !== "manual");
 }
 
-/** A legacy client can replay the migrated lots and add new purchases. */
-function recordedReplay(source: TickerMetadata, destination: TickerMetadata): boolean {
-  if (!source.positions.length) return destination.mergedLots?.[source.ticker]?.length === 0;
-  return canReplay(source, destination);
-}
-
 function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<string, TickerRecord>, config?: AppConfig) {
   const destinations = new Map<string, string>();
   const blocked = new Set<string>();
@@ -49,36 +43,24 @@ function protectedRows(tickers: readonly TickerRecord[], byKey: ReadonlyMap<stri
   for (const [key, rows] of savedListingGroups(tickers)) {
     if (!rows.some((row) => tickerHasListingSuffix(parsePublicTickerKey(row.ticker).symbol))) continue;
     const { symbol, exchange } = parsePublicTickerKey(key);
-    // An unqualified bare holding cannot establish which market should receive its lots.
-    const symbols = new Set([symbol]);
-    for (const row of rows) {
-      const parsed = parsePublicTickerKey(row.ticker);
-      const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? row.exchange);
-      if (venue) symbols.add(venue.symbol);
-    }
-    const unverified = [...symbols].some((code) => {
-      const bare = byKey.get(code)?.metadata;
-      return bare && !savedListingIdentity(bare) && isFiled(bare)
-        && ["", "SMART", "AUTO", "BEST"].includes(canonicalExchange(bare.exchange));
-    });
-    const orphanTarget = [...symbols].some((code) => {
-      const target = publicTickerKey(code, exchange);
-      return referenced.has(target) && !byKey.has(target);
-    });
-    const owners = rows.filter((row) => isFiled(row) || referenced.has(row.ticker));
-    // A later search may have created an empty bare row. Only the original
-    // destination has the receipts needed to consume a replay safely.
-    const replay = owners.length === 2 && owners.some((source, i) => {
-      const destination = owners[1 - i]!;
-      if (!tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)
-        || tickerHasListingSuffix(parsePublicTickerKey(destination.ticker).symbol)
-        || !recordedReplay(source, destination)) return false;
-      destinations.set(source.ticker, destination.ticker);
-      return true;
-    });
-    const overlap = owners.length > 1 && !replay;
-    if (unverified || orphanTarget || overlap || rows.some(isBrokerRow) || conflictingListingRows(rows)) {
-      for (const row of rows) blocked.add(row.ticker);
+    const target = publicTickerKey(symbol, exchange);
+    for (const source of rows) {
+      if (!tickerHasListingSuffix(parsePublicTickerKey(source.ticker).symbol)) continue;
+      // A receipt identifies the destination even after a sale, or when
+      // only a stale config still refers to the emptied alias.
+      const recorded = rows.filter((row) => row !== source
+        && !tickerHasListingSuffix(parsePublicTickerKey(row.ticker).symbol)
+        && row.mergedLots?.[source.ticker] !== undefined);
+      if (recorded.length === 1 && !savedListingIdentity(source)?.conflict
+        && !savedListingIdentity(recorded[0]!)?.conflict) {
+        destinations.set(source.ticker, recorded[0]!.ticker);
+        continue;
+      }
+      if (rows.some(isBrokerRow) || conflictingListingRows(rows)
+        || (referenced.has(target) && !byKey.has(target))
+        || rows.some((row) => row !== source && referenced.has(row.ticker))) {
+        blocked.add(source.ticker);
+      }
     }
   }
   return { blocked, destinations };
@@ -128,7 +110,9 @@ function listingKey(
  * Rows a portfolio or watchlist holds under a vendor's suffixed key (GARAN.IS on BIST) merged into
  * their listing's own row (GARAN on BIST), which is made when there is none (`listingKey`): memberships, tags and custom fields (`mergeCustom`) join, and lots are added, each once: the listing's row records what it took (`mergedLots`), so a copy sync brings back is not counted twice.
  */
-export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?: AppConfig): SuffixedListingMerge | null {
+export function mergeSuffixedListings(
+  tickers: readonly TickerRecord[], config?: AppConfig, retry?: ReadonlyMap<string, TickerRecord>,
+): SuffixedListingMerge | null {
   const rows = new Map(tickers.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const { blocked, destinations } = protectedRows(tickers, rows, config);
   const keysBySymbol = new Map<string, string[]>();
@@ -164,7 +148,9 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[], config?:
     // Lots the listing's row took from this key before count once: a copy brought back is not added again.
     const taken = [...listing.mergedLots?.[suffixed.ticker] ?? []];
     const unseen = [...taken];
-    const added: TickerPosition[] = [];
+    const local = retry?.get(key)?.metadata;
+    const added: TickerPosition[] = local && destinations.has(suffixed.ticker) && !isBrokerRow(local)
+      && !conflictingListingRows([local, listing]) ? replayedPurchases(local, listing, suffixed) : [];
     for (const lot of suffixed.positions) {
       const fingerprint = lotFingerprint(lot);
       const seen = unseen.indexOf(fingerprint);

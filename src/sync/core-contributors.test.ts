@@ -1021,7 +1021,7 @@ describe("core sync contributors", () => {
       expect(store.current.config.brokerInstances).toEqual([demo]);
     });
 
-    test("manual replays cannot hide behind broker holdings or alternate market spellings", async () => {
+    test("unverified overlaps never block the rest of a collection pull", async () => {
       for (const [alias, key, exchange, currency] of [
         ["0700.HK", "0700:XHKG", "HKEX", "HKD"], ["700", "00700:XHKG", "HKEX", "HKD"],
         ["HK.00700", "700:SEHK", "HKEX", "HKD"], ["000001.SZ", "000001:XSHE", "SZSE", "CNY"],
@@ -1039,10 +1039,10 @@ describe("core sync contributors", () => {
             const state = createInitialState(deviceConfig(200));
             state.tickers.set(local.metadata.ticker, local);
             const store = deviceStore(state);
-            const payload = { tickers: [sanitizeTickerMetadata(remote.metadata)] };
-            await expect(coreCollectionsSyncContributor.apply!(payload, store.context(null))).rejects.toThrow("overlap");
-            expect(store.current).toBe(state);
-            expect(store.saved).toEqual([]);
+            const other = createTestTicker("MSFT", "Microsoft", { portfolios: ["main"], tags: ["updated"] });
+            const payload = { tickers: [remote, other].map((row) => sanitizeTickerMetadata(row.metadata)) };
+            await coreCollectionsSyncContributor.apply!(payload, store.context(null));
+            expect(store.current.tickers.get("MSFT")!.metadata.tags).toEqual(["updated"]);
           }
         }
       }
@@ -1418,55 +1418,41 @@ describe("core sync contributors", () => {
         sanitizeTickerMetadata({ ...state.tickers.get(key)!.metadata, mergedLots: undefined }),
         sanitizeTickerMetadata({ ...source.metadata, portfolios: ["main", "other"], positions: [{ ...first, shares }, next] }),
       ] });
-      let store = deviceStore(state);
-      await expect(coreCollectionsSyncContributor.apply!(legacy(5), store.context(baseline))).rejects.toThrow("overlap");
-      expect(store.saved).toEqual([]);
       const payload = legacy(4);
-      for (let attempt = 0; attempt < 3; attempt++) {
-        if (attempt === 2) store = deviceStore({ ...state, tickers: structuredClone(store.disk) });
-        await coreCollectionsSyncContributor.apply!(payload, store.context(baseline));
-        expect(store.disk.get(key)!.metadata).toMatchObject({
-          positions: [first, next], portfolios: ["main", "other"],
-        });
-        expect(store.disk.get(key)!.metadata.mergedLots?.[alias]).toHaveLength(2);
+      for (const history of [baseline, null]) {
+        let store = deviceStore(state);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt === 2) store = deviceStore({ ...state, tickers: structuredClone(store.disk) });
+          await coreCollectionsSyncContributor.apply!(payload, store.context(history));
+          expect(store.disk.get(key)!.metadata).toMatchObject({
+            positions: [first, next], portfolios: ["main", "other"],
+          });
+          expect(store.disk.get(key)!.metadata.mergedLots?.[alias]).toHaveLength(2);
+          expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
+        }
+        await coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(source.metadata)] }, store.context(history));
+        expect(store.disk.get(key)!.metadata.positions).toMatchObject([first, next]);
         expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
       }
-      // A third device still has just the original purchase.
-      await coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(source.metadata)] }, store.context(baseline));
-      expect(store.disk.get(key)!.metadata.positions).toMatchObject([first, next]);
-      expect(store.disk.get(alias)!.metadata.positions).toEqual([]);
     });
 
-    test("ambiguous HK replays stop before either spelling is saved, in either arrival order", async () => {
+    test("a filed watchlist spelling does not prevent a receipted HK replay", async () => {
       const source = createTestTicker("0700.HK", "Tencent", {
         exchange: "HKEX", currency: "HKD", portfolios: ["main"],
         positions: [{ ...mainPosition, currency: "HKD", shares: 12 }],
-        custom: { collectionDisplayName: { key: "0700:HKEX", name: "Tencent" } },
       });
       const migrated = mergeSuffixedListings([source])!.saves[0]!;
-      expect(migrated.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
-      const incomplete = { ...source.metadata, currency: "" };
-      for (const rows of [[incomplete, migrated.metadata], [migrated.metadata, incomplete]]) {
-        const after = await pull(createInitialState(deviceConfig(200)), { tickers: rows }, null);
+      const watch = createTestTicker("700:HKEX", "Tencent", { exchange: "HKEX", currency: "HKD", watchlists: ["saved"] });
+      for (const currency of ["HKD", ""]) {
+        const config = deviceConfig(200);
+        config.watchlists = [{ id: "saved", name: "Saved" }];
+        const state = createInitialState(config);
+        state.tickers.set(watch.metadata.ticker, watch);
+        state.tickers.set(migrated.metadata.ticker, migrated);
+        const after = await pull(state, { tickers: [{ ...source.metadata, currency }] }, null);
         expect(after.state.tickers.get("0700:XHKG")!.metadata.positions).toEqual(source.metadata.positions);
         expect(after.state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
-      }
-      for (const patch of [
-        { currency: "CNY" },
-        { custom: { collectionDisplayName: { key: "0700:HKEX", name: "腾讯" } } },
-      ]) {
-        const alias = { metadata: { ...source.metadata, ...patch } };
-        for (const [first, second] of [[alias, migrated], [migrated, alias]] as const) {
-          for (const fresh of [false, true]) {
-            const state = createInitialState(deviceConfig(200));
-            if (!fresh) state.tickers.set(first.metadata.ticker, first);
-            const store = deviceStore(state);
-            const tickers = fresh ? [first.metadata, second.metadata] : [second.metadata];
-            await expect(coreCollectionsSyncContributor.apply!({ tickers }, store.context(null))).rejects.toThrow("overlap");
-            expect(store.current).toBe(state);
-            expect(store.saved).toEqual([]);
-          }
-        }
+        expect(after.state.tickers.get("700:HKEX")!.metadata.watchlists).toEqual(["saved"]);
       }
     });
 
