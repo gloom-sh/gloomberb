@@ -11,6 +11,7 @@ import { usePaneFocused } from "../../../state/app/activity";
 
 /** The desktop icon set, drawn on a 12-unit grid in the current colour. */
 const ICONS: Record<IconName, ReactNode> = {
+  open: <path d="M2.2 9.8 9.8 2.2M3.3 2.2h6.5v6.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.25" />,
   more: (
     <>
       <circle cx="2" cy="6" r="1.1" fill="currentColor" />

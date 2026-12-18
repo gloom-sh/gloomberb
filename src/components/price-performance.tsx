@@ -61,13 +61,16 @@ function packPairs(pairs: readonly ReturnPair[], width: number): ReturnPair[][] 
 export function PriceReturnStrip({
   fields,
   width,
+  compact = false,
 }: {
   fields: PriceReturnField[];
+  /** Overview reveals the base dates and longer horizons on expansion. */
+  compact?: boolean;
   width: number;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
   if (!hasAnyReturn(fields)) return null;
-  const pairs = fields.map((field) => ({ field, value: formatReturnValue(field.value), base: field.value == null ? "" : priceReturnBaseText(field.baseDay) }));
+  const pairs = fields.map((field) => ({ field, value: formatReturnValue(field.value), base: compact || field.value == null ? "" : priceReturnBaseText(field.baseDay) }));
   if (nativePaneChrome) {
     // The desktop and the web wrap the pairs where the pane's own edge is, whole, so a resize re-wraps them
     // on every frame instead of in the steps of the cells the terminal counts.
