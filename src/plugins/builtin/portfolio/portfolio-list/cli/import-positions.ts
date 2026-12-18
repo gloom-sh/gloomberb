@@ -157,7 +157,9 @@ export async function importPositionsFileCommand(
       if (existing && !isManualPortfolio(existing)) {
         throw new PortfolioCliError(`Portfolio "${existing.name}" is broker-managed and cannot be imported into.`, "Name another with --name.");
       }
-      const holdings = existing ? (await store.loadAllTickers()).filter((ticker) => ticker.metadata.portfolios.includes(existing.id)) : [];
+      const saved = existing ? await store.loadAllTickers() : [];
+      const holdings = existing ? saved.filter((ticker) => ticker.metadata.portfolios.includes(existing.id)) : [];
+      const tickers = existing ? new Map(saved.map((row) => [row.metadata.ticker, row])) : undefined;
       if (existing && holdings.length > 0 && !options.mode) {
         throw new PortfolioCliError(
           `Portfolio "${existing.name}" already holds ${holdings.length} ticker${holdings.length === 1 ? "" : "s"}.`,
@@ -168,7 +170,7 @@ export async function importPositionsFileCommand(
       const portfolio = existing ?? created!.portfolio;
 
       // Looked up as `portfolio add` looks a list up; listings found are kept in memory until the import is saved.
-      const { resolutions, conflicts } = await lookUpFilePositions(file.positions, { store, dataProvider, listings: options.listings },
+      const { resolutions, conflicts } = await lookUpFilePositions(file.positions, { store, dataProvider, tickers, holdings, listings: options.listings },
         { onRetry: retryNotice(ctx), onProgress: progressNotice(ctx) });
       if (conflicts.length > 0) throw listingConflictError(conflicts);
       // A portfolio that holds nothing has nothing to replace: the file goes into it either way.

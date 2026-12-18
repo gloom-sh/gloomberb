@@ -202,6 +202,16 @@ function heldShares(ticker: TickerRecord | undefined, portfolioId: string): numb
     .reduce((sum, position) => sum + (position.side === "short" && position.shares > 0 ? -position.shares : position.shares), 0);
 }
 
+/** Only the destination's holdings can identify a saved spelling. Null means more than one holds this counter. */
+export function heldHongKongCounters(holdings: readonly TickerRecord[]) {
+  const counters = new Map<string, TickerRecord | null>();
+  for (const holding of holdings) {
+    const code = hongKongCounterCode(holding.metadata.ticker, holding.metadata.exchange);
+    if (code) counters.set(code, counters.has(code) ? null : holding);
+  }
+  return counters;
+}
+
 /**
  * The import, worked out: `resolutions` maps each of the file's symbols to
  * its listing, `holdings` are the portfolio's tickers as they are now.
@@ -227,12 +237,7 @@ export function buildPositionsImportPlan({
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
   const groups = new Map<string, { ticker: TickerRecord; positions: FilePosition[]; notes: string[] }>();
-  // Both lookup and explicit pins can resolve to another portfolio's spelling.
-  const counters = new Map<string, TickerRecord | null>();
-  for (const holding of holdings) {
-    const code = hongKongCounterCode(holding.metadata.ticker, holding.metadata.exchange);
-    if (code) counters.set(code, counters.has(code) ? null : holding);
-  }
+  const counters = heldHongKongCounters(holdings);
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
     const line = position.lines[0]!;

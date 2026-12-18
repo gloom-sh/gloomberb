@@ -4,15 +4,16 @@ import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
 import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../../portfolio/positions-import/listing";
 import type { FilePosition } from "../../../../../portfolio/positions-import/parse";
-import { listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
-import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
+import { heldHongKongCounters, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
+import { hongKongCounterCode, tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
-import { HongKongCounterConflict, upsertTickerFromSearchResult } from "../../../../../tickers/search/upsert";
+import { listingExchange, upsertTickerFromSearchResult } from "../../../../../tickers/search";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { chunked, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { errorMessage } from "../../../../../utils/errors";
+import { textOrNull } from "../../../../../utils/guards";
 import { isKnownExchangeCode } from "../../../../../utils/exchanges";
 
 export interface PositionSymbolLookup {
@@ -77,31 +78,41 @@ async function searchIsins(isins: readonly string[], dataProvider: DataProvider)
  */
 export async function lookUpFilePositions(
   positions: readonly FilePosition[],
-  { tickers, store, dataProvider, listings }: {
+  { tickers, holdings = [], store, dataProvider, listings }: {
+    holdings?: readonly TickerRecord[];
     tickers?: ReadonlyMap<string, TickerRecord>;
     store: AppTickerRepositoryPort;
     dataProvider: DataProvider;
     listings?: ReadonlyMap<string, string>;
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
-  const staging = new StagedTickerRepository(store);
+  // A read from the live store advances the next write's baseline. Preview
+  // against copies of the loaded snapshot, including for pins and choices.
+  const source = tickers ? {
+    loadTicker: async (key: string) => structuredClone(tickers.get(key) ?? null),
+    loadAllTickers: async () => structuredClone([...tickers.values()]),
+    saveTicker: store.saveTicker.bind(store),
+  } : store;
+  const staging = new StagedTickerRepository(source);
   const resolutions = new Map<string, ImportSymbolResolution>();
   const unsaved = new Set<string>();
   const noteUnsaved = (ticker: TickerRecord) => {
     if (tickers && !tickers.has(ticker.metadata.ticker)) unsaved.add(ticker.metadata.ticker);
   };
-  // One conflicting counter invalidates only that search result. Leave
-  // repository failures visible instead of reporting them as bad listings.
+  const counters = heldHongKongCounters(holdings);
   const stageListing = async (repository: StagedTickerRepository, result: InstrumentSearchResult, isin: string) => {
-    try {
-      const { ticker, created } = await upsertTickerFromSearchResult(repository, result);
-      if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
-      noteUnsaved(ticker);
-      return ticker;
-    } catch (error) {
-      if (error instanceof HongKongCounterConflict) return error;
-      throw error;
+    const code = hongKongCounterCode(result.symbol, listingExchange(result));
+    const saved = code ? counters.get(code) : undefined;
+    if (saved !== undefined) {
+      const companyIsin = result.companyId?.match(/^isin:(.+)$/i)?.[1];
+      if (!saved || (saved.metadata.currency && result.currency && saved.metadata.currency !== result.currency)
+        || (companyIsin && companyIsin.toUpperCase() !== isin)) return null;
+      return saved;
     }
+    const { ticker, created } = await upsertTickerFromSearchResult(repository, result);
+    if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
+    noteUnsaved(ticker);
+    return ticker;
   };
   /** Symbol lookups, each with the positions it answers for. */
   const queries = new Map<string, string[]>();
@@ -128,22 +139,17 @@ export async function lookUpFilePositions(
         ticker: position.ticker,
       })
       : null;
+    const conflict = { error: `Review the saved HKEX listings for ${isin} before importing.` };
     if (choice?.kind === "listing") {
       const ticker = await stageListing(staging, choice.result, isin);
-      resolutions.set(position.lookupSymbol, ticker instanceof HongKongCounterConflict
-        ? { error: ticker.message }
-        : { ticker, notes: choice.note ? [choice.note] : [] });
+      resolutions.set(position.lookupSymbol, ticker ? { ticker, notes: choice.note ? [choice.note] : [] } : conflict);
     } else if (choice?.kind === "choose") {
       const options: ListingOption[] = [];
-      let conflict: HongKongCounterConflict | undefined;
       for (const result of choice.results) {
-        const ticker = await stageListing(new StagedTickerRepository(store), result, isin);
-        if (ticker instanceof HongKongCounterConflict) conflict = ticker;
-        else options.push({ ticker, detail: listingChoiceDetail(result) });
+        const ticker = await stageListing(new StagedTickerRepository(source), result, isin);
+        if (ticker) options.push({ ticker, detail: listingChoiceDetail(result) });
       }
-      resolutions.set(position.lookupSymbol, !options.length && conflict
-        ? { error: conflict.message }
-        : { choices: options, reason: choice.reason });
+      resolutions.set(position.lookupSymbol, options.length ? { choices: options, reason: choice.reason } : conflict);
     } else if (position.ticker) {
       // Search knows no listing of the ISIN (or could not answer): the ticker beside it is looked up instead.
       ask(withVenue(position.ticker, position.exchange), position.lookupSymbol);
@@ -178,7 +184,7 @@ export async function lookUpFilePositions(
       const match = resolutions.get(lookupSymbol);
       if (!isin || !match || "error" in match) continue;
       const agrees = ({ ticker }: { ticker: TickerRecord }) => {
-        const saved = ticker.metadata.isin?.trim().toUpperCase();
+        const saved = textOrNull(ticker.metadata.isin)?.toUpperCase();
         return !saved || saved === isin;
       };
       if ("choices" in match) {

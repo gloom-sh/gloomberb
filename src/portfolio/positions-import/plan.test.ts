@@ -272,7 +272,7 @@ describe("the listing of a position named by ISIN", () => {
         const dataProvider = createTestDataProvider(symbolOnly ? {
           getQuote: async () => createTestQuote({ symbol, listingExchangeName: exchange, name: "Tencent", currency: "HKD" }),
         } : { search: async () => [listing(symbol, exchange, "HKD", { type: "STK" })] });
-        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, holdings: [holding] });
         const target = { ...portfolio, targetWeights: { [saved]: 20 } };
         for (const mode of ["merge", "replace"] as const) {
           const plan = buildPositionsImportPlan({ file, resolutions, portfolio: target, holdings: [holding], mode });
@@ -286,6 +286,44 @@ describe("the listing of a position named by ISIN", () => {
       } finally {
         persistence.close();
       }
+    }
+  });
+
+  test.each([false, true])("previewing an HK counter preserves a discarded alias's concurrent purchase (pinned %s)", async (pinned) => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const app = new TickerRepository(persistence.tickers);
+      const cli = new TickerRepository(persistence.tickers);
+      const isin = "KYG875721634";
+      const held = pinned ? "00700" : "0700";
+      const alias = pinned ? "0700" : "00700";
+      const here = createTestTicker(held, "Tencent", {
+        exchange: "HKEX", currency: "HKD", isin, portfolios: ["main"], positions: [lot(8, 320, "HKD")],
+      });
+      await app.saveTickers([here, createTestTicker(alias, "Tencent", {
+        exchange: "HKEX", currency: "HKD", isin, portfolios: ["other"],
+        positions: [{ ...lot(3, 300, "HKD"), portfolio: "other" }],
+      })]);
+      const cached = (await app.loadTicker(alias))!;
+      const updated = (await cli.loadTicker(alias))!;
+      updated.metadata.positions.push({ ...lot(2, 310, "HKD"), portfolio: "other" });
+      await cli.saveTicker(updated);
+
+      const file = parsePositionsFile(`ISIN,Shares\n${isin},8`, NOW);
+      const { resolutions } = await lookUpFilePositions(file.positions, {
+        store: app, holdings: [here], tickers: new Map([[held, here], [alias, cached]]),
+        listings: pinned ? new Map([[isin, "0700:HKEX"]]) : undefined,
+        dataProvider: createTestDataProvider({ search: async () => [listing("0700", "HKEX", "HKD", { name: "Tencent" })] }),
+      });
+      const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [here], mode: "merge" });
+      expect(plan.rows.map((row) => row.ticker.metadata.ticker)).toEqual([held]);
+      cached.metadata.tags.push("reviewed");
+      await app.saveTicker(cached);
+      expect((await cli.loadTicker(alias))!.metadata).toMatchObject({
+        tags: ["reviewed"], positions: updated.metadata.positions,
+      });
+    } finally {
+      persistence.close();
     }
   });
 
@@ -311,7 +349,7 @@ describe("the listing of a position named by ISIN", () => {
       });
       for (const pin of [null, "0700:HKEX", "00700:HKEX"]) {
         const { resolutions } = await lookUpFilePositions(file.positions, {
-          store, dataProvider, listings: pin ? new Map([[isin, pin]]) : undefined,
+          store, holdings: [here], dataProvider, listings: pin ? new Map([[isin, pin]]) : undefined,
         });
         for (const mode of ["merge", "replace"] as const) {
           const plan = buildPositionsImportPlan({ file, resolutions, portfolio: target, holdings: [here], mode });
@@ -350,7 +388,7 @@ describe("the listing of a position named by ISIN", () => {
       const file = parsePositionsFile(`ISIN,Shares\n${isin},8`, NOW);
       const padded = listing("00700", "HKEX", "HKD", { type: "STK", companyId });
       const lookup = (rows: InstrumentSearchResult[]) => lookUpFilePositions(file.positions, {
-        store, dataProvider: createTestDataProvider({ search: async () => rows }),
+        store, holdings: [holding], dataProvider: createTestDataProvider({ search: async () => rows }),
       });
       const { resolutions } = await lookup([padded]);
       for (const mode of ["merge", "replace"] as const) {
@@ -373,7 +411,7 @@ describe("the listing of a position named by ISIN", () => {
       const mixed = parsePositionsFile("ISIN,Shares\nKYG875721634,8\nIE00B4L5Y983,2", NOW);
       for (const candidates of [[padded], [padded, { ...padded, symbol: "0700" }]]) {
         const { resolutions } = await lookUpFilePositions(mixed.positions, {
-          store, dataProvider: createTestDataProvider({
+          store, holdings: [holding], dataProvider: createTestDataProvider({
             search: async (query) => query === isin ? candidates : [listing("IWDA", "LSE", "USD")],
           }),
         });

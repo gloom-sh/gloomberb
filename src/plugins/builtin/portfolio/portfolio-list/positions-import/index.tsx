@@ -123,7 +123,8 @@ export function usePositionsImport({
     };
     const positions = file.positions;
     const lookUp = () => lookUpFilePositions(positions, {
-      tickers: stateRef.current.tickers,
+      tickers: state.tickers,
+      holdings: existing?.holdings,
       store: registry.tickerRepository,
       dataProvider: registry.marketData,
     });

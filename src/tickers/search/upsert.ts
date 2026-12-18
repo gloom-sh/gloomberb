@@ -10,7 +10,7 @@ import {
 } from "./result";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
 import { scopedBrokerContractIdentityKey } from "../../utils/instrument-identity";
-import { hongKongCounterCode, listingSuffixVenue } from "../../sources/listing-symbols";
+import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { coinPairQuoteCurrency, exchangeLineCoinListing, isCoinRowType } from "../../utils/crypto-pair";
 
 /**
@@ -63,16 +63,6 @@ export async function upsertTickerFromSearchResult(
     const saved = await firstSavedSpelling(tickerRepository, spellings);
     symbol = saved ?? spellings[0]!;
     result = { ...result, symbol };
-  }
-  // HKEX uses both four- and five-digit renderings of the same counter.
-  // Keep the key that owns the lots, including a previously migrated venue key.
-  if (!options.tickerSymbol && (!result.brokerContract || result.brokerContract.secType === "STK")
-    && canonicalExchange(listingVenue(result)) === "HKEX") {
-    const saved = await savedHongKongCounter(tickerRepository, symbol, result);
-    if (saved) {
-      symbol = saved;
-      result = { ...result, exchange: "HKEX" };
-    }
   }
   let ticker = await tickerRepository.loadTicker(symbol);
   const otherListingKey = otherListingTickerKey(result, symbol, ticker);
@@ -132,39 +122,6 @@ async function venueKeyedRow(tickerRepository: AppTickerRepositoryPort, result: 
   if (!exchange || parsePublicTickerKey(symbol).exchange) return null;
   const row = await tickerRepository.loadTicker(publicTickerKey(symbol, exchange));
   return row && canonicalExchange(row.metadata.exchange) === exchange ? row : null;
-}
-
-/** The search result disagrees with a saved holding on this counter. */
-export class HongKongCounterConflict extends Error {}
-
-async function savedHongKongCounter(
-  store: AppTickerRepositoryPort, symbol: string, result: InstrumentSearchResult,
-): Promise<string | undefined> {
-  const code = hongKongCounterCode(symbol, "HKEX");
-  if (!code) return;
-  // Probe only spellings of this counter. Reading every saved row on each
-  // search would also advance the repository's copy of unrelated holdings.
-  const digits = String(Number(code));
-  const held: TickerMetadata[] = [];
-  for (let length = digits.length; length <= 5; length++) {
-    const spelling = digits.padStart(length, "0");
-    for (const form of [spelling, spelling + ".HK", "HK." + spelling]) {
-      for (const key of [form, publicTickerKey(form, "HKEX"), form + ":HKEX", form + ":SEHK", form + ":HKG"]) {
-        const row = (await store.loadTicker(key))?.metadata;
-        if (row && canonicalExchange(row.exchange) === "HKEX" && (row.positions.length || row.portfolios.length)) held.push(row);
-      }
-    }
-  }
-  // Different portfolios can own different spellings. Leave that choice
-  // to the import plan, which knows the destination's holdings.
-  if (held.length !== 1) return;
-  const saved = held[0]!;
-  const isin = result.companyId?.match(/^isin:(.+)$/i)?.[1];
-  if ((saved.currency && result.currency && saved.currency !== result.currency)
-    || (saved.isin && isin && saved.isin.toUpperCase() !== isin.toUpperCase())) {
-    throw new HongKongCounterConflict(`Review the saved listings for ${code} on HKEX before selecting this counter.`);
-  }
-  return saved.ticker;
 }
 
 /** The first of a share class's spellings a row is saved under, or null. */
