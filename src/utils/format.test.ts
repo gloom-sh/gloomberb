@@ -95,7 +95,7 @@ describe("localized compact numbers", () => {
   test("locale tags parse complete language subtags and reject malformed Chinese tags", () => {
     const simplified = [
       "zh", "zh-CN", "zh_CN", "zh-CN-u-nu-latn", "zh-Hans", "zh-Hans-CN",
-      "zh-Hans-SG", "zh-SG", "zh-CN-u-ca-gregory-nu-latn", "zh-Hans-TW",
+      "zh-Hans-SG", "zh-SG", "zh-MY", "zh-CN-u-ca-gregory-nu-latn", "zh-Hans-TW",
     ];
     for (const locale of simplified) {
       expect(formatCompact(123_456_789, { locale }), locale).toBe("1.23亿");
@@ -109,7 +109,8 @@ describe("localized compact numbers", () => {
     }
     for (const locale of [
       "zh-hansfake", "zh-Hansfake", "zh-Latn", "zh-US", "zh-CN-extra",
-      "zh--CN", "zh-CN-", "zh-CN-u", "fr-CN", "ja-JP", "ko-KR", "es-ES", "en-US", "", "   ",
+      "zh--CN", "zh-CN-", "zh-CN-u", "zh-CN-u-nu-latn-u-ca-gregory",
+      "fr-CN", "ja-JP", "ko-KR", "es-ES", "en-US", "", "   ",
     ]) {
       expect(formatCompact(123_456_789, { locale }), locale).toBe("123.46M");
     }

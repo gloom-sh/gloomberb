@@ -264,8 +264,8 @@ type CompactLocale = "en" | "zh-CN" | "zh-TW";
 /**
  * Parse complete BCP 47-shaped subtags rather than prefix-matching a locale.
  * Extensions after the region (such as `-u-nu-latn`) do not change the
- * language, script or region; malformed tags and unknown Chinese regions fall
- * back to English.
+ * language, script or region; repeated extension markers, malformed tags and
+ * unknown Chinese regions fall back to English.
  */
 function compactLocale(locale?: string | null): CompactLocale {
   if (typeof locale !== "string") return "en";
@@ -284,13 +284,15 @@ function compactLocale(locale?: string | null): CompactLocale {
   }
   if (index < subtags.length && isRegion(subtags[index]!)) {
     const candidate = subtags[index]!;
-    if (!["cn", "sg", "tw", "hk", "mo"].includes(candidate)) return "en";
+    if (!["cn", "sg", "my", "tw", "hk", "mo"].includes(candidate)) return "en";
     region = candidate;
     index++;
   }
+  const extensions = new Set<string>();
   while (index < subtags.length) {
     const singleton = subtags[index]!;
-    if (!/^[a-z0-9]$/.test(singleton)) return "en";
+    if (!/^[a-z0-9]$/.test(singleton) || extensions.has(singleton)) return "en";
+    extensions.add(singleton);
     index++;
     let extensionParts = 0;
     while (index < subtags.length) {
