@@ -108,26 +108,6 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }),
       localOnly: scope,
     };
-    // A row cleared during migration is not a local reset. For unchanged
-    // purchases let the incoming alias reach the shared name comparison.
-    if (merge.lastSyncedTickers && pulledTickers) {
-      const incoming = new Map<string, Record<string, unknown>>();
-      for (const row of pulledTickers) {
-        if (isRecord(row) && typeof row.ticker === "string") incoming.set(row.ticker, row);
-      }
-      for (const { metadata } of state.tickers.values()) {
-        for (const alias of Object.keys(metadata.mergedDisplayNames ?? {})) {
-          const local = state.tickers.get(alias)?.metadata;
-          const row = incoming.get(alias);
-          const base = merge.lastSyncedTickers.get(alias);
-          if (local && !isSyncableTicker(local) && row && base && Array.isArray(row.positions)
-            && sameAsStored(row.positions, base.positions) && sameAsStored(row.exchange, base.exchange)
-            && sameAsStored(row.currency, base.currency) && sameAsStored(row.isin, base.isin)) {
-            merge.lastSyncedTickers.delete(alias);
-          }
-        }
-      }
-    }
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the
     // tickers), so this device never pushes them back.
@@ -138,11 +118,17 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     const nextTickers = new Map(state.tickers);
     const changed: TickerRecord[] = [];
     const pulledSymbols = new Set<string>();
+    const aliasNames = new Map<string, unknown>();
     for (const rawTicker of pulledTickers ?? []) {
       if (!isRecord(rawTicker) || typeof rawTicker.ticker !== "string") continue;
       pulledSymbols.add(rawTicker.ticker);
       const current = state.tickers.get(rawTicker.ticker);
       const record = withoutMissingWatchlists(mergePulledTicker(current, rawTicker, merge), watchlistIds);
+      // A migration clears the old row. Its incoming label can still change
+      // independently of the positions and memberships selected above.
+      if (!isSyncableTicker(record.metadata) && isRecord(rawTicker.custom)) {
+        aliasNames.set(rawTicker.ticker, rawTicker.custom.collectionDisplayName);
+      }
       if (current ? sameAsStored(record.metadata, hydrateTickerMetadata({ ...current.metadata })) : !isSyncableTicker(record.metadata)) continue;
       nextTickers.set(record.metadata.ticker, record);
       changed.push(record);
@@ -155,7 +141,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       nextTickers.set(next.metadata.ticker, next);
       changed.push(next);
     }
-    const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
+    const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config, aliasNames);
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
@@ -178,10 +164,10 @@ function mergePulledSuffixedListings(
   tickers: Map<string, TickerRecord>,
   changed: TickerRecord[],
   config: AppConfig,
+  aliasNames: ReadonlyMap<string, unknown>,
 ): { config: AppConfig | null } {
-  const merged = mergeSuffixedListings([...tickers.values()]);
+  const merged = mergeSuffixedListings([...tickers.values()], aliasNames);
   if (!merged) return { config: null };
-  if (merged.conflicts.length) throw new Error(merged.conflicts[0]);
   for (const row of merged.saves) {
     tickers.set(row.metadata.ticker, row);
     const at = changed.findIndex((record) => record.metadata.ticker === row.metadata.ticker);

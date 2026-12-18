@@ -17,7 +17,6 @@ function lotFingerprint(lot: TickerPosition): string {
 }
 
 interface SuffixedListingMerge {
-  conflicts: string[];
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */
   saves: TickerRecord[];
   /**
@@ -87,7 +86,7 @@ function listingKey(
  * Rows a portfolio or watchlist holds under a vendor's suffixed key (GARAN.IS on BIST) merged into
  * their listing's own row (GARAN on BIST), which is made when there is none (`listingKey`): memberships, tags and custom fields (`mergeCustom`) join, and lots are added, each once: the listing's row records what it took (`mergedLots`), so a copy sync brings back is not counted twice.
  */
-export function mergeSuffixedListings(tickers: readonly TickerRecord[]): SuffixedListingMerge | null {
+export function mergeSuffixedListings(tickers: readonly TickerRecord[], aliasNames?: ReadonlyMap<string, unknown>): SuffixedListingMerge | null {
   const rows = new Map(tickers.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const keysBySymbol = new Map<string, string[]>();
   const index = (key: string) => {
@@ -98,7 +97,6 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const listings = new Set<string>();
   const emptied = new Set<string>();
   const moved = new Map<string, string>();
-  const conflicts: string[] = [];
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
     if (isBrokerRow(suffixed)) continue;
@@ -110,8 +108,9 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
     const key = listingKey(venue.symbol, venue.exchange, rows, keysBySymbol, filed);
     if (!key) continue;
     moved.set(suffixed.ticker, key);
-    if (!filed) continue;
     const existing = rows.get(key)?.metadata;
+    const priorName = existing?.mergedDisplayNames?.[suffixed.ticker];
+    if (!filed && (priorName === undefined || !aliasNames?.has(suffixed.ticker))) continue;
     if (!existing) index(key);
     const { mergedLots: _lots, broker_contracts: _contracts, ...rest } = suffixed;
     const listing: TickerMetadata = existing ?? {
@@ -133,23 +132,25 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
     }
     // A purchase receipt says nothing about a label. Compare both labels to
     // the actual name at migration. Older receipts have no such history.
-    const fields = { ...suffixed.custom };
-    const priorName = listing.mergedDisplayNames?.[suffixed.ticker];
+    const fields: Record<string, unknown> = filed ? { ...suffixed.custom }
+      : { collectionDisplayName: aliasNames?.get(suffixed.ticker) };
     const incoming = displayName(fields);
     const current = displayName(listing.custom);
-    if (incoming !== current && (priorName !== undefined || (incoming && listing.mergedLots?.[suffixed.ticker]))) {
-      if (incoming === priorName) delete fields.collectionDisplayName;
-      else if (current !== priorName) {
-        conflicts.push(`Review the display names of ${suffixed.ticker} and ${key} before syncing.`);
-        moved.delete(suffixed.ticker);
-        continue;
-      }
-    }
-    // An empty alias name is also an edit when the shared name was nonempty.
-    const updated = incoming !== priorName && current === priorName;
     const destination = { ...listing.custom };
-    if (updated) delete destination.collectionDisplayName;
+    if (priorName !== undefined && incoming !== current) {
+      if (incoming === priorName) delete fields.collectionDisplayName;
+      else if (current === priorName) delete destination.collectionDisplayName;
+      // Concurrent changes use the ordinary custom-field merge.
+    }
+    const agreed = incoming === current || current === priorName;
+    if (!filed && (!agreed || (incoming === current && incoming === priorName))) continue;
     const { custom, kept } = mergeCustom(destination, fields);
+    const names = { ...listing.mergedDisplayNames, [suffixed.ticker]: incoming };
+    listings.add(key);
+    if (!filed) {
+      rows.set(key, { metadata: { ...listing, custom, mergedDisplayNames: names } });
+      continue;
+    }
     if (Object.keys(kept).length > 0) keptCustom.push({ from: suffixed.ticker, into: key, fields: Object.keys(kept) });
     rows.set(key, {
       metadata: {
@@ -161,18 +162,17 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
         positions: [...listing.positions, ...added],
         tags: union(listing.tags, suffixed.tags),
         custom,
-        ...((priorName === undefined && !listing.mergedLots?.[suffixed.ticker]) || updated
-          ? { mergedDisplayNames: { ...listing.mergedDisplayNames, [suffixed.ticker]: incoming } } : {}),
+        ...((priorName === undefined && !listing.mergedLots?.[suffixed.ticker]) || agreed
+          ? { mergedDisplayNames: names } : {}),
         ...taken.length > 0 ? { mergedLots: { ...listing.mergedLots, [suffixed.ticker]: taken } } : {},
       },
     });
     rows.set(suffixed.ticker, { metadata: { ...suffixed, portfolios: [], watchlists: [], positions: [], tags: [], custom: kept } });
-    listings.add(key);
     emptied.add(suffixed.ticker);
   }
-  if (!moved.size && !conflicts.length) return null;
+  if (!moved.size) return null;
   // The listings' rows first: saved in this order, a stop between them loses nothing.
-  return { conflicts, saves: [...listings, ...emptied].map((key) => rows.get(key)!), moved, keptCustom };
+  return { saves: [...listings, ...emptied].map((key) => rows.get(key)!), moved, keptCustom };
 }
 
 /**

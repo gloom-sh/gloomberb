@@ -1020,11 +1020,35 @@ describe("core sync contributors", () => {
       delete migrated.metadata.mergedDisplayNames;
       const state = createInitialState(deviceConfig(200));
       state.tickers.set(migrated.metadata.ticker, migrated);
-      const store = deviceStore(state);
-      await expect(coreCollectionsSyncContributor.apply!({ tickers: [sanitizeTickerMetadata(alias.metadata)] },
-        store.context(null))).rejects.toThrow("display names");
-      expect(store.saved).toEqual([]);
-      expect(store.current).toBe(state);
+      const result = await pull(state, { tickers: [sanitizeTickerMetadata(alias.metadata)] }, null);
+      expect(result.state.tickers.get("0700:XHKG")!.metadata.custom.collectionDisplayName).toEqual(label);
+    });
+
+    test("a label replay preserves the offline correction and advances an agreed reset", async () => {
+      const label = (name: string) => ({ collectionDisplayName: { key: "0700:HKEX", name } });
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", portfolios: ["main"], custom: label("Core"),
+        positions: [{ ...mainPosition, currency: "HKD", shares: 10 }],
+      });
+      const base = { tickers: [sanitizeTickerMetadata(alias.metadata)] };
+      alias.metadata.positions[0]!.shares = 12;
+      const migration = mergeSuffixedListings([alias])!;
+      let state = createInitialState(deviceConfig(200));
+      state.tickers = new Map(migration.saves.map((row) => [row.metadata.ticker, row]));
+      const check = async (name: string) => {
+        const custom = name ? label(name) : {};
+        const remote = { tickers: [{ ...base.tickers[0]!, custom }] };
+        state = (await pull(state, remote, base)).state;
+        expect(state.tickers.get("0700:XHKG")!.metadata).toMatchObject({
+          positions: [{ shares: 12 }], custom, mergedDisplayNames: { "0700.HK": name },
+        });
+        expect(state.tickers.get("0700.HK")!.metadata.positions).toEqual([]);
+      };
+      await check("Growth");
+      await check("Growth");
+      state.tickers.get("0700:XHKG")!.metadata.custom = {};
+      await check("");
+      await check("Reserve");
     });
 
     test.each(["", "Reserve"])("an alias edit from Core to '%s' follows the migrated lot in either direction", async (name) => {

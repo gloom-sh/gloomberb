@@ -241,6 +241,10 @@ describe("CLI collection lists", () => {
       expect(row.extendedUpdatedAt, name).toBe(quote.lastUpdated);
       const [header, line] = serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "csv" }, options).replace(/^\uFEFF/, "").split("\n");
       const columns = header!.split(",");
+      const originalHeader = name === "Main"
+        ? "symbol,listing,name,exchange,shares,avgCost,positionCurrency,priceBasis,quantityUnit,quotePriceBasis,dayChange,dayChangePercent,quotePrice,quoteChange,quoteChangePercent,extendedSession,extendedPrice,extendedChange,extendedChangePercent,quoteCurrency,volume,quoteAsOf,costBasis,marketValue,unrealizedPnl,baseCurrency,dateAcquired,pnlBasis,brokerUnrealizedPnl,brokerPnlCurrency,brokerPnlAsOf,weight,targetWeight,drift,tradeShares,tradeValue,valuationBasis,valuationPrice,valuationAsOf,dividendPerShare,dividendCurrency,annualIncome,incomeYield,partial,symbol_or_series,currency_or_unit,interval,source,as_of,retrieved_at,extendedUpdatedAt"
+        : "symbol,listing,name,exchange,kind,currency,price,change,changePercent,changeBasis,extendedSession,extendedPrice,extendedChange,extendedChangePercent,volume,marketCap,marketCapCurrency,quoteAsOf,stale,lastTradeDate,symbol_or_series,currency_or_unit,interval,source,as_of,retrieved_at,extendedUpdatedAt";
+      expect(header).toBe(originalHeader + ",displayName");
       const cells = line!.split(",");
       expect(cells[columns.indexOf("quoteAsOf")], name).toBe(String(row.quoteAsOf));
       expect(cells[columns.indexOf("extendedUpdatedAt")], name).toBe(String(quote.lastUpdated));
