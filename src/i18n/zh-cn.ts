@@ -5793,6 +5793,7 @@ export const zhCN: Record<string, string> = {
   "Min 8 characters": "至少 8 个字符",
   "Portfolios, watchlists and layouts sync to this account.": "投资组合、自选列表和布局将同步到此账户。",
   "Press enter to log in with this email.": "按 enter 使用该邮箱登录。",
+  "Signed up with Google or GitHub? Sign in with the browser.": "用 Google 或 GitHub 注册的？请改用浏览器登录。",
   "Signed in as {email}": "已登录：{email}",
   "Signed in to Gloom Cloud": "已登录 Gloom 云",
   "Signing you in...": "正在登录...",
