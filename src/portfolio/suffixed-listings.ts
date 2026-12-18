@@ -68,12 +68,18 @@ function listingKey(
   keysBySymbol: ReadonlyMap<string, readonly string[]>,
   create: boolean,
 ): string | null {
-  const onVenue = (key: string) => canonicalExchange(rows.get(key)?.metadata.exchange) === exchange;
+  const onVenue = (key: string) => {
+    const saved = rows.get(key)?.metadata.exchange;
+    return typeof saved === "string" && canonicalExchange(saved) === exchange;
+  };
   const venueKey = publicTickerKey(symbol, exchange);
   if (onVenue(symbol)) return symbol;
   if (onVenue(venueKey)) return venueKey;
   const named = keysBySymbol.get(symbol)?.find((key) => !!parsePublicTickerKey(key).exchange && onVenue(key));
   if (named) return named;
+  // A malformed venue may hide an existing listing. Wait for a corrected
+  // row rather than creating a second destination for the same holding.
+  if (keysBySymbol.get(symbol)?.some((key) => typeof rows.get(key)?.metadata.exchange !== "string")) return null;
   return create && !rows.has(venueKey) ? venueKey : null;
 }
 
@@ -94,7 +100,7 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const moved = new Map<string, string>();
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
-    if (isBrokerRow(suffixed)) continue;
+    if (isBrokerRow(suffixed) || typeof suffixed.exchange !== "string") continue;
     const parsed = parsePublicTickerKey(suffixed.ticker);
     if (!tickerHasListingSuffix(parsed.symbol)) continue;
     const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixed.exchange);

@@ -103,6 +103,7 @@ export function defaultOptionContractMultiplier(ticker: OptionIdentityTicker): n
   if (category && !STANDARD_OCC_OPTION_CATEGORIES.has(category)) return null;
   if (isFuturesTicker(ticker)) return null;
   const { symbol, exchange: keyExchange } = parsePublicTickerKey(ticker.metadata.ticker);
+  if (ticker.metadata.exchange != null && typeof ticker.metadata.exchange !== "string") return null;
   const rawExchange = ticker.metadata.exchange?.trim() || keyExchange;
   if (rawExchange) {
     const venue = canonicalExchange(rawExchange);
