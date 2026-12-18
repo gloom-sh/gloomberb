@@ -766,7 +766,7 @@ export function AppProvider({
   usePersistSessionSnapshot(sessionStore, state, APP_SESSION_ID, APP_SESSION_SCHEMA_VERSION);
 
   return (
-    <ThemeProvider themeId={effectiveThemeId}>
+    <ThemeProvider themeId={effectiveThemeId} marketDirectionColors={state.config.marketDirectionColors}>
       <AppContext.Provider value={storeRef.current}>{children}</AppContext.Provider>
     </ThemeProvider>
   );

@@ -110,6 +110,32 @@ test("a failed save rejects its caller, leaves no temp file and does not block t
   expect(await readdir(dataDir)).toEqual(["config.json"]);
 });
 
+test("market direction colour preference defaults to the theme and persists only an explicit choice", async () => {
+  const dataDir = await createTempConfigDir();
+  await writeConfigJson(dataDir, createSavedConfig());
+  expect((await loadConfig(dataDir)).marketDirectionColors).toBeUndefined();
+
+  for (const value of ["theme", "invalid", 3, null]) {
+    await writeConfigJson(dataDir, createSavedConfig({ marketDirectionColors: value }));
+    expect((await loadConfig(dataDir)).marketDirectionColors, String(value)).toBeUndefined();
+  }
+
+  await writeConfigJson(dataDir, createSavedConfig({ marketDirectionColors: "red-up-green-down" }));
+  const chosen = await loadConfig(dataDir);
+  expect(chosen.marketDirectionColors).toBe("red-up-green-down");
+
+  await saveConfig({ ...chosen, marketDirectionColors: "red-up-green-down" });
+  const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as Record<string, unknown>;
+  expect(saved.marketDirectionColors).toBe("red-up-green-down");
+  const reloaded = await loadConfig(dataDir);
+  expect(reloaded.marketDirectionColors).toBe("red-up-green-down");
+
+  await saveConfig({ ...reloaded, marketDirectionColors: "theme" });
+  const cleared = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as Record<string, unknown>;
+  expect("marketDirectionColors" in cleared).toBe(false);
+  expect((await loadConfig(dataDir)).marketDirectionColors).toBeUndefined();
+});
+
 test("a config kept in memory (:memory:) is never written to disk", async () => {
   const cwd = await createTempConfigDir();
   const original = process.cwd();
