@@ -16,6 +16,7 @@ import { planPitch } from "./upgrade-pitch";
 import { AuthForm, authFormTitle } from "./auth-form";
 import type { AccountMode } from "./auth-model";
 import { CloudVerificationPanel } from "./verification-panel";
+import { ProviderSignIn, offersProviderSignIn } from "./provider-sign-in";
 import { markHeardFromDue } from "./heard-from";
 
 interface PlanPreview {
@@ -112,6 +113,8 @@ function AuthDialog({
       )}
       <AuthForm
         reviewingPlan={plan}
+        // A plan's sign-up goes on to its checkout, which a trip through a provider's page would drop.
+        header={!plan && offersProviderSignIn() ? <ProviderSignIn mode={mode} /> : undefined}
         initialMode={initialMode}
         onModeChange={(nextMode) => { setMode(nextMode); onModeChange(nextMode); }}
         onSubmit={onSubmit}

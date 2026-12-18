@@ -514,6 +514,24 @@ export function createAuthDialogActivity(placement: string) {
 export function researchUpgradeUrl(returnTo?: string, plan: PaidCloudPlan = "pro"): string {
   const url = new URL(`https://gloom.sh/cloud?upgrade=${plan}`);
   if (returnTo) url.searchParams.set("returnTo", returnTo);
+  return withVisitorHandoff(url);
+}
+
+/**
+ * The site page that signs someone in with Google or GitHub and brings the session back to the browser app,
+ * on `returnTo`. `mode` says which form the press came from; either way it signs in, or makes the account when
+ * that email has none.
+ */
+export function providerSignInUrl(provider: "google" | "github", mode: "login" | "signup", returnTo?: string): string {
+  const url = new URL("https://gloom.sh/cloud/continue");
+  url.searchParams.set("provider", provider);
+  url.searchParams.set("mode", mode);
+  if (returnTo) url.searchParams.set("returnTo", returnTo);
+  return withVisitorHandoff(url);
+}
+
+/** Adds what lets the site count the visit as the same visitor's, unless telemetry is off. */
+function withVisitorHandoff(url: URL): string {
   if (!researchTelemetryAllowed()) return url.href;
   if (anonymousId) url.searchParams.set(HANDOFF_ID_KEY, anonymousId);
   for (const [key, value] of Object.entries(attribution)) {
