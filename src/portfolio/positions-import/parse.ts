@@ -440,7 +440,7 @@ interface Header {
   layout: PositionsLayoutId | null;
   detailColumn: number;
   sideColumn: number;
-  accountColumns: { name: string; index: number }[];
+  accountColumns: { field: "account" | "model"; index: number }[];
 }
 
 /**
@@ -534,8 +534,8 @@ function readHeader(cells: readonly string[]): Header | null {
   const sideColumn = broker ? cellNames.findIndex((list) => list.includes("side") || list.includes("position side")) : -1;
   const accountColumns = layout === "ibkr" ? cellNames.flatMap((list, index) => {
     const name = list.find((label) => label === "account id" || label === "client account id" || label === "model");
-    return name ? [{ name, index }] : [];
-  }).sort((a, b) => a.name.localeCompare(b.name)) : [];
+    return name ? [{ field: name === "model" ? "model" : "account", index } as const] : [];
+  }) : [];
   const header: Header = {
     columns, names, activity, typeColumn, local, layout, detailColumn, sideColumn, accountColumns, ...currencies.read,
     positionCurrencyColumn: cost >= 0 ? cost : currencies.read.costCurrencyColumn,
@@ -1025,7 +1025,8 @@ interface FlexDetail {
   header: Header;
   summary: boolean;
   account: string;
-  hasAccount: boolean;
+  model: string;
+  scopeConflict: boolean;
   ticker: string;
   venue: string;
   primary: string;
@@ -1051,11 +1052,20 @@ function flexDetail(row: ReadRow, header: Header, cells: string[]): FlexDetail |
   const venue = exchange || suffix?.exchange || "";
   const symbol = suffix?.symbol ?? parsed.symbol;
   const ticker = hongKongWorkingCode(symbol, venue) ?? shareClass?.[0] ?? symbol;
+  // AccountID and ClientAccountID name the same field. An omitted or
+  // empty column supplies no additional scope, regardless of its position.
+  const scope = { account: "", model: "" };
+  let scopeConflict = false;
+  for (const { field, index } of header.accountColumns) {
+    const value = cells[index]?.trim();
+    if (!value) continue;
+    if (scope[field] && scope[field] !== value) scopeConflict = true;
+    scope[field] = value;
+  }
   return {
     row, header, summary: detail === "SUMMARY", ticker, venue, trading: row.listingCurrency ?? "",
     conflict: !compatibleVenues(exchange, inline) || !compatibleVenues(exchange, suffix?.exchange),
-    account: JSON.stringify(header.accountColumns.map(({ name, index }) => [name, cells[index] ?? ""])),
-    hasAccount: header.accountColumns.some(({ name, index }) => name !== "model" && !!cells[index]),
+    ...scope, scopeConflict,
     primary: header.costCurrencyColumn === null ? "" : cells[header.costCurrencyColumn]?.toUpperCase() ?? "",
   };
 }
@@ -1127,19 +1137,30 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     for (const entry of breakdown ? summaries : lots) suppressed.add(entry.row);
   }
 
-  // If neither a shared identifier nor an account boundary can establish
-  // whether two remaining levels overlap, do not add them as separate holdings.
+  // Within a scope, check summaries against lots. Across incomplete scopes,
+  // even two summaries can describe overlapping holdings.
   function refuseOverlap(left: FlexDetail[], right: FlexDetail[]) {
     if (!left.length || !right.length) return;
     const overlaps = (a: FlexDetail, b: FlexDetail) => {
-      if (a.summary === b.summary || (a.row.isin && b.row.isin && a.row.isin !== b.row.isin)) return false;
+      if (a.account && b.account && a.account !== b.account) return false;
+      if (a.model && b.model && a.model !== b.model) return false;
+      if (a.account === b.account && a.model === b.model && a.summary === b.summary) return false;
+      if (a.row.isin && b.row.isin && a.row.isin !== b.row.isin) return false;
       return fields.every((key) => !a[key] || !b[key] || a[key] === b[key]);
     };
     for (const row of left) if (right.some((peer) => overlaps(row, peer))) reject([row]);
     for (const row of right) if (left.some((peer) => overlaps(row, peer))) reject([row]);
   }
 
-  for (const account of Map.groupBy(details, (d) => d.account).values()) {
+  // Check before suppressing lots: a subtotal without a model could include
+  // a named model even if that model's own summary reconciles.
+  reject(details.filter((d) => d.scopeConflict));
+  for (const field of ["account", "model"] as const) {
+    if (details.some((d) => d[field]) && details.some((d) => !d[field])) {
+      refuseOverlap(details.filter((d) => d[field]), details.filter((d) => !d[field]));
+    }
+  }
+  for (const account of Map.groupBy(details, (d) => JSON.stringify([d.account, d.model])).values()) {
     if (!account.some((d) => d.summary) || !account.some((d) => !d.summary)) continue;
     // An ISIN-less row can use a ticker only if it identifies one security
     // in this account. Never pick the first match in file order.
@@ -1157,10 +1178,6 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     for (const group of Map.groupBy(account, security).values()) reconcile(group);
     const remaining = account.filter((d) => !suppressed.has(d.row));
     refuseOverlap(remaining.filter((d) => !d.ticker), remaining.filter((d) => !d.row.isin));
-  }
-  if (details.some((d) => d.hasAccount) && details.some((d) => !d.hasAccount)) {
-    const remaining = details.filter((d) => !suppressed.has(d.row));
-    refuseOverlap(remaining.filter((d) => d.hasAccount), remaining.filter((d) => !d.hasAccount));
   }
   // Block aliases and ISIN-only subtotals in other accounts too. Do not
   // propagate a named counter's failure to a different named counter.

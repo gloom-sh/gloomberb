@@ -166,6 +166,42 @@ describe("broker exports", () => {
     expect(hk.positions.map((row) => [row.ticker, row.shares])).toEqual([["0700:HKG", 7], ["80700:HKG", 8]]);
   });
 
+  test("Flex compares account and model values across repeated headers", () => {
+    const columns = "Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const section = (fields: string, values: string, level: string) =>
+      [`${fields},${columns}`, `${values},SAP,DE0007164600,7,EUR,TRADEGATE,${level}`];
+    for (const [left, a, right, b, shares] of [
+      ["AccountID", "A", "ClientAccountID", "A", 7],
+      ["AccountID,Model", "A,", "AccountID", "A", 7],
+      ["AccountID,ClientAccountID", "A,A", "ClientAccountID", "A", 7],
+      ["Model,AccountID", "M,A", "ClientAccountID,Model", "A,M", 7],
+      ["AccountID", "A", "ClientAccountID", "B", 14],
+      ["AccountID,Model", "A,M", "ClientAccountID,Model", "A,N", 14],
+      ["AccountID", "A", "ClientAccountID,Model", "B,M", 14],
+      ["AccountID", "A", "ClientAccountID,Model", "A,M", null],
+      ["AccountID,Model", "A,M", "ClientAccountID,Model", "A,", null],
+      ["AccountID,Model", ",M", "ClientAccountID,Model", "A,M", null],
+      ["AccountID,ClientAccountID", "A,B", "ClientAccountID", "A", null],
+    ] as const) {
+      const summary = section(left, a, "SUMMARY");
+      const lot = section(right, b, "LOT");
+      for (const rows of [[...summary, ...lot], [...lot, ...summary]]) {
+        const file = parsePositionsFile(rows.join("\n"), NOW);
+        expect(file.positions.map((row) => row.shares)).toEqual(shares === null ? [] : [shares]);
+        expect(file.skipped.map((row) => row.kind)).toEqual(shares === null ? ["flexCoverage", "flexCoverage"] : []);
+      }
+    }
+
+    const mixed = parsePositionsFile([
+      ...section("AccountID", "A", "SUMMARY"),
+      ...section("ClientAccountID,Model", "A,M", "SUMMARY"),
+      ...section("ClientAccountID,Model", "A,M", "LOT"),
+      "B,N,AAPL,US0378331005,3,USD,NASDAQ,LOT",
+    ].join("\n"), NOW);
+    expect(mixed.positions).toMatchObject([{ symbol: "AAPL", shares: 3 }]);
+    expect(mixed.skipped.map((row) => row.kind)).toEqual(["flexCoverage", "flexCoverage"]);
+  });
+
   test("an ambiguous Flex identity cannot bridge currencies or leave a partial account total", () => {
     const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail,Trading Currency";
     const file = parsePositionsFile([
