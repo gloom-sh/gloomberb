@@ -62,6 +62,61 @@ describe("localized compact numbers", () => {
     }
   });
 
+  test("Chinese compact rounding uses decimal HALF_UP at midpoints, neighbours and unit promotions", () => {
+    const cases: Array<[number, string, string, string, string]> = [
+      [11_500, "1.2万", "+1.2万", "1.2萬", "-1.2萬"],
+      [100_500_000, "1.01亿", "+1.01亿", "1.01億", "-1.01億"],
+      [1_005_000_000_000, "1.01万亿", "+1.01万亿", "1.01萬億", "-1.01萬億"],
+      [174_400_000_000, "1744亿", "+1744.00亿", "1744億", "-1744.00億"],
+    ];
+    for (const [value, compact, signed, twCompact, twNegative] of cases) {
+      expect(formatCompact(value, { locale: "zh-CN" }), String(value)).toBe(compact);
+      expect(formatCompact(-value, { locale: "zh-CN" }), String(-value)).toBe(`-${compact}`);
+      expect(formatCompact(value, { locale: "zh-TW" }), String(value)).toBe(twCompact);
+      expect(formatCompact(-value, { locale: "zh-TW" }), String(-value)).toBe(`-${twCompact}`);
+      expect(formatCompactAmount(value, { locale: "zh-CN", signed: true }), String(value)).toBe(signed);
+      expect(formatCompactAmount(-value, { locale: "zh-TW" }), String(-value)).toBe(twNegative);
+    }
+    expect(formatCompact(11_499, { locale: "zh-CN" })).toBe("1.1万");
+    expect(formatCompact(11_501, { locale: "zh-CN" })).toBe("1.2万");
+    expect(formatCompact(100_499_999, { locale: "zh-CN" })).toBe("1亿");
+    expect(formatCompact(100_500_001, { locale: "zh-CN" })).toBe("1.01亿");
+    expect(formatCompact(1_004_999_999_999, { locale: "zh-CN" })).toBe("1万亿");
+    expect(formatCompact(1_005_000_000_001, { locale: "zh-CN" })).toBe("1.01万亿");
+    expect(formatCompact(9_999.995, { locale: "zh-CN" })).toBe("1万");
+    expect(formatCompact(11_500, { locale: "zh-CN", fixedDecimals: true })).toBe("1.2万");
+    expect(formatCompact(100_500_000, { locale: "zh-CN", fixedDecimals: true })).toBe("1.01亿");
+    expect(formatCompact(10_000, { locale: "zh-TW", fixedDecimals: true })).toBe("1.0萬");
+    expect(formatCompactAmount(0.005, { locale: "zh-CN", signed: true })).toBe("+0.01");
+    expect(formatCompactAmount(-0.004, { locale: "zh-CN" })).toBe("0.00");
+    expect(formatCompactAmount(0.004, { locale: "zh-CN" })).toBe("0.00");
+  });
+
+  test("locale tags parse complete language subtags and reject malformed Chinese tags", () => {
+    const simplified = [
+      "zh", "zh-CN", "zh_CN", "zh-CN-u-nu-latn", "zh-Hans", "zh-Hans-CN",
+      "zh-Hans-SG", "zh-SG", "zh-CN-u-ca-gregory-nu-latn", "zh-Hans-TW",
+    ];
+    for (const locale of simplified) {
+      expect(formatCompact(123_456_789, { locale }), locale).toBe("1.23亿");
+    }
+    const traditional = [
+      "zh-TW", "zh_TW", "zh-HK", "zh_MO", "zh-Hant", "zh-Hant-TW",
+      "zh-Hant-HK", "zh-HK-u-nu-latn", "zh-Hant-HK-u-nu-latn", "zh-Hant-CN",
+    ];
+    for (const locale of traditional) {
+      expect(formatCompact(123_456_789, { locale }), locale).toBe("1.23億");
+    }
+    for (const locale of [
+      "zh-hansfake", "zh-Hansfake", "zh-Latn", "zh-US", "zh-CN-extra",
+      "zh--CN", "zh-CN-", "zh-CN-u", "fr-CN", "ja-JP", "ko-KR", "es-ES", "en-US", "", "   ",
+    ]) {
+      expect(formatCompact(123_456_789, { locale }), locale).toBe("123.46M");
+    }
+    expect(formatCompact(123_456_789, { locale: null })).toBe("123.46M");
+    expect(formatCompact(123_456_789, { locale: undefined })).toBe("123.46M");
+  });
+
   test("fixed decimals keep columns aligned in Chinese and figure-column scope stays opt-in per call", () => {
     expect(formatCompact(10_000, { locale: "zh-CN", fixedDecimals: true })).toBe("1.0万");
     expect(formatCompact(12_000, { locale: "zh-TW", fixedDecimals: true })).toBe("1.2萬");

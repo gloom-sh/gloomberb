@@ -250,12 +250,74 @@ const COMPACT_UNITS_ZH_TW: readonly CompactUnit[] = [
   { divisor: 1, decimals: 2, suffix: "" },
 ];
 
+interface CompactUnitTable {
+  readonly units: readonly CompactUnit[];
+  readonly decimalHalfUp: boolean;
+}
+
+const COMPACT_TABLE_EN: CompactUnitTable = { units: COMPACT_UNITS_EN, decimalHalfUp: false };
+const COMPACT_TABLE_ZH_CN: CompactUnitTable = { units: COMPACT_UNITS_ZH_CN, decimalHalfUp: true };
+const COMPACT_TABLE_ZH_TW: CompactUnitTable = { units: COMPACT_UNITS_ZH_TW, decimalHalfUp: true };
+
+type CompactLocale = "en" | "zh-CN" | "zh-TW";
+
+/**
+ * Parse complete BCP 47-shaped subtags rather than prefix-matching a locale.
+ * Extensions after the region (such as `-u-nu-latn`) do not change the
+ * language, script or region; malformed tags and unknown Chinese regions fall
+ * back to English.
+ */
+function compactLocale(locale?: string | null): CompactLocale {
+  if (typeof locale !== "string") return "en";
+  const subtags = locale.trim().replace(/_/g, "-").toLowerCase().split("-");
+  if (subtags[0] !== "zh") return "en";
+  let script: "hans" | "hant" | undefined;
+  let region: string | undefined;
+  let index = 1;
+  const isScript = (part: string) => /^[a-z]{4}$/.test(part);
+  const isRegion = (part: string) => /^(?:[a-z]{2}|\d{3})$/.test(part);
+  if (index < subtags.length && isScript(subtags[index]!)) {
+    const candidate = subtags[index]!;
+    if (candidate !== "hans" && candidate !== "hant") return "en";
+    script = candidate;
+    index++;
+  }
+  if (index < subtags.length && isRegion(subtags[index]!)) {
+    const candidate = subtags[index]!;
+    if (!["cn", "sg", "tw", "hk", "mo"].includes(candidate)) return "en";
+    region = candidate;
+    index++;
+  }
+  while (index < subtags.length) {
+    const singleton = subtags[index]!;
+    if (!/^[a-z0-9]$/.test(singleton)) return "en";
+    index++;
+    let extensionParts = 0;
+    while (index < subtags.length) {
+      const part = subtags[index]!;
+      if (part.length === 1) break;
+      if (!/^[a-z0-9]{2,8}$/.test(part)) return "en";
+      extensionParts++;
+      index++;
+    }
+    if (extensionParts === 0) return "en";
+  }
+  if (script === "hant") return "zh-TW";
+  if (script === "hans") return "zh-CN";
+  if (region === "tw" || region === "hk" || region === "mo") return "zh-TW";
+  return "zh-CN";
+}
+
+function compactUnitTable(locale?: string | null): CompactUnitTable {
+  const resolved = compactLocale(locale);
+  if (resolved === "zh-TW") return COMPACT_TABLE_ZH_TW;
+  if (resolved === "zh-CN") return COMPACT_TABLE_ZH_CN;
+  return COMPACT_TABLE_EN;
+}
+
 /** Compact display units shared by numbers, money amounts and chart axes. */
 export function compactUnits(locale?: string | null): readonly CompactUnit[] {
-  const key = locale?.trim().replace(/_/g, "-").toLowerCase() ?? "";
-  if (key === "zh-tw" || key === "zh-hk" || key === "zh-mo" || key.startsWith("zh-hant")) return COMPACT_UNITS_ZH_TW;
-  if (key === "zh" || key === "zh-cn" || key === "zh-sg" || key.startsWith("zh-hans")) return COMPACT_UNITS_ZH_CN;
-  return COMPACT_UNITS_EN;
+  return compactUnitTable(locale).units;
 }
 
 /**
@@ -269,7 +331,7 @@ export function formatCompact(value: number | undefined, {
   locale = "en",
 }: CompactFormatOptions = {}): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const { fixed, suffix } = compactParts(Math.abs(value), compactUnits(locale));
+  const { fixed, suffix } = compactParts(Math.abs(value), compactUnitTable(locale));
   // Strip unnecessary trailing zeros after decimal point
   const trimmed = fixed.includes(".") && (!fixedDecimals || !suffix) ? fixed.replace(/\.?0+$/, "") : fixed;
   // A value that rounds to zero carries no sign.
@@ -277,8 +339,64 @@ export function formatCompact(value: number | undefined, {
   return `${sign}${trimmed}${suffix}`;
 }
 
+/** A finite non-negative number as decimal digits and a power-of-ten exponent. */
+function decimalValue(abs: number): { digits: bigint; exponent: number } {
+  const text = abs.toString();
+  const [mantissa, exponentPart] = text.split("e");
+  let exponent = exponentPart ? Number(exponentPart) : 0;
+  let digitsText = mantissa!;
+  const dot = digitsText.indexOf(".");
+  if (dot >= 0) {
+    digitsText = digitsText.slice(0, dot) + digitsText.slice(dot + 1);
+    exponent -= digitsText.length - dot;
+  }
+  return { digits: BigInt(digitsText), exponent };
+}
+
+/**
+ * Round a finite non-negative decimal value to the nearest multiple of
+ * 10^shift, ties away from zero (HALF_UP on the magnitude).
+ */
+function roundToQuantum(abs: number, shift: number): bigint {
+  if (abs === 0) return 0n;
+  const { digits, exponent } = decimalValue(abs);
+  if (exponent >= shift) return digits * 10n ** BigInt(exponent - shift);
+  const divisor = 10n ** BigInt(shift - exponent);
+  const quotient = digits / divisor;
+  const remainder = digits % divisor;
+  return remainder * 2n >= divisor ? quotient + 1n : quotient;
+}
+
+function formatDecimals(value: bigint, decimals: number): string {
+  if (decimals === 0) return value.toString();
+  const padded = value.toString().padStart(decimals + 1, "0");
+  return `${padded.slice(0, -decimals)}.${padded.slice(-decimals)}`;
+}
+
+function compactDecimalParts(abs: number, units: readonly CompactUnit[]): { fixed: string; suffix: string } {
+  let index = units.findIndex((unit) => abs >= unit.divisor);
+  if (index < 0) index = units.length - 1;
+  let unit = units[index]!;
+  const roundedFor = (target: CompactUnit) => roundToQuantum(
+    abs,
+    Math.round(Math.log10(target.divisor)) - target.decimals,
+  );
+  let rounded = roundedFor(unit);
+  const next = index > 0 ? units[index - 1] : null;
+  if (next) {
+    const threshold = BigInt(next.divisor / unit.divisor) * 10n ** BigInt(unit.decimals);
+    if (rounded >= threshold) {
+      unit = next;
+      rounded = roundedFor(unit);
+    }
+  }
+  return { fixed: formatDecimals(rounded, unit.decimals), suffix: unit.suffix };
+}
+
 /** The unit is picked after rounding, so 999,950 is 1.00M rather than 1000.0k. */
-function compactParts(abs: number, units: readonly CompactUnit[]): { fixed: string; suffix: string } {
+function compactParts(abs: number, table: CompactUnitTable): { fixed: string; suffix: string } {
+  const { units, decimalHalfUp } = table;
+  if (decimalHalfUp) return compactDecimalParts(abs, units);
   let index = units.findIndex((unit) => abs >= unit.divisor);
   if (index < 0) index = units.length - 1;
   let unit = units[index]!;
@@ -301,7 +419,7 @@ export function formatCompactAmount(
   { signed = false, locale = "en" }: { signed?: boolean; locale?: string | null } = {},
 ): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const { fixed, suffix } = compactParts(Math.abs(value), compactUnits(locale));
+  const { fixed, suffix } = compactParts(Math.abs(value), compactUnitTable(locale));
   if (!/[1-9]/.test(fixed)) return `${fixed}${suffix}`;
   const sign = value < 0 ? "-" : signed && value > 0 ? "+" : "";
   return `${sign}${fixed}${suffix}`;
