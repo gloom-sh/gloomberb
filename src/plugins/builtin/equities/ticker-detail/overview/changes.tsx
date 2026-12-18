@@ -8,6 +8,7 @@ import type { NewsPreview } from "../../../markets/news/overview-headlines";
 import type { AskFeedCard } from "../../../shared/signals/signal-feed";
 import { signalPreviewLine } from "../../../shared/signals/signal-summary";
 import { OverviewLink } from "./links";
+import { quoteText } from "./quote-labels";
 
 export interface ChangeRow {
   id: string;
@@ -85,7 +86,7 @@ export function WhatChanged({ news, cards, openSignals, revenue, width, featured
     <Box flexDirection="column" data-gloom-role="overview-changes"
       style={native ? { gap: width < 86 ? "var(--gloom-space-sm)" : "var(--gloom-space-xs)" } : undefined}>
       <Box flexDirection="row" alignItems="center" gap={width >= 65 ? 3 : 1} flexWrap="wrap">
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{t("What changed")}</Text>
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{quoteText("What changed")}</Text>
         <Box flexGrow={1} />
         {!featured && ask && <OverviewLink label={t("Ask Gloom")} onPress={ask} />}
         {!featured && signals.length > 0 && <OverviewLink label={t("Signals")} onPress={() => openSignals()} plain />}

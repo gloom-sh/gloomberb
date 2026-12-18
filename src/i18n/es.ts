@@ -1320,6 +1320,23 @@ export const es: Record<string, string> = {
   // ── Context-scoped entries (see tc() in ./index.ts) ─────────
   "researchAsk": "Preguntar",
   "picker-headingOptions": "Opciones",
+  "quote:Close": "Cierre",
+  "quote:Last": "Último",
+  "quote:Open": "Apertura",
+  "quote:Prev close": "Cierre anterior",
+  "quote:Reference": "Referencia",
+  "quote:Spread": "Diferencial",
+  "quote:Midpoint": "Punto medio",
+  "quote:Change": "Cambio",
+  "quote:Bid/ask": "Compra/venta",
+  "quote:Bid": "Compra",
+  "quote:Ask": "Venta",
+  "quote:Price breakdown": "Desglose del precio",
+  "quote:price breakdown": "Desglose del precio",
+  "quote:Breakdown": "Desglose",
+  "quote:Show price breakdown": "Mostrar desglose del precio",
+  "quote:Hide price breakdown": "Ocultar desglose del precio",
+  "quote:What changed": "Qué cambió",
 
   // ── Runtime status / misc ────────────────────────────────────
   "Theme configured": "Tema configurado",

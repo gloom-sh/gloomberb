@@ -14,6 +14,7 @@ import { useFundFacts } from "../../filings/sec/fund-facts-view";
 import { resolveTickerInstrumentKind, instrumentTypeLabel } from "../../../../tickers/instrument-kind";
 import { WatchCompany } from "./overview/company-actions";
 import { CompanyQuote } from "./overview/company-quote";
+import { quoteText } from "./overview/quote-labels";
 import { CompanyFigures } from "./overview/company-figures";
 import { OverviewLink } from "./overview/links";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
@@ -602,7 +603,7 @@ function ResolvedOverviewTab({
     ? tf("{date} close", { date: closeDay.replace(/^\w{3} /, "") })
     : closeDay || extendedApart || sessionLabel === "OPEN" ? "" : marketStateText;
   const sessionInfo = headlineDelay ? tf("{minutes}m delay", { minutes: headlineDelay }) : "";
-  const referenceLabel = changeBasis?.kind === "session reference" || changeBasis?.kind === "ex-dividend reference" ? t("Reference") : t("Prev close");
+  const referenceLabel = changeBasis?.kind === "session reference" || changeBasis?.kind === "ex-dividend reference" ? quoteText("Reference") : quoteText("Prev close");
   const hasDayRange = quote?.low != null && quote?.high != null && quote.high > quote.low;
   const yearRange = liveFiftyTwoWeekRange(quote);
   // A listing that no longer trades: its range is its last session's, years ago perhaps, never today's.
