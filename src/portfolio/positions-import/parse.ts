@@ -2,12 +2,11 @@
  * Reads a broker's positions export (the CSV a brokerage's positions or holdings page downloads, or
  * the first sheet of an Excel one) into the positions it lists: shares, cost and, where the file has one, the purchase date.
  */
-import { resolvedListingKey } from "../../sources/listing-symbols";
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
 import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
-import { conflictingIbkrVenues, ibkrVenue, specificIbkrListing } from "./listing";
+import { conflictingIbkrVenues, IBKR_VENUE_CONFLICT, ibkrVenue } from "./listing";
 import { readPositionsWorkbook } from "./xlsx";
 import { errorMessage } from "../../utils/errors";
 
@@ -53,8 +52,6 @@ export interface FilePosition {
    * spelling (a broker's DUAL/N is class N, not the Reuters code DUAL.N).
    */
   lookupSymbol: string;
-  /** A sibling listing of a conflicted IBKR security must resolve to this exact key. */
-  requiredListingKey?: string;
   /** The ticker as it is looked up (the file's own beside an ISIN, to tell its listings apart); null when it writes none. */
   ticker: string | null;
   isin: string | null;
@@ -97,8 +94,8 @@ export interface PositionsFile {
   skipped: SkippedFileRow[];
 }
 
-/** Why a file has no positions to import: no positions table, only activity, too many positions, or none. */
-export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty";
+/** Why the file cannot be imported. */
+export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty" | "venues";
 
 export class PositionsFileError extends Error {
   constructor(message: string, readonly problem: PositionsFileProblem) {
@@ -127,7 +124,6 @@ export const SKIP_REASONS = {
   zero: "no shares held",
   netZero: "rows net to zero shares",
   currencies: "rows in different currencies",
-  venues: "conflicting listing venues in the IBKR export",
 } as const;
 
 export type PositionsColumn =
@@ -996,7 +992,7 @@ function readSections(records: readonly CsvRecord[]): { sections: Section[]; sch
   return { sections, schwabTitle };
 }
 
-function withoutIbkrRollups(section: Section, conflicts: Set<CsvRecord>, lotVenues: Map<number, string>): Section {
+function withoutIbkrRollups(section: Section, lotVenues: Map<number, string>): Section {
   const { header, records } = section;
   if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
   const symbolIndex = header.columns.symbol;
@@ -1013,18 +1009,15 @@ function withoutIbkrRollups(section: Section, conflicts: Set<CsvRecord>, lotVenu
     if (!lots.length || lots.length === group.length) continue;
     const exchange = header.columns.exchange;
     if (exchange !== undefined && conflictingIbkrVenues(group.map(({ cells }) => cells[exchange]))) {
-      // Keep both levels so the conflicting rows can be reported.
-      for (const row of group) conflicts.add(row);
-    } else {
-      for (const lot of lots) suppressed.add(lot);
-      if (exchange === undefined) continue;
-      // Suppression must not let a venue-less summary absorb another
-      // exchange in a later section. The group's venues already agree.
-      const venue = lots.map(({ cells }) => ibkrVenue(cells[exchange])).find((v) => v && v !== "US" && v !== "CN");
-      if (venue) {
-        for (const row of group) {
-          if (!suppressed.has(row) && !ibkrVenue(row.cells[exchange])) lotVenues.set(row.line, venue);
-        }
+      throw new PositionsFileError(IBKR_VENUE_CONFLICT, "venues");
+    }
+    for (const lot of lots) suppressed.add(lot);
+    if (exchange === undefined) continue;
+    // A venue-less summary must not absorb a different listing in a later section.
+    const venue = lots.map(({ cells }) => ibkrVenue(cells[exchange])).find((v) => v && v !== "US" && v !== "CN");
+    if (venue) {
+      for (const row of group) {
+        if (!suppressed.has(row) && !ibkrVenue(row.cells[exchange])) lotVenues.set(row.line, venue);
       }
     }
   }
@@ -1195,10 +1188,9 @@ export function parsePositionsFile(text: string, now = new Date()): PositionsFil
 
 function parsePositionsRecords(records: readonly CsvRecord[], now: Date): PositionsFile {
   const { sections, schwabTitle } = readSections(records);
-  const venueConflicts = new Set<CsvRecord>();
   const lotVenues = new Map<number, string>();
   const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section))
-    .map((section) => withoutIbkrRollups(section, venueConflicts, lotVenues));
+    .map((section) => withoutIbkrRollups(section, lotVenues));
   if (holdings.length === 0) {
     throw sections.length > 0
       ? activityError(sections)
@@ -1209,9 +1201,6 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   const dayFirst = writesDayFirst(holdings, marks.file, layout);
   const skipped: SkippedFileRow[] = [];
   const positionsRead: ReadRow[] = [];
-  const blockedSymbols = new Set<string>();
-  const blockedListings = new Map<string, Set<string>>();
-  const listingKey = (row: ReadRow) => resolvedListingKey(row.symbol, ibkrVenue(row.exchange));
   for (const section of holdings) {
     const columns = marks.columns.get(section);
     const options: RowOptions = {
@@ -1224,17 +1213,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
     for (const record of section.records) {
       const reading = readRow(record, section.header, options);
       if (reading.kind === "skipped") skipped.push(reading.skipped);
-      if (reading.kind !== "position") continue;
-      const { row } = reading;
-      positionsRead.push(row);
-      if (venueConflicts.has(record)) {
-        blockedSymbols.add(row.symbol);
-        if (row.isin) {
-          const listings = blockedListings.get(row.isin) ?? new Set<string>();
-          listings.add(listingKey(row));
-          blockedListings.set(row.isin, listings);
-        }
-      }
+      if (reading.kind === "position") positionsRead.push(reading.row);
     }
   }
   const bySymbol = new Map<string, ReadRow[][]>();
@@ -1260,23 +1239,12 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   const positions: FilePosition[] = [];
   for (const [key, groups] of bySymbol) {
     const tags = new Set<string>();
-    const blocked = blockedListings.get(key);
     for (const rows of groups) {
-      // Once an ISIN has conflicting venues, a different spelling alone
-      // cannot show that another account's subtotal is safe to import.
-      const required = blocked && specificIbkrListing(rows[0]!.ticker, rows[0]!.exchange);
-      const unverified = blocked && (!required || blocked.has(required)
-        || rows.some((row) => specificIbkrListing(row.ticker, row.exchange) !== required));
-      if (unverified || blockedSymbols.has(key) || rows.some((row) => blockedSymbols.has(row.symbol))) {
-        for (const { line, symbol } of rows) skipped.push({ line, label: symbol, symbol, kind: "venues", reason: SKIP_REASONS.venues });
-        continue;
-      }
       const merged = mergeRows(rows);
       if (!("position" in merged)) {
         skipped.push(...merged.skipped);
         continue;
       }
-      if (required) merged.position.requiredListingKey = required;
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
       if (groups.length > 1) {
         const tag = listingTag(merged.position);

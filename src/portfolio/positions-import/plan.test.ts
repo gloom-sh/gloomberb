@@ -48,47 +48,55 @@ test("merge: the file sets its listings, keeps a holding's cost it gives none, a
   expect(applied.config).toBeNull();
 });
 
-test("Flex listings from separate sections cannot combine on a fallback venue", () => {
+test("Flex refuses the whole file before saving even a listing migration when venues collapse", async () => {
   const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
-  const file = parsePositionsFile([
-    header, "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY",
-    header, "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT",
-  ].join("\n"), NOW);
-  const xetra = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });
-  const tradegate = createTestTicker("SAP:TRADEGATE", "SAP", { exchange: "TRADEGATE", currency: "EUR" });
-  for (const mode of ["merge", "replace"] as const) {
-    const plan = (second: TickerRecord) => buildPositionsImportPlan({
-      file, portfolio, mode, holdings: [], resolutions: new Map(file.positions.map((p) =>
-        [p.lookupSymbol, { ticker: p.exchange === "XETRA" ? xetra : second }])),
-    });
-    expect(plan(tradegate).rows.map((r) => r.shares)).toEqual([7, 3]);
-    const conflict = plan(xetra);
-    expect(conflict.rows).toEqual([]);
-    expect(conflict.replaceBlockers.map((r) => r.kind)).toEqual(["venues", "venues"]);
-  }
-});
-
-test("a separate listing of a conflicted Flex security must resolve to that listing", () => {
-  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
-  for (const [symbol, isin, venue, other, separate, saved, fallback] of [
-    ["SAP.DE", "DE0007164600", "XETRA", "TRADEGATE", "SAP.F", "SAP:XFRA", "SAP"],
-    ["0700", "KYG875721634", "HKEX", "XETRA", "80700", "80700", "0700"],
-  ] as const) {
-    const exchange = venue === "HKEX" ? "HKEX" : "FWB2";
-    const file = parsePositionsFile([
-      header, `A,${symbol},${isin},7,USD,${venue},SUMMARY`, `A,${symbol},${isin},3,USD,${other},LOT`,
-      `B,${separate},${isin},2,USD,${exchange},LOT`,
-    ].join("\n"), NOW);
-    const plan = (ticker: string, market: string, resolvedIsin: string = isin) => buildPositionsImportPlan({
-      file, portfolio, mode: "merge", holdings: [], resolutions: new Map([
-        [file.positions[0]!.lookupSymbol, { ticker: createTestTicker(ticker, symbol, { isin: resolvedIsin, exchange: market }) }],
-      ]),
-    });
-    expect(plan(saved, exchange).rows.map((row) => row.shares)).toEqual([2]);
-    for (const refused of [plan(fallback, venue), plan(saved, exchange, "US0378331005")]) {
-      expect(refused.rows).toHaveLength(0);
-      expect(refused.replaceBlockers.map((r) => r.kind)).toEqual(["venues", "venues", "venues"]);
+  const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";
+  const summary = "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY";
+  const lotRow = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
+  const guidance = /Export one level of detail or split the file by listing venue/;
+  const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+  const dataProvider = createTestDataProvider({
+    search: async (isin) => isin === "US0378331005"
+      ? [{ providerId: "test", symbol: "AAPL", name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }]
+      : ["XETRA", "FWB2"].map((exchange) => ({ providerId: "test", symbol: "SAP", name: "SAP", exchange, type: "EQUITY", currency: "EUR" })),
+  });
+  const persistence = new AppPersistence(":memory:");
+  try {
+    const store = new TickerRepository(persistence.tickers);
+    await store.saveTicker(createTestTicker("SHOP.TO", "Shopify", { exchange: "TSX", portfolios: ["main"], positions: [lot(5, 100, "CAD")] }));
+    const holdings = await store.loadAllTickers();
+    const changes = () => persistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const mode of ["merge", "replace"] as const) {
+      for (const rows of [[apple, summary, header, lotRow], [lotRow, header, summary, apple]]) {
+        const csv = [header, ...rows].join("\n");
+        const file = parsePositionsFile(csv, NOW);
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        const plan = buildPositionsImportPlan({ file, portfolio, mode, holdings, resolutions });
+        expect(plan.error).toMatch(guidance);
+        expect(plan.rows).toEqual([]);
+        expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: () => undefined })).toThrow(guidance);
+        for (const input of [csv, csv.replace("\n" + header, "")]) {
+          const { context } = createTestCliContext({ config, store, dataProvider });
+          await expect(importPositionsFileCommand({ path: "-", name: portfolio.name, mode }, context,
+            async () => new TextEncoder().encode(input))).rejects.toThrow(guidance);
+        }
+        expect(changes()).toEqual(before);
+        expect(await store.loadAllTickers()).toEqual(holdings);
+      }
     }
+
+    // An ordinary skipped row still allows Merge, including the pending listing migration.
+    const csv = [header, summary, header, lotRow.replace("TRADEGATE", "FWB2"), "A,KO,,,USD,NYSE,LOT"].join("\n");
+    const { context, printed } = createTestCliContext({ config, store, dataProvider });
+    await importPositionsFileCommand({ path: "-", name: portfolio.name, mode: "merge" }, context, async () => new TextEncoder().encode(csv));
+    expect(printed[0]!.result.data.skipped).toMatchObject([{ kind: "noShares" }]);
+    expect((await store.loadTicker("SAP"))?.metadata.positions).toMatchObject([{ shares: 7 }]);
+    expect((await store.loadTicker("SAP:XFRA"))?.metadata.positions).toMatchObject([{ shares: 3 }]);
+    expect((await store.loadTicker("SHOP:XTSE"))?.metadata.positions).toEqual(holdings[0]!.metadata.positions);
+    expect((await store.loadTicker("SHOP.TO"))?.metadata.positions).toEqual([]);
+  } finally {
+    persistence.close();
   }
 });
 

@@ -14,8 +14,8 @@ import {
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
 } from "../mutations";
-import { conflictingIbkrVenues, specificIbkrListing } from "./listing";
-import { isUsBrokerLayout, readIsin, SKIP_REASONS, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
+import { conflictingIbkrVenues, IBKR_VENUE_CONFLICT } from "./listing";
+import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /**
  * What a position answers to when a listing is named for it (`--listing <key>=<listing>`), upper case,
@@ -133,6 +133,8 @@ export interface PositionsImportRow {
 }
 
 export interface PositionsImportPlan {
+  /** A file-wide error discovered during lookup prevents any import. */
+  error?: string;
   layout: PositionsLayoutId;
   mode: PositionsImportMode;
   rows: PositionsImportRow[];
@@ -173,11 +175,8 @@ export function sameCost(left: number, right: number): boolean {
 }
 
 /** One listing from several of the file's symbols: as the file's own rows of one symbol are added up. */
-function combine(positions: readonly FilePosition[], layout: PositionsLayoutId): FilePosition | { kind: SkipKind; reason: string } {
+function combine(positions: readonly FilePosition[]): FilePosition | { kind: SkipKind; reason: string } {
   if (positions.length === 1) return positions[0]!;
-  if (layout === "ibkr" && conflictingIbkrVenues(positions.map((position) => position.exchange))) {
-    return { kind: "venues", reason: SKIP_REASONS.venues };
-  }
   const currencies = new Set(positions.map((position) => position.currency ?? ""));
   if (currencies.size > 1) {
     return { kind: "currencies", reason: `the same listing in different currencies (${[...currencies].map((code) => code || "none").join(", ")})` };
@@ -262,14 +261,6 @@ export function buildPositionsImportPlan({
       notes = resolution.notes ?? [];
     }
     const key = ticker.metadata.ticker;
-    // A venue missing from search can fall back to the conflicted home listing.
-    if (position.requiredListingKey) {
-      const { exchange, isin } = ticker.metadata;
-      if (specificIbkrListing(key, exchange) !== position.requiredListingKey || (isin && readIsin(isin) !== position.isin)) {
-        skipped.push({ line, label, symbol: position.symbol, kind: "venues", reason: SKIP_REASONS.venues });
-        continue;
-      }
-    }
     const group = groups.get(key) ?? { ticker, positions: [], notes: [] };
     group.positions.push(position);
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
@@ -278,7 +269,11 @@ export function buildPositionsImportPlan({
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
-    const combined = combine(group.positions, file.layout);
+    // Distinct venues can resolve to one fallback ticker. No subtotal in the file is safe to apply.
+    if (file.layout === "ibkr" && group.positions.length > 1 && conflictingIbkrVenues(group.positions.map((p) => p.exchange))) {
+      return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
+    }
+    const combined = combine(group.positions);
     if ("reason" in combined) {
       for (const position of group.positions) {
         skipped.push({ line: position.lines[0]!, label: position.symbol, reason: combined.reason, kind: combined.kind, symbol: position.symbol });
@@ -391,6 +386,7 @@ export function applyPositionsImportPlan(
     current: (key: string) => TickerRecord | null | undefined;
   },
 ): { tickers: TickerRecord[]; config: AppConfig | null } {
+  if (plan.error) throw new Error(plan.error);
   if (plan.mode === "replace") {
     const refusal = replaceRefusal(plan);
     if (refusal) throw new Error(refusal);

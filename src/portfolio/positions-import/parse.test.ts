@@ -58,14 +58,16 @@ describe("broker exports", () => {
     const other = "B,SAP,DE0007164600,2,EUR,XETRA,LOT";
     const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";
     for (const rows of [
-      [summary, lot, other], [other, lot, summary],
-      [summary, lot, other.replace("SAP", "")],
+      [summary, lot, other],
+      [summary, lot, other.replace("SAP", "SAP.DE")],
+      [summary, lot, "B,SAP,DE0007164600,11,EUR,FWB2,LOT", "C,SAP.F,DE0007164600,2,EUR,FWB2,LOT"],
+      [summary.replace("SAP", "SAP.DE"), lot.replace("SAP", "SAP.DE"), "B,SAP,,2,EUR,XETRA,LOT"],
       [summary.replace("SAP", ""), lot.replace("SAP", ""), other],
       [summary.replace("XETRA", "SMART"), lot, lot.replace("TRADEGATE", "XETRA")],
     ]) {
-      const file = read(...rows, apple);
-      expect(file.positions).toMatchObject([{ ticker: "AAPL", shares: 8 }]);
-      expect(file.skipped.map((r) => r.kind)).toEqual(["venues", "venues", "venues"]);
+      for (const order of [[...rows, apple], [apple, ...rows.toReversed()]]) {
+        expect(() => read(...order)).toThrow(/Export one level of detail or split the file by listing venue/);
+      }
     }
     expect(read(summary, lot.replace("TRADEGATE", "XETRA"), other).positions).toMatchObject([{ shares: 9 }]);
     expect(read(summary, lot.replace("A,", "B,")).positions.map((p) => p.shares)).toEqual([7, 3]);
@@ -76,38 +78,6 @@ describe("broker exports", () => {
       const hk = "A,700,KYG875721634,7,HKD,HKEX,LOT";
       for (const rows of [[routed, hk], [hk, routed]]) {
         expect(read(...rows, counter).positions).toMatchObject([{ shares: 7 }, { ticker: "80700:HKG", shares: 9 }]);
-      }
-    }
-  });
-
-  test("a blocked Flex listing includes its verified aliases but not another counter of the same ISIN", () => {
-    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
-    const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
-    const summary = "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY";
-    const lot = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
-    const alias = "B,SAP.DE,DE0007164600,2,EUR,XETRA,LOT";
-    for (const rows of [[summary, lot, alias], [alias, lot, summary]]) {
-      const file = read(...rows);
-      expect(file.positions).toEqual([]);
-      expect(file.skipped.map((r) => r.kind)).toEqual(["venues", "venues", "venues"]);
-    }
-    const counters = read("A,0700,KYG875721634,7,HKD,HKEX,SUMMARY",
-      "A,0700,KYG875721634,3,HKD,XETRA,LOT", "B,80700,KYG875721634,2,CNY,HKEX,LOT");
-    expect(counters.positions).toMatchObject([{ ticker: "80700:HKG", shares: 2 }]);
-    expect(counters.skipped.map((r) => r.kind)).toEqual(["venues", "venues"]);
-  });
-
-  test("a Flex subtotal needs a separate listing when its ISIN has conflicting venues", () => {
-    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
-    const summary = "A,SAP.DE,DE0007164600,7,EUR,XETRA,SUMMARY";
-    const lot = "A,SAP.DE,DE0007164600,3,EUR,TRADEGATE,LOT";
-    const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";
-    for (const venue of ["", "SMART", "AUTO", "US", "UNKNOWN", "UNLISTED"]) {
-      const subtotal = `B,SAP,DE0007164600,2,EUR,${venue},LOT`;
-      for (const rows of [[summary, lot, subtotal, apple], [apple, subtotal, lot, summary]]) {
-        const file = parsePositionsFile([header, ...rows].join("\n"), NOW);
-        expect(file.positions).toMatchObject([{ ticker: "AAPL", shares: 8 }]);
-        expect(file.skipped.map((r) => r.kind)).toEqual(["venues", "venues", "venues"]);
       }
     }
   });

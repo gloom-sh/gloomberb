@@ -207,7 +207,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     picks,
   }) : null, [lookup, picks, portfolio, preview, target]);
   const heldCount = preview.existing?.holdings.length ?? 0;
-  const refusal = plan && target === "replace" ? replaceRefusal(plan) : null;
+  const refusal = plan?.error ?? (plan && target === "replace" ? replaceRefusal(plan) : null);
   const ready = !!plan && plan.rows.length > 0 && !refusal && !busy && !confirming && !choosing;
   const unchosen = plan?.choices.filter((choice) => choice.picked === undefined).length ?? 0;
 
@@ -388,10 +388,10 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     ...plan.removed.length > 0 && !refusal ? [removedLine(plan.removed)] : [],
     ...plan.kept.length > 0 && !refusal ? [keptLine(plan.kept)] : [],
   ] : [];
-  // A refused replace says why instead of what it would do.
+  // A refused import says why instead of what it would do.
   const headline = plan && !refusal ? planHeadline(plan, target, portfolioName) : null;
   // With listings still to choose, nothing to import yet is not a failure.
-  const status = lookupError ?? (plan && plan.rows.length === 0 && unchosen === 0 ? t("None of the file's positions can be imported.") : refusal);
+  const status = lookupError ?? (plan && !plan.error && plan.rows.length === 0 && unchosen === 0 ? t("None of the file's positions can be imported.") : refusal);
   const symbolCount = preview.file.positions.length;
   // Each table lists its first rows: a long one is drawn whole, row by row, and the rest are counted.
   const shownPositions = plan ? plan.rows.slice(0, PREVIEW_ROWS_SHOWN) : [];
