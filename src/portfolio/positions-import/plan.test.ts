@@ -121,6 +121,7 @@ test("resizing legacy lots keeps the listing currency and previews the purchase 
       const same = file.positions[0]!.shares === 5;
       expect(plan.rows[0]).toMatchObject({
         currency: "USD", avgCost: 100, keptCost: true, unchanged: same, costFxAction: same ? "keep" : "blend",
+        costFx: same ? null : { rate: 0.84, currency: "EUR", source: "blended" },
       });
       const applied = applyPositionsImportPlan(plan, {
         portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [ticker], current: () => ticker,
@@ -130,6 +131,48 @@ test("resizing legacy lots keeps the listing currency and previews the purchase 
         portfolio: "main", broker: "manual", shares: 9, avgCost: 100, currency: "USD",
         costFxRate: 0.84, costFxCurrency: "EUR", costFxSource: "blended",
       }]);
+    }
+  }
+});
+
+test("CLI dry runs show exactly the purchase FX saved by merge and replace", async () => {
+  const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+  const dataProvider = createTestDataProvider({
+    search: async () => [],
+    getQuote: async (symbol, exchange) => createTestQuote({ symbol, exchangeName: exchange, currency: "USD" }),
+  });
+  for (const mode of ["merge", "replace"] as const) {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const positions = [3, 2].map((shares, i) => ({
+        portfolio: "main", broker: "manual", shares, avgCost: 100, costFxRate: i ? 0.9 : 0.8, costFxCurrency: "EUR",
+      }));
+      await store.saveTicker(createTestTicker("AAPL", "Apple", { currency: "USD", portfolios: ["main"], positions }));
+      const original = await store.loadAllTickers();
+      const run = async (shares: number, dryRun: boolean) => {
+        const { context, printed } = createTestCliContext({ config, store, dataProvider }, { format: "json", dryRun });
+        await importPositionsFileCommand({ path: "-", name: portfolio.name, mode }, context,
+          async () => new TextEncoder().encode(`Symbol,Shares,Currency\nAAPL,${shares},GBP`));
+        const { result, options } = printed[0]!;
+        return { row: result.data.positions[0], text: options!.text!(result.data) };
+      };
+      for (const dryRun of [true, false]) {
+        const same = await run(5, dryRun);
+        expect(same.row).toMatchObject({ unchanged: true, costFxAction: "keep", costFxRate: null, costFxCurrency: null });
+        expect(same.text).not.toContain("0.84 EUR per USD");
+        expect(await store.loadAllTickers()).toEqual(original);
+      }
+      const preview = await run(9, true);
+      expect(preview.row).toMatchObject({ status: "updated", currency: "USD", costFxAction: "blend", costFxRate: 0.84, costFxCurrency: "EUR" });
+      expect(preview.text).toContain("0.84 EUR per USD");
+      expect(await store.loadAllTickers()).toEqual(original);
+      expect((await run(9, false)).row).toEqual(preview.row);
+      expect((await store.loadAllTickers())[0]!.metadata.positions).toMatchObject([{
+        shares: 9, currency: preview.row.currency, costFxRate: preview.row.costFxRate, costFxCurrency: preview.row.costFxCurrency,
+      }]);
+    } finally {
+      persistence.close();
     }
   }
 });

@@ -45,7 +45,7 @@ export function costFxFields(fx: PositionCostFx) {
   };
 }
 
-function lotCostFx(lot: TickerPosition): PositionCostFx | null {
+export function lotCostFx(lot: TickerPosition): PositionCostFx | null {
   const rate = lot.costFxRate;
   const currency = lot.costFxCurrency?.trim().toUpperCase();
   return typeof rate === "number" && Number.isFinite(rate) && rate > 0 && currency ? {

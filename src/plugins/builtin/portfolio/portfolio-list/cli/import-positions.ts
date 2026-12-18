@@ -221,6 +221,8 @@ export async function importPositionsFileCommand(
         status: row.heldShares === null ? "new" : "updated",
         unchanged: row.unchanged,
         costFxAction: row.costFxAction,
+        costFxRate: row.costFx?.rate ?? null,
+        costFxCurrency: row.costFx?.currency ?? null,
         lotsCombined: !row.unchanged && row.heldLots > 1,
         heldShares: row.heldShares,
         heldLots: row.heldLots,
@@ -282,9 +284,15 @@ export async function importPositionsFileCommand(
               ];
             }),
           ),
-          ...plan.rows.flatMap((row) => row.costFxAction === "reset" || row.costFxAction === "blend"
-            ? [cliStyles.warning(`${savedListingName(row.ticker).key}: ${row.costFxAction === "reset" ? "clears recorded purchase FX" : "combines purchase FX rates"}`)]
-            : []),
+          ...plan.rows.flatMap((row) => {
+            const key = savedListingName(row.ticker).key;
+            if (row.costFxAction === "reset") return [cliStyles.warning(`${key}: clears recorded purchase FX`)];
+            if (!row.costFx) return [];
+            const rate = `${row.costFx.rate} ${row.costFx.currency} per ${row.currency}`;
+            return [row.costFxAction === "blend"
+              ? cliStyles.warning(`${key}: combines purchase FX rates at ${rate}`)
+              : cliStyles.muted(`${key}: keeps purchase FX at ${rate}`)];
+          }),
           ...positions.flatMap((row) => (row.notes ?? []).map((note) => cliStyles.muted(`${row.listing}: ${note}`))),
           ...plan.skipped.length > 0
             ? ["", cliStyles.warning(`Skipped ${plan.skipped.length} row${plan.skipped.length === 1 ? "" : "s"}:`),

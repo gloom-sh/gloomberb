@@ -3,9 +3,9 @@
  * is saved, so the CLI and the app can show it first: each position the file holds with the listing its symbol resolved to, what is skipped and why, and in replace mode the holdings that go.
  */
 import type { AppConfig } from "../../types/config";
-import type { Portfolio, TickerRecord } from "../../types/ticker";
+import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
 import { canonicalExchange, isUsEquityExchange } from "../../utils/exchanges";
-import { getManualPortfolioPositionPrefill, lotCostCurrency, manualPortfolioLots } from "../manual-lots";
+import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
 import {
   adoptFirstPositionCurrency,
   clearPortfolioTargetWeights,
@@ -121,6 +121,8 @@ export interface PositionsImportRow {
   heldDate: string | null;
   /** An unchanged snapshot needs no write, even when it represents several lots. */
   unchanged: boolean;
+  /** Purchase FX for the resulting position. Untouched lots retain their individual terms. */
+  costFx: PositionCostFx | null;
   costFxAction: "keep" | "blend" | "reset" | null;
   /** The file gives no cost, so the holding's own is kept. */
   keptCost: boolean;
@@ -295,12 +297,13 @@ export function buildPositionsImportPlan({
     const sameUnit = heldCurrency === currency;
     const unchanged = !!before && (sameUnit || !!keptCost) && !newDate && combined.shares === before.shares
       && (avgCost === heldCost || (avgCost !== null && heldCost !== null && sameCost(avgCost, heldCost)));
-    const rated = lots.filter((lot) => lot.costFxRate && lot.costFxCurrency);
+    const costFx = !unchanged && before && sameUnit && !newDate && !prefill?.costFxConflict
+      ? lotCostFx(before) : null;
     let costFxAction: PositionsImportRow["costFxAction"] = null;
-    if (rated.length) {
+    if (lots.some((lot) => lot.costFxRate && lot.costFxCurrency)) {
       if (unchanged) costFxAction = "keep";
-      else if (newDate || !sameUnit || !before?.costFxRate || prefill?.costFxConflict) costFxAction = "reset";
-      else costFxAction = lots.length > 1 && before.costFxSource === "blended" ? "blend" : "keep";
+      else if (!costFx) costFxAction = "reset";
+      else costFxAction = lots.length > 1 && costFx.source === "blended" ? "blend" : "keep";
     }
     const notes = [...group.notes];
     const exchange = canonicalExchange(group.ticker.metadata.exchange);
@@ -315,6 +318,7 @@ export function buildPositionsImportPlan({
       avgCost,
       currency,
       unchanged,
+      costFx,
       costFxAction,
       dateAcquired: combined.dateAcquired,
       heldShares: heldShares(holding, portfolio.id),
@@ -389,7 +393,7 @@ export function applyPositionsImportPlan(
       avgCost: row.avgCost,
       currency: row.currency,
       ...(row.dateAcquired ? { dateAcquired: row.dateAcquired } : {}),
-      ...(row.costFxAction === "reset" ? { costFx: null } : {}),
+      costFx: row.costFx,
     }).ticker);
   }
   let next = config;

@@ -142,7 +142,12 @@ function lotWarnings(plan: PositionsImportPlan): string[] {
     const ticker = row.ticker.metadata.ticker;
     if (row.heldLots > 1) warnings.push(tf("{ticker} combines {count} lots into one position.", { ticker, count: row.heldLots }));
     if (row.costFxAction === "reset") warnings.push(tf("{ticker} clears recorded purchase FX.", { ticker }));
-    if (row.costFxAction === "blend") warnings.push(tf("{ticker} combines purchase FX rates.", { ticker }));
+    if (row.costFx) {
+      const terms = { ticker, rate: String(row.costFx.rate), into: row.costFx.currency, from: row.currency };
+      warnings.push(row.costFxAction === "blend"
+        ? tf("{ticker} combines purchase FX rates at {rate} {into} per {from}.", terms)
+        : tf("{ticker} keeps purchase FX at {rate} {into} per {from}.", terms));
+    }
   }
   return warnings;
 }
@@ -231,7 +236,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     if (!plan || !lookup || !ready) return;
     setSaveError(null);
     const warnings = lotWarnings(plan);
-    if (target === "replace" || warnings.length > 0) {
+    if (target === "replace" || plan.rows.some((row) => !row.unchanged && (row.heldLots > 1 || row.costFxAction === "reset"))) {
       setConfirming(true);
       let sure = false;
       try {
