@@ -22,6 +22,7 @@ import {
   coreCollectionsSyncContributor,
   coreConfigSyncContributor,
 } from "./core-contributors";
+import { localOnlyScope, publicTickers } from "./local-only";
 import { setSyncedProfileAnalytics } from "./profile-analytics";
 import { captureConfigSaves } from "../test-support/config-store";
 import { createTestTicker } from "../test-support/ticker";
@@ -2579,7 +2580,7 @@ describe("core sync contributors", () => {
     expect(configSavedFirst).toBe(true);
   });
 
-  test("mergedLots follows each portfolio's chosen lot side without leaking across portfolios or dropping offline migrate-and-sell edits", () => {
+  test("mergedLots follows each portfolio's chosen lot side without leaking across portfolios or freezing peer purchases", () => {
     const lot = (portfolio: string, shares: number): TickerPosition => ({
       portfolio, shares, avgCost: 300, currency: "HKD", broker: "manual",
     });
@@ -2616,8 +2617,8 @@ describe("core sync contributors", () => {
     expect(mergedMulti.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
     expect(mergedMulti.metadata.mergedLots?.["0700.HK"]?.[0]).toContain("\"ira\"");
 
-    // Local migrated and sold the 5-share main lot offline before syncing; pulling peer's un-migrated tag edit
-    // or peer's migrated [10, 5] must keep local's 10 shares and its receipt, while still accepting peer's tag edit.
+    // Local migrated and sold 5 offline (receipt-only change relative to baseline [10]);
+    // peer bought 2 without receipts: peer's [10, 2] survives alongside local's sold-lot receipt.
     const localMigrated = mergeSuffixedListings([
       createTestTicker("0700:XHKG", "Tencent", { ...hk, portfolios: ["main"], positions: [lot("main", 10)] }),
       createTestTicker("0700.HK", "Tencent", { ...hk, portfolios: ["main"], positions: [lot("main", 5)] }),
@@ -2631,10 +2632,108 @@ describe("core sync contributors", () => {
         ...hk, portfolios: ["main"], positions: [lot("main", 10)],
       }).metadata),
     ]]);
-    const peerTagged = sanitizeTickerMetadata({ ...localMigrated.metadata, tags: ["peer-tag"] });
-    const afterOfflineSale = mergePulledTicker(localMigratedAndSold, peerTagged, { ...merge, lastSyncedTickers: singleBaseline });
-    expect(afterOfflineSale.metadata.positions).toEqual([lot("main", 10)]);
+    const peerBoughtTwo = sanitizeTickerMetadata(createTestTicker("0700:XHKG", "Tencent", {
+      ...hk, portfolios: ["main"], positions: [lot("main", 10), lot("main", 2)], tags: ["peer-tag"],
+    }).metadata);
+    const afterOfflineSale = mergePulledTicker(localMigratedAndSold, peerBoughtTwo, { ...merge, lastSyncedTickers: singleBaseline });
+    expect(afterOfflineSale.metadata.positions).toEqual([lot("main", 10), lot("main", 2)]);
     expect(afterOfflineSale.metadata.tags).toEqual(["peer-tag"]);
     expect(afterOfflineSale.metadata.mergedLots).toEqual(localMigrated.metadata.mergedLots);
+
+    // Unlinked portfolio with a prior receipt is not reattached on stale alias replay, while
+    // normal watchlist and new-portfolio migrations still apply.
+    const unlinkedListing: TickerRecord = {
+      metadata: { ...localMigrated.metadata, portfolios: [], positions: [], watchlists: ["core"] },
+    };
+    const replayWithExtra = createTestTicker("0700.HK", "Tencent", {
+      ...hk, portfolios: ["main", "research"], watchlists: ["ideas"], positions: [lot("main", 5)],
+    });
+    const afterUnlinkReplay = mergeSuffixedListings([unlinkedListing, replayWithExtra])!.saves[0]!;
+    expect(afterUnlinkReplay.metadata.portfolios).toEqual(["research"]);
+    expect(afterUnlinkReplay.metadata.positions).toEqual([]);
+    expect(afterUnlinkReplay.metadata.watchlists).toEqual(["core", "ideas"]);
+  });
+
+  test("local-only outbound filtering strips local-only migration receipts while keeping shareable receipts and preserving them locally", async () => {
+    const config = createDefaultConfig("/tmp/gloomberb-sync-local-only-receipts-test");
+    config.brokerInstances = [{
+      id: "local-conn", brokerType: "aries", label: "Local Conn", config: {}, enabled: true, localOnly: true, lastSyncedAt: 1,
+    }];
+    const localActiveId = "broker:local-conn:ACC1";
+    const localSoldId = "broker:local-conn:ACC2";
+    config.portfolios = [
+      { id: "main", name: "Main", currency: "HKD" },
+      { id: localActiveId, name: "ACC1", currency: "HKD", brokerId: "aries", brokerInstanceId: "local-conn", brokerAccountId: "ACC1" },
+    ];
+    config.watchlists = [{ id: "tech", name: "Tech" }];
+    const scope = localOnlyScope(config)!;
+
+    const lot = (portfolio: string, shares: number): TickerPosition => ({
+      portfolio, shares, avgCost: 300, currency: "HKD", broker: "manual",
+    });
+    const hk = { exchange: "HKEX", currency: "HKD" };
+    // Build a row with receipts for shareable "main", active local-only ACC1, and a sold/unlinked receipt-only ACC2.
+    const consolidated = mergeSuffixedListings([
+      createTestTicker("0700:XHKG", "Tencent", { ...hk, portfolios: ["main"], watchlists: ["tech"], positions: [lot("main", 10)] }),
+      createTestTicker("0700.HK", "Tencent", {
+        ...hk,
+        portfolios: ["main", localActiveId, localSoldId],
+        positions: [lot("main", 5), lot(localActiveId, 7), lot(localSoldId, 3)],
+      }),
+    ])!.saves[0]!;
+    // Simulate ACC2 being completely sold and unlinked (receipt-only in mergedLots).
+    const withSoldLocalReceipt: TickerRecord = {
+      metadata: {
+        ...consolidated.metadata,
+        portfolios: consolidated.metadata.portfolios.filter((id) => id !== localSoldId),
+        positions: consolidated.metadata.positions.filter((position) => position.portfolio !== localSoldId),
+      },
+    };
+    // A watchlist-only ticker carrying only a sold local-only receipt.
+    const watchOnlyConsolidated = mergeSuffixedListings([
+      createTestTicker("600519:XSHG", "Moutai", { exchange: "SSE", currency: "CNY", watchlists: ["tech"] }),
+      createTestTicker("600519.SS", "Moutai", {
+        exchange: "SSE", currency: "CNY", portfolios: [localSoldId],
+        positions: [{ portfolio: localSoldId, shares: 4, avgCost: 1500, currency: "CNY", broker: "manual" }],
+      }),
+    ])!.saves[0]!;
+    const watchOnlySoldLocal: TickerRecord = {
+      metadata: { ...watchOnlyConsolidated.metadata, portfolios: [], positions: [] },
+    };
+
+    const tickers = new Map<string, TickerRecord>([
+      ["0700:XHKG", withSoldLocalReceipt],
+      ["600519:XSHG", watchOnlySoldLocal],
+    ]);
+    const sanitized = publicTickers(tickers, scope);
+    expect(sanitized.get("0700:XHKG")!.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
+    expect(sanitized.get("0700:XHKG")!.metadata.mergedLots?.["0700.HK"]?.[0]).toContain("\"main\"");
+    expect(JSON.stringify(sanitized.get("0700:XHKG"))).not.toMatch(/local-conn|ACC1|ACC2/);
+    expect(sanitized.get("600519:XSHG")!.metadata.mergedLots).toBeUndefined();
+    expect(JSON.stringify(sanitized.get("600519:XSHG"))).not.toMatch(/local-conn|ACC2/);
+
+    const state = createInitialState(config);
+    state.tickers = tickers;
+    const outbound = await coreCollectionsSyncContributor.collect({ state }) as { tickers: Array<Record<string, unknown>> };
+    expect(JSON.stringify(outbound)).not.toMatch(/local-conn|ACC1|ACC2/);
+    const outbound0700 = outbound.tickers.find((row) => row.ticker === "0700:XHKG")!;
+    expect((outbound0700.mergedLots as Record<string, string[]>)["0700.HK"]).toHaveLength(1);
+    expect((outbound0700.mergedLots as Record<string, string[]>)["0700.HK"]?.[0]).toContain("\"main\"");
+    expect(outbound.tickers.find((row) => row.ticker === "600519:XSHG")!.mergedLots).toBeUndefined();
+
+    // Pulling the sanitized cloud payload back preserves local-only receipts (both active and receipt-only after sale) locally.
+    const pulled0700 = { ...structuredClone(outbound0700), tags: ["remote-tag"] };
+    const merged = mergePulledTicker(withSoldLocalReceipt, pulled0700, {
+      lastSyncedTickers: new Map([["0700:XHKG", structuredClone(outbound0700)]]),
+      brokerPortfolios: new Map(),
+      known: knownBrokerHoldings(config),
+      localOnly: scope,
+    });
+    expect(merged.metadata.tags).toEqual(["remote-tag"]);
+    expect(merged.metadata.mergedLots?.["0700.HK"]).toHaveLength(3);
+    expect(merged.metadata.mergedLots?.["0700.HK"]?.some((lot) => lot.includes("\"main\""))).toBe(true);
+    expect(merged.metadata.mergedLots?.["0700.HK"]?.some((lot) => lot.includes(localActiveId))).toBe(true);
+    expect(merged.metadata.mergedLots?.["0700.HK"]?.some((lot) => lot.includes(localSoldId))).toBe(true);
+    expect(merged.metadata.positions.some((position) => position.portfolio === localActiveId && position.shares === 7)).toBe(true);
   });
 });

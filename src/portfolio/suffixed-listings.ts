@@ -10,7 +10,7 @@ import { canonicalExchange, exchangeCodeVenues, isKnownExchangeCode, parsePublic
  * A lot as the fields sync keeps of it (`sanitizePosition`), so a copy that
  * went through sync, or through an older build, reads as the same lot.
  */
-function lotFingerprint(lot: TickerPosition): string {
+export function lotFingerprint(lot: TickerPosition): string {
   const costFx = lot.costFxRate != null && lot.costFxCurrency ? [lot.costFxRate, lot.costFxCurrency] : [null, null];
   return JSON.stringify([
     lot.portfolio, lot.shares, lot.avgCost ?? null, lot.currency ?? null, lot.dateAcquired ?? null, ...costFx,
@@ -158,7 +158,11 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
       ...rest, ticker: key, exchange: venue.exchange, portfolios: [], watchlists: [], positions: [], tags: [], custom: {},
     };
     // Lots the listing's row took from this key before count once: a copy brought back is not added again.
-    const taken = [...listing.mergedLots?.[suffixed.ticker] ?? []];
+    const priorReceipts = listing.mergedLots?.[suffixed.ticker] ?? [];
+    const priorReceiptPortfolios = new Set(
+      priorReceipts.map(mergedLotPortfolio).filter((portfolioId): portfolioId is string => portfolioId !== null),
+    );
+    const taken = [...priorReceipts];
     const unseen = [...taken];
     const positions = [...listing.positions];
     const added: TickerPosition[] = [];
@@ -189,7 +193,11 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
         ...listing,
         name: listing.name || suffixed.name,
         currency: listing.currency || suffixed.currency,
-        portfolios: union(listing.portfolios, [...suffixed.portfolios, ...added.map((lot) => lot.portfolio)]),
+        // A stale alias replay whose lots were already migrated must not reattach a portfolio after a full sale and unlink.
+        portfolios: union(listing.portfolios, [
+          ...suffixed.portfolios.filter((portfolioId) => !priorReceiptPortfolios.has(portfolioId)),
+          ...added.map((lot) => lot.portfolio),
+        ]),
         watchlists: union(listing.watchlists, suffixed.watchlists),
         positions: [...positions, ...added],
         tags: union(listing.tags, suffixed.tags),
