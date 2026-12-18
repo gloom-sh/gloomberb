@@ -73,6 +73,43 @@ test("Flex compares Asian venue aliases consistently before and after lot suppre
   }
 });
 
+test("Flex distinguishes German listing identities from their quote fallbacks", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const ticker = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });
+  const resolutions = new Map([["DE0007164600", { ticker }]]);
+  const row = (venue: string, level: string) => `A,SAP,DE0007164600,7,EUR,${venue},${level}`;
+  const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+  for (const [summary, lot, identity] of [
+    ["TRADEGATE", "TRADEGATE EXCHANGE", "TRADEGATE"], ["TDG", "TGAT", "TRADEGATE"],
+    ["Lang & Schwarz", "Lang und Schwarz", "L&S"], ["L&S", "Lang & Schwarz", "L&S"],
+    ["LS Exchange", "LSX", "LSX"], ["München", "Munich", "MUNICH"],
+    ["Börse Stuttgart", "Stuttgart", "XSTU"], ["Düsseldorf", "XDUS", "XDUS"],
+    ["Hamburg", "HAM", "XHAM"], ["Hannover", "XHAN", "HANOVER"], ["Berlin", "BER", "XBER"],
+  ] as const) {
+    for (const [a, b] of [[summary, lot], [lot, summary]] as const) {
+      const rows = [row(a, "SUMMARY"), row(b, "LOT")];
+      for (const order of [rows, rows.toReversed()]) {
+        const file = read(...order);
+        expect(file.positions).toMatchObject([{ shares: 7, exchange: a, ibkrLotVenues: [identity] }]);
+        for (const mode of ["merge", "replace"] as const) {
+          const plan = buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions });
+          expect(plan.rows).toMatchObject([{ shares: 7, ticker: { metadata: { ticker: "SAP" } } }]);
+        }
+      }
+    }
+  }
+  for (const [a, b] of [
+    ["TDG", "L&S"], ["LSX", "Quotrix"], ["Lang & Schwarz", "LS Exchange"],
+    ["Baader", "Tradegate"], ["gettex", "München"],
+  ] as const) {
+    expect(brokerVenueCodes(a)).toEqual(brokerVenueCodes(b));
+    expect(() => read(row(a, "SUMMARY"), row(b, "LOT"))).toThrow(/conflicting listing venues/i);
+  }
+  // The regional code identifies the lot, but only the original hint has the broker's search order.
+  const split = read(row("", "SUMMARY"), row("Börse Stuttgart", "LOT"), header, row("TDG", "LOT"));
+  expect(split.positions).toMatchObject([{ exchange: "BÖRSE STUTTGART", ibkrLotVenues: ["XSTU"] }, { exchange: "TDG" }]);
+});
+
 test("Flex checks suppressed lot venues when an ISIN and a symbol resolve to one ticker", () => {
   const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
   const summary = "A,SAP,DE0007164600,7,EUR,,SUMMARY";

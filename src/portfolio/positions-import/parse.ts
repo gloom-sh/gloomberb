@@ -6,7 +6,7 @@ import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
 import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
-import { conflictingIbkrVenues, IBKR_VENUE_CONFLICT, ibkrVenue } from "./listing";
+import { conflictingIbkrVenues, IBKR_VENUE_CONFLICT, ibkrVenue, ibkrVenueIdentity } from "./listing";
 import { readPositionsWorkbook } from "./xlsx";
 import { errorMessage } from "../../utils/errors";
 
@@ -1022,9 +1022,10 @@ function withoutIbkrRollups(section: Section, lotVenues: Map<number, IbkrLotVenu
     }
     for (const lot of lots) suppressed.add(lot);
     if (exchange === undefined) continue;
-    const constraints = [...new Set(lots.map(({ cells }) => ibkrVenue(cells[exchange])).filter(Boolean))];
-    if (!constraints.length) continue;
-    const specific = constraints.find((venue) => venue !== "US" && venue !== "CN");
+    const hints = lots.map(({ cells }) => ibkrVenue(cells[exchange])).filter(Boolean);
+    if (!hints.length) continue;
+    const constraints = [...new Set(hints.map(ibkrVenueIdentity))];
+    const specific = hints.find((venue) => venue !== "US" && venue !== "CN");
     for (const row of group) {
       if (suppressed.has(row)) continue;
       const splitVenue = ibkrVenue(row.cells[exchange]) ? undefined : specific;
