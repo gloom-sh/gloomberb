@@ -38,6 +38,8 @@ export interface AuthFormProps {
   onModeChange?: (mode: AccountMode) => void;
   onSubmit?: (mode: AccountMode) => void;
   onRefused?: (mode: AccountMode, error: unknown) => void;
+  /** Another way in, above the fields, e.g. the browser's Google and GitHub buttons. */
+  header?: ReactNode;
   /** Extra actions below the buttons, e.g. the gate's QR alternative. */
   footer?: ReactNode;
   reviewingPlan?: PaidCloudPlan;
@@ -53,6 +55,7 @@ export function AuthForm({
   onModeChange,
   onSubmit,
   onRefused,
+  header,
   footer,
   reviewingPlan,
   onTypedChange,
@@ -210,6 +213,7 @@ export function AuthForm({
     <Box flexDirection="column" gap={1} style={offer
       ? { gap: "var(--gloom-space-md)" }
       : nativePaneChrome ? { width: fitDialogWidth(AUTH_FIELD_WIDTH) } : undefined}>
+      {header}
       <TextField
         label={offer ? undefined : t("Email")}
         accessibleLabel={t("Email")}
