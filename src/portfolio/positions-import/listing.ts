@@ -7,6 +7,7 @@ import type { InstrumentSearchResult } from "../../types/instrument";
 import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue } from "../../utils/exchanges";
+import { asiaVenue } from "./brokers";
 
 /** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
 const GERMAN = ["XETRA", "FWB2"] as const;
@@ -61,9 +62,11 @@ function readBrokerVenue(text: string | null | undefined): { codes: string[]; ow
 
 /** The venue IBKR names, never a quote fallback such as Xetra for Tradegate. */
 export function ibkrVenue(exchange: string | null | undefined): string {
-  const market = portfolioVenue(exchange);
+  // Raw lot cells and summaries already normalized by brokerListing must agree.
+  const venue = asiaVenue(exchange?.trim() ?? "") ?? exchange;
+  const market = portfolioVenue(venue);
   if (!market || market === "US" || market === "CN") return market;
-  const { codes, own } = readBrokerVenue(exchange);
+  const { codes, own } = readBrokerVenue(venue);
   return own && codes.length === 1 ? codes[0]! : market;
 }
 
