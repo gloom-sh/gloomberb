@@ -2078,4 +2078,8 @@ export const zhTW: Record<string, string> = {
   "Research data": "研究資料",
   "Supply chain, hiring, KPIs, credit, options flow": "供應鏈、招聘、KPI、信貸、選擇權流量",
   "Everything in Plus, CME futures and FX": "Plus 的全部，外加 CME 期貨和外匯",
+  "Code": "代碼",
+  "Exchange": "交易所",
+  "Quote currency": "報價幣種",
+  "Original name": "原始名稱",
 };

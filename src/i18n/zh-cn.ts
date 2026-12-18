@@ -6915,4 +6915,7 @@ export const zhCN: Record<string, string> = {
   "Research data": "研究数据",
   "Supply chain, hiring, KPIs, credit, options flow": "供应链、招聘、KPI、信贷、期权流",
   "Everything in Plus, CME futures and FX": "Plus 的全部，外加 CME 期货和外汇",
+  "Code": "代码",
+  "Quote currency": "报价币种",
+  "Original name": "原始名称",
 };
