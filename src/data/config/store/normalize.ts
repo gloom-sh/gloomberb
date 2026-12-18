@@ -32,6 +32,7 @@ import { portfolioCashBalances, withPortfolioCashBalances } from "../../../portf
 import { normalizeStoredBaseCurrency } from "../../../utils/base-currency";
 import { debugLog } from "../../../utils/debug-log";
 import { DEFAULT_THEME, themes } from "../../../theme/themes";
+import { storedMarketDirectionColors } from "../../../theme/market-direction-colors";
 import { sanitizeStarPrompt } from "../../../app/star-prompt/model";
 import { sanitizeCommandBarOpens } from "../../../app/command-bar-intro";
 import { sanitizeUpdatesConfig } from "../../../updater/channel";
@@ -82,6 +83,7 @@ export function normalizeLoadedConfig(
     : typeof candidate.onboardingComplete === "boolean"
       ? candidate.onboardingComplete
       : defaults.onboardingComplete;
+  const marketDirectionColors = storedMarketDirectionColors(candidate.marketDirectionColors);
 
   // One entry per list: copies of a list (a team list synced back as personal, a name created twice) heal on load and are saved healed.
   const portfolioEntries = sanitizePortfolioEntries(candidate.portfolios, defaults.portfolios);
@@ -116,6 +118,7 @@ export function normalizeLoadedConfig(
     disabledSources: sanitizeUniqueStringList(candidate.disabledSources ?? defaults.disabledSources),
     pluginConfig: sanitizePluginConfig(candidate.pluginConfig),
     theme: sanitizeTheme(candidate.theme, defaults.theme),
+    ...(marketDirectionColors ? { marketDirectionColors } : {}),
     chartPreferences: sanitizeChartPreferences(candidate.chartPreferences, defaults.chartPreferences),
     valueFlashingEnabled: typeof candidate.valueFlashingEnabled === "boolean" ? candidate.valueFlashingEnabled : defaults.valueFlashingEnabled,
     fontSize: sanitizeFontSize(candidate.fontSize, defaults.fontSize),
@@ -200,6 +203,9 @@ export function normalizeConfigForSave(config: AppConfig): AppConfig {
   Object.assign(persisted, withStarPrompt(sanitizeStarPrompt(config.starPrompt)));
   delete persisted.updates;
   Object.assign(persisted, withUpdates(sanitizeUpdatesConfig(config.updates)));
+  const marketDirectionColors = storedMarketDirectionColors(config.marketDirectionColors);
+  delete persisted.marketDirectionColors;
+  if (marketDirectionColors) persisted.marketDirectionColors = marketDirectionColors;
   // Only off is saved; on is the default.
   delete persisted.sinceLastVisit;
   if (config.sinceLastVisit === false) persisted.sinceLastVisit = false;

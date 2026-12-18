@@ -297,6 +297,9 @@ export interface PluginSeedFailure {
   gitMissing: boolean;
 }
 
+/** How market gains and losses are coloured on this device; system status colours do not change. */
+export type MarketDirectionColors = "theme" | "red-up-green-down";
+
 export interface AppConfig {
   dataDir: string;
   configVersion: number;
@@ -318,6 +321,13 @@ export interface AppConfig {
   disabledSources: string[];
   pluginConfig: Record<string, Record<string, unknown>>;
   theme: string;
+  /**
+   * Reserved local display preference for market gains and losses. Config,
+   * snapshot propagation and the color-blind-safe resolver are groundwork;
+   * existing views keep the theme convention until all market surfaces adopt
+   * this preference together. Kept off ticker metadata and synced payloads.
+   */
+  marketDirectionColors?: MarketDirectionColors;
   chartPreferences: ChartPreferences;
   valueFlashingEnabled: boolean;
   fontSize: number;

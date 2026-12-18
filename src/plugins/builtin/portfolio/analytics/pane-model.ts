@@ -2,7 +2,7 @@ import { formatShortDate, formatRelativeAge } from "../../../../utils/datetime-f
 import { resolveChartPalette } from "../../../../components/chart/core/palette";
 import type { CompositeAxisDomain } from "../../../../components/chart/composite/types";
 import { spanDigits } from "../../../../components/chart-table";
-import { colors, priceColor } from "../../../../theme/colors";
+import { colors, shownPriceColor } from "../../../../theme/colors";
 import type { TickerFinancials, PricePoint } from "../../../../types/financials";
 import type { BrokerAccount, BrokerPortfolioPerformance } from "../../../../types/trading";
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
@@ -18,7 +18,7 @@ import {
 } from "../portfolio-list/account-metrics";
 import type { ColumnContext, PortfolioSummaryTotals } from "../portfolio-list/metrics";
 import type { ResolvedPortfolioAccountState } from "../portfolio-list/summary";
-import { formatPortfolioAmount } from "../portfolio-list/summary/totals";
+import { formatPortfolioAmount, portfolioAmountDecimals } from "../portfolio-list/summary/totals";
 import { buildPerformanceChartPoints, resolvePerformanceMetric } from "./broker-performance";
 import { formatReturn } from "./display";
 import {
@@ -288,7 +288,7 @@ export function buildAnalyticsSummaryRows({
       label: "Day",
       value: money(accountMetrics.dailyPnl, true),
       detail: `(${formatPercentRaw(dailyPnlPct)})`,
-      color: priceColor(accountMetrics.dailyPnl),
+      color: shownPriceColor(accountMetrics.dailyPnl, portfolioAmountDecimals(accountMetrics.dailyPnl, currency)),
     });
   }
   if (portfolioStats.hasPositions || isFiniteNumber(account?.unrealizedPnl)) {
@@ -297,7 +297,7 @@ export function buildAnalyticsSummaryRows({
       label: "P&L",
       value: money(accountMetrics.unrealizedPnl, true),
       detail: `(${formatPercentRaw(accountMetrics.unrealizedPnlPct)})`,
-      color: priceColor(accountMetrics.unrealizedPnl),
+      color: shownPriceColor(accountMetrics.unrealizedPnl, portfolioAmountDecimals(accountMetrics.unrealizedPnl, currency)),
     });
   }
   if (accountMetrics.realizedPnl != null) {
@@ -305,7 +305,7 @@ export function buildAnalyticsSummaryRows({
       id: "realized-pnl",
       label: "Realized",
       value: money(accountMetrics.realizedPnl, true),
-      color: priceColor(accountMetrics.realizedPnl),
+      color: shownPriceColor(accountMetrics.realizedPnl, portfolioAmountDecimals(accountMetrics.realizedPnl, currency)),
     });
   }
 
@@ -318,7 +318,7 @@ export function buildAnalyticsSummaryRows({
       label: "Broker return",
       value: formatReturn(latestPerformancePoint.cumulativeReturn),
       detail: brokerPerformance?.period,
-      color: priceColor(latestPerformancePoint.cumulativeReturn),
+      color: shownPriceColor(latestPerformancePoint.cumulativeReturn * 100, 2),
     });
   }
 
