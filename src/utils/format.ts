@@ -217,14 +217,59 @@ export function inFigureColumn<T>(format: () => T): T {
   }
 }
 
+export interface CompactFormatOptions {
+  fixedDecimals?: boolean;
+  locale?: string | null;
+}
+
+export interface CompactUnit {
+  readonly divisor: number;
+  readonly decimals: number;
+  readonly suffix: string;
+}
+
+const COMPACT_UNITS_EN: readonly CompactUnit[] = [
+  { divisor: 1e12, decimals: 2, suffix: "T" },
+  { divisor: 1e9, decimals: 2, suffix: "B" },
+  { divisor: 1e6, decimals: 2, suffix: "M" },
+  { divisor: 1e3, decimals: 1, suffix: "k" },
+  { divisor: 1, decimals: 2, suffix: "" },
+];
+
+const COMPACT_UNITS_ZH_CN: readonly CompactUnit[] = [
+  { divisor: 1e12, decimals: 2, suffix: "万亿" },
+  { divisor: 1e8, decimals: 2, suffix: "亿" },
+  { divisor: 1e4, decimals: 1, suffix: "万" },
+  { divisor: 1, decimals: 2, suffix: "" },
+];
+
+const COMPACT_UNITS_ZH_TW: readonly CompactUnit[] = [
+  { divisor: 1e12, decimals: 2, suffix: "萬億" },
+  { divisor: 1e8, decimals: 2, suffix: "億" },
+  { divisor: 1e4, decimals: 1, suffix: "萬" },
+  { divisor: 1, decimals: 2, suffix: "" },
+];
+
+/** Compact display units shared by numbers, money amounts and chart axes. */
+export function compactUnits(locale?: string | null): readonly CompactUnit[] {
+  const key = locale?.trim().replace(/_/g, "-").toLowerCase() ?? "";
+  if (key === "zh-tw" || key === "zh-hk" || key === "zh-mo" || key.startsWith("zh-hant")) return COMPACT_UNITS_ZH_TW;
+  if (key === "zh" || key === "zh-cn" || key === "zh-sg" || key.startsWith("zh-hans")) return COMPACT_UNITS_ZH_CN;
+  return COMPACT_UNITS_EN;
+}
+
 /**
  * Format large numbers compactly (e.g., 1.5T, 234B, 12.3M, 5k). In a table
  * column (`inFigureColumn`), or with `fixedDecimals`, the decimals stay so
- * 1.70T lines up with 1.33T.
+ * 1.70T lines up with 1.33T. Passing a locale uses that locale's compact units
+ * while keeping English as the default for existing callers.
  */
-export function formatCompact(value: number | undefined, { fixedDecimals = figureColumnCells > 0 }: { fixedDecimals?: boolean } = {}): string {
+export function formatCompact(value: number | undefined, {
+  fixedDecimals = figureColumnCells > 0,
+  locale = "en",
+}: CompactFormatOptions = {}): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const { fixed, suffix } = compactParts(Math.abs(value));
+  const { fixed, suffix } = compactParts(Math.abs(value), compactUnits(locale));
   // Strip unnecessary trailing zeros after decimal point
   const trimmed = fixed.includes(".") && (!fixedDecimals || !suffix) ? fixed.replace(/\.?0+$/, "") : fixed;
   // A value that rounds to zero carries no sign.
@@ -232,22 +277,15 @@ export function formatCompact(value: number | undefined, { fixedDecimals = figur
   return `${sign}${trimmed}${suffix}`;
 }
 
-const COMPACT_UNITS = [
-  { divisor: 1e12, decimals: 2, suffix: "T" },
-  { divisor: 1e9, decimals: 2, suffix: "B" },
-  { divisor: 1e6, decimals: 2, suffix: "M" },
-  { divisor: 1e3, decimals: 1, suffix: "k" },
-  { divisor: 1, decimals: 2, suffix: "" },
-] as const;
-
 /** The unit is picked after rounding, so 999,950 is 1.00M rather than 1000.0k. */
-function compactParts(abs: number): { fixed: string; suffix: string } {
-  let index = COMPACT_UNITS.findIndex((unit) => abs >= unit.divisor);
-  if (index < 0) index = COMPACT_UNITS.length - 1;
-  let unit = COMPACT_UNITS[index]!;
+function compactParts(abs: number, units: readonly CompactUnit[]): { fixed: string; suffix: string } {
+  let index = units.findIndex((unit) => abs >= unit.divisor);
+  if (index < 0) index = units.length - 1;
+  let unit = units[index]!;
   let fixed = (abs / unit.divisor).toFixed(unit.decimals);
-  if (index > 0 && Number(fixed) >= 1000) {
-    unit = COMPACT_UNITS[index - 1]!;
+  const next = index > 0 ? units[index - 1] : null;
+  if (next && Number(fixed) >= next.divisor / unit.divisor) {
+    unit = next;
     fixed = (abs / unit.divisor).toFixed(unit.decimals);
   }
   return { fixed, suffix: unit.suffix };
@@ -258,9 +296,12 @@ function compactParts(abs: number): { fixed: string; suffix: string } {
  * decimals from tick to tick: 999.50, 12.3k, 1.23M. A signed amount always
  * carries + or -, except one that rounds to zero.
  */
-export function formatCompactAmount(value: number | undefined, { signed = false }: { signed?: boolean } = {}): string {
+export function formatCompactAmount(
+  value: number | undefined,
+  { signed = false, locale = "en" }: { signed?: boolean; locale?: string | null } = {},
+): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const { fixed, suffix } = compactParts(Math.abs(value));
+  const { fixed, suffix } = compactParts(Math.abs(value), compactUnits(locale));
   if (!/[1-9]/.test(fixed)) return `${fixed}${suffix}`;
   const sign = value < 0 ? "-" : signed && value > 0 ? "+" : "";
   return `${sign}${fixed}${suffix}`;
@@ -270,7 +311,7 @@ export function formatCompactAmount(value: number | undefined, { signed = false 
 export function formatCompactCurrency(
   value: number | undefined,
   currency = "USD",
-  options: { fixedDecimals?: boolean } = {},
+  options: CompactFormatOptions = {},
 ): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   return `${formatCompact(value, options)} ${currency}`;
