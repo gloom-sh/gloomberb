@@ -974,6 +974,45 @@ describe("core sync contributors", () => {
       }
     });
 
+    test.each([
+      { scenario: "equivalent identifiers", incoming: { isin: " hk0001 ", exchange: "XHKG", assetCategory: "EQUITY" }, enrich: true },
+      { scenario: "legacy metadata", incoming: { isin: undefined, currency: "", exchange: "SMART" }, enrich: true },
+      { scenario: "different CUSIP", incoming: { cusip: "OTHER" }, enrich: false },
+      { scenario: "different venue", incoming: { exchange: "NYSE" }, enrich: false },
+      { scenario: "different ISIN", incoming: { isin: "HK0002" }, enrich: false },
+      { scenario: "different currency", incoming: { currency: "CNY" }, enrich: false },
+      { scenario: "different asset", incoming: { assetCategory: "BOND" }, enrich: false },
+      { scenario: "warrant and CFD", savedCategory: "WAR", incoming: { assetCategory: "CFD" }, enrich: false },
+      { scenario: "ETF and ETN", savedCategory: "ETF", incoming: { assetCategory: "ETN" }, enrich: false },
+      { scenario: "malformed identifier", incoming: { isin: 42 }, enrich: false },
+    ])("a migration receipt cannot transfer FX provenance across listings: $scenario", async ({ incoming, enrich, savedCategory = "STK" }) => {
+      const lot = { ...mainPosition, currency: "HKD", costFxRate: 0.91, costFxCurrency: "CNY" };
+      const alias = createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", isin: "HK0001", cusip: "LOCAL", assetCategory: savedCategory, portfolios: ["main"], positions: [lot],
+      });
+      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      const state = createInitialState(deviceConfig(200));
+      state.tickers.set(migrated.metadata.ticker, migrated);
+      const dated = { ...lot, costFxSource: "close" as const, costFxDate: "2026-12-11" };
+      const remote = { ...sanitizeTickerMetadata(alias.metadata), ...incoming, positions: [dated] };
+      const after = await pull(state, { tickers: [remote] }, null);
+      expect(after.state.tickers.get("0700:XHKG")!.metadata.positions).toEqual([enrich ? dated : lot]);
+    });
+
+    test("a replay distinguishes pounds from pence while accepting both pence codes", () => {
+      const lot = { ...mainPosition, currency: "GBP", costFxRate: 1.25, costFxCurrency: "USD" };
+      const alias = createTestTicker("VOD.L", "Vodafone", {
+        exchange: "LSE", currency: "GBp", portfolios: ["main"], positions: [lot],
+      });
+      const migrated = mergeSuffixedListings([alias])!.saves[0]!;
+      const manual = { ...lot, costFxSource: "manual" as const };
+      for (const currency of ["GBP", "GBX"]) {
+        const replay = { metadata: { ...alias.metadata, currency, positions: [manual] } };
+        const merged = mergeSuffixedListings([migrated, replay])!;
+        expect(merged.saves[0]!.metadata.positions).toEqual([currency === "GBP" ? lot : manual]);
+      }
+    });
+
     test("a migration replay fills a missing origin and leaves an explicit origin intact", async () => {
       const lot = { ...mainPosition, currency: "HKD", costFxRate: 0.85, costFxCurrency: "CNY" };
       const alias = createTestTicker("0700.HK", "Tencent", {
