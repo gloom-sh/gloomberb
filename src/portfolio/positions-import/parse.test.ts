@@ -68,23 +68,36 @@ describe("broker exports", () => {
         expect(file.positions.map((row) => row.shares)).toEqual([2]);
       }
     }
-    expect(() => parsePositionsFile([header, both + ",SUMMARY", "A,AAPL,US0378331005,2,USD,SMART,SUMMARY"].join("\n"), NOW))
-      .toThrow(/Ambiguous IBKR/);
+    const repeated = parsePositionsFile([header, both + ",SUMMARY", "A,AAPL,US0378331005,2,USD,SMART,SUMMARY"].join("\n"), NOW);
+    expect(repeated.positions.map((row) => row.shares)).toEqual([4]);
   });
 
-  test("IBKR refuses a symbol-only row against an ISIN-only rollup in either direction", () => {
+  test("unsupported Flex instruments cannot cover a stock in another section", () => {
+    const header = "ClientAccountID,AssetClass,Symbol,Position,CurrencyPrimary,LevelOfDetail";
+    for (const detail of ["LOT", "SUMMARY"]) {
+      const cfd = "A,CFD,AAPL,4,USD,SUMMARY";
+      const stock = "A,STK,AAPL,2,USD," + detail;
+      for (const [first, second] of [[cfd, stock], [stock, cfd]]) {
+        const file = parsePositionsFile([header, first, header, second].join("\n"), NOW);
+        expect(file.positions.map((row) => row.shares)).toEqual([2]);
+        expect(file.skipped.map((row) => row.kind)).toEqual(["unsupported"]);
+      }
+    }
+  });
+
+  test("IBKR keeps independently keyed symbol and ISIN rows when there is no shared identifier", () => {
     const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     const symbol = "A,AAPL,,2,USD,NASDAQ";
     const isin = "A,,US0378331005,2,USD,NASDAQ";
     for (const [summary, lot] of [[symbol, isin], [isin, symbol]]) {
       const rows = [summary + ",SUMMARY", lot + ",LOT"];
       for (const order of [rows, [...rows].reverse()]) {
-        expect(() => parsePositionsFile([header, ...order].join("\n"), NOW)).toThrow(/Ambiguous IBKR/);
+        expect(parsePositionsFile([header, ...order].join("\n"), NOW).positions.map((row) => row.shares)).toEqual([2, 2]);
       }
     }
   });
 
-  test("IBKR rollups accept a unique partial listing or venue alias and reject ambiguous matches", () => {
+  test("IBKR rollups accept a unique partial listing or venue alias and preserve unmatched rows", () => {
     const header = "ClientAccountID,Symbol,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     for (const detail of ["USD,", "USD,XNAS", "usd,NDQ", ",NASDAQ", "USD,SMART", "USD,AUTO"]) {
       const file = parsePositionsFile([
@@ -103,9 +116,11 @@ describe("broker exports", () => {
       header, "A,00700,8,HKD,SEHK,SUMMARY", "A,700,8,HKD,HKEX,LOT", "A,80700,3,CNY,SEHK,LOT",
     ].join("\n"), NOW);
     expect(hk.positions.map(({ shares }) => shares)).toEqual([8, 3]);
-    expect(() => parsePositionsFile([
+    const mixed = parsePositionsFile([
       header, "A,SHOP,2,USD,NASDAQ,SUMMARY", "A,SHOP,3,CAD,TSX,SUMMARY", "A,SHOP,2,,,LOT",
-    ].join("\n"), NOW)).toThrow(/Ambiguous IBKR/);
+    ].join("\n"), NOW);
+    expect(mixed.positions.map((row) => row.shares)).toEqual([3]);
+    expect(mixed.skipped.map((row) => row.kind)).toEqual(["currencies", "currencies"]);
   });
 
   test("IBKR Flex: native currency not base, signed shares, per-share or total basis, lots without a summary", () => {
@@ -425,8 +440,9 @@ describe("European headers and numbers", () => {
     for (const partialFirst of [true, false]) {
       const partial = ";IE00B4L5Y983;2;;EUR";
       const siblings = ["IWDA;IE00B4L5Y983;10;AMS;EUR", "EUNL;IE00B4L5Y983;5;XETRA;EUR"];
-      expect(() => parsePositionsFile(["Ticker;ISIN;Quantity;Exchange;Currency",
-        ...partialFirst ? [partial, ...siblings] : [...siblings, partial]].join("\n"), NOW)).toThrow(/Ambiguous rows/);
+      const partialFile = parsePositionsFile(["Ticker;ISIN;Quantity;Exchange;Currency",
+        ...partialFirst ? [partial, ...siblings] : [...siblings, partial]].join("\n"), NOW);
+      expect(partialFile.positions.map((row) => row.shares)).toEqual([12, 5]);
     }
     // A symbol on two venues is two positions too. Keys have no spaces, so --listing can name each: a venue's
     // own spaces become dashes, and two that would read alike take their line.
@@ -439,7 +455,7 @@ describe("European headers and numbers", () => {
     expect(currencies.positions.map((position) => position.lookupSymbol)).toEqual(["IE00B4L5Y983@GBP", "IE00B4L5Y983@EUR", "IE00B4L5Y983@CHF"]);
   });
 
-  test("a partial row joins equivalent venue codes but cannot choose between distinct listings", () => {
+  test("a partial row joins equivalent codes and distinct listings keep their groups", () => {
     const header = "Symbol,Shares,Exchange";
     for (const hint of ["", "US", "SMART"]) {
       const partial = "AAPL,3," + hint;
@@ -451,8 +467,8 @@ describe("European headers and numbers", () => {
           expect(file.positions[0]!.exchange).toBe(order === rows ? "NASDAQ" : alias);
         }
       }
-      expect(() => parsePositionsFile([header, "AAPL,1,NASDAQ", "AAPL,2,NYSE", partial].join("\n"), NOW))
-        .toThrow(/Ambiguous rows/);
+      const distinct = parsePositionsFile([header, "AAPL,1,NASDAQ", "AAPL,2,NYSE", partial].join("\n"), NOW);
+      expect(distinct.positions.map((row) => row.shares)).toEqual([4, 2]);
     }
   });
 
