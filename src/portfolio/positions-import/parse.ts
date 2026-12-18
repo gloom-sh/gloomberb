@@ -120,6 +120,7 @@ export const SKIP_REASONS = {
   unsupported: "not a stock or fund",
   noTicker: "no ticker in the file",
   venueConflict: "the ticker and exchange column name different markets",
+  flexCoverage: "cannot reconcile Flex summaries and lots by venue. Export a single level of detail",
   wknOnly: "a WKN alone, no ISIN or ticker",
   notSymbol: "not a ticker symbol",
   noShares: "no share count",
@@ -930,11 +931,13 @@ function tidy(value: number): number {
 }
 
 /** Several accounts or lots of one symbol are one position: shares added up, cost by shares, the earliest date. */
-function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { skipped: SkippedFileRow[] } {
+function mergeRows(rows: readonly ReadRow[], unreconciled: ReadonlySet<string>): { position: FilePosition } | { skipped: SkippedFileRow[] } {
   const first = rows[0]!;
   const skipAll = (kind: SkipKind, reason: string) => ({
     skipped: rows.map((row) => ({ line: row.line, label: row.symbol, reason, kind, symbol: row.symbol })),
   });
+  // A partial total from another account would still overwrite the holding.
+  if (rows.some((row) => unreconciled.has(row.symbol))) return skipAll("flexCoverage", SKIP_REASONS.flexCoverage);
   const currencies = new Set(rows.map((row) => row.currency ?? ""));
   if (currencies.size > 1) return skipAll("currencies", `${SKIP_REASONS.currencies} (${[...currencies].map((code) => code || "none").join(", ")})`);
   const shares = tidy(rows.reduce((sum, row) => sum + row.shares, 0));
@@ -1015,7 +1018,7 @@ function ibkrPositionDetails(section: Section): Section {
 
 /** Only a summary that parsed as a position can stand in for its lots.
  * Keep skipped summaries visible to the replace guard. */
-function readSectionRows({ header, records }: Section, options: RowOptions): RowReading[] {
+function readSectionRows({ header, records }: Section, options: RowOptions, unreconciled: Set<string>): RowReading[] {
   const readings = records.map((record) => readRow(record, header, options));
   if (header.layout !== "ibkr" || header.detailColumn < 0) return readings;
   const key = (row: ReadRow, cells: string[]) => JSON.stringify([
@@ -1024,47 +1027,53 @@ function readSectionRows({ header, records }: Section, options: RowOptions): Row
     header.costCurrencyColumn === null ? null : cells[header.costCurrencyColumn],
     row.isin, row.listingCurrency,
   ]);
-  const venue = (index: number) => {
-    const reading = readings[index]!;
-    return reading.kind === "position" ? portfolioVenue(reading.row.exchange) : "";
-  };
-  const groups = new Map<string, { summaries: number[]; lots: number[]; venues: Set<string> }>();
+  const groups = new Map<string, { summaries: ReadRow[]; lots: ReadRow[] }>();
   for (const [index, reading] of readings.entries()) {
     if (reading.kind !== "position") continue;
     const { cells } = records[index]!;
-    const detail = cells[header.detailColumn] ?? "";
-    const summary = /^summary$/i.test(detail);
-    const lot = /^lot$/i.test(detail);
-    if (!summary && !lot) continue;
+    const detail = cells[header.detailColumn]?.toUpperCase();
+    if (detail !== "SUMMARY" && detail !== "LOT") continue;
     const groupKey = key(reading.row, cells);
-    const group = groups.get(groupKey) ?? { summaries: [], lots: [], venues: new Set<string>() };
-    (summary ? group.summaries : group.lots).push(index);
-    const rowVenue = venue(index);
-    if (rowVenue) group.venues.add(rowVenue);
+    const group = groups.get(groupKey) ?? { summaries: [], lots: [] };
+    (detail === "SUMMARY" ? group.summaries : group.lots).push(reading.row);
     groups.set(groupKey, group);
   }
-  const suppressed = new Set<number>();
-  for (const { summaries, lots, venues } of groups.values()) {
-    if (summaries.length === 0 || lots.length === 0) continue;
-    if (venues.size <= 1) {
-      // With no conflicting venues, a missing Listing Exchange is not a
-      // different listing: the summary still covers its lots.
-      for (const index of lots) suppressed.add(index);
+  const suppressed = new Set<ReadRow>();
+  const venue = (row: ReadRow) => portfolioVenue(row.exchange);
+  const total = (rows: ReadRow[]) => tidy(rows.reduce((sum, row) => sum + row.shares, 0));
+  for (const { summaries, lots } of groups.values()) {
+    if (!summaries.length || !lots.length) continue;
+    const summaryVenues = new Set(summaries.map(venue));
+    const lotVenues = new Set(lots.map(venue));
+    const explicit = new Set([...summaryVenues, ...lotVenues].filter(Boolean));
+    if (!explicit.size || (!summaryVenues.has("") && !lotVenues.has(""))) {
+      // Exact identities, including legacy files with no venue column. A
+      // summary remains authoritative even if only some lots were exported.
+      for (const lot of lots) if (summaryVenues.has(venue(lot))) suppressed.add(lot);
       continue;
     }
-    // Several venues are present. Exact venue summaries still cover their
-    // lots; an anonymous summary cannot be paired with one venue, and a lot
-    // without a venue is already represented by the venue summaries.
-    const summaryVenues = new Set(summaries.map(venue).filter(Boolean));
-    for (const index of summaries) if (!venue(index)) suppressed.add(index);
-    for (const index of lots) {
-      const rowVenue = venue(index);
-      if (!rowVenue || summaryVenues.has(rowVenue)) suppressed.add(index);
+
+    // A partial identity needs a complete breakdown on the other side.
+    // Equal totals alone cannot place an unqualified lot among several venues.
+    const rows = [...summaries, ...lots];
+    const reconciled = total(summaries) === total(lots) && new Set(rows.map((row) => row.currency)).size === 1;
+    if (reconciled && summaries.length === 1 && summaryVenues.has("") && !lotVenues.has("")) {
+      if (lotVenues.size === 1) {
+        // Keep the summary's cost and date, and the lots' proven venue.
+        summaries[0]!.exchange = lots[0]!.exchange;
+        for (const lot of lots) suppressed.add(lot);
+      } else {
+        suppressed.add(summaries[0]!);
+      }
+    } else if (reconciled && !summaryVenues.has("") && (explicit.size === 1 || lotVenues.size === 1)) {
+      // One explicit venue, or a full set of venue summaries covering only
+      // unqualified lots. No explicit lot can move to a different venue.
+      for (const lot of lots) suppressed.add(lot);
+    } else {
+      for (const row of rows) unreconciled.add(row.symbol);
     }
   }
-  return readings.filter((reading, index) => {
-    return !suppressed.has(index);
-  });
+  return readings.filter((reading) => reading.kind !== "position" || !suppressed.has(reading.row));
 }
 
 function pickDelimiter(text: string): { delimiter: string; records: CsvRecord[] } {
@@ -1242,6 +1251,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   const dayFirst = writesDayFirst(holdings, marks.file, layout);
   const skipped: SkippedFileRow[] = [];
   const bySymbol = new Map<string, ReadRow[][]>();
+  const unreconciled = new Set<string>();
   for (const section of holdings) {
     const columns = marks.columns.get(section);
     const options: RowOptions = {
@@ -1251,7 +1261,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       sectionTitle: section.title,
       now,
     };
-    for (const reading of readSectionRows(section, options)) {
+    for (const reading of readSectionRows(section, options, unreconciled)) {
       if (reading.kind === "skipped") skipped.push(reading.skipped);
       if (reading.kind !== "position") continue;
       const groups = bySymbol.get(reading.row.lookupSymbol) ?? [];
@@ -1269,7 +1279,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   for (const [key, groups] of bySymbol) {
     const tags = new Set<string>();
     for (const rows of groups) {
-      const merged = mergeRows(rows);
+      const merged = mergeRows(rows, unreconciled);
       if (!("position" in merged)) {
         skipped.push(...merged.skipped);
         continue;
