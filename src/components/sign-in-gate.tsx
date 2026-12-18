@@ -3,7 +3,7 @@ import { useState } from "react";
 import { t } from "../i18n";
 import { useAppLanguage } from "../i18n/react";
 import { matchesKeyChord, parseKeyChord } from "../app/keybindings";
-import { AuthForm, authFormTitle } from "../account/auth-form";
+import { AUTH_FIELD_WIDTH, AuthForm, authFormTitle } from "../account/auth-form";
 import { markHeardFromDue } from "../account/heard-from";
 import type { AccountMode } from "../account/auth-model";
 import {
@@ -13,10 +13,10 @@ import {
 } from "../account/device-signin-dialog";
 import { useShortcut, useViewport } from "../react/input";
 import { useThemeColors } from "../theme/theme-context";
-import { Box, Text } from "../ui";
+import { Box, Text, useUiCapabilities } from "../ui";
 import { isPlainKey } from "../utils/keyboard";
 import { Button } from "./ui";
-import { DialogFrame, modalSurfaceStyle } from "./ui/frame";
+import { DialogFrame, fitDialogWidth, modalSurfaceStyle } from "./ui/frame";
 
 /** One scope for every surface inside the gate. */
 const GATE_SCOPE = "sign-in-gate";
@@ -61,6 +61,8 @@ function GateEmailSignIn({
   onModeChange: (mode: AccountMode) => void;
   onShowQr: () => void;
 }) {
+  // Where the form's other ways on are plain links, this one is too.
+  const { nativePaneChrome: roomy } = useUiCapabilities();
   useShortcut((event) => {
     if (!matchesKeyChord(SHOW_QR_CHORD, event)) return;
     event.preventDefault();
@@ -69,23 +71,27 @@ function GateEmailSignIn({
   }, { scope: GATE_SCOPE, phase: "before", allowEditable: true });
 
   return (
-    <AuthForm
-      initialMode="signup"
-      shortcutScope={GATE_SCOPE}
-      onModeChange={onModeChange}
-      // Where it heard about Gloom is asked once the gate, and setup after it, have closed.
-      onSignedIn={(user) => markHeardFromDue(user.id)}
-      footer={(
-        <Box flexDirection="row">
-          <Button
-            label={t("Scan with the Gloom app")}
-            variant="ghost"
-            shortcut={SHOW_QR_KEY}
-            onPress={onShowQr}
-          />
-        </Box>
-      )}
-    />
+    // The gate is no dialog, so the form's width is set here.
+    <Box flexDirection="column" style={roomy ? { width: fitDialogWidth(AUTH_FIELD_WIDTH) } : undefined}>
+      <AuthForm
+        initialMode="signup"
+        shortcutScope={GATE_SCOPE}
+        onModeChange={onModeChange}
+        // Where it heard about Gloom is asked once the gate, and setup after it, have closed.
+        onSignedIn={(user) => markHeardFromDue(user.id)}
+        footer={(
+          <Box flexDirection="row">
+            <Button
+              label={t("Scan with the Gloom app")}
+              variant={roomy ? "plain" : "ghost"}
+              flush={roomy}
+              shortcut={roomy ? undefined : SHOW_QR_KEY}
+              onPress={onShowQr}
+            />
+          </Box>
+        )}
+      />
+    </Box>
   );
 }
 
