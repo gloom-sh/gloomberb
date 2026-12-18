@@ -4,7 +4,9 @@
  */
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
+import { hongKongCounterCode } from "../../sources/listing-symbols";
 import { canonicalExchange, isUsEquityExchange } from "../../utils/exchanges";
+import { textOrNull } from "../../utils/guards";
 import { getManualPortfolioPositionPrefill } from "../manual-lots";
 import {
   adoptFirstPositionCurrency,
@@ -225,6 +227,12 @@ export function buildPositionsImportPlan({
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
   const groups = new Map<string, { ticker: TickerRecord; positions: FilePosition[]; notes: string[] }>();
+  // Both lookup and explicit pins can resolve to another portfolio's spelling.
+  const counters = new Map<string, TickerRecord | null>();
+  for (const holding of holdings) {
+    const code = hongKongCounterCode(holding.metadata.ticker, holding.metadata.exchange);
+    if (code) counters.set(code, counters.has(code) ? null : holding);
+  }
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
     const line = position.lines[0]!;
@@ -254,6 +262,16 @@ export function buildPositionsImportPlan({
       ticker = resolution.ticker;
       notes = resolution.notes ?? [];
     }
+    const code = hongKongCounterCode(ticker.metadata.ticker, ticker.metadata.exchange);
+    const saved = code ? counters.get(code) : undefined;
+    const isin = position.isin || textOrNull(ticker.metadata.isin);
+    const savedIsin = textOrNull(saved?.metadata.isin);
+    if (saved === null || (savedIsin && isin && savedIsin.toUpperCase() !== isin.toUpperCase())
+      || (saved?.metadata.currency && ticker.metadata.currency && saved.metadata.currency !== ticker.metadata.currency)) {
+      skipped.push({ line, label, reason: `Review the saved listings for ${code} on HKEX before importing.`, kind: "lookup", symbol: position.symbol });
+      continue;
+    }
+    if (saved) ticker = saved;
     const key = ticker.metadata.ticker;
     const group = groups.get(key) ?? { ticker, positions: [], notes: [] };
     group.positions.push(position);

@@ -289,6 +289,55 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("HK counter ambiguity is limited to the destination portfolio, including pinned listings", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const isin = "KYG875721634";
+      const holding = (key: string, id: string) => createTestTicker(key, "Tencent", {
+        exchange: "HKEX", currency: "HKD", isin, portfolios: [id],
+        positions: [{ ...lot(8, 320, "HKD"), portfolio: id }],
+      });
+      const here = holding("0700", "main");
+      const other = holding("00700", "other");
+      other.metadata.positions[0]!.shares = 3;
+      await store.saveTickers([here, other]);
+      const target = { ...portfolio, targetWeights: { "0700": 20 } };
+      const config = { ...createDefaultConfig(":memory:"), portfolios: [target] };
+      const file = parsePositionsFile(`ISIN,Shares\n${isin},8`, NOW);
+      const dataProvider = createTestDataProvider({
+        search: async () => [listing("0700", "HKEX", "HKD", { name: "Tencent", type: "STK" })],
+        getQuote: async (symbol) => createTestQuote({ symbol, listingExchangeName: "HKEX", name: "Tencent", currency: "HKD" }),
+      });
+      for (const pin of [null, "0700:HKEX", "00700:HKEX"]) {
+        const { resolutions } = await lookUpFilePositions(file.positions, {
+          store, dataProvider, listings: pin ? new Map([[isin, pin]]) : undefined,
+        });
+        for (const mode of ["merge", "replace"] as const) {
+          const plan = buildPositionsImportPlan({ file, resolutions, portfolio: target, holdings: [here], mode });
+          expect(plan.skipped).toEqual([]);
+          expect(plan.removed).toEqual([]);
+          const applied = applyPositionsImportPlan(plan, {
+            portfolioId: target.id, config, holdings: [here], current: (key) => key === "0700" ? here : other,
+          });
+          expect(applied.config).toBeNull();
+          expect(applied.tickers.map((row) => row.metadata.ticker)).toEqual(["0700"]);
+          expect(applied.tickers[0]!.metadata.positions).toEqual(here.metadata.positions);
+
+          const ambiguous = buildPositionsImportPlan({
+            file, resolutions, portfolio: target, holdings: [here, holding("00700", "main")], mode,
+          });
+          expect(ambiguous.rows).toEqual([]);
+          expect(ambiguous.skipped[0]?.reason).toContain("HKEX");
+          if (mode === "replace") expect(replaceRefusal(ambiguous)).toBeTruthy();
+        }
+      }
+      expect((await store.loadTicker("00700"))!.metadata.positions).toEqual(other.metadata.positions);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test.each([undefined, "isin:KYG875721634"])("a conflicting HK counter leaves other choices and rows available (companyId %s)", async (companyId) => {
     const persistence = new AppPersistence(":memory:");
     try {

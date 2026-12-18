@@ -10,7 +10,7 @@ import {
 } from "./result";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
 import { scopedBrokerContractIdentityKey } from "../../utils/instrument-identity";
-import { hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
+import { hongKongCounterCode, listingSuffixVenue } from "../../sources/listing-symbols";
 import { coinPairQuoteCurrency, exchangeLineCoinListing, isCoinRowType } from "../../utils/crypto-pair";
 
 /**
@@ -140,12 +140,7 @@ export class HongKongCounterConflict extends Error {}
 async function savedHongKongCounter(
   store: AppTickerRepositoryPort, symbol: string, result: InstrumentSearchResult,
 ): Promise<string | undefined> {
-  const codeOf = (key: string) => {
-    const parsed = parsePublicTickerKey(key);
-    if (parsed.exchange && parsed.exchange !== "HKEX") return null;
-    return hongKongWorkingCode(parsed.symbol.replace(/^HK\./, "").replace(/\.HK$/, ""));
-  };
-  const code = codeOf(symbol);
+  const code = hongKongCounterCode(symbol, "HKEX");
   if (!code) return;
   // Probe only spellings of this counter. Reading every saved row on each
   // search would also advance the repository's copy of unrelated holdings.
@@ -160,10 +155,12 @@ async function savedHongKongCounter(
       }
     }
   }
-  const saved = held[0];
-  if (!saved) return;
+  // Different portfolios can own different spellings. Leave that choice
+  // to the import plan, which knows the destination's holdings.
+  if (held.length !== 1) return;
+  const saved = held[0]!;
   const isin = result.companyId?.match(/^isin:(.+)$/i)?.[1];
-  if (held.length > 1 || (saved.currency && result.currency && saved.currency !== result.currency)
+  if ((saved.currency && result.currency && saved.currency !== result.currency)
     || (saved.isin && isin && saved.isin.toUpperCase() !== isin.toUpperCase())) {
     throw new HongKongCounterConflict(`Review the saved listings for ${code} on HKEX before selecting this counter.`);
   }

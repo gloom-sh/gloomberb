@@ -225,6 +225,14 @@ export function hongKongWorkingCode(ticker: string, exchange = "HKEX"): string |
   return String(Number(ticker)).padStart(4, "0");
 }
 
+/** Compare saved HKEX keys without changing their spelling on disk. */
+export function hongKongCounterCode(key: string, exchange: string): string | null {
+  if (typeof exchange !== "string" || !isHongKongExchange(exchange)) return null;
+  const parsed = parsePublicTickerKey(key);
+  if (parsed.exchange && parsed.exchange !== "HKEX") return null;
+  return hongKongWorkingCode(parsed.symbol.replace(/^HK\./, "").replace(/\.HK$/, ""));
+}
+
 function normalizeListingTicker(ticker: string, exchange: string): string {
   return hongKongListingCode(ticker, exchange).replace(/ /g, "-");
 }
