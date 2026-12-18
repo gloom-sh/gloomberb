@@ -53,6 +53,11 @@ export async function executeCollectionCommandAction(options: {
   const kind = getCollectionCommandKind(options.commandId);
   const action = getCollectionCommandAction(options.commandId);
   const deps = options.buildWorkflowDeps();
+  // Capture before the first lookup. A picker returning without a target
+  // must not adopt a collection that became active while it was open.
+  const listingTarget = options.explicitTargetId ?? (action === "add" && !options.listingKey
+    ? resolvePreferredCollectionTarget(options.getState(), kind, options.activeCollectionId, action, null)
+    : null);
   // AW takes a pasted list: every symbol that resolves joins the watchlist, and the others are named.
   const list = options.commandId === "add-watchlist" && !options.selectedTicker ? pastedSymbolList(options.rawInput) : null;
   const addList = (found: NonNullable<typeof list>) => addPastedListToWatchlist({
@@ -84,9 +89,6 @@ export async function executeCollectionCommandAction(options: {
       if (options.isCurrent && !options.isCurrent()) return;
       if (matches) {
         if (!listingKey && !matches.exact) {
-          const target = options.explicitTargetId ?? resolvePreferredCollectionTarget(
-            options.getState(), kind, options.activeCollectionId, action, null,
-          );
           options.pushRoute({
             kind: "picker", pickerId: "collection-listing",
             title: tf("Choose listing for {symbol}", { symbol: raw }) + " (" + matches.choices.length + ")",
@@ -95,7 +97,7 @@ export async function executeCollectionCommandAction(options: {
               id: key, label: key, name: [name, verify?.currency, description].filter(Boolean).join(" · "), disabled,
               detail: [verify?.type, verify?.currency, description].filter(Boolean).join(" · "),
             })),
-            payload: { commandId: options.commandId, input: raw, target },
+            payload: { commandId: options.commandId, input: raw, target: listingTarget },
           });
           return;
         }
@@ -103,7 +105,7 @@ export async function executeCollectionCommandAction(options: {
         if (!choice || choice.disabled) throw new Error("Unavailable listing");
         listingKey = choice.key;
         const ticker = await verifiedAdd(choice, deps.tickerRepository, deps.dataProvider, kind,
-          options.explicitTargetId ?? options.activeCollectionId ?? "");
+          listingTarget ?? "");
         if (!ticker) throw new Error("Unverified listing");
         named = ticker;
       } else if (listingKey) {
@@ -177,10 +179,9 @@ export async function executeCollectionCommandAction(options: {
       return false;
     }
   };
-  const initialTarget = named || counter
-    ? options.explicitTargetId ?? resolvePreferredCollectionTarget(stateForCommand, kind, options.activeCollectionId, action, null)
-    : options.explicitTargetId ?? options.activeCollectionId;
-  if (!selectSavedOwner(initialTarget)) return;
+  const requestedTarget = named || counter ? listingTarget : options.explicitTargetId;
+  const active = named || counter ? null : options.activeCollectionId;
+  if (!selectSavedOwner(requestedTarget ?? active)) return;
 
   // A venue picked from the add row joins that collection directly. The AP
   // command still asks for the position.
@@ -191,9 +192,9 @@ export async function executeCollectionCommandAction(options: {
       return;
     }
 
-    const preferredTargetId = options.explicitTargetId
-      ?? (options.activeCollectionId && manualPortfolios.some((portfolio) => portfolio.id === options.activeCollectionId)
-        ? options.activeCollectionId
+    const preferredTargetId = requestedTarget
+      ?? (active && manualPortfolios.some((portfolio) => portfolio.id === active)
+        ? active
         : manualPortfolios.length === 1
           ? manualPortfolios[0]!.id
           : null);
@@ -245,13 +246,13 @@ export async function executeCollectionCommandAction(options: {
     return;
   }
 
-  const targetId = options.explicitTargetId
+  const targetId = requestedTarget
     ?? (
       kind === "watchlist" && action === "add"
         ? resolvePreferredCollectionTarget(
           stateForCommand,
           kind,
-          options.activeCollectionId,
+          active,
           action,
           resolvedTicker.ticker,
         ) ?? resolveSoleCollectionTarget(
@@ -263,7 +264,7 @@ export async function executeCollectionCommandAction(options: {
         : resolvePreferredCollectionTarget(
           stateForCommand,
           kind,
-          options.activeCollectionId,
+          active,
           action,
           resolvedTicker.ticker,
         )
