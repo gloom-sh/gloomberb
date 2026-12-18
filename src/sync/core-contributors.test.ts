@@ -1037,6 +1037,21 @@ describe("core sync contributors", () => {
       }
     });
 
+    test.each(["isin", "exchange", "currency", "assetCategory"])("a malformed %s does not block a later correction or unrelated tickers", async (field) => {
+      const apple = sanitizeTickerMetadata(createTestTicker("AAPL", "Apple", {
+        exchange: "NASDAQ", currency: "USD", isin: "US0378331005", assetCategory: "STK", portfolios: ["main"],
+      }).metadata);
+      const other = sanitizeTickerMetadata(createTestTicker("MSFT", "Microsoft", { portfolios: ["main"] }).metadata);
+      const first = await pull(createInitialState(deviceConfig(200)), { tickers: [{ ...apple, [field]: 123 }] }, null);
+      expect(first.saved).toEqual(["AAPL"]);
+      const baseline = await coreCollectionsSyncContributor.collect({ state: first.state });
+      const corrected = await pull(first.state, { tickers: [apple, other] }, baseline);
+      expect(corrected.saved).toEqual(["AAPL", "MSFT"]);
+      expect(corrected.state.tickers.get("AAPL")!.metadata).toMatchObject({
+        exchange: "NASDAQ", currency: "USD", isin: "US0378331005", assetCategory: "STK",
+      });
+    });
+
     test("a partially known venue never supplies a different bond's currency", async () => {
       const state = createInitialState(deviceConfig(200));
       state.tickers.set("NOTE", createTestTicker("NOTE", "Old", { exchange: "", currency: "CAD", isin: "OLD" }));

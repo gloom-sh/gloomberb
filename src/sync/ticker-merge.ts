@@ -162,12 +162,13 @@ export function mergePulledTicker(
   const localPositions = local?.positions ?? [];
   const localLinks = local?.portfolios ?? [];
   const qualified = canonicalExchange(parsePublicTickerKey(String(pulled.ticker)).exchange ?? "");
-  const localVenue = portfolioVenue(local?.exchange) || qualified;
+  const localExchange = typeof local?.exchange === "string" ? local.exchange : "";
+  const localVenue = portfolioVenue(localExchange) || qualified;
   const remoteVenue = portfolioVenue(typeof pulled.exchange === "string" ? pulled.exchange : "") || qualified;
   const sameVenue = local && compatibleVenues(localVenue, remoteVenue)
     && compatibleVenues(qualified, localVenue) && compatibleVenues(qualified, remoteVenue);
-  const agrees = (a: string | undefined, b: unknown) => !a?.trim() || typeof b !== "string" || !b.trim()
-    || a.trim().toUpperCase() === b.trim().toUpperCase();
+  const agrees = (a: unknown, b: unknown) => typeof a !== "string" || typeof b !== "string"
+    || !a.trim() || !b.trim() || a.trim().toUpperCase() === b.trim().toUpperCase();
   const sameListing = sameVenue && agrees(local.isin, pulled.isin) && agrees(local.currency, pulled.currency);
   const received = Array.isArray(pulled.positions)
     ? mergeLocalBrokerPositionIdentity(localPositions, pulled.positions as TickerPosition[])
@@ -221,8 +222,8 @@ export function mergePulledTicker(
   }
 
   // Either copy can predate saved currencies. Keep the known unit only for the same listing.
-  const savedVenue = canonicalExchange(local?.exchange);
-  const currencyVenue = pulled.exchange ?? local?.exchange;
+  const savedVenue = canonicalExchange(localExchange);
+  const currencyVenue = pulled.exchange ?? localExchange;
   const inheritCurrency = local && !!savedVenue && typeof currencyVenue === "string"
     && canonicalExchange(currencyVenue) === savedVenue && agrees(local.isin, pulled.isin);
   const pulledCurrency = typeof pulled.currency === "string" ? pulled.currency.trim() : "";
