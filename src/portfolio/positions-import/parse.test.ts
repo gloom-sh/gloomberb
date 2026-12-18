@@ -35,6 +35,42 @@ function skipped(file: PositionsFile) {
 }
 
 describe("broker exports", () => {
+  test("named Flex currencies override broker defaults for position values", () => {
+    const file = parsePositionsFile([
+      "CurrencyPrimary,Symbol,ListingExchange,Position,CostBasisPrice,Cost Currency,Trading Currency",
+      "HKD,0700,HKEX,8,35,USD,HKD",
+    ].join("\n"), NOW);
+    expect(file.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD", shares: 8, avgCost: 35 });
+    const rollup = parsePositionsFile([
+      "CurrencyPrimary,Symbol,Position,Cost Currency,Trading Currency,LevelOfDetail",
+      "HKD,0700,8,USD,HKD,SUMMARY",
+      "HKD,0700,8,CNY,HKD,LOT",
+    ].join("\n"), NOW);
+    expect(rollup.positions).toHaveLength(1);
+    expect(rollup.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD", shares: 8 });
+  });
+
+  test("a Flex summary cannot hide a lot under a repeated header", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const berkshire = parsePositionsFile([
+      header, "A,BRK B,,2,USD,NYSE,SUMMARY",
+      header, "A,BRK B,US0846707026,2,USD,NYSE,LOT",
+    ].join("\n"), NOW);
+    expect(berkshire.skipped.map((row) => row.kind)).toEqual(["notSymbol"]);
+    expect(berkshire.positions).toHaveLength(1);
+    expect(berkshire.positions).toMatchObject([{ isin: "US0846707026", shares: 2 }]);
+    const blank = parsePositionsFile([
+      header, "A,BRK B,US0846707026,,USD,NYSE,SUMMARY",
+      header, "A,US0846707026,US0846707026,2,USD,NYSE,LOT",
+    ].join("\n"), NOW);
+    expect(blank.positions.map((row) => row.shares)).toEqual([2]);
+    const sap = parsePositionsFile([
+      header, "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY",
+      header, "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT",
+    ].join("\n"), NOW);
+    expect(sap.positions.map((row) => [row.exchange, row.shares])).toEqual([["XETRA", 7], ["TRADEGATE", 3]]);
+  });
+
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
     const file = fixture("ibkr-activity.csv");
     expect(file.layout).toBe("ibkr");
@@ -365,6 +401,44 @@ describe("European headers and numbers", () => {
     ]);
     const currencies = parsePositionsFile("ISIN;Quantity;Currency\nIE00B4L5Y983;10;GBP\nIE00B4L5Y983;5;EUR\nIE00B4L5Y983;1;CHF\n", NOW);
     expect(currencies.positions.map((position) => position.lookupSymbol)).toEqual(["IE00B4L5Y983@GBP", "IE00B4L5Y983@EUR", "IE00B4L5Y983@CHF"]);
+  });
+
+  test("explicit cost and trading currency headers keep their roles across column orders", () => {
+    for (const [columns, values] of [
+      ["Price,Price Currency,Avg Cost,Cost Currency", "342,HKD,265,CNY"],
+      ["Cost Currency,Price Currency,Avg Cost", "CNY,HKD,265"],
+      ["Exchange,Price Currency,Cost Currency,Avg Cost", "HKEX,HKD,CNY,265"],
+      ["Position Currency,Trading Currency,Avg Cost", "CNY,HKD,265"],
+      ["Avg Cost,Instrument Currency,Cost Currency", "265,HKD,CNY"],
+      ["Avg Cost,Cost Currency,Price,Currency", "265,CNY,342,HKD"],
+    ]) {
+      const file = parsePositionsFile("Symbol,Shares," + columns + "\n0700,8," + values + "\n", NOW);
+      expect(file.positions[0]).toMatchObject({ listingCurrency: "HKD", currency: "CNY", avgCost: 265 });
+    }
+    const costOnly = parsePositionsFile("Symbol,Shares,Cost Currency,Avg Cost\n0700,8,CNY,265\n", NOW);
+    expect(costOnly.positions[0]).toMatchObject({ listingCurrency: null, currency: "CNY" });
+  });
+
+  test("a single plain currency supplies the unit the named column leaves open in either order", () => {
+    for (const plain of ["Currency", "CCY"]) {
+      for (const [cost, listing] of [[plain, "Trading Currency"], ["Cost Currency", plain]] as const) {
+        for (const [columns, values] of [
+          [cost + "," + listing, "USD,HKD"],
+          [listing + "," + cost, "HKD,USD"],
+        ] as const) {
+          const file = parsePositionsFile("Symbol,Shares,Avg Cost," + columns + "\n0700,4,100," + values, NOW);
+          expect(file.positions[0]).toMatchObject({ avgCost: 100, currency: "USD", listingCurrency: "HKD" });
+        }
+      }
+    }
+  });
+
+  test("plain currency fallback respects Flex's primary currency and generic positional columns", () => {
+    const flex = parsePositionsFile("Symbol,Position,CurrencyPrimary,Currency,Trading Currency\n0700,4,USD,EUR,HKD", NOW);
+    expect(flex.layout).toBe("ibkr");
+    expect(flex.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD" });
+    const generic = parsePositionsFile("Symbol,Shares,Price,Currency,Avg Cost,CCY\n0700,4,120,HKD,100,USD", NOW);
+    expect(generic.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD" });
   });
 
   test("a Currency column after the price or the value is the cost's currency too, and dates the file", () => {
