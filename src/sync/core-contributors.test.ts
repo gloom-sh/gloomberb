@@ -2578,4 +2578,63 @@ describe("core sync contributors", () => {
     expect(current.config.portfolios[0]!.targetWeights).toEqual({ GARAN: 10 });
     expect(configSavedFirst).toBe(true);
   });
+
+  test("mergedLots follows each portfolio's chosen lot side without leaking across portfolios or dropping offline migrate-and-sell edits", () => {
+    const lot = (portfolio: string, shares: number): TickerPosition => ({
+      portfolio, shares, avgCost: 300, currency: "HKD", broker: "manual",
+    });
+    const hk = { exchange: "HKEX", currency: "HKD" };
+    const baseRow = createTestTicker("0700:XHKG", "Tencent", {
+      ...hk,
+      portfolios: ["main", "ira"],
+      positions: [lot("main", 10), lot("ira", 20)],
+    });
+    const aliasInBoth = createTestTicker("0700.HK", "Tencent", {
+      ...hk,
+      portfolios: ["main", "ira"],
+      positions: [lot("main", 5), lot("ira", 8)],
+    });
+    const peerMerged = mergeSuffixedListings([baseRow, aliasInBoth])!.saves[0]!;
+    const merge = {
+      brokerPortfolios: new Map<string, "local" | "pulled">(),
+      known: knownBrokerHoldings(),
+      localOnly: null,
+      lastSyncedTickers: new Map([["0700:XHKG", sanitizeTickerMetadata(baseRow.metadata)]]),
+    };
+
+    // Local edits main (adds 2 shares) while peer migrated 5 into main and 8 into ira:
+    // main keeps local [10, 2] without absorbing peer's unapplied main receipt; ira takes [20, 8] with ira's receipt.
+    const localMainEdited = createTestTicker("0700:XHKG", "Tencent", {
+      ...hk,
+      portfolios: ["main", "ira"],
+      positions: [lot("main", 10), lot("main", 2), lot("ira", 20)],
+      tags: ["local-tag"],
+    });
+    const mergedMulti = mergePulledTicker(localMainEdited, sanitizeTickerMetadata(peerMerged.metadata), merge);
+    expect(mergedMulti.metadata.tags).toEqual(["local-tag"]);
+    expect(mergedMulti.metadata.positions).toEqual([lot("main", 10), lot("main", 2), lot("ira", 20), lot("ira", 8)]);
+    expect(mergedMulti.metadata.mergedLots?.["0700.HK"]).toHaveLength(1);
+    expect(mergedMulti.metadata.mergedLots?.["0700.HK"]?.[0]).toContain("\"ira\"");
+
+    // Local migrated and sold the 5-share main lot offline before syncing; pulling peer's un-migrated tag edit
+    // or peer's migrated [10, 5] must keep local's 10 shares and its receipt, while still accepting peer's tag edit.
+    const localMigrated = mergeSuffixedListings([
+      createTestTicker("0700:XHKG", "Tencent", { ...hk, portfolios: ["main"], positions: [lot("main", 10)] }),
+      createTestTicker("0700.HK", "Tencent", { ...hk, portfolios: ["main"], positions: [lot("main", 5)] }),
+    ])!.saves[0]!;
+    const localMigratedAndSold: TickerRecord = {
+      metadata: { ...localMigrated.metadata, positions: [lot("main", 10)] },
+    };
+    const singleBaseline = new Map([[
+      "0700:XHKG",
+      sanitizeTickerMetadata(createTestTicker("0700:XHKG", "Tencent", {
+        ...hk, portfolios: ["main"], positions: [lot("main", 10)],
+      }).metadata),
+    ]]);
+    const peerTagged = sanitizeTickerMetadata({ ...localMigrated.metadata, tags: ["peer-tag"] });
+    const afterOfflineSale = mergePulledTicker(localMigratedAndSold, peerTagged, { ...merge, lastSyncedTickers: singleBaseline });
+    expect(afterOfflineSale.metadata.positions).toEqual([lot("main", 10)]);
+    expect(afterOfflineSale.metadata.tags).toEqual(["peer-tag"]);
+    expect(afterOfflineSale.metadata.mergedLots).toEqual(localMigrated.metadata.mergedLots);
+  });
 });

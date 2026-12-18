@@ -1,6 +1,7 @@
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { compatibleVenues, portfolioVenue } from "../utils/portfolio-venue";
 import { stableStringify } from "../utils/hash";
+import { mergedLotPortfolio } from "../portfolio/suffixed-listings";
 import type { AppConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
 import { hydrateTickerMetadata } from "../tickers/metadata";
@@ -30,10 +31,124 @@ export function sameAsStored(left: unknown, right: unknown): boolean {
   return stableStringify(stored(left)) === stableStringify(stored(right));
 }
 
-/** A ticker's own fields. */
+/** A ticker's own fields (excluding per-portfolio holdings and their migration receipts). */
 function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unknown> {
-  const { quote: _quote, positions: _positions, portfolios: _portfolios, ...rest } = metadata;
+  const { quote: _quote, positions: _positions, portfolios: _portfolios, mergedLots: _mergedLots, ...rest } = metadata;
   return rest;
+}
+
+type MergedLots = Record<string, string[]>;
+type ReceiptSide = "local" | "pulled" | "both";
+
+function readMergedLots(raw: unknown): MergedLots {
+  if (!isRecord(raw)) return {};
+  const result: MergedLots = {};
+  for (const [alias, lots] of Object.entries(raw)) {
+    if (Array.isArray(lots) && lots.length > 0 && lots.every((lot): lot is string => typeof lot === "string")) {
+      result[alias] = lots;
+    }
+  }
+  return result;
+}
+
+function mergedLotPortfolios(mergedLots: MergedLots): string[] {
+  const ids: string[] = [];
+  for (const lots of Object.values(mergedLots)) {
+    for (const lot of lots) {
+      const portfolio = mergedLotPortfolio(lot);
+      if (portfolio !== null) ids.push(portfolio);
+    }
+  }
+  return ids;
+}
+
+/** Sorted per-alias migration receipts for one portfolio, so array order alone never reads as an edit. */
+function canonicalMergedLots(mergedLots: MergedLots, portfolioId: string): MergedLots {
+  const canonical: MergedLots = {};
+  for (const alias of Object.keys(mergedLots).sort()) {
+    const matched = mergedLots[alias]!.filter((lot) => mergedLotPortfolio(lot) === portfolioId);
+    if (matched.length > 0) canonical[alias] = matched.sort();
+  }
+  return canonical;
+}
+
+/**
+ * Receipts for one alias key merged by each receipt's portfolio side: local wins keep local receipts,
+ * pulled wins keep pulled receipts (plus baseline receipts on the same listing so an older build that
+ * omits `mergedLots` cannot erase prior receipts), and unioned manual lots keep the multiset maximum.
+ */
+function mergeAliasReceipts(
+  localLots: readonly string[],
+  pulledLots: readonly string[],
+  baselineLots: readonly string[],
+  receiptSides: ReadonlyMap<string, ReceiptSide>,
+  keepBaseline: boolean,
+  unattributedSide: "local" | "pulled",
+): string[] {
+  const sideFor = (lot: string): ReceiptSide => {
+    const portfolio = mergedLotPortfolio(lot);
+    return portfolio !== null ? (receiptSides.get(portfolio) ?? "pulled") : unattributedSide;
+  };
+  const needed = new Map<string, number>();
+  const recordCounts = (lots: readonly string[], match: (side: ReceiptSide) => boolean, mode: "set" | "max") => {
+    const counts = new Map<string, number>();
+    for (const lot of lots) {
+      if (!match(sideFor(lot))) continue;
+      counts.set(lot, (counts.get(lot) ?? 0) + 1);
+    }
+    for (const [lot, count] of counts) {
+      needed.set(lot, mode === "max" ? Math.max(needed.get(lot) ?? 0, count) : count);
+    }
+  };
+  recordCounts(localLots, (side) => side === "local" || side === "both", "set");
+  recordCounts(pulledLots, (side) => side === "pulled" || side === "both", "max");
+  if (keepBaseline) recordCounts(baselineLots, (side) => side === "pulled", "max");
+  if (needed.size === 0) return [];
+
+  const remaining = new Map(needed);
+  const output: string[] = [];
+  const emit = (lots: readonly string[], match: (side: ReceiptSide) => boolean) => {
+    for (const lot of lots) {
+      if (!match(sideFor(lot))) continue;
+      const left = remaining.get(lot) ?? 0;
+      if (left <= 0) continue;
+      remaining.set(lot, left - 1);
+      output.push(lot);
+    }
+  };
+  emit(pulledLots, (side) => side === "pulled");
+  emit(localLots, (side) => side === "local" || side === "both");
+  emit(pulledLots, (side) => side === "both");
+  if (keepBaseline) emit(baselineLots, (side) => side === "pulled");
+  return output;
+}
+
+function mergeMergedLots(
+  local: MergedLots,
+  pulled: MergedLots,
+  baseline: MergedLots,
+  receiptSides: ReadonlyMap<string, ReceiptSide>,
+  keepBaseline: boolean,
+  unattributedSide: "local" | "pulled",
+): MergedLots | undefined {
+  const aliases = new Set([
+    ...Object.keys(pulled),
+    ...Object.keys(local),
+    ...(keepBaseline ? Object.keys(baseline) : []),
+  ]);
+  const merged: MergedLots = {};
+  for (const alias of aliases) {
+    const lots = mergeAliasReceipts(
+      local[alias] ?? [],
+      pulled[alias] ?? [],
+      keepBaseline ? (baseline[alias] ?? []) : [],
+      receiptSides,
+      keepBaseline,
+      unattributedSide,
+    );
+    if (lots.length > 0) merged[alias] = lots;
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
 }
 
 /** Older snapshots omitted the unit of a quoted price. Only a matching
@@ -125,11 +240,17 @@ function restoreLotSources(
   });
 }
 
-/** One portfolio's part of a ticker: whether it lists the ticker, and the positions it holds in it. */
-function holdingIn(positions: readonly TickerPosition[], links: readonly unknown[], portfolioId: string) {
+/** One portfolio's part of a ticker: whether it lists the ticker, the positions it holds, and its migration receipts. */
+function holdingIn(
+  positions: readonly TickerPosition[],
+  links: readonly unknown[],
+  mergedLots: MergedLots,
+  portfolioId: string,
+) {
   return {
     linked: links.includes(portfolioId),
     positions: positions.filter((position) => position.portfolio === portfolioId).map(holdingTerms),
+    mergedLots: canonicalMergedLots(mergedLots, portfolioId),
   };
 }
 
@@ -231,7 +352,8 @@ export function mergePulledTicker(
   const agrees = (a: unknown, b: unknown) => typeof a !== "string" || typeof b !== "string"
     || !a.trim() || !b.trim() || a.trim().toUpperCase() === b.trim().toUpperCase();
   const sameListing = sameVenue && agrees(local.isin, pulled.isin) && agrees(local.currency, pulled.currency);
-  const received = Array.isArray(pulled.positions)
+  const pulledHasPositions = Array.isArray(pulled.positions);
+  const received = pulledHasPositions
     ? mergeLocalBrokerPositionIdentity(original, pulled.positions as TickerPosition[])
     : original;
   // Either copy can win, including the local copy at equal broker stamps.
@@ -245,23 +367,31 @@ export function mergePulledTicker(
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
   const baselineLinks = Array.isArray(baseline?.portfolios) ? baseline.portfolios : [];
+  const localMergedLots = readMergedLots(local?.mergedLots);
+  const baselineMergedLots = readMergedLots(baseline?.mergedLots);
+  const pulledMergedLots = readMergedLots(pulled.mergedLots);
 
   const portfolioIds = [...new Set([
     ...localLinks, ...localPositions.map((position) => position.portfolio),
     ...pulledLinks, ...pulledPositions.map((position) => position.portfolio),
+    ...mergedLotPortfolios(localMergedLots),
+    ...mergedLotPortfolios(pulledMergedLots),
+    ...(comparable ? mergedLotPortfolios(baselineMergedLots) : []),
   ])];
   const positions: TickerPosition[] = [];
   const portfolios: string[] = [];
+  const receiptSides = new Map<string, ReceiptSide>();
   for (const portfolioId of portfolioIds) {
+    const isLocalOnly = merge.localOnly?.portfolioIds.has(portfolioId) ?? false;
     const brokerSide = merge.brokerPortfolios.get(portfolioId);
-    const takePulled = merge.localOnly?.portfolioIds.has(portfolioId) ? false : brokerSide
+    const takePulled = isLocalOnly ? false : brokerSide
       ? brokerSide === "pulled"
       : !comparable || sameAsStored(
-        holdingIn(localPositions, localLinks, portfolioId),
-        holdingIn(baselinePositions, baselineLinks, portfolioId),
+        holdingIn(localPositions, localLinks, localMergedLots, portfolioId),
+        holdingIn(baselinePositions, baselineLinks, baselineMergedLots, portfolioId),
       );
     const [sidePositions, sideLinks] = takePulled ? [pulledPositions, pulledLinks] : [localPositions, localLinks];
-    if (brokerSide && !merge.localOnly?.portfolioIds.has(portfolioId)) {
+    if (brokerSide && !isLocalOnly) {
       // A broker's timestamp governs imported holdings, never hand-entered
       // lots. Those use the same edit comparison as a manual portfolio.
       const manualIn = (entries: readonly TickerPosition[]) => entries.filter((position) => (
@@ -269,7 +399,8 @@ export function mergePulledTicker(
       ));
       const localManual = manualIn(localPositions);
       const manualEdited = comparable && !sameAsStored(
-        localManual.map(holdingTerms), manualIn(baselinePositions).map(holdingTerms),
+        { positions: localManual.map(holdingTerms), mergedLots: canonicalMergedLots(localMergedLots, portfolioId) },
+        { positions: manualIn(baselinePositions).map(holdingTerms), mergedLots: canonicalMergedLots(baselineMergedLots, portfolioId) },
       );
       const pulledManual = manualIn(pulledPositions);
       // First-pull matching keeps the local copies. Restore their missing
@@ -278,9 +409,11 @@ export function mergePulledTicker(
         sameListing ? restoreLotSources(pulledManual, localManual, []) : localManual, pulledManual,
       )
         : manualEdited ? localManual : pulledManual;
+      receiptSides.set(portfolioId, !comparable ? "both" : manualEdited ? "local" : !pulledHasPositions ? "both" : "pulled");
       positions.push(...sidePositions.filter((position) => position.portfolio === portfolioId && position.broker !== "manual"), ...manual);
       if (sideLinks.includes(portfolioId) || manual.length > 0) portfolios.push(portfolioId);
     } else {
+      receiptSides.set(portfolioId, !takePulled ? "local" : !pulledHasPositions ? "both" : "pulled");
       positions.push(...sidePositions.filter((position) => position.portfolio === portfolioId));
       if (sideLinks.includes(portfolioId)) portfolios.push(portfolioId);
     }
@@ -295,12 +428,21 @@ export function mergePulledTicker(
   const currency = ownFieldsEdited
     ? local.currency || (inheritCurrency ? pulledCurrency : "")
     : pulledCurrency || (inheritCurrency ? local.currency : "");
+  const mergedLots = mergeMergedLots(
+    localMergedLots,
+    pulledMergedLots,
+    baselineMergedLots,
+    receiptSides,
+    Boolean(comparable && sameListing),
+    !comparable ? "pulled" : ownFieldsEdited ? "local" : "pulled",
+  );
   const record: TickerRecord = {
     metadata: hydrateTickerMetadata({
       ...(ownFieldsEdited ? local : { ...local, ...pulled }),
       currency,
       positions,
       portfolios,
+      mergedLots,
       broker_contracts: local?.broker_contracts ?? [],
     }),
   };

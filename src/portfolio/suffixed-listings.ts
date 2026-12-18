@@ -18,6 +18,16 @@ function lotFingerprint(lot: TickerPosition): string {
   ]);
 }
 
+/** The portfolio id encoded in a `mergedLots` fingerprint from `lotFingerprint`, or null if malformed. */
+export function mergedLotPortfolio(fingerprint: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(fingerprint);
+    return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : null;
+  } catch {
+    return null;
+  }
+}
+
 interface SuffixedListingMerge {
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */
   saves: TickerRecord[];
