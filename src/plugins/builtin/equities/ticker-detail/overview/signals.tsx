@@ -1,25 +1,27 @@
 import { useState } from "react";
 import { Button, DetailScrollBody, Icon, PageStackView, SectionHeading, usePaneMenuItems } from "../../../../../components";
+import { t } from "../../../../../i18n";
 import { useThemeColors } from "../../../../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../../../../ui";
 import { formatDay, formatDaysInText } from "../../../../../utils/day-format";
 import { displayWidth, truncateToDisplayWidth } from "../../../../../utils/format";
-import { feedCardLine, type AskFeedCard } from "../../../shared/signals/signal-feed";
+import { feedCardLine, signalCompanyName, type AskFeedCard } from "../../../shared/signals/signal-feed";
 import { SignalHeading } from "../../../shared/signals/signal-preview";
 import { signalPreviewLine } from "../../../shared/signals/signal-summary";
 import { SignalPanel, SignalProof, useSignalPage } from "../../../shared/signals/signal-research";
+import { SignalGroups } from "./signal-list";
 
-function SignalRow({ card, width, onPress, full }: { full?: boolean; card: AskFeedCard; width: number; onPress: () => void }) {
+function SignalRow({ card, width, onPress }: { card: AskFeedCard; width: number; onPress: () => void }) {
   const colors = useThemeColors();
   const native = useUiCapabilities().nativePaneChrome;
   const line = feedCardLine(card);
   const family = card.research?.family;
   const label = [family, formatDay(card.day), line].filter(Boolean).join(" · ");
-  const short = full ? line : signalPreviewLine(card);
-  const day = formatDay(card.day, full ? "full" : "no-year");
-  const prefix = !full && family ? family + " · " + day : day;
+  const short = signalPreviewLine(card);
+  const day = formatDay(card.day, "no-year");
+  const prefix = family ? family + " · " + day : day;
   return <Button height={native ? "auto" : undefined} label={label} title={label} variant="plain" compact flush stopPropagation onPress={onPress}>
-    {native && !full ? <Box flexDirection="column" data-gloom-role="signal-option" style={{
+    {native ? <Box flexDirection="column" data-gloom-role="signal-option" style={{
       width: "100%", minWidth: 0, textAlign: "left", borderTop: "1px solid var(--gloom-hairline)",
       paddingBlock: "var(--gloom-space-sm)", gap: "var(--gloom-space-xs)",
     }}>
@@ -31,10 +33,10 @@ function SignalRow({ card, width, onPress, full }: { full?: boolean; card: AskFe
         fontFamily: "var(--gloom-font-reading)", lineHeight: 1.4, display: "-webkit-box",
         WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden",
       }}>{short}</Text>
-    </Box> : <Box flexDirection="row" gap={1} minWidth={0} style={native ? { width: "100%", textAlign: "left" } : undefined}>
+    </Box> : <Box flexDirection="row" gap={1} minWidth={0}>
       <Text fg={colors.textMuted}>{prefix}</Text>
-      <Text fg={colors.text} wrapText={native} style={native ? { minWidth: 0, flex: 1, lineHeight: 1.4, fontFamily: "var(--gloom-font-reading)" } : undefined}>
-        {native ? line : truncateToDisplayWidth(short, Math.max(10, width - displayWidth(prefix) - 2))}
+      <Text fg={colors.text}>
+        {truncateToDisplayWidth(short, Math.max(10, width - displayWidth(prefix) - 2))}
       </Text>
     </Box>}
   </Button>;
@@ -68,36 +70,38 @@ export function OverviewSignals({ cards, width, openAll }: { cards: AskFeedCard[
   </Box>;
 }
 
-export function SignalList({ cards, request, width, focused }: { cards: AskFeedCard[]; request: string; width: number; focused: boolean }) {
+export function SignalList({ cards, request, width, focused, onClose }: {
+  cards: AskFeedCard[]; request: string; width: number; focused: boolean; onClose: () => void;
+}) {
   const colors = useThemeColors();
   const history = useSignalPage(request, "history");
   const [picked, setPicked] = useState("");
-  const groups = [
-    { title: "Current", items: cards.filter((c) => !c.about) },
-    { title: "Related companies", items: cards.filter((c) => c.about) },
-    { title: "Earlier signals", items: history.cards },
-  ];
-  const all = groups.flatMap((group) => group.items);
+  const all = [...cards, ...history.cards];
   const selected = all.find((card) => card.id === picked);
-  const back = () => setPicked("");
+  const back = () => selected ? setPicked("") : onClose();
   usePaneMenuItems("overview:signal-list", () => selected ? [] : all.map((card) => ({
     id: card.id, label: card.day + " · " + feedCardLine(card), onSelect: () => setPicked(card.id),
   })), [all, selected]);
-  return <PageStackView focused={focused} detailOpen={!!selected} onBack={back} detailTitle={selected?.research?.family}
-    rootContent={<DetailScrollBody resetScrollKey={request}>
-      {groups.filter(({ items }) => items.length).map(({ title, items }) => (
-        <Box key={title} flexDirection="column" flexShrink={0} marginBottom={1} gap={1}>
-          <SectionHeading title={title} />
-          {items.map((card) => <SignalRow full key={card.id} card={card} width={width} onPress={() => setPicked(card.id)} />)}
-        </Box>
-      ))}
+  // One Back handler owns both levels. Nested stacks would both handle Escape.
+  const about = selected?.about;
+  const alternate = about && (signalCompanyName(about) === about.name ? about.nameEn : about.name);
+  return <PageStackView focused={focused} detailOpen onBack={back} rootContent={null}
+    detailTitle={selected?.research?.family ?? t("All signals")}
+    detailContent={!selected ? <DetailScrollBody key="list" resetScrollKey={request}>
+      <SignalGroups cards={cards} width={width} pick={setPicked} />
+      {history.cards.length > 0 && <>
+        <SectionHeading title="Earlier signals" />
+        <SignalGroups cards={history.cards} width={width} pick={setPicked} historical />
+      </>}
       {history.pending && <Text fg={colors.textMuted}>Checking earlier signals…</Text>}
       {history.more && <Button variant="plain" label="Load earlier signals" onPress={history.more} />}
-    </DetailScrollBody>}
-    detailContent={selected && <DetailScrollBody resetScrollKey={picked}>
+    </DetailScrollBody> : <DetailScrollBody key={picked} resetScrollKey={picked}>
+      {about && <Text fg={colors.textDim} wrapText>
+        {[about.symbol, about.exchange, alternate].filter(Boolean).join(" · ")}
+      </Text>}
       {history.cards.includes(selected) ? <Box flexDirection="column">
         <Text wrapText fg={colors.textMuted}>{formatDay(selected.day)} · Historical</Text>
-        <Text wrapText fg={colors.textBright}>{selected.line}</Text>
+        <Text wrapText fg={colors.textBright}>{feedCardLine(selected)}</Text>
         <SignalProof rows={selected.research!.evidence} width={width} />
         <Text wrapText fg={colors.textDim}>{selected.research!.source} · {formatDay(selected.research!.observed)}</Text>
         <Text wrapText fg={colors.textDim}>{formatDaysInText(selected.research!.note ?? "")}</Text>

@@ -21,8 +21,14 @@ function shareMove(card: AskFeedCard) {
  * A new format, an indirect story or an incomplete fact keeps its own line.
  */
 export function signalSummary(card: AskFeedCard): Summary | undefined {
+  if (card.about || card.relation !== "direct") return;
+  return signalObservation(card);
+}
+
+/** For a row that already identifies the subject and its relationship. */
+export function signalObservation(card: AskFeedCard): Summary | undefined {
   const { research, line } = card;
-  if (!research || card.locked || card.about || card.relation !== "direct") return;
+  if (!research || card.locked) return;
   const kind = research.action?.kind;
   const [first, second] = research.evidence;
   // The issuer's sales and its stock can move in opposite directions.

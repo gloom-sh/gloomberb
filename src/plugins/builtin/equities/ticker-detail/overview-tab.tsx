@@ -1076,13 +1076,15 @@ function ResolvedOverviewTab({
       </Box>
     </ScrollBox>
   );
-  return <PageStackView focused={focused} detailOpen={listing} onBack={() => setListRequest(null)}
-    detailTitle={selectedSignal ? t("Evidence") : t("All signals")} rootContent={overview}
-    detailContent={listing && (selectedSignal ? (
-      <DetailScrollBody resetScrollKey={selectedSignal.id}>
-        <SignalPanel detail surface="ticker" card={selectedSignal} width={contentWidth} />
-      </DetailScrollBody>
-    ) : <SignalList cards={cards} request={signalRequest} width={contentWidth} focused={focused} />)} />;
+  const closeSignals = () => setListRequest(null);
+  if (listing && !selectedSignal) {
+    return <SignalList cards={cards} request={signalRequest} width={contentWidth} focused={focused} onClose={closeSignals} />;
+  }
+  return <PageStackView focused={focused} detailOpen={listing} onBack={closeSignals}
+    detailTitle={t("Evidence")} rootContent={overview}
+    detailContent={selectedSignal && <DetailScrollBody resetScrollKey={selectedSignal.id}>
+      <SignalPanel detail surface="ticker" card={selectedSignal} width={contentWidth} />
+    </DetailScrollBody>} />;
 }
 
 
