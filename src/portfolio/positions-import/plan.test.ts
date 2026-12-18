@@ -108,6 +108,32 @@ test("IBKR snapshots preserve legacy lots and cannot erase a partially known cos
   expect(changed.apply).toThrow();
 });
 
+test("resizing legacy lots keeps the listing currency and previews the purchase FX written on import", () => {
+  const positions = [{ shares: 3, costFxRate: 0.8 }, { shares: 2, costFxRate: 0.9 }].map((lot) => ({
+    ...lot, portfolio: "main", broker: "manual", avgCost: 100, costFxCurrency: "EUR",
+  }));
+  const ticker = createTestTicker("AAPL", "Apple", { currency: "USD", portfolios: ["main"], positions });
+  for (const mode of ["merge", "replace"] as const) {
+    for (const csv of ["Symbol,Shares\nAAPL,9", "Symbol,Shares,Currency\nAAPL,9,GBP", "Symbol,Shares,Currency\nAAPL,5,GBP"]) {
+      const file = parsePositionsFile(csv, NOW);
+      const plan = buildPositionsImportPlan({ file, resolutions: new Map([["AAPL", { ticker }]]),
+        portfolio, holdings: [ticker], mode });
+      const same = file.positions[0]!.shares === 5;
+      expect(plan.rows[0]).toMatchObject({
+        currency: "USD", avgCost: 100, keptCost: true, unchanged: same, costFxAction: same ? "keep" : "blend",
+      });
+      const applied = applyPositionsImportPlan(plan, {
+        portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [ticker], current: () => ticker,
+      });
+      if (same) expect(applied.tickers).toEqual([]);
+      else expect(applied.tickers[0]!.metadata.positions).toEqual([{
+        portfolio: "main", broker: "manual", shares: 9, avgCost: 100, currency: "USD",
+        costFxRate: 0.84, costFxCurrency: "EUR", costFxSource: "blended",
+      }]);
+    }
+  }
+});
+
 test("a trading currency without a replacement cost preserves partially costed foreign lots", () => {
   const positions = [
     { ...lot(4, 100, "EUR"), costFxRate: 1.1, costFxCurrency: "USD", costFxSource: "manual" as const },

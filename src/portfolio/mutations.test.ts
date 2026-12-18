@@ -242,6 +242,18 @@ describe("portfolio-list mutations", () => {
     expect(set(mixed, { currency: "TRY", avgCost: 13_000 }).costFxRate).toBeUndefined();
   });
 
+  test("legacy lots share the listing unit with explicitly denominated lots", () => {
+    const legacy = { portfolio: "main", broker: "manual", shares: 3, avgCost: 100, costFxRate: 0.8, costFxCurrency: "EUR" };
+    const ticker = makeTicker({ portfolios: ["main"], currency: "USD", positions: [
+      legacy, { ...legacy, shares: 2, currency: "USD", costFxRate: 0.9 },
+    ] });
+    const input = { shares: 9, avgCost: 100, currency: "USD" };
+    expect(setManualPortfolioPosition(ticker, "main", input).ticker.metadata.positions[0])
+      .toMatchObject({ costFxRate: 0.84, costFxCurrency: "EUR", costFxSource: "blended" });
+    expect(setManualPortfolioPosition(ticker, "main", { ...input, currency: "GBP" }).ticker.metadata.positions[0]!.costFxRate)
+      .toBeUndefined();
+  });
+
   test("the rate a cost was bought at stays with the lot while its currency does, and goes when the currency changes", () => {
     const position = { portfolio: "main", shares: 10, avgCost: 410, currency: "USD", broker: "manual", dateAcquired: "2024-03-01", costFxRate: 31.37, costFxCurrency: "TRY" };
     const ticker = makeTicker({ portfolios: ["main"], positions: [position] });

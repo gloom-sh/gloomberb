@@ -5,8 +5,7 @@
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { canonicalExchange, isUsEquityExchange } from "../../utils/exchanges";
-import { normalizeHeldCurrencyCode } from "../../utils/currency-units";
-import { getManualPortfolioPositionPrefill, manualPortfolioLots } from "../manual-lots";
+import { getManualPortfolioPositionPrefill, lotCostCurrency, manualPortfolioLots } from "../manual-lots";
 import {
   adoptFirstPositionCurrency,
   clearPortfolioTargetWeights,
@@ -289,14 +288,12 @@ export function buildPositionsImportPlan({
     // Even when only some lots have a cost, the unchanged holding keeps them all.
     const keptCost = combined.avgCost === null && (heldCost !== null || partialCost) ? before : null;
     const avgCost = keptCost ? heldCost : combined.avgCost;
-    const currency = keptCost?.currency
-      ? keptCost.currency
+    const heldCurrency = before ? lotCostCurrency(before, holding?.metadata.currency) : "";
+    const currency = keptCost && heldCurrency
+      ? heldCurrency
       : resolveManualPositionCurrency(combined.currency ?? undefined, group.ticker, portfolio, baseCurrency);
-    const sameUnit = normalizeHeldCurrencyCode(before?.currency) === currency;
-    // A legacy lot may rely on the listing's currency. Repeating the same
-    // snapshot must not materialize a currency or collapse such lots.
-    const implicitUnit = !before?.currency && normalizeHeldCurrencyCode(holding?.metadata.currency) === currency;
-    const unchanged = !!before && (sameUnit || implicitUnit || !!keptCost) && !newDate && combined.shares === before.shares
+    const sameUnit = heldCurrency === currency;
+    const unchanged = !!before && (sameUnit || !!keptCost) && !newDate && combined.shares === before.shares
       && (avgCost === heldCost || (avgCost !== null && heldCost !== null && sameCost(avgCost, heldCost)));
     const rated = lots.filter((lot) => lot.costFxRate && lot.costFxCurrency);
     let costFxAction: PositionsImportRow["costFxAction"] = null;
