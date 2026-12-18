@@ -538,6 +538,16 @@ function readHeader(cells: readonly string[]): Header | null {
     const remaining = named.map((labels, index) => index === cost ? [] : labels);
     header.listingCurrencyColumn = readCurrencyColumns(headerCells, remaining, columns).listing;
   }
+  // With one explicit unit and one plain currency, the latter supplies the
+  // other unit. Leave broker-specific columns and the Flex rollup key alone.
+  if (!broker && layout !== "degiro" && (cost >= 0) !== (trading >= 0)) {
+    const plain = named.flatMap((labels, index) =>
+      labels.includes("currency") || labels.includes("ccy") ? [index] : []);
+    if (plain.length === 1) {
+      if (cost >= 0) header.listingCurrencyColumn = plain[0]!;
+      else header.positionCurrencyColumn = plain[0]!;
+    }
+  }
   if (activity) return header;
   const identified = columns.symbol !== undefined || columns.description !== undefined || columns.isin !== undefined || columns.wkn !== undefined;
   return identified && columns.quantity !== undefined ? header : null;

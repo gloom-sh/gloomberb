@@ -419,6 +419,28 @@ describe("European headers and numbers", () => {
     expect(costOnly.positions[0]).toMatchObject({ listingCurrency: null, currency: "CNY" });
   });
 
+  test("a single plain currency supplies the unit the named column leaves open in either order", () => {
+    for (const plain of ["Currency", "CCY"]) {
+      for (const [cost, listing] of [[plain, "Trading Currency"], ["Cost Currency", plain]] as const) {
+        for (const [columns, values] of [
+          [cost + "," + listing, "USD,HKD"],
+          [listing + "," + cost, "HKD,USD"],
+        ] as const) {
+          const file = parsePositionsFile("Symbol,Shares,Avg Cost," + columns + "\n0700,4,100," + values, NOW);
+          expect(file.positions[0]).toMatchObject({ avgCost: 100, currency: "USD", listingCurrency: "HKD" });
+        }
+      }
+    }
+  });
+
+  test("plain currency fallback respects Flex's primary currency and generic positional columns", () => {
+    const flex = parsePositionsFile("Symbol,Position,CurrencyPrimary,Currency,Trading Currency\n0700,4,USD,EUR,HKD", NOW);
+    expect(flex.layout).toBe("ibkr");
+    expect(flex.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD" });
+    const generic = parsePositionsFile("Symbol,Shares,Price,Currency,Avg Cost,CCY\n0700,4,120,HKD,100,USD", NOW);
+    expect(generic.positions[0]).toMatchObject({ currency: "USD", listingCurrency: "HKD" });
+  });
+
   test("a Currency column after the price or the value is the cost's currency too, and dates the file", () => {
     const read = (text: string) => positions(parsePositionsFile(text, NOW));
     expect(read("Symbol,Quantity,Price,Currency,Avg Cost\nVOD.L,100,72.5,GBp,68.2\n")).toEqual({ "VOD.L": [100, 68.2, "GBp", null] });
