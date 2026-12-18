@@ -644,7 +644,7 @@ export function listingFields(saved: Pick<SavedListingName, "key" | "symbol" | "
 export function savedListingName(ticker: TickerRecord): SavedListingName {
   const { symbol, exchange: stored } = parsePublicTickerKey(ticker.metadata.ticker);
   // A row stored under its venue (ASML:XAMS) with none beside it is that venue's listing.
-  const exchange = canonicalExchange(ticker.metadata.exchange) || stored || "";
+  const exchange = (typeof ticker.metadata.exchange === "string" ? canonicalExchange(ticker.metadata.exchange) : "") || stored || "";
   const key = exchange ? `${symbol}:${exchange}` : symbol;
   // A row saved without a company carries its symbol as the name.
   const typed = ticker.metadata.name?.trim();

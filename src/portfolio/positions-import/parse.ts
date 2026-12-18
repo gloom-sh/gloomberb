@@ -2,10 +2,14 @@
  * Reads a broker's positions export (the CSV a brokerage's positions or holdings page downloads, or
  * the first sheet of an Excel one) into the positions it lists: shares, cost and, where the file has one, the purchase date.
  */
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
+import { parsePublicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
+import { hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
+import { brokerVenueCodes } from "./listing";
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
-import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
+import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, numericBrokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
 import { readPositionsWorkbook } from "./xlsx";
 import { errorMessage } from "../../utils/errors";
 
@@ -94,7 +98,7 @@ export interface PositionsFile {
 }
 
 /** Why a file has no positions to import: no positions table, only activity, too many positions, or none. */
-export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty";
+export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty" | "ambiguous";
 
 export class PositionsFileError extends Error {
   constructor(message: string, readonly problem: PositionsFileProblem) {
@@ -117,6 +121,8 @@ export const SKIP_REASONS = {
   bond: "bond or CD",
   unsupported: "not a stock or fund",
   noTicker: "no ticker in the file",
+  venueConflict: "the ticker and exchange column name different markets",
+  flexCoverage: "cannot reconcile Flex summaries and lots by venue. Export a single level of detail",
   wknOnly: "a WKN alone, no ISIN or ticker",
   notSymbol: "not a ticker symbol",
   noShares: "no share count",
@@ -434,7 +440,7 @@ interface Header {
   layout: PositionsLayoutId | null;
   detailColumn: number;
   sideColumn: number;
-  accountColumns: number[];
+  accountColumns: { field: "account" | "model"; index: number }[];
 }
 
 /**
@@ -526,8 +532,10 @@ function readHeader(cells: readonly string[]): Header | null {
   }
   const detailColumn = cellNames.findIndex((list) => list.some((name) => name === "level of detail" || name === "data discriminator"));
   const sideColumn = broker ? cellNames.findIndex((list) => list.includes("side") || list.includes("position side")) : -1;
-  const accountColumns = layout === "ibkr" ? cellNames.flatMap((list, index) =>
-    list.some((name) => name === "account id" || name === "client account id" || name === "model") ? [index] : []) : [];
+  const accountColumns = layout === "ibkr" ? cellNames.flatMap((list, index) => {
+    const name = list.find((label) => label === "account id" || label === "client account id" || label === "model");
+    return name ? [{ field: name === "model" ? "model" : "account", index } as const] : [];
+  }) : [];
   const header: Header = {
     columns, names, activity, typeColumn, local, layout, detailColumn, sideColumn, accountColumns, ...currencies.read,
     positionCurrencyColumn: cost >= 0 ? cost : currencies.read.costCurrencyColumn,
@@ -547,6 +555,13 @@ function readHeader(cells: readonly string[]): Header | null {
       if (cost >= 0) header.listingCurrencyColumn = plain[0]!;
       else header.positionCurrencyColumn = plain[0]!;
     }
+  }
+  // In a generic symbol/quantity snapshot a lone Currency can be the
+  // account unit. Only an explicit trading unit establishes listing identity.
+  if (!layout && cost < 0 && trading < 0 && columns.isin === undefined && columns.exchange === undefined
+    && columns.price === undefined && columns.value === undefined && columns.gain === undefined
+    && header.listingCurrencyColumn === header.positionCurrencyColumn && (has("currency") || has("ccy"))) {
+    header.listingCurrencyColumn = null;
   }
   if (activity) return header;
   const identified = columns.symbol !== undefined || columns.description !== undefined || columns.isin !== undefined || columns.wkn !== undefined;
@@ -838,6 +853,11 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     && /^(?:fut|futures?|cfd|contracts for difference|crypto(?:currency)?|event|war|warrants?|structured products?)$/i.test(type)) {
     return skip("unsupported");
   }
+  if (exchangeCell && exchange && exchangeCell !== exchange) {
+    const venues = brokerVenueCodes(exchangeCell);
+    const requested = venues.length === 1 ? venues[0] : portfolioVenue(exchangeCell);
+    if (!compatibleVenues(requested, exchange)) return skip("venueConflict");
+  }
   if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
@@ -915,11 +935,13 @@ function tidy(value: number): number {
 }
 
 /** Several accounts or lots of one symbol are one position: shares added up, cost by shares, the earliest date. */
-function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { skipped: SkippedFileRow[] } {
+function mergeRows(rows: readonly ReadRow[], unreconciled: ReadonlySet<string>): { position: FilePosition } | { skipped: SkippedFileRow[] } {
   const first = rows[0]!;
   const skipAll = (kind: SkipKind, reason: string) => ({
     skipped: rows.map((row) => ({ line: row.line, label: row.symbol, reason, kind, symbol: row.symbol })),
   });
+  // A partial total from another account would still overwrite the holding.
+  if (rows.some((row) => unreconciled.has(row.symbol))) return skipAll("flexCoverage", SKIP_REASONS.flexCoverage);
   const currencies = new Set(rows.map((row) => row.currency ?? ""));
   if (currencies.size > 1) return skipAll("currencies", `${SKIP_REASONS.currencies} (${[...currencies].map((code) => code || "none").join(", ")})`);
   const shares = tidy(rows.reduce((sum, row) => sum + row.shares, 0));
@@ -991,18 +1013,222 @@ function readSections(records: readonly CsvRecord[]): { sections: Section[]; sch
   return { sections, schwabTitle };
 }
 
-function withoutIbkrRollups(section: Section): Section {
+function ibkrPositionDetails(section: Section): Section {
   const { header, records } = section;
   if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
-  const symbolIndex = header.columns.symbol;
   const rows = records.filter(({ cells }) => /^(?:summary|lot)?$/i.test(cells[header.detailColumn] ?? ""));
-  const key = ({ cells }: CsvRecord) => JSON.stringify([
-    ...header.accountColumns.map((index) => cells[index]),
-    symbolIndex === undefined ? null : cells[symbolIndex],
-    header.costCurrencyColumn === null ? null : cells[header.costCurrencyColumn],
-  ]);
-  const summaries = new Set(rows.filter(({ cells }) => /^summary$/i.test(cells[header.detailColumn] ?? "")).map(key));
-  return { ...section, records: rows.filter((record) => !/^lot$/i.test(record.cells[header.detailColumn] ?? "") || !summaries.has(key(record))) };
+  return { ...section, records: rows };
+}
+
+interface FlexDetail {
+  row: ReadRow;
+  header: Header;
+  summary: boolean;
+  account: string;
+  model: string;
+  scopeConflict: boolean;
+  ticker: string;
+  venue: string;
+  marketLabel: boolean;
+  primary: string;
+  trading: string;
+  conflict: boolean;
+}
+
+const FLEX_MARKETS = new Set(["US", "CN"]);
+
+/** Compare the broker's own venue, never a fallback exchange used to find quotes. */
+function flexVenue(exchange?: string | null): string {
+  const codes = brokerVenueCodes(exchange);
+  return codes.length === 1 || codes[0] === "TRADEGATE" ? codes[0]! : portfolioVenue(exchange);
+}
+
+function flexDetail(row: ReadRow, header: Header, cells: string[]): FlexDetail | null {
+  if (header.layout !== "ibkr" || header.detailColumn < 0) return null;
+  const detail = cells[header.detailColumn]?.toUpperCase();
+  if (detail !== "SUMMARY" && detail !== "LOT") return null;
+  const parsed = parsePublicTickerKey(row.ticker ?? "");
+  const inline = flexVenue(parsed.exchange);
+  const exchange = flexVenue(row.exchange) || inline;
+  const shareClass = usShareClassSpellings(parsed.symbol, exchange === "US" ? "" : exchange);
+  const numeric = compatibleVenues(exchange, "CN") ? numericBrokerListing(parsed.symbol) : null;
+  const listing = numeric && compatibleVenues(numeric.exchange, "CN") ? numeric
+    : shareClass ? null : listingSuffixVenue(parsed.symbol, exchange);
+  // A symbol can name a specific exchange even when the column names a market.
+  const marketLabel = FLEX_MARKETS.has(exchange);
+  const venue = [exchange, inline, listing?.exchange].find((v) => v && !FLEX_MARKETS.has(v)) || exchange;
+  const symbol = listing?.symbol ?? parsed.symbol;
+  const ticker = hongKongWorkingCode(symbol, venue) ?? shareClass?.[0] ?? symbol;
+  // AccountID and ClientAccountID name the same field. An omitted or
+  // empty column supplies no additional scope, regardless of its position.
+  const scope = { account: "", model: "" };
+  let scopeConflict = false;
+  for (const { field, index } of header.accountColumns) {
+    const value = cells[index]?.trim();
+    if (!value) continue;
+    if (scope[field] && scope[field] !== value) scopeConflict = true;
+    scope[field] = value;
+  }
+  return {
+    row, header, summary: detail === "SUMMARY", ticker, venue, marketLabel, trading: row.listingCurrency ?? "",
+    conflict: !compatibleVenues(venue, exchange) || !compatibleVenues(venue, inline) || !compatibleVenues(venue, listing?.exchange),
+    ...scope, scopeConflict,
+    primary: header.costCurrencyColumn === null ? "" : cells[header.costCurrencyColumn]?.toUpperCase() ?? "",
+  };
+}
+
+/** A repeated header starts a new column mapping, not a new account. Reconcile
+ * before aggregation, while we can still tell summaries from lots. */
+function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<ReadRow> {
+  const suppressed = new Set<ReadRow>();
+  if (!details.length) return suppressed;
+  // SMART leaves the listing venue open, so a summary can write a Hong Kong
+  // numeric code differently from its HKEX lot. Reconcile those spellings
+  // only against an HKEX row for the same working code, security and scope.
+  const hongKongVenues = details.flatMap((detail) => {
+    const code = detail.venue === "HKEX" ? hongKongWorkingCode(detail.ticker, "HKEX") : null;
+    return code ? [{ detail, code }] : [];
+  });
+  details = details.map((detail) => {
+    if (detail.venue || !/^\d{1,5}$/.test(detail.ticker)) return detail;
+    const code = hongKongWorkingCode(detail.ticker, "HKEX");
+    if (!code || !hongKongVenues.some((peer) => peer.code === code
+      && (!detail.account || !peer.detail.account || detail.account === peer.detail.account)
+      && (!detail.model || !peer.detail.model || detail.model === peer.detail.model)
+      && (!detail.row.isin || !peer.detail.row.isin || detail.row.isin === peer.detail.row.isin))) return detail;
+    return { ...detail, ticker: code };
+  });
+  const fields = ["ticker", "primary", "trading", "venue"] as const;
+  const blocked = new Set<string>();
+  const reject = (entries: FlexDetail[]) => {
+    for (const { row, ticker } of entries) blocked.add(ticker || row.lookupSymbol);
+  };
+  const total = (entries: FlexDetail[]) => tidy(entries.reduce((sum, { row }) => sum + row.shares, 0));
+
+  function reconcile(entries: FlexDetail[]) {
+    const summaries = entries.filter((d) => d.summary);
+    const lots = entries.filter((d) => !d.summary);
+    if (!summaries.length || !lots.length) return;
+    if (entries.some((d) => d.conflict)) return reject(entries);
+    const first = entries[0]!;
+    let partial = entries.some((d) =>
+      d.header !== first.header || d.row.isin !== first.row.isin || d.marketLabel !== first.marketLabel);
+    for (const field of fields) {
+      const groups = Map.groupBy(entries, (entry) => entry[field]);
+      if (groups.size === 1) continue;
+      if (field === "venue") {
+        // A market constrains the possible exchanges. Only inside that
+        // market can we treat it like a missing venue and check coverage.
+        for (const market of FLEX_MARKETS) {
+          if (!groups.has(market)) continue;
+          const { inside, outside } = Object.groupBy(entries, (d) => compatibleVenues(market, d.venue) ? "inside" : "outside");
+          if (!inside?.some((d) => d.venue && d.venue !== market)) continue;
+          if (outside && groups.has("")) return reject(entries);
+          reconcile(inside.map((d) => d.venue === market ? { ...d, venue: "" } : d));
+          if (outside) reconcile(outside);
+          return;
+        }
+      }
+      if (!groups.has("")) {
+        // Distinct counters, currencies and venues cannot cover each other.
+        for (const group of groups.values()) reconcile(group);
+        return;
+      }
+      partial = true;
+      // A missing value cannot bridge different known identities. Only the
+      // venue may have a breakdown, checked below against the whole total.
+      if (groups.size > 2 && field !== "venue") return reject(entries);
+    }
+
+    // Legacy exact summaries can accompany a subset of the lots. A partial
+    // identity or a repeated section needs independent quantity evidence.
+    if (!partial) {
+      for (const lot of lots) suppressed.add(lot.row);
+      return;
+    }
+    const currencies = new Set(entries.map((d) => d.row.currency).filter(Boolean));
+    if (total(summaries) !== total(lots) || currencies.size > 1) return reject(entries);
+    const venues = new Set(entries.map((d) => d.venue).filter(Boolean));
+    const anonymousSummary = summaries.some((d) => !d.venue);
+    if (venues.size && anonymousSummary && (summaries.length !== 1 || lots.some((d) => !d.venue))) return reject(entries);
+    if (venues.size > 1 && !anonymousSummary && lots.some((d) => d.venue)) return reject(entries);
+    const breakdown = venues.size > 1 && anonymousSummary;
+
+    // Keep summary cost/date for a single listing and the lots for a proven
+    // multi-venue split. Carry the available identifiers to the lookup.
+    const isin = entries.find((d) => d.row.isin)?.row.isin;
+    const ticker = entries.find((d) => d.row.ticker && (venues.size <= 1 || !d.venue))?.row;
+    const currency = entries.find((d) => d.row.listingCurrency)?.row.listingCurrency;
+    const explicit = entries.find((d) => d.venue);
+    for (const { row, venue, marketLabel } of breakdown ? lots : summaries) {
+      if (!row.ticker && ticker) {
+        row.ticker = ticker.ticker;
+        row.symbol = ticker.symbol;
+      }
+      if (!row.isin && isin) {
+        row.lookupSymbol = isin;
+        row.isin = isin;
+      }
+      if (!row.listingCurrency && currency) row.listingCurrency = currency;
+      if (marketLabel && venue) row.exchange = venue;
+      else if (!venue && explicit) row.exchange = explicit.venue;
+      if (row.ticker && /^\d{1,5}$/.test(row.ticker)) {
+        row.ticker = hongKongWorkingCode(row.ticker, row.exchange ?? "") ?? row.ticker;
+      }
+    }
+    for (const entry of breakdown ? summaries : lots) suppressed.add(entry.row);
+  }
+
+  // Within a scope, check summaries against lots. Across incomplete scopes,
+  // even two summaries can describe overlapping holdings.
+  function refuseOverlap(left: FlexDetail[], right: FlexDetail[]) {
+    if (!left.length || !right.length) return;
+    const overlaps = (a: FlexDetail, b: FlexDetail) => {
+      if (a.account && b.account && a.account !== b.account) return false;
+      if (a.model && b.model && a.model !== b.model) return false;
+      if (a.account === b.account && a.model === b.model && a.summary === b.summary) return false;
+      if (a.row.isin && b.row.isin && a.row.isin !== b.row.isin) return false;
+      return fields.every((key) => !a[key] || !b[key] || (key === "venue" ? compatibleVenues(a.venue, b.venue) : a[key] === b[key]));
+    };
+    for (const row of left) if (right.some((peer) => overlaps(row, peer))) reject([row]);
+    for (const row of right) if (left.some((peer) => overlaps(row, peer))) reject([row]);
+  }
+
+  // Check before suppressing lots: a subtotal without a model could include
+  // a named model even if that model's own summary reconciles.
+  reject(details.filter((d) => d.scopeConflict));
+  for (const field of ["account", "model"] as const) {
+    if (details.some((d) => d[field]) && details.some((d) => !d[field])) {
+      refuseOverlap(details.filter((d) => d[field]), details.filter((d) => !d[field]));
+    }
+  }
+  for (const account of Map.groupBy(details, (d) => JSON.stringify([d.account, d.model])).values()) {
+    if (!account.some((d) => d.summary) || !account.some((d) => !d.summary)) continue;
+    // An ISIN-less row can use a ticker only if it identifies one security
+    // in this account. Never pick the first match in file order.
+    const isins = new Map<string, string | null>();
+    for (const { ticker, row } of account) {
+      if (!ticker || !row.isin) continue;
+      isins.set(ticker, isins.has(ticker) && isins.get(ticker) !== row.isin ? null : row.isin);
+    }
+    const security = ({ row, ticker }: FlexDetail) => {
+      if (row.isin) return row.isin;
+      const isin = isins.get(ticker);
+      if (isin === null) blocked.add(ticker);
+      return isin ?? ticker;
+    };
+    for (const group of Map.groupBy(account, security).values()) reconcile(group);
+    const remaining = account.filter((d) => !suppressed.has(d.row));
+    refuseOverlap(remaining.filter((d) => !d.ticker), remaining.filter((d) => !d.row.isin));
+  }
+  // Block aliases and ISIN-only subtotals in other accounts too. Do not
+  // propagate a named counter's failure to a different named counter.
+  for (const { row, ticker } of details) {
+    if (!blocked.has(ticker) && !blocked.has(row.lookupSymbol)) continue;
+    unreconciled.add(row.symbol);
+    if (row.isin) unreconciled.add(row.isin);
+  }
+  return suppressed;
 }
 
 function pickDelimiter(text: string): { delimiter: string; records: CsvRecord[] } {
@@ -1169,7 +1395,7 @@ export function parsePositionsFile(text: string, now = new Date()): PositionsFil
 
 function parsePositionsRecords(records: readonly CsvRecord[], now: Date): PositionsFile {
   const { sections, schwabTitle } = readSections(records);
-  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section)).map(withoutIbkrRollups);
+  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section)).map(ibkrPositionDetails);
   if (holdings.length === 0) {
     throw sections.length > 0
       ? activityError(sections)
@@ -1179,7 +1405,8 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   const marks = readDecimalMarks(holdings);
   const dayFirst = writesDayFirst(holdings, marks.file, layout);
   const skipped: SkippedFileRow[] = [];
-  const bySymbol = new Map<string, ReadRow[][]>();
+  const positionsRead: ReadRow[] = [];
+  const details: FlexDetail[] = [];
   for (const section of holdings) {
     const columns = marks.columns.get(section);
     const options: RowOptions = {
@@ -1193,12 +1420,21 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       const reading = readRow(record, section.header, options);
       if (reading.kind === "skipped") skipped.push(reading.skipped);
       if (reading.kind !== "position") continue;
-      const groups = bySymbol.get(reading.row.lookupSymbol) ?? [];
-      const group = groups.find((rows) => rows.every((row) => sameListing(row, reading.row)));
-      if (group) group.push(reading.row);
-      else groups.push([reading.row]);
-      bySymbol.set(reading.row.lookupSymbol, groups);
+      positionsRead.push(reading.row);
+      const detail = flexDetail(reading.row, section.header, record.cells);
+      if (detail) details.push(detail);
     }
+  }
+  const unreconciled = new Set<string>();
+  const suppressed = reconcileFlex(details, unreconciled);
+  const bySymbol = new Map<string, ReadRow[][]>();
+  for (const position of positionsRead) {
+    if (suppressed.has(position)) continue;
+    const groups = bySymbol.get(position.lookupSymbol) ?? [];
+    const group = groups.find((rows) => rows.every((row) => sameListing(row, position)));
+    if (group) group.push(position);
+    else groups.push([position]);
+    bySymbol.set(position.lookupSymbol, groups);
   }
   const count = [...bySymbol.values()].reduce((sum, groups) => sum + groups.length, 0);
   if (count > MAX_IMPORT_POSITIONS) {
@@ -1208,10 +1444,15 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   for (const [key, groups] of bySymbol) {
     const tags = new Set<string>();
     for (const rows of groups) {
-      const merged = mergeRows(rows);
+      const merged = mergeRows(rows, unreconciled);
       if (!("position" in merged)) {
         skipped.push(...merged.skipped);
         continue;
+      }
+      // An incomplete row must not inherit the first listing just because it came first in the file.
+      if (groups.length > 1 && rows.some((row) =>
+        groups.some((other) => other !== rows && other.every((peer) => sameListing(row, peer))))) {
+        throw new PositionsFileError("Ambiguous rows for " + key + ". Include a ticker, exchange or trading currency for each listing.", "ambiguous");
       }
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
       if (groups.length > 1) {

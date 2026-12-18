@@ -2,6 +2,8 @@
  * What importing a broker's positions export into a manual portfolio does, worked out before anything
  * is saved, so the CLI and the app can show it first: each position the file holds with the listing its symbol resolved to, what is skipped and why, and in replace mode the holdings that go.
  */
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
+import { stableStringify } from "../../utils/hash";
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
 import { canonicalExchange, isUsEquityExchange } from "../../utils/exchanges";
@@ -14,6 +16,7 @@ import {
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
 } from "../mutations";
+import { brokerVenueCodes } from "./listing";
 import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /**
@@ -131,6 +134,47 @@ export interface PositionsImportRow {
   lines: number[];
 }
 
+/** Missing is a wildcard for a valid venue; malformed metadata matches only itself, never crashes a replace. */
+function sameVenueValue(left: unknown, right: unknown): boolean {
+  const leftText = typeof left === "string";
+  const rightText = typeof right === "string";
+  if (leftText && rightText) return compatibleVenues(left, right);
+  if (leftText) return right == null;
+  if (rightText) return left == null;
+  return Object.is(left ?? null, right ?? null);
+}
+
+function sameOptionalText(one: unknown, two: unknown): boolean {
+  const oneText = typeof one === "string";
+  const twoText = typeof two === "string";
+  if (oneText && twoText) return !one.trim() || !two.trim() || one.trim().toUpperCase() === two.trim().toUpperCase();
+  if (oneText) return !one.trim() || two == null;
+  if (twoText) return !two.trim() || one == null;
+  return Object.is(one ?? null, two ?? null);
+}
+
+function sameListing(left: TickerRecord, right: TickerRecord): boolean {
+  const a = left.metadata;
+  const b = right.metadata;
+  return sameVenueValue(a.exchange, b.exchange) && sameOptionalText(a.currency, b.currency) && sameOptionalText(a.isin, b.isin);
+}
+
+/** Keep the live row and its lots. Only fill missing listing information
+ * from the preview after verifying both versions still agree. */
+function enrichedListing(saved: TickerRecord, resolved: TickerRecord): TickerRecord {
+  const prior = saved.metadata;
+  const found = resolved.metadata;
+  if (Object.is(prior.exchange, found.exchange) && Object.is(prior.currency, found.currency) && Object.is(prior.isin, found.isin)) return saved;
+  const venue = typeof prior.exchange === "string" || prior.exchange == null ? portfolioVenue(prior.exchange as string | null | undefined) : null;
+  const specific = typeof found.exchange === "string" || found.exchange == null ? portfolioVenue(found.exchange as string | null | undefined) : null;
+  const exchange = venue !== null && (!venue || venue === "US" || venue === "CN") && specific && specific !== "US" && specific !== "CN"
+    ? found.exchange : prior.exchange;
+  const currency = typeof prior.currency === "string" && prior.currency.trim() ? prior.currency : found.currency || prior.currency;
+  const isin = typeof prior.isin === "string" && prior.isin.trim() ? prior.isin : found.isin || prior.isin;
+  if (exchange === prior.exchange && currency === prior.currency && isin === prior.isin) return saved;
+  return { ...saved, metadata: { ...prior, exchange, currency, isin } };
+}
+
 export interface PositionsImportPlan {
   layout: PositionsLayoutId;
   mode: PositionsImportMode;
@@ -174,6 +218,14 @@ export function sameCost(left: number, right: number): boolean {
 /** One listing from several of the file's symbols: as the file's own rows of one symbol are added up. */
 function combine(positions: readonly FilePosition[]): FilePosition | { kind: SkipKind; reason: string } {
   if (positions.length === 1) return positions[0]!;
+  // A fallback for a missing Tradegate listing cannot absorb a separate
+  // position the file explicitly reports on that fallback venue.
+  const venues = new Set(positions.map((position) => brokerVenueCodes(position.exchange)[0]));
+  if (venues.has("TRADEGATE") && (venues.has("XETRA") || venues.has("FWB2"))) {
+    return { kind: "lookup", reason: "distinct trading venues resolve to one listing" };
+  }
+  const isins = new Set(positions.map((position) => position.isin).filter(Boolean));
+  if (isins.size > 1) return { kind: "lookup", reason: "conflicting ISINs resolve to one listing" };
   const currencies = new Set(positions.map((position) => position.currency ?? ""));
   if (currencies.size > 1) {
     return { kind: "currencies", reason: `the same listing in different currencies (${[...currencies].map((code) => code || "none").join(", ")})` };
@@ -227,6 +279,7 @@ export function buildPositionsImportPlan({
 }): PositionsImportPlan {
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
+  const conflicts = new Set<string>();
   const groups = new Map<string, { ticker: TickerRecord; positions: FilePosition[]; notes: string[] }>();
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
@@ -252,6 +305,10 @@ export function buildPositionsImportPlan({
           : { line, label, reason: resolution.reason, kind: "choose", symbol: position.symbol });
         continue;
       }
+      if (!resolution.choices.some((option) => option.ticker === picked)) {
+        skipped.push({ line, label, reason: "listing choice is out of date", kind: "lookup", symbol: position.symbol });
+        continue;
+      }
       ticker = picked;
     } else {
       ticker = resolution.ticker;
@@ -259,6 +316,8 @@ export function buildPositionsImportPlan({
     }
     const key = ticker.metadata.ticker;
     const group = groups.get(key) ?? { ticker, positions: [], notes: [] };
+    if (!sameListing(group.ticker, ticker)) conflicts.add(key);
+    else group.ticker = enrichedListing(group.ticker, ticker);
     group.positions.push(position);
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
     groups.set(key, group);
@@ -266,6 +325,13 @@ export function buildPositionsImportPlan({
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
+    const holding = held.get(key);
+    if (conflicts.has(key) || (holding && !sameListing(holding, group.ticker))) {
+      for (const position of group.positions) {
+        skipped.push({ line: position.lines[0]!, label: position.symbol, reason: "conflicting listings share a ticker", kind: "lookup", symbol: position.symbol });
+      }
+      continue;
+    }
     const combined = combine(group.positions);
     if ("reason" in combined) {
       for (const position of group.positions) {
@@ -273,7 +339,6 @@ export function buildPositionsImportPlan({
       }
       continue;
     }
-    const holding = held.get(key);
     const prefill = holding ? getManualPortfolioPositionPrefill(holding, portfolio.id) : null;
     const before = prefill?.position ?? null;
     const heldCost = before && typeof before.avgCost === "number" && Number.isFinite(before.avgCost) ? before.avgCost : null;
@@ -313,7 +378,7 @@ export function buildPositionsImportPlan({
     }
     rows.push({
       symbols: [...new Set(group.positions.map((position) => position.symbol))],
-      ticker: holding ?? group.ticker,
+      ticker: holding ? enrichedListing(holding, group.ticker) : group.ticker,
       shares: combined.shares,
       avgCost,
       currency,
@@ -383,10 +448,24 @@ export function applyPositionsImportPlan(
     const refusal = replaceRefusal(plan);
     if (refusal) throw new Error(refusal);
   }
+  // Removals need the same stale-preview protection as updates.
+  function checkedTicker(preview: TickerRecord, held: boolean): TickerRecord {
+    const saved = current(preview.metadata.ticker);
+    if (!saved) {
+      if (held) throw new Error("The holding was removed. Preview the file again.");
+      return preview;
+    }
+    if (!sameListing(saved, preview)
+      || stableStringify(saved.metadata.positions) !== stableStringify(preview.metadata.positions)
+      || saved.metadata.portfolios.includes(portfolioId) !== held) {
+      throw new Error("The listing or its positions changed. Preview the file again.");
+    }
+    return enrichedListing(saved, preview);
+  }
   const empty = !hasOpenPortfolioPositions(portfolioId, holdings);
   const tickers: TickerRecord[] = [];
   for (const row of plan.rows) {
-    const ticker = current(row.ticker.metadata.ticker) ?? row.ticker;
+    const ticker = checkedTicker(row.ticker, row.heldShares !== null);
     if (row.unchanged) continue;
     tickers.push(setManualPortfolioPosition(ticker, portfolioId, {
       shares: row.shares,
@@ -398,7 +477,7 @@ export function applyPositionsImportPlan(
   }
   let next = config;
   for (const holding of plan.removed) {
-    const result = removeTickerFromPortfolio(current(holding.metadata.ticker) ?? holding, portfolioId);
+    const result = removeTickerFromPortfolio(checkedTicker(holding, true), portfolioId);
     if (result.changed) tickers.push(result.ticker);
     next = clearPortfolioTargetWeights(next, portfolioId, holding.metadata.ticker).config;
   }

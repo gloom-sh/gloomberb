@@ -79,6 +79,8 @@ export interface CliTicker {
   ended: string | null;
   /** Structured lifecycle evidence for the resolved listing, never inferred from quote age. */
   listingEnd?: string;
+  /** Issuer reported by live results for this exact listing during a positions import. */
+  snapshotCompanyId?: string;
   readAs: string | null;
   change: TickerChange | null;
   formerIssuer: FormerIssuer | null;
@@ -196,12 +198,12 @@ export async function resolveCliTicker(
   const read = listingReadNotes(listing);
   // Looked up beside the search, so saying FB is now META costs no wait.
   const changes = options.changes === false ? null : startTickerChangeLookup(dataProvider, listing.symbol, listing.exchange);
-  const withChange = async (resolved: ResolvedListing, current: CurrentListing | null | undefined) => {
+  const withChange = async (resolved: ResolvedListing, current: CurrentListing | null | undefined, snapshotCompanyId?: string) => {
     const result = await describeResolution(listing, changes, resolved, current, options.changeGraceMs);
     if (options.currentSnapshot && !matchesSnapshotListing(listing, savedListingName(result.ticker), true)) {
       throw new ListingArgError(`No exact listing match for "${symbol}".`, tickerChangeLine(result.change) ?? undefined);
     }
-    return result;
+    return snapshotCompanyId ? { ...result, snapshotCompanyId } : result;
   };
   const snapshotListing = async (identity: ListingIdentity, selected?: InstrumentSearchResult) => {
     const catalog = await dataProvider.search(listing.symbol).catch(logFailure("cli.ticker-resolution", "Listing lifecycle search failed", []));
@@ -226,7 +228,7 @@ export async function resolveCliTicker(
       return matches.length ? matches.every(({ row }) => sameIssuer(row)) : !issuer || matchesIssuer(issuer, name);
     };
     const listingEnd = exact.find(({ row, end }) => end && sameIssuer(row))?.end;
-    return { current, acceptsIssuer, listingEnd };
+    return { current, companyId, acceptsIssuer, listingEnd };
   };
   const requireCurrentIssuer = (ticker: TickerRecord, snapshot?: Awaited<ReturnType<typeof snapshotListing>>) => {
     if (snapshot?.current) {
@@ -247,7 +249,7 @@ export async function resolveCliTicker(
     const listingEnd = snapshot?.listingEnd ?? recordedListingEnd(named.quote?.delisting) ?? recorded?.notice;
     return withChange({ ticker: named.ticker, notes: [...notes, ...ended ? [ended] : []], ended, otherVenues,
       ...(listingEnd ? { listingEnd } : {}), ...uncheckedIf(listing, named, ended) },
-    named.quote ? tradingListing(named.quote) : { name: named.ticker.metadata.name });
+    named.quote ? tradingListing(named.quote) : { name: named.ticker.metadata.name }, snapshot?.companyId);
   };
   // A saved listing names what lists there; the issuer that left, if it is that one, is its old line.
   if (listing.saved) return resolveSaved(listing.saved, null, read);
@@ -270,7 +272,7 @@ export async function resolveCliTicker(
       : null;
     const listingEnd = snapshot?.listingEnd;
     return withChange({ ticker: named.ticker, notes: [...read, ...venueNote ? [venueNote] : []], ended: null, otherVenues: others,
-      ...(listingEnd ? { listingEnd } : {}) }, options.currentSnapshot && !named.quote ? { name: saved.name } : tradingListing(known.quote));
+      ...(listingEnd ? { listingEnd } : {}) }, options.currentSnapshot && !named.quote ? { name: saved.name } : tradingListing(known.quote), snapshot?.companyId);
   }
 
   const localTickers = new Map(
@@ -365,7 +367,7 @@ export async function resolveCliTicker(
     ...(listingEnd ? { listingEnd } : {}),
     otherVenues: bareNote ? bareVenues : others,
     ...uncheckedIf(listing, named, ended),
-  }, current);
+  }, current, snapshot?.companyId);
   // A code its venue renamed, found as the line search sent with the code as an alias there, says what it was read
   // as: ROG.SW is Roche's ROP:SWX since SIX renamed it.
   const renamed = !!listing.exchange && normalizeTickerSymbol(result.symbol) !== listing.symbol
