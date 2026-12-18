@@ -9,7 +9,7 @@ import { brokerVenueCodes } from "./listing";
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
-import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
+import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, numericBrokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
 import { readPositionsWorkbook } from "./xlsx";
 import { errorMessage } from "../../utils/errors";
 
@@ -1029,10 +1029,13 @@ interface FlexDetail {
   scopeConflict: boolean;
   ticker: string;
   venue: string;
+  marketLabel: boolean;
   primary: string;
   trading: string;
   conflict: boolean;
 }
+
+const FLEX_MARKETS = new Set(["US", "CN"]);
 
 /** Compare the broker's own venue, never a fallback exchange used to find quotes. */
 function flexVenue(exchange?: string | null): string {
@@ -1047,10 +1050,14 @@ function flexDetail(row: ReadRow, header: Header, cells: string[]): FlexDetail |
   const parsed = parsePublicTickerKey(row.ticker ?? "");
   const inline = flexVenue(parsed.exchange);
   const exchange = flexVenue(row.exchange) || inline;
-  const shareClass = usShareClassSpellings(parsed.symbol, exchange);
-  const suffix = shareClass ? null : listingSuffixVenue(parsed.symbol, exchange);
-  const venue = exchange || suffix?.exchange || "";
-  const symbol = suffix?.symbol ?? parsed.symbol;
+  const shareClass = usShareClassSpellings(parsed.symbol, exchange === "US" ? "" : exchange);
+  const numeric = compatibleVenues(exchange, "CN") ? numericBrokerListing(parsed.symbol) : null;
+  const listing = numeric && compatibleVenues(numeric.exchange, "CN") ? numeric
+    : shareClass ? null : listingSuffixVenue(parsed.symbol, exchange);
+  // A symbol can name a specific exchange even when the column names a market.
+  const marketLabel = FLEX_MARKETS.has(exchange);
+  const venue = [exchange, inline, listing?.exchange].find((v) => v && !FLEX_MARKETS.has(v)) || exchange;
+  const symbol = listing?.symbol ?? parsed.symbol;
   const ticker = hongKongWorkingCode(symbol, venue) ?? shareClass?.[0] ?? symbol;
   // AccountID and ClientAccountID name the same field. An omitted or
   // empty column supplies no additional scope, regardless of its position.
@@ -1063,8 +1070,8 @@ function flexDetail(row: ReadRow, header: Header, cells: string[]): FlexDetail |
     scope[field] = value;
   }
   return {
-    row, header, summary: detail === "SUMMARY", ticker, venue, trading: row.listingCurrency ?? "",
-    conflict: !compatibleVenues(exchange, inline) || !compatibleVenues(exchange, suffix?.exchange),
+    row, header, summary: detail === "SUMMARY", ticker, venue, marketLabel, trading: row.listingCurrency ?? "",
+    conflict: !compatibleVenues(venue, exchange) || !compatibleVenues(venue, inline) || !compatibleVenues(venue, listing?.exchange),
     ...scope, scopeConflict,
     primary: header.costCurrencyColumn === null ? "" : cells[header.costCurrencyColumn]?.toUpperCase() ?? "",
   };
@@ -1087,15 +1094,25 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     const lots = entries.filter((d) => !d.summary);
     if (!summaries.length || !lots.length) return;
     if (entries.some((d) => d.conflict)) return reject(entries);
-    let partial = entries.some((d) => d.header !== entries[0]!.header || d.row.isin !== entries[0]!.row.isin);
-    const compatibleVenueSet = (candidates: readonly FlexDetail[]) => {
-      const venues = [...new Set(candidates.map((entry) => entry.venue).filter(Boolean))];
-      return venues.length <= 1 || venues.every((venue, index) =>
-        venues.slice(index + 1).every((other) => compatibleVenues(venue, other)));
-    };
+    const first = entries[0]!;
+    let partial = entries.some((d) =>
+      d.header !== first.header || d.row.isin !== first.row.isin || d.marketLabel !== first.marketLabel);
     for (const field of fields) {
       const groups = Map.groupBy(entries, (entry) => entry[field]);
-      if (groups.size === 1 || (field === "venue" && !groups.has("") && compatibleVenueSet(entries))) continue;
+      if (groups.size === 1) continue;
+      if (field === "venue") {
+        // A market constrains the possible exchanges. Only inside that
+        // market can we treat it like a missing venue and check coverage.
+        for (const market of FLEX_MARKETS) {
+          if (!groups.has(market)) continue;
+          const { inside, outside } = Object.groupBy(entries, (d) => compatibleVenues(market, d.venue) ? "inside" : "outside");
+          if (!inside?.some((d) => d.venue && d.venue !== market)) continue;
+          if (outside && groups.has("")) return reject(entries);
+          reconcile(inside.map((d) => d.venue === market ? { ...d, venue: "" } : d));
+          if (outside) reconcile(outside);
+          return;
+        }
+      }
       if (!groups.has("")) {
         // Distinct counters, currencies and venues cannot cover each other.
         for (const group of groups.values()) reconcile(group);
@@ -1116,11 +1133,10 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     const currencies = new Set(entries.map((d) => d.row.currency).filter(Boolean));
     if (total(summaries) !== total(lots) || currencies.size > 1) return reject(entries);
     const venues = new Set(entries.map((d) => d.venue).filter(Boolean));
-    const venueKinds = compatibleVenueSet(entries) ? Math.min(venues.size, 1) : venues.size;
     const anonymousSummary = summaries.some((d) => !d.venue);
-    if (venueKinds && anonymousSummary && (summaries.length !== 1 || lots.some((d) => !d.venue))) return reject(entries);
-    if (venueKinds > 1 && !anonymousSummary && lots.some((d) => d.venue)) return reject(entries);
-    const breakdown = venueKinds > 1 && anonymousSummary;
+    if (venues.size && anonymousSummary && (summaries.length !== 1 || lots.some((d) => !d.venue))) return reject(entries);
+    if (venues.size > 1 && !anonymousSummary && lots.some((d) => d.venue)) return reject(entries);
+    const breakdown = venues.size > 1 && anonymousSummary;
 
     // Keep summary cost/date for a single listing and the lots for a proven
     // multi-venue split. Carry the available identifiers to the lookup.
@@ -1128,7 +1144,7 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     const ticker = entries.find((d) => d.row.ticker && (venues.size <= 1 || !d.venue))?.row;
     const currency = entries.find((d) => d.row.listingCurrency)?.row.listingCurrency;
     const explicit = entries.find((d) => d.venue);
-    for (const { row, venue } of breakdown ? lots : summaries) {
+    for (const { row, venue, marketLabel } of breakdown ? lots : summaries) {
       if (!row.ticker && ticker) {
         row.ticker = ticker.ticker;
         row.symbol = ticker.symbol;
@@ -1138,7 +1154,8 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
         row.isin = isin;
       }
       if (!row.listingCurrency && currency) row.listingCurrency = currency;
-      if (!venue && explicit) row.exchange = explicit.venue;
+      if (marketLabel && venue) row.exchange = venue;
+      else if (!venue && explicit) row.exchange = explicit.venue;
     }
     for (const entry of breakdown ? summaries : lots) suppressed.add(entry.row);
   }

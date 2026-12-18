@@ -202,26 +202,71 @@ describe("broker exports", () => {
     expect(mixed.skipped.map((row) => row.kind)).toEqual(["flexCoverage", "flexCoverage"]);
   });
 
-  test("Flex reconciles a US market label with its exchange without merging distinct listings", () => {
+  test("Flex market labels require coverage on a compatible exchange within the same scope", () => {
     const header = "ClientAccountID,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail,Trading Currency";
-    const rows = (summaryVenue: string, lotVenue: string) => [
-      header,
-      `A,M,AAPL,US0378331005,7,USD,${summaryVenue},SUMMARY,USD`,
-      `A,M,AAPL,US0378331005,7,USD,${lotVenue},LOT,USD`,
-    ];
-    for (const [summaryVenue, lotVenue] of [["US", "NASDAQ"], ["NASDAQ", "US"], ["NASDAQ", "NASDAQ"]]) {
-      for (const lines of [rows(summaryVenue!, lotVenue!), [header, rows(summaryVenue!, lotVenue!)[2]!, rows(summaryVenue!, lotVenue!)[1]!]]) {
-        const file = parsePositionsFile(lines.join("\n"), NOW);
-        expect(file.positions).toMatchObject([{ ticker: "AAPL", isin: "US0378331005", shares: 7 }]);
+    const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+    for (const [ticker, isin, currency, market, exchange] of [
+      ["AAPL", "US0378331005", "USD", "US", "NASDAQ"],
+      ["600519", "CNE0000018R8", "CNY", "CN", "SSE"],
+    ] as const) {
+      const row = (venue: string, level: string, shares = 7, model = "") =>
+        `A,${model},${ticker},${isin},${shares},${currency},${venue},${level},${currency}`;
+      for (const [summary, lot] of [[market, exchange], [exchange, market], [exchange, exchange]] as const) {
+        for (const reverse of [false, true]) {
+          const pair = (shares: number, model = "") => {
+            const rows = [row(summary, "SUMMARY"), row(lot, "LOT", shares, model)];
+            return reverse ? rows.reverse() : rows;
+          };
+          const file = read(...pair(7));
+          expect(file.positions).toMatchObject([{ ticker, isin, exchange, shares: 7 }]);
+          expect(file.skipped).toEqual([]);
+          for (const rows of [pair(7, "M"), ...(summary === lot ? [] : [pair(4)])]) {
+            const refused = read(...rows);
+            expect(refused.positions).toEqual([]);
+            expect(refused.skipped.map((r) => r.kind)).toEqual(["flexCoverage", "flexCoverage"]);
+          }
+        }
+      }
+      const unrelated = row("XETRA", "LOT", 4);
+      const summary = row(market, "SUMMARY");
+      for (const rows of [[summary, unrelated], [unrelated, summary]]) {
+        const file = read(...rows);
+        expect(file.positions.map((p) => p.shares).sort()).toEqual([4, 7]);
         expect(file.skipped).toEqual([]);
       }
+      const mixed = read(summary, row(exchange, "LOT"), unrelated);
+      expect(mixed.positions.map((p) => [p.exchange, p.shares])).toEqual([[exchange, 7], ["XETRA", 4]]);
+      expect(read(summary, row(exchange, "LOT", 2), unrelated, row("", "LOT", 1)).positions).toEqual([]);
     }
-    for (const [summaryVenue, lotVenue] of [["NASDAQ", "NYSE"], ["US", "XETRA"]]) {
-      for (const lines of [rows(summaryVenue!, lotVenue!), [header, rows(summaryVenue!, lotVenue!)[2]!, rows(summaryVenue!, lotVenue!)[1]!]]) {
-        const file = parsePositionsFile(lines.join("\n"), NOW);
-        expect(file.positions.map((row) => row.shares)).toEqual([7, 7]);
-        expect(file.skipped).toEqual([]);
-      }
+  });
+
+  test("a Flex market subtotal preserves separate exchanges only with a complete breakdown", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+    const summary = "A,AAPL,US0378331005,7,USD,US,SUMMARY";
+    const nasdaq = "A,AAPL,US0378331005,3,USD,NASDAQ,LOT";
+    const nyse = "A,AAPL,US0378331005,4,USD,NYSE,LOT";
+    const split = [["NASDAQ", 3], ["NYSE", 4]];
+    for (const rows of [[summary, nasdaq, nyse], [nyse, nasdaq, summary]]) {
+      expect(read(...rows).positions.map((p) => [p.exchange, p.shares]).sort()).toEqual(split);
+      expect(read(...rows.map((r) => r.replace(",7,", ",9,"))).positions).toEqual([]);
+    }
+    const explicit = nasdaq.replace("LOT", "SUMMARY");
+    for (const rows of [[explicit, nyse], [nyse, explicit]]) {
+      expect(read(...rows).positions.map((p) => [p.exchange, p.shares]).sort()).toEqual(split);
+    }
+  });
+
+  test("Flex market labels respect the venue and share class in the symbol", () => {
+    const header = "AccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    for (const [summary, lot, exchange] of [
+      ["A,BRK-B,US0846707026,7,USD,US,SUMMARY", "A,BRK.B,US0846707026,7,USD,NYSE,LOT", "NYSE"],
+      ["A,600519.SS,CNE0000018R8,7,CNY,CN,SUMMARY", "A,600519,CNE0000018R8,7,CNY,SSE,LOT", "SSE"],
+      ["A,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY", "A,AAPL,US0378331005,7,USD,NASDAQ,LOT", "NASDAQ"],
+    ] as const) {
+      const read = (detail: string) => parsePositionsFile([header, summary, detail].join("\n"), NOW);
+      expect(read(lot).positions).toMatchObject([{ exchange, shares: 7 }]);
+      expect(read(lot.replace(",7,", ",4,")).positions).toEqual([]);
     }
   });
 
