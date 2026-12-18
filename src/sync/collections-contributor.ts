@@ -161,7 +161,6 @@ function mergePulledSuffixedListings(
 ): { config: AppConfig | null } {
   const merged = mergeSuffixedListings([...tickers.values()]);
   if (!merged) return { config: null };
-  if (merged.conflicts.length) throw new Error(merged.conflicts[0]);
   for (const row of merged.saves) {
     tickers.set(row.metadata.ticker, row);
     const at = changed.findIndex((record) => record.metadata.ticker === row.metadata.ticker);

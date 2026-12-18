@@ -17,7 +17,6 @@ function lotFingerprint(lot: TickerPosition): string {
 }
 
 interface SuffixedListingMerge {
-  conflicts: string[];
   /** The rows to save: each listing's row with what its suffixed rows held, then those rows emptied. */
   saves: TickerRecord[];
   /**
@@ -93,7 +92,6 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const listings = new Set<string>();
   const emptied = new Set<string>();
   const moved = new Map<string, string>();
-  const conflicts: string[] = [];
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
     if (isBrokerRow(suffixed)) continue;
@@ -116,51 +114,25 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
     const taken = [...listing.mergedLots?.[suffixed.ticker] ?? []];
     const unseen = [...taken];
     const positions = [...listing.positions];
-    // A receipt cannot tell a sale from a later edit. Require a live
-    // counterpart for each purchase before consuming any copy.
-    const available = new Map<string, number>();
-    for (const position of positions) {
-      const key = lotFingerprint(position);
-      available.set(key, (available.get(key) ?? 0) + 1);
-    }
-    const matched = new Set<number>();
-    let ambiguous = false;
     const added: TickerPosition[] = [];
     for (const lot of suffixed.positions) {
       const fingerprint = lotFingerprint(lot);
       const seen = unseen.indexOf(fingerprint);
       if (seen >= 0) {
         unseen.splice(seen, 1);
-        const count = available.get(fingerprint) ?? 0;
-        if (!count) {
-          ambiguous = true;
-          break;
-        }
-        available.set(fingerprint, count - 1);
-        // Receipts identify purchase terms, not the origin of the rate.
-        // Match explicit origins first. Only enrich a uniquely owned lot.
-        if (lot.costFxSource) {
-          const candidates = positions.flatMap((position, index) =>
-            !matched.has(index) && lotFingerprint(position) === fingerprint ? [index] : []);
-          const exact = candidates.find((index) => positions[index]!.costFxSource === lot.costFxSource
-            && positions[index]!.costFxDate === lot.costFxDate);
-          const index = exact ?? (candidates.length === 1 ? candidates[0] : undefined);
-          if (index === undefined || (exact === undefined && positions[index]!.costFxSource)) {
-            ambiguous = true;
-            break;
+        // A receipt remains valid after an edit or sale. Only enrich a
+        // uniquely matched live lot, leaving an explicit origin untouched.
+        if (lot.costFxSource && taken.indexOf(fingerprint) === taken.lastIndexOf(fingerprint)) {
+          const index = positions.findIndex((position) => lotFingerprint(position) === fingerprint);
+          if (index >= 0 && !positions[index]!.costFxSource
+            && !positions.some((position, i) => i !== index && lotFingerprint(position) === fingerprint)) {
+            positions[index] = { ...positions[index]!, costFxSource: lot.costFxSource, costFxDate: lot.costFxDate };
           }
-          matched.add(index);
-          positions[index] = { ...positions[index]!, costFxSource: lot.costFxSource, costFxDate: lot.costFxDate };
         }
         continue;
       }
       added.push(lot);
       taken.push(fingerprint);
-    }
-    if (ambiguous) {
-      conflicts.push(`Review the purchase lots and FX origins of ${suffixed.ticker} and ${key} before syncing.`);
-      moved.delete(suffixed.ticker);
-      continue;
     }
     const { custom, kept } = mergeCustom(listing.custom, suffixed.custom);
     if (Object.keys(kept).length > 0) keptCustom.push({ from: suffixed.ticker, into: key, fields: Object.keys(kept) });
@@ -181,9 +153,9 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
     listings.add(key);
     emptied.add(suffixed.ticker);
   }
-  if (!moved.size && !conflicts.length) return null;
+  if (!moved.size) return null;
   // The listings' rows first: saved in this order, a stop between them loses nothing.
-  return { conflicts, saves: [...listings, ...emptied].map((key) => rows.get(key)!), moved, keptCustom };
+  return { saves: [...listings, ...emptied].map((key) => rows.get(key)!), moved, keptCustom };
 }
 
 /**
