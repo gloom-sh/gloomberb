@@ -1,3 +1,5 @@
+import { getPortfolioPositionMetrics } from "../portfolio/position-metrics";
+import { sanitizePortfolio } from "./sanitize";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { mergePulledTicker } from "./ticker-merge";
 import { sanitizeTickerMetadata } from "./ticker-payload";
@@ -1179,6 +1181,126 @@ describe("core sync contributors", () => {
       return { state: store.current, saved: store.saved };
     }
 
+    function bondBook(stamp: number, priceBasis?: TickerPosition["priceBasis"]) {
+      const state = createInitialState(deviceConfig(stamp));
+      state.tickers.set("NOTE", createTestTicker("NOTE", "Treasury", {
+        assetCategory: "BOND", exchange: "SMART", portfolios: [signedInId],
+        positions: [{ ...signedInPosition(1000), avgCost: 98, currency: "USD", priceBasis }],
+      }));
+      return state;
+    }
+
+    async function snapshotOf(state: AppState) {
+      return JSON.parse(JSON.stringify(await coreCollectionsSyncContributor.collect({ state })));
+    }
+
+    test("a broker bond keeps its quoted unit and $980 cost through sync, including an older client", async () => {
+      const payload = await snapshotOf(bondBook(300, "percent-of-par"));
+      const lot = payload.tickers[0].positions[0];
+      expect(lot.priceBasis).toBe("percent-of-par");
+      expect(lot.brokerInstanceId).toBeUndefined();
+      const receiver = createInitialState(deviceConfig(200));
+      const fresh = await pull(receiver, payload, null);
+      const cost = (state: AppState) => getPortfolioPositionMetrics(state.tickers.get("NOTE")!, signedInId, "USD").totalCost;
+      expect(cost(fresh.state)).toBe(980);
+      const legacy = await snapshotOf(bondBook(400));
+      legacy.tickers[0].tags = ["updated"];
+      legacy.tickers[0].positions[0].markPrice = 99;
+      const restored = await pull(fresh.state, legacy, payload);
+      expect(restored.state.tickers.get("NOTE")!.metadata).toMatchObject({
+        tags: ["updated"], positions: [{ markPrice: 99, priceBasis: "percent-of-par" }],
+      });
+      expect(cost(restored.state)).toBe(980);
+      const old = await pull(receiver, legacy, null);
+      expect((await snapshotOf(old.state)).tickers[0].positions).toEqual(legacy.tickers[0].positions);
+      expect(old.state.tickers.get("NOTE")!.metadata.positions[0]!.priceBasis).toBeUndefined();
+    });
+
+    test.each([true, false])("equal broker stamps retain the known basis on disk and upload (linked %s)", async (linked) => {
+      for (const here of [true, false]) {
+        const local = bondBook(300, here ? "percent-of-par" : undefined);
+        if (!linked) {
+          local.config.portfolios = local.config.portfolios.map(sanitizePortfolio);
+          local.tickers.set("NOTE", { metadata: hydrateTickerMetadata((await snapshotOf(local)).tickers[0]) });
+        }
+        const payload = await snapshotOf(bondBook(300, here ? undefined : "percent-of-par"));
+        const store = deviceStore(local);
+        await coreCollectionsSyncContributor.apply!(payload, store.context(await snapshotOf(local)));
+        expect(getPortfolioPositionMetrics(store.disk.get("NOTE")!, signedInId, "USD").totalCost).toBe(980);
+        expect((await snapshotOf(store.current)).tickers[0].positions).toMatchObject([{ priceBasis: "percent-of-par" }]);
+      }
+    });
+
+    test.each([true, false])("one known bond basis covers only one identical purchase (local wins %s)", async (localWins) => {
+      const lot = { ...mainPosition, shares: 1000, avgCost: 98 };
+      const priced = { ...lot, priceBasis: "percent-of-par" as const };
+      const book = (positions: TickerPosition[]) => {
+        const state = createInitialState(deviceConfig(200));
+        state.tickers.set("NOTE", createTestTicker("NOTE", "Treasury", {
+          assetCategory: "BOND", portfolios: ["main"], positions,
+        }));
+        return state;
+      };
+      const baseline = await snapshotOf(book([priced]));
+      for (const pair of [[priced, lot], [lot, priced], [lot, lot]]) {
+        const local = localWins ? book(pair) : book([priced]);
+        const remote = localWins ? baseline : await snapshotOf(book(pair));
+        const { state } = await pull(local, remote, baseline);
+        const ticker = state.tickers.get("NOTE")!;
+        expect(ticker.metadata.positions).toEqual(pair[1] === priced ? [lot, priced] : [priced, lot]);
+        expect(getPortfolioPositionMetrics(ticker, "main", "USD").totalCost).toBeNaN();
+      }
+    });
+
+    test("a first pull in a linked portfolio matches the priced manual bond before an unknown copy", async () => {
+      const lot = { ...mainPosition, portfolio: signedInId, shares: 1000, avgCost: 98 };
+      const priced = { ...lot, priceBasis: "percent-of-par" as const };
+      for (const pair of [[lot, priced], [priced, lot]]) {
+        const local = bondBook(200);
+        local.tickers.get("NOTE")!.metadata.positions = [priced];
+        const remote = bondBook(300);
+        remote.tickers.get("NOTE")!.metadata.positions = pair;
+        const { state } = await pull(local, await snapshotOf(remote), null);
+        const ticker = state.tickers.get("NOTE")!;
+        expect(ticker.metadata.positions).toEqual([priced, lot]);
+        expect(getPortfolioPositionMetrics(ticker, signedInId, "USD").totalCost).toBeNaN();
+      }
+    });
+
+    test("a missing unit alone cannot hide a later quantity change or duplicate a shared purchase", async () => {
+      const local = bondBook(200);
+      local.config.portfolios = local.config.portfolios.map(sanitizePortfolio);
+      const baseline = await snapshotOf(bondBook(200, "percent-of-par"));
+      const updated = await snapshotOf(bondBook(300, "percent-of-par"));
+      updated.tickers[0].positions[0].shares = 900;
+      const after = await pull(local, updated, baseline);
+      expect(after.state.tickers.get("NOTE")!.metadata.positions).toMatchObject([{ shares: 900, priceBasis: "percent-of-par" }]);
+
+      const linked = bondBook(200);
+      linked.tickers.get("NOTE")!.metadata.positions = [{ ...mainPosition, portfolio: signedInId }];
+      baseline.tickers[0].positions = [{ ...mainPosition, portfolio: signedInId, priceBasis: "percent-of-par" }];
+      const first = await pull(linked, baseline, null);
+      expect(first.state.tickers.get("NOTE")!.metadata.positions).toMatchObject([{ shares: 4, priceBasis: "percent-of-par" }]);
+    });
+
+    test("basis recovery respects changed purchases, listings and explicit units", async () => {
+      const local = bondBook(200, "percent-of-par");
+      const baseline = await snapshotOf(local);
+      for (const change of [
+        { shares: 900 }, { avgCost: 97 }, { currency: "EUR" },
+        { priceBasis: "per-unit" }, { priceBasis: "points" }, { priceBasis: "thirty-seconds" },
+      ]) {
+        const remote = await snapshotOf(bondBook(300));
+        Object.assign(remote.tickers[0].positions[0], change);
+        const { state } = await pull(local, remote, baseline);
+        expect((await snapshotOf(state)).tickers[0].positions).toEqual(remote.tickers[0].positions);
+      }
+      const remote = await snapshotOf(bondBook(300));
+      remote.tickers[0].assetCategory = "STK";
+      const { state } = await pull(local, remote, baseline);
+      expect(state.tickers.get("NOTE")!.metadata.positions[0]!.priceBasis).toBeUndefined();
+    });
+
     test.each(["save", "delete"])("profile cleanup keeps edits made during its first %s", async (firstWrite) => {
       const config = deviceConfig(200);
       const state = createInitialState(config);
@@ -2310,7 +2432,7 @@ describe("core sync contributors", () => {
     const lot = (shares: number, avgCost: number, extra: Partial<TickerPosition> = {}): TickerPosition => ({
       portfolio: "savings", shares, avgCost, currency: "TRY", broker: "manual", ...extra,
     });
-    // A bond-like lot: sync keeps no price basis, so the copy that comes back lacks it.
+    // An older client sends back the bond lot without its price basis.
     const merged = lot(50, 98.5, { dateAcquired: "2025-03-01", priceBasis: "percent-of-par" });
     const bist = { exchange: "BIST", currency: "TRY", portfolios: ["savings"] };
     const config = createDefaultConfig(":memory:");
