@@ -134,12 +134,29 @@ export interface PositionsImportRow {
   lines: number[];
 }
 
+/** Missing is a wildcard for a valid venue; malformed metadata matches only itself, never crashes a replace. */
+function sameVenueValue(left: unknown, right: unknown): boolean {
+  const leftText = typeof left === "string";
+  const rightText = typeof right === "string";
+  if (leftText && rightText) return compatibleVenues(left, right);
+  if (leftText) return right == null;
+  if (rightText) return left == null;
+  return Object.is(left ?? null, right ?? null);
+}
+
+function sameOptionalText(one: unknown, two: unknown): boolean {
+  const oneText = typeof one === "string";
+  const twoText = typeof two === "string";
+  if (oneText && twoText) return !one.trim() || !two.trim() || one.trim().toUpperCase() === two.trim().toUpperCase();
+  if (oneText) return !one.trim() || two == null;
+  if (twoText) return !two.trim() || one == null;
+  return Object.is(one ?? null, two ?? null);
+}
+
 function sameListing(left: TickerRecord, right: TickerRecord): boolean {
   const a = left.metadata;
   const b = right.metadata;
-  const agree = (one?: string, two?: string) => !one?.trim() || !two?.trim()
-    || one.trim().toUpperCase() === two.trim().toUpperCase();
-  return compatibleVenues(a.exchange, b.exchange) && agree(a.currency, b.currency) && agree(a.isin, b.isin);
+  return sameVenueValue(a.exchange, b.exchange) && sameOptionalText(a.currency, b.currency) && sameOptionalText(a.isin, b.isin);
 }
 
 /** Keep the live row and its lots. Only fill missing listing information
@@ -147,12 +164,13 @@ function sameListing(left: TickerRecord, right: TickerRecord): boolean {
 function enrichedListing(saved: TickerRecord, resolved: TickerRecord): TickerRecord {
   const prior = saved.metadata;
   const found = resolved.metadata;
-  const venue = portfolioVenue(prior.exchange);
-  const specific = portfolioVenue(found.exchange);
-  const exchange = (!venue || venue === "US" || venue === "CN") && specific && specific !== "US" && specific !== "CN"
+  if (Object.is(prior.exchange, found.exchange) && Object.is(prior.currency, found.currency) && Object.is(prior.isin, found.isin)) return saved;
+  const venue = typeof prior.exchange === "string" || prior.exchange == null ? portfolioVenue(prior.exchange as string | null | undefined) : null;
+  const specific = typeof found.exchange === "string" || found.exchange == null ? portfolioVenue(found.exchange as string | null | undefined) : null;
+  const exchange = venue !== null && (!venue || venue === "US" || venue === "CN") && specific && specific !== "US" && specific !== "CN"
     ? found.exchange : prior.exchange;
-  const currency = prior.currency?.trim() ? prior.currency : found.currency || prior.currency;
-  const isin = prior.isin?.trim() ? prior.isin : found.isin || prior.isin;
+  const currency = typeof prior.currency === "string" && prior.currency.trim() ? prior.currency : found.currency || prior.currency;
+  const isin = typeof prior.isin === "string" && prior.isin.trim() ? prior.isin : found.isin || prior.isin;
   if (exchange === prior.exchange && currency === prior.currency && isin === prior.isin) return saved;
   return { ...saved, metadata: { ...prior, exchange, currency, isin } };
 }

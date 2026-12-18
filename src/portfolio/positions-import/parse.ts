@@ -1022,18 +1022,48 @@ function readSectionRows({ header, records }: Section, options: RowOptions): Row
     ...header.accountColumns.map((index) => cells[index]),
     header.columns.symbol === undefined ? null : cells[header.columns.symbol],
     header.costCurrencyColumn === null ? null : cells[header.costCurrencyColumn],
-    row.isin, portfolioVenue(row.exchange), row.listingCurrency,
+    row.isin, row.listingCurrency,
   ]);
-  const summaries = new Set<string>();
+  const venue = (index: number) => {
+    const reading = readings[index]!;
+    return reading.kind === "position" ? portfolioVenue(reading.row.exchange) : "";
+  };
+  const groups = new Map<string, { summaries: number[]; lots: number[]; venues: Set<string> }>();
   for (const [index, reading] of readings.entries()) {
+    if (reading.kind !== "position") continue;
     const { cells } = records[index]!;
-    if (reading.kind === "position" && /^summary$/i.test(cells[header.detailColumn] ?? "")) {
-      summaries.add(key(reading.row, cells));
+    const detail = cells[header.detailColumn] ?? "";
+    const summary = /^summary$/i.test(detail);
+    const lot = /^lot$/i.test(detail);
+    if (!summary && !lot) continue;
+    const groupKey = key(reading.row, cells);
+    const group = groups.get(groupKey) ?? { summaries: [], lots: [], venues: new Set<string>() };
+    (summary ? group.summaries : group.lots).push(index);
+    const rowVenue = venue(index);
+    if (rowVenue) group.venues.add(rowVenue);
+    groups.set(groupKey, group);
+  }
+  const suppressed = new Set<number>();
+  for (const { summaries, lots, venues } of groups.values()) {
+    if (summaries.length === 0 || lots.length === 0) continue;
+    if (venues.size <= 1) {
+      // With no conflicting venues, a missing Listing Exchange is not a
+      // different listing: the summary still covers its lots.
+      for (const index of lots) suppressed.add(index);
+      continue;
+    }
+    // Several venues are present. Exact venue summaries still cover their
+    // lots; an anonymous summary cannot be paired with one venue, and a lot
+    // without a venue is already represented by the venue summaries.
+    const summaryVenues = new Set(summaries.map(venue).filter(Boolean));
+    for (const index of summaries) if (!venue(index)) suppressed.add(index);
+    for (const index of lots) {
+      const rowVenue = venue(index);
+      if (!rowVenue || summaryVenues.has(rowVenue)) suppressed.add(index);
     }
   }
   return readings.filter((reading, index) => {
-    const { cells } = records[index]!;
-    return reading.kind !== "position" || !/^lot$/i.test(cells[header.detailColumn] ?? "") || !summaries.has(key(reading.row, cells));
+    return !suppressed.has(index);
   });
 }
 

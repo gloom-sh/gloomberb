@@ -427,6 +427,145 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("Hong Kong alias keys stay owners when verified, and an unverified alias is never duplicated or replaced", async () => {
+    const file = parsePositionsFile("Symbol,Shares,Exchange,Currency\n700,8,HKEX,HKD", NOW);
+    const dataProvider = createTestDataProvider({
+      search: async () => [listing("0700", "HKEX", "HKD", { name: "Tencent" })],
+      getQuote: async () => createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", name: "Tencent" }),
+    });
+    for (const [key, exchange, accepted, resultingExchange] of [
+      ["0700.HK", "HKEX", true, "HKEX"],
+      ["HK.00700", "HKEX", true, "HKEX"],
+      ["00700.HK", undefined, true, "HKEX"],
+      ["700", "HKEX", true, "HKEX"],
+      ["0700.HK", "NYSE", false, "NYSE"],
+      ["00700", undefined, false, null],
+      ["700", undefined, false, null],
+    ] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(createTestTicker(key, "Tencent", {
+          exchange: exchange as string, currency: "HKD", assetCategory: "EQUITY",
+          portfolios: ["main"], positions: [lot(5, 100, "HKD")],
+        }));
+        const before = await store.loadAllTickers();
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        const resolution = resolutions.get(file.positions[0]!.lookupSymbol);
+        if (!accepted) {
+          expect(resolution, key).toHaveProperty("error");
+          const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: before, mode: "replace" });
+          expect(plan.rows).toHaveLength(0);
+          expect(replaceRefusal(plan)).toContain("Replace needs");
+          expect(await store.loadAllTickers()).toEqual(before);
+          continue;
+        }
+        expect(resolution, key).toMatchObject({ ticker: { metadata: { ticker: key, exchange: resultingExchange } } });
+        const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: before, mode: "replace" });
+        expect(plan.rows.map((row) => [row.ticker.metadata.ticker, row.ticker.metadata.exchange, row.shares])).toEqual([[key, resultingExchange, 8]]);
+        expect(plan.removed).toHaveLength(0);
+        const current = new Map(before.map((ticker) => [ticker.metadata.ticker, ticker]));
+        const applied = applyPositionsImportPlan(plan, {
+          portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: before, current: (symbol) => current.get(symbol),
+        });
+        expect(applied.tickers).toMatchObject([{ metadata: { ticker: key, exchange: resultingExchange, positions: [{ shares: 8 }] } }]);
+        expect(await store.loadTicker("0700")).toBeNull();
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("an unverified numeric HKEX alias still conflicts when another verified owner exists", async () => {
+    const file = parsePositionsFile("Symbol,Shares,Exchange,Currency\n700,8,HKEX,HKD", NOW);
+    const dataProvider = createTestDataProvider({
+      search: async () => [listing("0700", "HKEX", "HKD", { name: "Tencent" })],
+      getQuote: async () => createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", name: "Tencent" }),
+    });
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(createTestTicker("0700.HK", "Tencent", {
+        exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY", portfolios: ["main"], positions: [lot(5, 100, "HKD")],
+      }));
+      await store.saveTicker(createTestTicker("00700", "Unverified numeric namesake", {
+        exchange: undefined as unknown as string, currency: "USD", assetCategory: "EQUITY", portfolios: ["main"], positions: [lot(2, 10, "USD")],
+      }));
+      const before = await store.loadAllTickers();
+      const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+      expect(resolutions.get(file.positions[0]!.lookupSymbol)).toHaveProperty("error");
+      const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: before, mode: "replace" });
+      expect(plan.rows).toHaveLength(0);
+      expect(replaceRefusal(plan)).toContain("Replace needs");
+      expect(await store.loadAllTickers()).toEqual(before);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("Replace removes an unrelated holding with malformed venue metadata without touching its venue", () => {
+    const aapl = createTestTicker("AAPL", "Apple", { exchange: "NASDAQ", currency: "USD", assetCategory: "EQUITY", portfolios: ["main"], positions: [lot(5, 100)] });
+    const other = { metadata: hydrateTickerMetadata({
+      ticker: "OTHER", name: "Other", exchange: 42 as unknown as string, currency: "USD", assetCategory: "EQUITY",
+      portfolios: ["main"], positions: [lot(2, 10)], watchlists: [], custom: {}, tags: [], broker_contracts: [],
+    }) };
+    const file = parsePositionsFile("Symbol,Shares,Avg Cost,Exchange,Currency\nAAPL,8,150,NASDAQ,USD", NOW);
+    const plan = buildPositionsImportPlan({
+      file, resolutions: new Map([["AAPL", { ticker: aapl }]]), portfolio, holdings: [aapl, other], mode: "replace",
+    });
+    expect(plan.rows.map((row) => [row.ticker.metadata.ticker, row.shares])).toEqual([["AAPL", 8]]);
+    expect(plan.removed.map((ticker) => ticker.metadata.ticker)).toEqual(["OTHER"]);
+    expect(replaceRefusal(plan)).toBeNull();
+    const applied = applyPositionsImportPlan(plan, {
+      portfolioId: "main", config: createDefaultConfig(":memory:"), holdings: [aapl, other],
+      current: (key) => key === "AAPL" ? aapl : key === "OTHER" ? other : undefined,
+    });
+    expect(applied.tickers.map((ticker) => ticker.metadata.ticker)).toEqual(["AAPL", "OTHER"]);
+    expect(applied.tickers[0]!.metadata.positions).toMatchObject([{ shares: 8 }]);
+    expect(applied.tickers[1]!.metadata.exchange).toBe(42);
+    expect(applied.tickers[1]!.metadata.portfolios).toEqual([]);
+    expect(applied.tickers[1]!.metadata.positions).toEqual([]);
+  });
+
+  test("CLI replace survives an unrelated malformed venue in preview and reports its removal", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+      const store = new TickerRepository(persistence.tickers);
+      const aapl = createTestTicker("AAPL", "Apple", {
+        exchange: "NASDAQ", currency: "USD", portfolios: ["main"], positions: [lot(5, 100)],
+      });
+      const other = { metadata: hydrateTickerMetadata({
+        ticker: "OTHER", name: "Other", exchange: 42, currency: "USD", portfolios: ["main"], positions: [lot(2, 10)],
+      }) };
+      await store.saveTicker(aapl);
+      await store.saveTicker(other);
+      const original = await store.loadAllTickers();
+      const dataProvider = createTestDataProvider({
+        getQuote: async (symbol, exchange) => createTestQuote({ symbol, exchangeName: exchange, currency: "USD" }),
+      });
+      const run = async (dryRun: boolean) => {
+        const { context, printed } = createTestCliContext({ config, store, dataProvider }, { format: "json", dryRun });
+        await importPositionsFileCommand({ path: "-", name: portfolio.name, mode: "replace" }, context,
+          async () => new TextEncoder().encode("Symbol,Shares,Currency\nAAPL,8,USD\n"));
+        return printed[0]!;
+      };
+      const preview = await run(true);
+      expect(preview.result.data.removed).toEqual([{ listing: "OTHER", symbol: "OTHER", exchange: null, name: "Other" }]);
+      expect(await store.loadAllTickers()).toEqual(original);
+      const write = await run(false);
+      expect(write.result.data.positions).toMatchObject([{ symbol: "AAPL", shares: 8 }]);
+      expect(write.result.data.removed).toEqual(preview.result.data.removed);
+      const saved = await store.loadAllTickers();
+      expect(saved.find((ticker) => ticker.metadata.ticker === "AAPL")!.metadata.positions).toMatchObject([{ shares: 8 }]);
+      expect(saved.find((ticker) => ticker.metadata.ticker === "OTHER")!.metadata).toMatchObject({
+        exchange: 42, portfolios: [], positions: [],
+      });
+    } finally {
+      persistence.close();
+    }
+  });
+
   test.each(["single", "repeated"])("Flex keeps both SAP venues and guards replacement with a %s header", async (layout) => {
     const persistence = new AppPersistence(":memory:");
     try {

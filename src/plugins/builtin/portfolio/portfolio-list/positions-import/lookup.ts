@@ -30,6 +30,33 @@ function malformedExchange(exchange: unknown): boolean {
   return exchange != null && typeof exchange !== "string";
 }
 
+/** A saved HKEX key or a listing with a verified Hong Kong venue, never a bare numeric inference. */
+function hongKongCode(ticker: string, exchange?: unknown, allowMalformed = false): string | null {
+  const parsed = parsePublicTickerKey(ticker);
+  const numeric = numericBrokerListing(parsed.symbol);
+  const keyVenue = portfolioVenue(parsed.exchange || numeric?.exchange || "");
+  if (keyVenue) return keyVenue === "HKEX" ? hongKongWorkingCode(numeric?.symbol ?? parsed.symbol, "HKEX") : null;
+  if (malformedExchange(exchange)) return allowMalformed ? hongKongWorkingCode(parsed.symbol, "HKEX") : null;
+  return portfolioVenue(typeof exchange === "string" ? exchange : undefined) === "HKEX"
+    ? hongKongWorkingCode(numeric?.symbol ?? parsed.symbol, "HKEX") : null;
+}
+
+/**
+ * A numeric saved key with no verified venue can still be a Hong Kong alias
+ * (`00700`). Identify it only to prevent a verified HKEX import from
+ * duplicating or replacing that unverified holding.
+ */
+function unverifiedHongKongCode(ticker: string, exchange?: unknown): string | null {
+  if (malformedExchange(exchange)) return null;
+  const parsed = parsePublicTickerKey(ticker);
+  const numeric = numericBrokerListing(parsed.symbol);
+  const keyVenue = portfolioVenue(parsed.exchange || numeric?.exchange || "");
+  if (keyVenue) return keyVenue === "HKEX" ? hongKongWorkingCode(numeric?.symbol ?? parsed.symbol, "HKEX") : null;
+  const venue = portfolioVenue(typeof exchange === "string" ? exchange : undefined);
+  if (venue && venue !== "HKEX") return null;
+  return hongKongWorkingCode(parsed.symbol, "HKEX");
+}
+
 /** A full page may omit another listing. Require an explicit pick at the limit. */
 const ISIN_SEARCH_LIMIT = 30;
 /** ISINs in one batched search request, as the service runs them. */
@@ -98,16 +125,19 @@ export async function lookUpFilePositions(
   // A numeric HKEX code can be filed with four or five digits. Index the
   // original rows, never staged alternatives, and refuse duplicate owners.
   const hkOwners = new Map<string, TickerRecord | null>();
+  const hkAliases = new Map<string, TickerRecord[]>();
   const saved = new Map((await store.loadAllTickers()).map((row) => {
     const { metadata } = row;
     const { ticker, exchange, currency, isin } = metadata;
-    const key = parsePublicTickerKey(ticker);
+    const malformed = malformedExchange(exchange);
     // A malformed venue cannot identify an owner or rule out a matching
     // numeric counter. A different venue in the key still rules it out.
-    const malformed = malformedExchange(exchange);
-    const venue = key.exchange || (malformed ? undefined : portfolioVenue(exchange));
-    const code = hongKongWorkingCode(key.symbol, venue);
+    const code = hongKongCode(ticker, exchange, true);
     if (code) hkOwners.set(code, malformed || hkOwners.has(code) ? null : row);
+    else if (!malformed) {
+      const alias = unverifiedHongKongCode(ticker, exchange);
+      if (alias) hkAliases.set(alias, [...(hkAliases.get(alias) ?? []), row]);
+    }
     return [ticker, { exchange, currency, isin }];
   }));
   const valid = (position: FilePosition, { metadata }: TickerRecord, result?: InstrumentSearchResult) => {
@@ -136,17 +166,25 @@ export async function lookUpFilePositions(
   const savedListing = (position: FilePosition, ticker: TickerRecord, result?: InstrumentSearchResult) => {
     if (!valid(position, ticker, result)) return null;
     const found = ticker.metadata;
-    const key = parsePublicTickerKey(found.ticker);
-    const code = hongKongWorkingCode(key.symbol, key.exchange || portfolioVenue(found.exchange));
+    const code = hongKongCode(found.ticker, found.exchange);
+    // A differently-spelled numeric key without a verified venue is not an
+    // owner: never duplicate it or let Replace delete it for a verified HKEX row.
+    const aliasCode = code ?? unverifiedHongKongCode(found.ticker, found.exchange);
+    if (aliasCode && (hkAliases.get(aliasCode) ?? []).some((row) => row.metadata.ticker !== found.ticker)) return null;
     const owner = code ? hkOwners.get(code) : undefined;
-    if (owner === undefined || owner?.metadata.ticker === found.ticker) return ticker;
-    if (!owner || !valid(position, owner, result)) return null;
-    const prior = owner.metadata;
-    if (!compatibleVenues(prior.exchange, "HKEX")
-      || (prior.currency && found.currency && prior.currency.toUpperCase() !== found.currency.toUpperCase())
-      || (prior.isin && found.isin && prior.isin.toUpperCase() !== found.isin.toUpperCase())) return null;
-    return { ...owner, metadata: { ...prior, exchange: prior.exchange || found.exchange,
-      currency: prior.currency || found.currency, isin: prior.isin || found.isin } };
+    if (owner !== undefined) {
+      if (!owner) return null;
+      if (owner.metadata.ticker === found.ticker) return ticker;
+      if (!valid(position, owner, result)) return null;
+      const prior = owner.metadata;
+      if (!compatibleVenues(prior.exchange, "HKEX")
+        || (prior.currency && found.currency && prior.currency.toUpperCase() !== found.currency.toUpperCase())
+        || (prior.isin && found.isin && prior.isin.toUpperCase() !== found.isin.toUpperCase())) return null;
+      return { ...owner, metadata: { ...prior, exchange: prior.exchange || found.exchange,
+        currency: prior.currency || found.currency, isin: prior.isin || found.isin } };
+    }
+    if (!code && aliasCode && hkOwners.has(aliasCode) && hkOwners.get(aliasCode)?.metadata.ticker !== found.ticker) return null;
+    return ticker;
   };
   const resolutions = new Map<string, ImportSymbolResolution>();
   const unsaved = new Set<string>();

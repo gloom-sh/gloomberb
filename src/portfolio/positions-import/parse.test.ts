@@ -85,6 +85,26 @@ describe("broker exports", () => {
     const malformed = parsePositionsFile([header, same.replace(",7,", ",bad,"), lot].join("\n"), NOW);
     expect(malformed.skipped.map((row) => row.kind)).toEqual(["noShares"]);
     expect(malformed.positions).toMatchObject([{ shares: 3, lines: [3] }]);
+    // A listing venue missing from either the summary or a lot does not make
+    // that lot a second position. Use a single level of detail in Flex files.
+    const lotNoVenue = lot.replace(",TRADEGATE,", ",,");
+    const summaryNoVenue = summary.replace(",XETRA,", ",,");
+    for (const [rows, expected] of [
+      [[summary, lotNoVenue], [[7, [2]]]],
+      [[summaryNoVenue, lot], [[7, [2]]]],
+      [[summaryNoVenue, lotNoVenue], [[7, [2]]]],
+      [[summaryNoVenue, lot, lot.replace(",TRADEGATE,", ",XETRA,").replace(",3,", ",4,")], [[3, [3]], [4, [4]]]],
+    ] as const) {
+      const parsed = parsePositionsFile([header, ...rows].join("\n"), NOW);
+      expect(parsed.positions.map((row) => [row.shares, row.lines])).toEqual(expected);
+    }
+    // Several explicit venues keep their own summaries; the anonymous
+    // summary is the rollup to drop, not an extra position.
+    const multi = parsePositionsFile([
+      header, "A,SAP,DE0007164600,7,EUR,,SUMMARY",
+      "A,SAP,DE0007164600,3,EUR,XETRA,LOT", "A,SAP,DE0007164600,4,EUR,TRADEGATE,LOT",
+    ].join("\n"), NOW);
+    expect(multi.positions.map((row) => [row.exchange, row.shares])).toEqual([["XETRA", 3], ["TRADEGATE", 4]]);
   });
 
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
