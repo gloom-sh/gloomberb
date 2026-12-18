@@ -1025,6 +1025,7 @@ interface FlexDetail {
   header: Header;
   summary: boolean;
   account: string;
+  hasAccount: boolean;
   ticker: string;
   venue: string;
   primary: string;
@@ -1054,6 +1055,7 @@ function flexDetail(row: ReadRow, header: Header, cells: string[]): FlexDetail |
     row, header, summary: detail === "SUMMARY", ticker, venue, trading: row.listingCurrency ?? "",
     conflict: !compatibleVenues(exchange, inline) || !compatibleVenues(exchange, suffix?.exchange),
     account: JSON.stringify(header.accountColumns.map(({ name, index }) => [name, cells[index] ?? ""])),
+    hasAccount: header.accountColumns.some(({ name, index }) => name !== "model" && !!cells[index]),
     primary: header.costCurrencyColumn === null ? "" : cells[header.costCurrencyColumn]?.toUpperCase() ?? "",
   };
 }
@@ -1062,6 +1064,8 @@ function flexDetail(row: ReadRow, header: Header, cells: string[]): FlexDetail |
  * before aggregation, while we can still tell summaries from lots. */
 function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<ReadRow> {
   const suppressed = new Set<ReadRow>();
+  if (!details.length) return suppressed;
+  const fields = ["ticker", "primary", "trading", "venue"] as const;
   const blocked = new Set<string>();
   const reject = (entries: FlexDetail[]) => {
     for (const { row, ticker } of entries) blocked.add(ticker || row.lookupSymbol);
@@ -1074,7 +1078,7 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     if (!summaries.length || !lots.length) return;
     if (entries.some((d) => d.conflict)) return reject(entries);
     let partial = entries.some((d) => d.header !== entries[0]!.header || d.row.isin !== entries[0]!.row.isin);
-    for (const field of ["ticker", "primary", "trading", "venue"] as const) {
+    for (const field of fields) {
       const groups = Map.groupBy(entries, (entry) => entry[field]);
       if (groups.size === 1) continue;
       if (!groups.has("")) {
@@ -1123,6 +1127,18 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
     for (const entry of breakdown ? summaries : lots) suppressed.add(entry.row);
   }
 
+  // If neither a shared identifier nor an account boundary can establish
+  // whether two remaining levels overlap, do not add them as separate holdings.
+  function refuseOverlap(left: FlexDetail[], right: FlexDetail[]) {
+    if (!left.length || !right.length) return;
+    const overlaps = (a: FlexDetail, b: FlexDetail) => {
+      if (a.summary === b.summary || (a.row.isin && b.row.isin && a.row.isin !== b.row.isin)) return false;
+      return fields.every((key) => !a[key] || !b[key] || a[key] === b[key]);
+    };
+    for (const row of left) if (right.some((peer) => overlaps(row, peer))) reject([row]);
+    for (const row of right) if (left.some((peer) => overlaps(row, peer))) reject([row]);
+  }
+
   for (const account of Map.groupBy(details, (d) => d.account).values()) {
     if (!account.some((d) => d.summary) || !account.some((d) => !d.summary)) continue;
     // An ISIN-less row can use a ticker only if it identifies one security
@@ -1139,6 +1155,12 @@ function reconcileFlex(details: FlexDetail[], unreconciled: Set<string>): Set<Re
       return isin ?? ticker;
     };
     for (const group of Map.groupBy(account, security).values()) reconcile(group);
+    const remaining = account.filter((d) => !suppressed.has(d.row));
+    refuseOverlap(remaining.filter((d) => !d.ticker), remaining.filter((d) => !d.row.isin));
+  }
+  if (details.some((d) => d.hasAccount) && details.some((d) => !d.hasAccount)) {
+    const remaining = details.filter((d) => !suppressed.has(d.row));
+    refuseOverlap(remaining.filter((d) => d.hasAccount), remaining.filter((d) => !d.hasAccount));
   }
   // Block aliases and ISIN-only subtotals in other accounts too. Do not
   // propagate a named counter's failure to a different named counter.

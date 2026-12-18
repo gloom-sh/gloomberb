@@ -182,6 +182,12 @@ describe("broker exports", () => {
     ].join("\n"), NOW);
     expect(ambiguous.positions).toEqual([]);
     expect(ambiguous.skipped.map((row) => row.kind)).toEqual(Array(4).fill("flexCoverage"));
+
+    for (const lot of ["A,SAP,,7,EUR,TRADEGATE,LOT,EUR", ",SAP,DE0007164600,7,EUR,TRADEGATE,LOT,EUR"]) {
+      const unlinked = parsePositionsFile([header, "A,,DE0007164600,7,EUR,,SUMMARY,", header, lot].join("\n"), NOW);
+      expect(unlinked.positions).toEqual([]);
+      expect(unlinked.skipped.map((row) => row.kind)).toEqual(["flexCoverage", "flexCoverage"]);
+    }
   });
 
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
