@@ -1,6 +1,6 @@
 import { blendForContrast, blendForContrastOnSurfaces, blendHex, higherContrast } from "./color-utils";
 import { getTheme, DEFAULT_THEME, type Theme } from "./themes";
-import { marketDirectionColor, runtimeMarketDirectionPreference } from "./market-direction-colors";
+import { marketDirectionColor } from "./market-direction-colors";
 import { hoverColour, inactiveSelectionColour, inactiveSelectionTextColour, placeholderColour, themeCssVariables } from "./ui-tokens";
 import type { MarketDirectionColors } from "../types/config";
 
@@ -308,15 +308,15 @@ function themeIdForPalette(palette: ThemeColors, themeId?: string): string {
 }
 
 /**
- * Returns the current market direction colour for a move: the theme's positive
- * (green) for gains and negative (red) for losses by default, or swapped when
- * the local preference is red-up/green-down and the theme is not colour-blind
- * safe. Zero is neutral.
+ * Returns the market direction colour for a move when the calling surface
+ * supplies a preference. Omitting it keeps the theme's positive (green) for
+ * gains and negative (red) for losses, so existing views stay consistent until
+ * they adopt the preference together. Zero is neutral.
  */
 export function priceColor(
   value: number,
   palette: ThemeColors = colors,
-  preference: MarketDirectionColors = runtimeMarketDirectionPreference(),
+  preference: MarketDirectionColors = "theme",
   themeId?: string,
 ): string {
   return marketDirectionColor(value, palette, preference, themeIdForPalette(palette, themeId));
@@ -330,7 +330,7 @@ export function shownPriceColor(
   value: number,
   digits: number,
   palette: ThemeColors = colors,
-  preference: MarketDirectionColors = runtimeMarketDirectionPreference(),
+  preference: MarketDirectionColors = "theme",
   themeId?: string,
 ): string {
   return priceColor(Number(value.toFixed(digits)), palette, preference, themeId);

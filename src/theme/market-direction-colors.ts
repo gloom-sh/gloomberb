@@ -1,6 +1,12 @@
 import type { MarketDirectionColors } from "../types/config";
 import { themeKeysDirection } from "./themes";
 
+/**
+ * Shared groundwork for market direction colours. Existing market views keep
+ * following their theme tones until every quote, chart and holding surface
+ * adopts this resolver together in follow-up changes.
+ */
+
 /** The colour roles market direction reads; any theme palette satisfies this. */
 export interface MarketDirectionPalette {
   readonly positive: string;
@@ -8,20 +14,9 @@ export interface MarketDirectionPalette {
   readonly neutral: string;
 }
 
-let runtimePreference: MarketDirectionColors = "theme";
-
 /** The stored value to keep in config.json; the default `"theme"` is omitted. */
 export function storedMarketDirectionColors(value: unknown): MarketDirectionColors | undefined {
   return value === "red-up-green-down" ? "red-up-green-down" : undefined;
-}
-
-/** Applies the local display preference; invalid or missing values mean "follow the theme". */
-export function setRuntimeMarketDirectionColors(preference: unknown): void {
-  runtimePreference = storedMarketDirectionColors(preference) ?? "theme";
-}
-
-export function runtimeMarketDirectionPreference(): MarketDirectionColors {
-  return runtimePreference;
 }
 
 /**
@@ -38,9 +33,10 @@ export function effectiveMarketDirectionColors(
 }
 
 /**
- * A move's colour: theme tones by default, swapped for market direction when
- * chosen. Zero stays neutral. This is for market moves only; system state
- * colours continue to read the theme's positive/negative tokens directly.
+ * A move's colour when a surface explicitly supplies the preference: theme
+ * tones by default, swapped for market direction when chosen. Zero stays
+ * neutral. System state colours continue to read the theme's positive/negative
+ * tokens directly.
  */
 export function marketDirectionColor(
   value: number,

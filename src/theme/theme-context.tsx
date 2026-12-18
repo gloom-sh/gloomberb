@@ -6,7 +6,7 @@ import {
   syncTheme,
   type ThemeColors,
 } from "./colors";
-import { effectiveMarketDirectionColors, setRuntimeMarketDirectionColors } from "./market-direction-colors";
+import { effectiveMarketDirectionColors } from "./market-direction-colors";
 import type { MarketDirectionColors } from "../types/config";
 
 interface ThemeContextValue {
@@ -27,7 +27,6 @@ export function ThemeProvider({
   children: ReactNode;
 }) {
   syncTheme(themeId);
-  setRuntimeMarketDirectionColors(marketDirectionColors);
   const effectiveDirectionColors = effectiveMarketDirectionColors(marketDirectionColors, themeId);
   // Callers memoize colours and chart scales by palette identity. A fresh
   // frozen palette when direction colours change invalidates those caches

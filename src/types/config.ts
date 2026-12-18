@@ -322,9 +322,10 @@ export interface AppConfig {
   pluginConfig: Record<string, Record<string, unknown>>;
   theme: string;
   /**
-   * Local display preference for market gains and losses. Absent follows the
-   * theme (`theme`); `red-up-green-down` swaps market tones on themes that are
-   * not colour-blind safe. Kept off ticker metadata and synced payloads.
+   * Reserved local display preference for market gains and losses. Config,
+   * snapshot propagation and the color-blind-safe resolver are groundwork;
+   * existing views keep the theme convention until all market surfaces adopt
+   * this preference together. Kept off ticker metadata and synced payloads.
    */
   marketDirectionColors?: MarketDirectionColors;
   chartPreferences: ChartPreferences;
