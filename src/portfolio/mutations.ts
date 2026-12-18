@@ -7,7 +7,7 @@ import { parseCollectionRef } from "../team/collections";
 import { findNamedCollection } from "./collection-name";
 import { isFuturesTicker } from "./futures-positions";
 import { isOptionTicker } from "./position-metrics";
-import { costFxFields, manualPortfolioLots, mergeLotCostTerms, type LotCostFxConflict } from "./manual-lots";
+import { costFxFields, lotCostCurrency, manualPortfolioLots, mergeLotCostTerms, type LotCostFxConflict } from "./manual-lots";
 import { portfolioCashBalances, withPortfolioCashBalances } from "./cash-balances";
 
 export interface DeleteWatchlistResult {
@@ -464,12 +464,12 @@ export function setManualPortfolioPosition(
   // Editing a snapshot (for example after a split) changes neither its purchase date nor, while its
   // currency stays, the rate its cost was bought at. Several manual lots keep theirs merged.
   const manual = replacedPositions.length > 0 && replacedPositions.every((position) => position.broker === "manual");
-  const kept = manual ? mergeLotCostTerms(replacedPositions) : {};
+  const kept = manual ? mergeLotCostTerms(replacedPositions, ticker.metadata.currency) : {};
   const dateAcquired = input.dateAcquired === undefined ? kept.dateAcquired : input.dateAcquired;
   const keptCostFx = kept.costFx && kept.currency === nextCurrency ? kept.costFx : null;
   // Lots in this currency with a rate that cannot become the position's: refused rather than dropped or guessed.
   const ratedHere = replacedPositions.filter((position) =>
-    normalizeHeldCurrencyCode(position.currency) === nextCurrency && position.costFxRate != null && position.costFxCurrency);
+    lotCostCurrency(position, ticker.metadata.currency) === nextCurrency && position.costFxRate != null && position.costFxCurrency);
   if (input.costFx === undefined && kept.costFxConflict && ratedHere.length > 0) {
     throw new LotCostFxMergeError(replacedPositions.length, kept.costFxConflict, replacedPositions.filter((position) => position.costFxRate != null && position.costFxCurrency).length);
   }
