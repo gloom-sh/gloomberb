@@ -59,14 +59,19 @@ function readBrokerVenue(text: string | null | undefined): { codes: string[]; ow
   return whole.codes.length ? whole : read(name.split(/[\s(/,-]/)[0] ?? "");
 }
 
-/** Compare the venues IBKR names, never the quote fallback for a venue such as Tradegate. */
+/** The venue IBKR names, never a quote fallback such as Xetra for Tradegate. */
+export function ibkrVenue(exchange: string | null | undefined): string {
+  const market = portfolioVenue(exchange);
+  if (!market || market === "US" || market === "CN") return market;
+  const { codes, own } = readBrokerVenue(exchange);
+  return own && codes.length === 1 ? codes[0]! : market;
+}
+
 export function conflictingIbkrVenues(exchanges: readonly (string | null | undefined)[]): boolean {
   const venues = new Set<string>();
   for (const exchange of exchanges) {
-    const market = portfolioVenue(exchange);
-    if (!market) continue;
-    const { codes, own } = readBrokerVenue(exchange);
-    const venue = own && codes.length === 1 && market !== "US" && market !== "CN" ? codes[0]! : market;
+    const venue = ibkrVenue(exchange);
+    if (!venue) continue;
     for (const prior of venues) if (!compatibleVenues(prior, venue)) return true;
     venues.add(venue);
   }

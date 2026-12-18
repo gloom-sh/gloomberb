@@ -80,6 +80,36 @@ describe("broker exports", () => {
     }
   });
 
+  test("a blocked Flex listing includes its verified aliases but not another counter of the same ISIN", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+    const summary = "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY";
+    const lot = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
+    const alias = "B,SAP.DE,DE0007164600,2,EUR,XETRA,LOT";
+    for (const rows of [[summary, lot, alias], [alias, lot, summary]]) {
+      const file = read(...rows);
+      expect(file.positions).toEqual([]);
+      expect(file.skipped.map((r) => r.kind)).toEqual(["venues", "venues", "venues"]);
+    }
+    const counters = read("A,0700,KYG875721634,7,HKD,HKEX,SUMMARY",
+      "A,0700,KYG875721634,3,HKD,XETRA,LOT", "B,80700,KYG875721634,2,CNY,HKEX,LOT");
+    expect(counters.positions).toMatchObject([{ ticker: "80700:HKG", shares: 2 }]);
+    expect(counters.skipped.map((r) => r.kind)).toEqual(["venues", "venues"]);
+  });
+
+  test("a Flex summary retains the suppressed lot's venue across sections", () => {
+    const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const summary = "A,SAP,DE0007164600,7,EUR,,SUMMARY";
+    const xetra = "A,SAP,DE0007164600,7,EUR,XETRA,LOT";
+    const tradegate = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
+    const standalone = parsePositionsFile([header, summary, xetra].join("\n"), NOW);
+    expect(standalone.positions).toMatchObject([{ exchange: null, shares: 7 }]);
+    for (const lines of [[header, summary, xetra, header, tradegate], [header, tradegate, header, xetra, summary]]) {
+      const file = parsePositionsFile(lines.join("\n"), NOW);
+      expect(file.positions.map((p) => [p.exchange, p.shares]).sort()).toEqual([["TRADEGATE", 3], ["XETRA", 7]]);
+    }
+  });
+
   test("a Flex summary cannot hide a lot under a repeated header", () => {
     const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     const berkshire = parsePositionsFile([
