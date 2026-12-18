@@ -38,6 +38,7 @@ import {
   usePaneSettingValue,
   usePaneStateValue,
   type CollectionSortPreference,
+  useUpdatePaneSettings,
   usePaneAppConfig,
 } from "../../../../../state/app/context";
 import { summarizeFxRates, fxStatusLabel } from "../../../../../utils/fx-status";
@@ -49,6 +50,7 @@ import type { TickerRecord } from "../../../../../types/ticker";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { PaneProps } from "../../../../../types/plugin";
 import type { InstrumentRef } from "../../../../../market-data/request-types";
+import { withPortfolioNameColumn } from "../name-column";
 import {
   calculatePortfolioSummaryTotals,
   getSortValue,
@@ -204,6 +206,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const [collapsedGroups, setCollapsedGroups] = usePaneStateValue<CollapsedGroup[]>("collapsedGroups", NO_COLLAPSED_GROUPS);
   const [, setViewMode] = usePaneSettingValue<PortfolioViewMode>("viewMode", "table");
   const updateColumnIds = useOptionalPaneSettingUpdater(paneInstance?.instanceId ?? null, "columnIds");
+  const updatePaneSettings = useUpdatePaneSettings(paneInstance?.instanceId);
 
   const [streamWindow, setStreamWindow] = useState({ start: 0, end: 24 });
   const [quickAddFocused, setQuickAddFocused] = useState(false);
@@ -295,14 +298,17 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   const portfolioTargets = currentPortfolio?.targetWeights;
   // A boolean, so a quote tick does not rebuild the columns.
   const otherCurrencies = holdsOtherCurrencies(tickers, financialsMap, totalsCurrency);
-  const columns = useMemo(
+  const baseColumns = useMemo(
     () => resolveVisibleColumns(paneSettings.columnIds, isPortfolioTab, { targetWeights: hasTargetWeights(currentPortfolio), otherCurrencies }),
     [currentPortfolio, isPortfolioTab, otherCurrencies, paneSettings.columnIds],
   );
   const paneVisible = usePaneVisible();
-  const showNames = language.startsWith("zh-") && viewMode === "table" && columns.some(column => column.id === "name")
-    && (!isPortfolioTab || (currentPortfolio && isManualPortfolio(currentPortfolio)));
-  const { shares, exchange } = useMemo(() => nameDirectories(showNames ? collectionTickers : []), [showNames, collectionTickers]);
+  const personalTable = !isPortfolioTab || (!!currentPortfolio && isManualPortfolio(currentPortfolio));
+  const personalNameTable = viewMode === "table" && personalTable;
+  const hasBaseName = baseColumns.some((column) => column.id === "name");
+  const wantsDirectoryNames = paneSettings.nameDisplay !== "hidden" && personalNameTable
+    && language.startsWith("zh-") && (hasBaseName || paneSettings.nameDisplay === "auto" || paneSettings.nameDisplay === "always");
+  const { shares, exchange } = useMemo(() => nameDirectories(wantsDirectoryNames ? collectionTickers : []), [wantsDirectoryNames, collectionTickers]);
   const [names, setNames] = useState<{ language: string; resolve: ColumnContext["collectionName"] }>();
   useEffect(() => {
     if (!appActive || !paneVisible || (!shares && !exchange)) return;
@@ -312,16 +318,41 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     }).catch(logFailure("portfolio-list", "Could not prepare the Name column"));
     return () => { active = false; };
   }, [appActive, paneVisible, shares, exchange, language]);
-  const collectionName = showNames && names?.language === language ? names.resolve : undefined;
+  const directoryName = wantsDirectoryNames && names?.language === language ? names.resolve : undefined;
+  // An automatic Name column must be useful: wait until this mixed list has at least one verified
+  // listing name, so a US-only list keeps its old columns and never loads a Chinese directory.
+  const hasVerifiedName = useMemo(() => !!directoryName && collectionTickers.some((ticker) =>
+    !!directoryName(ticker, financialsMap.get(ticker.metadata.ticker)?.quote)
+  ), [collectionTickers, directoryName, financialsMap]);
+  const columns = useMemo(() => withPortfolioNameColumn(baseColumns, {
+    mode: paneSettings.nameDisplay,
+    language,
+    viewMode,
+    personalTable,
+    verified: hasVerifiedName,
+  }), [baseColumns, hasVerifiedName, language, paneSettings.nameDisplay, personalTable, viewMode]);
+  const collectionName = wantsDirectoryNames && columns.some((column) => column.id === "name")
+    ? directoryName : undefined;
   // A header dragged to a new place rewrites the Columns setting, so Settings lists them as the table shows them;
   // back in the default order, the setting goes, so columns later added to the defaults still show.
+  const changeColumnOrder = useCallback((ids: string[] | undefined) => {
+    if (ids === undefined) {
+      updateColumnIds(() => undefined);
+      return;
+    }
+    const patch: Record<string, unknown> = { columnIds: ids };
+    if (ids.includes("name")) patch.nameDisplay = "always";
+    else if (paneSettings.columnIds.includes("name")) patch.nameDisplay = "hidden";
+    else if (paneSettings.nameDisplay === "auto") patch.nameDisplay = "auto";
+    updatePaneSettings(patch);
+  }, [paneSettings.columnIds, paneSettings.nameDisplay, updateColumnIds, updatePaneSettings]);
   const columnReorder = useMemo(() => ({
     control: {
       order: paneSettings.columnIds,
       defaultOrder: DEFAULT_PORTFOLIO_COLUMN_IDS,
-      onChange: (ids: string[] | undefined) => updateColumnIds(() => ids),
+      onChange: changeColumnOrder,
     },
-  }), [paneSettings.columnIds, updateColumnIds]);
+  }), [changeColumnOrder, paneSettings.columnIds]);
   const supplementalData = usePortfolioSupplementalData(tickers, columns, appActive, financialsMap);
   // One lookup for the whole list, only while a perpetual column is on screen.
   const showsPerpetuals = viewMode === "table" && columns.some((column) => PERPETUAL_COLUMN_IDS.has(column.id));

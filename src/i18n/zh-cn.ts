@@ -6935,4 +6935,11 @@ export const zhCN: Record<string, string> = {
   "Code": "代码",
   "Quote currency": "报价币种",
   "Original name": "原始名称",
+  "Name Column": "名称列",
+  "Automatic": "自动",
+  "Always Show": "始终显示",
+  "Show a verified Chinese name in its own column when this pane holds a watchlist or manual portfolio in Chinese.": "当此面板显示中文自选列表或手工投资组合时，在独立列中显示已核实的中文名称。",
+  "Keep a separate Name column in this pane’s table.": "在此面板的表格中始终保留独立的名称列。",
+  "Hide the Name column and show only the listing code.": "隐藏名称列，只显示证券代码。",
+  "Keep codes visible while showing a verified Chinese short name beside them. The automatic column is added to the table only and is never saved into the column order.": "保留证券代码，同时在旁边显示已核实的中文简称。自动列只加入表格，不会写入保存的列顺序。",
 };
