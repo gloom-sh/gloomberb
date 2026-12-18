@@ -1,6 +1,7 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 import counterPairs from "../../tickers/search/hk-counter-pairs.json";
 import { AppPersistence } from "../../data/app-persistence";
+import { hydrateTickerMetadata } from "../../tickers/metadata";
 import { TickerRepository } from "../../data/ticker-repository";
 import { createTestCliContext } from "../../test-support/cli-context";
 import { importPositionsFileCommand } from "../../plugins/builtin/portfolio/portfolio-list/cli/import-positions";
@@ -353,6 +354,28 @@ describe("the listing of a position named by ISIN", () => {
               ticker: "00700", positions: [other, { portfolio: "main", shares: 9, avgCost: 100, currency: "HKD" }],
             } }]);
           }
+        }
+        expect(await store.loadAllTickers()).toEqual(before);
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("an unreadable saved exchange only blocks a possible owner of the imported counter", async () => {
+    const file = parsePositionsFile("ISIN,Quantity,Trading Currency,Exchange\nKYG875721634,9,HKD,HKEX", NOW);
+    const dataProvider = createTestDataProvider({ search: async () => [listing("0700", "HKEX", "HKD")] });
+    for (const ticker of ["OTHER", "00700:NYSE", "00700", "0700"]) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker({ metadata: hydrateTickerMetadata({ ticker, exchange: 42 }) });
+        const before = await store.loadAllTickers();
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        if (ticker === "0700" || ticker === "00700") {
+          expect(resolutions.get(TENCENT)).toHaveProperty("error");
+        } else {
+          expect(resolutions.get(TENCENT)).toMatchObject({ ticker: { metadata: { ticker: "0700" } } });
         }
         expect(await store.loadAllTickers()).toEqual(before);
       } finally {

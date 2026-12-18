@@ -26,6 +26,10 @@ export interface PositionSymbolLookup {
   conflicts: ListingConflict[];
 }
 
+function malformedExchange(exchange: unknown): boolean {
+  return exchange != null && typeof exchange !== "string";
+}
+
 /** A full page may omit another listing. Require an explicit pick at the limit. */
 const ISIN_SEARCH_LIMIT = 30;
 /** ISINs in one batched search request, as the service runs them. */
@@ -98,13 +102,18 @@ export async function lookUpFilePositions(
     const { metadata } = row;
     const { ticker, exchange, currency, isin } = metadata;
     const key = parsePublicTickerKey(ticker);
-    const code = hongKongWorkingCode(key.symbol, key.exchange || portfolioVenue(exchange));
-    if (code) hkOwners.set(code, hkOwners.has(code) ? null : row);
+    // A malformed venue cannot identify an owner or rule out a matching
+    // numeric counter. A different venue in the key still rules it out.
+    const malformed = malformedExchange(exchange);
+    const venue = key.exchange || (malformed ? undefined : portfolioVenue(exchange));
+    const code = hongKongWorkingCode(key.symbol, venue);
+    if (code) hkOwners.set(code, malformed || hkOwners.has(code) ? null : row);
     return [ticker, { exchange, currency, isin }];
   }));
   const valid = (position: FilePosition, { metadata }: TickerRecord, result?: InstrumentSearchResult) => {
     const { ticker, exchange, currency } = metadata;
     const before = saved.get(ticker);
+    if (malformedExchange(before?.exchange) || malformedExchange(exchange)) return false;
     if (!compatibleVenues(before?.exchange, exchange)) return false;
     if (before?.currency?.trim() && currency?.trim() && before.currency.trim().toUpperCase() !== currency.trim().toUpperCase()) return false;
     if (position.isin && [before?.isin, metadata.isin].some((id) => id?.trim() && id.trim().toUpperCase() !== position.isin)) return false;
@@ -156,6 +165,7 @@ export async function lookUpFilePositions(
       saveTicker: (row) => staging.saveTicker(row),
     });
     const current = await candidate.loadTicker(result.symbol);
+    if (malformedExchange(current?.metadata.exchange)) return null;
     const venue = portfolioVenue(current?.metadata.exchange);
     let tickerSymbol: string | undefined;
     if (current && (!venue || venue === "US" || venue === "CN") && result.exchange
