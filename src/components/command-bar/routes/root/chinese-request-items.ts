@@ -1,0 +1,133 @@
+import { getLanguage, t, tf } from "../../../../i18n";
+import type { TickerInstrumentKind } from "../../../../types/instrument";
+import type { PaneTemplateDef } from "../../../../types/plugin";
+import type { ResolvedChineseListing } from "../../../../tickers/chinese-listing-identity";
+import type { CommandBarActionRuntime } from "../../action-runtime";
+import type { ResultItem } from "../../list/model";
+import type {
+  ChineseReadOnlyRequest,
+  ChineseReadOnlyResolution,
+} from "./chinese-request";
+
+export interface ChineseReadOnlyActionTemplate {
+  template: PaneTemplateDef;
+  instruments?: readonly TickerInstrumentKind[];
+}
+
+export interface BuildChineseReadOnlyItemsOptions {
+  request: ChineseReadOnlyRequest;
+  listings: readonly ResolvedChineseListing[];
+  actionTemplate: ChineseReadOnlyActionTemplate | null;
+  createPaneTemplateItem: CommandBarActionRuntime["createPaneTemplateItem"];
+  calendarItems?: readonly ResultItem[];
+  isCurrent: () => boolean;
+}
+
+function unavailableItem(request: ChineseReadOnlyRequest): ResultItem {
+  const action = t(request.actionLabelKey);
+  return {
+    id: `cn-readonly-unavailable:${request.action}:${request.query}`,
+    label: tf("{thing} unavailable.", { thing: action }),
+    detail: request.query,
+    category: "Panes",
+    kind: "info",
+    translate: false,
+    defaultSelectable: false,
+    disabled: true,
+    action: () => {},
+  };
+}
+
+function listingName(listing: ResolvedChineseListing): string {
+  return getLanguage() === "zh-CN" && listing.simplifiedName ? listing.simplifiedName : listing.name;
+}
+
+function supportsListing(
+  listing: ResolvedChineseListing,
+  instruments: readonly TickerInstrumentKind[] | undefined,
+): boolean {
+  if (!instruments?.length) return true;
+  return instruments.includes(listing.kind as TickerInstrumentKind);
+}
+
+/**
+ * Build directly selectable action rows. With more than one verified listing,
+ * no row is the resting default so plain Enter cannot pick the first counter;
+ * arrow keys and a mouse click explicitly choose one.
+ */
+export function buildChineseReadOnlyActionItems({
+  request,
+  listings,
+  actionTemplate,
+  createPaneTemplateItem,
+  calendarItems = [],
+  isCurrent,
+}: BuildChineseReadOnlyItemsOptions): ResultItem[] {
+  if (!actionTemplate) return [unavailableItem(request)];
+  const actionLabel = t(request.actionLabelKey);
+  const ambiguous = listings.length !== 1;
+  const rows = listings.map((listing): ResultItem => {
+    const name = listingName(listing);
+    const coverage = supportsListing(listing, actionTemplate.instruments);
+    const base = createPaneTemplateItem(actionTemplate.template, {
+      category: "Panes",
+      createOptions: { arg: listing.key },
+      showShortcut: true,
+      shortcutExecution: true,
+    });
+    const available = coverage && !base.disabled;
+    const coverageNote = coverage ? "" : ` · ${tf("{thing} unavailable.", { thing: actionLabel })}`;
+    return {
+      ...base,
+      id: `cn-readonly:${request.action}:${listing.key}`,
+      label: `${actionLabel} · ${name}`,
+      name: listing.key,
+      detail: `${actionLabel} · ${name} · ${listing.key} · ${listing.currency}${coverageNote}`,
+      category: "Panes",
+      kind: "action",
+      badge: request.action,
+      right: listing.currency,
+      translate: false,
+      shortcutQuery: undefined,
+      defaultSelectable: available && !ambiguous,
+      disabled: !available,
+      searchText: `${request.query} ${request.phrase} ${actionLabel} ${name} ${listing.key} ${listing.currency}`,
+      action: () => {
+        if (isCurrent() && available) return base.action();
+      },
+      ...(available && base.secondaryAction
+        ? {
+          secondaryAction: () => {
+            if (isCurrent()) return base.secondaryAction?.();
+          },
+        }
+        : { secondaryAction: undefined }),
+    };
+  });
+  const calendars = calendarItems.map((item) => ({ ...item, defaultSelectable: false }));
+  return [...rows, ...calendars];
+}
+
+/** A disabled explanation row: plain Enter never runs another action in its place. */
+export function buildChineseReadOnlyErrorItem(
+  resolution: Extract<ChineseReadOnlyResolution, { kind: "error" }>,
+): ResultItem {
+  const { error, query, request } = resolution;
+  const label = error.kind === "venue"
+    ? tf("No listing on {venue}", { venue: error.venue })
+    : tf('No matches for "{query}"', { query: error.kind === "no-listing" ? error.security : query });
+  const detail = error.kind === "venue"
+    ? t("Change the exchange or choose a listing on another venue")
+    : t("Try a symbol, company name, or exchange variant");
+  return {
+    id: `cn-readonly-error:${error.kind}:${query}:${request.action}`,
+    label,
+    detail,
+    category: "Panes",
+    kind: "info",
+    translate: false,
+    defaultSelectable: false,
+    disabled: true,
+    action: () => {},
+  };
+}
