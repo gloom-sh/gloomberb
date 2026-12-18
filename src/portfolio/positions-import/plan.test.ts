@@ -484,6 +484,44 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("CLI import preserves a verified numeric suffix and refuses conflicting live evidence before saving", async () => {
+    setSystemTime(new Date(counterPairs.asOf + "T12:00:00+08:00"));
+    try {
+      for (const mode of ["merge", "replace"] as const) {
+        const persistence = new AppPersistence(":memory:");
+        try {
+          const store = new TickerRepository(persistence.tickers);
+          const other = { ...lot(2, 90, "HKD"), portfolio: "other" };
+          const held = { ...lot(3, 100, "HKD"), costFxRate: 0.13, costFxCurrency: "USD" };
+          await store.saveTicker(createTestTicker("00700.HK", "Tencent", {
+            exchange: "HKEX", currency: "HKD", portfolios: ["main", "other"], positions: [other, held],
+          }));
+          const before = await store.loadAllTickers();
+          const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+          const run = async (isin: string) => {
+            const dataProvider = createTestDataProvider({
+              search: async () => [listing("0700", "HKEX", "HKD", { name: "Tencent", companyId: `isin:${isin}` })],
+              getQuote: async () => createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", name: "Tencent" }),
+            });
+            const { context } = createTestCliContext({ config, store, dataProvider }, { format: "json" });
+            await importPositionsFileCommand({ path: "-", name: portfolio.name, mode }, context,
+              async () => new TextEncoder().encode("Symbol,Shares,Exchange,Trading Currency\n700,9,HKEX,HKD"));
+          };
+          await expect(run("US0378331005")).rejects.toThrow(/None of the positions/);
+          expect(await store.loadAllTickers()).toEqual(before);
+          await run(TENCENT);
+          expect(await store.loadAllTickers()).toMatchObject([{ metadata: {
+            ticker: "00700.HK", positions: [other, { ...held, shares: 9 }],
+          } }]);
+        } finally {
+          persistence.close();
+        }
+      }
+    } finally {
+      setSystemTime();
+    }
+  });
+
   test("an unverified numeric HKEX alias still conflicts when another verified owner exists", async () => {
     const file = parsePositionsFile("Symbol,Shares,Exchange,Currency\n700,8,HKEX,HKD", NOW);
     const dataProvider = createTestDataProvider({

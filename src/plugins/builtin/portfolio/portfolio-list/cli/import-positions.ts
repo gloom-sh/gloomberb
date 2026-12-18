@@ -169,20 +169,24 @@ export async function importPositionsFileCommand(
       // at a new listing must never reach disk before its migration receipt.
       const migrationRows: TickerRecord[] = [];
       let beforeConfig: TickerRecord[] = [];
-      const merged = await mergeSavedSuffixedListings(before, initial, {
+      // Import matches numeric HKEX aliases against their original keys. Moving
+      // 0700.HK first would create a second candidate for the same counter.
+      const hkAliases = new Set(before.filter(({ metadata }) => /^\d{1,5}\.HK$/.test(metadata.ticker)));
+      const merged = await mergeSavedSuffixedListings(before.filter((row) => !hkAliases.has(row)), initial, {
         config: async () => { beforeConfig = migrationRows.slice(); },
         tickers: async (rows) => {
           migrationRows.push(...rows);
           for (const row of rows) await staged.saveTicker(row);
         },
       });
+      const migrated = merged && [...merged.tickers, ...hkAliases];
       const config = merged?.config ?? initial;
       const name = options.name ?? defaultImportPortfolioName(file.layout, options.path);
       const existing = findNamedCollection(config.portfolios, name);
       if (existing && !isManualPortfolio(existing)) {
         throw new PortfolioCliError(`Portfolio "${existing.name}" is broker-managed and cannot be imported into.`, "Name another with --name.");
       }
-      const holdings = existing ? (merged?.tickers ?? before).filter((ticker) => ticker.metadata.portfolios.includes(existing.id)) : [];
+      const holdings = existing ? (migrated ?? before).filter((ticker) => ticker.metadata.portfolios.includes(existing.id)) : [];
       if (existing && holdings.length > 0 && !options.mode) {
         throw new PortfolioCliError(
           `Portfolio "${existing.name}" already holds ${holdings.length} ticker${holdings.length === 1 ? "" : "s"}.`,
@@ -224,7 +228,7 @@ export async function importPositionsFileCommand(
         if (original !== snapshot(current)) {
           throw new PortfolioCliError("Holdings changed during lookup. Preview the file again.");
         }
-        const latest = new Map((merged?.tickers ?? current).map((ticker) => [ticker.metadata.ticker, ticker]));
+        const latest = new Map((migrated ?? current).map((ticker) => [ticker.metadata.ticker, ticker]));
         const applied = applyPositionsImportPlan(plan, {
           portfolioId: portfolio.id,
           config: created?.config ?? config,
