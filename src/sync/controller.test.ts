@@ -2979,3 +2979,131 @@ test.each([
     expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(8);
   }
 });
+
+test.each([
+  {
+    label: "new B receipt explains one of two canonical 5s, other supports A (20, not 25)",
+    baseAShares: [5],
+    pulledCanonicalShares: [10, 5, 5],
+    pulledAReceiptCount: 0,
+    pulledBReceiptCount: 1,
+    pulledAShares: [5],
+    expectedShares: [10, 5, 5],
+    expectedAReceipts: 1,
+    expectedBReceipts: 1,
+  },
+  {
+    label: "new B receipt explains sole canonical 5, so live A is added (20, not 15)",
+    baseAShares: [5],
+    pulledCanonicalShares: [10, 5],
+    pulledAReceiptCount: 0,
+    pulledBReceiptCount: 1,
+    pulledAShares: [5],
+    expectedShares: [10, 5, 5],
+    expectedAReceipts: 1,
+    expectedBReceipts: 1,
+  },
+  {
+    label: "same-alias overlap with repeated identical lots: A:1+B:1 leaves third 5 supporting second A receipt (25, not 30)",
+    baseAShares: [5, 5],
+    pulledCanonicalShares: [10, 5, 5, 5],
+    pulledAReceiptCount: 1,
+    pulledBReceiptCount: 1,
+    pulledAShares: [5, 5],
+    expectedShares: [10, 5, 5, 5],
+    expectedAReceipts: 2,
+    expectedBReceipts: 1,
+  },
+  {
+    label: "same-alias overlap with repeated identical lots: A:1+B:1 explains both canonical 5s, second A lot merges (25, not 20)",
+    baseAShares: [5, 5],
+    pulledCanonicalShares: [10, 5, 5],
+    pulledAReceiptCount: 1,
+    pulledBReceiptCount: 1,
+    pulledAShares: [5, 5],
+    expectedShares: [10, 5, 5, 5],
+    expectedAReceipts: 2,
+    expectedBReceipts: 1,
+  },
+])("reserves explicit pulled receipts before capping remaining source coverage ($label)", async ({
+  baseAShares,
+  pulledCanonicalShares,
+  pulledAReceiptCount,
+  pulledBReceiptCount,
+  pulledAShares,
+  expectedShares,
+  expectedAReceipts,
+  expectedBReceipts,
+}) => {
+  const { symbol, alias: aliasA, exchange, currency } = SUFFIXED_PAIRS[0];
+  const aliasB = "0700.HK:XHKG";
+  const makeLots = (sharesList: number[]) => sharesList.map((shares) => ({
+    portfolio: "main", broker: "manual", shares, avgCost: 300, currency,
+  }));
+  const rowWith = (ticker: string, sharesList: number[]): TickerRecord => ({
+    metadata: hydrateTickerMetadata({ ticker, exchange, currency, portfolios: ["main"], positions: makeLots(sharesList) }),
+  });
+
+  const localConsolidated = mergeSuffixedListings([rowWith(symbol, [10]), rowWith(aliasA, baseAShares)])!
+    .saves.find((row) => row.metadata.ticker === symbol)!;
+  const receiptFive = localConsolidated.metadata.mergedLots![aliasA]![0]!;
+  const pulledMergedLots: Record<string, string[]> = {};
+  if (pulledAReceiptCount > 0) pulledMergedLots[aliasA] = Array.from({ length: pulledAReceiptCount }, () => receiptFive);
+  if (pulledBReceiptCount > 0) pulledMergedLots[aliasB] = Array.from({ length: pulledBReceiptCount }, () => receiptFive);
+
+  const pulledCanonical: TickerRecord = {
+    metadata: hydrateTickerMetadata({
+      ticker: symbol,
+      exchange,
+      currency,
+      portfolios: ["main"],
+      positions: makeLots(pulledCanonicalShares),
+      mergedLots: pulledMergedLots,
+    }),
+  };
+  const pulledAliasA = rowWith(aliasA, pulledAShares);
+
+  const dbPath = createTempDbPath(`sync-reserve-explicit-${baseAShares.length}-${pulledCanonicalShares.length}-${pulledAReceiptCount}`);
+  const initial = new AppPersistence(dbPath);
+  try {
+    createSyncBaselineStore(initial.pluginState).save(
+      structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([localConsolidated]) }),
+    );
+    await new TickerRepository(initial.tickers).saveTicker(localConsolidated);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([pulledCanonical, pulledAliasA])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+  const transport: SyncTransport = {
+    id: `reserve-explicit-${baseAShares.length}-${pulledCanonicalShares.length}`,
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  const result = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(result.statuses[0]!.phase).toBe("synced");
+  const diskRows = await readDiskTickers(dbPath);
+  expect(diskRows.find((row) => row.ticker === aliasA)?.positions).toEqual([]);
+  expect(cloudTickers().find((row) => row.ticker === aliasA)).toBeUndefined();
+  const expectedTotal = expectedShares.reduce((sum, shares) => sum + shares, 0);
+  for (const rows of [diskRows, cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual(expectedShares);
+    expect(Object.keys(listing.mergedLots ?? {}).sort()).toEqual([aliasA, aliasB].sort());
+    expect(listing.mergedLots?.[aliasA]).toHaveLength(expectedAReceipts);
+    expect(listing.mergedLots?.[aliasB]).toHaveLength(expectedBReceipts);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(expectedTotal);
+  }
+});

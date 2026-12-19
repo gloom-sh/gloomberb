@@ -304,13 +304,15 @@ function selectCarriedReceipts(
     const liveMigrated = Math.min(totalSource, Math.max(0, sourceLotCount - effectiveNative));
     const soldMigrated = totalSource - liveMigrated;
     const selectedMigrated = Math.max(0, selectedLotCount - effectiveNative);
-    const supportedLiveTotal = Math.min(liveMigrated, selectedMigrated);
 
-    // Explicit `pulled` receipts cover live migrated lots first; only explicit receipts on the same
-    // aliases as `source` can already cover `source`'s sold receipts.
-    let unexplainedLive = Math.max(0, supportedLiveTotal - pulledTotal);
-    const pulledExcessOverLive = Math.max(0, pulledCoveredFromSource - supportedLiveTotal);
-    let unexplainedSold = Math.max(0, soldMigrated - pulledExcessOverLive);
+    // Reserve explicit `pulled` receipts against selected live copies first, then cap remaining
+    // coverage by unoverlapped `source` live copies; only same-alias overlap covers `source` receipts.
+    const unexplainedSelectedLive = Math.max(0, selectedMigrated - pulledTotal);
+    const pulledLiveOverlap = Math.min(pulledCoveredFromSource, liveMigrated, selectedMigrated);
+    const remainingSourceLive = liveMigrated - pulledLiveOverlap;
+    let unexplainedLive = Math.min(remainingSourceLive, unexplainedSelectedLive);
+    const pulledSoldOverlap = pulledCoveredFromSource - pulledLiveOverlap;
+    let unexplainedSold = Math.max(0, soldMigrated - pulledSoldOverlap);
 
     // Prefer aliases without unmatched live supplied copies so any alias actually supplying live lots
     // in this pull stays uncovered and re-merges cleanly; break ties deterministically by alias key.
