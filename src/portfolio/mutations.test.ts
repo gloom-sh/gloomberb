@@ -577,6 +577,19 @@ describe("portfolio-list mutations", () => {
       const context: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), now: 1 };
       const column = { id: "mkt_value", label: "MV", width: 12, align: "right" as const };
 
+      // Exporters must not have to reconstruct amounts from rounded display text.
+      const priced = { ...financials, quote: { ...quote, price: 1234.56, change: 12.34, volume: 233_445_566 } };
+      const book = { ...context, portfolioWeightBase: 250_000_000, portfolioTargets: { AAPL: 0.4 } };
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        for (const id of ["volume", "dollar_volume", "cost_basis", "mkt_value", "trade_value", "day_pnl", "pnl"]) {
+          const field = { ...column, id };
+          const raw = getSortValue(field, ticker, priced, book);
+          expect(typeof raw, id).toBe("number");
+          expect(getColumnValue(field, ticker, priced, book).value, id).toBe(raw);
+        }
+      }
+
       setLanguage("zh-CN");
       expect(periodPnlFigure(11_500, "pnl")).toMatchObject({ text: "+1.2万", value: 11_500 });
       expect(periodPnlFigure(100_500_000, "pnl")).toMatchObject({ text: "+1.01亿", value: 100_500_000 });

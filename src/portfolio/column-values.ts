@@ -761,11 +761,11 @@ export function getColumnValue(
     }
     case "volume": {
       const volume = reportedQuoteVolume(quote);
-      return { text: volume != null ? formatCompact(volume, { fixedDecimals: true, locale: getLanguage() }) : MISSING_VALUE };
+      return { text: volume != null ? formatCompact(volume, { fixedDecimals: true, locale: getLanguage() }) : MISSING_VALUE, value: volume };
     }
     case "dollar_volume": {
       const traded = tradedValue(quote, displayQuote, toBaseQuote);
-      return { text: traded == null ? MISSING_VALUE : formatCompact(traded, { fixedDecimals: true, locale: getLanguage() }) };
+      return { text: traded == null ? MISSING_VALUE : formatCompact(traded, { fixedDecimals: true, locale: getLanguage() }), value: traded };
     }
     case "range_52w": {
       const position = fiftyTwoWeekPosition(displayQuote, quote);
@@ -818,11 +818,11 @@ export function getColumnValue(
     case "cost_basis":
       // Signed, as the value is: a short's cost is what it was sold for, negative.
       if (baseMetrics.positionCount === 0 || !Number.isFinite(baseMetrics.signedCost)) return { text: MISSING_VALUE };
-      return { text: formatCompact(baseMetrics.signedCost, { locale: getLanguage() }) };
+      return { text: formatCompact(baseMetrics.signedCost, { locale: getLanguage() }), value: baseMetrics.signedCost };
     case "mkt_value": {
       if (baseMetrics.positionCount === 0) return { text: MISSING_VALUE };
       const marketValue = resolvePortfolioMarketValue(baseMetrics, activeQuote ? toBaseQuote(activeQuote.price) : null)?.net;
-      return { text: marketValue == null ? UNPRICED : formatCompactAmount(marketValue, { locale: getLanguage() }) };
+      return marketValue == null ? { text: UNPRICED } : { text: formatCompactAmount(marketValue, { locale: getLanguage() }), value: marketValue };
     }
     case "weight": {
       const allocation = rowAllocation(ticker, activeQuote, baseMetrics, toBaseQuote, ctx);
@@ -847,20 +847,20 @@ export function getColumnValue(
       const allocation = rowAllocation(ticker, activeQuote, baseMetrics, toBaseQuote, ctx);
       if (allocation.unpriced && allocation.targetWeight != null) return { text: UNPRICED };
       const text = formatCompactAmount(allocation.tradeValue ?? undefined, { signed: true, locale: getLanguage() });
-      return { text, color: /[1-9]/.test(text) ? priceColor(allocation.tradeValue!) : undefined };
+      return { text, value: allocation.tradeValue, color: /[1-9]/.test(text) ? priceColor(allocation.tradeValue!) : undefined };
     }
     case "day_pnl":
       if (quote?.delisting) return { text: delistingStateLabel(quote.delisting), color: colors.warning };
       if (activeQuote && isFiniteNumber(activeQuote.change) && Number.isFinite(positionMetrics.grossPriceUnits) && positionMetrics.grossPriceUnits !== 0) {
         const dayPnl = positionDayPnl({ units: totalPriceUnits, isFuture: positionMetrics.isFuture }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
-        return { text: formatCompactAmount(dayPnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(dayPnl, 2) };
+        return { text: formatCompactAmount(dayPnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(dayPnl, 2), value: dayPnl };
       }
       return { text: MISSING_VALUE };
     case "pnl": {
       if (ctx.periodPnl) return periodPnlCell(ctx.periodPnl, ticker.metadata.ticker, "pnl");
       const pnl = positionPnl.value;
       return pnl === null ? { text: MISSING_VALUE, pnlBasis: positionPnl.basis }
-        : { text: formatCompactAmount(pnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(pnl, 2), pnlBasis: positionPnl.basis };
+        : { text: formatCompactAmount(pnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(pnl, 2), value: pnl, pnlBasis: positionPnl.basis };
     }
     case "pnl_pct": {
       if (ctx.periodPnl) return periodPnlCell(ctx.periodPnl, ticker.metadata.ticker, "contribution");
