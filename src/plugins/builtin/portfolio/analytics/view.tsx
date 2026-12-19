@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { DataTableView, type StatItem } from "../../../../components";
 import { statGridColumns } from "../../../../components/ui/stat-grid";
 import type { DataTableCell } from "../../../../components/ui/data-table/types";
-import { colors, priceColor } from "../../../../theme/colors";
+import { colors, shownPriceColor } from "../../../../theme/colors";
 import { MISSING_VALUE, formatCompactAmount, formatPercentRaw } from "../../../../utils/format";
 import { formatWeight, renderBar } from "./display";
 import type {
@@ -107,12 +107,12 @@ function renderSectorCell(row: SectorTableRow, column: SectorTableColumn): DataT
     case "pnl":
       return {
         text: formatCompactAmount(row.pnl ?? undefined, { signed: true }),
-        color: row.pnl == null ? colors.textMuted : priceColor(row.pnl),
+        color: row.pnl == null ? colors.textMuted : shownPriceColor(row.pnl, 2),
       };
     case "return":
       return {
         text: row.returnPct == null ? MISSING_VALUE : formatPercentRaw(row.returnPct),
-        color: row.returnPct == null ? colors.textMuted : priceColor(row.returnPct),
+        color: row.returnPct == null ? colors.textMuted : shownPriceColor(row.returnPct, 2),
       };
     case "bar":
       return {
