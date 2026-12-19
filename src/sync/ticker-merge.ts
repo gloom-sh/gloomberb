@@ -123,34 +123,80 @@ function isEditedLotMatch(candidate: ParsedLotFingerprint, missing: ParsedLotFin
 }
 
 function countExtraSelectedLots(
+  source: MergedLots,
   sourceLots: ReadonlyMap<string, number>,
   selectedLots: ReadonlyMap<string, number>,
-): Array<{ parsed: ParsedLotFingerprint; remaining: number }> {
-  const extras: Array<{ parsed: ParsedLotFingerprint; remaining: number }> = [];
-  for (const [lot, count] of selectedLots) {
-    const extra = count - (sourceLots.get(lot) ?? 0);
+  pulled: MergedLots,
+  receiptSides: ReadonlyMap<string, ReceiptSide>,
+): ParsedLotFingerprint[] {
+  const sourceTotals = countAllReceipts(source);
+  const sourceByAlias = countAliasReceipts(source);
+  const pulledTotals = countAllReceipts(pulled);
+  const pulledByAlias = countAliasReceipts(pulled);
+  const extras: ParsedLotFingerprint[] = [];
+  for (const lot of [...selectedLots.keys()].sort()) {
+    const portfolio = mergedLotPortfolio(lot);
+    if (portfolio === null || (receiptSides.get(portfolio) ?? "pulled") !== "pulled") continue;
+    const selectedCount = selectedLots.get(lot) ?? 0;
+    const sourceCount = sourceLots.get(lot) ?? 0;
+    const sourceReceiptCount = sourceTotals.get(lot) ?? 0;
+    const pulledReceiptCount = pulledTotals.get(lot) ?? 0;
+    const sourceLiveReceipts = Math.min(sourceReceiptCount, sourceCount);
+    let pulledCoveredFromSource = 0;
+    for (const [alias, counts] of sourceByAlias) {
+      const inSource = counts.get(lot) ?? 0;
+      if (inSource <= 0) continue;
+      pulledCoveredFromSource += Math.min(inSource, pulledByAlias.get(alias)?.get(lot) ?? 0);
+    }
+    const alreadyInSource = Math.min(sourceLiveReceipts, pulledCoveredFromSource);
+    // Exclude copies already accounted for by explicit pulled receipts so a newly migrated lot
+    // from another alias is never mistaken for an in-place edit of a missing lot.
+    const explained = sourceCount + Math.max(0, pulledReceiptCount - alreadyInSource);
+    const extra = selectedCount - explained;
     if (extra <= 0) continue;
     const parsed = parseLotFingerprint(lot);
-    if (parsed) extras.push({ parsed, remaining: extra });
+    if (!parsed) continue;
+    for (let i = 0; i < extra; i += 1) extras.push(parsed);
   }
   return extras;
 }
 
-function consumeEditedLotMatches(
-  extras: Array<{ parsed: ParsedLotFingerprint; remaining: number }>,
-  missing: ParsedLotFingerprint | null,
-  limit: number,
-): number {
-  if (!missing || limit <= 0) return 0;
-  let matched = 0;
-  for (const entry of extras) {
-    if (matched >= limit) break;
-    if (entry.remaining <= 0 || !isEditedLotMatch(entry.parsed, missing)) continue;
-    const take = Math.min(entry.remaining, limit - matched);
-    entry.remaining -= take;
-    matched += take;
+/**
+ * Maximum-cardinality one-to-one matching between at-risk missing migrated lots (`left`) and
+ * unexplained extra selected lots (`right`), independent of row order.
+ */
+function maxEditedLotMatching(
+  left: readonly ParsedLotFingerprint[],
+  right: readonly ParsedLotFingerprint[],
+): boolean[] {
+  if (left.length === 0 || right.length === 0) return left.map(() => false);
+  const adj: number[][] = left.map((missing) => {
+    const edges: number[] = [];
+    for (let r = 0; r < right.length; r += 1) {
+      if (isEditedLotMatch(right[r]!, missing)) edges.push(r);
+    }
+    return edges;
+  });
+  const matchRight = new Int32Array(right.length).fill(-1);
+  const matchLeft = new Int32Array(left.length).fill(-1);
+  const augment = (u: number, visited: Uint8Array): boolean => {
+    for (const v of adj[u]!) {
+      if (visited[v]) continue;
+      visited[v] = 1;
+      const prev = matchRight[v]!;
+      if (prev === -1 || augment(prev, visited)) {
+        matchRight[v] = u;
+        matchLeft[u] = v;
+        return true;
+      }
+    }
+    return false;
+  };
+  for (let u = 0; u < left.length; u += 1) {
+    if (adj[u]!.length === 0) continue;
+    augment(u, new Uint8Array(right.length));
   }
-  return matched;
+  return Array.from(matchLeft, (assigned) => assigned !== -1);
 }
 
 function countAliasReceipts(mergedLots: MergedLots): Map<string, Map<string, number>> {
@@ -170,10 +216,10 @@ function countAliasReceipts(mergedLots: MergedLots): Map<string, Map<string, num
  * - sold/edited receipts (exceeding live migrated copies in the source) survive with or without a baseline;
  * - live receipts not already explained by `pulled`'s explicit receipts match selected lot multiplicities
  *   above non-migrated copies;
- * - remaining missing live receipts on an alias are retained with a shared baseline when an unmatched lot
- *   on the pulled canonical row looks like an in-place edit of that lot (for example 5 -> 3 arriving with
- *   a stale alias row) or when that alias is not supplying unmatched live copies in the same pull, and
- *   dropped when that alias supplies unmatched live copies so consolidation re-adds them cleanly.
+ * - remaining missing live receipts on an alias are retained with a shared baseline when that alias is not
+ *   supplying unmatched live copies in the same pull, or when they pair one-to-one via maximum matching
+ *   with unexplained extra lots on the pulled canonical row (excluding lots already accounted for by
+ *   explicit pulled receipts).
  */
 function selectCarriedReceipts(
   source: MergedLots,
@@ -190,7 +236,9 @@ function selectCarriedReceipts(
   const sourceByAlias = countAliasReceipts(source);
   const pulledTotals = countAllReceipts(pulled);
   const pulledByAlias = countAliasReceipts(pulled);
-  const extraSelected = comparable ? countExtraSelectedLots(sourceLots, selectedLots) : [];
+  const extraSelected = comparable
+    ? countExtraSelectedLots(source, sourceLots, selectedLots, pulled, receiptSides)
+    : [];
 
   const keepByAlias = new Map<string, Map<string, number>>();
   const addKeep = (alias: string, lot: string, count: number) => {
@@ -203,7 +251,17 @@ function selectCarriedReceipts(
     map.set(lot, (map.get(lot) ?? 0) + count);
   };
 
-  for (const [lot, totalSource] of sourceTotals) {
+  interface PendingAliasCarry {
+    alias: string;
+    lot: string;
+    pulledOnAlias: number;
+    baseCarry: number;
+  }
+  const pendingCarry = new Map<string, PendingAliasCarry>();
+  const atRiskSlots: Array<{ key: string; alias: string; lot: string; parsed: ParsedLotFingerprint }> = [];
+
+  for (const lot of [...sourceTotals.keys()].sort()) {
+    const totalSource = sourceTotals.get(lot)!;
     const portfolio = mergedLotPortfolio(lot);
     const side = portfolio !== null ? (receiptSides.get(portfolio) ?? "pulled") : unattributedSide;
     if (side !== "pulled") continue;
@@ -274,17 +332,43 @@ function selectCarriedReceipts(
       unexplainedLive -= takeLive;
       remaining -= takeLive;
 
-      let takeMissing = 0;
+      let guaranteedMissing = 0;
+      let atRiskCount = 0;
       if (remaining > 0 && comparable) {
-        const edited = consumeEditedLotMatches(extraSelected, parsedMissing, remaining);
-        const stillMissing = remaining - edited;
-        const alreadyCoveredOnAlias = entry.pulledOnAlias + takeSold + takeLive + edited;
+        const alreadyCoveredOnAlias = entry.pulledOnAlias + takeSold + takeLive;
         const unmatchedSuppliedOnAlias = Math.max(0, entry.suppliedOnAlias - alreadyCoveredOnAlias);
-        takeMissing = edited + Math.max(0, stillMissing - unmatchedSuppliedOnAlias);
+        guaranteedMissing = Math.max(0, remaining - unmatchedSuppliedOnAlias);
+        atRiskCount = remaining - guaranteedMissing;
       }
 
-      const carriedExtra = takeSold + takeLive + takeMissing;
-      if (carriedExtra > 0) addKeep(entry.alias, lot, entry.pulledOnAlias + carriedExtra);
+      const baseCarry = takeSold + takeLive + guaranteedMissing;
+      if (atRiskCount > 0 && parsedMissing) {
+        const key = `${entry.alias}\0${lot}`;
+        pendingCarry.set(key, { alias: entry.alias, lot, pulledOnAlias: entry.pulledOnAlias, baseCarry });
+        for (let i = 0; i < atRiskCount; i += 1) {
+          atRiskSlots.push({ key, alias: entry.alias, lot, parsed: parsedMissing });
+        }
+      } else if (baseCarry > 0) {
+        addKeep(entry.alias, lot, entry.pulledOnAlias + baseCarry);
+      }
+    }
+  }
+
+  if (atRiskSlots.length > 0) {
+    atRiskSlots.sort((left, right) => (
+      left.alias < right.alias ? -1 : left.alias > right.alias ? 1
+        : left.lot < right.lot ? -1 : left.lot > right.lot ? 1 : 0
+    ));
+    const matched = maxEditedLotMatching(atRiskSlots.map((slot) => slot.parsed), extraSelected);
+    const editedCounts = new Map<string, number>();
+    for (let i = 0; i < atRiskSlots.length; i += 1) {
+      if (!matched[i]) continue;
+      const { key } = atRiskSlots[i]!;
+      editedCounts.set(key, (editedCounts.get(key) ?? 0) + 1);
+    }
+    for (const [key, pending] of pendingCarry) {
+      const carriedExtra = pending.baseCarry + (editedCounts.get(key) ?? 0);
+      if (carriedExtra > 0) addKeep(pending.alias, pending.lot, pending.pulledOnAlias + carriedExtra);
     }
   }
 

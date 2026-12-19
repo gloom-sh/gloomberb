@@ -2856,3 +2856,126 @@ test("first pull carrying both a legacy 5->3 listing edit and stale alias keeps 
   };
   await runCase("pre-migration-canonical-purchase", [canonicalWithNewPurchase, legacyAlias], [10, 7, 5], 1);
 });
+
+test("explicit pulled receipt from another alias is not treated as an edit of a missing migrated lot", async () => {
+  const { symbol, alias: aliasA, exchange, currency } = SUFFIXED_PAIRS[0];
+  const aliasB = "0700.HK:XHKG";
+  const destination = suffixedManualHolding(symbol, exchange, currency, 10);
+  const rowA = suffixedManualHolding(aliasA, exchange, currency, 5);
+  const rowB = suffixedManualHolding(aliasB, exchange, currency, 7);
+  const localConsolidatedA = mergeSuffixedListings([destination, rowA])!.saves.find((row) => row.metadata.ticker === symbol)!;
+  const peerConsolidatedB = mergeSuffixedListings([destination, rowB])!.saves.find((row) => row.metadata.ticker === symbol)!;
+
+  const dbPath = createTempDbPath("sync-explicit-receipt-not-edit");
+  const initial = new AppPersistence(dbPath);
+  try {
+    createSyncBaselineStore(initial.pluginState).save(
+      structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([localConsolidatedA]) }),
+    );
+    await new TickerRepository(initial.tickers).saveTicker(localConsolidatedA);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([peerConsolidatedB, rowA])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+  const transport: SyncTransport = {
+    id: "explicit-receipt-not-edit",
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  const result = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(result.statuses[0]!.phase).toBe("synced");
+  const diskRows = await readDiskTickers(dbPath);
+  expect(diskRows.find((row) => row.ticker === aliasA)?.positions).toEqual([]);
+  for (const rows of [diskRows, cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => [lot.shares, lot.avgCost])).toEqual([[10, 300], [7, 300], [5, 300]]);
+    expect(listing.mergedLots?.[aliasA]).toHaveLength(1);
+    expect(listing.mergedLots?.[aliasB]).toHaveLength(1);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(22);
+  }
+});
+
+test.each([
+  { label: "3@300 then 5@400", pulledOrder: [[3, 300], [5, 400]] as const },
+  { label: "5@400 then 3@300", pulledOrder: [[5, 400], [3, 300]] as const },
+])("matches multiple legacy edited lots one-to-one independently of row order ($label)", async ({ pulledOrder }) => {
+  const { symbol, alias, exchange, currency } = SUFFIXED_PAIRS[0];
+  const makeLot = (shares: number, avgCost: number) => ({
+    portfolio: "main", broker: "manual", shares, avgCost, currency,
+  });
+  const aliasRow: TickerRecord = {
+    metadata: hydrateTickerMetadata({
+      ticker: alias,
+      exchange,
+      currency,
+      portfolios: ["main"],
+      positions: [makeLot(5, 300), makeLot(7, 300)],
+    }),
+  };
+  const consolidated = mergeSuffixedListings([aliasRow])!.saves.find((row) => row.metadata.ticker === symbol)!;
+  expect(consolidated.metadata.mergedLots?.[alias]).toHaveLength(2);
+
+  const pulledListing: TickerRecord = {
+    metadata: hydrateTickerMetadata({
+      ticker: symbol,
+      exchange,
+      currency,
+      portfolios: ["main"],
+      positions: pulledOrder.map(([shares, avgCost]) => makeLot(shares, avgCost)),
+    }),
+  };
+
+  const dbPath = createTempDbPath(`sync-bipartite-edit-${pulledOrder[0][0]}`);
+  const initial = new AppPersistence(dbPath);
+  try {
+    createSyncBaselineStore(initial.pluginState).save(
+      structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([consolidated]) }),
+    );
+    await new TickerRepository(initial.tickers).saveTicker(consolidated);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([pulledListing, aliasRow])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+  const transport: SyncTransport = {
+    id: `bipartite-edit-${pulledOrder[0][0]}`,
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  const result = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(result.statuses[0]!.phase).toBe("synced");
+  const diskRows = await readDiskTickers(dbPath);
+  expect(diskRows.find((row) => row.ticker === alias)?.positions).toEqual([]);
+  const expectedPairs = pulledOrder.map(([shares, avgCost]) => [shares, avgCost]);
+  for (const rows of [diskRows, cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => [lot.shares, lot.avgCost])).toEqual(expectedPairs);
+    expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(8);
+  }
+});
