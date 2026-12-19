@@ -6,6 +6,8 @@ import { readerZoneLabel } from "../../utils/utc-time";
 export interface TableWidthColumn {
   width: number;
   flexGrow?: number;
+  /** A supplemental column shown only when every column that fits without it still fits. */
+  showOnlyWhenItFits?: boolean;
   /** The fewest cells a fit narrows this column to, where the pane knows what its text needs (`tableColumnFitFloor`). */
   fitFloor?: number;
   align?: string;
@@ -122,8 +124,7 @@ export function getTableWidth(
   );
 }
 
-/** Drops columns in `dropOrder` (single ids or atomic groups) until `measure(shown) <= width`, marking omitted ones hidden. */
-export function dropColumnsToFit<C extends TableWidthColumn & { id: string }>(
+function dropRequiredColumnsToFit<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
   width: number,
   dropOrder: readonly (string | readonly string[])[],
@@ -135,7 +136,28 @@ export function dropColumnsToFit<C extends TableWidthColumn & { id: string }>(
     const ids = typeof step === "string" ? [step] : step;
     shown = shown.filter((column) => !ids.includes(column.id));
   }
-  return markHiddenTableColumns(columns, shown);
+  return shown;
+}
+
+/** Drops columns in `dropOrder` (single ids or atomic groups) until `measure(shown) <= width`, marking omitted ones hidden. */
+export function dropColumnsToFit<C extends TableWidthColumn & { id: string }>(
+  columns: readonly C[],
+  width: number,
+  dropOrder: readonly (string | readonly string[])[],
+  measure: (shown: readonly C[]) => number = getTableWidth,
+): C[] {
+  const required = columns.filter((column) => !column.showOnlyWhenItFits);
+  if (required.length === columns.length || required.length === 0) {
+    return markHiddenTableColumns(columns, dropRequiredColumnsToFit(columns, width, dropOrder, measure));
+  }
+  const requiredShown = dropRequiredColumnsToFit(required, width, dropOrder, measure);
+  const requiredById = new Map(requiredShown.map((column) => [column.id, column]));
+  const withOptional = columns.flatMap((column) => {
+    if (column.showOnlyWhenItFits) return [column];
+    const shown = requiredById.get(column.id);
+    return shown ? [shown] : [];
+  });
+  return markHiddenTableColumns(columns, measure(withOptional) <= width ? withOptional : requiredShown);
 }
 
 /** Narrow-pane drop order, least needed first (`dropColumnsToFit`). */
@@ -194,29 +216,24 @@ function narrowColumnsToWidth<C extends TableWidthColumn>(columns: readonly C[],
   return columns.map((column, index) => cut[index] ? { ...column, width: set[index]! - cut[index]! } : column);
 }
 
-/**
- * Fits desktop/web columns into `width` without partial right-edge clipping:
- * 1. Narrows `flexGrow` columns down to `tableColumnFitFloor`.
- * 2. Drops whole columns in `dropOrder` (merging overlapping atomic sets), then unlisted columns right-to-left, or
- *    left-to-right with `fromStart` (`asOf` dates last).
- * 3. Never drops `identifier`, `sorted`, or the final non-date figure column; if the required subset still overflows, returns `columns` unchanged for horizontal scrolling.
- */
-export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
+interface FitColumnsOptions {
+  dropOrder?: TableColumnDropOrder;
+  /** The columns that say what each row is. */
+  identifier?: readonly string[];
+  /** The column the rows are sorted by. */
+  sorted?: string | null;
+  /** The date columns, where `columns` carry a label that no longer says so (a translated header). */
+  asOf?: readonly string[];
+  /** A table that reads from its last column (periods with the newest on the right): its first columns leave first. */
+  fromStart?: boolean;
+  columnGap?: number;
+  horizontalPadding?: number;
+}
+
+function fitRequiredColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
   width: number,
-  { dropOrder = [], identifier = [], sorted = null, asOf, fromStart = false, columnGap = TABLE_COLUMN_GAP, horizontalPadding = 1 }: {
-    dropOrder?: TableColumnDropOrder;
-    /** The columns that say what each row is. */
-    identifier?: readonly string[];
-    /** The column the rows are sorted by. */
-    sorted?: string | null;
-    /** The date columns, where `columns` carry a label that no longer says so (a translated header). */
-    asOf?: readonly string[];
-    /** A table that reads from its last column (periods with the newest on the right): its first columns leave first. */
-    fromStart?: boolean;
-    columnGap?: number;
-    horizontalPadding?: number;
-  } = {},
+  { dropOrder = [], identifier = [], sorted = null, asOf, fromStart = false, columnGap = TABLE_COLUMN_GAP, horizontalPadding = 1 }: FitColumnsOptions,
 ): C[] {
   const overflows = (shown: readonly TableWidthColumn[]) => hasMeaningfulTableHorizontalOverflow(getTableWidth(shown, columnGap, horizontalPadding), width, columnGap);
   if (width <= 0 || !overflows(columns)) return columns as C[];
@@ -263,6 +280,39 @@ export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   // The least worth drawing does not fit: every column, in a table that scrolls sideways.
   if (!fits(shown)) return columns as C[];
   return narrowColumnsToWidth(shown, width, columnGap, horizontalPadding);
+}
+
+/**
+ * Fits desktop/web columns into `width` without partial right-edge clipping:
+ * 1. Narrows `flexGrow` columns down to `tableColumnFitFloor`.
+ * 2. Drops whole columns in `dropOrder` (merging overlapping atomic sets), then unlisted columns right-to-left, or
+ *    left-to-right with `fromStart` (`asOf` dates last).
+ * 3. Never drops `identifier`, `sorted`, or the final non-date figure column; if the required subset still overflows, returns `columns` unchanged for horizontal scrolling.
+ * Supplemental columns marked `showOnlyWhenItFits` join only when every column kept without them still fits.
+ */
+export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
+  columns: readonly C[],
+  width: number,
+  options: FitColumnsOptions = {},
+): C[] {
+  const columnGap = options.columnGap ?? TABLE_COLUMN_GAP;
+  const horizontalPadding = options.horizontalPadding ?? 1;
+  const overflows = (shown: readonly TableWidthColumn[]) =>
+    hasMeaningfulTableHorizontalOverflow(getTableWidth(shown, columnGap, horizontalPadding), width, columnGap);
+  if (width <= 0 || !overflows(columns)) return columns as C[];
+  const required = columns.filter((column) => !column.showOnlyWhenItFits);
+  if (required.length === columns.length || required.length === 0) {
+    return fitRequiredColumnsToWidth(columns, width, options);
+  }
+  const requiredShown = fitRequiredColumnsToWidth(required, width, options);
+  const requiredById = new Map(requiredShown.map((column) => [column.id, column]));
+  const withOptional = columns.flatMap((column) => {
+    if (column.showOnlyWhenItFits) return [column];
+    const shown = requiredById.get(column.id);
+    return shown ? [shown] : [];
+  });
+  const narrowed = narrowColumnsToWidth(withOptional, width, columnGap, horizontalPadding);
+  return overflows(narrowed) ? requiredShown : narrowed;
 }
 
 /** Start offset (in cells) of each already-normalized column including gaps and lead gaps. */

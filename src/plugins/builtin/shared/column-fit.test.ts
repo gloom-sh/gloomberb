@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createDataTableCsv } from "../../../components/data-table/export";
-import { fitColumnsToWidth, getTableWidth, unfittedTableColumns, type TableWidthColumn } from "../../../components/ui/table-layout";
+import { dropColumnsToFit, fitColumnsToWidth, getTableWidth, unfittedTableColumns, type TableWidthColumn } from "../../../components/ui/table-layout";
 import { orderColumns } from "../../../components/ui/data-table/column-order";
 import { CUT_FIGURE, fitColumnCellText } from "../../../components/ui/data-table/opentui/model";
 import type { DataTableColumn } from "../../../components/ui/data-table/types";
@@ -251,6 +251,47 @@ describe("fitTickerColumn", () => {
     const figures = table({ flexGrow: 0 }).map((column) => column.id === "price" ? { ...column, flexGrow: 1 } : column);
     expect(fitTickerColumn(figures, 10, getTableWidth(figures))).toBe(figures);
     expect(widths(fitTickerColumn(figures, 10, getTableWidth(figures), "ticker", "name"))).toEqual({ ticker: 10, name: 28, price: 10, return: 9 });
+  });
+});
+
+describe("columns shown only when they fit", () => {
+  const base: Column[] = [
+    { id: "ticker", label: "Ticker", width: 8, align: "left" },
+    { id: "price", label: "Price", width: 10, align: "right" },
+    { id: "change", label: "CHG", width: 8, align: "right" },
+    { id: "as_of", label: "AS OF", width: 10, align: "right" },
+  ];
+  const optional: Column = { id: "name", label: "Name", width: 16, align: "left", showOnlyWhenItFits: true };
+  const named: Column[] = [base[0]!, optional, ...base.slice(1)];
+  const widths = (columns: readonly Column[]) => columns.map((column) => column.id);
+
+  test("a supplemental column shows at full width and leaves the baseline fit untouched when space is short", () => {
+    const fullWidth = getTableWidth(named);
+    expect(widths(fitColumnsToWidth(named, fullWidth))).toEqual(["ticker", "name", "price", "change", "as_of"]);
+
+    const narrow = getTableWidth(base) - 2;
+    const baseline = widths(fitColumnsToWidth(base, narrow));
+    expect(baseline).toEqual(["ticker", "price", "as_of"]);
+    expect(widths(fitColumnsToWidth(named, narrow))).toEqual(baseline);
+  });
+
+  test("dropColumnsToFit gives up the supplemental column before any of the baseline columns", () => {
+    const narrow = getTableWidth(base) - 2;
+    const baseline = widths(dropColumnsToFit(base, narrow, ["change"], getTableWidth));
+    const withName = widths(dropColumnsToFit(named, narrow, ["change"], getTableWidth));
+    expect(baseline).toEqual(["ticker", "price", "as_of"]);
+    expect(withName).toEqual(baseline);
+
+    const tight: Column[] = [
+      { id: "ticker", label: "Ticker", width: 8, align: "left" },
+      { id: "wide", label: "Wide", width: 20, align: "right" },
+      { id: "price", label: "Price", width: 10, align: "right" },
+    ];
+    const smallName: Column = { id: "name", label: "Name", width: 4, align: "left", showOnlyWhenItFits: true };
+    const withSmallName = [tight[0]!, smallName, ...tight.slice(1)];
+    const room = getTableWidth([tight[0]!, smallName, tight[2]!]);
+    expect(widths(fitColumnsToWidth(withSmallName, room, { dropOrder: ["wide"] }))).toEqual(["ticker", "name", "price"]);
+    expect(widths(dropColumnsToFit(withSmallName, room, ["wide"], getTableWidth))).toEqual(["ticker", "name", "price"]);
   });
 });
 
