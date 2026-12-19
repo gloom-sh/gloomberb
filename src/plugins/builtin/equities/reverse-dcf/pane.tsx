@@ -10,6 +10,7 @@ import { usePaneSettingValue, useShortcut } from "../../../../public/react";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
 import { MISSING_VALUE, formatCompactCurrency } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { loadReverseDcfInputs } from "./client";
 import { describeFcfMargin, DISCOUNT_RATE_CHOICES, FORECAST_YEARS, formatFcfMargin, pastGrowthBasis, projectReverseDcf, TERMINAL_GROWTH, TERMINAL_GROWTHS,
   ttmBaseGap, type ImpliedGrowth, type MissingInput, type ReverseDcfModel } from "./model";
@@ -142,15 +143,15 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
       { id: "implied", label: "Priced-in growth", value: impliedText(model.implied),
         tone: implied == null || !past ? undefined : implied > past.rate ? "negative" : "positive",
         detail: versusPast ? `${versusPast}, ${horizon}` : horizon, ...versusPast ? { detailVariants: [`${versusPast}, ${horizon}`, versusPast] } : {} },
-      { id: "revenue", label: `Revenue, yr ${FORECAST_YEARS}`, value: formatCompactCurrency(model.impliedRevenue ?? undefined, currency),
+      { id: "revenue", label: `Revenue, yr ${FORECAST_YEARS}`, value: formatCompactCurrency(model.impliedRevenue ?? undefined, currency, { locale: getLanguage() }),
         detail: `at ${describeFcfMargin(model.fcfMargin, model.fcfMarginBasis)}` },
       { id: "past", label: "Past FCF growth", value: past ? pct(past.rate) : MISSING, detail: past ? pastGrowthBasis(past) : undefined },
       { id: "yield", label: "FCF yield", value: pct(model.fcfYield, false) },
       // A trailing figure far above the fiscal year the past growth ends at says so beside itself.
-      { id: "fcf", label: "FCF", value: formatCompactCurrency(model.freeCashFlow ?? undefined, currency),
+      { id: "fcf", label: "FCF", value: formatCompactCurrency(model.freeCashFlow ?? undefined, currency, { locale: getLanguage() }),
         detail: gap ? `TTM base, ${gap.multiple} ${gap.year}'s ${gap.fcf}` : model.freeCashFlowBasis?.label ?? missing("freeCashFlow") },
       // Market cap + debt - cash where the provider's is more than 5% from it, or in place of one withdrawn; its inputs are in the notice.
-      { id: "ev", label: "EV", value: formatCompactCurrency(model.enterpriseValue ?? undefined, currency),
+      { id: "ev", label: "EV", value: formatCompactCurrency(model.enterpriseValue ?? undefined, currency, { locale: getLanguage() }),
         detail: model.enterpriseValueSheet ? `${model.enterpriseValueSheet} balance sheet` : model.enterpriseValueNote ? "computed" : missing("enterpriseValue") },
     ];
   }, [model]);

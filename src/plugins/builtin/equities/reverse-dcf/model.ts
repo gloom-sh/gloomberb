@@ -8,6 +8,7 @@ import { filedTrailingFreeCashFlow } from "../../../../time-series/filed-trailin
 import { fiscalPeriodLabel, fiscalYearEndMonth, statementPeriodLabel, ttmPeriodLabel } from "../../../../utils/fiscal-period";
 import { displayTickerKey, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { formatCompactCurrency } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { parseTypedNumber } from "../../../../utils/decimal-comma";
 import { enterpriseValueComputed, enterpriseValueReconciliationNote, isFinancialEnterpriseValueReason, withFinancialEnterpriseValue } from "../../../../utils/fundamentals";
 
@@ -200,8 +201,8 @@ function statementInCurrency(
 
 /** "7B CNY at CNY/HKD 1.1740, 8.22B HKD": a figure and its conversion; the figure alone where none was needed. */
 function convertedText(stated: number, value: number, from: string, rate: number | null, currency: string): string {
-  return rate == null ? formatCompactCurrency(value, currency)
-    : `${formatCompactCurrency(stated, from)}, ${formatCompactCurrency(value, currency)} at ${from}/${currency} ${rate.toFixed(4)}`;
+  return rate == null ? formatCompactCurrency(value, currency, { locale: getLanguage() })
+    : `${formatCompactCurrency(stated, from, { locale: getLanguage() })}, ${formatCompactCurrency(value, currency, { locale: getLanguage() })} at ${from}/${currency} ${rate.toFixed(4)}`;
 }
 
 /**
@@ -265,7 +266,7 @@ export function ttmBaseGap(model: Pick<ReverseDcfModel, "freeCashFlow" | "fiscal
     // Two figures below one, so 0.27x never reads as 0.3x of a 73B year.
     multiple: `${ratio < 1 ? ratio.toFixed(2) : ratio.toFixed(1)}x`,
     year: fiscalYearFcf.label,
-    fcf: formatCompactCurrency(fiscalYearFcf.value, model.currency ?? undefined),
+    fcf: formatCompactCurrency(fiscalYearFcf.value, model.currency ?? undefined, { locale: getLanguage() }),
   };
 }
 

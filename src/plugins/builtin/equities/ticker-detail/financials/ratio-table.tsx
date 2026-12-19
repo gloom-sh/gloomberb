@@ -207,7 +207,7 @@ export function RatioTable({
     }
     const cell = cells.get(row.def.id)?.[column.index];
     if (!cell) return { text: "" };
-    const value = ratioValueCell(row, cell, FINANCIAL_COL_W);
+    const value = ratioValueCell(row, cell, FINANCIAL_COL_W, language);
     if (row.kind === "input") {
       return { ...value, color: amountColor(cell.inputs[row.index]!, colors.textDim) };
     }

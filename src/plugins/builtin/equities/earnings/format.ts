@@ -1,6 +1,7 @@
 import { formatMonthYear, formatShortDate } from "../../../../utils/datetime-format";
 import type { EarningsTiming } from "../../../../api-client/earnings";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { isNotMeaningful, NOT_MEANINGFUL_TEXT, type NotMeaningful } from "../../../../utils/growth";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
@@ -52,7 +53,7 @@ export function epsText(value: number | null | undefined): string {
 }
 
 export function moneyText(value: number | null | undefined): string {
-  return value == null ? MISSING_VALUE : formatCompact(value, { fixedDecimals: true });
+  return value == null ? MISSING_VALUE : formatCompact(value, { fixedDecimals: true, locale: getLanguage() });
 }
 
 export { epsSurprise as surprise, type Surprise } from "../../shared/earnings-report";

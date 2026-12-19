@@ -3,6 +3,7 @@ import type { TickerFinancials } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { convertCurrency, formatCompactAmount, formatNumber } from "../../../../../utils/format";
 import { colors } from "../../../../../theme/colors";
+import { getLanguage } from "../../../../../i18n";
 import { currencyMinorDigits, getCurrencySymbol } from "../../../../../market-data/market/format";
 import { extendedPrintSession, getActiveQuoteDisplay, type ExtendedSession } from "../../../../../market-data/market/status";
 import { dayMoveBasisLabel, futuresQuoteFromSettle, quoteChangeBasis, type QuoteChangeBasis } from "../../../../../market-data/market/change-basis";
@@ -85,9 +86,9 @@ const COMPACT_AMOUNT_FROM = 1_000_000_000;
  * in whole units from there (1,588, -40,000) and compact from a billion (1.23B).
  */
 function bookAmountText(value: number | undefined, currency: string, signed: boolean): string {
-  if (value == null || !Number.isFinite(value)) return formatCompactAmount(value);
+  if (value == null || !Number.isFinite(value)) return formatCompactAmount(value, { locale: getLanguage() });
   const abs = Math.abs(value);
-  if (abs >= COMPACT_AMOUNT_FROM) return formatCompactAmount(value, { signed });
+  if (abs >= COMPACT_AMOUNT_FROM) return formatCompactAmount(value, { signed, locale: getLanguage() });
   const minor = currencyMinorDigits(currency);
   const body = formatNumber(abs, Number(abs.toFixed(minor)) >= WHOLE_AMOUNT_FROM ? 0 : minor);
   if (!/[1-9]/.test(body)) return body;

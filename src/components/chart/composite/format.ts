@@ -3,7 +3,17 @@ import { INDEX_POINTS_UNIT } from "../../../market-data/market/index-level";
 import type { ResolvedSeries, TimeSeriesPoint } from "../../../time-series/types";
 import type { CompositeAxisDomain, CompositePanelScene } from "./types";
 import { utcDay as utcDate } from "../../../utils/day-format";
-import { displayWidth, formatNumber, formatPercentRaw, formatSignificant } from "../../../utils/format";
+import { getLanguage } from "../../../i18n";
+import {
+  compactUnits,
+  displayWidth,
+  formatCompact,
+  formatCompactInUnit,
+  formatNumber,
+  formatPercentRaw,
+  formatSignificant,
+  type CompactUnit,
+} from "../../../utils/format";
 import { timeZoneLabel, zonedWallClockMs } from "../../../utils/zoned-date-time";
 import { formatReaderTime } from "../../../utils/utc-time";
 
@@ -20,7 +30,7 @@ const CURRENCY_CODES = new Set(Intl.supportedValuesOf("currency"));
 const HOUR_MS = 60 * 60 * 1_000;
 const INTRADAY_SPAN_MAX_MS = 36 * HOUR_MS;
 
-function compactNumber(value: number): string {
+function englishCompactNumber(value: number): string {
   const absolute = Math.abs(value);
   if (absolute >= 1_000_000_000_000) return `${(value / 1_000_000_000_000).toFixed(absolute >= 10_000_000_000_000 ? 0 : 1)}T`;
   if (absolute >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(absolute >= 10_000_000_000 ? 0 : 1)}B`;
@@ -31,6 +41,17 @@ function compactNumber(value: number): string {
   if (absolute >= 1) return value.toFixed(2);
   if (absolute === 0) return "0";
   return value.toPrecision(3);
+}
+
+/**
+ * Locale-aware chart shorthand. Chinese uses the same 万/亿/万亿 units and
+ * decimal HALF_UP rounding as the other compact figures; the existing English
+ * path keeps its chart-specific scale and precision byte for byte.
+ */
+function compactNumber(value: number, locale: string | null | undefined = getLanguage()): string {
+  const units = compactUnits(locale);
+  if (units[0]?.suffix === "T" || Math.abs(value) < 1) return englishCompactNumber(value);
+  return formatCompact(value, { fixedDecimals: false, locale });
 }
 
 function unitCurrencyCode(unit: string): string | null {
@@ -405,10 +426,29 @@ function narrowestAxisTickGap(domain: CompositeAxisDomain): number | null {
   return Number.isFinite(gap) && gap > 0 ? gap : null;
 }
 
+/** How the default formatter reads a Chinese axis: one unit for the whole
+ * axis, chosen from its largest value, matching `formatCompactAxis`. */
+interface ChineseAxisPlan {
+  unit: CompactUnit;
+  resolution: number;
+}
+
+function chineseAxisPlan(domain: CompositeAxisDomain, locale: string | null | undefined): ChineseAxisPlan | null {
+  const units = compactUnits(locale);
+  if (units[0]?.suffix === "T") return null;
+  const top = Math.max(Math.abs(domain.min), Math.abs(domain.max));
+  const unit = units.find((entry) => entry.divisor > 1 && top >= entry.divisor);
+  return unit ? { unit, resolution: unit.divisor / 10 ** unit.decimals } : null;
+}
+
 /** What compactNumber's final digit is worth. Ticks nearer to each other than
  * this render as the same label. */
-function compactResolution(value: number): number {
+function compactResolution(value: number, locale: string | null | undefined = getLanguage()): number {
   const absolute = Math.abs(value);
+  if (compactUnits(locale)[0]?.suffix !== "T") {
+    if (absolute >= 1) return 0.01;
+    return absolute > 0 ? 10 ** (Math.floor(Math.log10(absolute)) - 2) : 0;
+  }
   for (const divisor of [1e12, 1e9, 1e6, 1e3]) {
     if (absolute >= divisor) return absolute >= divisor * 10 ? divisor : divisor / 10;
   }
@@ -488,10 +528,11 @@ export function formatChartLegendValue(
   /** A series of counts (`ResolvedSeries.wholeValues`): a whole one under a thousand reads 41, not 41.0. */
   wholeValues?: boolean,
 ): string {
+  const locale = getLanguage();
   const trimmed = unit.trim();
   const group = unitGroup.toLowerCase();
   if (isPlainRatio(unit, unitGroup)) return `${formatSignificant(value)}x`;
-  const compact = wholeValues && Number.isInteger(value) && Math.abs(value) < 1_000 ? String(value) : compactNumber(value);
+  const compact = wholeValues && Number.isInteger(value) && Math.abs(value) < 1_000 ? String(value) : compactNumber(value, locale);
   if (group === "price:%") return formatMarketPrice(value, { yieldIndex: true });
   if (group.includes("percent") || trimmed === "%" || trimmed.toLowerCase().includes("percent")) {
     return `${compact}%`;
@@ -505,6 +546,14 @@ export function formatChartLegendValue(
   }
   if (group.startsWith("derived-unit:")) return `${compact} ${trimmed}`;
   if (isCurrencyTotal(unit, unitGroup)) {
+    const units = compactUnits(locale);
+    if (units[0]?.suffix !== "T") {
+      // Chinese units handle their own scaling, including values that carry
+      // into the next unit (9999.995 -> 1万), instead of leaving 1K-9.9K behind.
+      const prefix = currencyPrefix(trimmed);
+      const amount = formatCompact(prefix ? Math.abs(value) : value, { fixedDecimals: false, locale });
+      return prefix ? `${value < 0 ? "-" : ""}${prefix}${amount}` : `${amount} ${trimmed}`.trim();
+    }
     const scale = ([[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]] as const)
       .find(([divisor]) => Math.abs(value) >= divisor);
     if (scale) {
@@ -519,14 +568,32 @@ export function formatChartLegendValue(
 }
 
 /** compactNumber's scale, with the decimals a tick gap needs at that scale. */
-function preciseCompactNumber(value: number, gap: number): string {
+function preciseCompactNumber(
+  value: number,
+  gap: number,
+  locale: string | null | undefined = getLanguage(),
+  plan: ChineseAxisPlan | null = null,
+): string {
+  if (compactUnits(locale)[0]?.suffix !== "T") {
+    const unit = plan?.unit ?? { divisor: 1, suffix: "" };
+    const digits = Math.min(12, Math.max(0, Math.ceil(-Math.log10(gap / unit.divisor) - 1e-9)));
+    return formatCompactInUnit(value, unit, digits, locale);
+  }
   const absolute = Math.abs(value);
   const [divisor, suffix] = ([[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]] as const).find(([scale]) => absolute >= scale) ?? [1, ""];
   const digits = Math.min(12, Math.max(0, Math.ceil(-Math.log10(gap / divisor) - 1e-9)));
   return `${(value / divisor).toFixed(digits)}${suffix}`;
 }
 
-const COMPACT_LABEL = /^(-?\d+)(?:\.(\d+))?([KMBT]?)$/;
+const COMPACT_SUFFIX = "(?:万亿|萬億|亿|億|万|萬|[KMBT])?";
+const COMPACT_LABEL = new RegExp(`^(-?\\d+)(?:\\.(\\d+))?(${COMPACT_SUFFIX})$`);
+const COMPACT_ZEROS = new RegExp(`(\\.\\d*?)0+(${COMPACT_SUFFIX})$`);
+const COMPACT_POINT = new RegExp(`\\.(${COMPACT_SUFFIX})$`);
+
+/** A chart tick's compact number in the locale's units, with padded decimal zeros removed (for log axes). */
+export function formatCompactChartNumber(value: number, locale: string | null | undefined = getLanguage()): string {
+  return compactNumber(value, locale).replace(COMPACT_ZEROS, "$1$2").replace(COMPACT_POINT, "$1");
+}
 
 function trimmedDecimals(label: string): number {
   const match = COMPACT_LABEL.exec(label);
@@ -535,13 +602,23 @@ function trimmedDecimals(label: string): number {
 
 /** Round ticks drop the trailing zeros compact formatting pads them with, down
  * to the digits the finest tick needs, so the column reads $0 / $50 / $100. */
-function compactAxisNumber(value: number, domain: CompositeAxisDomain): string {
-  const compact = compactNumber(value);
+function compactAxisNumber(
+  value: number,
+  domain: CompositeAxisDomain,
+  locale: string | null | undefined = getLanguage(),
+  plan: ChineseAxisPlan | null = null,
+): string {
+  const compact = plan
+    ? formatCompactInUnit(value, plan.unit, plan.unit.decimals, locale)
+    : compactNumber(value, locale);
   const ticks = axisTickValues(domain);
   if (!ticks.some((tick) => Math.abs(tick - value) <= Math.abs(tick) * 1e-9)) return compact;
   // A log axis's powers of ten and their steps each read as themselves: $0.1, $1, $10.
-  if (labelsLogLadder(domain)) return compact.replace(/(\.\d*?)0+([KMBT]?)$/, "$1$2").replace(/\.([KMBT]?)$/, "$1");
-  const decimals = Math.max(...ticks.map((tick) => trimmedDecimals(compactNumber(tick))));
+  if (labelsLogLadder(domain)) return compact.replace(COMPACT_ZEROS, "$1$2").replace(COMPACT_POINT, "$1");
+  const tickLabel = (tick: number) => plan
+    ? formatCompactInUnit(tick, plan.unit, plan.unit.decimals, locale)
+    : compactNumber(tick, locale);
+  const decimals = Math.max(...ticks.map((tick) => trimmedDecimals(tickLabel(tick))));
   const match = COMPACT_LABEL.exec(compact);
   if (!match || !Number.isFinite(decimals)) return compact;
   const fraction = (match[2] ?? "").slice(0, decimals);
@@ -556,7 +633,11 @@ export function formatCompositeAxisValue(value: number, domain: CompositeAxisDom
     ));
     return `${formatSignificant(value, digits)}x`;
   }
-  const compact = compactAxisNumber(value, domain);
+  const locale = getLanguage();
+  // A log axis spans several orders of magnitude: fixed-unit Chinese labels
+  // would collapse low positive ticks to 0亿/0万. Use each tick's own unit.
+  const plan = domain.scale === "log" ? null : chineseAxisPlan(domain, locale);
+  const compact = compactAxisNumber(value, domain, locale, plan);
   const group = domain.unitGroup.toLowerCase();
   if (domain.unit === "bp") return `${compact} bp`;
   if (group.includes("percent") || domain.unit === "%") return `${compact}%`;
@@ -572,14 +653,14 @@ export function formatCompositeAxisValue(value: number, domain: CompositeAxisDom
   // shared across every tick so the column reads as one scale.
   const gap = labelsLogLadder(domain) ? null : narrowestAxisTickGap(domain);
   const prefix = currencyPrefix(domain.unit);
-  if (gap !== null && gap < compactResolution(value)) {
+  if (gap !== null && gap < (plan?.resolution ?? compactResolution(value, locale))) {
     const resolved = formatAxisPriceValue(value, domain, {
       fixedFractionDigits: Math.max(0, Math.ceil(-Math.log10(gap))),
     });
     if (resolved) return resolved;
     // No currency to format with, such as a price whose quote has not
     // arrived: the same digits still keep the ticks apart.
-    const precise = preciseCompactNumber(value, gap);
+    const precise = preciseCompactNumber(value, gap, locale, plan);
     return prefix && precise.startsWith("-") ? `-${prefix}${precise.slice(1)}` : `${prefix}${precise}`;
   }
   return prefix && compact.startsWith("-") ? `-${prefix}${compact.slice(1)}` : `${prefix}${compact}`;
@@ -617,10 +698,10 @@ export function fitCompositeAxisLabel(label: string, width: number): string {
 }
 
 /**
- * An axis label for a value. It must read only the value and the axis: the
- * ticks and gutter widths it labels are kept per formatter and axis (see
- * `axisResultCache`), so one that reads anything else (a currency, a setting)
- * is a new function whenever that changes.
+ * An axis label for a value. The default formatter reads the active language
+ * in addition to the value and axis; the caches key that language explicitly.
+ * A custom formatter whose labels depend on anything else must be replaced
+ * with a new function when that dependency changes.
  */
 export interface CompositeAxisValueFormatter {
   (value: number, domain: CompositeAxisDomain): string;
@@ -755,7 +836,7 @@ export function compositeAxisTicks(
   domain: CompositeAxisDomain,
   format: CompositeAxisValueFormatter = formatCompositeAxisValue,
 ): readonly CompositeAxisTick[] {
-  return cachedAxisTicks(domain, format, "", () => distinctAxisTicks(domain, format).map(({ value, label }) => ({
+  return cachedAxisTicks(domain, format, getLanguage(), () => distinctAxisTicks(domain, format).map(({ value, label }) => ({
     ratio: axisTickRatio(domain, value),
     value,
     label,

@@ -19,6 +19,7 @@ import {
   renderTable,
 } from "../../../../../utils/cli-output";
 import { formatCompact, formatPercentRaw } from "../../../../../utils/format";
+import { getLanguage } from "../../../../../i18n";
 import { currencyPriceMinDigits, formatMarketCostWithCurrency, formatMarketPrice, formatMarketPriceWithCurrency, formatMarketQuantity, quoteFormatOptions } from "../../../../../market-data/market/format";
 import { resolvePriceBasis } from "../../../../../market-data/market/price-basis";
 import { changeBasisLabel, dayMoveBasisLabel, futuresQuoteFromSettle, quoteChangeBasis, type QuoteChangeBasis } from "../../../../../market-data/market/change-basis";
@@ -1746,7 +1747,7 @@ async function showCollectionWithMarketData(
         updated,
         ...extendedCells(extendedSessions, extended, quote, ticker),
         ...showFunding ? [funding == null ? "—" : colorBySign(formatPerpetualRate(funding, 4), funding)] : [],
-        marketCap == null ? "—" : `${formatCompact(marketCap)} ${currency}`,
+        marketCap == null ? "—" : `${formatCompact(marketCap, { locale: getLanguage() })} ${currency}`,
       ];
     });
 

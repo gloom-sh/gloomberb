@@ -12,8 +12,8 @@ export function ratioInputText(row: Extract<RatioTableRow, { kind: "input" }>): 
 }
 
 /** A translated gap must still export the same text. Numeric cells keep the table's normal number parsing. */
-export function ratioValueCell(row: RatioTableRow, cell: RatioCell, width: number) {
-  const raw = ratioCellText(row, cell);
+export function ratioValueCell(row: RatioTableRow, cell: RatioCell, width: number, locale: string | null = "en") {
+  const raw = ratioCellText(row, cell, locale);
   const amount = row.kind === "input" ? cell.inputs[row.index] : cell.value;
   const label = typeof amount !== "number" || row.def.format === "months" ? ratioText(raw) : raw;
   const text = padTo(raw, width, "right");

@@ -1,5 +1,6 @@
 import { resolveCurrencyUnit } from "./currency-units";
 import { formatCompact, formatCurrency, formatCurrencyCode, formatNumber } from "./format";
+import { getLanguage } from "../i18n";
 
 function perShareDecimals(value: number): number {
   const magnitude = Math.abs(value);
@@ -26,7 +27,7 @@ export const REPORTING_CURRENCY_NOT_SOURCED = "reporting currency not sourced";
 /** Keep reported monetary amounts in their own units, independently of a quote. */
 export function formatReportedMoney(value: number | undefined, currency?: string, perShare = false, code = false): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  const amount = perShare ? formatPerShareNumber(value) : formatCompact(value);
+  const amount = perShare ? formatPerShareNumber(value) : formatCompact(value, { locale: getLanguage() });
   const unit = currency?.trim();
   if (!unit) return amount;
   // Intl uppercases currency codes: GBp must not become GBP without scaling.

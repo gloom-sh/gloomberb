@@ -16,6 +16,7 @@ import { PERIOD_END_ROW_ID } from "../../utils/financial-statements";
 import { paneFitsRows, COLLECTION_PANE_IDS } from "./screenshot-payload";
 import { stripDesktopShotCredentials } from "./screenshot-bridge";
 import type { PaneScreenshotExpectedSelection, PaneScreenshotReadinessSignals, PaneScreenshotResult } from "./screenshot-types";
+import { financialText } from "../../plugins/builtin/equities/ticker-detail/financials/display";
 import {
   shotDataEvidenceFor,
   shotUnavailableSymbols,
@@ -595,7 +596,7 @@ function shotExpectedSelections(
   const ratioTab = shotRatioTab(resolved);
   if (ratioTab) {
     return [
-      { control: "ratio", value: ratioTab.key, label: ratioTab.name },
+      { control: "ratio", value: ratioTab.key, label: financialText(ratioTab.name) },
       { control: "period", value: String(resolved.options.period) },
     ];
   }
@@ -607,7 +608,7 @@ function shotExpectedSelections(
   return [
     {
       control: "statement",
-      label: labels[String(resolved.options.statement)] ?? String(resolved.options.statement),
+      label: financialText(labels[String(resolved.options.statement)] ?? String(resolved.options.statement)),
     },
     {
       control: "period",

@@ -31,7 +31,8 @@ import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
 import type { GloomPlugin, PaneProps, PaneSettingField } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { priceColor } from "../../../../theme/colors";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { MISSING_VALUE, displayWidth, formatCompact, formatCurrency, formatPercentRaw } from "../../../../utils/format";
@@ -169,8 +170,8 @@ function loadCollectionSnapshots(
 
 function formatMoneyCompact(value: number | null | undefined, currency: string): string {
   if (value == null) return MISSING_VALUE;
-  if (currency.toUpperCase() === "USD") return `$${formatCompact(value)}`;
-  return `${formatCompact(value)} ${currency}`;
+  if (currency.toUpperCase() === "USD") return `$${formatCompact(value, { locale: getLanguage() })}`;
+  return `${formatCompact(value, { locale: getLanguage() })} ${currency}`;
 }
 
 function footerSegmentWidth(segment: PaneFooterSegment): number {
@@ -243,18 +244,18 @@ function buildLayoutItems(
  * so a tile's text is formatted once per tick of that name, not once per
  * frame for all 500.
  */
-const paintItemCache = new WeakMap<HeatmapBoardAsset, MetricTreemapItem<HeatmapBoardAsset>>();
+const paintItemCache = new WeakMap<HeatmapBoardAsset, { language: string; item: MetricTreemapItem<HeatmapBoardAsset> }>();
 
 /**
  * A tile of a real-time board the server could not price live, until the
  * stream does: grey, as a tile without a move, with the delayed move marked
  * by the clock and dated in its tooltip, so it never reads as a live one.
  */
-function delayedPaintItem(asset: HeatmapBoardAsset, delayed: MarketHeatmapDelayedQuote): MetricTreemapItem<HeatmapBoardAsset> {
+function delayedPaintItem(asset: HeatmapBoardAsset, delayed: MarketHeatmapDelayedQuote, language: string): MetricTreemapItem<HeatmapBoardAsset> {
   const details = [
     typeof delayed.price === "number" && delayed.price > 0 ? tilePriceText(asset, delayed.price) : null,
     sizeLabel(asset),
-    delayed.volume != null ? `Vol ${formatCompact(delayed.volume)}` : null,
+    delayed.volume != null ? `Vol ${formatCompact(delayed.volume, { locale: language })}` : null,
   ].filter((part): part is string => !!part);
   const name = asset.name && asset.name !== asset.symbol ? asset.name : null;
   const move = `${delayed.changePercent == null ? MISSING_VALUE : formatPercentRaw(delayed.changePercent)} ${DELAYED_TILE_MARK} ${heatmapDelayedPrintTime(delayed, Date.now())}`;
@@ -273,20 +274,20 @@ function delayedPaintItem(asset: HeatmapBoardAsset, delayed: MarketHeatmapDelaye
   };
 }
 
-function paintItem(asset: HeatmapBoardAsset): MetricTreemapItem<HeatmapBoardAsset> {
+function paintItem(asset: HeatmapBoardAsset, language: string): MetricTreemapItem<HeatmapBoardAsset> {
   const cached = paintItemCache.get(asset);
-  if (cached) return cached;
+  if (cached?.language === language) return cached.item;
   const delayed = heatmapDelayedQuote(asset);
   if (delayed) {
-    const item = delayedPaintItem(asset, delayed);
-    paintItemCache.set(asset, item);
+    const item = delayedPaintItem(asset, delayed, language);
+    paintItemCache.set(asset, { language, item });
     return item;
   }
   const change = heatmapMove(asset);
   const details = [
     asset.price > 0 ? tilePriceText(asset, asset.price) : null,
     sizeLabel(asset),
-    asset.volume != null ? `Vol ${formatCompact(asset.volume)}` : null,
+    asset.volume != null ? `Vol ${formatCompact(asset.volume, { locale: language })}` : null,
   ].filter((part): part is string => !!part);
   // The move closes the line, so a long name gives way instead of hiding it.
   const name = asset.name && asset.name !== asset.symbol ? asset.name : null;
@@ -304,12 +305,12 @@ function paintItem(asset: HeatmapBoardAsset): MetricTreemapItem<HeatmapBoardAsse
     ],
     data: asset,
   };
-  paintItemCache.set(asset, item);
+  paintItemCache.set(asset, { language, item });
   return item;
 }
 
-function buildPaintItems(assets: readonly HeatmapBoardAsset[]): Array<MetricTreemapItem<HeatmapBoardAsset>> {
-  return assets.map(paintItem);
+function buildPaintItems(assets: readonly HeatmapBoardAsset[], language: string): Array<MetricTreemapItem<HeatmapBoardAsset>> {
+  return assets.map((asset) => paintItem(asset, language));
 }
 
 /** A sector's name where its tile is too narrow for the whole of it. */
@@ -365,6 +366,7 @@ function useSettledLayoutItems<T>(items: readonly MetricTreemapItem<T>[], tolera
 
 function MarketHeatmapPane({ focused, width, height }: PaneProps) {
   const colors = useThemeColors();
+  const language = useAppLanguage();
   const { pinTicker } = usePluginTickerActions();
   const liveStreaming = useLiveStreamingSetting();
   const { nativePaneChrome } = useUiCapabilities();
@@ -561,7 +563,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     [boardAssets, regularSession],
     nativePaneChrome ? 0 : TERMINAL_PAINT_THROTTLE_MS,
   );
-  const paintItems = useMemo(() => buildPaintItems(paintAssets), [paintAssets]);
+  const paintItems = useMemo(() => buildPaintItems(paintAssets, language), [language, paintAssets]);
   const visibleTiles = scene.tiles;
   useMarketHeatmapEvidence({
     tab: activeUniverse,
@@ -731,7 +733,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
           : []),
         ...(sizeLabel(selectedAsset) ? [{ text: sizeLabel(selectedAsset)!, tone: "muted" as const }] : []),
         ...(delayed.volume != null
-          ? [{ text: `Vol ${formatCompact(delayed.volume)}`, tone: "muted" as const }]
+          ? [{ text: `Vol ${formatCompact(delayed.volume, { locale: getLanguage() })}`, tone: "muted" as const }]
           : []),
       ],
     }] : selectedAsset ? [{
@@ -751,7 +753,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
           : []),
         ...(sizeLabel(selectedAsset) ? [{ text: sizeLabel(selectedAsset)!, tone: "muted" as const }] : []),
         ...(selectedAsset.volume != null
-          ? [{ text: `Vol ${formatCompact(selectedAsset.volume)}`, tone: "muted" as const }]
+          ? [{ text: `Vol ${formatCompact(selectedAsset.volume, { locale: getLanguage() })}`, tone: "muted" as const }]
           : []),
       ],
     }] : sectorAssets && sectorAssets.length > 0 ? [((move) => ({
