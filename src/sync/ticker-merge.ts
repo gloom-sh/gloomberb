@@ -37,7 +37,7 @@ function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unkn
   return rest;
 }
 
-type MergedLots = Record<string, string[]>;
+export type MergedLots = Record<string, string[]>;
 type ReceiptSide = "local-only" | "local" | "pulled" | "both";
 type PulledAliasLots = ReadonlyMap<string, ReadonlyMap<string, number>>;
 
@@ -209,17 +209,77 @@ function countAliasReceipts(mergedLots: MergedLots): Map<string, Map<string, num
   return byAlias;
 }
 
+function emitBudgetedReceipts(
+  source: MergedLots,
+  budgetsByAlias: ReadonlyMap<string, Map<string, number>>,
+): MergedLots {
+  const result: MergedLots = {};
+  for (const [alias, lots] of Object.entries(source)) {
+    const budgets = budgetsByAlias.get(alias);
+    if (!budgets) continue;
+    const kept: string[] = [];
+    for (const lot of lots) {
+      const remaining = budgets.get(lot) ?? 0;
+      if (remaining <= 0) continue;
+      budgets.set(lot, remaining - 1);
+      kept.push(lot);
+    }
+    if (kept.length > 0) result[alias] = kept;
+  }
+  return result;
+}
+
+/**
+ * Restore historical migration receipts whose copies were absent from an alias row during this pull,
+ * so they could not suppress surviving alias lots during consolidation without losing multiplicity
+ * against subsequent full stale replays.
+ */
+export function applyPreservedReceipts(
+  current: MergedLots | undefined,
+  preserved: MergedLots,
+): MergedLots | null {
+  let changed = false;
+  const next: MergedLots = current ? { ...current } : {};
+  for (const [alias, floorLots] of Object.entries(preserved)) {
+    const existing = next[alias] ?? [];
+    const existingCounts = new Map<string, number>();
+    for (const lot of existing) existingCounts.set(lot, (existingCounts.get(lot) ?? 0) + 1);
+    const floorCounts = new Map<string, number>();
+    for (const lot of floorLots) floorCounts.set(lot, (floorCounts.get(lot) ?? 0) + 1);
+    let updated: string[] | null = null;
+    for (const [lot, needed] of floorCounts) {
+      const missing = needed - (existingCounts.get(lot) ?? 0);
+      if (missing <= 0) continue;
+      if (!updated) updated = [...existing];
+      for (let i = 0; i < missing; i += 1) updated.push(lot);
+    }
+    if (updated) {
+      next[alias] = updated;
+      changed = true;
+    }
+  }
+  return changed ? next : null;
+}
+
 /**
  * Receipts carried from a prior source (`local` or `baseline`) when `pulled` won the portfolio's
- * lots, reconciled by both alias and lot fingerprint:
+ * lots, reconciled by both alias and lot fingerprint. Returns two distinct maps:
+ * - `active`: receipts present before alias consolidation (suppressing duplicate/edited/sold copies
+ *   supplied on this pull);
+ * - `preserved`: historical receipt multiplicity floors restored after alias consolidation for copies
+ *   already absent from the alias on this pull, so a missing/sold copy never suppresses a surviving
+ *   alias lot while still keeping full historical receipt multiplicity against later stale replays.
+ *
+ * Rules:
  * - explicit receipts already carried by `pulled` under an alias cover that alias only (never another alias);
- * - sold/edited receipts (exceeding live migrated copies in the source) survive with or without a baseline;
+ * - sold/edited receipts (exceeding live migrated copies in the source) survive with or without a baseline,
+ *   with copies already absent from the alias accounting for sold receipts before suppressing surviving lots;
  * - live receipts not already explained by `pulled`'s explicit receipts match selected lot multiplicities
  *   above non-migrated copies;
- * - remaining missing live receipts on an alias are retained with a shared baseline when that alias is not
- *   supplying unmatched live copies in the same pull, or when they pair one-to-one via maximum matching
- *   with unexplained extra lots on the pulled canonical row (excluding lots already accounted for by
- *   explicit pulled receipts).
+ * - remaining missing live receipts on an alias are retained with a shared baseline when they pair
+ *   one-to-one via maximum matching with unexplained extra lots on the pulled canonical row (excluding
+ *   lots already accounted for by explicit pulled receipts), or as preserved historical multiplicity
+ *   for copies absent from the alias on this pull.
  */
 function selectCarriedReceipts(
   source: MergedLots,
@@ -231,7 +291,7 @@ function selectCarriedReceipts(
   receiptSides: ReadonlyMap<string, ReceiptSide>,
   comparable: boolean,
   unattributedSide: "local" | "pulled",
-): MergedLots {
+): { active: MergedLots; preserved: MergedLots } {
   const sourceTotals = countAllReceipts(source);
   const sourceByAlias = countAliasReceipts(source);
   const pulledTotals = countAllReceipts(pulled);
@@ -241,21 +301,43 @@ function selectCarriedReceipts(
     : [];
 
   const keepByAlias = new Map<string, Map<string, number>>();
-  const addKeep = (alias: string, lot: string, count: number) => {
+  const preserveByAlias = new Map<string, Map<string, number>>();
+  const addBudget = (target: Map<string, Map<string, number>>, alias: string, lot: string, count: number) => {
     if (count <= 0) return;
-    let map = keepByAlias.get(alias);
+    let map = target.get(alias);
     if (!map) {
       map = new Map<string, number>();
-      keepByAlias.set(alias, map);
+      target.set(alias, map);
     }
     map.set(lot, (map.get(lot) ?? 0) + count);
+  };
+  const recordOutcome = (
+    alias: string,
+    lot: string,
+    pulledOnAlias: number,
+    suppliedOnAlias: number,
+    activeTotal: number,
+    deferredCount: number,
+  ) => {
+    // Only defer historical receipts past consolidation when this pull still has uncovered live
+    // alias copies to add; when all supplied copies are already suppressed (or none are supplied),
+    // keeping full multiplicity in `active` adds nothing and preserves exact receipt counts in-place.
+    if (deferredCount > 0 && activeTotal < suppliedOnAlias) {
+      if (activeTotal > pulledOnAlias) addBudget(keepByAlias, alias, lot, activeTotal);
+      addBudget(preserveByAlias, alias, lot, suppliedOnAlias + deferredCount);
+      return;
+    }
+    const total = activeTotal + deferredCount;
+    if (total > pulledOnAlias) addBudget(keepByAlias, alias, lot, total);
   };
 
   interface PendingAliasCarry {
     alias: string;
     lot: string;
     pulledOnAlias: number;
-    baseCarry: number;
+    suppliedOnAlias: number;
+    activeBase: number;
+    deferred: number;
   }
   const pendingCarry = new Map<string, PendingAliasCarry>();
   const atRiskSlots: Array<{ key: string; alias: string; lot: string; parsed: ParsedLotFingerprint }> = [];
@@ -269,6 +351,7 @@ function selectCarriedReceipts(
     let pulledCoveredFromSource = 0;
     const aliasEntries: Array<{
       alias: string;
+      sourceCount: number;
       pulledOnAlias: number;
       extraInSource: number;
       suppliedOnAlias: number;
@@ -282,6 +365,7 @@ function selectCarriedReceipts(
       if (extraInSource <= 0) continue;
       aliasEntries.push({
         alias,
+        sourceCount,
         pulledOnAlias,
         extraInSource,
         suppliedOnAlias: pulledAliasLots?.get(alias)?.get(lot) ?? 0,
@@ -291,7 +375,7 @@ function selectCarriedReceipts(
 
     if (portfolio === null) {
       if (comparable) {
-        for (const entry of aliasEntries) addKeep(entry.alias, lot, entry.pulledOnAlias + entry.extraInSource);
+        for (const entry of aliasEntries) addBudget(keepByAlias, entry.alias, lot, entry.sourceCount);
       }
       continue;
     }
@@ -334,24 +418,38 @@ function selectCarriedReceipts(
       unexplainedLive -= takeLive;
       remaining -= takeLive;
 
+      // Historical copies already absent from this alias on this pull account for sold receipts
+      // before suppressing any surviving lot supplied on the alias.
+      const absentFromAlias = Math.max(0, entry.sourceCount - entry.suppliedOnAlias);
+      const absentSold = Math.min(takeSold, absentFromAlias);
+      const activeSold = takeSold - absentSold;
+
       let guaranteedMissing = 0;
       let atRiskCount = 0;
       if (remaining > 0 && comparable) {
-        const alreadyCoveredOnAlias = entry.pulledOnAlias + takeSold + takeLive;
-        const unmatchedSuppliedOnAlias = Math.max(0, entry.suppliedOnAlias - alreadyCoveredOnAlias);
+        const activeCoveredOnAlias = entry.pulledOnAlias + activeSold + takeLive;
+        const unmatchedSuppliedOnAlias = Math.max(0, entry.suppliedOnAlias - activeCoveredOnAlias);
         guaranteedMissing = Math.max(0, remaining - unmatchedSuppliedOnAlias);
         atRiskCount = remaining - guaranteedMissing;
       }
 
-      const baseCarry = takeSold + takeLive + guaranteedMissing;
+      const activeBase = entry.pulledOnAlias + activeSold + takeLive;
+      const deferred = absentSold + guaranteedMissing;
       if (atRiskCount > 0 && parsedMissing) {
         const key = `${entry.alias}\0${lot}`;
-        pendingCarry.set(key, { alias: entry.alias, lot, pulledOnAlias: entry.pulledOnAlias, baseCarry });
+        pendingCarry.set(key, {
+          alias: entry.alias,
+          lot,
+          pulledOnAlias: entry.pulledOnAlias,
+          suppliedOnAlias: entry.suppliedOnAlias,
+          activeBase,
+          deferred,
+        });
         for (let i = 0; i < atRiskCount; i += 1) {
           atRiskSlots.push({ key, alias: entry.alias, lot, parsed: parsedMissing });
         }
-      } else if (baseCarry > 0) {
-        addKeep(entry.alias, lot, entry.pulledOnAlias + baseCarry);
+      } else {
+        recordOutcome(entry.alias, lot, entry.pulledOnAlias, entry.suppliedOnAlias, activeBase, deferred);
       }
     }
   }
@@ -369,25 +467,22 @@ function selectCarriedReceipts(
       editedCounts.set(key, (editedCounts.get(key) ?? 0) + 1);
     }
     for (const [key, pending] of pendingCarry) {
-      const carriedExtra = pending.baseCarry + (editedCounts.get(key) ?? 0);
-      if (carriedExtra > 0) addKeep(pending.alias, pending.lot, pending.pulledOnAlias + carriedExtra);
+      const activeTotal = pending.activeBase + (editedCounts.get(key) ?? 0);
+      recordOutcome(
+        pending.alias,
+        pending.lot,
+        pending.pulledOnAlias,
+        pending.suppliedOnAlias,
+        activeTotal,
+        pending.deferred,
+      );
     }
   }
 
-  const carried: MergedLots = {};
-  for (const [alias, lots] of Object.entries(source)) {
-    const budgets = keepByAlias.get(alias);
-    if (!budgets) continue;
-    const kept: string[] = [];
-    for (const lot of lots) {
-      const remaining = budgets.get(lot) ?? 0;
-      if (remaining <= 0) continue;
-      budgets.set(lot, remaining - 1);
-      kept.push(lot);
-    }
-    if (kept.length > 0) carried[alias] = kept;
-  }
-  return carried;
+  return {
+    active: emitBudgetedReceipts(source, keepByAlias),
+    preserved: emitBudgetedReceipts(source, preserveByAlias),
+  };
 }
 
 /**
@@ -498,7 +593,7 @@ function mergeMergedLots(
   comparable: boolean,
   sameListing: boolean,
   unattributedSide: "local" | "pulled",
-): MergedLots | undefined {
+): { mergedLots: MergedLots | undefined; preservedReceipts: MergedLots | undefined } {
   const selectedLots = countLotFingerprints(selectedPositions);
   const baselineLotCounts = comparable ? countLotFingerprints(baselinePositions) : new Map<string, number>();
   const baselineReceiptCounts = comparable ? countAllReceipts(baseline) : new Map<string, number>();
@@ -512,24 +607,25 @@ function mergeMergedLots(
   const carriedPulledSold = sameListing
     ? selectPulledSoldReceipts(pulled, pulledPositions, baselineNative, receiptSides, comparable)
     : {};
+  const emptyCarry: { active: MergedLots; preserved: MergedLots } = { active: {}, preserved: {} };
   const carriedLocal = sameListing
     ? selectCarriedReceipts(
       local, countLotFingerprints(localPositions), selectedLots, baselineNative, pulled, pulledAliasLots,
       receiptSides, comparable, unattributedSide,
     )
-    : {};
+    : emptyCarry;
   const carriedBaseline = comparable && sameListing
     ? selectCarriedReceipts(
       baseline, baselineLotCounts, selectedLots, baselineNative, pulled, pulledAliasLots,
       receiptSides, true, unattributedSide,
     )
-    : {};
+    : emptyCarry;
   const aliases = new Set([
     ...Object.keys(pulled),
     ...Object.keys(local),
     ...Object.keys(carriedPulledSold),
-    ...Object.keys(carriedLocal),
-    ...Object.keys(carriedBaseline),
+    ...Object.keys(carriedLocal.active),
+    ...Object.keys(carriedBaseline.active),
   ]);
   const merged: MergedLots = {};
   for (const alias of aliases) {
@@ -537,14 +633,19 @@ function mergeMergedLots(
       local[alias] ?? [],
       pulled[alias] ?? [],
       carriedPulledSold[alias] ?? [],
-      carriedLocal[alias] ?? [],
-      carriedBaseline[alias] ?? [],
+      carriedLocal.active[alias] ?? [],
+      carriedBaseline.active[alias] ?? [],
       receiptSides,
       unattributedSide,
     );
     if (lots.length > 0) merged[alias] = lots;
   }
-  return Object.keys(merged).length > 0 ? merged : undefined;
+  const combinedPreserved = applyPreservedReceipts(carriedLocal.preserved, carriedBaseline.preserved)
+    ?? carriedLocal.preserved;
+  return {
+    mergedLots: Object.keys(merged).length > 0 ? merged : undefined,
+    preservedReceipts: Object.keys(combinedPreserved).length > 0 ? combinedPreserved : undefined,
+  };
 }
 
 /** Older snapshots omitted the unit of a quoted price. Only a matching
@@ -684,6 +785,8 @@ export interface PulledTickersMerge {
   localOnly: LocalOnlyScope | null;
   /** Live manual lots supplied by suffixed alias rows in this same pull, keyed by alias ticker then lot fingerprint. */
   pulledAliasLots?: PulledAliasLots;
+  /** Historical receipt multiplicity floors to restore after alias consolidation, keyed by listing ticker. */
+  preservedReceipts?: Map<string, MergedLots>;
 }
 
 /** Which side holds the latest sync of each live broker portfolio. */
@@ -819,7 +922,7 @@ export function mergePulledTicker(
   const currency = ownFieldsEdited
     ? local.currency || (inheritCurrency ? pulledCurrency : "")
     : pulledCurrency || (inheritCurrency ? local.currency : "");
-  const mergedLots = mergeMergedLots(
+  const { mergedLots, preservedReceipts } = mergeMergedLots(
     localMergedLots,
     pulledMergedLots,
     baselineMergedLots,
@@ -843,7 +946,11 @@ export function mergePulledTicker(
       broker_contracts: local?.broker_contracts ?? [],
     }),
   };
-  return clearLeftoverBrokerHoldings(record, merge.known) ?? record;
+  const resolved = clearLeftoverBrokerHoldings(record, merge.known) ?? record;
+  if (preservedReceipts && merge.preservedReceipts) {
+    merge.preservedReceipts.set(resolved.metadata.ticker, preservedReceipts);
+  }
+  return resolved;
 }
 
 /**

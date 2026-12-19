@@ -28,11 +28,13 @@ import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
 import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
 import {
+  applyPreservedReceipts,
   lastSyncedTickersById,
   latestBrokerPortfolioSyncs,
   mergePulledTicker,
   sameAsStored,
   withoutUnpulledHoldings,
+  type MergedLots,
   type PulledTickersMerge,
 } from "./ticker-merge";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
@@ -133,7 +135,10 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }
       pulledAliasLots.set(record.metadata.ticker, counts);
     }
-    const listingMerge: PulledTickersMerge = pulledAliasLots.size > 0 ? { ...merge, pulledAliasLots } : merge;
+    const preservedReceipts = new Map<string, MergedLots>();
+    const listingMerge: PulledTickersMerge = pulledAliasLots.size > 0
+      ? { ...merge, pulledAliasLots, preservedReceipts }
+      : merge;
 
     // Merged and handed to the app in one go, with no wait in between, so a
     // broker sync committing meanwhile is not overwritten with an older row.
@@ -159,6 +164,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       changed.push(next);
     }
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
+    restorePreservedReceipts(nextTickers, changed, preservedReceipts);
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
@@ -193,4 +199,25 @@ function mergePulledSuffixedListings(
   for (const kept of merged.keptCustom) log.info("sync.suffixed-listing.custom-kept", kept);
   const next = moveWatchlistGroupSymbols(moveTargetWeights(config, merged.moved), merged.moved);
   return { config: next === config ? null : next };
+}
+
+function restorePreservedReceipts(
+  tickers: Map<string, TickerRecord>,
+  changed: TickerRecord[],
+  preservedReceipts: ReadonlyMap<string, MergedLots>,
+) {
+  for (const [tickerKey, preserved] of preservedReceipts) {
+    const existing = tickers.get(tickerKey);
+    if (!existing) continue;
+    const nextMergedLots = applyPreservedReceipts(existing.metadata.mergedLots, preserved);
+    if (!nextMergedLots) continue;
+    const updated: TickerRecord = {
+      ...existing,
+      metadata: { ...existing.metadata, mergedLots: nextMergedLots },
+    };
+    tickers.set(tickerKey, updated);
+    const at = changed.findIndex((record) => record.metadata.ticker === tickerKey);
+    if (at >= 0) changed[at] = updated;
+    else changed.push(updated);
+  }
 }

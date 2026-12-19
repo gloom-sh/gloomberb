@@ -3107,3 +3107,171 @@ test.each([
     expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(expectedTotal);
   }
 });
+
+test.each([
+  {
+    label: "subsequent pre-migration full stale replay ([10] + A:[5,5]) revives no shares",
+    replayCanonicalShares: [10],
+    replayAliasShares: [5, 5],
+  },
+  {
+    label: "subsequent canonical-plus-full-stale replay ([10,5] + A:[5,5]) revives no shares",
+    replayCanonicalShares: [10, 5],
+    replayAliasShares: [5, 5],
+  },
+  {
+    label: "subsequent repeat of partial-sale snapshot ([10] + A:[5]) stays idempotent at 15",
+    replayCanonicalShares: [10],
+    replayAliasShares: [5],
+  },
+])("keeps surviving lot and full historical receipt multiplicity on repeated same-alias partial sale ($label)", async ({
+  replayCanonicalShares,
+  replayAliasShares,
+}) => {
+  const { symbol, alias, exchange, currency } = SUFFIXED_PAIRS[0];
+  const makeLots = (sharesList: number[]) => sharesList.map((shares) => ({
+    portfolio: "main", broker: "manual", shares, avgCost: 300, currency,
+  }));
+  const rowWith = (ticker: string, sharesList: number[]): TickerRecord => ({
+    metadata: hydrateTickerMetadata({ ticker, exchange, currency, portfolios: ["main"], positions: makeLots(sharesList) }),
+  });
+
+  // Baseline/local: canonical [10, 5, 5] with two identical 5-share lots migrated from alias A (A: 2).
+  const initialConsolidated = mergeSuffixedListings([rowWith(symbol, [10]), rowWith(alias, [5, 5])])!
+    .saves.find((row) => row.metadata.ticker === symbol)!;
+  expect(initialConsolidated.metadata.mergedLots?.[alias]).toHaveLength(2);
+
+  const dbPath = createTempDbPath(`sync-partial-sale-${replayCanonicalShares.length}-${replayAliasShares.length}`);
+  const initial = new AppPersistence(dbPath);
+  try {
+    createSyncBaselineStore(initial.pluginState).save(
+      structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([initialConsolidated]) }),
+    );
+    await new TickerRepository(initial.tickers).saveTicker(initialConsolidated);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, [10]), rowWith(alias, [5])])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+  const transport: SyncTransport = {
+    id: `partial-sale-${replayCanonicalShares.length}-${replayAliasShares.length}`,
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  // Pull 1: legacy snapshot canonical [10] without receipts + A:[5] (one surviving lot).
+  const first = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(first.statuses[0]!.phase).toBe("synced");
+  const afterPartialDisk = await readDiskTickers(dbPath);
+  expect(afterPartialDisk.find((row) => row.ticker === alias)?.positions).toEqual([]);
+  expect(cloudTickers().find((row) => row.ticker === alias)).toBeUndefined();
+  for (const rows of [afterPartialDisk, cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual([10, 5]);
+    expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(15);
+  }
+
+  // Pull 2: subsequent stale replay must not revive the sold 5-share lot or drop the second receipt.
+  revision += 1;
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, replayCanonicalShares), rowWith(alias, replayAliasShares)])),
+    "2026-12-17T02:00:00.000Z",
+  );
+  const second = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(second.statuses[0]!.phase).toBe("synced");
+  const afterReplayDisk = await readDiskTickers(dbPath);
+  expect(afterReplayDisk.find((row) => row.ticker === alias)?.positions).toEqual([]);
+  expect(cloudTickers().find((row) => row.ticker === alias)).toBeUndefined();
+  for (const rows of [afterReplayDisk, cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual([10, 5]);
+    expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(15);
+  }
+});
+
+test("repeated same-alias full sale and unlink keeps both receipts across partial and full stale replays", async () => {
+  const { symbol, alias, exchange, currency } = SUFFIXED_PAIRS[0];
+  const makeLots = (sharesList: number[]) => sharesList.map((shares) => ({
+    portfolio: "main", broker: "manual", shares, avgCost: 300, currency,
+  }));
+  const aliasRow = (sharesList: number[]): TickerRecord => ({
+    metadata: hydrateTickerMetadata({
+      ticker: alias, exchange, currency, portfolios: ["main"], watchlists: ["watchlist"], positions: makeLots(sharesList),
+    }),
+  });
+  const unlinkedCanonical = (mergedLots?: Record<string, string[]>): TickerRecord => ({
+    metadata: hydrateTickerMetadata({
+      ticker: symbol, exchange, currency, portfolios: [], watchlists: ["watchlist"], positions: [],
+      ...(mergedLots ? { mergedLots } : {}),
+    }),
+  });
+
+  const migrated = mergeSuffixedListings([aliasRow([5, 5])])!
+    .saves.find((row) => row.metadata.ticker === symbol)!;
+  const soldAndUnlinked = unlinkedCanonical(migrated.metadata.mergedLots);
+  expect(soldAndUnlinked.metadata.mergedLots?.[alias]).toHaveLength(2);
+
+  const dbPath = createTempDbPath("sync-repeated-full-sale-unlink");
+  const initial = new AppPersistence(dbPath);
+  try {
+    createSyncBaselineStore(initial.pluginState).save(
+      structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([soldAndUnlinked]) }),
+    );
+    await new TickerRepository(initial.tickers).saveTicker(soldAndUnlinked);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([unlinkedCanonical(), aliasRow([5])])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+  const transport: SyncTransport = {
+    id: "repeated-full-sale-unlink",
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  for (const staleAliasShares of [[5], [5, 5]]) {
+    revision += 1;
+    cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload([unlinkedCanonical(), aliasRow(staleAliasShares)])),
+      `2026-12-17T0${staleAliasShares.length}:00:00.000Z`,
+    );
+    const result = await runCollectionSyncSession(dbPath, currency, transport);
+    expect(result.statuses[0]!.phase).toBe("synced");
+    const diskRows = await readDiskTickers(dbPath);
+    expect(diskRows.find((row) => row.ticker === alias)?.positions).toEqual([]);
+    expect(cloudTickers().find((row) => row.ticker === alias)).toBeUndefined();
+    for (const rows of [diskRows, cloudTickers()]) {
+      const listing = rows.find((row) => row.ticker === symbol)!;
+      expect(listing.portfolios).toEqual([]);
+      expect(listing.positions).toEqual([]);
+      expect(listing.watchlists).toEqual(["watchlist"]);
+      expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    }
+  }
+});
