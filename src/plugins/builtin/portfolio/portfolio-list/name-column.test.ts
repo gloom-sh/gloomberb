@@ -51,12 +51,14 @@ test("automatic names appear only after a verified Chinese personal-table row; e
   const auto = withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true });
   expect(ids(auto).slice(0, 2)).toEqual(["ticker", "name"]);
   expect(auto.find((column) => column.id === "name")?.showOnlyWhenItFits).toBe(true);
+  expect(auto.find((column) => column.id === "name")?.displayOnly).toBe(true);
   expect(ids(withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: false }))).toEqual(ids(base));
   expect(ids(withPortfolioNameColumn(base, { mode: "auto", language: "en", viewMode: "table", personalTable: true, verified: true }))).toEqual(ids(base));
   expect(ids(withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: false, verified: true }))).toEqual(ids(base));
   const always = withPortfolioNameColumn(base, { mode: "always", language: "en", viewMode: "table", personalTable: true, verified: false });
   expect(ids(always).slice(0, 2)).toEqual(["ticker", "name"]);
   expect(always.find((column) => column.id === "name")?.showOnlyWhenItFits).toBeUndefined();
+  expect(always.find((column) => column.id === "name")?.displayOnly).toBeUndefined();
 
   const explicit = resolveVisibleColumns(["ticker", "name", "price"], false, {});
   expect(ids(withPortfolioNameColumn(explicit, { mode: "always", language: "zh-CN", viewMode: "table", personalTable: true, verified: true })))
