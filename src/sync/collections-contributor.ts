@@ -7,8 +7,10 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { SyncContributor } from "./types";
 import { isRecord, recordOrNull } from "../utils/guards";
 import { withoutMissingWatchlists } from "../portfolio/mutations";
-import { mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
+import { isMigratableSuffixedAlias, lotFingerprint, mergeSuffixedListings, moveTargetWeights } from "../portfolio/suffixed-listings";
 import { moveWatchlistGroupSymbols } from "../portfolio/watchlist-groups";
+import { tickerHasListingSuffix } from "../sources/listing-symbols";
+import { parsePublicTickerKey } from "../utils/exchanges";
 import { knownBrokerHoldings } from "../brokers/broker-portfolio-sync";
 import {
   localOnlyScope,
@@ -113,6 +115,26 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     // tickers), so this device never pushes them back.
     const watchlistIds = new Set(state.config.watchlists.map((watchlist) => watchlist.id));
 
+    // Pre-merge suffixed alias rows so listing merges know which live alias lots are actually
+    // supplied in this pull (distinguishing pre-migration snapshots from legacy edits on the listing).
+    const premergedAliases = new Map<string, TickerRecord>();
+    const pulledAliasLots = new Map<string, Map<string, number>>();
+    for (const rawTicker of pulledTickers ?? []) {
+      if (!isRecord(rawTicker) || typeof rawTicker.ticker !== "string") continue;
+      if (!tickerHasListingSuffix(parsePublicTickerKey(rawTicker.ticker).symbol)) continue;
+      const current = state.tickers.get(rawTicker.ticker);
+      const record = withoutMissingWatchlists(mergePulledTicker(current, rawTicker, merge), watchlistIds);
+      premergedAliases.set(rawTicker.ticker, record);
+      if (!isMigratableSuffixedAlias(record.metadata) || record.metadata.positions.length === 0) continue;
+      const counts = new Map<string, number>();
+      for (const lot of record.metadata.positions) {
+        const fingerprint = lotFingerprint(lot);
+        counts.set(fingerprint, (counts.get(fingerprint) ?? 0) + 1);
+      }
+      pulledAliasLots.set(record.metadata.ticker, counts);
+    }
+    const listingMerge: PulledTickersMerge = pulledAliasLots.size > 0 ? { ...merge, pulledAliasLots } : merge;
+
     // Merged and handed to the app in one go, with no wait in between, so a
     // broker sync committing meanwhile is not overwritten with an older row.
     const nextTickers = new Map(state.tickers);
@@ -122,7 +144,8 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       if (!isRecord(rawTicker) || typeof rawTicker.ticker !== "string") continue;
       pulledSymbols.add(rawTicker.ticker);
       const current = state.tickers.get(rawTicker.ticker);
-      const record = withoutMissingWatchlists(mergePulledTicker(current, rawTicker, merge), watchlistIds);
+      const record = premergedAliases.get(rawTicker.ticker)
+        ?? withoutMissingWatchlists(mergePulledTicker(current, rawTicker, listingMerge), watchlistIds);
       if (current ? sameAsStored(record.metadata, hydrateTickerMetadata({ ...current.metadata })) : !isSyncableTicker(record.metadata)) continue;
       nextTickers.set(record.metadata.ticker, record);
       changed.push(record);
