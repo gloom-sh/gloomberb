@@ -13,6 +13,7 @@ import { mayBeUsEquityOrFundTicker } from "../../../../utils/sec";
 import { useFundFacts } from "../../filings/sec/fund-facts-view";
 import { resolveTickerInstrumentKind, instrumentTypeLabel } from "../../../../tickers/instrument-kind";
 import { WatchCompany } from "./overview/company-actions";
+import { useEuropePrice } from "./overview/use-europe-price";
 import { CompanyQuote } from "./overview/company-quote";
 import { quoteText } from "./overview/quote-labels";
 import { CompanyFigures } from "./overview/company-figures";
@@ -264,13 +265,6 @@ function ResolvedOverviewTab({
 
   const quote = financials?.quote;
   const quoteDelayMinutes = useDelayedMarkMinutes(quote);
-  // `fn DES` and a capture are dated by the quote the header shows, as `quote` dates it: its last print,
-  // its delay and its session, the time it was read after them.
-  useRemoteUiNode(quote ? {
-    role: "report-freshness",
-    label: "Quote freshness",
-    getMetadata: () => ({ observations: [quoteObservation(quote, Date.now())] }),
-  } : null);
   const fundamentals = financials?.fundamentals;
   const capitalization = regularSessionMarketCapitalization({ quote, fundamentals });
   const profile = financials?.profile;
@@ -361,13 +355,23 @@ function ResolvedOverviewTab({
     : [];
 
   const showResearch = !!onOpenFunction && instrumentKind === "equity" && !quote?.delisting && !perpetuals;
+  const europe = useEuropePrice(ticker.metadata.ticker, ticker.metadata.exchange ?? "", showResearch ? quote : undefined);
+  // Only the visible Overview follows this price. History, valuations and trading keep their original inputs.
+  const headline = europe.minute ?? quote;
+  // `fn DES` and a capture are dated by the quote the header shows, as `quote` dates it: its last print,
+  // its delay and its session, the time it was read after them.
+  useRemoteUiNode(headline ? {
+    role: "report-freshness",
+    label: "Quote freshness",
+    getMetadata: () => ({ observations: [quoteObservation(headline, Date.now())] }),
+  } : null);
   const roomy = nativePaneChrome && showResearch && (width ?? 0) >= 92;
   const contentWidth = Math.max(Math.floor(width || termWidth * 0.5) - (roomy ? 5 : fractionalViewport ? 2 : 4), 20);
   const chartWidth = contentWidth;
   const yieldIndex = isYieldIndexSymbol(quote?.symbol ?? ticker.metadata.ticker);
   const hasHistory = (!linkedChart || !!trade) && (financials?.priceHistory?.length ?? 0) > 2;
   const unknownHistoryBasis = hasUnknownBondHistoryBasis(quote, ticker.metadata.assetCategory, financials?.quoteMetadata?.instrumentType);
-  const historyQuote = unknownHistoryBasis ? undefined : quote;
+  const historyQuote = unknownHistoryBasis ? undefined : headline;
 
   // Five years of daily closes supply both the return horizons and the compact equity chart.
   const returnInstrument = useMemo(() => instrumentFromTicker(ticker), [ticker]);
@@ -474,7 +478,7 @@ function ResolvedOverviewTab({
   };
   // The headline is the regular session, which stops at the close; extended trading is the line below it.
   // A future's move that nothing confirms is measured from its last confirmed settlement, as `quote` reads it.
-  const movedQuote = futuresQuoteFromSettle(quote, contractTerms);
+  const movedQuote = futuresQuoteFromSettle(headline, contractTerms);
   const sessionQuote = getRegularSessionDisplay(movedQuote);
   const extendedQuote = yieldIndex ? null : getExtendedSessionDisplay(quote);
   // A price in cents says what it is per (314.95¢/lb), and the move what it is measured from (vs Fri 16 Oct close).
@@ -512,7 +516,7 @@ function ResolvedOverviewTab({
   const companyName = identity.name;
   const venueLabel = chinese ? [shownVenue, identity.currency].filter(Boolean).join(" · ") : shownVenue;
   const venueText = venueLabel ? (companyName ? ` (${venueLabel})` : venueLabel) : "";
-  const sessionLabel = quoteSessionLabel(quote);
+  const sessionLabel = quoteSessionLabel(headline);
   const marketStateText = sessionLabel ? t(sessionLabel) : "";
   // Signed out or free, the headline price is the delayed one. The status bar says so for the
   // app; where it is hidden, or in a capture of the pane alone, the mark says so after the session.
@@ -817,13 +821,13 @@ function ResolvedOverviewTab({
           <CompanyQuote key={`quote:${publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}`} ticker={ticker} width={contentWidth}
             name={companyName} originalName={identity.originalName} listingCode={identity.code} venue={shownVenue}
             quoteCurrency={chinese ? identity.currency : ""}
-            quote={quote} options={moneyOptions} close={!!closeDate}
+            quote={quote} europe={europe} options={moneyOptions} close={!!closeDate}
             referenceLabel={referenceLabel} volume={volume} feature={featured} openSignals={() => setListRequest({ request: signalRequest })}
             profile={profileFields} description={description} source={descriptionSource}
             changeBasis={changeBasis ? changeBasisLabel(changeBasis) : ""} metadata={metadataParts}
             extended={extendedQuote ? { label: extendedLabel,
               value: [extendedTime, !extendedApart && extendedPriceText, extendedMoves[0]].filter(Boolean).join(" · ") } : undefined}
-            session={(breakdown) => <Box flexDirection="column" width="100%" alignItems="flex-end">
+            session={(breakdown, minuteTime) => <Box flexDirection="column" width="100%" alignItems="flex-end">
               {extendedApart && <Box flexDirection="row" gap={1} justifyContent="flex-end" flexWrap="wrap">
                 <Text fg={colors.textDim} title={extendedTime ?? undefined}>{extendedLabel}</Text>
                 <Text fg={priceColor(extendedApart.change ?? 0)}>{[extendedMoves.at(-1), extendedPriceText].filter(Boolean).join(" ")}</Text>
@@ -832,6 +836,7 @@ function ResolvedOverviewTab({
                 {breakdown}
                 <Box flexDirection="row" flexGrow={1} flexBasis={0} minWidth={0} flexWrap="wrap" justifyContent="flex-end" columnGap={1}>
                   {sessionLead && <Text fg={sessionNotice ? quoteSessionColor(quote) : colors.textDim}>{sessionLead}</Text>}
+                  {minuteTime && <Text fg={colors.textDim}>{minuteTime}</Text>}
                   {sessionInfo && <Text fg={colors.textDim} title={extendedTime ?? undefined}>{sessionInfo}</Text>}
                 </Box>
               </Box>
