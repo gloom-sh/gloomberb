@@ -306,7 +306,7 @@ main() {
     done
     if [ -z "$downloaded" ]; then
       echo "Combined macOS app install is not available for the latest release yet."
-      echo "Falling back to the standalone terminal command."
+      echo "Falling back to the standalone gloom command."
       install_standalone_cli
       return
     fi
@@ -347,7 +347,7 @@ main() {
 
     APP_RESOURCES="${DEST_APP}/Contents/Resources"
     if [ ! -x "${APP_RESOURCES}/gloomberb" ]; then
-      echo "Error: installed app is missing the gloom terminal command" >&2
+      echo "Error: installed app is missing the gloom command" >&2
       exit 1
     fi
     # Releases from before the command's rename ship it only as gloomberb.
@@ -416,7 +416,7 @@ main() {
   else
     if [ "$os" = "darwin" ]; then
       echo "Intel Mac detected. The desktop app is Apple Silicon only, so this installs"
-      echo "the terminal app instead."
+      echo "the standalone gloom command instead."
     fi
     install_standalone_cli
   fi

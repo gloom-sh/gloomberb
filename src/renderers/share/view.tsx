@@ -105,7 +105,7 @@ export function ShareView({
         ) : null}
         <div className="handoff">
           {openLiveUrl ? <a className="cta" href={openLiveUrl}>Explore this pane live</a> : null}
-          <p className="descriptor">A free, open-source finance terminal for market data, charts, and research.</p>
+          <p className="descriptor">Free, open-source stock research: market data, charts, filings and news.</p>
         </div>
         {ownerActions}
       </main>

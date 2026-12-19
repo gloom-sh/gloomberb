@@ -608,7 +608,6 @@ export const ja: Record<string, string> = {
   "Submit multiline command forms.": "複数行のコマンド フォームを送信します。",
 
   // ── Onboarding ───────────────────────────────────────────────
-  "The open terminal for modern finance.": "現代の金融に開かれたターミナル。",
   "Let's set things up (~30s).": "セットアップを始めましょう（約 30 秒）。",
   "Theme": "テーマ",
   "Change it later from the command bar with ": "後からコマンドバーで変更できます：",
@@ -1433,7 +1432,7 @@ export const ja: Record<string, string> = {
   "We'll email you a verification link.": "確認リンクをメールでお送りします。",
   "show": "表示",
   "hide": "非表示",
-  "Signs this terminal in to your account.": "この端末をアカウントにログインさせます。",
+  "Signs this app in to your account.": "このアプリをアカウントにログインさせます。",
   "Skip for now": "今はスキップ",
   "Scan QR with the mobile app": "モバイルアプリで QR をスキャン",
   "Approve from your phone, no typing": "スマホから承認、入力不要",
