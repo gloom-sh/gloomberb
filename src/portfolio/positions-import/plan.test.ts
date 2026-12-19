@@ -9,9 +9,10 @@ import { createDefaultConfig } from "../../types/config";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { createTestTicker } from "../../test-support/ticker";
+import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
 import { parsePositionsFile } from "./parse";
 import { positionsImportStatus } from "./describe";
-import { brokerVenueCodes, chooseIsinListing, type IsinListingHints } from "./listing";
+import { brokerVenueCodes, chooseIsinListing, conflictingIbkrVenues, type IsinListingHints } from "./listing";
 import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";
 
 const NOW = new Date("2025-02-01T12:00:00Z");
@@ -70,6 +71,53 @@ test("Flex compares Asian venue aliases consistently before and after lot suppre
     }
     expect(() => parsePositionsFile([header, row(alias, "SUMMARY"), row("XETRA", "LOT")].join("\n"), NOW))
       .toThrow(/conflicting listing venues/i);
+  }
+});
+
+test("Flex matches complete directory names to their codes and distinguishes venues sharing a prefix", () => {
+  const entries = Object.entries(EXCHANGE_NOTATION.names);
+  for (const [code, name] of entries) {
+    if (entries.some(([other, label]) => other !== code && label === name)) continue;
+    expect(conflictingIbkrVenues([code, name]), `${code} / ${name}`).toBe(false);
+    for (const [other, label] of entries) {
+      if (other !== code && label.split(" ")[0] === name.split(" ")[0]) {
+        expect(conflictingIbkrVenues([name, label]), `${name} / ${label}`).toBe(true);
+      }
+    }
+  }
+  expect(conflictingIbkrVenues(["TSX", "TSX Venture Exchange"])).toBe(true);
+  expect(conflictingIbkrVenues(["NASDAQ", "Nasdaq Stockholm"])).toBe(true);
+  expect(conflictingIbkrVenues(["NASDAQ", "Nasdaq unknown"])).toBe(true);
+});
+
+test("Flex keeps Nordic venue evidence separate from quote hints through suppression and resolution", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const row = (venue: string, level = "LOT") => `A,ERIC,SE0000108656,7,SEK,${venue},${level}`;
+  const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+  const stockholm = row("Nasdaq Stockholm");
+  const helsinki = row("Nasdaq Helsinki");
+  const ticker = createTestTicker("ERIC", "Ericsson", { exchange: "SFB", currency: "SEK" });
+  const other = createTestTicker("ERIC:XHEL", "Ericsson", { exchange: "HEL", currency: "EUR" });
+  expect(brokerVenueCodes("Nasdaq Stockholm")).toEqual(["NASDAQ"]);
+  expect(brokerVenueCodes("Nasdaq Helsinki")).toEqual(["NASDAQ"]);
+  for (const flip of [false, true]) {
+    const pair = (a: string, b: string) => flip ? [b, a] : [a, b];
+    expect(read(...pair(row("SFB", "SUMMARY"), stockholm)).positions)
+      .toMatchObject([{ shares: 7, exchange: "SFB", ibkrLotVenues: ["SFB"] }]);
+    expect(read(...pair(row("Nasdaq Stockholm", "SUMMARY"), row("SFB"))).positions)
+      .toMatchObject([{ shares: 7, exchange: "Nasdaq Stockholm", ibkrLotVenues: ["SFB"] }]);
+    expect(() => read(...pair(row("Nasdaq Stockholm", "SUMMARY"), helsinki))).toThrow(/conflicting listing venues/i);
+    const file = read(...pair(row("", "SUMMARY"), stockholm), header, helsinki);
+    expect(file.positions).toMatchObject([{ exchange: "NASDAQ STOCKHOLM", ibkrLotVenues: ["SFB"] }, { exchange: "Nasdaq Helsinki" }]);
+    const resolutions = (second: TickerRecord) => new Map(file.positions.map((p) =>
+      [p.lookupSymbol, { ticker: p.exchange === "Nasdaq Helsinki" ? second : ticker }]));
+    for (const mode of ["merge", "replace"] as const) {
+      const plan = buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions: resolutions(ticker) });
+      expect(plan.error).toMatch(/conflicting listing venues/i);
+      expect(plan.rows).toEqual([]);
+      const separate = buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions: resolutions(other) });
+      expect(Object.fromEntries(separate.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ SFB: 7, HEL: 7 });
+    }
   }
 });
 

@@ -6,6 +6,7 @@ import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
+import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
 import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, typedExchangeVenue } from "../../utils/exchanges";
 import { asiaVenue } from "./brokers";
 
@@ -64,14 +65,23 @@ function readBrokerVenue(text: string | null | undefined): { codes: string[]; ow
   return whole.codes.length ? whole : read(name.split(/[\s(/,-]/)[0] ?? "");
 }
 
-/** The venue IBKR names, never a quote fallback such as Xetra for Tradegate. */
+/** Keep the full Flex hint unless the broker spelling explicitly names one venue. */
 export function ibkrVenue(exchange: string | null | undefined): string {
   // Raw lot cells and summaries already normalized by brokerListing must agree.
   const venue = asiaVenue(exchange?.trim() ?? "") ?? exchange;
   const market = portfolioVenue(venue);
   if (!market || market === "US" || market === "CN") return market;
-  const { codes, own } = readBrokerVenue(venue);
-  return own && codes.length === 1 ? codes[0]! : market;
+  // readBrokerVenue can search by the first word alone, e.g. Nasdaq Stockholm
+  // and Nasdaq Helsinki both try NASDAQ. That fallback cannot identify a lot.
+  const listed = BROKER_VENUES[brokerVenueName(venue)];
+  return listed?.length === 1 ? listed[0]! : market;
+}
+
+// Only an unambiguous full display name can stand in for its directory code.
+const exchangeByName = new Map<string, string | null>();
+for (const [code, label] of Object.entries(EXCHANGE_NOTATION.names)) {
+  const name = brokerVenueName(label);
+  exchangeByName.set(name, exchangeByName.has(name) ? null : code);
 }
 
 // Only exact aliases establish identity. Distinct venues can share an entire
@@ -89,7 +99,7 @@ export function ibkrVenueIdentity(hint: string): string {
   const name = brokerVenueName(hint);
   const typed = typedExchangeVenue(name);
   if (typed && GERMAN_VENUE_IDS.has(typed)) return typed;
-  return GERMAN_VENUE_ALIASES[name] ?? hint;
+  return exchangeByName.get(name) ?? GERMAN_VENUE_ALIASES[name] ?? hint;
 }
 
 export const IBKR_VENUE_CONFLICT = "Conflicting listing venues in the IBKR file. Export one level of detail or split the file by listing venue.";
