@@ -95,7 +95,7 @@ describe("localized compact numbers", () => {
   test("locale tags parse complete language subtags and reject malformed Chinese tags", () => {
     const simplified = [
       "zh", "zh-CN", "zh_CN", "zh-CN-u-nu-latn", "zh-Hans", "zh-Hans-CN",
-      "zh-Hans-SG", "zh-SG", "zh-MY", "zh-CN-u-ca-gregory-nu-latn", "zh-Hans-TW",
+      "zh-Hans-SG", "zh-SG", "zh-MY", "zh_MY", "zh-CN-u-ca-gregory-nu-latn", "zh-Hans-TW",
     ];
     for (const locale of simplified) {
       expect(formatCompact(123_456_789, { locale }), locale).toBe("1.23亿");
@@ -116,6 +116,20 @@ describe("localized compact numbers", () => {
     }
     expect(formatCompact(123_456_789, { locale: null })).toBe("123.46M");
     expect(formatCompact(123_456_789, { locale: undefined })).toBe("123.46M");
+  });
+
+  test.each([
+    ["zh-TW-x-a", "1.23億"],
+    ["zh-CN-u-nu-latn-x-u", "1.23亿"],
+    ["zh-TW-X-a-x-u-12345678", "1.23億"],
+    ["zh-CN-x", "123.46M"],
+    ["zh-TW-x-a-", "123.46M"],
+    ["zh-CN-x-abcdefghi", "123.46M"],
+    ["zh-CN-x-a-!", "123.46M"],
+    ["zh-CN-u-x-a", "123.46M"],
+    ["zh-CN-u-nu-latn-U-ca-gregory-x-a", "123.46M"],
+  ])("handles private use in %s", (locale, expected) => {
+    expect(formatCompact(123_456_789, { locale })).toBe(expected);
   });
 
   test("fixed decimals keep columns aligned in Chinese and figure-column scope stays opt-in per call", () => {
