@@ -11,7 +11,7 @@ import {
   type TableWidthColumn,
 } from "../../../components/ui/table-layout";
 import { orderColumns } from "../../../components/ui/data-table/column-order";
-import { CUT_FIGURE, fitColumnCellText } from "../../../components/ui/data-table/opentui/model";
+import { CUT_FIGURE, fitColumnCellText, fittedColumnIndexes } from "../../../components/ui/data-table/opentui/model";
 import type { DataTableColumn } from "../../../components/ui/data-table/types";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../../market-data/quotes/export-identity";
 import { createTestQuote } from "../../../test-support/data-provider";
@@ -309,6 +309,18 @@ describe("columns shown only when they fit", () => {
     expect(widths(fitTableColumns(named, content, getTableWidth(named)))).toEqual(["ticker", "name", "price", "change", "as_of"]);
     expect(widths(fitTableColumns(named, content, baseline + 4))).toEqual(["ticker", "price", "change", "as_of"]);
     expect(widths(fitTableColumns(named, content, baseline - 2))).toEqual(["ticker", "price", "change", "as_of"]);
+  });
+
+  test("a hidden automatic name leaves measurements and drag targets on their original columns", () => {
+    const content = [10, 8, 8, 6, 4];
+    const fitted = fitTableColumns(named, content, getTableWidth(base) - 2);
+    const indexes = fittedColumnIndexes(named, fitted);
+    expect(indexes).toEqual([0, 2, 3, 4]);
+    // A second frame reports only drawn cells. LAST must not inherit the width of CHG%.
+    const measured = [...content];
+    for (const [index, width] of [10, 8, 6, 4].entries()) measured[indexes![index]!] = width;
+    expect(measured).toEqual(content);
+    expect(fittedColumnIndexes(named, named)).toBeUndefined();
   });
 
   test("automatic display-only name columns stay out of CSV and rendered reports; explicit names remain", () => {
