@@ -169,7 +169,19 @@ export interface ChineseReadOnlyRequestState {
   resolution: ChineseReadOnlyResolution | null;
 }
 
-/** Resolve one root query, dropping a late answer as soon as the input changes. */
+interface ChineseReadOnlyLookup {
+  parsed: ChineseReadOnlyRequest;
+  dataProvider: DataProvider;
+  search?: ChineseListingSearch;
+  readNames?: typeof readListingNames;
+}
+
+/**
+ * Resolve one root query, dropping a late answer as soon as the input changes.
+ * The settled answer belongs to one lookup activation rather than the query
+ * text alone, so editing away and returning, dismissing and reopening, or
+ * replacing a lookup input all require a fresh answer before rows are usable.
+ */
 export function useChineseReadOnlyRequest({
   query,
   enabled,
@@ -185,24 +197,28 @@ export function useChineseReadOnlyRequest({
 }): ChineseReadOnlyRequestState {
   const key = enabled ? query.trim() : "";
   const parsed = useMemo(() => (key ? parseChineseReadOnlyRequest(key) : null), [key]);
-  const [settled, setSettled] = useState<{ key: string; resolution: ChineseReadOnlyResolution } | null>(null);
+  const lookup = useMemo((): ChineseReadOnlyLookup | null => {
+    if (!enabled || !parsed) return null;
+    return { parsed, dataProvider, search, readNames };
+  }, [dataProvider, enabled, parsed, readNames, search]);
+  const [settled, setSettled] = useState<{ lookup: ChineseReadOnlyLookup; resolution: ChineseReadOnlyResolution } | null>(null);
 
   useEffect(() => {
-    if (!parsed || !enabled) return;
+    if (!lookup) return;
     let cancelled = false;
-    const current = parsed;
+    const current = lookup.parsed;
     void resolveChineseReadOnlyRequest(current, {
-      dataProvider,
-      ...(search ? { search } : {}),
-      ...(readNames ? { readNames } : {}),
+      dataProvider: lookup.dataProvider,
+      ...(lookup.search ? { search: lookup.search } : {}),
+      ...(lookup.readNames ? { readNames: lookup.readNames } : {}),
     }).then(
       (resolution) => {
-        if (!cancelled) setSettled({ key: current.query, resolution });
+        if (!cancelled) setSettled({ lookup, resolution });
       },
       () => {
         if (!cancelled) {
           setSettled({
-            key: current.query,
+            lookup,
             resolution: { kind: "error", query: current.query, request: current, error: { kind: "lookup" } },
           });
         }
@@ -211,10 +227,10 @@ export function useChineseReadOnlyRequest({
     return () => {
       cancelled = true;
     };
-  }, [dataProvider, enabled, parsed, readNames, search]);
+  }, [lookup]);
 
   if (!parsed || !enabled) return { parsed: null, active: false, pending: false, resolution: null };
-  if (!settled || settled.key !== parsed.query) return { parsed, active: true, pending: true, resolution: null };
+  if (!lookup || !settled || settled.lookup !== lookup) return { parsed, active: true, pending: true, resolution: null };
   if (settled.resolution.kind === "deferred") {
     return { parsed, active: false, pending: false, resolution: settled.resolution };
   }

@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { getLanguage, setLanguage, t } from "../../../../i18n";
+import { createTestDataProvider } from "../../../../test-support/data-provider";
 import type { PaneTemplateDef } from "../../../../types/plugin";
+import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
 import {
   parseChineseReadOnlyRequest,
   resolveChineseReadOnlyRequest,
+  useChineseReadOnlyRequest,
   type ChineseReadOnlyActionId,
+  type ChineseReadOnlyRequestState,
 } from "./chinese-request";
 import {
   buildChineseReadOnlyActionItems,
@@ -270,6 +277,101 @@ describe("Chinese read-only requests", () => {
       expect(items[0]?.detail).toContain("信息披露");
     } finally {
       setLanguage(previous);
+    }
+  });
+
+  test("returning to the same request after an edit or dismissal waits for a fresh lookup", async () => {
+    const testWindow = new Window({ url: "https://gloom.test/" });
+    const prev = {
+      window: globalThis.window,
+      document: globalThis.document,
+      HTMLElement: globalThis.HTMLElement,
+      Node: globalThis.Node,
+      IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
+    };
+    Object.assign(globalThis, {
+      window: testWindow,
+      document: testWindow.document,
+      HTMLElement: testWindow.HTMLElement,
+      Node: testWindow.Node,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    });
+    const container = testWindow.document.createElement("div");
+    testWindow.document.body.appendChild(container);
+    let root: Root | null = null;
+    try {
+      const matches: ListingMatches = {
+        exact: true,
+        listings: [{ key: "600519:SSE", code: "600519", exchange: "SSE", name: "贵州茅台" }],
+      };
+      const pendingReads: Array<{ raw: string; resolve: (matches: ListingMatches | null) => void }> = [];
+      const readNames = ((raw: string) => {
+        if (raw !== "贵州茅台") throw new Error(`Unexpected lookup: ${raw}`);
+        return new Promise<ListingMatches | null>((resolve) => pendingReads.push({ raw, resolve }));
+      }) as unknown as typeof readListingNames;
+      const search = async () => [];
+      const dataProvider = createTestDataProvider({ id: "test" });
+      const snapshots: ChineseReadOnlyRequestState[] = [];
+      function Probe({ query, enabled }: { query: string; enabled: boolean }) {
+        snapshots.push(useChineseReadOnlyRequest({ query, enabled, dataProvider, search, readNames }));
+        return null;
+      }
+      const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+      const waitFor = async (predicate: () => boolean) => {
+        for (let attempt = 0; attempt < 80; attempt += 1) {
+          if (predicate()) return;
+          await tick();
+        }
+        throw new Error("Timed out waiting for the Chinese request lookup");
+      };
+      const render = (query: string, enabled = true) => act(async () => {
+        root!.render(createElement(Probe, { query, enabled }));
+      });
+      const resolveRead = (index: number) => act(async () => {
+        pendingReads[index]!.resolve(matches);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      const original = "贵州茅台 财报";
+      const edited = "贵州茅台 公告";
+      await act(async () => {
+        root = createRoot(container as unknown as Element);
+        root.render(createElement(Probe, { query: original, enabled: true }));
+      });
+      await waitFor(() => pendingReads.length === 1);
+      await resolveRead(0);
+      await waitFor(() => snapshots.at(-1)?.pending === false && snapshots.at(-1)?.resolution?.kind === "resolved");
+
+      await render(edited);
+      await waitFor(() => pendingReads.length === 2);
+      await render(original);
+      await waitFor(() => pendingReads.length === 3);
+      expect(snapshots.at(-1)?.pending).toBe(true);
+      expect(snapshots.at(-1)?.resolution).toBeNull();
+
+      // A late answer for the cancelled visit cannot settle the re-entered text.
+      await act(async () => {
+        pendingReads[1]!.resolve(matches);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(snapshots.at(-1)?.pending).toBe(true);
+      expect(snapshots.at(-1)?.resolution).toBeNull();
+
+      await resolveRead(2);
+      await waitFor(() => snapshots.at(-1)?.pending === false && snapshots.at(-1)?.resolution?.kind === "resolved");
+
+      await render(original, false);
+      expect(snapshots.at(-1)?.active).toBe(false);
+      await render(original, true);
+      await waitFor(() => pendingReads.length === 4);
+      expect(snapshots.at(-1)?.pending).toBe(true);
+      expect(snapshots.at(-1)?.resolution).toBeNull();
+      await resolveRead(3);
+      await waitFor(() => snapshots.at(-1)?.pending === false && snapshots.at(-1)?.resolution?.kind === "resolved");
+    } finally {
+      if (root) await act(async () => root!.unmount());
+      await testWindow.happyDOM.close();
+      Object.assign(globalThis, prev);
     }
   });
 });
