@@ -51,7 +51,10 @@ export function formatChangePercentAxis(value: number): string {
 /**
  * Amounts and counts in one compact unit for the whole axis (`50B`, `91.25B`,
  * `600k`, or `91.25亿` in Chinese), with the decimals the plotted range needs
- * so ticks never repeat.
+ * so ticks never repeat. English and other non-Chinese locales keep the
+ * existing shared-unit output, including on logarithmic axes. Chinese
+ * locales keep per-tick units on logarithmic axes, where a shared 亿/万 unit
+ * would collapse the lower positive ticks to zero.
  */
 export function formatCompactAxis(
   value: number,
@@ -59,11 +62,16 @@ export function formatCompactAxis(
   locale: string | null | undefined = getLanguage(),
 ): string {
   if (value === 0) return "0";
-  // A log axis spans orders of magnitude, so each tick keeps the unit that
-  // reads it rather than sharing the top tick's unit.
-  if (domain.scale === "log") return formatCompactChartNumber(value, locale);
   const top = Math.max(Math.abs(domain.min), Math.abs(domain.max));
   const units = compactUnits(locale);
+  // Preserve the existing English default path byte for byte: a shared unit
+  // and the original `spanDigits` precision, including on log axes.
+  if (units[0]?.suffix === "T") {
+    const unit = units.find((entry) => top >= entry.divisor) ?? units.at(-1)!;
+    const digits = spanDigits({ min: domain.min / unit.divisor, max: domain.max / unit.divisor });
+    return `${(value / unit.divisor).toFixed(digits)}${unit.suffix}`;
+  }
+  if (domain.scale === "log") return formatCompactChartNumber(value, locale);
   const unit = units.find((entry) => top >= entry.divisor) ?? units.at(-1)!;
   const span = Math.abs(domain.max - domain.min) / unit.divisor;
   const digits = span > 0
