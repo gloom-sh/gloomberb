@@ -21,12 +21,17 @@ import { useRootProviderSearch } from "./provider-search";
 import { isProviderResultItem } from "./search-providers";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
 import { commandShortcutQuery, isBareCapitalCode, type ShortcutIntent } from "./shortcuts";
-import type { ChineseReadOnlyActionId, ChineseReadOnlyRequestState } from "./chinese-request";
+import {
+  isChineseReadOnlyRequest,
+  type ChineseReadOnlyActionId,
+  type ChineseRequestState,
+} from "./chinese-request";
 import {
   buildChineseReadOnlyActionItems,
   buildChineseReadOnlyErrorItem,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
+import { buildChineseWriteActionItems, chineseWriteTargetPreview } from "./chinese-write-items";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
 
@@ -68,7 +73,7 @@ interface UseCommandBarRootRuntimeOptions {
   providerCategoryPriorities?: CommandBarCategoryPriorities;
   providerSearching?: boolean;
   rootShortcutIntent: ShortcutIntent;
-  chineseRequest: ChineseReadOnlyRequestState;
+  chineseRequest: ChineseRequestState;
   getReadOnlyActionTemplate: (action: ChineseReadOnlyActionId) => ChineseReadOnlyActionTemplate | null;
 }
 
@@ -360,22 +365,35 @@ export function useCommandBarRootRuntime({
     const resolution = chineseRequest.resolution;
     if (!resolution || resolution.kind === "deferred") return [];
     if (resolution.kind === "error") return [buildChineseReadOnlyErrorItem(resolution)];
-    return buildChineseReadOnlyActionItems({
-      request: resolution.request,
+    const request = resolution.request;
+    if (isChineseReadOnlyRequest(request)) {
+      return buildChineseReadOnlyActionItems({
+        request,
+        listings: resolution.listings,
+        actionTemplate: getReadOnlyActionTemplate(request.action),
+        createPaneTemplateItem,
+        calendarItems: request.phrase === "财报" ? calendarItems : [],
+        isCurrent: () => rootQueryRef.current.trim() === resolution.query,
+      });
+    }
+    return buildChineseWriteActionItems({
+      request,
       listings: resolution.listings,
-      actionTemplate: getReadOnlyActionTemplate(resolution.request.action),
-      createPaneTemplateItem,
-      calendarItems: resolution.request.phrase === "财报" ? calendarItems : [],
+      targetPreview: chineseWriteTargetPreview(state, activeCollectionId, request.targetKind),
+      executeCollectionCommand,
       isCurrent: () => rootQueryRef.current.trim() === resolution.query,
     });
   }, [
+    activeCollectionId,
     calendarItems,
     chineseActive,
     chineseRequest.parsed,
     chineseRequest.resolution,
     createPaneTemplateItem,
+    executeCollectionCommand,
     getReadOnlyActionTemplate,
     rootQueryRef,
+    state,
   ]);
   // Nor does the AI hold a place for itself meanwhile: its Thinking row would
   // lead the list until the symbol's rows came in above it.

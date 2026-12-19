@@ -5,8 +5,8 @@ import type { ResolvedChineseListing } from "../../../../tickers/chinese-listing
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
 import type {
+  ChineseErrorResolution,
   ChineseReadOnlyRequest,
-  ChineseReadOnlyResolution,
 } from "./chinese-request";
 
 export interface ChineseReadOnlyActionTemplate {
@@ -110,7 +110,7 @@ export function buildChineseReadOnlyActionItems({
 
 /** A disabled explanation row: plain Enter never runs another action in its place. */
 export function buildChineseReadOnlyErrorItem(
-  resolution: Extract<ChineseReadOnlyResolution, { kind: "error" }>,
+  resolution: ChineseErrorResolution,
 ): ResultItem {
   const { error, query, request } = resolution;
   const label = error.kind === "venue"
@@ -119,11 +119,12 @@ export function buildChineseReadOnlyErrorItem(
   const detail = error.kind === "venue"
     ? t("Change the exchange or choose a listing on another venue")
     : t("Try a symbol, company name, or exchange variant");
+  const write = request.action === "AW" || request.action === "AP";
   return {
-    id: `cn-readonly-error:${error.kind}:${query}:${request.action}`,
+    id: `cn-${write ? "write" : "readonly"}-error:${error.kind}:${query}:${request.action}`,
     label,
     detail,
-    category: "Panes",
+    category: write ? "Portfolio" : "Panes",
     kind: "info",
     translate: false,
     defaultSelectable: false,

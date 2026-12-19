@@ -14,7 +14,7 @@ import {
 } from "../helpers";
 import { resolveBrokerWorkflowSelection, type WorkflowStringValues } from "./broker";
 import { parseOwnerValue } from "./builtin";
-import { readOpenedListingKey } from "./portfolio-position";
+import { readOpenedListingKey, readOpenedListingTicker } from "./portfolio-position";
 import { recordPluginCommandOpen } from "../commands/plugin/items";
 import type { PaneTemplateCreateOptions } from "../../../types/plugin";
 import type {
@@ -164,9 +164,9 @@ export async function submitCommandBarWorkflow(options: {
           const position = ["shares", "dateAcquired", "costFx"].some((id) => coerceFieldString(route.values[id]).trim());
           const listingKey = readOpenedListingKey(route.payloadMeta);
           if (!position) {
-            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey);
+            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey, readOpenedListingTicker(route.payloadMeta));
           } else {
-            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey);
+            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey, readOpenedListingTicker(route.payloadMeta));
           }
           break;
         }

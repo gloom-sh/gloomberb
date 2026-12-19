@@ -17,6 +17,8 @@ export interface ResolvedChineseListing {
   name: string;
   /** Traditional Chinese venue names in Simplified Chinese, for the zh-CN interface. */
   simplifiedName?: string;
+  /** Issuer identity supplied by the search source, when it gives one. */
+  companyId?: string;
 }
 
 /** The identity evidence a search source returned for one listing. */
@@ -192,6 +194,7 @@ function resolvedFromProvider(
     type,
     kind,
     name: evidence.name,
+    ...(evidence.companyId ? { companyId: evidence.companyId } : {}),
   };
 }
 
@@ -217,13 +220,17 @@ async function supplementFromProvider(
     return [...local];
   }
   const evidenceByKey = new Map(evidence.map((row) => [row.key, row]));
-  const anchors = local
+  const localListings = local.map((listing) => {
+    const companyId = evidenceByKey.get(listing.key)?.companyId;
+    return companyId && !listing.companyId ? { ...listing, companyId } : listing;
+  });
+  const anchors = localListings
     .map((listing) => evidenceByKey.get(listing.key))
     .filter((row): row is ChineseListingSearchEvidence => row !== undefined);
-  if (anchors.length === 0) return [...local];
+  if (anchors.length === 0) return [...localListings];
 
-  const seen = new Set(local.map((listing) => listing.key));
-  const listings = [...local];
+  const seen = new Set(localListings.map((listing) => listing.key));
+  const listings = [...localListings];
   for (const candidate of evidence) {
     if (seen.has(candidate.key) || !anchors.some((anchor) => evidenceConfirmsIssuer(anchor, candidate))) continue;
     const resolved = resolvedFromProvider(candidate, index);

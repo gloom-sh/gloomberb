@@ -28,6 +28,7 @@ import { AmbiguousCollectionTickerError, resolveCollectionTicker } from "../work
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
+import type { QuickAddListing } from "../../../tickers/collection-listings";
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
 
@@ -37,6 +38,8 @@ export async function executeCollectionCommandAction(options: {
   explicitTargetId?: string | null;
   selectedTicker?: TickerRecord;
   listingKey?: string;
+  /** A Chinese command-bar request already chose this verified listing; skip name lookup, keep the checks. */
+  resolvedListing?: QuickAddListing;
   isCurrent?: () => boolean;
   activeTickerSymbol: string | null;
   activeCollectionId: string | null;
@@ -59,7 +62,9 @@ export async function executeCollectionCommandAction(options: {
     ? resolvePreferredCollectionTarget(options.getState(), kind, options.activeCollectionId, action, null)
     : null);
   // AW takes a pasted list: every symbol that resolves joins the watchlist, and the others are named.
-  const list = options.commandId === "add-watchlist" && !options.selectedTicker ? pastedSymbolList(options.rawInput) : null;
+  const list = options.commandId === "add-watchlist" && !options.selectedTicker && !options.resolvedListing
+    ? pastedSymbolList(options.rawInput)
+    : null;
   const addList = (found: NonNullable<typeof list>) => addPastedListToWatchlist({
     commandId: options.commandId,
     rawInput: options.rawInput ?? "",
@@ -74,7 +79,7 @@ export async function executeCollectionCommandAction(options: {
   });
   if (list && (list.separated || list.symbols.some(isCounterName)) && await addList(list)) return;
   const raw = options.rawInput?.trim();
-  const counter = action === "add" && raw && isCounterName(raw)
+  const counter = action === "add" && raw && !options.resolvedListing && isCounterName(raw)
     ? await resolveCounterAdd(raw, deps.tickerRepository, deps.dataProvider)
     : null;
   if (counter?.error) {
@@ -82,8 +87,22 @@ export async function executeCollectionCommandAction(options: {
     return;
   }
   let named: TickerRecord | undefined;
-  let listingKey = options.listingKey;
-  if (action === "add" && raw && isListingName(raw) && !counter && !options.selectedTicker && !list?.separated) {
+  let listingKey = options.listingKey ?? options.resolvedListing?.key;
+  if (action === "add" && options.resolvedListing && !counter && !options.selectedTicker && !list?.separated) {
+    try {
+      if (options.isCurrent && !options.isCurrent()) return;
+      const choice = options.resolvedListing;
+      if (choice.disabled) throw new Error("Unavailable listing");
+      const ticker = await verifiedAdd(choice, deps.tickerRepository, deps.dataProvider, kind, listingTarget ?? "");
+      if (!ticker) throw new Error("Unverified listing");
+      named = ticker;
+    } catch {
+      if (!options.isCurrent || options.isCurrent()) {
+        options.notify(t("Could not verify listing") + " · " + (raw || options.resolvedListing.key), { type: "error" });
+      }
+      return;
+    }
+  } else if (action === "add" && raw && isListingName(raw) && !counter && !options.selectedTicker && !list?.separated) {
     try {
       const matches = await namedListings(raw, options.getState().tickers, deps.dataProvider);
       if (options.isCurrent && !options.isCurrent()) return;
@@ -224,10 +243,11 @@ export async function executeCollectionCommandAction(options: {
           commandId: options.commandId,
           kind,
           action,
-          symbol: named ? raw : counter?.input ?? resolvedTicker.symbol,
+          symbol: named ? raw ?? listingKey ?? resolvedTicker.symbol : counter?.input ?? resolvedTicker.symbol,
           listingKey,
           // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
           ticker: named ? undefined : resolvedTicker.ticker,
+          ...(options.resolvedListing ? { resolvedListing: options.resolvedListing } : {}),
         },
       });
       return;
@@ -235,7 +255,7 @@ export async function executeCollectionCommandAction(options: {
 
     if (!selectSavedOwner(preferredTargetId)) return;
     // AP submits against the saved key. Without its row the form would look the bare code up again.
-    if ((counter || named) && !options.getState().tickers.has(resolvedTicker.symbol)) {
+    if ((counter || named) && !options.resolvedListing && !options.getState().tickers.has(resolvedTicker.symbol)) {
       const { ticker, symbol } = resolvedTicker;
       await deps.tickerRepository.saveTicker(ticker);
       deps.dispatch({ type: "UPDATE_TICKER", ticker });
@@ -302,8 +322,9 @@ export async function executeCollectionCommandAction(options: {
         commandId: options.commandId,
         kind,
         action,
-        symbol: named ? raw : counter?.input ?? resolvedTicker.symbol,
+        symbol: named ? raw ?? listingKey ?? resolvedTicker.symbol : counter?.input ?? resolvedTicker.symbol,
         listingKey,
+        ...(options.resolvedListing ? { resolvedListing: options.resolvedListing } : {}),
       },
     });
     return;

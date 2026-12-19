@@ -144,7 +144,7 @@ export function buildAddToPortfolioFormRoute(
       error: null,
       successBehavior: "close",
       payload: { kind: "builtin", actionId: "add-portfolio" },
-      payloadMeta: openedListingMeta(workflow.listingKey),
+      payloadMeta: openedListingMeta(workflow.listingKey, ticker),
     },
   };
 }

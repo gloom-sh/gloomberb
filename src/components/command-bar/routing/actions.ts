@@ -14,6 +14,7 @@ import { buildPaneSettingResultItems } from "../pane-settings";
 import type { CommandBarEnvironment } from "../surface/environment";
 import type { CommandBarRoute } from "../workflow/types";
 import type { OpenInlineConfirm } from "./confirm";
+import type { QuickAddListing } from "../../../tickers/collection-listings";
 
 interface UseCommandBarRouteActionsOptions {
   env: CommandBarEnvironment;
@@ -102,6 +103,7 @@ export function useCommandBarRouteActions({
     selectedTicker?: TickerRecord,
     directMembership?: boolean,
     listingKey?: string,
+    resolvedListing?: QuickAddListing,
   ) => {
     const request = ++collectionRequest.current;
     const visit = routeVisitRef.current;
@@ -125,6 +127,7 @@ export function useCommandBarRouteActions({
       pushRoute,
       rawInput,
       selectedTicker,
+      resolvedListing,
     });
   }, [
     currentRouteRef,
