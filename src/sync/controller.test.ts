@@ -2652,3 +2652,207 @@ test("legacy peer edit on the listing without an alias retains the migration rec
     expect(summary.receiptCount).toBe(1);
   }
 });
+
+test("reconciles supplied and covered copies per alias so one alias receipt cannot suppress another alias's live lot", async () => {
+  const { symbol, alias: aliasA, exchange, currency } = SUFFIXED_PAIRS[0];
+  const aliasB = "0700.HK:XHKG";
+  const destination = suffixedManualHolding(symbol, exchange, currency, 10);
+  const rowA = suffixedManualHolding(aliasA, exchange, currency, 5);
+  const rowB = suffixedManualHolding(aliasB, exchange, currency, 5);
+  const consolidatedBoth = mergeSuffixedListings([destination, rowA, rowB])!.saves.find((row) => row.metadata.ticker === symbol)!;
+  const consolidatedOnlyA = mergeSuffixedListings([destination, rowA])!.saves.find((row) => row.metadata.ticker === symbol)!;
+  expect(consolidatedBoth.metadata.positions.map((lot) => lot.shares)).toEqual([10, 5, 5]);
+  expect(consolidatedBoth.metadata.mergedLots?.[aliasA]).toHaveLength(1);
+  expect(consolidatedBoth.metadata.mergedLots?.[aliasB]).toHaveLength(1);
+
+  // Pull canonical [10, 5] with only A's receipt plus B's live [5] row -> A's receipt must not suppress B (20 shares, not 15).
+  {
+    const dbPath = createTempDbPath("sync-per-alias-distinct-supply");
+    const initial = new AppPersistence(dbPath);
+    try {
+      createSyncBaselineStore(initial.pluginState).save(
+        structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([consolidatedBoth]) }),
+      );
+      await new TickerRepository(initial.tickers).saveTicker(consolidatedBoth);
+    } finally {
+      initial.close();
+    }
+
+    let revision = 5;
+    let cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload([consolidatedOnlyA, rowB])),
+      "2026-12-17T01:00:00.000Z",
+    );
+    const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+    const transport: SyncTransport = {
+      id: "per-alias-supply",
+      isAvailable: () => true,
+      pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+      pushSnapshot: async (proposal, options) => {
+        expect(options?.baseRevision).toBe(revision);
+        cloud = structuredClone(proposal);
+        return { revision: ++revision, updatedAt: proposal.createdAt };
+      },
+    };
+
+    const result = await runCollectionSyncSession(dbPath, currency, transport);
+    expect(result.statuses[0]!.phase).toBe("synced");
+    const diskRows = await readDiskTickers(dbPath);
+    expect(diskRows.find((row) => row.ticker === aliasB)?.positions).toEqual([]);
+    for (const rows of [diskRows, cloudTickers()]) {
+      const listing = rows.find((row) => row.ticker === symbol)!;
+      expect(listing.positions.map((lot) => lot.shares)).toEqual([10, 5, 5]);
+      expect(listing.mergedLots?.[aliasA]).toHaveLength(1);
+      expect(listing.mergedLots?.[aliasB]).toHaveLength(1);
+      expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(20);
+    }
+  }
+
+  // Companion check: when canonical already holds [10, 5, 5] with only A's receipt alongside stale B [5], B's receipt stays covered (20, not 25).
+  {
+    const dbPath = createTempDbPath("sync-per-alias-covered-supply");
+    const initial = new AppPersistence(dbPath);
+    try {
+      createSyncBaselineStore(initial.pluginState).save(
+        structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([consolidatedBoth]) }),
+      );
+      await new TickerRepository(initial.tickers).saveTicker(consolidatedBoth);
+    } finally {
+      initial.close();
+    }
+
+    const canonicalFullOnlyAReceipt: TickerRecord = {
+      metadata: {
+        ...structuredClone(consolidatedBoth.metadata),
+        mergedLots: { [aliasA]: [...consolidatedBoth.metadata.mergedLots![aliasA]!] },
+      },
+    };
+    let revision = 5;
+    let cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload([canonicalFullOnlyAReceipt, rowB])),
+      "2026-12-17T01:00:00.000Z",
+    );
+    const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+    const transport: SyncTransport = {
+      id: "per-alias-covered",
+      isAvailable: () => true,
+      pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+      pushSnapshot: async (proposal, options) => {
+        expect(options?.baseRevision).toBe(revision);
+        cloud = structuredClone(proposal);
+        return { revision: ++revision, updatedAt: proposal.createdAt };
+      },
+    };
+
+    const result = await runCollectionSyncSession(dbPath, currency, transport);
+    expect(result.statuses[0]!.phase).toBe("synced");
+    for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+      const listing = rows.find((row) => row.ticker === symbol)!;
+      expect(listing.positions.map((lot) => lot.shares)).toEqual([10, 5, 5]);
+      expect(listing.mergedLots?.[aliasA]).toHaveLength(1);
+      expect(listing.mergedLots?.[aliasB]).toHaveLength(1);
+      expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(20);
+    }
+  }
+});
+
+test("first pull carrying both a legacy 5->3 listing edit and stale alias keeps 13 while preserving genuine pre-migration purchases", async () => {
+  const { symbol, alias, exchange, currency } = SUFFIXED_PAIRS[0];
+  const destination = suffixedManualHolding(symbol, exchange, currency, 10);
+  const legacyAlias = suffixedManualHolding(alias, exchange, currency, 5);
+  const consolidated = mergeSuffixedListings([destination, legacyAlias])!.saves[0]!;
+
+  const runCase = async (
+    tag: string,
+    pulledRows: TickerRecord[],
+    expectedShares: number[],
+    expectedReceipts: number,
+  ) => {
+    const dbPath = createTempDbPath(`sync-first-pull-edit-${tag}`);
+    const initial = new AppPersistence(dbPath);
+    try {
+      createSyncBaselineStore(initial.pluginState).save(
+        structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([consolidated]) }),
+      );
+      await new TickerRepository(initial.tickers).saveTicker(consolidated);
+    } finally {
+      initial.close();
+    }
+
+    let revision = 5;
+    let cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload(pulledRows)),
+      "2026-12-17T01:00:00.000Z",
+    );
+    const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+    const transport: SyncTransport = {
+      id: `first-pull-${tag}`,
+      isAvailable: () => true,
+      pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+      pushSnapshot: async (proposal, options) => {
+        expect(options?.baseRevision).toBe(revision);
+        cloud = structuredClone(proposal);
+        return { revision: ++revision, updatedAt: proposal.createdAt };
+      },
+    };
+
+    const result = await runCollectionSyncSession(dbPath, currency, transport);
+    expect(result.statuses[0]!.phase).toBe("synced");
+    const diskRows = await readDiskTickers(dbPath);
+    expect(diskRows.find((row) => row.ticker === alias)?.positions).toEqual([]);
+    for (const rows of [diskRows, cloudTickers()]) {
+      const summary = summarizeHoldings(rows, symbol, alias);
+      expect(summary.positions.map((lot) => lot.shares)).toEqual(expectedShares);
+      expect(summary.totalShares).toBe(expectedShares.reduce((sum, shares) => sum + shares, 0));
+      expect(summary.receiptCount).toBe(expectedReceipts);
+    }
+  };
+
+  // Legacy peer edited the migrated 5-share lot to 3 (same purchase terms) and still carries stale alias [5] on the first pull -> 13, not 18.
+  const editedListing: TickerRecord = {
+    metadata: hydrateTickerMetadata({
+      ticker: symbol,
+      exchange,
+      currency,
+      portfolios: ["main"],
+      positions: [
+        { portfolio: "main", broker: "manual", shares: 10, avgCost: 300, currency },
+        { portfolio: "main", broker: "manual", shares: 3, avgCost: 300, currency },
+      ],
+    }),
+  };
+  await runCase("5-to-3-with-stale-alias", [editedListing, legacyAlias], [10, 3], 1);
+
+  // Genuine pre-migration alias purchase alongside canonical [10] -> [10, 5, 7] (22) with both alias receipts.
+  const aliasWithNewPurchase: TickerRecord = {
+    metadata: hydrateTickerMetadata({
+      ticker: alias,
+      exchange,
+      currency,
+      portfolios: ["main"],
+      positions: [
+        { portfolio: "main", broker: "manual", shares: 5, avgCost: 300, currency },
+        { portfolio: "main", broker: "manual", shares: 7, avgCost: 320, currency },
+      ],
+    }),
+  };
+  await runCase("pre-migration-alias-purchase", [destination, aliasWithNewPurchase], [10, 5, 7], 2);
+
+  // Genuine new canonical purchase at a different cost alongside pre-migration alias [5] -> [10, 7, 5] (22), alias lot not suppressed.
+  const canonicalWithNewPurchase: TickerRecord = {
+    metadata: hydrateTickerMetadata({
+      ticker: symbol,
+      exchange,
+      currency,
+      portfolios: ["main"],
+      positions: [
+        { portfolio: "main", broker: "manual", shares: 10, avgCost: 300, currency },
+        { portfolio: "main", broker: "manual", shares: 7, avgCost: 450, currency },
+      ],
+    }),
+  };
+  await runCase("pre-migration-canonical-purchase", [canonicalWithNewPurchase, legacyAlias], [10, 7, 5], 1);
+});

@@ -80,85 +80,220 @@ function countAllReceipts(mergedLots: MergedLots): Map<string, number> {
   return counts;
 }
 
-/**
- * How many copies of a fingerprint from a prior source (`local` or `baseline`) still apply when
- * `pulled` won the portfolio's lots:
- * - sold/edited receipts (exceeding live migrated copies in the source) always survive, even without
- *   a saved baseline;
- * - live receipts are reconciled against the selected lot multiplicity above non-migrated copies;
- * - missing live receipts are dropped only when the alias actually supplies those live lots in the
- *   same pull (pre-migration snapshot), and retained otherwise when a shared baseline exists (such as
- *   a legacy peer editing 5 shares to 3 on the listing without an alias row).
- */
-function carriedReceiptBudget(
-  sourceReceiptCount: number,
-  sourceLotCount: number,
-  selectedLotCount: number,
-  baselineNativeCount: number,
-  suppliedAliasCount: number,
-  pulledReceiptCount: number,
-  comparable: boolean,
-): number {
-  if (sourceReceiptCount <= 0) return 0;
-  const sourceNative = Math.max(0, sourceLotCount - sourceReceiptCount);
-  const effectiveNative = comparable ? Math.max(sourceNative, baselineNativeCount) : sourceNative;
-  const liveMigrated = Math.min(sourceReceiptCount, Math.max(0, sourceLotCount - effectiveNative));
-  const soldMigrated = sourceReceiptCount - liveMigrated;
-  const supportedLive = Math.min(liveMigrated, Math.max(0, selectedLotCount - effectiveNative));
-  const missingLive = liveMigrated - supportedLive;
-  const alreadyCovered = Math.max(supportedLive, pulledReceiptCount);
-  const unmatchedSupplied = Math.max(0, suppliedAliasCount - alreadyCovered);
-  const retainedMissingLive = comparable ? Math.max(0, missingLive - unmatchedSupplied) : 0;
-  return soldMigrated + supportedLive + retainedMissingLive;
+type ParsedLotFingerprint = [
+  portfolio: string,
+  shares: number,
+  avgCost: number | null,
+  currency: string | null,
+  dateAcquired: string | null,
+  costFxRate: number | null,
+  costFxCurrency: string | null,
+  broker: string,
+  side: string | null,
+  multiplier: number | null,
+];
+
+function parseLotFingerprint(fingerprint: string): ParsedLotFingerprint | null {
+  try {
+    const parsed: unknown = JSON.parse(fingerprint);
+    if (!Array.isArray(parsed) || parsed.length !== 10) return null;
+    if (typeof parsed[0] !== "string" || typeof parsed[1] !== "number" || typeof parsed[7] !== "string") return null;
+    return parsed as ParsedLotFingerprint;
+  } catch {
+    return null;
+  }
 }
 
+/**
+ * Whether an unmatched lot on the pulled canonical listing looks like an in-place edit of a missing
+ * migrated lot: same portfolio, broker, currency, side and multiplier, with exactly one mutable
+ * purchase term (shares, avgCost, dateAcquired, or costFx) changed.
+ */
+function isEditedLotMatch(candidate: ParsedLotFingerprint, missing: ParsedLotFingerprint): boolean {
+  if (candidate[0] !== missing[0] || candidate[3] !== missing[3]
+    || candidate[7] !== missing[7] || candidate[8] !== missing[8] || candidate[9] !== missing[9]) {
+    return false;
+  }
+  let diffs = 0;
+  if (candidate[1] !== missing[1]) diffs += 1;
+  if (candidate[2] !== missing[2]) diffs += 1;
+  if (candidate[4] !== missing[4]) diffs += 1;
+  if (candidate[5] !== missing[5] || candidate[6] !== missing[6]) diffs += 1;
+  return diffs === 1;
+}
+
+function countExtraSelectedLots(
+  sourceLots: ReadonlyMap<string, number>,
+  selectedLots: ReadonlyMap<string, number>,
+): Array<{ parsed: ParsedLotFingerprint; remaining: number }> {
+  const extras: Array<{ parsed: ParsedLotFingerprint; remaining: number }> = [];
+  for (const [lot, count] of selectedLots) {
+    const extra = count - (sourceLots.get(lot) ?? 0);
+    if (extra <= 0) continue;
+    const parsed = parseLotFingerprint(lot);
+    if (parsed) extras.push({ parsed, remaining: extra });
+  }
+  return extras;
+}
+
+function consumeEditedLotMatches(
+  extras: Array<{ parsed: ParsedLotFingerprint; remaining: number }>,
+  missing: ParsedLotFingerprint | null,
+  limit: number,
+): number {
+  if (!missing || limit <= 0) return 0;
+  let matched = 0;
+  for (const entry of extras) {
+    if (matched >= limit) break;
+    if (entry.remaining <= 0 || !isEditedLotMatch(entry.parsed, missing)) continue;
+    const take = Math.min(entry.remaining, limit - matched);
+    entry.remaining -= take;
+    matched += take;
+  }
+  return matched;
+}
+
+function countAliasReceipts(mergedLots: MergedLots): Map<string, Map<string, number>> {
+  const byAlias = new Map<string, Map<string, number>>();
+  for (const [alias, lots] of Object.entries(mergedLots)) {
+    const counts = new Map<string, number>();
+    for (const lot of lots) counts.set(lot, (counts.get(lot) ?? 0) + 1);
+    byAlias.set(alias, counts);
+  }
+  return byAlias;
+}
+
+/**
+ * Receipts carried from a prior source (`local` or `baseline`) when `pulled` won the portfolio's
+ * lots, reconciled by both alias and lot fingerprint:
+ * - explicit receipts already carried by `pulled` under an alias cover that alias only (never another alias);
+ * - sold/edited receipts (exceeding live migrated copies in the source) survive with or without a baseline;
+ * - live receipts not already explained by `pulled`'s explicit receipts match selected lot multiplicities
+ *   above non-migrated copies;
+ * - remaining missing live receipts on an alias are retained with a shared baseline when an unmatched lot
+ *   on the pulled canonical row looks like an in-place edit of that lot (for example 5 -> 3 arriving with
+ *   a stale alias row) or when that alias is not supplying unmatched live copies in the same pull, and
+ *   dropped when that alias supplies unmatched live copies so consolidation re-adds them cleanly.
+ */
 function selectCarriedReceipts(
   source: MergedLots,
   sourceLots: ReadonlyMap<string, number>,
   selectedLots: ReadonlyMap<string, number>,
   baselineNative: ReadonlyMap<string, number>,
-  pulledReceiptTotals: ReadonlyMap<string, number>,
+  pulled: MergedLots,
   pulledAliasLots: PulledAliasLots | undefined,
   receiptSides: ReadonlyMap<string, ReceiptSide>,
   comparable: boolean,
   unattributedSide: "local" | "pulled",
 ): MergedLots {
-  const totals = countAllReceipts(source);
-  const budgets = new Map<string, number>();
-  for (const [lot, total] of totals) {
+  const sourceTotals = countAllReceipts(source);
+  const sourceByAlias = countAliasReceipts(source);
+  const pulledTotals = countAllReceipts(pulled);
+  const pulledByAlias = countAliasReceipts(pulled);
+  const extraSelected = comparable ? countExtraSelectedLots(sourceLots, selectedLots) : [];
+
+  const keepByAlias = new Map<string, Map<string, number>>();
+  const addKeep = (alias: string, lot: string, count: number) => {
+    if (count <= 0) return;
+    let map = keepByAlias.get(alias);
+    if (!map) {
+      map = new Map<string, number>();
+      keepByAlias.set(alias, map);
+    }
+    map.set(lot, (map.get(lot) ?? 0) + count);
+  };
+
+  for (const [lot, totalSource] of sourceTotals) {
     const portfolio = mergedLotPortfolio(lot);
     const side = portfolio !== null ? (receiptSides.get(portfolio) ?? "pulled") : unattributedSide;
     if (side !== "pulled") continue;
-    let suppliedAliasCount = 0;
-    if (pulledAliasLots) {
-      for (const alias of Object.keys(source)) {
-        suppliedAliasCount += pulledAliasLots.get(alias)?.get(lot) ?? 0;
-      }
+
+    let pulledCoveredFromSource = 0;
+    const aliasEntries: Array<{
+      alias: string;
+      pulledOnAlias: number;
+      extraInSource: number;
+      suppliedOnAlias: number;
+    }> = [];
+    for (const [alias, counts] of sourceByAlias) {
+      const sourceCount = counts.get(lot) ?? 0;
+      if (sourceCount <= 0) continue;
+      const pulledOnAlias = pulledByAlias.get(alias)?.get(lot) ?? 0;
+      pulledCoveredFromSource += Math.min(sourceCount, pulledOnAlias);
+      const extraInSource = Math.max(0, sourceCount - pulledOnAlias);
+      if (extraInSource <= 0) continue;
+      aliasEntries.push({
+        alias,
+        pulledOnAlias,
+        extraInSource,
+        suppliedOnAlias: pulledAliasLots?.get(alias)?.get(lot) ?? 0,
+      });
     }
-    const budget = portfolio !== null
-      ? carriedReceiptBudget(
-        total,
-        sourceLots.get(lot) ?? 0,
-        selectedLots.get(lot) ?? 0,
-        baselineNative.get(lot) ?? 0,
-        suppliedAliasCount,
-        pulledReceiptTotals.get(lot) ?? 0,
-        comparable,
-      )
-      : (comparable ? total : 0);
-    if (budget > 0) budgets.set(lot, budget);
+    if (aliasEntries.length === 0) continue;
+
+    if (portfolio === null) {
+      if (comparable) {
+        for (const entry of aliasEntries) addKeep(entry.alias, lot, entry.pulledOnAlias + entry.extraInSource);
+      }
+      continue;
+    }
+
+    const sourceLotCount = sourceLots.get(lot) ?? 0;
+    const selectedLotCount = selectedLots.get(lot) ?? 0;
+    const pulledTotal = pulledTotals.get(lot) ?? 0;
+    const sourceNative = Math.max(0, sourceLotCount - totalSource);
+    const effectiveNative = comparable ? Math.max(sourceNative, baselineNative.get(lot) ?? 0) : sourceNative;
+    const liveMigrated = Math.min(totalSource, Math.max(0, sourceLotCount - effectiveNative));
+    const soldMigrated = totalSource - liveMigrated;
+    const selectedMigrated = Math.max(0, selectedLotCount - effectiveNative);
+    const supportedLiveTotal = Math.min(liveMigrated, selectedMigrated);
+
+    // Explicit `pulled` receipts cover live migrated lots first; only explicit receipts on the same
+    // aliases as `source` can already cover `source`'s sold receipts.
+    let unexplainedLive = Math.max(0, supportedLiveTotal - pulledTotal);
+    const pulledExcessOverLive = Math.max(0, pulledCoveredFromSource - supportedLiveTotal);
+    let unexplainedSold = Math.max(0, soldMigrated - pulledExcessOverLive);
+
+    // Prefer aliases without unmatched live supplied copies so any alias actually supplying live lots
+    // in this pull stays uncovered and re-merges cleanly; break ties deterministically by alias key.
+    aliasEntries.sort((left, right) => {
+      const leftUnmatched = Math.max(0, left.suppliedOnAlias - left.pulledOnAlias) > 0 ? 1 : 0;
+      const rightUnmatched = Math.max(0, right.suppliedOnAlias - right.pulledOnAlias) > 0 ? 1 : 0;
+      if (leftUnmatched !== rightUnmatched) return leftUnmatched - rightUnmatched;
+      return left.alias < right.alias ? -1 : left.alias > right.alias ? 1 : 0;
+    });
+
+    const parsedMissing = comparable ? parseLotFingerprint(lot) : null;
+    for (const entry of aliasEntries) {
+      let remaining = entry.extraInSource;
+      const takeSold = Math.min(remaining, unexplainedSold);
+      unexplainedSold -= takeSold;
+      remaining -= takeSold;
+
+      const takeLive = Math.min(remaining, unexplainedLive);
+      unexplainedLive -= takeLive;
+      remaining -= takeLive;
+
+      let takeMissing = 0;
+      if (remaining > 0 && comparable) {
+        const edited = consumeEditedLotMatches(extraSelected, parsedMissing, remaining);
+        const stillMissing = remaining - edited;
+        const alreadyCoveredOnAlias = entry.pulledOnAlias + takeSold + takeLive + edited;
+        const unmatchedSuppliedOnAlias = Math.max(0, entry.suppliedOnAlias - alreadyCoveredOnAlias);
+        takeMissing = edited + Math.max(0, stillMissing - unmatchedSuppliedOnAlias);
+      }
+
+      const carriedExtra = takeSold + takeLive + takeMissing;
+      if (carriedExtra > 0) addKeep(entry.alias, lot, entry.pulledOnAlias + carriedExtra);
+    }
   }
-  // Allocate retained receipts to aliases without live supplied copies first so any alias actually
-  // supplying the live lot in this pull can re-merge it cleanly.
-  const orderedAliases = Object.keys(source).sort((left, right) => {
-    const leftSupplied = pulledAliasLots?.has(left) ? 1 : 0;
-    const rightSupplied = pulledAliasLots?.has(right) ? 1 : 0;
-    return leftSupplied - rightSupplied;
-  });
+
   const carried: MergedLots = {};
-  for (const alias of orderedAliases) {
+  for (const [alias, lots] of Object.entries(source)) {
+    const budgets = keepByAlias.get(alias);
+    if (!budgets) continue;
     const kept: string[] = [];
-    for (const lot of source[alias]!) {
+    for (const lot of lots) {
       const remaining = budgets.get(lot) ?? 0;
       if (remaining <= 0) continue;
       budgets.set(lot, remaining - 1);
@@ -288,19 +423,18 @@ function mergeMergedLots(
       if (native > 0) baselineNative.set(lot, native);
     }
   }
-  const pulledReceiptTotals = countAllReceipts(pulled);
   const carriedPulledSold = sameListing
     ? selectPulledSoldReceipts(pulled, pulledPositions, baselineNative, receiptSides, comparable)
     : {};
   const carriedLocal = sameListing
     ? selectCarriedReceipts(
-      local, countLotFingerprints(localPositions), selectedLots, baselineNative, pulledReceiptTotals, pulledAliasLots,
+      local, countLotFingerprints(localPositions), selectedLots, baselineNative, pulled, pulledAliasLots,
       receiptSides, comparable, unattributedSide,
     )
     : {};
   const carriedBaseline = comparable && sameListing
     ? selectCarriedReceipts(
-      baseline, baselineLotCounts, selectedLots, baselineNative, pulledReceiptTotals, pulledAliasLots,
+      baseline, baselineLotCounts, selectedLots, baselineNative, pulled, pulledAliasLots,
       receiptSides, true, unattributedSide,
     )
     : {};
