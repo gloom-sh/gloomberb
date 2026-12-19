@@ -379,7 +379,7 @@ export function useCommandBarRootRuntime({
     return buildChineseWriteActionItems({
       request,
       listings: resolution.listings,
-      targetPreview: chineseWriteTargetPreview(state, activeCollectionId, request.targetKind),
+      targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
       executeCollectionCommand,
       isCurrent: () => rootQueryRef.current.trim() === resolution.query,
     });

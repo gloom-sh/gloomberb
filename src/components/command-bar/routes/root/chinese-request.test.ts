@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { createInitialState } from "../../../../state/app/context";
+import { createTestTicker } from "../../../../test-support/ticker";
 import { createDefaultConfig } from "../../../../types/config";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import type { CommandBarActionRuntime } from "../../action-runtime";
@@ -377,7 +378,7 @@ describe("Chinese read-only requests", () => {
       const items = buildChineseWriteActionItems({
         request: unique.request,
         listings: unique.listings,
-        targetPreview: "我的自选",
+        targetPreview: () => "我的自选",
         executeCollectionCommand,
         isCurrent: () => current,
       });
@@ -386,7 +387,7 @@ describe("Chinese read-only requests", () => {
         label: "添加到自选列表 · 贵州茅台",
         detail: "添加到自选列表 · 贵州茅台 · 600519:SSE · CNY · 我的自选",
         name: "600519:SSE",
-        lines: [{ segments: [{ text: "添加到自选列表 → 我的自选", emphasis: "muted" }] }],
+        lines: [{ segments: [{ text: "600519:SSE → 我的自选", emphasis: "muted" }] }],
         badge: "AW",
         right: "CNY",
         defaultSelectable: true,
@@ -408,7 +409,7 @@ describe("Chinese read-only requests", () => {
       const dual = buildChineseWriteActionItems({
         request: ambiguous.request,
         listings: ambiguous.listings,
-        targetPreview: "长期组合",
+        targetPreview: () => "长期组合",
         executeCollectionCommand: (commandId, rawInput, targetId, ticker, direct, listingKey, resolvedListing) => {
           calls.push({ commandId, rawInput, targetId, ticker, direct, listingKey, resolvedListing });
         },
@@ -429,6 +430,60 @@ describe("Chinese read-only requests", () => {
     }
   });
 
+  test("watchlist preview uses saved memberships so it matches the actual sole target or picker", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const config = createDefaultConfig(":memory:");
+      config.watchlists = [{ id: "w1", name: "我的自选" }, { id: "w2", name: "另一个列表" }];
+      config.portfolios = [{ id: "main", name: "长期组合", currency: "CNY" }];
+      const state = createInitialState(config);
+      state.tickers.set("600519", createTestTicker("600519", "Kweichow Moutai", {
+        exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", watchlists: ["w1"],
+      }));
+      const resolution = await resolvedWrite("添加自选 贵州茅台");
+      const listing = resolution.listings[0]!;
+
+      expect(chineseWriteTargetPreview(state, "main", "watchlist", listing)).toBe("另一个列表");
+      expect(chineseWriteTargetPreview(state, "main", "portfolio", listing)).toBe("长期组合");
+      expect(chineseWriteTargetPreview(state, "w1", "watchlist", listing)).toBe("我的自选");
+
+      state.tickers.set("600519", createTestTicker("600519", "Kweichow Moutai", {
+        exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", watchlists: ["w1", "w2"],
+      }));
+      expect(chineseWriteTargetPreview(state, "main", "watchlist", listing)).toBe(t("Already on watchlist"));
+
+      const threeConfig = { ...config, watchlists: [...config.watchlists, { id: "w3", name: "第三个列表" }] };
+      const three = createInitialState(threeConfig);
+      three.tickers.set("600519", createTestTicker("600519", "Kweichow Moutai", {
+        exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", watchlists: ["w1"],
+      }));
+      expect(chineseWriteTargetPreview(three, "main", "watchlist", listing)).toBe(t("Choose a watchlist"));
+
+      const dualState = createInitialState({ ...config, watchlists: [{ id: "w1", name: "我的自选" }, { id: "w2", name: "另一个列表" }] });
+      dualState.tickers.set("0700", createTestTicker("0700", "Tencent", {
+        exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY", watchlists: ["w1"],
+      }));
+      const dual = await resolvedWrite("添加自选 腾讯控股");
+      const targetFor = (entry: (typeof dual.listings)[number]) =>
+        chineseWriteTargetPreview(dualState, "main", "watchlist", entry);
+      expect(dual.listings.map(targetFor)).toEqual(["另一个列表", t("Choose a watchlist")]);
+      const items = buildChineseWriteActionItems({
+        request: dual.request,
+        listings: dual.listings,
+        targetPreview: targetFor,
+        executeCollectionCommand: () => {},
+        isCurrent: () => true,
+      });
+      expect(items.map((item) => item.lines?.[0]?.segments[0]?.text)).toEqual([
+        `0700:HKEX → 另一个列表`,
+        `80700:HKEX → ${t("Choose a watchlist")}`,
+      ]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("write rows label their command in the current interface language and preserve listing evidence", async () => {
     const previous = getLanguage();
     try {
@@ -439,13 +494,14 @@ describe("Chinese read-only requests", () => {
         const items = buildChineseWriteActionItems({
           request,
           listings: resolution.listings,
-          targetPreview: t("Choose a watchlist"),
+          targetPreview: () => t("Choose a watchlist"),
           executeCollectionCommand: () => {},
           isCurrent: () => true,
         });
         expect(items[0]?.detail, language).toContain(t(request.actionLabelKey));
         expect(items[0]?.detail, language).toContain(t("Choose a watchlist"));
         expect(items[0]?.lines?.[0]?.segments[0]?.text, language).toContain(t("Choose a watchlist"));
+        expect(items[0]?.lines?.[0]?.segments[0]?.text, language).toContain(resolution.listings[0]!.key);
         expect(items[0]?.badge).toBe("AW");
       }
       const choice = chineseListingChoice({

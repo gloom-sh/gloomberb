@@ -144,6 +144,7 @@ export const ko: Record<string, string> = {
   "Help": "도움말",
   "Add to Watchlist": "관심 목록에 추가",
   "Add to Portfolio": "포트폴리오에 추가",
+  "Already on watchlist": "관심 목록에 이미 있음",
   "Choose a watchlist": "관심 목록 선택",
   "Choose a portfolio": "포트폴리오 선택",
   "No watchlists are available.": "사용할 수 있는 관심 목록이 없습니다.",

@@ -143,6 +143,7 @@ export const es: Record<string, string> = {
   "Help": "Ayuda",
   "Add to Watchlist": "Agregar a seguimiento",
   "Add to Portfolio": "Agregar a cartera",
+  "Already on watchlist": "Ya está en la lista de seguimiento",
   "Choose a watchlist": "Elige una lista de seguimiento",
   "Choose a portfolio": "Elige una cartera",
   "No watchlists are available.": "No hay listas de seguimiento disponibles.",

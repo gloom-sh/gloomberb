@@ -144,6 +144,7 @@ export const ja: Record<string, string> = {
   "Help": "ヘルプ",
   "Add to Watchlist": "ウォッチリストに追加",
   "Add to Portfolio": "ポートフォリオに追加",
+  "Already on watchlist": "ウォッチリストに登録済み",
   "Choose a watchlist": "ウォッチリストを選択",
   "Choose a portfolio": "ポートフォリオを選択",
   "No watchlists are available.": "利用できるウォッチリストはありません。",
