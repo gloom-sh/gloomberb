@@ -32,7 +32,9 @@ import {
   lastSyncedTickersById,
   latestBrokerPortfolioSyncs,
   mergePulledTicker,
+  readNativeLotsMemo,
   sameAsStored,
+  serializeNativeLotsMemo,
   withoutUnpulledHoldings,
   type MergedLots,
   type PulledTickersMerge,
@@ -88,7 +90,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       publicMarketData(state.financials, isLocalMarketData),
     );
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository }) => {
+  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, memo }) => {
     if (!isRecord(payload)) return;
     const scope = localOnlyScope(getState().config);
     hydrateProfileAnalytics(payload);
@@ -135,10 +137,16 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }
       pulledAliasLots.set(record.metadata.ticker, counts);
     }
+    const rawMemo = memo?.get() ?? null;
+    const priorNativeLots = readNativeLotsMemo(rawMemo);
     const preservedReceipts = new Map<string, MergedLots>();
-    const listingMerge: PulledTickersMerge = pulledAliasLots.size > 0
-      ? { ...merge, pulledAliasLots, preservedReceipts }
-      : merge;
+    const nextNativeLots = new Map<string, Map<string, number>>();
+    const listingMerge: PulledTickersMerge = {
+      ...merge,
+      ...(pulledAliasLots.size > 0 ? { pulledAliasLots, preservedReceipts } : {}),
+      ...(priorNativeLots.size > 0 ? { priorNativeLots } : {}),
+      nextNativeLots,
+    };
 
     // Merged and handed to the app in one go, with no wait in between, so a
     // broker sync committing meanwhile is not overwritten with an older row.
@@ -165,6 +173,13 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     }
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
     restorePreservedReceipts(nextTickers, changed, preservedReceipts);
+    if (memo) {
+      const serialized = serializeNativeLotsMemo(priorNativeLots, nextTickers, nextNativeLots);
+      const nextMemo = Object.keys(serialized).length > 0 ? { nativeLots: serialized } : {};
+      if (Object.keys(serialized).length > 0 ? !sameAsStored(nextMemo, rawMemo) : priorNativeLots.size > 0) {
+        memo.set(nextMemo);
+      }
+    }
     if (changed.length === 0 && !suffixed.config) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });

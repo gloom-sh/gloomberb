@@ -40,6 +40,51 @@ function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unkn
 export type MergedLots = Record<string, string[]>;
 type ReceiptSide = "local-only" | "local" | "pulled" | "both";
 type PulledAliasLots = ReadonlyMap<string, ReadonlyMap<string, number>>;
+type NativeLotsByTicker = Map<string, Map<string, number>>;
+
+/** Read device-local remembered native canonical lot counts from `core.collections` sync memo. */
+export function readNativeLotsMemo(raw: unknown): NativeLotsByTicker {
+  const result: NativeLotsByTicker = new Map();
+  if (!isRecord(raw) || !isRecord(raw.nativeLots)) return result;
+  for (const [ticker, rawLots] of Object.entries(raw.nativeLots)) {
+    if (!isRecord(rawLots)) continue;
+    const counts = new Map<string, number>();
+    for (const [lot, count] of Object.entries(rawLots)) {
+      if (typeof count === "number" && Number.isInteger(count) && count > 0) counts.set(lot, count);
+    }
+    if (counts.size > 0) result.set(ticker, counts);
+  }
+  return result;
+}
+
+/**
+ * Compute the minimal device-local native-lot provenance memo to persist after a pull: only store
+ * native counts that cannot already be inferred from `positions - mergedLots` (i.e. when native
+ * copies coexist with sold historical receipts for the exact same lot fingerprint).
+ */
+export function serializeNativeLotsMemo(
+  prior: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  tickers: ReadonlyMap<string, TickerRecord>,
+  updated: ReadonlyMap<string, ReadonlyMap<string, number>>,
+): Record<string, Record<string, number>> {
+  const nativeLots: Record<string, Record<string, number>> = {};
+  for (const ticker of [...tickers.keys()].sort()) {
+    const candidate = updated.has(ticker) ? updated.get(ticker) : prior.get(ticker);
+    if (!candidate || candidate.size === 0) continue;
+    const record = tickers.get(ticker)!;
+    const finalLots = countLotFingerprints(record.metadata.positions);
+    const finalReceipts = countAllReceipts(readMergedLots(record.metadata.mergedLots));
+    const kept: Record<string, number> = {};
+    for (const lot of [...candidate.keys()].sort()) {
+      const finalCount = finalLots.get(lot) ?? 0;
+      const clamped = Math.min(finalCount, candidate.get(lot) ?? 0);
+      const inferred = Math.max(0, finalCount - (finalReceipts.get(lot) ?? 0));
+      if (clamped > inferred) kept[lot] = clamped;
+    }
+    if (Object.keys(kept).length > 0) nativeLots[ticker] = kept;
+  }
+  return nativeLots;
+}
 
 function readMergedLots(raw: unknown): MergedLots {
   if (!isRecord(raw)) return {};
@@ -126,6 +171,7 @@ function countExtraSelectedLots(
   source: MergedLots,
   sourceLots: ReadonlyMap<string, number>,
   selectedLots: ReadonlyMap<string, number>,
+  knownNative: ReadonlyMap<string, number>,
   pulled: MergedLots,
   receiptSides: ReadonlyMap<string, ReceiptSide>,
 ): ParsedLotFingerprint[] {
@@ -141,7 +187,9 @@ function countExtraSelectedLots(
     const sourceCount = sourceLots.get(lot) ?? 0;
     const sourceReceiptCount = sourceTotals.get(lot) ?? 0;
     const pulledReceiptCount = pulledTotals.get(lot) ?? 0;
-    const sourceLiveReceipts = Math.min(sourceReceiptCount, sourceCount);
+    const sourceNative = Math.max(0, sourceCount - sourceReceiptCount);
+    const effectiveNative = Math.max(sourceNative, Math.min(sourceCount, knownNative.get(lot) ?? 0));
+    const sourceLiveReceipts = Math.min(sourceReceiptCount, Math.max(0, sourceCount - effectiveNative));
     let pulledCoveredFromSource = 0;
     for (const [alias, counts] of sourceByAlias) {
       const inSource = counts.get(lot) ?? 0;
@@ -285,7 +333,7 @@ function selectCarriedReceipts(
   source: MergedLots,
   sourceLots: ReadonlyMap<string, number>,
   selectedLots: ReadonlyMap<string, number>,
-  baselineNative: ReadonlyMap<string, number>,
+  knownNative: ReadonlyMap<string, number>,
   pulled: MergedLots,
   pulledAliasLots: PulledAliasLots | undefined,
   receiptSides: ReadonlyMap<string, ReceiptSide>,
@@ -297,7 +345,7 @@ function selectCarriedReceipts(
   const pulledTotals = countAllReceipts(pulled);
   const pulledByAlias = countAliasReceipts(pulled);
   const extraSelected = comparable
-    ? countExtraSelectedLots(source, sourceLots, selectedLots, pulled, receiptSides)
+    ? countExtraSelectedLots(source, sourceLots, selectedLots, knownNative, pulled, receiptSides)
     : [];
 
   const keepByAlias = new Map<string, Map<string, number>>();
@@ -384,7 +432,8 @@ function selectCarriedReceipts(
     const selectedLotCount = selectedLots.get(lot) ?? 0;
     const pulledTotal = pulledTotals.get(lot) ?? 0;
     const sourceNative = Math.max(0, sourceLotCount - totalSource);
-    const effectiveNative = comparable ? Math.max(sourceNative, baselineNative.get(lot) ?? 0) : sourceNative;
+    const rememberedNative = Math.min(sourceLotCount, knownNative.get(lot) ?? 0);
+    const effectiveNative = Math.max(sourceNative, rememberedNative);
     const liveMigrated = Math.min(totalSource, Math.max(0, sourceLotCount - effectiveNative));
     const soldMigrated = totalSource - liveMigrated;
     const selectedMigrated = Math.max(0, selectedLotCount - effectiveNative);
@@ -493,9 +542,8 @@ function selectCarriedReceipts(
 function selectPulledSoldReceipts(
   pulled: MergedLots,
   pulledPositions: readonly TickerPosition[],
-  baselineNative: ReadonlyMap<string, number>,
+  knownNative: ReadonlyMap<string, number>,
   receiptSides: ReadonlyMap<string, ReceiptSide>,
-  comparable: boolean,
 ): MergedLots {
   const totals = countAllReceipts(pulled);
   const pulledLotCounts = countLotFingerprints(pulledPositions);
@@ -505,7 +553,7 @@ function selectPulledSoldReceipts(
     if (portfolio === null || receiptSides.get(portfolio) !== "local") continue;
     const lotCount = pulledLotCounts.get(lot) ?? 0;
     const sourceNative = Math.max(0, lotCount - total);
-    const effectiveNative = comparable ? Math.max(sourceNative, baselineNative.get(lot) ?? 0) : sourceNative;
+    const effectiveNative = Math.max(sourceNative, knownNative.get(lot) ?? 0);
     const liveMigrated = Math.min(total, Math.max(0, lotCount - effectiveNative));
     const soldMigrated = total - liveMigrated;
     if (soldMigrated > 0) budgets.set(lot, soldMigrated);
@@ -589,34 +637,46 @@ function mergeMergedLots(
   baselinePositions: readonly TickerPosition[],
   selectedPositions: readonly TickerPosition[],
   pulledAliasLots: PulledAliasLots | undefined,
+  priorNative: ReadonlyMap<string, number> | undefined,
   receiptSides: ReadonlyMap<string, ReceiptSide>,
   comparable: boolean,
   sameListing: boolean,
   unattributedSide: "local" | "pulled",
-): { mergedLots: MergedLots | undefined; preservedReceipts: MergedLots | undefined } {
+): {
+  mergedLots: MergedLots | undefined;
+  preservedReceipts: MergedLots | undefined;
+  nextNativeLots: Map<string, number>;
+} {
   const selectedLots = countLotFingerprints(selectedPositions);
+  const localLotCounts = countLotFingerprints(localPositions);
+  const localReceiptCounts = countAllReceipts(local);
   const baselineLotCounts = comparable ? countLotFingerprints(baselinePositions) : new Map<string, number>();
   const baselineReceiptCounts = comparable ? countAllReceipts(baseline) : new Map<string, number>();
-  const baselineNative = new Map<string, number>();
+  const knownNative = new Map<string, number>();
+  if (sameListing && priorNative) {
+    for (const [lot, count] of priorNative) {
+      if (count > 0) knownNative.set(lot, count);
+    }
+  }
   if (comparable) {
     for (const [lot, count] of baselineLotCounts) {
       const native = Math.max(0, count - (baselineReceiptCounts.get(lot) ?? 0));
-      if (native > 0) baselineNative.set(lot, native);
+      if (native > (knownNative.get(lot) ?? 0)) knownNative.set(lot, native);
     }
   }
   const carriedPulledSold = sameListing
-    ? selectPulledSoldReceipts(pulled, pulledPositions, baselineNative, receiptSides, comparable)
+    ? selectPulledSoldReceipts(pulled, pulledPositions, knownNative, receiptSides)
     : {};
   const emptyCarry: { active: MergedLots; preserved: MergedLots } = { active: {}, preserved: {} };
   const carriedLocal = sameListing
     ? selectCarriedReceipts(
-      local, countLotFingerprints(localPositions), selectedLots, baselineNative, pulled, pulledAliasLots,
+      local, localLotCounts, selectedLots, knownNative, pulled, pulledAliasLots,
       receiptSides, comparable, unattributedSide,
     )
     : emptyCarry;
   const carriedBaseline = comparable && sameListing
     ? selectCarriedReceipts(
-      baseline, baselineLotCounts, selectedLots, baselineNative, pulled, pulledAliasLots,
+      baseline, baselineLotCounts, selectedLots, knownNative, pulled, pulledAliasLots,
       receiptSides, true, unattributedSide,
     )
     : emptyCarry;
@@ -642,9 +702,25 @@ function mergeMergedLots(
   }
   const combinedPreserved = applyPreservedReceipts(carriedLocal.preserved, carriedBaseline.preserved)
     ?? carriedLocal.preserved;
+  const nextNativeLots = new Map<string, number>();
+  if (sameListing) {
+    for (const [lot, selectedCount] of selectedLots) {
+      const localCount = localLotCounts.get(lot) ?? 0;
+      const localNative = Math.min(
+        localCount,
+        Math.max(Math.max(0, localCount - (localReceiptCounts.get(lot) ?? 0)), priorNative?.get(lot) ?? 0),
+      );
+      const priorEffective = comparable
+        ? Math.max(localNative, Math.min(baselineLotCounts.get(lot) ?? 0, knownNative.get(lot) ?? 0))
+        : localNative;
+      const survivedNative = Math.min(selectedCount, priorEffective);
+      if (survivedNative > 0) nextNativeLots.set(lot, survivedNative);
+    }
+  }
   return {
     mergedLots: Object.keys(merged).length > 0 ? merged : undefined,
     preservedReceipts: Object.keys(combinedPreserved).length > 0 ? combinedPreserved : undefined,
+    nextNativeLots,
   };
 }
 
@@ -787,6 +863,10 @@ export interface PulledTickersMerge {
   pulledAliasLots?: PulledAliasLots;
   /** Historical receipt multiplicity floors to restore after alias consolidation, keyed by listing ticker. */
   preservedReceipts?: Map<string, MergedLots>;
+  /** Device-local remembered native canonical lot counts, keyed by listing ticker then lot fingerprint. */
+  priorNativeLots?: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  /** Updated native canonical lot counts computed during this pull, keyed by listing ticker then lot fingerprint. */
+  nextNativeLots?: NativeLotsByTicker;
 }
 
 /** Which side holds the latest sync of each live broker portfolio. */
@@ -922,7 +1002,7 @@ export function mergePulledTicker(
   const currency = ownFieldsEdited
     ? local.currency || (inheritCurrency ? pulledCurrency : "")
     : pulledCurrency || (inheritCurrency ? local.currency : "");
-  const { mergedLots, preservedReceipts } = mergeMergedLots(
+  const { mergedLots, preservedReceipts, nextNativeLots } = mergeMergedLots(
     localMergedLots,
     pulledMergedLots,
     baselineMergedLots,
@@ -931,6 +1011,7 @@ export function mergePulledTicker(
     baselinePositions,
     positions,
     merge.pulledAliasLots,
+    merge.priorNativeLots?.get(String(pulled.ticker)),
     receiptSides,
     comparable,
     Boolean(sameListing),
@@ -949,6 +1030,9 @@ export function mergePulledTicker(
   const resolved = clearLeftoverBrokerHoldings(record, merge.known) ?? record;
   if (preservedReceipts && merge.preservedReceipts) {
     merge.preservedReceipts.set(resolved.metadata.ticker, preservedReceipts);
+  }
+  if (merge.nextNativeLots) {
+    merge.nextNativeLots.set(resolved.metadata.ticker, nextNativeLots);
   }
   return resolved;
 }

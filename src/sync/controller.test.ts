@@ -3375,3 +3375,148 @@ test.each([
     expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(15);
   }
 });
+
+test("identical native and migrated lots stay idempotent across rejected push, restart, unchanged retry, and stale replay", async () => {
+  const { symbol, alias, exchange, currency } = SUFFIXED_PAIRS[0];
+  const makeLots = (count: number) => Array.from({ length: count }, () => ({
+    portfolio: "main", broker: "manual", shares: 5, avgCost: 300, currency,
+  }));
+  const rowWith = (ticker: string, count: number, extra: Partial<TickerMetadata> = {}): TickerRecord => ({
+    metadata: hydrateTickerMetadata({
+      ticker, exchange, currency, portfolios: ["main"], positions: makeLots(count), ...extra,
+    }),
+  });
+
+  // Seed SQLite by consolidating canonical [5] and A:[5,5] (all three lots identical), with no baseline.
+  const seededConsolidated = mergeSuffixedListings([rowWith(symbol, 1), rowWith(alias, 2)])!
+    .saves.find((row) => row.metadata.ticker === symbol)!;
+  expect(seededConsolidated.metadata.positions.map((lot) => lot.shares)).toEqual([5, 5, 5]);
+  expect(seededConsolidated.metadata.mergedLots?.[alias]).toHaveLength(2);
+
+  const dbPath = createTempDbPath("sync-identical-native-retry-idempotent");
+  const initial = new AppPersistence(dbPath);
+  try {
+    await new TickerRepository(initial.tickers).saveTicker(seededConsolidated);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, 1), rowWith(alias, 1)])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+  let rejectFirst = true;
+  const transport: SyncTransport = {
+    id: "identical-native-retry-idempotent",
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      if (rejectFirst) {
+        rejectFirst = false;
+        throw new Error("rejected before accepting first upload");
+      }
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  // Session 1: pull receiptless canonical [5] + A:[5]; first push is rejected (no baseline saved).
+  const firstRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(firstRun.statuses[0]!.phase).toBe("error");
+  expect(firstRun.baselineSaved).toBe(false);
+  const afterRejectedDisk = await readDiskTickers(dbPath);
+  expect(afterRejectedDisk.find((row) => row.ticker === alias)?.positions).toEqual([]);
+  const afterRejectedListing = afterRejectedDisk.find((row) => row.ticker === symbol)!;
+  expect(afterRejectedListing.positions.map((lot) => lot.shares)).toEqual([5, 5]);
+  expect(afterRejectedListing.mergedLots?.[alias]).toHaveLength(2);
+
+  // Session 2: reopen SQLite with no baseline and retry against the exact unchanged revision/snapshot.
+  const retryRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(retryRun.statuses[0]!.phase).toBe("synced");
+  expect(retryRun.baselineSaved).toBe(true);
+  const afterRetryDisk = await readDiskTickers(dbPath);
+  expect(afterRetryDisk.find((row) => row.ticker === alias)?.positions).toEqual([]);
+  expect(cloudTickers().find((row) => row.ticker === alias)).toBeUndefined();
+  for (const rows of [afterRetryDisk, cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual([5, 5]);
+    expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(10);
+  }
+
+  // Session 3: local tag edit survives a new-revision legacy pull of [5] + A:[5] without dropping to 5.
+  const taggedPersistence = new AppPersistence(dbPath);
+  try {
+    const repo = new TickerRepository(taggedPersistence.tickers);
+    const saved = (await repo.loadAllTickers()).find((row) => row.metadata.ticker === symbol)!;
+    await repo.saveTicker({ metadata: { ...saved.metadata, tags: ["keep-me"] } });
+  } finally {
+    taggedPersistence.close();
+  }
+  revision += 1;
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, 1), rowWith(alias, 1)])),
+    "2026-12-17T02:00:00.000Z",
+  );
+  const tagRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(tagRun.statuses[0]!.phase).toBe("synced");
+  for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual([5, 5]);
+    expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    expect(listing.tags).toEqual(["keep-me"]);
+  }
+
+  // Session 4: subsequent full stale A:[5,5] replay revives no shares (stays 10 shares, A:2).
+  revision += 1;
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, 1), rowWith(alias, 2)])),
+    "2026-12-17T03:00:00.000Z",
+  );
+  const replayRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(replayRun.statuses[0]!.phase).toBe("synced");
+  for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual([5, 5]);
+    expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(10);
+  }
+
+  // Session 5: legitimate remote sale of the remaining migrated 5 (canonical [5], no alias) drops to 5 with A:2.
+  revision += 1;
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, 1)])),
+    "2026-12-17T04:00:00.000Z",
+  );
+  const remoteSaleRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(remoteSaleRun.statuses[0]!.phase).toBe("synced");
+  for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual([5]);
+    expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(5);
+  }
+
+  // Session 6: stale A:[5,5] replay after the remote sale still revives neither migrated lot (stays 5 shares, A:2).
+  revision += 1;
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, 1), rowWith(alias, 2)])),
+    "2026-12-17T05:00:00.000Z",
+  );
+  const postSaleReplayRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(postSaleReplayRun.statuses[0]!.phase).toBe("synced");
+  for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual([5]);
+    expect(listing.mergedLots?.[alias]).toHaveLength(2);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(5);
+  }
+});
