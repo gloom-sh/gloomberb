@@ -2347,3 +2347,308 @@ test.each(["manual", "mixed-broker"] as const)("receipt-only offline migrate-and
     expect(summary.receiptCount).toBe(1);
   }
 });
+
+test.each(["manual", "mixed-broker"] as const)("local purchase winning over peer keeps pulled sold-lot receipt but drops unapplied live receipt (%s)", async (kind) => {
+  const { symbol, alias, exchange, currency } = SUFFIXED_PAIRS[0];
+  const brokerPortfolioId = "broker:ibkr-main:U1";
+  const portfolioId = kind === "manual" ? "main" : brokerPortfolioId;
+  const manualLot = (shares: number) => ({ portfolio: portfolioId, broker: "manual", shares, avgCost: 300, currency });
+  const brokerLot = () => ({
+    portfolio: brokerPortfolioId, broker: "ibkr", shares: 100, avgCost: 280, currency,
+    brokerInstanceId: "ibkr-main", brokerAccountId: "U1",
+  });
+  const basePositions = kind === "manual" ? [manualLot(10)] : [brokerLot(), manualLot(10)];
+  const localBoughtPositions = kind === "manual" ? [manualLot(10), manualLot(2)] : [brokerLot(), manualLot(10), manualLot(2)];
+  const configure = kind === "mixed-broker"
+    ? (config: AppState["config"]) => {
+      config.brokerInstances = [{
+        id: "ibkr-main", brokerType: "ibkr", label: "IBKR", connectionMode: "gateway", config: {}, enabled: true, lastSyncedAt: 200,
+      }];
+      config.portfolios = [
+        ...config.portfolios,
+        { id: brokerPortfolioId, name: "U1", currency, brokerId: "ibkr", brokerInstanceId: "ibkr-main", brokerAccountId: "U1", lastSyncedAt: 200 },
+      ];
+    }
+    : undefined;
+
+  const baseRow: TickerRecord = {
+    metadata: hydrateTickerMetadata({ ticker: symbol, exchange, currency, portfolios: [portfolioId], positions: basePositions }),
+  };
+  const localWithPurchase: TickerRecord = {
+    metadata: hydrateTickerMetadata({ ticker: symbol, exchange, currency, portfolios: [portfolioId], positions: localBoughtPositions }),
+  };
+  const aliasRow: TickerRecord = {
+    metadata: hydrateTickerMetadata({ ticker: alias, exchange, currency, portfolios: [portfolioId], positions: [manualLot(5)] }),
+  };
+  const peerMigratedLive = mergeSuffixedListings([baseRow, aliasRow])!.saves[0]!;
+  const peerMigratedAndSold: TickerRecord = {
+    metadata: {
+      ...structuredClone(peerMigratedLive.metadata),
+      positions: peerMigratedLive.metadata.positions.filter((lot) => !(lot.broker === "manual" && lot.shares === 5)),
+    },
+  };
+
+  // Case A: peer migrated and sold 5 while local bought 2 -> local lots [10, 2] win AND pulled sold receipt survives.
+  {
+    const dbPath = createTempDbPath(`sync-pulled-sold-receipt-${kind}`);
+    const initial = new AppPersistence(dbPath);
+    try {
+      createSyncBaselineStore(initial.pluginState).save(
+        structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([baseRow]) }),
+      );
+      await new TickerRepository(initial.tickers).saveTicker(localWithPurchase);
+    } finally {
+      initial.close();
+    }
+
+    let revision = 5;
+    let cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload([peerMigratedAndSold])),
+      "2026-12-17T01:00:00.000Z",
+    );
+    const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+    const transport: SyncTransport = {
+      id: `pulled-sold-${kind}`,
+      isAvailable: () => true,
+      pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+      pushSnapshot: async (proposal, options) => {
+        expect(options?.baseRevision).toBe(revision);
+        cloud = structuredClone(proposal);
+        return { revision: ++revision, updatedAt: proposal.createdAt };
+      },
+    };
+
+    const first = await runCollectionSyncSession(dbPath, currency, transport, 1, configure);
+    expect(first.statuses[0]!.phase).toBe("synced");
+    const expectedTotal = kind === "manual" ? 12 : 112;
+    for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+      const summary = summarizeHoldings(rows, symbol, alias);
+      expect(summary.positions.filter((lot) => lot.broker === "manual").map((lot) => lot.shares)).toEqual([10, 2]);
+      expect(summary.totalShares).toBe(expectedTotal);
+      expect(summary.receiptCount).toBe(1);
+    }
+
+    // Subsequent legacy alias replay must leave 12 (or 112), not 17 (or 117).
+    cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload([aliasRow])),
+      "2026-12-17T02:00:00.000Z",
+    );
+    revision += 1;
+    const afterReplay = await runCollectionSyncSession(dbPath, currency, transport, 1, configure);
+    expect(afterReplay.statuses[0]!.phase).toBe("synced");
+    for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+      const summary = summarizeHoldings(rows, symbol, alias);
+      expect(summary.positions.filter((lot) => lot.broker === "manual").map((lot) => lot.shares)).toEqual([10, 2]);
+      expect(summary.totalShares).toBe(expectedTotal);
+      expect(summary.receiptCount).toBe(1);
+    }
+  }
+
+  // Case B: peer migrated and kept 5 (unapplied live purchase) while local bought 2 -> receipt must NOT be retained.
+  {
+    const dbPath = createTempDbPath(`sync-pulled-live-receipt-${kind}`);
+    const initial = new AppPersistence(dbPath);
+    try {
+      createSyncBaselineStore(initial.pluginState).save(
+        structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([baseRow]) }),
+      );
+      await new TickerRepository(initial.tickers).saveTicker(localWithPurchase);
+    } finally {
+      initial.close();
+    }
+
+    let revision = 5;
+    let cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload([peerMigratedLive])),
+      "2026-12-17T01:00:00.000Z",
+    );
+    const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+    const transport: SyncTransport = {
+      id: `pulled-live-${kind}`,
+      isAvailable: () => true,
+      pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+      pushSnapshot: async (proposal, options) => {
+        expect(options?.baseRevision).toBe(revision);
+        cloud = structuredClone(proposal);
+        return { revision: ++revision, updatedAt: proposal.createdAt };
+      },
+    };
+
+    const first = await runCollectionSyncSession(dbPath, currency, transport, 1, configure);
+    expect(first.statuses[0]!.phase).toBe("synced");
+    const expectedAfterFirst = kind === "manual" ? 12 : 112;
+    for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+      const summary = summarizeHoldings(rows, symbol, alias);
+      expect(summary.positions.filter((lot) => lot.broker === "manual").map((lot) => lot.shares)).toEqual([10, 2]);
+      expect(summary.totalShares).toBe(expectedAfterFirst);
+      expect(summary.receiptCount).toBe(0);
+    }
+
+    // Because the unapplied live purchase's receipt was not kept, an alias row carrying that 5-share lot merges cleanly.
+    cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload([aliasRow])),
+      "2026-12-17T02:00:00.000Z",
+    );
+    revision += 1;
+    const afterAlias = await runCollectionSyncSession(dbPath, currency, transport, 1, configure);
+    expect(afterAlias.statuses[0]!.phase).toBe("synced");
+    const expectedAfterAlias = kind === "manual" ? 17 : 117;
+    for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+      const summary = summarizeHoldings(rows, symbol, alias);
+      expect(summary.positions.filter((lot) => lot.broker === "manual").map((lot) => lot.shares)).toEqual([10, 2, 5]);
+      expect(summary.totalShares).toBe(expectedAfterAlias);
+      expect(summary.receiptCount).toBe(1);
+    }
+  }
+});
+
+test("offline sale of a migrated lot survives a legacy pull even without a saved baseline", async () => {
+  const { symbol, alias, exchange, currency } = SUFFIXED_PAIRS[0];
+  const destination = suffixedManualHolding(symbol, exchange, currency, 10);
+  const legacyAlias = suffixedManualHolding(alias, exchange, currency, 5);
+  const dbPath = createTempDbPath("sync-nobase-offline-sale");
+
+  let revision = 4;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([destination, legacyAlias])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+  let rejectFirst = true;
+  const transport: SyncTransport = {
+    id: "nobase-offline-sale",
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      if (rejectFirst) {
+        rejectFirst = false;
+        throw new Error("rejected before accepting first upload");
+      }
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  const first = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(first.statuses[0]!.phase).toBe("error");
+  expect(first.baselineSaved).toBe(false);
+  expect(summarizeHoldings(await readDiskTickers(dbPath), symbol, alias)).toMatchObject({ totalShares: 15, receiptCount: 1 });
+
+  // Sell the migrated 5-share lot offline while no baseline has been saved yet.
+  const editDb = new AppPersistence(dbPath);
+  try {
+    const repo = new TickerRepository(editDb.tickers);
+    const saved = (await repo.loadAllTickers()).find((row) => row.metadata.ticker === symbol)!;
+    await repo.saveTicker({
+      metadata: { ...saved.metadata, positions: saved.metadata.positions.filter((lot) => lot.shares !== 5) },
+    });
+  } finally {
+    editDb.close();
+  }
+
+  // Restart and pull the original legacy [10] + alias [5] snapshot without receipts.
+  const second = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(second.statuses[0]!.phase).toBe("synced");
+  for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+    const summary = summarizeHoldings(rows, symbol, alias);
+    expect(summary.positions.map((lot) => lot.shares)).toEqual([10]);
+    expect(summary.totalShares).toBe(10);
+    expect(summary.receiptCount).toBe(1);
+  }
+});
+
+test("legacy peer edit on the listing without an alias retains the migration receipt across subsequent alias replays", async () => {
+  const { symbol, alias, exchange, currency } = SUFFIXED_PAIRS[0];
+  const destination = suffixedManualHolding(symbol, exchange, currency, 10);
+  const legacyAlias = suffixedManualHolding(alias, exchange, currency, 5);
+  const consolidated = mergeSuffixedListings([destination, legacyAlias])!.saves[0]!;
+  const legacyEditedListing: TickerRecord = {
+    metadata: hydrateTickerMetadata({
+      ticker: symbol,
+      exchange,
+      currency,
+      portfolios: ["main"],
+      positions: [
+        { portfolio: "main", broker: "manual", shares: 10, avgCost: 300, currency },
+        { portfolio: "main", broker: "manual", shares: 3, avgCost: 300, currency },
+      ],
+    }),
+  };
+
+  const dbPath = createTempDbPath("sync-legacy-listing-edit");
+  const initial = new AppPersistence(dbPath);
+  try {
+    createSyncBaselineStore(initial.pluginState).save(
+      structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([consolidated]) }),
+    );
+    await new TickerRepository(initial.tickers).saveTicker(consolidated);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([legacyEditedListing])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const cloudTickers = () => (cloud.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }).tickers;
+  const transport: SyncTransport = {
+    id: "legacy-listing-edit",
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  // Legacy peer edited 5 -> 3 on the listing without receipts or an alias row.
+  const afterEdit = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(afterEdit.statuses[0]!.phase).toBe("synced");
+  for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+    const summary = summarizeHoldings(rows, symbol, alias);
+    expect(summary.positions.map((lot) => lot.shares)).toEqual([10, 3]);
+    expect(summary.totalShares).toBe(13);
+    expect(summary.receiptCount).toBe(1);
+  }
+
+  // Subsequent legacy replay carrying only the 5-share alias row must stay at 13.
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([legacyAlias])),
+    "2026-12-17T02:00:00.000Z",
+  );
+  revision += 1;
+  const afterAliasOnlyReplay = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(afterAliasOnlyReplay.statuses[0]!.phase).toBe("synced");
+  for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+    const summary = summarizeHoldings(rows, symbol, alias);
+    expect(summary.positions.map((lot) => lot.shares)).toEqual([10, 3]);
+    expect(summary.totalShares).toBe(13);
+    expect(summary.receiptCount).toBe(1);
+  }
+
+  // Even a legacy replay carrying both the edited [10, 3] listing without receipts and the 5-share alias must stay at 13.
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([legacyEditedListing, legacyAlias])),
+    "2026-12-17T03:00:00.000Z",
+  );
+  revision += 1;
+  const afterCombinedReplay = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(afterCombinedReplay.statuses[0]!.phase).toBe("synced");
+  for (const rows of [await readDiskTickers(dbPath), cloudTickers()]) {
+    const summary = summarizeHoldings(rows, symbol, alias);
+    expect(summary.positions.map((lot) => lot.shares)).toEqual([10, 3]);
+    expect(summary.totalShares).toBe(13);
+    expect(summary.receiptCount).toBe(1);
+  }
+});

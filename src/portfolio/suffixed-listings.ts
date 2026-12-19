@@ -73,6 +73,14 @@ function isBrokerRow(metadata: TickerMetadata): boolean {
   return (metadata.broker_contracts ?? []).length > 0 || metadata.positions.some((position) => position.broker !== "manual");
 }
 
+/** Whether a row is a manual suffixed alias row whose positions `mergeSuffixedListings` can migrate. */
+export function isMigratableSuffixedAlias(metadata: TickerMetadata): boolean {
+  if (isBrokerRow(metadata) || typeof metadata.exchange !== "string") return false;
+  const parsed = parsePublicTickerKey(metadata.ticker);
+  if (!tickerHasListingSuffix(parsed.symbol)) return false;
+  return listingSuffixVenue(parsed.symbol, parsed.exchange ?? metadata.exchange) !== null;
+}
+
 function union(left: readonly string[], right: readonly string[]): string[] {
   return [...new Set([...left, ...right])];
 }
