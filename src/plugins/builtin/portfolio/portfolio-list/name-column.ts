@@ -1,7 +1,10 @@
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, type ColumnConfig } from "../../../../types/config";
 
 export type PortfolioNameDisplay = "auto" | "always" | "hidden";
-export type PortfolioNameColumn = ColumnConfig & { showOnlyWhenItFits?: boolean };
+export type PortfolioNameColumn = ColumnConfig & {
+  showOnlyWhenItFits?: boolean;
+  displayOnly?: boolean;
+};
 
 const WATCHLIST_DEFAULT_COLUMN_IDS = DEFAULT_COLUMNS.map((column) => column.id);
 
@@ -15,7 +18,7 @@ export function portfolioNameColumn(showOnlyWhenItFits = false): PortfolioNameCo
     label: "NAME",
     width: 16,
     align: "left",
-    ...(showOnlyWhenItFits ? { showOnlyWhenItFits: true } : {}),
+    ...(showOnlyWhenItFits ? { showOnlyWhenItFits: true, displayOnly: true } : {}),
   };
 }
 

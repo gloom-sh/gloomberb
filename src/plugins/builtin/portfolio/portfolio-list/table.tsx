@@ -28,6 +28,7 @@ import { sinceLastSeenTint, type SinceLastSeenRecap } from "./since-last-seen";
 import { isOptionTicker, portfolioPnlLabel } from "../../../../portfolio/position-metrics";
 import { PORTFOLIO_ROW_MENU_KEYS } from "./row-actions";
 import { isFuturesTicker } from "../../../../portfolio/futures-positions";
+import type { PortfolioNameColumn } from "./name-column";
 
 export type { QuoteFlashDirection };
 
@@ -217,8 +218,9 @@ export function PortfolioTickerTable({
   groups,
   onToggleGroup,
   rowMenuItems,
+  rowSummary,
 }: {
-  columns: ColumnConfig[];
+  columns: PortfolioNameColumn[];
   focused?: boolean;
   sortColumnId: string | null;
   sortDirection: "asc" | "desc";
@@ -262,6 +264,8 @@ export function PortfolioTickerTable({
   onToggleGroup?: (id: string) => void;
   /** The pane's own items in a row's menu. */
   rowMenuItems?: (ticker: TickerRecord) => ContextMenuItem[];
+  /** One-line identity shown above the table when an automatic Name column did not fit. */
+  rowSummary?: string | null;
 }) {
   const cellCacheRef = useRef(createRowValueCache<string, ReturnType<typeof getColumnValue> & TickerTableCell>(5000));
   const openPerpetualRef = useRef(onOpenPerpetual);
@@ -339,6 +343,7 @@ export function PortfolioTickerTable({
   // Market caps, values and P&L read in the book's currency, which their headers name (MKT VAL (CAD)), as the CLI's do.
   const capCurrency = columnContext.baseCurrency;
   const language = useAppLanguage();
+  const automaticNameColumn = columns.some((column) => column.id === "name" && column.showOnlyWhenItFits);
   const sizedColumns = useMemo(() => columns.map((column) => column.id === "shares" && hasNonShareQuantity
     ? { ...column, label: "QTY", ...(sharesWidth > column.width ? { width: sharesWidth } : {}) }
     : column.id === "weight" && grossWeights ? { ...column, label: GROSS_WEIGHT_LABEL }
@@ -401,6 +406,11 @@ export function PortfolioTickerTable({
     ].map(labelled);
     return rows.length > 0 ? rows : undefined;
   }, [allocationRows, displayColumns, periodLines]);
+  const tableTop = useCallback((shownColumns: readonly ColumnConfig[]) => (
+    automaticNameColumn && rowSummary && !shownColumns.some((column) => column.id === "name")
+      ? rowSummary
+      : null
+  ), [automaticNameColumn, rowSummary]);
   return (
     <TickerListTableView
       focused={focused}
@@ -433,6 +443,7 @@ export function PortfolioTickerTable({
       groups={groups}
       onToggleGroup={onToggleGroup}
       rowMenuItems={rowMenuItems}
+      tableTop={tableTop}
     />
   );
 }

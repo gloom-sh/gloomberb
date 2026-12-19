@@ -127,8 +127,11 @@ export function resolveDataTableReportedProps<T, C extends DataTableColumn = Dat
   mixedClockIds: ReadonlySet<string>,
   clockZone: string,
 ): { columns: C[]; reportProps: DataTableProps<T, C> } {
-  const headerLabelById = new Map(headerColumns.map((column) => [column.id, column.label]));
-  const allReportCols = [...displayColumns, ...reportOnlyColumns];
+  const reportedDisplayColumns = displayColumns.filter((column) => !column.displayOnly);
+  const reportedOnlyColumns = reportOnlyColumns.filter((column) => !column.displayOnly);
+  const reportedHeaderColumns = headerColumns.filter((column) => !column.displayOnly);
+  const headerLabelById = new Map(reportedHeaderColumns.map((column) => [column.id, column.label]));
+  const allReportCols = [...reportedDisplayColumns, ...reportedOnlyColumns];
   const hasClockColumn = allReportCols.some((column) => Boolean(column.clockLabel));
   const hasUnresolvedReportClock = allReportCols.some((column) => Boolean(column.clockLabel) && !headerLabelById.has(column.id));
   const hasRowSource = Boolean(props.rowSource);
@@ -161,8 +164,8 @@ export function resolveDataTableReportedProps<T, C extends DataTableColumn = Dat
     const label = resolvedLabelById.get(column.id);
     return label && label !== column.label ? { ...column, label } : column;
   };
-  const columns = displayColumns.map(applyLabel);
-  const reportColumns = reportOnlyColumns.map(applyLabel);
+  const columns = reportedDisplayColumns.map(applyLabel);
+  const reportColumns = reportedOnlyColumns.map(applyLabel);
   const renderCell = withMixedClockCell(props.renderCell, resolvedMixedIds, clockZone, true);
   return {
     columns,
@@ -494,7 +497,9 @@ function resolveTableIndex<T, C extends DataTableColumn>(
 /** Every row as a report reads it: the key, whether it is selected and each column's text, the same text the cells draw. */
 export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps<T, C>) {
   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
-  const first = props.columns[0];
+  const drawColumns = props.columns.filter((column) => !column.displayOnly);
+  const extraColumns = (props.reportColumns ?? []).filter((column) => !column.displayOnly);
+  const first = drawColumns[0];
   return props.items.map((item, index) => {
     const selected = props.isSelected(item, index);
     const section = props.renderSectionHeader?.(item, index);
@@ -504,7 +509,7 @@ export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps
         columnLabel: first?.label ?? "Row",
         text: normalize(section.action ? `${section.text} ${section.action.label}` : section.text),
       }]
-      : [...props.columns, ...props.reportColumns ?? []].map((column, columnIndex) => {
+      : [...drawColumns, ...extraColumns].map((column, columnIndex) => {
         const cell = props.renderCell(item, column, index, { selected });
         return {
           columnId: column.id,
@@ -515,7 +520,7 @@ export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps
           ...(typeof cell.value === "number" && Number.isFinite(cell.value) ? { value: cell.value } : {}),
           ...(cell.reportValueUnit ? { unit: cell.reportValueUnit, ...cell.value == null ? { value: null } : {} } : {}),
           // Read by the JSON and CSV, never drawn or printed as text.
-          ...(columnIndex >= props.columns.length ? { reportOnly: true } : {}),
+          ...(columnIndex >= drawColumns.length ? { reportOnly: true } : {}),
         };
       });
     // A section header (FUT's sector) is marked, so a count of the table's rows can leave it out.

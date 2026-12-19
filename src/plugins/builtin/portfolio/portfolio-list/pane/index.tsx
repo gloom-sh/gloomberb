@@ -51,6 +51,7 @@ import type { TickerFinancials } from "../../../../../types/financials";
 import type { PaneProps } from "../../../../../types/plugin";
 import type { InstrumentRef } from "../../../../../market-data/request-types";
 import { withPortfolioNameColumn } from "../name-column";
+import { portfolioRowSummary } from "../row-summary";
 import {
   calculatePortfolioSummaryTotals,
   getSortValue,
@@ -1081,7 +1082,31 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
   // its delisting, where its market cap comes from, its missing multiplier. The footer's notes are the list's.
   const cursorNote = [delistedNotice, capNotice, multiplierNotice].filter((notice): notice is string => !!notice).join(" ");
   const cursorNoteHeight = cursorNote ? wrapTextLines(cursorNote, Math.max(1, width - 2)).length : 0;
-  const contentHeight = Math.max(1, height - headerHeight - summaryHeight - drawerHeight - quickAddHeight - cursorNoteHeight);
+  const baseContentHeight = Math.max(1, height - headerHeight - summaryHeight - drawerHeight - quickAddHeight - cursorNoteHeight);
+  const rowSummary = useMemo(() => {
+    if (!selectedTicker || cursorSummaryRow || cursorNote || baseContentHeight <= 2) return null;
+    if (!columns.some((column) => column.id === "name" && column.showOnlyWhenItFits)) return null;
+    if (!displayedTickers.some((ticker) => ticker.metadata.ticker === selectedTicker.metadata.ticker)) return null;
+    return portfolioRowSummary({
+      ticker: selectedTicker,
+      quote: financialsMap.get(selectedTicker.metadata.ticker)?.quote,
+      collectionName,
+      homeMarket,
+      width,
+    });
+  }, [
+    baseContentHeight,
+    collectionName,
+    columns,
+    cursorNote,
+    cursorSummaryRow,
+    displayedTickers,
+    financialsMap,
+    homeMarket,
+    selectedTicker,
+    width,
+  ]);
+  const contentHeight = baseContentHeight;
   const quickAddRow = activeCollectionId && activeCollectionEntry && quickAddCollectionKind ? (
     <QuickAddTickerInput
       collectionId={activeCollectionId}
@@ -1144,6 +1169,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           groups={tableGroups}
           onToggleGroup={toggleGroup}
           rowMenuItems={groupRowMenuItems}
+          rowSummary={rowSummary}
         />
       ) : (
         <PortfolioGrid

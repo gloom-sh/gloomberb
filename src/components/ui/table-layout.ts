@@ -506,7 +506,7 @@ function growColumns(widths: number[], targets: readonly number[], indexes: read
  * and when still overflowing keeps as many leading columns whole beside `edgeHint` as possible.
  * Returns `columns` unchanged if fitting does not reveal more columns or unclip any column.
  */
-export function fitTableColumns<C extends TableWidthColumn>(
+function fitTableColumnsCore<C extends TableWidthColumn>(
   columns: readonly C[],
   contentWidths: readonly (number | null)[],
   viewportWidth: number,
@@ -579,6 +579,47 @@ export function fitTableColumns<C extends TableWidthColumn>(
   growColumns(widths, setWidths, shown, extra);
   const fitted = sized();
   return cutGrew(shownCut) || shownWhole(fitted) > setCount ? fitted : set;
+}
+
+/**
+ * Fits terminal columns to `viewportWidth`. A supplemental column marked
+ * `showOnlyWhenItFits` stays only when every baseline column fits whole and adding it still fits.
+ */
+export function fitTableColumns<C extends TableWidthColumn>(
+  columns: readonly C[],
+  contentWidths: readonly (number | null)[],
+  viewportWidth: number,
+  columnGap = 1,
+  horizontalPadding = 1,
+  edgeHint: {
+    least: number;
+    whole: number;
+    /** How many leading columns these widths show whole beside the hint, as the table draws it. */
+    shownWhole?: (columns: readonly C[]) => number;
+  } = { least: 0, whole: 0 },
+): C[] {
+  if (!columns.some((column) => column.showOnlyWhenItFits)) {
+    return fitTableColumnsCore(columns, contentWidths, viewportWidth, columnGap, horizontalPadding, edgeHint);
+  }
+  const room = Math.floor(viewportWidth);
+  const fitsWhole = (fitted: readonly C[]) => !hasMeaningfulTableHorizontalOverflow(
+    getTableWidth(fitted, columnGap, horizontalPadding),
+    room,
+    columnGap,
+  );
+  const baselineColumns = columns.filter((column) => !column.showOnlyWhenItFits);
+  const baselineContentWidths = contentWidths.filter((_, index) => !columns[index]?.showOnlyWhenItFits);
+  const baseline = fitTableColumnsCore(
+    baselineColumns,
+    baselineContentWidths,
+    viewportWidth,
+    columnGap,
+    horizontalPadding,
+    edgeHint,
+  );
+  if (!fitsWhole(baseline)) return baseline;
+  const withOptional = fitTableColumnsCore(columns, contentWidths, viewportWidth, columnGap, horizontalPadding, edgeHint);
+  return fitsWhole(withOptional) ? withOptional : baseline;
 }
 
 export function expandTableColumns<C extends TableWidthColumn>(

@@ -42,6 +42,7 @@ import { trackTable } from "../host/surface-fit";
 import {
   CSS_BG,
   CSS_PANEL,
+  CSS_TEXT,
   CSS_TEXT_DIM,
   tableHeaderPx,
   toCellX,
@@ -163,6 +164,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   openAtEnd = false,
   reportTextColumns,
   semanticNodeId,
+  tableTop,
 }: DataTableProps<T, C>) {
   const paneInstanceId = usePaneInstance()?.instanceId ?? null;
   const focusPane = useFocusOwningPane();
@@ -494,6 +496,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     // again: a measure and a render every frame, at rest.
     contain: "inline-size",
   };
+  const tableTopNode = tableTop?.(columns);
   const bodyScrollerStyle: CSSProperties = {
     width: "100%",
     // What is kept to the columns in view (a section header's action) measures the body in `cqw`.
@@ -511,6 +514,21 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
 
   return (
     <div ref={rootElementRef} role="group" aria-label={t("Data table")} data-gloom-role="data-table" data-gloom-ui-node={semanticNodeId ?? undefined} style={rootStyle}>
+      {tableTopNode ? (
+        <div
+          data-gloom-role="data-table-top"
+          style={{
+            flex: "0 0 auto",
+            padding: "0 var(--cell-w)",
+            color: CSS_TEXT,
+            lineHeight: "var(--cell-h)",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+          }}
+        >
+          {tableTopNode}
+        </div>
+      ) : null}
       <div
         ref={bodyElementRef}
         data-gloom-role="data-table-body-scroll"
