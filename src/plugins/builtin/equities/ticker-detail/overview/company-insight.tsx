@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { usePaneMenuItems } from "../../../../../components";
 import { Button } from "../../../../../components/ui";
 import { t, tc, tf } from "../../../../../i18n";
+import { getLanguage } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { useAppSelector } from "../../../../../state/app/context";
 import { blendHex } from "../../../../../theme/colors";
@@ -106,10 +107,13 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width, news, 
   ], [ask, askLabel, canAsk, mathLabel, move, readSource, report, toggle]);
   const money = (value: number, exact = false) => {
     const number = Math.abs(value);
+    const locale = getLanguage();
+    const localized = locale === "zh-CN" || locale === "zh-TW";
     const scale = [[1e12, "T"], [1e9, "B"], [1e6, "M"]] as const;
     const unit = scale.find(([divisor]) => number >= divisor);
     const formatted = exact ? number.toLocaleString("en-US", { maximumFractionDigits: 2 })
-      : unit ? (number / unit[0]).toFixed(1) + unit[1] : formatCompact(number);
+      : localized ? formatCompact(number, { locale })
+        : unit ? (number / unit[0]).toFixed(1) + unit[1] : formatCompact(number, { locale });
     return move?.currency === "USD" ? "$" + formatted : formatted + " " + move?.currency;
   };
   const total = move ? move.current - move.prior : 0;

@@ -1,12 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { getLanguage, setLanguage } from "../i18n";
+import { formatReportedMoney } from "./reported-money";
 import {
+  chineseFinancialLocale,
+  chineseFinancialUnit,
   compactUnits,
   formatCompact,
   formatCompactAmount,
   formatCompactCurrency,
+  formatChineseFinancialNumber,
+  formatTradeSize,
   inFigureColumn,
   MISSING_VALUE,
 } from "./format";
+
+const originalLanguage = getLanguage();
+afterEach(() => setLanguage(originalLanguage));
 
 describe("localized compact numbers", () => {
   test("the default and explicit English locale preserve existing output", () => {
@@ -164,5 +173,70 @@ describe("localized compact numbers", () => {
       [1e3, "k"],
       [1, ""],
     ]);
+  });
+
+  test("reported-money helper follows the active language without changing default English", () => {
+    expect(formatReportedMoney(4_860_000_000_000, "USD")).toBe("4.86T USD");
+    expect(formatReportedMoney(14_532_000_000, "USD")).toBe("14.53B USD");
+    setLanguage("zh-CN");
+    expect(formatReportedMoney(4_860_000_000_000, "USD")).toBe("4.86万亿 USD");
+    expect(formatReportedMoney(14_532_000_000, "USD")).toBe("145.32亿 USD");
+    setLanguage("zh-TW");
+    expect(formatReportedMoney(4_860_000_000_000, "USD")).toBe("4.86萬億 USD");
+  });
+
+  test("compact trade sizes follow an explicit locale while default compact sizes stay English", () => {
+    expect(formatTradeSize(12_345, { compact: true })).toBe("12.3k");
+    expect(formatTradeSize(12_345, { compact: true, locale: "zh-CN" })).toBe("1.2万");
+    expect(formatTradeSize(9_999, { compact: true, locale: "zh-CN" })).toBe("9,999");
+  });
+});
+
+describe("Chinese financial statement units", () => {
+  test("decimal scale, midpoints, small values and missing values follow the statement reference", () => {
+    const cases: Array<[number[], number, string, string, string]> = [
+      [[0, -0], 1, "", "", "0.00|0.00"],
+      [[9_999.994], 1, "", "", "9,999.99"],
+      [[9_999.995], 10_000, "万", "萬", "1.00"],
+      [[10_000], 10_000, "万", "萬", "1.00"],
+      [[11_500, -11_500], 10_000, "万", "萬", "1.15|-1.15"],
+      [[99_999_949], 10_000, "万", "萬", "9,999.99"],
+      [[99_999_950], 100_000_000, "亿", "億", "1.00"],
+      [[100_000_000], 100_000_000, "亿", "億", "1.00"],
+      [[100_500_000, -100_500_000], 100_000_000, "亿", "億", "1.01|-1.01"],
+      [[999_999_499_999], 100_000_000, "亿", "億", "9,999.99"],
+      [[999_999_500_000], 1_000_000_000_000, "万亿", "萬億", "1.00"],
+      [[1_005_000_000_000], 1_000_000_000_000, "万亿", "萬億", "1.01"],
+      [[174_434_000_000, 172_100_000_000], 100_000_000, "亿", "億", "1,744.34|1,721.00"],
+      [[100_000_000, 100_000, 1_000, 1, -1], 100_000_000, "亿", "億", "1.00|0.0010|0.000010|1.00e-8|-1.00e-8"],
+      [[Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY], 1, "", "", "—|—|—"],
+      [[-201_500_000, 50_000_000, 0], 100_000_000, "亿", "億", "-2.02|0.50|0.00"],
+      [[120], 1, "", "", "120.00"],
+      [[1_797_594_600_000], 1_000_000_000_000, "万亿", "萬億", "1.80"],
+      [[221_488_251_000], 100_000_000, "亿", "億", "2,214.88"],
+      [[9_117_197_565], 100_000_000, "亿", "億", "91.17"],
+      [[13_760_456_000_000], 1_000_000_000_000, "万亿", "萬億", "13.76"],
+      [[-158_423_000_000], 100_000_000, "亿", "億", "-1,584.23"],
+      [[2_149_124_000_000], 1_000_000_000_000, "万亿", "萬億", "2.15"],
+      [[2_113_824_000_000], 1_000_000_000_000, "万亿", "萬億", "2.11"],
+      [[3_190_038_000], 100_000_000, "亿", "億", "31.90"],
+      [[428_405_000], 100_000_000, "亿", "億", "4.28"],
+    ];
+    for (const [values, divisor, simplified, traditional, expected] of cases) {
+      expect(chineseFinancialUnit(values, "zh-CN")).toEqual({ divisor, suffix: simplified });
+      expect(chineseFinancialUnit(values, "zh-TW")).toEqual({ divisor, suffix: traditional });
+      expect(values.map((value) => formatChineseFinancialNumber(value, divisor)).join("|"), String(values)).toBe(expected);
+    }
+  });
+
+  test("Chinese locale selection and whole share counts stay predictable", () => {
+    expect(chineseFinancialLocale("zh-CN")).toBe("zh-CN");
+    expect(chineseFinancialLocale("zh-Hans-SG")).toBe("zh-CN");
+    expect(chineseFinancialLocale("zh-TW")).toBe("zh-TW");
+    expect(chineseFinancialLocale("zh-Hant-HK")).toBe("zh-TW");
+    expect(chineseFinancialLocale("en")).toBeNull();
+    expect(chineseFinancialLocale("es-ES")).toBeNull();
+    expect(formatChineseFinancialNumber(1_500, 1, { wholeInteger: true })).toBe("1,500");
+    expect(formatChineseFinancialNumber(1_500.5, 1, { wholeInteger: true })).toBe("1,500.50");
   });
 });

@@ -23,6 +23,7 @@ import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { colors } from "../../../../theme/colors";
 import { convertCurrency, formatCompactAmount, formatPercentRaw } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import {
   getFocusedCollectionId,
@@ -304,7 +305,7 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
       series,
       formatValue: returns
         ? formatPercentRaw
-        : (value: number) => formatCompactAmount(value),
+        : (value: number) => formatCompactAmount(value, { locale: getLanguage() }),
       formatAxisValue: returns ? formatPercentAxis : formatHistoryValueAxis,
       ...(performance?.stale ? { legendAccessory: <Text fg={colors.textDim}>cached</Text>, legendAccessoryWidth: 6 } : {}),
       remoteKind: "portfolio-account-history",

@@ -5,6 +5,9 @@ import { marketDataCliCommands } from "./market";
 import { createTestCliContext } from "../../test-support/cli-context";
 import { createTestDataProvider } from "../../test-support/data-provider";
 import { renderReportCsv } from "../report-tables";
+import { serializeCliResult } from "../result";
+import { DEFAULT_CLI_OPTIONS } from "../options";
+import { getLanguage, setLanguage } from "../../i18n";
 
 const quote = { symbol: "UNITTEST", price: 100, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.parse("2026-09-11"),
   listingExchangeName: "NYSE" };
@@ -48,6 +51,60 @@ test.each(dividendCases)("valuation and fundamentals JSON preserve the %s basis"
   for (const command of ["valuation", "fundamentals"] as const) {
     const report = await dividendReport(command, "json", declaredDividends);
     expect(report.result.data.fundamentals).toMatchObject({ dividendDistributionStatus: status, exDividendDate: exDate, dividendYield: 0.02 });
+  }
+});
+
+test("financial statements export identical raw JSON, CSV and NDJSON in every display language", async () => {
+  const previous = getLanguage();
+  setSystemTime(new Date("2026-12-19T00:00:00Z"));
+  try {
+    const financials: TickerFinancials = {
+      symbol: "AAPL",
+      exchange: "NASDAQ",
+      quote: {
+        ...quote, symbol: "AAPL", currency: "USD", listingExchangeName: "NASDAQ", exchangeName: "NASDAQ",
+        price: 100, lastUpdated: Date.parse("2026-09-11"),
+      },
+      annualStatements: [{
+        date: "2025-09-27", period: "FY", currency: "USD",
+        totalRevenue: 4_780_000_000_000, grossProfit: 2_000_000_000_000,
+        operatingIncome: 1_500_000_000_000, netIncome: 1_000_000_000_000, eps: 6.25,
+      }],
+      quarterlyStatements: [],
+      priceHistory: [],
+      fundamentals: {},
+    };
+    const encoded: Record<string, { json: string; csv: string; ndjson: string }> = {};
+    for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+      setLanguage(language);
+      encoded[language] = { json: "", csv: "", ndjson: "" };
+      for (const format of ["json", "csv", "ndjson"] as const) {
+        const cli = createTestCliContext(
+          { dataProvider: createTestDataProvider({ getTickerFinancials: async () => financials }) },
+          { format },
+        );
+        await marketDataCliCommands.find((entry) => entry.name === "financials")!.execute(["AAPL"], cli.context);
+        const printed = cli.printed[0]!;
+        encoded[language]![format] = serializeCliResult(
+          printed.result,
+          { ...DEFAULT_CLI_OPTIONS, format },
+          printed.options,
+        );
+      }
+    }
+    expect(encoded["zh-CN"]).toEqual(encoded.en);
+    expect(encoded["zh-TW"]).toEqual(encoded.en);
+    expect(JSON.parse(encoded.en!.json).data.annualStatements).toMatchObject([{
+      totalRevenue: 4_780_000_000_000, grossProfit: 2_000_000_000_000,
+      operatingIncome: 1_500_000_000_000, netIncome: 1_000_000_000_000, eps: 6.25,
+    }]);
+    expect(encoded.en!.csv).toContain("2025-09-27,4780000000000,2000000000000,1500000000000,1000000000000,6.25,USD");
+    expect(encoded.en!.ndjson).toContain('"revenue":4780000000000,"grossProfit":2000000000000,"operatingIncome":1500000000000,"netIncome":1000000000000,"eps":6.25');
+    expect(encoded.en!.csv).not.toContain("万亿");
+    expect(encoded.en!.ndjson).not.toContain("万亿");
+  } finally {
+    setLanguage(previous);
+    setSystemTime();
   }
 });
 

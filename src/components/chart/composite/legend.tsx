@@ -3,6 +3,7 @@ import { Box, ScrollBox, Span, Text, useShortcutLabel, useUiCapabilities, type S
 import { colors as themeColors, hoverBg } from "../../../theme/colors";
 import { CANONICAL_EXCHANGE_ALIASES } from "../../../utils/exchanges";
 import { MISSING_VALUE, displayWidth, formatPercentRaw, formatCompact } from "../../../utils/format";
+import { getLanguage } from "../../../i18n";
 import { formatBasisPoints } from "../../../utils/basis-points";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
@@ -373,7 +374,7 @@ export function CompositeLegend({
     const statementEnd = native ? cursorValue?.point?.observedAt.toISOString().slice(0, 10) : undefined;
     const fiscalPeriod = withFiscalPeriods && cursorValue?.value != null ? cursorValue.point?.fiscalPeriod : undefined;
     const readDate = statementEnd ?? ownDate;
-    const valueTail = `${readDate ? ` ${readDate}` : ""}${fiscalPeriod && !statementEnd ? ` ${fiscalPeriod}` : ""}${native && withFiscalPeriods ? ` (${formatCompact(native.value)} ${native.currency})` : ""}${changeText}`;
+    const valueTail = `${readDate ? ` ${readDate}` : ""}${fiscalPeriod && !statementEnd ? ` ${fiscalPeriod}` : ""}${native && withFiscalPeriods ? ` (${formatCompact(native.value, { locale: getLanguage() })} ${native.currency})` : ""}${changeText}`;
     const readsRight = entry.points.length > 0 && entry.axis === "right" && leftPanels.has(entry.panelId);
     const axisNote = readsRight && withAxisNotes ? RIGHT_AXIS_NOTE : "";
     const valueText = entry.points.length === 0

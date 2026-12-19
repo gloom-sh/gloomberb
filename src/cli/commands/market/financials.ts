@@ -3,6 +3,7 @@ import type { CliCommandDef } from "../../../types/plugin";
 import type { TickerFinancials } from "../../../types/financials";
 import { getQuoteSessionFields } from "../../../market-data/market/status";
 import { formatCompact } from "../../../utils/format";
+import { getLanguage } from "../../../i18n";
 import { withMarketData } from "../../context";
 import { takeOption, takeFlagOption, typedCompanyName, requireOneArg } from "../command-utils";
 import { stalePeriodNote, filledPeriodsNote, financialStatementBasisNote, statementHistoryNotes } from "../../../utils/financial-statements";
@@ -102,10 +103,10 @@ type FinancialsView = "statements" | "fundamentals" | "valuation";
 
 const STATEMENT_COLUMNS: CliResultColumn<ReturnType<typeof financialStatementRows>[number]>[] = [
   { key: "date", header: "Date" },
-  { key: "revenue", header: "Revenue", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value)) },
-  { key: "grossProfit", header: "Gross", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value)) },
-  { key: "operatingIncome", header: "Op Inc", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value)) },
-  { key: "netIncome", header: "Net Inc", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value)) },
+  { key: "revenue", header: "Revenue", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value), { locale: getLanguage() }) },
+  { key: "grossProfit", header: "Gross", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value), { locale: getLanguage() }) },
+  { key: "operatingIncome", header: "Op Inc", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value), { locale: getLanguage() }) },
+  { key: "netIncome", header: "Net Inc", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value), { locale: getLanguage() }) },
   { key: "eps", header: "EPS", align: "right", format: (value, row) => value == null ? "" : withEstimateMark(formatPerShareNumber(Number(value)), row.epsEstimated) },
   { key: "currency", header: "Cur" },
 ];
@@ -219,7 +220,7 @@ export async function runFinancials(rawArgs: string[], ctx: Parameters<CliComman
           if (!unit.currency || (unit.currency === baseCurrency && unit.divisor === 1)) return undefined;
           const major = value / unit.divisor;
           const converted = unit.currency === baseCurrency ? major : await toUserBase(major, unit.currency);
-          return Number.isFinite(converted) ? `${formatCompact(converted)} ${baseCurrency}` : undefined;
+          return Number.isFinite(converted) ? `${formatCompact(converted, { locale: getLanguage() })} ${baseCurrency}` : undefined;
         };
         const listingEv = listingEnterpriseView(financials);
         const evCurrency = listingEv.currency ?? enterpriseValueCurrency(priced.quote, priced.fundamentals);

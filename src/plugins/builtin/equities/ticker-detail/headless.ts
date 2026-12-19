@@ -1,4 +1,5 @@
 import type { TickerFinancials } from "../../../../types/financials";
+import { getLanguage } from "../../../../i18n";
 import { ESTIMATED_PER_SHARE_NOTE, estimatedPerShareNote, withEstimateMark } from "../../../../utils/estimated-per-share";
 import { formatDay } from "../../../../utils/day-format";
 import {
@@ -15,7 +16,7 @@ import type {
   HeadlessPaneColumn, HeadlessPaneContext, HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessPaneOptionValues, HeadlessRowsResult,
 } from "../../../../types/headless";
 import type { TimeRange } from "../../../../time-series/range";
-import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
+import { MISSING_VALUE, chineseFinancialLocale, chineseFinancialUnit, formatChineseFinancialNumber, formatNumber } from "../../../../utils/format";
 import { formatPriceObservation, penceFigure, quoteFormatOptions } from "../../../../market-data/market/format";
 import {
   closeOnlyCount, MISSING_VOLUME_TEXT, missingVolumeBars, missingVolumeNotice, pricePointOpenWithheld, withoutPriceOnlyVolume, pricePointWickFlags, priceHistoryIntegrityNotice,
@@ -27,6 +28,8 @@ import {
   financialReportHeader, financialStatementPeriods, financialSubTabFields, formatFinancialAmount, isPerShareFinancialRow, notInYetNote, receiptShareCountLabel, trailingNotInYetNote,
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
+import { financialLineLabel } from "./financials/display";
+import { ratioInputText, ratioText } from "./financials/ratio-display";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
 import { adrRatioText } from "../../../../utils/depositary-receipt";
 import { paneSchemas } from "./headless-schema";
@@ -204,7 +207,7 @@ function statementFigure(row: { format: "compact" | "eps" | "percent"; moneyUnit
  * drawn from the value it is handed, so an export reads its scale, and a reason drawn in place of a missing one
  * (`needs prior period`, `N/M`) goes to the `status` column rather than into a column of numbers.
  */
-function financialPeriodColumn(date: string, header: string, index: number, withGrowth: boolean): HeadlessPaneColumn {
+function financialPeriodColumn(date: string, header: string, index: number, withGrowth: boolean, textFromCell = false): HeadlessPaneColumn {
   type Cell = { formatted: string; growthFormatted?: string; estimated?: boolean };
   const cellOf = (row: Record<string, unknown>) => (row.cells as Cell[] | undefined)?.[index];
   const draw = (value: unknown, row: Record<string, unknown>) => {
@@ -213,13 +216,17 @@ function financialPeriodColumn(date: string, header: string, index: number, with
     return format ? drawFigure(format, value, Number(row.divisor) || 1, row.kind === "ratio" || row.kind === "input") : value.toFixed(2);
   };
   // The text marks an estimate with ≈ (utils/estimated-per-share); the JSON says so on the cell.
-  const text = (value: unknown, row: Record<string, unknown>) => withEstimateMark(draw(value, row), cellOf(row)?.estimated === true);
+  const text = (value: unknown, row: Record<string, unknown>) => {
+    const cell = cellOf(row);
+    const shown = textFromCell ? cell?.formatted ?? MISSING_VALUE : draw(value, row);
+    return withEstimateMark(shown, cell?.estimated === true);
+  };
   return {
     key: date, header, align: "right",
     // Exports write the amount alone, every digit; its growth (or N/M) is in the JSON and on the text table.
     format: draw,
     textFormat: withGrowth
-      ? (value: unknown, row: Record<string, unknown>) => [text(value, row), cellOf(row)?.growthFormatted].filter(Boolean).join(" ")
+      ? (value: unknown, row: Record<string, unknown>) => [text(value, row), cellOf(row)?.growthFormatted?.trim()].filter(Boolean).join(" ")
       : text,
   };
 }
@@ -295,7 +302,7 @@ function financialReportNote({ statementBasis, statementReview }: FinancialRepor
  */
 async function loadLongFinancialReport(symbols: string[], options: HeadlessPaneOptionValues, ctx: HeadlessPaneContext): Promise<HeadlessRowsResult> {
   const loaded = await loadHeadlessSymbols(symbols, ctx, (symbol) => loadFinancialReport(symbol, options, ctx));
-  type WideRow = { kind: string; label: string; figure: FigureFormat; divisor: number;
+  type WideRow = { id?: string; kind: string; label: string; figure: FigureFormat; divisor: number;
     cells: Array<{ value: number | null; formatted: string; gap?: string | null; estimated?: boolean }> };
   type WideColumn = { period: string; periodEnd: string; currency: string | null };
   const tables = loaded.entries.map(({ symbol, data }) => ({
@@ -332,6 +339,81 @@ async function loadLongFinancialReport(symbols: string[], options: HeadlessPaneO
       });
     });
   });
+  const locale = getLanguage();
+  const localized = chineseFinancialLocale(locale) !== null;
+  const textRows = localized ? (() => {
+    const textTables = tables.map(({ symbol, data, rows: wide, columns }) => {
+      const text = (data.textRows ?? data.rows) as unknown as Array<{ id?: string }>;
+      const byId = new Map(text.map((row) => [String(row.id), row]));
+      return {
+        symbol, columns, wide,
+        display: wide.map((row) => byId.get(String(row.id)) as unknown as {
+          metric?: string; label?: string; divisor?: number; unit?: string | null;
+          cells?: Array<{ value?: number | null; formatted?: string; gap?: string | null; estimated?: boolean }>;
+        } | undefined),
+      };
+    });
+    const zh = chineseFinancialLocale(locale)!;
+    const moneyValues: number[] = [];
+    for (const { wide, columns } of textTables) {
+      for (const row of wide) {
+        if (row.figure !== "money") continue;
+        for (const [index, column] of columns.entries()) {
+          const native = row.cells[index]?.value;
+          if (typeof native !== "number" || !Number.isFinite(native)) continue;
+          const rate = fx ? fx.rates.get(column.currency ?? "") : 1;
+          if (rate != null) moneyValues.push(native * rate);
+        }
+      }
+    }
+    const moneyScale = chineseFinancialUnit(moneyValues, zh);
+    const textFigure = (figure: FigureFormat, value: number, divisor: number): string => {
+      if (figure === "money" || figure === "count") {
+        return formatChineseFinancialNumber(value, divisor, { wholeInteger: figure === "count" && divisor === 1 });
+      }
+      return drawLongFigure(figure, value, divisor);
+    };
+    return textTables.flatMap(({ symbol, columns, wide, display }) => {
+      const said = new Set<string>();
+      return wide.flatMap((row, rowIndex) => {
+        const shown = display[rowIndex];
+        const displayedMetric = shown?.metric ?? row.label;
+        const metric = row.kind === "input" ? displayedMetric.replace(/^[÷+−-]\s*/, "") : displayedMetric;
+        const identitySource = shown?.label ?? row.label;
+        const identity = row.kind === "input" ? identitySource.replace(/^[÷+−-]\s*/, "") : identitySource;
+        if (said.has(identity)) return [];
+        said.add(identity);
+        const rowDivisor = row.figure === "money" ? moneyScale.divisor : shown?.divisor ?? row.divisor;
+        return columns.map((column, index) => {
+          const cell = row.cells[index];
+          const native = typeof cell?.value === "number" && Number.isFinite(cell.value) ? cell.value : null;
+          const monetary = row.figure === "money" || row.figure === "perShare";
+          const rate = fx && monetary ? fx.rates.get(column.currency ?? "") : 1;
+          const value = native != null && rate != null ? native * rate : null;
+          const sourceCurrency = monetary && target ? target : column.currency;
+          const unit = row.figure === "money"
+            ? [sourceCurrency, moneyScale.suffix].filter(Boolean).join(" ")
+            : row.figure === "count" ? shown?.unit ?? null
+              : figureUnit(row.figure, sourceCurrency, rowDivisor);
+          const nativeUnit = row.figure === "money"
+            ? [column.currency, moneyScale.suffix].filter(Boolean).join(" ")
+            : row.figure === "count" ? shown?.unit ?? null : figureUnit(row.figure, column.currency, rowDivisor);
+          return {
+            ticker: symbol, period: column.period, periodEnd: column.periodEnd, metric,
+            value: value == null ? null : longFigureValue(row.figure, value, rowDivisor),
+            unit,
+            formatted: value == null ? null : textFigure(row.figure, value, rowDivisor),
+            ...(cell?.estimated && value != null ? { estimated: true } : {}),
+            gap: native != null && rate == null ? "No FX rate" : value == null ? cell?.gap ?? (shown?.cells?.[index]?.formatted && shown.cells[index]!.formatted !== MISSING_VALUE ? shown.cells[index]!.formatted : null) : null,
+            ...(fx && monetary && native != null ? {
+              nativeValue: longFigureValue(row.figure, native, rowDivisor), nativeUnit,
+              nativeFormatted: `${textFigure(row.figure, native, rowDivisor)} ${nativeUnit}`,
+            } : {}),
+          };
+        });
+      });
+    });
+  })() : undefined;
   // A note every table makes is said once; one only some make names the ticker. The headers' date sources are
   // not in this layout's columns, so neither is what they mean.
   const kept = (note: string) => note !== SEC_DATE_NOTE && note !== PROVIDER_DATE_NOTE;
@@ -356,6 +438,7 @@ async function loadLongFinancialReport(symbols: string[], options: HeadlessPaneO
     format: (_value, row) => String(row.nativeFormatted ?? "") };
   return {
     rows,
+    ...(textRows ? { textRows } : {}),
     columns: fx ? [...LONG_FINANCIAL_COLUMNS, nativeColumn] : LONG_FINANCIAL_COLUMNS,
     textColumns: [...LONG_FINANCIAL_COLUMNS, { key: "unit", header: "Unit" }, ...(fx ? [nativeColumn] : [])],
     rowUnitKey: "unit", rowSymbolKey: "ticker", rowAsOfKey: "periodEnd",
@@ -410,11 +493,15 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   if (ratioTab) return loadRatioReport(ctx, symbol, financials, ratioTab, requestedPeriod, hasRequestedStatements, statementCurrency, yearEndMonth, listRows);
   // The interactive tabs visibly select their fallback. A headless request
   // has no such selection change, so it must keep the requested period.
-  const table = hasRequestedStatements ? buildFinancialTableModel(financials, {
+  const modelOptions = {
     period: requestedPeriod,
     statement: String(options.statement ?? "income"),
     expandAll: true,
-  }) : null;
+  } as const;
+  const table = hasRequestedStatements ? buildFinancialTableModel(financials, { ...modelOptions, locale: "en" }) : null;
+  const locale = getLanguage();
+  const localized = chineseFinancialLocale(locale) !== null;
+  const displayTable = localized && hasRequestedStatements ? buildFinancialTableModel(financials, { ...modelOptions, locale }) : table;
   // Gloom Cloud states when a period's share counts and EPS are on the receipts.
   const receiptPeriods = table?.statements.filter(({ shareBasis }) => shareBasis === "depositary_receipt").map(({ date }) => date) ?? [];
   const allReceipts = receiptPeriods.length > 0 && receiptPeriods.length === table?.statements.length;
@@ -500,6 +587,51 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     { key: "metric", header: "Metric" },
     ...slots.map(({ period: { date, label }, index }) => financialPeriodColumn(date, label, index, true)),
   ];
+  const textDates = localized && displayTable ? dates.map((column, index) => ({
+    ...column,
+    label: financialReportHeader(
+      displayTable.statements[index]!,
+      [displayTable.statements[index]!.currency ?? statementCurrency, displayTable.unit].filter(Boolean).join(" ") || undefined,
+      requestedPeriod, yearEndMonth, listRows,
+    ),
+  })) : dates;
+  const textRows = localized && displayTable ? allRows.map((row, index) => {
+    const displayRow = displayTable.rows[index];
+    if (!displayRow) return row;
+    const receipt = allReceipts ? receiptShareCountLabel(displayRow) : null;
+    const metric = receipt
+      ? financialLineLabel({ ...displayRow, unitLabel: displayRow.label }) + receipt.slice(displayRow.label.length)
+      : financialLineLabel(displayRow);
+    const receiptLabel = allReceipts ? receiptShareCountLabel(displayRow) : displayRow.unitLabel;
+    const shareSuffix = receiptLabel.startsWith(`${displayRow.label} (`) && receiptLabel.endsWith(")")
+      ? receiptLabel.slice(displayRow.label.length + 2, -1) : "";
+    const unit = row.figure === "money"
+      ? [statementCurrency ?? null, displayRow.moneyUnit].filter(Boolean).join(" ") || null
+      : row.figure === "count" ? shareSuffix || "股"
+        : row.figure === "perShare" ? figureUnit("perShare", statementCurrency ?? null, displayRow.divisor, allReceipts ? "ADRs" : "shares")
+          : row.figure ? figureUnit(row.figure, statementCurrency ?? null, displayRow.divisor, allReceipts ? "ADRs" : "shares") : null;
+    return {
+      ...row,
+      metric,
+      divisor: displayRow.divisor,
+      unit,
+      cells: row.cells.map((cell, cellIndex) => {
+        const displayCell = displayRow.cells[cellIndex];
+        return displayCell ? {
+          ...cell,
+          formatted: displayCell.valueText.trim(),
+          growthFormatted: displayCell.growthText.trim(),
+          ...(displayCell.estimated ? { estimated: true } : {}),
+        } : cell;
+      }),
+    };
+  }) : allRows;
+  const textColumns = localized ? [
+    { key: "metric", header: locale === "zh-CN" ? "项目" : "Metric" },
+    ...periodSlots(textDates, newestPeriodOnRight(ctx.config)).map(({ period: { date, label }, index }) => (
+      financialPeriodColumn(date, label, index, true, true)
+    )),
+  ] : columns;
   const growthColumns: HeadlessPaneColumn[] = slots.flatMap(({ period: { date, label, growthBasis } }) => growthBasis
     ? [{ key: `growth:${date}`, header: `${label} ${growthBasis} (%)`, literalHeader: true as const, align: "right" as const }] : []);
   const growthBasis = [...new Set(dates.flatMap((column) => column.growthBasis ? [column.growthBasis] : []))].join(" / ") || null;
@@ -529,7 +661,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     ...(shareBasisNotice ? [shareBasisNotice] : []), ...(tradingBasisNotice ? [tradingBasisNotice] : []),
     ...(financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [])] : [];
   return {
-    rows, textRows: allRows, columns: [...columns, ...growthColumns], textColumns: columns, unavailableSymbols: rows.length ? [] : [symbol],
+    rows, textRows, columns: [...columns, ...growthColumns], textColumns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
     // Another source's rows stood in for the filed ones: a repeat can differ, so the report is not the whole answer.
     ...(rows.length && financials.filedStatementsPending ? { complete: false, incompleteDetail: "filed statements not read yet" } : {}),
@@ -696,8 +828,12 @@ async function loadRatioReport(
   const filings = periodEnd ? await resolveHeadlessInstrument(ctx, symbol)
     .then((listing) => loadRunwayOfferings(ctx.apiClient, listing, periodEnd, ctx.signal))
     .catch(logFailure("ticker-detail.headless", "Reading the offering filings failed", [] as OfferingFiling[])) : [];
+  const locale = getLanguage();
+  const localized = chineseFinancialLocale(locale) !== null;
   const table = hasRequestedStatements ? ratioTableForFinancials(financials, tab, period, history,
-    periodEnd ? { periodEnd, filings } : undefined, currencies) : null;
+    periodEnd ? { periodEnd, filings } : undefined, currencies, "en") : null;
+  const displayTable = localized && hasRequestedStatements ? ratioTableForFinancials(financials, tab, period, history,
+    periodEnd ? { periodEnd, filings } : undefined, currencies, locale) : table;
   const dates = table?.periods.map(({ statement }) => financialPeriodBase(statement, statementCurrency, period, yearEndMonth, listRows)) ?? [];
   const asOf = newestPeriodEnd(dates);
   const rows = table?.rows.map((row) => {
@@ -708,7 +844,7 @@ async function loadRatioReport(
         date: dates[index]!.date,
         value: reportAmount(amount),
         gap: typeof amount === "number" ? null : ratioGapText(amount, row.def.format),
-        formatted: ratioCellText(row, cell),
+        formatted: ratioCellText(row, cell, "en"),
         ...(estimated ? { estimated: true } : {}),
       };
     });
@@ -729,6 +865,41 @@ async function loadRatioReport(
     { key: "metric", header: "Ratio" },
     ...periodSlots(dates, newestRight).map(({ period: { date, label }, index }) => financialPeriodColumn(date, label, index, false)),
   ];
+  const textColumns = localized ? [
+    { key: "metric", header: ratioText("Ratio") },
+    ...periodSlots(dates, newestRight).map(({ period: { date, label }, index }) => (
+      financialPeriodColumn(date, label, index, false, true)
+    )),
+  ] : columns;
+  const textRows = localized && displayTable ? rows.map((row, index) => {
+    const displayRow = displayTable.rows[index];
+    if (!displayRow) return row;
+    const cells = displayTable.cells.get(displayRow.def.id)!.map((cell, cellIndex) => {
+      const amount = displayRow.kind === "ratio" ? cell.value : cell.inputs[displayRow.index]!;
+      const estimated = ratioCellEstimated(cell, displayRow.kind === "ratio" ? undefined : displayRow.index);
+      return {
+        date: dates[cellIndex]!.date,
+        value: reportAmount(amount),
+        gap: typeof amount === "number" ? null : ratioGapText(amount, displayRow.def.format),
+        formatted: ratioCellText(displayRow, cell, locale),
+        ...(estimated ? { estimated: true } : {}),
+      };
+    });
+    const figure: FigureFormat = displayRow.kind === "ratio" ? displayRow.def.format : displayRow.def.inputs[displayRow.index]!.format;
+    const divisor = displayRow.kind === "ratio" ? 1 : displayRow.divisor;
+    const unit = displayRow.kind === "input" && figure === "money"
+      ? displayRow.unitLabel.startsWith(`${displayRow.label} (`) && displayRow.unitLabel.endsWith(")")
+        ? displayRow.unitLabel.slice(displayRow.label.length + 2, -1)
+        : ""
+      : figureUnit(figure, statementCurrency ?? null, divisor);
+    return {
+      ...row,
+      metric: displayRow.kind === "ratio" ? ratioText(displayRow.label) : ratioInputText(displayRow),
+      divisor,
+      unit,
+      cells,
+    };
+  }) : undefined;
   // An average with no opening balance sheet on file (the oldest column, a year after a missing one, TTM) says what it needs.
   const needsOpening = rows.some((row) => row.cells.some((cell) => cell.gap === RATIO_GAP_TEXT["no-opening"]));
   // Liquidity's runway says how it counts months, and that the cash predates an offering since.
@@ -748,7 +919,7 @@ async function loadRatioReport(
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : [],
     ...financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : []] : [];
   return {
-    rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
+    rows, ...(textRows ? { textRows } : {}), columns, textColumns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
     ...(rows.length && financials.filedStatementsPending ? { complete: false, incompleteDetail: "filed statements not read yet" } : {}),
     ...(basisNote ? {

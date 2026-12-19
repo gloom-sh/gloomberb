@@ -1,4 +1,5 @@
 import type { ChartSurfaceProps } from "../../../ui";
+import { getLanguage } from "../../../i18n";
 import type { NativeChartBitmap } from "../native/chart-rasterizer";
 import {
   axisResultCache,
@@ -117,7 +118,7 @@ export function compositeAxisLabelWidth(
   if (!domain) return 0;
   // With no formatter of its own the cursor reads in cursor precision, so
   // the default formatter is not the same as no formatter.
-  const key = `${includeCursor ? "cursor" : ""}:${format ? "" : "default"}`;
+  const key = `${includeCursor ? "cursor" : ""}:${format ? "" : "default"}:${getLanguage()}`;
   return cachedLabelWidths(domain, format ?? formatCompositeAxisValue, key, () => axisLabelWidth(domain, format, includeCursor));
 }
 
