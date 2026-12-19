@@ -112,7 +112,48 @@ test("selected-row summary uses the verified name, listed symbol and quote curre
     width: 14,
   })!;
   expect(displayWidth(clipped)).toBeLessThanOrEqual(12);
-  expect(clipped.endsWith("…")).toBe(true);
+  expect(clipped).toBe("80700 · CNY");
+});
+
+test("selected-row summary keeps the listing key and currency before clipping a long name", () => {
+  const longName = "中国工商银行股份有限公司超长中文证券名称";
+  const ticker = createTestTicker("601398", "ICBC", { exchange: "SSE", currency: "CNY" });
+  const quote = createTestQuote({ symbol: "601398", exchangeName: "SSE", currency: "CNY", name: "ICBC" });
+  const identity = "601398 · CNY";
+  const identityWidth = displayWidth(identity);
+  for (let width = 1; width <= 80; width += 1) {
+    const budget = Math.max(1, width - 2);
+    const summary = portfolioRowSummary({
+      ticker,
+      quote,
+      collectionName: () => longName,
+      homeMarket: "SSE",
+      width,
+    })!;
+    expect(displayWidth(summary)).toBeLessThanOrEqual(budget);
+    if (budget >= identityWidth) {
+      expect(summary.endsWith(identity)).toBe(true);
+      expect(summary).toContain("601398");
+      expect(summary).toContain("CNY");
+    } else {
+      expect(summary).not.toContain(longName[0]!);
+    }
+  }
+  const exactWidth = identityWidth + 3 + displayWidth(longName) + 2;
+  expect(portfolioRowSummary({ ticker, quote, collectionName: () => longName, homeMarket: "SSE", width: exactWidth }))
+    .toBe(`${longName} · ${identity}`);
+  const tightWidth = identityWidth + 3 + 8 + 2;
+  const tight = portfolioRowSummary({ ticker, quote, collectionName: () => longName, homeMarket: "SSE", width: tightWidth })!;
+  expect(tight.endsWith(` · ${identity}`)).toBe(true);
+  expect(tight).toContain("…");
+  expect(displayWidth(tight)).toBeLessThanOrEqual(tightWidth - 2);
+  expect(portfolioRowSummary({ ticker, quote, collectionName: () => longName, homeMarket: "SSE", width: identityWidth + 2 }))
+    .toBe(identity);
+
+  const foreign = createTestTicker("BRK.B", "Berkshire Hathaway Inc. Class B", { exchange: "NYSE", currency: "USD" });
+  const fallback = portfolioRowSummary({ ticker: foreign, quote: undefined, homeMarket: "US", width: 24 })!;
+  expect(fallback.endsWith(" · BRK.B · USD")).toBe(true);
+  expect(displayWidth(fallback)).toBeLessThanOrEqual(22);
 });
 
 test("pane settings expose the effective mode and apply the same transitions as the table", async () => {
