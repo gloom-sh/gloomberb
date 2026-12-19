@@ -14,6 +14,7 @@ import {
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
 } from "../mutations";
+import { conflictingIbkrVenues, IBKR_VENUE_CONFLICT } from "./listing";
 import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /**
@@ -132,6 +133,8 @@ export interface PositionsImportRow {
 }
 
 export interface PositionsImportPlan {
+  /** A file-wide error discovered during lookup prevents any import. */
+  error?: string;
   layout: PositionsLayoutId;
   mode: PositionsImportMode;
   rows: PositionsImportRow[];
@@ -266,6 +269,10 @@ export function buildPositionsImportPlan({
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
+    // Even one resolved position can aggregate a summary and a different venue from another section.
+    if (file.layout === "ibkr" && conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...p.ibkrLotVenues ?? []]))) {
+      return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
+    }
     const combined = combine(group.positions);
     if ("reason" in combined) {
       for (const position of group.positions) {
@@ -379,6 +386,7 @@ export function applyPositionsImportPlan(
     current: (key: string) => TickerRecord | null | undefined;
   },
 ): { tickers: TickerRecord[]; config: AppConfig | null } {
+  if (plan.error) throw new Error(plan.error);
   if (plan.mode === "replace") {
     const refusal = replaceRefusal(plan);
     if (refusal) throw new Error(refusal);

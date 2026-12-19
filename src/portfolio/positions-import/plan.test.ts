@@ -9,9 +9,10 @@ import { createDefaultConfig } from "../../types/config";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { createTestTicker } from "../../test-support/ticker";
+import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
 import { parsePositionsFile } from "./parse";
 import { positionsImportStatus } from "./describe";
-import { brokerVenueCodes, chooseIsinListing, type IsinListingHints } from "./listing";
+import { brokerVenueCodes, chooseIsinListing, conflictingIbkrVenues, type IsinListingHints } from "./listing";
 import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";
 
 const NOW = new Date("2025-02-01T12:00:00Z");
@@ -46,6 +47,236 @@ test("merge: the file sets its listings, keeps a holding's cost it gives none, a
     .toEqual([["VTI", ["main"], [[30, 210]]], ["BRK-B", ["main"], [[5, 380]]]]);
   // The portfolio held positions already: its currency stays.
   expect(applied.config).toBeNull();
+});
+
+test("Flex compares Asian venue aliases consistently before and after lot suppression", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  for (const [symbol, isin, currency, alias, exchange] of [
+    ["D05", "SG1L01001701", "SGD", "SG", "SGX"],
+    ["0700", "KYG875721634", "HKD", "Hong Kong Stock Exchange", "HKEX"],
+  ] as const) {
+    const row = (venue: string, level: string) => ["A", symbol, isin, 7, currency, venue, level].join(",");
+    const ticker = createTestTicker(symbol, symbol, { isin, currency, exchange });
+    const resolutions = new Map([[isin, { ticker }]]);
+    for (const [summary, lotVenue] of [[alias, alias], [alias, exchange], [exchange, alias]] as const) {
+      const rows = [row(summary, "SUMMARY"), row(lotVenue, "LOT")];
+      for (const order of [rows, rows.toReversed()]) {
+        const file = parsePositionsFile([header, ...order].join("\n"), NOW);
+        expect(file.positions).toMatchObject([{ shares: 7, ibkrLotVenues: [exchange] }]);
+        for (const mode of ["merge", "replace"] as const) {
+          const plan = buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions });
+          expect(plan.rows).toMatchObject([{ shares: 7, ticker: { metadata: { ticker: symbol } } }]);
+        }
+      }
+    }
+    expect(() => parsePositionsFile([header, row(alias, "SUMMARY"), row("XETRA", "LOT")].join("\n"), NOW))
+      .toThrow(/conflicting listing venues/i);
+  }
+});
+
+test("Flex matches complete directory names to their codes and distinguishes venues sharing a prefix", () => {
+  const entries = Object.entries(EXCHANGE_NOTATION.names);
+  for (const [code, name] of entries) {
+    if (entries.some(([other, label]) => other !== code && label === name)) continue;
+    expect(conflictingIbkrVenues([code, name]), `${code} / ${name}`).toBe(false);
+    for (const [other, label] of entries) {
+      if (other !== code && label.split(" ")[0] === name.split(" ")[0]) {
+        expect(conflictingIbkrVenues([name, label]), `${name} / ${label}`).toBe(true);
+      }
+    }
+  }
+  expect(conflictingIbkrVenues(["TSX", "TSX Venture Exchange"])).toBe(true);
+  expect(conflictingIbkrVenues(["NASDAQ", "Nasdaq Stockholm"])).toBe(true);
+  expect(conflictingIbkrVenues(["NASDAQ", "Nasdaq unknown"])).toBe(true);
+});
+
+test("Flex keeps Nordic venue evidence separate from quote hints through suppression and resolution", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const row = (venue: string, level = "LOT") => `A,ERIC,SE0000108656,7,SEK,${venue},${level}`;
+  const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+  const stockholm = row("Nasdaq Stockholm");
+  const helsinki = row("Nasdaq Helsinki");
+  const ticker = createTestTicker("ERIC", "Ericsson", { exchange: "SFB", currency: "SEK" });
+  const other = createTestTicker("ERIC:XHEL", "Ericsson", { exchange: "HEL", currency: "EUR" });
+  expect(brokerVenueCodes("Nasdaq Stockholm")).toEqual(["NASDAQ"]);
+  expect(brokerVenueCodes("Nasdaq Helsinki")).toEqual(["NASDAQ"]);
+  for (const flip of [false, true]) {
+    const pair = (a: string, b: string) => flip ? [b, a] : [a, b];
+    expect(read(...pair(row("SFB", "SUMMARY"), stockholm)).positions)
+      .toMatchObject([{ shares: 7, exchange: "SFB", ibkrLotVenues: ["SFB"] }]);
+    expect(read(...pair(row("Nasdaq Stockholm", "SUMMARY"), row("SFB"))).positions)
+      .toMatchObject([{ shares: 7, exchange: "Nasdaq Stockholm", ibkrLotVenues: ["SFB"] }]);
+    expect(() => read(...pair(row("Nasdaq Stockholm", "SUMMARY"), helsinki))).toThrow(/conflicting listing venues/i);
+    const file = read(...pair(row("", "SUMMARY"), stockholm), header, helsinki);
+    expect(file.positions).toMatchObject([{ exchange: "NASDAQ STOCKHOLM", ibkrLotVenues: ["SFB"] }, { exchange: "Nasdaq Helsinki" }]);
+    const resolutions = (second: TickerRecord) => new Map(file.positions.map((p) =>
+      [p.lookupSymbol, { ticker: p.exchange === "Nasdaq Helsinki" ? second : ticker }]));
+    for (const mode of ["merge", "replace"] as const) {
+      const plan = buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions: resolutions(ticker) });
+      expect(plan.error).toMatch(/conflicting listing venues/i);
+      expect(plan.rows).toEqual([]);
+      const separate = buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions: resolutions(other) });
+      expect(Object.fromEntries(separate.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ SFB: 7, HEL: 7 });
+    }
+  }
+});
+
+test("Flex distinguishes German listing identities from their quote fallbacks", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const ticker = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });
+  const resolutions = new Map([["DE0007164600", { ticker }]]);
+  const row = (venue: string, level: string) => `A,SAP,DE0007164600,7,EUR,${venue},${level}`;
+  const read = (...rows: string[]) => parsePositionsFile([header, ...rows].join("\n"), NOW);
+  for (const [summary, lot, identity] of [
+    ["TRADEGATE", "TRADEGATE EXCHANGE", "TRADEGATE"], ["TDG", "TGAT", "TRADEGATE"],
+    ["Lang & Schwarz", "Lang und Schwarz", "L&S"], ["L&S", "Lang & Schwarz", "L&S"],
+    ["LS Exchange", "LSX", "LSX"], ["München", "Munich", "MUNICH"],
+    ["Börse Stuttgart", "Stuttgart", "XSTU"], ["Düsseldorf", "XDUS", "XDUS"],
+    ["Hamburg", "HAM", "XHAM"], ["Hannover", "XHAN", "HANOVER"], ["Berlin", "BER", "XBER"],
+  ] as const) {
+    for (const [a, b] of [[summary, lot], [lot, summary]] as const) {
+      const rows = [row(a, "SUMMARY"), row(b, "LOT")];
+      for (const order of [rows, rows.toReversed()]) {
+        const file = read(...order);
+        expect(file.positions).toMatchObject([{ shares: 7, exchange: a, ibkrLotVenues: [identity] }]);
+        for (const mode of ["merge", "replace"] as const) {
+          const plan = buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions });
+          expect(plan.rows).toMatchObject([{ shares: 7, ticker: { metadata: { ticker: "SAP" } } }]);
+        }
+      }
+    }
+  }
+  for (const [a, b] of [
+    ["TDG", "L&S"], ["LSX", "Quotrix"], ["Lang & Schwarz", "LS Exchange"],
+    ["Baader", "Tradegate"], ["gettex", "München"],
+  ] as const) {
+    expect(brokerVenueCodes(a)).toEqual(brokerVenueCodes(b));
+    expect(() => read(row(a, "SUMMARY"), row(b, "LOT"))).toThrow(/conflicting listing venues/i);
+  }
+  // The regional code identifies the lot, but only the original hint has the broker's search order.
+  const split = read(row("", "SUMMARY"), row("Börse Stuttgart", "LOT"), header, row("TDG", "LOT"));
+  expect(split.positions).toMatchObject([{ exchange: "BÖRSE STUTTGART", ibkrLotVenues: ["XSTU"] }, { exchange: "TDG" }]);
+});
+
+test("Flex checks suppressed lot venues when an ISIN and a symbol resolve to one ticker", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const summary = "A,SAP,DE0007164600,7,EUR,,SUMMARY";
+  const lotRow = "A,SAP,DE0007164600,7,EUR,XETRA,LOT";
+  const other = "B,SAP,DE0007164600,2,EUR,,SUMMARY";
+  const repeated = [header, "A,SAP,,3,EUR,TRADEGATE,LOT"];
+  const xetra = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });
+  const tradegate = createTestTicker("SAP:TRADEGATE", "SAP", { exchange: "TRADEGATE", currency: "EUR" });
+  for (const rows of [[summary, lotRow], [other, lotRow, summary]]) {
+    const section = [header, ...rows];
+    const shares = rows.includes(other) ? 9 : 7;
+    for (const lines of [[...section, ...repeated], [...repeated, ...section]]) {
+      const file = parsePositionsFile(lines.join("\n"), NOW);
+      expect(file.positions.find((p) => p.isin)).toMatchObject({ exchange: null, shares });
+      for (const mode of ["merge", "replace"] as const) {
+        const plan = (destination: TickerRecord) => buildPositionsImportPlan({
+          file, portfolio, mode, holdings: [], resolutions: new Map([
+            ["DE0007164600", { ticker: xetra }], ["SAP", { ticker: destination }],
+          ]),
+        });
+        expect(plan(xetra).error).toMatch(/Export one level of detail or split the file by listing venue/);
+        const separate = plan(tradegate);
+        expect(Object.fromEntries(separate.rows.map((row) => [row.ticker.metadata.ticker, row.shares])))
+          .toEqual({ SAP: shares, "SAP:TRADEGATE": 3 });
+      }
+    }
+  }
+});
+
+test("Flex preserves market and exchange constraints from suppressed lots, including within one aggregate", () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const row = (shares: number, venue: string, level = "LOT", isin = "US0378331005") =>
+    ["A", "AAPL", isin, shares, "USD", venue, level].join(",");
+  for (const [market, first, second] of [["US", "NASDAQ", "NYSE"], ["CN", "SSE", "SZSE"]] as const) {
+    const home = createTestTicker("AAPL", "Apple", { exchange: first });
+    const other = createTestTicker(`AAPL:${second}`, "Apple", { exchange: second });
+    const summary = [header, row(7, market, "SUMMARY"), row(3, market), row(4, first)];
+    const bare = [header, row(7, "", "SUMMARY"), row(7, market)];
+    const read = (lines: string[]) => parsePositionsFile(lines.join("\n"), NOW);
+    expect(read(summary).positions).toMatchObject([{ shares: 7, exchange: market, ibkrLotVenues: [market, first] }]);
+    expect(read(bare).positions).toMatchObject([{ shares: 7, exchange: null, ibkrLotVenues: [market] }]);
+    expect(read([header, row(7, first, "SUMMARY"), row(7, market)]).positions)
+      .toMatchObject([{ shares: 7, exchange: first, ibkrLotVenues: [market] }]);
+    for (const mode of ["merge", "replace"] as const) {
+      const plan = (lines: string[], split = false) => {
+        const file = read(lines);
+        const resolutions = new Map(file.positions.map((p) => [p.lookupSymbol, { ticker: split && p.exchange === second ? other : home }]));
+        return buildPositionsImportPlan({ file, portfolio, mode, holdings: [], resolutions });
+      };
+      for (const flip of [false, true]) {
+        const sections = (a: string[], b: string[]) => flip ? [...b, ...a] : [...a, ...b];
+        const competing = sections(summary, [header, row(3, second)]);
+        expect(plan(competing).error).toMatch(/conflicting listing venues/i);
+        expect(Object.fromEntries(plan(competing, true).rows.map((r) => [r.ticker.metadata.exchange, r.shares])))
+          .toEqual({ [first]: 7, [second]: 3 });
+        const twoSummaries = sections(summary, [header, row(3, market, "SUMMARY"), row(3, second)]);
+        expect(read(twoSummaries).positions).toHaveLength(1);
+        expect(plan(twoSummaries).error).toMatch(/conflicting listing venues/i);
+        expect(plan(sections(bare, [header, row(3, first)])).rows).toMatchObject([{ shares: 10 }]);
+        for (const isin of ["", "US0378331005"]) {
+          const outside = sections(bare, [header, row(3, "TRADEGATE", "LOT", isin)]);
+          expect(read(outside).positions).toHaveLength(isin ? 1 : 2);
+          expect(plan(outside).error).toMatch(/conflicting listing venues/i);
+        }
+      }
+    }
+  }
+});
+
+test("Flex refuses the whole file before saving even a listing migration when venues collapse", async () => {
+  const header = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const apple = "A,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY";
+  const summary = "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY";
+  const lotRow = "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT";
+  const guidance = /Export one level of detail or split the file by listing venue/;
+  const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+  const dataProvider = createTestDataProvider({
+    search: async (isin) => isin === "US0378331005"
+      ? [{ providerId: "test", symbol: "AAPL", name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }]
+      : ["XETRA", "FWB2"].map((exchange) => ({ providerId: "test", symbol: "SAP", name: "SAP", exchange, type: "EQUITY", currency: "EUR" })),
+  });
+  const persistence = new AppPersistence(":memory:");
+  try {
+    const store = new TickerRepository(persistence.tickers);
+    await store.saveTicker(createTestTicker("SHOP.TO", "Shopify", { exchange: "TSX", portfolios: ["main"], positions: [lot(5, 100, "CAD")] }));
+    const holdings = await store.loadAllTickers();
+    const changes = () => persistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const mode of ["merge", "replace"] as const) {
+      for (const rows of [[apple, summary, header, lotRow], [lotRow, header, summary, apple]]) {
+        const csv = [header, ...rows].join("\n");
+        const file = parsePositionsFile(csv, NOW);
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        const plan = buildPositionsImportPlan({ file, portfolio, mode, holdings, resolutions });
+        expect(plan.error).toMatch(guidance);
+        expect(plan.rows).toEqual([]);
+        expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: () => undefined })).toThrow(guidance);
+        for (const input of [csv, csv.replace("\n" + header, "")]) {
+          const { context } = createTestCliContext({ config, store, dataProvider });
+          await expect(importPositionsFileCommand({ path: "-", name: portfolio.name, mode }, context,
+            async () => new TextEncoder().encode(input))).rejects.toThrow(guidance);
+        }
+        expect(changes()).toEqual(before);
+        expect(await store.loadAllTickers()).toEqual(holdings);
+      }
+    }
+
+    // An ordinary skipped row still allows Merge, including the pending listing migration.
+    const csv = [header, summary, header, lotRow.replace("TRADEGATE", "FWB2"), "A,KO,,,USD,NYSE,LOT"].join("\n");
+    const { context, printed } = createTestCliContext({ config, store, dataProvider });
+    await importPositionsFileCommand({ path: "-", name: portfolio.name, mode: "merge" }, context, async () => new TextEncoder().encode(csv));
+    expect(printed[0]!.result.data.skipped).toMatchObject([{ kind: "noShares" }]);
+    expect((await store.loadTicker("SAP"))?.metadata.positions).toMatchObject([{ shares: 7 }]);
+    expect((await store.loadTicker("SAP:XFRA"))?.metadata.positions).toMatchObject([{ shares: 3 }]);
+    expect((await store.loadTicker("SHOP:XTSE"))?.metadata.positions).toEqual(holdings[0]!.metadata.positions);
+    expect((await store.loadTicker("SHOP.TO"))?.metadata.positions).toEqual([]);
+  } finally {
+    persistence.close();
+  }
 });
 
 test("replace: holdings the file does not list go with their targets; a position without cost is saved without one", () => {
