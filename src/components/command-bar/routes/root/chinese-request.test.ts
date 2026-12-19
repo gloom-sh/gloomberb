@@ -1,0 +1,275 @@
+import { describe, expect, test } from "bun:test";
+import { getLanguage, setLanguage, t } from "../../../../i18n";
+import type { PaneTemplateDef } from "../../../../types/plugin";
+import type { CommandBarActionRuntime } from "../../action-runtime";
+import type { ResultItem } from "../../list/model";
+import {
+  parseChineseReadOnlyRequest,
+  resolveChineseReadOnlyRequest,
+  type ChineseReadOnlyActionId,
+} from "./chinese-request";
+import {
+  buildChineseReadOnlyActionItems,
+  type ChineseReadOnlyActionTemplate,
+} from "./chinese-request-items";
+
+const offlineSearch = async () => [];
+
+function paneTemplate(code: ChineseReadOnlyActionId): PaneTemplateDef {
+  return {
+    id: `${code.toLowerCase()}-pane`,
+    paneId: `${code.toLowerCase()}-pane`,
+    label: code,
+    description: "",
+    shortcut: code === "DISC"
+      ? { prefix: code, argKind: "text", argPlaceholder: "market", argOptional: true }
+      : { prefix: code, argKind: "ticker", argPlaceholder: "ticker" },
+  };
+}
+
+function createItemSpy(opened: Array<{ code: string; arg?: string }>) {
+  return ((template: PaneTemplateDef, options?: { createOptions?: { arg?: string } }) => {
+    const code = template.shortcut?.prefix ?? "";
+    const arg = options?.createOptions?.arg;
+    return {
+      id: `base:${template.id}:${arg ?? ""}`,
+      label: template.label,
+      detail: "",
+      category: "Panes",
+      kind: "action",
+      right: code,
+      shortcutQuery: code,
+      action: () => {
+        opened.push({ code, ...(arg ? { arg } : {}) });
+      },
+    };
+  }) as CommandBarActionRuntime["createPaneTemplateItem"];
+}
+
+function calendarItem(code: string, opened: Array<{ code: string; arg?: string }>): ResultItem {
+  return {
+    id: `calendar:${code}`,
+    label: code,
+    detail: "",
+    category: "Panes",
+    kind: "action",
+    right: code,
+    shortcutQuery: code,
+    action: () => {
+      opened.push({ code });
+    },
+  };
+}
+
+async function resolved(query: string) {
+  const request = parseChineseReadOnlyRequest(query);
+  expect(request, query).not.toBeNull();
+  const resolution = await resolveChineseReadOnlyRequest(request!, { search: offlineSearch });
+  expect(resolution.kind, query).toBe("resolved");
+  if (resolution.kind !== "resolved") throw new Error(`Expected a resolved request for ${query}`);
+  return resolution;
+}
+
+describe("Chinese read-only requests", () => {
+  test("parses bounded action-first and action-last sentences without claiming extra words", () => {
+    expect(parseChineseReadOnlyRequest("贵州茅台 财报")).toMatchObject({
+      action: "FA", securityText: "贵州茅台", unseparated: false, keepCalendars: true,
+    });
+    expect(parseChineseReadOnlyRequest("财报 贵州茅台")).toMatchObject({
+      action: "FA", securityText: "贵州茅台", keepCalendars: true,
+    });
+    expect(parseChineseReadOnlyRequest("贵州茅台的财报")).toMatchObject({
+      action: "FA", securityText: "贵州茅台", unseparated: false,
+    });
+    expect(parseChineseReadOnlyRequest("贵州茅台，公司财报")).toMatchObject({
+      action: "FA", securityText: "贵州茅台", keepCalendars: false,
+    });
+    expect(parseChineseReadOnlyRequest("贵州茅台财报")).toMatchObject({
+      action: "FA", securityText: "贵州茅台", unseparated: true,
+    });
+    expect(parseChineseReadOnlyRequest("财务报表 贵州茅台")).toMatchObject({ action: "FA", securityText: "贵州茅台" });
+    expect(parseChineseReadOnlyRequest("分红记录 腾讯控股")).toMatchObject({ action: "DVD", securityText: "腾讯控股" });
+    expect(parseChineseReadOnlyRequest("信息披露 中国银行")).toMatchObject({ action: "DISC", securityText: "中国银行" });
+
+    for (const query of [
+      "财报", "贵州茅台", "贵州茅台 财报 2026", "贵州茅台 财报 分红", "贵州茅台 煮饭",
+      "新闻发布会", "添加自选", "FA 贵州茅台",
+    ]) {
+      expect(parseChineseReadOnlyRequest(query), query).toBeNull();
+    }
+  });
+
+  test("resolves verified listings and keeps explicit venue conflicts isolated", async () => {
+    for (const query of [
+      "贵州茅台 财报", "贵州茅台财报", "财报 贵州茅台", "贵州茅台的财报", "贵州茅台 财务报表", "贵州茅台 公司财报",
+    ]) {
+      const resolution = await resolved(query);
+      expect(resolution.request.action, query).toBe("FA");
+      expect(resolution.listings.map((listing) => `${listing.key}/${listing.currency}`), query).toEqual(["600519:SSE/CNY"]);
+    }
+
+    expect((await resolved("中国银行 公告")).listings.map((listing) => `${listing.key}/${listing.currency}`))
+      .toEqual(["601988:SSE/CNY", "3988:HKEX/HKD"]);
+    expect((await resolved("中国银行:HKEX 公告")).listings.map((listing) => listing.key)).toEqual(["3988:HKEX"]);
+    expect((await resolved("贵州茅台 公告")).listings.map((listing) => listing.key)).toEqual(["600519:SSE"]);
+
+    const venueConflict = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest("贵州茅台:HKEX 财报")!, { search: offlineSearch });
+    expect(venueConflict).toMatchObject({ kind: "error", error: { kind: "venue", venue: "HKEX" } });
+
+    const misspelling = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest("贵州毛台 财报")!, { search: offlineSearch });
+    expect(misspelling).toMatchObject({ kind: "error", error: { kind: "no-listing", security: "贵州毛台" } });
+  });
+
+  test("prefers a complete listing name and defers bare or unseparated action-like words", async () => {
+    expect(parseChineseReadOnlyRequest("财报")).toBeNull();
+    for (const query of ["财报日历", "港股分红", "央企分红"]) {
+      const resolution = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest(query)!, { search: offlineSearch });
+      expect(resolution.kind, query).toBe("deferred");
+    }
+    expect((await resolved("港股分红 财报")).listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
+    expect((await resolved("港股分红 分红")).listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
+
+    // A complete published short name used as the security phrase still reaches the requested action.
+    const scanned = await resolved("港股分红 财务报表");
+    expect(scanned.listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
+  });
+
+  test("keeps every issuer listing and both HKEX counters without defaulting to the primary line", async () => {
+    const cases = [
+      ["中国平安 财报", ["601318:SSE/CNY", "2318:HKEX/HKD", "82318:HKEX/CNY"]],
+      ["宁德时代 财报", ["300750:SZSE/CNY", "3750:HKEX/HKD"]],
+      ["招商银行 财报", ["600036:SSE/CNY", "3968:HKEX/HKD"]],
+      ["腾讯控股 分红", ["0700:HKEX/HKD", "80700:HKEX/CNY"]],
+      ["腾讯控股:HKEX 分红", ["0700:HKEX/HKD", "80700:HKEX/CNY"]],
+      ["腾讯控股-R 分红", ["80700:HKEX/CNY"]],
+      ["80700 分红", ["80700:HKEX/CNY"]],
+      ["沪深300ETF嘉实 财报", ["159919:SZSE/CNY"]],
+      ["恒生ETF华夏 财报", ["513660:SSE/CNY", "159920:SZSE/CNY"]],
+    ] as const;
+    for (const [query, expected] of cases) {
+      expect((await resolved(query)).listings.map((listing) => `${listing.key}/${listing.currency}`), query).toEqual(expected);
+    }
+  });
+
+  test("offers one resting default only for a unique listing and keeps earnings calendars beside 财报", async () => {
+    const resolution = await resolved("贵州茅台 财报");
+    const opened: Array<{ code: string; arg?: string }> = [];
+    const items = buildChineseReadOnlyActionItems({
+      request: resolution.request,
+      listings: resolution.listings,
+      actionTemplate: { template: paneTemplate("FA") },
+      createPaneTemplateItem: createItemSpy(opened),
+      calendarItems: [calendarItem("ERN", opened), calendarItem("EVTS", opened)],
+      isCurrent: () => true,
+    });
+
+    expect(items.map((item) => item.shortcutQuery ?? item.badge ?? item.label)).toEqual([
+      "FA", "ERN", "EVTS",
+    ]);
+    expect(items.map((item) => item.defaultSelectable)).toEqual([true, false, false]);
+    expect(items[0]).toMatchObject({
+      badge: "FA",
+      right: "CNY",
+      name: "600519:SSE",
+      disabled: false,
+    });
+    expect(items[0]?.label).toContain("贵州茅台");
+    expect(opened).toEqual([]);
+    items[0]!.action();
+    expect(opened).toEqual([{ code: "FA", arg: "600519:SSE" }]);
+    items[1]!.action();
+    expect(opened.at(-1)).toEqual({ code: "ERN" });
+  });
+
+  test("requires an explicit listing choice when several counters or exchanges match", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const resolution = await resolved("腾讯控股 分红");
+      const opened: Array<{ code: string; arg?: string }> = [];
+      let current = true;
+      const items = buildChineseReadOnlyActionItems({
+        request: resolution.request,
+        listings: resolution.listings,
+        actionTemplate: { template: paneTemplate("DVD") },
+        createPaneTemplateItem: createItemSpy(opened),
+        isCurrent: () => current,
+      });
+      expect(items).toHaveLength(2);
+      expect(items.map((item) => item.defaultSelectable)).toEqual([false, false]);
+      expect(items.map((item) => item.label)).toEqual([
+        "股息率 · 腾讯控股",
+        "股息率 · 腾讯控股-R",
+      ]);
+      expect(items.map((item) => item.name)).toEqual(["0700:HKEX", "80700:HKEX"]);
+      expect(items.map((item) => item.right)).toEqual(["HKD", "CNY"]);
+
+      items[1]!.action();
+      expect(opened).toEqual([{ code: "DVD", arg: "80700:HKEX" }]);
+      current = false;
+      items[0]!.action();
+      expect(opened).toEqual([{ code: "DVD", arg: "80700:HKEX" }]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("does not offer or run a substitute when an action is unavailable or unsupported", async () => {
+    const resolution = await resolved("贵州茅台 财报");
+    const opened: Array<{ code: string; arg?: string }> = [];
+    const missing = buildChineseReadOnlyActionItems({
+      request: resolution.request,
+      listings: resolution.listings,
+      actionTemplate: null,
+      createPaneTemplateItem: createItemSpy(opened),
+      calendarItems: [calendarItem("ERN", opened)],
+      isCurrent: () => true,
+    });
+    expect(missing).toHaveLength(1);
+    expect(missing[0]).toMatchObject({ kind: "info", disabled: true, defaultSelectable: false });
+    missing[0]!.action();
+    expect(opened).toEqual([]);
+
+    const fund = await resolved("沪深300ETF嘉实 财报");
+    const unsupported = buildChineseReadOnlyActionItems({
+      request: fund.request,
+      listings: fund.listings,
+      actionTemplate: { template: paneTemplate("FA"), instruments: ["equity"] },
+      createPaneTemplateItem: createItemSpy(opened),
+      isCurrent: () => true,
+    });
+    expect(unsupported[0]).toMatchObject({ disabled: true, defaultSelectable: false });
+    unsupported[0]!.action();
+    expect(opened).toEqual([]);
+  });
+
+  test("uses the interface language for action labels while keeping Chinese input executable", async () => {
+    const previous = getLanguage();
+    try {
+      const resolution = await resolved("贵州茅台 公告");
+      for (const language of ["zh-CN", "zh-TW", "en", "es", "ja", "ko"] as const) {
+        setLanguage(language);
+        const items = buildChineseReadOnlyActionItems({
+          request: resolution.request,
+          listings: resolution.listings,
+          actionTemplate: { template: paneTemplate("DISC") },
+          createPaneTemplateItem: createItemSpy([]),
+          isCurrent: () => true,
+        });
+        expect(items[0]?.detail, language).toContain(t(resolution.request.actionLabelKey));
+        expect(items[0]?.badge).toBe("DISC");
+      }
+      setLanguage("zh-CN");
+      const items = buildChineseReadOnlyActionItems({
+        request: resolution.request,
+        listings: resolution.listings,
+        actionTemplate: { template: paneTemplate("DISC") },
+        createPaneTemplateItem: createItemSpy([]),
+        isCurrent: () => true,
+      });
+      expect(items[0]?.detail).toContain("信息披露");
+    } finally {
+      setLanguage(previous);
+    }
+  });
+});
