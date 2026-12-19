@@ -276,10 +276,10 @@ export function applyPreservedReceipts(
  *   with copies already absent from the alias accounting for sold receipts before suppressing surviving lots;
  * - live receipts not already explained by `pulled`'s explicit receipts match selected lot multiplicities
  *   above non-migrated copies;
- * - remaining missing live receipts on an alias are retained with a shared baseline when they pair
- *   one-to-one via maximum matching with unexplained extra lots on the pulled canonical row (excluding
- *   lots already accounted for by explicit pulled receipts), or as preserved historical multiplicity
- *   for copies absent from the alias on this pull.
+ * - remaining missing live receipts on an alias keep their absent-copy historical floor with or without
+ *   a saved baseline (deferred past consolidation when uncovered live alias copies remain to merge), and
+ *   with a shared baseline also pair one-to-one via maximum matching with unexplained extra lots on the
+ *   pulled canonical row (excluding lots already accounted for by explicit pulled receipts).
  */
 function selectCarriedReceipts(
   source: MergedLots,
@@ -426,11 +426,11 @@ function selectCarriedReceipts(
 
       let guaranteedMissing = 0;
       let atRiskCount = 0;
-      if (remaining > 0 && comparable) {
+      if (remaining > 0) {
         const activeCoveredOnAlias = entry.pulledOnAlias + activeSold + takeLive;
         const unmatchedSuppliedOnAlias = Math.max(0, entry.suppliedOnAlias - activeCoveredOnAlias);
         guaranteedMissing = Math.max(0, remaining - unmatchedSuppliedOnAlias);
-        atRiskCount = remaining - guaranteedMissing;
+        if (comparable) atRiskCount = remaining - guaranteedMissing;
       }
 
       const activeBase = entry.pulledOnAlias + activeSold + takeLive;
