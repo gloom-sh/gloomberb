@@ -80,8 +80,9 @@ export function buildChineseReadOnlyActionItems({
     return {
       ...base,
       id: `cn-readonly:${request.action}:${listing.key}`,
-      label: `${actionLabel} · ${name}`,
-      name: listing.key,
+      // The terminal drops the optional name first. Keep the counter visible.
+      label: `${listing.key} · ${name}`,
+      name: actionLabel,
       detail: `${actionLabel} · ${name} · ${listing.key} · ${listing.currency}${coverageNote}`,
       category: "Panes",
       kind: "action",

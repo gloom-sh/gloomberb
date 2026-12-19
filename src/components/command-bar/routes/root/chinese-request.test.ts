@@ -177,7 +177,7 @@ describe("Chinese read-only requests", () => {
     expect(items[0]).toMatchObject({
       badge: "FA",
       right: "CNY",
-      name: "600519:SSE",
+      label: "600519:SSE · 贵州茅台",
       disabled: false,
     });
     expect(items[0]?.label).toContain("贵州茅台");
@@ -205,10 +205,10 @@ describe("Chinese read-only requests", () => {
       expect(items).toHaveLength(2);
       expect(items.map((item) => item.defaultSelectable)).toEqual([false, false]);
       expect(items.map((item) => item.label)).toEqual([
-        "股息率 · 腾讯控股",
-        "股息率 · 腾讯控股-R",
+        "0700:HKEX · 腾讯控股",
+        "80700:HKEX · 腾讯控股-R",
       ]);
-      expect(items.map((item) => item.name)).toEqual(["0700:HKEX", "80700:HKEX"]);
+      expect(items.map((item) => item.name)).toEqual(["股息率", "股息率"]);
       expect(items.map((item) => item.right)).toEqual(["HKD", "CNY"]);
 
       items[1]!.action();

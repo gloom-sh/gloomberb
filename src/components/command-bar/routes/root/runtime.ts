@@ -355,6 +355,12 @@ export function useCommandBarRootRuntime({
       return item ? [item] : [];
     });
   }, [chineseActive, chineseRequest.parsed?.phrase, paneShortcutItems]);
+  // Invalidate retained row callbacks on edit, dismissal or unmount.
+  const currentChineseResolution = useRef(chineseRequest.resolution);
+  useLayoutEffect(() => {
+    currentChineseResolution.current = chineseRequest.resolution;
+    return () => { currentChineseResolution.current = null; };
+  }, [chineseRequest.resolution]);
   const chineseItems = useMemo(() => {
     if (!chineseActive || !chineseRequest.parsed) return [];
     const resolution = chineseRequest.resolution;
@@ -366,7 +372,7 @@ export function useCommandBarRootRuntime({
       actionTemplate: getReadOnlyActionTemplate(resolution.request.action),
       createPaneTemplateItem,
       calendarItems: resolution.request.phrase === "财报" ? calendarItems : [],
-      isCurrent: () => rootQueryRef.current.trim() === resolution.query,
+      isCurrent: () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query,
     });
   }, [
     calendarItems,
