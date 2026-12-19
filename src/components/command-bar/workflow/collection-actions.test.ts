@@ -9,11 +9,18 @@ import { appReducer, createInitialState, type AppAction, type AppState } from ".
 import { createDefaultConfig, type AppConfig } from "../../../types/config";
 import type { DataProvider } from "../../../types/data-provider";
 import type { TickerPosition, TickerRecord } from "../../../types/ticker";
+import type { QuickAddListing } from "../../../tickers/collection-listings";
 import { EventBus } from "../../../plugins/event-bus";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { createCommandBarCollectionWorkflowActions } from "./collection-actions";
 import { createTestTicker } from "../../../test-support/ticker";
-import { buildAddToPortfolioWorkflow, buildSetPortfolioPositionWorkflow, openedListingMeta, readOpenedListingKey } from "./portfolio-position";
+import {
+  buildAddToPortfolioWorkflow,
+  buildSetPortfolioPositionWorkflow,
+  openedListingMeta,
+  readOpenedListingChoice,
+  readOpenedListingKey,
+} from "./portfolio-position";
 import { getLanguage, setLanguage } from "../../../i18n";
 import type { ConfirmModalOptions } from "../../form-modal";
 import { runDirectCommandAction } from "../commands/direct";
@@ -24,6 +31,7 @@ import { getRowPresentation } from "../view-model";
 import type { CommandBarRoute } from "./types";
 import { submitCommandBarWorkflow } from "./submit";
 import { buildLayoutNameWorkflowRoute, buildSetPortfolioPositionRoute } from "./builtin";
+import { buildAddToPortfolioFormRoute } from "../../form-modal/routes";
 import { applyFormValue } from "../../form-modal/model";
 import { sanitizeNumberInput } from "../../ui/fields";
 import { loadFuturesContractTermsCached } from "../../../market-data/futures-contract";
@@ -402,6 +410,171 @@ describe("command-bar collection workflow actions", () => {
 
     expect(order).toEqual(["event"]);
     expect(payloads).toEqual([{ symbol: "AAPL", portfolioId: "main" }]);
+  });
+
+  test("portfolio form rejects an opened listing whose identity changes before submit", async () => {
+    const opened = createTestTicker("80700", "Tencent Holdings Ltd.", {
+      exchange: "HKEX",
+      currency: "CNY",
+      assetCategory: "Common Stock",
+    });
+    const later = createTestTicker("80700", "Different Listing", {
+      exchange: "HKEX",
+      currency: "HKD",
+      assetCategory: "Common Stock",
+    });
+    const dataProvider = createTestDataProvider({
+      search: async () => [{
+        providerId: "test",
+        symbol: later.metadata.ticker,
+        exchange: later.metadata.exchange,
+        currency: later.metadata.currency,
+        name: later.metadata.name,
+        type: "Common Stock",
+        companyId: "issuer:other",
+      }],
+      getQuote: async () => createTestQuote({
+        symbol: later.metadata.ticker,
+        exchangeName: later.metadata.exchange,
+        currency: later.metadata.currency,
+        instrumentType: "Common Stock",
+      }),
+    });
+    const { state, actions, saved } = createHarness(ticker("AAPL"), { dataProvider });
+
+    await expect(actions.addTickerMembershipFromWorkflow(
+      { portfolioId: "main", ticker: "80700" },
+      "80700",
+      opened,
+    )).rejects.toThrow("Could not verify listing");
+    expect(saved).toHaveLength(0);
+    expect(state.tickers.has("80700")).toBe(false);
+
+    state.tickers.set("80700", later);
+    await expect(actions.addTickerMembershipFromWorkflow(
+      { portfolioId: "main", ticker: "80700" },
+      "80700",
+      opened,
+    )).rejects.toThrow("Could not verify listing");
+    await expect(actions.setPortfolioPositionFromWorkflow(
+      { portfolioId: "main", ticker: "80700", shares: "10", avgCost: "100" },
+      "80700",
+      opened,
+    )).rejects.toThrow("Could not verify listing");
+    expect(saved).toHaveLength(0);
+    expect(state.tickers.get("80700")?.metadata.portfolios).toEqual([]);
+    expect(state.tickers.get("80700")?.metadata.positions).toEqual([]);
+  });
+
+  test("Chinese portfolio form carries its verified choice and rejects a changed issuer at submit", async () => {
+    const config = createDefaultConfig(":memory:");
+    config.portfolios = [{ id: "main", name: "Main", currency: "CNY" }];
+    const state = createInitialState(config);
+    const saved = new Map<string, TickerRecord>();
+    const savedWrites: TickerRecord[] = [];
+    let companyId = "issuer:moutai";
+    const dataProvider = createTestDataProvider({
+      search: async () => [{
+        providerId: "test",
+        symbol: "600519",
+        exchange: "SSE",
+        name: "Kweichow Moutai",
+        type: "EQUITY",
+        currency: "CNY",
+        companyId,
+      }],
+      getQuote: async (symbol, exchange) => createTestQuote({
+        symbol,
+        exchangeName: exchange ?? "SSE",
+        currency: "CNY",
+        instrumentType: "EQUITY",
+      }),
+    });
+    const events = new EventBus();
+    const pluginRegistry = { events } as PluginRegistry;
+    const dispatch = (action: AppAction) => {
+      if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker);
+    };
+    const workflowDeps = {
+      dataProvider,
+      pluginRegistry,
+      getState: () => state,
+      dispatch,
+      tickerRepository: {
+        loadTicker: async (symbol: string) => saved.get(symbol) ?? null,
+        loadAllTickers: async () => [...saved.values()],
+        saveTicker: async (record: TickerRecord) => {
+          saved.set(record.metadata.ticker, record);
+          savedWrites.push(record);
+          state.tickers.set(record.metadata.ticker, record);
+        },
+        createTicker: async () => { throw new Error("unexpected unverified write"); },
+        deleteTicker: async () => {},
+      },
+    };
+    const choice: QuickAddListing = {
+      key: "600519:SSE",
+      name: "贵州茅台",
+      verify: { currency: "CNY", type: "EQUITY", companyId: "issuer:moutai" },
+    };
+    let opened: { ticker: TickerRecord; portfolioId?: string | null; choice?: QuickAddListing } | undefined;
+    await executeCollectionCommandAction({
+      commandId: "add-portfolio",
+      rawInput: "贵州茅台",
+      explicitTargetId: "main",
+      activeCollectionId: "main",
+      activeTickerSymbol: null,
+      resolvedListing: choice,
+      getState: () => state,
+      buildWorkflowDeps: () => workflowDeps,
+      openModeRoute: () => {},
+      openAddToPortfolioWorkflow: (ticker, portfolioId, openedListing) => {
+        opened = { ticker, portfolioId, choice: openedListing };
+      },
+      pushRoute: () => {},
+      notify: () => {},
+      closeAll: () => {},
+    });
+    expect(opened?.choice).toEqual(choice);
+    expect(savedWrites).toHaveLength(0);
+    const form = buildAddToPortfolioFormRoute(opened!.ticker, opened!.portfolioId, state, opened!.choice);
+    if (form.kind !== "route") throw new Error("Expected add-to-portfolio form");
+    const route = form.route;
+    expect(readOpenedListingKey(route.payloadMeta)).toBe("600519");
+    expect(readOpenedListingChoice(route.payloadMeta)).toEqual(choice);
+    const actions = createCommandBarCollectionWorkflowActions({
+      activeCollectionId: "main",
+      activeTickerSymbol: null,
+      ...workflowDeps,
+      notify: () => {},
+      persistConfig: () => {},
+      setActiveCollection: () => {},
+    });
+    const submit = () => submitCommandBarWorkflow({
+      route,
+      visibleFields: route.fields,
+      activeLayoutIndex: 0,
+      dispatch,
+      pluginRegistry,
+      collectionWorkflowActions: actions,
+      extractBrokerWorkflowValues: () => ({}),
+      getFieldStringValue: (_, value) => String(value),
+      notify: () => {},
+    });
+
+    companyId = "issuer:other";
+    await expect(submit()).rejects.toThrow("Could not verify listing");
+    expect(savedWrites).toHaveLength(0);
+    expect(state.tickers.has("600519")).toBe(false);
+
+    companyId = "issuer:moutai";
+    await expect(submit()).resolves.toBe("close");
+    expect(savedWrites).toHaveLength(1);
+    expect(saved.get("600519")?.metadata).toMatchObject({
+      exchange: "SSE",
+      currency: "CNY",
+      portfolios: ["main"],
+    });
   });
 });
 

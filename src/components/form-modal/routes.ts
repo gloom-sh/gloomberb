@@ -10,6 +10,7 @@ import {
 import { commandPromptTicker } from "../../layout/selected-ticker";
 import type { CommandDef, PaneTemplateCreateOptions } from "../../types/plugin";
 import type { TickerRecord } from "../../types/ticker";
+import type { QuickAddListing } from "../../tickers/collection-listings";
 import { buildPaneTemplateWorkflowRoute } from "../command-bar/pane-templates/workflow-route";
 import { buildBrokerWorkflowRoute } from "../command-bar/workflow/broker";
 import { buildBuiltInWorkflowRoute, buildSetPortfolioPositionRoute } from "../command-bar/workflow/builtin";
@@ -120,6 +121,7 @@ export function buildAddToPortfolioFormRoute(
   ticker: TickerRecord,
   portfolioId: string | null | undefined,
   state: AppState,
+  openedListing?: QuickAddListing,
 ): FormRouteResult {
   const workflow = buildAddToPortfolioWorkflow(state.config, {
     preferredPortfolioId: portfolioId,
@@ -144,7 +146,7 @@ export function buildAddToPortfolioFormRoute(
       error: null,
       successBehavior: "close",
       payload: { kind: "builtin", actionId: "add-portfolio" },
-      payloadMeta: openedListingMeta(workflow.listingKey, ticker),
+      payloadMeta: openedListingMeta(workflow.listingKey, ticker, openedListing),
     },
   };
 }

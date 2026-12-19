@@ -1,5 +1,6 @@
-import { isCounterName } from "../../../tickers/search/mainland-names";
+import { equityListingKey, isCounterName } from "../../../tickers/search/mainland-names";
 import { resolveCounterAdd } from "../../../cli/counter-add";
+import { verifiedAdd } from "../../../cli/named-listings";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { Dispatch } from "react";
 import { apiClient } from "../../../api-client";
@@ -10,6 +11,8 @@ import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import type { AppAction, AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
+import type { QuickAddListing } from "../../../tickers/collection-listings";
+import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import {
   buildBrokerProfileConfig,
   validateBrokerProfileValues,
@@ -39,7 +42,7 @@ import {
 import { getManualPortfolioPositionPrefill } from "../../../portfolio/manual-lots";
 import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-currency";
 import { createBaseConverter } from "../../../cli/base-converter";
-import { heldCurrencyUnit } from "../../../utils/currency-units";
+import { heldCurrencyUnit, resolveCurrencyUnit } from "../../../utils/currency-units";
 import { readBaseCurrency } from "../../../utils/base-currency";
 import { positionCostTermsPrefill } from "./portfolio-position";
 import { ambiguousQuantityProblem } from "../../../portfolio/position-quantity";
@@ -49,7 +52,7 @@ import { coerceFieldString } from "../helpers";
 import { readTypedNumber } from "../../../utils/decimal-comma";
 import { resolveTickerInputOrThrow } from "./ops";
 import { resolveCollectionTicker } from "./collection-ticker";
-import { displayTickerKey } from "../../../utils/exchanges";
+import { canonicalExchange, displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
 
 export type CommandBarNotifyFn = (
   body: string,
@@ -67,8 +70,45 @@ export interface CommandBarCollectionWorkflowActions {
   deleteWatchlist: (watchlistId: string) => Promise<void>;
   disconnectBrokerInstance: (instanceId: string) => Promise<void>;
   /** `listingKey` is the saved row the form opened on, kept while its Ticker field is unchanged. */
-  setPortfolioPositionFromWorkflow: (values: Record<string, CommandBarFieldValue>, listingKey?: string, openedTicker?: TickerRecord) => Promise<void>;
-  addTickerMembershipFromWorkflow: (values: Record<string, CommandBarFieldValue>, listingKey?: string, openedTicker?: TickerRecord) => Promise<void>;
+  setPortfolioPositionFromWorkflow: (
+    values: Record<string, CommandBarFieldValue>,
+    listingKey?: string,
+    openedTicker?: TickerRecord,
+    openedListing?: QuickAddListing,
+  ) => Promise<void>;
+  addTickerMembershipFromWorkflow: (
+    values: Record<string, CommandBarFieldValue>,
+    listingKey?: string,
+    openedTicker?: TickerRecord,
+    openedListing?: QuickAddListing,
+  ) => Promise<void>;
+}
+
+function normalizedTickerListingKey(ticker: TickerRecord): string {
+  const metadata = ticker.metadata;
+  const parsed = parsePublicTickerKey(metadata.ticker);
+  let exchange = parsed.exchange ?? canonicalExchange(metadata.exchange);
+  if (exchange === "SMART") {
+    const venues = new Set((metadata.broker_contracts ?? [])
+      .map((contract) => canonicalExchange(contract.primaryExchange))
+      .filter(Boolean));
+    if (venues.size === 1) exchange = [...venues][0]!;
+  }
+  return exchange ? equityListingKey(metadata.ticker, exchange) : `${parsed.symbol}:`;
+}
+
+function normalizedTickerCurrency(ticker: TickerRecord): string {
+  const unit = resolveCurrencyUnit(ticker.metadata.currency);
+  return `${unit.currency}:${unit.divisor}`;
+}
+
+/** Whether two records still name the same listing, ignoring memberships, lots and other editable metadata. */
+function sameListingIdentity(left: TickerRecord, right: TickerRecord): boolean {
+  if (normalizedTickerListingKey(left) !== normalizedTickerListingKey(right)) return false;
+  if (normalizedTickerCurrency(left) !== normalizedTickerCurrency(right)) return false;
+  const leftKind = classifyInstrumentKind(left.metadata.assetCategory);
+  const rightKind = classifyInstrumentKind(right.metadata.assetCategory);
+  return leftKind === rightKind || leftKind === "other" || rightKind === "other";
 }
 
 export function createCommandBarCollectionWorkflowActions(options: {
@@ -126,10 +166,40 @@ export function createCommandBarCollectionWorkflowActions(options: {
     notify(`Deleted "${deletedName}".`, { type: "success" });
   };
 
+  const revalidateOpenedListing = async (
+    openedTicker: TickerRecord,
+    openedListing: QuickAddListing | undefined,
+    portfolioId: string,
+  ): Promise<TickerRecord | null> => {
+    const metadata = openedTicker.metadata;
+    const key = openedListing?.key ?? normalizedTickerListingKey(openedTicker);
+    const verify = openedListing?.verify ?? {
+      ...(metadata.currency ? { currency: metadata.currency } : {}),
+      ...(metadata.assetCategory ? { type: metadata.assetCategory } : {}),
+    };
+    try {
+      return await verifiedAdd(
+        {
+          key,
+          name: openedListing?.name ?? metadata.name,
+          ...(openedListing?.disabled ? { disabled: true } : {}),
+          verify,
+        },
+        tickerRepository,
+        dataProvider,
+        "portfolio",
+        portfolioId,
+      );
+    } catch {
+      return null;
+    }
+  };
+
   const resolveManualPortfolioAndTicker = async (
     values: Record<string, CommandBarFieldValue>,
     listingKey?: string,
     openedTicker?: TickerRecord,
+    openedListing?: QuickAddListing,
   ) => {
     const currentState = getState();
     const portfolioId = coerceFieldString(values.portfolioId).trim();
@@ -137,9 +207,25 @@ export function createCommandBarCollectionWorkflowActions(options: {
     if (!portfolio || !isManualPortfolio(portfolio)) throw new Error("Choose a manual portfolio.");
     const typed = coerceFieldString(values.ticker);
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
-    const opened = listingKey && typed.trim() === listingKey
-      ? currentState.tickers.get(listingKey) ?? openedTicker
-      : undefined;
+    // Its identity must still match the live row and, when it was only held in memory, a fresh verification.
+    let opened: TickerRecord | undefined;
+    if (listingKey && typed.trim() === listingKey) {
+      const saved = currentState.tickers.get(listingKey);
+      if (openedTicker) {
+        if (saved && !sameListingIdentity(saved, openedTicker)) throw new Error(t("Could not verify listing"));
+        if (openedListing || !saved) {
+          const verified = await revalidateOpenedListing(openedTicker, openedListing, portfolio.id);
+          if (!verified || !sameListingIdentity(verified, openedTicker)) {
+            throw new Error(t("Could not verify listing"));
+          }
+          opened = verified;
+        } else {
+          opened = saved;
+        }
+      } else {
+        opened = saved;
+      }
+    }
     const counter = isCounterName(typed) ? await resolveCounterAdd(typed, tickerRepository, dataProvider) : null;
     if (counter?.error) throw new Error(t("Could not verify listing"));
     const resolvedTicker = counter?.ticker ?? opened ?? (await resolveTickerInputOrThrow(
@@ -268,8 +354,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       await commitCollectionDeletion(portfolioId, collectionDisplayName(portfolio, currentState.config), result.config, result.tickers);
     },
 
-    async setPortfolioPositionFromWorkflow(values, listingKey, openedTicker) {
-      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker);
+    async setPortfolioPositionFromWorkflow(values, listingKey, openedTicker, openedListing) {
+      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
 
       // 18,50, 1.234,5 and 123.456 read as typed; 1,234 could be either reading and fails naming both.
       // Negative for a short; zero is no position. A future counts contracts, and the messages say so.
@@ -350,8 +436,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }), { type: "success" });
     },
 
-    async addTickerMembershipFromWorkflow(values, listingKey, openedTicker) {
-      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker);
+    async addTickerMembershipFromWorkflow(values, listingKey, openedTicker, openedListing) {
+      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
 
       const result = addTickerToPortfolio(ticker, portfolio.id);
       if (result.changed) {

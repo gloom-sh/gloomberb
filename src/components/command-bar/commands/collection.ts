@@ -46,7 +46,11 @@ export async function executeCollectionCommandAction(options: {
   getState: () => AppState;
   buildWorkflowDeps: () => WorkflowDeps;
   openModeRoute: (screen: "ticker-search", initialQuery?: string, payload?: Record<string, unknown>) => void;
-  openAddToPortfolioWorkflow: (ticker: TickerRecord, preferredPortfolioId?: string | null) => void;
+  openAddToPortfolioWorkflow: (
+    ticker: TickerRecord,
+    preferredPortfolioId?: string | null,
+    openedListing?: QuickAddListing,
+  ) => void;
   /** Join the named collection without the position form. */
   directMembership?: boolean;
   pushRoute: (route: CommandBarRoute) => void;
@@ -87,6 +91,7 @@ export async function executeCollectionCommandAction(options: {
     return;
   }
   let named: TickerRecord | undefined;
+  let openedListing: QuickAddListing | undefined;
   let listingKey = options.listingKey ?? options.resolvedListing?.key;
   if (action === "add" && options.resolvedListing && !counter && !options.selectedTicker && !list?.separated) {
     try {
@@ -96,6 +101,7 @@ export async function executeCollectionCommandAction(options: {
       const ticker = await verifiedAdd(choice, deps.tickerRepository, deps.dataProvider, kind, listingTarget ?? "");
       if (!ticker) throw new Error("Unverified listing");
       named = ticker;
+      openedListing = choice;
     } catch {
       if (!options.isCurrent || options.isCurrent()) {
         options.notify(t("Could not verify listing") + " · " + (raw || options.resolvedListing.key), { type: "error" });
@@ -262,7 +268,7 @@ export async function executeCollectionCommandAction(options: {
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
       if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
     }
-    options.openAddToPortfolioWorkflow(resolvedTicker.ticker, preferredTargetId);
+    options.openAddToPortfolioWorkflow(resolvedTicker.ticker, preferredTargetId, openedListing);
     return;
   }
 
