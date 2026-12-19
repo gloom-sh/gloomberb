@@ -23,13 +23,24 @@ export interface SetPortfolioPositionWorkflowState {
  * The route meta that keeps a position form on the row it opened on. Typed, a bare symbol is its US listing: AAA
  * saved for the ASX fund reads as the NYSE Arca one, so a form saved with its Ticker unchanged would hold that.
  */
-export function openedListingMeta(listingKey: string | null): { listingKey: string } | undefined {
-  return listingKey ? { listingKey } : undefined;
+export function openedListingMeta(
+  listingKey: string | null,
+  openedTicker?: TickerRecord | null,
+): { listingKey: string; openedTicker?: TickerRecord } | undefined {
+  return listingKey ? { listingKey, ...(openedTicker ? { openedTicker } : {}) } : undefined;
 }
 
 /** The row a submitted position form opened on, from its route meta. */
 export function readOpenedListingKey(meta: Record<string, unknown> | undefined): string | undefined {
   return typeof meta?.listingKey === "string" && meta.listingKey ? meta.listingKey : undefined;
+}
+
+/** A verified listing carried in memory while its form is open, so cancelling writes nothing. */
+export function readOpenedListingTicker(meta: Record<string, unknown> | undefined): TickerRecord | undefined {
+  const ticker = meta?.openedTicker as TickerRecord | undefined;
+  return ticker && typeof ticker === "object" && ticker.metadata && typeof ticker.metadata.ticker === "string"
+    ? ticker
+    : undefined;
 }
 
 interface ManualPortfolioPositionWorkflowOptions {

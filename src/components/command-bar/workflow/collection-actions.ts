@@ -9,6 +9,7 @@ import type { DataProvider } from "../../../types/data-provider";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import type { AppAction, AppState } from "../../../state/app/context";
+import type { TickerRecord } from "../../../types/ticker";
 import {
   buildBrokerProfileConfig,
   validateBrokerProfileValues,
@@ -66,8 +67,8 @@ export interface CommandBarCollectionWorkflowActions {
   deleteWatchlist: (watchlistId: string) => Promise<void>;
   disconnectBrokerInstance: (instanceId: string) => Promise<void>;
   /** `listingKey` is the saved row the form opened on, kept while its Ticker field is unchanged. */
-  setPortfolioPositionFromWorkflow: (values: Record<string, CommandBarFieldValue>, listingKey?: string) => Promise<void>;
-  addTickerMembershipFromWorkflow: (values: Record<string, CommandBarFieldValue>, listingKey?: string) => Promise<void>;
+  setPortfolioPositionFromWorkflow: (values: Record<string, CommandBarFieldValue>, listingKey?: string, openedTicker?: TickerRecord) => Promise<void>;
+  addTickerMembershipFromWorkflow: (values: Record<string, CommandBarFieldValue>, listingKey?: string, openedTicker?: TickerRecord) => Promise<void>;
 }
 
 export function createCommandBarCollectionWorkflowActions(options: {
@@ -125,14 +126,20 @@ export function createCommandBarCollectionWorkflowActions(options: {
     notify(`Deleted "${deletedName}".`, { type: "success" });
   };
 
-  const resolveManualPortfolioAndTicker = async (values: Record<string, CommandBarFieldValue>, listingKey?: string) => {
+  const resolveManualPortfolioAndTicker = async (
+    values: Record<string, CommandBarFieldValue>,
+    listingKey?: string,
+    openedTicker?: TickerRecord,
+  ) => {
     const currentState = getState();
     const portfolioId = coerceFieldString(values.portfolioId).trim();
     const portfolio = currentState.config.portfolios.find((entry) => entry.id === portfolioId);
     if (!portfolio || !isManualPortfolio(portfolio)) throw new Error("Choose a manual portfolio.");
     const typed = coerceFieldString(values.ticker);
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
-    const opened = listingKey && typed.trim() === listingKey ? currentState.tickers.get(listingKey) : undefined;
+    const opened = listingKey && typed.trim() === listingKey
+      ? currentState.tickers.get(listingKey) ?? openedTicker
+      : undefined;
     const counter = isCounterName(typed) ? await resolveCounterAdd(typed, tickerRepository, dataProvider) : null;
     if (counter?.error) throw new Error(t("Could not verify listing"));
     const resolvedTicker = counter?.ticker ?? opened ?? (await resolveTickerInputOrThrow(
@@ -261,8 +268,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       await commitCollectionDeletion(portfolioId, collectionDisplayName(portfolio, currentState.config), result.config, result.tickers);
     },
 
-    async setPortfolioPositionFromWorkflow(values, listingKey) {
-      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey);
+    async setPortfolioPositionFromWorkflow(values, listingKey, openedTicker) {
+      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker);
 
       // 18,50, 1.234,5 and 123.456 read as typed; 1,234 could be either reading and fails naming both.
       // Negative for a short; zero is no position. A future counts contracts, and the messages say so.
@@ -343,8 +350,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }), { type: "success" });
     },
 
-    async addTickerMembershipFromWorkflow(values, listingKey) {
-      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey);
+    async addTickerMembershipFromWorkflow(values, listingKey, openedTicker) {
+      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker);
 
       const result = addTickerToPortfolio(ticker, portfolio.id);
       if (result.changed) {

@@ -1,0 +1,326 @@
+import { useEffect, useMemo, useState } from "react";
+import type { DataProvider } from "../../../../types/data-provider";
+import {
+  isCompleteLocalListingName,
+  resolveChineseListingIdentity,
+  type ChineseListingSearch,
+  type ResolvedChineseListing,
+  type ResolveChineseListingOptions,
+} from "../../../../tickers/chinese-listing-identity";
+import type { readListingNames } from "../../../../tickers/search/listing-names";
+
+export type ChineseReadOnlyActionId = "FA" | "DVD" | "DISC";
+type ChineseWriteActionId = "AW" | "AP";
+type ChineseRequestActionId = ChineseReadOnlyActionId | ChineseWriteActionId;
+export type ChineseWriteCommandId = "add-watchlist" | "add-portfolio";
+export type ChineseWriteTargetKind = "watchlist" | "portfolio";
+
+interface ChineseActionDef<Id extends ChineseRequestActionId = ChineseRequestActionId> {
+  id: Id;
+  /** The existing function or command label, translated with the current interface language. */
+  labelKey: string;
+  phrases: readonly string[];
+  /** Present for the two bounded write actions. */
+  commandId?: ChineseWriteCommandId;
+  targetKind?: ChineseWriteTargetKind;
+}
+
+/** A fixed whitelist, separate from interface translations and from every function's loose keywords. */
+const CHINESE_READ_ONLY_ACTIONS: readonly ChineseActionDef<ChineseReadOnlyActionId>[] = [
+  { id: "FA", labelKey: "Financial Analysis", phrases: ["财务报表", "公司财报", "财务分析", "财报"] },
+  { id: "DVD", labelKey: "Dividend Yield", phrases: ["分红记录", "股息率", "分红"] },
+  { id: "DISC", labelKey: "Disclosures", phrases: ["信息披露", "公司公告", "公告"] },
+];
+
+const CHINESE_WRITE_ACTIONS: readonly (ChineseActionDef<ChineseWriteActionId> & {
+  commandId: ChineseWriteCommandId;
+  targetKind: ChineseWriteTargetKind;
+})[] = [
+  { id: "AW", labelKey: "Add to Watchlist", phrases: ["添加到自选列表", "添加自选", "加入自选"], commandId: "add-watchlist", targetKind: "watchlist" },
+  { id: "AP", labelKey: "Add to Portfolio", phrases: ["添加到投资组合", "添加持仓", "加入持仓"], commandId: "add-portfolio", targetKind: "portfolio" },
+];
+
+const ALL_ACTIONS = [...CHINESE_READ_ONLY_ACTIONS, ...CHINESE_WRITE_ACTIONS] as const;
+
+interface PhraseEntry<Id extends ChineseRequestActionId = ChineseRequestActionId> {
+  phrase: string;
+  action: ChineseActionDef<Id>;
+}
+
+function phraseEntries<Id extends ChineseRequestActionId>(actions: readonly ChineseActionDef<Id>[]): readonly PhraseEntry<Id>[] {
+  return actions
+    .flatMap((action) => action.phrases.map((phrase) => ({ phrase, action })))
+    .sort((left, right) => right.phrase.length - left.phrase.length);
+}
+
+const READ_ONLY_PHRASES = phraseEntries(CHINESE_READ_ONLY_ACTIONS);
+const WRITE_PHRASES = phraseEntries(CHINESE_WRITE_ACTIONS);
+const ALL_PHRASES = phraseEntries(ALL_ACTIONS);
+const ALL_PHRASE_SEGMENTS = new Set(ALL_PHRASES.map((entry) => entry.phrase));
+
+interface ChineseRequestBase {
+  query: string;
+  actionLabelKey: string;
+  phrase: string;
+  securityText: string;
+  /** "财报" keeps its calendar candidates beside the company's financial statements. */
+  keepCalendars: boolean;
+  /** No separator surrounded the action, so an exact full-name match or failed security wins over precedence. */
+  unseparated: boolean;
+}
+
+export interface ChineseReadOnlyRequest extends ChineseRequestBase {
+  action: ChineseReadOnlyActionId;
+}
+
+export interface ChineseWriteRequest extends ChineseRequestBase {
+  action: ChineseWriteActionId;
+  commandId: ChineseWriteCommandId;
+  targetKind: ChineseWriteTargetKind;
+}
+
+export type ChineseRequest = ChineseReadOnlyRequest | ChineseWriteRequest;
+
+function isChineseReadOnlyAction(action: ChineseRequestActionId): action is ChineseReadOnlyActionId {
+  return action === "FA" || action === "DVD" || action === "DISC";
+}
+
+export function isChineseReadOnlyRequest(request: ChineseRequest): request is ChineseReadOnlyRequest {
+  return isChineseReadOnlyAction(request.action);
+}
+
+interface BoundaryCandidate<Id extends ChineseRequestActionId = ChineseRequestActionId> {
+  action: ChineseActionDef<Id>;
+  phrase: string;
+  securityText: string;
+  unseparated: boolean;
+}
+
+function leadingAction<Id extends ChineseRequestActionId>(
+  text: string,
+  phrases: readonly PhraseEntry<Id>[],
+): BoundaryCandidate<Id> | null {
+  for (const { action, phrase } of phrases) {
+    if (!text.startsWith(phrase)) continue;
+    const rest = text.slice(phrase.length);
+    if (!rest.trim()) return null;
+    const hadDelimiter = /^[\s,，]/.test(rest) || rest.startsWith("的");
+    let security = rest.replace(/^[\s,，]+/, "");
+    if (security.startsWith("的")) security = security.slice(1).replace(/^[\s,，]+/, "");
+    security = security.trim();
+    if (!security) return null;
+    return { action, phrase, securityText: security, unseparated: !hadDelimiter };
+  }
+  return null;
+}
+
+function trailingAction<Id extends ChineseRequestActionId>(
+  text: string,
+  phrases: readonly PhraseEntry<Id>[],
+): BoundaryCandidate<Id> | null {
+  for (const { action, phrase } of phrases) {
+    if (!text.endsWith(phrase)) continue;
+    const rawPrefix = text.slice(0, text.length - phrase.length);
+    if (!rawPrefix.trim()) return null;
+    let prefix = rawPrefix.replace(/[\s,，]+$/, "");
+    let hadDelimiter = prefix.length !== rawPrefix.length;
+    if (prefix.endsWith("的")) {
+      prefix = prefix.slice(0, -1).replace(/[\s,，]+$/, "");
+      hadDelimiter = true;
+    }
+    prefix = prefix.trim();
+    if (!prefix) return null;
+    return { action, phrase, securityText: prefix, unseparated: !hadDelimiter };
+  }
+  return null;
+}
+
+function hasStandaloneAction(text: string): boolean {
+  return text.split(/[\s,，]+/).some((segment) => ALL_PHRASE_SEGMENTS.has(segment));
+}
+
+function parseWithActions<Id extends ChineseRequestActionId>(
+  raw: string,
+  phrases: readonly PhraseEntry<Id>[],
+): BoundaryCandidate<Id> | null {
+  const text = raw.trim();
+  if (!text) return null;
+  const leading = leadingAction(text, phrases);
+  const trailing = trailingAction(text, phrases);
+  if (leading && trailing) return null;
+  const candidate = leading ?? trailing;
+  if (!candidate || hasStandaloneAction(candidate.securityText)) return null;
+  return candidate;
+}
+
+/**
+ * Parse one complete read-only Chinese request. The grammar is deliberately
+ * bounded: one whitelisted action at an end of the sentence, one nonempty
+ * security phrase, and no second action or trailing filter. Anything else
+ * falls back to the existing search paths.
+ */
+export function parseChineseReadOnlyRequest(raw: string): ChineseReadOnlyRequest | null {
+  const candidate = parseWithActions(raw, READ_ONLY_PHRASES);
+  if (!candidate) return null;
+  return {
+    query: raw.trim(),
+    action: candidate.action.id,
+    actionLabelKey: candidate.action.labelKey,
+    phrase: candidate.phrase,
+    securityText: candidate.securityText,
+    keepCalendars: candidate.phrase === "财报",
+    unseparated: candidate.unseparated,
+  };
+}
+
+/** Parse one bounded Chinese collection-add request without changing ordinary security search. */
+export function parseChineseWriteRequest(raw: string): ChineseWriteRequest | null {
+  const candidate = parseWithActions(raw, WRITE_PHRASES);
+  if (!candidate) return null;
+  const action = candidate.action as ChineseActionDef<ChineseWriteActionId> & {
+    commandId: ChineseWriteCommandId;
+    targetKind: ChineseWriteTargetKind;
+  };
+  return {
+    query: raw.trim(),
+    action: action.id,
+    actionLabelKey: action.labelKey,
+    phrase: candidate.phrase,
+    securityText: candidate.securityText,
+    keepCalendars: false,
+    unseparated: candidate.unseparated,
+    commandId: action.commandId,
+    targetKind: action.targetKind,
+  };
+}
+
+/** Parse either a read-only or a bounded collection-add Chinese request. */
+export function parseChineseRequest(raw: string): ChineseRequest | null {
+  const candidate = parseWithActions(raw, ALL_PHRASES);
+  if (!candidate) return null;
+  if (candidate.action.id === "AW" || candidate.action.id === "AP") return parseChineseWriteRequest(raw);
+  return parseChineseReadOnlyRequest(raw);
+}
+
+type ChineseRequestError =
+  | { kind: "venue"; venue: string; security: string }
+  | { kind: "no-listing"; security: string }
+  | { kind: "lookup" };
+
+export type ChineseRequestResolution<Request extends ChineseRequest = ChineseRequest> =
+  | { kind: "resolved"; query: string; request: Request; listings: ResolvedChineseListing[] }
+  | { kind: "deferred"; query: string; request: Request }
+  | { kind: "error"; query: string; request: Request; error: ChineseRequestError };
+
+export type ChineseReadOnlyResolution = ChineseRequestResolution<ChineseReadOnlyRequest>;
+export type ChineseWriteResolution = ChineseRequestResolution<ChineseWriteRequest>;
+export type ChineseErrorResolution = Extract<ChineseRequestResolution, { kind: "error" }>;
+
+export interface ResolveChineseRequestOptions extends ResolveChineseListingOptions {}
+export type ResolveChineseReadOnlyOptions = ResolveChineseRequestOptions;
+
+/**
+ * Resolve a parsed request. Every step is read-only; a complete listing name
+ * takes precedence over splitting an action out of that name, and an
+ * unseparated candidate that names no verified listing falls back to the
+ * existing search rather than claiming the sentence.
+ */
+export async function resolveChineseRequest<Request extends ChineseRequest>(
+  request: Request,
+  options: ResolveChineseRequestOptions = {},
+): Promise<ChineseRequestResolution<Request>> {
+  try {
+    if (request.unseparated && await isCompleteLocalListingName(request.query, options.readNames)) {
+      return { kind: "deferred", query: request.query, request };
+    }
+    const identity = await resolveChineseListingIdentity(request.securityText, options);
+    if (identity.kind === "none") {
+      if (request.unseparated) return { kind: "deferred", query: request.query, request };
+      return {
+        kind: "error",
+        query: request.query,
+        request,
+        error: identity.venue
+          ? { kind: "venue", venue: identity.venue, security: identity.security }
+          : { kind: "no-listing", security: identity.security },
+      };
+    }
+    return { kind: "resolved", query: request.query, request, listings: identity.listings };
+  } catch {
+    return { kind: "error", query: request.query, request, error: { kind: "lookup" } };
+  }
+}
+
+export async function resolveChineseReadOnlyRequest(
+  request: ChineseReadOnlyRequest,
+  options: ResolveChineseReadOnlyOptions = {},
+): Promise<ChineseReadOnlyResolution> {
+  return resolveChineseRequest(request, options);
+}
+
+export async function resolveChineseWriteRequest(
+  request: ChineseWriteRequest,
+  options: ResolveChineseRequestOptions = {},
+): Promise<ChineseWriteResolution> {
+  return resolveChineseRequest(request, options);
+}
+
+export interface ChineseRequestState<Request extends ChineseRequest = ChineseRequest> {
+  parsed: Request | null;
+  /** True while this sentence owns the root list (pending, resolved, or a verified no-match). */
+  active: boolean;
+  pending: boolean;
+  resolution: ChineseRequestResolution<Request> | null;
+}
+
+/** Resolve one root query, dropping a late answer as soon as the input changes. */
+export function useChineseRequest({
+  query,
+  enabled,
+  dataProvider,
+  search,
+  readNames,
+}: {
+  query: string;
+  enabled: boolean;
+  dataProvider: DataProvider;
+  search?: ChineseListingSearch;
+  readNames?: typeof readListingNames;
+}): ChineseRequestState {
+  const key = enabled ? query.trim() : "";
+  const parsed = useMemo(() => (key ? parseChineseRequest(key) : null), [key]);
+  const [settled, setSettled] = useState<{ key: string; resolution: ChineseRequestResolution } | null>(null);
+
+  useEffect(() => {
+    if (!parsed || !enabled) return;
+    let cancelled = false;
+    const current = parsed;
+    void resolveChineseRequest(current, {
+      dataProvider,
+      ...(search ? { search } : {}),
+      ...(readNames ? { readNames } : {}),
+    }).then(
+      (resolution) => {
+        if (!cancelled) setSettled({ key: current.query, resolution });
+      },
+      () => {
+        if (!cancelled) {
+          setSettled({
+            key: current.query,
+            resolution: { kind: "error", query: current.query, request: current, error: { kind: "lookup" } },
+          });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [dataProvider, enabled, parsed, readNames, search]);
+
+  if (!parsed || !enabled) return { parsed: null, active: false, pending: false, resolution: null };
+  if (!settled || settled.key !== parsed.query) return { parsed, active: true, pending: true, resolution: null };
+  if (settled.resolution.kind === "deferred") {
+    return { parsed, active: false, pending: false, resolution: settled.resolution };
+  }
+  return { parsed, active: true, pending: false, resolution: settled.resolution };
+}
