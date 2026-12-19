@@ -13,6 +13,7 @@ import {
   detectUpdateAction,
   discardStagedUpdate,
   getAssetBaseNameForRuntime,
+  packageUpdateCommand,
   performUpdate,
   resolveSelfUpdateTargetPath,
   setUpdateHost,
@@ -31,7 +32,7 @@ function expectedAssetName(compressed = false): string {
   const os = process.platform === "darwin" ? "darwin" : process.platform === "win32" ? "windows" : "linux";
   const arch = process.arch === "arm64" ? "arm64" : "x64";
   const extension = os === "windows" ? ".exe" : "";
-  return compressed ? `gloomberb-${os}-${arch}${extension}.gz` : `gloomberb-${os}-${arch}${extension}`;
+  return compressed ? `gloom-${os}-${arch}${extension}.gz` : `gloom-${os}-${arch}${extension}`;
 }
 
 describe("getAssetBaseNameForRuntime", () => {
@@ -39,14 +40,14 @@ describe("getAssetBaseNameForRuntime", () => {
     expect(getAssetBaseNameForRuntime({
       platform: "win32",
       arch: "x64",
-    })).toBe("gloomberb-windows-x64.exe");
+    })).toBe("gloom-windows-x64.exe");
   });
 
   test("keeps macOS arm64 runtimes on the arm64 asset", () => {
     expect(getAssetBaseNameForRuntime({
       platform: "darwin",
       arch: "arm64",
-    })).toBe("gloomberb-darwin-arm64");
+    })).toBe("gloom-darwin-arm64");
   });
 
   // An arm64 asset cannot run on an x64 macOS runtime, so it must never be
@@ -55,14 +56,14 @@ describe("getAssetBaseNameForRuntime", () => {
     expect(getAssetBaseNameForRuntime({
       platform: "darwin",
       arch: "x64",
-    })).toBe("gloomberb-darwin-x64");
+    })).toBe("gloom-darwin-x64");
   });
 
   // The glibc build cannot start on musl, so a musl binary must never update to it.
   test("keeps a musl system on the musl asset", () => {
-    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "x64" }, "musl")).toBe("gloomberb-linux-x64-musl");
-    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "arm64" }, "musl")).toBe("gloomberb-linux-arm64-musl");
-    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "x64" }, "glibc")).toBe("gloomberb-linux-x64");
+    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "x64" }, "musl")).toBe("gloom-linux-x64-musl");
+    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "arm64" }, "musl")).toBe("gloom-linux-arm64-musl");
+    expect(getAssetBaseNameForRuntime({ platform: "linux", arch: "x64" }, "glibc")).toBe("gloom-linux-x64");
   });
 });
 
@@ -102,7 +103,7 @@ describe("detectUpdateAction", () => {
       ["/opt/homebrew/bin/bun", "/Users/ada/.bun/install/global/node_modules/gloomberb/bin/gloomberb"],
     )).toEqual({
       kind: "manual",
-      command: "bun install -g gloomberb@latest",
+      command: "bun remove -g gloomberb && bun install -g @gloom-sh/gloom",
     });
   });
 
@@ -112,7 +113,7 @@ describe("detectUpdateAction", () => {
       ["C:\\Program Files\\Bun\\bun.exe", "C:\\Users\\ada\\.bun\\install\\global\\node_modules\\gloomberb\\bin\\gloomberb"],
     )).toEqual({
       kind: "manual",
-      command: "bun install -g gloomberb@latest",
+      command: "bun remove -g gloomberb && bun install -g @gloom-sh/gloom",
     });
   });
 
@@ -122,8 +123,15 @@ describe("detectUpdateAction", () => {
       ["/opt/homebrew/bin/node", "/usr/local/lib/node_modules/gloomberb/bin/gloomberb"],
     )).toEqual({
       kind: "manual",
-      command: "npm install -g gloomberb@latest",
+      command: "npm uninstall -g gloomberb && npm install -g @gloom-sh/gloom",
     });
+  });
+
+  test("moves an install of an earlier package name to @gloom-sh/gloom", () => {
+    // Both install the gloom command, so the old package goes first.
+    expect(packageUpdateCommand("bun", "gloomberb")).toBe("bun remove -g gloomberb && bun install -g @gloom-sh/gloom");
+    expect(packageUpdateCommand("npm", "@gloom-sh/terminal")).toBe("npm uninstall -g @gloom-sh/terminal && npm install -g @gloom-sh/gloom");
+    expect(packageUpdateCommand("bun", "@gloom-sh/gloom")).toBe("bun install -g @gloom-sh/gloom@latest");
   });
 
   test("does not offer self-update for standalone Windows executables", () => {
@@ -338,6 +346,41 @@ describe("checkForUpdate", () => {
         compressed: true,
         checksum: "ab".repeat(32),
       });
+    } finally {
+      Object.defineProperty(process, "execPath", { value: originalExecPath, configurable: true });
+      Object.defineProperty(process, "argv", { value: originalArgv, configurable: true });
+    }
+  });
+
+  // Releases carry the binary as gloom-* and, for a while, gloomberb-*;
+  // releases before that carry only gloomberb-*.
+  it("takes the gloom-named binary, and the gloomberb-named one from a release without it", async () => {
+    const originalExecPath = process.execPath;
+    const originalArgv = process.argv;
+    const legacy = {
+      name: expectedAssetName(true).replace(/^gloom-/, "gloomberb-"),
+      browser_download_url: "https://example.com/legacy.gz",
+      digest: `sha256:${"cd".repeat(32)}`,
+    };
+    const current = {
+      name: expectedAssetName(true),
+      browser_download_url: "https://example.com/current.gz",
+      digest: `sha256:${"ab".repeat(32)}`,
+    };
+    const release = (assets: unknown[]) => (async () => new Response(JSON.stringify({
+      tag_name: "v0.3.2",
+      published_at: "2026-04-03T00:00:00Z",
+      assets,
+    }), { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+
+    try {
+      Object.defineProperty(process, "execPath", { value: "/Applications/gloomberb", configurable: true });
+      Object.defineProperty(process, "argv", { value: ["/Applications/gloomberb"], configurable: true });
+
+      globalThis.fetch = release([legacy, current]);
+      expect((await checkForUpdate("0.3.1"))?.downloadUrl).toBe("https://example.com/current.gz");
+      globalThis.fetch = release([legacy]);
+      expect((await checkForUpdate("0.3.1"))?.downloadUrl).toBe("https://example.com/legacy.gz");
     } finally {
       Object.defineProperty(process, "execPath", { value: originalExecPath, configurable: true });
       Object.defineProperty(process, "argv", { value: originalArgv, configurable: true });
