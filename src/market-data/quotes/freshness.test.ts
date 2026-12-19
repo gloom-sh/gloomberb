@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CloudQuotePayload } from "../../api-client/types";
 import { europeanLine } from "./europe-listings";
-import { europeanMinutes, europeanSession, europeanTarget } from "./europe-minute";
+import { europeanMinutes, europeanOverviewQuote, europeanSession, europeanTarget } from "./europe-minute";
 import type { Quote } from "../../types/financials";
 import { quoteServedFromSavedCopy } from "../../data/saved-copies";
 import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
@@ -54,6 +54,20 @@ describe("European minute prices on a delayed home listing", () => {
     for (const change of [{ providerId: "broker" }, { symbol: "SIE" }, { listingExchangeName: "NYSE" }, { currency: "USD" },
       { stale: true }, { marketState: "CLOSED" }, { dataSource: "live" }] as const) {
       expect(europeanTarget("SAP", "XETRA", { ...home, ...change })).toBeNull();
+    }
+  });
+
+  test("the minute move uses the listing's adjusted close for this session only", () => {
+    const minute = { price: 181, end };
+    const delayed = { ...home, previousClose: 182, change: -2, changePercent: -1.1, bid: 179.99 };
+    const shown = europeanOverviewQuote(delayed, minute);
+    expect(shown).toMatchObject({ price: 181, change: -1, lastUpdated: end, previousClose: 182 });
+    expect(shown.changePercent).toBeCloseTo(-100 / 182);
+    expect(shown.bid).toBeUndefined();
+    expect(delayed.price).toBe(180);
+    for (const update of [{ changeSessionDate: "2026-12-17" }, { previousClose: undefined },
+      { previousClose: 0 }, { changeBasis: "none" }] as const) {
+      expect(europeanOverviewQuote({ ...delayed, ...update }, minute)).toMatchObject({ price: 181, changeBasis: "none" });
     }
   });
 

@@ -3,16 +3,16 @@ import { apiClient } from "../../../../../api-client";
 import { cloudDisplayScope, usePlanAccess } from "../../../../../api-client/plan-access";
 import type { CloudQuotePayload } from "../../../../../api-client/types";
 import { getServerClockOffsetMs } from "../../../../../market-data/quotes/clock";
-import { europeanMinutes, europeanSession, europeanTarget } from "../../../../../market-data/quotes/europe-minute";
+import { europeanMinutes, europeanOverviewQuote, europeanSession, europeanTarget } from "../../../../../market-data/quotes/europe-minute";
 import type { Quote } from "../../../../../types/financials";
 import { logFailure } from "../../../../../utils/log-failure";
 
 const now = () => Date.now() + (getServerClockOffsetMs() ?? 0);
 
-export function useEuropePrice(key: string, exchange: string, home: Quote, close: boolean) {
+export function useEuropePrice(key: string, exchange: string, home: Quote | undefined) {
   const access = usePlanAccess();
-  const scope = access.hasLiveAccess && access.emailVerified && !close ? cloudDisplayScope() : null;
-  const line = scope ? europeanTarget(key, exchange, home) : null;
+  const scope = home && access.hasLiveAccess && access.emailVerified ? cloudDisplayScope() : null;
+  const line = scope && home ? europeanTarget(key, exchange, home) : null;
   const { symbol, currency, venue } = line ?? {};
   const homeRef = useRef(home);
   useEffect(() => { homeRef.current = home; }, [home]);
@@ -27,14 +27,14 @@ export function useEuropePrice(key: string, exchange: string, home: Quote, close
     let nextRead = now() + 5_000;
     let pending = false;
     const display = () => {
-      const current = minutes.current(now(), homeRef.current.lastUpdated);
+      const current = homeRef.current && minutes.current(now(), homeRef.current.lastUpdated);
       setShown(previous => current
         ? previous?.end === current.end && previous.price === current.price ? previous : { scope, symbol, ...current }
         : null);
       return current;
     };
     const receive = (q: CloudQuotePayload) => {
-      if (disposed) return;
+      if (disposed || !homeRef.current) return;
       minutes.add(q, now(), homeRef.current.price);
       display();
     };
@@ -68,6 +68,7 @@ export function useEuropePrice(key: string, exchange: string, home: Quote, close
     };
   }, [scope, symbol, currency, venue]);
 
-  const minute = shown && shown.scope === scope && shown.symbol === symbol && shown.end > home.lastUpdated ? shown : null;
+  const minute = home && shown && shown.scope === scope && shown.symbol === symbol && shown.end > home.lastUpdated
+    ? europeanOverviewQuote(home, shown) : null;
   return { minute, eligible: !!line };
 }
