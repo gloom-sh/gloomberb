@@ -1,6 +1,7 @@
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, type ColumnConfig } from "../../../../types/config";
 
 export type PortfolioNameDisplay = "auto" | "always" | "hidden";
+export type PortfolioNameColumn = ColumnConfig & { showOnlyWhenItFits?: boolean };
 
 const WATCHLIST_DEFAULT_COLUMN_IDS = DEFAULT_COLUMNS.map((column) => column.id);
 
@@ -8,8 +9,14 @@ export function isPortfolioNameDisplay(value: unknown): value is PortfolioNameDi
   return value === "auto" || value === "always" || value === "hidden";
 }
 
-export function portfolioNameColumn(): ColumnConfig {
-  return { id: "name", label: "NAME", width: 16, align: "left" };
+export function portfolioNameColumn(showOnlyWhenItFits = false): PortfolioNameColumn {
+  return {
+    id: "name",
+    label: "NAME",
+    width: 16,
+    align: "left",
+    ...(showOnlyWhenItFits ? { showOnlyWhenItFits: true } : {}),
+  };
 }
 
 function sameColumnOrder(left: readonly string[], right: readonly string[]): boolean {
@@ -114,14 +121,14 @@ export function withPortfolioNameColumn(
     personalTable: boolean;
     verified: boolean;
   },
-): ColumnConfig[] {
+): PortfolioNameColumn[] {
   if (mode === "hidden") return columns.filter((column) => column.id !== "name");
   if (columns.some((column) => column.id === "name")) return [...columns];
   if (viewMode !== "table") return [...columns];
   const chinesePersonal = language.startsWith("zh-") && personalTable;
   if (mode === "auto" && (!chinesePersonal || !verified)) return [...columns];
-  const next = [...columns];
+  const next: PortfolioNameColumn[] = [...columns];
   const ticker = next.findIndex((column) => column.id === "ticker");
-  next.splice(ticker >= 0 ? ticker + 1 : Math.min(1, next.length), 0, portfolioNameColumn());
+  next.splice(ticker >= 0 ? ticker + 1 : Math.min(1, next.length), 0, portfolioNameColumn(mode === "auto"));
   return next;
 }
