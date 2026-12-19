@@ -1,9 +1,8 @@
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { colors } from "../../../../theme/colors";
 import type { BrokerPortfolioPerformance } from "../../../../types/trading";
-import { MISSING_VALUE, formatNumber } from "../../../../utils/format";
+import { MISSING_VALUE, formatLevelPercent, formatNumber, formatPercent } from "../../../../utils/format";
 import type { PriceHistoryIntegrity } from "../../../../utils/price-history-integrity";
-import { formatReturn } from "./display";
 import { alignedAssetReturns, computeDatedBeta, computeSharpeRatio, type DatedReturn } from "../../../../portfolio/return-metrics";
 import type { AnalyticsMetricRow } from "./view";
 
@@ -96,7 +95,7 @@ export function buildAccountRiskRows({
         ? "SPY benchmark: contradictory prices in its history"
         : beta == null ? "Insufficient overlap with SPY" : `Account · ${sampleWindow(betaSample)}`,
     },
-    { id: "volatility", label: "Volatility", value: volatility == null ? MISSING_VALUE : formatReturn(volatility).replace("+", ""), detail },
-    { id: "max-drawdown", label: "Max drawdown", value: drawdown == null ? MISSING_VALUE : drawdown === 0 ? "0.00%" : formatReturn(drawdown), detail },
+    { id: "volatility", label: "Volatility", value: formatLevelPercent(volatility), detail },
+    { id: "max-drawdown", label: "Max drawdown", value: formatPercent(drawdown), detail },
   ].map((row) => ({ ...row, color: colors.textMuted }));
 }

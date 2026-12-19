@@ -190,7 +190,7 @@ function periodPnlCell(period: NonNullable<ColumnContext["periodPnl"]>, symbol: 
 export function periodPnlFigure(value: number | null | undefined, field: "pnl" | "contribution"): { text: string; color?: string; value?: number } {
   if (value == null || !Number.isFinite(value)) return { text: MISSING_VALUE };
   return field === "pnl"
-    ? { text: formatCompactAmount(value, { signed: true }), color: priceColor(value), value }
+    ? { text: formatCompactAmount(value, { signed: true }), color: shownPriceColor(value, 2), value }
     : { text: formatPercentRaw(value), color: shownPriceColor(value, 2), value };
 }
 
@@ -850,14 +850,14 @@ export function getColumnValue(
       if (quote?.delisting) return { text: delistingStateLabel(quote.delisting), color: colors.warning };
       if (activeQuote && isFiniteNumber(activeQuote.change) && Number.isFinite(positionMetrics.grossPriceUnits) && positionMetrics.grossPriceUnits !== 0) {
         const dayPnl = positionDayPnl({ units: totalPriceUnits, isFuture: positionMetrics.isFuture }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
-        return { text: formatCompactAmount(dayPnl, { signed: true }), color: priceColor(dayPnl) };
+        return { text: formatCompactAmount(dayPnl, { signed: true }), color: shownPriceColor(dayPnl, 2) };
       }
       return { text: MISSING_VALUE };
     case "pnl": {
       if (ctx.periodPnl) return periodPnlCell(ctx.periodPnl, ticker.metadata.ticker, "pnl");
       const pnl = positionPnl.value;
       return pnl === null ? { text: MISSING_VALUE, pnlBasis: positionPnl.basis }
-        : { text: formatCompactAmount(pnl, { signed: true }), color: priceColor(pnl), pnlBasis: positionPnl.basis };
+        : { text: formatCompactAmount(pnl, { signed: true }), color: shownPriceColor(pnl, 2), pnlBasis: positionPnl.basis };
     }
     case "pnl_pct": {
       if (ctx.periodPnl) return periodPnlCell(ctx.periodPnl, ticker.metadata.ticker, "contribution");
@@ -918,9 +918,10 @@ export function getColumnValue(
       if (perp.pending) return { text: "…" };
       if (perp.value == null) return { text: MISSING_VALUE };
       // An old venue reading keeps its figure, dimmed, as PERP shows a stale market.
+      const decimals = col.id === "perp_funding" ? 4 : 2;
       return {
-        text: formatPerpetualRate(perp.value, col.id === "perp_funding" ? 4 : 2),
-        color: perp.data?.stale ? colors.textDim : priceColor(perp.value),
+        text: formatPerpetualRate(perp.value, decimals),
+        color: perp.data?.stale ? colors.textDim : shownPriceColor(perp.value * 100, decimals),
       };
     }
     case "latency": {

@@ -1807,3 +1807,52 @@ test("a paired code alone does not establish an HK stock", () => {
     expect(portfolioQuote(ticker, quote)).toBe(quote);
   }
 });
+
+test("summary P&L colours follow the displayed amount precision", () => {
+  const totals = {
+    totalMktValue: 0,
+    dailyPnl: 0.004,
+    dailyPnlPct: 0.004,
+    totalCostBasis: 100,
+    hasPositions: true,
+    unrealizedPnl: -0.004,
+    unrealizedPnlPct: -0.004,
+    avgWatchlistChange: 0,
+    watchlistCount: 0,
+  };
+  const withPeriod = buildPortfolioSummarySegments({
+    totals,
+    accountState: null,
+    currency: "USD",
+    period: { label: "1D", total: 0.004, contribution: 0.004 },
+  });
+  const periodPnl = withPeriod.find((segment) => segment.id === "pnl")!;
+  expect(periodPnl.parts[1]).toMatchObject({ text: "0.00", color: colors.neutral });
+  expect(periodPnl.parts[2]).toMatchObject({ text: "(0.00%)", color: colors.neutral });
+
+  const summary = buildPortfolioSummarySegments({ totals, accountState: null, currency: "USD" });
+  const day = summary.find((segment) => segment.id === "day")!;
+  expect(day.parts[1]).toMatchObject({ text: "0.00", color: colors.neutral });
+  expect(day.parts[2]).toMatchObject({ text: "(0.00%)", color: colors.neutral });
+  const pnl = summary.find((segment) => segment.id === "pnl")!;
+  expect(pnl.parts[1]).toMatchObject({ text: "0.00", color: colors.neutral });
+  expect(pnl.parts[2]).toMatchObject({ text: "(0.00%)", color: colors.neutral });
+
+  const smallYen = buildPortfolioSummarySegments({
+    totals: { ...totals, dailyPnl: 0.4, dailyPnlPct: 0.4, unrealizedPnl: -0.4, unrealizedPnlPct: -0.4 },
+    accountState: null,
+    currency: "JPY",
+    baseCurrency: "JPY",
+    otherCurrencies: true,
+  });
+  expect(smallYen.find((segment) => segment.id === "day")!.parts[1]).toMatchObject({ text: "¥0", color: colors.neutral });
+  expect(smallYen.find((segment) => segment.id === "pnl")!.parts[1]).toMatchObject({ text: "¥0", color: colors.neutral });
+
+  const roundedUp = buildPortfolioSummarySegments({
+    totals: { ...totals, dailyPnl: 0.005, dailyPnlPct: 0.005, unrealizedPnl: -0.005, unrealizedPnlPct: -0.005 },
+    accountState: null,
+    currency: "USD",
+  });
+  expect(roundedUp.find((segment) => segment.id === "day")!.parts[1]?.color).toBe(colors.positive);
+  expect(roundedUp.find((segment) => segment.id === "pnl")!.parts[1]?.color).toBe(colors.negative);
+});

@@ -2,6 +2,7 @@ import { listingCurrency, portfolioQuote } from "../../../../../portfolio/valuat
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { convertCurrency, formatCompactAmount, formatNumber } from "../../../../../utils/format";
+import { colors } from "../../../../../theme/colors";
 import { currencyMinorDigits, getCurrencySymbol } from "../../../../../market-data/market/format";
 import { extendedPrintSession, getActiveQuoteDisplay, type ExtendedSession } from "../../../../../market-data/market/status";
 import { dayMoveBasisLabel, futuresQuoteFromSettle, quoteChangeBasis, type QuoteChangeBasis } from "../../../../../market-data/market/change-basis";
@@ -111,6 +112,19 @@ export function formatPortfolioAmount(
   if (bare || value == null || !Number.isFinite(value)) return text;
   const sign = text.startsWith("+") || text.startsWith("-") ? text.charAt(0) : "";
   return `${sign}${getCurrencySymbol(currency)}${text.slice(sign.length)}`;
+}
+
+/** Use the printed sign so direction follows the formatter's currency rounding. */
+export function formatPortfolioPnl(
+  value: number | null,
+  currency: string,
+  options: { baseCurrency?: string; named?: boolean },
+): { text: string; color?: string } {
+  const text = formatPortfolioAmount(value ?? undefined, currency, { ...options, signed: true });
+  if (value == null) return { text };
+  const color = text.startsWith("+") ? colors.positive
+    : text.startsWith("-") ? colors.negative : colors.neutral;
+  return { text, color };
 }
 
 /**
