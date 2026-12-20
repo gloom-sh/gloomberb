@@ -392,6 +392,72 @@ describe("broker exports", () => {
     const tooManyZeros = [header, "A,Core,AAPL,4,USD,NASDAQ,LOT"];
     for (let i = 0; i <= MAX_IBKR_ZERO_SUMMARY_LOOKUPS; i += 1) tooManyZeros.push(`A,Core,ZERO${i},0,USD,NASDAQ,SUMMARY`);
     expect(() => parsePositionsFile(tooManyZeros.join("\n"), NOW)).toThrow(/distinct zero-share summary listings.*Filter out closed zero positions/i);
+
+    // Concentrated busy-symbol duplicate SUMMARY + LOT right at MAX_IBKR_SCOPE_ROWS (25,000 rows):
+    // must detect duplicates before expanding S * L summary-to-lot references (both row orders).
+    const half = Math.floor(MAX_IBKR_SCOPE_ROWS / 2);
+    const dupSummaries = Array.from({ length: half }, () => "A,Core,AAPL,7,USD,NASDAQ,SUMMARY");
+    const dupLots = Array.from({ length: half }, () => "A,Core,AAPL,1,USD,NASDAQ,LOT");
+    for (const body of [[...dupSummaries, ...dupLots], [...dupLots, ...dupSummaries]]) {
+      const started = performance.now();
+      expect(() => parsePositionsFile([header, ...body].join("\n"), NOW)).toThrow(/summary and lot overlap/i);
+      expect(performance.now() - started).toBeLessThan(2_000);
+    }
+
+    // Concentrated busy-symbol zero SUMMARY + LOT at 25,000 rows refuses fast without S * L expansion.
+    const zeroSummaries = Array.from({ length: half }, () => "A,Core,AAPL,0,USD,NASDAQ,SUMMARY");
+    const zeroBusyStarted = performance.now();
+    expect(() => parsePositionsFile([header, ...zeroSummaries, ...dupLots].join("\n"), NOW)).toThrow(/summary and lot overlap/i);
+    expect(performance.now() - zeroBusyStarted).toBeLessThan(2_000);
+
+    // Concentrated busy-symbol distinct-Conid SUMMARYs + blank-Conid LOTs (20,000 rows) refuses fast.
+    const conidHeader = "ClientAccountID,Model,Symbol,Conid,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const conidConflictLines = [conidHeader];
+    for (let i = 0; i < 10_000; i += 1) conidConflictLines.push(`A,Core,AAPL,${i + 1},7,USD,NASDAQ,SUMMARY`);
+    for (let i = 0; i < 10_000; i += 1) conidConflictLines.push("A,Core,AAPL,,1,USD,NASDAQ,LOT");
+    const conidConflictStarted = performance.now();
+    expect(() => parsePositionsFile(conidConflictLines.join("\n"), NOW)).toThrow(/summary and lot overlap/i);
+    expect(performance.now() - conidConflictStarted).toBeLessThan(2_000);
+
+    // Concentrated busy-symbol conflicting venues with many duplicates still preserves #3506 venue-conflict priority.
+    const venueBusyLines = [header];
+    for (let i = 0; i < 5_000; i += 1) venueBusyLines.push("A,Core,SAP,7,EUR,XETRA,SUMMARY");
+    for (let i = 0; i < 5_000; i += 1) venueBusyLines.push("A,Core,SAP,1,EUR,TRADEGATE,LOT");
+    const venueBusyStarted = performance.now();
+    expect(() => parsePositionsFile(venueBusyLines.join("\n"), NOW)).toThrow(/Export one level of detail or split the file by listing venue/i);
+    expect(performance.now() - venueBusyStarted).toBeLessThan(2_000);
+
+    // Concentrated valid busy-symbol multi-account export: 1,500 accounts x (1 SUMMARY + 5 LOTs) + 4,000 distinct-account zeros.
+    const busyValidLines = [header];
+    for (let a = 0; a < 1_500; a += 1) {
+      busyValidLines.push(`A${a},Core,AAPL,5,USD,NASDAQ,SUMMARY`);
+      for (let l = 0; l < 5; l += 1) busyValidLines.push(`A${a},Core,AAPL,1,USD,NASDAQ,LOT`);
+    }
+    for (let z = 0; z < 4_000; z += 1) busyValidLines.push(`Z${z},Core,AAPL,0,USD,NASDAQ,SUMMARY`);
+    const busyValidStarted = performance.now();
+    const busyValidFile = parsePositionsFile(busyValidLines.join("\n"), NOW);
+    expect(performance.now() - busyValidStarted).toBeLessThan(2_000);
+    expect(busyValidFile.positions).toMatchObject([{ symbol: "AAPL", shares: 7_500 }]);
+    expect(busyValidFile.ibkrZeroSummaries).toHaveLength(4_000);
+
+    // Concentrated valid 1-summary + 20,000-lot single-scope export deduplicates evidence cleanly.
+    const singleScopeLots = [header, "A,Core,AAPL,20000,USD,NASDAQ,SUMMARY"];
+    for (let l = 0; l < 20_000; l += 1) singleScopeLots.push("A,Core,AAPL,1,USD,NASDAQ,LOT");
+    const singleScopeStarted = performance.now();
+    const singleScopeFile = parsePositionsFile(singleScopeLots.join("\n"), NOW);
+    expect(performance.now() - singleScopeStarted).toBeLessThan(2_000);
+    expect(singleScopeFile.positions).toMatchObject([{ symbol: "AAPL", shares: 20_000 }]);
+    expect(singleScopeFile.positions[0]!.ibkrEvidence).toHaveLength(2);
+
+    // Concentrated valid alias-only busy-symbol export: 5,000 distinct AcctAlias summaries + 5,000 distinct AcctAlias lots.
+    const aliasHeader = "AcctAlias,Model,Symbol,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    const aliasBusyLines = [aliasHeader];
+    for (let i = 0; i < 5_000; i += 1) aliasBusyLines.push(`Main${i},Core,AAPL,3,USD,NASDAQ,SUMMARY`);
+    for (let i = 0; i < 5_000; i += 1) aliasBusyLines.push(`Other${i},Core,AAPL,2,USD,NASDAQ,LOT`);
+    const aliasBusyStarted = performance.now();
+    const aliasBusyFile = parsePositionsFile(aliasBusyLines.join("\n"), NOW);
+    expect(performance.now() - aliasBusyStarted).toBeLessThan(2_000);
+    expect(aliasBusyFile.positions).toMatchObject([{ symbol: "AAPL", shares: 25_000 }]);
   });
 
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {

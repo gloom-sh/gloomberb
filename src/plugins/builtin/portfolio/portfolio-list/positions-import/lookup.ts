@@ -287,7 +287,7 @@ export async function lookUpFilePositions(
     }
   }
   const zeros = zeroSummaries ?? zeroSummariesForPositions(positions);
-  const zeroSummaryResolutions = zeros?.length && positions.some((p) => p.ibkrScopes?.length)
+  const zeroSummaryResolutions = zeros?.length && positions.some((p) => p.ibkrEvidence?.length)
     ? await resolveZeroSummaries(zeros, staging, dataProvider, isinAnswers)
     : undefined;
   if (zeroSummaryResolutions?.size) {

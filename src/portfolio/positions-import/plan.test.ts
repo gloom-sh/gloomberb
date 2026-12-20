@@ -6,6 +6,7 @@ import { importPositionsFileCommand } from "../../plugins/builtin/portfolio/port
 import { lookUpFilePositions } from "../../plugins/builtin/portfolio/portfolio-list/positions-import/lookup";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createDefaultConfig } from "../../types/config";
+import type { DataProvider } from "../../types/data-provider";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { createTestTicker } from "../../test-support/ticker";
@@ -1293,8 +1294,326 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     expect(dupPlan.error).toBeUndefined();
     expect(dupPlan.rows).toMatchObject([{ ticker: { metadata: { ticker: "0700" } }, shares: 7 }]);
     expect(searched.get("AAPL") ?? 0).toBeLessThanOrEqual(2);
+
+    // Concentrated busy-symbol plan checks: 1,000 open accounts x (1 SUMMARY + 2 LOTs) merged into ONE FilePosition
+    // alongside 4,000 distinct-account external zeros must not rescan internal scope pairs for every zero,
+    // and appending a single conflicting zero for A42 must still refuse atomically without truncating evidence.
+    const busyAcctLines = [header];
+    for (let a = 0; a < 1_000; a += 1) {
+      busyAcctLines.push(`A${a},Core,AAPL,US0378331005,2,USD,NASDAQ,SUMMARY`);
+      busyAcctLines.push(`A${a},Core,AAPL,US0378331005,1,USD,NASDAQ,LOT`);
+      busyAcctLines.push(`A${a},Core,AAPL,US0378331005,1,USD,NASDAQ,LOT`);
+    }
+    for (let z = 0; z < 4_000; z += 1) busyAcctLines.push(`Z${z},Core,AAPL,,0,USD,NASDAQ,SUMMARY`);
+    const busyAaplProvider = createTestDataProvider({
+      search: async (query) => {
+        const key = query.toUpperCase();
+        if (key === "US0378331005" || key === "AAPL") {
+          return [{ providerId: "test", symbol: "AAPL", name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }];
+        }
+        return [];
+      },
+      getQuote: async (symbol, exchange) => createTestQuote({ symbol: symbol.split(":")[0]!, listingExchangeName: exchange ?? "NASDAQ", currency: "USD" }),
+    });
+    const busyAcctStarted = performance.now();
+    const busyAcctFile = parsePositionsFile(busyAcctLines.join("\n"), NOW);
+    const busyAcctLookup = await lookUpFilePositions(busyAcctFile.positions, { store, dataProvider: busyAaplProvider });
+    const busyAcctPlan = buildPositionsImportPlan({
+      file: busyAcctFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: busyAcctLookup.resolutions, baseCurrency: "CNY",
+    });
+    expect(performance.now() - busyAcctStarted).toBeLessThan(2_000);
+    expect(busyAcctPlan.error).toBeUndefined();
+    expect(busyAcctPlan.rows).toMatchObject([{ ticker: { metadata: { ticker: "AAPL" } }, shares: 2_000 }]);
+
+    const busyAcctConflictCsv = [...busyAcctLines, "A42,Core,AAPL,,0,USD,NASDAQ,SUMMARY"].join("\n");
+    const busyAcctConflictFile = parsePositionsFile(busyAcctConflictCsv, NOW);
+    const busyAcctConflictLookup = await lookUpFilePositions(busyAcctConflictFile.positions, { store, dataProvider: busyAaplProvider });
+    const busyAcctConflictPlan = buildPositionsImportPlan({
+      file: busyAcctConflictFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: busyAcctConflictLookup.resolutions, baseCurrency: "CNY",
+    });
+    expect(busyAcctConflictPlan.error).toMatch(guidance);
+    expect(busyAcctConflictPlan.rows).toEqual([]);
+    for (const mode of ["merge", "replace"] as const) {
+      const { context } = createTestCliContext({ config, store, dataProvider: busyAaplProvider });
+      await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+        async () => new TextEncoder().encode(busyAcctConflictCsv))).rejects.toThrow(guidance);
+    }
+
+    // Same concentrated busy-symbol check across 1,000 named models + 4,000 distinct-model zeros on ONE account A.
+    const busyModelLines = [header];
+    for (let m = 0; m < 1_000; m += 1) {
+      busyModelLines.push(`A,M${m},AAPL,US0378331005,2,USD,NASDAQ,SUMMARY`);
+      busyModelLines.push(`A,M${m},AAPL,US0378331005,1,USD,NASDAQ,LOT`);
+      busyModelLines.push(`A,M${m},AAPL,US0378331005,1,USD,NASDAQ,LOT`);
+    }
+    for (let z = 0; z < 4_000; z += 1) busyModelLines.push(`A,ZM${z},AAPL,,0,USD,NASDAQ,SUMMARY`);
+    const busyModelStarted = performance.now();
+    const busyModelFile = parsePositionsFile(busyModelLines.join("\n"), NOW);
+    const busyModelLookup = await lookUpFilePositions(busyModelFile.positions, { store, dataProvider: busyAaplProvider });
+    const busyModelPlan = buildPositionsImportPlan({
+      file: busyModelFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: busyModelLookup.resolutions, baseCurrency: "CNY",
+    });
+    expect(performance.now() - busyModelStarted).toBeLessThan(2_000);
+    expect(busyModelPlan.error).toBeUndefined();
+    expect(busyModelPlan.rows).toMatchObject([{ ticker: { metadata: { ticker: "AAPL" } }, shares: 2_000 }]);
+
+    const busyModelConflictFile = parsePositionsFile([...busyModelLines, "A,M42,AAPL,,0,USD,NASDAQ,SUMMARY"].join("\n"), NOW);
+    const busyModelConflictLookup = await lookUpFilePositions(busyModelConflictFile.positions, { store, dataProvider: busyAaplProvider });
+    expect(buildPositionsImportPlan({
+      file: busyModelConflictFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: busyModelConflictLookup.resolutions, baseCurrency: "CNY",
+    }).error).toMatch(guidance);
+
+    // Deterministic plan work-ceiling refusal: 750 distinct valid ISINs sharing bare symbol AAPL under one scope
+    // exceed the safe pair-check ceiling and refuse atomically with actionable guidance and zero SQLite writes.
+    const makeValidIsin = (index: number): string => {
+      const body = `XX${String(index).padStart(9, "0")}`;
+      const digits = [...body].map((ch) => /\d/.test(ch) ? ch : String(ch.charCodeAt(0) - 55)).join("");
+      let sum = 0;
+      for (let k = 0; k < digits.length; k += 1) {
+        const d = Number(digits[digits.length - 1 - k]) * (k % 2 === 0 ? 2 : 1);
+        sum += d > 9 ? d - 9 : d;
+      }
+      return `${body}${(10 - (sum % 10)) % 10}`;
+    };
+    const ceilingLines = [header];
+    const ceilingResolutions = new Map<string, ImportSymbolResolution>();
+    const ceilingByIsin = new Map<string, InstrumentSearchResult[]>();
+    for (let i = 0; i < 750; i += 1) {
+      const isin = makeValidIsin(i);
+      ceilingLines.push(`A,Core,AAPL,${isin},1,USD,SMART,SUMMARY`);
+      ceilingResolutions.set(isin, { ticker: createTestTicker(`AAPL${i}`, `Apple ${i}`, { exchange: "NASDAQ", currency: "USD", isin }) });
+      ceilingByIsin.set(isin, [{ providerId: "test", symbol: `AAPL${i}`, name: `Apple ${i}`, exchange: "NASDAQ", type: "EQUITY", currency: "USD" }]);
+    }
+    const ceilingCsv = ceilingLines.join("\n");
+    const ceilingFile = parsePositionsFile(ceilingCsv, NOW);
+    const ceilingStarted = performance.now();
+    const ceilingPlan = buildPositionsImportPlan({
+      file: ceilingFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: ceilingResolutions, baseCurrency: "CNY",
+    });
+    expect(performance.now() - ceilingStarted).toBeLessThan(2_000);
+    expect(ceilingPlan.error).toMatch(/too many overlapping.*Export one level of detail/i);
+    expect(ceilingPlan.rows).toEqual([]);
+    expect(() => applyPositionsImportPlan(ceilingPlan, {
+      portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k),
+    })).toThrow(/too many overlapping/i);
+    const ceilingProvider = createTestDataProvider({
+      searchBatch: async (queries) => new Map(queries.map((q) => [q, ceilingByIsin.get(q.toUpperCase()) ?? []])),
+      search: async (query) => ceilingByIsin.get(query.toUpperCase()) ?? [],
+      getQuote: async (symbol, exchange) => createTestQuote({ symbol: symbol.split(":")[0]!, listingExchangeName: exchange ?? "NASDAQ", currency: "USD" }),
+    });
+    for (const mode of ["merge", "replace"] as const) {
+      const { context } = createTestCliContext({ config, store, dataProvider: ceilingProvider });
+      await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+        async () => new TextEncoder().encode(ceilingCsv))).rejects.toThrow(/too many overlapping.*Export one level of detail/i);
+    }
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
   } finally {
     boundPersistence.close();
+  }
+
+  // 9. Per-scope identity evidence (including missing fields) through merged positions and suppressed lots:
+  // in the split Tradegate fixture with Conid added, aggregating A/Core LOT (no ISIN/Conid) with B/Core LOT (Conid 222)
+  // must not let B's Conid veto comparison with A's lot against A/Core SUMMARY (ISIN DE0007164600, Conid 111, qty 0 or 7).
+  const conidHeader = "ClientAccountID,Model,Symbol,ISIN,Conid,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+  const perScopeRefusals: readonly { rows: readonly string[]; provider: DataProvider }[] = [
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,0,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT",
+      ],
+      provider: splitTradegateProvider,
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT",
+      ],
+      provider: splitTradegateProvider,
+    },
+    // Missing venue on A's lot merged with B's FWB2 + Conid 222 lot must not let B's venue or Conid veto A's lot
+    // even when DE0007164600 resolves to SAP/XETRA and merged SAP resolves to SAP/FWB2.
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,0,EUR,XETRA,SUMMARY",
+        "A,Core,SAP,,,4,EUR,,LOT",
+        "B,Core,SAP,,222,2,EUR,FWB2,LOT",
+      ],
+      provider: dualSapProvider,
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,XETRA,SUMMARY",
+        "A,Core,SAP,,,4,EUR,,LOT",
+        "B,Core,SAP,,222,2,EUR,FWB2,LOT",
+      ],
+      provider: dualSapProvider,
+    },
+    // Suppressed lot with missing Conid under A/Core SUMMARY (Conid 111) still preserves missing Conid against A/blank SUMMARY (Conid 222).
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,DE0007164600,,4,EUR,TRADEGATE,LOT",
+        "A,,SAP,,222,0,EUR,TRADEGATE,SUMMARY",
+      ],
+      provider: splitTradegateProvider,
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,DE0007164600,,4,EUR,TRADEGATE,LOT",
+        "A,,SAP,,222,7,EUR,TRADEGATE,SUMMARY",
+      ],
+      provider: splitTradegateProvider,
+    },
+  ];
+  const perScopeRefusalPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(perScopeRefusalPersistence);
+    const holdings = await store.loadAllTickers();
+    const tencentBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "0700")!.metadata.positions);
+    const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+    const changes = () => perScopeRefusalPersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const { rows, provider } of perScopeRefusals) {
+      for (const mode of ["merge", "replace"] as const) {
+        for (const order of [rows, [...rows].toReversed()]) {
+          const csv = [conidHeader, ...order].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, {
+            tickers: new Map(holdings.map((h) => [h.metadata.ticker, h])),
+            store,
+            dataProvider: provider,
+          });
+          const plan = buildPositionsImportPlan({
+            file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+          });
+          expect(plan.error).toMatch(guidance);
+          expect(plan.rows).toEqual([]);
+          expect(() => applyPositionsImportPlan(plan, {
+            portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k),
+          })).toThrow(guidance);
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider: provider }, { dryRun });
+            await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+              async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+          }
+        }
+      }
+    }
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+    expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(tencentBefore);
+    expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+    expect(await store.loadTicker("SAP")).toBeNull();
+  } finally {
+    perScopeRefusalPersistence.close();
+  }
+  const perScopeControls: readonly { rows: readonly string[]; expected: Record<string, number> }[] = [
+    // Distinct account + Conid (no A/Core LOT): retains distinct B/Core LOT alongside qty 0 or 7 A/Core SUMMARY.
+    {
+      rows: ["A,Core,SAP,DE0007164600,111,0,EUR,TRADEGATE,SUMMARY", "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT"],
+      expected: { XETRA: 2 },
+    },
+    {
+      rows: ["A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY", "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT"],
+      expected: { FWB2: 7, XETRA: 2 },
+    },
+    // Distinct named model on A's lot (merged with B's lot): retains both destinations cleanly.
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,0,EUR,TRADEGATE,SUMMARY",
+        "A,Growth,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT",
+      ],
+      expected: { XETRA: 6 },
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Growth,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT",
+      ],
+      expected: { FWB2: 7, XETRA: 6 },
+    },
+    // Explicit conflicting Conid 222 on A's own lot (genuinely distinct contract from Conid 111).
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,0,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,222,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT",
+      ],
+      expected: { XETRA: 6 },
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,222,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT",
+      ],
+      expected: { FWB2: 7, XETRA: 6 },
+    },
+    // Proven same-scope rollup on A/Core (Conid 111) + distinct B/Core lot (Conid 222).
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,DE0007164600,111,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,2,EUR,TRADEGATE,LOT",
+      ],
+      expected: { FWB2: 7, XETRA: 2 },
+    },
+    // Suppressed lot explicitly carrying Conid 111 stays distinct from A/blank SUMMARY carrying Conid 222.
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,DE0007164600,111,4,EUR,TRADEGATE,LOT",
+        "A,,SAP,,222,0,EUR,TRADEGATE,SUMMARY",
+      ],
+      expected: { FWB2: 7 },
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,DE0007164600,111,4,EUR,TRADEGATE,LOT",
+        "A,,SAP,,222,7,EUR,TRADEGATE,SUMMARY",
+      ],
+      expected: { FWB2: 7, XETRA: 7 },
+    },
+  ];
+  for (const { rows, expected } of perScopeControls) {
+    for (const mode of ["merge", "replace"] as const) {
+      for (const order of [rows, [...rows].toReversed()]) {
+        const csv = [conidHeader, ...order].join("\n");
+        const ctrlPersistence = new AppPersistence(":memory:");
+        try {
+          const store = await seed(ctrlPersistence);
+          const holdings = await store.loadAllTickers();
+          const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: splitTradegateProvider });
+          const plan = buildPositionsImportPlan({
+            file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+          });
+          expect(plan.error).toBeUndefined();
+          expect(Object.fromEntries(plan.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual(expected);
+
+          const { context } = createTestCliContext({ config, store, dataProvider: splitTradegateProvider });
+          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+            async () => new TextEncoder().encode(csv));
+          const savedSap = Object.fromEntries((await store.loadAllTickers())
+            .filter((t) => t.metadata.ticker.startsWith("SAP") && t.metadata.positions.length > 0)
+            .map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)]));
+          expect(savedSap).toEqual(expected);
+          if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+          else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+        } finally {
+          ctrlPersistence.close();
+        }
+      }
+    }
   }
 
   // 7. Market-wide US/CN labels preserve explicit symbol venues through aggregation and suppressed lots

@@ -4,7 +4,6 @@
  */
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
-import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
@@ -16,9 +15,27 @@ import {
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
 } from "../mutations";
-import { conflictingIbkrScopes, IBKR_SCOPE_CONFLICT, type IbkrRowScope } from "./ibkr-scope";
-import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT } from "./listing";
-import { isUsBrokerLayout, readIsin, type FilePosition, type IbkrZeroSummary, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
+import {
+  conflictingIbkrScopePair,
+  IBKR_SCOPE_CONFLICT,
+  IbkrScopeIndex,
+  IbkrScopeWorkBudget,
+  IbkrScopeWorkLimitError,
+  type IbkrRowScope,
+  type IbkrScopeEvidence,
+} from "./ibkr-scope";
+import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, specificIbkrVenue } from "./listing";
+import {
+  isUsBrokerLayout,
+  normalizedIbkrFileSymbols,
+  readIsin,
+  type FilePosition,
+  type IbkrZeroSummary,
+  type PositionsFile,
+  type PositionsLayoutId,
+  type SkipKind,
+  type SkippedFileRow,
+} from "./parse";
 
 /**
  * What a position answers to when a listing is named for it (`--listing <key>=<listing>`), upper case,
@@ -226,44 +243,24 @@ export function attachZeroSummaryResolutions(
   zeroSummaryResolutionsByMap.set(resolutions, zeroResolutions);
 }
 
-interface IbkrEvidence {
+interface IbkrPlanEvidence {
   groupKey: string | null;
-  fileVenues: string[];
-  fileIsins: Set<string>;
-  fileConids: Set<string>;
-  fileCurrencies: Set<string>;
-  fileSymbols: Set<string>;
+  scope: IbkrRowScope;
+  isZero: boolean;
+  fileVenues: readonly string[];
+  specificVenue: string | null;
+  fileIsin: string | null;
+  fileConid: string | null;
+  fileCurrency: string | null;
+  fileSymbols: ReadonlySet<string>;
   /** Saved/resolved ticker ISIN used only for positive fallback matching, never as a file-level veto. */
-  resolvedIsins: Set<string>;
+  resolvedIsin: string | null;
   resolvedTickers: readonly TickerRecord[];
-  scopes: readonly IbkrRowScope[];
 }
 
 function setsIntersect(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
   for (const value of left) if (right.has(value)) return true;
   return false;
-}
-
-function normalizedFileSymbols(
-  normSymbols: readonly string[] | undefined,
-  ticker: string | null,
-  symbol: string,
-  isin: string | null,
-): Set<string> {
-  const raw = [
-    ...(normSymbols ?? []),
-    ...(ticker ? [ticker] : []),
-    ...(symbol && symbol !== isin ? [symbol] : []),
-  ];
-  const out = new Set<string>();
-  for (const value of raw) {
-    const base = parsePublicTickerKey(value).symbol.toUpperCase();
-    if (!base) continue;
-    out.add(base);
-    const suffixed = listingSuffixVenue(base)?.symbol.toUpperCase();
-    if (suffixed) out.add(suffixed);
-  }
-  return out;
 }
 
 function sharedQuoteFallbackVenues(aVenues: readonly string[], bVenues: readonly string[]): Set<string> | null {
@@ -275,21 +272,21 @@ function sharedQuoteFallbackVenues(aVenues: readonly string[], bVenues: readonly
 }
 
 /**
- * Unified IBKR identity match used across resolved destinations for both zero and nonzero summaries:
+ * Unified per-scope IBKR identity match used across resolved destinations for both zero and nonzero summaries:
  * 1. Genuine CSV file-level venue, issuer (ISIN/Conid), or currency distinctions keep rows separate
- *    (saved/resolved ticker metadata is never used as a negative file-level veto).
+ *    (missing fields on a row NEVER veto, and saved/resolved ticker metadata is NEVER a file-level veto).
  * 2. Affirmative matching CSV file evidence (Conid, ISIN, or symbol) takes precedence over quote-fallback differences.
  * 3. Otherwise, resolved listing identity (or shared broker quote-fallback equivalence / saved ISIN fallback)
  *    links rows such as ISIN-only against symbol-only.
  */
-function ibkrEvidenceMatches(a: IbkrEvidence, b: IbkrEvidence): boolean {
+function ibkrEvidenceMatches(a: IbkrPlanEvidence, b: IbkrPlanEvidence): boolean {
   if (conflictingIbkrVenues([...a.fileVenues, ...b.fileVenues])) return false;
-  if (a.fileIsins.size > 0 && b.fileIsins.size > 0 && !setsIntersect(a.fileIsins, b.fileIsins)) return false;
-  if (a.fileConids.size > 0 && b.fileConids.size > 0 && !setsIntersect(a.fileConids, b.fileConids)) return false;
-  if (a.fileCurrencies.size > 0 && b.fileCurrencies.size > 0 && !setsIntersect(a.fileCurrencies, b.fileCurrencies)) return false;
+  if (a.fileIsin && b.fileIsin && a.fileIsin !== b.fileIsin) return false;
+  if (a.fileConid && b.fileConid && a.fileConid !== b.fileConid) return false;
+  if (a.fileCurrency && b.fileCurrency && a.fileCurrency !== b.fileCurrency) return false;
 
-  if (setsIntersect(a.fileConids, b.fileConids)) return true;
-  if (setsIntersect(a.fileIsins, b.fileIsins)) return true;
+  if (a.fileConid && b.fileConid && a.fileConid === b.fileConid) return true;
+  if (a.fileIsin && b.fileIsin && a.fileIsin === b.fileIsin) return true;
   if (setsIntersect(a.fileSymbols, b.fileSymbols)) return true;
 
   if (a.resolvedTickers.length > 0 && b.resolvedTickers.length > 0) {
@@ -309,17 +306,17 @@ function ibkrEvidenceMatches(a: IbkrEvidence, b: IbkrEvidence): boolean {
       }
     }
   }
-  if (a.resolvedTickers.length === 0 && a.fileIsins.size > 0 && setsIntersect(a.fileIsins, b.resolvedIsins)) return true;
-  if (b.resolvedTickers.length === 0 && b.fileIsins.size > 0 && setsIntersect(b.fileIsins, a.resolvedIsins)) return true;
+  if (a.resolvedTickers.length === 0 && a.fileIsin && b.resolvedIsin === a.fileIsin) return true;
+  if (b.resolvedTickers.length === 0 && b.fileIsin && a.resolvedIsin === b.fileIsin) return true;
   return false;
 }
 
-function ibkrEvidenceIndexKeys(item: IbkrEvidence): string[] {
+function ibkrEvidenceIndexKeys(item: IbkrPlanEvidence): string[] {
   const keys = new Set<string>();
   if (item.groupKey) keys.add(`g:${item.groupKey}`);
-  for (const conid of item.fileConids) keys.add(`c:${conid}`);
-  for (const isin of item.fileIsins) keys.add(`i:${isin}`);
-  for (const isin of item.resolvedIsins) keys.add(`i:${isin}`);
+  if (item.fileConid) keys.add(`c:${item.fileConid}`);
+  if (item.fileIsin) keys.add(`i:${item.fileIsin}`);
+  if (item.resolvedIsin) keys.add(`i:${item.resolvedIsin}`);
   for (const sym of item.fileSymbols) keys.add(`s:${sym}`);
   for (const ticker of item.resolvedTickers) {
     keys.add(`t:${ticker.metadata.ticker}`);
@@ -329,40 +326,40 @@ function ibkrEvidenceIndexKeys(item: IbkrEvidence): string[] {
   return [...keys];
 }
 
-function positionIbkrEvidence(position: FilePosition, ticker: TickerRecord): IbkrEvidence {
-  const fileVenues = [position.exchange, ...(position.ibkrLotVenues ?? []), ...(position.ibkrSymbolVenues ?? [])]
-    .filter((v): v is string => !!v);
-  const fileCurrencyRaw = position.listingCurrency ?? position.currency;
-  const fileCurrency = fileCurrencyRaw ? resolveCurrencyUnit(fileCurrencyRaw).currency : "";
+function scopeEvidenceToPlan(ev: IbkrScopeEvidence, ticker: TickerRecord): IbkrPlanEvidence {
   return {
     groupKey: ticker.metadata.ticker,
-    fileVenues,
-    fileIsins: new Set(position.isin ? [position.isin.toUpperCase()] : []),
-    fileConids: new Set(position.ibkrConids ?? []),
-    fileCurrencies: new Set(fileCurrency ? [fileCurrency] : []),
-    fileSymbols: normalizedFileSymbols(position.ibkrNormSymbols, position.ticker, position.symbol, position.isin),
-    resolvedIsins: new Set(ticker.metadata.isin ? [ticker.metadata.isin.toUpperCase()] : []),
+    scope: ev.scope,
+    isZero: false,
+    fileVenues: ev.venues,
+    specificVenue: specificIbkrVenue(ev.venues),
+    fileIsin: ev.isin,
+    fileConid: ev.conid,
+    fileCurrency: ev.currency,
+    fileSymbols: new Set(ev.symbols),
+    resolvedIsin: ticker.metadata.isin ? ticker.metadata.isin.toUpperCase() : null,
     resolvedTickers: [ticker],
-    scopes: position.ibkrScopes ?? [],
   };
 }
 
 function zeroIbkrEvidence(
   zero: IbkrZeroSummary,
   resolvedZeros?: ReadonlyMap<string, readonly TickerRecord[]>,
-): IbkrEvidence {
+): IbkrPlanEvidence {
   const fileCurrencyRaw = zero.listingCurrency ?? zero.currency;
-  const fileCurrency = fileCurrencyRaw ? resolveCurrencyUnit(fileCurrencyRaw).currency : "";
+  const fileCurrency = fileCurrencyRaw ? resolveCurrencyUnit(fileCurrencyRaw).currency : null;
   return {
     groupKey: null,
+    scope: zero.scope,
+    isZero: true,
     fileVenues: zero.venues,
-    fileIsins: new Set(zero.isin ? [zero.isin.toUpperCase()] : []),
-    fileConids: new Set(zero.conid ? [zero.conid] : []),
-    fileCurrencies: new Set(fileCurrency ? [fileCurrency] : []),
-    fileSymbols: normalizedFileSymbols(zero.normSymbol ? [zero.normSymbol] : undefined, zero.ticker, zero.symbol, zero.isin),
-    resolvedIsins: new Set(),
+    specificVenue: specificIbkrVenue(zero.venues),
+    fileIsin: zero.isin ? zero.isin.toUpperCase() : null,
+    fileConid: zero.conid,
+    fileCurrency: fileCurrency || null,
+    fileSymbols: new Set(normalizedIbkrFileSymbols(zero.normSymbol, zero.ticker, zero.symbol, zero.isin)),
+    resolvedIsin: null,
     resolvedTickers: resolvedZeros?.get(zero.lookupSymbol) ?? [],
-    scopes: [zero.scope],
   };
 }
 
@@ -432,61 +429,90 @@ export function buildPositionsImportPlan({
   // Check IBKR venue and scope guards for every resolved group carrying IBKR evidence,
   // regardless of whether another header section preceded the IBKR section in the file.
   const ibkrGroups = [...groups.values()].filter((group) => file.layout === "ibkr"
-    || group.positions.some((p) => !!(p.ibkrScopes?.length || p.ibkrLotVenues?.length || p.ibkrSymbolVenues?.length)));
+    || group.positions.some((p) => !!(p.ibkrEvidence?.length || p.ibkrLotVenues?.length || p.ibkrSymbolVenues?.length)));
   for (const group of ibkrGroups) {
     if (conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...(p.ibkrLotVenues ?? []), ...(p.ibkrSymbolVenues ?? [])]))) {
       return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
     }
   }
   const resolvedZeros = zeroSummaryResolutions ?? zeroSummaryResolutionsByMap.get(resolutions);
-  const nonzeroEvidence: IbkrEvidence[] = ibkrGroups.flatMap((group) => group.positions
-    .filter((position) => !!position.ibkrScopes?.length)
-    .map((position) => positionIbkrEvidence(position, group.ticker)));
-  const nonzeroIndex = new Map<string, number[]>();
-  const nonzeroKeys: string[][] = [];
-  for (let i = 0; i < nonzeroEvidence.length; i += 1) {
-    const item = nonzeroEvidence[i]!;
-    if (conflictingIbkrScopes(item.scopes)) {
-      return { layout: file.layout, mode, error: IBKR_SCOPE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
-    }
-    const keys = ibkrEvidenceIndexKeys(item);
-    nonzeroKeys.push(keys);
-    for (const key of keys) {
-      const list = nonzeroIndex.get(key);
-      if (list) list.push(i);
-      else nonzeroIndex.set(key, [i]);
+  const nonzeroEvidence: IbkrPlanEvidence[] = [];
+  for (const group of ibkrGroups) {
+    for (const position of group.positions) {
+      for (const ev of position.ibkrEvidence ?? []) {
+        nonzeroEvidence.push(scopeEvidenceToPlan(ev, group.ticker));
+      }
     }
   }
+  const nonzeroIndex = new Map<string, IbkrScopeIndex<number>>();
+  const nonzeroKeys: string[][] = [];
+  const nonzeroSpecs = nonzeroEvidence.map((item) => ({
+    scope: item.scope,
+    isZero: false,
+    conid: item.fileConid,
+    specificVenue: item.specificVenue,
+  }));
   for (let i = 0; i < nonzeroEvidence.length; i += 1) {
-    const a = nonzeroEvidence[i]!;
-    const tested = new Set<number>();
-    for (const key of nonzeroKeys[i]!) {
-      for (const j of nonzeroIndex.get(key) ?? []) {
-        if (j <= i || tested.has(j)) continue;
-        tested.add(j);
-        const b = nonzeroEvidence[j]!;
-        if (((a.groupKey !== null && a.groupKey === b.groupKey) || ibkrEvidenceMatches(a, b))
-          && conflictingIbkrScopes([...a.scopes, ...b.scopes])) {
+    const keys = ibkrEvidenceIndexKeys(nonzeroEvidence[i]!);
+    nonzeroKeys.push(keys);
+    const spec = nonzeroSpecs[i]!;
+    for (const key of keys) {
+      let bucket = nonzeroIndex.get(key);
+      if (!bucket) {
+        bucket = new IbkrScopeIndex<number>();
+        nonzeroIndex.set(key, bucket);
+      }
+      bucket.add(spec, i);
+    }
+  }
+  const scopeBudget = new IbkrScopeWorkBudget();
+  try {
+    // 1. Nonzero vs nonzero: check each unordered scope pair {i, j} (j > i) at most once via indexed lookup.
+    for (let i = 0; i < nonzeroEvidence.length; i += 1) {
+      const a = nonzeroEvidence[i]!;
+      const spec = nonzeroSpecs[i]!;
+      const tested = new Set<number>();
+      for (const key of nonzeroKeys[i]!) {
+        const bucket = nonzeroIndex.get(key);
+        if (!bucket) continue;
+        const conflict = bucket.someCandidate(spec, scopeBudget, (j) => {
+          if (j <= i || tested.has(j)) return false;
+          tested.add(j);
+          const b = nonzeroEvidence[j]!;
+          return conflictingIbkrScopePair(a.scope, b.scope) && ibkrEvidenceMatches(a, b);
+        });
+        if (conflict) {
           return { layout: file.layout, mode, error: IBKR_SCOPE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
         }
       }
     }
-  }
-  if (nonzeroEvidence.length > 0 && file.ibkrZeroSummaries?.length) {
-    for (const zero of file.ibkrZeroSummaries) {
-      const b = zeroIbkrEvidence(zero, resolvedZeros);
-      const tested = new Set<number>();
-      for (const key of ibkrEvidenceIndexKeys(b)) {
-        for (const i of nonzeroIndex.get(key) ?? []) {
-          if (tested.has(i)) continue;
-          tested.add(i);
-          const a = nonzeroEvidence[i]!;
-          if (ibkrEvidenceMatches(a, b) && conflictingIbkrScopes([...a.scopes, ...b.scopes])) {
+    // 2. External zero summaries vs nonzero: match directly by identity + scope index without ever
+    //    rescanning internal nonzero scope pairs or comparing zeros against zeros.
+    if (nonzeroEvidence.length > 0 && file.ibkrZeroSummaries?.length) {
+      for (const zero of file.ibkrZeroSummaries) {
+        const b = zeroIbkrEvidence(zero, resolvedZeros);
+        const spec = { scope: b.scope, isZero: true, conid: b.fileConid, specificVenue: b.specificVenue };
+        const tested = new Set<number>();
+        for (const key of ibkrEvidenceIndexKeys(b)) {
+          const bucket = nonzeroIndex.get(key);
+          if (!bucket) continue;
+          const conflict = bucket.someCandidate(spec, scopeBudget, (i) => {
+            if (tested.has(i)) return false;
+            tested.add(i);
+            const a = nonzeroEvidence[i]!;
+            return conflictingIbkrScopePair(a.scope, b.scope) && ibkrEvidenceMatches(a, b);
+          });
+          if (conflict) {
             return { layout: file.layout, mode, error: IBKR_SCOPE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
           }
         }
       }
     }
+  } catch (error) {
+    if (error instanceof IbkrScopeWorkLimitError) {
+      return { layout: file.layout, mode, error: error.message, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
+    }
+    throw error;
   }
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
