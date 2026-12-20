@@ -413,6 +413,7 @@ export function buildPositionsImportPlan({
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
   const groups = new Map<string, { ticker: TickerRecord; positions: FilePosition[]; notes: string[] }>();
+  const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
     const line = position.lines[0]!;
@@ -420,6 +421,7 @@ export function buildPositionsImportPlan({
     const label = position.lookupSymbol.includes("@") ? position.lookupSymbol : position.symbol;
     if (!resolution || "error" in resolution) {
       skipped.push({ line, label, reason: resolution?.error ?? "not looked up", kind: "lookup", symbol: position.symbol });
+      if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: [] });
       continue;
     }
     let ticker: TickerRecord;
@@ -435,6 +437,9 @@ export function buildPositionsImportPlan({
         skipped.push(picked === null
           ? { line, label, reason: "no listing chosen", kind: "skipChoice", symbol: position.symbol }
           : { line, label, reason: resolution.reason, kind: "choose", symbol: position.symbol });
+        if (position.ibkrEvidence?.length) {
+          unresolvedIbkrPositions.push({ position, resolvedTickers: resolution.choices.map((option) => option.ticker) });
+        }
         continue;
       }
       ticker = picked;
@@ -464,6 +469,11 @@ export function buildPositionsImportPlan({
       for (const ev of position.ibkrEvidence ?? []) {
         nonzeroEvidence.push(scopeEvidenceToPlan(ev, group.ticker));
       }
+    }
+  }
+  for (const { position, resolvedTickers } of unresolvedIbkrPositions) {
+    for (const ev of position.ibkrEvidence ?? []) {
+      nonzeroEvidence.push(skippedScopeEvidenceToPlan(ev, resolvedTickers));
     }
   }
   for (const skippedGroup of file.ibkrSkippedGroups ?? []) {

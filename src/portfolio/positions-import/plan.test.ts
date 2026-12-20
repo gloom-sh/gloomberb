@@ -1719,6 +1719,207 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     }
   }
 
+  // 10. Failed lookup or an unpicked listing choice must preserve CSV scope evidence for validation
+  // without ever making the failed/unpicked position writable, while unrelated lookup/choice skips stay intact.
+  const unresolvedScopeRefusals: readonly { rows: readonly string[]; provider: DataProvider; unpickedKey?: string }[] = [
+    // Unresolved ISIN-only SUMMARY shares Conid 111 with resolved SAP/XETRA LOT (search returns [] or throws).
+    {
+      rows: [
+        "A,Core,,DE0007164600,111,7,EUR,XETRA,SUMMARY",
+        "A,Core,SAP,,111,4,EUR,XETRA,LOT",
+      ],
+      provider: isinEmptyProvider,
+    },
+    {
+      rows: [
+        "A,Core,,DE0007164600,111,7,EUR,XETRA,SUMMARY",
+        "A,Core,SAP,,111,4,EUR,XETRA,LOT",
+      ],
+      provider: isinErrorProvider,
+    },
+    // Unpicked listing choice (2 EUR listings for DE0007164600) sharing Conid 111 with resolved SAP/XETRA LOT.
+    {
+      rows: [
+        "A,Core,,DE0007164600,111,7,EUR,,SUMMARY",
+        "A,Core,SAP,,111,4,EUR,XETRA,LOT",
+      ],
+      provider: dualSapProvider,
+      unpickedKey: "DE0007164600",
+    },
+    // Unpicked listing choice without Conid whose candidates include SAP/XETRA also refuses until resolved separately.
+    {
+      rows: [
+        "A,Core,,DE0007164600,,7,EUR,,SUMMARY",
+        "A,Core,SAP,,,4,EUR,XETRA,LOT",
+      ],
+      provider: dualSapProvider,
+      unpickedKey: "DE0007164600",
+    },
+  ];
+  const unresolvedPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(unresolvedPersistence);
+    const holdings = await store.loadAllTickers();
+    const tencentBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "0700")!.metadata.positions);
+    const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+    const changes = () => unresolvedPersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const { rows, provider, unpickedKey } of unresolvedScopeRefusals) {
+      for (const mode of ["merge", "replace"] as const) {
+        for (const order of [rows, [...rows].toReversed()]) {
+          const csv = [conidHeader, ...order].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, {
+            tickers: new Map(holdings.map((h) => [h.metadata.ticker, h])),
+            store,
+            dataProvider: provider,
+          });
+          // Test unpicked (undefined) and explicitly skipped (null) paths for listing choices.
+          const pickVariants: (ReadonlyMap<string, TickerRecord | null> | undefined)[] = unpickedKey
+            ? [undefined, new Map([[unpickedKey, null]])]
+            : [undefined];
+          for (const picks of pickVariants) {
+            const plan = buildPositionsImportPlan({
+              file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY", picks,
+            });
+            expect(plan.error).toMatch(guidance);
+            expect(plan.rows).toEqual([]);
+            expect(() => applyPositionsImportPlan(plan, {
+              portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k),
+            })).toThrow(guidance);
+          }
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider: provider }, { dryRun });
+            await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+              async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+          }
+        }
+      }
+    }
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+    expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(tencentBefore);
+    expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+    expect(await store.loadTicker("SAP")).toBeNull();
+  } finally {
+    unresolvedPersistence.close();
+  }
+  // Unrelated failed lookups and unpicked choices stay skipped (never writable), Merge imports the resolved lot,
+  // Replace refuses cleanly via replaceBlocker (not IBKR_SCOPE_CONFLICT) with zero writes, and picking a distinct
+  // venue for an unpicked no-Conid choice resolves both destinations cleanly.
+  const unrelatedUnresolvedCases: readonly { rows: readonly string[]; provider: DataProvider; skipKind: "lookup" | "choose" }[] = [
+    {
+      rows: [
+        "A,Core,,US9999999991,999,7,EUR,XETRA,SUMMARY",
+        "A,Core,SAP,,111,4,EUR,XETRA,LOT",
+      ],
+      provider: isinEmptyProvider,
+      skipKind: "lookup",
+    },
+    {
+      rows: [
+        "A,Core,,US9999999991,,7,EUR,XETRA,SUMMARY",
+        "A,Core,SAP,,111,4,EUR,XETRA,LOT",
+      ],
+      provider: isinEmptyProvider,
+      skipKind: "lookup",
+    },
+    {
+      rows: [
+        "A,Core,,DE0007164600,999,7,EUR,,SUMMARY",
+        "A,Core,SAP,,111,4,EUR,XETRA,LOT",
+      ],
+      provider: dualSapProvider,
+      skipKind: "choose",
+    },
+  ];
+  for (const { rows, provider, skipKind } of unrelatedUnresolvedCases) {
+    for (const order of [rows, [...rows].toReversed()]) {
+      const csv = [conidHeader, ...order].join("\n");
+      // Merge: unrelated failed/unpicked row stays skipped (never writable); SAP/XETRA = 4 imports cleanly.
+      const mergePersistence = new AppPersistence(":memory:");
+      try {
+        const store = await seed(mergePersistence);
+        const holdings = await store.loadAllTickers();
+        const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+        const file = parsePositionsFile(csv, NOW);
+        const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: provider });
+        const plan = buildPositionsImportPlan({
+          file, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+        });
+        expect(plan.error).toBeUndefined();
+        expect(plan.rows).toMatchObject([{ ticker: { metadata: { ticker: "SAP", exchange: "XETRA" } }, shares: 4 }]);
+        expect(plan.skipped).toMatchObject([{ kind: skipKind }]);
+        const { context } = createTestCliContext({ config, store, dataProvider: provider });
+        await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode: "merge" }, context,
+          async () => new TextEncoder().encode(csv));
+        expect((await store.loadTicker("SAP"))?.metadata.positions).toMatchObject([{ shares: 4 }]);
+        expect(await store.loadTicker("US9999999991")).toBeNull();
+        expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+      } finally {
+        mergePersistence.close();
+      }
+      // Replace: refused via replaceBlocker (not scope conflict) with zero SQLite writes or migrations.
+      const replacePersistence = new AppPersistence(":memory:");
+      try {
+        const store = await seed(replacePersistence);
+        const holdings = await store.loadAllTickers();
+        const changes = () => replacePersistence.database.connection.query("SELECT total_changes()").get();
+        const before = changes();
+        const file = parsePositionsFile(csv, NOW);
+        const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: provider });
+        const plan = buildPositionsImportPlan({
+          file, portfolio: hkPortfolio, mode: "replace", holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+        });
+        expect(plan.error).toBeUndefined();
+        expect(plan.replaceBlockers).toMatchObject([{ kind: skipKind }]);
+        expect(replaceRefusal(plan)).toMatch(/Replace needs every position/);
+        const { context } = createTestCliContext({ config, store, dataProvider: provider });
+        await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode: "replace" }, context,
+          async () => new TextEncoder().encode(csv))).rejects.toThrow(/Replace needs every position/);
+        expect(changes()).toEqual(before);
+        expect(await store.loadAllTickers()).toEqual(holdings);
+      } finally {
+        replacePersistence.close();
+      }
+    }
+  }
+  // Picking the distinct FWB2 listing for an unpicked no-Conid DE0007164600 summary clears the conflict;
+  // picking the same XETRA listing keeps the scope refusal.
+  const pickPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(pickPersistence);
+    await store.saveTicker(createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" }));
+    const holdings = await store.loadAllTickers();
+    const pickCsv = [
+      conidHeader,
+      "A,Core,,DE0007164600,,7,EUR,,SUMMARY",
+      "A,Core,SAP,,,4,EUR,XETRA,LOT",
+    ].join("\n");
+    const file = parsePositionsFile(pickCsv, NOW);
+    const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: dualSapProvider });
+    const choice = lookup.resolutions.get("DE0007164600");
+    expect(choice && "choices" in choice).toBe(true);
+    const opts = choice && "choices" in choice ? choice.choices : [];
+    const fwbTicker = opts.find((o) => o.ticker.metadata.exchange === "FWB2")!.ticker;
+    const xetraTicker = opts.find((o) => o.ticker.metadata.exchange === "XETRA")!.ticker;
+    expect(fwbTicker.metadata.ticker).not.toBe(xetraTicker.metadata.ticker);
+    const pickedFwb = buildPositionsImportPlan({
+      file, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+      picks: new Map([["DE0007164600", fwbTicker]]),
+    });
+    expect(pickedFwb.error).toBeUndefined();
+    expect(Object.fromEntries(pickedFwb.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ FWB2: 7, XETRA: 4 });
+    const pickedXetra = buildPositionsImportPlan({
+      file, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+      picks: new Map([["DE0007164600", xetraTicker]]),
+    });
+    expect(pickedXetra.error).toMatch(guidance);
+    expect(pickedXetra.rows).toEqual([]);
+  } finally {
+    pickPersistence.close();
+  }
+
   // 7. Market-wide US/CN labels preserve explicit symbol venues through aggregation and suppressed lots
   // without changing quote hints: collapsed NASDAQ answer refuses atomically, while separate destinations import cleanly.
   const usMarketRows = [
