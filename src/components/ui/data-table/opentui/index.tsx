@@ -424,6 +424,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
   fillAvailableWidth = true,
   showHorizontalScrollbar = true,
   freezeFirstColumn: freezeFirstColumnProp,
+  tableTop,
   openAtEnd = false,
   scrollToIndex,
   scrollToIndexFrom,
@@ -560,6 +561,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     () => expandTableColumns(fittedColumns, contentWidth, columnGap, horizontalPadding),
     [columnGap, fittedColumns, contentWidth, horizontalPadding],
   );
+  const tableTopNode = tableTop?.(displayColumns);
   // What each cell's text is made for, and measured at: the columns as an unfitted table draws them, never the
   // fit's. Text that fits itself to its column (a price's digits) does not shrink with the blank the fit took
   // from it, nor, made for the room the fit gave it, measure wider and so take more on the next fit.
@@ -967,6 +969,11 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       backgroundColor={colors.bg}
       overflow="hidden"
     >
+      {tableTopNode ? (
+        <Box height={1} flexShrink={0} paddingX={1} overflow="hidden">
+          <Text fg={colors.text}>{tableTopNode}</Text>
+        </Box>
+      ) : null}
       <ScrollBox
         id={headerScrollId}
         ref={headerScrollRef}
@@ -1066,7 +1073,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       {moreColumns ? (
         <Box
           position="absolute"
-          top={0}
+          top={tableTopNode ? 1 : 0}
           left={moreColumns.left}
           width={displayWidth(moreColumns.text)}
           height={1}
@@ -1088,7 +1095,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       {earlierColumns ? (
         <Box
           position="absolute"
-          top={0}
+          top={tableTopNode ? 1 : 0}
           left={earlierColumns.left}
           width={displayWidth(earlierColumns.text)}
           height={1}

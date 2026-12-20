@@ -4,11 +4,14 @@ import { createTestTicker } from "../../../../test-support/ticker";
 import { collectionNames } from "../../../../tickers/collection-names";
 import { portfolioListingColumns } from "./table";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, createDefaultConfig } from "../../../../types/config";
+import { createTestQuote } from "../../../../test-support/data-provider";
+import { displayWidth } from "../../../../utils/format";
 import {
   applyPortfolioPaneSetting,
   resolvePortfolioNameDisplay,
   withPortfolioNameColumn,
 } from "./name-column";
+import { portfolioRowSummary } from "./row-summary";
 import { buildPortfolioPaneSettingsDef, getPortfolioPaneSettings, resolveVisibleColumns } from "./settings";
 
 const watchlistDefault = DEFAULT_COLUMNS.map((column) => column.id);
@@ -105,6 +108,91 @@ test("automatic names appear only after a verified Chinese personal-table row; e
     .toEqual(["ticker", "price"]);
 });
 
+test("selected-row summary uses the verified name, listed symbol and quote currency, then clips safely", () => {
+  const tencent = createTestTicker("80700", "Tencent Holdings Limited", {
+    exchange: "HKEX",
+    currency: "HKD",
+    positions: [{ portfolio: "main", broker: "manual", shares: 100, avgCost: 79, currency: "CNY" }],
+  });
+  const quote = createTestQuote({ symbol: "80700", exchangeName: "HKEX", currency: "CNY", name: "Tencent Holdings Limited" });
+  const verified = portfolioRowSummary({
+    ticker: tencent,
+    quote,
+    collectionName: () => "腾讯控股-R",
+    homeMarket: "HKEX",
+    width: 80,
+  });
+  expect(verified).toBe("腾讯控股-R · 80700 · CNY");
+  expect(verified).not.toContain("HKD");
+
+  expect(portfolioRowSummary({
+    ticker: tencent,
+    quote: undefined,
+    collectionName: undefined,
+    homeMarket: "HKEX",
+    width: 80,
+  })).toBe("Tencent Holdings Limited · 80700 · HKD");
+
+  const bae = createTestTicker("BA", "BAE Systems", { exchange: "LSE", currency: "GBP" });
+  expect(portfolioRowSummary({
+    ticker: bae,
+    quote: undefined,
+    homeMarket: "US",
+    width: 80,
+  })).toBe("BAE Systems · BA:LSE · GBP");
+
+  const clipped = portfolioRowSummary({
+    ticker: tencent,
+    quote,
+    collectionName: () => "非常长的中文证券名称用于测试安全裁切",
+    homeMarket: "HKEX",
+    width: 14,
+  })!;
+  expect(displayWidth(clipped)).toBeLessThanOrEqual(12);
+  expect(clipped).toBe("80700 · CNY");
+});
+
+test("selected-row summary keeps the listing key and currency before clipping a long name", () => {
+  const longName = "中国工商银行股份有限公司超长中文证券名称";
+  const ticker = createTestTicker("601398", "ICBC", { exchange: "SSE", currency: "CNY" });
+  const quote = createTestQuote({ symbol: "601398", exchangeName: "SSE", currency: "CNY", name: "ICBC" });
+  const identity = "601398 · CNY";
+  const identityWidth = displayWidth(identity);
+  for (let width = 1; width <= 80; width += 1) {
+    const budget = Math.max(1, width - 2);
+    const summary = portfolioRowSummary({
+      ticker,
+      quote,
+      collectionName: () => longName,
+      homeMarket: "SSE",
+      width,
+    })!;
+    expect(displayWidth(summary)).toBeLessThanOrEqual(budget);
+    if (budget >= identityWidth) {
+      expect(summary.endsWith(identity)).toBe(true);
+      expect(summary).toContain("601398");
+      expect(summary).toContain("CNY");
+    } else {
+      expect(summary).not.toContain(longName[0]!);
+    }
+  }
+  const exactWidth = identityWidth + 3 + displayWidth(longName) + 2;
+  expect(portfolioRowSummary({ ticker, quote, collectionName: () => longName, homeMarket: "SSE", width: exactWidth }))
+    .toBe(`${longName} · ${identity}`);
+  const tightWidth = identityWidth + 3 + 8 + 2;
+  const tight = portfolioRowSummary({ ticker, quote, collectionName: () => longName, homeMarket: "SSE", width: tightWidth })!;
+  expect(tight.endsWith(` · ${identity}`)).toBe(true);
+  expect(tight).toContain("…");
+  expect(displayWidth(tight)).toBeLessThanOrEqual(tightWidth - 2);
+  expect(portfolioRowSummary({ ticker, quote, collectionName: () => longName, homeMarket: "SSE", width: identityWidth + 2 }))
+    .toBe(identity);
+
+  const foreign = createTestTicker("BRK.B", "Berkshire Hathaway Inc. Class B", { exchange: "NYSE", currency: "USD" });
+  const fallback = portfolioRowSummary({ ticker: foreign, quote: undefined, homeMarket: "US", width: 24 })!;
+  expect(fallback.endsWith(" · BRK.B · USD")).toBe(true);
+  expect(displayWidth(fallback)).toBeLessThanOrEqual(22);
+});
+
 test("pane settings expose the effective mode and apply the same transitions as the table", async () => {
   const parsed = getPortfolioPaneSettings({ columnIds: custom });
   expect(parsed.nameDisplay).toBe("hidden");
@@ -155,4 +243,24 @@ test("a narrow mixed watchlist keeps its front contract note, bid and ask when a
   expect(fit(auto)).toEqual(fit(hidden));
   expect(auto.noteColumnId).toBe("ticker");
   expect(size("always").noteColumnId).toBe("name");
+});
+
+test("watchlist summaries cannot borrow the other counter's name or currency", async () => {
+  const collectionName = await collectionNames("zh-CN", false, true);
+  const rmb = createTestTicker("80700:HKEX", "Tencent RMB", { exchange: "HKEX", currency: "CNY" });
+  const hkd = createTestTicker("0700:HKEX", "Tencent HKD", { exchange: "HKEX", currency: "HKD" });
+  for (const [ticker, sibling, name] of [[rmb, hkd, "腾讯控股-R"], [hkd, rmb, "腾讯控股"]] as const) {
+    const quote = createTestQuote({
+      symbol: sibling.metadata.ticker, name: sibling.metadata.name, currency: sibling.metadata.currency, exchangeName: "HKEX",
+    });
+    const identity = `${ticker.metadata.ticker} · ${ticker.metadata.currency}`;
+    expect(portfolioRowSummary({ ticker, quote, collectionName, width: 43 })).toBe(`${name} · ${identity}`);
+    expect(portfolioRowSummary({ ticker, quote, width: 43 })).toBe(`${ticker.metadata.name} · ${identity}`);
+  }
+});
+
+test("the fallback keeps a mixed watchlist's exact option key even when the ticker cell abbreviates it", () => {
+  const key = "NVDA  261218C00500000";
+  const ticker = createTestTicker(key, "Call", { assetCategory: "OPT", currency: "USD" });
+  expect(portfolioRowSummary({ ticker, homeMarket: "US", width: 43 })).toBe(`Call · ${key} · USD`);
 });

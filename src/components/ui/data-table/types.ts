@@ -215,6 +215,11 @@ export interface DataTableProps<
   ) => string | undefined;
   /** Renders the entire row (including value colors and badges) in `textMuted` while keeping it selectable. */
   isRowMuted?: (item: T, index: number) => boolean;
+  /**
+   * Optional one-line context above the table header, given the columns the renderer actually draws
+   * (after width fitting). Returns null when there is nothing to say.
+   */
+  tableTop?: (columns: readonly C[]) => ReactNode;
   emptyContent?: ReactNode;
   bodyAfter?: ReactNode;
   emptyStateTitle: string;
