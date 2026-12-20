@@ -1,4 +1,4 @@
-import { resolveListingCreation, type ListingCreation, type ListingEdit } from "../tickers/collection-ownership";
+import { resolveListingCreation, type ListingCreation, type ListingEdit, type SavedPositionEdit } from "../tickers/collection-ownership";
 import type { TickerRecord } from "../types/ticker";
 import { collectionListingKey } from "../tickers/listing-identity";
 
@@ -11,6 +11,7 @@ export type TickerCollectionKind = "watchlist" | "portfolio";
  */
 export type TickerSaveExpectation =
   | ListingEdit
+  | SavedPositionEdit
   | TickerRecord
   | "create-only"
   | { createOnly: TickerCollectionKind }
@@ -28,7 +29,7 @@ export function createOnlyScope(
   return null;
 }
 
-export function isListingEdit(expectation?: TickerSaveExpectation): expectation is ListingEdit | TickerRecord {
+export function isListingEdit(expectation?: TickerSaveExpectation): expectation is ListingEdit | SavedPositionEdit | TickerRecord {
   return !!expectation && typeof expectation === "object" && ("base" in expectation || "metadata" in expectation);
 }
 

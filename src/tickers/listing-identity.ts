@@ -55,6 +55,17 @@ function canJoinCollectionListing(ticker: TickerRecord): boolean {
     })));
 }
 
+/** An ordinary saved position can lack a venue. If a broker supplied the
+ * primary alone, check it against any qualifier or suffix on the saved key.
+ * A derivative's own venue need not be the primary venue of its underlying. */
+export function savedPositionListing(row: TickerRecord) {
+  if (!canJoinCollectionListing(row)) return null;
+  const { metadata } = row;
+  return !metadata.exchange?.trim() && metadata.broker_contracts?.some(ref => ref.primaryExchange)
+    ? tickerListing({ metadata: { ...metadata, exchange: "SMART" } })
+    : tickerListing(row);
+}
+
 /** A listing key that may group saved equity or fund rows independent of their storage spelling. */
 export function collectionListingKey(ticker: TickerRecord): string | null {
   return canJoinCollectionListing(ticker) ? tickerListingKey(ticker) : null;

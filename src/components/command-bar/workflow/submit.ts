@@ -14,7 +14,7 @@ import {
 } from "../helpers";
 import { resolveBrokerWorkflowSelection, type WorkflowStringValues } from "./broker";
 import { parseOwnerValue } from "./builtin";
-import { readOpenedListingChoice, readOpenedListingKey, readOpenedListingTicker } from "./portfolio-position";
+import { readOpenedListingChoice, readOpenedListingKey, readOpenedListingTicker, readPositionSource } from "./portfolio-position";
 import { recordPluginCommandOpen } from "../commands/plugin/items";
 import type { PaneTemplateCreateOptions } from "../../../types/plugin";
 import type {
@@ -165,10 +165,11 @@ export async function submitCommandBarWorkflow(options: {
           const listingKey = readOpenedListingKey(route.payloadMeta);
           const openedTicker = readOpenedListingTicker(route.payloadMeta);
           const openedListing = readOpenedListingChoice(route.payloadMeta);
+          const source = readPositionSource(route.payloadMeta);
           if (!position) {
-            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey, openedTicker, openedListing);
+            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey, openedTicker, openedListing, source);
           } else {
-            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey, openedTicker, openedListing);
+            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey, openedTicker, openedListing, source);
           }
           break;
         }
@@ -178,6 +179,7 @@ export async function submitCommandBarWorkflow(options: {
             readOpenedListingKey(route.payloadMeta),
             readOpenedListingTicker(route.payloadMeta),
             readOpenedListingChoice(route.payloadMeta),
+            readPositionSource(route.payloadMeta),
           );
           break;
         default:

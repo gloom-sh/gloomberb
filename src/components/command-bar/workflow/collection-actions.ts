@@ -12,9 +12,10 @@ import type { PluginRegistry } from "../../../plugins/registry";
 import type { AppAction, AppState } from "../../../state/app/context";
 import type { Quote } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
+import { savedPositionListing } from "../../../tickers/listing-identity";
 import { matchesListingChoice, savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import {
-  listingCreation, listingEdit, normalizedTickerListingKey, resolveListingCreation, sameListingIdentity, type ListingCreation,
+  listingCreation, listingEdit, normalizedTickerListingKey, resolveListingCreation, sameListingIdentity, samePositionTarget, type ListingCreation,
 } from "../../../tickers/collection-ownership";
 import {
   buildBrokerProfileConfig,
@@ -47,7 +48,8 @@ import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-curren
 import { createBaseConverter } from "../../../cli/base-converter";
 import { heldCurrencyUnit } from "../../../utils/currency-units";
 import { readBaseCurrency } from "../../../utils/base-currency";
-import { positionCostTermsPrefill, type PortfolioFormTicker } from "./portfolio-position";
+import { listingEditConflict } from "../../../data/ticker-writes";
+import { positionCostTermsPrefill, type PortfolioFormTicker, type PositionSource } from "./portfolio-position";
 import { ambiguousQuantityProblem } from "../../../portfolio/position-quantity";
 import type { CommandBarFieldValue } from "./types";
 import type { WorkflowStringValues } from "./broker";
@@ -78,12 +80,14 @@ export interface CommandBarCollectionWorkflowActions {
     listingKey?: string,
     openedTicker?: PortfolioFormTicker,
     openedListing?: QuickAddListing,
+    source?: PositionSource,
   ) => Promise<void>;
   addTickerMembershipFromWorkflow: (
     values: Record<string, CommandBarFieldValue>,
     listingKey?: string,
     openedTicker?: PortfolioFormTicker,
     openedListing?: QuickAddListing,
+    source?: PositionSource,
   ) => Promise<void>;
 }
 
@@ -178,6 +182,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     listingKey?: string,
     openedTicker?: PortfolioFormTicker,
     openedListing?: QuickAddListing,
+    source?: PositionSource,
   ) => {
     const currentState = getState();
     const portfolioId = coerceFieldString(values.portfolioId).trim();
@@ -187,41 +192,63 @@ export function createCommandBarCollectionWorkflowActions(options: {
     if (openedListing && (!openedTicker || !listingKey || typed.trim() !== listingKey)) {
       throw new Error(t("Could not verify listing"));
     }
-    // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
-    // Its identity must still match the live row and, when it was only held in memory, a fresh verification.
+    // A saved holding stays bound to its own key, even if typing that symbol
+    // would normally select a different instrument.
+    const savedPosition = (base: TickerRecord) => {
+      const symbol = base.metadata.ticker;
+      if (savedPositionListing(base)?.conflict) throw new Error(t("Could not verify listing"));
+      const canCommit = () => {
+        if (options.isFormOpen && !options.isFormOpen()) return false;
+        const live = getState();
+        const row = live.tickers.get(symbol);
+        if (!row || !samePositionTarget(base, row, portfolioId)
+          || !live.config.portfolios.some(entry => entry.id === portfolioId && isManualPortfolio(entry))) {
+          throw listingEditConflict(symbol);
+        }
+        return true;
+      };
+      const save = (next: TickerRecord) => tickerRepository.saveTicker(next, {
+        kind: "saved-position", collectionId: portfolioId, base,
+      });
+      return { currentState, portfolio, ticker: base, canCommit, save, confirmation: undefined, fromResearch: undefined };
+    };
     let opened: TickerRecord | undefined;
-    let editBaseline: TickerRecord | undefined;
     let creation: ListingCreation | undefined;
     let confirmation: { choice: QuickAddListing; quote: Quote } | undefined;
     let fromResearch: ((rows: Map<string, TickerRecord>) => TickerRecord) | undefined;
-    if (listingKey && typed.trim() === listingKey) {
+    if (listingKey && typed.trim().toUpperCase() === listingKey.toUpperCase()) {
       const saved = currentState.tickers.get(listingKey);
-      // Keep the row the form opened on so target edits made elsewhere conflict instead of being replaced.
-      if (saved) editBaseline = openedTicker ?? saved;
+      if (saved && openedTicker && (openedListing || !source) && !sameListingIdentity(saved, openedTicker)) {
+        throw new Error(t("Could not verify listing"));
+      }
+      // An existing holding never becomes an in-memory create when a refresh drops it.
+      if (!openedListing && !openedTicker?.researchAlias) {
+        if (source === "saved" && (!saved || !openedTicker)) throw listingEditConflict(listingKey);
+        if (saved) {
+          if (source === "staged") throw listingEditConflict(listingKey);
+          return savedPosition(openedTicker ?? saved);
+        }
+      }
       if (openedTicker) {
-        if (saved && !sameListingIdentity(saved, openedTicker)) throw new Error(t("Could not verify listing"));
-        if (openedListing || openedTicker.researchAlias || !saved) {
-          const verified = await revalidateOpenedListing(openedTicker, openedListing, portfolio.id);
-          if (!verified || !sameListingIdentity(verified.ticker, openedTicker)) {
-            throw new Error(t("Could not verify listing"));
-          }
-          // A research alias is a saved source, but its collection destination is new.
-          if (!openedListing && openedTicker.researchAlias) {
-            const expected = listingCreation(verified, "portfolio", portfolioId);
-            creation = expected;
-            fromResearch = rows => {
-              const destination = resolveListingCreation(rows, openedTicker, expected);
-              if (!destination) throw new Error(t("Could not verify listing"));
-              return destination;
-            };
-            opened = fromResearch(getState().tickers);
-          } else {
-            if (!verified.choice.savedSymbol) creation = listingCreation(verified, "portfolio", portfolioId);
-            opened = verified.ticker;
-            if (openedListing) confirmation = verified;
-          }
+        const verified = await revalidateOpenedListing(openedTicker, openedListing, portfolio.id);
+        if (!verified || !sameListingIdentity(verified.ticker, openedTicker)) {
+          throw new Error(t("Could not verify listing"));
+        }
+        // A research alias is a saved source, but its collection destination is new.
+        if (!openedListing && openedTicker.researchAlias) {
+          const expected = listingCreation(verified, "portfolio", portfolioId);
+          creation = expected;
+          fromResearch = rows => {
+            const destination = resolveListingCreation(rows, openedTicker, expected);
+            if (!destination) throw new Error(t("Could not verify listing"));
+            return destination;
+          };
+          opened = fromResearch(getState().tickers);
         } else {
-          opened = saved;
+          if (source === "staged" && !openedListing && verified.choice.savedSymbol) throw listingEditConflict(listingKey);
+          if (!verified.choice.savedSymbol) creation = listingCreation(verified, "portfolio", portfolioId);
+          opened = verified.ticker;
+          if (openedListing) confirmation = verified;
         }
       } else {
         opened = saved;
@@ -229,12 +256,13 @@ export function createCommandBarCollectionWorkflowActions(options: {
     }
     const counter = isCounterName(typed) ? await resolveCounterAdd(typed, tickerRepository, dataProvider) : null;
     if (counter?.error) throw new Error(t("Could not verify listing"));
-    const resolvedTicker = counter?.ticker ?? opened ?? (await resolveTickerInputOrThrow(
-      typed,
-      activeTickerSymbol,
-      portfolio.id,
-      buildWorkflowDeps(),
-    )).ticker;
+    let resolvedTicker = counter?.ticker ?? opened;
+    if (!resolvedTicker) {
+      // A manually changed ticker resolves independently of the original form row.
+      const resolved = await resolveTickerInputOrThrow(typed, activeTickerSymbol, portfolio.id, buildWorkflowDeps());
+      if (source && resolved.source === "local") return savedPosition(resolved.ticker);
+      resolvedTicker = resolved.ticker;
+    }
     const commitListing = confirmation?.choice;
     const liveOwner = resolveCollectionTicker(
       resolvedTicker, getState().tickers, "portfolio", portfolio.id, commitListing?.savedSymbol,
@@ -267,12 +295,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }
       return true;
     };
-    const save = (next: TickerRecord, current: TickerRecord) => {
-      const editSnapshot = editBaseline && tickerListing(editBaseline).key ? editBaseline : undefined;
-      return tickerRepository.saveTicker(next, creation ?? (confirmation?.choice.savedSymbol
-        ? listingEdit(confirmation, "portfolio", portfolio.id, current)
-        : editSnapshot));
-    };
+    const save = (next: TickerRecord, current: TickerRecord) =>
+      tickerRepository.saveTicker(next, creation ?? (confirmation?.choice.savedSymbol
+        ? listingEdit(confirmation, "portfolio", portfolio.id, current) : undefined));
     return { currentState, portfolio, ticker, confirmation, canCommit, fromResearch, save };
   };
 
@@ -392,9 +417,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
       await commitCollectionDeletion(portfolioId, collectionDisplayName(portfolio, currentState.config), result.config, result.tickers);
     },
 
-    async setPortfolioPositionFromWorkflow(values, listingKey, openedTicker, openedListing) {
+    async setPortfolioPositionFromWorkflow(values, listingKey, openedTicker, openedListing, source) {
       const { currentState, portfolio, ticker, confirmation, canCommit, fromResearch, save } = await resolveManualPortfolioAndTicker(
-        values, listingKey, openedTicker, openedListing,
+        values, listingKey, openedTicker, openedListing, source,
       );
 
       // 18,50, 1.234,5 and 123.456 read as typed; 1,234 could be either reading and fails naming both.
@@ -504,8 +529,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }), { type: "success" });
     },
 
-    async addTickerMembershipFromWorkflow(values, listingKey, openedTicker, openedListing) {
-      const { currentState, portfolio, ticker, canCommit, fromResearch, save } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
+    async addTickerMembershipFromWorkflow(values, listingKey, openedTicker, openedListing, source) {
+      const { currentState, portfolio, ticker, canCommit, fromResearch, save } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing, source);
 
       const current = fromResearch ? fromResearch(await listingSnapshot(tickerRepository)) : ticker;
       if (!canCommit(current)) return;

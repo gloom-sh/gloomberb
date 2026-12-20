@@ -1,8 +1,11 @@
 import type { Quote } from "../types/financials";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
+import { canonicalExchange } from "../utils/exchanges";
+import { scopedBrokerContractIdentityKey } from "../utils/instrument-identity";
 import { resolveCurrencyUnit } from "../utils/currency-units";
 import { normalizedResearchAlias, resolveCollectionTicker, tickerListingKey } from "../components/command-bar/workflow/collection-ticker";
 import { conflictingIsins, matchesListingChoice, savedChoice, type QuickAddListing } from "./collection-listings";
+import { savedPositionListing } from "./listing-identity";
 import { hydrateTickerMetadata } from "./metadata";
 import { equityListingKey } from "./search/mainland-names";
 import { classifyInstrumentKind } from "./search/ranking";
@@ -85,6 +88,34 @@ export function listingEdit(
   return { kind, collectionId, base, choice, quote: { currency: quote.currency, instrumentType: quote.instrumentType } };
 }
 
+/** An ordinary form edits the exact saved key, even for instruments without a public listing. */
+export interface SavedPositionEdit {
+  kind: "saved-position";
+  collectionId: string;
+  base: TickerRecord;
+}
+
+function savedInstrument(row: TickerRecord): string {
+  const { ticker, exchange, assetCategory, broker_contracts } = row.metadata;
+  const contracts = (broker_contracts ?? []).map(contract =>
+    JSON.stringify([scopedBrokerContractIdentityKey(contract), canonicalExchange(contract.primaryExchange)])).sort();
+  return JSON.stringify([ticker, canonicalExchange(exchange), normalizedTickerCurrency(row),
+    assetCategory?.trim().toUpperCase() ?? "", contracts]);
+}
+
+function sameSavedInstrument(base: TickerRecord, current: TickerRecord): boolean {
+  const known = (before?: string, now?: string) => !before?.trim() || before.trim().toUpperCase() === now?.trim().toUpperCase();
+  return savedInstrument(base) === savedInstrument(current)
+    && known(base.metadata.isin, current.metadata.isin) && known(base.metadata.cusip, current.metadata.cusip);
+}
+
+/** Compare the opening holding, ignoring edits to other portfolios and descriptive fields. */
+export function samePositionTarget(base: TickerRecord, current: TickerRecord, portfolioId: string): boolean {
+  return sameSavedInstrument(base, current)
+    && base.metadata.portfolios.includes(portfolioId) === current.metadata.portfolios.includes(portfolioId)
+    && lotSignature(base, portfolioId) === lotSignature(current, portfolioId);
+}
+
 /** A caller with only a verified row must still identify one unambiguous collection change. */
 function snapshotEdit(base: TickerRecord, proposed: TickerRecord): ListingEdit | null {
   const { metadata } = base;
@@ -93,7 +124,7 @@ function snapshotEdit(base: TickerRecord, proposed: TickerRecord): ListingEdit |
   const watchlists = proposed.metadata.watchlists.filter(id => !metadata.watchlists.includes(id));
   const portfolios = new Set(proposed.metadata.portfolios.filter(id => !metadata.portfolios.includes(id)));
   for (const portfolio of new Set(proposed.metadata.positions.map(lot => lot.portfolio))) {
-    if (JSON.stringify(targetLots(proposed, portfolio)) !== JSON.stringify(targetLots(base, portfolio))) {
+    if (lotSignature(proposed, portfolio) !== lotSignature(base, portfolio)) {
       portfolios.add(portfolio);
     }
   }
@@ -110,37 +141,55 @@ function targetLots(row: TickerRecord, portfolio: string) {
   return row.metadata.positions.filter(lot => lot.portfolio === portfolio);
 }
 
+// A form, SQLite and desktop RPC can each supply the same lot in a different
+// field order. Hydrate both sides before comparing the complete set of lots.
+function lotSignature(row: TickerRecord, portfolio: string): string {
+  const { positions } = hydrateTickerMetadata({ positions: targetLots(row, portfolio) });
+  return JSON.stringify(positions.map(lot => JSON.stringify(lot)).sort());
+}
+
 /** Resolve from durable rows under the writer lock. Copy only the confirmed target onto the latest row. */
 export function resolveListingEdit(
-  stored: Record<string, TickerMetadata>, proposed: TickerRecord, expected: ListingEdit | TickerRecord,
+  stored: Record<string, TickerMetadata>, proposed: TickerRecord, expected: ListingEdit | SavedPositionEdit | TickerRecord,
 ): TickerMetadata | null {
   const edit = "base" in expected ? expected : snapshotEdit(expected, proposed);
   if (!edit) return null;
-  const { base, kind, collectionId, choice, quote } = edit;
+  const { base, kind, collectionId } = edit;
   const symbol = base.metadata.ticker;
   const raw = stored[symbol];
-  if (!raw || !collectionId || choice.savedSymbol !== symbol || proposed.metadata.ticker !== symbol) return null;
+  if (!raw || !collectionId || proposed.metadata.ticker !== symbol) return null;
   try {
     const rows = new Map(Object.entries(stored).map(([key, metadata]) =>
       [key, { metadata: hydrateTickerMetadata(metadata as unknown as Record<string, unknown>) }]));
     const current = rows.get(symbol)!;
-    if (current.metadata.ticker !== symbol
-      || (base.metadata.isin?.trim() && !current.metadata.isin?.trim())
-      || savedChoice(choice, rows, kind, collectionId, quote, choice.verify?.companyId) !== current
-      || !matchesListingChoice(current, choice) || !sameListingIdentity(base, current)
-      || !sameListingIdentity(base, proposed)) return null;
+    if (current.metadata.ticker !== symbol) return null;
+    if (edit.kind !== "saved-position") {
+      const { choice, quote } = edit;
+      if (choice.savedSymbol !== symbol || (base.metadata.isin?.trim() && !current.metadata.isin?.trim())
+        || savedChoice(choice, rows, edit.kind, collectionId, quote, choice.verify?.companyId) !== current
+        || !matchesListingChoice(current, choice) || !sameListingIdentity(base, current)
+        || !sameListingIdentity(base, proposed)) return null;
+    } else {
+      if (!sameSavedInstrument(base, current) || !sameSavedInstrument(base, proposed)) return null;
+      // Where a listing is known, a competing owner still blocks the save.
+      // Never require an equity venue or group unrelated derivative contracts.
+      const listing = savedPositionListing(current);
+      if (listing?.conflict) return null;
+      if (listing?.key && [...rows.values()].some(row => row !== current && savedPositionListing(row)?.key === listing.key
+        && (row.metadata.portfolios.includes(collectionId) || targetLots(row, collectionId).length))) return null;
+    }
 
-    const field = kind === "portfolio" ? "portfolios" : "watchlists";
+    const field = kind === "watchlist" ? "watchlists" : "portfolios";
     const member = current.metadata[field].includes(collectionId);
     if (member !== base.metadata[field].includes(collectionId) || !proposed.metadata[field].includes(collectionId)) return null;
     const updated = member ? { ...raw } : { ...raw, [field]: [...current.metadata[field], collectionId] };
-    if (kind === "portfolio") {
-      const original = JSON.stringify(targetLots(base, collectionId));
+    if (kind !== "watchlist") {
+      const original = lotSignature(base, collectionId);
       // Compare whole lots, including IDs when present. A profile array merge can
       // otherwise silently accept a replacement or discard unrelated holdings.
-      if (JSON.stringify(targetLots(current, collectionId)) !== original) return null;
+      if (lotSignature(current, collectionId) !== original) return null;
       const next = targetLots(proposed, collectionId);
-      if (JSON.stringify(next) !== original) {
+      if (lotSignature(proposed, collectionId) !== original) {
         if (next.length !== 1) return null;
         updated.positions = [...(raw.positions ?? []).filter(lot => lot.portfolio !== collectionId), ...next];
       }

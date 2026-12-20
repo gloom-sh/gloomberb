@@ -15,6 +15,8 @@ import { US_CENTS } from "../../../utils/currency-units";
 /** A new collection row can be derived from an existing, separately stored research alias. */
 export type PortfolioFormTicker = TickerRecord & { researchAlias?: string };
 
+export type PositionSource = "saved" | "staged";
+
 export interface SetPortfolioPositionWorkflowState {
   fields: CommandBarWorkflowField[];
   values: Record<string, CommandBarFieldValue>;
@@ -31,9 +33,10 @@ export function openedListingMeta(
   listingKey: string | null,
   openedTicker?: PortfolioFormTicker | null,
   openedListing?: QuickAddListing,
-): { listingKey: string; openedTicker?: PortfolioFormTicker; openedListing?: QuickAddListing } | undefined {
+  positionSource?: PositionSource,
+): { listingKey: string; positionSource?: PositionSource; openedTicker?: PortfolioFormTicker; openedListing?: QuickAddListing } | undefined {
   const ticker = openedTicker ? {
-    metadata: { ...openedTicker.metadata },
+    metadata: structuredClone(openedTicker.metadata),
     ...(openedTicker.researchAlias ? { researchAlias: openedTicker.researchAlias } : {}),
   } : undefined;
   const listing = openedListing
@@ -46,6 +49,7 @@ export function openedListingMeta(
     ? {
       listingKey,
       ...(ticker ? { openedTicker: ticker } : {}),
+      ...(positionSource ? { positionSource } : {}),
       ...(listing ? { openedListing: listing } : {}),
     }
     : undefined;
@@ -54,6 +58,11 @@ export function openedListingMeta(
 /** The row a submitted position form opened on, from its route meta. */
 export function readOpenedListingKey(meta: Record<string, unknown> | undefined): string | undefined {
   return typeof meta?.listingKey === "string" && meta.listingKey ? meta.listingKey : undefined;
+}
+
+export function readPositionSource(meta: Record<string, unknown> | undefined): PositionSource | undefined {
+  const source = meta?.positionSource;
+  return source === "saved" || source === "staged" ? source : undefined;
 }
 
 /** A verified listing carried in memory while its form is open, so cancelling writes nothing. */

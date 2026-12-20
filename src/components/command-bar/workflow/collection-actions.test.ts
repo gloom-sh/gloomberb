@@ -2009,7 +2009,8 @@ describe("command-bar collection workflow actions", () => {
         const positionForm = action === "position form";
         const watch = action === "AW";
         const changes = ["deleted", "replacement", "alias owner", "membership", "unrelated",
-          ...(position ? ["lots", "lots with IDs", "lot ID only", "first position taken"] : [])];
+          ...(position ? ["lots", "lots with IDs", "lot ID only", "first position taken"] : []),
+          ...(positionForm ? ["blank venue lot", "broker primary changed", "option replaced", "option unrelated"] : [])];
         test.each(changes)(`${backend} ${action} rechecks %s at the write`, async change => {
           const values = new Map<string, string>();
           const storage: StorageLike = {
@@ -2037,6 +2038,15 @@ describe("command-bar collection workflow actions", () => {
               exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", isin: "CNE0000018R8",
               portfolios: position ? ["main"] : [], positions: position && !firstPosition ? [lot] : [], watchlists: ["w1"],
             });
+            if (change === "blank venue lot" || change === "broker primary changed") initial.metadata.exchange = "";
+            if (change === "broker primary changed" || change.startsWith("option")) {
+              const option = change.startsWith("option");
+              initial.metadata.assetCategory = option ? "OPT" : "STK";
+              initial.metadata.broker_contracts = [{
+                brokerId: "test", conId: 123, symbol, secType: option ? "OPT" : "STK", primaryExchange: "SSE",
+                ...(option ? { lastTradeDateOrContractMonth: "20261218", strike: 50, right: "C" as const } : {}),
+              }];
+            }
             await other.saveTicker(initial);
             const opened = (await app.loadTicker(symbol))!;
             state.tickers.set(symbol, opened);
@@ -2109,9 +2119,11 @@ describe("command-bar collection workflow actions", () => {
               else row.portfolios = position ? [] : ["main"];
             }
             if (firstPosition) row.positions.push(lot);
-            if (change.startsWith("lots")) row.positions[0]!.shares = 91;
+            if (change.startsWith("lots") || change === "blank venue lot") row.positions[0]!.shares = 91;
+            if (change === "broker primary changed") row.broker_contracts![0]!.primaryExchange = "SZSE";
+            if (change === "option replaced") row.broker_contracts![0]!.conId = 456;
             if (change === "lot ID only") Object.assign(row.positions[0]!, { id: "replacement" });
-            if (change === "unrelated") {
+            if (change.endsWith("unrelated")) {
               row.tags.push("keep");
               row.watchlists.push("other");
               row.portfolios.push("another");
@@ -2130,7 +2142,7 @@ describe("command-bar collection workflow actions", () => {
             const error = await outcome;
             expect(early).toEqual({ settled: false, effects: [] });
             expect(state.config).toEqual(config);
-            if (change !== "unrelated") {
+            if (!change.endsWith("unrelated")) {
               expect(error).toBeInstanceOf(Error);
               expect(error.message).toContain("changed");
               expect(persisted()).toEqual(before);
@@ -2158,6 +2170,132 @@ describe("command-bar collection workflow actions", () => {
           }
         });
       }
+    }
+
+    for (const backend of ["SQLite", "browser"] as const) {
+      test.each([
+        "unchanged", "dated", "unrelated", "deleted", "deleted and dropped", "blank venue", "broker primary",
+        "option", "replaced option", "replaced definition", "retarget portfolio", "retarget ticker", "stale retarget", "stale ticker", "staged create", "stale staged create",
+      ])(`${backend} ordinary position submit handles %s`, async scenario => {
+        const values = new Map<string, string>();
+        const storage: StorageLike = {
+          getItem: key => values.get(key) ?? null,
+          setItem: (key, value) => { values.set(key, value); },
+          removeItem: key => { values.delete(key); },
+        };
+        const path = backend === "SQLite" ? createTempDbPath("ordinary-position") : null;
+        const first = path ? new AppPersistence(path) : null;
+        const second = path ? new AppPersistence(path) : null;
+        try {
+          const app = first ? new TickerRepository(first.tickers) : new JsonTickerRepository(storage);
+          const other = second ? new TickerRepository(second.tickers) : new JsonTickerRepository(storage);
+          const { state, workflowDeps, pluginRegistry, dispatch } = chineseCollectionHarness(() => "issuer:test");
+          state.config.portfolios = [{ id: "main", name: "Main", currency: "USD" }, { id: "other", name: "Other", currency: "USD" }];
+          const option = scenario.includes("option") || scenario === "replaced definition";
+          const symbol = option ? "AAPL261218C00300000" : "AAPL";
+          const contract = {
+            brokerId: "test", symbol: "AAPL", primaryExchange: "NASDAQ", exchange: "SMART", currency: "USD",
+            ...(scenario === "replaced definition" ? {} : { conId: 123 }),
+            ...(option ? { secType: "OPT", right: "C" as const, strike: 300, lastTradeDateOrContractMonth: "20261218" } : { secType: "STK" }),
+          };
+          // The in-memory row created by a previous form need not have hydration's property order.
+          const lot = { portfolio: "main", shares: 3, avgCost: 25, currency: "USD", broker: "manual",
+            ...(scenario === "dated" ? { dateAcquired: "2024-01-02" } : {}) };
+          const initial = createTestTicker(symbol, "Apple", {
+            exchange: ["blank venue", "broker primary"].includes(scenario) ? "" : option ? "OPR" : "NASDAQ",
+            assetCategory: option ? "OPT" : "EQUITY",
+            broker_contracts: option || scenario === "broker primary" ? [contract] : [],
+            portfolios: ["main", "other"], positions: [lot, { ...lot, portfolio: "other", shares: 6 }],
+          });
+          let route: CommandBarWorkflowRoute;
+          if (scenario.endsWith("staged create")) {
+            const staged = buildAddToPortfolioFormRoute(createTestTicker(symbol, "Apple", { assetCategory: "EQUITY" }), "main", state);
+            if (staged.kind !== "route" || staged.route.kind !== "workflow") throw new Error("Missing staged form");
+            route = staged.route;
+            route.values.avgCost = "25";
+            if (scenario === "stale staged create") await other.saveTicker(initial);
+          } else {
+            await other.saveTicker(initial);
+            state.tickers.set(symbol, initial);
+            route = buildSetPortfolioPositionRoute(state.config, { activeCollectionId: "main", activeTicker: initial })!;
+          }
+          const effects: string[] = [];
+          const record = (event: AppAction) => { effects.push(event.type); dispatch(event); };
+          const notify = () => { effects.push("notice"); };
+          pluginRegistry.events.on("host:portfolio-ticker-saved", () => effects.push("event"));
+          pluginRegistry.events.on("ticker:added", () => effects.push("added"));
+          // A valid search and quote must never turn a deletion into a new holding.
+          const dataProvider = createTestDataProvider({
+            search: async () => [{ providerId: "test", symbol, name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }],
+            getQuote: async () => createTestQuote({ symbol, exchangeName: "NASDAQ", currency: "USD", instrumentType: "EQUITY" }),
+          });
+          const actions = createCommandBarCollectionWorkflowActions({
+            ...workflowDeps, dataProvider, activeCollectionId: "main", activeTickerSymbol: symbol, tickerRepository: app,
+            dispatch: record, notify, persistConfig: () => { effects.push("config"); }, setActiveCollection: () => {},
+          });
+          const retarget = scenario === "retarget ticker" || scenario === "stale ticker";
+          if (retarget) {
+            const target = createTestTicker("MSFT", "Microsoft", { portfolios: ["main"], positions: [lot] });
+            await other.saveTicker(target);
+            state.tickers.set("MSFT", target);
+            route = applyFormValue(route, "ticker", "MSFT");
+            if (scenario === "stale ticker") {
+              await other.saveTicker({ metadata: { ...target.metadata, positions: [{ ...lot, shares: 91 }] } });
+            }
+          }
+          if (scenario === "retarget portfolio" || scenario === "stale retarget") route.values.portfolioId = "other";
+          if (scenario !== "unchanged") route.values.shares = "8";
+          const updated = structuredClone(initial);
+          if (scenario.startsWith("deleted")) {
+            await other.deleteTicker(symbol);
+            if (scenario === "deleted and dropped") state.tickers.delete(symbol);
+          } else if (scenario === "unrelated" || scenario === "stale retarget") {
+            updated.metadata.positions[1]!.shares = 90;
+            updated.metadata.tags.push("keep");
+            await other.saveTicker(updated);
+            state.tickers.set(symbol, updated);
+          } else if (scenario.startsWith("replaced")) {
+            if (scenario === "replaced option") updated.metadata.broker_contracts![0]!.conId = 456;
+            else updated.metadata.broker_contracts![0]!.strike = 310;
+            await other.saveTicker(updated);
+          }
+          const persisted = () => second ? second.tickers.getAll() : [...values];
+          const before = persisted();
+          const submit = submitCommandBarWorkflow({
+            route, visibleFields: route.fields, activeLayoutIndex: 0, dispatch: record,
+            pluginRegistry, collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
+            getFieldStringValue: (_field, value) => String(value ?? ""), notify,
+          });
+          if (scenario.startsWith("deleted") || scenario.startsWith("replaced") || scenario.startsWith("stale")) {
+            await expect(submit).rejects.toThrow(/changed/i);
+            expect(persisted()).toEqual(before);
+            expect(effects).toEqual([]);
+          } else {
+            await submit;
+            const key = retarget ? "MSFT" : symbol;
+            const saved = (await other.loadTicker(key))!;
+            if (scenario === "staged create") {
+              expect(saved.metadata.positions).toMatchObject([{ portfolio: "main", shares: 8, avgCost: 25 }]);
+              expect(effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
+              return;
+            }
+            expect(state.tickers.get(key)).toEqual(saved);
+            expect(saved.metadata.positions.find(row => row.portfolio === "main")).toMatchObject({
+              shares: ["unchanged", "retarget portfolio"].includes(scenario) ? 3 : 8,
+              ...(scenario === "dated" ? { dateAcquired: "2024-01-02" } : {}),
+            });
+            if (retarget) expect((await other.loadTicker(symbol))?.metadata.positions[0]?.shares).toBe(3);
+            else expect(saved.metadata.positions.find(row => row.portfolio === "other")?.shares)
+              .toBe(scenario === "unrelated" ? 90 : scenario === "retarget portfolio" ? 8 : 6);
+            if (option) expect(saved.metadata.broker_contracts).toEqual([contract]);
+            if (scenario === "unrelated") expect(saved.metadata.tags).toEqual(["keep"]);
+            expect(effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
+          }
+        } finally {
+          second?.close();
+          first?.close();
+        }
+      });
     }
 
     test("the position form conflicts when its holding changed after the form opened", async () => {

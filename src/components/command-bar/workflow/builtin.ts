@@ -50,7 +50,7 @@ export function buildSetPortfolioPositionRoute(
     submitLabel: "Save Position",
     pendingLabel: workflow.pendingLabel,
     payload: { kind: "builtin", actionId: "set-portfolio-position" },
-    payloadMeta: openedListingMeta(workflow.listingKey, options.activeTicker),
+    payloadMeta: openedListingMeta(workflow.listingKey, options.activeTicker, undefined, "saved"),
   });
 }
 
