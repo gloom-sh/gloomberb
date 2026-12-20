@@ -54,6 +54,7 @@ import { readTypedNumber } from "../../../utils/decimal-comma";
 import { resolveTickerInputOrThrow } from "./ops";
 import { normalizedResearchAlias, resolveCollectionTicker, tickerListing, tickerListingKey } from "./collection-ticker";
 import { displayTickerKey } from "../../../utils/exchanges";
+import { createOnlyExpectation } from "../../../data/ticker-writes";
 
 export type CommandBarNotifyFn = (
   body: string,
@@ -300,7 +301,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       return true;
     };
     const save = (next: TickerRecord, current: TickerRecord) =>
-      tickerRepository.saveTicker(next, createOnly ? "create-only" : commitListing?.savedSymbol ? current : undefined);
+      tickerRepository.saveTicker(next, createOnly ? createOnlyExpectation("portfolio") : commitListing?.savedSymbol ? current : undefined);
     return { currentState, portfolio, ticker, confirmation, canCommit, fromResearch, save };
   };
 

@@ -2,7 +2,15 @@ import { logFailure } from "../utils/log-failure";
 import type { TickerRecord, TickerMetadata } from "../types/ticker";
 import type { ResolvedTickerRow, TickerStore } from "./ticker-store";
 import { hydrateTickerMetadata } from "../tickers/metadata";
-import { hasPendingTickerWrite, runTickerWrite, tickerAlreadyExists, type TickerSaveExpectation } from "./ticker-writes";
+import {
+  createOnlyScope,
+  createOnlyTickerConflict,
+  hasPendingTickerWrite,
+  runTickerWrite,
+  tickerAlreadyExists,
+  tickerSaveSnapshot,
+  type TickerSaveExpectation,
+} from "./ticker-writes";
 import { serializeJson } from "./sqlite/json";
 import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merge";
 
@@ -68,17 +76,31 @@ export class TickerRepository {
   /** A change built from a verification snapshot must merge against that row, not the older UI copy. */
   saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<void> {
     const symbol = ticker.metadata.ticker;
-    if (snapshot === "create-only") {
+    if (createOnlyScope(snapshot)) {
       return runTickerWrite(this, symbol, async () => {
         const metadata = serializeJson(ticker.metadata);
-        if (!await this.tickers.insertIfAbsent({ symbol, metadata })) throw tickerAlreadyExists(symbol);
+        const normalizedSymbol = symbol.trim().toUpperCase();
+        const inserted = await this.tickers.insertIfAbsent({ symbol, metadata }, (rows) => {
+          const saved: TickerRecord[] = [];
+          for (const row of rows) {
+            if (row.symbol.trim().toUpperCase() === normalizedSymbol) return true;
+            try {
+              saved.push({ metadata: parseTickerMetadata(row.metadata) });
+            } catch {
+              // Corrupt rows are omitted by loadAllTickers too, so they cannot own a listing.
+            }
+          }
+          return createOnlyTickerConflict(ticker, saved, snapshot);
+        });
+        if (!inserted) throw tickerAlreadyExists(symbol);
         this.copies.set(symbol, metadata);
         this.goneElsewhere.delete(symbol);
       });
     }
+    const base = tickerSaveSnapshot(snapshot);
     return runTickerWrite(this, symbol, () => {
-      if (snapshot && snapshot.metadata.ticker !== ticker.metadata.ticker) throw new Error("Ticker snapshot mismatch");
-      this.tickers.saveResolved([this.rowToSave(ticker.metadata, snapshot)]);
+      if (base && base.metadata.ticker !== ticker.metadata.ticker) throw new Error("Ticker snapshot mismatch");
+      this.tickers.saveResolved([this.rowToSave(ticker.metadata, base)]);
     });
   }
 

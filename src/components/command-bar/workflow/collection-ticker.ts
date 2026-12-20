@@ -1,56 +1,17 @@
 import type { TickerRecord } from "../../../types/ticker";
-import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../../utils/exchanges";
-import { resolveCurrencyUnit } from "../../../utils/currency-units";
-import { tickerHasListingSuffix, listingSuffixExchange, listingSuffixMatchesExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
+import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
+import { tickerHasListingSuffix, listingSuffixVenue } from "../../../sources/listing-symbols";
 import { normalizeTickerInput } from "../../../tickers/search";
-import { classifyInstrumentKind } from "../../../tickers/search/ranking";
-import { searchContractKey } from "../../../tickers/search/identity";
-import { equityListingKey } from "../../../tickers/search/mainland-names";
+import { listingIdentity, tickerListing, tickerListingKey } from "../../../tickers/listing-identity";
 import type { CollectionKind } from "./tickers";
+
+export { tickerListing, tickerListingKey };
 
 export class AmbiguousCollectionTickerError extends Error {
   constructor(symbols: string[], kind: CollectionKind) {
     super(`Multiple saved records own this ${kind} listing: ${symbols.join(", ")}.`);
     this.name = "AmbiguousCollectionTickerError";
   }
-}
-
-/** Keep the candidate symbol even when a venue cannot safely identify its owner. */
-export function tickerListing(ticker: TickerRecord) {
-  const { metadata } = ticker;
-  const parsed = parsePublicTickerKey(metadata.ticker);
-  const suffixed = tickerHasListingSuffix(parsed.symbol);
-  const symbol = suffixed ? parsed.symbol.slice(0, parsed.symbol.lastIndexOf(".")) : parsed.symbol;
-  const unresolved = (conflict: boolean) => ({ symbol, key: null, conflict });
-  const stored = canonicalExchange(metadata.exchange);
-  const routed = stored === "SMART" || parsed.exchange === "SMART";
-  let exchange = parsed.exchange || stored || listingSuffixExchange(parsed.symbol);
-
-  // SMART is a route, not a venue. Multiple spellings of one primary are fine,
-  // but no storage qualifier or suffix can override conflicting broker evidence.
-  let primary = "";
-  for (const contract of metadata.broker_contracts ?? []) {
-    const venue = canonicalExchange(contract.primaryExchange);
-    if (!venue) continue;
-    if (primary && primary !== venue) return unresolved(true);
-    primary = venue;
-  }
-  if (routed) exchange = primary;
-  if ((primary && primary !== exchange)
-    || (stored && stored !== "SMART" && stored !== exchange)
-    || (parsed.exchange && parsed.exchange !== "SMART" && parsed.exchange !== exchange)) return unresolved(true);
-  if (!exchange || !isKnownExchangeCode(exchange)) return unresolved(false);
-  // Require positive suffix evidence even when the venue has no mapping (BJSE).
-  // MKC.V on NYSE is a share class. Keep it out of alias matching without
-  // treating its class letter as contradictory venue evidence for ordinary adds.
-  if (suffixed && !listingSuffixMatchesExchange(parsed.symbol, exchange)) {
-    return unresolved(!usShareClassSpellings(parsed.symbol, exchange));
-  }
-  return { symbol, key: equityListingKey(symbol, exchange), conflict: false };
-}
-
-export function tickerListingKey(ticker: TickerRecord): string | null {
-  return tickerListing(ticker).key;
 }
 
 /** A typed suffix can normalize (700.HK to 0700.HK) before saved-row lookup.
@@ -65,17 +26,6 @@ export function normalizedResearchAlias(
   const normalized = { metadata: { ...metadata, ticker } };
   const identity = listingIdentity(source);
   return identity && identity === listingIdentity(normalized) ? normalized : null;
-}
-
-function listingIdentity(ticker: TickerRecord): string | null {
-  const metadata = ticker.metadata;
-  // A shared root symbol and exchange cannot identify an option, future or bond.
-  const instrumentKind = classifyInstrumentKind(metadata.assetCategory);
-  if ((metadata.assetCategory?.trim() && instrumentKind !== "equity" && instrumentKind !== "fund")
-    || (metadata.broker_contracts ?? []).some((brokerContract) => searchContractKey({ brokerContract, type: metadata.assetCategory || "" }))) return null;
-  const key = tickerListingKey(ticker);
-  const currency = resolveCurrencyUnit(metadata.currency).currency;
-  return key && currency ? `${key}:${currency}` : null;
 }
 
 function ownsCollection(ticker: TickerRecord, kind: CollectionKind, collectionId?: string | null): boolean {

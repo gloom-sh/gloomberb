@@ -12,8 +12,8 @@ export class SafeJsonStorage<T> {
   constructor(
     private readonly storage: StorageLike | undefined,
     readonly key: string,
-    fallback: T,
-    validate: (value: unknown) => value is T = (_value): _value is T => true,
+    private readonly fallback: T,
+    private readonly validate: (value: unknown) => value is T = (_value): _value is T => true,
   ) {
     this.value = fallback;
     try {
@@ -29,6 +29,27 @@ export class SafeJsonStorage<T> {
   }
 
   get(): T {
+    return this.value;
+  }
+
+  /**
+   * Re-read shared browser storage before a write so another tab's changes are
+   * folded into the saved value. An unreadable value leaves the current copy intact.
+   */
+  readLatest(): T {
+    if (!this.storage) return this.value;
+    try {
+      const raw = this.storage.getItem(this.key);
+      if (raw === null) {
+        this.value = this.fallback;
+        return this.value;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (!this.validate(parsed)) throw new Error("Invalid stored value");
+      this.value = parsed;
+    } catch (error) {
+      logFailure("data.json-storage", "Refreshing browser JSON storage failed")(error);
+    }
     return this.value;
   }
 

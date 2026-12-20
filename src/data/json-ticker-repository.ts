@@ -4,7 +4,16 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "./json-storage";
 import { isRecord } from "../utils/guards";
-import { runTickerWrite, tickerAlreadyExists, type TickerSaveExpectation } from "./ticker-writes";
+import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merge";
+import { serializeJson } from "./sqlite/json";
+import {
+  createOnlyScope,
+  createOnlyTickerConflict,
+  runTickerWrite,
+  tickerAlreadyExists,
+  tickerSaveSnapshot,
+  type TickerSaveExpectation,
+} from "./ticker-writes";
 
 type StoredTickers = Record<string, TickerMetadata>;
 
@@ -18,6 +27,20 @@ function hydrate(metadata: TickerMetadata): TickerRecord | null {
   } catch (error) {
     logFailure("data.json-ticker-repository", "Hydrating a stored ticker failed")(error);
     return null;
+  }
+}
+
+function mergeTicker(stored: TickerMetadata, base: TickerMetadata, mine: TickerMetadata): TickerMetadata {
+  const baseJson = serializeJson(base);
+  const storedJson = serializeJson(stored);
+  const mineJson = serializeJson(mine);
+  if (storedJson === baseJson || storedJson === mineJson) return mine;
+  try {
+    const edits = diffProfile(JSON.parse(baseJson) as ProfileJson, JSON.parse(storedJson) as ProfileJson);
+    return applyProfileEdits(JSON.parse(mineJson) as ProfileJson, edits) as unknown as TickerMetadata;
+  } catch (error) {
+    logFailure("data.json-ticker-repository", "Reading a ticker row another tab changed failed")(error);
+    return mine;
   }
 }
 
@@ -46,14 +69,32 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
 
   private writeTicker(ticker: TickerRecord): void {
     const symbol = normalizeSymbol(ticker.metadata.ticker);
-    this.data.set({ ...this.data.get(), [symbol]: ticker.metadata });
+    this.data.set({ ...this.data.readLatest(), [symbol]: ticker.metadata });
   }
 
   saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<void> {
     const symbol = normalizeSymbol(ticker.metadata.ticker);
     return runTickerWrite(this, symbol, () => {
-      if (snapshot === "create-only" && Object.hasOwn(this.data.get(), symbol)) throw tickerAlreadyExists(symbol);
-      this.writeTicker(ticker);
+      const current = this.data.readLatest();
+      if (createOnlyScope(snapshot)) {
+        if (Object.hasOwn(current, symbol)) throw tickerAlreadyExists(symbol);
+        const saved = Object.values(current).flatMap((metadata) => {
+          const row = hydrate(metadata);
+          return row ? [row] : [];
+        });
+        if (createOnlyTickerConflict(ticker, saved, snapshot)) throw tickerAlreadyExists(symbol);
+        this.data.set({ ...current, [symbol]: ticker.metadata });
+        return;
+      }
+      const base = tickerSaveSnapshot(snapshot);
+      if (!base) {
+        this.data.set({ ...current, [symbol]: ticker.metadata });
+        return;
+      }
+      if (normalizeSymbol(base.metadata.ticker) !== symbol) throw new Error("Ticker snapshot mismatch");
+      const stored = current[symbol];
+      if (!stored) return;
+      this.data.set({ ...current, [symbol]: mergeTicker(stored, base.metadata, ticker.metadata) });
     });
   }
 
@@ -67,7 +108,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
 
   deleteTicker(symbol: string): Promise<void> {
     return runTickerWrite(this, symbol, () => {
-      const tickers = { ...this.data.get() };
+      const tickers = { ...this.data.readLatest() };
       delete tickers[normalizeSymbol(symbol)];
       this.data.set(tickers);
     });

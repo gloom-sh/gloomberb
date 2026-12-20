@@ -4,6 +4,7 @@ import { createBrowserConfigStore, BROWSER_DATA_DIR } from "./config-host";
 import { JsonPersistence } from "../../data/json-persistence";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "../../data/json-storage";
 import { JsonTickerRepository } from "../../data/json-ticker-repository";
+import { createOnlyExpectation } from "../../data/ticker-writes";
 import { createTestTicker } from "../../test-support/ticker";
 import { createTestBrokerAdapter } from "../../test-support/broker";
 import { createMarginAccount } from "../../test-support/margin-account";
@@ -44,6 +45,57 @@ describe("browser local persistence", () => {
     expect((await new JsonTickerRepository(storage).loadTicker("0700"))?.metadata).toMatchObject(holding.metadata);
     await tickers.saveTicker(replacement);
     expect((await tickers.loadTicker("0700"))?.metadata).toMatchObject(replacement.metadata);
+  });
+
+  test("create-only saves read shared storage at write time so another tab keeps its holding", async () => {
+    const storage = new MemoryStorage();
+    const firstTab = new JsonTickerRepository(storage);
+    const secondTab = new JsonTickerRepository(storage);
+    const holding = createTestTicker("0700", "Tencent", {
+      exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 6, avgCost: 300, currency: "HKD", broker: "manual" }],
+    });
+    await secondTab.saveTicker(holding, "create-only");
+    const staleConfirmation = createTestTicker("0700", "Tencent", {
+      exchange: "HKEX", currency: "HKD", watchlists: ["w1"],
+    });
+    await expect(firstTab.saveTicker(staleConfirmation, createOnlyExpectation("portfolio")))
+      .rejects.toThrow(/already exists/i);
+    const reloaded = new JsonTickerRepository(storage);
+    expect((await reloaded.loadTicker("0700"))?.metadata).toMatchObject(holding.metadata);
+
+    await firstTab.saveTicker(createTestTicker("AAPL", "Apple"));
+    expect((await new JsonTickerRepository(storage).loadTicker("0700"))?.metadata).toMatchObject(holding.metadata);
+  });
+
+  test("create-only rejects an equivalent holding and snapshot saves preserve another tab's edits", async () => {
+    const storage = new MemoryStorage();
+    const firstTab = new JsonTickerRepository(storage);
+    const otherTab = new JsonTickerRepository(storage);
+    await otherTab.saveTicker(createTestTicker("0700.HK", "Tencent", {
+      exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 8, avgCost: 290, currency: "HKD", broker: "manual" }],
+    }), "create-only");
+    await expect(firstTab.saveTicker(createTestTicker("0700", "Tencent", {
+      exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+    }), createOnlyExpectation("portfolio"))).rejects.toThrow(/already exists/i);
+    expect(await new JsonTickerRepository(storage).loadTicker("0700")).toBeNull();
+
+    const initial = createTestTicker("600519", "Kweichow Moutai", {
+      exchange: "SSE", currency: "CNY", watchlists: ["w1"],
+    });
+    await firstTab.saveTicker(initial);
+    const base = (await firstTab.loadTicker("600519"))!;
+    const newer = createTestTicker("600519", "Kweichow Moutai", {
+      exchange: "SSE", currency: "CNY", isin: "CNE0000018R8", watchlists: ["w1"], portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 7, avgCost: 120, currency: "CNY", broker: "manual" }],
+    });
+    await otherTab.saveTicker(newer);
+    await firstTab.saveTicker({ metadata: { ...base.metadata, watchlists: ["w1", "w2"] } }, base);
+    expect((await new JsonTickerRepository(storage).loadTicker("600519"))?.metadata).toMatchObject({
+      ticker: "600519", isin: "CNE0000018R8", watchlists: ["w1", "w2"], portfolios: ["main"],
+      positions: [expect.objectContaining({ portfolio: "main", shares: 7, avgCost: 120 })],
+    });
   });
 
   test("normalizes config and persists tickers, plugin state, and session state", async () => {

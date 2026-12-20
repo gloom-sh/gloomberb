@@ -90,16 +90,27 @@ export class TickerStore {
   /**
    * Claim the symbol in SQLite when the write lands. A conditional insert cannot
    * replace a queued edit or be read back as a successful save while waiting.
+   * `conflicts` sees every row inside the same immediate transaction, so an
+   * equivalent listing committed by another writer cannot slip in before us.
    */
-  async insertIfAbsent(row: StoredTickerRecord): Promise<boolean> {
+  async insertIfAbsent(
+    row: StoredTickerRecord,
+    conflicts?: (rows: readonly StoredTickerRecord[]) => boolean,
+  ): Promise<boolean> {
     const settled = Promise.withResolvers<void>();
     let inserted: boolean | undefined;
     const immediate = this.access.write("add ticker", () => {
-      const result = this.db.query(
-        `INSERT INTO tickers (symbol, metadata, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(symbol) DO NOTHING`,
-      ).run(row.symbol, row.metadata, Date.now());
-      inserted = result.changes === 1;
+      this.db.transaction(() => {
+        if (conflicts?.(this.db.query<StoredTickerRecord, []>("SELECT symbol, metadata FROM tickers ORDER BY symbol").all())) {
+          inserted = false;
+          return;
+        }
+        const result = this.db.query(
+          `INSERT INTO tickers (symbol, metadata, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(symbol) DO NOTHING`,
+        ).run(row.symbol, row.metadata, Date.now());
+        inserted = result.changes === 1;
+      }).immediate();
     }, { settled: settled.resolve });
     if (!immediate) await settled.promise;
     if (inserted === undefined) throw new Error(`Could not save ticker ${row.symbol}.`);

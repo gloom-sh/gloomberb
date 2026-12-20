@@ -1032,6 +1032,56 @@ describe("command-bar collection workflow actions", () => {
         });
       }
     }
+
+    for (const withShares of [false, true]) {
+      test(`${withShares ? "position" : "membership"} rejects a competing holding under an equivalent symbol at write time`, async () => {
+        const path = createTempDbPath("portfolio-create-equivalent");
+        const persistence = new AppPersistence(path, { interactive: true });
+        const second = new AppPersistence(path);
+        try {
+          const { state, open, submit, effects, writes } = await ordinaryAP(persistence, researchAliases[0]);
+          state.config.baseCurrency = "USD";
+          state.config.portfolios[0]!.currency = "USD";
+          const route = await open();
+          if (withShares) Object.assign(route.values, { shares: "6", avgCost: "300", currency: "HKD" });
+          const other = new TickerRepository(second.tickers);
+          const db = second.database.connection;
+          db.exec("BEGIN IMMEDIATE");
+          const { access } = persistence.database;
+          const write = access.write.bind(access);
+          const queued = Promise.withResolvers<boolean>();
+          spyOn(access, "write").mockImplementation((...args) => {
+            const immediate = write(...args);
+            queued.resolve(!immediate);
+            return immediate;
+          });
+
+          const pending = submit(route);
+          expect(await Promise.race([queued.promise, pending])).toBe(true);
+          // Another terminal enters the same listing under an equivalent stored symbol while this write waits.
+          await other.saveTicker(createTestTicker("700:HKEX", "Other terminal", {
+            currency: "HKD", exchange: "HKEX", isin: "KYG875721634", portfolios: ["main"],
+            positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "HKD", broker: "manual" }],
+          }));
+          db.exec("COMMIT");
+          const equivalent = second.tickers.get("700:HKEX");
+          const earlyEffects = [...effects];
+          expect(access.flush()).toBe(true);
+          await expect(pending).rejects.toThrow(/already exists/i);
+          expect(second.tickers.get("0700")).toBeNull();
+          expect(second.tickers.get("700:HKEX")).toBe(equivalent);
+          expect(second.tickers.get("0700.HK")).toBeTruthy();
+          expect(state.tickers.has("0700")).toBe(false);
+          expect(state.config.portfolios[0]!.currency).toBe("USD");
+          expect(earlyEffects).toEqual([]);
+          expect(effects).toEqual([]);
+          expect(writes).toHaveBeenCalledTimes(1);
+        } finally {
+          second.close();
+          persistence.close();
+        }
+      });
+    }
   });
 
   test("ordinary AP keeps the foreign bare row and adds the listing under its venue key", async () => {
