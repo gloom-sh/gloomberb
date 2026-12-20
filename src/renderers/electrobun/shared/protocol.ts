@@ -280,7 +280,7 @@ interface DesktopBackendRequestMap {
   /** The rows another program deleted that the backend held (`TickerRepository.takeRowsDeletedElsewhere`). */
   "ticker.takeDeletedElsewhere": { request: null; response: string[] };
   "ticker.load": { request: { symbol: string }; response: TickerRecord | null };
-  "ticker.save": { request: { ticker: TickerRecord; snapshot?: TickerSaveExpectation }; response: null };
+  "ticker.save": { request: { ticker: TickerRecord; snapshot?: TickerSaveExpectation }; response: TickerRecord | null };
   "ticker.delete": { request: { symbol: string }; response: null };
   "config.save": { request: { config: AppConfig; replaceWorkspace?: boolean }; response: null };
   "config.claimReleaseNotes": { request: { version: string }; response: boolean };

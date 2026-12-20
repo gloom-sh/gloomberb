@@ -1,17 +1,17 @@
+import { resolveListingEdit } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "./json-storage";
 import { isRecord } from "../utils/guards";
-import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merge";
-import { serializeJson } from "./sqlite/json";
 import {
   createOnlyScope,
   createOnlyTickerConflict,
   runTickerWrite,
   tickerAlreadyExists,
-  tickerSaveSnapshot,
+  isListingEdit,
+  listingEditConflict,
   type TickerSaveExpectation,
 } from "./ticker-writes";
 
@@ -27,20 +27,6 @@ function hydrate(metadata: TickerMetadata): TickerRecord | null {
   } catch (error) {
     logFailure("data.json-ticker-repository", "Hydrating a stored ticker failed")(error);
     return null;
-  }
-}
-
-function mergeTicker(stored: TickerMetadata, base: TickerMetadata, mine: TickerMetadata): TickerMetadata {
-  const baseJson = serializeJson(base);
-  const storedJson = serializeJson(stored);
-  const mineJson = serializeJson(mine);
-  if (storedJson === baseJson || storedJson === mineJson) return mine;
-  try {
-    const edits = diffProfile(JSON.parse(baseJson) as ProfileJson, JSON.parse(storedJson) as ProfileJson);
-    return applyProfileEdits(JSON.parse(mineJson) as ProfileJson, edits) as unknown as TickerMetadata;
-  } catch (error) {
-    logFailure("data.json-ticker-repository", "Reading a ticker row another tab changed failed")(error);
-    return mine;
   }
 }
 
@@ -73,18 +59,20 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
 
   // One JSON document holds every ticker, so all tabs and symbols share
   // a lock from the fresh read through the synchronous storage write.
-  private withWriteLock(write: () => void, requireLock = false): void | Promise<void> {
+  private withWriteLock<T>(write: () => T, requireLock = false): T | Promise<T> {
     const locks = this.storage && globalThis.navigator?.locks;
     if (locks) return locks.request(BROWSER_STORAGE_KEYS.tickers, write);
     // Memory stores are synchronous. A browser without Web Locks cannot
-    // guarantee a conditional create across tabs.
+    // guarantee a conditional write across tabs.
     if (requireLock && typeof Storage !== "undefined" && this.storage instanceof Storage) {
-      throw new Error("Creating a listing safely requires browser storage locks.");
+      throw new Error("Saving a listing safely requires browser storage locks.");
     }
     return write();
   }
 
-  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<void> {
+  saveTicker(ticker: TickerRecord): Promise<void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<TickerRecord | void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<TickerRecord | void> {
     const symbol = normalizeSymbol(ticker.metadata.ticker);
     const createOnly = !!createOnlyScope(snapshot);
     return runTickerWrite(this, symbol, () => this.withWriteLock(() => {
@@ -97,13 +85,15 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
         });
         if (createOnlyTickerConflict(ticker, saved, snapshot)) throw tickerAlreadyExists(symbol);
       }
-      const base = tickerSaveSnapshot(snapshot);
-      if (base && normalizeSymbol(base.metadata.ticker) !== symbol) throw new Error("Ticker snapshot mismatch");
-      const stored = current[symbol];
-      if (base && !stored) return;
-      const metadata = base && stored ? mergeTicker(stored, base.metadata, ticker.metadata) : ticker.metadata;
-      this.data.setStrict({ ...current, [symbol]: metadata });
-    }, createOnly));
+      if (isListingEdit(snapshot)) {
+        const metadata = resolveListingEdit(current, ticker, snapshot);
+        if (!metadata) throw listingEditConflict(symbol);
+        const saved = { metadata: hydrateTickerMetadata(metadata as unknown as Record<string, unknown>) };
+        this.data.setStrict({ ...current, [symbol]: metadata });
+        return saved;
+      }
+      this.data.setStrict({ ...current, [symbol]: ticker.metadata });
+    }, !!snapshot));
   }
 
   async createTicker(metadata: TickerMetadata): Promise<TickerRecord> {

@@ -97,23 +97,39 @@ export class TickerStore {
     row: StoredTickerRecord,
     conflicts?: (rows: readonly StoredTickerRecord[]) => boolean,
   ): Promise<boolean> {
+    return this.guardedWrite("add ticker", rows => {
+      if (conflicts?.(rows)) return false;
+      const result = this.db.query(
+        `INSERT INTO tickers (symbol, metadata, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(symbol) DO NOTHING`,
+      ).run(row.symbol, row.metadata, Date.now());
+      return result.changes === 1;
+    });
+  }
+
+  updateIfCurrent(symbol: string, resolve: (rows: readonly StoredTickerRecord[]) => string | null): Promise<string | null> {
+    return this.guardedWrite("edit ticker", rows => {
+      const metadata = resolve(rows);
+      if (metadata === null) return null;
+      const result = this.db.query("UPDATE tickers SET metadata = ?, updated_at = ? WHERE symbol = ?")
+        .run(metadata, Date.now(), symbol);
+      return result.changes === 1 ? metadata : null;
+    });
+  }
+
+  // Guarded writes have no speculative preview or coalescing key. Acknowledge
+  // only the transaction's result, even if another connection delayed it.
+  private async guardedWrite<T>(operation: string, write: (rows: readonly StoredTickerRecord[]) => T): Promise<T> {
     const settled = Promise.withResolvers<void>();
-    let inserted: boolean | undefined;
-    const immediate = this.access.write("add ticker", () => {
-      inserted = this.db.transaction(() => {
-        if (conflicts?.(this.db.query<StoredTickerRecord, []>("SELECT symbol, metadata FROM tickers ORDER BY symbol").all())) {
-          return false;
-        }
-        const result = this.db.query(
-          `INSERT INTO tickers (symbol, metadata, updated_at) VALUES (?, ?, ?)
-           ON CONFLICT(symbol) DO NOTHING`,
-        ).run(row.symbol, row.metadata, Date.now());
-        return result.changes === 1;
-      }).immediate();
+    let result: T | undefined;
+    const immediate = this.access.write(operation, () => {
+      result = this.db.transaction(() => write(
+        this.db.query<StoredTickerRecord, []>("SELECT symbol, metadata FROM tickers ORDER BY symbol").all(),
+      )).immediate();
     }, { settled: settled.resolve });
     if (!immediate) await settled.promise;
-    if (inserted === undefined) throw new Error(`Could not save ticker ${row.symbol}.`);
-    return inserted;
+    if (result === undefined) throw new Error(`Could not ${operation}.`);
+    return result;
   }
 
   /** Saves every record in one transaction: one write for a whole import, not one per ticker. */

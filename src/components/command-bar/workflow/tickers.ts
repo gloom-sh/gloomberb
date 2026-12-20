@@ -264,9 +264,9 @@ export async function applyCollectionMembershipChange(
   const result = withCollectionMembership(ticker, kind, action, collectionId);
   if (!result.changed) return result;
 
-  await deps.tickerRepository.saveTicker(result.ticker, snapshot);
-  deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
-  return result;
+  const saved = await deps.tickerRepository.saveTicker(result.ticker, snapshot) ?? result.ticker;
+  deps.dispatch({ type: "UPDATE_TICKER", ticker: saved });
+  return { changed: true, ticker: saved };
 }
 
 /** How a function reads a list argument that names a watchlist: at most `maximum` symbols, its note pushed to `notes`. */

@@ -14,7 +14,7 @@ import type { Quote } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
 import { matchesListingChoice, savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import {
-  listingCreation, normalizedTickerListingKey, resolveListingCreation, sameListingIdentity, type ListingCreation,
+  listingCreation, listingEdit, normalizedTickerListingKey, resolveListingCreation, sameListingIdentity, type ListingCreation,
 } from "../../../tickers/collection-ownership";
 import {
   buildBrokerProfileConfig,
@@ -265,7 +265,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       return true;
     };
     const save = (next: TickerRecord, current: TickerRecord) =>
-      tickerRepository.saveTicker(next, creation ?? (commitListing?.savedSymbol ? current : undefined));
+      tickerRepository.saveTicker(next, creation ?? (confirmation?.choice.savedSymbol
+        ? listingEdit(confirmation, "portfolio", portfolio.id, current) : undefined));
     return { currentState, portfolio, ticker, confirmation, canCommit, fromResearch, save };
   };
 
@@ -481,8 +482,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
         if (error instanceof LotCostFxMergeError) throw new Error(`${error.message} Give its Cost FX or Purchase Date.`);
         throw error;
       }
-      await save(result.ticker, current);
-      dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
+      const saved = await save(result.ticker, current);
+      dispatch({ type: "UPDATE_TICKER", ticker: saved ?? result.ticker });
       if (adopted) {
         dispatch({ type: "SET_CONFIG", config: adopted });
         persistConfig(adopted);
@@ -504,8 +505,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (!canCommit(current)) return;
       const result = addTickerToPortfolio(current, portfolio.id);
       if (result.changed) {
-        await save(result.ticker, current);
-        dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
+        const saved = await save(result.ticker, current);
+        dispatch({ type: "UPDATE_TICKER", ticker: saved ?? result.ticker });
       }
 
       pluginRegistry.events.emit("host:portfolio-ticker-saved", {

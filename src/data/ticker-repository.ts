@@ -1,3 +1,4 @@
+import { resolveListingEdit } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
 import type { TickerRecord, TickerMetadata } from "../types/ticker";
 import type { ResolvedTickerRow, TickerStore } from "./ticker-store";
@@ -8,7 +9,8 @@ import {
   hasPendingTickerWrite,
   runTickerWrite,
   tickerAlreadyExists,
-  tickerSaveSnapshot,
+  isListingEdit,
+  listingEditConflict,
   type TickerSaveExpectation,
 } from "./ticker-writes";
 import { serializeJson } from "./sqlite/json";
@@ -74,7 +76,9 @@ export class TickerRepository {
   }
 
   /** A change built from a verification snapshot must merge against that row, not the older UI copy. */
-  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<void> {
+  saveTicker(ticker: TickerRecord): Promise<void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<TickerRecord | void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<TickerRecord | void> {
     const symbol = ticker.metadata.ticker;
     if (createOnlyScope(snapshot)) {
       return runTickerWrite(this, symbol, async () => {
@@ -98,10 +102,21 @@ export class TickerRepository {
         this.goneElsewhere.delete(symbol);
       });
     }
-    const base = tickerSaveSnapshot(snapshot);
+    if (isListingEdit(snapshot)) {
+      return runTickerWrite(this, symbol, async () => {
+        const written = await this.tickers.updateIfCurrent(symbol, rows => {
+          const stored = Object.fromEntries(rows.map(row => [row.symbol, JSON.parse(row.metadata) as TickerMetadata]));
+          const metadata = resolveListingEdit(stored, ticker, snapshot);
+          return metadata ? serializeJson(metadata) : null;
+        });
+        if (written === null) throw listingEditConflict(symbol);
+        this.copies.set(symbol, written);
+        this.goneElsewhere.delete(symbol);
+        return { metadata: parseTickerMetadata(written) };
+      });
+    }
     return runTickerWrite(this, symbol, () => {
-      if (base && base.metadata.ticker !== ticker.metadata.ticker) throw new Error("Ticker snapshot mismatch");
-      this.tickers.saveResolved([this.rowToSave(ticker.metadata, base)]);
+      this.tickers.saveResolved([this.rowToSave(ticker.metadata)]);
     });
   }
 
@@ -161,15 +176,14 @@ export class TickerRepository {
    * `metadata`, this program's copy, as a row the store resolves when the write lands, against the copy
    * it was built on (`copies`, as it stands then): - no copy: a row this program has not read, written as it is; - the stored row is gone: another program deleted it since, and it stays deleted until the app has dropped it (`takeRowsDeletedElsewhere`) or reads that one row anew (`loadTicker`); - the stored row is the copy, or this very row: written as it is; - otherwise another program changed it, and that change is folded in.
    */
-  private rowToSave(metadata: TickerMetadata, snapshot?: TickerRecord): ResolvedTickerRow {
+  private rowToSave(metadata: TickerMetadata): ResolvedTickerRow {
     const symbol = metadata.ticker;
     const mine = serializeJson(metadata);
-    const snapshotBase = snapshot && serializeJson(snapshot.metadata);
     return {
       symbol,
       preview: metadata,
       resolve: (stored) => {
-        const base = snapshotBase ?? this.copies.get(symbol);
+        const base = this.copies.get(symbol);
         if (base === undefined) return metadata;
         if (stored === null) return null;
         if (stored === base || stored === mine) return metadata;

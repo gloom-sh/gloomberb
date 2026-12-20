@@ -28,6 +28,10 @@ function hydrateCostFx(raw: Record<string, unknown>): Pick<TickerPosition, "cost
 function hydratePosition(raw: Record<string, unknown>): TickerPosition {
   const avgCost = Object.hasOwn(raw, "avgCost") ? raw.avgCost : raw.avg_cost;
   return {
+    // Retain explicit lot identities for comparisons against a verification snapshot.
+    ...(typeof raw.id === "string" || typeof raw.id === "number" ? { id: raw.id } : {}),
+    ...(typeof raw.instanceId === "string" || typeof raw.instanceId === "number" ? { instanceId: raw.instanceId } : {}),
+    ...(typeof raw.lotId === "string" || typeof raw.lotId === "number" ? { lotId: raw.lotId } : {}),
     portfolio: (raw.portfolio as string) ?? "",
     shares: (raw.shares as number) ?? 0,
     avgCost: typeof avgCost === "number" && Number.isFinite(avgCost) ? avgCost : undefined,

@@ -29,7 +29,7 @@ import { AmbiguousCollectionTickerError, normalizedResearchAlias, resolveCollect
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
-import { listingCreation } from "../../../tickers/collection-ownership";
+import { listingCreation, listingEdit } from "../../../tickers/collection-ownership";
 import { matchesListingChoice, retainListingIsin, type QuickAddListing } from "../../../tickers/collection-listings";
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
@@ -368,7 +368,8 @@ export async function executeCollectionCommandAction(options: {
   // A listing that joined a portfolio with no shares, from the add row's venue list.
   let addedToPortfolio: TickerRecord | null = null;
   if (!selectSavedOwner(targetId)) return;
-  const snapshot = openedListing?.savedSymbol ? resolvedTicker.ticker
+  const snapshot = verifiedListing && openedListing?.savedSymbol
+    ? listingEdit({ choice: openedListing, quote: verifiedListing.quote }, kind, targetId, resolvedTicker.ticker)
     : verifiedListing ? listingCreation(verifiedListing, kind, targetId) : undefined;
   if (kind === "watchlist") {
     const applied = await applyCollectionMembershipChange(
@@ -396,9 +397,9 @@ export async function executeCollectionCommandAction(options: {
 
     changed = result.changed;
     if (result.changed) {
-      await deps.tickerRepository.saveTicker(result.ticker, snapshot);
-      deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
-      if (action === "add") addedToPortfolio = result.ticker;
+      const saved = await deps.tickerRepository.saveTicker(result.ticker, snapshot) ?? result.ticker;
+      deps.dispatch({ type: "UPDATE_TICKER", ticker: saved });
+      if (action === "add") addedToPortfolio = saved;
     }
   }
 

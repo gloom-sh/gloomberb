@@ -1,4 +1,4 @@
-import { resolveListingCreation, type ListingCreation } from "../tickers/collection-ownership";
+import { resolveListingCreation, type ListingCreation, type ListingEdit } from "../tickers/collection-ownership";
 import type { TickerRecord } from "../types/ticker";
 import { collectionListingKey } from "../tickers/listing-identity";
 
@@ -10,6 +10,7 @@ export type TickerCollectionKind = "watchlist" | "portfolio";
  * that collection kind; plain "create-only" checks both kinds.
  */
 export type TickerSaveExpectation =
+  | ListingEdit
   | TickerRecord
   | "create-only"
   | { createOnly: TickerCollectionKind }
@@ -27,8 +28,12 @@ export function createOnlyScope(
   return null;
 }
 
-export function tickerSaveSnapshot(expectation: TickerSaveExpectation | undefined): TickerRecord | undefined {
-  return expectation && typeof expectation === "object" && "metadata" in expectation ? expectation : undefined;
+export function isListingEdit(expectation?: TickerSaveExpectation): expectation is ListingEdit | TickerRecord {
+  return !!expectation && typeof expectation === "object" && ("base" in expectation || "metadata" in expectation);
+}
+
+export function listingEditConflict(symbol: string): Error {
+  return new Error(`The saved listing or collection changed for ${symbol}. Reopen the listing to review it.`);
 }
 
 export function tickerAlreadyExists(symbol: string): Error {
@@ -62,7 +67,7 @@ export function createOnlyTickerConflict(
     row.metadata.ticker.trim().toUpperCase() === symbol
       || (listing !== null && ownsCollection(row, scope) && collectionListingKey(row) === listing)
   ))) return true;
-  if (expectation && typeof expectation === "object" && "choice" in expectation) {
+  if (expectation && typeof expectation === "object" && "createOnly" in expectation && "choice" in expectation) {
     // A verified create must still resolve from the same source, including
     // when an alias now has contradictory or missing venue evidence.
     const rows = new Map(saved.map(row => [row.metadata.ticker, row]));
