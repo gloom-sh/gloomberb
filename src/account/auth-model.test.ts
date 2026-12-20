@@ -1,12 +1,13 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { act, createElement } from "react";
-import { apiClient } from "../api-client";
+import { apiClient, type AuthUser } from "../api-client";
 import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
 import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
-import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog } from "./auth-dialog";
+import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog, requestEmailConfirmation } from "./auth-dialog";
+import { heardFromDueAccount, takeHeardFromDue } from "./heard-from";
 import {
   advanceAccountField,
   classifyAccountError,
@@ -166,6 +167,72 @@ describe("email auth dialog activity", () => {
         activity.mockRestore();
       }
     });
+  });
+});
+
+describe("the signup question after account dialogs", () => {
+  const tui = createOpenTuiTestHarness();
+  const verified: AuthUser = {
+    id: "signup-question", email: "fixture@example.invalid", emailVerified: true, username: "fixture",
+    name: "Fixture", image: null, plan: "free", createdAt: "", updatedAt: "",
+  };
+
+  test("an upgrade continuation has priority, and a different account cannot inherit its question", async () => {
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(verified);
+    const signup = spyOn(apiClient, "signUp").mockResolvedValue(verified);
+    const flow = Promise.withResolvers<void>();
+    const continued = Promise.withResolvers<void>();
+    const { setup, root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      await act(async () => {
+        requestAuthDialog({ mode: "signup", placement: "upgrade", onSignedIn: () => {
+          continued.resolve();
+          return flow.promise;
+        } });
+      });
+      await tui.waitForFrameToContain("Create Account");
+      await act(async () => { await setup.mockInput.typeText(verified.email); });
+      await tui.emitKeypress({ name: "tab" });
+      await act(async () => { await setup.mockInput.typeText("fixture-password"); });
+      await tui.clickFrameText("Create Account");
+      expect(await Promise.race([continued.promise.then(() => true), Bun.sleep(1000).then(() => false)])).toBe(true);
+      expect(isAuthDialogOpen()).toBe(false);
+      expect(heardFromDueAccount()).not.toBe(verified.id);
+      user.mockReturnValue({ ...verified, id: "different-account" });
+      await act(async () => { flow.resolve(); });
+      expect(heardFromDueAccount()).not.toBe(verified.id);
+    } finally {
+      flow.resolve();
+      user.mockRestore();
+      signup.mockRestore();
+      await tui.destroy();
+    }
+  });
+
+  test("a standalone confirmation makes the verified account due only after the dialog", async () => {
+    const pending = { ...verified, emailVerified: false };
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(pending);
+    const getSession = spyOn(apiClient, "getSession").mockResolvedValue(pending);
+    const send = spyOn(apiClient, "sendVerification").mockResolvedValue({ sent: true });
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      await act(async () => { expect(requestEmailConfirmation()).toBe(true); });
+      await tui.waitForFrameToContain(`Confirm ${verified.email}`);
+      expect(heardFromDueAccount()).not.toBe(verified.id);
+      user.mockReturnValue(verified);
+      getSession.mockResolvedValue(verified);
+      await tui.emitKeypress({ name: "enter" });
+      expect(isAuthDialogOpen()).toBe(false);
+      expect(takeHeardFromDue(verified.id)).toBe(true);
+    } finally {
+      takeHeardFromDue(verified.id);
+      send.mockRestore();
+      getSession.mockRestore();
+      user.mockRestore();
+      await tui.destroy();
+    }
   });
 });
 
