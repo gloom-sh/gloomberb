@@ -689,38 +689,188 @@ function selectCarriedReceipts(
  * Sold-lot receipts from `pulled` for non-local-only portfolios where `local` won: a peer may have
  * migrated and sold an alias lot while this device edited another lot in the same portfolio.
  * Receipts for unapplied live purchases in `pulled` are never retained.
+ *
+ * When multiple aliases share a lot fingerprint in `pulled`, allocate the sold-lot budget in
+ * deterministic alias order using established sold-receipt evidence from `baseline` and `local`
+ * before attributing remaining sold copies to newly added receipts in `pulled`.
  */
 function selectPulledSoldReceipts(
   pulled: MergedLots,
   pulledPositions: readonly TickerPosition[],
+  local: MergedLots,
+  baseline: MergedLots,
+  localLotCounts: ReadonlyMap<string, number>,
+  localReceiptCounts: ReadonlyMap<string, number>,
+  baselineLotCounts: ReadonlyMap<string, number>,
+  baselineReceiptCounts: ReadonlyMap<string, number>,
   knownNative: ReadonlyMap<string, number>,
   receiptSides: ReadonlyMap<string, ReceiptSide>,
+  comparable: boolean,
 ): MergedLots {
-  const totals = countAllReceipts(pulled);
+  const pulledTotals = countAllReceipts(pulled);
+  const pulledByAlias = countAliasReceipts(pulled);
+  const localByAlias = countAliasReceipts(local);
+  const baselineByAlias = comparable ? countAliasReceipts(baseline) : new Map<string, Map<string, number>>();
   const pulledLotCounts = countLotFingerprints(pulledPositions);
-  const budgets = new Map<string, number>();
-  for (const [lot, total] of totals) {
+  const budgetsByAlias = new Map<string, Map<string, number>>();
+
+  for (const lot of [...pulledTotals.keys()].sort()) {
+    const total = pulledTotals.get(lot)!;
     const portfolio = mergedLotPortfolio(lot);
     if (portfolio === null || receiptSides.get(portfolio) !== "local") continue;
-    const lotCount = pulledLotCounts.get(lot) ?? 0;
-    const sourceNative = Math.max(0, lotCount - total);
-    const effectiveNative = Math.max(sourceNative, knownNative.get(lot) ?? 0);
-    const liveMigrated = Math.min(total, Math.max(0, lotCount - effectiveNative));
-    const soldMigrated = total - liveMigrated;
-    if (soldMigrated > 0) budgets.set(lot, soldMigrated);
-  }
-  const carried: MergedLots = {};
-  for (const [alias, lots] of Object.entries(pulled)) {
-    const kept: string[] = [];
-    for (const lot of lots) {
-      const remaining = budgets.get(lot) ?? 0;
-      if (remaining <= 0) continue;
-      budgets.set(lot, remaining - 1);
-      kept.push(lot);
+
+    // Use `baseline`'s inferred native count (not `local`'s device-local memo) for `pulled` and
+    // `baseline`, because `pulled` branched from `baseline` and never contains offline native
+    // purchases made on `local` after `baseline`.
+    const baseLotCount = comparable ? (baselineLotCounts.get(lot) ?? 0) : 0;
+    const baseTotal = comparable ? (baselineReceiptCounts.get(lot) ?? 0) : 0;
+    const baseInferredNative = Math.max(0, baseLotCount - baseTotal);
+
+    const pulledLotCount = pulledLotCounts.get(lot) ?? 0;
+    const sourceNative = Math.max(0, pulledLotCount - total);
+    const effectiveNative = Math.max(sourceNative, baseInferredNative);
+    const liveMigrated = Math.min(total, Math.max(0, pulledLotCount - effectiveNative));
+    let soldBudget = total - liveMigrated;
+    if (soldBudget <= 0) continue;
+
+    const entries: Array<{
+      alias: string;
+      inBase: number;
+      inLocalOverlap: number;
+      inBaseRem: number;
+      inLocalOnlyRem: number;
+      newRem: number;
+      assignedBaseSold: number;
+      assignedLocalSold: number;
+      assignedNewSold: number;
+      assignedOtherSold: number;
+    }> = [];
+    for (const [alias, counts] of pulledByAlias) {
+      const pulledCount = counts.get(lot) ?? 0;
+      if (pulledCount <= 0) continue;
+      const baseCount = comparable ? (baselineByAlias.get(alias)?.get(lot) ?? 0) : 0;
+      const localCount = localByAlias.get(alias)?.get(lot) ?? 0;
+      const inBase = Math.min(pulledCount, baseCount);
+      const inLocalOverlap = Math.min(pulledCount, localCount);
+      const inLocalOnly = Math.max(0, inLocalOverlap - inBase);
+      const knownCount = inBase + inLocalOnly;
+      entries.push({
+        alias,
+        inBase,
+        inLocalOverlap,
+        inBaseRem: inBase,
+        inLocalOnlyRem: inLocalOnly,
+        newRem: pulledCount - knownCount,
+        assignedBaseSold: 0,
+        assignedLocalSold: 0,
+        assignedNewSold: 0,
+        assignedOtherSold: 0,
+      });
     }
-    if (kept.length > 0) carried[alias] = kept;
+    entries.sort((left, right) => (left.alias < right.alias ? -1 : left.alias > right.alias ? 1 : 0));
+
+    // Pass 1: Account for receipts already established as sold in `baseline` (among receipts
+    // shared with `pulled`) before attributing sold copies to newly added receipts.
+    let baseSoldRem = 0;
+    if (comparable) {
+      const baseLive = Math.min(baseTotal, Math.max(0, baseLotCount - baseInferredNative));
+      const baseOverlapTotal = entries.reduce((sum, entry) => sum + entry.inBase, 0);
+      baseSoldRem = Math.max(0, baseOverlapTotal - baseLive);
+    }
+    let spentInLocalOverlap = 0;
+    for (const entry of entries) {
+      if (soldBudget <= 0 || baseSoldRem <= 0) break;
+      if (entry.inBaseRem <= 0) continue;
+      const take = Math.min(entry.inBaseRem, baseSoldRem, soldBudget);
+      entry.assignedBaseSold += take;
+      entry.inBaseRem -= take;
+      baseSoldRem -= take;
+      soldBudget -= take;
+      spentInLocalOverlap += Math.min(take, entry.inLocalOverlap);
+    }
+
+    // Pass 2: Account for additional receipts already established as sold in `local`:
+    // - first receipts added since `baseline` (`inLocalOnly`, capped at `local`'s total sold count),
+    //   which also keeps rejected-push retries an exact fixed point;
+    // - then receipts that were live in `baseline` (`inBaseRem`), only when `local`'s shared overlap
+    //   with `pulled` alone proves they are now sold in `local`.
+    const baseSoldTotal = comparable
+      ? baseTotal - Math.min(baseTotal, Math.max(0, baseLotCount - baseInferredNative))
+      : 0;
+    const localLotCount = localLotCounts.get(lot) ?? 0;
+    const localTotal = localReceiptCounts.get(lot) ?? 0;
+    const localInferredNative = Math.max(0, localLotCount - Math.max(0, localTotal - baseSoldTotal));
+    const localNative = Math.max(
+      localInferredNative,
+      Math.min(localLotCount, knownNative.get(lot) ?? 0),
+    );
+    const localLive = Math.min(localTotal, Math.max(0, localLotCount - localNative));
+    const localSoldTotal = localTotal - localLive;
+    const localOverlapTotal = entries.reduce((sum, entry) => sum + entry.inLocalOverlap, 0);
+    let localOnlySoldRem = Math.max(0, localSoldTotal - spentInLocalOverlap);
+    let spentLocalOnly = 0;
+    for (const entry of entries) {
+      if (soldBudget <= 0 || localOnlySoldRem <= 0) break;
+      if (entry.inLocalOnlyRem <= 0) continue;
+      const take = Math.min(entry.inLocalOnlyRem, localOnlySoldRem, soldBudget);
+      entry.assignedLocalSold += take;
+      entry.inLocalOnlyRem -= take;
+      localOnlySoldRem -= take;
+      spentLocalOnly += take;
+      soldBudget -= take;
+    }
+    let localBaseSoldRem = Math.max(0, localOverlapTotal - localLive - spentInLocalOverlap - spentLocalOnly);
+    for (const entry of entries) {
+      if (soldBudget <= 0 || localBaseSoldRem <= 0) break;
+      const avail = Math.min(
+        entry.inBaseRem,
+        Math.max(0, entry.inLocalOverlap - entry.assignedBaseSold - entry.assignedLocalSold),
+      );
+      if (avail <= 0) continue;
+      const take = Math.min(avail, localBaseSoldRem, soldBudget);
+      entry.assignedLocalSold += take;
+      entry.inBaseRem -= take;
+      localBaseSoldRem -= take;
+      soldBudget -= take;
+    }
+
+    // Pass 3: Spend remaining sold budget on receipts newly added in `pulled` (not already
+    // live in `baseline` or `local`).
+    for (const entry of entries) {
+      if (soldBudget <= 0) break;
+      if (entry.newRem <= 0) continue;
+      const take = Math.min(entry.newRem, soldBudget);
+      entry.assignedNewSold += take;
+      entry.newRem -= take;
+      soldBudget -= take;
+    }
+
+    // Pass 4: Any leftover sold budget covers previously live receipts that the peer sold.
+    for (const entry of entries) {
+      if (soldBudget <= 0) break;
+      const avail = entry.inBaseRem + entry.inLocalOnlyRem;
+      if (avail <= 0) continue;
+      const take = Math.min(avail, soldBudget);
+      entry.assignedOtherSold += take;
+      soldBudget -= take;
+    }
+
+    for (const entry of entries) {
+      const establishedAssigned = entry.assignedBaseSold + entry.assignedLocalSold + entry.assignedOtherSold;
+      const emitCount = entry.assignedNewSold > 0
+        ? Math.max(establishedAssigned, entry.inLocalOverlap) + entry.assignedNewSold
+        : establishedAssigned;
+      if (emitCount <= 0) continue;
+      let map = budgetsByAlias.get(entry.alias);
+      if (!map) {
+        map = new Map<string, number>();
+        budgetsByAlias.set(entry.alias, map);
+      }
+      map.set(lot, emitCount);
+    }
   }
-  return carried;
+
+  return emitBudgetedReceipts(pulled, budgetsByAlias);
 }
 
 /**
@@ -815,7 +965,19 @@ function mergeMergedLots(
     }
   }
   const carriedPulledSold = sameListing
-    ? selectPulledSoldReceipts(pulled, pulledPositions, knownNative, receiptSides)
+    ? selectPulledSoldReceipts(
+      pulled,
+      pulledPositions,
+      local,
+      baseline,
+      localLotCounts,
+      localReceiptCounts,
+      baselineLotCounts,
+      baselineReceiptCounts,
+      knownNative,
+      receiptSides,
+      comparable,
+    )
     : {};
   const emptyCarry: { active: MergedLots; preserved: MergedLots; extraCanonNative: Map<string, number> } = {
     active: {},
@@ -873,12 +1035,17 @@ function mergeMergedLots(
   if (sameListing) {
     for (const [lot, selectedCount] of selectedLots) {
       const localCount = localLotCounts.get(lot) ?? 0;
-      const localInferred = Math.max(0, localCount - (localReceiptCounts.get(lot) ?? 0));
+      const localTotal = localReceiptCounts.get(lot) ?? 0;
+      const baseLotCount = comparable ? (baselineLotCounts.get(lot) ?? 0) : 0;
+      const baseTotal = comparable ? (baselineReceiptCounts.get(lot) ?? 0) : 0;
+      const baseNative = Math.max(0, baseLotCount - baseTotal);
+      const baseSold = comparable ? baseTotal - Math.min(baseTotal, Math.max(0, baseLotCount - baseNative)) : 0;
+      const localInferred = Math.max(0, localCount - Math.max(0, localTotal - baseSold));
       const priorOverride = priorNative?.get(lot);
       const priorEffective = priorOverride !== undefined
         ? Math.min(localCount, Math.max(localInferred, priorOverride))
         : comparable
-          ? Math.max(localInferred, Math.min(baselineLotCounts.get(lot) ?? 0, knownNative.get(lot) ?? 0))
+          ? Math.max(localInferred, Math.min(baseLotCount, knownNative.get(lot) ?? 0))
           : localInferred;
       const extraNewCanon = carriedPrior.extraCanonNative.get(lot) ?? 0;
       const survivedNative = Math.min(selectedCount, Math.min(selectedCount, priorEffective) + extraNewCanon);
