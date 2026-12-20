@@ -5,7 +5,7 @@
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
-import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey } from "../../utils/exchanges";
+import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey, publicTickerKey } from "../../utils/exchanges";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
 import {
   adoptFirstPositionCurrency,
@@ -271,6 +271,43 @@ function sharedQuoteFallbackVenues(aVenues: readonly string[], bVenues: readonly
   return shared.size > 1 ? shared : null;
 }
 
+function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchange: string } {
+  const parsed = parsePublicTickerKey(ticker.metadata.ticker);
+  return {
+    symbol: parsed.symbol.toUpperCase(),
+    exchange: canonicalExchange(ticker.metadata.exchange || parsed.exchange),
+  };
+}
+
+function listingGroupKey(ticker: TickerRecord): string {
+  const { symbol, exchange } = resolvedListingIdentity(ticker);
+  return symbol && exchange ? `${symbol}\0${exchange}` : `raw:${ticker.metadata.ticker}`;
+}
+
+/**
+ * Whether two resolved `TickerRecord`s represent the same listing venue regardless of whether
+ * isolated choice staging vs shared symbol staging gave them different provisional keys (e.g.
+ * `SAP` vs `SAP:XETR` both on `XETRA`), while keeping different venues on the same bare key separate.
+ */
+function sameResolvedListing(ca: TickerRecord, cb: TickerRecord): boolean {
+  if (ca.metadata.ticker === cb.metadata.ticker) {
+    return !conflictingIbkrVenues([ca.metadata.exchange, cb.metadata.exchange]);
+  }
+  const a = resolvedListingIdentity(ca);
+  const b = resolvedListingIdentity(cb);
+  return !!a.symbol && a.symbol === b.symbol && !!a.exchange && a.exchange === b.exchange;
+}
+
+function matchHolding(
+  ticker: TickerRecord,
+  heldByKey: ReadonlyMap<string, TickerRecord>,
+  heldByListing: ReadonlyMap<string, TickerRecord>,
+): TickerRecord | null {
+  const byKey = heldByKey.get(ticker.metadata.ticker);
+  if (byKey && sameResolvedListing(ticker, byKey)) return byKey;
+  return heldByListing.get(listingGroupKey(ticker)) ?? null;
+}
+
 /**
  * Unified per-scope IBKR identity match used across resolved destinations for both zero and nonzero summaries:
  * 1. Genuine CSV file-level venue, issuer (ISIN/Conid), or currency distinctions keep rows separate
@@ -293,10 +330,7 @@ function ibkrEvidenceMatches(a: IbkrPlanEvidence, b: IbkrPlanEvidence): boolean 
     const sharedFallbacks = sharedQuoteFallbackVenues(a.fileVenues, b.fileVenues);
     for (const ca of a.resolvedTickers) {
       for (const cb of b.resolvedTickers) {
-        if (ca.metadata.ticker === cb.metadata.ticker
-          && !conflictingIbkrVenues([ca.metadata.exchange, cb.metadata.exchange])) {
-          return true;
-        }
+        if (sameResolvedListing(ca, cb)) return true;
         if (sharedFallbacks
           && parsePublicTickerKey(ca.metadata.ticker).symbol.toUpperCase() === parsePublicTickerKey(cb.metadata.ticker).symbol.toUpperCase()
           && sharedFallbacks.has(canonicalExchange(ca.metadata.exchange))
@@ -412,7 +446,20 @@ export function buildPositionsImportPlan({
 }): PositionsImportPlan {
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
-  const groups = new Map<string, { ticker: TickerRecord; positions: FilePosition[]; notes: string[] }>();
+  const heldByKey = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
+  const heldByListing = new Map<string, TickerRecord>();
+  for (const ticker of holdings) {
+    const key = listingGroupKey(ticker);
+    if (!heldByListing.has(key)) heldByListing.set(key, ticker);
+  }
+  interface PlanGroup {
+    ticker: TickerRecord;
+    positions: FilePosition[];
+    notes: string[];
+    choiceOnly: boolean;
+    matchedHolding: TickerRecord | null;
+  }
+  const groups = new Map<string, PlanGroup>();
   const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
@@ -426,6 +473,7 @@ export function buildPositionsImportPlan({
     }
     let ticker: TickerRecord;
     let notes: readonly string[] = [];
+    let fromChoice = false;
     if ("choices" in resolution) {
       const picked = picks?.get(position.lookupSymbol);
       choices.push({
@@ -443,15 +491,59 @@ export function buildPositionsImportPlan({
         continue;
       }
       ticker = picked;
+      fromChoice = true;
     } else {
       ticker = resolution.ticker;
       notes = resolution.notes ?? [];
     }
-    const key = ticker.metadata.ticker;
-    const group = groups.get(key) ?? { ticker, positions: [], notes: [] };
+    // Group by canonical resolved listing (symbol + venue) so different venues never combine
+    // just because they provisionally claimed the same bare key, and identical venues combine even
+    // when isolated choice staging vs shared symbol staging assigned different provisional keys.
+    const groupKey = listingGroupKey(ticker);
+    const matchedHolding = matchHolding(ticker, heldByKey, heldByListing);
+    let group = groups.get(groupKey);
+    if (!group) {
+      group = { ticker, positions: [], notes: [], choiceOnly: fromChoice, matchedHolding };
+      groups.set(groupKey, group);
+    } else {
+      if (group.choiceOnly && !fromChoice) {
+        // Prefer the shared-staging ticker key over an isolated choice candidate's provisional key.
+        group.ticker = ticker;
+        group.choiceOnly = false;
+      }
+      if (!group.matchedHolding && matchedHolding) group.matchedHolding = matchedHolding;
+    }
     group.positions.push(position);
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
-    groups.set(key, group);
+  }
+  // Resolve provisional storage-key collisions across distinct venues (e.g. a picked FWB2 choice
+  // and a shared-staging XETRA lot both provisionally keyed as bare `SAP` on a fresh store)
+  // without mutating input TickerRecord instances.
+  const claimedKeys = new Set<string>(heldByKey.keys());
+  const qualifyGroupTicker = (group: PlanGroup) => {
+    const { symbol, exchange } = resolvedListingIdentity(group.ticker);
+    if (!symbol || !exchange) return;
+    const qualified = publicTickerKey(symbol, exchange);
+    if (qualified === group.ticker.metadata.ticker) return;
+    group.ticker = {
+      ...group.ticker,
+      metadata: { ...group.ticker.metadata, ticker: qualified },
+    };
+  };
+  for (const group of groups.values()) {
+    if (group.matchedHolding && group.ticker.metadata.ticker !== group.matchedHolding.metadata.ticker) {
+      group.ticker = {
+        ...group.ticker,
+        metadata: { ...group.ticker.metadata, ticker: group.matchedHolding.metadata.ticker },
+      };
+    }
+  }
+  for (const choiceOnlyPass of [false, true]) {
+    for (const group of groups.values()) {
+      if (group.matchedHolding || group.choiceOnly !== choiceOnlyPass) continue;
+      if (claimedKeys.has(group.ticker.metadata.ticker)) qualifyGroupTicker(group);
+      claimedKeys.add(group.ticker.metadata.ticker);
+    }
   }
   // Check IBKR venue and scope guards for every resolved group carrying IBKR evidence,
   // regardless of whether another header section preceded the IBKR section in the file.
@@ -552,9 +644,8 @@ export function buildPositionsImportPlan({
     }
     throw error;
   }
-  const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
-  for (const [key, group] of groups) {
+  for (const group of groups.values()) {
     const combined = combine(group.positions);
     if ("reason" in combined) {
       for (const position of group.positions) {
@@ -562,7 +653,7 @@ export function buildPositionsImportPlan({
       }
       continue;
     }
-    const holding = held.get(key);
+    const holding = group.matchedHolding ?? undefined;
     const prefill = holding ? getManualPortfolioPositionPrefill(holding, portfolio.id) : null;
     const before = prefill?.position ?? null;
     const heldCost = before && typeof before.avgCost === "number" && Number.isFinite(before.avgCost) ? before.avgCost : null;

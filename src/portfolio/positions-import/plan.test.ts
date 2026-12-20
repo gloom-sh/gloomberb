@@ -1755,6 +1755,18 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       provider: dualSapProvider,
       unpickedKey: "DE0007164600",
     },
+    // Fresh store: staging B's FWB2 2-share lot before A's XETRA 4-share lot gives A's lot provisional key SAP:XETR
+    // while isolated choice lookup gives XETRA bare key SAP; A's overlapping 7-share summary must still refuse when
+    // unpicked or explicitly skipped.
+    {
+      rows: [
+        "B,Core,SAP,,,2,EUR,FWB2,LOT",
+        "A,Core,SAP,,,4,EUR,XETRA,LOT",
+        "A,Core,,DE0007164600,,7,EUR,,SUMMARY",
+      ],
+      provider: dualSapProvider,
+      unpickedKey: "DE0007164600",
+    },
   ];
   const unresolvedPersistence = new AppPersistence(":memory:");
   try {
@@ -1774,6 +1786,18 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
             store,
             dataProvider: provider,
           });
+          // Verify differing provisional keys on the fresh-store FWB2-before-XETRA case (B=SAP/FWB2, A=SAP:XETR/XETRA, choice=SAP/XETRA).
+          if (order[0] === "B,Core,SAP,,,2,EUR,FWB2,LOT") {
+            const fwbPos = file.positions.find((p) => p.exchange === "FWB2")!;
+            const xetraPos = file.positions.find((p) => p.exchange === "XETRA")!;
+            const fwbRes = lookup.resolutions.get(fwbPos.lookupSymbol);
+            const xetraRes = lookup.resolutions.get(xetraPos.lookupSymbol);
+            const sumRes = lookup.resolutions.get("DE0007164600");
+            expect(fwbRes && "ticker" in fwbRes ? [fwbRes.ticker.metadata.ticker, fwbRes.ticker.metadata.exchange] : null).toEqual(["SAP", "FWB2"]);
+            expect(xetraRes && "ticker" in xetraRes ? [xetraRes.ticker.metadata.ticker, xetraRes.ticker.metadata.exchange] : null).toEqual(["SAP:XETR", "XETRA"]);
+            const xetraChoice = sumRes && "choices" in sumRes ? sumRes.choices.find((o) => o.ticker.metadata.exchange === "XETRA")?.ticker : null;
+            expect(xetraChoice ? [xetraChoice.metadata.ticker, xetraChoice.metadata.exchange] : null).toEqual(["SAP", "XETRA"]);
+          }
           // Test unpicked (undefined) and explicitly skipped (null) paths for listing choices.
           const pickVariants: (ReadonlyMap<string, TickerRecord | null> | undefined)[] = unpickedKey
             ? [undefined, new Map([[unpickedKey, null]])]
@@ -1800,7 +1824,7 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     expect(await store.loadAllTickers()).toEqual(holdings);
     expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(tencentBefore);
     expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
-    expect(await store.loadTicker("SAP")).toBeNull();
+    expect((await store.loadAllTickers()).filter((t) => t.metadata.ticker.startsWith("SAP"))).toEqual([]);
   } finally {
     unresolvedPersistence.close();
   }
@@ -1884,26 +1908,154 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       }
     }
   }
-  // Picking the distinct FWB2 listing for an unpicked no-Conid DE0007164600 summary clears the conflict;
-  // picking the same XETRA listing keeps the scope refusal.
-  const pickPersistence = new AppPersistence(":memory:");
+  // Fresh store (no preseeded SAP): picking FWB2 for A's DE0007164600 summary alongside B's XETRA lot must
+  // keep different venues separate even when both provisionally claim bare `SAP`, persisting 7 FWB2 and 4 XETRA
+  // under distinct keys without persisting or mutating live staging with unpicked or losing candidates.
+  const freshPickRows = [
+    "A,Core,,DE0007164600,,7,EUR,,SUMMARY",
+    "B,Core,SAP,,,4,EUR,XETRA,LOT",
+  ];
+  for (const mode of ["merge", "replace"] as const) {
+    for (const order of [freshPickRows, [...freshPickRows].toReversed()]) {
+      const pickCsv = [conidHeader, ...order].join("\n");
+      // Shared PF + SQLite persistence on a fresh store (no preseeded SAP).
+      const pickPersistence = new AppPersistence(":memory:");
+      try {
+        const store = await seed(pickPersistence);
+        const holdings = await store.loadAllTickers();
+        const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+        const changes = () => pickPersistence.database.connection.query("SELECT total_changes()").get();
+        const beforeLookup = changes();
+        const file = parsePositionsFile(pickCsv, NOW);
+        const lookup = await lookUpFilePositions(file.positions, {
+          tickers: new Map(holdings.map((h) => [h.metadata.ticker, h])),
+          store,
+          dataProvider: dualSapProvider,
+        });
+        expect(changes()).toEqual(beforeLookup);
+        const choice = lookup.resolutions.get("DE0007164600");
+        const lotRes = lookup.resolutions.get("SAP");
+        expect(choice && "choices" in choice).toBe(true);
+        expect(lotRes && "ticker" in lotRes).toBe(true);
+        const opts = choice && "choices" in choice ? choice.choices : [];
+        const fwbTicker = opts.find((o) => o.ticker.metadata.exchange === "FWB2")!.ticker;
+        const xetraChoiceTicker = opts.find((o) => o.ticker.metadata.exchange === "XETRA")!.ticker;
+        // Both isolated FWB2 choice and shared XETRA lot provisionally claim bare `SAP` on a fresh store.
+        expect(fwbTicker.metadata.ticker).toBe("SAP");
+        expect(lotRes && "ticker" in lotRes ? lotRes.ticker.metadata.ticker : null).toBe("SAP");
+        // Unpicked/losing choice candidates never mutate live store or leak into persisted tickers.
+        expect((await store.loadAllTickers()).filter((t) => t.metadata.ticker.startsWith("SAP"))).toEqual([]);
+        expect(xetraChoiceTicker.metadata.isin).toBe("DE0007164600");
+        expect(lotRes && "ticker" in lotRes ? lotRes.ticker.metadata.isin : undefined).toBeUndefined();
+
+        const pickedFwb = buildPositionsImportPlan({
+          file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+          picks: new Map([["DE0007164600", fwbTicker]]),
+        });
+        expect(pickedFwb.error).toBeUndefined();
+        expect(pickedFwb.rows).toHaveLength(2);
+        expect(new Set(pickedFwb.rows.map((r) => r.ticker.metadata.ticker)).size).toBe(2);
+        expect(Object.fromEntries(pickedFwb.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ FWB2: 7, XETRA: 4 });
+        const applied = applyPositionsImportPlan(pickedFwb, {
+          portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k),
+        });
+        await store.saveTickers(applied.tickers);
+        const persistedSap = (await store.loadAllTickers()).filter((t) => t.metadata.ticker.startsWith("SAP"));
+        expect(persistedSap).toHaveLength(2);
+        expect(Object.fromEntries(persistedSap.map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)])))
+          .toEqual({ FWB2: 7, XETRA: 4 });
+        expect(persistedSap.find((t) => t.metadata.exchange === "XETRA")?.metadata.isin).toBeUndefined();
+        expect(persistedSap.find((t) => t.metadata.exchange === "FWB2")?.metadata.isin).toBe("DE0007164600");
+        if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+        else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+      } finally {
+        pickPersistence.close();
+      }
+      // Unpicked/skipped distinct-account choice: Merge persists only B's XETRA lot (never unpicked FWB2);
+      // Replace refuses cleanly with zero SQLite writes or migrations.
+      const unpickedDistinctPersistence = new AppPersistence(":memory:");
+      try {
+        const store = await seed(unpickedDistinctPersistence);
+        const holdings = await store.loadAllTickers();
+        const changes = () => unpickedDistinctPersistence.database.connection.query("SELECT total_changes()").get();
+        const before = changes();
+        const file = parsePositionsFile(pickCsv, NOW);
+        const lookup = await lookUpFilePositions(file.positions, {
+          tickers: new Map(holdings.map((h) => [h.metadata.ticker, h])),
+          store,
+          dataProvider: dualSapProvider,
+        });
+        for (const picks of [undefined, new Map<string, TickerRecord | null>([["DE0007164600", null]])]) {
+          const plan = buildPositionsImportPlan({
+            file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY", picks,
+          });
+          expect(plan.error).toBeUndefined();
+          expect(plan.rows).toMatchObject([{ ticker: { metadata: { exchange: "XETRA" } }, shares: 4 }]);
+          if (mode === "replace") {
+            expect(replaceRefusal(plan)).toMatch(/Replace needs every position/);
+            expect(() => applyPositionsImportPlan(plan, {
+              portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k),
+            })).toThrow(/Replace needs every position/);
+          }
+        }
+        const { context } = createTestCliContext({ config, store, dataProvider: dualSapProvider });
+        if (mode === "merge") {
+          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+            async () => new TextEncoder().encode(pickCsv));
+          const persistedSap = (await store.loadAllTickers()).filter((t) => t.metadata.ticker.startsWith("SAP"));
+          expect(persistedSap.map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)]))
+            .toEqual([["XETRA", 4]]);
+        } else {
+          await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+            async () => new TextEncoder().encode(pickCsv))).rejects.toThrow(/Replace needs every position/);
+          expect(changes()).toEqual(before);
+          expect(await store.loadAllTickers()).toEqual(holdings);
+        }
+      } finally {
+        unpickedDistinctPersistence.close();
+      }
+      // Disposable CLI SQLite with --listing picking FWB2 persists 7 FWB2 and 4 XETRA separately in both orders and modes.
+      const cliPickPersistence = new AppPersistence(":memory:");
+      try {
+        const store = await seed(cliPickPersistence);
+        const holdings = await store.loadAllTickers();
+        const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+        const { context } = createTestCliContext({ config, store, dataProvider: dualSapProvider });
+        await importPositionsFileCommand(
+          { path: "-", name: hkPortfolio.name, mode, listings: new Map([["DE0007164600", "SAP:FWB2"]]) },
+          context,
+          async () => new TextEncoder().encode(pickCsv),
+        );
+        const persistedSap = (await store.loadAllTickers()).filter((t) => t.metadata.ticker.startsWith("SAP"));
+        expect(persistedSap).toHaveLength(2);
+        expect(Object.fromEntries(persistedSap.map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)])))
+          .toEqual({ FWB2: 7, XETRA: 4 });
+        if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+        else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+      } finally {
+        cliPickPersistence.close();
+      }
+    }
+  }
+  // Same-account fresh-store pick check: picking FWB2 separates both venues; picking XETRA keeps the scope refusal,
+  // and choice lookup never mutates a live staged ticker in place.
+  const sameAcctPickPersistence = new AppPersistence(":memory:");
   try {
-    const store = await seed(pickPersistence);
-    await store.saveTicker(createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" }));
+    const store = await seed(sameAcctPickPersistence);
+    const liveStagedSap = createTestTicker("SAP", "Existing Staged", { exchange: "XETRA", currency: "EUR" });
+    const stagedBefore = structuredClone(liveStagedSap);
     const holdings = await store.loadAllTickers();
-    const pickCsv = [
+    const sameAcctCsv = [
       conidHeader,
       "A,Core,,DE0007164600,,7,EUR,,SUMMARY",
       "A,Core,SAP,,,4,EUR,XETRA,LOT",
     ].join("\n");
-    const file = parsePositionsFile(pickCsv, NOW);
+    const file = parsePositionsFile(sameAcctCsv, NOW);
     const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: dualSapProvider });
     const choice = lookup.resolutions.get("DE0007164600");
-    expect(choice && "choices" in choice).toBe(true);
     const opts = choice && "choices" in choice ? choice.choices : [];
     const fwbTicker = opts.find((o) => o.ticker.metadata.exchange === "FWB2")!.ticker;
     const xetraTicker = opts.find((o) => o.ticker.metadata.exchange === "XETRA")!.ticker;
-    expect(fwbTicker.metadata.ticker).not.toBe(xetraTicker.metadata.ticker);
     const pickedFwb = buildPositionsImportPlan({
       file, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
       picks: new Map([["DE0007164600", fwbTicker]]),
@@ -1916,8 +2068,18 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     });
     expect(pickedXetra.error).toMatch(guidance);
     expect(pickedXetra.rows).toEqual([]);
+    // Passing a live staged repository into lookUpFilePositions must not mutate existing staged records during choice lookup.
+    const liveStagingStore = {
+      ...store,
+      loadTicker: async (symbol: string) => symbol === "SAP" ? liveStagedSap : await store.loadTicker(symbol),
+      loadAllTickers: async () => [...(await store.loadAllTickers()), liveStagedSap],
+      saveTicker: async () => { throw new Error("lookup must not save to live store"); },
+      createTicker: async () => { throw new Error("lookup must not create in live store"); },
+    } as unknown as TickerRepository;
+    await lookUpFilePositions(file.positions, { store: liveStagingStore, dataProvider: dualSapProvider });
+    expect(liveStagedSap).toEqual(stagedBefore);
   } finally {
-    pickPersistence.close();
+    sameAcctPickPersistence.close();
   }
 
   // 7. Market-wide US/CN labels preserve explicit symbol venues through aggregation and suppressed lots

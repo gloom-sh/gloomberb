@@ -98,6 +98,17 @@ type ValidationLookupItem = Pick<
   "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "currency"
 >;
 
+function readOnlyTickerSource(source: TickerSource): TickerSource {
+  return {
+    loadTicker: async (symbol) => {
+      const row = await source.loadTicker(symbol);
+      return row ? structuredClone(row) : null;
+    },
+    loadAllTickers: async () => (await source.loadAllTickers()).map((row) => structuredClone(row)),
+    saveTicker: async () => {},
+  };
+}
+
 /**
  * Resolves validation-only IBKR rows (zero-share summaries and skipped net-zero groups) through
  * the same ISIN/symbol listing resolution as nonzero rows, backed by a cloned read-only overlay
@@ -135,14 +146,7 @@ async function resolveValidationListings(
       "too-many",
     );
   }
-  const readOnlyBase: TickerSource = {
-    loadTicker: async (symbol) => {
-      const row = await staging.loadTicker(symbol);
-      return row ? structuredClone(row) : null;
-    },
-    loadAllTickers: async () => (await staging.loadAllTickers()).map((row) => structuredClone(row)),
-    saveTicker: async () => {},
-  };
+  const readOnlyBase = readOnlyTickerSource(staging);
   const zeroStaging = new StagedTickerRepository(readOnlyBase);
   const resolved = new Map<string, readonly TickerRecord[]>();
   const setGroup = (lookupSymbols: readonly string[], tickers: readonly TickerRecord[]) => {
@@ -250,12 +254,13 @@ export async function lookUpFilePositions(
       noteUnsaved(ticker);
       resolutions.set(position.lookupSymbol, { ticker, notes: choice.note ? [choice.note] : [] });
     } else if (choice?.kind === "choose") {
+      const readOnlyChoiceBase = readOnlyTickerSource(store);
       const options: ListingOption[] = [];
       for (const result of choice.results) {
-        // Each its own staging, so each is saved under its own symbol when picked, as `portfolio add` would save it.
-        const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(store), result);
+        // Each candidate runs in its own cloned read-only staging so unpicked or losing candidates
+        // never mutate live staging or persisted tickers.
+        const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyChoiceBase), result);
         if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
-        noteUnsaved(ticker);
         options.push({ ticker, detail: listingChoiceDetail(result) });
       }
       resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason });
