@@ -2158,6 +2158,83 @@ describe("ticker-search utilities", () => {
     expect(await upsertTickerFromSearchResult(repository as any, result)).toMatchObject({ created: false, ticker });
   });
 
+  test("upsertTickerFromSearchResult coordinates competing keys without blocking unrelated symbols or retries", async () => {
+    const store = new Map<string, TickerRecord>();
+    let releaseAbcLoad!: () => void;
+    const abcLoadGate = new Promise<void>((resolve) => { releaseAbcLoad = resolve; });
+    let abcLoadEntered!: () => void;
+    const abcEnteredPromise = new Promise<void>((resolve) => { abcLoadEntered = resolve; });
+    let gatedOnce = false;
+    let failOnce = true;
+
+    const repository = {
+      loadTicker: async (symbol: string) => {
+        if (symbol === "ABC" && !gatedOnce) {
+          gatedOnce = true;
+          abcLoadEntered();
+          await abcLoadGate;
+        }
+        if (symbol === "RETRY" && failOnce) {
+          failOnce = false;
+          throw new Error("transient load failure");
+        }
+        return store.get(symbol) ?? null;
+      },
+      createTicker: async (metadata: TickerRecord["metadata"]) => {
+        const record: TickerRecord = { metadata };
+        store.set(metadata.ticker, record);
+        return record;
+      },
+      saveTicker: async (ticker: TickerRecord) => {
+        store.set(ticker.metadata.ticker, ticker);
+      },
+    };
+
+    // 1. Start ABC on HKEX (pauses inside loadTicker) and ABC on SGX concurrently.
+    const abcHk = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("ABC", "ABC HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    await abcEnteredPromise;
+    const abcSg = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("ABC", "ABC SG", { exchange: "SGX", currency: "SGD" }),
+    );
+
+    // 2. Unrelated symbol completes immediately while ABC is still paused.
+    const msft = await upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("MSFT", "Microsoft", { exchange: "NASDAQ", currency: "USD" }),
+    );
+    expect(msft.created).toBe(true);
+    expect(msft.ticker.metadata).toMatchObject({ ticker: "MSFT", exchange: "NASDAQ" });
+
+    // Release ABC gate and verify both venues preserve distinct keys.
+    releaseAbcLoad();
+    const [hkResult, sgResult] = await Promise.all([abcHk, abcSg]);
+    expect(hkResult.ticker.metadata).toMatchObject({ ticker: "ABC", exchange: "HKEX" });
+    expect(sgResult.ticker.metadata).toMatchObject({ ticker: "ABC:XSES", exchange: "SGX" });
+    expect([...store.keys()].sort()).toEqual(["ABC", "ABC:XSES", "MSFT"]);
+
+    // 3. Rejection on one call does not block a queued waiter or subsequent retry on the same key.
+    const firstFail = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    const queuedAfterFail = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry SG", { exchange: "SGX", currency: "SGD" }),
+    );
+    await expect(firstFail).rejects.toThrow(/transient load failure/);
+    const queued = await queuedAfterFail;
+    expect(queued.ticker.metadata).toMatchObject({ ticker: "RETRY", exchange: "SGX" });
+    const retried = await upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    expect(retried.ticker.metadata).toMatchObject({ ticker: "RETRY:XHKG", exchange: "HKEX" });
+  });
+
   test("exposes local ticker candidates in saved category", () => {
     expect(createLocalTickerSearchCandidates([createTestTicker("TSLA", "Tesla")])).toEqual([
       expect.objectContaining({

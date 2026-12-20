@@ -200,6 +200,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const plan = useMemo(() => lookup ? buildPositionsImportPlan({
     file: preview.file,
     resolutions: lookup.resolutions,
+    zeroSummaryResolutions: lookup.zeroSummaryResolutions,
     portfolio,
     holdings: target === "new" ? [] : preview.existing?.holdings ?? [],
     mode: target === "replace" ? "replace" : "merge",

@@ -115,6 +115,22 @@ export function conflictingIbkrVenues(exchanges: readonly (string | null | undef
   return false;
 }
 
+/**
+ * Canonical specific listing venue (`portfolioVenue` excluding blank, US, and CN), or null when
+ * open/market-wide or already carrying multiple distinct specific venues. Two rows with different
+ * non-null specific venues are guaranteed to satisfy `conflictingIbkrVenues`.
+ */
+export function specificIbkrVenue(exchanges: readonly (string | null | undefined)[]): string | null {
+  let specific: string | null = null;
+  for (const exchange of exchanges) {
+    const venue = portfolioVenue(ibkrVenueIdentity(ibkrVenue(exchange)));
+    if (!venue || venue === "US" || venue === "CN") continue;
+    if (specific === null) specific = venue;
+    else if (specific !== venue) return null;
+  }
+  return specific;
+}
+
 export interface IsinListingHints {
   /** The venue the file names, as it writes it. */
   exchange: string | null;

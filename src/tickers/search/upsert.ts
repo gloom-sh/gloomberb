@@ -30,7 +30,30 @@ export function otherListingTickerKey(
   return publicTickerKey(parsePublicTickerKey(symbol).symbol, selectedExchange);
 }
 
-export async function upsertTickerFromSearchResult(
+const upsertQueues = new WeakMap<AppTickerRepositoryPort, Map<string, Promise<void>>>();
+
+/** Serializes concurrent upserts competing on the same normalized symbol key in one store. */
+function serializeUpsertForKey<T>(
+  repo: AppTickerRepositoryPort,
+  key: string,
+  run: () => Promise<T>,
+): Promise<T> {
+  let byKey = upsertQueues.get(repo);
+  if (!byKey) {
+    byKey = new Map();
+    upsertQueues.set(repo, byKey);
+  }
+  const previous = byKey.get(key);
+  const result = previous ? previous.then(run, run) : run();
+  const tail = result.then(
+    () => { if (byKey.get(key) === tail) byKey.delete(key); },
+    () => { if (byKey.get(key) === tail) byKey.delete(key); },
+  );
+  byKey.set(key, tail);
+  return result;
+}
+
+export function upsertTickerFromSearchResult(
   tickerRepository: AppTickerRepositoryPort,
   result: InstrumentSearchResult,
   options: { tickerSymbol?: string } = {},
@@ -59,6 +82,21 @@ export async function upsertTickerFromSearchResult(
   }
   // BRK.B and BRK-B are one US share class: the row saved under either spelling, else a new one under the dotted.
   const spellings = options.tickerSymbol || result.brokerContract ? null : usShareClassSpellings(symbol, listingVenue(result));
+  const lockKey = (spellings?.[0] ?? parsePublicTickerKey(symbol).symbol).trim().toUpperCase();
+  return serializeUpsertForKey(
+    tickerRepository,
+    lockKey,
+    () => upsertTickerFromSearchResultInner(tickerRepository, result, symbol, spellings, options),
+  );
+}
+
+async function upsertTickerFromSearchResultInner(
+  tickerRepository: AppTickerRepositoryPort,
+  result: InstrumentSearchResult,
+  symbol: string,
+  spellings: readonly string[] | null,
+  options: { tickerSymbol?: string },
+): Promise<{ ticker: TickerRecord; created: boolean }> {
   if (spellings) {
     const saved = await firstSavedSpelling(tickerRepository, spellings);
     symbol = saved ?? spellings[0]!;
