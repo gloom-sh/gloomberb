@@ -234,8 +234,12 @@ export function createCommandBarCollectionWorkflowActions(options: {
       buildWorkflowDeps(),
     )).ticker;
     const commitListing = confirmation?.choice;
+    const savedSymbol = commitListing?.savedSymbol
+      ?? (getState().tickers.get(resolvedTicker.metadata.ticker) === resolvedTicker
+        ? resolvedTicker.metadata.ticker
+        : undefined);
     const liveOwner = resolveCollectionTicker(
-      resolvedTicker, getState().tickers, "portfolio", portfolio.id, commitListing?.savedSymbol,
+      resolvedTicker, getState().tickers, "portfolio", portfolio.id, savedSymbol,
     );
     if (tickerListing(resolvedTicker).conflict || tickerListing(liveOwner).conflict) {
       throw new Error(t("Could not verify listing"));

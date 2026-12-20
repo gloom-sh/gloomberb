@@ -183,9 +183,12 @@ export async function executeCollectionCommandAction(options: {
           return false;
         }
       }
-      const ticker = resolveCollectionTicker(
-        resolvedTicker.ticker, options.getState().tickers, kind, collectionId, openedListing?.savedSymbol,
-      );
+      const liveTickers = options.getState().tickers;
+      const savedSymbol = openedListing?.savedSymbol
+        ?? (liveTickers.get(resolvedTicker.ticker.metadata.ticker) === resolvedTicker.ticker
+          ? resolvedTicker.ticker.metadata.ticker
+          : undefined);
+      const ticker = resolveCollectionTicker(resolvedTicker.ticker, liveTickers, kind, collectionId, savedSymbol);
       if (tickerListing(resolvedTicker.ticker).conflict || tickerListing(ticker).conflict) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return false;

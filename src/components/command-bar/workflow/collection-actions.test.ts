@@ -819,10 +819,10 @@ describe("command-bar collection workflow actions", () => {
   });
 
   for (const [input, exchange, currency, expected] of [
-    ["0700.HK", "HKEX", "HKD", "0700"],
+    ["0700.HK", "HKEX", "HKD", "0700.HK"],
     ["MKC.V", "NYSE", "USD", "MKC.V"],
   ] as const) {
-    test(`ordinary AW and AP still resolve ${input} on ${exchange} as ${expected}`, async () => {
+    test(`ordinary AW and AP keep ${input} on ${exchange} as ${expected}`, async () => {
       const { state, workflowDeps, savedWrites } = chineseCollectionHarness(() => undefined);
       const alias = createTestTicker(input, input, { exchange, currency });
       state.tickers.set(input, alias);
@@ -840,6 +840,82 @@ describe("command-bar collection workflow actions", () => {
       await run("add-watchlist");
       expect(savedWrites.map(row => row.metadata.ticker)).toEqual([expected]);
       expect(savedWrites[0]?.metadata.watchlists).toEqual(["w2"]);
+    });
+  }
+
+  for (const withShares of [true, false]) {
+    test(`ordinary AP shortcut submits a saved 0700.HK ${withShares ? "with shares" : "with shares blank"}`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps, pluginRegistry, dispatch } = chineseCollectionHarness(() => "issuer:tencent");
+        state.config.portfolios = [{ id: "main", name: "Main", currency: "HKD" }];
+        state.config.watchlists = [{ id: "w1", name: "One" }];
+        const saved = createTestTicker("0700.HK", "Tencent", {
+          exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY", tags: ["keep"],
+        });
+        await other.saveTicker(saved);
+        state.tickers.set("0700.HK", (await app.loadTicker("0700.HK"))!);
+        const dataProvider = createTestDataProvider({
+          search: async () => [{
+            providerId: "test", symbol: "0700", exchange: "HKEX", currency: "HKD",
+            name: "Tencent", type: "Common Stock", companyId: "issuer:tencent",
+          }],
+          getQuote: async () => createTestQuote({
+            symbol: "0700", exchangeName: "HKEX", listingExchangeName: "HKEX",
+            currency: "HKD", instrumentType: "Common Stock", price: 300, lastUpdated: Date.now(),
+          }),
+        });
+        const deps = { ...workflowDeps, dataProvider, tickerRepository: app };
+        const actions = createCommandBarCollectionWorkflowActions({
+          ...deps, activeCollectionId: "main", activeTickerSymbol: null,
+          notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+        });
+        const routes: (CommandBarRoute | CommandBarWorkflowRoute)[] = [];
+        const notices: string[] = [];
+        await executeCollectionCommandAction({
+          commandId: "add-portfolio", rawInput: "0700.HK", activeCollectionId: "main", activeTickerSymbol: null,
+          getState: () => state, buildWorkflowDeps: () => deps,
+          openModeRoute: () => {}, pushRoute: route => routes.push(route),
+          notify: body => notices.push(body), closeAll: () => {},
+          openAddToPortfolioWorkflow: (ticker, portfolioId) => {
+            const form = buildAddToPortfolioFormRoute(ticker, portfolioId, state);
+            if (form.kind !== "route") throw new Error("Expected position form");
+            routes.push(form.route);
+          },
+        });
+        expect(notices).toEqual([]);
+        const route = routes.pop();
+        if (route?.kind !== "workflow") throw new Error("Expected position form");
+        expect(route.values.ticker).toBe("0700.HK");
+        if (withShares) {
+          route.values.shares = "6";
+          route.values.avgCost = "300";
+        } else {
+          expect(route.values.shares).toBe("");
+          expect(route.values.dateAcquired).toBe("");
+          expect(route.values.costFx).toBe("");
+        }
+        await submitCommandBarWorkflow({
+          route, visibleFields: route.fields, activeLayoutIndex: 0, dispatch, pluginRegistry,
+          collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
+          getFieldStringValue: (_, value) => String(value), notify: () => {},
+        });
+        const rows = await other.loadAllTickers();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.metadata).toMatchObject({
+          ticker: "0700.HK", exchange: "HKEX", currency: "HKD", tags: ["keep"], portfolios: ["main"],
+          positions: withShares
+            ? [expect.objectContaining({ portfolio: "main", shares: 6, avgCost: 300, currency: "HKD", broker: "manual" })]
+            : [],
+        });
+        expect(await other.loadTicker("0700")).toBeNull();
+        expect(await other.loadTicker("0700:HKEX")).toBeNull();
+        expect(tickerWriteRevision(app, "0700.HK")).toBe(1);
+      } finally {
+        persistence.close();
+      }
     });
   }
 
