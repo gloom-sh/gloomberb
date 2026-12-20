@@ -234,6 +234,10 @@ const zeroSummaryResolutionsByMap = new WeakMap<
   ReadonlyMap<string, ImportSymbolResolution>,
   ReadonlyMap<string, readonly TickerRecord[]>
 >();
+const savedTickersByMap = new WeakMap<
+  ReadonlyMap<string, ImportSymbolResolution>,
+  readonly TickerRecord[]
+>();
 
 /** Associates read-only zero-summary listing resolutions with a lookup's `resolutions` map without polluting its keys. */
 export function attachZeroSummaryResolutions(
@@ -241,6 +245,14 @@ export function attachZeroSummaryResolutions(
   zeroResolutions: ReadonlyMap<string, readonly TickerRecord[]>,
 ): void {
   zeroSummaryResolutionsByMap.set(resolutions, zeroResolutions);
+}
+
+/** Associates a pre-lookup snapshot of saved tickers across all portfolios with a lookup's `resolutions` map. */
+export function attachSavedTickers(
+  resolutions: ReadonlyMap<string, ImportSymbolResolution>,
+  savedTickers: readonly TickerRecord[],
+): void {
+  savedTickersByMap.set(resolutions, savedTickers);
 }
 
 interface IbkrPlanEvidence {
@@ -298,14 +310,61 @@ function sameResolvedListing(ca: TickerRecord, cb: TickerRecord): boolean {
   return !!a.symbol && a.symbol === b.symbol && !!a.exchange && a.exchange === b.exchange;
 }
 
-function matchHolding(
+function matchSavedTicker(
   ticker: TickerRecord,
-  heldByKey: ReadonlyMap<string, TickerRecord>,
-  heldByListing: ReadonlyMap<string, TickerRecord>,
+  savedByKey: ReadonlyMap<string, TickerRecord>,
+  savedByListing: ReadonlyMap<string, TickerRecord>,
 ): TickerRecord | null {
-  const byKey = heldByKey.get(ticker.metadata.ticker);
+  const byKey = savedByKey.get(ticker.metadata.ticker);
+  const byKeyExchange = byKey ? resolvedListingIdentity(byKey).exchange : "";
+  const tickerExchange = resolvedListingIdentity(ticker).exchange;
+  if (byKey && byKeyExchange && byKeyExchange === tickerExchange) return byKey;
+  const byListing = savedByListing.get(listingGroupKey(ticker));
+  if (byListing) return byListing;
   if (byKey && sameResolvedListing(ticker, byKey)) return byKey;
-  return heldByListing.get(listingGroupKey(ticker)) ?? null;
+  return null;
+}
+
+/**
+ * Creates a brand-new clean TickerRecord when assigning a new venue-qualified key so no lots,
+ * portfolio memberships, watchlists, tags, custom fields, or broker contracts are ever cloned
+ * from an existing saved ticker row.
+ */
+function freshTickerForQualifiedKey(ticker: TickerRecord, qualified: string): TickerRecord {
+  return {
+    metadata: {
+      ticker: qualified,
+      exchange: ticker.metadata.exchange,
+      currency: ticker.metadata.currency,
+      name: ticker.metadata.name,
+      ...(ticker.metadata.sector ? { sector: ticker.metadata.sector } : {}),
+      ...(ticker.metadata.industry ? { industry: ticker.metadata.industry } : {}),
+      ...(ticker.metadata.isin ? { isin: ticker.metadata.isin } : {}),
+      ...(ticker.metadata.cusip ? { cusip: ticker.metadata.cusip } : {}),
+      ...(ticker.metadata.assetCategory ? { assetCategory: ticker.metadata.assetCategory } : {}),
+      broker_contracts: [],
+      portfolios: [],
+      watchlists: [],
+      positions: [],
+      custom: {},
+      tags: [],
+    },
+  };
+}
+
+/** Preserves another portfolio's or watchlist's saved state when updating a proven owned saved row. */
+function preserveSavedStateOnMatch(ticker: TickerRecord, saved: TickerRecord): TickerRecord {
+  if (ticker === saved) return ticker;
+  const cloned = structuredClone(saved);
+  if (ticker.metadata.exchange && !cloned.metadata.exchange) cloned.metadata.exchange = ticker.metadata.exchange;
+  if (ticker.metadata.currency && !cloned.metadata.currency) cloned.metadata.currency = ticker.metadata.currency;
+  if (ticker.metadata.name && !cloned.metadata.name) cloned.metadata.name = ticker.metadata.name;
+  if (ticker.metadata.sector && !cloned.metadata.sector) cloned.metadata.sector = ticker.metadata.sector;
+  if (ticker.metadata.industry && !cloned.metadata.industry) cloned.metadata.industry = ticker.metadata.industry;
+  if (ticker.metadata.isin && !cloned.metadata.isin) cloned.metadata.isin = ticker.metadata.isin;
+  if (ticker.metadata.cusip && !cloned.metadata.cusip) cloned.metadata.cusip = ticker.metadata.cusip;
+  if (ticker.metadata.assetCategory && !cloned.metadata.assetCategory) cloned.metadata.assetCategory = ticker.metadata.assetCategory;
+  return cloned;
 }
 
 /**
@@ -427,6 +486,7 @@ export function buildPositionsImportPlan({
   file,
   resolutions,
   zeroSummaryResolutions,
+  savedTickers,
   portfolio,
   holdings,
   mode,
@@ -437,6 +497,8 @@ export function buildPositionsImportPlan({
   resolutions: ReadonlyMap<string, ImportSymbolResolution>;
   /** Read-only resolved listings for skipped zero-share IBKR summaries (validation only). */
   zeroSummaryResolutions?: ReadonlyMap<string, readonly TickerRecord[]>;
+  /** Pre-lookup saved tickers across all portfolios/watchlists for proving final key ownership. */
+  savedTickers?: readonly TickerRecord[];
   portfolio: Portfolio;
   holdings: readonly TickerRecord[];
   mode: PositionsImportMode;
@@ -452,12 +514,33 @@ export function buildPositionsImportPlan({
     const key = listingGroupKey(ticker);
     if (!heldByListing.has(key)) heldByListing.set(key, ticker);
   }
+  // Combine pre-lookup saved rows across all portfolios/watchlists with target holdings.
+  const savedByKey = new Map<string, TickerRecord>();
+  for (const ticker of savedTickers ?? savedTickersByMap.get(resolutions) ?? []) {
+    savedByKey.set(ticker.metadata.ticker, ticker);
+  }
+  for (const ticker of holdings) {
+    if (!savedByKey.has(ticker.metadata.ticker)) savedByKey.set(ticker.metadata.ticker, ticker);
+  }
+  const savedByListing = new Map<string, TickerRecord>();
+  const savedBySymbol = new Map<string, TickerRecord[]>();
+  for (const ticker of savedByKey.values()) {
+    const listKey = listingGroupKey(ticker);
+    if (!savedByListing.has(listKey)) savedByListing.set(listKey, ticker);
+    const base = resolvedListingIdentity(ticker).symbol;
+    if (base) {
+      const list = savedBySymbol.get(base);
+      if (list) list.push(ticker);
+      else savedBySymbol.set(base, [ticker]);
+    }
+  }
   interface PlanGroup {
     ticker: TickerRecord;
     positions: FilePosition[];
     notes: string[];
     choiceOnly: boolean;
     matchedHolding: TickerRecord | null;
+    matchedSaved: TickerRecord | null;
   }
   const groups = new Map<string, PlanGroup>();
   const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
@@ -500,10 +583,11 @@ export function buildPositionsImportPlan({
     // just because they provisionally claimed the same bare key, and identical venues combine even
     // when isolated choice staging vs shared symbol staging assigned different provisional keys.
     const groupKey = listingGroupKey(ticker);
-    const matchedHolding = matchHolding(ticker, heldByKey, heldByListing);
+    const matchedHolding = matchSavedTicker(ticker, heldByKey, heldByListing);
+    const matchedSaved = matchedHolding ?? matchSavedTicker(ticker, savedByKey, savedByListing);
     let group = groups.get(groupKey);
     if (!group) {
-      group = { ticker, positions: [], notes: [], choiceOnly: fromChoice, matchedHolding };
+      group = { ticker, positions: [], notes: [], choiceOnly: fromChoice, matchedHolding, matchedSaved };
       groups.set(groupKey, group);
     } else {
       if (group.choiceOnly && !fromChoice) {
@@ -512,38 +596,101 @@ export function buildPositionsImportPlan({
         group.choiceOnly = false;
       }
       if (!group.matchedHolding && matchedHolding) group.matchedHolding = matchedHolding;
+      if (!group.matchedSaved && matchedSaved) group.matchedSaved = matchedSaved;
     }
     group.positions.push(position);
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
   }
-  // Resolve provisional storage-key collisions across distinct venues (e.g. a picked FWB2 choice
-  // and a shared-staging XETRA lot both provisionally keyed as bare `SAP` on a fresh store)
-  // without mutating input TickerRecord instances.
-  const claimedKeys = new Set<string>(heldByKey.keys());
-  const qualifyGroupTicker = (group: PlanGroup) => {
+  const failPlan = (error: string): PositionsImportPlan => ({
+    layout: file.layout, mode, error, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices,
+  });
+  // Validate ownership against saved rows beyond target holdings and across all import groups:
+  // if a saved row for a symbol has a blank exchange while multiple distinct-venue groups import
+  // that symbol, ownership of the legacy saved key cannot be proven and must be refused atomically.
+  const groupsBySymbol = new Map<string, PlanGroup[]>();
+  for (const group of groups.values()) {
+    const base = resolvedListingIdentity(group.ticker).symbol;
+    if (!base) continue;
+    const list = groupsBySymbol.get(base);
+    if (list) list.push(group);
+    else groupsBySymbol.set(base, [group]);
+  }
+  for (const [base, symbolGroups] of groupsBySymbol) {
+    if (symbolGroups.length < 2) continue;
+    const hasBlankGroup = symbolGroups.some((g) => !resolvedListingIdentity(g.ticker).exchange);
+    const venues = [...new Set(symbolGroups.map((g) => resolvedListingIdentity(g.ticker).exchange).filter(Boolean))].sort();
+    if (venues.length < 2 && !(venues.length >= 1 && hasBlankGroup)) continue;
+    const blankSaved = (savedBySymbol.get(base) ?? []).find((saved) => !resolvedListingIdentity(saved).exchange);
+    if (blankSaved) {
+      const venueList = hasBlankGroup ? [...venues, "unspecified exchange"] : venues;
+      return failPlan(
+        `Saved ticker ${blankSaved.metadata.ticker} has no listing exchange, so the import cannot tell which ${base} listing (${venueList.join(", ")}) owns it. Set the exchange on ${blankSaved.metadata.ticker} or import one listing at a time.`,
+      );
+    }
+  }
+  // Resolve provisional storage-key collisions across distinct venues against ALL saved rows
+  // (not only target holdings) without cloning lots, memberships, watchlists, or other saved state.
+  const claimedKeys = new Set<string>(savedByKey.keys());
+  const assignQualifiedKey = (group: PlanGroup): string | null => {
     const { symbol, exchange } = resolvedListingIdentity(group.ticker);
-    if (!symbol || !exchange) return;
+    if (!symbol || !exchange) return null;
     const qualified = publicTickerKey(symbol, exchange);
-    if (qualified === group.ticker.metadata.ticker) return;
-    group.ticker = {
-      ...group.ticker,
-      metadata: { ...group.ticker.metadata, ticker: qualified },
-    };
+    const existingQualified = savedByKey.get(qualified);
+    if (existingQualified) {
+      const existingExchange = resolvedListingIdentity(existingQualified).exchange;
+      if (!existingExchange || existingExchange !== exchange) {
+        return `Saved ticker ${qualified} does not match ${symbol} on ${exchange}, so the import cannot safely assign ${qualified}.`;
+      }
+      group.matchedSaved = existingQualified;
+      group.matchedHolding = heldByKey.get(qualified) ?? group.matchedHolding;
+      group.ticker = preserveSavedStateOnMatch(group.ticker, existingQualified);
+      return null;
+    }
+    group.matchedSaved = null;
+    group.matchedHolding = null;
+    group.ticker = freshTickerForQualifiedKey(group.ticker, qualified);
+    return null;
   };
   for (const group of groups.values()) {
-    if (group.matchedHolding && group.ticker.metadata.ticker !== group.matchedHolding.metadata.ticker) {
-      group.ticker = {
-        ...group.ticker,
-        metadata: { ...group.ticker.metadata, ticker: group.matchedHolding.metadata.ticker },
-      };
+    if (group.matchedSaved) {
+      group.ticker = preserveSavedStateOnMatch(group.ticker, group.matchedSaved);
     }
   }
   for (const choiceOnlyPass of [false, true]) {
     for (const group of groups.values()) {
-      if (group.matchedHolding || group.choiceOnly !== choiceOnlyPass) continue;
-      if (claimedKeys.has(group.ticker.metadata.ticker)) qualifyGroupTicker(group);
+      if (group.matchedSaved || group.choiceOnly !== choiceOnlyPass) continue;
+      if (claimedKeys.has(group.ticker.metadata.ticker)) {
+        const keyError = assignQualifiedKey(group);
+        if (keyError) return failPlan(keyError);
+      }
       claimedKeys.add(group.ticker.metadata.ticker);
     }
+  }
+  // Final ownership check across all import groups and all saved rows before any row is emitted.
+  const finalOwners = new Map<string, PlanGroup>();
+  for (const group of groups.values()) {
+    const finalKey = group.ticker.metadata.ticker;
+    const prior = finalOwners.get(finalKey);
+    if (prior) {
+      const venues = [
+        resolvedListingIdentity(prior.ticker).exchange,
+        resolvedListingIdentity(group.ticker).exchange,
+      ].filter(Boolean).sort();
+      return failPlan(
+        `Multiple imported listings${venues.length ? ` (${venues.join(", ")})` : ""} resolved to the same saved key ${finalKey}. Disambiguate the listing venues and import again.`,
+      );
+    }
+    const saved = savedByKey.get(finalKey);
+    if (saved) {
+      const savedExchange = resolvedListingIdentity(saved).exchange;
+      const groupExchange = resolvedListingIdentity(group.ticker).exchange;
+      if (savedExchange && groupExchange && savedExchange !== groupExchange) {
+        return failPlan(
+          `Saved ticker ${finalKey} belongs to ${savedExchange}, not ${groupExchange}, so the import cannot safely write both under ${finalKey}.`,
+        );
+      }
+    }
+    finalOwners.set(finalKey, group);
   }
   // Check IBKR venue and scope guards for every resolved group carrying IBKR evidence,
   // regardless of whether another header section preceded the IBKR section in the file.

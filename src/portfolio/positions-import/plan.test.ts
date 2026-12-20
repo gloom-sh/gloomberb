@@ -2082,6 +2082,279 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     sameAcctPickPersistence.close();
   }
 
+  // 11. Legacy saved bare SAP with blank exchange (inside target OR in another portfolio only):
+  // distinct FWB2 and XETRA import groups cannot prove ownership of bare SAP, so both shared PF
+  // and disposable CLI SQLite refuse atomically before any writes or staged migrations without
+  // cloning other-portfolio lots/memberships/watchlists or writing two destinations to one key.
+  const ownershipGuidance = /has no listing exchange.*cannot tell which SAP listing \(FWB2, XETRA\) owns it/i;
+  const otherPortfolioLot = {
+    portfolio: "other",
+    shares: 10,
+    avgCost: 120,
+    currency: "EUR",
+    broker: "manual" as const,
+    dateAcquired: "2024-03-10",
+    costFxRate: 1.08,
+    costFxCurrency: "USD",
+    costFxSource: "manual" as const,
+  };
+  const targetLegacyLots = [
+    {
+      portfolio: "main",
+      shares: 2,
+      avgCost: 115,
+      currency: "EUR",
+      broker: "manual" as const,
+      dateAcquired: "2024-02-01",
+      costFxRate: 0.91,
+      costFxCurrency: "CNY",
+      costFxSource: "manual" as const,
+    },
+    {
+      portfolio: "main",
+      shares: 3,
+      avgCost: 125,
+      currency: "EUR",
+      broker: "manual" as const,
+      dateAcquired: "2024-04-01",
+      costFxRate: 0.89,
+      costFxCurrency: "CNY",
+      costFxSource: "close" as const,
+      costFxDate: "2024-03-29",
+    },
+  ];
+  const legacySapSeeds: readonly { label: string; sap: TickerRecord }[] = [
+    {
+      label: "outside-target",
+      sap: createTestTicker("SAP", "SAP Legacy", {
+        exchange: "",
+        currency: "EUR",
+        portfolios: ["other"],
+        watchlists: ["watch-1"],
+        tags: ["core"],
+        custom: { note: "keep" },
+        positions: [otherPortfolioLot],
+      }),
+    },
+    {
+      label: "inside-target",
+      sap: createTestTicker("SAP", "SAP Legacy", {
+        exchange: "",
+        currency: "EUR",
+        portfolios: ["main"],
+        watchlists: ["watch-1"],
+        tags: ["core"],
+        custom: { note: "keep" },
+        positions: targetLegacyLots,
+      }),
+    },
+  ];
+  for (const { label, sap } of legacySapSeeds) {
+    const legacyPersistence = new AppPersistence(":memory:");
+    try {
+      const store = await seed(legacyPersistence);
+      await store.saveTicker(structuredClone(sap));
+      const allBefore = await store.loadAllTickers();
+      const targetHoldings = allBefore.filter((t) => t.metadata.portfolios.includes("main"));
+      const tencentBefore = structuredClone(allBefore.find((h) => h.metadata.ticker === "0700")!.metadata.positions);
+      const xiaomiBefore = structuredClone(allBefore.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+      const sapBefore = structuredClone(allBefore.find((h) => h.metadata.ticker === "SAP")!);
+      const changes = () => legacyPersistence.database.connection.query("SELECT total_changes()").get();
+      const before = changes();
+      for (const mode of ["merge", "replace"] as const) {
+        for (const order of [freshPickRows, [...freshPickRows].toReversed()]) {
+          const csv = [conidHeader, ...order].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, {
+            tickers: new Map(allBefore.map((t) => [t.metadata.ticker, t])),
+            store,
+            dataProvider: dualSapProvider,
+          });
+          const choice = lookup.resolutions.get("DE0007164600");
+          expect(choice && "choices" in choice, label).toBe(true);
+          const fwbTicker = choice && "choices" in choice
+            ? choice.choices.find((o) => o.ticker.metadata.exchange === "FWB2")!.ticker
+            : null;
+          expect(fwbTicker, label).not.toBeNull();
+          const plan = buildPositionsImportPlan({
+            file,
+            portfolio: hkPortfolio,
+            mode,
+            holdings: targetHoldings,
+            resolutions: lookup.resolutions,
+            baseCurrency: "CNY",
+            picks: new Map([["DE0007164600", fwbTicker!]]),
+          });
+          expect(plan.error, `${label} ${mode}`).toMatch(ownershipGuidance);
+          expect(plan.rows).toEqual([]);
+          expect(() => applyPositionsImportPlan(plan, {
+            portfolioId: "main", config, holdings: targetHoldings, current: (k) => targetHoldings.find((h) => h.metadata.ticker === k),
+          })).toThrow(ownershipGuidance);
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider: dualSapProvider }, { dryRun });
+            await expect(importPositionsFileCommand(
+              { path: "-", name: hkPortfolio.name, mode, listings: new Map([["DE0007164600", "SAP:FWB2"]]) },
+              context,
+              async () => new TextEncoder().encode(csv),
+            )).rejects.toThrow(ownershipGuidance);
+          }
+        }
+      }
+      expect(changes()).toEqual(before);
+      expect(await store.loadAllTickers()).toEqual(allBefore);
+      expect(await store.loadTicker("SAP")).toEqual(sapBefore);
+      expect(await store.loadTicker("SAP:XFRA")).toBeNull();
+      expect(await store.loadTicker("SAP:XETR")).toBeNull();
+      expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(tencentBefore);
+      expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+      expect(await store.loadTicker("SHOP.TO")).not.toBeNull();
+    } finally {
+      legacyPersistence.close();
+    }
+  }
+  // Positive control: when saved SAP in another portfolio has a concrete exchange (XETRA),
+  // ownership is proven: FWB2 gets a clean new SAP:XFRA without cloning other-portfolio lots,
+  // memberships, watchlists, or tags, while XETRA updates SAP preserving the other portfolio intact.
+  const concreteOtherSap = createTestTicker("SAP", "SAP XETRA", {
+    exchange: "XETRA",
+    currency: "EUR",
+    portfolios: ["other"],
+    watchlists: ["watch-1"],
+    tags: ["core"],
+    custom: { note: "keep" },
+    positions: [otherPortfolioLot],
+  });
+  for (const mode of ["merge", "replace"] as const) {
+    for (const order of [freshPickRows, [...freshPickRows].toReversed()]) {
+      const csv = [conidHeader, ...order].join("\n");
+      // Shared PF + SQLite persistence
+      const pfCtrlPersistence = new AppPersistence(":memory:");
+      try {
+        const store = await seed(pfCtrlPersistence);
+        await store.saveTicker(structuredClone(concreteOtherSap));
+        const allBefore = await store.loadAllTickers();
+        const targetHoldings = allBefore.filter((t) => t.metadata.portfolios.includes("main"));
+        const xiaomiBefore = structuredClone(targetHoldings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+        const file = parsePositionsFile(csv, NOW);
+        const lookup = await lookUpFilePositions(file.positions, {
+          tickers: new Map(allBefore.map((t) => [t.metadata.ticker, t])),
+          store,
+          dataProvider: dualSapProvider,
+        });
+        const choice = lookup.resolutions.get("DE0007164600");
+        const fwbTicker = choice && "choices" in choice
+          ? choice.choices.find((o) => o.ticker.metadata.exchange === "FWB2")!.ticker
+          : null;
+        const plan = buildPositionsImportPlan({
+          file,
+          portfolio: hkPortfolio,
+          mode,
+          holdings: targetHoldings,
+          resolutions: lookup.resolutions,
+          baseCurrency: "CNY",
+          picks: new Map([["DE0007164600", fwbTicker!]]),
+        });
+        expect(plan.error).toBeUndefined();
+        expect(Object.fromEntries(plan.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ FWB2: 7, XETRA: 4 });
+        const applied = applyPositionsImportPlan(plan, {
+          portfolioId: "main", config, holdings: targetHoldings, current: (k) => targetHoldings.find((h) => h.metadata.ticker === k),
+        });
+        await store.saveTickers(applied.tickers);
+        const savedXetra = await store.loadTicker("SAP");
+        const savedFwb = await store.loadTicker("SAP:XFRA");
+        expect(savedFwb?.metadata).toMatchObject({
+          ticker: "SAP:XFRA",
+          exchange: "FWB2",
+          isin: "DE0007164600",
+          portfolios: ["main"],
+          watchlists: [],
+          tags: [],
+          custom: {},
+        });
+        expect(savedFwb?.metadata.positions).toMatchObject([{ portfolio: "main", shares: 7 }]);
+        expect(savedXetra?.metadata).toMatchObject({
+          ticker: "SAP",
+          exchange: "XETRA",
+          watchlists: ["watch-1"],
+          tags: ["core"],
+          custom: { note: "keep" },
+        });
+        expect(savedXetra?.metadata.portfolios.sort()).toEqual(["main", "other"]);
+        expect(savedXetra?.metadata.positions.filter((p) => p.portfolio === "other")).toEqual([otherPortfolioLot]);
+        expect(savedXetra?.metadata.positions.filter((p) => p.portfolio === "main")).toMatchObject([{ portfolio: "main", shares: 4 }]);
+        if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+        else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+      } finally {
+        pfCtrlPersistence.close();
+      }
+      // Disposable CLI SQLite with --listing DE0007164600=SAP:FWB2
+      const cliCtrlPersistence = new AppPersistence(":memory:");
+      try {
+        const store = await seed(cliCtrlPersistence);
+        await store.saveTicker(structuredClone(concreteOtherSap));
+        const xiaomiBefore = structuredClone((await store.loadTicker("1810"))!.metadata.positions);
+        const { context } = createTestCliContext({ config, store, dataProvider: dualSapProvider });
+        await importPositionsFileCommand(
+          { path: "-", name: hkPortfolio.name, mode, listings: new Map([["DE0007164600", "SAP:FWB2"]]) },
+          context,
+          async () => new TextEncoder().encode(csv),
+        );
+        const savedXetra = await store.loadTicker("SAP");
+        const savedFwb = await store.loadTicker("SAP:XFRA");
+        expect(savedFwb?.metadata).toMatchObject({
+          ticker: "SAP:XFRA",
+          exchange: "FWB2",
+          portfolios: ["main"],
+          watchlists: [],
+          tags: [],
+          custom: {},
+        });
+        expect(savedFwb?.metadata.positions).toMatchObject([{ portfolio: "main", shares: 7 }]);
+        expect(savedXetra?.metadata.positions.filter((p) => p.portfolio === "other")).toEqual([otherPortfolioLot]);
+        expect(savedXetra?.metadata.positions.filter((p) => p.portfolio === "main")).toMatchObject([{ portfolio: "main", shares: 4 }]);
+        expect(savedXetra?.metadata.watchlists).toEqual(["watch-1"]);
+        expect(savedXetra?.metadata.tags).toEqual(["core"]);
+        expect(savedXetra?.metadata.custom).toEqual({ note: "keep" });
+        if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+        else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+      } finally {
+        cliCtrlPersistence.close();
+      }
+    }
+  }
+  // Direct buildPositionsImportPlan guard: even if a picked FWB2 TickerRecord provisionally carries
+  // bare `SAP` plus another portfolio's saved state, qualifying it to SAP:XFRA never clones that state.
+  const directFile = parsePositionsFile([conidHeader, ...freshPickRows].join("\n"), NOW);
+  const contaminatedFwb = {
+    ...structuredClone(concreteOtherSap),
+    metadata: { ...structuredClone(concreteOtherSap.metadata), exchange: "FWB2", isin: "DE0007164600" },
+  };
+  const directPlan = buildPositionsImportPlan({
+    file: directFile,
+    portfolio: hkPortfolio,
+    mode: "merge",
+    holdings: [],
+    savedTickers: [concreteOtherSap],
+    resolutions: new Map<string, ImportSymbolResolution>([
+      ["DE0007164600", { choices: [{ ticker: contaminatedFwb, detail: "FWB2 · EUR" }], reason: "choose" }],
+      ["SAP", { ticker: structuredClone(concreteOtherSap) }],
+    ]),
+    picks: new Map([["DE0007164600", contaminatedFwb]]),
+    baseCurrency: "CNY",
+  });
+  expect(directPlan.error).toBeUndefined();
+  const directFwbRow = directPlan.rows.find((r) => r.ticker.metadata.exchange === "FWB2")!;
+  expect(directFwbRow.ticker.metadata).toMatchObject({
+    ticker: "SAP:XFRA",
+    exchange: "FWB2",
+    isin: "DE0007164600",
+    portfolios: [],
+    watchlists: [],
+    tags: [],
+    custom: {},
+    positions: [],
+  });
+
   // 7. Market-wide US/CN labels preserve explicit symbol venues through aggregation and suppressed lots
   // without changing quote hints: collapsed NASDAQ answer refuses atomically, while separate destinations import cleanly.
   const usMarketRows = [

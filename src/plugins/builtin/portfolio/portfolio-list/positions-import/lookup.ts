@@ -14,7 +14,7 @@ import {
   type IbkrSkippedGroup,
   type IbkrZeroSummary,
 } from "../../../../../portfolio/positions-import/parse";
-import { attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
+import { attachSavedTickers, attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
 import { upsertTickerFromSearchResult } from "../../../../../tickers/search/upsert";
@@ -217,8 +217,11 @@ export async function lookUpFilePositions(
     skippedGroups?: readonly IbkrSkippedGroup[];
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
+  // Snapshot pre-lookup saved rows across all portfolios/watchlists before staging can mutate any copy.
+  const savedBefore = (await store.loadAllTickers()).map((row) => structuredClone(row));
   const staging = new StagedTickerRepository(store);
   const resolutions = new Map<string, ImportSymbolResolution>();
+  attachSavedTickers(resolutions, savedBefore);
   const unsaved = new Set<string>();
   const noteUnsaved = (ticker: TickerRecord) => {
     if (tickers && !tickers.has(ticker.metadata.ticker)) unsaved.add(ticker.metadata.ticker);
