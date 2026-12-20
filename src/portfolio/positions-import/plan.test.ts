@@ -10,7 +10,7 @@ import type { InstrumentSearchResult } from "../../types/instrument";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { createTestTicker } from "../../test-support/ticker";
 import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
-import { parsePositionsFile } from "./parse";
+import { MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS, parsePositionsFile } from "./parse";
 import { positionsImportStatus } from "./describe";
 import { brokerVenueCodes, chooseIsinListing, conflictingIbkrVenues, type IsinListingHints } from "./listing";
 import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";
@@ -1076,6 +1076,225 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
         }
       }
     }
+  }
+  // Saved/resolved ticker ISIN and quote currency must never veto affirmative matching CSV evidence
+  // (both zero and 7-share Tradegate summaries), while genuine conflicting CSV fields still distinguish listings.
+  const splitUsdQuoteProvider = createTestDataProvider({
+    search: async (query) => {
+      const upper = query.toUpperCase();
+      if (query === "DE0007164600") {
+        return [{ providerId: "test", symbol: "SAP", name: "SAP", exchange: "FWB2", type: "EQUITY", currency: "EUR" }];
+      }
+      if (upper === "SAP") {
+        return [{ providerId: "test", symbol: "SAP", name: "SAP", exchange: "XETRA", type: "EQUITY", currency: "USD" }];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      const base = symbol.toUpperCase().split(":")[0];
+      const ex = (exchange ?? symbol.split(":")[1] ?? "XETRA").toUpperCase();
+      if (base === "SAP") {
+        const isFwb = ex === "FWB2" || ex === "XFRA";
+        return createTestQuote({ symbol: "SAP", listingExchangeName: isFwb ? "FWB2" : "XETRA", currency: isFwb ? "EUR" : "USD" });
+      }
+      throw new Error(`No quote for ${symbol}`);
+    },
+  });
+  const savedIsinCases = [
+    ["A,Core,SAP,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,EUR,TRADEGATE,LOT"],
+    ["A,Core,SAP,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,EUR,TRADEGATE,LOT"],
+  ];
+  const savedIsinPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(savedIsinPersistence);
+    // Seed a saved SAP/XETRA ticker carrying a different saved ISIN (e.g. stale ADR ISIN).
+    await store.saveTicker(createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR", isin: "US8030542042" }));
+    const holdings = await store.loadAllTickers();
+    const tencentBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "0700")!.metadata.positions);
+    const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+    const changes = () => savedIsinPersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const rows of savedIsinCases) {
+      for (const mode of ["merge", "replace"] as const) {
+        for (const order of [rows, rows.toReversed()]) {
+          const csv = [header, ...order].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: splitTradegateProvider });
+          const plan = buildPositionsImportPlan({
+            file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+          });
+          expect(plan.error).toMatch(guidance);
+          expect(plan.rows).toEqual([]);
+          expect(() => applyPositionsImportPlan(plan, {
+            portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k),
+          })).toThrow(guidance);
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider: splitTradegateProvider }, { dryRun });
+            await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+              async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+          }
+        }
+      }
+    }
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+    expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(tencentBefore);
+    expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+  } finally {
+    savedIsinPersistence.close();
+  }
+  const blankCurrencyCases = [
+    ["A,Core,SAP,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,,TRADEGATE,LOT"],
+    ["A,Core,SAP,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,,TRADEGATE,LOT"],
+  ];
+  const blankCcyPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(blankCcyPersistence);
+    const holdings = await store.loadAllTickers();
+    const changes = () => blankCcyPersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const rows of blankCurrencyCases) {
+      for (const mode of ["merge", "replace"] as const) {
+        for (const order of [rows, rows.toReversed()]) {
+          const csv = [header, ...order].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: splitUsdQuoteProvider });
+          const plan = buildPositionsImportPlan({
+            file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+          });
+          expect(plan.error).toMatch(guidance);
+          expect(plan.rows).toEqual([]);
+          expect(() => applyPositionsImportPlan(plan, {
+            portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k),
+          })).toThrow(guidance);
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider: splitUsdQuoteProvider }, { dryRun });
+            await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+              async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+          }
+        }
+      }
+    }
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+    expect(await store.loadTicker("SAP")).toBeNull();
+  } finally {
+    blankCcyPersistence.close();
+  }
+  // Genuine conflicting file fields (different CSV currency EUR vs USD, or different CSV ISINs) still distinguish listings.
+  const csvFieldControls: readonly { rows: readonly string[]; expected: Record<string, number> }[] = [
+    { rows: ["A,Core,SAP,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,USD,TRADEGATE,LOT"], expected: { XETRA: 4 } },
+    { rows: ["A,Core,SAP,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,USD,TRADEGATE,LOT"], expected: { FWB2: 7, XETRA: 4 } },
+    { rows: ["A,Core,SAP,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,US8030542042,4,EUR,TRADEGATE,LOT"], expected: { XETRA: 4 } },
+    { rows: ["A,Core,SAP,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,US8030542042,4,EUR,TRADEGATE,LOT"], expected: { FWB2: 7, XETRA: 4 } },
+  ];
+  for (const { rows, expected } of csvFieldControls) {
+    for (const mode of ["merge", "replace"] as const) {
+      for (const order of [rows, [...rows].toReversed()]) {
+        const csv = [header, ...order].join("\n");
+        const ctrlPersistence = new AppPersistence(":memory:");
+        try {
+          const store = await seed(ctrlPersistence);
+          const holdings = await store.loadAllTickers();
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: splitUsdQuoteProvider });
+          const plan = buildPositionsImportPlan({
+            file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+          });
+          expect(plan.error).toBeUndefined();
+          expect(Object.fromEntries(plan.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual(expected);
+          const { context } = createTestCliContext({ config, store, dataProvider: splitUsdQuoteProvider });
+          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+            async () => new TextEncoder().encode(csv));
+          const savedSap = Object.fromEntries((await store.loadAllTickers())
+            .filter((t) => t.metadata.ticker.startsWith("SAP") && t.metadata.positions.length > 0)
+            .map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)]));
+          expect(savedSap).toEqual(expected);
+        } finally {
+          ctrlPersistence.close();
+        }
+      }
+    }
+  }
+
+  // 8. Work-bound regressions: oversized raw IBKR rows and uncapped distinct zero-summary lookups refuse explicitly
+  // before any lookup or SQLite write, while repeated zero summaries deduplicate lookups cleanly.
+  const boundPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(boundPersistence);
+    const holdings = await store.loadAllTickers();
+    const changes = () => boundPersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    let boundProviderCalls = 0;
+    const countingProvider = createTestDataProvider({
+      search: async (query) => {
+        boundProviderCalls += 1;
+        if (query.toUpperCase() === "AAPL") {
+          return [{ providerId: "test", symbol: "AAPL", name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }];
+        }
+        return [];
+      },
+      getQuote: async (symbol, exchange) => {
+        boundProviderCalls += 1;
+        if (symbol.toUpperCase().split(":")[0] === "AAPL") {
+          return createTestQuote({ symbol: "AAPL", listingExchangeName: exchange ?? "NASDAQ", currency: "USD" });
+        }
+        throw new Error(`No quote for ${symbol}`);
+      },
+    });
+    const tooManyZeroLines = [header, "A,Core,AAPL,US0378331005,4,USD,NASDAQ,LOT"];
+    for (let i = 0; i <= MAX_IBKR_ZERO_SUMMARY_LOOKUPS; i += 1) {
+      tooManyZeroLines.push(`A,Core,ZERO${i},,0,USD,NASDAQ,SUMMARY`);
+    }
+    const tooManyRawLines = [header];
+    for (let i = 0; i <= MAX_IBKR_SCOPE_ROWS; i += 1) {
+      tooManyRawLines.push("A,Core,AAPL,US0378331005,1,USD,NASDAQ,LOT");
+    }
+    for (const mode of ["merge", "replace"] as const) {
+      for (const [csv, pattern] of [
+        [tooManyZeroLines.join("\n"), /distinct zero-share summary listings/i],
+        [tooManyRawLines.join("\n"), /more than 25,000 position rows/i],
+      ] as const) {
+        const { context } = createTestCliContext({ config, store, dataProvider: countingProvider });
+        await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+          async () => new TextEncoder().encode(csv))).rejects.toThrow(pattern);
+      }
+    }
+    expect(boundProviderCalls).toBe(0);
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+
+    // Deduplicated zero lookups: 500 distinct-account zeros for 1 symbol trigger only 1 zero lookup query, not 500.
+    const dupZeroLines = [header, "A,Core,0700,KYG875721634,7,HKD,HKEX,SUMMARY"];
+    for (let i = 0; i < 500; i += 1) dupZeroLines.push(`Z${i},Core,AAPL,,0,USD,NASDAQ,SUMMARY`);
+    const dupFile = parsePositionsFile(dupZeroLines.join("\n"), NOW);
+    const searched = new Map<string, number>();
+    const dedupeProvider = createTestDataProvider({
+      search: async (query) => {
+        const key = query.toUpperCase();
+        searched.set(key, (searched.get(key) ?? 0) + 1);
+        if (key === "KYG875721634" || key === "0700") {
+          return [{ providerId: "test", symbol: "0700", name: "Tencent", exchange: "HKEX", type: "EQUITY", currency: "HKD" }];
+        }
+        if (key === "AAPL") {
+          return [{ providerId: "test", symbol: "AAPL", name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }];
+        }
+        return [];
+      },
+      getQuote: async (symbol, exchange) => {
+        const base = symbol.toUpperCase().split(":")[0]!;
+        return createTestQuote({ symbol: base, listingExchangeName: exchange ?? (base === "AAPL" ? "NASDAQ" : "HKEX"), currency: base === "AAPL" ? "USD" : "HKD" });
+      },
+    });
+    const dupLookup = await lookUpFilePositions(dupFile.positions, { store, dataProvider: dedupeProvider });
+    const dupPlan = buildPositionsImportPlan({
+      file: dupFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: dupLookup.resolutions, baseCurrency: "CNY",
+    });
+    expect(dupPlan.error).toBeUndefined();
+    expect(dupPlan.rows).toMatchObject([{ ticker: { metadata: { ticker: "0700" } }, shares: 7 }]);
+    expect(searched.get("AAPL") ?? 0).toBeLessThanOrEqual(2);
+  } finally {
+    boundPersistence.close();
   }
 
   // 7. Market-wide US/CN labels preserve explicit symbol venues through aggregation and suppressed lots

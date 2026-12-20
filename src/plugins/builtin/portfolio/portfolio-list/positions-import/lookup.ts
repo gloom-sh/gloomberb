@@ -3,7 +3,14 @@ import { ListingArgError } from "../../../../../cli/listing-arg";
 import { StagedTickerRepository, type TickerSource } from "../../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
 import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../../portfolio/positions-import/listing";
-import { zeroSummariesForPositions, type FilePosition, type IbkrZeroSummary } from "../../../../../portfolio/positions-import/parse";
+import {
+  ibkrZeroLookupKey,
+  MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
+  PositionsFileError,
+  zeroSummariesForPositions,
+  type FilePosition,
+  type IbkrZeroSummary,
+} from "../../../../../portfolio/positions-import/parse";
 import { attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
@@ -77,9 +84,16 @@ async function searchIsins(isins: readonly string[], dataProvider: DataProvider)
  * is read: a position never moves to a successor ticker, though a historical
  * lookup can still resolve the old listing.
  */
+function pushQueryKey(queries: Map<string, string[]>, query: string, key: string): void {
+  const list = queries.get(query);
+  if (list) list.push(key);
+  else queries.set(query, [key]);
+}
+
 /**
  * Resolves validation-only zero-share IBKR summaries through the same ISIN/symbol listing resolution
  * as nonzero rows, backed by a cloned read-only overlay so zero rows never mutate staged or persisted state.
+ * Deduplicates identical lookup specs and refuses uncapped distinct zero lookups explicitly.
  */
 async function resolveZeroSummaries(
   zeros: readonly IbkrZeroSummary[],
@@ -87,6 +101,19 @@ async function resolveZeroSummaries(
   dataProvider: DataProvider,
   existingIsinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
 ): Promise<Map<string, readonly TickerRecord[]>> {
+  const byLookupKey = new Map<string, { sample: IbkrZeroSummary; lookupSymbols: string[] }>();
+  for (const zero of zeros) {
+    const key = ibkrZeroLookupKey(zero);
+    const entry = byLookupKey.get(key);
+    if (entry) entry.lookupSymbols.push(zero.lookupSymbol);
+    else byLookupKey.set(key, { sample: zero, lookupSymbols: [zero.lookupSymbol] });
+  }
+  if (byLookupKey.size > MAX_IBKR_ZERO_SUMMARY_LOOKUPS) {
+    throw new PositionsFileError(
+      `The IBKR file lists ${byLookupKey.size.toLocaleString("en-US")} distinct zero-share summary listings alongside open positions, and validation takes at most ${MAX_IBKR_ZERO_SUMMARY_LOOKUPS.toLocaleString("en-US")}. Filter out closed zero positions or export one level of detail.`,
+      "too-many",
+    );
+  }
   const readOnlyBase: TickerSource = {
     loadTicker: async (symbol) => {
       const row = await staging.loadTicker(symbol);
@@ -97,16 +124,21 @@ async function resolveZeroSummaries(
   };
   const zeroStaging = new StagedTickerRepository(readOnlyBase);
   const resolved = new Map<string, readonly TickerRecord[]>();
+  const setGroup = (lookupSymbols: readonly string[], tickers: readonly TickerRecord[]) => {
+    for (const key of lookupSymbols) resolved.set(key, tickers);
+  };
   const queries = new Map<string, string[]>();
-  const ask = (query: string, key: string) => queries.set(query, [...queries.get(query) ?? [], key]);
-  const byIsin: IbkrZeroSummary[] = [];
-  for (const zero of zeros) {
-    if (zero.isin) byIsin.push(zero);
-    else ask(withVenue(zero.ticker ?? zero.symbol, zero.exchange), zero.lookupSymbol);
+  const byIsin: { sample: IbkrZeroSummary; lookupSymbols: string[] }[] = [];
+  for (const group of byLookupKey.values()) {
+    if (group.sample.isin) byIsin.push(group);
+    else {
+      const query = withVenue(group.sample.ticker ?? group.sample.symbol, group.sample.exchange);
+      for (const key of group.lookupSymbols) pushQueryKey(queries, query, key);
+    }
   }
-  const missingIsins = [...new Set(byIsin.map((z) => z.isin!).filter((isin) => !existingIsinAnswers.has(isin)))];
+  const missingIsins = [...new Set(byIsin.map(({ sample }) => sample.isin!).filter((isin) => !existingIsinAnswers.has(isin)))];
   const fetchedIsins = missingIsins.length ? await searchIsins(missingIsins, dataProvider) : new Map<string, InstrumentSearchResult[] | Error>();
-  for (const zero of byIsin) {
+  for (const { sample: zero, lookupSymbols } of byIsin) {
     const isin = zero.isin!;
     const answer = existingIsinAnswers.get(isin) ?? fetchedIsins.get(isin);
     const choice = Array.isArray(answer)
@@ -119,18 +151,19 @@ async function resolveZeroSummaries(
       : null;
     if (choice?.kind === "listing") {
       const { ticker } = await upsertTickerFromSearchResult(zeroStaging, choice.result);
-      resolved.set(zero.lookupSymbol, [ticker]);
+      setGroup(lookupSymbols, [ticker]);
     } else if (choice?.kind === "choose") {
       const candidates: TickerRecord[] = [];
       for (const result of choice.results) {
         const { ticker } = await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyBase), result);
         candidates.push(ticker);
       }
-      resolved.set(zero.lookupSymbol, candidates);
+      setGroup(lookupSymbols, candidates);
     } else if (zero.ticker) {
-      ask(withVenue(zero.ticker, zero.exchange), zero.lookupSymbol);
+      const query = withVenue(zero.ticker, zero.exchange);
+      for (const key of lookupSymbols) pushQueryKey(queries, query, key);
     } else {
-      resolved.set(zero.lookupSymbol, []);
+      setGroup(lookupSymbols, []);
     }
   }
   if (queries.size > 0) {
@@ -166,7 +199,7 @@ export async function lookUpFilePositions(
   };
   /** Symbol lookups, each with the positions it answers for. */
   const queries = new Map<string, string[]>();
-  const ask = (query: string, key: string) => queries.set(query, [...queries.get(query) ?? [], key]);
+  const ask = (query: string, key: string) => pushQueryKey(queries, query, key);
   const byIsin: FilePosition[] = [];
   const targets = listings?.size ? listingTargets(positions, listings) : null;
   for (const position of positions) {

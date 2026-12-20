@@ -120,10 +120,45 @@ export function conflictingIbkrScopePair(a: IbkrRowScope, b: IbkrRowScope): bool
   return a.section !== b.section;
 }
 
+export function ibkrScopeKey(scope: IbkrRowScope): string {
+  return JSON.stringify([
+    scope.level,
+    scope.accountId,
+    scope.accountAlias,
+    scope.accountColPresent,
+    scope.model,
+    scope.modelPresent,
+    scope.fieldConflict,
+    scope.section,
+    scope.rollupId ?? null,
+  ]);
+}
+
+/**
+ * Deduplicates identical IBKR scopes without losing any conflict semantics:
+ * identical LOT or blank-level scopes never conflict with one another (1 copy suffices),
+ * while identical SUMMARY scopes self-conflict as duplicate summaries (up to 2 copies suffice).
+ */
+export function dedupeIbkrScopes(scopes: readonly IbkrRowScope[]): IbkrRowScope[] {
+  if (scopes.length <= 1) return [...scopes];
+  const counts = new Map<string, number>();
+  const out: IbkrRowScope[] = [];
+  for (const scope of scopes) {
+    const key = ibkrScopeKey(scope);
+    const seen = counts.get(key) ?? 0;
+    const limit = scope.level === "summary" ? 2 : 1;
+    if (seen >= limit) continue;
+    counts.set(key, seen + 1);
+    out.push(scope);
+  }
+  return out;
+}
+
 export function conflictingIbkrScopes(scopes: readonly IbkrRowScope[]): boolean {
-  for (let i = 0; i < scopes.length; i += 1) {
-    for (let j = i + 1; j < scopes.length; j += 1) {
-      if (conflictingIbkrScopePair(scopes[i]!, scopes[j]!)) return true;
+  const compact = dedupeIbkrScopes(scopes);
+  for (let i = 0; i < compact.length; i += 1) {
+    for (let j = i + 1; j < compact.length; j += 1) {
+      if (conflictingIbkrScopePair(compact[i]!, compact[j]!)) return true;
     }
   }
   return false;

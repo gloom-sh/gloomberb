@@ -4,6 +4,8 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import {
   decodePositionsFile,
+  MAX_IBKR_SCOPE_ROWS,
+  MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
   MAX_IMPORT_POSITIONS,
   parsePositionsBytes,
   parsePositionsFile,
@@ -342,6 +344,54 @@ describe("broker exports", () => {
       ["600519.SS", "CN", ["SSE"], 7],
       ["600519.SZ", "CN", ["SZSE"], 4],
     ]);
+  });
+
+  test("Flex bounds raw scope rows and distinct zero-summary lookups while handling large valid multi-lot exports fast", () => {
+    const header = "ClientAccountID,Model,Symbol,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+
+    // Large valid synthetic export: 250 symbols x 2 accounts x 2 named models x (1 SUMMARY + 5 LOTs) = 6,000 rows,
+    // plus 400 zero-share SUMMARY rows across 20 distinct closed symbols.
+    const validLines = [header];
+    for (let s = 0; s < 250; s += 1) {
+      const sym = `SYM${s}`;
+      for (const acct of ["A", "B"]) {
+        for (const model of ["Core", "Growth"]) {
+          validLines.push(`${acct},${model},${sym},5,USD,NASDAQ,SUMMARY`);
+          for (let lot = 0; lot < 5; lot += 1) validLines.push(`${acct},${model},${sym},1,USD,NASDAQ,LOT`);
+        }
+      }
+    }
+    for (let z = 0; z < 400; z += 1) {
+      validLines.push(`A${z},Core,CLOSED${z % 20},0,USD,NASDAQ,SUMMARY`);
+    }
+    const validStarted = performance.now();
+    const validFile = parsePositionsFile(validLines.join("\n"), NOW);
+    expect(performance.now() - validStarted).toBeLessThan(2_000);
+    expect(validFile.positions).toHaveLength(250);
+    expect(validFile.positions[0]).toMatchObject({ symbol: "SYM0", shares: 20 });
+    expect(validFile.positions.at(-1)).toMatchObject({ symbol: "SYM249", shares: 20 });
+    expect(validFile.ibkrZeroSummaries).toHaveLength(400);
+
+    // Zero/zero pair-scan check: 4,000 zero SUMMARY rows on one symbol across distinct accounts parse linearly.
+    const manyZeros = [header, "A0,Core,MSFT,7,USD,NASDAQ,SUMMARY"];
+    for (let i = 0; i < 4_000; i += 1) manyZeros.push(`Z${i},Core,AAPL,0,USD,NASDAQ,SUMMARY`);
+    const zerosStarted = performance.now();
+    const zerosFile = parsePositionsFile(manyZeros.join("\n"), NOW);
+    expect(performance.now() - zerosStarted).toBeLessThan(2_000);
+    expect(zerosFile.positions).toMatchObject([{ symbol: "MSFT", shares: 7 }]);
+    expect(zerosFile.ibkrZeroSummaries).toHaveLength(4_000);
+
+    // Raw IBKR scope row bound: > MAX_IBKR_SCOPE_ROWS raw LOT rows on one symbol refuse explicitly before reconciliation.
+    const tooManyRaw = [header];
+    for (let i = 0; i <= MAX_IBKR_SCOPE_ROWS; i += 1) tooManyRaw.push("A,Core,AAPL,1,USD,NASDAQ,LOT");
+    const rawStarted = performance.now();
+    expect(() => parsePositionsFile(tooManyRaw.join("\n"), NOW)).toThrow(/more than 25,000 position rows.*Export summary rows only/i);
+    expect(performance.now() - rawStarted).toBeLessThan(2_000);
+
+    // Distinct zero-summary lookup bound: > MAX_IBKR_ZERO_SUMMARY_LOOKUPS distinct zero listings with open positions refuse explicitly.
+    const tooManyZeros = [header, "A,Core,AAPL,4,USD,NASDAQ,LOT"];
+    for (let i = 0; i <= MAX_IBKR_ZERO_SUMMARY_LOOKUPS; i += 1) tooManyZeros.push(`A,Core,ZERO${i},0,USD,NASDAQ,SUMMARY`);
+    expect(() => parsePositionsFile(tooManyZeros.join("\n"), NOW)).toThrow(/distinct zero-share summary listings.*Filter out closed zero positions/i);
   });
 
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
