@@ -20,7 +20,7 @@ export function tickerListing(ticker: TickerRecord) {
   const parsed = parsePublicTickerKey(metadata.ticker);
   const suffixed = tickerHasListingSuffix(parsed.symbol);
   const symbol = suffixed ? parsed.symbol.slice(0, parsed.symbol.lastIndexOf(".")) : parsed.symbol;
-  const unresolved = { symbol, key: null };
+  const unresolved = (conflict: boolean) => ({ symbol, key: null, conflict });
   const stored = canonicalExchange(metadata.exchange);
   const routed = stored === "SMART" || parsed.exchange === "SMART";
   let exchange = parsed.exchange || stored || listingSuffixExchange(parsed.symbol);
@@ -31,16 +31,16 @@ export function tickerListing(ticker: TickerRecord) {
   for (const contract of metadata.broker_contracts ?? []) {
     const venue = canonicalExchange(contract.primaryExchange);
     if (!venue) continue;
-    if (primary && primary !== venue) return unresolved;
+    if (primary && primary !== venue) return unresolved(true);
     primary = venue;
   }
   if (routed) exchange = primary;
-  if (!exchange || !isKnownExchangeCode(exchange)
-    || (primary && primary !== exchange)
+  const conflict = !!(primary && primary !== exchange)
     || (stored && stored !== "SMART" && stored !== exchange)
     || (parsed.exchange && parsed.exchange !== "SMART" && parsed.exchange !== exchange)
-    || (suffixed && listingSuffixConflictsWithExchange(parsed.symbol, exchange))) return unresolved;
-  return { symbol, key: equityListingKey(symbol, exchange) };
+    || !!(suffixed && exchange && listingSuffixConflictsWithExchange(parsed.symbol, exchange));
+  if (!exchange || !isKnownExchangeCode(exchange) || conflict) return unresolved(conflict);
+  return { symbol, key: equityListingKey(symbol, exchange), conflict: false };
 }
 
 export function tickerListingKey(ticker: TickerRecord): string | null {
@@ -80,6 +80,9 @@ function listingRow(
   if (!venue) return null;
   const own = equivalent.find((candidate) => !tickerHasListingSuffix(parsePublicTickerKey(candidate.metadata.ticker).symbol));
   if (own) return own;
+  // A saved row already keyed as its listing (0700.HK) is the row to add to, not an alias to split into a second one.
+  if (tickers.get(ticker.metadata.ticker) === ticker
+    && tickerListingKey(ticker) === equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange)) return ticker;
   const onVenue = (row: TickerRecord | undefined) => !!row && canonicalExchange(row.metadata.exchange) === venue.exchange;
   const bare = tickers.get(venue.symbol);
   const venueKey = publicTickerKey(venue.symbol, venue.exchange);

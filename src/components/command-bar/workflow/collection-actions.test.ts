@@ -993,6 +993,171 @@ describe("command-bar collection workflow actions", () => {
     }
   });
 
+  for (const [label, metadata] of [
+    ["HKEX", { exchange: "HKEX" }],
+    ["empty exchange", { exchange: "" }],
+    ["SMART primary HKG", {
+      exchange: "SMART",
+      broker_contracts: [{
+        brokerId: "ibkr", symbol: "0700", exchange: "SMART",
+        primaryExchange: "HKG", currency: "HKD", secType: "STK",
+      }],
+    }],
+  ] as const) {
+    test(`Chinese AP adds a valid saved 0700.HK (${label}) without creating another listing row`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps } = chineseCollectionHarness(() => "issuer:tencent");
+        state.config.portfolios = [{ id: "main", name: "Main", currency: "HKD" }];
+        state.config.watchlists = [{ id: "w1", name: "One" }];
+        const holding = createTestTicker("0700.HK", "Tencent", {
+          ...metadata, currency: "HKD", assetCategory: "EQUITY", watchlists: ["w1"],
+        });
+        await other.saveTicker(holding);
+        state.tickers.set("0700.HK", (await app.loadTicker("0700.HK"))!);
+        const dataProvider = createTestDataProvider({
+          search: async () => [{
+            providerId: "test", symbol: "0700", exchange: "HKEX", currency: "HKD",
+            name: "Tencent", type: "Common Stock", companyId: "issuer:tencent",
+          }],
+          getQuote: async () => createTestQuote({
+            symbol: "0700", exchangeName: "HKEX", listingExchangeName: "HKEX",
+            currency: "HKD", instrumentType: "Common Stock", price: 300, lastUpdated: Date.now(),
+          }),
+        });
+        const deps = { ...workflowDeps, dataProvider, tickerRepository: app };
+        let opened: { ticker: TickerRecord; portfolioId?: string | null; choice?: QuickAddListing } | undefined;
+        const notices: string[] = [];
+        await executeCollectionCommandAction({
+          commandId: "add-portfolio", rawInput: "腾讯控股", explicitTargetId: "main",
+          activeCollectionId: "main", activeTickerSymbol: null,
+          resolvedListing: {
+            key: "0700:HKEX", name: "腾讯控股",
+            verify: { currency: "HKD", type: "EQUITY", companyId: "issuer:tencent" },
+          },
+          getState: () => state, buildWorkflowDeps: () => deps,
+          openModeRoute: () => {}, pushRoute: () => {}, closeAll: () => {},
+          notify: body => notices.push(body),
+          openAddToPortfolioWorkflow: (ticker, portfolioId, choice) => { opened = { ticker, portfolioId, choice }; },
+        });
+        expect(notices).toEqual([]);
+        expect(opened?.ticker.metadata.ticker).toBe("0700.HK");
+        expect(opened?.choice?.savedSymbol).toBe("0700.HK");
+        const actions = createCommandBarCollectionWorkflowActions({
+          ...deps, activeCollectionId: "main", activeTickerSymbol: null,
+          notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+        });
+        await actions.setPortfolioPositionFromWorkflow({
+          ticker: "0700.HK", portfolioId: "main", shares: "6", avgCost: "300", currency: "HKD",
+        }, "0700.HK", opened!.ticker, opened!.choice);
+        const saved = await other.loadTicker("0700.HK");
+        expect(saved?.metadata.portfolios).toEqual(["main"]);
+        expect(saved?.metadata.positions).toContainEqual(expect.objectContaining({
+          portfolio: "main", shares: 6, avgCost: 300, currency: "HKD", broker: "manual",
+        }));
+        expect(await other.loadTicker("0700")).toBeNull();
+        expect(await other.loadTicker("0700:HKEX")).toBeNull();
+        expect(tickerWriteRevision(app, "0700.HK")).toBe(1);
+      } finally {
+        persistence.close();
+      }
+    });
+  }
+
+  for (const exchange of ["HKEX", "SMART"]) {
+    test(`Chinese AP stops when a saved 0700.HK ${exchange} holding conflicts with the broker primary exchange`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps } = chineseCollectionHarness(() => "issuer:tencent");
+        state.config.portfolios = [
+          { id: "broker", name: "Broker", currency: "HKD", brokerId: "ibkr", brokerInstanceId: "ibkr-main" },
+          { id: "main", name: "Main", currency: "HKD" },
+        ];
+        const contract = {
+          brokerId: "ibkr", brokerInstanceId: "ibkr-main", symbol: "0700",
+          exchange: "SMART", primaryExchange: "NYSE", currency: "HKD", secType: "STK",
+        };
+        const holding = createTestTicker("0700.HK", "Tencent", {
+          exchange, currency: "HKD", assetCategory: "STK", portfolios: ["broker"],
+          positions: [{ portfolio: "broker", shares: 5, avgCost: 300, currency: "HKD", broker: "ibkr", brokerInstanceId: "ibkr-main" }],
+          broker_contracts: [contract],
+        });
+        await other.saveTicker(holding);
+        state.tickers.set("0700.HK", (await app.loadTicker("0700.HK"))!);
+        const deps = { ...workflowDeps, tickerRepository: app, dataProvider: createTestDataProvider({
+          search: async () => [{
+            providerId: "test", symbol: "0700", exchange: "HKEX", currency: "HKD",
+            name: "Tencent", type: "Common Stock", companyId: "issuer:tencent",
+          }],
+          getQuote: async () => createTestQuote({
+            symbol: "0700", exchangeName: "HKEX", listingExchangeName: "HKEX",
+            currency: "HKD", instrumentType: "Common Stock", price: 300, lastUpdated: Date.now(),
+          }),
+        }) };
+        let opened = false;
+        const notices: string[] = [];
+        await executeCollectionCommandAction({
+          commandId: "add-portfolio", rawInput: "腾讯控股", explicitTargetId: "main",
+          activeCollectionId: "main", activeTickerSymbol: null,
+          resolvedListing: {
+            key: "0700:HKEX", name: "腾讯控股",
+            verify: { currency: "HKD", type: "EQUITY", companyId: "issuer:tencent" },
+          },
+          getState: () => state, buildWorkflowDeps: () => deps,
+          openModeRoute: () => {}, pushRoute: () => {}, closeAll: () => {},
+          notify: body => notices.push(body),
+          openAddToPortfolioWorkflow: () => { opened = true; },
+        });
+        expect(opened).toBe(false);
+        expect(notices).toEqual(["Could not verify listing · 腾讯控股"]);
+        expect(tickerWriteRevision(app, "0700.HK")).toBe(0);
+        expect((await other.loadTicker("0700.HK"))?.metadata).toEqual(holding.metadata);
+        expect(await other.loadTicker("0700")).toBeNull();
+        expect(await other.loadTicker("0700:HKEX")).toBeNull();
+      } finally {
+        persistence.close();
+      }
+    });
+
+    test(`saved position confirmation stops when a 0700.HK ${exchange} holding conflicts with the broker primary exchange`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps } = chineseCollectionHarness(() => "issuer:tencent");
+        state.config.portfolios = [{ id: "main", name: "Main", currency: "HKD" }];
+        const holding = createTestTicker("0700.HK", "Tencent", {
+          exchange, currency: "HKD", assetCategory: "STK", portfolios: ["main"],
+          positions: [{
+            portfolio: "main", shares: 5, avgCost: 300, currency: "HKD",
+            broker: "ibkr", brokerInstanceId: "ibkr-main",
+          }],
+          broker_contracts: [{
+            brokerId: "ibkr", brokerInstanceId: "ibkr-main", symbol: "0700",
+            exchange: "SMART", primaryExchange: "NYSE", currency: "HKD", secType: "STK",
+          }],
+        });
+        await other.saveTicker(holding);
+        state.tickers.set("0700.HK", (await app.loadTicker("0700.HK"))!);
+        const actions = createCommandBarCollectionWorkflowActions({
+          ...workflowDeps, tickerRepository: app, activeCollectionId: "main", activeTickerSymbol: null,
+          notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+        });
+        await expect(actions.setPortfolioPositionFromWorkflow({
+          ticker: "0700.HK", portfolioId: "main", shares: "7", avgCost: "300", currency: "HKD",
+        }, "0700.HK", holding)).rejects.toThrow("Could not verify listing");
+        expect(tickerWriteRevision(app, "0700.HK")).toBe(0);
+        expect((await other.loadTicker("0700.HK"))?.metadata).toEqual(holding.metadata);
+      } finally {
+        persistence.close();
+      }
+    });
+  }
+
   for (const savedBeforeOpen of [true, false]) {
     test(`Chinese AP ${savedBeforeOpen ? "reuses an existing" : "recognizes a newly confirmed"} SMART broker holding by its primary exchange`, async () => {
       const persistence = new AppPersistence(":memory:");

@@ -24,7 +24,7 @@ import {
   type CollectionCommandId,
 } from "../helpers";
 import type { CommandBarRoute } from "../workflow/types";
-import { AmbiguousCollectionTickerError, resolveCollectionTicker, tickerListingKey } from "../workflow/collection-ticker";
+import { AmbiguousCollectionTickerError, resolveCollectionTicker, tickerListing, tickerListingKey } from "../workflow/collection-ticker";
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
@@ -184,6 +184,10 @@ export async function executeCollectionCommandAction(options: {
         }
       }
       const ticker = resolveCollectionTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId);
+      if (tickerListing(resolvedTicker.ticker).conflict || tickerListing(ticker).conflict) {
+        options.notify(t("Could not verify listing"), { type: "error" });
+        return false;
+      }
       if (named && (tickerListingKey(ticker) !== listingKey
         || ticker.metadata.currency !== named.metadata.currency
         || (openedListing && ticker.metadata.ticker !== named.metadata.ticker)

@@ -52,7 +52,7 @@ import type { WorkflowStringValues } from "./broker";
 import { coerceFieldString } from "../helpers";
 import { readTypedNumber } from "../../../utils/decimal-comma";
 import { resolveTickerInputOrThrow } from "./ops";
-import { resolveCollectionTicker, tickerListingKey } from "./collection-ticker";
+import { resolveCollectionTicker, tickerListing, tickerListingKey } from "./collection-ticker";
 import { displayTickerKey } from "../../../utils/exchanges";
 
 export type CommandBarNotifyFn = (
@@ -234,6 +234,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
       buildWorkflowDeps(),
     )).ticker;
     const liveOwner = resolveCollectionTicker(resolvedTicker, getState().tickers, "portfolio", portfolio.id);
+    if (tickerListing(resolvedTicker).conflict || tickerListing(liveOwner).conflict) {
+      throw new Error(t("Could not verify listing"));
+    }
     // Use the freshly verified repository copy for both kinds of AP save.
     // The terminal can still hold an older snapshot of the same symbol.
     const ticker = openedListing ? resolvedTicker : liveOwner;
@@ -241,14 +244,17 @@ export function createCommandBarCollectionWorkflowActions(options: {
     // Quote and cost lookups can outlive the form or the selected owner.
     // Recheck at the write boundary for both membership and position saves.
     const canCommit = (current = ticker) => {
-      if (!commitListing) return true;
       if (options.isFormOpen && !options.isFormOpen()) return false;
+      if (tickerListing(current).conflict) throw new Error(t("Could not verify listing"));
       const live = getState();
+      const saved = live.tickers.get(current.metadata.ticker);
+      if (saved && tickerListing(saved).conflict) throw new Error(t("Could not verify listing"));
+      if (!commitListing) return true;
       if (!live.config.portfolios.some((entry) => entry.id === portfolioId && isManualPortfolio(entry))) {
         throw new Error("Choose a manual portfolio.");
       }
       const owner = resolveCollectionTicker(ticker, live.tickers, "portfolio", portfolioId);
-      if (owner !== liveOwner || owner.metadata.ticker !== current.metadata.ticker
+      if (tickerListing(owner).conflict || owner !== liveOwner || owner.metadata.ticker !== current.metadata.ticker
         || !matchesListingChoice(owner, commitListing) || !sameListingIdentity(owner, current)
         || !openedTicker || !sameListingIdentity(owner, openedTicker)) {
         throw new Error(t("Could not verify listing"));
