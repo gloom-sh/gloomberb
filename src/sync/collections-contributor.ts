@@ -182,7 +182,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
         state.tickers,
         nextTickers,
         nextNativeLots,
-        hasBaseline,
+        merge.lastSyncedTickers,
       );
       const hasNext = Object.keys(nextMemo).length > 0;
       const hadPrior = priorNativeLots.size > 0 || priorUnpushedAliasLots.size > 0;

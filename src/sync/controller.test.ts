@@ -3936,3 +3936,214 @@ test("same-revision fixed-point matrix across canonical migrated copies and inde
     expect(firstProposalView.receiptsB).toBe(Math.max(entry.seedB, entry.pullB));
   }
 });
+
+test("saved-baseline unchanged retry with a new alias reconciles canonical coverage with one budget (20 shares, A:1/B:2)", async () => {
+  const { symbol, alias: aliasA, exchange, currency } = SUFFIXED_PAIRS[0];
+  const aliasB = "0700.HK:XHKG";
+  const makeLots = (sharesList: number[]) => sharesList.map((shares) => ({
+    portfolio: "main", broker: "manual", shares, avgCost: 300, currency,
+  }));
+  const rowWith = (ticker: string, sharesList: number[]): TickerRecord => ({
+    metadata: hydrateTickerMetadata({
+      ticker, exchange, currency, portfolios: ["main"], positions: makeLots(sharesList),
+    }),
+  });
+
+  // Seed both SQLite and saved baseline as canonical [10,5,5] consolidated from [10] + B:[5,5], with no A receipt.
+  const seededConsolidated = mergeSuffixedListings([rowWith(symbol, [10]), rowWith(aliasB, [5, 5])])!
+    .saves.find((row) => row.metadata.ticker === symbol)!;
+  expect(seededConsolidated.metadata.positions.map((lot) => lot.shares)).toEqual([10, 5, 5]);
+  expect(seededConsolidated.metadata.mergedLots?.[aliasA]).toBeUndefined();
+  expect(seededConsolidated.metadata.mergedLots?.[aliasB]).toHaveLength(2);
+
+  const dbPath = createTempDbPath("sync-saved-baseline-new-alias-retry");
+  const initial = new AppPersistence(dbPath);
+  try {
+    createSyncBaselineStore(initial.pluginState).save(
+      structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([seededConsolidated]) }),
+    );
+    await new TickerRepository(initial.tickers).saveTicker(seededConsolidated);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, [10, 5]), rowWith(aliasA, [5]), rowWith(aliasB, [5])])),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const extractTickers = (snapshot: SyncSnapshot) => (
+    snapshot.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }
+  ).tickers;
+  const view = (rows: readonly TickerMetadata[]) => {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    return {
+      shares: listing.positions.map((lot) => lot.shares),
+      totalShares: rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0),
+      receiptsA: listing.mergedLots?.[aliasA]?.length ?? 0,
+      receiptsB: listing.mergedLots?.[aliasB]?.length ?? 0,
+    };
+  };
+  const proposals: TickerMetadata[][] = [];
+  const transport: SyncTransport = {
+    id: "saved-baseline-new-alias-retry",
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      proposals.push(structuredClone(extractTickers(proposal)));
+      if (proposals.length === 1) throw new Error("rejected before accepting first upload");
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  // Session 1: pull receiptless [10,5] + A:[5] + B:[5], reject first push (saved baseline stays [10,5,5], B:2).
+  const firstRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(firstRun.statuses[0]!.phase).toBe("error");
+  const firstDisk = await readDiskTickers(dbPath);
+  expect(firstDisk.find((row) => row.ticker === aliasA)?.positions).toEqual([]);
+  expect(firstDisk.find((row) => row.ticker === aliasB)?.positions).toEqual([]);
+
+  // Session 2: reopen SQLite and retry the exact same revision; single budget keeps 20 shares and A:1/B:2.
+  const retryRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(retryRun.statuses[0]!.phase).toBe("synced");
+  const retryDisk = await readDiskTickers(dbPath);
+  expect(retryDisk.find((row) => row.ticker === aliasA)?.positions).toEqual([]);
+  expect(retryDisk.find((row) => row.ticker === aliasB)?.positions).toEqual([]);
+  expect(extractTickers(cloud).find((row) => row.ticker === aliasA)).toBeUndefined();
+  expect(extractTickers(cloud).find((row) => row.ticker === aliasB)).toBeUndefined();
+
+  const expected = { shares: [10, 5, 5], totalShares: 20, receiptsA: 1, receiptsB: 2 };
+  expect(view(proposals[0]!)).toEqual(expected);
+  expect(view(firstDisk)).toEqual(expected);
+  expect(view(proposals[1]!)).toEqual(expected);
+  expect(view(retryDisk)).toEqual(expected);
+  expect(view(extractTickers(cloud))).toEqual(expected);
+
+  // Session 3: subsequent full stale replay ([10] + A:[5] + B:[5,5]) stays at 20 with A:1/B:2.
+  revision += 1;
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload([rowWith(symbol, [10]), rowWith(aliasA, [5]), rowWith(aliasB, [5, 5])])),
+    "2026-12-17T02:00:00.000Z",
+  );
+  const replayRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(replayRun.statuses[0]!.phase).toBe("synced");
+  expect(view(await readDiskTickers(dbPath))).toEqual(expected);
+  expect(view(extractTickers(cloud))).toEqual(expected);
+});
+
+test("saved-baseline fixed-point matrix with new aliases and varied canonical/alias supplies", async () => {
+  const { symbol, alias: aliasA, exchange, currency } = SUFFIXED_PAIRS[0];
+  const aliasB = "0700.HK:XHKG";
+  const makeLots = (sharesList: number[]) => sharesList.map((shares) => ({
+    portfolio: "main", broker: "manual", shares, avgCost: 300, currency,
+  }));
+  const rowWith = (ticker: string, sharesList: number[]): TickerRecord => ({
+    metadata: hydrateTickerMetadata({
+      ticker, exchange, currency, portfolios: ["main"], positions: makeLots(sharesList),
+    }),
+  });
+  const fives = (count: number) => Array.from({ length: count }, () => 5);
+  const extractTickers = (snapshot: SyncSnapshot) => (
+    snapshot.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }
+  ).tickers;
+  const view = (rows: readonly TickerMetadata[]) => {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    return {
+      shares: listing.positions.map((lot) => lot.shares),
+      totalShares: rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0),
+      receiptsA: listing.mergedLots?.[aliasA]?.length ?? 0,
+      receiptsB: listing.mergedLots?.[aliasB]?.length ?? 0,
+    };
+  };
+
+  const cases: Array<{
+    nativeShares: number[];
+    seedA: number;
+    seedB: number;
+    pullCanonShares: number[];
+    pullA: number;
+    pullB: number;
+    expectedTotal: number;
+  }> = [
+    // Saved baseline B:2, new alias A:[5] + stale B:[5] at c=1 and c=2 (and reversed A:2 + new B:[5])
+    { nativeShares: [10], seedA: 0, seedB: 2, pullCanonShares: [10, 5], pullA: 1, pullB: 1, expectedTotal: 20 },
+    { nativeShares: [10], seedA: 2, seedB: 0, pullCanonShares: [10, 5], pullA: 1, pullB: 1, expectedTotal: 20 },
+    { nativeShares: [10], seedA: 0, seedB: 2, pullCanonShares: [10, 5, 5], pullA: 1, pullB: 1, expectedTotal: 25 },
+    { nativeShares: [10], seedA: 2, seedB: 0, pullCanonShares: [10, 5, 5], pullA: 1, pullB: 1, expectedTotal: 25 },
+    // Saved baseline B:3 (same post-pull positions as baseline!) + c=2 + new A:[5] + stale B:[5]
+    { nativeShares: [10], seedA: 0, seedB: 3, pullCanonShares: [10, 5, 5], pullA: 1, pullB: 1, expectedTotal: 25 },
+    { nativeShares: [10], seedA: 3, seedB: 0, pullCanonShares: [10, 5, 5], pullA: 1, pullB: 1, expectedTotal: 25 },
+    // Saved baseline with identical native [5] replaced by alias purchase (baselineNative overridden to 0)
+    { nativeShares: [10, 5], seedA: 0, seedB: 1, pullCanonShares: [10], pullA: 0, pullB: 2, expectedTotal: 20 },
+    { nativeShares: [10, 5], seedA: 0, seedB: 1, pullCanonShares: [10], pullA: 1, pullB: 1, expectedTotal: 20 },
+    { nativeShares: [5], seedA: 0, seedB: 2, pullCanonShares: [5, 5], pullA: 1, pullB: 1, expectedTotal: 15 },
+    // Saved baseline duplicate-replay fixture (A:2, B:2 + c=2 + stale A:[5] + stale B:[5]) -> 20
+    { nativeShares: [10], seedA: 2, seedB: 2, pullCanonShares: [10, 5, 5], pullA: 1, pullB: 1, expectedTotal: 20 },
+  ];
+
+  for (const [index, entry] of cases.entries()) {
+    const seedRows = [
+      rowWith(symbol, entry.nativeShares),
+      ...(entry.seedA > 0 ? [rowWith(aliasA, fives(entry.seedA))] : []),
+      ...(entry.seedB > 0 ? [rowWith(aliasB, fives(entry.seedB))] : []),
+    ];
+    const seededConsolidated = mergeSuffixedListings(seedRows)!
+      .saves.find((row) => row.metadata.ticker === symbol)!;
+    const dbPath = createTempDbPath(`sync-saved-base-fp-${index}`);
+    const initial = new AppPersistence(dbPath);
+    try {
+      createSyncBaselineStore(initial.pluginState).save(
+        structuredClone({ [coreCollectionsSyncContributor.id]: collectionsPayload([seededConsolidated]) }),
+      );
+      await new TickerRepository(initial.tickers).saveTicker(seededConsolidated);
+    } finally {
+      initial.close();
+    }
+
+    let revision = 5;
+    const pullRows = [
+      rowWith(symbol, entry.pullCanonShares),
+      ...(entry.pullA > 0 ? [rowWith(aliasA, fives(entry.pullA))] : []),
+      ...(entry.pullB > 0 ? [rowWith(aliasB, fives(entry.pullB))] : []),
+    ];
+    let cloud = remoteSnapshot(
+      coreCollectionsSyncContributor.id,
+      structuredClone(collectionsPayload(pullRows)),
+      "2026-12-17T01:00:00.000Z",
+    );
+    const proposals: TickerMetadata[][] = [];
+    const transport: SyncTransport = {
+      id: `saved-base-fp-${index}`,
+      isAvailable: () => true,
+      pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+      pushSnapshot: async (proposal, options) => {
+        expect(options?.baseRevision).toBe(revision);
+        proposals.push(structuredClone(extractTickers(proposal)));
+        if (proposals.length === 1) throw new Error("rejected before accepting first upload");
+        cloud = structuredClone(proposal);
+        return { revision: ++revision, updatedAt: proposal.createdAt };
+      },
+    };
+
+    const firstRun = await runCollectionSyncSession(dbPath, currency, transport);
+    expect(firstRun.statuses[0]!.phase).toBe("error");
+    const firstDisk = await readDiskTickers(dbPath);
+
+    const retryRun = await runCollectionSyncSession(dbPath, currency, transport);
+    expect(retryRun.statuses[0]!.phase).toBe("synced");
+    const retryDisk = await readDiskTickers(dbPath);
+
+    const firstProposalView = view(proposals[0]!);
+    expect(firstProposalView.totalShares).toBe(entry.expectedTotal);
+    expect(view(firstDisk)).toEqual(firstProposalView);
+    expect(view(proposals[1]!)).toEqual(firstProposalView);
+    expect(view(retryDisk)).toEqual(firstProposalView);
+    expect(view(extractTickers(cloud))).toEqual(firstProposalView);
+    expect(firstProposalView.receiptsA).toBe(Math.max(entry.seedA, entry.pullA));
+    expect(firstProposalView.receiptsB).toBe(Math.max(entry.seedB, entry.pullB));
+  }
+});
