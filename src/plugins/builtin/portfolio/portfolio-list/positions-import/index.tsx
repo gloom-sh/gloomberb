@@ -126,6 +126,8 @@ export function usePositionsImport({
       tickers: stateRef.current.tickers,
       store: registry.tickerRepository,
       dataProvider: registry.marketData,
+      zeroSummaries: file.ibkrZeroSummaries,
+      skippedGroups: file.ibkrSkippedGroups,
     });
 
     // The listing of a position whose ISIN trades in several places: one of them, null to skip it, undefined to leave it.
@@ -168,7 +170,7 @@ export function usePositionsImport({
 
     // The portfolio this preview made. Import again after a save that failed part way finishes in it, rather than making "Fidelity 2".
     let made: Portfolio | null = null;
-    const commit = async (plan: PositionsImportPlan, lookup: PositionSymbolLookup, target: PositionsImportTarget) => {
+    const commit = async (plan: PositionsImportPlan, _lookup: PositionSymbolLookup, target: PositionsImportTarget) => {
       const current = stateRef.current;
       let nextConfig = current.config;
       let portfolio: Portfolio;
@@ -204,7 +206,7 @@ export function usePositionsImport({
       for (const ticker of applied.tickers) {
         await registry.tickerRepository.saveTicker(ticker);
         dispatch({ type: "UPDATE_TICKER", ticker });
-        if (lookup.unsaved.has(ticker.metadata.ticker) && !current.tickers.has(ticker.metadata.ticker)) {
+        if (!current.tickers.has(ticker.metadata.ticker)) {
           registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
         }
       }

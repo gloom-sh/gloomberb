@@ -33,6 +33,7 @@ import { colors } from "../theme/colors";
 import { getLanguage, setLanguage } from "../i18n";
 import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
+import { MISSING_VALUE } from "../utils/format";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
 
 const makeTicker = (overrides: Partial<TickerRecord["metadata"]> = {}) => createTestTicker("AAPL", "Apple Inc.", overrides);
@@ -384,6 +385,40 @@ describe("portfolio-list mutations", () => {
     expect(all.removed.map((balance) => balance.currency)).toEqual(["TRY", "USD"]);
     expect(all.config.portfolios[0]).toEqual({ id: "ist", name: "Istanbul", currency: "USD" });
     expect(clearPortfolioCash(all.config, "ist").removed).toEqual([]);
+  });
+
+  test("a malformed saved exchange keeps the row visible without implying an option multiplier", () => {
+    const saved = (ticker: string, exchange: unknown, assetCategory?: string, multiplier?: number) => ({
+      metadata: hydrateTickerMetadata({
+        ticker, exchange, assetCategory, currency: "USD", portfolios: ["main"],
+        positions: [{ portfolio: "main", shares: 2, avgCost: 5, multiplier }],
+      }),
+    });
+    const occ = "AVGO270319P00290000";
+    const stock = saved("AAPL", ["OPRA"]);
+    const option = saved(occ, 42);
+    const rows = [stock, option, saved(occ, "OPRA"), saved("CONTRACT", {}, "OPT", 10)];
+    expect(rows.map(row => {
+      const { isOption, totalCost } = getPortfolioPositionMetrics(row, "main", "USD");
+      return [isOption, totalCost];
+    })).toEqual([[false, 10], [true, 10], [true, 1000], [true, 100]]);
+    expect(defaultOptionContractMultiplier(option)).toBeNull();
+    expect(hasUnknownOptionMultiplier(option, "main")).toBe(true);
+    expect(isOptionTicker(saved("CONTRACT", " opr "))).toBe(true);
+    expect(isOptionTicker(saved("CONTRACT:OPRA", 42))).toBe(true);
+    expect(isOptionTicker(saved(occ, "OPRA", "STK"))).toBe(false);
+
+    const ctx: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), now: 1 };
+    const column = (id: string): ColumnConfig => ({ id, label: id, width: 20, align: "left" });
+    const cell = (id: string, row: TickerRecord) => getColumnValue(column(id), row, undefined, ctx).text;
+    expect(cell("ticker", stock)).toContain("AAPL");
+    expect(cell("exchange", stock)).toBe(MISSING_VALUE);
+    expect(getSortValue(column("exchange"), stock, undefined, ctx)).toBeNull();
+    const quote = { symbol: "AAPL", price: 12, currency: "USD", exchangeName: "NASDAQ", lastUpdated: 1 };
+    const financials = { quote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    expect(getColumnValue(column("exchange"), stock, financials, ctx).text).toBe("NASDAQ");
+    expect(rows.map(row => cell("shares", row))).toEqual(["2", "2", "2 × 100 sh", "2 × 10 sh"]);
+    expect(stock.metadata.exchange).toEqual(["OPRA"]);
   });
 
   test("standard OCC option legs count contracts with a 100x multiplier everywhere, while adjusted roots do not guess", () => {

@@ -7,6 +7,11 @@ export type DataTableColumn = Pick<
   "id" | "label" | "displayLabel" | "width" | "align"
 > & {
   /**
+   * Drawn for the reader but omitted from CSV, JSON/report rows and saved column orders
+   * (for example an automatic portfolio Name column).
+   */
+  displayOnly?: boolean;
+  /**
    * A column of times on the reader's clock: the drawn header is this followed by the reader's zone (`TIME SGT`,
    * `TIME ET`), kept current when the zone setting changes. `label` stays the export and report header.
    */
@@ -210,6 +215,11 @@ export interface DataTableProps<
   ) => string | undefined;
   /** Renders the entire row (including value colors and badges) in `textMuted` while keeping it selectable. */
   isRowMuted?: (item: T, index: number) => boolean;
+  /**
+   * Optional one-line context above the table header, given the columns the renderer actually draws
+   * (after width fitting). Returns null when there is nothing to say.
+   */
+  tableTop?: (columns: readonly C[]) => ReactNode;
   emptyContent?: ReactNode;
   bodyAfter?: ReactNode;
   emptyStateTitle: string;

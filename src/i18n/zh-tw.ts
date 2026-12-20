@@ -2104,4 +2104,11 @@ export const zhTW: Record<string, string> = {
   "Exchange": "交易所",
   "Quote currency": "報價幣種",
   "Original name": "原始名稱",
+  "Name Column": "名稱欄",
+  "Automatic": "自動",
+  "Always Show": "始終顯示",
+  "Show a verified Chinese name in its own column when this pane holds a watchlist or manual portfolio in Chinese.": "當此面板顯示中文自選清單或手工投資組合時，在獨立欄中顯示已驗證的中文名稱。",
+  "Keep a separate Name column in this pane’s table.": "在此面板的表格中始終保留獨立的名稱欄。",
+  "Hide the Name column and show only the listing code.": "隱藏名稱欄，只顯示證券代碼。",
+  "Keep codes visible while showing a verified Chinese short name beside them. The automatic column is added to the table only and is never saved into the column order.": "保留證券代碼，同時在旁邊顯示已驗證的中文簡稱。自動欄只加入表格，不會寫入儲存的欄位順序。",
 };

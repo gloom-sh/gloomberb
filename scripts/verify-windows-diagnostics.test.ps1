@@ -8,7 +8,7 @@ $ParseErrors = $null
 $ScriptPath = Join-Path $PSScriptRoot "verify-windows-desktop.ps1"
 $Ast = [System.Management.Automation.Language.Parser]::ParseFile($ScriptPath, [ref]$Tokens, [ref]$ParseErrors)
 if ($ParseErrors.Count) { throw ($ParseErrors | Out-String) }
-foreach ($Name in @("Capture-OnboardingScreenshot", "Restore-EnvironmentVariable", "Save-LaunchFailureDiagnostics", "New-WindowHandleSet", "Add-TrackedWindowProcesses", "Close-TrackedProcessHandles")) {
+foreach ($Name in @("Capture-ProfileScreenshots", "Capture-ProfileWindow", "Restore-EnvironmentVariable", "Save-LaunchFailureDiagnostics", "New-WindowHandleSet", "Add-TrackedWindowProcesses", "Close-TrackedProcessHandles")) {
   $Definition = $Ast.Find({
     param($Node)
     $Node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Node.Name -eq $Name
@@ -74,6 +74,15 @@ function Start-Process {
   Assert-Condition ($RedirectStandardOutput -ne $RedirectStandardError) "Launch streams must use separate files"
   Assert-Condition ((Split-Path $RedirectStandardOutput) -eq $script:GuiArtifactDir) "stdout must be retained in the artifact directory"
   Assert-Condition ((Split-Path $RedirectStandardError) -eq $script:GuiArtifactDir) "stderr must be retained in the artifact directory"
+  $ConfigPath = Join-Path $env:GLOOMBERB_HOME "config.json"
+  if ($RedirectStandardOutput -like "*windows-research-stdout.log") {
+    Assert-Condition (-not (Test-Path $ConfigPath)) "Research must start with an empty profile"
+    New-Item -ItemType Directory -Force $env:GLOOMBERB_HOME | Out-Null
+    '{"layouts":[{"name":"Research"}],"activeLayoutIndex":0,"onboardingComplete":true}' | Set-Content $ConfigPath
+  } else {
+    $Config = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+    Assert-Condition ($Config.layouts[0].name -eq "Research" -and $Config.onboardingProgress.rerun) "Setup must reopen the Research profile"
+  }
   "launcher output" | Set-Content $RedirectStandardOutput
   "launcher error" | Set-Content $RedirectStandardError
   return $script:Launcher
@@ -96,7 +105,7 @@ function Capture-WindowScreenshotByTitle {
     $script:Child.HasExited = $true
     $script:Child.ExitCode = 23
   }
-  throw "Original onboarding window failure"
+  throw "Original profile window failure"
 }
 
 function Assert-NativeEventsRead { param($Path, $Label) }
@@ -215,7 +224,7 @@ function Test-MainLaunchDiagnostics {
   Assert-Condition ($MainVerification.Count -eq 1) "Could not isolate the main verification lifecycle"
   function Assert-TuiStarts { param($CliPath, [switch]$Capture) }
   function Disable-InstalledDesktopUpdates { param($InstallDir) }
-  function Capture-OnboardingScreenshot { param($InstallDir, $OutputPath) }
+  function Capture-ProfileScreenshots { param($InstallDir) }
   function Seed-DesktopConfig { return $null }
   function Start-Process {
     param($FilePath, $WorkingDirectory, $ArgumentList, $RedirectStandardOutput, $RedirectStandardError, [switch]$Wait, [switch]$PassThru)
@@ -399,34 +408,37 @@ try {
     $script:GuiArtifactDir = Join-Path $TestDir $Mode
     New-Item -ItemType Directory -Force $script:GuiArtifactDir | Out-Null
     if ($Mode -eq "write-fail") {
-      New-Item -ItemType Directory (Join-Path $script:GuiArtifactDir "windows-onboarding-failure.json") | Out-Null
+      New-Item -ItemType Directory (Join-Path $script:GuiArtifactDir "windows-research-failure.json") | Out-Null
     }
     $ObservedFailure = $null
     try {
-      Capture-OnboardingScreenshot -InstallDir $TestDir -OutputPath (Join-Path $TestDir "unused.png")
+      Capture-ProfileScreenshots -InstallDir $TestDir
     } catch {
       $ObservedFailure = $_.Exception.Message
     }
-    Assert-Condition ($ObservedFailure -eq $(if ($Mode -eq "success") { $null } else { "Original onboarding window failure" })) "Diagnostics changed the verification outcome: $ObservedFailure"
+    Assert-Condition ($ObservedFailure -eq $(if ($Mode -eq "success") { $null } else { "Original profile window failure" })) "Diagnostics changed the verification outcome: $ObservedFailure"
     Assert-Condition $script:Stopped "Failure did not clean up processes"
     Assert-Condition ($script:Events.Contains("dispose-101") -and $script:Events.Contains("dispose-102")) "Retained process handles were not disposed"
     Assert-Condition ($env:HOME -ceq $InitialHome -and $env:USERPROFILE -ceq $InitialUserProfile -and $env:ELECTROBUN_CONSOLE -ceq $InitialConsole -and $env:GLOOMBERB_HOME -ceq $InitialGloomberbHome) "Failure did not restore the environment"
     if ($Mode -eq "diagnostics-fail") {
-      $Evidence = Get-Content (Join-Path $script:GuiArtifactDir "windows-onboarding-failure.json") -Raw | ConvertFrom-Json
+      $Evidence = Get-Content (Join-Path $script:GuiArtifactDir "windows-research-failure.json") -Raw | ConvertFrom-Json
       Assert-Condition ($Evidence.WindowInventoryError -eq "Window inventory failed") "Window read failure was lost"
       Assert-Condition ($Evidence.Processes.Count -eq 2) "Window read failure discarded independent process evidence"
     } elseif ($Mode -eq "success") {
-      Assert-Condition (-not (Test-Path (Join-Path $script:GuiArtifactDir "windows-onboarding-failure.json"))) "Healthy launch generated failure diagnostics"
+      foreach ($Scenario in @("research", "onboarding")) {
+        Assert-Condition (Test-Path (Join-Path $script:GuiArtifactDir "windows-$Scenario-stdout.log")) "Missing $Scenario launch"
+        Assert-Condition (-not (Test-Path (Join-Path $script:GuiArtifactDir "windows-$Scenario-failure.json"))) "Healthy launch generated failure diagnostics"
+      }
     } elseif ($Mode -ne "write-fail") {
-      $Evidence = Get-Content (Join-Path $script:GuiArtifactDir "windows-onboarding-failure.json") -Raw | ConvertFrom-Json
+      $Evidence = Get-Content (Join-Path $script:GuiArtifactDir "windows-research-failure.json") -Raw | ConvertFrom-Json
       $ChildState = $Evidence.Processes | Where-Object Id -eq 102
-      Assert-Condition ($Evidence.Stage -eq "onboarding-failure-before-cleanup") "Incorrect evidence stage"
+      Assert-Condition ($Evidence.Stage -eq "research-failure-before-cleanup") "Incorrect evidence stage"
       Assert-Condition ($ChildState.HasExited -eq ($Mode -eq "exited")) "Incorrect child liveness"
       Assert-Condition ($ChildState.ExitCode -eq $(if ($Mode -eq "exited") { 23 } else { $null })) "Missing or invented child exit code"
       Assert-Condition ($Evidence.Windows[0].BoundsError -eq "Window bounds are invalid") "Bounds failure evidence was lost"
-      Assert-Condition (Test-Path (Join-Path $script:GuiArtifactDir "windows-onboarding-failure.png")) "Missing pre-cleanup screenshot"
+      Assert-Condition (Test-Path (Join-Path $script:GuiArtifactDir "windows-research-failure.png")) "Missing pre-cleanup screenshot"
     }
-    Write-Host "PASS onboarding diagnostics: $Mode"
+    Write-Host "PASS first-run diagnostics: $Mode"
   }
   Test-PartialWindowDiscovery
   Test-MainLaunchDiagnostics $TestDir

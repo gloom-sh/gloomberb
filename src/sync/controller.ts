@@ -70,6 +70,17 @@ interface UnsavedHistory {
   accountId?: string;
 }
 
+/** Merge inputs captured for a snapshot right before committing or pushing it asynchronously. */
+interface CapturedBaselineCommit {
+  historyEpoch: number;
+  syncEpoch: number;
+  memoEpoch: number;
+  accountId: string | null;
+  prevBaseline: Record<string, unknown> | null;
+  memos: Record<string, unknown>;
+  contributors: RegisteredSyncContributor[];
+}
+
 /** The launch's read of the cloud's copy, started before the app had the state to merge it with. */
 interface EarlyPull {
   runtime: SyncRuntime;
@@ -135,8 +146,12 @@ export class CloudSyncController {
   private unsaved: UnsavedHistory | null = null;
   /** The store this device's merge history lives in; `unsaved` belongs to it. */
   private historyStore: SyncBaselineStore | undefined = undefined;
-  /** Bumped when the merge history in use stops being the one a sync merged with: another account or store. */
+  /** Bumped when the merge history in use stops being the one a sync merged with: another account, store, or committed baseline. */
   private historyEpoch = 0;
+  /** Bumped when a new sync pass starts so a retired push never overwrites a newer sync's state. */
+  private syncEpoch = 0;
+  /** Bumped when a contributor memo is written so a retired push never overwrites newer memo state. */
+  private memoEpoch = 0;
   private lastSignature: string | null = null;
   /**
    * The content signature of the cloud's copy, with the revision and the
@@ -241,6 +256,7 @@ export class CloudSyncController {
   private installAccountHistory(accountId: string | null, history: WorkspaceHistory, keepRequest: boolean): void {
     this.resetOperations(keepRequest);
     this.historyEpoch += 1;
+    this.memoEpoch += 1;
     this.accountId = accountId;
     this.accountRead = true;
     this.baseline = history.baseline;
@@ -418,6 +434,7 @@ export class CloudSyncController {
   private async syncOnce(options: { reason?: string; force?: boolean }): Promise<void> {
     const runtime = this.runtime;
     if (!runtime) return;
+    this.syncEpoch += 1;
     const startingSession = runtime.getSessionIdentity?.();
     if (runtime.workspaceStore) {
       try {
@@ -489,27 +506,30 @@ export class CloudSyncController {
         // The cloud already holds exactly this: pushing it back would only
         // bump the revision under another device's next push.
         this.lastSignature = signature;
-        if (!this.saveBaseline(runtime, snapshot)) {
+        if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime), true)) {
           this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
         }
         return;
       }
 
       this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
-      const historyEpoch = this.historyEpoch;
+      const pushCommit = this.captureBaselineCommit(runtime);
       try {
         // The revision this snapshot was merged with. The cloud refuses the
         // write if another device wrote since, instead of losing that write.
         const result = await transport.pushSnapshot(snapshot, { baseRevision: pulled.revision });
         if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) {
-          // The cloud holds this push even though the sync was retired (a sign-out, a new runtime). While the history
-          // it merged with is still in use, record it, or the next merge reads this push as another device's edit.
-          if (this.historyEpoch === historyEpoch) this.saveBaseline(runtime, snapshot);
+          // The cloud holds this push even though the sync was retired (a sign-out, a cleared runtime). While the
+          // history it merged with is still in use and no newer session has superseded it, commit using the inputs
+          // captured before the push so a cleared runtime never loses accepted provenance.
+          if (this.canCommitRetiredBaseline(runtime, sessionIdentity, pushCommit)) {
+            this.saveBaseline(runtime, snapshot, pushCommit, this.runtime === runtime);
+          }
           return;
         }
         this.lastSignature = signature;
         this.appliedRevision = result.revision;
-        const saved = this.saveBaseline(runtime, snapshot);
+        const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
         this.setStatus({
           phase: saved ? "synced" : "error",
           transportId: transport.id,
@@ -787,6 +807,7 @@ export class CloudSyncController {
         if (this.runtime !== runtime || this.generation !== generation || runtime.getSessionIdentity?.() !== sessionIdentity) return;
         const memos = { ...this.loadMemos(runtime), [contributorId]: value };
         this.memos = memos;
+        this.memoEpoch += 1;
         this.writeHistory(runtime, { memos });
       },
     };
@@ -801,14 +822,79 @@ export class CloudSyncController {
     return this.memos ?? {};
   }
 
+  private captureBaselineCommit(runtime: SyncRuntime): CapturedBaselineCommit {
+    return {
+      historyEpoch: this.historyEpoch,
+      syncEpoch: this.syncEpoch,
+      memoEpoch: this.memoEpoch,
+      accountId: this.accountId ?? runtime.getAccountId?.() ?? null,
+      prevBaseline: this.baseline ? { ...this.baseline } : null,
+      memos: { ...(this.memos ?? {}) },
+      contributors: runtime.getContributors(),
+    };
+  }
+
+  private canCommitRetiredBaseline(
+    runtime: SyncRuntime,
+    sessionIdentity: object | null | undefined,
+    commit: CapturedBaselineCommit,
+  ): boolean {
+    if (this.historyEpoch !== commit.historyEpoch || this.syncEpoch !== commit.syncEpoch || this.memoEpoch !== commit.memoEpoch) {
+      return false;
+    }
+    if (this.inFlight !== null || this.workspaceChange !== null) return false;
+    if (this.runtime !== null) {
+      const liveAccount = this.accountId ?? this.runtime.getAccountId?.() ?? null;
+      if (commit.accountId !== null && liveAccount !== null && liveAccount !== commit.accountId) return false;
+      const runtimeAccount = this.runtime.getAccountId?.();
+      if (runtimeAccount !== undefined && runtimeAccount !== null && runtimeAccount !== commit.accountId) {
+        return false;
+      }
+      const liveSession = this.runtime.getSessionIdentity?.();
+      if (liveSession !== undefined && liveSession !== null && liveSession !== sessionIdentity) return false;
+      if (this.runtime !== runtime && (this.baselineLoaded || this.memosLoaded)) return false;
+    }
+    return true;
+  }
+
   /** False when storage refused the write: the stored baseline is then older than this one. */
-  private saveBaseline(runtime: SyncRuntime, snapshot: SyncSnapshot): boolean {
+  private saveBaseline(
+    runtime: SyncRuntime,
+    snapshot: SyncSnapshot,
+    commit: CapturedBaselineCommit,
+    updateMemory: boolean,
+  ): boolean {
     const payloads = Object.fromEntries(
       Object.entries(snapshot.contributors).map(([id, contributor]) => [id, contributor.payload]),
     );
-    this.baseline = payloads;
-    this.baselineLoaded = true;
-    return this.writeHistory(runtime, { baseline: payloads });
+    let memoUpdates: Record<string, unknown> | null = null;
+    for (const entry of commit.contributors) {
+      const id = entry.contributor.id;
+      if (!entry.contributor.commitBaseline || !(id in payloads)) continue;
+      const committed = entry.contributor.commitBaseline(payloads[id], {
+        previousBaselinePayload: commit.prevBaseline?.[id] ?? null,
+        memo: commit.memos[id] ?? null,
+      });
+      if (!committed) continue;
+      if (committed.baselinePayload !== undefined) payloads[id] = committed.baselinePayload;
+      if (committed.memo !== undefined) {
+        if (!memoUpdates) memoUpdates = {};
+        memoUpdates[id] = committed.memo;
+      }
+    }
+    const nextMemos = memoUpdates
+      ? { ...(updateMemory ? (this.memos ?? commit.memos) : commit.memos), ...memoUpdates }
+      : null;
+    this.historyEpoch += 1;
+    if (updateMemory) {
+      this.baseline = payloads;
+      this.baselineLoaded = true;
+      if (nextMemos) {
+        this.memos = nextMemos;
+        this.memosLoaded = true;
+      }
+    }
+    return this.writeHistory(runtime, { baseline: payloads, ...(nextMemos ? { memos: nextMemos } : {}) });
   }
 
   private isCurrent(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): boolean {

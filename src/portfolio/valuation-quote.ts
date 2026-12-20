@@ -5,6 +5,7 @@ import type { BrokerContractRef } from "../types/instrument";
 import type { Quote } from "../types/financials";
 import type { TickerRecord } from "../types/ticker";
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+import { portfolioDisplayTicker } from "./display-ticker";
 
 // A broker's order route says nothing about the listing's venue.
 const ROUTES = new Set(["SMART", "AUTO", "BEST"]);
@@ -76,6 +77,7 @@ export function listingCurrency(ticker: TickerRecord, quote: Quote | undefined):
 /** A price needs its own currency or a known listing currency. A lot may have been paid for in a different one. */
 export function portfolioQuote(ticker: TickerRecord, quote: Quote | null | undefined, portfolioId?: string | null): Quote | undefined {
   if (!quote) return undefined;
+  ticker = portfolioDisplayTicker(ticker);
   const { metadata } = ticker;
   const currency = listingCurrency(ticker, quote);
   if (!currency) return undefined;

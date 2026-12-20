@@ -204,6 +204,8 @@ export interface TickerListTableViewProps {
   columnReorder?: false | DataTableColumnReorder;
   /** What the list gives up first where it is too narrow for its columns (`DataTableProps.columnDropOrder`). */
   columnDropOrder?: readonly (string | readonly string[])[];
+  /** Optional one-line context above the table header, after columns are fitted to the pane. */
+  tableTop?: (columns: readonly ColumnConfig[]) => ReactNode;
 }
 
 const FLASHABLE_QUOTE_COLUMN_IDS = new Set([
@@ -357,6 +359,7 @@ export function TickerListTableView({
   exportAsOf,
   columnReorder,
   columnDropOrder,
+  tableTop,
 }: TickerListTableViewProps) {
   const commandBarShortcut = useCommandBarShortcut();
   const resolvedEmptyHint = emptyHint ?? tf("Press {shortcut} to add one.", { shortcut: addTickerShortcut ?? commandBarShortcut });
@@ -618,6 +621,7 @@ export function TickerListTableView({
       onRootKeyDown={onRootKeyDown}
       onTableMouseDown={onTableMouseDown}
       resetScrollKey={resetScrollKey}
+      tableTop={tableTop}
     />
   );
 }
