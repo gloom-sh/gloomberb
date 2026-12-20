@@ -1,7 +1,7 @@
 import { getCompletedRegularSessionDisplay } from "../../../../market-data/market/status";
 import { regularSessionValuationTime } from "../../../../market-data/quotes/regular-session-valuation";
 import type { HeadlessPaneDefinition } from "../../../../types/plugin";
-import { MISSING_VALUE, formatCompactCurrency, formatLevelPercentTo } from "../../../../utils/format";
+import { MISSING_VALUE, chineseFinancialLocale, formatCompactCurrency, formatLevelPercentTo } from "../../../../utils/format";
 import { getLanguage } from "../../../../i18n";
 import { resolveHeadlessInstrument } from "../../shared/headless-market-data";
 import { loadReverseDcfInputs, reverseDcfSources } from "./client";
@@ -35,8 +35,9 @@ export const reverseDcfHeadless: HeadlessPaneDefinition<"bundle"> = {
     ctx.signal.throwIfAborted();
     const discountRate = (Number(args.options.discountRate) || 9) / 100;
     const chosenMargin = Number(args.options.margin);
-    const model = projectReverseDcf(inputs.financials, { symbol: instrument.symbol, discountRate,
+    const project = (locale: string) => projectReverseDcf(inputs.financials, { locale, symbol: instrument.symbol, discountRate,
       fcfMargin: chosenMargin > 0 ? chosenMargin / 100 : undefined, exchangeResults: inputs.exchangeResults });
+    const model = project("en");
     const { fcfMargin, fcfMarginBasis } = model;
     const growth = implied(model.implied);
     const currency = model.currency ?? undefined;
@@ -45,25 +46,37 @@ export const reverseDcfHeadless: HeadlessPaneDefinition<"bundle"> = {
     // Without an EV nothing is valued at the price, so the report is dated by its price only when it shows one.
     const valuedAt = model.enterpriseValue != null ? regularSessionValuationTime(quote) : null;
     // A missing input names itself and the statement that would show it: a limit of the data, not an error.
-    const notes = [missingInputsNote(model.missing, args.symbols[0]!), model.enterpriseValueNote, model.freeCashFlowBasis?.note, ttmBaseNote(model)]
-      .filter((note): note is string => !!note);
-    const evText = model.enterpriseValue == null ? needs(model.missing, "enterpriseValue") ?? MISSING_VALUE
-      : `${formatCompactCurrency(model.enterpriseValue, currency, { locale: getLanguage() })}${model.enterpriseValueSheet ? ` from the ${model.enterpriseValueSheet} balance sheet`
-        : model.enterpriseValueNote ? " (computed)" : ""}`;
+    const reportNotes = (source: typeof model, locale: string) => [
+      missingInputsNote(source.missing, args.symbols[0]!), source.enterpriseValueNote, source.freeCashFlowBasis?.note, ttmBaseNote(source, locale),
+    ].filter((note): note is string => !!note);
+    const notes = reportNotes(model, "en");
+    const locale = getLanguage();
+    const localized = chineseFinancialLocale(locale) !== null;
+    // Only the two input notes contain figures formatted while building the model.
+    const textNotes = localized && notes.length
+      ? reportNotes(model.enterpriseValueNote || model.freeCashFlowBasis ? project(locale) : model, locale)
+      : undefined;
+    const summary = (locale: string) => {
+      const evText = model.enterpriseValue == null ? needs(model.missing, "enterpriseValue") ?? MISSING_VALUE
+        : `${formatCompactCurrency(model.enterpriseValue, currency, { locale })}${model.enterpriseValueSheet ? ` from the ${model.enterpriseValueSheet} balance sheet`
+          : model.enterpriseValueNote ? " (computed)" : ""}`;
+      return [
+        { label: "Implied FCF growth, 10 years", value: growth == null ? model.missing.length ? "not computed" : MISSING_VALUE
+          : `${typeof growth === "number" ? percent(growth) : growth} at ${rate(discountRate)} discount, ${rate(TERMINAL_GROWTH)} terminal` },
+        { label: "Implied revenue, year 10", value: model.impliedRevenue == null ? MISSING_VALUE
+          : `${formatCompactCurrency(model.impliedRevenue, currency, { locale })} at ${describeFcfMargin(fcfMargin, fcfMarginBasis)}` },
+        { label: "Past FCF growth", value: model.pastGrowth ? `${percent(model.pastGrowth.rate)} ${pastGrowthBasis(model.pastGrowth)}` : MISSING_VALUE },
+        { label: "FCF yield", value: percent(model.fcfYield) },
+        { label: "Enterprise value", value: evText },
+        // A trailing figure built from the year and the half, or a half-yearly reporter's latest year, by its period.
+        { label: `Free cash flow, ${model.freeCashFlowBasis?.label ?? "TTM"}`, value: model.freeCashFlow == null ? needs(model.missing, "freeCashFlow") ?? MISSING_VALUE
+          : formatCompactCurrency(model.freeCashFlow, currency, { locale }) },
+      ];
+    };
     return {
       sections: [
-        { title: "Reverse DCF", columns: [{ key: "label", header: "" }, { key: "value", header: "Value" }], rows: [
-          { label: "Implied FCF growth, 10 years", value: growth == null ? model.missing.length ? "not computed" : MISSING_VALUE
-            : `${typeof growth === "number" ? percent(growth) : growth} at ${rate(discountRate)} discount, ${rate(TERMINAL_GROWTH)} terminal` },
-          { label: "Implied revenue, year 10", value: model.impliedRevenue == null ? MISSING_VALUE
-            : `${formatCompactCurrency(model.impliedRevenue, currency, { locale: getLanguage() })} at ${describeFcfMargin(fcfMargin, fcfMarginBasis)}` },
-          { label: "Past FCF growth", value: model.pastGrowth ? `${percent(model.pastGrowth.rate)} ${pastGrowthBasis(model.pastGrowth)}` : MISSING_VALUE },
-          { label: "FCF yield", value: percent(model.fcfYield) },
-          { label: "Enterprise value", value: evText },
-          // A trailing figure built from the year and the half, or a half-yearly reporter's latest year, by its period.
-          { label: `Free cash flow, ${model.freeCashFlowBasis?.label ?? "TTM"}`, value: model.freeCashFlow == null ? needs(model.missing, "freeCashFlow") ?? MISSING_VALUE
-            : formatCompactCurrency(model.freeCashFlow, currency, { locale: getLanguage() }) },
-        ] },
+        { title: "Reverse DCF", columns: [{ key: "label", header: "" }, { key: "value", header: "Value" }],
+          rows: summary("en"), ...(localized ? { textRows: summary(locale) } : {}) },
         // Nothing to vary without the inputs: the rows above say which are missing.
         ...model.missing.length ? [] : [{ title: "Implied growth by discount rate and terminal growth", columns: [{ key: "discountRate", header: "Discount", format: percent },
           ...TERMINAL_GROWTHS.map((terminal, index) => ({ key: `t${index}`, header: `Terminal ${percent(terminal)}`, format: percent }))],
@@ -79,7 +92,8 @@ export const reverseDcfHeadless: HeadlessPaneDefinition<"bundle"> = {
       },
       unavailableSymbols: model.implied ? [] : [instrument.symbol],
       errors: [inputs.error, model.error].filter((value): value is string => !!value),
-      ...notes.length > 0 ? { notes } : {},
+      ...(notes.length ? { notes } : {}),
+      ...(textNotes ? { textNotes } : {}),
       metadata: { currency: model.currency, discountRate, terminalGrowth: TERMINAL_GROWTH, discountRates: DISCOUNT_RATES, fcfMargin,
         fcfMarginSource: fcfMarginBasis.source, companyFcfMargin: fcfMarginBasis.company, fcfMarginGap: fcfMarginBasis.gap,
         impliedRevenue: model.impliedRevenue, enterpriseValueSheet: model.enterpriseValueSheet,

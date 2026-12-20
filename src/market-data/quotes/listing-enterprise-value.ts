@@ -10,8 +10,6 @@ import { debtAndLeases, leaseBasis } from "../../utils/lease-liabilities";
 import { viewMarketCapitalization } from "../../utils/market-capitalization";
 import { atRegularSessionPrice, regularSessionValuationPrice } from "./regular-session-valuation";
 
-const compact = (value: number) => formatCompact(value, { locale: getLanguage() });
-
 /**
  * Market cap + total debt (+ leases) - cash + minority interest and preferred equity on one balance
  * sheet, in the market cap's currency: what stands in for a source EV Gloom Cloud withdrew.
@@ -305,7 +303,8 @@ export function enterpriseValueBridgeBasis(bridge: EnterpriseValueBridge): strin
  * provider's 104.9B, which failed validation against it." A sheet without the
  * minority interest lines says none was added.
  */
-export function enterpriseValueBridgeNote(listing: Extract<ListingEnterpriseValue, { kind: "value" }>): string | null {
+export function enterpriseValueBridgeNote(listing: Extract<ListingEnterpriseValue, { kind: "value" }>, locale: string = getLanguage()): string | null {
+  const compact = (value: number) => formatCompact(value, { locale });
   const bridge = listing.bridge;
   if (listing.basis !== "computed" || !bridge) return null;
   const leases = bridge.leases > 0 ? ` + leases ${compact(bridge.leases)}` : "";

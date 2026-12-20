@@ -6,9 +6,13 @@ import { ratioCellText, ratioInputLabel, type RatioCell, type RatioTableRow } fr
 export const ratioText = (label: string) => tc("ratio:", label);
 
 /** Translate the operand before adding the operator, annualization or TTM basis and money unit. */
-export function ratioInputText(row: Extract<RatioTableRow, { kind: "input" }>): string {
+export function ratioInputName(row: Extract<RatioTableRow, { kind: "input" }>): string {
   const input = row.def.inputs[row.index]!;
-  return ratioInputLabel(input, row.quarterly, ratioText) + row.unitLabel.slice(row.label.length);
+  return ratioInputLabel(input, row.quarterly, ratioText);
+}
+
+export function ratioInputText(row: Extract<RatioTableRow, { kind: "input" }>): string {
+  return ratioInputName(row) + row.unitLabel.slice(row.label.length);
 }
 
 /** A translated gap must still export the same text. Numeric cells keep the table's normal number parsing. */

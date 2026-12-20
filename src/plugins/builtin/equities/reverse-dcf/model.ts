@@ -8,7 +8,6 @@ import { filedTrailingFreeCashFlow } from "../../../../time-series/filed-trailin
 import { fiscalPeriodLabel, fiscalYearEndMonth, statementPeriodLabel, ttmPeriodLabel } from "../../../../utils/fiscal-period";
 import { displayTickerKey, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { formatCompactCurrency } from "../../../../utils/format";
-import { getLanguage } from "../../../../i18n";
 import { parseTypedNumber } from "../../../../utils/decimal-comma";
 import { enterpriseValueComputed, enterpriseValueReconciliationNote, isFinancialEnterpriseValueReason, withFinancialEnterpriseValue } from "../../../../utils/fundamentals";
 
@@ -200,9 +199,9 @@ function statementInCurrency(
 }
 
 /** "7B CNY at CNY/HKD 1.1740, 8.22B HKD": a figure and its conversion; the figure alone where none was needed. */
-function convertedText(stated: number, value: number, from: string, rate: number | null, currency: string): string {
-  return rate == null ? formatCompactCurrency(value, currency, { locale: getLanguage() })
-    : `${formatCompactCurrency(stated, from, { locale: getLanguage() })}, ${formatCompactCurrency(value, currency, { locale: getLanguage() })} at ${from}/${currency} ${rate.toFixed(4)}`;
+function convertedText(stated: number, value: number, from: string, rate: number | null, currency: string, locale: string): string {
+  return rate == null ? formatCompactCurrency(value, currency, { locale })
+    : `${formatCompactCurrency(stated, from, { locale })}, ${formatCompactCurrency(value, currency, { locale })} at ${from}/${currency} ${rate.toFixed(4)}`;
 }
 
 /**
@@ -218,6 +217,7 @@ function fallbackFreeCashFlow(
   fundamentals: Pick<Fundamentals, "ttmConversion"> | undefined,
   currency: string | null,
   symbol: string,
+  locale: string,
 ): { value: number; revenue?: number | null; basis: NonNullable<ReverseDcfModel["freeCashFlowBasis"]> } | null {
   const month = fiscalYearEndMonth(financials.annualStatements);
   const trailing = financials.trailingStatement;
@@ -226,7 +226,7 @@ function fallbackFreeCashFlow(
     if (converted) {
       const label = ttmPeriodLabel(trailing.trailing.interim.end, month, trailing.trailing.interim.months);
       return { value: converted.value, basis: { kind: "trailing", label,
-        note: `Free cash flow ${label} is ${convertedText(trailing.freeCashFlow, converted.value, converted.from, converted.rate, currency)}:`
+        note: `Free cash flow ${label} is ${convertedText(trailing.freeCashFlow, converted.value, converted.from, converted.rate, currency, locale)}:`
           + ` ${trailing.trailing.basis}.` } };
     }
   }
@@ -236,7 +236,7 @@ function fallbackFreeCashFlow(
     const label = ttmPeriodLabel(filed.through, month);
     const revenue = filed.revenue == null ? null : statementInCurrency(filed.revenue, filed.currency, fundamentals, currency)?.value ?? null;
     return { value: filedValue.value, revenue, basis: { kind: "trailing", label, through: filed.through,
-      note: `Free cash flow ${label} is ${convertedText(filed.value, filedValue.value, filedValue.from, filedValue.rate, currency)}:`
+      note: `Free cash flow ${label} is ${convertedText(filed.value, filedValue.value, filedValue.from, filedValue.rate, currency, locale)}:`
         + ` the four filed quarters to ${filed.through}, as FA's TTM column sums them.` } };
   }
   // By its venue's code: a listing saved under its MIC (BHP:XASX) is ASX's.
@@ -246,7 +246,7 @@ function fallbackFreeCashFlow(
   const latestYear = financials.annualStatements.reduce<string>((max, row) => row.date > max ? row.date : max, "");
   if (!year || annualFreeCashFlows(financials).at(-1)?.date !== latestYear) return null;
   return { value: year.value, ...(year.revenue != null ? { revenue: year.revenue } : {}), basis: { kind: "fiscal-year", label: year.label,
-    note: `Free cash flow is ${year.label}'s, ${convertedText(year.stated, year.value, year.from, year.rate, currency)}:`
+    note: `Free cash flow is ${year.label}'s, ${convertedText(year.stated, year.value, year.from, year.rate, currency, locale)}:`
       + ` the company reports half-yearly and no trailing twelve months are served.` } };
 }
 
@@ -257,7 +257,7 @@ const TTM_BASE_RATIO = 1.5;
  * How a trailing free cash flow more than 1.5 times the latest fiscal year's, or under two thirds of
  * it, differs from it (`2.7x` FY2025's `5.3B USD`; GOOG's `0.27x` FY2025's `73.27B USD` on a year of capex): the growth priced in starts from the trailing figure, the past growth ends at the year's.
  */
-export function ttmBaseGap(model: Pick<ReverseDcfModel, "freeCashFlow" | "fiscalYearFcf" | "currency" | "error">): { multiple: string; year: string; fcf: string } | null {
+export function ttmBaseGap(model: Pick<ReverseDcfModel, "freeCashFlow" | "fiscalYearFcf" | "currency" | "error">, locale = "en"): { multiple: string; year: string; fcf: string } | null {
   const { freeCashFlow, fiscalYearFcf } = model;
   if (model.error || freeCashFlow == null || !fiscalYearFcf || !(fiscalYearFcf.value > 0) || !(freeCashFlow > 0)) return null;
   const ratio = freeCashFlow / fiscalYearFcf.value;
@@ -266,13 +266,13 @@ export function ttmBaseGap(model: Pick<ReverseDcfModel, "freeCashFlow" | "fiscal
     // Two figures below one, so 0.27x never reads as 0.3x of a 73B year.
     multiple: `${ratio < 1 ? ratio.toFixed(2) : ratio.toFixed(1)}x`,
     year: fiscalYearFcf.label,
-    fcf: formatCompactCurrency(fiscalYearFcf.value, model.currency ?? undefined, { locale: getLanguage() }),
+    fcf: formatCompactCurrency(fiscalYearFcf.value, model.currency ?? undefined, { locale }),
   };
 }
 
 /** "The TTM base differs from FY2025: TTM FCF is 2.7x that year's 5.3B USD.", the one line a report adds when `ttmBaseGap` finds a gap. */
-export function ttmBaseNote(model: Parameters<typeof ttmBaseGap>[0]): string | null {
-  const gap = ttmBaseGap(model);
+export function ttmBaseNote(model: Parameters<typeof ttmBaseGap>[0], locale = "en"): string | null {
+  const gap = ttmBaseGap(model, locale);
   return gap ? `The TTM base differs from ${gap.year}: TTM FCF is ${gap.multiple} that year's ${gap.fcf}.` : null;
 }
 
@@ -336,15 +336,16 @@ export function projectReverseDcf(
    * `fcfMargin` is the margin the reader chose; without one the company's own trailing margin applies. `exchangeResults`:
    * an HKEX company's results announcements, which date the EV's balance sheet and say where a missing FCF is published.
    */
-  options: { symbol: string; discountRate: number; fcfMargin?: number; exchangeResults?: ExchangeResults | null },
+  options: { symbol: string; discountRate: number; fcfMargin?: number; exchangeResults?: ExchangeResults | null; locale?: string },
 ): ReverseDcfModel {
+  const locale = options.locale ?? "en";
   // The enterprise value at the regular session price, as `valuation` measures it: after the close, the close's.
   // A bank's reads n/m: its deposits are funding, not debt, so no growth rate prices an EV of it.
   const fundamentals = financials
     ? atRegularSessionPrice({ ...financials, fundamentals: withFinancialEnterpriseValue(financials.fundamentals, financials.profile) }).fundamentals
     : undefined;
   const currency = fundamentals?.financialCurrency ?? financials?.financialCurrency ?? null;
-  const fallback = financials && !finite(fundamentals?.freeCashFlow) ? fallbackFreeCashFlow(financials, fundamentals, currency, options.symbol) : null;
+  const fallback = financials && !finite(fundamentals?.freeCashFlow) ? fallbackFreeCashFlow(financials, fundamentals, currency, options.symbol, locale) : null;
   const freeCashFlow = fundamentals?.freeCashFlow ?? fallback?.value ?? null;
   // A trailing figure from the year and the half is the company's TTM FCF; for a half-yearly reporter falling back to
   // its latest fiscal year, use that same fiscal year's FCF over that fiscal year's revenue when both are on file.
@@ -365,9 +366,9 @@ export function projectReverseDcf(
   const bridge = value?.basis === "computed" ? value.bridge ?? null : null;
   // Where the balance sheet's figures were first published: "interim results announced 2026-08-20 (HKEXnews)".
   const published = bridge ? exchangeResultsSource(options.exchangeResults, bridge.sheetDate) : null;
-  const bridgeNote = value && bridge ? enterpriseValueBridgeNote(value) : null;
+  const bridgeNote = value && bridge ? enterpriseValueBridgeNote(value, locale) : null;
   const enterpriseValueNote = bridgeNote ? `${bridgeNote}${published ? ` Balance sheet from the ${published}.` : ""}`
-    : value && enterpriseValueComputed(fundamentals) ? enterpriseValueReconciliationNote(fundamentals, undefined, financials ?? undefined) ?? null : null;
+    : value && enterpriseValueComputed(fundamentals) ? enterpriseValueReconciliationNote(fundamentals, undefined, financials ?? undefined, locale) ?? null : null;
   const enterpriseValue = value?.value ?? null;
   const empty: ReverseDcfModel = { symbol: options.symbol, currency, discountRate: options.discountRate, terminalGrowth: TERMINAL_GROWTH,
     enterpriseValue, enterpriseValueNote, enterpriseValueSheet: bridge ? balanceSheetDay(bridge.sheetDate) : null,
@@ -382,7 +383,7 @@ export function projectReverseDcf(
   // An EV at or below zero is N/M here as in `valuation` and RV, with the same reason: no growth rate prices it.
   if (listing.kind === "not-meaningful") {
     const reason = isFinancialEnterpriseValueReason(listing.reason) ? null : `EV N/M: ${listing.reason.charAt(0).toLowerCase()}${listing.reason.slice(1)}.`;
-    return { ...empty, enterpriseValue: null, error: enterpriseValueReconciliationNote(fundamentals) ?? reason ?? `EV ${listing.reason}.` };
+    return { ...empty, enterpriseValue: null, error: enterpriseValueReconciliationNote(fundamentals, undefined, undefined, locale) ?? reason ?? `EV ${listing.reason}.` };
   }
   // What the data does not give is named with where to look, not reported as a failure. An EV that is there is shown beside a missing FCF.
   const missing: MissingInput[] = [

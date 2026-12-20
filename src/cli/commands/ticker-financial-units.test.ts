@@ -1,4 +1,7 @@
-import { expect, setSystemTime, test } from "bun:test";
+import { expect, setSystemTime, spyOn, test } from "bun:test";
+import { runPaneFunction } from "../pane-functions";
+import { reverseDcfModule } from "../../plugins/builtin/equities/reverse-dcf";
+import { createDefaultConfig } from "../../types/config";
 import type { CorporateActionsData, TickerFinancials } from "../../types/financials";
 import { fundamentalsReportTables, renderFundamentalsReport, selectRecentTickerNews } from "./ticker";
 import { marketDataCliCommands } from "./market";
@@ -232,6 +235,59 @@ test("quote deduplicates bare-vs-explicit BYMA lines, aligns closed Updated labe
     expect(plainText(fxOut.options!.text!(fxOut.result.data))).toContain("ARS official wholesale rate");
     expect(fxOut.result.data[0]).toMatchObject({ spotKind: "official wholesale" });
   } finally {
+    setSystemTime();
+  }
+});
+
+test("fn RDCF localizes only text, including the filed-quarter and fiscal-year notes", async () => {
+  const language = getLanguage();
+  // The fn JSON envelope also records elapsed milliseconds on the monotonic clock.
+  const clock = spyOn(performance, "now").mockReturnValue(0);
+  setSystemTime(new Date("2026-12-19T00:00:00Z"));
+  try {
+    const financials: TickerFinancials = {
+      quote, financialCurrency: "USD", priceHistory: [],
+      fundamentals: {
+        enterpriseValue: 3e12, marketCap: 3.5e12, financialCurrency: "USD", marketCapCurrency: "USD",
+        enterpriseValueCheck: { status: "differs", source: 3e12, currency: "USD", marketCap: 3.5e12,
+          totalDebt: 100e9, cash: 30e9, computed: 3.57e12 },
+      },
+      annualStatements: [{ date: "2025-12-31", currency: "USD", freeCashFlow: 40e9 }],
+      quarterlyStatements: ["2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30"].map((date) => ({
+        date, currency: "USD", freeCashFlow: 30e9, totalRevenue: 75e9,
+      })),
+    };
+    const dataProvider = createTestDataProvider({ getTickerFinancials: async () => financials });
+    const english = new Map<string, string>();
+    for (const locale of ["en", "zh-CN", "zh-TW"] as const) {
+      setLanguage(locale);
+      for (const format of ["text", "json", "csv", "ndjson"] as const) {
+        const cli = createTestCliContext({
+          config: createDefaultConfig(":memory:"), dataProvider,
+          persistence: { close: () => {}, pluginState: { get: () => null } },
+        }, { format });
+        cli.context.plugins = [{ id: "test-dcf", name: "DCF", version: "1.0.0", ...reverseDcfModule }];
+        await runPaneFunction(["RDCF", "UNITTEST:NYSE"], cli.context);
+        const { result, options } = cli.printed[0]!;
+        const output = serializeCliResult(result, cli.context.cliOptions, options);
+        if (locale === "en") english.set(format, output);
+        if (format === "text") {
+          const unit = locale === "en" ? "B" : locale === "zh-CN" ? "亿" : "億";
+          expect(output).toContain(locale === "en" ? "120B USD" : `1200${unit} USD`);
+          expect(output).toContain(locale === "en" ? "40B USD" : `400${unit} USD`);
+        } else {
+          expect(output, format).toBe(english.get(format)!);
+          if (format === "json") {
+            expect(output).toContain("EV 3.57T USD is market cap");
+            expect(output).toContain("120B USD: the four filed quarters");
+            expect(output).toContain("3.0x that year's 40B USD");
+          }
+        }
+      }
+    }
+  } finally {
+    clock.mockRestore();
+    setLanguage(language);
     setSystemTime();
   }
 });

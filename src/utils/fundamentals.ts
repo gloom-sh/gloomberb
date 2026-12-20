@@ -8,7 +8,7 @@ import { formatCompact } from "./format";
 import { getLanguage } from "../i18n";
 import { formatReaderTime, parseInstant } from "./utc-time";
 
-const compact = (value: number) => formatCompact(value, { locale: getLanguage() });
+const displayCompact = (value: number) => formatCompact(value, { locale: getLanguage() });
 
 export const RETRACTABLE_VALUATION_FIELDS = ["enterpriseValue", "enterpriseToRevenue"] as const;
 /** Every field a source can retract: the valuation fields, and a receipt's market cap (`marketCapUnavailable`). */
@@ -284,7 +284,9 @@ export function enterpriseValueReconciliationNote(
   currency: string | undefined = fundamentals?.marketCapCurrency,
   /** The statements on file, whose balance sheet says what the check's cash holds (checkCashBasis). */
   statements?: BalanceSheets,
+  locale: string = getLanguage(),
 ): string | undefined {
+  const compact = (value: number) => formatCompact(value, { locale });
   const notMeaningful = enterpriseValueNotMeaningful(fundamentals);
   // A bank's or an insurer's EV line says it all: "n/m for banks".
   if (isFinancialEnterpriseValueReason(notMeaningful)) return undefined;
@@ -302,7 +304,7 @@ export function enterpriseValueReconciliationNote(
   if (!check || !finiteNumber(check.computed) || !finiteNumber(check.source)) return undefined;
   const otherCurrency = !!currency && !!check.currency && check.currency !== currency;
   if ((check.status === "matches" || check.status === "unchecked") && !otherCurrency) {
-    return providerEnterpriseValueNote({ ...check, computed: check.computed, source: check.source }, currency, statements);
+    return providerEnterpriseValueNote({ ...check, computed: check.computed, source: check.source }, currency, statements, compact);
   }
   if (check.status !== "differs" && check.status !== "withdrawn") return undefined;
   const source = `${compact(check.source)} ${check.currency}`;
@@ -314,7 +316,7 @@ export function enterpriseValueReconciliationNote(
   // The EV shown is the bridge: its inputs, and the provider's figure it stands in for. The provider's shown needs none.
   if (check.status === "differs") {
     return bridgeStandsIn(check, currency)
-      ? `${computedEnterpriseValueInputs(check, sheet, checkCashBasis(check, statements))}, in place of the provider's ${compact(check.source)}.`
+      ? `${computedEnterpriseValueInputs(check, sheet, checkCashBasis(check, statements), compact)}, in place of the provider's ${compact(check.source)}.`
       : undefined;
   }
   const ratio = check.computed > 0 ? ` is ${(check.source / check.computed).toFixed(1)}x` : " is far from";
@@ -330,10 +332,11 @@ function providerEnterpriseValueNote(
   check: EnterpriseValueCheck & { computed: number; source: number },
   currency: string | undefined,
   statements: BalanceSheets | undefined,
+  compact: typeof displayCompact,
 ): string | undefined {
   const fx = check.fx && finiteNumber(check.fx.rate) ? `, ${check.fx.from} at ${check.fx.rate.toPrecision(4)} ${check.currency}` : "";
   const sheet = check.balanceSheetDate ? ` (balance sheet ${check.balanceSheetDate}${fx})` : "";
-  const inputs = enterpriseValueInputs(check, sheet, checkCashBasis(check, statements));
+  const inputs = enterpriseValueInputs(check, sheet, checkCashBasis(check, statements), compact);
   const provider = `EV ${compact(check.source)} ${check.currency} is the provider's`;
   if (check.status === "matches" && check.minorityFiled && !bridgeStandsIn(check, currency)) {
     return `${provider}, within 5% of ${compact(bridgeEnterpriseValue(check)!)}: ${inputs}.`;
@@ -366,8 +369,8 @@ export function checkCashBasis(
  * "EV 7.48B USD is market cap 8.22B + total debt 864.07M - cash and short-term investments 1.6B (balance sheet
  * 2026-06-30)": the bridge with its inputs (enterpriseValueInputs).
  */
-function computedEnterpriseValueInputs(check: EnterpriseValueCheck, sheet: string, cashBasis: ReturnType<typeof checkCashBasis>): string {
-  return `EV ${compact(bridgeEnterpriseValue(check)!)} ${check.currency} is ${enterpriseValueInputs(check, sheet, cashBasis)}`;
+function computedEnterpriseValueInputs(check: EnterpriseValueCheck, sheet: string, cashBasis: ReturnType<typeof checkCashBasis>, compact: typeof displayCompact): string {
+  return `EV ${compact(bridgeEnterpriseValue(check)!)} ${check.currency} is ${enterpriseValueInputs(check, sheet, cashBasis, compact)}`;
 }
 
 /**
@@ -376,7 +379,7 @@ function computedEnterpriseValueInputs(check: EnterpriseValueCheck, sheet: strin
  * sheet shows any (named as the company's filing's where the sheet has no equity lines), and its cash as
  * checkCashBasis reads it.
  */
-function enterpriseValueInputs(check: EnterpriseValueCheck, sheet: string, cashBasis: ReturnType<typeof checkCashBasis>): string {
+function enterpriseValueInputs(check: EnterpriseValueCheck, sheet: string, cashBasis: ReturnType<typeof checkCashBasis>, compact: typeof displayCompact): string {
   const part = (label: string, value: number | undefined) => finiteNumber(value) ? `${label} ${compact(value)}` : label;
   const leases = finiteNumber(check.leases) && check.leases > 0 ? ` + ${part("leases", check.leases)}` : "";
   const minority = minorityAndPreferred(check);
@@ -394,7 +397,7 @@ export function computedEnterpriseValueNote(fundamentals: Parameters<typeof ente
   const check = enterpriseValueCheck(fundamentals);
   if (check?.status !== "computed" || !finiteNumber(check.computed) || !finiteNumber(check.cash)) return undefined;
   const sheet = check.balanceSheetDate ? ` (balance sheet ${check.balanceSheetDate})` : "";
-  return `EV ${compact(check.computed)} ${check.currency} is market cap + total debt - ${compact(check.cash)} of cash and equivalents${sheet}; investments stay in.`;
+  return `EV ${displayCompact(check.computed)} ${check.currency} is market cap + total debt - ${displayCompact(check.cash)} of cash and equivalents${sheet}; investments stay in.`;
 }
 
 /** What names the currency of the trailing figures: the fundamentals' own labels, else the statements' on a listing that trades in theirs. */

@@ -631,3 +631,38 @@ test("sales contributions reconcile two fiscal years including the net change ou
   });
   expect(decline?.parts.map(({ percent }) => percent)).toEqual([75, 25]);
 });
+
+test("long ratio inputs leave the scale and currency to Unit across tickers and FX", async () => {
+  const language = getLanguage();
+  try {
+    const marketData = createTestDataProvider({
+      getTickerFinancials: async (symbol) => ({
+        financialCurrency: "USD", quarterlyStatements: [], priceHistory: [],
+        annualStatements: [{ date: "2025-12-31", currency: "USD", totalRevenue: symbol === "BIG" ? 4e12 : 5e6,
+          netIncome: symbol === "BIG" ? 3e12 : 1e6, grossProfit: 2e6 }],
+      }),
+      getExchangeRate: async () => 2,
+    });
+    for (const locale of ["zh-CN", "zh-TW"] as const) {
+      setLanguage(locale);
+      for (const currency of [undefined, "EUR"]) {
+        const result = await financialStatementsHeadless.load({
+          rawArgument: "BIG,SMALL", argument: null, symbols: ["BIG", "SMALL"],
+          options: { statement: "profitability", layout: "long", ...(currency ? { currency } : {}) },
+        }, { marketData, signal: new AbortController().signal, config: {} } as HeadlessPaneContext);
+        const inputs = result.textRows!.filter((row) => String(row.unit).startsWith(currency ?? "USD"));
+        expect(new Set(inputs.map((row) => row.ticker))).toEqual(new Set(["BIG", "SMALL"]));
+        const scale = locale === "zh-CN" ? "万亿" : "萬億";
+        expect(new Set(inputs.map((row) => row.unit))).toEqual(new Set([`${currency ?? "USD"} ${scale}`]));
+        const income = inputs.find((row) => row.ticker === "BIG" && row.metric === (locale === "zh-CN" ? "净利润" : "淨利"));
+        expect(income?.value).toBe(currency ? 1.5 : 3);
+        for (const row of inputs) {
+          expect(String(row.metric)).not.toMatch(/USD|EUR|亿|億|万|萬/);
+          if (currency && row.value != null) expect(row.nativeUnit).toContain("USD");
+        }
+      }
+    }
+  } finally {
+    setLanguage(language);
+  }
+});

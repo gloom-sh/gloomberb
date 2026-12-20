@@ -29,7 +29,7 @@ import {
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
 import { financialLineLabel } from "./financials/display";
-import { ratioInputText, ratioText } from "./financials/ratio-display";
+import { ratioInputName, ratioInputText, ratioText } from "./financials/ratio-display";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
 import { adrRatioText } from "../../../../utils/depositary-receipt";
 import { paneSchemas } from "./headless-schema";
@@ -348,7 +348,7 @@ async function loadLongFinancialReport(symbols: string[], options: HeadlessPaneO
       return {
         symbol, columns, wide,
         display: wide.map((row) => byId.get(String(row.id)) as unknown as {
-          metric?: string; label?: string; divisor?: number; unit?: string | null;
+          metric?: string; inputName?: string; label?: string; divisor?: number; unit?: string | null;
           cells?: Array<{ value?: number | null; formatted?: string; gap?: string | null; estimated?: boolean }>;
         } | undefined),
       };
@@ -377,7 +377,8 @@ async function loadLongFinancialReport(symbols: string[], options: HeadlessPaneO
       const said = new Set<string>();
       return wide.flatMap((row, rowIndex) => {
         const shown = display[rowIndex];
-        const displayedMetric = shown?.metric ?? row.label;
+        // Only the wide metric includes the input's own scale. Long rows share a Unit, possibly after FX.
+        const displayedMetric = shown?.inputName ?? shown?.metric ?? row.label;
         const metric = row.kind === "input" ? displayedMetric.replace(/^[÷+−-]\s*/, "") : displayedMetric;
         const identitySource = shown?.label ?? row.label;
         const identity = row.kind === "input" ? identitySource.replace(/^[÷+−-]\s*/, "") : identitySource;
@@ -895,6 +896,7 @@ async function loadRatioReport(
     return {
       ...row,
       metric: displayRow.kind === "ratio" ? ratioText(displayRow.label) : ratioInputText(displayRow),
+      ...(displayRow.kind === "input" ? { inputName: ratioInputName(displayRow) } : {}),
       divisor,
       unit,
       cells,
