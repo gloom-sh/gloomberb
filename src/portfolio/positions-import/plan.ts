@@ -208,16 +208,38 @@ function heldShares(ticker: TickerRecord | undefined, portfolioId: string): numb
     .reduce((sum, position) => sum + (position.side === "short" && position.shares > 0 ? -position.shares : position.shares), 0);
 }
 
+const zeroSummaryResolutionsByMap = new WeakMap<
+  ReadonlyMap<string, ImportSymbolResolution>,
+  ReadonlyMap<string, readonly TickerRecord[]>
+>();
+
+/** Associates read-only zero-summary listing resolutions with a lookup's `resolutions` map without polluting its keys. */
+export function attachZeroSummaryResolutions(
+  resolutions: ReadonlyMap<string, ImportSymbolResolution>,
+  zeroResolutions: ReadonlyMap<string, readonly TickerRecord[]>,
+): void {
+  zeroSummaryResolutionsByMap.set(resolutions, zeroResolutions);
+}
+
 function zeroSummaryMatchesGroup(
   zero: IbkrZeroSummary,
   group: { ticker: TickerRecord; positions: FilePosition[] },
+  resolvedZeros?: ReadonlyMap<string, readonly TickerRecord[]>,
 ): boolean {
   const groupVenues = [
     group.ticker.metadata.exchange,
     ...group.positions.flatMap((p) => [p.exchange, ...(p.ibkrLotVenues ?? []), ...(p.ibkrSymbolVenues ?? [])]),
   ];
+  if (resolvedZeros) {
+    const candidates = resolvedZeros.get(zero.lookupSymbol) ?? [];
+    return candidates.some((candidate) =>
+      candidate.metadata.ticker === group.ticker.metadata.ticker
+      && !conflictingIbkrVenues([candidate.metadata.exchange, ...zero.venues, ...groupVenues]),
+    );
+  }
   if (conflictingIbkrVenues([...zero.venues, ...groupVenues])) return false;
-  const zeroCurrency = zero.listingCurrency ? resolveCurrencyUnit(zero.listingCurrency).currency : "";
+  const zeroCurrencyRaw = zero.listingCurrency ?? zero.currency;
+  const zeroCurrency = zeroCurrencyRaw ? resolveCurrencyUnit(zeroCurrencyRaw).currency : "";
   const groupCurrencies = new Set(
     [group.ticker.metadata.currency, ...group.positions.map((p) => p.listingCurrency ?? p.currency)]
       .filter((code): code is string => !!code)
@@ -253,6 +275,7 @@ function zeroSummaryMatchesGroup(
 export function buildPositionsImportPlan({
   file,
   resolutions,
+  zeroSummaryResolutions,
   portfolio,
   holdings,
   mode,
@@ -261,6 +284,8 @@ export function buildPositionsImportPlan({
 }: {
   file: PositionsFile;
   resolutions: ReadonlyMap<string, ImportSymbolResolution>;
+  /** Read-only resolved listings for skipped zero-share IBKR summaries (validation only). */
+  zeroSummaryResolutions?: ReadonlyMap<string, readonly TickerRecord[]>;
   portfolio: Portfolio;
   holdings: readonly TickerRecord[];
   mode: PositionsImportMode;
@@ -315,10 +340,13 @@ export function buildPositionsImportPlan({
       return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
     }
   }
+  const resolvedZeros = zeroSummaryResolutions ?? zeroSummaryResolutionsByMap.get(resolutions);
   for (const group of ibkrGroups) {
     const groupScopes = group.positions.flatMap((p) => p.ibkrScopes ?? []);
     const zeroScopes = groupScopes.length > 0 && file.ibkrZeroSummaries?.length
-      ? file.ibkrZeroSummaries.filter((zero) => zeroSummaryMatchesGroup(zero, group)).map((zero) => zero.scope)
+      ? file.ibkrZeroSummaries
+        .filter((zero) => zeroSummaryMatchesGroup(zero, group, resolvedZeros))
+        .map((zero) => zero.scope)
       : [];
     if (conflictingIbkrScopes([...groupScopes, ...zeroScopes])) {
       return { layout: file.layout, mode, error: IBKR_SCOPE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };

@@ -663,15 +663,21 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     euroCollapsePersistence.close();
   }
 
-  // 6. Zero-share SUMMARY rows keep scope evidence for overlap refusal (pre-lookup and post-lookup)
-  // without importing standalone zero positions, in both row orders and modes through PF plan and CLI SQLite.
+  // 6. Zero-share SUMMARY rows use the same read-only listing resolution as nonzero rows for overlap refusal
+  // without ever creating an import position, staging writes/migrations for a zero, or blocking standalone zeros / separate venues.
   const zeroSummaryHeader = "ClientAccountID,Model,Symbol,Position,LevelOfDetail";
   const zeroOverlapRows = ["A,Core,AAPL,0,SUMMARY", "A,Core,AAPL,4,LOT"];
-  const zeroPostLookupRows = ["A,Core,700,,0,HKD,SMART,SUMMARY", "A,Core,0700,KYG875721634,4,HKD,HKEX,LOT"];
+  const zeroPostLookupCases = [
+    ["A,Core,0700,,0,HKD,SMART,SUMMARY", "A,Core,0700,KYG875721634,4,HKD,HKEX,LOT"],
+    ["A,Core,SAP.DE,,0,EUR,SMART,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,XETRA,LOT"],
+    ["A,Core,,DE0007164600,0,EUR,XETRA,SUMMARY", "A,Core,SAP,,4,EUR,XETRA,LOT"],
+  ];
   const zeroRefusalPersistence = new AppPersistence(":memory:");
   try {
     const store = await seed(zeroRefusalPersistence);
     const holdings = await store.loadAllTickers();
+    const tencentBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "0700")!.metadata.positions);
+    const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
     const changes = () => zeroRefusalPersistence.database.connection.query("SELECT total_changes()").get();
     const before = changes();
     for (const mode of ["merge", "replace"] as const) {
@@ -687,57 +693,154 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
             async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
         }
       }
-      for (const order of [
-        [...zeroPostLookupRows, "A,Core,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY"],
-        ["A,Core,AAPL,US0378331005,8,USD,NASDAQ,SUMMARY", ...zeroPostLookupRows.toReversed()],
-      ]) {
-        const csv = [header, ...order].join("\n");
-        const file = parsePositionsFile(csv, NOW);
-        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
-        const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions, baseCurrency: "CNY" });
-        expect(plan.error).toMatch(guidance);
-        expect(plan.rows).toEqual([]);
-        expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k) })).toThrow(guidance);
-        for (const dryRun of [true, false]) {
-          const { context } = createTestCliContext({ config, store, dataProvider }, { dryRun });
-          await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
-            async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+      for (const pair of zeroPostLookupCases) {
+        for (const order of [pair, pair.toReversed()]) {
+          const csv = [header, ...order].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          expect(file.positions).toHaveLength(1);
+          expect(file.skipped).toMatchObject([{ kind: "zero" }]);
+          const lookup = await lookUpFilePositions(file.positions, {
+            tickers: new Map(holdings.map((h) => [h.metadata.ticker, h])),
+            store,
+            dataProvider,
+          });
+          expect([...lookup.resolutions.keys()]).toEqual([file.positions[0]!.lookupSymbol]);
+          const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY" });
+          expect(plan.error).toMatch(guidance);
+          expect(plan.rows).toEqual([]);
+          expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k) })).toThrow(guidance);
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider }, { dryRun });
+            await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+              async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+          }
         }
       }
     }
     expect(changes()).toEqual(before);
     expect(await store.loadAllTickers()).toEqual(holdings);
+    expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(tencentBefore);
+    expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+    expect(await store.loadTicker("SAP")).toBeNull();
   } finally {
     zeroRefusalPersistence.close();
   }
-  // Standalone zero-share SUMMARY is skipped (never imported) while another holding imports cleanly in both orders/modes.
-  const standaloneZeroRows = ["A,Core,AAPL,0,SUMMARY", "A,Core,0700,7,SUMMARY"];
-  for (const mode of ["merge", "replace"] as const) {
-    for (const order of [standaloneZeroRows, standaloneZeroRows.toReversed()]) {
-      const csv = [zeroSummaryHeader, ...order].join("\n");
-      const zeroRunPersistence = new AppPersistence(":memory:");
-      try {
-        const store = await seed(zeroRunPersistence);
-        const holdings = await store.loadAllTickers();
-        const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+  // Standalone zero-share SUMMARY rows (resolvable or unresolvable) stay skipped without creating positions or writes.
+  const standaloneZeroCases = [
+    { hdr: zeroSummaryHeader, rows: ["A,Core,AAPL,0,SUMMARY", "A,Core,0700,7,SUMMARY"], zeroTicker: "AAPL", skippedLabel: "AAPL" },
+    { hdr: header, rows: ["A,Core,SAP.DE,,0,EUR,SMART,SUMMARY", "A,Core,0700,KYG875721634,7,HKD,HKEX,SUMMARY"], zeroTicker: "SAP", skippedLabel: "SAP.DE" },
+    { hdr: header, rows: ["A,Core,UNKNOWNZERO,,0,EUR,SMART,SUMMARY", "A,Core,0700,KYG875721634,7,HKD,HKEX,SUMMARY"], zeroTicker: "UNKNOWNZERO", skippedLabel: "UNKNOWNZERO" },
+  ];
+  for (const { hdr, rows, zeroTicker, skippedLabel } of standaloneZeroCases) {
+    for (const mode of ["merge", "replace"] as const) {
+      for (const order of [rows, rows.toReversed()]) {
+        const csv = [hdr, ...order].join("\n");
+        const zeroRunPersistence = new AppPersistence(":memory:");
+        try {
+          const store = await seed(zeroRunPersistence);
+          const holdings = await store.loadAllTickers();
+          const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
 
-        const file = parsePositionsFile(csv, NOW);
-        expect(file.positions.map((p) => [p.symbol, p.shares])).toEqual([["0700", 7]]);
-        expect(file.skipped).toMatchObject([{ label: "AAPL", kind: "zero" }]);
-        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
-        const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions, baseCurrency: "CNY" });
-        expect(plan.error).toBeUndefined();
-        expect(plan.rows.map((r) => [r.ticker.metadata.ticker, r.shares])).toEqual([["0700", 7]]);
+          const file = parsePositionsFile(csv, NOW);
+          expect(file.positions).toHaveLength(1);
+          expect(file.skipped).toMatchObject([{ label: skippedLabel, kind: "zero" }]);
+          const lookup = await lookUpFilePositions(file.positions, {
+            tickers: new Map(holdings.map((h) => [h.metadata.ticker, h])),
+            store,
+            dataProvider,
+          });
+          expect(lookup.unsaved.has(zeroTicker)).toBe(false);
+          const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY" });
+          expect(plan.error).toBeUndefined();
+          expect(plan.rows.map((r) => [r.ticker.metadata.ticker, r.shares])).toEqual([["0700", 7]]);
 
-        const { context } = createTestCliContext({ config, store, dataProvider });
-        await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
-          async () => new TextEncoder().encode(csv));
-        expect((await store.loadTicker("0700"))?.metadata.positions).toMatchObject([{ shares: 7 }]);
-        expect(await store.loadTicker("AAPL")).toBeNull();
-        if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
-        else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
-      } finally {
-        zeroRunPersistence.close();
+          const { context } = createTestCliContext({ config, store, dataProvider });
+          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+            async () => new TextEncoder().encode(csv));
+          expect((await store.loadTicker("0700"))?.metadata.positions).toMatchObject([{ shares: 7 }]);
+          expect(await store.loadTicker(zeroTicker)).toBeNull();
+          if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+          else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+        } finally {
+          zeroRunPersistence.close();
+        }
+      }
+    }
+  }
+  // A file containing only a standalone zero SUMMARY never looks up, stages migrations, or writes to SQLite.
+  const onlyZeroPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(onlyZeroPersistence);
+    const holdings = await store.loadAllTickers();
+    const changes = () => onlyZeroPersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    let providerCalls = 0;
+    const unusedProvider = createTestDataProvider({
+      search: async () => { providerCalls += 1; return []; },
+      getQuote: async () => { providerCalls += 1; throw new Error("unexpected"); },
+    });
+    const csv = [header, "A,Core,SAP.DE,,0,EUR,SMART,SUMMARY"].join("\n");
+    for (const mode of ["merge", "replace"] as const) {
+      const { context } = createTestCliContext({ config, store, dataProvider: unusedProvider });
+      await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+        async () => new TextEncoder().encode(csv))).rejects.toThrow(/None of the positions/i);
+    }
+    expect(providerCalls).toBe(0);
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+  } finally {
+    onlyZeroPersistence.close();
+  }
+  // Verified separate venues stay importable when a zero SUMMARY resolves to a different venue than the nonzero LOT.
+  const dualSapProvider = createTestDataProvider({
+    search: async (query) => {
+      const upper = query.toUpperCase();
+      if (query === "DE0007164600" || upper === "SAP") {
+        return [
+          { providerId: "test", symbol: "SAP", name: "SAP", exchange: "XETRA", type: "EQUITY", currency: "EUR" },
+          { providerId: "test", symbol: "SAP", name: "SAP", exchange: "FWB2", type: "EQUITY", currency: "EUR" },
+        ];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      const base = symbol.toUpperCase().split(":")[0];
+      const ex = (exchange ?? symbol.split(":")[1] ?? "XETRA").toUpperCase();
+      if (base === "SAP") return createTestQuote({ symbol: "SAP", listingExchangeName: ex === "XFRA" ? "FWB2" : ex, currency: "EUR" });
+      throw new Error(`No quote for ${symbol}`);
+    },
+  });
+  const separateVenueZeroCases = [
+    { rows: ["A,Core,SAP.DE,,0,EUR,SMART,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,FWB2,LOT"], expectedExchange: "FWB2" },
+    { rows: ["A,Core,,DE0007164600,0,EUR,FWB2,SUMMARY", "A,Core,SAP,,4,EUR,XETRA,LOT"], expectedExchange: "XETRA" },
+  ];
+  for (const { rows, expectedExchange } of separateVenueZeroCases) {
+    for (const mode of ["merge", "replace"] as const) {
+      for (const order of [rows, rows.toReversed()]) {
+        const csv = [header, ...order].join("\n");
+        const sepPersistence = new AppPersistence(":memory:");
+        try {
+          const store = await seed(sepPersistence);
+          const holdings = await store.loadAllTickers();
+          const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: dualSapProvider });
+          const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY" });
+          expect(plan.error).toBeUndefined();
+          expect(plan.rows).toMatchObject([{ ticker: { metadata: { exchange: expectedExchange } }, shares: 4 }]);
+
+          const { context } = createTestCliContext({ config, store, dataProvider: dualSapProvider });
+          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+            async () => new TextEncoder().encode(csv));
+          const savedSap = (await store.loadAllTickers()).filter((t) => t.metadata.ticker.startsWith("SAP"));
+          expect(savedSap.map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)]))
+            .toEqual([[expectedExchange, 4]]);
+          if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+          else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+        } finally {
+          sepPersistence.close();
+        }
       }
     }
   }

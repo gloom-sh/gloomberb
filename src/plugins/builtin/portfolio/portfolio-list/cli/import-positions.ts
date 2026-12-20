@@ -202,12 +202,17 @@ export async function importPositionsFileCommand(
       const portfolio = existing ?? created!.portfolio;
 
       // Looked up as `portfolio add` looks a list up; listings found are kept in memory until the import is saved.
-      const { resolutions, conflicts } = await lookUpFilePositions(file.positions, { store, dataProvider, listings: options.listings },
-        { onRetry: retryNotice(ctx), onProgress: progressNotice(ctx) });
+      const { resolutions, zeroSummaryResolutions, conflicts } = await lookUpFilePositions(
+        file.positions,
+        { store, dataProvider, listings: options.listings, zeroSummaries: file.ibkrZeroSummaries },
+        { onRetry: retryNotice(ctx), onProgress: progressNotice(ctx) },
+      );
       if (conflicts.length > 0) throw listingConflictError(conflicts);
       // A portfolio that holds nothing has nothing to replace: the file goes into it either way.
       const mode = options.mode === "replace" && holdings.length > 0 ? "replace" : "merge";
-      const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode, baseCurrency: config.baseCurrency });
+      const plan = buildPositionsImportPlan({
+        file, resolutions, zeroSummaryResolutions, portfolio, holdings, mode, baseCurrency: config.baseCurrency,
+      });
       if (plan.error) throw new PortfolioCliError(plan.error);
       // A --listing for a key the file never names did nothing: said, so a typo is not mistaken for a choice.
       const unmatched = unmatchedListingKeys(file.positions, options.listings?.keys() ?? [])

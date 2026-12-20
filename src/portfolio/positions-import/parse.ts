@@ -104,15 +104,26 @@ export interface SkippedFileRow {
   symbol: string | null;
 }
 
-/** A skipped zero-share IBKR summary row retained only as scope/venue evidence for post-lookup overlap checks. */
+/** A skipped zero-share IBKR summary row retained only for read-only listing resolution and overlap validation. */
 export interface IbkrZeroSummary {
+  lookupSymbol: string;
   symbol: string;
   ticker: string | null;
   normSymbol: string | null;
   isin: string | null;
+  exchange: string | null;
+  currency: string | null;
   venues: string[];
   listingCurrency: string | null;
   scope: IbkrRowScope;
+  line: number;
+}
+
+const zeroSummariesByPositions = new WeakMap<readonly FilePosition[], readonly IbkrZeroSummary[]>();
+
+/** Validation-only zero-share IBKR summaries parsed alongside a `PositionsFile.positions` array. */
+export function zeroSummariesForPositions(positions: readonly FilePosition[]): readonly IbkrZeroSummary[] | undefined {
+  return zeroSummariesByPositions.get(positions);
 }
 
 export interface PositionsFile {
@@ -1609,13 +1620,18 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   if (positions.length === 0 && skipped.length === 0) throw new PositionsFileError("The positions table has no rows.", "empty");
   skipped.sort((left, right) => left.line - right.line);
   const ibkrZeroSummaries: IbkrZeroSummary[] = zeroIbkrSummaries.map((row) => ({
+    lookupSymbol: `zero:${row.line}:${row.lookupSymbol}`,
     symbol: row.symbol,
     ticker: row.ticker,
     normSymbol: row.ibkr.normSymbol,
     isin: row.isin,
+    exchange: row.exchange,
+    currency: row.currency,
     venues: [...new Set(ibkrRowVenueConstraints(row).map(ibkrVenueIdentity))],
-    listingCurrency: row.listingCurrency ?? row.currency,
+    listingCurrency: row.listingCurrency,
     scope: row.ibkr.scope,
+    line: row.line,
   }));
+  if (ibkrZeroSummaries.length) zeroSummariesByPositions.set(positions, ibkrZeroSummaries);
   return { layout, positions, skipped, ...(ibkrZeroSummaries.length ? { ibkrZeroSummaries } : {}) };
 }

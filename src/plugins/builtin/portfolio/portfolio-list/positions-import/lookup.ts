@@ -1,10 +1,10 @@
 import type { AppTickerRepositoryPort } from "../../../../../core/app-service-ports";
 import { ListingArgError } from "../../../../../cli/listing-arg";
-import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
+import { StagedTickerRepository, type TickerSource } from "../../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
 import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../../portfolio/positions-import/listing";
-import type { FilePosition } from "../../../../../portfolio/positions-import/parse";
-import { listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
+import { zeroSummariesForPositions, type FilePosition, type IbkrZeroSummary } from "../../../../../portfolio/positions-import/parse";
+import { attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
 import { upsertTickerFromSearchResult } from "../../../../../tickers/search/upsert";
@@ -17,6 +17,8 @@ import { isKnownExchangeCode } from "../../../../../utils/exchanges";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
+  /** Read-only listing identities resolved for skipped zero-share IBKR summaries (validation only, never imported). */
+  zeroSummaryResolutions?: Map<string, readonly TickerRecord[]>;
   /** Listings the lookup found that are not saved yet, by key: the import saves them, a cancel drops them. */
   unsaved: Set<string>;
   /** Each `listings` key several positions answer to that names no one of them: the import is refused over it. */
@@ -75,13 +77,85 @@ async function searchIsins(isins: readonly string[], dataProvider: DataProvider)
  * is read: a position never moves to a successor ticker, though a historical
  * lookup can still resolve the old listing.
  */
+/**
+ * Resolves validation-only zero-share IBKR summaries through the same ISIN/symbol listing resolution
+ * as nonzero rows, backed by a cloned read-only overlay so zero rows never mutate staged or persisted state.
+ */
+async function resolveZeroSummaries(
+  zeros: readonly IbkrZeroSummary[],
+  staging: StagedTickerRepository,
+  dataProvider: DataProvider,
+  existingIsinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
+): Promise<Map<string, readonly TickerRecord[]>> {
+  const readOnlyBase: TickerSource = {
+    loadTicker: async (symbol) => {
+      const row = await staging.loadTicker(symbol);
+      return row ? structuredClone(row) : null;
+    },
+    loadAllTickers: async () => (await staging.loadAllTickers()).map((row) => structuredClone(row)),
+    saveTicker: async () => {},
+  };
+  const zeroStaging = new StagedTickerRepository(readOnlyBase);
+  const resolved = new Map<string, readonly TickerRecord[]>();
+  const queries = new Map<string, string[]>();
+  const ask = (query: string, key: string) => queries.set(query, [...queries.get(query) ?? [], key]);
+  const byIsin: IbkrZeroSummary[] = [];
+  for (const zero of zeros) {
+    if (zero.isin) byIsin.push(zero);
+    else ask(withVenue(zero.ticker ?? zero.symbol, zero.exchange), zero.lookupSymbol);
+  }
+  const missingIsins = [...new Set(byIsin.map((z) => z.isin!).filter((isin) => !existingIsinAnswers.has(isin)))];
+  const fetchedIsins = missingIsins.length ? await searchIsins(missingIsins, dataProvider) : new Map<string, InstrumentSearchResult[] | Error>();
+  for (const zero of byIsin) {
+    const isin = zero.isin!;
+    const answer = existingIsinAnswers.get(isin) ?? fetchedIsins.get(isin);
+    const choice = Array.isArray(answer)
+      ? chooseIsinListing(isin, answer, {
+        exchange: zero.exchange,
+        listingCurrency: zero.listingCurrency,
+        costCurrency: zero.currency,
+        ticker: zero.ticker,
+      })
+      : null;
+    if (choice?.kind === "listing") {
+      const { ticker } = await upsertTickerFromSearchResult(zeroStaging, choice.result);
+      resolved.set(zero.lookupSymbol, [ticker]);
+    } else if (choice?.kind === "choose") {
+      const candidates: TickerRecord[] = [];
+      for (const result of choice.results) {
+        const { ticker } = await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyBase), result);
+        candidates.push(ticker);
+      }
+      resolved.set(zero.lookupSymbol, candidates);
+    } else if (zero.ticker) {
+      ask(withVenue(zero.ticker, zero.exchange), zero.lookupSymbol);
+    } else {
+      resolved.set(zero.lookupSymbol, []);
+    }
+  }
+  if (queries.size > 0) {
+    for (const lookup of await resolveTickersForCli([...queries.keys()], zeroStaging, dataProvider, undefined, { currentSnapshot: true })) {
+      const keys = queries.get(lookup.input) ?? [];
+      if (lookup.error || lookup.listingEnd || movedAwayChange(lookup.change)) {
+        for (const key of keys) resolved.set(key, []);
+        continue;
+      }
+      const key = lookup.ticker.metadata.ticker;
+      const ticker = await zeroStaging.loadTicker(key) ?? lookup.ticker;
+      for (const zeroKey of keys) resolved.set(zeroKey, [ticker]);
+    }
+  }
+  return resolved;
+}
+
 export async function lookUpFilePositions(
   positions: readonly FilePosition[],
-  { tickers, store, dataProvider, listings }: {
+  { tickers, store, dataProvider, listings, zeroSummaries }: {
     tickers?: ReadonlyMap<string, TickerRecord>;
     store: AppTickerRepositoryPort;
     dataProvider: DataProvider;
     listings?: ReadonlyMap<string, string>;
+    zeroSummaries?: readonly IbkrZeroSummary[];
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
   const staging = new StagedTickerRepository(store);
@@ -158,24 +232,33 @@ export async function lookUpFilePositions(
   }
 
   // A conflict refuses the import: the symbols are not looked up for nothing.
-  if (queries.size === 0 || conflicts.length > 0) return { resolutions, unsaved, conflicts };
-  for (const lookup of await resolveTickersForCli([...queries.keys()], staging, dataProvider, undefined, { ...options, currentSnapshot: true })) {
-    const keys = queries.get(lookup.input) ?? [lookup.input];
-    const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
-    if (lookup.error) {
-      const details = lookup.error instanceof ListingArgError ? lookup.error.details : null;
-      set({ error: [lookup.error.message, details].filter(Boolean).join(" ").replace(/\s*\n\s*/g, " ") });
-      continue;
+  if (conflicts.length > 0) return { resolutions, unsaved, conflicts };
+  if (queries.size > 0) {
+    for (const lookup of await resolveTickersForCli([...queries.keys()], staging, dataProvider, undefined, { ...options, currentSnapshot: true })) {
+      const keys = queries.get(lookup.input) ?? [lookup.input];
+      const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
+      if (lookup.error) {
+        const details = lookup.error instanceof ListingArgError ? lookup.error.details : null;
+        set({ error: [lookup.error.message, details].filter(Boolean).join(" ").replace(/\s*\n\s*/g, " ") });
+        continue;
+      }
+      const change = tickerChangeLine(lookup.change);
+      if (lookup.listingEnd || movedAwayChange(lookup.change)) {
+        set({ error: [lookup.listingEnd, change].filter(Boolean).join(" ") });
+        continue;
+      }
+      const key = lookup.ticker.metadata.ticker;
+      const ticker = await staging.loadTicker(key) ?? lookup.ticker;
+      noteUnsaved(ticker);
+      set({ ticker, notes: change ? [change] : [] });
     }
-    const change = tickerChangeLine(lookup.change);
-    if (lookup.listingEnd || movedAwayChange(lookup.change)) {
-      set({ error: [lookup.listingEnd, change].filter(Boolean).join(" ") });
-      continue;
-    }
-    const key = lookup.ticker.metadata.ticker;
-    const ticker = await staging.loadTicker(key) ?? lookup.ticker;
-    noteUnsaved(ticker);
-    set({ ticker, notes: change ? [change] : [] });
   }
-  return { resolutions, unsaved, conflicts };
+  const zeros = zeroSummaries ?? zeroSummariesForPositions(positions);
+  const zeroSummaryResolutions = zeros?.length && positions.some((p) => p.ibkrScopes?.length)
+    ? await resolveZeroSummaries(zeros, staging, dataProvider, isinAnswers)
+    : undefined;
+  if (zeroSummaryResolutions?.size) {
+    attachZeroSummaryResolutions(resolutions, zeroSummaryResolutions);
+  }
+  return { resolutions, ...(zeroSummaryResolutions?.size ? { zeroSummaryResolutions } : {}), unsaved, conflicts };
 }
