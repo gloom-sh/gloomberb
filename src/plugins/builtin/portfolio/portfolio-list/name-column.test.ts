@@ -123,3 +123,10 @@ test("pane settings expose the effective mode and apply the same transitions as 
   expect(next.nameDisplay).toBe("always");
   expect((next.columnIds as string[]).slice(0, 2)).toEqual(["ticker", "name"]);
 });
+
+test("reordering another column cannot reactivate a stale hidden Name", () => {
+  const saved = { nameDisplay: "hidden", columnIds: ["ticker", "name", "price", "shares"] };
+  const moved = applyPortfolioPaneSetting(saved, "columnIds", ["ticker", "name", "shares", "price"]);
+  expect(moved.nameDisplay).toBe("hidden");
+  expect(moved.columnIds).toEqual(["ticker", "shares", "price"]);
+});

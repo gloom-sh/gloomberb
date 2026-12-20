@@ -340,6 +340,20 @@ describe("columns shown only when they fit", () => {
     expect(widths(fitColumnsToWidth(desktopNamed, 40, { identifier: ["ticker"] }))).toEqual(widths(desktopBaseline));
   });
 
+  test("an optional name cannot take the cell needed to show a complete percentage", () => {
+    const columns = named.slice(0, 4).map((column, i) => ({
+      ...column, label: ["TICKER", "NAME", "LAST", "CHG%"][i]!,
+    }));
+    const baseline = columns.filter((column) => !column.showOnlyWhenItFits);
+    for (let width = 40; width <= 52; width++) {
+      const expected = fitTableColumns(baseline, [8, 10, 9], width, 1, 1);
+      const fitted = fitTableColumns(columns, [8, 8, 10, 9], width, 1, 1);
+      const figure = fitted.find((column) => column.id === "change")!;
+      expect(figure.width, String(width)).toBe(expected[2]!.width);
+      expect(fitColumnCellText("+1234.56%", figure.width, "right", null).text.trim()).toBe("+1234.56%");
+    }
+  });
+
   test("a hidden automatic name leaves measurements and drag targets on their original columns", () => {
     const content = [10, 8, 8, 6, 4];
     const fitted = fitTableColumns(named, content, getTableWidth(base) - 2);
@@ -387,6 +401,12 @@ describe("columns shown only when they fit", () => {
     const reported = resolveDataTableReportedProps(props, displayColumns, [], displayColumns, new Set(), "UTC");
     expect(reported.columns.map((column) => column.id)).toEqual(["ticker", "price"]);
     expect(reported.reportProps.sortColumnId).toBeNull();
+    expect(reported.sortMetadata).toEqual({});
+    const narrowed = displayColumns.filter((column) => !column.displayOnly);
+    const hidden = resolveDataTableReportedProps(
+      { ...props, columns: narrowed, unfittedColumns: displayColumns }, narrowed, [displayColumns[1]!], narrowed, new Set(), "UTC",
+    );
+    expect(hidden.sortMetadata).toEqual({});
     expect(reportedRows(reported.reportProps)[0]!.cells.map((cell) => cell.columnId)).toEqual(["ticker", "price"]);
     expect(resolveDataTableReportedProps(
       { ...props, sortColumnId: "price" },
@@ -400,6 +420,7 @@ describe("columns shown only when they fit", () => {
     const explicitReported = resolveDataTableReportedProps(props, explicit, [], explicit, new Set(), "UTC");
     expect(explicitReported.columns.map((column) => column.id)).toEqual(["ticker", "name", "price"]);
     expect(explicitReported.reportProps.sortColumnId).toBe("name");
+    expect(explicitReported.sortMetadata).toEqual({ sortColumnId: "name", sortDirection: "desc" });
   });
 });
 

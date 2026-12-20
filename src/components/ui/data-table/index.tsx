@@ -126,7 +126,11 @@ export function resolveDataTableReportedProps<T, C extends DataTableColumn = Dat
   headerColumns: readonly C[],
   mixedClockIds: ReadonlySet<string>,
   clockZone: string,
-): { columns: C[]; reportProps: DataTableProps<T, C> } {
+): {
+  columns: C[];
+  reportProps: DataTableProps<T, C>;
+  sortMetadata: Partial<Pick<DataTableProps<T, C>, "sortColumnId" | "sortDirection">>;
+} {
   const reportedDisplayColumns = displayColumns.filter((column) => !column.displayOnly);
   const reportedOnlyColumns = reportOnlyColumns.filter((column) => !column.displayOnly);
   const reportedHeaderColumns = headerColumns.filter((column) => !column.displayOnly);
@@ -173,6 +177,9 @@ export function resolveDataTableReportedProps<T, C extends DataTableColumn = Dat
   const renderCell = withMixedClockCell(props.renderCell, resolvedMixedIds, clockZone, true);
   return {
     columns,
+    // A display-only sort has neither a column nor a direction in a report.
+    sortMetadata: props.sortColumnId && !reportedSortColumnId
+      ? {} : { sortColumnId: reportedSortColumnId, sortDirection: props.sortDirection },
     reportProps: {
       ...props,
       sortColumnId: reportedSortColumnId,
@@ -343,6 +350,8 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     }
     const source = [
       props.items,
+      props.sortColumnId,
+      props.sortDirection,
       displayColumns,
       reportOnlyColumns,
       props.renderCell,
@@ -432,8 +441,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       const reported = getReported();
       return {
         paneInstanceId: paneId,
-        sortColumnId: reported.reportProps.sortColumnId,
-        sortDirection: props.sortDirection,
+        ...reported.sortMetadata,
         columns: reported.columns.map((column) => ({ id: column.id, label: column.label, ...(column.mayBeBlank ? { mayBeBlank: true } : {}) })),
         rowCount: props.items.length,
         selectedId: firstSelectedId(props),

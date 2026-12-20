@@ -92,7 +92,10 @@ export function applyPortfolioPaneSetting(
     return next;
   }
   if (key === "columnIds") {
-    const nextIds = Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+    const requested = Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+    // A header move carries forward hidden IDs. Only a newly added Name is an explicit opt-in.
+    const nextIds = currentMode === "hidden" && currentIds?.includes("name")
+      ? requested.filter((id) => id !== "name") : requested;
     if (nextIds.includes("name")) {
       next.nameDisplay = "always";
     } else if (currentIds?.includes("name")) {
