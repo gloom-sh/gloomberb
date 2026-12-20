@@ -46,6 +46,40 @@ test("the name preference keeps explicit columns, hides removed columns, and nev
   expect(reordered.columnIds).not.toContain("name");
 });
 
+test("toggling Name preserves a saved watchlist column order instead of replacing it with portfolio defaults", async () => {
+  let settings = applyPortfolioPaneSetting({ columnIds: watchlistDefault }, "nameDisplay", "always");
+  expect(settings.columnIds).toEqual(["ticker", "name", ...watchlistDefault.slice(1)]);
+  settings = applyPortfolioPaneSetting(settings, "nameDisplay", "auto");
+  expect(settings.nameDisplay).toBe("auto");
+  expect(settings.columnIds).toEqual(watchlistDefault);
+  const hidden = applyPortfolioPaneSetting(
+    { columnIds: ["ticker", "name", ...watchlistDefault.slice(1)], nameDisplay: "always" },
+    "nameDisplay",
+    "hidden",
+  );
+  expect(hidden.nameDisplay).toBe("hidden");
+  expect(hidden.columnIds).toEqual(watchlistDefault);
+
+  const config = createDefaultConfig("/tmp/49b1-test");
+  const explicit = { columnIds: ["ticker", "name", ...watchlistDefault.slice(1)], nameDisplay: "always" };
+  const def = buildPortfolioPaneSettingsDef(config, getPortfolioPaneSettings(explicit), "watchlist");
+  const field = def.fields.find((entry) => entry.key === "nameDisplay")!;
+  const context = {
+    config,
+    layout: config.layout,
+    paneId: "p",
+    paneType: "portfolio-list",
+    pane: { instanceId: "p", paneId: "portfolio-list", binding: { kind: "none" as const } },
+    settings: {},
+    paneState: {},
+    activeTicker: null,
+    activeCollectionId: "watchlist",
+  };
+  const auto = await def.applyValue!(explicit, field, "auto", context);
+  expect(auto.nameDisplay).toBe("auto");
+  expect(auto.columnIds).toEqual(watchlistDefault);
+});
+
 test("automatic names appear only after a verified Chinese personal-table row; explicit and hidden modes stay predictable", () => {
   const base = resolveVisibleColumns(portfolioDefault, false, {});
   const auto = withPortfolioNameColumn(base, { mode: "auto", language: "zh-CN", viewMode: "table", personalTable: true, verified: true });

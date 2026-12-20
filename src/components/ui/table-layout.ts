@@ -288,7 +288,8 @@ function fitRequiredColumnsToWidth<C extends TableWidthColumn & { id: string }>(
  * 2. Drops whole columns in `dropOrder` (merging overlapping atomic sets), then unlisted columns right-to-left, or
  *    left-to-right with `fromStart` (`asOf` dates last).
  * 3. Never drops `identifier`, `sorted`, or the final non-date figure column; if the required subset still overflows, returns `columns` unchanged for horizontal scrolling.
- * Supplemental columns marked `showOnlyWhenItFits` join only when every column kept without them still fits.
+ * Supplemental columns marked `showOnlyWhenItFits` join only when every column kept without them still fits
+ * at its baseline fit width.
  */
 export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
@@ -312,7 +313,36 @@ export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
     return shown ? [shown] : [];
   });
   const narrowed = narrowColumnsToWidth(withOptional, width, columnGap, horizontalPadding);
-  return overflows(narrowed) ? requiredShown : narrowed;
+  return overflows(narrowed) || !keepsBaselineColumnWidths(requiredShown, narrowed) ? requiredShown : narrowed;
+}
+
+/** A supplemental column may share space only while every kept baseline column keeps its fit width. */
+function keepsBaselineColumnWidths<C extends TableWidthColumn>(
+  baseline: readonly C[],
+  fitted: readonly C[],
+): boolean {
+  const fittedBaseline = fitted.filter((column) => !column.showOnlyWhenItFits);
+  return fittedBaseline.length === baseline.length
+    && baseline.every((column, index) => tableColumnWidth(fittedBaseline[index]!) >= tableColumnWidth(column));
+}
+
+/** A supplemental column cannot narrow a baseline column below the content that fit before it. */
+function keepsBaselineContentWidths<C extends TableWidthColumn>(
+  baselineColumns: readonly C[],
+  baselineContentWidths: readonly (number | null)[],
+  baseline: readonly C[],
+  fitted: readonly C[],
+): boolean {
+  const fittedBaseline = fitted.filter((column) => !column.showOnlyWhenItFits);
+  return fittedBaseline.length === baseline.length && baseline.every((column, index) => {
+    const kept = fittedBaseline[index]!;
+    const original = baselineColumns[index]!;
+    const width = tableColumnWidth(original);
+    const floor = original.label ? Math.min(width, displayWidth(original.label) + HEADER_RESERVED_WIDTH) : 1;
+    const content = baselineContentWidths[index];
+    const want = content == null ? width : Math.max(floor, Math.ceil(content));
+    return tableColumnWidth(kept) >= Math.min(tableColumnWidth(column), want);
+  });
 }
 
 /** Start offset (in cells) of each already-normalized column including gaps and lead gaps. */
@@ -582,8 +612,9 @@ function fitTableColumnsCore<C extends TableWidthColumn>(
 }
 
 /**
- * Fits terminal columns to `viewportWidth`. A supplemental column marked
- * `showOnlyWhenItFits` stays only when every baseline column fits whole and adding it still fits.
+ * Fits terminal columns to `viewportWidth`. A supplemental column marked `showOnlyWhenItFits` stays only when
+ * every baseline column fits whole and adding it still fits without narrowing any baseline column below the
+ * content that fit without it.
  */
 export function fitTableColumns<C extends TableWidthColumn>(
   columns: readonly C[],
@@ -619,7 +650,10 @@ export function fitTableColumns<C extends TableWidthColumn>(
   );
   if (!fitsWhole(baseline)) return baseline;
   const withOptional = fitTableColumnsCore(columns, contentWidths, viewportWidth, columnGap, horizontalPadding, edgeHint);
-  return fitsWhole(withOptional) ? withOptional : baseline;
+  return fitsWhole(withOptional)
+    && keepsBaselineContentWidths(baselineColumns, baselineContentWidths, baseline, withOptional)
+    ? withOptional
+    : baseline;
 }
 
 export function expandTableColumns<C extends TableWidthColumn>(
