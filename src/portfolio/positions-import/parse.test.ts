@@ -285,6 +285,63 @@ describe("broker exports", () => {
       { symbol: "SAP.DE", exchange: null, ibkrSymbolVenues: ["XETRA"], shares: 7 },
       { symbol: "SAP.AS", exchange: null, ibkrSymbolVenues: ["AMS"], shares: 4 },
     ]);
+
+    // Zero-share SUMMARY keeps scope evidence for overlap checks without importing standalone zero positions.
+    for (const rows of [
+      ["A,Core,AAPL,0,SUMMARY", "A,Core,AAPL,4,LOT"],
+      ["A,Core,AAPL,4,LOT", "A,Core,AAPL,0,SUMMARY"],
+      ["A,,AAPL,0,SUMMARY", "A,Core,AAPL,4,LOT"],
+      ["A,Core,AAPL,0,SUMMARY", "A,Core,AAPL,4,SUMMARY"],
+    ]) {
+      expect(() => read(qualHeader, ...rows, "A,Core,0700,7,SUMMARY")).toThrow(scopeGuidance);
+      expect(() => read(qualHeader, "A,Core,0700,7,SUMMARY", ...rows)).toThrow(scopeGuidance);
+    }
+    expect(() => read(qualHeader, "A,Core,AAPL,0,SUMMARY", qualHeader, "A,Core,AAPL,4,LOT")).toThrow(scopeGuidance);
+    const standaloneZero = read(qualHeader, "A,Core,AAPL,0,SUMMARY", "A,Core,0700,7,SUMMARY");
+    expect(standaloneZero.positions).toMatchObject([{ symbol: "0700", shares: 7 }]);
+    expect(standaloneZero.skipped).toMatchObject([{ label: "AAPL", kind: "zero" }]);
+    expect(read(qualHeader, "A,Core,AAPL,0,SUMMARY", "A,Core,AAPL,0,LOT", "A,Core,0700,7,SUMMARY").positions)
+      .toMatchObject([{ symbol: "0700", shares: 7 }]);
+    expect(read(qualHeader, "A,Core,AAPL,0,SUMMARY", "A,Growth,AAPL,4,LOT").positions)
+      .toMatchObject([{ symbol: "AAPL", shares: 4 }]);
+
+    // Market-wide US/CN ListingExchange labels preserve both market and explicit symbol venue constraints without changing quote hints.
+    for (const rows of [
+      ["A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY", "A,Growth,AAPL:NYSE,US0378331005,4,USD,US,LOT"],
+      ["A,Growth,AAPL:NYSE,US0378331005,4,USD,US,LOT", "A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY"],
+    ]) {
+      const marketQualified = read(header, ...rows);
+      expect(marketQualified.positions.map((p) => [p.symbol, p.exchange, p.ibkrSymbolVenues, p.shares]).sort()).toEqual([
+        ["AAPL:NASDAQ", "US", ["NASDAQ"], 7],
+        ["AAPL:NYSE", "US", ["NYSE"], 4],
+      ]);
+    }
+    const suppressedMarketLot = read(
+      header,
+      "A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY",
+      "A,Core,AAPL:NASDAQ,US0378331005,4,USD,US,LOT",
+    );
+    expect(suppressedMarketLot.positions).toMatchObject([
+      { symbol: "AAPL:NASDAQ", exchange: "US", ibkrLotVenues: ["US", "NASDAQ"], ibkrSymbolVenues: ["NASDAQ"], shares: 7 },
+    ]);
+    // Aggregation of a market-wide row and an explicit symbol-venue row preserves both constraints in either order.
+    for (const rows of [
+      ["A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY", "B,Core,,US0378331005,2,USD,,LOT"],
+      ["B,Core,,US0378331005,2,USD,,LOT", "A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY"],
+    ]) {
+      expect(read(header, ...rows).positions).toMatchObject([
+        { exchange: "US", ibkrSymbolVenues: ["NASDAQ"], shares: 9 },
+      ]);
+    }
+    const cnQualified = read(
+      header,
+      "A,Core,600519.SS,CNE0000018R8,7,CNY,CN,SUMMARY",
+      "A,Growth,600519.SZ,CNE0000018R8,4,CNY,CN,LOT",
+    );
+    expect(cnQualified.positions.map((p) => [p.symbol, p.exchange, p.ibkrSymbolVenues, p.shares]).sort()).toEqual([
+      ["600519.SS", "CN", ["SSE"], 7],
+      ["600519.SZ", "CN", ["SZSE"], 4],
+    ]);
   });
 
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {

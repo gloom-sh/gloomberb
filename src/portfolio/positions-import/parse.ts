@@ -104,16 +104,31 @@ export interface SkippedFileRow {
   symbol: string | null;
 }
 
+/** A skipped zero-share IBKR summary row retained only as scope/venue evidence for post-lookup overlap checks. */
+export interface IbkrZeroSummary {
+  symbol: string;
+  ticker: string | null;
+  normSymbol: string | null;
+  isin: string | null;
+  venues: string[];
+  listingCurrency: string | null;
+  scope: IbkrRowScope;
+}
+
 export interface PositionsFile {
   layout: PositionsLayoutId;
   positions: FilePosition[];
   skipped: SkippedFileRow[];
+  /** Zero-share IBKR summaries kept only for post-lookup overlap checks (never imported as positions). */
+  ibkrZeroSummaries?: IbkrZeroSummary[];
 }
 
 /** Whether a parsed file contains any IBKR section positions regardless of which section came first. */
 export function hasIbkrPositions(file: PositionsFile): boolean {
-  return file.layout === "ibkr" || file.positions.some((position) =>
-    !!(position.ibkrScopes?.length || position.ibkrLotVenues?.length || position.ibkrSymbolVenues?.length));
+  return file.layout === "ibkr"
+    || !!file.ibkrZeroSummaries?.length
+    || file.positions.some((position) =>
+      !!(position.ibkrScopes?.length || position.ibkrLotVenues?.length || position.ibkrSymbolVenues?.length));
 }
 
 /** Why the file cannot be imported. */
@@ -817,7 +832,10 @@ interface ReadRow {
   ibkr?: IbkrRowInfo;
 }
 
-type RowReading = { kind: "position"; row: ReadRow } | { kind: "skipped"; skipped: SkippedFileRow } | { kind: "ignored" };
+type RowReading =
+  | { kind: "position"; row: ReadRow }
+  | { kind: "skipped"; skipped: SkippedFileRow; ibkrZeroSummary?: IbkrReadRow }
+  | { kind: "ignored" };
 
 interface RowOptions {
   /** Whether each number column writes a decimal comma, by its index. */
@@ -939,18 +957,6 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
   const quantity = number("quantity");
   if (quantity === null) return skip("noShares");
-  if (quantity === 0) return skip("zero");
-  const magnitude = Math.abs(quantity);
-  const shares = /^short$/i.test(at(header.sideColumn)) ? -magnitude : quantity;
-  const perShare = number("costPerShare");
-  const total = number("costTotal");
-  const value = number("value");
-  const gain = number("gain");
-  // Merrill gives no cost column: the cost is the value less the unrealized gain.
-  const avgCost = perShare !== null && perShare !== 0 ? Math.abs(perShare)
-    : header.layout !== "saxo" && total !== null && total !== 0 ? tidy(Math.abs(total) / magnitude)
-      : header.layout !== "saxo" && value !== null && gain !== null && value - gain !== 0 ? tidy(Math.abs(value - gain) / magnitude)
-        : null;
   const usableTicker = ticker && SYMBOL.test(ticker) ? ticker : null;
   const lookupTicker = usableTicker
     ? cleaned.replace(/^([A-Z0-9]+)\/([A-Z])(?=:|$)/, "$1-$2").replace(/\//g, ".")
@@ -964,6 +970,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       ? header.costCurrency
       : (readCurrency(at(header.costCurrencyColumn)) ?? normalizeIbkrToken(at(header.costCurrencyColumn)));
     const { normSymbol, symbolVenue } = parseIbkrSymbol(tickerCell, primaryCurrency);
+    const rawVenue = ibkrVenue(exchangeCell);
     ibkr = {
       scope: {
         level: header.detailColumn >= 0 ? readIbkrDetailLevel(at(header.detailColumn)) : null,
@@ -978,10 +985,47 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       conid: header.ibkrConidColumn >= 0 ? normalizeIbkrToken(at(header.ibkrConidColumn)) : null,
       normSymbol,
       rawExchange: exchangeCell,
-      symbolVenue: ibkrVenue(exchangeCell) ? null : symbolVenue,
+      // Keep explicit symbol venue alongside market-wide labels (US/CN) or blank/routed exchanges without changing quote hints.
+      symbolVenue: !rawVenue || isMarketWideIbkrVenue(rawVenue) ? symbolVenue : null,
       primaryCurrency,
     };
   }
+  if (quantity === 0) {
+    const skippedRow = skip("zero");
+    if (skippedRow.kind === "skipped" && ibkr?.scope.level === "summary") {
+      return {
+        ...skippedRow,
+        ibkrZeroSummary: {
+          line,
+          symbol: usableTicker ?? isin!,
+          lookupSymbol: isin ?? lookupTicker!,
+          ticker: lookupTicker,
+          isin,
+          wkn,
+          exchange,
+          listingCurrency,
+          description,
+          shares: 0,
+          avgCost: null,
+          currency,
+          dateAcquired: readFileDate(cell("date"), options.now, options.dayFirst),
+          ibkr,
+        },
+      };
+    }
+    return skippedRow;
+  }
+  const magnitude = Math.abs(quantity);
+  const shares = /^short$/i.test(at(header.sideColumn)) ? -magnitude : quantity;
+  const perShare = number("costPerShare");
+  const total = number("costTotal");
+  const value = number("value");
+  const gain = number("gain");
+  // Merrill gives no cost column: the cost is the value less the unrealized gain.
+  const avgCost = perShare !== null && perShare !== 0 ? Math.abs(perShare)
+    : header.layout !== "saxo" && total !== null && total !== 0 ? tidy(Math.abs(total) / magnitude)
+      : header.layout !== "saxo" && value !== null && gain !== null && value - gain !== 0 ? tidy(Math.abs(value - gain) / magnitude)
+        : null;
   return {
     kind: "position",
     row: {
@@ -1017,7 +1061,10 @@ function listingPart(text: string | null, currency = false): string | null {
 function sameListing(left: ReadRow, right: ReadRow): boolean {
   const agree = (a: string | null, b: string | null) => a === null || b === null || a === b;
   if (left.ibkr && right.ibkr
-    && conflictingIbkrVenues([ibkrRowVenueHint(left as IbkrReadRow), ibkrRowVenueHint(right as IbkrReadRow)])) {
+    && conflictingIbkrVenues([
+      ...ibkrRowVenueConstraints(left as IbkrReadRow),
+      ...ibkrRowVenueConstraints(right as IbkrReadRow),
+    ])) {
     return false;
   }
   return agree(left.ticker, right.ticker)
@@ -1148,15 +1195,25 @@ function sameIbkrInstrument(a: IbkrReadRow, b: IbkrReadRow): boolean {
   return true;
 }
 
-function ibkrRowVenueHint(row: IbkrReadRow): string {
-  return ibkrVenue(row.ibkr.rawExchange) ? row.ibkr.rawExchange : (row.ibkr.symbolVenue ?? row.ibkr.rawExchange);
+function isMarketWideIbkrVenue(venue: string): boolean {
+  return venue === "US" || venue === "CN";
+}
+
+function ibkrRowVenueConstraints(row: IbkrReadRow): string[] {
+  const venues: string[] = [];
+  const raw = ibkrVenue(row.ibkr.rawExchange);
+  if (raw) venues.push(raw);
+  const sym = ibkrVenue(row.ibkr.symbolVenue);
+  if (sym && !venues.includes(sym)) venues.push(sym);
+  return venues;
 }
 
 /**
  * Reconciles proven same-scope SUMMARY/LOT rollups within one IBKR section.
  * Conflicting venues on a same-scope rollup throw immediately (preserving #3506);
- * contradictory lot totals/directions or ambiguous account/model overlaps on compatible venues
- * are reported for atomic refusal. Covered lot scopes are preserved for post-lookup checks.
+ * contradictory lot totals/directions (including zero summaries paired with non-zero lots) or
+ * ambiguous account/model overlaps on compatible venues are reported for atomic refusal.
+ * Covered lot scopes and all venue constraints are preserved for post-lookup checks.
  */
 function reconcileIbkrSection(
   rows: readonly IbkrReadRow[],
@@ -1186,7 +1243,7 @@ function reconcileIbkrSection(
       }
     }
     for (const [summary, lots] of coveredBySummary) {
-      if (conflictingIbkrVenues([ibkrRowVenueHint(summary), ...lots.map(ibkrRowVenueHint)])) {
+      if (conflictingIbkrVenues([...ibkrRowVenueConstraints(summary), ...lots.flatMap(ibkrRowVenueConstraints)])) {
         throw new PositionsFileError(IBKR_VENUE_CONFLICT, "venues");
       }
     }
@@ -1196,13 +1253,14 @@ function reconcileIbkrSection(
       }
     }
     const effectiveVenues = (row: IbkrReadRow) => [
-      ibkrRowVenueHint(row),
-      ...(coveredBySummary.get(row) ?? []).map(ibkrRowVenueHint),
+      ...ibkrRowVenueConstraints(row),
+      ...(coveredBySummary.get(row) ?? []).flatMap(ibkrRowVenueConstraints),
     ];
     for (let i = 0; i < entries.length; i += 1) {
       const a = entries[i]!;
       for (let j = i + 1; j < entries.length; j += 1) {
         const b = entries[j]!;
+        if (a.shares === 0 && b.shares === 0) continue;
         if (!sameIbkrInstrument(a, b)) continue;
         const aLevel = a.ibkr.scope.level;
         const bLevel = b.ibkr.scope.level;
@@ -1227,11 +1285,11 @@ function reconcileIbkrSection(
         lotScopes.push({ ...lot.ibkr.scope, rollupId });
       }
       coveredLotScopes.set(summary.line, lotScopes);
-      const hints = lots.map((lot) => ibkrVenue(ibkrRowVenueHint(lot))).filter(Boolean);
+      const hints = lots.flatMap(ibkrRowVenueConstraints);
       if (!hints.length) continue;
       const constraints = [...new Set(hints.map(ibkrVenueIdentity))];
-      const specific = hints.find((venue) => venue !== "US" && venue !== "CN");
-      const splitVenue = ibkrVenue(ibkrRowVenueHint(summary)) ? undefined : specific;
+      const specific = hints.find((venue) => !isMarketWideIbkrVenue(venue));
+      const splitVenue = ibkrVenue(summary.ibkr.rawExchange) ? undefined : specific;
       lotVenues.set(summary.line, { constraints, splitVenue });
     }
   }
@@ -1244,7 +1302,7 @@ function hasCrossSectionIbkrScopeConflict(
   coveredLotScopes: ReadonlyMap<number, IbkrRowScope[]>,
 ): boolean {
   const venuesOf = (row: IbkrReadRow) => [
-    ibkrRowVenueHint(row),
+    ...ibkrRowVenueConstraints(row),
     ...(lotVenues.get(row.line)?.constraints ?? []),
   ];
   const scopesOf = (row: IbkrReadRow) => [
@@ -1257,6 +1315,7 @@ function hasCrossSectionIbkrScopeConflict(
       const a = entries[i]!;
       for (let j = i + 1; j < entries.length; j += 1) {
         const b = entries[j]!;
+        if (a.shares === 0 && b.shares === 0) continue;
         if (a.ibkr.scope.section === b.ibkr.scope.section) continue;
         if (!sameIbkrInstrument(a, b)) continue;
         if (conflictingIbkrVenues([...venuesOf(a), ...venuesOf(b)])) continue;
@@ -1447,6 +1506,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   const skipped: SkippedFileRow[] = [];
   const positionsRead: ReadRow[] = [];
   const survivingIbkr: IbkrReadRow[] = [];
+  const zeroIbkrSummaries: IbkrReadRow[] = [];
   let scopeConflict = false;
   for (const [sectionIndex, section] of holdings.entries()) {
     const columns = marks.columns.get(section);
@@ -1459,25 +1519,31 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       now,
     };
     const sectionRows: ReadRow[] = [];
+    const sectionZeroSummaries: IbkrReadRow[] = [];
     for (const record of section.records) {
       const reading = readRow(record, section.header, options);
-      if (reading.kind === "skipped") skipped.push(reading.skipped);
+      if (reading.kind === "skipped") {
+        skipped.push(reading.skipped);
+        if (reading.ibkrZeroSummary) sectionZeroSummaries.push(reading.ibkrZeroSummary);
+      }
       if (reading.kind === "position") sectionRows.push(reading.row);
     }
     if (section.header.layout === "ibkr") {
       const ibkrRows = sectionRows as IbkrReadRow[];
-      const reconciled = reconcileIbkrSection(ibkrRows, lotVenues, coveredLotScopes, rollupCounter);
+      const reconciled = reconcileIbkrSection([...ibkrRows, ...sectionZeroSummaries], lotVenues, coveredLotScopes, rollupCounter);
       scopeConflict ||= reconciled.scopeConflict;
       for (const row of ibkrRows) {
         if (reconciled.suppressedLines.has(row.line)) continue;
         positionsRead.push(row);
         survivingIbkr.push(row);
       }
+      zeroIbkrSummaries.push(...sectionZeroSummaries);
     } else {
       positionsRead.push(...sectionRows);
     }
   }
-  if (scopeConflict || (survivingIbkr.length > 1 && hasCrossSectionIbkrScopeConflict(survivingIbkr, lotVenues, coveredLotScopes))) {
+  const crossSectionRows = [...survivingIbkr, ...zeroIbkrSummaries];
+  if (scopeConflict || (crossSectionRows.length > 1 && hasCrossSectionIbkrScopeConflict(crossSectionRows, lotVenues, coveredLotScopes))) {
     throw new PositionsFileError(IBKR_SCOPE_CONFLICT, "scope");
   }
   const bySymbol = new Map<string, ReadRow[][]>();
@@ -1505,13 +1571,11 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
     const tags = new Set<string>();
     for (const rows of groups) {
       const ibkrScopes = rows.flatMap((row) => row.ibkr ? [row.ibkr.scope, ...(coveredLotScopes.get(row.line) ?? [])] : []);
-      const symbolVenues = [...new Set(rows.flatMap((row) => {
-        const venue = row.ibkr?.symbolVenue && !ibkrVenue(row.exchange) ? ibkrVenue(row.ibkr.symbolVenue) : "";
-        return venue ? [ibkrVenueIdentity(venue)] : [];
-      }))];
+      const rowVenues = [...new Set(rows.flatMap((row) =>
+        row.ibkr ? ibkrRowVenueConstraints(row as IbkrReadRow).map(ibkrVenueIdentity) : []))];
       const groupVenues = [
         ...rows.flatMap((row) => [row.exchange, ...(lotVenues.get(row.line)?.constraints ?? [])]),
-        ...symbolVenues,
+        ...rowVenues,
       ];
       if (ibkrScopes.length > 1 && !conflictingIbkrVenues(groupVenues) && conflictingIbkrScopes(ibkrScopes)) {
         throw new PositionsFileError(IBKR_SCOPE_CONFLICT, "scope");
@@ -1522,11 +1586,14 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
         continue;
       }
       // Another lookup key can still resolve to this ticker. Keep the evidence
-      // from every summary in the aggregate without changing its lookup hints.
+      // from every summary and explicit symbol venue in the aggregate without changing its lookup hints.
       if (lotVenues.size) {
         const venues = merged.position.lines.flatMap((line) => lotVenues.get(line)?.constraints ?? []);
         if (venues.length) merged.position.ibkrLotVenues = [...new Set(venues)];
       }
+      const mergedExchangeVenue = ibkrVenue(merged.position.exchange);
+      const mergedExchangeId = mergedExchangeVenue ? ibkrVenueIdentity(mergedExchangeVenue) : "";
+      const symbolVenues = rowVenues.filter((venue) => venue && venue !== mergedExchangeId);
       if (symbolVenues.length) merged.position.ibkrSymbolVenues = symbolVenues;
       if (ibkrScopes.length) merged.position.ibkrScopes = ibkrScopes;
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
@@ -1541,5 +1608,14 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   }
   if (positions.length === 0 && skipped.length === 0) throw new PositionsFileError("The positions table has no rows.", "empty");
   skipped.sort((left, right) => left.line - right.line);
-  return { layout, positions, skipped };
+  const ibkrZeroSummaries: IbkrZeroSummary[] = zeroIbkrSummaries.map((row) => ({
+    symbol: row.symbol,
+    ticker: row.ticker,
+    normSymbol: row.ibkr.normSymbol,
+    isin: row.isin,
+    venues: [...new Set(ibkrRowVenueConstraints(row).map(ibkrVenueIdentity))],
+    listingCurrency: row.listingCurrency ?? row.currency,
+    scope: row.ibkr.scope,
+  }));
+  return { layout, positions, skipped, ...(ibkrZeroSummaries.length ? { ibkrZeroSummaries } : {}) };
 }

@@ -4,7 +4,8 @@
  */
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
-import { canonicalExchange, isUsEquityExchange } from "../../utils/exchanges";
+import { resolveCurrencyUnit } from "../../utils/currency-units";
+import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
 import {
   adoptFirstPositionCurrency,
@@ -16,7 +17,7 @@ import {
 } from "../mutations";
 import { conflictingIbkrScopes, IBKR_SCOPE_CONFLICT } from "./ibkr-scope";
 import { conflictingIbkrVenues, IBKR_VENUE_CONFLICT } from "./listing";
-import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
+import { isUsBrokerLayout, readIsin, type FilePosition, type IbkrZeroSummary, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /**
  * What a position answers to when a listing is named for it (`--listing <key>=<listing>`), upper case,
@@ -207,6 +208,44 @@ function heldShares(ticker: TickerRecord | undefined, portfolioId: string): numb
     .reduce((sum, position) => sum + (position.side === "short" && position.shares > 0 ? -position.shares : position.shares), 0);
 }
 
+function zeroSummaryMatchesGroup(
+  zero: IbkrZeroSummary,
+  group: { ticker: TickerRecord; positions: FilePosition[] },
+): boolean {
+  const groupVenues = [
+    group.ticker.metadata.exchange,
+    ...group.positions.flatMap((p) => [p.exchange, ...(p.ibkrLotVenues ?? []), ...(p.ibkrSymbolVenues ?? [])]),
+  ];
+  if (conflictingIbkrVenues([...zero.venues, ...groupVenues])) return false;
+  const zeroCurrency = zero.listingCurrency ? resolveCurrencyUnit(zero.listingCurrency).currency : "";
+  const groupCurrencies = new Set(
+    [group.ticker.metadata.currency, ...group.positions.map((p) => p.listingCurrency ?? p.currency)]
+      .filter((code): code is string => !!code)
+      .map((code) => resolveCurrencyUnit(code).currency),
+  );
+  if (zeroCurrency && groupCurrencies.size > 0 && !groupCurrencies.has(zeroCurrency)) return false;
+  const groupIsins = new Set(
+    [group.ticker.metadata.isin, ...group.positions.map((p) => p.isin)]
+      .filter((isin): isin is string => !!isin)
+      .map((isin) => isin.toUpperCase()),
+  );
+  if (zero.isin) {
+    if (groupIsins.has(zero.isin.toUpperCase())) return true;
+    if (groupIsins.size > 0) return false;
+  }
+  const zeroBases = new Set(
+    [zero.normSymbol, zero.ticker, zero.symbol]
+      .filter((s): s is string => !!s)
+      .map((s) => parsePublicTickerKey(s).symbol.toUpperCase()),
+  );
+  const groupTickers = new Set([
+    parsePublicTickerKey(group.ticker.metadata.ticker).symbol.toUpperCase(),
+    ...group.positions.flatMap((p) => [p.ticker, p.symbol].filter((s): s is string => !!s)
+      .map((s) => parsePublicTickerKey(s).symbol.toUpperCase())),
+  ]);
+  return [...zeroBases].some((base) => groupTickers.has(base));
+}
+
 /**
  * The import, worked out: `resolutions` maps each of the file's symbols to
  * its listing, `holdings` are the portfolio's tickers as they are now.
@@ -277,7 +316,11 @@ export function buildPositionsImportPlan({
     }
   }
   for (const group of ibkrGroups) {
-    if (conflictingIbkrScopes(group.positions.flatMap((p) => p.ibkrScopes ?? []))) {
+    const groupScopes = group.positions.flatMap((p) => p.ibkrScopes ?? []);
+    const zeroScopes = groupScopes.length > 0 && file.ibkrZeroSummaries?.length
+      ? file.ibkrZeroSummaries.filter((zero) => zeroSummaryMatchesGroup(zero, group)).map((zero) => zero.scope)
+      : [];
+    if (conflictingIbkrScopes([...groupScopes, ...zeroScopes])) {
       return { layout: file.layout, mode, error: IBKR_SCOPE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
     }
   }
