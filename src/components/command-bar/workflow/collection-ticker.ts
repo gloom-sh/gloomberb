@@ -4,6 +4,7 @@ import { resolveCurrencyUnit } from "../../../utils/currency-units";
 import { tickerHasListingSuffix, listingSuffixConflictsWithExchange, listingSuffixExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import { searchContractKey } from "../../../tickers/search/identity";
+import { equityListingKey } from "../../../tickers/search/mainland-names";
 import type { CollectionKind } from "./tickers";
 
 export class AmbiguousCollectionTickerError extends Error {
@@ -33,7 +34,7 @@ function listingIdentity(ticker: TickerRecord): string | null {
     symbol = symbol.slice(0, symbol.lastIndexOf("."));
   }
   const currency = resolveCurrencyUnit(metadata.currency).currency;
-  return exchange && currency ? `${symbol}:${exchange}:${currency}` : null;
+  return exchange && currency ? `${equityListingKey(symbol, exchange)}:${currency}` : null;
 }
 
 function ownsCollection(ticker: TickerRecord, kind: CollectionKind, collectionId?: string | null): boolean {
@@ -82,6 +83,17 @@ export function resolveCollectionTicker(
   if (!identity) return listingRow(ticker, [], tickers) ?? ticker;
   const equivalent = [...new Map([...tickers, [ticker.metadata.ticker, ticker]]).values()]
     .filter((candidate) => listingIdentity(candidate) === identity);
+  return resolveCollectionGroup(ticker, equivalent, tickers, kind, collectionId);
+}
+
+/** Select an owner without narrowing an already verified listing group by storage spelling. */
+export function resolveCollectionGroup(
+  ticker: TickerRecord,
+  equivalent: readonly TickerRecord[],
+  tickers: ReadonlyMap<string, TickerRecord>,
+  kind: CollectionKind,
+  collectionId?: string | null,
+): TickerRecord {
   const owners = equivalent.filter((candidate) => ownsCollection(candidate, kind, collectionId));
   if (owners.length > 1) throw new AmbiguousCollectionTickerError(owners.map((owner) => owner.metadata.ticker), kind);
   if (owners.length === 1) return owners[0]!;

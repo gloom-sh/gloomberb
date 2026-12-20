@@ -1,4 +1,4 @@
-import { resolveCollectionTicker } from "../components/command-bar/workflow/collection-ticker";
+import { resolveCollectionGroup, resolveCollectionTicker } from "../components/command-bar/workflow/collection-ticker";
 import { parseListingWithdrawal } from "../market-data/quotes/delisting";
 import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerCandidates, type ResolvedTickerSearch } from "./search";
 import { readListingNames, type ListingMatches } from "./search/listing-names";
@@ -176,7 +176,10 @@ export function savedChoice(
     }
   }
   if (rows.length < 2) return rows[0] ?? null;
-  const owner = resolveCollectionTicker(rows[0]!, tickers, kind, collectionId);
+  const instrument = classifyInstrumentKind(quote.instrumentType);
+  const owner = instrument === "equity" || instrument === "fund"
+    ? resolveCollectionGroup(rows[0]!, rows, tickers, kind, collectionId)
+    : resolveCollectionTicker(rows[0]!, tickers, kind, collectionId);
   if (!rows.includes(owner)) throw new Error("Ambiguous saved listing");
   return owner;
 }
