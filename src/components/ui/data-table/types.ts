@@ -7,6 +7,11 @@ export type DataTableColumn = Pick<
   "id" | "label" | "displayLabel" | "width" | "align"
 > & {
   /**
+   * Drawn for the reader but omitted from CSV, JSON/report rows and saved column orders
+   * (for example an automatic portfolio Name column).
+   */
+  displayOnly?: boolean;
+  /**
    * A column of times on the reader's clock: the drawn header is this followed by the reader's zone (`TIME SGT`,
    * `TIME ET`), kept current when the zone setting changes. `label` stays the export and report header.
    */

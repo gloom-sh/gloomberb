@@ -91,23 +91,26 @@ export function useDataTableColumnOrder<C extends DataTableColumn>(
 
   const onColumnMove = useCallback((columnId: string, toIndex: number) => {
     const current = latest.current;
+    if (current.ordered.some((column) => column.id === columnId && column.displayOnly)) return;
     const before = current.ordered.map((column) => column.id);
     const after = moveColumnId(before, columnId, toIndex, current.anchored);
     if (!after) return;
+    const withoutDisplayOnly = (ids: readonly string[]) => ids.filter((id) =>
+      !current.columns.some((column) => column.id === id && column.displayOnly));
     if (current.control) {
       // Columns the pane adds on its own and does not list (a portfolio's target weights, its CCY column) stay
       // out of the list and are drawn where the pane puts them. So a column dropped between two of them is
       // written beside them in the list, and once they are drawn back in their own place it can land on their
       // other side. Accepted: they follow the pane's rules, not the reader's order.
       const { order, defaultOrder, onChange } = current.control;
-      const listed = new Set(order);
-      onChange(listOrDefault(rememberColumnOrder(order, before, after).filter((id) => listed.has(id)), defaultOrder));
+      const listed = new Set(withoutDisplayOnly(order));
+      onChange(listOrDefault(withoutDisplayOnly(rememberColumnOrder(order, before, after)).filter((id) => listed.has(id)), defaultOrder));
       return;
     }
-    const defaults = current.columns.map((column) => column.id);
+    const defaults = current.columns.filter((column) => !column.displayOnly).map((column) => column.id);
     updateSetting((value) => {
       const { [current.key]: previous, ...others } = readColumnOrders(value);
-      const next = rememberColumnOrder(previous, before, after);
+      const next = withoutDisplayOnly(rememberColumnOrder(previous, before, after));
       // Dragged back to the pane's own order, with no other column's place to keep, it is forgotten.
       const forget = sameIds(after, defaults) && next.every((id) => defaults.includes(id));
       const orders = forget ? others : { ...others, [current.key]: next };
