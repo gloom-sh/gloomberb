@@ -5,6 +5,7 @@ import type { OptionContract } from "../../../../../types/financials";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { parsePublicTickerKey } from "../../../../../utils/exchanges";
 import { formatCompact, formatNumber } from "../../../../../utils/format";
+import { getLanguage } from "../../../../../i18n";
 import { expiryIsoDate, formatDaysToExpiry } from "../../../../../utils/option-expiry";
 import { resolveOptionsTarget, type ResolvedOptionsTarget } from "../../../../../utils/options";
 import type { StatField } from "./types";
@@ -54,10 +55,10 @@ export function optionContractFields(
   ];
   const multiplier = Number(target.instrument?.multiplier);
   if (Number.isFinite(multiplier) && multiplier > 0) fields.push({ label: "Multiplier", value: formatNumber(multiplier, 0) });
-  if (row?.openInterest != null && Number.isFinite(row.openInterest)) fields.push({ label: "Open Int", value: formatCompact(row.openInterest) });
+  if (row?.openInterest != null && Number.isFinite(row.openInterest)) fields.push({ label: "Open Int", value: formatCompact(row.openInterest, { locale: getLanguage() }) });
   if (Number.isFinite(row?.impliedVolatility) && row!.impliedVolatility > 0) {
     fields.push({ label: "Implied Vol", value: `${(row!.impliedVolatility * 100).toFixed(1)}%` });
   }
-  if (row?.volume != null && Number.isFinite(row.volume)) fields.push({ label: "Volume", value: formatCompact(row.volume) });
+  if (row?.volume != null && Number.isFinite(row.volume)) fields.push({ label: "Volume", value: formatCompact(row.volume, { locale: getLanguage() }) });
   return fields;
 }

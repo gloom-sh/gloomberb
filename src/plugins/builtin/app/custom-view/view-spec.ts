@@ -4,6 +4,7 @@
  */
 
 import { formatCompact, formatCompactAmount } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { isRecord } from "../../../../utils/guards";
 import { errorMessage } from "../../../../utils/errors";
 import { formatReaderTime } from "../../../../utils/utc-time";
@@ -479,7 +480,9 @@ export function formatViewValue(value: unknown, transform: ViewTransform | undef
     case "compact":
       // A whole-number column (counts, volume) stays whole below 1,000; any
       // other keeps two decimals there. Scaled values keep their zeros either way.
-      return columnDecimals === 0 ? formatCompact(value, { fixedDecimals: true }) : formatCompactAmount(value);
+      return columnDecimals === 0
+        ? formatCompact(value, { fixedDecimals: true, locale: getLanguage() })
+        : formatCompactAmount(value, { locale: getLanguage() });
     case "abs":
       return Math.abs(value).toFixed(columnDecimals);
     case "index100":

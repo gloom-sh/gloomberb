@@ -1,6 +1,6 @@
 import type { PaneFooterSegment } from "../../../../components";
 import type { QueryBarSelectFilter } from "../../../../components/ui/query-bar";
-import { t, tc, tf } from "../../../../i18n";
+import { getLanguage, t, tc, tf } from "../../../../i18n";
 import { formatCompact } from "../../../../utils/format";
 
 /** No minimum: every row, with or without a float. */
@@ -24,12 +24,18 @@ export function minFloatShares(value: string | null | undefined): number | null 
   return shares != null && shares > 0 ? shares : null;
 }
 
-/** `--min-float` as the pane keeps it: `10M` for 10m or 10000000, `any` for none. Throws on a value that is not a share count. */
+/** `--min-float` as storage keeps it: an exact share count in plain decimal, or `any` for none. */
 export function normalizeMinFloat(value: string): string {
   if (value.trim().toLowerCase() === ANY_FLOAT) return ANY_FLOAT;
   const shares = parseShares(value);
   if (shares == null) throw new Error(`--min-float takes a share count such as 10M or 500k, or any; got "${value}".`);
-  return shares > 0 ? formatCompact(shares) : ANY_FLOAT;
+  return shares > 0 ? String(shares) : ANY_FLOAT;
+}
+
+/** A minimum for display in the active locale; the stored option stays the exact share count. */
+function minFloatLabel(value: string): string {
+  const shares = minFloatShares(value);
+  return shares == null ? value : formatCompact(shares, { fixedDecimals: false, locale: getLanguage() });
 }
 
 /** A row passes with a float at or above the minimum; a row whose float is not known does not. */
@@ -39,10 +45,12 @@ export function meetsMinFloat(floatShares: number | null | undefined, minimum: n
 
 /** The pane's Min float menu: Any and the presets, with a minimum set from the CLI kept as its own choice. */
 export function minFloatFilter(value: string, onChange: (value: string) => void): QueryBarSelectFilter {
-  const current = minFloatShares(value) == null ? ANY_FLOAT : value;
+  const shares = minFloatShares(value);
   const presets: string[] = [...PRESETS];
-  const options = [ANY_FLOAT, ...(presets.includes(current) || current === ANY_FLOAT ? [] : [current]), ...presets]
-    .map((option) => ({ value: option, label: option === ANY_FLOAT ? tc("movers", "Any") : option }));
+  const preset = shares == null ? null : presets.find((option) => minFloatShares(option) === shares) ?? null;
+  const current = shares == null ? ANY_FLOAT : preset ?? value;
+  const options = [ANY_FLOAT, ...(current === ANY_FLOAT ? [] : [current]), ...presets.filter((option) => option !== current)]
+    .map((option) => ({ value: option, label: option === ANY_FLOAT ? tc("movers", "Any") : minFloatLabel(option) }));
   return {
     id: "min-float",
     label: t("Min float"),
@@ -71,5 +79,5 @@ export function partialFloatFooter(shown: boolean, rows: readonly { floatShares?
 
 /** The empty list's title while a minimum hides every row. */
 export function minFloatEmptyTitle(value: string): string {
-  return tf("No movers with a float of {value} or more.", { value });
+  return tf("No movers with a float of {value} or more.", { value: minFloatLabel(value) });
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ActionRow, ColumnGrid, ColumnGridPair, RangeTrack, usePaneLinkMenuEntry, type ColumnGridCell, type ColumnGridColumn } from "../../../../../components";
-import { t, tf } from "../../../../../i18n";
+import { getLanguage, t, tf } from "../../../../../i18n";
 import { formatMarketPrice, formatMarketPriceRange, formatMarketPriceWithCurrency, liveQuoteFormatOptions, type MarketFormatOptions } from "../../../../../market-data/market/format";
 import { colors, hoverBg, priceColor } from "../../../../../theme/colors";
 import type { Quote } from "../../../../../types/financials";
@@ -289,7 +289,7 @@ export function QuoteBook({ quote, assetCategory, width, belowWidth, desktopWidt
   const bookRows = ({ label, price, size, quantity, combined }: ReturnType<typeof side>): ColumnGridCell[][] => {
     const room = Math.max(1, width - BOOK_LABEL_WIDTH);
     if (displayWidth(combined) <= room) return [row(label, combined, colors.textBright)];
-    const compact = quantity ? `${formatTradeSize(size, { compact: true })} × ${price}` : null;
+    const compact = quantity ? `${formatTradeSize(size, { compact: true, locale: getLanguage() })} × ${price}` : null;
     if (compact && displayWidth(compact) <= room) return [row(label, compact, colors.textBright)];
     return [
       ...wrapTextLines(price, room).map((line, index) => row(index === 0 ? label : "", line, colors.textBright)),

@@ -59,7 +59,7 @@ function targetsVersion(targets: Readonly<Record<string, number>> | undefined): 
 }
 
 export function columnContextVersion(columnId: string, ctx: ColumnContext): string {
-  let version = `${ctx.activeTab ?? ""}|${ctx.baseCurrency}`;
+  let version = `${ctx.activeTab ?? ""}|${ctx.baseCurrency}|${ctx.language ?? "en"}`;
   if (FX_COLUMN_IDS.has(columnId)) version += `|${exchangeRatesVersion(ctx.exchangeRates)}`;
   if (ALLOCATION_COLUMN_IDS.has(columnId)) version += `|${ctx.portfolioWeightBase ?? 0}`;
   if (VALUATION_COLUMN_IDS.has(columnId)) version += `|${ctx.valuationBasis ?? ""}`;

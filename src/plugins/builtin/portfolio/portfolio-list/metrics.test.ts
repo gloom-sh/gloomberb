@@ -559,6 +559,7 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+7.9k",
+      value: getSortValue(pnlColumn, ticker, financials, defaultColumnContext),
       color: expect.any(String),
     });
   });
@@ -613,12 +614,14 @@ describe("portfolio-metrics", () => {
 
     expect(getColumnValue(dayPnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       text: "+50.00",
+      value: 50,
       color: expect.any(String),
     });
     expect(getSortValue(dayPnlColumn, ticker, financials, defaultColumnContext)).toBe(50);
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+200.00",
+      value: 200,
       color: expect.any(String),
     });
     expect(getSortValue(pnlColumn, ticker, financials, defaultColumnContext)).toBe(200);
@@ -644,6 +647,7 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+200.00",
+      value: 200,
       color: expect.any(String),
     });
     expect(calculatePortfolioSummaryTotals(

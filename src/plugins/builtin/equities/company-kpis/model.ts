@@ -5,6 +5,7 @@ import { scalarPoint, staticSeries } from "../../../../components/chart/static/s
 import { getTableWidth, markHiddenTableColumns, tableColumnWidth } from "../../../../components/ui/table-layout";
 import type { CompositeChartXAxis } from "../../../../components/chart/composite/types";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { growthRate, isNotMeaningful, NOT_MEANINGFUL_TEXT, NOT_MEANINGFUL_TONE } from "../../../../utils/growth";
 import { freePreviewNote } from "../../shared/free-preview";
 import type { CompanyMode } from "./client";
@@ -113,7 +114,7 @@ export const unitLabel = (row: Pick<CompanyRow, "unit" | "currency" | "dimension
 })[row.unit];
 function numberText(value: number | null | undefined, unit: KpiUnit, withUnit = true): string {
   if (value == null) return MISSING_VALUE;
-  const number = Math.abs(value) >= 10_000 ? formatCompact(value, { fixedDecimals: true }) : formatNumber(value, Number.isInteger(value) ? 0 : 2);
+  const number = Math.abs(value) >= 10_000 ? formatCompact(value, { fixedDecimals: true, locale: getLanguage() }) : formatNumber(value, Number.isInteger(value) ? 0 : 2);
   return `${number}${!withUnit ? "" : unit === "percent" ? "%" : unit === "basis_points" ? "bp" : unit === "ratio" ? "x" : ""}`;
 }
 export const exactObservation = (row: KpiObservation) => !row.valueQualifier || row.valueQualifier === "exact";
