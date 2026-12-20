@@ -66,12 +66,12 @@ const OVERFLOW_FADE_PX = 28;
  * A fade over one horizontal edge of the table, drawn above the scroller rather than as a mask on it
  * so the vertical scrollbar stays crisp.
  */
-function overflowFadeStyle(side: "left" | "right", offsetPx: number, bottomPx: number): CSSProperties {
+function overflowFadeStyle(side: "left" | "right", offsetPx: number, bottomPx: number, top: CSSProperties["top"]): CSSProperties {
   const direction = side === "left" ? "to left" : "to right";
   const headerPx = tableHeaderPx();
   return {
     position: "absolute",
-    top: 0,
+    top,
     bottom: bottomPx,
     [side]: offsetPx,
     width: OVERFLOW_FADE_PX,
@@ -497,6 +497,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     contain: "inline-size",
   };
   const tableTopNode = tableTop?.(columns);
+  const headerTop = tableTopNode ? "var(--cell-h)" : 0;
   const bodyScrollerStyle: CSSProperties = {
     width: "100%",
     // What is kept to the columns in view (a section header's action) measures the body in `cqw`.
@@ -521,8 +522,9 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
             flex: "0 0 auto",
             padding: "0 var(--cell-w)",
             color: CSS_TEXT,
+            height: "var(--cell-h)",
             lineHeight: "var(--cell-h)",
-            whiteSpace: "nowrap",
+            whiteSpace: "pre",
             overflow: "hidden",
           }}
         >
@@ -682,14 +684,14 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
         <div
           data-gloom-role="data-table-overflow-fade"
           data-gloom-edge="left"
-          style={overflowFadeStyle("left", frozenEdgePx, overflowEdges.scrollbarBottom)}
+          style={overflowFadeStyle("left", frozenEdgePx, overflowEdges.scrollbarBottom, headerTop)}
         />
       ) : null}
       {horizontalScrollEnabled && overflowEdges.end ? (
         <div
           data-gloom-role="data-table-overflow-fade"
           data-gloom-edge="right"
-          style={overflowFadeStyle("right", overflowEdges.scrollbarRight, overflowEdges.scrollbarBottom)}
+          style={overflowFadeStyle("right", overflowEdges.scrollbarRight, overflowEdges.scrollbarBottom, headerTop)}
         />
       ) : null}
       {horizontalScrollEnabled && overflowEdges.end && items.length ? (
@@ -702,7 +704,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
           const next = [...body.querySelectorAll<HTMLElement>('[data-gloom-role="data-table-header-cell"]')]
             .map((cell) => cell.getBoundingClientRect()).find((cell) => cell.right > visibleRight + 1 && cell.left > bounds.left + frozenEdgePx + 1);
           body.scrollLeft += next ? next.left - bounds.left - frozenEdgePx : body.clientWidth - frozenEdgePx;
-        }} style={{ position: "absolute", insetInlineEnd: overflowEdges.scrollbarRight, top: 0, zIndex: 4,
+        }} style={{ position: "absolute", insetInlineEnd: overflowEdges.scrollbarRight, top: headerTop, zIndex: 4,
           cursor: "pointer", border: 0, height: headerPx, background: CSS_PANEL, color: CSS_TEXT_DIM, font: "inherit" }}>
           More
         </button>

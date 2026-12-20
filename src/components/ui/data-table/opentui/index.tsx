@@ -1073,7 +1073,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       {moreColumns ? (
         <Box
           position="absolute"
-          top={0}
+          top={tableTopNode ? 1 : 0}
           left={moreColumns.left}
           width={displayWidth(moreColumns.text)}
           height={1}
@@ -1095,7 +1095,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       {earlierColumns ? (
         <Box
           position="absolute"
-          top={0}
+          top={tableTopNode ? 1 : 0}
           left={earlierColumns.left}
           width={displayWidth(earlierColumns.text)}
           height={1}

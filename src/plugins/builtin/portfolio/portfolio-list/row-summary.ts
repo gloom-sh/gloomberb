@@ -1,9 +1,9 @@
 import type { Quote } from "../../../../types/financials";
 import type { TickerRecord } from "../../../../types/ticker";
+import { equityListingKey } from "../../../../tickers/search/mainland-names";
 import { currentListingName } from "../../../../tickers/listing-name";
 import { listingCurrency } from "../../../../portfolio/valuation-quote";
 import { listedSymbol } from "../../../../portfolio/listed-symbol";
-import { tickerDisplayName } from "../../../../portfolio/column-values";
 import { clipToDisplayWidth, displayWidth } from "../../../../utils/format";
 
 const SUMMARY_SEPARATOR = " · ";
@@ -16,7 +16,7 @@ const SUMMARY_SEPARATOR = " · ";
  */
 export function portfolioRowSummary({
   ticker,
-  quote,
+  quote: candidate,
   collectionName,
   homeMarket,
   width,
@@ -28,12 +28,18 @@ export function portfolioRowSummary({
   width: number;
 }): string | null {
   const budget = Math.max(1, Math.floor(width) - 2);
+  // A watchlist snapshot can still hold the issuer's other trading counter.
+  // Keep the selected row's identity even when that quote has a plausible name.
+  const { metadata } = ticker;
+  const venue = candidate?.listingExchangeName || candidate?.exchangeName || metadata.exchange;
+  const quote = candidate?.symbol && equityListingKey(candidate.symbol, venue) === equityListingKey(metadata.ticker, metadata.exchange)
+    ? candidate : undefined;
   const name = (collectionName?.(ticker, quote)
     ?? currentListingName(ticker, quote)
     ?? ticker.metadata.name?.trim()
-    ?? "").trim();
-  const symbol = listedSymbol(ticker, tickerDisplayName(ticker), homeMarket).trim();
-  const currency = listingCurrency(ticker, quote ?? undefined).trim();
+    ?? "").trim().replace(/[\r\n\t]+/g, " ");
+  const symbol = listedSymbol(ticker, metadata.ticker, homeMarket).trim();
+  const currency = listingCurrency(ticker, quote).trim();
   const identity = [symbol, currency].filter(Boolean).join(SUMMARY_SEPARATOR);
   if (!identity) return name ? clipToDisplayWidth(name, budget) : null;
   if (!name) return clipToDisplayWidth(identity, budget);

@@ -244,3 +244,23 @@ test("a narrow mixed watchlist keeps its front contract note, bid and ask when a
   expect(auto.noteColumnId).toBe("ticker");
   expect(size("always").noteColumnId).toBe("name");
 });
+
+test("watchlist summaries cannot borrow the other counter's name or currency", async () => {
+  const collectionName = await collectionNames("zh-CN", false, true);
+  const rmb = createTestTicker("80700:HKEX", "Tencent RMB", { exchange: "HKEX", currency: "CNY" });
+  const hkd = createTestTicker("0700:HKEX", "Tencent HKD", { exchange: "HKEX", currency: "HKD" });
+  for (const [ticker, sibling, name] of [[rmb, hkd, "腾讯控股-R"], [hkd, rmb, "腾讯控股"]] as const) {
+    const quote = createTestQuote({
+      symbol: sibling.metadata.ticker, name: sibling.metadata.name, currency: sibling.metadata.currency, exchangeName: "HKEX",
+    });
+    const identity = `${ticker.metadata.ticker} · ${ticker.metadata.currency}`;
+    expect(portfolioRowSummary({ ticker, quote, collectionName, width: 43 })).toBe(`${name} · ${identity}`);
+    expect(portfolioRowSummary({ ticker, quote, width: 43 })).toBe(`${ticker.metadata.name} · ${identity}`);
+  }
+});
+
+test("the fallback keeps a mixed watchlist's exact option key even when the ticker cell abbreviates it", () => {
+  const key = "NVDA  261218C00500000";
+  const ticker = createTestTicker(key, "Call", { assetCategory: "OPT", currency: "USD" });
+  expect(portfolioRowSummary({ ticker, homeMarket: "US", width: 43 })).toBe(`Call · ${key} · USD`);
+});
