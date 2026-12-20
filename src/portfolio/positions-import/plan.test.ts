@@ -217,7 +217,7 @@ test("Flex preserves market and exchange constraints from suppressed lots, inclu
         expect(read(twoSummaries).positions).toHaveLength(1);
         expect(plan(twoSummaries).error).toMatch(/conflicting listing venues/i);
         expect(plan(sections(bare, [header, row(3, first, "LOT", "US0378331005", "B")])).rows).toMatchObject([{ shares: 10 }]);
-        expect(() => read(sections(bare, [header, row(3, first)]))).toThrow(/Ambiguous summary and lot overlap/);
+        expect(() => read(sections(bare, [header, row(3, first)]))).toThrow(/summary and lot overlap/i);
         for (const isin of ["", "US0378331005"]) {
           const outside = sections(bare, [header, row(3, "TRADEGATE", "LOT", isin)]);
           expect(read(outside).positions).toHaveLength(isin ? 1 : 2);
@@ -282,16 +282,29 @@ test("Flex refuses the whole file before saving even a listing migration when ve
 
 test("Flex account/model summary/lot overlap refuses atomically without writes or migrations, while proven rollups and distinct scopes import cleanly", async () => {
   const header = "ClientAccountID,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
-  const guidance = /Ambiguous summary and lot overlap.*Export one level of detail/;
+  const guidance = /summary and lot overlap.*Export one level of detail/i;
   const hkPortfolio: Portfolio = { id: "main", name: "Main", currency: "CNY" };
   const config = { ...createDefaultConfig(":memory:"), portfolios: [hkPortfolio] };
   const dataProvider = createTestDataProvider({
-    search: async (query) => query === "KYG875721634" || query.toUpperCase() === "700" || query.toUpperCase() === "0700"
-      ? [{ providerId: "test", symbol: "0700", name: "Tencent", exchange: "HKEX", type: "EQUITY", currency: "HKD" }]
-      : [],
+    search: async (query) => {
+      const upper = query.toUpperCase();
+      if (query === "KYG875721634" || upper === "700" || upper === "0700") {
+        return [{ providerId: "test", symbol: "0700", name: "Tencent", exchange: "HKEX", type: "EQUITY", currency: "HKD" }];
+      }
+      if (upper === "AAPL") {
+        return [{ providerId: "test", symbol: "AAPL", name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }];
+      }
+      if (query === "DE0007164600" || upper === "SAP") {
+        return [{ providerId: "test", symbol: "SAP", name: "SAP", exchange: "XETRA", type: "EQUITY", currency: "EUR" }];
+      }
+      return [];
+    },
     getQuote: async (symbol, exchange) => {
-      if (symbol.toUpperCase() !== "0700") throw new Error(`No quote for ${symbol}`);
-      return createTestQuote({ symbol: "0700", listingExchangeName: exchange ?? "HKEX", currency: "HKD" });
+      const upper = symbol.toUpperCase();
+      if (upper === "0700") return createTestQuote({ symbol: "0700", listingExchangeName: exchange ?? "HKEX", currency: "HKD" });
+      if (upper === "AAPL") return createTestQuote({ symbol: "AAPL", listingExchangeName: exchange ?? "NASDAQ", currency: "USD" });
+      if (upper === "SAP") return createTestQuote({ symbol: "SAP", listingExchangeName: exchange ?? "XETRA", currency: "EUR" });
+      throw new Error(`No quote for ${symbol}`);
     },
   });
 
@@ -315,20 +328,36 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     return store;
   };
 
-  // 1. Pre-lookup refusal (exact reproduction: same account A, 700/HKD/KYG875721634, blank Model SMART SUMMARY + named Model HKEX LOT)
-  // and post-lookup refusal (bare 700 without ISIN + ISIN-backed 0700 resolving to the same 0700 HKEX ticker).
-  const preLookupPair = [
-    "A,,700,KYG875721634,7,HKD,SMART,SUMMARY",
-    "A,Core,700,KYG875721634,7,HKD,HKEX,LOT",
+  // 1. Pre-lookup refusals (reproduction, contradictory totals/directions, equal alias-only labels)
+  // and post-lookup refusals (bare 0700 + ISIN 0700, including covered-lot scope evidence when Core SUMMARY
+  // suppresses Core LOT, and mixed-header files where a generic table precedes the IBKR section).
+  const preLookupCases = [
+    [header, "A,,700,KYG875721634,7,HKD,SMART,SUMMARY", "A,Core,700,KYG875721634,7,HKD,HKEX,LOT"],
+    [header, "A,Core,700,KYG875721634,7,HKD,HKEX,SUMMARY", "A,Core,700,KYG875721634,4,HKD,HKEX,LOT", "A,Core,700,KYG875721634,4,HKD,HKEX,LOT"],
+    [header, "A,Core,700,KYG875721634,7,HKD,HKEX,SUMMARY", "A,Core,700,KYG875721634,-4,HKD,HKEX,LOT"],
+    [
+      "AcctAlias,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail",
+      "Main,,700,KYG875721634,7,HKD,SMART,SUMMARY",
+      "Main,,700,KYG875721634,4,HKD,HKEX,LOT",
+    ],
   ];
-  const postLookupPair = [
-    "A,,0700,,7,HKD,SMART,SUMMARY",
-    "A,Core,0700,KYG875721634,7,HKD,HKEX,LOT",
+  const postLookupPairs = [
+    [
+      "A,,0700,,7,HKD,SMART,SUMMARY",
+      "A,Core,0700,KYG875721634,7,HKD,HKEX,LOT",
+    ],
+    [
+      "A,,0700,,7,HKD,SMART,SUMMARY",
+      "A,,0700,KYG875721634,7,HKD,HKEX,LOT",
+    ],
+    // Covered Core LOT suppressed before lookup must still carry scope evidence to reject blank SUMMARY after resolution.
+    [
+      "A,,0700,,7,HKD,SMART,SUMMARY",
+      "A,Core,0700,KYG875721634,7,HKD,HKEX,SUMMARY",
+      "A,Core,0700,KYG875721634,7,HKD,HKEX,LOT",
+    ],
   ];
-  const postLookupBlankPair = [
-    "A,,0700,,7,HKD,SMART,SUMMARY",
-    "A,,0700,KYG875721634,7,HKD,HKEX,LOT",
-  ];
+  const genericPrefix = ["Symbol,Quantity", "AAPL,1"];
   const persistence = new AppPersistence(":memory:");
   try {
     const store = await seed(persistence);
@@ -337,28 +366,53 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     const before = changes();
 
     for (const mode of ["merge", "replace"] as const) {
-      for (const rows of [preLookupPair, preLookupPair.toReversed()]) {
-        const csv = [header, ...rows].join("\n");
-        expect(() => parsePositionsFile(csv, NOW)).toThrow(guidance);
-        for (const dryRun of [true, false]) {
-          const { context } = createTestCliContext({ config, store, dataProvider }, { dryRun });
-          await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
-            async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+      for (const [hdr, ...rows] of preLookupCases) {
+        for (const order of [rows, rows.toReversed()]) {
+          const csv = [hdr, ...order].join("\n");
+          expect(() => parsePositionsFile(csv, NOW)).toThrow(guidance);
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider }, { dryRun });
+            await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+              async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+          }
         }
       }
-      for (const rows of [postLookupPair, postLookupPair.toReversed(), postLookupBlankPair, postLookupBlankPair.toReversed()]) {
-        const csv = [header, ...rows].join("\n");
+      for (const pair of postLookupPairs) {
+        for (const prefix of [[], genericPrefix]) {
+          for (const rows of [pair, pair.toReversed()]) {
+            const csv = [...prefix, header, ...rows].join("\n");
+            const file = parsePositionsFile(csv, NOW);
+            if (prefix.length) expect(file.layout).toBe("generic");
+            const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+            const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions, baseCurrency: "CNY" });
+            expect(plan.error).toMatch(guidance);
+            expect(plan.rows).toEqual([]);
+            expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k) })).toThrow(guidance);
+            for (const dryRun of [true, false]) {
+              const { context } = createTestCliContext({ config, store, dataProvider }, { dryRun });
+              await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+                async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+            }
+          }
+        }
+      }
+      // Mixed-header venue conflict (non-IBKR section first) must also trigger the venue guard with zero writes/migrations.
+      const venueHeader = "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+      const venueRows = [
+        [...genericPrefix, venueHeader, "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY", venueHeader, "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT"],
+        [...genericPrefix, venueHeader, "A,SAP,DE0007164600,3,EUR,TRADEGATE,LOT", venueHeader, "A,SAP,DE0007164600,7,EUR,XETRA,SUMMARY"],
+      ];
+      for (const lines of venueRows) {
+        const csv = lines.join("\n");
         const file = parsePositionsFile(csv, NOW);
+        expect(file.layout).toBe("generic");
         const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
         const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions, baseCurrency: "CNY" });
-        expect(plan.error).toMatch(guidance);
+        expect(plan.error).toMatch(/conflicting listing venues/i);
         expect(plan.rows).toEqual([]);
-        expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k) })).toThrow(guidance);
-        for (const dryRun of [true, false]) {
-          const { context } = createTestCliContext({ config, store, dataProvider }, { dryRun });
-          await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
-            async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
-        }
+        const { context } = createTestCliContext({ config, store, dataProvider });
+        await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+          async () => new TextEncoder().encode(csv))).rejects.toThrow(/conflicting listing venues/i);
       }
     }
     expect(changes()).toEqual(before);
@@ -367,12 +421,18 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     persistence.close();
   }
 
-  // 2. Proven rollups (equal blank models = 7; partial 4-share lot with blank model = 7) and distinct named models/accounts
-  // in both row orders, both Merge and Replace, across shared PF plan and CLI SQLite, keeping untouched holdings/lots/FX intact.
+  // 2. Proven rollups (equal blank models = 7; partial 4-share lot = 7; distinct models/accounts,
+  // including post-lookup resolution where a reconciled rollup excludes only itself) in both row orders and modes.
   const cases: readonly { label: string; rows: readonly string[]; expectedShares: number }[] = [
     { label: "equal blank models", rows: ["A,,700,KYG875721634,7,HKD,SMART,SUMMARY", "A,,700,KYG875721634,7,HKD,HKEX,LOT"], expectedShares: 7 },
     { label: "partial 4-share blank lot", rows: ["A,,700,KYG875721634,7,HKD,SMART,SUMMARY", "A,,700,KYG875721634,4,HKD,HKEX,LOT"], expectedShares: 7 },
+    { label: "partial 4-share Core lot", rows: ["A,Core,700,KYG875721634,7,HKD,HKEX,SUMMARY", "A,Core,700,KYG875721634,4,HKD,HKEX,LOT"], expectedShares: 7 },
     { label: "distinct named models", rows: ["A,Core,700,KYG875721634,7,HKD,SMART,SUMMARY", "A,Growth,700,KYG875721634,5,HKD,HKEX,LOT"], expectedShares: 12 },
+    {
+      label: "distinct models post-lookup with covered Growth lot",
+      rows: ["A,Core,0700,,7,HKD,SMART,SUMMARY", "A,Growth,0700,KYG875721634,5,HKD,HKEX,SUMMARY", "A,Growth,0700,KYG875721634,5,HKD,HKEX,LOT"],
+      expectedShares: 12,
+    },
     { label: "distinct accounts", rows: ["A,,700,KYG875721634,7,HKD,SMART,SUMMARY", "B,Core,700,KYG875721634,5,HKD,HKEX,LOT"], expectedShares: 12 },
   ];
   for (const { rows, expectedShares } of cases) {
@@ -494,6 +554,113 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     }).error).toMatch(/conflicting listing venues/i);
   } finally {
     controlPersistence.close();
+  }
+
+  // 5. Explicit symbol venue qualifiers (ABC.HK vs ABC.SI) stay distinct through PF plan and CLI SQLite when resolved separately,
+  // and refuse with venue conflict (zero writes/migrations) if collapsed to one ticker.
+  const qualHeader = "ClientAccountID,Model,Symbol,Position,LevelOfDetail";
+  const qualRows = ["A,Core,ABC.HK,7,SUMMARY", "A,Core,ABC.SI,4,LOT"];
+  const qualProvider = createTestDataProvider({
+    search: async (query) => {
+      const upper = query.toUpperCase();
+      if (upper === "ABC") {
+        return [
+          { providerId: "test", symbol: "ABC", name: "ABC HK", exchange: "HKEX", type: "EQUITY", currency: "HKD" },
+          { providerId: "test", symbol: "ABC", name: "ABC SG", exchange: "SGX", type: "EQUITY", currency: "SGD" },
+        ];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      const base = symbol.toUpperCase().split(":")[0];
+      const ex = (exchange ?? symbol.split(":")[1] ?? "").toUpperCase();
+      if (base === "ABC" && (ex === "SGX" || ex === "XSES")) {
+        return createTestQuote({ symbol: "ABC", listingExchangeName: "SGX", currency: "SGD" });
+      }
+      if (base === "ABC" && (ex === "HKEX" || ex === "XHKG" || ex === "HKG")) {
+        return createTestQuote({ symbol: "ABC", listingExchangeName: "HKEX", currency: "HKD" });
+      }
+      throw new Error(`No quote for ${symbol}`);
+    },
+  });
+  for (const mode of ["merge", "replace"] as const) {
+    for (const order of [qualRows, qualRows.toReversed()]) {
+      const csv = [qualHeader, ...order].join("\n");
+      const qualPersistence = new AppPersistence(":memory:");
+      try {
+        const store = await seed(qualPersistence);
+        const holdings = await store.loadAllTickers();
+        const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+
+        const file = parsePositionsFile(csv, NOW);
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider: qualProvider });
+        const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions, baseCurrency: "CNY" });
+        expect(plan.error).toBeUndefined();
+        expect(Object.fromEntries(plan.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ HKEX: 7, SGX: 4 });
+
+        const { context } = createTestCliContext({ config, store, dataProvider: qualProvider });
+        await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+          async () => new TextEncoder().encode(csv));
+        const saved = await store.loadAllTickers();
+        const abcPositions = Object.fromEntries(saved
+          .filter((t) => t.metadata.ticker.startsWith("ABC") && t.metadata.positions.length > 0)
+          .map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)]));
+        expect(abcPositions).toEqual({ HKEX: 7, SGX: 4 });
+        if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+        else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+
+        // If both explicit symbol qualifiers collapse onto one ticker, refuse with venue conflict and zero writes.
+        const collapsedTickers = createTestTicker("ABC", "ABC", { exchange: "HKEX", currency: "HKD" });
+        const collapsedPlan = buildPositionsImportPlan({
+          file, portfolio: hkPortfolio, mode, holdings, baseCurrency: "CNY",
+          resolutions: new Map(file.positions.map((p) => [p.lookupSymbol, { ticker: collapsedTickers }])),
+        });
+        expect(collapsedPlan.error).toMatch(/conflicting listing venues/i);
+        expect(collapsedPlan.rows).toEqual([]);
+        expect(() => applyPositionsImportPlan(collapsedPlan, { portfolioId: "main", config, holdings, current: () => undefined }))
+          .toThrow(/conflicting listing venues/i);
+      } finally {
+        qualPersistence.close();
+      }
+    }
+  }
+  // Non-Asian explicit symbol suffix evidence (SAP.DE vs SAP.AS) keeps exchange: null, resolves separately cleanly,
+  // and refuses with venue conflict and zero writes/migrations in CLI SQLite when collapsed to one ticker.
+  const euroHeader = "ClientAccountID,Model,Symbol,ISIN,Position,CurrencyPrimary,LevelOfDetail";
+  const euroRows = ["A,Core,SAP.DE,DE0007164600,7,EUR,SUMMARY", "A,Core,SAP.AS,DE0007164600,4,EUR,LOT"];
+  const euroFile = parsePositionsFile([qualHeader, "A,Core,SAP.DE,7,SUMMARY", "A,Core,SAP.AS,4,LOT"].join("\n"), NOW);
+  expect(euroFile.positions.map((p) => [p.symbol, p.exchange, p.ibkrSymbolVenues])).toEqual([
+    ["SAP.DE", null, ["XETRA"]],
+    ["SAP.AS", null, ["AMS"]],
+  ]);
+  const sapShared = createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR" });
+  const sapAms = createTestTicker("SAP:XAMS", "SAP", { exchange: "AMS", currency: "EUR" });
+  expect(buildPositionsImportPlan({
+    file: euroFile, portfolio: hkPortfolio, mode: "merge", holdings: [], baseCurrency: "CNY",
+    resolutions: new Map([["SAP.DE", { ticker: sapShared }], ["SAP.AS", { ticker: sapShared }]]),
+  }).error).toMatch(/conflicting listing venues/i);
+  expect(Object.fromEntries(buildPositionsImportPlan({
+    file: euroFile, portfolio: hkPortfolio, mode: "merge", holdings: [], baseCurrency: "CNY",
+    resolutions: new Map([["SAP.DE", { ticker: sapShared }], ["SAP.AS", { ticker: sapAms }]]),
+  }).rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ XETRA: 7, AMS: 4 });
+  const euroCollapsePersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(euroCollapsePersistence);
+    const holdings = await store.loadAllTickers();
+    const changes = () => euroCollapsePersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const mode of ["merge", "replace"] as const) {
+      for (const order of [euroRows, euroRows.toReversed()]) {
+        const csv = [euroHeader, ...order].join("\n");
+        const { context } = createTestCliContext({ config, store, dataProvider });
+        await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+          async () => new TextEncoder().encode(csv))).rejects.toThrow(/conflicting listing venues/i);
+      }
+    }
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+  } finally {
+    euroCollapsePersistence.close();
   }
 });
 

@@ -267,17 +267,18 @@ export function buildPositionsImportPlan({
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
     groups.set(key, group);
   }
-  if (file.layout === "ibkr") {
-    // Check venue conflicts across all resolved groups before scope conflicts for row-order independence.
-    for (const group of groups.values()) {
-      if (conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...p.ibkrLotVenues ?? []]))) {
-        return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
-      }
+  // Check IBKR venue and scope guards for every resolved group carrying IBKR evidence,
+  // regardless of whether another header section preceded the IBKR section in the file.
+  const ibkrGroups = [...groups.values()].filter((group) => file.layout === "ibkr"
+    || group.positions.some((p) => !!(p.ibkrScopes?.length || p.ibkrLotVenues?.length || p.ibkrSymbolVenues?.length)));
+  for (const group of ibkrGroups) {
+    if (conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...(p.ibkrLotVenues ?? []), ...(p.ibkrSymbolVenues ?? [])]))) {
+      return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
     }
-    for (const group of groups.values()) {
-      if (conflictingIbkrScopes(group.positions.flatMap((p) => p.ibkrScopes ?? []))) {
-        return { layout: file.layout, mode, error: IBKR_SCOPE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
-      }
+  }
+  for (const group of ibkrGroups) {
+    if (conflictingIbkrScopes(group.positions.flatMap((p) => p.ibkrScopes ?? []))) {
+      return { layout: file.layout, mode, error: IBKR_SCOPE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
     }
   }
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));

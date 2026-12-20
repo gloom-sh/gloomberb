@@ -30,7 +30,25 @@ export function otherListingTickerKey(
   return publicTickerKey(parsePublicTickerKey(symbol).symbol, selectedExchange);
 }
 
-export async function upsertTickerFromSearchResult(
+const upsertQueues = new WeakMap<AppTickerRepositoryPort, Promise<void>>();
+
+/** Serializes repository reads/writes per store so concurrent multi-venue upserts of one symbol never race on its bare key. */
+function serializeUpsert<T>(repo: AppTickerRepositoryPort, run: () => Promise<T>): Promise<T> {
+  const previous = upsertQueues.get(repo) ?? Promise.resolve();
+  const result = previous.then(run, run);
+  upsertQueues.set(repo, result.then(() => undefined, () => undefined));
+  return result;
+}
+
+export function upsertTickerFromSearchResult(
+  tickerRepository: AppTickerRepositoryPort,
+  result: InstrumentSearchResult,
+  options: { tickerSymbol?: string } = {},
+): Promise<{ ticker: TickerRecord; created: boolean }> {
+  return serializeUpsert(tickerRepository, () => upsertTickerFromSearchResultInner(tickerRepository, result, options));
+}
+
+async function upsertTickerFromSearchResultInner(
   tickerRepository: AppTickerRepositoryPort,
   result: InstrumentSearchResult,
   options: { tickerSymbol?: string } = {},

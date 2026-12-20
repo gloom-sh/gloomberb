@@ -13,6 +13,7 @@ import { findNamedCollection } from "../../../../../portfolio/collection-name";
 import { lookUpFilePositions } from "../positions-import/lookup";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
 import {
+  hasIbkrPositions,
   MAX_IMPORT_POSITIONS,
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
@@ -178,7 +179,7 @@ export async function importPositionsFileCommand(
     }
     return failPortfolioCommand(ctx, error, `Failed to read ${options.path}.`);
   }
-  const flex = file.layout === "ibkr";
+  const flex = hasIbkrPositions(file);
   const withData = flex ? withMarketData : withCollectionMarketData;
   await withData(ctx, async (market) => {
     try {

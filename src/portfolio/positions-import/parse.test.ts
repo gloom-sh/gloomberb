@@ -119,7 +119,7 @@ describe("broker exports", () => {
   test("Flex reconciles proven account/model rollups, refuses ambiguous overlaps, and keeps distinct scopes and listings", () => {
     const header = "ClientAccountID,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     const reordered = "LevelOfDetail,ListingExchange,CurrencyPrimary,Position,ISIN,Symbol,Model,ClientAccountID";
-    const scopeGuidance = /Ambiguous summary and lot overlap.*Export one level of detail/;
+    const scopeGuidance = /summary and lot overlap.*Export one level of detail/i;
     const read = (...lines: string[]) => parsePositionsFile(lines.join("\n"), NOW);
     const totalShares = (file: PositionsFile) => file.positions.reduce((sum, p) => sum + p.shares, 0);
 
@@ -146,6 +146,13 @@ describe("broker exports", () => {
       [summaryBlank, lotBlank7.replace(",LOT", ",")],
       [summaryBlank, summaryBlank.replace("SMART", "HKEX")],
       [summaryBlank, ",,700,KYG875721634,7,HKD,HKEX,LOT"],
+      // Contradictory totals or opposite directions under a proven same-scope SUMMARY must refuse.
+      [summaryCore7, lotCore4, lotCore4],
+      [summaryCore7, "A,Core,700,KYG875721634,8,HKD,HKEX,LOT"],
+      [summaryCore7, "A,Core,700,KYG875721634,-4,HKD,HKEX,LOT"],
+      [summaryCore7, "A,Core,700,KYG875721634,10,HKD,HKEX,LOT", "A,Core,700,KYG875721634,-3,HKD,HKEX,LOT"],
+      ["A,Core,700,KYG875721634,-7,HKD,HKEX,SUMMARY", lotCore4],
+      ["A,Core,700,KYG875721634,-7,HKD,HKEX,SUMMARY", "A,Core,700,KYG875721634,-4,HKD,HKEX,LOT", "A,Core,700,KYG875721634,-4,HKD,HKEX,LOT"],
     ]) {
       for (const order of [[...bad, apple], [apple, ...bad.toReversed()]]) {
         expect(() => read(header, ...order)).toThrow(scopeGuidance);
@@ -165,6 +172,9 @@ describe("broker exports", () => {
         expect(read(reordered, ...flipped).positions).toMatchObject([{ shares: 7, ibkrLotVenues: ["HKEX"] }]);
       }
     }
+    expect(read(header, summaryCore7, lotCore4, lotCore3).positions).toMatchObject([{ shares: 7, ibkrLotVenues: ["HKEX"] }]);
+    expect(read(header, "A,Core,700,KYG875721634,-7,HKD,SMART,SUMMARY", "A,Core,700,KYG875721634,-4,HKD,HKEX,LOT").positions)
+      .toMatchObject([{ shares: -7, ibkrLotVenues: ["HKEX"] }]);
     expect(() => read(reordered, summaryBlank.split(",").toReversed().join(","), lotCore7.split(",").toReversed().join(",")))
       .toThrow(scopeGuidance);
 
@@ -202,17 +212,22 @@ describe("broker exports", () => {
     expect(totalShares(read(header, summaryCore7, reordered, lotGrowth5.split(",").toReversed().join(",")))).toBe(12);
     expect(totalShares(read(header, summaryBlank, reordered, "LOT,HKEX,HKD,5,KYG875721634,700,Core,B"))).toBe(12);
 
-    // Account aliases: AcctAlias / AccountAlias alone, alongside ClientAccountID, blank vs named, and mixed headers.
+    // Account aliases: equal alias-only labels do not prove one account (separate IDs can share an alias),
+    // distinct aliases stay distinct, and ClientAccountID proves reconciliation or distinctness.
     const aliasOnly = "AcctAlias,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
-    expect(read(aliasOnly, "Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "Main,,700,KYG875721634,4,HKD,HKEX,LOT").positions)
-      .toMatchObject([{ shares: 7, ibkrLotVenues: ["HKEX"] }]);
-    expect(read(aliasOnly, ",,700,KYG875721634,7,HKD,SMART,SUMMARY", ",,700,KYG875721634,4,HKD,HKEX,LOT").positions)
-      .toMatchObject([{ shares: 7 }]);
+    expect(() => read(aliasOnly, "Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "Main,,700,KYG875721634,4,HKD,HKEX,LOT")).toThrow(scopeGuidance);
+    expect(() => read(aliasOnly, "Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "Main,,700,KYG875721634,7,HKD,HKEX,LOT")).toThrow(scopeGuidance);
+    expect(() => read(aliasOnly, ",,700,KYG875721634,7,HKD,SMART,SUMMARY", ",,700,KYG875721634,4,HKD,HKEX,LOT")).toThrow(scopeGuidance);
+    expect(() => read(aliasOnly, "Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "Main,,700,KYG875721634,5,HKD,HKEX,SUMMARY")).toThrow(scopeGuidance);
+    expect(() => read(header, ",,700,KYG875721634,7,HKD,SMART,SUMMARY", ",,700,KYG875721634,4,HKD,HKEX,LOT")).toThrow(scopeGuidance);
+    expect(totalShares(read(aliasOnly, "Main,,700,KYG875721634,4,HKD,HKEX,LOT", "Main,,700,KYG875721634,3,HKD,HKEX,LOT"))).toBe(7);
     expect(totalShares(read(aliasOnly, "Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "IRA,Core,700,KYG875721634,5,HKD,HKEX,LOT"))).toBe(12);
     expect(() => read(aliasOnly, "Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", ",,700,KYG875721634,5,HKD,HKEX,LOT")).toThrow(scopeGuidance);
     expect(() => read(aliasOnly, "Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "Main,Core,700,KYG875721634,7,HKD,HKEX,LOT")).toThrow(scopeGuidance);
 
     const idAndAlias = "ClientAccountID,AccountAlias,Model,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
+    expect(read(idAndAlias, "A,Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "A,Main,,700,KYG875721634,4,HKD,HKEX,LOT").positions)
+      .toMatchObject([{ shares: 7 }]);
     expect(read(idAndAlias, "A,Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "A,,,700,KYG875721634,4,HKD,HKEX,LOT").positions)
       .toMatchObject([{ shares: 7 }]);
     expect(totalShares(read(idAndAlias, "A,Main,,700,KYG875721634,7,HKD,SMART,SUMMARY", "B,Main,,700,KYG875721634,5,HKD,HKEX,LOT"))).toBe(12);
@@ -247,6 +262,29 @@ describe("broker exports", () => {
     expect(distinctCurrency.positions.map((p) => [p.currency, p.shares])).toEqual([["HKD", 7], ["CNY", 9]]);
     const distinctCcySameSymbol = read(header, summaryBlank, "A,Core,700,KYG875721634,5,USD,HKEX,LOT");
     expect(distinctCcySameSymbol.positions.map((p) => [p.currency, p.shares])).toEqual([["HKD", 7], ["USD", 5]]);
+
+    // Explicit symbol venue qualifiers (e.g. ABC.HK vs ABC.SI, SAP.DE vs SAP.AS) stay distinct without altering quote hints.
+    const qualHeader = "ClientAccountID,Model,Symbol,Position,LevelOfDetail";
+    for (const rows of [
+      ["A,Core,ABC.HK,7,SUMMARY", "A,Core,ABC.SI,4,LOT"],
+      ["A,Core,ABC.SI,4,LOT", "A,Core,ABC.HK,7,SUMMARY"],
+    ]) {
+      const qualified = read(qualHeader, ...rows);
+      expect(qualified.positions.map((p) => [p.symbol, p.exchange, p.shares]).sort()).toEqual([
+        ["ABC:HKG", "HKG", 7],
+        ["ABC:SGX", "SGX", 4],
+      ]);
+    }
+    expect(read(qualHeader, "A,Core,ABC.HK,7,SUMMARY", "A,Core,ABC.HK,4,LOT").positions)
+      .toMatchObject([{ symbol: "ABC:HKG", exchange: "HKG", shares: 7 }]);
+    expect(read(qualHeader, "A,Core,ABC.HK,7,SUMMARY", "A,Core,ABC:HKEX,4,LOT").positions)
+      .toMatchObject([{ symbol: "ABC:HKG", exchange: "HKG", shares: 7 }]);
+    expect(() => read(qualHeader, "A,Core,ABC.HK,7,SUMMARY", "A,Core,ABC.HK,4,LOT", "A,Core,ABC.HK,4,LOT")).toThrow(scopeGuidance);
+    const euroSuffix = read(qualHeader, "A,Core,SAP.DE,7,SUMMARY", "A,Core,SAP.AS,4,LOT");
+    expect(euroSuffix.positions).toMatchObject([
+      { symbol: "SAP.DE", exchange: null, ibkrSymbolVenues: ["XETRA"], shares: 7 },
+      { symbol: "SAP.AS", exchange: null, ibkrSymbolVenues: ["AMS"], shares: 4 },
+    ]);
   });
 
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
