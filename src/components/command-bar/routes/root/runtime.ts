@@ -360,11 +360,18 @@ export function useCommandBarRootRuntime({
       return item ? [item] : [];
     });
   }, [chineseActive, chineseRequest.parsed?.phrase, paneShortcutItems]);
+  // Invalidate retained row callbacks on edit, dismissal or unmount.
+  const currentChineseResolution = useRef(chineseRequest.resolution);
+  useLayoutEffect(() => {
+    currentChineseResolution.current = chineseRequest.resolution;
+    return () => { currentChineseResolution.current = null; };
+  }, [chineseRequest.resolution]);
   const chineseItems = useMemo(() => {
     if (!chineseActive || !chineseRequest.parsed) return [];
     const resolution = chineseRequest.resolution;
     if (!resolution || resolution.kind === "deferred") return [];
     if (resolution.kind === "error") return [buildChineseReadOnlyErrorItem(resolution)];
+    const isCurrent = () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query;
     const request = resolution.request;
     if (isChineseReadOnlyRequest(request)) {
       return buildChineseReadOnlyActionItems({
@@ -373,7 +380,7 @@ export function useCommandBarRootRuntime({
         actionTemplate: getReadOnlyActionTemplate(request.action),
         createPaneTemplateItem,
         calendarItems: request.phrase === "财报" ? calendarItems : [],
-        isCurrent: () => rootQueryRef.current.trim() === resolution.query,
+        isCurrent,
       });
     }
     return buildChineseWriteActionItems({
@@ -381,7 +388,7 @@ export function useCommandBarRootRuntime({
       listings: resolution.listings,
       targetPreview: (listing) => chineseWriteTargetPreview(state, activeCollectionId, request.targetKind, listing),
       executeCollectionCommand,
-      isCurrent: () => rootQueryRef.current.trim() === resolution.query,
+      isCurrent,
     });
   }, [
     activeCollectionId,

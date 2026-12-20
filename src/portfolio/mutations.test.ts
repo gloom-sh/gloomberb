@@ -28,7 +28,9 @@ import {
   resolvePortfolioMarketValue,
   resolvePortfolioPositionPnl,
 } from "./position-metrics";
-import { getColumnValue, getSortValue, type ColumnContext } from "./column-values";
+import { getColumnValue, getSortValue, periodPnlFigure, type ColumnContext } from "./column-values";
+import { colors } from "../theme/colors";
+import { getLanguage, setLanguage } from "../i18n";
 import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
@@ -509,5 +511,97 @@ describe("portfolio-list mutations", () => {
     expect(positionContractMultiplier(sizedFop, sizedFop.metadata.positions[0]!)).toBe(50);
     expect(hasUnknownOptionMultiplier(sizedFop, "main")).toBe(false);
     expect(getPortfolioPositionMetrics(sizedFop, "main", "USD").totalCost).toBeCloseTo(1_500, 6);
+  });
+
+  test("display-rounded P&L cells stay neutral at zero while keeping their raw sort values", () => {
+    for (const value of [-0.004, 0.004]) {
+      const figure = periodPnlFigure(value, "pnl");
+      expect(figure.text).toBe("0.00");
+      expect(figure.color).toBe(colors.neutral);
+      expect(figure.value).toBe(value);
+    }
+    expect(periodPnlFigure(0.005, "pnl").color).toBe(colors.positive);
+    expect(periodPnlFigure(-0.005, "pnl").color).toBe(colors.negative);
+
+    const col = (id: string, label: string): ColumnConfig => ({ id, label, width: 12, align: "right" });
+    const ticker = createTestTicker("AAPL", "Apple Inc.", {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 1, avgCost: 100, currency: "USD", broker: "manual" }],
+    });
+    const ctx: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), now: Date.parse("2026-12-05T15:00:00Z") };
+    const positiveDay = { quote: { symbol: "AAPL", price: 100, change: 0.004, changePercent: 0.004, currency: "USD", lastUpdated: 1 }, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    const negativeDay = { ...positiveDay, quote: { ...positiveDay.quote, change: -0.004, changePercent: -0.004 } };
+    expect(getColumnValue(col("day_pnl", "DAY"), ticker, positiveDay, ctx)).toMatchObject({ text: "0.00", color: colors.neutral });
+    expect(getColumnValue(col("day_pnl", "DAY"), ticker, negativeDay, ctx)).toMatchObject({ text: "0.00", color: colors.neutral });
+    expect(getSortValue(col("day_pnl", "DAY"), ticker, positiveDay, ctx)).toBeCloseTo(0.004, 8);
+    expect(getSortValue(col("day_pnl", "DAY"), ticker, negativeDay, ctx)).toBeCloseTo(-0.004, 8);
+
+    const positivePnl = { ...positiveDay, quote: { ...positiveDay.quote, price: 100.004 } };
+    const negativePnl = { ...positiveDay, quote: { ...positiveDay.quote, price: 99.996 } };
+    expect(getColumnValue(col("pnl", "P&L"), ticker, positivePnl, ctx)).toMatchObject({ text: "0.00", color: colors.neutral });
+    expect(getColumnValue(col("pnl", "P&L"), ticker, negativePnl, ctx)).toMatchObject({ text: "0.00", color: colors.neutral });
+    expect(getSortValue(col("pnl", "P&L"), ticker, positivePnl, ctx)).toBeCloseTo(0.004, 8);
+    expect(getSortValue(col("pnl", "P&L"), ticker, negativePnl, ctx)).toBeCloseTo(-0.004, 8);
+  });
+
+  test("perpetual columns use their displayed precision and keep stale readings dimmed", () => {
+    const ticker = createTestTicker("AAPL", "Apple Inc.");
+    const premium: ColumnConfig = { id: "perp_premium", label: "PERP%", width: 10, align: "right" };
+    const funding: ColumnConfig = { id: "perp_funding", label: "FUND 8H", width: 10, align: "right" };
+    const reading = { marketId: "fixture", underlyingPremium: -0.00004, fundingRate8h: 0.0000006, stale: false };
+    const perpetuals = new Map([["AAPL", reading]]);
+    const ctx: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), perpetuals };
+
+    expect(getColumnValue(premium, ticker, undefined, ctx)).toMatchObject({ text: "0.00%", color: colors.neutral });
+    expect(getColumnValue(funding, ticker, undefined, ctx)).toMatchObject({ text: "+0.0001%", color: colors.positive });
+    expect(getSortValue(premium, ticker, undefined, ctx)).toBe(reading.underlyingPremium);
+    expect(getSortValue(funding, ticker, undefined, ctx)).toBe(reading.fundingRate8h);
+
+    perpetuals.set("AAPL", { ...reading, fundingRate8h: -0.0000004 });
+    expect(getColumnValue(funding, ticker, undefined, ctx)).toMatchObject({ text: "0.0000%", color: colors.neutral });
+
+    perpetuals.set("AAPL", { ...reading, stale: true });
+    expect(getColumnValue(premium, ticker, undefined, ctx)).toMatchObject({ text: "0.00%", color: colors.textDim });
+    expect(getColumnValue(funding, ticker, undefined, ctx)).toMatchObject({ text: "+0.0001%", color: colors.textDim });
+  });
+
+  test("Chinese display units localize compact portfolio text while raw values and sorting stay unchanged", () => {
+    const previous = getLanguage();
+    try {
+      const ticker = createTestTicker("AAPL", "Apple Inc.", {
+        portfolios: ["main"],
+        positions: [{ portfolio: "main", shares: 100_000, avgCost: 1, currency: "USD", broker: "manual" }],
+      });
+      const quote = { symbol: "AAPL", price: 100, change: 0, changePercent: 0, currency: "USD", lastUpdated: 1 };
+      const financials = { quote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+      const context: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), now: 1 };
+      const column = { id: "mkt_value", label: "MV", width: 12, align: "right" as const };
+
+      // Exporters must not have to reconstruct amounts from rounded display text.
+      const priced = { ...financials, quote: { ...quote, price: 1234.56, change: 12.34, volume: 233_445_566 } };
+      const book = { ...context, portfolioWeightBase: 250_000_000, portfolioTargets: { AAPL: 0.4 } };
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        for (const id of ["volume", "dollar_volume", "cost_basis", "mkt_value", "trade_value", "day_pnl", "pnl"]) {
+          const field = { ...column, id };
+          const raw = getSortValue(field, ticker, priced, book);
+          expect(typeof raw, id).toBe("number");
+          expect(getColumnValue(field, ticker, priced, book).value, id).toBe(raw);
+        }
+      }
+
+      setLanguage("zh-CN");
+      expect(periodPnlFigure(11_500, "pnl")).toMatchObject({ text: "+1.2万", value: 11_500 });
+      expect(periodPnlFigure(100_500_000, "pnl")).toMatchObject({ text: "+1.01亿", value: 100_500_000 });
+      expect(getColumnValue(column, ticker, financials, context).text).toBe("1000.0万");
+      expect(getSortValue(column, ticker, financials, context)).toBeCloseTo(10_000_000, 6);
+
+      setLanguage("zh-TW");
+      expect(periodPnlFigure(11_500, "pnl")).toMatchObject({ text: "+1.2萬", value: 11_500 });
+      expect(getColumnValue(column, ticker, financials, context).text).toBe("1000.0萬");
+      expect(getSortValue(column, ticker, financials, context)).toBeCloseTo(10_000_000, 6);
+    } finally {
+      setLanguage(previous);
+    }
   });
 });

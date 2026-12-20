@@ -2,6 +2,7 @@ import type { IpoDeal, IpoRegion, IpoSourceHealth, IpoStatus } from "../../../..
 import type { DataTableColumn } from "../../../../components";
 import { dropColumnsToFit, getTableWidth, narrowColumnsForName } from "../../../../components/ui/table-layout";
 import { publicTickerKey } from "../../../../utils/exchanges";
+import { getLanguage } from "../../../../i18n";
 import { MISSING_VALUE, displayWidth, formatCompact } from "../../../../utils/format";
 import { compareSortValues, type SortPreference } from "../../../../utils/sort-values";
 import { rankTickerMatches } from "../../../../utils/ticker-match-order";
@@ -537,7 +538,7 @@ export function ipoPriceMayBeBlank(deal: Pick<IpoDeal, "status" | "listingType">
 /** "$1.2B", "$85M". */
 export function formatIpoSize(valueUsd: number | null): string {
   if (valueUsd == null || !Number.isFinite(valueUsd) || valueUsd <= 0) return MISSING;
-  return `$${formatCompact(valueUsd)}`;
+  return `$${formatCompact(valueUsd, { locale: getLanguage() })}`;
 }
 
 /** A fraction, as the first day's move: 0.164 is "+16.4%". */

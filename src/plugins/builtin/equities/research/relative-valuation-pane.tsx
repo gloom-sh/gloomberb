@@ -30,6 +30,7 @@ import { notMeaningfulCell } from "../../../../components/ui/not-meaningful";
 import { extendedSessionStateLabel, type ExtendedSession } from "../../../../market-data/market/status";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../../utils/sort-values";
 import { MISSING_VALUE, formatCompact, formatLevelPercent, formatNumber, formatPercent, formatPercentRaw, displayWidth } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { parseDisplayDate } from "../../../../utils/datetime-format";
 import { convertMarketCapitalization } from "../../../../utils/market-capitalization";
 import { useAssetData, usePluginAppActions, usePluginTickerActions } from "../../../runtime";
@@ -454,7 +455,7 @@ export function RelativeValuationPane({ focused, width, height }: PaneProps) {
         return { text: move != null ? formatPercentRaw(move) : MISSING_VALUE, value: move, color: move == null ? colors.textDim : shownPriceColor(move, 2) };
       }
       case "marketCap":
-        return { text: formatCompact(row.marketCap ?? undefined, { fixedDecimals: true }), color: colors.textDim };
+        return { text: formatCompact(row.marketCap ?? undefined, { fixedDecimals: true, locale: getLanguage() }), color: colors.textDim };
       case "trailingPE":
         // A P/E over a loss: N/M in the colour every pane draws N/M in (notMeaningfulColor).
         if (row.notMeaningful.trailingPE) return notMeaningfulCell();

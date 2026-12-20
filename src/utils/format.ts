@@ -217,14 +217,149 @@ export function inFigureColumn<T>(format: () => T): T {
   }
 }
 
+export interface CompactFormatOptions {
+  fixedDecimals?: boolean;
+  locale?: string | null;
+}
+
+export interface CompactUnit {
+  readonly divisor: number;
+  readonly decimals: number;
+  readonly suffix: string;
+}
+
+const COMPACT_UNITS_EN: readonly CompactUnit[] = [
+  { divisor: 1e12, decimals: 2, suffix: "T" },
+  { divisor: 1e9, decimals: 2, suffix: "B" },
+  { divisor: 1e6, decimals: 2, suffix: "M" },
+  { divisor: 1e3, decimals: 1, suffix: "k" },
+  { divisor: 1, decimals: 2, suffix: "" },
+];
+
+const COMPACT_UNITS_ZH_CN: readonly CompactUnit[] = [
+  { divisor: 1e12, decimals: 2, suffix: "万亿" },
+  { divisor: 1e8, decimals: 2, suffix: "亿" },
+  { divisor: 1e4, decimals: 1, suffix: "万" },
+  { divisor: 1, decimals: 2, suffix: "" },
+];
+
+const COMPACT_UNITS_ZH_TW: readonly CompactUnit[] = [
+  { divisor: 1e12, decimals: 2, suffix: "萬億" },
+  { divisor: 1e8, decimals: 2, suffix: "億" },
+  { divisor: 1e4, decimals: 1, suffix: "萬" },
+  { divisor: 1, decimals: 2, suffix: "" },
+];
+
+interface CompactUnitTable {
+  readonly units: readonly CompactUnit[];
+  readonly decimalHalfUp: boolean;
+}
+
+const COMPACT_TABLE_EN: CompactUnitTable = { units: COMPACT_UNITS_EN, decimalHalfUp: false };
+const COMPACT_TABLE_ZH_CN: CompactUnitTable = { units: COMPACT_UNITS_ZH_CN, decimalHalfUp: true };
+const COMPACT_TABLE_ZH_TW: CompactUnitTable = { units: COMPACT_UNITS_ZH_TW, decimalHalfUp: true };
+
+type CompactLocale = "en" | "zh-CN" | "zh-TW";
+
+/**
+ * Parse complete BCP 47-shaped subtags rather than prefix-matching a locale.
+ * Extensions and trailing private use leave the language, script and region
+ * unchanged. Repeated extension markers, malformed tags and unknown Chinese
+ * regions fall back to English.
+ */
+function compactLocale(locale?: string | null): CompactLocale {
+  if (typeof locale !== "string") return "en";
+  const subtags = locale.trim().replace(/_/g, "-").toLowerCase().split("-");
+  if (subtags[0] !== "zh") return "en";
+  let script: "hans" | "hant" | undefined;
+  let region: string | undefined;
+  let index = 1;
+  const isScript = (part: string) => /^[a-z]{4}$/.test(part);
+  const isRegion = (part: string) => /^(?:[a-z]{2}|\d{3})$/.test(part);
+  if (index < subtags.length && isScript(subtags[index]!)) {
+    const candidate = subtags[index]!;
+    if (candidate !== "hans" && candidate !== "hant") return "en";
+    script = candidate;
+    index++;
+  }
+  if (index < subtags.length && isRegion(subtags[index]!)) {
+    const candidate = subtags[index]!;
+    if (!["cn", "sg", "my", "tw", "hk", "mo"].includes(candidate)) return "en";
+    region = candidate;
+    index++;
+  }
+  const extensions = new Set<string>();
+  while (index < subtags.length) {
+    const singleton = subtags[index]!;
+    if (singleton === "x") {
+      const privateUse = subtags.slice(index + 1);
+      if (privateUse.length === 0 || !privateUse.every((part) => /^[a-z0-9]{1,8}$/.test(part))) return "en";
+      break;
+    }
+    if (!/^[a-z0-9]$/.test(singleton) || extensions.has(singleton)) return "en";
+    extensions.add(singleton);
+    index++;
+    let extensionParts = 0;
+    while (index < subtags.length) {
+      const part = subtags[index]!;
+      if (part.length === 1) break;
+      if (!/^[a-z0-9]{2,8}$/.test(part)) return "en";
+      extensionParts++;
+      index++;
+    }
+    if (extensionParts === 0) return "en";
+  }
+  if (script === "hant") return "zh-TW";
+  if (script === "hans") return "zh-CN";
+  if (region === "tw" || region === "hk" || region === "mo") return "zh-TW";
+  return "zh-CN";
+}
+
+function compactUnitTable(locale?: string | null): CompactUnitTable {
+  const resolved = compactLocale(locale);
+  if (resolved === "zh-TW") return COMPACT_TABLE_ZH_TW;
+  if (resolved === "zh-CN") return COMPACT_TABLE_ZH_CN;
+  return COMPACT_TABLE_EN;
+}
+
+/** Compact display units shared by numbers, money amounts and chart axes. */
+export function compactUnits(locale?: string | null): readonly CompactUnit[] {
+  return compactUnitTable(locale).units;
+}
+
+/**
+ * A number in one already-chosen compact unit and decimal count. Used by chart
+ * axes, which keep one unit across their ticks; Chinese locales round decimal
+ * half-up while the existing English path keeps binary `toFixed` behaviour.
+ */
+export function formatCompactInUnit(
+  value: number,
+  unit: Pick<CompactUnit, "divisor" | "suffix">,
+  digits: number,
+  locale?: string | null,
+): string {
+  if (value === 0) return "0";
+  if (!compactUnitTable(locale).decimalHalfUp) {
+    return `${(value / unit.divisor).toFixed(digits)}${unit.suffix}`;
+  }
+  const shift = Math.round(Math.log10(unit.divisor)) - digits;
+  const rounded = roundToQuantum(Math.abs(value), shift);
+  const sign = value < 0 && rounded !== 0n ? "-" : "";
+  return `${sign}${formatDecimals(rounded, digits)}${unit.suffix}`;
+}
+
 /**
  * Format large numbers compactly (e.g., 1.5T, 234B, 12.3M, 5k). In a table
  * column (`inFigureColumn`), or with `fixedDecimals`, the decimals stay so
- * 1.70T lines up with 1.33T.
+ * 1.70T lines up with 1.33T. Passing a locale uses that locale's compact units
+ * while keeping English as the default for existing callers.
  */
-export function formatCompact(value: number | undefined, { fixedDecimals = figureColumnCells > 0 }: { fixedDecimals?: boolean } = {}): string {
+export function formatCompact(value: number | undefined, {
+  fixedDecimals = figureColumnCells > 0,
+  locale = "en",
+}: CompactFormatOptions = {}): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const { fixed, suffix } = compactParts(Math.abs(value));
+  const { fixed, suffix } = compactParts(Math.abs(value), compactUnitTable(locale));
   // Strip unnecessary trailing zeros after decimal point
   const trimmed = fixed.includes(".") && (!fixedDecimals || !suffix) ? fixed.replace(/\.?0+$/, "") : fixed;
   // A value that rounds to zero carries no sign.
@@ -232,22 +367,71 @@ export function formatCompact(value: number | undefined, { fixedDecimals = figur
   return `${sign}${trimmed}${suffix}`;
 }
 
-const COMPACT_UNITS = [
-  { divisor: 1e12, decimals: 2, suffix: "T" },
-  { divisor: 1e9, decimals: 2, suffix: "B" },
-  { divisor: 1e6, decimals: 2, suffix: "M" },
-  { divisor: 1e3, decimals: 1, suffix: "k" },
-  { divisor: 1, decimals: 2, suffix: "" },
-] as const;
+/** A finite non-negative number as decimal digits and a power-of-ten exponent. */
+function decimalValue(abs: number): { digits: bigint; exponent: number } {
+  const text = abs.toString();
+  const [mantissa, exponentPart] = text.split("e");
+  let exponent = exponentPart ? Number(exponentPart) : 0;
+  let digitsText = mantissa!;
+  const dot = digitsText.indexOf(".");
+  if (dot >= 0) {
+    digitsText = digitsText.slice(0, dot) + digitsText.slice(dot + 1);
+    exponent -= digitsText.length - dot;
+  }
+  return { digits: BigInt(digitsText), exponent };
+}
+
+/**
+ * Round a finite non-negative decimal value to the nearest multiple of
+ * 10^shift, ties away from zero (HALF_UP on the magnitude).
+ */
+function roundToQuantum(abs: number, shift: number): bigint {
+  if (abs === 0) return 0n;
+  const { digits, exponent } = decimalValue(abs);
+  if (exponent >= shift) return digits * 10n ** BigInt(exponent - shift);
+  const divisor = 10n ** BigInt(shift - exponent);
+  const quotient = digits / divisor;
+  const remainder = digits % divisor;
+  return remainder * 2n >= divisor ? quotient + 1n : quotient;
+}
+
+function formatDecimals(value: bigint, decimals: number): string {
+  if (decimals === 0) return value.toString();
+  const padded = value.toString().padStart(decimals + 1, "0");
+  return `${padded.slice(0, -decimals)}.${padded.slice(-decimals)}`;
+}
+
+function compactDecimalParts(abs: number, units: readonly CompactUnit[]): { fixed: string; suffix: string } {
+  let index = units.findIndex((unit) => abs >= unit.divisor);
+  if (index < 0) index = units.length - 1;
+  let unit = units[index]!;
+  const roundedFor = (target: CompactUnit) => roundToQuantum(
+    abs,
+    Math.round(Math.log10(target.divisor)) - target.decimals,
+  );
+  let rounded = roundedFor(unit);
+  const next = index > 0 ? units[index - 1] : null;
+  if (next) {
+    const threshold = BigInt(next.divisor / unit.divisor) * 10n ** BigInt(unit.decimals);
+    if (rounded >= threshold) {
+      unit = next;
+      rounded = roundedFor(unit);
+    }
+  }
+  return { fixed: formatDecimals(rounded, unit.decimals), suffix: unit.suffix };
+}
 
 /** The unit is picked after rounding, so 999,950 is 1.00M rather than 1000.0k. */
-function compactParts(abs: number): { fixed: string; suffix: string } {
-  let index = COMPACT_UNITS.findIndex((unit) => abs >= unit.divisor);
-  if (index < 0) index = COMPACT_UNITS.length - 1;
-  let unit = COMPACT_UNITS[index]!;
+function compactParts(abs: number, table: CompactUnitTable): { fixed: string; suffix: string } {
+  const { units, decimalHalfUp } = table;
+  if (decimalHalfUp) return compactDecimalParts(abs, units);
+  let index = units.findIndex((unit) => abs >= unit.divisor);
+  if (index < 0) index = units.length - 1;
+  let unit = units[index]!;
   let fixed = (abs / unit.divisor).toFixed(unit.decimals);
-  if (index > 0 && Number(fixed) >= 1000) {
-    unit = COMPACT_UNITS[index - 1]!;
+  const next = index > 0 ? units[index - 1] : null;
+  if (next && Number(fixed) >= next.divisor / unit.divisor) {
+    unit = next;
     fixed = (abs / unit.divisor).toFixed(unit.decimals);
   }
   return { fixed, suffix: unit.suffix };
@@ -258,19 +442,117 @@ function compactParts(abs: number): { fixed: string; suffix: string } {
  * decimals from tick to tick: 999.50, 12.3k, 1.23M. A signed amount always
  * carries + or -, except one that rounds to zero.
  */
-export function formatCompactAmount(value: number | undefined, { signed = false }: { signed?: boolean } = {}): string {
+export function formatCompactAmount(
+  value: number | undefined,
+  { signed = false, locale = "en" }: { signed?: boolean; locale?: string | null } = {},
+): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const { fixed, suffix } = compactParts(Math.abs(value));
+  const { fixed, suffix } = compactParts(Math.abs(value), compactUnitTable(locale));
   if (!/[1-9]/.test(fixed)) return `${fixed}${suffix}`;
   const sign = value < 0 ? "-" : signed && value > 0 ? "+" : "";
   return `${sign}${fixed}${suffix}`;
+}
+
+export type ChineseFinancialLocale = "zh-CN" | "zh-TW";
+
+export interface ChineseFinancialUnit {
+  readonly divisor: number;
+  readonly suffix: string;
+}
+
+const CHINESE_FINANCIAL_SCALES = [1, 1e4, 1e8, 1e12] as const;
+const CHINESE_FINANCIAL_POWERS = [0, 4, 8, 12] as const;
+const CHINESE_FINANCIAL_SUFFIXES: Readonly<Record<ChineseFinancialLocale, readonly string[]>> = {
+  "zh-CN": ["", "万", "亿", "万亿"],
+  "zh-TW": ["", "萬", "億", "萬億"],
+};
+
+/** The Chinese locale whose financial statement units apply to this display locale. */
+export function chineseFinancialLocale(locale?: string | null): ChineseFinancialLocale | null {
+  const resolved = compactLocale(locale);
+  return resolved === "en" ? null : resolved;
+}
+
+/**
+ * The one multiplier a Chinese-language statement uses for a dimension group:
+ * the highest decimal scale not above its largest valid magnitude, promoted
+ * once when the maximum rounds to 10,000.00 at the current scale.
+ */
+export function chineseFinancialUnit(
+  values: readonly (number | null | undefined)[],
+  locale: ChineseFinancialLocale,
+): ChineseFinancialUnit {
+  let largest = 0;
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) largest = Math.max(largest, Math.abs(value));
+  }
+  let index = 0;
+  for (let next = 1; next < CHINESE_FINANCIAL_SCALES.length; next += 1) {
+    if (largest >= CHINESE_FINANCIAL_SCALES[next]!) index = next;
+  }
+  if (index < CHINESE_FINANCIAL_SCALES.length - 1) {
+    const roundedCents = roundToQuantum(largest, CHINESE_FINANCIAL_POWERS[index]! - 2);
+    if (roundedCents >= 10000n * 100n) index += 1;
+  }
+  return {
+    divisor: CHINESE_FINANCIAL_SCALES[index]!,
+    suffix: CHINESE_FINANCIAL_SUFFIXES[locale][index]!,
+  };
+}
+
+function groupThousands(text: string): string {
+  const dot = text.indexOf(".");
+  const whole = dot < 0 ? text : text.slice(0, dot);
+  const fraction = dot < 0 ? "" : text.slice(dot);
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + fraction;
+}
+
+const CHINESE_FINANCIAL_POWER_BY_DIVISOR = new Map<number, number>(
+  CHINESE_FINANCIAL_SCALES.map((divisor, index) => [divisor, CHINESE_FINANCIAL_POWERS[index]!] as const),
+);
+
+/**
+ * A statement figure in a fixed Chinese scale: decimal HALF_UP, two decimals
+ * (more below 1, capped at six; three significant digits in scientific form
+ * below 0.00001), grouped thousands and no negative zero. Whole share counts
+ * stay whole when the scale is one.
+ */
+export function formatChineseFinancialNumber(
+  value: number | null | undefined,
+  divisor: number,
+  { wholeInteger = false }: { wholeInteger?: boolean } = {},
+): string {
+  if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  if (value === 0) return wholeInteger && divisor === 1 ? "0" : "0.00";
+  if (wholeInteger && divisor === 1 && Number.isInteger(value)) {
+    return `${value < 0 ? "-" : ""}${groupThousands(Math.abs(value).toFixed(0))}`;
+  }
+  const power = CHINESE_FINANCIAL_POWER_BY_DIVISOR.get(divisor);
+  if (power == null) return String(value);
+  const abs = Math.abs(value);
+  const { digits, exponent: rawExponent } = decimalValue(abs);
+  const exponent = rawExponent - power;
+  const adjusted = digits.toString().length - 1 + exponent;
+  if (adjusted < -5) {
+    let rounded = roundToQuantum(abs, power + adjusted - 2);
+    let scientificExponent = adjusted;
+    if (rounded >= 1000n) {
+      rounded /= 10n;
+      scientificExponent += 1;
+    }
+    return `${value < 0 ? "-" : ""}${formatDecimals(rounded, 2)}e${scientificExponent}`;
+  }
+  const places = adjusted >= 0 ? 2 : Math.min(6, 1 - adjusted);
+  const rounded = roundToQuantum(abs, power - places);
+  const sign = value < 0 && rounded !== 0n ? "-" : "";
+  return `${sign}${groupThousands(formatDecimals(rounded, places))}`;
 }
 
 /** Format a compact value with an explicit currency code (e.g., 1.5T USD) */
 export function formatCompactCurrency(
   value: number | undefined,
   currency = "USD",
-  options: { fixedDecimals?: boolean } = {},
+  options: CompactFormatOptions = {},
 ): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   return `${formatCompact(value, options)} ${currency}`;
@@ -292,10 +574,15 @@ const tradeSizeFormatters = new Map<number, Intl.NumberFormat>();
  * significant digits (0.001235), so a coin's size never rounds to 0.
  * `compact` writes a thousand or more as a compact column does (1.5k).
  */
-export function formatTradeSize(value: number | null | undefined, { compact = false }: { compact?: boolean } = {}): string {
+export function formatTradeSize(
+  value: number | null | undefined,
+  { compact = false, locale = "en" }: { compact?: boolean; locale?: string | null } = {},
+): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   if (value === 0) return "0";
-  if (compact && Math.abs(value) >= 1000) return formatCompact(value);
+  if (compact && Math.abs(value) >= (compactUnits(locale)[0]?.suffix === "T" ? 1000 : 10000)) {
+    return formatCompact(value, { locale });
+  }
   if (Number.isInteger(value)) return getNumberFormatter(0).format(value);
   const abs = Math.abs(value);
   const decimals = abs >= 1 ? 4 : Math.min(12, 3 - Math.floor(Math.log10(abs)));

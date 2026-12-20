@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { Window } from "happy-dom";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { createInitialState } from "../../../../state/app/context";
 import { createTestTicker } from "../../../../test-support/ticker";
 import { createDefaultConfig } from "../../../../types/config";
+import { createTestDataProvider } from "../../../../test-support/data-provider";
 import type { PaneTemplateDef } from "../../../../types/plugin";
+import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
 import {
@@ -15,6 +20,8 @@ import {
   resolveChineseWriteRequest,
   type ChineseReadOnlyActionId,
   type ChineseWriteRequest,
+  useChineseRequest,
+  type ChineseRequestState,
 } from "./chinese-request";
 import {
   buildChineseReadOnlyActionItems,
@@ -149,12 +156,41 @@ describe("Chinese read-only requests", () => {
       const resolution = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest(query)!, { search: offlineSearch });
       expect(resolution.kind, query).toBe("deferred");
     }
-    expect((await resolved("港股分红 财报")).listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
     expect((await resolved("港股分红 分红")).listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
 
     // A complete published short name used as the security phrase still reaches the requested action.
     const scanned = await resolved("港股分红 财务报表");
     expect(scanned.listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
+  });
+
+  test("an explicit action can flank an exact name containing another action", async () => {
+    for (const query of ["财报 港股分红", "港股分红 财报", "财报，港股分红"]) {
+      const result = await resolved(query);
+      expect(result.request).toMatchObject({ action: "FA", securityText: "港股分红" });
+      expect(result.listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
+    }
+    for (const query of ["财报 腾讯控股 分红", "财报腾讯控股分红", "财报 分红"]) {
+      expect(parseChineseReadOnlyRequest(query), query).toBeNull();
+    }
+    for (const query of ["财报 腾讯控股分红", "财报腾讯控股 分红"]) {
+      const request = parseChineseReadOnlyRequest(query)!;
+      expect((await resolveChineseReadOnlyRequest(request, { search: offlineSearch })).kind, query).toBe("deferred");
+    }
+  });
+
+  test("same-issuer search cannot restore the HKD counter excluded by an explicit RMB name", async () => {
+    const search = async () => ["0700", "80700"].map((code) => ({
+      code, key: code + ":HKEX", exchange: "HKEX", companyId: "tencent", name: "Tencent Holdings",
+      currency: code === "0700" ? "HKD" : "CNY", type: "EQUITY",
+    }));
+    for (const [query, keys] of [
+      ["腾讯控股-R 分红", ["80700:HKEX"]],
+      ["腾讯控股 分红", ["0700:HKEX", "80700:HKEX"]],
+    ] as const) {
+      const result = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest(query)!, { search });
+      expect(result.kind).toBe("resolved");
+      if (result.kind === "resolved") expect(result.listings.map((listing) => listing.key), query).toEqual(keys);
+    }
   });
 
   test("keeps every issuer listing and both HKEX counters without defaulting to the primary line", async () => {
@@ -193,7 +229,7 @@ describe("Chinese read-only requests", () => {
     expect(items[0]).toMatchObject({
       badge: "FA",
       right: "CNY",
-      name: "600519:SSE",
+      label: "600519:SSE · 贵州茅台",
       disabled: false,
     });
     expect(items[0]?.label).toContain("贵州茅台");
@@ -202,6 +238,34 @@ describe("Chinese read-only requests", () => {
     expect(opened).toEqual([{ code: "FA", arg: "600519:SSE" }]);
     items[1]!.action();
     expect(opened.at(-1)).toEqual({ code: "ERN" });
+  });
+
+  test("retained calendar actions expire on edit and dismissal, even when the same text returns", async () => {
+    const opened: Array<{ code: string }> = [];
+    const query = "贵州茅台 财报";
+    let current: Awaited<ReturnType<typeof resolved>> | null = await resolved(query);
+    const calendar = (answer: Awaited<ReturnType<typeof resolved>>) => buildChineseReadOnlyActionItems({
+      request: answer.request,
+      listings: answer.listings,
+      actionTemplate: { template: paneTemplate("FA") },
+      createPaneTemplateItem: createItemSpy(opened),
+      calendarItems: [{ ...calendarItem("ERN", opened), secondaryAction: () => { opened.push({ code: "new" }); } }],
+      isCurrent: () => current === answer,
+    })[1]!;
+    for (const next of [await resolved("腾讯控股 分红"), null]) {
+      const retained = calendar(current);
+      current = next;
+      await retained.action();
+      await retained.secondaryAction?.();
+      current = await resolved(query);
+      await retained.action();
+      await retained.secondaryAction?.();
+      expect(opened).toEqual([]);
+    }
+    const fresh = calendar(current);
+    await fresh.action();
+    await fresh.secondaryAction?.();
+    expect(opened).toEqual([{ code: "ERN" }, { code: "new" }]);
   });
 
   test("requires an explicit listing choice when several counters or exchanges match", async () => {
@@ -221,10 +285,10 @@ describe("Chinese read-only requests", () => {
       expect(items).toHaveLength(2);
       expect(items.map((item) => item.defaultSelectable)).toEqual([false, false]);
       expect(items.map((item) => item.label)).toEqual([
-        "股息率 · 腾讯控股",
-        "股息率 · 腾讯控股-R",
+        "0700:HKEX · 腾讯控股",
+        "80700:HKEX · 腾讯控股-R",
       ]);
-      expect(items.map((item) => item.name)).toEqual(["0700:HKEX", "80700:HKEX"]);
+      expect(items.map((item) => item.name)).toEqual(["股息率", "股息率"]);
       expect(items.map((item) => item.right)).toEqual(["HKD", "CNY"]);
 
       items[1]!.action();
@@ -514,6 +578,101 @@ describe("Chinese read-only requests", () => {
       });
     } finally {
       setLanguage(previous);
+    }
+  });
+
+  test("returning to the same request after an edit or dismissal waits for a fresh lookup", async () => {
+    const testWindow = new Window({ url: "https://gloom.test/" });
+    const prev = {
+      window: globalThis.window,
+      document: globalThis.document,
+      HTMLElement: globalThis.HTMLElement,
+      Node: globalThis.Node,
+      IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
+    };
+    Object.assign(globalThis, {
+      window: testWindow,
+      document: testWindow.document,
+      HTMLElement: testWindow.HTMLElement,
+      Node: testWindow.Node,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    });
+    const container = testWindow.document.createElement("div");
+    testWindow.document.body.appendChild(container);
+    let root: Root | null = null;
+    try {
+      const matches: ListingMatches = {
+        exact: true,
+        listings: [{ key: "600519:SSE", code: "600519", exchange: "SSE", name: "贵州茅台" }],
+      };
+      const pendingReads: Array<{ raw: string; resolve: (matches: ListingMatches | null) => void }> = [];
+      const readNames = ((raw: string) => {
+        if (raw !== "贵州茅台") throw new Error(`Unexpected lookup: ${raw}`);
+        return new Promise<ListingMatches | null>((resolve) => pendingReads.push({ raw, resolve }));
+      }) as unknown as typeof readListingNames;
+      const search = async () => [];
+      const dataProvider = createTestDataProvider({ id: "test" });
+      const snapshots: ChineseRequestState[] = [];
+      function Probe({ query, enabled }: { query: string; enabled: boolean }) {
+        snapshots.push(useChineseRequest({ query, enabled, dataProvider, search, readNames }));
+        return null;
+      }
+      const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+      const waitFor = async (predicate: () => boolean) => {
+        for (let attempt = 0; attempt < 80; attempt += 1) {
+          if (predicate()) return;
+          await tick();
+        }
+        throw new Error("Timed out waiting for the Chinese request lookup");
+      };
+      const render = (query: string, enabled = true) => act(async () => {
+        root!.render(createElement(Probe, { query, enabled }));
+      });
+      const resolveRead = (index: number) => act(async () => {
+        pendingReads[index]!.resolve(matches);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      const original = "贵州茅台 财报";
+      const edited = "贵州茅台 公告";
+      await act(async () => {
+        root = createRoot(container as unknown as Element);
+        root.render(createElement(Probe, { query: original, enabled: true }));
+      });
+      await waitFor(() => pendingReads.length === 1);
+      await resolveRead(0);
+      await waitFor(() => snapshots.at(-1)?.pending === false && snapshots.at(-1)?.resolution?.kind === "resolved");
+
+      await render(edited);
+      await waitFor(() => pendingReads.length === 2);
+      await render(original);
+      await waitFor(() => pendingReads.length === 3);
+      expect(snapshots.at(-1)?.pending).toBe(true);
+      expect(snapshots.at(-1)?.resolution).toBeNull();
+
+      // A late answer for the cancelled visit cannot settle the re-entered text.
+      await act(async () => {
+        pendingReads[1]!.resolve(matches);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(snapshots.at(-1)?.pending).toBe(true);
+      expect(snapshots.at(-1)?.resolution).toBeNull();
+
+      await resolveRead(2);
+      await waitFor(() => snapshots.at(-1)?.pending === false && snapshots.at(-1)?.resolution?.kind === "resolved");
+
+      await render(original, false);
+      expect(snapshots.at(-1)?.active).toBe(false);
+      await render(original, true);
+      await waitFor(() => pendingReads.length === 4);
+      expect(snapshots.at(-1)?.pending).toBe(true);
+      expect(snapshots.at(-1)?.resolution).toBeNull();
+      await resolveRead(3);
+      await waitFor(() => snapshots.at(-1)?.pending === false && snapshots.at(-1)?.resolution?.kind === "resolved");
+    } finally {
+      if (root) await act(async () => root!.unmount());
+      await testWindow.happyDOM.close();
+      Object.assign(globalThis, prev);
     }
   });
 });

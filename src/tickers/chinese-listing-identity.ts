@@ -211,6 +211,7 @@ async function supplementFromProvider(
   query: string,
   index: Map<string, LocalDirectoryEntry>,
   options: ResolveChineseListingOptions,
+  otherCounters?: ReadonlySet<string>,
 ): Promise<ResolvedChineseListing[]> {
   let evidence: readonly ChineseListingSearchEvidence[];
   try {
@@ -232,6 +233,7 @@ async function supplementFromProvider(
   const seen = new Set(localListings.map((listing) => listing.key));
   const listings = [...localListings];
   for (const candidate of evidence) {
+    if (otherCounters?.has(candidate.key)) continue;
     if (seen.has(candidate.key) || !anchors.some((anchor) => evidenceConfirmsIssuer(anchor, candidate))) continue;
     const resolved = resolvedFromProvider(candidate, index);
     if (!resolved) continue;
@@ -289,6 +291,6 @@ export async function resolveChineseListingIdentity(
   }
   return {
     kind: "resolved",
-    listings: venue ? local : await supplementFromProvider(local, raw, index, options),
+    listings: venue ? local : await supplementFromProvider(local, raw, index, options, matches?.otherCounters),
   };
 }

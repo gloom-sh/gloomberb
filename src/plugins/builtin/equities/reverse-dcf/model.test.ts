@@ -178,6 +178,18 @@ describe("an EV the source withdrew", () => {
       + " Balance sheet from the interim results announced 2026-08-20 (HKEXnews).");
   });
 
+  test("a language change updates the balance-sheet note without changing the valuation", () => {
+    const data = halfYears({ totalDebt: 0, cashCashEquivalentsAndShortTermInvestments: 14_000,
+      totalEquityGrossMinorityInterest: 23_300, commonStockEquity: 23_000 });
+    const english = run(data);
+    for (const [locale, unit] of [["zh-CN", "万"], ["zh-TW", "萬"], ["en", "k"]]) {
+      const model = projectReverseDcf(data, { symbol: "9992:HKEX", discountRate: 0.09, locale });
+      expect(model.enterpriseValueNote).toStartWith(locale === "en" ? "EV 183k HKD" : `EV 18.3${unit} HKD`);
+      expect(model.implied).toEqual(english.implied);
+      expect(model.enterpriseValue).toBe(english.enterpriseValue);
+    }
+  });
+
   test("adds the market cap the reports show at the quote, not a cached snapshot's, whichever bridge it is", () => {
     // The snapshot was read at a 195,000 cap; the quote now prices 1,333 shares at 145: 193,285, the Market Cap `fundamentals` prints.
     const quote = { ...sessionQuotes("9992", { currency: "HKD", instrumentType: "EQUITY" }).regular, price: 145 };

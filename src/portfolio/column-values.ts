@@ -11,6 +11,7 @@ import type { TickerRecord } from "../types/ticker";
 import type { PeriodPnlRow } from "./period-pnl";
 import type { ReportTime } from "../utils/utc-time";
 import { colors, priceColor, shownPriceColor } from "../theme/colors";
+import { getLanguage } from "../i18n";
 import { formatQuoteAgeWithSource, formatQuoteBookCell, resolveQuoteAgeTimestamp } from "../market-data/quotes/time";
 import { isQuoteStaleForDisplay } from "../market-data/quotes/freshness";
 import { delistingStateLabel } from "../market-data/quotes/delisting";
@@ -118,6 +119,8 @@ function positionDayPnl(
 }
 
 export interface ColumnContext {
+  /** Active display language: localized compact cells invalidate when it changes. */
+  language?: string;
   collectionName?: (ticker: TickerRecord, quote?: Quote | null) => string | undefined;
   activeTab?: string;
   /** The market most of the list's listings trade in (listHomeMarket): a row outside it shows its venue (BA:LSE). */
@@ -190,7 +193,7 @@ function periodPnlCell(period: NonNullable<ColumnContext["periodPnl"]>, symbol: 
 export function periodPnlFigure(value: number | null | undefined, field: "pnl" | "contribution"): { text: string; color?: string; value?: number } {
   if (value == null || !Number.isFinite(value)) return { text: MISSING_VALUE };
   return field === "pnl"
-    ? { text: formatCompactAmount(value, { signed: true }), color: priceColor(value), value }
+    ? { text: formatCompactAmount(value, { signed: true, locale: getLanguage() }), color: shownPriceColor(value, 2), value }
     : { text: formatPercentRaw(value), color: shownPriceColor(value, 2), value };
 }
 
@@ -758,11 +761,11 @@ export function getColumnValue(
     }
     case "volume": {
       const volume = reportedQuoteVolume(quote);
-      return { text: volume != null ? formatCompact(volume, { fixedDecimals: true }) : MISSING_VALUE };
+      return { text: volume != null ? formatCompact(volume, { fixedDecimals: true, locale: getLanguage() }) : MISSING_VALUE, value: volume };
     }
     case "dollar_volume": {
       const traded = tradedValue(quote, displayQuote, toBaseQuote);
-      return { text: traded == null ? MISSING_VALUE : formatCompact(traded, { fixedDecimals: true }) };
+      return { text: traded == null ? MISSING_VALUE : formatCompact(traded, { fixedDecimals: true, locale: getLanguage() }), value: traded };
     }
     case "range_52w": {
       const position = fiftyTwoWeekPosition(displayQuote, quote);
@@ -775,7 +778,7 @@ export function getColumnValue(
       const cap = liveMarketCapitalization(quote, fundamentals);
       const value = cap ? listedMarketCapitalization(convertMarketCapitalization(cap.value, cap.currency, ctx.baseCurrency, ctx.exchangeRates)) : null;
       // An export writes the whole figure, not the three digits the cell shows (72.27B), in the base currency it names.
-      return { text: value == null ? MISSING_VALUE : formatCompact(value, { fixedDecimals: true }), value, valueUnit: ctx.baseCurrency };
+      return { text: value == null ? MISSING_VALUE : formatCompact(value, { fixedDecimals: true, locale: getLanguage() }), value, valueUnit: ctx.baseCurrency };
     }
     case "pe":
       return { text: formatPriceEarnings(liveTrailingPE(quote, fundamentals)) };
@@ -815,11 +818,11 @@ export function getColumnValue(
     case "cost_basis":
       // Signed, as the value is: a short's cost is what it was sold for, negative.
       if (baseMetrics.positionCount === 0 || !Number.isFinite(baseMetrics.signedCost)) return { text: MISSING_VALUE };
-      return { text: formatCompact(baseMetrics.signedCost) };
+      return { text: formatCompact(baseMetrics.signedCost, { locale: getLanguage() }), value: baseMetrics.signedCost };
     case "mkt_value": {
       if (baseMetrics.positionCount === 0) return { text: MISSING_VALUE };
       const marketValue = resolvePortfolioMarketValue(baseMetrics, activeQuote ? toBaseQuote(activeQuote.price) : null)?.net;
-      return { text: marketValue == null ? UNPRICED : formatCompactAmount(marketValue) };
+      return marketValue == null ? { text: UNPRICED } : { text: formatCompactAmount(marketValue, { locale: getLanguage() }), value: marketValue };
     }
     case "weight": {
       const allocation = rowAllocation(ticker, activeQuote, baseMetrics, toBaseQuote, ctx);
@@ -843,21 +846,21 @@ export function getColumnValue(
     case "trade_value": {
       const allocation = rowAllocation(ticker, activeQuote, baseMetrics, toBaseQuote, ctx);
       if (allocation.unpriced && allocation.targetWeight != null) return { text: UNPRICED };
-      const text = formatCompactAmount(allocation.tradeValue ?? undefined, { signed: true });
-      return { text, color: /[1-9]/.test(text) ? priceColor(allocation.tradeValue!) : undefined };
+      const text = formatCompactAmount(allocation.tradeValue ?? undefined, { signed: true, locale: getLanguage() });
+      return { text, value: allocation.tradeValue, color: /[1-9]/.test(text) ? priceColor(allocation.tradeValue!) : undefined };
     }
     case "day_pnl":
       if (quote?.delisting) return { text: delistingStateLabel(quote.delisting), color: colors.warning };
       if (activeQuote && isFiniteNumber(activeQuote.change) && Number.isFinite(positionMetrics.grossPriceUnits) && positionMetrics.grossPriceUnits !== 0) {
         const dayPnl = positionDayPnl({ units: totalPriceUnits, isFuture: positionMetrics.isFuture }, { price: activeQuote.price, change: activeQuote.change }, quoteCurrency, ctx, toBaseQuote);
-        return { text: formatCompactAmount(dayPnl, { signed: true }), color: priceColor(dayPnl) };
+        return { text: formatCompactAmount(dayPnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(dayPnl, 2), value: dayPnl };
       }
       return { text: MISSING_VALUE };
     case "pnl": {
       if (ctx.periodPnl) return periodPnlCell(ctx.periodPnl, ticker.metadata.ticker, "pnl");
       const pnl = positionPnl.value;
       return pnl === null ? { text: MISSING_VALUE, pnlBasis: positionPnl.basis }
-        : { text: formatCompactAmount(pnl, { signed: true }), color: priceColor(pnl), pnlBasis: positionPnl.basis };
+        : { text: formatCompactAmount(pnl, { signed: true, locale: getLanguage() }), color: shownPriceColor(pnl, 2), value: pnl, pnlBasis: positionPnl.basis };
     }
     case "pnl_pct": {
       if (ctx.periodPnl) return periodPnlCell(ctx.periodPnl, ticker.metadata.ticker, "contribution");
@@ -918,9 +921,10 @@ export function getColumnValue(
       if (perp.pending) return { text: "…" };
       if (perp.value == null) return { text: MISSING_VALUE };
       // An old venue reading keeps its figure, dimmed, as PERP shows a stale market.
+      const decimals = col.id === "perp_funding" ? 4 : 2;
       return {
-        text: formatPerpetualRate(perp.value, col.id === "perp_funding" ? 4 : 2),
-        color: perp.data?.stale ? colors.textDim : priceColor(perp.value),
+        text: formatPerpetualRate(perp.value, decimals),
+        color: perp.data?.stale ? colors.textDim : shownPriceColor(perp.value * 100, decimals),
       };
     }
     case "latency": {

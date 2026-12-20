@@ -3,6 +3,7 @@ import type { Quote } from "../../types/financials";
 import { resolvePriceBasis } from "./price-basis";
 import { isIndexLevel } from "./index-level";
 import { MISSING_VALUE, currencyPriceDigits, formatCompact, formatCurrency, formatCurrencyCode } from "../../utils/format";
+import { getLanguage } from "../../i18n";
 import { BIDI_MARKS, isDrawableCurrencySign, minorUnitSign } from "../../utils/currency-units";
 import { fxRateDigits } from "../../utils/currency-pair";
 import { classifyInstrumentType, kindFromListingSyntax } from "../../tickers/instrument-kind";
@@ -402,7 +403,7 @@ export function formatMarketQuantity(value: number | undefined, options: MarketF
     const suffix = `${options.quantityCurrency ? ` ${options.quantityCurrency}` : ""} face`;
     const maxWidth = options.maxWidth == null ? undefined : Math.max(1, options.maxWidth - suffix.length);
     const quantity = formatMarketQuantity(value, { ...options, priceBasis: "per-unit", maxWidth });
-    const compact = formatCompact(value);
+    const compact = formatCompact(value, { locale: getLanguage() });
     const numeric = fitsWidth(quantity, maxWidth) ? quantity : fitsWidth(compact, maxWidth) ? compact : formatPriceNumber(value, 0, maxWidth);
     return `${numeric}${suffix}`;
   }

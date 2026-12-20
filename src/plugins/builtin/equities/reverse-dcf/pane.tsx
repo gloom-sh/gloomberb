@@ -10,6 +10,7 @@ import { usePaneSettingValue, useShortcut } from "../../../../public/react";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
 import { MISSING_VALUE, formatCompactCurrency } from "../../../../utils/format";
+import { useAppLanguage } from "../../../../i18n/react";
 import { loadReverseDcfInputs } from "./client";
 import { describeFcfMargin, DISCOUNT_RATE_CHOICES, FORECAST_YEARS, formatFcfMargin, pastGrowthBasis, projectReverseDcf, TERMINAL_GROWTH, TERMINAL_GROWTHS,
   ttmBaseGap, type ImpliedGrowth, type MissingInput, type ReverseDcfModel } from "./model";
@@ -79,6 +80,7 @@ function renderCell(row: Row, column: DataTableColumn, active: boolean): DataTab
 }
 
 export function ReverseDcfPane({ width, height, focused }: PaneProps) {
+  const locale = useAppLanguage();
   const { symbol, ticker, error: identityError } = usePaneTicker();
   const [discount, setDiscount] = usePaneSettingValue("discountRate", "9");
   const [margin, setMargin] = usePaneSettingValue("margin", COMPANY_MARGIN);
@@ -100,8 +102,8 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
   const discountRate = (Number(discount) || 9) / 100;
   const chosenMargin = Number(margin) > 0 ? Number(margin) / 100 : undefined;
   const model = useMemo(() => inputs.data ? projectReverseDcf(inputs.data.financials, { symbol: symbol ?? "", discountRate, fcfMargin: chosenMargin,
-    exchangeResults: inputs.data.exchangeResults }) : null,
-    [inputs.data, discountRate, chosenMargin, symbol]);
+    exchangeResults: inputs.data.exchangeResults, locale }) : null,
+    [inputs.data, discountRate, chosenMargin, symbol, locale]);
 
   usePaneNoticeFooter({ registrationId: "reverse-dcf-notices", focused,
     notices: [...new Set([identityError, inputs.error, inputs.data?.error, model?.enterpriseValueNote, model?.freeCashFlowBasis?.note]
@@ -134,7 +136,7 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
     const currency = model.currency ?? undefined;
     const implied = model.implied?.kind === "rate" ? model.implied.value : null;
     const past = model.pastGrowth;
-    const gap = ttmBaseGap(model);
+    const gap = ttmBaseGap(model, locale);
     // Above or below the past growth in words, not by its colour alone.
     const versusPast = implied == null || !past ? null : implied > past.rate ? "above past" : "below past";
     const horizon = `a year for ${FORECAST_YEARS}y, then ${pct(TERMINAL_GROWTH, false)}`;
@@ -142,18 +144,18 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
       { id: "implied", label: "Priced-in growth", value: impliedText(model.implied),
         tone: implied == null || !past ? undefined : implied > past.rate ? "negative" : "positive",
         detail: versusPast ? `${versusPast}, ${horizon}` : horizon, ...versusPast ? { detailVariants: [`${versusPast}, ${horizon}`, versusPast] } : {} },
-      { id: "revenue", label: `Revenue, yr ${FORECAST_YEARS}`, value: formatCompactCurrency(model.impliedRevenue ?? undefined, currency),
+      { id: "revenue", label: `Revenue, yr ${FORECAST_YEARS}`, value: formatCompactCurrency(model.impliedRevenue ?? undefined, currency, { locale }),
         detail: `at ${describeFcfMargin(model.fcfMargin, model.fcfMarginBasis)}` },
       { id: "past", label: "Past FCF growth", value: past ? pct(past.rate) : MISSING, detail: past ? pastGrowthBasis(past) : undefined },
       { id: "yield", label: "FCF yield", value: pct(model.fcfYield, false) },
       // A trailing figure far above the fiscal year the past growth ends at says so beside itself.
-      { id: "fcf", label: "FCF", value: formatCompactCurrency(model.freeCashFlow ?? undefined, currency),
+      { id: "fcf", label: "FCF", value: formatCompactCurrency(model.freeCashFlow ?? undefined, currency, { locale }),
         detail: gap ? `TTM base, ${gap.multiple} ${gap.year}'s ${gap.fcf}` : model.freeCashFlowBasis?.label ?? missing("freeCashFlow") },
       // Market cap + debt - cash where the provider's is more than 5% from it, or in place of one withdrawn; its inputs are in the notice.
-      { id: "ev", label: "EV", value: formatCompactCurrency(model.enterpriseValue ?? undefined, currency),
+      { id: "ev", label: "EV", value: formatCompactCurrency(model.enterpriseValue ?? undefined, currency, { locale }),
         detail: model.enterpriseValueSheet ? `${model.enterpriseValueSheet} balance sheet` : model.enterpriseValueNote ? "computed" : missing("enterpriseValue") },
     ];
-  }, [model]);
+  }, [model, locale]);
 
   const selectedId = String(discountRate);
   const renderRow = useCallback((row: Row, column: DataTableColumn) => renderCell(row, column, String(row.discountRate) === selectedId), [selectedId]);

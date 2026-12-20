@@ -15,7 +15,7 @@ import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status
 import { quotesFreshness, rowsFreshness, valuationFreshness } from "./freshness";
 import { atLivePriceEarnings, liveDividendYield } from "../market-data/quotes/live-valuation";
 import { quoteHeadlineTime, quoteSessionLabel } from "../market-data/market/status";
-import { formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
+import { formatCompact, formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
 import { formatCarryPercent } from "../plugins/builtin/derivatives/options/carry";
 import { formatScreenValue } from "../plugins/builtin/markets/equity-screener/model";
 import { formatFractionPercentCell, roundedPercent } from "./helpers";
@@ -152,7 +152,8 @@ import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
 import { buildDividendMetrics, fetchDividendData, toDividendPayment } from "../plugins/builtin/equities/dividend-yield/client";
 import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/equities/dividend-yield/headless";
 import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
-import { exportRowsTable } from "./report-tables";
+import { exportRowsTable, exportTextTable, renderReportCsv, renderReportNdjson } from "./report-tables";
+import { getLanguage, setLanguage } from "../i18n";
 import { chartHeadless } from "../plugins/builtin/equities/chart-composer/headless";
 import { serializeHeadlessPaneResult } from "./pane-functions/headless";
 import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
@@ -372,6 +373,79 @@ const baseOptions: CliGlobalOptions = {
 };
 
 describe("serializeCliResult", () => {
+  test("localized report cells export raw numeric values and ignore display language", () => {
+    const previous = getLanguage();
+    try {
+      const rows = [{ value: 4_780_000_000_000, shares: 14_532_000_000, money: 4_780_000_000_000, tiny: 0.000123456789 }];
+      const columns = [
+        { key: "value", header: "Value", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "shares", header: "Shares", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "money", header: "Money", format: (value: unknown) => `${formatCompact(Number(value), { locale: getLanguage() })} USD` },
+        { key: "tiny", header: "Tiny" },
+      ];
+      const encoded: Record<string, { csv: string; ndjson: string }> = {};
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        expect(columns[0]!.format(rows[0]!.value)).toBe(language === "en" ? "4.78T" : language === "zh-CN" ? "4.78万亿" : "4.78萬億");
+        const table = exportRowsTable("Localized", columns, rows);
+        expect(table.rows).toEqual([[4_780_000_000_000, 14_532_000_000, 4_780_000_000_000, 0.000123456789]]);
+        encoded[language] = {
+          csv: renderReportCsv({ tables: [table], footer: [] }),
+          ndjson: renderReportNdjson({ tables: [table], footer: [] }),
+        };
+      }
+      expect(encoded["zh-CN"]).toEqual(encoded.en);
+      expect(encoded["zh-TW"]).toEqual(encoded.en);
+      expect(encoded.en!.csv).toContain("4780000000000,14532000000,4780000000000,0.000123456789");
+      expect(encoded.en!.ndjson).toContain('"Value":4780000000000');
+      expect(encoded.en!.ndjson).toContain('"Shares":14532000000');
+
+      setLanguage("zh-CN");
+      const rendered = exportTextTable("Rendered", ["Value", "Other"], [[
+        { text: "4.78万亿", value: 4_780_000_000_000 },
+        { text: "1.01萬億", value: 1_010_000_000_000 },
+      ]]);
+      expect(rendered.rows).toEqual([[4_780_000_000_000, 1_010_000_000_000]]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("machine envelopes, report parameters and precision stay identical across display languages", () => {
+    const previous = getLanguage();
+    try {
+      const data = [{ symbol: "AAPL", amount: 4_780_000_000_000, precision: 123456.789123, ratio: 0.000123456789 }];
+      const metadata = { report: "valuation", range: "1Y", interval: "1d", limit: 50, sort: "amount", adjusted: true, filters: ["US", "USD"] };
+      const columns = [
+        { key: "symbol", header: "Symbol" },
+        { key: "amount", header: "Amount", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "precision", header: "Precision" },
+        { key: "ratio", header: "Ratio" },
+      ];
+      const outputs: Record<string, { json: string; csv: string; ndjson: string }> = {};
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        const result = { data, metadata };
+        const options = { ...baseOptions, format: "json" as const };
+        outputs[language] = {
+          json: serializeCliResult(result, options, { columns }),
+          csv: serializeCliResult(result, { ...baseOptions, format: "csv" }, { columns }),
+          ndjson: serializeCliResult(result, { ...baseOptions, format: "ndjson" }, { columns }),
+        };
+      }
+      expect(outputs["zh-CN"]).toEqual(outputs.en);
+      expect(outputs["zh-TW"]).toEqual(outputs.en);
+      const envelope = JSON.parse(outputs.en!.json);
+      expect(envelope.metadata).toEqual(metadata);
+      expect(envelope.data[0]).toEqual(data[0]);
+      expect(envelope.columns.map((column: { key: string }) => column.key)).toEqual(["symbol", "amount", "precision", "ratio"]);
+      expect(outputs.en!.csv).toContain("123456.789123,0.000123456789");
+      expect(outputs.en!.ndjson).toContain('"precision":123456.789123,"ratio":0.000123456789');
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("printable text drops control characters without changing structured data", () => {
     const headline = "Sample\u0000\u0007\u0084 story";
     const heading = "Daily\u000b report";

@@ -1,6 +1,9 @@
 import type { Fundamentals, Quote, SplitShareBasis } from "../types/financials";
 import { formatCompact, formatNumber } from "./format";
+import { getLanguage } from "../i18n";
 import { formatReaderSeconds, parseInstant } from "./utc-time";
+
+const compact = (value: number) => formatCompact(value, { locale: getLanguage() });
 
 export interface MarketCapitalization {
   value: number;
@@ -169,11 +172,11 @@ function splitRatio(priceFactor: number): string {
 function splitShareCountNote(split: SplitShareBasis & { shares?: number }): string {
   const ratio = splitRatio(split.priceFactor);
   if (split.method === "provider_cap") {
-    return `Provider's market cap; its ${formatCompact(split.reportedShares)} share count predates the ${ratio} on ${split.exDate}.`;
+    return `Provider's market cap; its ${compact(split.reportedShares)} share count predates the ${ratio} on ${split.exDate}.`;
   }
-  const shown = positiveFinite(split.shares) ? `${formatCompact(split.shares)} shares: ` : "";
+  const shown = positiveFinite(split.shares) ? `${compact(split.shares)} shares: ` : "";
   const filed = split.reportedAsOf ? ` filed ${split.reportedAsOf}` : " filed";
-  return `${shown}${formatCompact(split.reportedShares)}${filed}, adjusted for the ${ratio} on ${split.exDate}.`;
+  return `${shown}${compact(split.reportedShares)}${filed}, adjusted for the ${ratio} on ${split.exDate}.`;
 }
 
 /**
@@ -196,10 +199,10 @@ function shareBasisNote(capitalization: ViewMarketCapitalization): string | unde
   const { currency, computed, otherBasis } = capitalization;
   const priced = (price: number) => `${formatNumber(price, price < 1 ? 4 : 2)} ${currency}`;
   if (computed) {
-    return `Market cap ${formatCompact(capitalization.value)} ${currency} is the ${formatCompact(computed.shares)} shares shown x ${priced(computed.price)}; the provider's is ${formatCompact(computed.providerValue)} ${currency}.`;
+    return `Market cap ${compact(capitalization.value)} ${currency} is the ${compact(computed.shares)} shares shown x ${priced(computed.price)}; the provider's is ${compact(computed.providerValue)} ${currency}.`;
   }
   if (otherBasis) {
-    return `Market cap ${formatCompact(capitalization.value)} ${currency} is the provider's and does not rest on the ${formatCompact(otherBasis.shares)} shares shown (x ${priced(otherBasis.price)} = ${formatCompact(otherBasis.product)}).`;
+    return `Market cap ${compact(capitalization.value)} ${currency} is the provider's and does not rest on the ${compact(otherBasis.shares)} shares shown (x ${priced(otherBasis.price)} = ${compact(otherBasis.product)}).`;
   }
   return undefined;
 }

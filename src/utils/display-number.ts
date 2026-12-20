@@ -10,9 +10,9 @@ export const DISPLAY_PLACEHOLDER = /^(?:[-\u2013\u2014]{1,3}|\u2026|\.\.\.)$/;
  * A number as a table draws it: sign, currency symbol, thousands commas, decimals, a compact scale
  * (12.3k, 1.20B) and a unit (%, x, bp, USD, or c for the cents grain futures quote in).
  */
-const DISPLAY_NUMBER = /^([+-]?)([A-Z]{0,3}[$\u20ac\u00a3\u00a5\u20b9\u20a9\u20bd\u20ba\u20aa\u20ab\u0e3f])?(?=\.?\d)(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d+))?([kKMBT])?(%|x|c|\u00a2| ?bps?| [A-Z]{3})?$/;
+const DISPLAY_NUMBER = /^([+-]?)([A-Z]{0,3}[$\u20ac\u00a3\u00a5\u20b9\u20a9\u20bd\u20ba\u20aa\u20ab\u0e3f])?(?=\.?\d)(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d+))?(万亿|萬億|亿|億|万|萬|[kKMBT])?(%|x|c|\u00a2| ?bps?| [A-Z]{3})?$/;
 
-const SCALE_DIGITS: Record<string, number> = { k: 3, K: 3, M: 6, B: 9, T: 12 };
+const SCALE_DIGITS: Record<string, number> = { k: 3, K: 3, M: 6, B: 9, T: 12, 万: 4, 萬: 4, 亿: 8, 億: 8, 万亿: 12, 萬億: 12 };
 
 export interface DisplayNumber {
   /** Plain decimal text: no sign for positives, no commas, no scale letter. */

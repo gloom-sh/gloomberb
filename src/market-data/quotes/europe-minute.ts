@@ -2,6 +2,7 @@ import type { CloudQuotePayload } from "../../api-client/types";
 import type { Quote } from "../../types/financials";
 import { zonedDateTimeParts } from "../../utils/zoned-date-time";
 import { isRegularSessionTime, quoteFeedDelayMinutes } from "../market/freshness";
+import { quoteTradingDay } from "./day-range";
 import { europeanLine } from "./europe-listings";
 
 const MINUTE = 60_000;
@@ -29,7 +30,23 @@ export function europeanSession(venue: string, now: number): boolean {
     && isRegularSessionTime(venue, now) !== false;
 }
 
-/** State for one visible listing only. The home quote, chart and order prices never change. */
+/** Local to Overview. Keep the listing's session and adjusted reference, never its delayed move or book. */
+export function europeanOverviewQuote(home: Quote, minute: Minute): Quote {
+  const { symbol, currency, instrumentType, listingExchangeName, exchangeName, providerId, previousClose } = home;
+  const snapshot: Quote = {
+    symbol, currency, instrumentType, listingExchangeName, exchangeName, providerId,
+    price: minute.price, lastUpdated: minute.end, marketState: "REGULAR", dataSource: "snapshot",
+    changeBasis: "none", change: 0, changePercent: 0,
+  };
+  const day = quoteTradingDay(snapshot);
+  if (!day || day !== quoteTradingDay(home) || home.changeBasis ||
+    previousClose == null || !Number.isFinite(previousClose) || previousClose <= 0) return snapshot;
+  const change = minute.price - previousClose;
+  return { ...snapshot, previousClose, changeSessionDate: day, sessionSplit: home.sessionSplit,
+    changeBasis: undefined, change, changePercent: change / previousClose * 100 };
+}
+
+/** State for one visible listing only. The underlying home quote and order prices never change. */
 export function europeanMinutes(line: Line) {
   let latest: Minute | undefined;
   let accepted: Minute | undefined;

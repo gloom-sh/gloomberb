@@ -67,6 +67,8 @@ interface ChineseRequestBase {
   keepCalendars: boolean;
   /** No separator surrounded the action, so an exact full-name match or failed security wins over precedence. */
   unseparated: boolean;
+  /** A second action-like edge must belong to the exact local security name. */
+  embeddedAction?: boolean;
 }
 
 export interface ChineseReadOnlyRequest extends ChineseRequestBase {
@@ -94,6 +96,7 @@ interface BoundaryCandidate<Id extends ChineseRequestActionId = ChineseRequestAc
   phrase: string;
   securityText: string;
   unseparated: boolean;
+  embeddedAction?: boolean;
 }
 
 function leadingAction<Id extends ChineseRequestActionId>(
@@ -147,10 +150,11 @@ function parseWithActions<Id extends ChineseRequestActionId>(
   if (!text) return null;
   const leading = leadingAction(text, phrases);
   const trailing = trailingAction(text, phrases);
-  if (leading && trailing) return null;
-  const candidate = leading ?? trailing;
+  // In 财报 港股分红 the space identifies the action. Two equally strong boundaries are ambiguous.
+  if (leading && trailing && leading.unseparated === trailing.unseparated) return null;
+  const candidate = leading?.unseparated && trailing ? trailing : leading ?? trailing;
   if (!candidate || hasStandaloneAction(candidate.securityText)) return null;
-  return candidate;
+  return leading && trailing ? { ...candidate, embeddedAction: true } : candidate;
 }
 
 /**
@@ -170,6 +174,7 @@ export function parseChineseReadOnlyRequest(raw: string): ChineseReadOnlyRequest
     securityText: candidate.securityText,
     keepCalendars: candidate.phrase === "财报",
     unseparated: candidate.unseparated,
+    ...(candidate.embeddedAction ? { embeddedAction: true } : {}),
   };
 }
 
@@ -189,6 +194,7 @@ export function parseChineseWriteRequest(raw: string): ChineseWriteRequest | nul
     securityText: candidate.securityText,
     keepCalendars: false,
     unseparated: candidate.unseparated,
+    ...(candidate.embeddedAction ? { embeddedAction: true } : {}),
     commandId: action.commandId,
     targetKind: action.targetKind,
   };
@@ -235,7 +241,7 @@ export async function resolveChineseRequest<Request extends ChineseRequest>(
     }
     const identity = await resolveChineseListingIdentity(request.securityText, options);
     if (identity.kind === "none") {
-      if (request.unseparated) return { kind: "deferred", query: request.query, request };
+      if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
       return {
         kind: "error",
         query: request.query,
@@ -273,7 +279,19 @@ export interface ChineseRequestState<Request extends ChineseRequest = ChineseReq
   resolution: ChineseRequestResolution<Request> | null;
 }
 
-/** Resolve one root query, dropping a late answer as soon as the input changes. */
+interface ChineseLookup {
+  parsed: ChineseRequest;
+  dataProvider: DataProvider;
+  search?: ChineseListingSearch;
+  readNames?: typeof readListingNames;
+}
+
+/**
+ * Resolve one root query, dropping a late answer as soon as the input changes.
+ * The settled answer belongs to one lookup activation rather than the query
+ * text alone, so editing away and returning, dismissing and reopening, or
+ * replacing a lookup input all require a fresh answer before rows are usable.
+ */
 export function useChineseRequest({
   query,
   enabled,
@@ -289,24 +307,28 @@ export function useChineseRequest({
 }): ChineseRequestState {
   const key = enabled ? query.trim() : "";
   const parsed = useMemo(() => (key ? parseChineseRequest(key) : null), [key]);
-  const [settled, setSettled] = useState<{ key: string; resolution: ChineseRequestResolution } | null>(null);
+  const lookup = useMemo((): ChineseLookup | null => {
+    if (!enabled || !parsed) return null;
+    return { parsed, dataProvider, search, readNames };
+  }, [dataProvider, enabled, parsed, readNames, search]);
+  const [settled, setSettled] = useState<{ lookup: ChineseLookup; resolution: ChineseRequestResolution } | null>(null);
 
   useEffect(() => {
-    if (!parsed || !enabled) return;
+    if (!lookup) return;
     let cancelled = false;
-    const current = parsed;
+    const current = lookup.parsed;
     void resolveChineseRequest(current, {
-      dataProvider,
-      ...(search ? { search } : {}),
-      ...(readNames ? { readNames } : {}),
+      dataProvider: lookup.dataProvider,
+      ...(lookup.search ? { search: lookup.search } : {}),
+      ...(lookup.readNames ? { readNames: lookup.readNames } : {}),
     }).then(
       (resolution) => {
-        if (!cancelled) setSettled({ key: current.query, resolution });
+        if (!cancelled) setSettled({ lookup, resolution });
       },
       () => {
         if (!cancelled) {
           setSettled({
-            key: current.query,
+            lookup,
             resolution: { kind: "error", query: current.query, request: current, error: { kind: "lookup" } },
           });
         }
@@ -315,10 +337,10 @@ export function useChineseRequest({
     return () => {
       cancelled = true;
     };
-  }, [dataProvider, enabled, parsed, readNames, search]);
+  }, [lookup]);
 
   if (!parsed || !enabled) return { parsed: null, active: false, pending: false, resolution: null };
-  if (!settled || settled.key !== parsed.query) return { parsed, active: true, pending: true, resolution: null };
+  if (!lookup || !settled || settled.lookup !== lookup) return { parsed, active: true, pending: true, resolution: null };
   if (settled.resolution.kind === "deferred") {
     return { parsed, active: false, pending: false, resolution: settled.resolution };
   }

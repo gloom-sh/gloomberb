@@ -25,6 +25,7 @@ import type { PaneProps, TickerResearchTabProps } from "../../../../../types/plu
 import type { PricePoint } from "../../../../../types/financials";
 import { colors, priceColor } from "../../../../../theme/colors";
 import { MISSING_VALUE, displayWidth, formatCompact, formatPercent } from "../../../../../utils/format";
+import { getLanguage } from "../../../../../i18n";
 import { isPlainKeyboardEvent } from "../../../../../utils/keyboard";
 import { publicTickerKey } from "../../../../../utils/exchanges";
 import { exportedListingSymbol } from "../../../../../portfolio/listed-symbol";
@@ -129,7 +130,7 @@ function spanMark(text: string, row: Pick<HistoricalPriceRow, "changeSpansGap">,
 
 /** Volume as the table shows it; missing reads as missing (`volumeMissing`) in a history that reports volume, never 0. */
 function formatVolume(value: number | null | undefined, volumeMissing: boolean): string {
-  return value == null ? volumeMissing ? MISSING_VOLUME_TEXT : MISSING_VALUE : formatCompact(value);
+  return value == null ? volumeMissing ? MISSING_VOLUME_TEXT : MISSING_VALUE : formatCompact(value, { locale: getLanguage() });
 }
 
 interface HistoricalPriceTable {
