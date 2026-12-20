@@ -29,6 +29,7 @@ import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
 import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
 import {
   applyPreservedReceipts,
+  commitCollectionsMemo,
   lastSyncedTickersById,
   latestBrokerPortfolioSyncs,
   mergePulledTicker,
@@ -138,7 +139,11 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       pulledAliasLots.set(record.metadata.ticker, counts);
     }
     const rawMemo = memo?.get() ?? null;
-    const { nativeLots: priorNativeLots, unpushedAliasLots: priorUnpushedAliasLots } = readCollectionsMemo(rawMemo);
+    const {
+      nativeLots: priorNativeLots,
+      baselineNativeLots: priorBaselineNativeLots,
+      unpushedAliasLots: priorUnpushedAliasLots,
+    } = readCollectionsMemo(rawMemo);
     const hasBaseline = merge.lastSyncedTickers !== null;
     const preservedReceipts = new Map<string, MergedLots>();
     const nextNativeLots = new Map<string, Map<string, number>>();
@@ -146,6 +151,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       ...merge,
       ...(pulledAliasLots.size > 0 ? { pulledAliasLots, preservedReceipts } : {}),
       ...(priorNativeLots.size > 0 ? { priorNativeLots } : {}),
+      ...(hasBaseline && priorBaselineNativeLots.size > 0 ? { priorBaselineNativeLots } : {}),
       ...(!hasBaseline && priorUnpushedAliasLots.size > 0 ? { priorUnpushedAliasLots } : {}),
       nextNativeLots,
     };
@@ -178,6 +184,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     if (memo) {
       const nextMemo = serializeCollectionsMemo(
         priorNativeLots,
+        priorBaselineNativeLots,
         priorUnpushedAliasLots,
         state.tickers,
         nextTickers,
@@ -185,7 +192,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
         merge.lastSyncedTickers,
       );
       const hasNext = Object.keys(nextMemo).length > 0;
-      const hadPrior = priorNativeLots.size > 0 || priorUnpushedAliasLots.size > 0;
+      const hadPrior = priorNativeLots.size > 0 || priorBaselineNativeLots.size > 0 || priorUnpushedAliasLots.size > 0;
       if (hasNext ? !sameAsStored(nextMemo, rawMemo) : hadPrior) {
         memo.set(nextMemo);
       }
@@ -202,6 +209,9 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       await tickerRepository.saveTicker(record);
     }
   },
+  commitMemo: (payload, { previousBaselinePayload, memo }) => (
+    commitCollectionsMemo(payload, previousBaselinePayload, memo)
+  ),
 };
 
 /**

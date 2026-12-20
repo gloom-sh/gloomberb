@@ -803,12 +803,39 @@ export class CloudSyncController {
 
   /** False when storage refused the write: the stored baseline is then older than this one. */
   private saveBaseline(runtime: SyncRuntime, snapshot: SyncSnapshot): boolean {
+    const prevBaseline = this.baseline;
     const payloads = Object.fromEntries(
       Object.entries(snapshot.contributors).map(([id, contributor]) => [id, contributor.payload]),
     );
     this.baseline = payloads;
     this.baselineLoaded = true;
-    return this.writeHistory(runtime, { baseline: payloads });
+    const nextMemos = this.commitContributorMemos(runtime, payloads, prevBaseline);
+    if (nextMemos) {
+      this.memos = nextMemos;
+      this.memosLoaded = true;
+    }
+    return this.writeHistory(runtime, { baseline: payloads, ...(nextMemos ? { memos: nextMemos } : {}) });
+  }
+
+  private commitContributorMemos(
+    runtime: SyncRuntime,
+    payloads: Record<string, unknown>,
+    prevBaseline: Record<string, unknown> | null,
+  ): Record<string, unknown> | null {
+    const currentMemos = this.memos ?? {};
+    let updated: Record<string, unknown> | null = null;
+    for (const entry of runtime.getContributors()) {
+      const id = entry.contributor.id;
+      if (!entry.contributor.commitMemo || !(id in payloads)) continue;
+      const next = entry.contributor.commitMemo(payloads[id], {
+        previousBaselinePayload: prevBaseline?.[id] ?? null,
+        memo: currentMemos[id] ?? null,
+      });
+      if (next === undefined) continue;
+      if (!updated) updated = { ...currentMemos };
+      updated[id] = next;
+    }
+    return updated;
   }
 
   private isCurrent(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): boolean {

@@ -59,6 +59,13 @@ interface SyncApplyContext {
   memo?: SyncContributorMemo;
 }
 
+interface SyncCommitMemoContext {
+  /** The payload previously stored as this contributor's sync baseline, or null before the first save. */
+  previousBaselinePayload: unknown;
+  /** This contributor's current device-local memo value, or null if none is stored. */
+  memo: unknown;
+}
+
 export interface SyncContributor {
   id: string;
   schemaVersion: number;
@@ -69,6 +76,11 @@ export interface SyncContributor {
    * dated when it happens rather than when the network is next reachable.
    */
   observe?(context: SyncObserveContext): void;
+  /**
+   * Called when `payload` is accepted and saved as this device's new sync baseline, returning a new
+   * contributor memo value to store with the baseline (or `undefined` to leave the memo unchanged).
+   */
+  commitMemo?(payload: unknown, context: SyncCommitMemoContext): unknown;
 }
 
 export interface SyncSnapshotResponse {
