@@ -1,4 +1,4 @@
-import { isListingName, namedListings, verifiedAdd, verifiedAddWithChoice } from "../../../cli/named-listings";
+import { isListingName, namedListings, verifiedAddWithChoice } from "../../../cli/named-listings";
 import { isCounterName, equityListingKey } from "../../../tickers/search/mainland-names";
 import { matchesCounter, resolveCounterAdd } from "../../../cli/counter-add";
 import { getLanguage, t, tf } from "../../../i18n";
@@ -129,10 +129,11 @@ export async function executeCollectionCommandAction(options: {
         const choice = listingKey ? matches.choices.find(row => row.key === listingKey) : matches.choices[0];
         if (!choice || choice.disabled) throw new Error("Unavailable listing");
         listingKey = choice.key;
-        const ticker = await verifiedAdd(choice, deps.tickerRepository, deps.dataProvider, kind,
+        const verified = await verifiedAddWithChoice(choice, deps.tickerRepository, deps.dataProvider, kind,
           listingTarget ?? "");
-        if (!ticker) throw new Error("Unverified listing");
-        named = ticker;
+        if (!verified) throw new Error("Unverified listing");
+        named = verified.ticker;
+        openedListing = verified.choice;
       } else if (listingKey) {
         throw new Error("Listing no longer available");
       }
@@ -302,11 +303,8 @@ export async function executeCollectionCommandAction(options: {
         )
     );
 
-  // A listing selection must remain cancellable, even with one eligible watchlist.
-  const confirmWatchlist = options.resolvedListing && kind === "watchlist" && !options.explicitTargetId;
-  if (!targetId || confirmWatchlist) {
+  if (!targetId) {
     const targetOptions = getCollectionTargetOptions(stateForCommand, kind, action, resolvedTicker.ticker)
-      .filter((option) => !targetId || option.id === targetId)
       .map((option) => ({
         id: option.id,
         label: option.label,

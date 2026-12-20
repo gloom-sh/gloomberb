@@ -408,7 +408,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
       );
       // Purchase Date and Cost FX behave as `position set --date/--cost-fx`. A field left as it opened keeps
       // what the lots have; one emptied clears it; a new date reads that day's FX close unless a rate is typed.
-      const firstPosition = !hasOpenPortfolioPositions(portfolio.id, getState().tickers.values());
+      const positionTickers = new Map(getState().tickers);
+      positionTickers.set(ticker.metadata.ticker, ticker);
+      const firstPosition = !hasOpenPortfolioPositions(portfolio.id, positionTickers.values());
       const adopted = firstPosition ? adoptFirstPositionCurrency(getState().config, portfolio.id, currency) : null;
       const valued = adopted ?? getState().config;
       const portfolioCurrency = resolvePortfolioTotalsCurrency(
