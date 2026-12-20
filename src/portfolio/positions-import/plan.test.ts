@@ -967,6 +967,116 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       }
     }
   }
+  // Split quote-fallback destinations (ISIN -> SAP/FWB2, symbol -> SAP/XETRA) must not veto matching
+  // TRADEGATE file evidence for either zero or nonzero summaries, while genuinely distinct file venues
+  // (FWB2 vs XETRA, TRADEGATE vs XETRA), distinct models, and proven rollups remain intact.
+  const splitTradegateProvider = createTestDataProvider({
+    search: async (query) => {
+      const upper = query.toUpperCase();
+      if (query === "DE0007164600") {
+        return [{ providerId: "test", symbol: "SAP", name: "SAP", exchange: "FWB2", type: "EQUITY", currency: "EUR" }];
+      }
+      if (upper === "SAP") {
+        return [{ providerId: "test", symbol: "SAP", name: "SAP", exchange: "XETRA", type: "EQUITY", currency: "EUR" }];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      const base = symbol.toUpperCase().split(":")[0];
+      const ex = (exchange ?? symbol.split(":")[1] ?? "XETRA").toUpperCase();
+      if (base === "SAP") return createTestQuote({ symbol: "SAP", listingExchangeName: ex === "XFRA" ? "FWB2" : ex, currency: "EUR" });
+      throw new Error(`No quote for ${symbol}`);
+    },
+  });
+  const splitTradegateRefusals = [
+    ["A,Core,SAP,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,EUR,TRADEGATE,LOT"],
+    ["A,Core,SAP,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,EUR,TRADEGATE,LOT"],
+    ["A,Core,,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,EUR,TRADEGATE,LOT"],
+    ["A,Core,,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,EUR,TRADEGATE,LOT"],
+  ];
+  const splitRefusalPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(splitRefusalPersistence);
+    const holdings = await store.loadAllTickers();
+    const tencentBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "0700")!.metadata.positions);
+    const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+    const changes = () => splitRefusalPersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const rows of splitTradegateRefusals) {
+      for (const mode of ["merge", "replace"] as const) {
+        for (const order of [rows, rows.toReversed()]) {
+          const csv = [header, ...order].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, {
+            tickers: new Map(holdings.map((h) => [h.metadata.ticker, h])),
+            store,
+            dataProvider: splitTradegateProvider,
+          });
+          const plan = buildPositionsImportPlan({
+            file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+          });
+          expect(plan.error).toMatch(guidance);
+          expect(plan.rows).toEqual([]);
+          expect(() => applyPositionsImportPlan(plan, {
+            portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k),
+          })).toThrow(guidance);
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider: splitTradegateProvider }, { dryRun });
+            await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+              async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+          }
+        }
+      }
+    }
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+    expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(tencentBefore);
+    expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+    expect(await store.loadTicker("SAP")).toBeNull();
+  } finally {
+    splitRefusalPersistence.close();
+  }
+  const splitTradegateControls: readonly { rows: readonly string[]; expected: Record<string, number> }[] = [
+    { rows: ["A,Core,SAP,DE0007164600,0,EUR,FWB2,SUMMARY", "A,Core,SAP,,4,EUR,XETRA,LOT"], expected: { XETRA: 4 } },
+    { rows: ["A,Core,SAP,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,EUR,XETRA,LOT"], expected: { XETRA: 4 } },
+    { rows: ["A,Core,SAP,DE0007164600,7,EUR,FWB2,SUMMARY", "A,Core,SAP,,4,EUR,XETRA,LOT"], expected: { FWB2: 7, XETRA: 4 } },
+    { rows: ["A,Core,SAP,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,,4,EUR,XETRA,LOT"], expected: { FWB2: 7, XETRA: 4 } },
+    { rows: ["A,Core,SAP,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Growth,SAP,,4,EUR,TRADEGATE,LOT"], expected: { FWB2: 7, XETRA: 4 } },
+    { rows: ["A,Core,SAP,DE0007164600,7,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,TRADEGATE,LOT"], expected: { FWB2: 7 } },
+  ];
+  for (const { rows, expected } of splitTradegateControls) {
+    for (const mode of ["merge", "replace"] as const) {
+      for (const order of [rows, [...rows].toReversed()]) {
+        const csv = [header, ...order].join("\n");
+        const splitCtrlPersistence = new AppPersistence(":memory:");
+        try {
+          const store = await seed(splitCtrlPersistence);
+          const holdings = await store.loadAllTickers();
+          const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: splitTradegateProvider });
+          const plan = buildPositionsImportPlan({
+            file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
+          });
+          expect(plan.error).toBeUndefined();
+          expect(Object.fromEntries(plan.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual(expected);
+
+          const { context } = createTestCliContext({ config, store, dataProvider: splitTradegateProvider });
+          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+            async () => new TextEncoder().encode(csv));
+          const savedSap = Object.fromEntries((await store.loadAllTickers())
+            .filter((t) => t.metadata.ticker.startsWith("SAP") && t.metadata.positions.length > 0)
+            .map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)]));
+          expect(savedSap).toEqual(expected);
+          if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+          else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+        } finally {
+          splitCtrlPersistence.close();
+        }
+      }
+    }
+  }
 
   // 7. Market-wide US/CN labels preserve explicit symbol venues through aggregation and suppressed lots
   // without changing quote hints: collapsed NASDAQ answer refuses atomically, while separate destinations import cleanly.

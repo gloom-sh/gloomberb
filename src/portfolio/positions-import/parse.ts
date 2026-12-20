@@ -75,6 +75,10 @@ export interface FilePosition {
   ibkrSymbolVenues?: string[];
   /** Retained and covered-lot IBKR row scopes for checking post-lookup summary/lot overlaps. */
   ibkrScopes?: IbkrRowScope[];
+  /** Normalized IBKR file symbols preserved for cross-destination scope checks without changing quote hints. */
+  ibkrNormSymbols?: string[];
+  /** IBKR contract IDs preserved for cross-destination issuer checks. */
+  ibkrConids?: string[];
   /** The currency the file says the listing trades in, where it says so apart from the cost's. */
   listingCurrency: string | null;
   description: string | null;
@@ -111,6 +115,7 @@ export interface IbkrZeroSummary {
   ticker: string | null;
   normSymbol: string | null;
   isin: string | null;
+  conid: string | null;
   exchange: string | null;
   currency: string | null;
   venues: string[];
@@ -1607,6 +1612,10 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       const symbolVenues = rowVenues.filter((venue) => venue && venue !== mergedExchangeId);
       if (symbolVenues.length) merged.position.ibkrSymbolVenues = symbolVenues;
       if (ibkrScopes.length) merged.position.ibkrScopes = ibkrScopes;
+      const ibkrNormSymbols = [...new Set(rows.flatMap((row) => row.ibkr?.normSymbol ? [row.ibkr.normSymbol] : []))];
+      if (ibkrNormSymbols.length) merged.position.ibkrNormSymbols = ibkrNormSymbols;
+      const ibkrConids = [...new Set(rows.flatMap((row) => row.ibkr?.conid ? [row.ibkr.conid] : []))];
+      if (ibkrConids.length) merged.position.ibkrConids = ibkrConids;
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
       if (groups.length > 1) {
         const tag = listingTag(merged.position);
@@ -1625,6 +1634,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
     ticker: row.ticker,
     normSymbol: row.ibkr.normSymbol,
     isin: row.isin,
+    conid: row.ibkr.conid,
     exchange: row.exchange,
     currency: row.currency,
     venues: [...new Set(ibkrRowVenueConstraints(row).map(ibkrVenueIdentity))],
