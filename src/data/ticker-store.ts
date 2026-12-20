@@ -87,6 +87,25 @@ export class TickerStore {
     this.saveMany([{ symbol, metadata }]);
   }
 
+  /**
+   * Claim the symbol in SQLite when the write lands. A conditional insert cannot
+   * replace a queued edit or be read back as a successful save while waiting.
+   */
+  async insertIfAbsent(row: StoredTickerRecord): Promise<boolean> {
+    const settled = Promise.withResolvers<void>();
+    let inserted: boolean | undefined;
+    const immediate = this.access.write("add ticker", () => {
+      const result = this.db.query(
+        `INSERT INTO tickers (symbol, metadata, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(symbol) DO NOTHING`,
+      ).run(row.symbol, row.metadata, Date.now());
+      inserted = result.changes === 1;
+    }, { settled: settled.resolve });
+    if (!immediate) await settled.promise;
+    if (inserted === undefined) throw new Error(`Could not save ticker ${row.symbol}.`);
+    return inserted;
+  }
+
   /** Saves every record in one transaction: one write for a whole import, not one per ticker. */
   saveMany(records: ReadonlyArray<{ symbol: string; metadata: unknown }>): void {
     if (records.length === 0) return;

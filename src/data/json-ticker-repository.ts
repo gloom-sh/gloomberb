@@ -4,7 +4,7 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "./json-storage";
 import { isRecord } from "../utils/guards";
-import { runTickerWrite } from "./ticker-writes";
+import { runTickerWrite, tickerAlreadyExists, type TickerSaveExpectation } from "./ticker-writes";
 
 type StoredTickers = Record<string, TickerMetadata>;
 
@@ -49,8 +49,12 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
     this.data.set({ ...this.data.get(), [symbol]: ticker.metadata });
   }
 
-  saveTicker(ticker: TickerRecord): Promise<void> {
-    return runTickerWrite(this, ticker.metadata.ticker, () => this.writeTicker(ticker));
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<void> {
+    const symbol = normalizeSymbol(ticker.metadata.ticker);
+    return runTickerWrite(this, symbol, () => {
+      if (snapshot === "create-only" && Object.hasOwn(this.data.get(), symbol)) throw tickerAlreadyExists(symbol);
+      this.writeTicker(ticker);
+    });
   }
 
   createTicker(metadata: TickerMetadata): Promise<TickerRecord> {

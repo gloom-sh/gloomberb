@@ -287,7 +287,7 @@ export async function executeCollectionCommandAction(options: {
     // AP submits against the saved key. Without its row the form would look the bare code up again.
     if ((counter || named) && !options.resolvedListing && !options.getState().tickers.has(resolvedTicker.symbol)) {
       const { ticker, symbol } = resolvedTicker;
-      await deps.tickerRepository.saveTicker(ticker);
+      await deps.tickerRepository.saveTicker(ticker, openedListing && !openedListing.savedSymbol ? "create-only" : undefined);
       deps.dispatch({ type: "UPDATE_TICKER", ticker });
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
       if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
@@ -368,7 +368,7 @@ export async function executeCollectionCommandAction(options: {
   // A listing that joined a portfolio with no shares, from the add row's venue list.
   let addedToPortfolio: TickerRecord | null = null;
   if (!selectSavedOwner(targetId)) return;
-  const snapshot = openedListing?.savedSymbol ? resolvedTicker.ticker : undefined;
+  const snapshot = openedListing?.savedSymbol ? resolvedTicker.ticker : openedListing ? "create-only" : undefined;
   if (kind === "watchlist") {
     const applied = await applyCollectionMembershipChange(
       resolvedTicker.ticker,

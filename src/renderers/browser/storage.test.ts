@@ -34,6 +34,18 @@ describe("browser local persistence", () => {
     expect(data.get()).toEqual({ count: 2 });
   });
 
+  test("create-only saves reject a taken ticker while ordinary saves still update it", async () => {
+    const storage = new MemoryStorage();
+    const tickers = new JsonTickerRepository(storage);
+    const holding = createTestTicker("0700", "Tencent", { portfolios: ["main"] });
+    await tickers.saveTicker(holding, "create-only");
+    const replacement = createTestTicker("0700", "Tencent", { watchlists: ["other"] });
+    await expect(tickers.saveTicker(replacement, "create-only")).rejects.toThrow(/already exists/i);
+    expect((await new JsonTickerRepository(storage).loadTicker("0700"))?.metadata).toMatchObject(holding.metadata);
+    await tickers.saveTicker(replacement);
+    expect((await tickers.loadTicker("0700"))?.metadata).toMatchObject(replacement.metadata);
+  });
+
   test("normalizes config and persists tickers, plugin state, and session state", async () => {
     const storage = new MemoryStorage();
     storage.values.set(BROWSER_STORAGE_KEYS.config, JSON.stringify({ theme: 42 }));

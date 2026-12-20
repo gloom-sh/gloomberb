@@ -1,3 +1,12 @@
+import type { TickerRecord } from "../types/ticker";
+
+/** Omit for an ordinary save, pass the verified row for an edit, or require an unused key. */
+export type TickerSaveExpectation = TickerRecord | "create-only";
+
+export function tickerAlreadyExists(symbol: string): Error {
+  return new Error(`Ticker ${symbol} already exists. Reopen the listing to review the saved row.`);
+}
+
 interface TickerWrites {
   revisions: Map<string, number>;
   tails: Map<string, Promise<unknown>>;

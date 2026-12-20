@@ -1,6 +1,6 @@
 import type { TickerMetadata, TickerRecord } from "../../../../types/ticker";
 import { backendRequest } from "../backend-rpc";
-import { runTickerWrite } from "../../../../data/ticker-writes";
+import { runTickerWrite, type TickerSaveExpectation } from "../../../../data/ticker-writes";
 
 export class RemoteTickerRepository {
   async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
@@ -21,7 +21,7 @@ export class RemoteTickerRepository {
     return backendRequest("ticker.load", { symbol });
   }
 
-  saveTicker(ticker: TickerRecord, snapshot?: TickerRecord): Promise<void> {
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<void> {
     return runTickerWrite(this, ticker.metadata.ticker, async () => {
       await backendRequest("ticker.save", { ticker, snapshot });
     });

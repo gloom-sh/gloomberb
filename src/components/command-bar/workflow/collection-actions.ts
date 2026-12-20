@@ -231,6 +231,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
     // Its identity must still match the live row and, when it was only held in memory, a fresh verification.
     let opened: TickerRecord | undefined;
+    let createOnly = false;
     let confirmation: { choice: QuickAddListing; quote: Quote } | undefined;
     let fromResearch: ((rows: Map<string, TickerRecord>) => TickerRecord) | undefined;
     if (listingKey && typed.trim() === listingKey) {
@@ -242,6 +243,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
           if (!verified || !sameListingIdentity(verified.ticker, openedTicker)) {
             throw new Error(t("Could not verify listing"));
           }
+          // A research alias is a saved source, but its collection destination is new.
+          createOnly = !verified.choice.savedSymbol || (!openedListing && !!openedTicker.researchAlias);
           if (!openedListing && openedTicker.researchAlias) {
             fromResearch = rows => researchDestination(rows, portfolioId, openedTicker, verified.choice, verified.quote);
             opened = fromResearch(getState().tickers);
@@ -296,7 +299,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }
       return true;
     };
-    return { currentState, portfolio, ticker, confirmation, canCommit, fromResearch };
+    const save = (next: TickerRecord, current: TickerRecord) =>
+      tickerRepository.saveTicker(next, createOnly ? "create-only" : commitListing?.savedSymbol ? current : undefined);
+    return { currentState, portfolio, ticker, confirmation, canCommit, fromResearch, save };
   };
 
   /** Lands on the synced profile's portfolio once a broker is connected. */
@@ -416,7 +421,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     },
 
     async setPortfolioPositionFromWorkflow(values, listingKey, openedTicker, openedListing) {
-      const { currentState, portfolio, ticker, confirmation, canCommit, fromResearch } = await resolveManualPortfolioAndTicker(
+      const { currentState, portfolio, ticker, confirmation, canCommit, fromResearch, save } = await resolveManualPortfolioAndTicker(
         values, listingKey, openedTicker, openedListing,
       );
 
@@ -511,7 +516,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         if (error instanceof LotCostFxMergeError) throw new Error(`${error.message} Give its Cost FX or Purchase Date.`);
         throw error;
       }
-      await tickerRepository.saveTicker(result.ticker, confirmation?.choice.savedSymbol ? current : undefined);
+      await save(result.ticker, current);
       dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
       if (adopted) {
         dispatch({ type: "SET_CONFIG", config: adopted });
@@ -528,13 +533,13 @@ export function createCommandBarCollectionWorkflowActions(options: {
     },
 
     async addTickerMembershipFromWorkflow(values, listingKey, openedTicker, openedListing) {
-      const { currentState, portfolio, ticker, confirmation, canCommit, fromResearch } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
+      const { currentState, portfolio, ticker, canCommit, fromResearch, save } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
 
       const current = fromResearch ? fromResearch(await listingSnapshot(tickerRepository)) : ticker;
       if (!canCommit(current)) return;
       const result = addTickerToPortfolio(current, portfolio.id);
       if (result.changed) {
-        await tickerRepository.saveTicker(result.ticker, confirmation?.choice.savedSymbol ? ticker : undefined);
+        await save(result.ticker, current);
         dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
       }
 

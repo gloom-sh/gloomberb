@@ -3,6 +3,7 @@ import { collectionDisplayName } from "../../../i18n/workspace-names";
 import { indexRootSuggestion, uncarriedIndexFor, uncarriedIndexLine } from "../../../tickers/index-roots";
 import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../../../state/app/context";
+import type { TickerSaveExpectation } from "../../../data/ticker-writes";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { isManualPortfolio } from "../../../portfolio/mutations";
@@ -258,7 +259,7 @@ export async function applyCollectionMembershipChange(
   action: CollectionMembershipAction,
   collectionId: string,
   deps: SharedWorkflowDeps,
-  snapshot?: TickerRecord,
+  snapshot?: TickerSaveExpectation,
 ): Promise<{ changed: boolean; ticker: TickerRecord }> {
   const result = withCollectionMembership(ticker, kind, action, collectionId);
   if (!result.changed) return result;

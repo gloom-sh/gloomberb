@@ -2,7 +2,7 @@ import { logFailure } from "../utils/log-failure";
 import type { TickerRecord, TickerMetadata } from "../types/ticker";
 import type { ResolvedTickerRow, TickerStore } from "./ticker-store";
 import { hydrateTickerMetadata } from "../tickers/metadata";
-import { hasPendingTickerWrite, runTickerWrite } from "./ticker-writes";
+import { hasPendingTickerWrite, runTickerWrite, tickerAlreadyExists, type TickerSaveExpectation } from "./ticker-writes";
 import { serializeJson } from "./sqlite/json";
 import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merge";
 
@@ -66,8 +66,17 @@ export class TickerRepository {
   }
 
   /** A change built from a verification snapshot must merge against that row, not the older UI copy. */
-  saveTicker(ticker: TickerRecord, snapshot?: TickerRecord): Promise<void> {
-    return runTickerWrite(this, ticker.metadata.ticker, () => {
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<void> {
+    const symbol = ticker.metadata.ticker;
+    if (snapshot === "create-only") {
+      return runTickerWrite(this, symbol, async () => {
+        const metadata = serializeJson(ticker.metadata);
+        if (!await this.tickers.insertIfAbsent({ symbol, metadata })) throw tickerAlreadyExists(symbol);
+        this.copies.set(symbol, metadata);
+        this.goneElsewhere.delete(symbol);
+      });
+    }
+    return runTickerWrite(this, symbol, () => {
       if (snapshot && snapshot.metadata.ticker !== ticker.metadata.ticker) throw new Error("Ticker snapshot mismatch");
       this.tickers.saveResolved([this.rowToSave(ticker.metadata, snapshot)]);
     });

@@ -1,6 +1,7 @@
 import { executeCollectionCommandAction } from "../commands/collection";
 import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { createTempDbPath, removeTempDbFiles } from "../../../test-support/temp-db";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { tickerWriteRevision } from "../../../data/ticker-writes";
@@ -879,10 +880,15 @@ describe("command-bar collection workflow actions", () => {
         currency, instrumentType: "Common Stock", price: 300, lastUpdated: Date.now(),
       }),
     });
-    const deps = { ...workflowDeps, dataProvider, tickerRepository: app };
+    const effects: string[] = [];
+    pluginRegistry.events.on("host:portfolio-ticker-saved", () => effects.push("event"));
+    const deps = {
+      ...workflowDeps, dataProvider, tickerRepository: app,
+      dispatch: (action: AppAction) => { effects.push(action.type); dispatch(action); },
+    };
     const actions = createCommandBarCollectionWorkflowActions({
       ...deps, activeCollectionId: "main", activeTickerSymbol: null,
-      notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+      notify: () => effects.push("notice"), persistConfig: () => effects.push("persist"), setActiveCollection: () => {},
     });
     const routes: (CommandBarRoute | CommandBarWorkflowRoute)[] = [];
     const notices: string[] = [];
@@ -909,7 +915,7 @@ describe("command-bar collection workflow actions", () => {
       collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
       getFieldStringValue: (_, value) => String(value), notify: () => {},
     });
-    return { app, other, state, dataProvider, writes, open, submit };
+    return { app, other, state, dataProvider, writes, effects, open, submit };
   }
 
   for (const listing of ordinaryAliases) {
@@ -956,6 +962,77 @@ describe("command-bar collection workflow actions", () => {
       });
     }
   }
+
+  describe("ordinary AP waiting for a second SQLite writer", () => {
+    afterEach(removeTempDbFiles);
+
+    for (const withShares of [false, true]) {
+      for (const occupied of [true, false]) {
+        test(`${withShares ? "position" : "membership"} ${occupied ? "rejects a competing holding" : "publishes once after commit"}`, async () => {
+          const path = createTempDbPath("portfolio-create");
+          const persistence = new AppPersistence(path, { interactive: true });
+          const second = new AppPersistence(path);
+          try {
+            const { state, open, submit, effects, writes } = await ordinaryAP(persistence, researchAliases[0]);
+            state.config.baseCurrency = "USD";
+            state.config.portfolios[0]!.currency = "USD"; // A successful first position would adopt HKD.
+            const route = await open();
+            if (withShares) Object.assign(route.values, { shares: "6", avgCost: "300", currency: "HKD" });
+            const alias = second.tickers.get("0700.HK");
+            const other = new TickerRepository(second.tickers);
+            const db = second.database.connection;
+            db.exec("BEGIN IMMEDIATE");
+            const { access } = persistence.database;
+            const write = access.write.bind(access);
+            const queued = Promise.withResolvers<boolean>();
+            spyOn(access, "write").mockImplementation((...args) => {
+              const immediate = write(...args);
+              queued.resolve(!immediate);
+              return immediate;
+            });
+
+            // The final snapshot saw a free key. Hold the lock until the app has queued its write.
+            const pending = submit(route);
+            expect(await Promise.race([queued.promise, pending])).toBe(true);
+            expect(second.tickers.get("0700")).toBeNull();
+            if (occupied) {
+              await other.saveTicker(createTestTicker("0700", "Other terminal", {
+                currency: "HKD", exchange: "HKEX", isin: "KYG875721634", portfolios: ["main"], watchlists: ["w1"],
+                positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "HKD", broker: "manual" }],
+              }));
+            }
+            db.exec("COMMIT");
+            const before = second.tickers.get("0700");
+            const earlyEffects = [...effects];
+            expect(access.flush()).toBe(true);
+            if (occupied) {
+              await expect(pending).rejects.toThrow(/already exists/i);
+              expect(before).toBeTruthy();
+              expect(second.tickers.get("0700")).toBe(before);
+              expect(persistence.tickers.get("0700")).toBe(before);
+              expect(state.tickers.has("0700")).toBe(false);
+              expect(state.config.portfolios[0]!.currency).toBe("USD");
+              expect(effects).toEqual([]);
+            } else {
+              await pending;
+              expect(before).toBeNull();
+              expect((await other.loadTicker("0700"))?.metadata).toMatchObject({
+                portfolios: ["main"], currency: "HKD",
+                positions: withShares ? [expect.objectContaining({ shares: 6, avgCost: 300, portfolio: "main" })] : [],
+              });
+              expect(effects).toEqual(["UPDATE_TICKER", ...(withShares ? ["SET_CONFIG", "persist"] : []), "event", "notice"]);
+            }
+            expect(earlyEffects).toEqual([]);
+            expect(writes).toHaveBeenCalledTimes(1);
+            expect(second.tickers.get("0700.HK")).toBe(alias);
+          } finally {
+            second.close();
+            persistence.close();
+          }
+        });
+      }
+    }
+  });
 
   test("ordinary AP keeps the foreign bare row and adds the listing under its venue key", async () => {
     const persistence = new AppPersistence(":memory:");
@@ -1667,6 +1744,47 @@ describe("command-bar collection workflow actions", () => {
   });
 
   for (const action of ["AW", "AP membership", "AP position"] as const) {
+    test(`staged Chinese ${action} cannot replace a holding saved after verification`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps, pluginRegistry } = chineseCollectionHarness(() => "issuer:moutai");
+        const effects: string[] = [];
+        pluginRegistry.events.on("host:portfolio-ticker-saved", () => effects.push("event"));
+        pluginRegistry.events.on("ticker:added", () => effects.push("added"));
+        const deps = { ...workflowDeps, tickerRepository: app, dispatch: (event: AppAction) => { effects.push(event.type); } };
+        const notify = () => { effects.push("notice"); };
+        const choice = { key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY" } };
+        const opened = createTestTicker("600519", choice.name, { exchange: "SSE", currency: "CNY", assetCategory: "EQUITY" });
+        const holding = createTestTicker("600519", choice.name, {
+          ...opened.metadata, portfolios: ["main"], watchlists: ["w1"],
+          positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "CNY", broker: "manual" }],
+        });
+        const save = app.saveTicker.bind(app);
+        spyOn(app, "saveTicker").mockImplementation(async (...args) => {
+          await other.saveTicker(holding);
+          return save(...args);
+        });
+        const actions = createCommandBarCollectionWorkflowActions({
+          ...deps, activeCollectionId: "main", activeTickerSymbol: null, notify,
+          persistConfig: () => { effects.push("config"); }, setActiveCollection: () => {},
+        });
+        const values = { ticker: "600519", portfolioId: "main", shares: "7", avgCost: "25", currency: "CNY" };
+        const submit = action === "AW" ? executeCollectionCommandAction({
+          commandId: "add-watchlist", explicitTargetId: "w2", resolvedListing: choice,
+          getState: () => state, buildWorkflowDeps: () => deps, activeCollectionId: "w2", activeTickerSymbol: null,
+          openModeRoute: () => {}, pushRoute: () => {}, openAddToPortfolioWorkflow: () => {}, closeAll: () => {}, notify,
+        }) : action === "AP position" ? actions.setPortfolioPositionFromWorkflow(values, "600519", opened, choice)
+          : actions.addTickerMembershipFromWorkflow(values, "600519", opened, choice);
+        await expect(submit).rejects.toThrow(/already exists/i);
+        expect((await other.loadTicker("600519"))?.metadata).toMatchObject(holding.metadata);
+        expect(effects).toEqual([]);
+      } finally {
+        persistence.close();
+      }
+    });
+
     test(`${action} changes only the confirmed target on the latest durable listing`, async () => {
       const persistence = new AppPersistence(":memory:");
       try {
