@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import { fitColumnsToWidth, getTableWidth } from "../../../../components/ui/table-layout";
+import { createTestTicker } from "../../../../test-support/ticker";
+import { collectionNames } from "../../../../tickers/collection-names";
+import { portfolioListingColumns } from "./table";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, createDefaultConfig } from "../../../../types/config";
 import {
   applyPortfolioPaneSetting,
@@ -129,4 +133,26 @@ test("reordering another column cannot reactivate a stale hidden Name", () => {
   const moved = applyPortfolioPaneSetting(saved, "columnIds", ["ticker", "name", "shares", "price"]);
   expect(moved.nameDisplay).toBe("hidden");
   expect(moved.columnIds).toEqual(["ticker", "shares", "price"]);
+});
+
+test("a narrow mixed watchlist keeps its front contract note, bid and ask when automatic Name disappears", async () => {
+  const listing = createTestTicker("600519:SSE", "Moutai", { exchange: "SSE", currency: "CNY" });
+  const future = createTestTicker("GC=F", "Gold", { exchange: "CMX", assetCategory: "FUTURE" });
+  const option = createTestTicker("NVDA  261218C00500000", "Call", { assetCategory: "OPT" });
+  const terms = new Map([["GC=F", { front: { contract: "GCZ26", contractSymbol: "GCZ26" }, size: null, settlement: null }]]);
+  const names = await collectionNames("zh-CN", true, false);
+  expect(names?.(listing)).toBe("贵州茅台");
+  const base = resolveVisibleColumns(["ticker", "bid", "ask"], false, {});
+  const size = (mode: "hidden" | "auto" | "always") => portfolioListingColumns(withPortfolioNameColumn(base, {
+    mode, language: "zh-CN", personalTable: true, viewMode: "table", verified: !!names?.(listing),
+  }), [listing, future, option], "US", terms);
+  const hidden = size("hidden");
+  const auto = size("auto");
+  expect(hidden.listingColumns[0]).toMatchObject({ width: 20, flexGrow: 1 });
+  const width = getTableWidth(hidden.listingColumns) - 2;
+  const fit = (layout: typeof hidden) => fitColumnsToWidth(layout.listingColumns, width, { identifier: ["ticker"], sorted: null });
+  expect(ids(fit(hidden))).toEqual(["ticker", "bid", "ask"]);
+  expect(fit(auto)).toEqual(fit(hidden));
+  expect(auto.noteColumnId).toBe("ticker");
+  expect(size("always").noteColumnId).toBe("name");
 });
