@@ -12,6 +12,7 @@ import { instrumentFromTicker, type TickerInstrumentOptions } from "../../../../
 import { resolveQuoteAgeTimestamp } from "../../../../../market-data/quotes/time";
 import { compareSortValues } from "../../../../../utils/sort-values";
 import { isOptionTicker } from "../../../../../portfolio/position-metrics";
+import { portfolioDisplayTicker } from "../../../../../portfolio/display-ticker";
 import { getSortValue, type ColumnContext } from "../metrics";
 import { objectVersion } from "../../../../../utils/object-version";
 import { columnContextVersion } from "../cell-version";
@@ -271,6 +272,7 @@ export function getCollectionTickersFromConfig(
         ? ticker.metadata.portfolios.includes(collectionId)
         : ticker.metadata.watchlists.includes(collectionId)
     ))
+    .map(portfolioDisplayTicker)
     .sort((left, right) => left.metadata.ticker.localeCompare(right.metadata.ticker));
 }
 

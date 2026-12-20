@@ -1,4 +1,5 @@
 import { listingCurrency, portfolioQuote } from "./valuation-quote";
+import { portfolioDisplayTicker, portfolioExchange } from "./display-ticker";
 // Public API: gloomberb/components re-exports getColumnValue, getSortValue and
 // ColumnContext from here, so external plugins depend on their names and shapes.
 import { exportedListingKey, listedSymbol } from "./listed-symbol";
@@ -508,7 +509,7 @@ const UNPRICED = "n/a";
  */
 export function tickerDisplayName(ticker: TickerRecord): string {
   if (isOptionTicker(ticker)) return formatOptionTicker(ticker.metadata.ticker);
-  const perpetual = perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
+  const perpetual = perpetualListing(ticker.metadata.ticker, portfolioExchange(ticker.metadata));
   return perpetual ? perpetualDisplaySymbol(perpetual) : ticker.metadata.ticker;
 }
 
@@ -634,6 +635,7 @@ export function getColumnValue(
   /** LAST's: the extended session of the print the row is at (`AH`), which a view without LAST names beside the move. */
   session?: ExtendedSession;
 } {
+  ticker = portfolioDisplayTicker(ticker);
   const sent = rowQuote(ticker, financials?.quote, ctx);
 
   const fundamentals = financials?.fundamentals;
@@ -983,6 +985,7 @@ export function getSortValue(
   financials: TickerFinancials | undefined,
   ctx: ColumnContext,
 ): number | string | null {
+  ticker = portfolioDisplayTicker(ticker);
   const sent = rowQuote(ticker, financials?.quote, ctx);
 
   const fundamentals = financials?.fundamentals;
@@ -1015,8 +1018,7 @@ export function getSortValue(
         ?? quote?.listingExchangeName
         ?? quote?.exchangeName
         ?? quote?.routingExchangeName
-        ?? ticker.metadata.exchange
-        ?? null;
+        ?? portfolioExchange(ticker.metadata);
     case "currency":
       return listedCurrency(positionMetrics, ticker, quote) || null;
     case "sector":

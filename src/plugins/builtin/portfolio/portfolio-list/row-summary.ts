@@ -4,6 +4,7 @@ import { equityListingKey } from "../../../../tickers/search/mainland-names";
 import { currentListingName } from "../../../../tickers/listing-name";
 import { listingCurrency } from "../../../../portfolio/valuation-quote";
 import { listedSymbol } from "../../../../portfolio/listed-symbol";
+import { portfolioDisplayTicker } from "../../../../portfolio/display-ticker";
 import { clipToDisplayWidth, displayWidth } from "../../../../utils/format";
 
 const SUMMARY_SEPARATOR = " · ";
@@ -15,7 +16,7 @@ const SUMMARY_SEPARATOR = " · ";
  * The listing key and currency stay whole first, and the name spends only the width left over.
  */
 export function portfolioRowSummary({
-  ticker,
+  ticker: savedTicker,
   quote: candidate,
   collectionName,
   homeMarket,
@@ -30,6 +31,7 @@ export function portfolioRowSummary({
   const budget = Math.max(1, Math.floor(width) - 2);
   // A watchlist snapshot can still hold the issuer's other trading counter.
   // Keep the selected row's identity even when that quote has a plausible name.
+  const ticker = portfolioDisplayTicker(savedTicker);
   const { metadata } = ticker;
   const venue = candidate?.listingExchangeName || candidate?.exchangeName || metadata.exchange;
   const quote = candidate?.symbol && equityListingKey(candidate.symbol, venue) === equityListingKey(metadata.ticker, metadata.exchange)
