@@ -25,10 +25,13 @@ export function lastSyncedTickersById(baselinePayload: unknown): Map<string, Rec
   return byId;
 }
 
+function asStoredJson(value: unknown): unknown {
+  return value === undefined ? null : JSON.parse(JSON.stringify(value));
+}
+
 /** Compared as stored. */
 export function sameAsStored(left: unknown, right: unknown): boolean {
-  const stored = (value: unknown) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
-  return stableStringify(stored(left)) === stableStringify(stored(right));
+  return stableStringify(asStoredJson(left)) === stableStringify(asStoredJson(right));
 }
 
 /** A ticker's own fields (excluding per-portfolio holdings and their migration receipts). */
@@ -66,13 +69,13 @@ export function baselineNativeLotsFromPayload(baselinePayload: unknown): NativeL
   return readNativeLotsMap(baselinePayload[BASELINE_NATIVE_LOTS_KEY]);
 }
 
-/** Stable digest of a saved `core.collections` baseline's tickers and committed native provenance. */
+/** Stable digest of a saved `core.collections` baseline's tickers and committed native provenance as stored in JSON. */
 export function collectionsBaselineDigest(baselinePayload: unknown): string | null {
   if (!isRecord(baselinePayload) || !Array.isArray(baselinePayload.tickers)) return null;
-  const serialized = stableStringify({
+  const serialized = stableStringify(asStoredJson({
     tickers: baselinePayload.tickers,
     native: baselinePayload[BASELINE_NATIVE_LOTS_KEY] ?? null,
-  });
+  }));
   return `${fnv1aHashString(serialized)}:${serialized.length}`;
 }
 
