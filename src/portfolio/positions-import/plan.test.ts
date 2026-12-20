@@ -844,6 +844,129 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       }
     }
   }
+  // Unresolved ISIN fallback (ISIN search returns [] or throws while SAP:XETRA resolves by symbol) still refuses
+  // matching file ISIN/venue evidence, without blocking unrelated unresolved zeros or distinct file venues;
+  // matching TRADEGATE input venues still refuse even when ISIN quote lookup falls back to SAP/XETRA,
+  // while genuinely distinct file venues (TRADEGATE vs XETRA) stay importable.
+  const isinEmptyProvider = createTestDataProvider({
+    search: async (query) => {
+      if (query.toUpperCase() === "SAP") {
+        return [{ providerId: "test", symbol: "SAP", name: "SAP", exchange: "XETRA", type: "EQUITY", currency: "EUR" }];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      if (symbol.toUpperCase().split(":")[0] === "SAP") {
+        return createTestQuote({ symbol: "SAP", listingExchangeName: exchange ?? "XETRA", currency: "EUR" });
+      }
+      throw new Error(`No quote for ${symbol}`);
+    },
+  });
+  const isinErrorProvider = createTestDataProvider({
+    search: async (query) => {
+      if (query === "DE0007164600" || query === "US9999999991") throw new Error("ISIN lookup unavailable");
+      if (query.toUpperCase() === "SAP") {
+        return [{ providerId: "test", symbol: "SAP", name: "SAP", exchange: "XETRA", type: "EQUITY", currency: "EUR" }];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      if (symbol.toUpperCase().split(":")[0] === "SAP") {
+        return createTestQuote({ symbol: "SAP", listingExchangeName: exchange ?? "XETRA", currency: "EUR" });
+      }
+      throw new Error(`No quote for ${symbol}`);
+    },
+  });
+  const fallbackAndTradegateRefusals = [
+    {
+      rows: ["A,Core,,DE0007164600,0,EUR,XETRA,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,XETRA,LOT"],
+      providers: [isinEmptyProvider, isinErrorProvider],
+    },
+    {
+      rows: ["A,Core,,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,TRADEGATE,LOT"],
+      providers: [dataProvider, isinEmptyProvider],
+    },
+  ];
+  const zeroFallbackPersistence = new AppPersistence(":memory:");
+  try {
+    const store = await seed(zeroFallbackPersistence);
+    const holdings = await store.loadAllTickers();
+    const tencentBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "0700")!.metadata.positions);
+    const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+    const changes = () => zeroFallbackPersistence.database.connection.query("SELECT total_changes()").get();
+    const before = changes();
+    for (const { rows, providers } of fallbackAndTradegateRefusals) {
+      for (const provider of providers) {
+        for (const mode of ["merge", "replace"] as const) {
+          for (const order of [rows, rows.toReversed()]) {
+            const csv = [header, ...order].join("\n");
+            const file = parsePositionsFile(csv, NOW);
+            const lookup = await lookUpFilePositions(file.positions, {
+              tickers: new Map(holdings.map((h) => [h.metadata.ticker, h])),
+              store,
+              dataProvider: provider,
+            });
+            expect([...lookup.resolutions.keys()]).toEqual([file.positions[0]!.lookupSymbol]);
+            const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY" });
+            expect(plan.error).toMatch(guidance);
+            expect(plan.rows).toEqual([]);
+            expect(() => applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: (k) => holdings.find((h) => h.metadata.ticker === k) })).toThrow(guidance);
+            for (const dryRun of [true, false]) {
+              const { context } = createTestCliContext({ config, store, dataProvider: provider }, { dryRun });
+              await expect(importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+                async () => new TextEncoder().encode(csv))).rejects.toThrow(guidance);
+            }
+          }
+        }
+      }
+    }
+    expect(changes()).toEqual(before);
+    expect(await store.loadAllTickers()).toEqual(holdings);
+    expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(tencentBefore);
+    expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+    expect(await store.loadTicker("SAP")).toBeNull();
+  } finally {
+    zeroFallbackPersistence.close();
+  }
+  const fallbackAndTradegateControls = [
+    // Unrelated unresolved ISIN zero does not block symbol-resolved SAP.
+    { rows: ["A,Core,,US9999999991,0,EUR,XETRA,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,XETRA,LOT"], provider: isinEmptyProvider },
+    { rows: ["A,Core,,US9999999991,0,EUR,XETRA,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,XETRA,LOT"], provider: isinErrorProvider },
+    // Distinct file venue (FWB2 vs XETRA) under unresolved ISIN does not block SAP on XETRA.
+    { rows: ["A,Core,,DE0007164600,0,EUR,FWB2,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,XETRA,LOT"], provider: isinEmptyProvider },
+    // Distinct file venues (TRADEGATE vs XETRA) both falling back to SAP/XETRA quote destination remain importable.
+    { rows: ["A,Core,,DE0007164600,0,EUR,TRADEGATE,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,XETRA,LOT"], provider: dataProvider },
+    { rows: ["A,Core,,DE0007164600,0,EUR,XETRA,SUMMARY", "A,Core,SAP,DE0007164600,4,EUR,TRADEGATE,LOT"], provider: dataProvider },
+  ];
+  for (const { rows, provider } of fallbackAndTradegateControls) {
+    for (const mode of ["merge", "replace"] as const) {
+      for (const order of [rows, rows.toReversed()]) {
+        const csv = [header, ...order].join("\n");
+        const ctrlPersistence = new AppPersistence(":memory:");
+        try {
+          const store = await seed(ctrlPersistence);
+          const holdings = await store.loadAllTickers();
+          const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
+
+          const file = parsePositionsFile(csv, NOW);
+          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: provider });
+          const plan = buildPositionsImportPlan({ file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY" });
+          expect(plan.error).toBeUndefined();
+          expect(plan.rows).toMatchObject([{ ticker: { metadata: { ticker: "SAP", exchange: "XETRA" } }, shares: 4 }]);
+
+          const { context } = createTestCliContext({ config, store, dataProvider: provider });
+          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+            async () => new TextEncoder().encode(csv));
+          expect((await store.loadTicker("SAP"))?.metadata.positions).toMatchObject([{ shares: 4 }]);
+          expect(await store.loadTicker("US9999999991")).toBeNull();
+          if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
+          else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
+        } finally {
+          ctrlPersistence.close();
+        }
+      }
+    }
+  }
 
   // 7. Market-wide US/CN labels preserve explicit symbol venues through aggregation and suppressed lots
   // without changing quote hints: collapsed NASDAQ answer refuses atomically, while separate destinations import cleanly.

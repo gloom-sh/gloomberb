@@ -4,6 +4,7 @@
  */
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
+import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
@@ -226,18 +227,23 @@ function zeroSummaryMatchesGroup(
   group: { ticker: TickerRecord; positions: FilePosition[] },
   resolvedZeros?: ReadonlyMap<string, readonly TickerRecord[]>,
 ): boolean {
-  const groupVenues = [
-    group.ticker.metadata.exchange,
-    ...group.positions.flatMap((p) => [p.exchange, ...(p.ibkrLotVenues ?? []), ...(p.ibkrSymbolVenues ?? [])]),
-  ];
-  if (resolvedZeros) {
-    const candidates = resolvedZeros.get(zero.lookupSymbol) ?? [];
+  const groupFileVenues = group.positions.flatMap((p) => [
+    p.exchange,
+    ...(p.ibkrLotVenues ?? []),
+    ...(p.ibkrSymbolVenues ?? []),
+  ]);
+  // Compare file-declared venue constraints separately from resolved quote destination metadata.
+  if (conflictingIbkrVenues([...zero.venues, ...groupFileVenues])) return false;
+
+  const candidates = resolvedZeros?.get(zero.lookupSymbol) ?? [];
+  if (candidates.length > 0) {
     return candidates.some((candidate) =>
       candidate.metadata.ticker === group.ticker.metadata.ticker
-      && !conflictingIbkrVenues([candidate.metadata.exchange, ...zero.venues, ...groupVenues]),
+      && !conflictingIbkrVenues([candidate.metadata.exchange, group.ticker.metadata.exchange]),
     );
   }
-  if (conflictingIbkrVenues([...zero.venues, ...groupVenues])) return false;
+
+  // Keep file ISIN/symbol evidence fallback when lookup could not resolve the zero summary (or was not run).
   const zeroCurrencyRaw = zero.listingCurrency ?? zero.currency;
   const zeroCurrency = zeroCurrencyRaw ? resolveCurrencyUnit(zeroCurrencyRaw).currency : "";
   const groupCurrencies = new Set(
@@ -258,7 +264,11 @@ function zeroSummaryMatchesGroup(
   const zeroBases = new Set(
     [zero.normSymbol, zero.ticker, zero.symbol]
       .filter((s): s is string => !!s)
-      .map((s) => parsePublicTickerKey(s).symbol.toUpperCase()),
+      .flatMap((s) => {
+        const base = parsePublicTickerKey(s).symbol.toUpperCase();
+        const suffixed = listingSuffixVenue(base)?.symbol.toUpperCase();
+        return suffixed ? [base, suffixed] : [base];
+      }),
   );
   const groupTickers = new Set([
     parsePublicTickerKey(group.ticker.metadata.ticker).symbol.toUpperCase(),
