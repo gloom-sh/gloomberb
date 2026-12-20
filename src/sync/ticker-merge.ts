@@ -1,6 +1,6 @@
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { compatibleVenues, portfolioVenue } from "../utils/portfolio-venue";
-import { stableStringify } from "../utils/hash";
+import { fnv1aHashString, stableStringify } from "../utils/hash";
 import { lotFingerprint, mergedLotPortfolio } from "../portfolio/suffixed-listings";
 import type { AppConfig } from "../types/config";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
@@ -43,6 +43,9 @@ type PulledAliasLots = ReadonlyMap<string, ReadonlyMap<string, number>>;
 type NativeLotsByTicker = Map<string, Map<string, number>>;
 type UnpushedAliasLotsByTicker = Map<string, Map<string, Map<string, number>>>;
 
+/** Device-local committed native provenance stored inside the saved baseline row (never sent over the wire). */
+const BASELINE_NATIVE_LOTS_KEY = "__baselineNativeLots";
+
 function readNativeLotsMap(raw: unknown): NativeLotsByTicker {
   const result: NativeLotsByTicker = new Map();
   if (!isRecord(raw)) return result;
@@ -57,16 +60,43 @@ function readNativeLotsMap(raw: unknown): NativeLotsByTicker {
   return result;
 }
 
-/** Read device-local sync provenance from `core.collections` memo. */
-export function readCollectionsMemo(raw: unknown): {
+/** Read committed native canonical lot provenance stored atomically inside the saved baseline payload. */
+export function baselineNativeLotsFromPayload(baselinePayload: unknown): NativeLotsByTicker {
+  if (!isRecord(baselinePayload)) return new Map();
+  return readNativeLotsMap(baselinePayload[BASELINE_NATIVE_LOTS_KEY]);
+}
+
+/** Stable digest of a saved `core.collections` baseline's tickers and committed native provenance. */
+export function collectionsBaselineDigest(baselinePayload: unknown): string | null {
+  if (!isRecord(baselinePayload) || !Array.isArray(baselinePayload.tickers)) return null;
+  const serialized = stableStringify({
+    tickers: baselinePayload.tickers,
+    native: baselinePayload[BASELINE_NATIVE_LOTS_KEY] ?? null,
+  });
+  return `${fnv1aHashString(serialized)}:${serialized.length}`;
+}
+
+/**
+ * Read pending device-local sync provenance from `core.collections` memo. When `expectedBaselineDigest`
+ * is provided and the memo carries a different `baselineDigest` (for example after a fault between
+ * writing the new baseline and clearing the old pending memo), stale pending state is discarded.
+ */
+export function readCollectionsMemo(
+  raw: unknown,
+  expectedBaselineDigest?: string | null,
+): {
   nativeLots: NativeLotsByTicker;
-  baselineNativeLots: NativeLotsByTicker;
   unpushedAliasLots: UnpushedAliasLotsByTicker;
 } {
   const unpushedAliasLots: UnpushedAliasLotsByTicker = new Map();
-  if (!isRecord(raw)) return { nativeLots: new Map(), baselineNativeLots: new Map(), unpushedAliasLots };
+  if (!isRecord(raw)) return { nativeLots: new Map(), unpushedAliasLots };
+  if (expectedBaselineDigest !== undefined && "baselineDigest" in raw) {
+    const storedDigest = typeof raw.baselineDigest === "string" ? raw.baselineDigest : null;
+    if (storedDigest !== expectedBaselineDigest) {
+      return { nativeLots: new Map(), unpushedAliasLots };
+    }
+  }
   const nativeLots = readNativeLotsMap(raw.nativeLots);
-  const baselineNativeLots = readNativeLotsMap(raw.baselineNativeLots);
   if (isRecord(raw.unpushedAliasLots)) {
     for (const [ticker, rawAliases] of Object.entries(raw.unpushedAliasLots)) {
       if (!isRecord(rawAliases)) continue;
@@ -82,18 +112,18 @@ export function readCollectionsMemo(raw: unknown): {
       if (byAlias.size > 0) unpushedAliasLots.set(ticker, byAlias);
     }
   }
-  return { nativeLots, baselineNativeLots, unpushedAliasLots };
+  return { nativeLots, unpushedAliasLots };
 }
 
 /**
- * Compute the minimal device-local provenance memo to persist after a pull:
+ * Compute the minimal pending device-local provenance memo to persist after a pull:
  * - `nativeLots`: native canonical counts for the current local workspace state that cannot
  *   already be inferred from `positions - mergedLots` (or that override a stale saved baseline);
- * - `baselineNativeLots`: preserved verbatim from the last accepted baseline commit (never
- *   modified by unaccepted pulls or offline local edits);
  * - `unpushedAliasLots`: only before the first saved baseline, counts of alias receipts newly
  *   added during an unpushed pull so retrying the same snapshot keeps newly migrated alias lots
- *   stable without inflating native counts.
+ *   stable without inflating native counts;
+ * - `baselineDigest`: digest of the currently saved baseline so a stale pending memo left behind
+ *   after a fault between writing a new baseline and clearing the memo is never misapplied.
  */
 export function serializeCollectionsMemo(
   priorNative: ReadonlyMap<string, ReadonlyMap<string, number>>,
@@ -103,10 +133,10 @@ export function serializeCollectionsMemo(
   afterTickers: ReadonlyMap<string, TickerRecord>,
   updatedNative: ReadonlyMap<string, ReadonlyMap<string, number>>,
   baselineTickers: ReadonlyMap<string, Record<string, unknown>> | null,
+  baselineDigest: string | null = null,
 ): Record<string, unknown> {
   const hasBaseline = baselineTickers !== null;
   const nativeLots: Record<string, Record<string, number>> = {};
-  const baselineNativeLots: Record<string, Record<string, number>> = {};
   const unpushedAliasLots: Record<string, Record<string, Record<string, number>>> = {};
   for (const ticker of [...afterTickers.keys()].sort()) {
     const record = afterTickers.get(ticker)!;
@@ -170,48 +200,32 @@ export function serializeCollectionsMemo(
       if (Object.keys(keptByAlias).length > 0) unpushedAliasLots[ticker] = keptByAlias;
     }
   }
-  if (hasBaseline) {
-    for (const ticker of [...priorBaselineNative.keys()].sort()) {
-      const baselineRaw = baselineTickers.get(ticker);
-      if (!baselineRaw || !Array.isArray(baselineRaw.positions)) continue;
-      const baseLots = countLotFingerprints(baselineRaw.positions as TickerPosition[]);
-      const baseReceipts = countAllReceipts(readMergedLots(baselineRaw.mergedLots));
-      const counts = priorBaselineNative.get(ticker)!;
-      const kept: Record<string, number> = {};
-      for (const lot of [...counts.keys()].sort()) {
-        const baseCount = baseLots.get(lot) ?? 0;
-        const clamped = Math.min(baseCount, counts.get(lot) ?? 0);
-        const inferred = Math.max(0, baseCount - (baseReceipts.get(lot) ?? 0));
-        if (clamped > inferred) kept[lot] = clamped;
-      }
-      if (Object.keys(kept).length > 0) baselineNativeLots[ticker] = kept;
-    }
-  }
+  const hasNative = Object.keys(nativeLots).length > 0;
+  const hasUnpushed = Object.keys(unpushedAliasLots).length > 0;
+  if (!hasNative && !hasUnpushed) return {};
   return {
-    ...(Object.keys(nativeLots).length > 0 ? { nativeLots } : {}),
-    ...(Object.keys(baselineNativeLots).length > 0 ? { baselineNativeLots } : {}),
-    ...(Object.keys(unpushedAliasLots).length > 0 ? { unpushedAliasLots } : {}),
+    baselineDigest,
+    ...(hasNative ? { nativeLots } : {}),
+    ...(hasUnpushed ? { unpushedAliasLots } : {}),
   };
 }
 
 /**
- * Commit native canonical lot provenance once a `core.collections` snapshot is accepted and saved
- * as this device's new sync baseline. Distinguishes native provenance already committed in the
- * saved baseline from pending offline or rejected-push local edits.
+ * Commit native canonical lot provenance atomically into the accepted `core.collections` baseline
+ * payload and clear pending pre-commit provenance from the memo. Storing accepted provenance inside
+ * the baseline row ensures a fault after writing the baseline never drops accepted native provenance.
  */
-export function commitCollectionsMemo(
+export function commitCollectionsBaseline(
   acceptedPayload: unknown,
   previousBaselinePayload: unknown,
   rawMemo: unknown,
-): Record<string, unknown> | undefined {
-  const {
-    nativeLots: priorNative,
-    baselineNativeLots: priorBaselineNative,
-    unpushedAliasLots: priorUnpushed,
-  } = readCollectionsMemo(rawMemo);
-  const hadPrior = priorNative.size > 0 || priorBaselineNative.size > 0 || priorUnpushed.size > 0;
+): { baselinePayload?: unknown; memo?: Record<string, unknown> } | undefined {
+  if (!isRecord(acceptedPayload)) return undefined;
   const acceptedTickers = lastSyncedTickersById(acceptedPayload);
   if (!acceptedTickers) return undefined;
+  const prevBaselineDigest = collectionsBaselineDigest(previousBaselinePayload);
+  const { nativeLots: priorNative } = readCollectionsMemo(rawMemo, prevBaselineDigest);
+  const priorBaselineNative = baselineNativeLotsFromPayload(previousBaselinePayload);
   const prevBaselineTickers = lastSyncedTickersById(previousBaselinePayload);
   const committedNative: Record<string, Record<string, number>> = {};
 
@@ -253,12 +267,13 @@ export function commitCollectionsMemo(
     if (Object.keys(kept).length > 0) committedNative[ticker] = kept;
   }
 
-  const hasNext = Object.keys(committedNative).length > 0;
-  if (!hasNext && !hadPrior) return undefined;
-  const nextMemo: Record<string, unknown> = hasNext
-    ? { nativeLots: committedNative, baselineNativeLots: committedNative }
-    : {};
-  return sameAsStored(nextMemo, rawMemo) ? undefined : nextMemo;
+  const hasCommitted = Object.keys(committedNative).length > 0;
+  const hadMemo = isRecord(rawMemo) && Object.keys(rawMemo).length > 0;
+  if (!hasCommitted && !hadMemo) return undefined;
+  return {
+    ...(hasCommitted ? { baselinePayload: { ...acceptedPayload, [BASELINE_NATIVE_LOTS_KEY]: committedNative } } : {}),
+    ...(hadMemo ? { memo: {} } : {}),
+  };
 }
 
 function readMergedLots(raw: unknown): MergedLots {

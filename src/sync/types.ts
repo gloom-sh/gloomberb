@@ -59,11 +59,18 @@ interface SyncApplyContext {
   memo?: SyncContributorMemo;
 }
 
-interface SyncCommitMemoContext {
+interface SyncCommitBaselineContext {
   /** The payload previously stored as this contributor's sync baseline, or null before the first save. */
   previousBaselinePayload: unknown;
-  /** This contributor's current device-local memo value, or null if none is stored. */
+  /** This contributor's device-local memo at the time the pushed snapshot was assembled, or null if absent. */
   memo: unknown;
+}
+
+interface SyncCommitBaselineResult {
+  /** Replacement baseline payload to store locally (never sent over the wire), or undefined to store `payload` as-is. */
+  baselinePayload?: unknown;
+  /** Replacement contributor memo value to store alongside the baseline, or undefined to leave the memo unchanged. */
+  memo?: unknown;
 }
 
 export interface SyncContributor {
@@ -77,10 +84,10 @@ export interface SyncContributor {
    */
   observe?(context: SyncObserveContext): void;
   /**
-   * Called when `payload` is accepted and saved as this device's new sync baseline, returning a new
-   * contributor memo value to store with the baseline (or `undefined` to leave the memo unchanged).
+   * Called when `payload` is accepted and saved as this device's new sync baseline, allowing the
+   * contributor to attach device-local provenance to the saved baseline payload and/or update its memo.
    */
-  commitMemo?(payload: unknown, context: SyncCommitMemoContext): unknown;
+  commitBaseline?(payload: unknown, context: SyncCommitBaselineContext): SyncCommitBaselineResult | void;
 }
 
 export interface SyncSnapshotResponse {
