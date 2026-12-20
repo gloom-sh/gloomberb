@@ -3520,3 +3520,166 @@ test("identical native and migrated lots stay idempotent across rejected push, r
     expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(5);
   }
 });
+
+test.each([
+  {
+    label: "two aliases (A:1, B:2) with identical native [5] -> 15 shares",
+    nativeShares: [5],
+    seedACount: 1,
+    seedBCount: 2,
+    pullACount: 1,
+    pullBCount: 1,
+    expectedShares: [5, 5, 5],
+  },
+  {
+    label: "two aliases reversed (A:2, B:1) with identical native [5] -> 15 shares",
+    nativeShares: [5],
+    seedACount: 2,
+    seedBCount: 1,
+    pullACount: 1,
+    pullBCount: 1,
+    expectedShares: [5, 5, 5],
+  },
+  {
+    label: "two aliases (A:1, B:2) with distinct native [10] -> 20 shares",
+    nativeShares: [10],
+    seedACount: 1,
+    seedBCount: 2,
+    pullACount: 1,
+    pullBCount: 1,
+    expectedShares: [10, 5, 5],
+  },
+  {
+    label: "two aliases reversed (A:2, B:1) with distinct native [10] -> 20 shares",
+    nativeShares: [10],
+    seedACount: 2,
+    seedBCount: 1,
+    pullACount: 1,
+    pullBCount: 1,
+    expectedShares: [10, 5, 5],
+  },
+  {
+    label: "one alias (A:2) with identical native [5] -> 10 shares",
+    nativeShares: [5],
+    seedACount: 2,
+    seedBCount: 0,
+    pullACount: 1,
+    pullBCount: 0,
+    expectedShares: [5, 5],
+  },
+  {
+    label: "one alias (A:2) with distinct native [10] -> 15 shares",
+    nativeShares: [10],
+    seedACount: 2,
+    seedBCount: 0,
+    pullACount: 1,
+    pullBCount: 0,
+    expectedShares: [10, 5],
+  },
+])("unchanged-revision retry after rejected push stays idempotent across aliases and native lots ($label)", async ({
+  nativeShares,
+  seedACount,
+  seedBCount,
+  pullACount,
+  pullBCount,
+  expectedShares,
+}) => {
+  const { symbol, alias: aliasA, exchange, currency } = SUFFIXED_PAIRS[0];
+  const aliasB = "0700.HK:XHKG";
+  const makeLots = (sharesList: number[]) => sharesList.map((shares) => ({
+    portfolio: "main", broker: "manual", shares, avgCost: 300, currency,
+  }));
+  const rowWith = (ticker: string, sharesList: number[]): TickerRecord => ({
+    metadata: hydrateTickerMetadata({
+      ticker, exchange, currency, portfolios: ["main"], positions: makeLots(sharesList),
+    }),
+  });
+  const fives = (count: number) => Array.from({ length: count }, () => 5);
+  const seedRows = [
+    rowWith(symbol, nativeShares),
+    ...(seedACount > 0 ? [rowWith(aliasA, fives(seedACount))] : []),
+    ...(seedBCount > 0 ? [rowWith(aliasB, fives(seedBCount))] : []),
+  ];
+  const seededConsolidated = mergeSuffixedListings(seedRows)!
+    .saves.find((row) => row.metadata.ticker === symbol)!;
+
+  const dbPath = createTempDbPath(`sync-unchanged-retry-${nativeShares[0]}-${seedACount}-${seedBCount}`);
+  const initial = new AppPersistence(dbPath);
+  try {
+    await new TickerRepository(initial.tickers).saveTicker(seededConsolidated);
+  } finally {
+    initial.close();
+  }
+
+  let revision = 5;
+  const pullRows = [
+    rowWith(symbol, nativeShares),
+    ...(pullACount > 0 ? [rowWith(aliasA, fives(pullACount))] : []),
+    ...(pullBCount > 0 ? [rowWith(aliasB, fives(pullBCount))] : []),
+  ];
+  let cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload(pullRows)),
+    "2026-12-17T01:00:00.000Z",
+  );
+  const extractTickers = (snapshot: SyncSnapshot) => (
+    snapshot.contributors[coreCollectionsSyncContributor.id]!.payload as { tickers: TickerMetadata[] }
+  ).tickers;
+  const proposals: TickerMetadata[][] = [];
+  const transport: SyncTransport = {
+    id: `unchanged-retry-${nativeShares[0]}-${seedACount}-${seedBCount}`,
+    isAvailable: () => true,
+    pullSnapshot: async () => ({ snapshot: structuredClone(cloud), revision, updatedAt: cloud.createdAt }),
+    pushSnapshot: async (proposal, options) => {
+      expect(options?.baseRevision).toBe(revision);
+      proposals.push(structuredClone(extractTickers(proposal)));
+      if (proposals.length === 1) throw new Error("rejected before accepting first upload");
+      cloud = structuredClone(proposal);
+      return { revision: ++revision, updatedAt: proposal.createdAt };
+    },
+  };
+
+  const expectedTotal = expectedShares.reduce((sum, shares) => sum + shares, 0);
+  const assertExact = (rows: readonly TickerMetadata[], expectAliasEmptyOnDisk: boolean) => {
+    const listing = rows.find((row) => row.ticker === symbol)!;
+    expect(listing.positions.map((lot) => lot.shares)).toEqual(expectedShares);
+    expect(listing.mergedLots?.[aliasA] ?? []).toHaveLength(seedACount);
+    expect(listing.mergedLots?.[aliasB] ?? []).toHaveLength(seedBCount);
+    expect(rows.flatMap((row) => row.positions).reduce((sum, lot) => sum + lot.shares, 0)).toBe(expectedTotal);
+    if (expectAliasEmptyOnDisk) {
+      if (pullACount > 0) expect(rows.find((row) => row.ticker === aliasA)?.positions).toEqual([]);
+      if (pullBCount > 0) expect(rows.find((row) => row.ticker === aliasB)?.positions).toEqual([]);
+    } else {
+      expect(rows.find((row) => row.ticker === aliasA)).toBeUndefined();
+      expect(rows.find((row) => row.ticker === aliasB)).toBeUndefined();
+    }
+  };
+
+  // Session 1: first push is rejected; assert initial push proposal and reopened SQLite (no baseline).
+  const firstRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(firstRun.statuses[0]!.phase).toBe("error");
+  expect(firstRun.baselineSaved).toBe(false);
+  expect(proposals).toHaveLength(1);
+  assertExact(proposals[0]!, false);
+  assertExact(await readDiskTickers(dbPath), true);
+
+  // Session 2: reopen SQLite and accept retry against the exact unchanged snapshot at the same revision.
+  const retryRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(retryRun.statuses[0]!.phase).toBe("synced");
+  expect(retryRun.baselineSaved).toBe(true);
+  expect(proposals).toHaveLength(2);
+  assertExact(await readDiskTickers(dbPath), true);
+  assertExact(extractTickers(cloud), false);
+
+  // Session 3: subsequent full stale replay with original alias counts revives no shares.
+  revision += 1;
+  cloud = remoteSnapshot(
+    coreCollectionsSyncContributor.id,
+    structuredClone(collectionsPayload(seedRows)),
+    "2026-12-17T02:00:00.000Z",
+  );
+  const replayRun = await runCollectionSyncSession(dbPath, currency, transport);
+  expect(replayRun.statuses[0]!.phase).toBe("synced");
+  assertExact(await readDiskTickers(dbPath), true);
+  assertExact(extractTickers(cloud), false);
+});

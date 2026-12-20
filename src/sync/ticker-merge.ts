@@ -456,34 +456,54 @@ function selectCarriedReceipts(
       return left.alias < right.alias ? -1 : left.alias > right.alias ? 1 : 0;
     });
 
-    const parsedMissing = comparable ? parseLotFingerprint(lot) : null;
-    for (const entry of aliasEntries) {
-      let remaining = entry.extraInSource;
-      const takeSold = Math.min(remaining, unexplainedSold);
-      unexplainedSold -= takeSold;
-      remaining -= takeSold;
+    const alloc = aliasEntries.map((entry) => ({
+      ...entry,
+      remaining: entry.extraInSource,
+      absentSold: 0,
+      activeSold: 0,
+      takeLive: 0,
+    }));
 
-      const takeLive = Math.min(remaining, unexplainedLive);
-      unexplainedLive -= takeLive;
-      remaining -= takeLive;
-
-      // Historical copies already absent from this alias on this pull account for sold receipts
-      // before suppressing any surviving lot supplied on the alias.
+    // Pass 1: Account for copies already absent from each alias across all aliases before assigning
+    // sold receipts that actively suppress supplied lots on another alias.
+    for (const entry of alloc) {
+      if (unexplainedSold <= 0) break;
       const absentFromAlias = Math.max(0, entry.sourceCount - entry.suppliedOnAlias);
-      const absentSold = Math.min(takeSold, absentFromAlias);
-      const activeSold = takeSold - absentSold;
+      const takeAbsentSold = Math.min(entry.remaining, absentFromAlias, unexplainedSold);
+      entry.absentSold = takeAbsentSold;
+      entry.remaining -= takeAbsentSold;
+      unexplainedSold -= takeAbsentSold;
+    }
+
+    // Pass 2: Any remaining sold receipts exceed total absent copies across aliases, so they must
+    // actively suppress stale supplied copies.
+    for (const entry of alloc) {
+      if (unexplainedSold <= 0) break;
+      const takeActiveSold = Math.min(entry.remaining, unexplainedSold);
+      entry.activeSold = takeActiveSold;
+      entry.remaining -= takeActiveSold;
+      unexplainedSold -= takeActiveSold;
+    }
+
+    // Pass 3: Assign unexplained live canonical copies and compute absent-copy floors / edit slots.
+    const parsedMissing = comparable ? parseLotFingerprint(lot) : null;
+    for (const entry of alloc) {
+      const takeLive = Math.min(entry.remaining, unexplainedLive);
+      entry.takeLive = takeLive;
+      unexplainedLive -= takeLive;
+      entry.remaining -= takeLive;
 
       let guaranteedMissing = 0;
       let atRiskCount = 0;
-      if (remaining > 0) {
-        const activeCoveredOnAlias = entry.pulledOnAlias + activeSold + takeLive;
+      if (entry.remaining > 0) {
+        const activeCoveredOnAlias = entry.pulledOnAlias + entry.activeSold + entry.takeLive;
         const unmatchedSuppliedOnAlias = Math.max(0, entry.suppliedOnAlias - activeCoveredOnAlias);
-        guaranteedMissing = Math.max(0, remaining - unmatchedSuppliedOnAlias);
-        if (comparable) atRiskCount = remaining - guaranteedMissing;
+        guaranteedMissing = Math.max(0, entry.remaining - unmatchedSuppliedOnAlias);
+        if (comparable) atRiskCount = entry.remaining - guaranteedMissing;
       }
 
-      const activeBase = entry.pulledOnAlias + activeSold + takeLive;
-      const deferred = absentSold + guaranteedMissing;
+      const activeBase = entry.pulledOnAlias + entry.activeSold + entry.takeLive;
+      const deferred = entry.absentSold + guaranteedMissing;
       if (atRiskCount > 0 && parsedMissing) {
         const key = `${entry.alias}\0${lot}`;
         pendingCarry.set(key, {
