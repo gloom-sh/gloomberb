@@ -14,6 +14,7 @@ import {
   resolveManualPositionCurrency,
   setManualPortfolioPosition,
 } from "../mutations";
+import { conflictingIbkrScopes, IBKR_SCOPE_CONFLICT } from "./ibkr-scope";
 import { conflictingIbkrVenues, IBKR_VENUE_CONFLICT } from "./listing";
 import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
@@ -266,13 +267,22 @@ export function buildPositionsImportPlan({
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
     groups.set(key, group);
   }
+  if (file.layout === "ibkr") {
+    // Check venue conflicts across all resolved groups before scope conflicts for row-order independence.
+    for (const group of groups.values()) {
+      if (conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...p.ibkrLotVenues ?? []]))) {
+        return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
+      }
+    }
+    for (const group of groups.values()) {
+      if (conflictingIbkrScopes(group.positions.flatMap((p) => p.ibkrScopes ?? []))) {
+        return { layout: file.layout, mode, error: IBKR_SCOPE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
+      }
+    }
+  }
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
-    // Even one resolved position can aggregate a summary and a different venue from another section.
-    if (file.layout === "ibkr" && conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...p.ibkrLotVenues ?? []]))) {
-      return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
-    }
     const combined = combine(group.positions);
     if ("reason" in combined) {
       for (const position of group.positions) {
