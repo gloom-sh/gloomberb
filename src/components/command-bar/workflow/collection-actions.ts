@@ -176,7 +176,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
   ) => {
     const metadata = openedTicker.metadata;
     try {
-      return await verifiedAddWithChoice(
+      const verified = await verifiedAddWithChoice(
         openedListing ?? {
           key: normalizedTickerListingKey(openedTicker),
           name: metadata.name,
@@ -187,6 +187,11 @@ export function createCommandBarCollectionWorkflowActions(options: {
         "portfolio",
         portfolioId,
       );
+      // A form opened from an in-memory listing cannot move onto a row that
+      // another terminal saved under a different storage key, such as its
+      // exchange-qualified symbol, even when both name the same listing.
+      const expectedSymbol = openedListing?.savedSymbol ?? metadata.ticker;
+      return verified?.ticker.metadata.ticker === expectedSymbol ? verified : null;
     } catch {
       return null;
     }
