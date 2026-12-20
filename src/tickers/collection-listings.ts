@@ -1,4 +1,4 @@
-import { resolveCollectionGroup, resolveCollectionTicker, tickerListingKey } from "../components/command-bar/workflow/collection-ticker";
+import { resolveCollectionGroup, resolveCollectionTicker, tickerListing, tickerListingKey } from "../components/command-bar/workflow/collection-ticker";
 import { parseListingWithdrawal } from "../market-data/quotes/delisting";
 import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerCandidates, type ResolvedTickerSearch } from "./search";
 import { readListingNames, type ListingMatches } from "./search/listing-names";
@@ -137,13 +137,10 @@ function matchesListingEvidence(
   ticker: TickerRecord, key: string, { currency, type, companyId, isin }: QuickAddListing["verify"] = {},
 ): boolean {
   const { metadata } = ticker;
-  const { exchange } = parsePublicTickerKey(key);
-  const routed = canonicalExchange(metadata.exchange) === "SMART";
   const contractConflict = metadata.broker_contracts?.some((brokerContract) =>
     searchContractKey({ brokerContract, type: metadata.assetCategory ?? "" })
-    || (brokerContract.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== exchange)
     || (brokerContract.currency && brokerContract.currency !== currency));
-  return !(contractConflict || (metadata.exchange && !routed && canonicalExchange(metadata.exchange) !== exchange)
+  return !(contractConflict
     || (/^\d+\.(SS|SZ|HK)$/.test(metadata.ticker) && equityListingKey(metadata.ticker) !== key)
     || (metadata.currency && metadata.currency !== currency)
     || (metadata.assetCategory && classifyInstrumentKind(metadata.assetCategory) !== classifyInstrumentKind(type))
@@ -165,16 +162,22 @@ export function savedChoice(
   quote: Quote,
   companyId?: string,
 ) {
-  const { symbol } = parsePublicTickerKey(choice.key);
-  const rows = [...tickers.values()].filter((ticker) => tickerListingKey(ticker) === choice.key);
-  const bare = tickers.get(symbol);
-  if (bare && !bare.metadata.exchange) throw new Error("Unknown saved venue");
-  for (const ticker of rows) {
+  const { exchange } = parsePublicTickerKey(choice.key);
+  const rows: TickerRecord[] = [];
+  for (const ticker of tickers.values()) {
+    const { symbol, key } = tickerListing(ticker);
+    // An unresolved alias is not evidence that the listing is free. Compare
+    // under the requested venue solely to detect a possible owner, never to adopt it.
+    if (!key && equityListingKey(symbol, exchange) === choice.key) {
+      throw new Error("Unknown or ambiguous saved venue");
+    }
+    if (key !== choice.key) continue;
     if (!matchesListingEvidence(ticker, choice.key, {
       currency: quote.currency, type: quote.instrumentType, companyId, isin: choice.verify?.isin,
     })) {
       throw new Error("Conflicting saved listing");
     }
+    rows.push(ticker);
   }
   if (rows.length < 2) return rows[0] ?? null;
   const instrument = classifyInstrumentKind(quote.instrumentType);

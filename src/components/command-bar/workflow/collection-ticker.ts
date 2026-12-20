@@ -1,5 +1,5 @@
 import type { TickerRecord } from "../../../types/ticker";
-import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
+import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 import { resolveCurrencyUnit } from "../../../utils/currency-units";
 import { tickerHasListingSuffix, listingSuffixConflictsWithExchange, listingSuffixExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
@@ -14,23 +14,37 @@ export class AmbiguousCollectionTickerError extends Error {
   }
 }
 
-/** The listing key a saved row names, reading a SMART route through its unique primary exchange. */
-export function tickerListingKey(ticker: TickerRecord): string | null {
-  const metadata = ticker.metadata;
+/** Keep the candidate symbol even when a venue cannot safely identify its owner. */
+export function tickerListing(ticker: TickerRecord) {
+  const { metadata } = ticker;
   const parsed = parsePublicTickerKey(metadata.ticker);
-  let exchange = parsed.exchange ?? canonicalExchange(metadata.exchange);
-  if (exchange === "SMART") {
-    const venues = new Set((metadata.broker_contracts ?? []).map((contract) => canonicalExchange(contract.primaryExchange)).filter(Boolean));
-    if (venues.size !== 1) return null;
-    exchange = [...venues][0]!;
+  const suffixed = tickerHasListingSuffix(parsed.symbol);
+  const symbol = suffixed ? parsed.symbol.slice(0, parsed.symbol.lastIndexOf(".")) : parsed.symbol;
+  const unresolved = { symbol, key: null };
+  const stored = canonicalExchange(metadata.exchange);
+  const routed = stored === "SMART" || parsed.exchange === "SMART";
+  let exchange = parsed.exchange || stored || listingSuffixExchange(parsed.symbol);
+
+  // SMART is a route, not a venue. Multiple spellings of one primary are fine,
+  // but no storage qualifier or suffix can override conflicting broker evidence.
+  let primary = "";
+  for (const contract of metadata.broker_contracts ?? []) {
+    const venue = canonicalExchange(contract.primaryExchange);
+    if (!venue) continue;
+    if (primary && primary !== venue) return unresolved;
+    primary = venue;
   }
-  let symbol = parsed.symbol;
-  if (tickerHasListingSuffix(symbol)) {
-    if (exchange && listingSuffixConflictsWithExchange(symbol, exchange)) return null;
-    exchange ||= listingSuffixExchange(symbol) ?? "";
-    symbol = symbol.slice(0, symbol.lastIndexOf("."));
-  }
-  return exchange ? equityListingKey(symbol, exchange) : null;
+  if (routed) exchange = primary;
+  if (!exchange || !isKnownExchangeCode(exchange)
+    || (primary && primary !== exchange)
+    || (stored && stored !== "SMART" && stored !== exchange)
+    || (parsed.exchange && parsed.exchange !== "SMART" && parsed.exchange !== exchange)
+    || (suffixed && listingSuffixConflictsWithExchange(parsed.symbol, exchange))) return unresolved;
+  return { symbol, key: equityListingKey(symbol, exchange) };
+}
+
+export function tickerListingKey(ticker: TickerRecord): string | null {
+  return tickerListing(ticker).key;
 }
 
 function listingIdentity(ticker: TickerRecord): string | null {

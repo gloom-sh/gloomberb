@@ -52,8 +52,8 @@ import type { WorkflowStringValues } from "./broker";
 import { coerceFieldString } from "../helpers";
 import { readTypedNumber } from "../../../utils/decimal-comma";
 import { resolveTickerInputOrThrow } from "./ops";
-import { resolveCollectionTicker } from "./collection-ticker";
-import { canonicalExchange, displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
+import { resolveCollectionTicker, tickerListingKey } from "./collection-ticker";
+import { displayTickerKey } from "../../../utils/exchanges";
 
 export type CommandBarNotifyFn = (
   body: string,
@@ -86,16 +86,8 @@ export interface CommandBarCollectionWorkflowActions {
 }
 
 function normalizedTickerListingKey(ticker: TickerRecord): string {
-  const metadata = ticker.metadata;
-  const parsed = parsePublicTickerKey(metadata.ticker);
-  let exchange = parsed.exchange ?? canonicalExchange(metadata.exchange);
-  if (exchange === "SMART") {
-    const venues = new Set((metadata.broker_contracts ?? [])
-      .map((contract) => canonicalExchange(contract.primaryExchange))
-      .filter(Boolean));
-    if (venues.size === 1) exchange = [...venues][0]!;
-  }
-  return exchange ? equityListingKey(metadata.ticker, exchange) : `${parsed.symbol}:`;
+  // Ordinary position forms can also open on a ticker without a verified venue.
+  return tickerListingKey(ticker) ?? equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange);
 }
 
 function normalizedTickerCurrency(ticker: TickerRecord): string {

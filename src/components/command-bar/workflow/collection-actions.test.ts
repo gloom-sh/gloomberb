@@ -720,6 +720,9 @@ describe("command-bar collection workflow actions", () => {
 
   test("verified and live watchlists reuse the same owner across listing aliases", () => {
     for (const [symbol, alias, exchange, currency] of [
+      ["0700", "700:XHKG:SEHK", "HKEX", "HKD"],
+      ["VOD", "VOD.L", "LSE", "GBP"],
+      ["7203", "7203.T", "JPX", "JPY"],
       ["0700", "700:SEHK", "HKEX", "HKD"],
       ["0700", "00700.HK", "HKEX", "HKD"],
       ["600519", "600519.SS", "SSE", "CNY"],
@@ -734,6 +737,10 @@ describe("command-bar collection workflow actions", () => {
       const rows = new Map([[symbol, row], [alias, owner]]);
       expect(resolveCollectionTicker(row, rows, "watchlist", "w1")).toBe(owner);
       expect(savedChoice(choice, rows, "watchlist", "w1", quote)).toBe(owner);
+      // A qualified key or unique vendor suffix can also identify the venue on its own.
+      owner.metadata.exchange = "";
+      expect(resolveCollectionTicker(row, rows, "watchlist", "w1")).toBe(owner);
+      expect(savedChoice(choice, rows, "watchlist", "w1", quote)).toBe(owner);
       // A missing optional field must not split an already verified group.
       row.metadata.currency = "";
       expect(savedChoice(choice, rows, "watchlist", "w1", quote)).toBe(owner);
@@ -744,6 +751,10 @@ describe("command-bar collection workflow actions", () => {
     for (const [symbol, primaryExchange, exchange, key, currency] of [
       ["AAPL", "NASDAQ", "NASDAQ", "AAPL:NASDAQ", "USD"],
       ["700", "SEHK", "HKEX", "0700:HKEX", "HKD"],
+      ["700:SMART", "XHKG", "HKEX", "0700:HKEX", "HKD"],
+      ["700.HK", "HKG", "HKEX", "0700:HKEX", "HKD"],
+      ["600519.SS", "XSHG", "SSE", "600519:SSE", "CNY"],
+      ["000001", "XSHE", "SZSE", "000001:SZSE", "CNY"],
     ] as const) {
       const holding = createTestTicker(symbol, symbol, {
         exchange: "SMART", currency, assetCategory: "EQUITY", portfolios: ["main"],
@@ -753,11 +764,12 @@ describe("command-bar collection workflow actions", () => {
       });
       const choice = { key, name: symbol, verify: { currency, type: "EQUITY" } };
       const quote = createTestQuote({
-        symbol: symbol === "700" ? "0700" : symbol,
+        symbol: key.split(":")[0]!,
         exchangeName: exchange, currency, instrumentType: "EQUITY",
       });
       const rows = new Map([[symbol, holding]]);
-      expect(resolveCollectionTicker(holding, rows, "portfolio", "main")).toBe(holding);
+      const selected = createTestTicker(key, symbol, { exchange, currency, assetCategory: "EQUITY" });
+      expect(resolveCollectionTicker(selected, rows, "portfolio", "main")).toBe(holding);
       expect(matchesListingChoice(holding, choice)).toBe(true);
       expect(savedChoice(choice, rows, "portfolio", "main", quote)).toBe(holding);
     }
@@ -772,7 +784,27 @@ describe("command-bar collection workflow actions", () => {
     const choice = { key: "AAPL:NASDAQ", name: "Apple", verify: { currency: "USD", type: "EQUITY" } };
     const quote = createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", currency: "USD", instrumentType: "EQUITY" });
     expect(matchesListingChoice(mixed, choice)).toBe(false);
-    expect(savedChoice(choice, new Map([["AAPL", mixed]]), "portfolio", "main", quote)).toBeNull();
+    // Returning null here would let verification stage a second record.
+    expect(() => savedChoice(choice, new Map([["AAPL", mixed]]), "portfolio", "main", quote))
+      .toThrow("Unknown or ambiguous saved venue");
+  });
+
+  test("a matching SMART venue cannot override conflicting listing evidence", () => {
+    const contract = { brokerId: "ibkr", symbol: "700", exchange: "SMART", primaryExchange: "SEHK", currency: "HKD", secType: "STK" };
+    const choice = { key: "0700:HKEX", name: "Tencent", verify: { type: "EQUITY", currency: "HKD", isin: "KYG875721634" } };
+    const quote = createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", instrumentType: "EQUITY" });
+    for (const conflict of [
+      { currency: "CNY" }, { isin: "KYG000000001" }, { assetCategory: "ETF" },
+      { broker_contracts: [{ ...contract, currency: "USD" }] },
+      { broker_contracts: [{ ...contract, secType: "OPT", conId: 123 }] },
+    ]) {
+      const row = createTestTicker("700", "Tencent", {
+        exchange: "SMART", currency: "HKD", assetCategory: "STK", broker_contracts: [contract], ...conflict,
+      });
+      expect(matchesListingChoice(row, choice)).toBe(false);
+      expect(() => savedChoice(choice, new Map([["700", row]]), "portfolio", "main", quote))
+        .toThrow("Conflicting saved listing");
+    }
   });
 
   test("numeric options, futures and bonds do not join an equity owner by padding", () => {
@@ -786,7 +818,7 @@ describe("command-bar collection workflow actions", () => {
     }
   });
 
-  for (const [symbol, alias, conflict] of [
+  for (const [symbol, alias, conflict, primaries] of [
     ["0700", "700", "changed owner"],
     ["0700", "700", "ambiguous owners"],
     ["700", "0700", "ambiguous owners"],
@@ -794,8 +826,20 @@ describe("command-bar collection workflow actions", () => {
     ["0700", "700:XHKG", "changed owner"],
     ["00700", "0700:HKEX", "changed owner"],
     ["0700", "80700", "distinct counter"],
+    ["0700", "700", "changed owner", ["SEHK"]],
+    ["0700", "700", "ambiguous owners", ["XHKG", "SEHK"]],
+    ["0700", "700:SMART", "changed owner", ["HKG"]],
+    ["0700", "700.HK", "changed owner", ["HKEX"]],
+    ["0700", "700", "missing venue", []],
+    ["0700", "700", "unknown venue", ["UNKNOWN"]],
+    ["0700", "700", "ambiguous venue", ["SEHK", "NYSE"]],
+    ["0700", "700.HK", "conflicting suffix", ["NYSE"]],
+    ["0700", "700:NYSE", "conflicting qualifier", ["SEHK"]],
+    ["0700", "80700", "distinct counter", ["SEHK"]],
+    ["0700", "700", "different venue", ["NYSE"]],
   ] as const) {
-    test(`AP resolves the full HKEX group after FX: ${symbol} and ${alias}, ${conflict}`, async () => {
+    const route = primaries ? " via SMART " + (primaries.join("/") || "(no primary)") : "";
+    test(`AP resolves the full HKEX group after FX: ${symbol} and ${alias}${route}, ${conflict}`, async () => {
       const persistence = new AppPersistence(":memory:");
       try {
         const app = new TickerRepository(persistence.tickers);
@@ -811,9 +855,14 @@ describe("command-bar collection workflow actions", () => {
         state.tickers.set(symbol, opened);
         const currency = conflict === "distinct counter" ? "CNY" : "HKD";
         const added = createTestTicker(alias, "Tencent", {
-          exchange: "HKEX", currency, assetCategory: "EQUITY", portfolios: ["main"],
+          exchange: primaries ? "SMART" : "HKEX", currency, assetCategory: "EQUITY", portfolios: ["main"],
+          ...(primaries && { broker_contracts: primaries.map(primaryExchange => ({
+            brokerId: "ibkr", symbol: alias, exchange: "SMART", primaryExchange, currency, secType: "STK",
+          })) }),
           positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency, broker: "manual" }],
         });
+        const original = persistence.tickers.get(symbol);
+        let concurrent: string | null | undefined;
         const actions = createCommandBarCollectionWorkflowActions({
           ...workflowDeps, tickerRepository: app, activeCollectionId: "main", activeTickerSymbol: null,
           notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
@@ -827,6 +876,7 @@ describe("command-bar collection workflow actions", () => {
             }),
             getExchangeRate: async () => {
               await other.saveTicker(added);
+              concurrent = persistence.tickers.get(alias);
               return 0.13;
             },
           }),
@@ -837,7 +887,7 @@ describe("command-bar collection workflow actions", () => {
           key: "0700:HKEX", name: "腾讯控股", savedSymbol: symbol,
           verify: { currency: "HKD", type: "EQUITY", companyId: "issuer:tencent" },
         });
-        if (conflict === "distinct counter") {
+        if (conflict === "distinct counter" || conflict === "different venue") {
           await submit;
           expect(tickerWriteRevision(app, symbol)).toBe(1);
           expect((await other.loadTicker(symbol))?.metadata).toMatchObject({
@@ -848,7 +898,10 @@ describe("command-bar collection workflow actions", () => {
           await expect(submit).rejects.toThrow("Could not verify listing");
           expect(tickerWriteRevision(app, symbol)).toBe(0);
           expect(await other.loadTicker(symbol)).toEqual(opened);
+          expect(persistence.tickers.get(symbol)).toBe(original);
         }
+        expect(concurrent).toBeTruthy();
+        expect(persistence.tickers.get(alias)).toBe(concurrent);
         expect(tickerWriteRevision(app, alias)).toBe(0);
         expect((await other.loadTicker(alias))?.metadata).toMatchObject(added.metadata);
       } finally {
