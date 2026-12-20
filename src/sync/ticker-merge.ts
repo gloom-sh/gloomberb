@@ -447,63 +447,74 @@ function selectCarriedReceipts(
     const pulledSoldOverlap = pulledCoveredFromSource - pulledLiveOverlap;
     let unexplainedSold = Math.max(0, soldMigrated - pulledSoldOverlap);
 
-    // Prefer aliases without unmatched live supplied copies so any alias actually supplying live lots
-    // in this pull stays uncovered and re-merges cleanly; break ties deterministically by alias key.
-    aliasEntries.sort((left, right) => {
-      const leftUnmatched = Math.max(0, left.suppliedOnAlias - left.pulledOnAlias) > 0 ? 1 : 0;
-      const rightUnmatched = Math.max(0, right.suppliedOnAlias - right.pulledOnAlias) > 0 ? 1 : 0;
-      if (leftUnmatched !== rightUnmatched) return leftUnmatched - rightUnmatched;
-      return left.alias < right.alias ? -1 : left.alias > right.alias ? 1 : 0;
+    // Sort aliases deterministically; the four passes below allocate absent copies across all
+    // aliases before actively suppressing supplied copies, making allocation order-independent
+    // and an exact fixed point on unchanged-revision retries.
+    aliasEntries.sort((left, right) => (left.alias < right.alias ? -1 : left.alias > right.alias ? 1 : 0));
+
+    const alloc = aliasEntries.map((entry) => {
+      // Partition `extraInSource` into receipts for copies absent from this alias on this pull vs.
+      // receipts that can suppress unmatched supplied copies on this alias.
+      const absentCap = Math.min(entry.extraInSource, Math.max(0, entry.sourceCount - entry.suppliedOnAlias));
+      const suppliedCap = entry.extraInSource - absentCap;
+      return {
+        ...entry,
+        absentCap,
+        absentRem: absentCap,
+        suppliedRem: suppliedCap,
+        activeSold: 0,
+        activeLive: 0,
+      };
     });
 
-    const alloc = aliasEntries.map((entry) => ({
-      ...entry,
-      remaining: entry.extraInSource,
-      absentSold: 0,
-      activeSold: 0,
-      takeLive: 0,
-    }));
-
     // Pass 1: Account for copies already absent from each alias across all aliases before assigning
-    // sold receipts that actively suppress supplied lots on another alias.
+    // sold receipts that actively suppress supplied lots.
     for (const entry of alloc) {
       if (unexplainedSold <= 0) break;
-      const absentFromAlias = Math.max(0, entry.sourceCount - entry.suppliedOnAlias);
-      const takeAbsentSold = Math.min(entry.remaining, absentFromAlias, unexplainedSold);
-      entry.absentSold = takeAbsentSold;
-      entry.remaining -= takeAbsentSold;
-      unexplainedSold -= takeAbsentSold;
+      if (entry.absentRem <= 0) continue;
+      const take = Math.min(entry.absentRem, unexplainedSold);
+      entry.absentRem -= take;
+      unexplainedSold -= take;
     }
 
-    // Pass 2: Any remaining sold receipts exceed total absent copies across aliases, so they must
-    // actively suppress stale supplied copies.
+    // Pass 2: Any remaining sold receipts exceed total absent copies across all aliases, so they
+    // must actively suppress stale supplied copies.
     for (const entry of alloc) {
       if (unexplainedSold <= 0) break;
-      const takeActiveSold = Math.min(entry.remaining, unexplainedSold);
-      entry.activeSold = takeActiveSold;
-      entry.remaining -= takeActiveSold;
-      unexplainedSold -= takeActiveSold;
+      if (entry.suppliedRem <= 0) continue;
+      const take = Math.min(entry.suppliedRem, unexplainedSold);
+      entry.activeSold += take;
+      entry.suppliedRem -= take;
+      unexplainedSold -= take;
     }
 
-    // Pass 3: Assign unexplained live canonical copies and compute absent-copy floors / edit slots.
+    // Pass 3: Match unexplained live canonical copies against remaining absent alias copies across
+    // all aliases before suppressing supplied lots, so canonical copies explained by absent copies
+    // stay stable across first apply and unchanged-revision retry.
+    for (const entry of alloc) {
+      if (unexplainedLive <= 0) break;
+      if (entry.absentRem <= 0) continue;
+      const take = Math.min(entry.absentRem, unexplainedLive);
+      entry.absentRem -= take;
+      unexplainedLive -= take;
+    }
+
+    // Pass 4: Any remaining unexplained live canonical copies actively suppress stale supplied
+    // copies across aliases.
+    for (const entry of alloc) {
+      if (unexplainedLive <= 0) break;
+      if (entry.suppliedRem <= 0) continue;
+      const take = Math.min(entry.suppliedRem, unexplainedLive);
+      entry.activeLive += take;
+      entry.suppliedRem -= take;
+      unexplainedLive -= take;
+    }
+
     const parsedMissing = comparable ? parseLotFingerprint(lot) : null;
     for (const entry of alloc) {
-      const takeLive = Math.min(entry.remaining, unexplainedLive);
-      entry.takeLive = takeLive;
-      unexplainedLive -= takeLive;
-      entry.remaining -= takeLive;
-
-      let guaranteedMissing = 0;
-      let atRiskCount = 0;
-      if (entry.remaining > 0) {
-        const activeCoveredOnAlias = entry.pulledOnAlias + entry.activeSold + entry.takeLive;
-        const unmatchedSuppliedOnAlias = Math.max(0, entry.suppliedOnAlias - activeCoveredOnAlias);
-        guaranteedMissing = Math.max(0, entry.remaining - unmatchedSuppliedOnAlias);
-        if (comparable) atRiskCount = entry.remaining - guaranteedMissing;
-      }
-
-      const activeBase = entry.pulledOnAlias + entry.activeSold + entry.takeLive;
-      const deferred = entry.absentSold + guaranteedMissing;
+      const activeBase = entry.pulledOnAlias + entry.activeSold + entry.activeLive;
+      const deferred = entry.absentCap;
+      const atRiskCount = comparable ? entry.suppliedRem : 0;
       if (atRiskCount > 0 && parsedMissing) {
         const key = `${entry.alias}\0${lot}`;
         pendingCarry.set(key, {
