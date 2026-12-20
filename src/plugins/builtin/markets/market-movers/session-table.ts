@@ -3,7 +3,7 @@ import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { withCompanyLogo } from "../../../../components/company-logo";
 import { getTableWidth } from "../../../../components/ui/table-layout";
 import { isPublishedUsEquityEarlyClose } from "../../../../market-data/published-us-sessions";
-import { tc } from "../../../../i18n";
+import { getLanguage, tc } from "../../../../i18n";
 import { colors, priceColor } from "../../../../theme/colors";
 import { TextAttributes } from "../../../../ui";
 import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
@@ -84,12 +84,12 @@ export function renderSessionMoverCell(row: SessionMoverRow, column: SessionMove
     case "vwapPercent":
       return signedPercent(row.vwapPercent);
     case "volume":
-      return { text: formatCompact(row.volume, { fixedDecimals: true }), value: row.volume, color: colors.textDim };
+      return { text: formatCompact(row.volume, { fixedDecimals: true, locale: getLanguage() }), value: row.volume, color: colors.textDim };
     case "relativeVolume":
       return { text: formatVolRatio(row.relativeVolume), value: row.relativeVolume, color: volRatioColor(row.relativeVolume) };
     case "floatShares":
       return {
-        text: row.floatShares == null ? MISSING_VALUE : formatCompact(row.floatShares, { fixedDecimals: true }),
+        text: row.floatShares == null ? MISSING_VALUE : formatCompact(row.floatShares, { fixedDecimals: true, locale: getLanguage() }),
         value: row.floatShares,
         color: colors.textDim,
       };

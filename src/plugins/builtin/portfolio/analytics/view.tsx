@@ -4,6 +4,7 @@ import { statGridColumns } from "../../../../components/ui/stat-grid";
 import type { DataTableCell } from "../../../../components/ui/data-table/types";
 import { colors, shownPriceColor } from "../../../../theme/colors";
 import { MISSING_VALUE, formatCompactAmount, formatPercentRaw } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { formatWeight, renderBar } from "./display";
 import type {
   SectorSortPreference,
@@ -103,10 +104,10 @@ function renderSectorCell(row: SectorTableRow, column: SectorTableColumn): DataT
     case "weight":
       return { text: formatWeight(row.weight) };
     case "value":
-      return { text: formatCompactAmount(row.value ?? undefined) };
+      return { text: formatCompactAmount(row.value ?? undefined, { locale: getLanguage() }) };
     case "pnl":
       return {
-        text: formatCompactAmount(row.pnl ?? undefined, { signed: true }),
+        text: formatCompactAmount(row.pnl ?? undefined, { signed: true, locale: getLanguage() }),
         color: row.pnl == null ? colors.textMuted : shownPriceColor(row.pnl, 2),
       };
     case "return":

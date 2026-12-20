@@ -43,6 +43,7 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import type { ThemeColors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
 import { MISSING_VALUE, formatCompact, formatPercentileRank, formatPercentRaw } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { formatDetailDate } from "../../../../utils/datetime-format";
 import { canonicalExchange } from "../../../../utils/exchanges";
 import { isNotMeaningful, NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
@@ -216,7 +217,7 @@ function EstimateDetail({
     ...(period.revenue ? [{
       id: "revenue",
       label: "Revenue",
-      value: `${formatCompact(period.revenue.average ?? undefined)}${period.revenue.currency ? ` ${period.revenue.currency}` : ""}`,
+      value: `${formatCompact(period.revenue.average ?? undefined, { locale: getLanguage() })}${period.revenue.currency ? ` ${period.revenue.currency}` : ""}`,
       detail: otherDate(period.revenue.asOf),
     }] : []),
   ];

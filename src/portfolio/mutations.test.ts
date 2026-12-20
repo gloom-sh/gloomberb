@@ -30,6 +30,7 @@ import {
 } from "./position-metrics";
 import { getColumnValue, getSortValue, periodPnlFigure, type ColumnContext } from "./column-values";
 import { colors } from "../theme/colors";
+import { getLanguage, setLanguage } from "../i18n";
 import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
 import { resolvePortfolioTotalsCurrency } from "./totals-currency";
@@ -562,5 +563,45 @@ describe("portfolio-list mutations", () => {
     perpetuals.set("AAPL", { ...reading, stale: true });
     expect(getColumnValue(premium, ticker, undefined, ctx)).toMatchObject({ text: "0.00%", color: colors.textDim });
     expect(getColumnValue(funding, ticker, undefined, ctx)).toMatchObject({ text: "+0.0001%", color: colors.textDim });
+  });
+
+  test("Chinese display units localize compact portfolio text while raw values and sorting stay unchanged", () => {
+    const previous = getLanguage();
+    try {
+      const ticker = createTestTicker("AAPL", "Apple Inc.", {
+        portfolios: ["main"],
+        positions: [{ portfolio: "main", shares: 100_000, avgCost: 1, currency: "USD", broker: "manual" }],
+      });
+      const quote = { symbol: "AAPL", price: 100, change: 0, changePercent: 0, currency: "USD", lastUpdated: 1 };
+      const financials = { quote, annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+      const context: ColumnContext = { activeTab: "main", baseCurrency: "USD", exchangeRates: new Map(), now: 1 };
+      const column = { id: "mkt_value", label: "MV", width: 12, align: "right" as const };
+
+      // Exporters must not have to reconstruct amounts from rounded display text.
+      const priced = { ...financials, quote: { ...quote, price: 1234.56, change: 12.34, volume: 233_445_566 } };
+      const book = { ...context, portfolioWeightBase: 250_000_000, portfolioTargets: { AAPL: 0.4 } };
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        for (const id of ["volume", "dollar_volume", "cost_basis", "mkt_value", "trade_value", "day_pnl", "pnl"]) {
+          const field = { ...column, id };
+          const raw = getSortValue(field, ticker, priced, book);
+          expect(typeof raw, id).toBe("number");
+          expect(getColumnValue(field, ticker, priced, book).value, id).toBe(raw);
+        }
+      }
+
+      setLanguage("zh-CN");
+      expect(periodPnlFigure(11_500, "pnl")).toMatchObject({ text: "+1.2万", value: 11_500 });
+      expect(periodPnlFigure(100_500_000, "pnl")).toMatchObject({ text: "+1.01亿", value: 100_500_000 });
+      expect(getColumnValue(column, ticker, financials, context).text).toBe("1000.0万");
+      expect(getSortValue(column, ticker, financials, context)).toBeCloseTo(10_000_000, 6);
+
+      setLanguage("zh-TW");
+      expect(periodPnlFigure(11_500, "pnl")).toMatchObject({ text: "+1.2萬", value: 11_500 });
+      expect(getColumnValue(column, ticker, financials, context).text).toBe("1000.0萬");
+      expect(getSortValue(column, ticker, financials, context)).toBeCloseTo(10_000_000, 6);
+    } finally {
+      setLanguage(previous);
+    }
   });
 });

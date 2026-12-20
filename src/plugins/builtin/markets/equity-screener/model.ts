@@ -37,6 +37,7 @@ import { currencyPriceMinDigits, formatMarketPrice } from "../../../../market-da
 import { formatPriceEarnings, NOT_MEANINGFUL } from "../../../../utils/price-earnings";
 import { ATTENTION_LISTED } from "../../alt-data/attention/listing";
 import { kpiFreeLimitNote } from "../../equities/company-kpis/model";
+import { getLanguage } from "../../../../i18n";
 
 /** Column headers. */
 export const SHORT_LABELS: Record<NumericField, string> = {
@@ -250,8 +251,8 @@ const originalText = (text: string) => text;
 export function formatScreenValue(field: NumericField, value: number | null, quotedUnitDivisor?: number, currency?: string, translate = originalText): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   if (field === "price") return formatMarketPrice(value, { currency, quotedUnitDivisor, minimumFractionDigits: currencyPriceMinDigits(currency) });
-  if (COMPACT.has(field)) return formatCompact(value, { fixedDecimals: true });
-  if (DAILY_COUNTS.has(field)) return value < 1_000 ? formatFixed(value, 0) : formatCompact(value, { fixedDecimals: true });
+  if (COMPACT.has(field)) return formatCompact(value, { fixedDecimals: true, locale: getLanguage() });
+  if (DAILY_COUNTS.has(field)) return value < 1_000 ? formatFixed(value, 0) : formatCompact(value, { fixedDecimals: true, locale: getLanguage() });
   if (RATIOS.has(field)) return `${formatFixed(value, 1)}x`;
   if (COUNTS.has(field)) return formatNumber(value, 0);
   if (MEMBERSHIP.has(field)) return translate(value === 1 ? "Yes" : "No");

@@ -1,5 +1,5 @@
 import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveScanCondition, LiveScanMatch, LiveScanPayload } from "../../../../api-client/live-scan";
@@ -493,7 +493,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       case "change":
         return numberCell(match.changePercent, formatPercentRaw, signColor(match.changePercent));
       case "volume":
-        return numberCell(match.volume, (value) => formatCompact(value));
+        return numberCell(match.volume, (value) => formatCompact(value, { locale: getLanguage() }));
       case "rvol":
         return numberCell(match.relativeVolume, formatMultiple);
       case "vwap":

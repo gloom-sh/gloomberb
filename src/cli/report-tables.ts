@@ -98,7 +98,7 @@ const CHANGE_NOTE = /^\(?[+\-\u2212]?[\d.,]+%?\)?$/;
  */
 const DISPLAY_SCALES = [1, 100, 0.01, 1e-3, 1e-6, 1e-9, 1e-12, 1e3, 1e6, 1e4];
 /** A figure drawn in thousands, millions, billions or trillions: `1.18M`, `-2.3B`, `$45K`. */
-const COMPACT_FIGURE = /^[+\-\u2212]?[$€£¥]?\d[\d,]*(?:\.\d+)?\s?[KMBT]$/i;
+const COMPACT_FIGURE = /^[+\-\u2212]?[$€£¥]?\d[\d,]*(?:\.\d+)?\s?(?:[KMBT]|万亿|萬億|亿|億|万|萬)$/i;
 // "3M" is as often a tenor as three million.
 const BARE_SCALED = /^[+-]?\d+[kKMBT]$/;
 // Beside "1Y" or "6W", "3M" is three months.

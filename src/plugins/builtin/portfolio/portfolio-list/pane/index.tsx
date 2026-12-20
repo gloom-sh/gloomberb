@@ -455,6 +455,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     collectionName,
     activeTab: isPortfolioTab ? activeCollectionId : undefined,
     homeMarket,
+    language,
     baseCurrency: totalsCurrency,
     exchangeRates,
     fxDayMoves,
@@ -480,6 +481,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     futuresTerms,
     homeMarket,
     isPortfolioTab,
+    language,
     periodColumns,
     perpetuals,
     portfolioTargets,
@@ -594,7 +596,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       targets: portfolioTargets,
     });
     return allocation.cash ? { ...allocation.cash, total: allocation.total } : null;
-  }, [accountState, cashBalances, cashLine, isPortfolioTab, portfolioSummaryTotals, portfolioTargets]);
+  }, [accountState, cashBalances, cashLine, isPortfolioTab, language, portfolioSummaryTotals, portfolioTargets]);
   // Under the holdings of a book with cash entered by hand or targets, its CASH and TOTAL rows, as
   // `portfolio show` prints them: cash takes a target and a trade like a holding, so the trades add up.
   const showsAllocationRows = isPortfolioTab && viewMode === "table" && !paneSettings.hideCash
@@ -633,7 +635,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       total: periodColumns.result?.total ?? null,
       contribution: periodColumns.result?.totalContribution ?? null,
     } : null,
-  }), [brokerPortfolio, cashRowShown, config.baseCurrency, convertAccountValue, isPortfolioTab, manualCash, otherCurrencies, periodColumns, portfolioSummaryTotals,
+  }), [brokerPortfolio, cashRowShown, config.baseCurrency, convertAccountValue, isPortfolioTab, language, manualCash, otherCurrencies, periodColumns, portfolioSummaryTotals,
     summaryAccountState, totalsCurrency, valuationBasis]);
   // The header row sits in the pane's one-cell side padding, like the table.
   const summaryWidth = Math.max(0, width - 2);

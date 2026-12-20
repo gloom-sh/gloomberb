@@ -6,6 +6,7 @@ import type { EarningsEvent } from "../../../types/data-provider";
 import { companyDataNotes } from "../../../types/company-from";
 import type { AnalystResearchData, Quote, DemergerAction, CorporateActionsData, HolderData } from "../../../types/financials";
 import { MISSING_VALUE, formatNumber, formatCurrency, formatDistributionAmount, formatCompact } from "../../../utils/format";
+import { getLanguage } from "../../../i18n";
 import { withMarketData, withCliServices } from "../../context";
 import { isoDate, takeOption, takeFlag, requireOneArg } from "../command-utils";
 import { formatFractionPercentCell, formatCountCell } from "../../helpers";
@@ -486,7 +487,7 @@ export async function runHolders(
           key: "value",
           header: moneyColumnHeader("Value", valueCurrency),
           align: "right",
-          value: (row) => row.value == null ? "" : formatCompact(Number(row.value)),
+          value: (row) => row.value == null ? "" : formatCompact(Number(row.value), { locale: getLanguage() }),
         },
         // No stake on any row: the column is left out and the notes say why.
         ...(holderStakesReported(shownRows) ? [{

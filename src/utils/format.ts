@@ -328,6 +328,27 @@ export function compactUnits(locale?: string | null): readonly CompactUnit[] {
 }
 
 /**
+ * A number in one already-chosen compact unit and decimal count. Used by chart
+ * axes, which keep one unit across their ticks; Chinese locales round decimal
+ * half-up while the existing English path keeps binary `toFixed` behaviour.
+ */
+export function formatCompactInUnit(
+  value: number,
+  unit: Pick<CompactUnit, "divisor" | "suffix">,
+  digits: number,
+  locale?: string | null,
+): string {
+  if (value === 0) return "0";
+  if (!compactUnitTable(locale).decimalHalfUp) {
+    return `${(value / unit.divisor).toFixed(digits)}${unit.suffix}`;
+  }
+  const shift = Math.round(Math.log10(unit.divisor)) - digits;
+  const rounded = roundToQuantum(Math.abs(value), shift);
+  const sign = value < 0 && rounded !== 0n ? "-" : "";
+  return `${sign}${formatDecimals(rounded, digits)}${unit.suffix}`;
+}
+
+/**
  * Format large numbers compactly (e.g., 1.5T, 234B, 12.3M, 5k). In a table
  * column (`inFigureColumn`), or with `fixedDecimals`, the decimals stay so
  * 1.70T lines up with 1.33T. Passing a locale uses that locale's compact units
@@ -432,6 +453,101 @@ export function formatCompactAmount(
   return `${sign}${fixed}${suffix}`;
 }
 
+export type ChineseFinancialLocale = "zh-CN" | "zh-TW";
+
+export interface ChineseFinancialUnit {
+  readonly divisor: number;
+  readonly suffix: string;
+}
+
+const CHINESE_FINANCIAL_SCALES = [1, 1e4, 1e8, 1e12] as const;
+const CHINESE_FINANCIAL_POWERS = [0, 4, 8, 12] as const;
+const CHINESE_FINANCIAL_SUFFIXES: Readonly<Record<ChineseFinancialLocale, readonly string[]>> = {
+  "zh-CN": ["", "万", "亿", "万亿"],
+  "zh-TW": ["", "萬", "億", "萬億"],
+};
+
+/** The Chinese locale whose financial statement units apply to this display locale. */
+export function chineseFinancialLocale(locale?: string | null): ChineseFinancialLocale | null {
+  const resolved = compactLocale(locale);
+  return resolved === "en" ? null : resolved;
+}
+
+/**
+ * The one multiplier a Chinese-language statement uses for a dimension group:
+ * the highest decimal scale not above its largest valid magnitude, promoted
+ * once when the maximum rounds to 10,000.00 at the current scale.
+ */
+export function chineseFinancialUnit(
+  values: readonly (number | null | undefined)[],
+  locale: ChineseFinancialLocale,
+): ChineseFinancialUnit {
+  let largest = 0;
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) largest = Math.max(largest, Math.abs(value));
+  }
+  let index = 0;
+  for (let next = 1; next < CHINESE_FINANCIAL_SCALES.length; next += 1) {
+    if (largest >= CHINESE_FINANCIAL_SCALES[next]!) index = next;
+  }
+  if (index < CHINESE_FINANCIAL_SCALES.length - 1) {
+    const roundedCents = roundToQuantum(largest, CHINESE_FINANCIAL_POWERS[index]! - 2);
+    if (roundedCents >= 10000n * 100n) index += 1;
+  }
+  return {
+    divisor: CHINESE_FINANCIAL_SCALES[index]!,
+    suffix: CHINESE_FINANCIAL_SUFFIXES[locale][index]!,
+  };
+}
+
+function groupThousands(text: string): string {
+  const dot = text.indexOf(".");
+  const whole = dot < 0 ? text : text.slice(0, dot);
+  const fraction = dot < 0 ? "" : text.slice(dot);
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + fraction;
+}
+
+const CHINESE_FINANCIAL_POWER_BY_DIVISOR = new Map<number, number>(
+  CHINESE_FINANCIAL_SCALES.map((divisor, index) => [divisor, CHINESE_FINANCIAL_POWERS[index]!] as const),
+);
+
+/**
+ * A statement figure in a fixed Chinese scale: decimal HALF_UP, two decimals
+ * (more below 1, capped at six; three significant digits in scientific form
+ * below 0.00001), grouped thousands and no negative zero. Whole share counts
+ * stay whole when the scale is one.
+ */
+export function formatChineseFinancialNumber(
+  value: number | null | undefined,
+  divisor: number,
+  { wholeInteger = false }: { wholeInteger?: boolean } = {},
+): string {
+  if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  if (value === 0) return wholeInteger && divisor === 1 ? "0" : "0.00";
+  if (wholeInteger && divisor === 1 && Number.isInteger(value)) {
+    return `${value < 0 ? "-" : ""}${groupThousands(Math.abs(value).toFixed(0))}`;
+  }
+  const power = CHINESE_FINANCIAL_POWER_BY_DIVISOR.get(divisor);
+  if (power == null) return String(value);
+  const abs = Math.abs(value);
+  const { digits, exponent: rawExponent } = decimalValue(abs);
+  const exponent = rawExponent - power;
+  const adjusted = digits.toString().length - 1 + exponent;
+  if (adjusted < -5) {
+    let rounded = roundToQuantum(abs, power + adjusted - 2);
+    let scientificExponent = adjusted;
+    if (rounded >= 1000n) {
+      rounded /= 10n;
+      scientificExponent += 1;
+    }
+    return `${value < 0 ? "-" : ""}${formatDecimals(rounded, 2)}e${scientificExponent}`;
+  }
+  const places = adjusted >= 0 ? 2 : Math.min(6, 1 - adjusted);
+  const rounded = roundToQuantum(abs, power - places);
+  const sign = value < 0 && rounded !== 0n ? "-" : "";
+  return `${sign}${groupThousands(formatDecimals(rounded, places))}`;
+}
+
 /** Format a compact value with an explicit currency code (e.g., 1.5T USD) */
 export function formatCompactCurrency(
   value: number | undefined,
@@ -458,10 +574,15 @@ const tradeSizeFormatters = new Map<number, Intl.NumberFormat>();
  * significant digits (0.001235), so a coin's size never rounds to 0.
  * `compact` writes a thousand or more as a compact column does (1.5k).
  */
-export function formatTradeSize(value: number | null | undefined, { compact = false }: { compact?: boolean } = {}): string {
+export function formatTradeSize(
+  value: number | null | undefined,
+  { compact = false, locale = "en" }: { compact?: boolean; locale?: string | null } = {},
+): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   if (value === 0) return "0";
-  if (compact && Math.abs(value) >= 1000) return formatCompact(value);
+  if (compact && Math.abs(value) >= (compactUnits(locale)[0]?.suffix === "T" ? 1000 : 10000)) {
+    return formatCompact(value, { locale });
+  }
   if (Number.isInteger(value)) return getNumberFormatter(0).format(value);
   const abs = Math.abs(value);
   const decimals = abs >= 1 ? 4 : Math.min(12, 3 - Math.floor(Math.log10(abs)));

@@ -1,10 +1,16 @@
-import { expect, setSystemTime, test } from "bun:test";
+import { expect, setSystemTime, spyOn, test } from "bun:test";
+import { runPaneFunction } from "../pane-functions";
+import { reverseDcfModule } from "../../plugins/builtin/equities/reverse-dcf";
+import { createDefaultConfig } from "../../types/config";
 import type { CorporateActionsData, TickerFinancials } from "../../types/financials";
 import { fundamentalsReportTables, renderFundamentalsReport, selectRecentTickerNews } from "./ticker";
 import { marketDataCliCommands } from "./market";
 import { createTestCliContext } from "../../test-support/cli-context";
 import { createTestDataProvider } from "../../test-support/data-provider";
 import { renderReportCsv } from "../report-tables";
+import { serializeCliResult } from "../result";
+import { DEFAULT_CLI_OPTIONS } from "../options";
+import { getLanguage, setLanguage } from "../../i18n";
 
 const quote = { symbol: "UNITTEST", price: 100, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.parse("2026-09-11"),
   listingExchangeName: "NYSE" };
@@ -48,6 +54,60 @@ test.each(dividendCases)("valuation and fundamentals JSON preserve the %s basis"
   for (const command of ["valuation", "fundamentals"] as const) {
     const report = await dividendReport(command, "json", declaredDividends);
     expect(report.result.data.fundamentals).toMatchObject({ dividendDistributionStatus: status, exDividendDate: exDate, dividendYield: 0.02 });
+  }
+});
+
+test("financial statements export identical raw JSON, CSV and NDJSON in every display language", async () => {
+  const previous = getLanguage();
+  setSystemTime(new Date("2026-12-19T00:00:00Z"));
+  try {
+    const financials: TickerFinancials = {
+      symbol: "AAPL",
+      exchange: "NASDAQ",
+      quote: {
+        ...quote, symbol: "AAPL", currency: "USD", listingExchangeName: "NASDAQ", exchangeName: "NASDAQ",
+        price: 100, lastUpdated: Date.parse("2026-09-11"),
+      },
+      annualStatements: [{
+        date: "2025-09-27", period: "FY", currency: "USD",
+        totalRevenue: 4_780_000_000_000, grossProfit: 2_000_000_000_000,
+        operatingIncome: 1_500_000_000_000, netIncome: 1_000_000_000_000, eps: 6.25,
+      }],
+      quarterlyStatements: [],
+      priceHistory: [],
+      fundamentals: {},
+    };
+    const encoded: Record<string, { json: string; csv: string; ndjson: string }> = {};
+    for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+      setLanguage(language);
+      encoded[language] = { json: "", csv: "", ndjson: "" };
+      for (const format of ["json", "csv", "ndjson"] as const) {
+        const cli = createTestCliContext(
+          { dataProvider: createTestDataProvider({ getTickerFinancials: async () => financials }) },
+          { format },
+        );
+        await marketDataCliCommands.find((entry) => entry.name === "financials")!.execute(["AAPL"], cli.context);
+        const printed = cli.printed[0]!;
+        encoded[language]![format] = serializeCliResult(
+          printed.result,
+          { ...DEFAULT_CLI_OPTIONS, format },
+          printed.options,
+        );
+      }
+    }
+    expect(encoded["zh-CN"]).toEqual(encoded.en);
+    expect(encoded["zh-TW"]).toEqual(encoded.en);
+    expect(JSON.parse(encoded.en!.json).data.annualStatements).toMatchObject([{
+      totalRevenue: 4_780_000_000_000, grossProfit: 2_000_000_000_000,
+      operatingIncome: 1_500_000_000_000, netIncome: 1_000_000_000_000, eps: 6.25,
+    }]);
+    expect(encoded.en!.csv).toContain("2025-09-27,4780000000000,2000000000000,1500000000000,1000000000000,6.25,USD");
+    expect(encoded.en!.ndjson).toContain('"revenue":4780000000000,"grossProfit":2000000000000,"operatingIncome":1500000000000,"netIncome":1000000000000,"eps":6.25');
+    expect(encoded.en!.csv).not.toContain("万亿");
+    expect(encoded.en!.ndjson).not.toContain("万亿");
+  } finally {
+    setLanguage(previous);
+    setSystemTime();
   }
 });
 
@@ -175,6 +235,59 @@ test("quote deduplicates bare-vs-explicit BYMA lines, aligns closed Updated labe
     expect(plainText(fxOut.options!.text!(fxOut.result.data))).toContain("ARS official wholesale rate");
     expect(fxOut.result.data[0]).toMatchObject({ spotKind: "official wholesale" });
   } finally {
+    setSystemTime();
+  }
+});
+
+test("fn RDCF localizes only text, including the filed-quarter and fiscal-year notes", async () => {
+  const language = getLanguage();
+  // The fn JSON envelope also records elapsed milliseconds on the monotonic clock.
+  const clock = spyOn(performance, "now").mockReturnValue(0);
+  setSystemTime(new Date("2026-12-19T00:00:00Z"));
+  try {
+    const financials: TickerFinancials = {
+      quote, financialCurrency: "USD", priceHistory: [],
+      fundamentals: {
+        enterpriseValue: 3e12, marketCap: 3.5e12, financialCurrency: "USD", marketCapCurrency: "USD",
+        enterpriseValueCheck: { status: "differs", source: 3e12, currency: "USD", marketCap: 3.5e12,
+          totalDebt: 100e9, cash: 30e9, computed: 3.57e12 },
+      },
+      annualStatements: [{ date: "2025-12-31", currency: "USD", freeCashFlow: 40e9 }],
+      quarterlyStatements: ["2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30"].map((date) => ({
+        date, currency: "USD", freeCashFlow: 30e9, totalRevenue: 75e9,
+      })),
+    };
+    const dataProvider = createTestDataProvider({ getTickerFinancials: async () => financials });
+    const english = new Map<string, string>();
+    for (const locale of ["en", "zh-CN", "zh-TW"] as const) {
+      setLanguage(locale);
+      for (const format of ["text", "json", "csv", "ndjson"] as const) {
+        const cli = createTestCliContext({
+          config: createDefaultConfig(":memory:"), dataProvider,
+          persistence: { close: () => {}, pluginState: { get: () => null } },
+        }, { format });
+        cli.context.plugins = [{ id: "test-dcf", name: "DCF", version: "1.0.0", ...reverseDcfModule }];
+        await runPaneFunction(["RDCF", "UNITTEST:NYSE"], cli.context);
+        const { result, options } = cli.printed[0]!;
+        const output = serializeCliResult(result, cli.context.cliOptions, options);
+        if (locale === "en") english.set(format, output);
+        if (format === "text") {
+          const unit = locale === "en" ? "B" : locale === "zh-CN" ? "亿" : "億";
+          expect(output).toContain(locale === "en" ? "120B USD" : `1200${unit} USD`);
+          expect(output).toContain(locale === "en" ? "40B USD" : `400${unit} USD`);
+        } else {
+          expect(output, format).toBe(english.get(format)!);
+          if (format === "json") {
+            expect(output).toContain("EV 3.57T USD is market cap");
+            expect(output).toContain("120B USD: the four filed quarters");
+            expect(output).toContain("3.0x that year's 40B USD");
+          }
+        }
+      }
+    }
+  } finally {
+    clock.mockRestore();
+    setLanguage(language);
     setSystemTime();
   }
 });

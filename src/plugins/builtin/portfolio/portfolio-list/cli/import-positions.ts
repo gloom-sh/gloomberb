@@ -1,6 +1,11 @@
 import { readFile, stat } from "fs/promises";
 import { homedir } from "os";
 import { saveConfig } from "../../../../../data/config/store";
+import { withMarketData } from "../../../../../cli/scoped-context";
+import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
+import type { MarketContext } from "../../../../../cli/types";
+import { mergeSavedSuffixedListings } from "../../../../../portfolio/suffixed-listings";
+import { withoutStaleWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
 import { withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
 import { listingFields, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
@@ -131,6 +136,26 @@ function importHeadline(plan: PositionsImportPlan, portfolio: Portfolio, created
   return `${dryRun ? "Would import" : "Imported"} ${changed} position${changed === 1 ? "" : "s"} into "${portfolio.name}" ${source} (${summary.added} new, ${summary.updated} updated).`;
 }
 
+// A Flex conflict can surface during lookup. Stage the usual collection migrations
+// until the entire file passes validation, including changes to portfolio targets.
+async function stageFlexListings(market: MarketContext) {
+  const store = new StagedTickerRepository(market.store);
+  let config = market.config;
+  let migrations: TickerRecord[] = [];
+  await mergeSavedSuffixedListings(await store.loadAllTickers(), config, {
+    config: async (next) => { config = next; },
+    tickers: async (rows) => { migrations = rows; },
+  });
+  // Lookup can enrich a ticker in place. Keep those edits out of the migration.
+  for (const row of migrations) await store.saveTicker(structuredClone(row));
+  config = withoutStaleWatchlistGroupSymbols(config, await store.loadAllTickers());
+  const commit = async () => {
+    if (config !== market.config) await saveConfig(config);
+    if (migrations.length) await market.store.saveTickers(migrations);
+  };
+  return { config, store, commit };
+}
+
 /**
  * `portfolio import <file>`: a broker's positions export into a manual
  * portfolio, made when it does not exist. Every symbol is looked up first;
@@ -153,8 +178,13 @@ export async function importPositionsFileCommand(
     }
     return failPortfolioCommand(ctx, error, `Failed to read ${options.path}.`);
   }
-  await withCollectionMarketData(ctx, async ({ config, store, dataProvider }) => {
+  const flex = file.layout === "ibkr";
+  const withData = flex ? withMarketData : withCollectionMarketData;
+  await withData(ctx, async (market) => {
     try {
+      const staged = flex ? await stageFlexListings(market) : null;
+      const { config, store } = staged ?? market;
+      const { dataProvider } = market;
       const name = options.name ?? defaultImportPortfolioName(file.layout, options.path);
       const existing = findNamedCollection(config.portfolios, name);
       if (existing && !isManualPortfolio(existing)) {
@@ -177,6 +207,7 @@ export async function importPositionsFileCommand(
       // A portfolio that holds nothing has nothing to replace: the file goes into it either way.
       const mode = options.mode === "replace" && holdings.length > 0 ? "replace" : "merge";
       const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode, baseCurrency: config.baseCurrency });
+      if (plan.error) throw new PortfolioCliError(plan.error);
       // A --listing for a key the file never names did nothing: said, so a typo is not mistaken for a choice.
       const unmatched = unmatchedListingKeys(file.positions, options.listings?.keys() ?? [])
         .map((key) => `--listing ${key}=${options.listings!.get(key)} names no position in the file.`);
@@ -197,6 +228,7 @@ export async function importPositionsFileCommand(
       }
 
       const changes = plan.rows.some((row) => !row.unchanged) || plan.removed.length > 0;
+      if (!dryRun) await staged?.commit();
       if (!dryRun && changes) {
         const latest = new Map<string, TickerRecord>([...plan.rows.map((row) => row.ticker), ...holdings]
           .map((ticker) => [ticker.metadata.ticker, ticker] as const));
@@ -206,7 +238,7 @@ export async function importPositionsFileCommand(
           holdings,
           current: (key) => latest.get(key),
         });
-        await store.saveTickers(applied.tickers);
+        await market.store.saveTickers(applied.tickers);
         const nextConfig = applied.config ?? created?.config;
         if (nextConfig) await saveConfig(nextConfig);
       }

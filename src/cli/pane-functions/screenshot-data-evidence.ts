@@ -10,8 +10,9 @@ import {
   financialColumnName,
   financialColumnPeriod,
   financialPeriodEnd,
-  financialPeriodEndLabel,
 } from "../../plugins/builtin/equities/ticker-detail/financials/model";
+import { displayedPeriodEnd, financialLineLabel, financialText } from "../../plugins/builtin/equities/ticker-detail/financials/display";
+import { ratioText } from "../../plugins/builtin/equities/ticker-detail/financials/ratio-display";
 import { fiscalYearEndMonth } from "../../utils/fiscal-period";
 import type { FundamentalPeriod, GraphKind, GraphMetricKey } from "../../time-series/reporting";
 import type { TimeRange } from "../../time-series/range";
@@ -311,17 +312,22 @@ export function shotFinancialText(resolved: ResolvedPaneFunction, payload: Deskt
   });
   const ratioColumn = ratioTab ? shotFirstRatioColumn(resolved, payload) : undefined;
   const statement = ratioTab ? ratioColumn?.statement : table?.statements[0];
-  const firstLabel = ratioTab ? ratioTab.ratios[0]?.label : table?.rows[0]?.unitLabel;
-  if (!table || !statement) return { firstLabel };
+  const statementLabel = financialText(ratioTab?.name ?? table?.subTab.name ?? "");
+  const firstLabel = ratioTab
+    ? ratioTab.ratios[0] ? ratioText(ratioTab.ratios[0].label) : undefined
+    : table?.rows[0] ? financialLineLabel(table.rows[0]) : undefined;
+  if (!table || !statement) return { firstLabel, statementLabel };
   const annual = financials.annualStatements ?? [];
   const kind = financialColumnPeriod(statement, table.period, new Set(annual.map(({ date }) => date)));
   const end = financialPeriodEnd(statement);
+  const growthBasis = ratioTab ? null : table.growthBases[0];
   return {
     firstLabel,
+    statementLabel,
     header: financialColumnName(statement, kind, fiscalYearEndMonth(annual)),
     periodEnd: end ? {
       columnId: ratioColumn?.columnId ?? `statement:${statement.date}:0`,
-      text: financialPeriodEndLabel(end, ratioTab ? null : table.growthBases[0]),
+      text: displayedPeriodEnd(end, growthBasis),
     } : undefined,
   };
 }
@@ -358,15 +364,10 @@ export function shotExpectedText(
       }
     }
   } else if (resolved.capability.id === "financial-statements") {
-    const statementLabels: Record<string, string> = {
-      income: "Income",
-      balance: "Balance",
-      cashflow: "Cash Flow",
-    };
     // A ratio tab names itself in the query bar and leads with its first ratio.
     const ratioTab = shotRatioTab(resolved);
-    expected.push(ratioTab?.name ?? statementLabels[String(resolved.options.statement)] ?? "");
-    expected.push(resolved.options.period === "annual" ? "Annual" : "Quarterly");
+    expected.push(financial?.statementLabel ?? ratioTab?.name ?? "");
+    expected.push(financialText(resolved.options.period === "annual" ? "Annual" : "Quarterly"));
     if (financial?.header) expected.push(financial.header);
     if (financial?.periodEnd) expected.push(financial.periodEnd.text);
     if (financial?.firstLabel) expected.push(financial.firstLabel);
