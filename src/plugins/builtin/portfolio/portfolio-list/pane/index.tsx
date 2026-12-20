@@ -50,7 +50,7 @@ import type { TickerRecord } from "../../../../../types/ticker";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { PaneProps } from "../../../../../types/plugin";
 import type { InstrumentRef } from "../../../../../market-data/request-types";
-import { withPortfolioNameColumn } from "../name-column";
+import { applyPortfolioPaneSetting, withPortfolioNameColumn } from "../name-column";
 import { portfolioRowSummary } from "../row-summary";
 import {
   calculatePortfolioSummaryTotals,
@@ -341,11 +341,10 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       updateColumnIds(() => undefined);
       return;
     }
-    const patch: Record<string, unknown> = { columnIds: ids };
-    if (ids.includes("name")) patch.nameDisplay = "always";
-    else if (paneSettings.columnIds.includes("name")) patch.nameDisplay = "hidden";
-    else if (paneSettings.nameDisplay === "auto") patch.nameDisplay = "auto";
-    updatePaneSettings(patch);
+    updatePaneSettings(applyPortfolioPaneSetting({
+      columnIds: paneSettings.columnIds,
+      nameDisplay: paneSettings.nameDisplay,
+    }, "columnIds", ids));
   }, [paneSettings.columnIds, paneSettings.nameDisplay, updateColumnIds, updatePaneSettings]);
   const columnReorder = useMemo(() => ({
     control: {

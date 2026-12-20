@@ -11,7 +11,7 @@ import {
   type TableWidthColumn,
 } from "../../../components/ui/table-layout";
 import { orderColumns } from "../../../components/ui/data-table/column-order";
-import { CUT_FIGURE, fitColumnCellText } from "../../../components/ui/data-table/opentui/model";
+import { CUT_FIGURE, fitColumnCellText, fittedColumnIndexes } from "../../../components/ui/data-table/opentui/model";
 import type { DataTableColumn } from "../../../components/ui/data-table/types";
 import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../../market-data/quotes/export-identity";
 import { createTestQuote } from "../../../test-support/data-provider";
@@ -311,6 +311,61 @@ describe("columns shown only when they fit", () => {
     expect(widths(fitTableColumns(named, content, baseline - 2))).toEqual(["ticker", "price", "change", "as_of"]);
   });
 
+  test("an automatic name is dropped rather than narrowing or clipping a baseline figure", () => {
+    const columnWidths = (columns: readonly Column[]) => Object.fromEntries(columns.map((column) => [column.id, column.width]));
+    const terminalBase: Column[] = [
+      { id: "ticker", label: "Ticker", width: 8, align: "left" },
+      { id: "price", label: "Price", width: 10, align: "right" },
+      { id: "change", label: "CHG", width: 8, align: "right" },
+      { id: "pnl", label: "P&L", width: 10, align: "right" },
+    ];
+    const terminalName: Column = { id: "name", label: "Name", width: 16, align: "left", showOnlyWhenItFits: true };
+    const terminalNamed = [terminalBase[0]!, terminalName, ...terminalBase.slice(1)];
+    const baseline = fitTableColumns(terminalBase, [6, 8, 6, 12], 55);
+    expect(columnWidths(baseline)).toEqual({ ticker: 8, price: 10, change: 8, pnl: 12 });
+    const fitted = fitTableColumns(terminalNamed, [6, 16, 8, 6, 12], 55);
+    expect(widths(fitted)).toEqual(widths(baseline));
+    // Once the same room also shows every baseline figure whole, the name may join.
+    expect(widths(fitTableColumns(terminalNamed, [6, 16, 8, 6, 12], 57)))
+      .toEqual(["ticker", "name", "price", "change", "pnl"]);
+
+    const desktopBase: Column[] = [
+      { id: "ticker", label: "Ticker", width: 8, align: "left" },
+      { id: "price", label: "Price", width: 20, align: "right", flexGrow: 1 },
+    ];
+    const desktopName: Column = { id: "name", label: "Name", width: 12, align: "left", showOnlyWhenItFits: true };
+    const desktopNamed = [desktopBase[0]!, desktopName, desktopBase[1]!];
+    const desktopBaseline = fitColumnsToWidth(desktopBase, 40, { identifier: ["ticker"] });
+    expect(columnWidths(desktopBaseline)).toEqual({ ticker: 8, price: 20 });
+    expect(widths(fitColumnsToWidth(desktopNamed, 40, { identifier: ["ticker"] }))).toEqual(widths(desktopBaseline));
+  });
+
+  test("an optional name cannot take the cell needed to show a complete percentage", () => {
+    const columns = named.slice(0, 4).map((column, i) => ({
+      ...column, label: ["TICKER", "NAME", "LAST", "CHG%"][i]!,
+    }));
+    const baseline = columns.filter((column) => !column.showOnlyWhenItFits);
+    for (let width = 40; width <= 52; width++) {
+      const expected = fitTableColumns(baseline, [8, 10, 9], width, 1, 1);
+      const fitted = fitTableColumns(columns, [8, 8, 10, 9], width, 1, 1);
+      const figure = fitted.find((column) => column.id === "change")!;
+      expect(figure.width, String(width)).toBe(expected[2]!.width);
+      expect(fitColumnCellText("+1234.56%", figure.width, "right", null).text.trim()).toBe("+1234.56%");
+    }
+  });
+
+  test("a hidden automatic name leaves measurements and drag targets on their original columns", () => {
+    const content = [10, 8, 8, 6, 4];
+    const fitted = fitTableColumns(named, content, getTableWidth(base) - 2);
+    const indexes = fittedColumnIndexes(named, fitted);
+    expect(indexes).toEqual([0, 2, 3, 4]);
+    // A second frame reports only drawn cells. LAST must not inherit the width of CHG%.
+    const measured = [...content];
+    for (const [index, width] of [10, 8, 6, 4].entries()) measured[indexes![index]!] = width;
+    expect(measured).toEqual(content);
+    expect(fittedColumnIndexes(named, named)).toBeUndefined();
+  });
+
   test("automatic display-only name columns stay out of CSV and rendered reports; explicit names remain", () => {
     const displayColumns: DataTableColumn[] = [
       { id: "ticker", label: "Ticker", width: 8, align: "left" },
@@ -340,13 +395,32 @@ describe("columns shown only when they fit", () => {
       renderCell,
       isSelected: () => false,
       getItemKey: () => "1",
+      sortColumnId: "name",
+      sortDirection: "desc",
     } as unknown as DataTableProps<number, DataTableColumn>;
     const reported = resolveDataTableReportedProps(props, displayColumns, [], displayColumns, new Set(), "UTC");
     expect(reported.columns.map((column) => column.id)).toEqual(["ticker", "price"]);
+    expect(reported.reportProps.sortColumnId).toBeNull();
+    expect(reported.sortMetadata).toEqual({});
+    const narrowed = displayColumns.filter((column) => !column.displayOnly);
+    const hidden = resolveDataTableReportedProps(
+      { ...props, columns: narrowed, unfittedColumns: displayColumns }, narrowed, [displayColumns[1]!], narrowed, new Set(), "UTC",
+    );
+    expect(hidden.sortMetadata).toEqual({});
     expect(reportedRows(reported.reportProps)[0]!.cells.map((cell) => cell.columnId)).toEqual(["ticker", "price"]);
+    expect(resolveDataTableReportedProps(
+      { ...props, sortColumnId: "price" },
+      displayColumns,
+      [],
+      displayColumns,
+      new Set(),
+      "UTC",
+    ).reportProps.sortColumnId).toBe("price");
 
     const explicitReported = resolveDataTableReportedProps(props, explicit, [], explicit, new Set(), "UTC");
     expect(explicitReported.columns.map((column) => column.id)).toEqual(["ticker", "name", "price"]);
+    expect(explicitReported.reportProps.sortColumnId).toBe("name");
+    expect(explicitReported.sortMetadata).toEqual({ sortColumnId: "name", sortDirection: "desc" });
   });
 });
 

@@ -82,15 +82,20 @@ export function applyPortfolioPaneSetting(
     const mode = isPortfolioNameDisplay(value) ? value : "auto";
     next.nameDisplay = mode;
     const ids = mode === "always" ? withNameColumn(baseIds, true) : baseIds.filter((id) => id !== "name");
-    const returnsToLegacyDefault = mode !== "always" && !!currentIds?.includes("name")
-      && isLegacyDefaultPortfolioColumnOrder(ids);
-    if (returnsToLegacyDefault) delete next.columnIds;
+    // Only the portfolio default is also the pane's no-columnIds fallback. A watchlist's saved default must stay
+    // explicit so removing Name does not replace its order with the portfolio one.
+    const returnsToPaneFallback = mode !== "always" && !!currentIds?.includes("name")
+      && sameColumnOrder(ids, DEFAULT_PORTFOLIO_COLUMN_IDS);
+    if (returnsToPaneFallback) delete next.columnIds;
     else if (currentIds !== null || mode === "always") next.columnIds = ids;
     else delete next.columnIds;
     return next;
   }
   if (key === "columnIds") {
-    const nextIds = Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+    const requested = Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+    // A header move carries forward hidden IDs. Only a newly added Name is an explicit opt-in.
+    const nextIds = currentMode === "hidden" && currentIds?.includes("name")
+      ? requested.filter((id) => id !== "name") : requested;
     if (nextIds.includes("name")) {
       next.nameDisplay = "always";
     } else if (currentIds?.includes("name")) {

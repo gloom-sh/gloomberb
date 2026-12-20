@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
+import { fitColumnsToWidth, getTableWidth } from "../../../../components/ui/table-layout";
+import { createTestTicker } from "../../../../test-support/ticker";
+import { collectionNames } from "../../../../tickers/collection-names";
+import { portfolioListingColumns } from "./table";
 import { DEFAULT_COLUMNS, DEFAULT_PORTFOLIO_COLUMN_IDS, createDefaultConfig } from "../../../../types/config";
 import { createTestQuote } from "../../../../test-support/data-provider";
-import { createTestTicker } from "../../../../test-support/ticker";
 import { displayWidth } from "../../../../utils/format";
 import {
   applyPortfolioPaneSetting,
@@ -48,6 +51,40 @@ test("the name preference keeps explicit columns, hides removed columns, and nev
   const reordered = applyPortfolioPaneSetting({ columnIds: portfolioDefault }, "columnIds", [...portfolioDefault].reverse());
   expect(reordered.nameDisplay).toBe("auto");
   expect(reordered.columnIds).not.toContain("name");
+});
+
+test("toggling Name preserves a saved watchlist column order instead of replacing it with portfolio defaults", async () => {
+  let settings = applyPortfolioPaneSetting({ columnIds: watchlistDefault }, "nameDisplay", "always");
+  expect(settings.columnIds).toEqual(["ticker", "name", ...watchlistDefault.slice(1)]);
+  settings = applyPortfolioPaneSetting(settings, "nameDisplay", "auto");
+  expect(settings.nameDisplay).toBe("auto");
+  expect(settings.columnIds).toEqual(watchlistDefault);
+  const hidden = applyPortfolioPaneSetting(
+    { columnIds: ["ticker", "name", ...watchlistDefault.slice(1)], nameDisplay: "always" },
+    "nameDisplay",
+    "hidden",
+  );
+  expect(hidden.nameDisplay).toBe("hidden");
+  expect(hidden.columnIds).toEqual(watchlistDefault);
+
+  const config = createDefaultConfig("/tmp/49b1-test");
+  const explicit = { columnIds: ["ticker", "name", ...watchlistDefault.slice(1)], nameDisplay: "always" };
+  const def = buildPortfolioPaneSettingsDef(config, getPortfolioPaneSettings(explicit), "watchlist");
+  const field = def.fields.find((entry) => entry.key === "nameDisplay")!;
+  const context = {
+    config,
+    layout: config.layout,
+    paneId: "p",
+    paneType: "portfolio-list",
+    pane: { instanceId: "p", paneId: "portfolio-list", binding: { kind: "none" as const } },
+    settings: {},
+    paneState: {},
+    activeTicker: null,
+    activeCollectionId: "watchlist",
+  };
+  const auto = await def.applyValue!(explicit, field, "auto", context);
+  expect(auto.nameDisplay).toBe("auto");
+  expect(auto.columnIds).toEqual(watchlistDefault);
 });
 
 test("automatic names appear only after a verified Chinese personal-table row; explicit and hidden modes stay predictable", () => {
@@ -177,4 +214,33 @@ test("pane settings expose the effective mode and apply the same transitions as 
   });
   expect(next.nameDisplay).toBe("always");
   expect((next.columnIds as string[]).slice(0, 2)).toEqual(["ticker", "name"]);
+});
+
+test("reordering another column cannot reactivate a stale hidden Name", () => {
+  const saved = { nameDisplay: "hidden", columnIds: ["ticker", "name", "price", "shares"] };
+  const moved = applyPortfolioPaneSetting(saved, "columnIds", ["ticker", "name", "shares", "price"]);
+  expect(moved.nameDisplay).toBe("hidden");
+  expect(moved.columnIds).toEqual(["ticker", "shares", "price"]);
+});
+
+test("a narrow mixed watchlist keeps its front contract note, bid and ask when automatic Name disappears", async () => {
+  const listing = createTestTicker("600519:SSE", "Moutai", { exchange: "SSE", currency: "CNY" });
+  const future = createTestTicker("GC=F", "Gold", { exchange: "CMX", assetCategory: "FUTURE" });
+  const option = createTestTicker("NVDA  261218C00500000", "Call", { assetCategory: "OPT" });
+  const terms = new Map([["GC=F", { front: { contract: "GCZ26", contractSymbol: "GCZ26" }, size: null, settlement: null }]]);
+  const names = await collectionNames("zh-CN", true, false);
+  expect(names?.(listing)).toBe("贵州茅台");
+  const base = resolveVisibleColumns(["ticker", "bid", "ask"], false, {});
+  const size = (mode: "hidden" | "auto" | "always") => portfolioListingColumns(withPortfolioNameColumn(base, {
+    mode, language: "zh-CN", personalTable: true, viewMode: "table", verified: !!names?.(listing),
+  }), [listing, future, option], "US", terms);
+  const hidden = size("hidden");
+  const auto = size("auto");
+  expect(hidden.listingColumns[0]).toMatchObject({ width: 20, flexGrow: 1 });
+  const width = getTableWidth(hidden.listingColumns) - 2;
+  const fit = (layout: typeof hidden) => fitColumnsToWidth(layout.listingColumns, width, { identifier: ["ticker"], sorted: null });
+  expect(ids(fit(hidden))).toEqual(["ticker", "bid", "ask"]);
+  expect(fit(auto)).toEqual(fit(hidden));
+  expect(auto.noteColumnId).toBe("ticker");
+  expect(size("always").noteColumnId).toBe("name");
 });
