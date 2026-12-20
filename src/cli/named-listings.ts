@@ -62,7 +62,11 @@ export async function verifiedAddWithChoice(
   // through the picker or position form for the confirmation lookup.
   const companyId = found.result.companyId;
   const verifiedChoice = companyId ? { ...choice, verify: { ...choice.verify, companyId } } : choice;
-  if (saved) return { ticker: saved, choice: retainListingIsin(verifiedChoice, saved) };
+  if (choice.savedSymbol && choice.savedSymbol !== saved?.metadata.ticker) return null;
+  if (saved) {
+    const confirmed = retainListingIsin(verifiedChoice, saved);
+    return { ticker: saved, choice: { ...confirmed, savedSymbol: saved.metadata.ticker } };
+  }
   const staged = new StagedTickerRepository(store);
   const { ticker, created } = await upsertTickerFromSearchResult(staged, {
     ...found.result, currency: quote.currency, exchange,

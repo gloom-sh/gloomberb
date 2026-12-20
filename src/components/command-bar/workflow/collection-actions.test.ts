@@ -1,6 +1,9 @@
 import { executeCollectionCommandAction } from "../commands/collection";
 import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { AppPersistence } from "../../../data/app-persistence";
+import { TickerRepository } from "../../../data/ticker-repository";
+import { tickerWriteRevision } from "../../../data/ticker-writes";
 import { apiClient } from "../../../api-client";
 import { getPortfolioPositionMetrics, resolvePortfolioPositionPnl } from "../../../portfolio/position-metrics";
 import { convertCurrency } from "../../../utils/format";
@@ -521,6 +524,106 @@ describe("command-bar collection workflow actions", () => {
     return { state, saved, savedWrites, workflowDeps, dispatch, pluginRegistry };
   }
 
+  for (const action of ["AW", "AP membership", "AP position"] as const) {
+    test(`${action} changes only the confirmed target on the latest durable listing`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps } = chineseCollectionHarness(() => "issuer:moutai");
+        state.config.watchlists.push({ id: "w3", name: "Three" });
+        if (action === "AP position") state.config.portfolios[0] = { id: "main", name: "Main", currency: "USD", fixedCurrency: true };
+        state.config.portfolios.push({ id: "other", name: "Other", currency: "CNY" });
+        const deps = { ...workflowDeps, tickerRepository: app };
+        const symbol = "600519";
+        const initial = createTestTicker(symbol, "贵州茅台", { exchange: "SSE", currency: "CNY", assetCategory: "EQUITY" });
+        await other.saveTicker(initial);
+        const live = (await app.loadTicker(symbol))!;
+        state.tickers.set(symbol, live);
+        // A second client saves an ISIN and another holding before the terminal catches up.
+        const durable = createTestTicker(symbol, "贵州茅台", {
+          ...initial.metadata, isin: "CNE0000018R8", watchlists: ["w1"], portfolios: ["other"],
+          positions: [{ portfolio: "other", shares: 12, avgCost: 130, currency: "CNY", broker: "manual" }],
+          tags: ["keep"], custom: { note: "saved" },
+        });
+        await other.saveTicker(durable);
+        let picked: QuickAddListing | undefined;
+        let opened: TickerRecord | undefined;
+        const run = (resolvedListing: QuickAddListing, explicitTargetId?: string) => executeCollectionCommandAction({
+          commandId: action === "AW" ? "add-watchlist" : "add-portfolio",
+          resolvedListing, explicitTargetId, activeCollectionId: null, activeTickerSymbol: null,
+          getState: () => state, buildWorkflowDeps: () => deps, notify: () => {}, closeAll: () => {}, openModeRoute: () => {},
+          openAddToPortfolioWorkflow: (ticker, _id, listing) => { opened = ticker; picked = listing; },
+          pushRoute: route => {
+            if (route.kind === "picker") picked = route.payload?.resolvedListing as QuickAddListing;
+          },
+        });
+        await run({ key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY" } },
+          action === "AW" ? undefined : "main");
+        if (!picked) throw new Error("Expected confirmation");
+        expect(tickerWriteRevision(app, symbol)).toBe(0);
+        const actions = createCommandBarCollectionWorkflowActions({
+          ...deps, activeCollectionId: null, activeTickerSymbol: null,
+          notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+        });
+        const values = {
+          ticker: symbol, portfolioId: "main", shares: "7", avgCost: "25", currency: "CNY",
+          costFx: action === "AP position" ? "0.14" : "",
+        };
+        const submit = () => action === "AW" ? run(picked!, "w2")
+          : action === "AP position" ? actions.setPortfolioPositionFromWorkflow(values, symbol, opened, picked)
+          : actions.addTickerMembershipFromWorkflow(values, symbol, opened, picked);
+
+        // A missing owner must not be re-created from the terminal's stale copy.
+        await other.deleteTicker(symbol);
+        if (action === "AW") await submit();
+        else await expect(submit()).rejects.toThrow("Could not verify listing");
+        expect(tickerWriteRevision(app, symbol)).toBe(0);
+        expect(await other.loadTicker(symbol)).toBeNull();
+
+        if (action === "AP position") {
+          // A position that arrived after opening was never shown for replacement.
+          await other.saveTicker({ metadata: {
+            ...durable.metadata, portfolios: ["other", "main"],
+            positions: [...durable.metadata.positions, { portfolio: "main", shares: 9, avgCost: 30, currency: "CNY", broker: "manual" }],
+          } });
+          await expect(submit()).rejects.toThrow("Could not verify listing");
+          expect(tickerWriteRevision(app, symbol)).toBe(0);
+          expect((await other.loadTicker(symbol))?.metadata.positions[1]?.shares).toBe(9);
+        }
+
+        // A newer unrelated edit made while the picker or form is open must also survive.
+        await other.saveTicker({ metadata: { ...durable.metadata, watchlists: ["w1", "w3"], sector: "updated" } });
+        const before = (await other.loadTicker(symbol))!.metadata;
+        if (action === "AP position") {
+          // A background read during cost FX can advance the save baseline again.
+          deps.dataProvider.getExchangeRate = async () => {
+            await other.saveTicker({ metadata: { ...before, industry: "updated during FX" } });
+            await app.loadTicker(symbol);
+            return 0.14;
+          };
+        }
+        expect(live.metadata.isin).toBeUndefined();
+        expect(state.tickers.get(symbol)).toBe(live);
+        await submit();
+        expect(tickerWriteRevision(app, symbol)).toBe(1);
+        const after = (await other.loadTicker(symbol))!.metadata;
+        expect(after).toEqual({
+          ...before,
+          ...(action === "AP position" ? { industry: "updated during FX" } : {}),
+          watchlists: action === "AW" ? ["w1", "w3", "w2"] : before.watchlists,
+          portfolios: action === "AW" ? before.portfolios : ["other", "main"],
+          positions: action === "AP position"
+            ? [...before.positions, expect.objectContaining({ portfolio: "main", shares: 7, avgCost: 25 })]
+            : before.positions,
+        });
+        expect(state.tickers.get(symbol)?.metadata.isin).toBe(before.isin);
+      } finally {
+        persistence.close();
+      }
+    });
+  }
+
   test("an indexed supplemental listing cannot open AP or AW under a different issuer", async () => {
     const result = await resolveChineseListingIdentity("甲公司", {
       readNames: async () => ({
@@ -1024,34 +1127,30 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
       name: "贵州茅台",
       verify: { currency: "CNY", type: "EQUITY", companyId: "issuer:600519" },
     };
-    // The action row itself confirms an active or sole eligible watchlist:
-    // execution writes only after its fresh verification.
+    // A preferred or sole target still allows cancellation before one confirmed add.
     const allLists = state.config.watchlists;
-    await run({
-      commandId: "add-watchlist",
-      activeCollectionId: "w2",
-      resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
-    });
-    expect(savedWrites).toHaveLength(1);
-    expect(saved.get("600519")?.metadata.watchlists).toEqual(["w2"]);
-    expect(routes).toHaveLength(0);
-    state.tickers.clear();
-    saved.clear();
-    savedWrites.length = 0;
-
-    state.config.watchlists = allLists.slice(0, 1);
-    await run({
-      commandId: "add-watchlist",
-      activeCollectionId: null,
-      resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
-    });
-    expect(savedWrites).toHaveLength(1);
-    expect(saved.get("600519")?.metadata.watchlists).toEqual(["w1"]);
-    expect(routes).toHaveLength(0);
-    state.tickers.clear();
-    saved.clear();
-    savedWrites.length = 0;
-    routes.length = 0;
+    for (const activeCollectionId of ["w2", null]) {
+      state.config.watchlists = activeCollectionId ? allLists : allLists.slice(0, 1);
+      const target = activeCollectionId ?? "w1";
+      await run({
+        commandId: "add-watchlist", activeCollectionId,
+        resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
+      });
+      expect(savedWrites).toHaveLength(0);
+      expect(routes.pop()).toMatchObject({
+        pickerId: "collection-target", options: [{ id: target }],
+        payload: { listingKey: kweichow.key, resolvedListing: kweichow },
+      });
+      await run({ commandId: "add-watchlist", explicitTargetId: target, resolvedListing: kweichow });
+      expect(savedWrites).toHaveLength(1);
+      expect(saved.get("600519")?.metadata.watchlists).toEqual([target]);
+      state.tickers.clear();
+      saved.clear();
+      savedWrites.length = 0;
+    }
+    await run({ commandId: "add-watchlist", explicitTargetId: "w2", resolvedListing: kweichow });
+    expect(savedWrites).toHaveLength(0);
+    expect(state.tickers.size).toBe(0);
     state.config.watchlists = allLists;
 
     // The live owner can differ from the repository snapshot even at the same key and currency.
@@ -1090,7 +1189,7 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
       closeAll: () => {},
       collectionWorkflowActions: {} as never,
       executeCollectionCommand: (commandId, rawInput, explicitTargetId, _ticker, _direct, _key, resolvedListing) => {
-        expect(resolvedListing).toEqual(kweichow);
+        expect(resolvedListing).toEqual({ ...kweichow, savedSymbol: "600519" });
         pending = run({
           commandId,
           rawInput,

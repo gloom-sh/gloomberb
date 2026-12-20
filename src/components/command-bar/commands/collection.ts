@@ -185,6 +185,7 @@ export async function executeCollectionCommandAction(options: {
       const ticker = resolveCollectionTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId);
       if (named && (equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange) !== listingKey
         || ticker.metadata.currency !== named.metadata.currency
+        || (openedListing && ticker.metadata.ticker !== named.metadata.ticker)
         || (openedListing && !matchesListingChoice(ticker, openedListing)))) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return false;
@@ -198,7 +199,10 @@ export async function executeCollectionCommandAction(options: {
         }
       }
       if (openedListing) openedListing = retainListingIsin(openedListing, ticker);
-      resolvedTicker = { ...resolvedTicker, symbol: ticker.metadata.ticker, ticker };
+      // Verification refreshed the repository's save baseline. The live owner
+      // checks identity, but its older metadata must never replace that row.
+      const owner = openedListing && named ? named : ticker;
+      resolvedTicker = { ...resolvedTicker, symbol: owner.metadata.ticker, ticker: owner };
       return true;
     } catch (error) {
       if (!(error instanceof AmbiguousCollectionTickerError)) throw error;
@@ -298,8 +302,11 @@ export async function executeCollectionCommandAction(options: {
         )
     );
 
-  if (!targetId) {
+  // A listing selection must remain cancellable, even with one eligible watchlist.
+  const confirmWatchlist = options.resolvedListing && kind === "watchlist" && !options.explicitTargetId;
+  if (!targetId || confirmWatchlist) {
     const targetOptions = getCollectionTargetOptions(stateForCommand, kind, action, resolvedTicker.ticker)
+      .filter((option) => !targetId || option.id === targetId)
       .map((option) => ({
         id: option.id,
         label: option.label,

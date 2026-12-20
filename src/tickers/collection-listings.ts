@@ -17,6 +17,8 @@ export interface QuickAddListing {
   name: string;
   disabled?: boolean;
   description?: string;
+  /** Storage key of the verified owner, if the confirmation opened on a saved row. */
+  savedSymbol?: string;
   verify?: { currency?: string; companyId?: string; isin?: string; type?: string };
 }
 
