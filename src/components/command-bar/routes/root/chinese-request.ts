@@ -46,6 +46,8 @@ export interface ChineseReadOnlyRequest {
   keepCalendars: boolean;
   /** No separator surrounded the action, so an exact full-name match or failed security wins over precedence. */
   unseparated: boolean;
+  /** A second action-like edge must belong to the exact local security name. */
+  embeddedAction?: boolean;
 }
 
 interface BoundaryCandidate {
@@ -103,8 +105,9 @@ export function parseChineseReadOnlyRequest(raw: string): ChineseReadOnlyRequest
   if (!text) return null;
   const leading = leadingAction(text);
   const trailing = trailingAction(text);
-  if (leading && trailing) return null;
-  const candidate = leading ?? trailing;
+  // In 财报 港股分红 the space identifies the action. Two equally strong boundaries are ambiguous.
+  if (leading && trailing && leading.unseparated === trailing.unseparated) return null;
+  const candidate = leading?.unseparated && trailing ? trailing : leading ?? trailing;
   if (!candidate || hasStandaloneAction(candidate.securityText)) return null;
   return {
     query: text,
@@ -114,6 +117,7 @@ export function parseChineseReadOnlyRequest(raw: string): ChineseReadOnlyRequest
     securityText: candidate.securityText,
     keepCalendars: candidate.phrase === "财报",
     unseparated: candidate.unseparated,
+    ...(leading && trailing ? { embeddedAction: true } : {}),
   };
 }
 
@@ -145,7 +149,7 @@ export async function resolveChineseReadOnlyRequest(
     }
     const identity = await resolveChineseListingIdentity(request.securityText, options);
     if (identity.kind === "none") {
-      if (request.unseparated) return { kind: "deferred", query: request.query, request };
+      if (request.unseparated || request.embeddedAction) return { kind: "deferred", query: request.query, request };
       return {
         kind: "error",
         query: request.query,

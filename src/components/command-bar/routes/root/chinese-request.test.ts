@@ -133,12 +133,41 @@ describe("Chinese read-only requests", () => {
       const resolution = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest(query)!, { search: offlineSearch });
       expect(resolution.kind, query).toBe("deferred");
     }
-    expect((await resolved("港股分红 财报")).listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
     expect((await resolved("港股分红 分红")).listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
 
     // A complete published short name used as the security phrase still reaches the requested action.
     const scanned = await resolved("港股分红 财务报表");
     expect(scanned.listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
+  });
+
+  test("an explicit action can flank an exact name containing another action", async () => {
+    for (const query of ["财报 港股分红", "港股分红 财报", "财报，港股分红"]) {
+      const result = await resolved(query);
+      expect(result.request).toMatchObject({ action: "FA", securityText: "港股分红" });
+      expect(result.listings.map((listing) => listing.key)).toEqual(["513820:SSE"]);
+    }
+    for (const query of ["财报 腾讯控股 分红", "财报腾讯控股分红", "财报 分红"]) {
+      expect(parseChineseReadOnlyRequest(query), query).toBeNull();
+    }
+    for (const query of ["财报 腾讯控股分红", "财报腾讯控股 分红"]) {
+      const request = parseChineseReadOnlyRequest(query)!;
+      expect((await resolveChineseReadOnlyRequest(request, { search: offlineSearch })).kind, query).toBe("deferred");
+    }
+  });
+
+  test("same-issuer search cannot restore the HKD counter excluded by an explicit RMB name", async () => {
+    const search = async () => ["0700", "80700"].map((code) => ({
+      code, key: code + ":HKEX", exchange: "HKEX", companyId: "tencent", name: "Tencent Holdings",
+      currency: code === "0700" ? "HKD" : "CNY", type: "EQUITY",
+    }));
+    for (const [query, keys] of [
+      ["腾讯控股-R 分红", ["80700:HKEX"]],
+      ["腾讯控股 分红", ["0700:HKEX", "80700:HKEX"]],
+    ] as const) {
+      const result = await resolveChineseReadOnlyRequest(parseChineseReadOnlyRequest(query)!, { search });
+      expect(result.kind).toBe("resolved");
+      if (result.kind === "resolved") expect(result.listings.map((listing) => listing.key), query).toEqual(keys);
+    }
   });
 
   test("keeps every issuer listing and both HKEX counters without defaulting to the primary line", async () => {
@@ -186,6 +215,34 @@ describe("Chinese read-only requests", () => {
     expect(opened).toEqual([{ code: "FA", arg: "600519:SSE" }]);
     items[1]!.action();
     expect(opened.at(-1)).toEqual({ code: "ERN" });
+  });
+
+  test("retained calendar actions expire on edit and dismissal, even when the same text returns", async () => {
+    const opened: Array<{ code: string }> = [];
+    const query = "贵州茅台 财报";
+    let current: Awaited<ReturnType<typeof resolved>> | null = await resolved(query);
+    const calendar = (answer: Awaited<ReturnType<typeof resolved>>) => buildChineseReadOnlyActionItems({
+      request: answer.request,
+      listings: answer.listings,
+      actionTemplate: { template: paneTemplate("FA") },
+      createPaneTemplateItem: createItemSpy(opened),
+      calendarItems: [{ ...calendarItem("ERN", opened), secondaryAction: () => { opened.push({ code: "new" }); } }],
+      isCurrent: () => current === answer,
+    })[1]!;
+    for (const next of [await resolved("腾讯控股 分红"), null]) {
+      const retained = calendar(current);
+      current = next;
+      await retained.action();
+      await retained.secondaryAction?.();
+      current = await resolved(query);
+      await retained.action();
+      await retained.secondaryAction?.();
+      expect(opened).toEqual([]);
+    }
+    const fresh = calendar(current);
+    await fresh.action();
+    await fresh.secondaryAction?.();
+    expect(opened).toEqual([{ code: "ERN" }, { code: "new" }]);
   });
 
   test("requires an explicit listing choice when several counters or exchanges match", async () => {

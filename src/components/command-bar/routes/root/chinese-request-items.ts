@@ -66,6 +66,15 @@ export function buildChineseReadOnlyActionItems({
   if (!actionTemplate) return [unavailableItem(request)];
   const actionLabel = t(request.actionLabelKey);
   const ambiguous = listings.length !== 1;
+  // Calendar shortcuts and listing actions expire together, including their new-pane actions.
+  const guardedActions = (item: ResultItem, enabled: boolean) => ({
+    action: () => {
+      if (enabled && isCurrent()) return item.action();
+    },
+    secondaryAction: enabled && item.secondaryAction ? () => {
+      if (isCurrent()) return item.secondaryAction?.();
+    } : undefined,
+  });
   const rows = listings.map((listing): ResultItem => {
     const name = listingName(listing);
     const coverage = supportsListing(listing, actionTemplate.instruments);
@@ -93,19 +102,12 @@ export function buildChineseReadOnlyActionItems({
       defaultSelectable: available && !ambiguous,
       disabled: !available,
       searchText: `${request.query} ${request.phrase} ${actionLabel} ${name} ${listing.key} ${listing.currency}`,
-      action: () => {
-        if (isCurrent() && available) return base.action();
-      },
-      ...(available && base.secondaryAction
-        ? {
-          secondaryAction: () => {
-            if (isCurrent()) return base.secondaryAction?.();
-          },
-        }
-        : { secondaryAction: undefined }),
+      ...guardedActions(base, available),
     };
   });
-  const calendars = calendarItems.map((item) => ({ ...item, defaultSelectable: false }));
+  const calendars = calendarItems.map((item) => ({
+    ...item, defaultSelectable: false, ...guardedActions(item, !item.disabled),
+  }));
   return [...rows, ...calendars];
 }
 
