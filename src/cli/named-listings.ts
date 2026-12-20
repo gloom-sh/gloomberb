@@ -45,6 +45,12 @@ export async function namedListings(input: string, tickers: Map<string, TickerRe
   return { choices, exact: scoped.exact && scoped.listings.length === 1 && choices.length === 1 };
 }
 
+/** Verification reads do not replace the live rows on which ordinary edits are based. */
+export async function listingSnapshot(store: TickerSource) {
+  const rows = await store.loadAllTickers("snapshot");
+  return new Map(rows.map(ticker => [ticker.metadata.ticker, ticker]));
+}
+
 /** Re-resolve the selected key without saved aliases. Never publish a tentative row. */
 export async function verifiedAddWithChoice(
   choice: QuickAddListing, store: TickerSource, provider: DataProvider,
@@ -56,7 +62,7 @@ export async function verifiedAddWithChoice(
   if (found?.kind !== "provider") return null;
   const quote = await provider.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
   if (!quote || isQuoteStaleForCurrentSession(quote) || !verifiedListing(choice, found, quote)) return null;
-  const tickers = new Map((await store.loadAllTickers()).map(ticker => [ticker.metadata.ticker, ticker]));
+  const tickers = await listingSnapshot(store);
   const saved = savedChoice(choice, tickers, kind, collectionId, quote, found.result.companyId);
   // A local directory choice may only learn the issuer here. Retain it
   // through the picker or position form for the confirmation lookup.
@@ -65,14 +71,15 @@ export async function verifiedAddWithChoice(
   if (choice.savedSymbol && choice.savedSymbol !== saved?.metadata.ticker) return null;
   if (saved) {
     const confirmed = retainListingIsin(verifiedChoice, saved);
-    return { ticker: saved, choice: { ...confirmed, savedSymbol: saved.metadata.ticker } };
+    return { ticker: saved, quote, choice: { ...confirmed, savedSymbol: saved.metadata.ticker } };
   }
-  const staged = new StagedTickerRepository(store);
+  // Staging also probes bare and venue-qualified keys. Keep those reads on the same snapshot.
+  const staged = new StagedTickerRepository(store, tickers);
   const { ticker, created } = await upsertTickerFromSearchResult(staged, {
     ...found.result, currency: quote.currency, exchange,
   });
   if (!created || equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange) !== choice.key) return null;
-  return { ticker, choice: verifiedChoice };
+  return { ticker, quote, choice: verifiedChoice };
 }
 
 export async function verifiedAdd(...args: Parameters<typeof verifiedAddWithChoice>) {

@@ -303,8 +303,11 @@ export async function executeCollectionCommandAction(options: {
         )
     );
 
-  if (!targetId) {
+  // A listing selection must remain cancellable, even with one eligible watchlist.
+  const confirmWatchlist = options.resolvedListing && kind === "watchlist" && !options.explicitTargetId;
+  if (!targetId || confirmWatchlist) {
     const targetOptions = getCollectionTargetOptions(stateForCommand, kind, action, resolvedTicker.ticker)
+      .filter((option) => !targetId || option.id === targetId)
       .map((option) => ({
         id: option.id,
         label: option.label,
@@ -347,6 +350,7 @@ export async function executeCollectionCommandAction(options: {
   // A listing that joined a portfolio with no shares, from the add row's venue list.
   let addedToPortfolio: TickerRecord | null = null;
   if (!selectSavedOwner(targetId)) return;
+  const snapshot = openedListing?.savedSymbol ? resolvedTicker.ticker : undefined;
   if (kind === "watchlist") {
     const applied = await applyCollectionMembershipChange(
       resolvedTicker.ticker,
@@ -354,6 +358,7 @@ export async function executeCollectionCommandAction(options: {
       action,
       targetId,
       deps,
+      snapshot,
     );
     changed = applied.changed;
     if ((counter || named) && changed && !stateForCommand.tickers.has(resolvedTicker.symbol)) {
@@ -372,7 +377,7 @@ export async function executeCollectionCommandAction(options: {
 
     changed = result.changed;
     if (result.changed) {
-      await deps.tickerRepository.saveTicker(result.ticker);
+      await deps.tickerRepository.saveTicker(result.ticker, snapshot);
       deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
       if (action === "add") addedToPortfolio = result.ticker;
     }

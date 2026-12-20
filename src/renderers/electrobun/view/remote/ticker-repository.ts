@@ -3,8 +3,8 @@ import { backendRequest } from "../backend-rpc";
 import { runTickerWrite } from "../../../../data/ticker-writes";
 
 export class RemoteTickerRepository {
-  async loadAllTickers(): Promise<TickerRecord[]> {
-    return backendRequest("ticker.loadAll");
+  async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
+    return backendRequest("ticker.loadAll", mode ?? null);
   }
 
   /** Changes when another program (a `gloom` command, the terminal app) commits to the profile's database. */
@@ -21,9 +21,9 @@ export class RemoteTickerRepository {
     return backendRequest("ticker.load", { symbol });
   }
 
-  saveTicker(ticker: TickerRecord): Promise<void> {
+  saveTicker(ticker: TickerRecord, snapshot?: TickerRecord): Promise<void> {
     return runTickerWrite(this, ticker.metadata.ticker, async () => {
-      await backendRequest("ticker.save", { ticker });
+      await backendRequest("ticker.save", { ticker, snapshot });
     });
   }
 

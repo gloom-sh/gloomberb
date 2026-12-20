@@ -62,7 +62,7 @@ export async function handleDesktopBackendRequest(
       void desktopUpdater.apply((progress) => sendUpdateProgress(rpc, progress));
       return null;
     case "ticker.loadAll":
-      return backend.requireServices().tickerRepository.loadAllTickers();
+      return backend.requireServices().tickerRepository.loadAllTickers(request.payload ?? undefined);
     case "ticker.changesElsewhere":
       return backend.requireServices().tickerRepository.changesElsewhere?.() ?? null;
     case "ticker.takeDeletedElsewhere":
@@ -73,7 +73,7 @@ export async function handleDesktopBackendRequest(
     case "ticker.delete": {
       if (!backend.rpcs.getRpcWindowKey(rpc)) throw new Error("This window is no longer open.");
       const { tickerRepository } = backend.requireServices();
-      if (request.method === "ticker.save") await tickerRepository.saveTicker(request.payload.ticker);
+      if (request.method === "ticker.save") await tickerRepository.saveTicker(request.payload.ticker, request.payload.snapshot);
       else await tickerRepository.deleteTicker(request.payload.symbol);
       return null;
     }

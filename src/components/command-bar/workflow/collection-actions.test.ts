@@ -524,6 +524,108 @@ describe("command-bar collection workflow actions", () => {
     return { state, saved, savedWrites, workflowDeps, dispatch, pluginRegistry };
   }
 
+  for (const outcome of ["cancel", "reject"] as const) {
+    test(`Chinese listing ${outcome} leaves the terminal's ordinary save baseline intact`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps } = chineseCollectionHarness(() => "issuer:moutai");
+        const deps = { ...workflowDeps, tickerRepository: app };
+        await other.saveTicker(createTestTicker("AAA"));
+        const held = (await app.loadTicker("AAA"))!;
+        state.tickers.set("AAA", held);
+        const symbol = "600519";
+        const selected = createTestTicker(symbol, "贵州茅台", { exchange: "SSE", currency: "CNY" });
+        if (outcome === "reject") {
+          await other.saveTicker(selected);
+          state.tickers.set(symbol, (await app.loadTicker(symbol))!);
+        }
+        const holding = {
+          isin: "US0000000001", portfolios: ["main"],
+          positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "USD", broker: "manual" }],
+        };
+        await other.saveTicker({ metadata: { ...held.metadata, ...holding } });
+        let opened: TickerRecord | undefined;
+        let choice: QuickAddListing | undefined;
+        await executeCollectionCommandAction({
+          commandId: "add-portfolio", activeCollectionId: "main", activeTickerSymbol: null,
+          resolvedListing: { key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY" } },
+          getState: () => state, buildWorkflowDeps: () => deps, notify: () => {}, closeAll: () => {},
+          openModeRoute: () => {}, pushRoute: () => {},
+          openAddToPortfolioWorkflow: (ticker, _id, listing) => { opened = ticker; choice = listing; },
+        });
+        if (!opened || !choice) throw new Error("Expected AP form");
+        if (outcome === "reject") {
+          const actions = createCommandBarCollectionWorkflowActions({
+            ...deps, activeCollectionId: "main", activeTickerSymbol: null,
+            notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+          });
+          await other.saveTicker({ metadata: { ...selected.metadata, ...holding, isin: "CNE0000018R8" } });
+          await expect(actions.setPortfolioPositionFromWorkflow({
+            ticker: symbol, portfolioId: "main", shares: "7", avgCost: "25", currency: "CNY",
+          }, symbol, opened, choice)).rejects.toThrow("Could not verify listing");
+        }
+        expect(tickerWriteRevision(app, symbol)).toBe(0);
+        // After dismissal, ordinary edits still start from the terminal's original copies.
+        for (const row of state.tickers.values()) {
+          const key = row.metadata.ticker;
+          const before = (await other.loadTicker(key))!.metadata;
+          await app.saveTicker({ metadata: { ...row.metadata, tags: ["ordinary edit"] } });
+          expect((await other.loadTicker(key))!.metadata).toEqual({ ...before, tags: ["ordinary edit"] });
+        }
+        if (outcome === "cancel") expect(await other.loadTicker(symbol)).toBeNull();
+      } finally {
+        persistence.close();
+      }
+    });
+  }
+
+  for (const conflict of ["changed owner", "ambiguous owners", "new alias", "occupied key"] as const) {
+    test(`AP rechecks durable listing ownership after FX: ${conflict}`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps } = chineseCollectionHarness(() => "issuer:moutai");
+        state.config.portfolios = [{ id: "main", name: "Main", currency: "USD", fixedCurrency: true }];
+        const symbol = "600519";
+        const alias = "600519:SSE";
+        const row = createTestTicker(symbol, "贵州茅台", {
+          exchange: "SSE", currency: "CNY", isin: "CNE0000018R8", portfolios: conflict === "ambiguous owners" ? ["main"] : [],
+        });
+        const saved = conflict === "changed owner" || conflict === "ambiguous owners";
+        if (saved) await other.saveTicker(row);
+        const opened = (await app.loadTicker(symbol)) ?? row;
+        if (saved) state.tickers.set(symbol, opened);
+        const key = conflict === "occupied key" ? symbol : alias;
+        const added = createTestTicker(key, "贵州茅台", {
+          ...row.metadata, ticker: key, exchange: conflict === "occupied key" ? "SZSE" : "SSE", portfolios: ["main"],
+          positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "CNY", broker: "manual" }],
+        });
+        workflowDeps.dataProvider.getExchangeRate = async () => {
+          await other.saveTicker(added);
+          return 0.14;
+        };
+        const actions = createCommandBarCollectionWorkflowActions({
+          ...workflowDeps, tickerRepository: app, activeCollectionId: "main", activeTickerSymbol: null,
+          notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+        });
+        await expect(actions.setPortfolioPositionFromWorkflow({
+          ticker: symbol, portfolioId: "main", shares: "7", avgCost: "25", currency: "CNY", costFx: "0.14",
+        }, symbol, opened, {
+          key: alias, name: "贵州茅台", savedSymbol: saved ? symbol : undefined, verify: { currency: "CNY", type: "EQUITY", isin: row.metadata.isin },
+        })).rejects.toThrow("Could not verify listing");
+        expect(tickerWriteRevision(app, symbol)).toBe(0);
+        expect(tickerWriteRevision(app, alias)).toBe(0);
+        expect((await other.loadTicker(key))?.metadata).toMatchObject(added.metadata);
+        if (key !== symbol) expect(await other.loadTicker(symbol)).toEqual(saved ? opened : null);
+      } finally {
+        persistence.close();
+      }
+    });
+  }
+
   for (const action of ["AW", "AP membership", "AP position"] as const) {
     test(`${action} changes only the confirmed target on the latest durable listing`, async () => {
       const persistence = new AppPersistence(":memory:");
@@ -536,7 +638,11 @@ describe("command-bar collection workflow actions", () => {
         state.config.portfolios.push({ id: "other", name: "Other", currency: "CNY" });
         const deps = { ...workflowDeps, tickerRepository: app };
         const symbol = "600519";
-        const initial = createTestTicker(symbol, "贵州茅台", { exchange: "SSE", currency: "CNY", assetCategory: "EQUITY" });
+        // The stale copy can still show a target that another client has since removed.
+        const initial = createTestTicker(symbol, "贵州茅台", {
+          exchange: "SSE", currency: "CNY", assetCategory: "EQUITY",
+          watchlists: action === "AW" ? ["w2"] : [], portfolios: action === "AP membership" ? ["main"] : [],
+        });
         await other.saveTicker(initial);
         const live = (await app.loadTicker(symbol))!;
         state.tickers.set(symbol, live);
@@ -1277,34 +1383,27 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
       name: "贵州茅台",
       verify: { currency: "CNY", type: "EQUITY", companyId: "issuer:600519" },
     };
-    // The action row itself confirms an active or sole eligible watchlist:
-    // execution writes only after its fresh verification.
+    // A preferred or sole target still allows cancellation before one confirmed add.
     const allLists = state.config.watchlists;
-    await run({
-      commandId: "add-watchlist",
-      activeCollectionId: "w2",
-      resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
-    });
-    expect(savedWrites).toHaveLength(1);
-    expect(saved.get("600519")?.metadata.watchlists).toEqual(["w2"]);
-    expect(routes).toHaveLength(0);
-    state.tickers.clear();
-    saved.clear();
-    savedWrites.length = 0;
-
-    state.config.watchlists = allLists.slice(0, 1);
-    await run({
-      commandId: "add-watchlist",
-      activeCollectionId: null,
-      resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
-    });
-    expect(savedWrites).toHaveLength(1);
-    expect(saved.get("600519")?.metadata.watchlists).toEqual(["w1"]);
-    expect(routes).toHaveLength(0);
-    state.tickers.clear();
-    saved.clear();
-    savedWrites.length = 0;
-    routes.length = 0;
+    for (const activeCollectionId of ["w2", null]) {
+      state.config.watchlists = activeCollectionId ? allLists : allLists.slice(0, 1);
+      const target = activeCollectionId ?? "w1";
+      await run({
+        commandId: "add-watchlist", activeCollectionId,
+        resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
+      });
+      expect(savedWrites).toHaveLength(0);
+      expect(routes.pop()).toMatchObject({
+        pickerId: "collection-target", options: [{ id: target }],
+        payload: { listingKey: kweichow.key, resolvedListing: kweichow },
+      });
+      await run({ commandId: "add-watchlist", explicitTargetId: target, resolvedListing: kweichow });
+      expect(savedWrites).toHaveLength(1);
+      expect(saved.get("600519")?.metadata.watchlists).toEqual([target]);
+      state.tickers.clear();
+      saved.clear();
+      savedWrites.length = 0;
+    }
     await run({ commandId: "add-watchlist", explicitTargetId: "w2", resolvedListing: kweichow });
     expect(savedWrites).toHaveLength(0);
     expect(state.tickers.size).toBe(0);

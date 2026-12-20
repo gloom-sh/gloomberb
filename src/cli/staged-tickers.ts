@@ -13,15 +13,22 @@ export class StagedTickerRepository {
   private readonly staged = new Map<string, TickerRecord>();
   private saved: Promise<TickerRecord[]> | null = null;
 
-  constructor(private readonly base: TickerSource) {}
+  constructor(
+    private readonly base: TickerSource,
+    private snapshot?: ReadonlyMap<string, TickerRecord>,
+  ) {}
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
-    return this.staged.get(symbol) ?? await this.base.loadTicker(symbol);
+    const staged = this.staged.get(symbol);
+    if (staged) return staged;
+    return this.snapshot ? this.snapshot.get(symbol) ?? null : this.base.loadTicker(symbol);
   }
 
-  async loadAllTickers(): Promise<TickerRecord[]> {
-    this.saved ??= this.base.loadAllTickers();
-    const merged = new Map((await this.saved).map((ticker) => [ticker.metadata.ticker, ticker] as const));
+  async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
+    const rows = this.snapshot ? [...this.snapshot.values()]
+      : mode === "snapshot" ? await this.base.loadAllTickers(mode)
+      : await (this.saved ??= this.base.loadAllTickers());
+    const merged = new Map(rows.map((ticker) => [ticker.metadata.ticker, ticker] as const));
     for (const [symbol, ticker] of this.staged) merged.set(symbol, ticker);
     return [...merged.values()];
   }
@@ -52,6 +59,7 @@ export class StagedTickerRepository {
     if (this.base.saveTickers) await this.base.saveTickers(tickers);
     else for (const ticker of tickers) await this.base.saveTicker(ticker);
     this.staged.clear();
+    this.snapshot = undefined;
     this.saved = null;
   }
 }

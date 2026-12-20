@@ -258,11 +258,12 @@ export async function applyCollectionMembershipChange(
   action: CollectionMembershipAction,
   collectionId: string,
   deps: SharedWorkflowDeps,
+  snapshot?: TickerRecord,
 ): Promise<{ changed: boolean; ticker: TickerRecord }> {
   const result = withCollectionMembership(ticker, kind, action, collectionId);
   if (!result.changed) return result;
 
-  await deps.tickerRepository.saveTicker(result.ticker);
+  await deps.tickerRepository.saveTicker(result.ticker, snapshot);
   deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
   return result;
 }

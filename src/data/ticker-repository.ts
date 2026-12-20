@@ -27,17 +27,20 @@ export class TickerRepository {
     return this.tickers.changesElsewhere();
   }
 
-  async loadAllTickers(): Promise<TickerRecord[]> {
+  /** A verification snapshot is never adopted as the app's copy or as evidence of a deletion. */
+  async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
     const rows = this.tickers.getAll();
-    // A row this program holds a copy of that is gone was deleted elsewhere, whoever wrote it last.
-    const present = new Set(rows.map((row) => row.symbol));
-    for (const symbol of this.copies.keys()) {
-      if (!present.has(symbol) && !this.writing(symbol)) this.goneElsewhere.add(symbol);
+    if (mode !== "snapshot") {
+      // A row this program holds a copy of that is gone was deleted elsewhere, whoever wrote it last.
+      const present = new Set(rows.map((row) => row.symbol));
+      for (const symbol of this.copies.keys()) {
+        if (!present.has(symbol) && !this.writing(symbol)) this.goneElsewhere.add(symbol);
+      }
     }
     return rows.flatMap((row) => {
       try {
         const record = { metadata: parseTickerMetadata(row.metadata) };
-        this.noteRead(row.symbol, row.metadata);
+        if (mode !== "snapshot") this.noteRead(row.symbol, row.metadata);
         return [record];
       } catch (error) {
         logFailure("data.ticker-repository", "Reading stored ticker metadata failed")(error);
@@ -62,9 +65,11 @@ export class TickerRepository {
     }
   }
 
-  saveTicker(ticker: TickerRecord): Promise<void> {
+  /** A change built from a verification snapshot must merge against that row, not the older UI copy. */
+  saveTicker(ticker: TickerRecord, snapshot?: TickerRecord): Promise<void> {
     return runTickerWrite(this, ticker.metadata.ticker, () => {
-      this.tickers.saveResolved([this.rowToSave(ticker.metadata)]);
+      if (snapshot && snapshot.metadata.ticker !== ticker.metadata.ticker) throw new Error("Ticker snapshot mismatch");
+      this.tickers.saveResolved([this.rowToSave(ticker.metadata, snapshot)]);
     });
   }
 
@@ -124,14 +129,15 @@ export class TickerRepository {
    * `metadata`, this program's copy, as a row the store resolves when the write lands, against the copy
    * it was built on (`copies`, as it stands then): - no copy: a row this program has not read, written as it is; - the stored row is gone: another program deleted it since, and it stays deleted until the app has dropped it (`takeRowsDeletedElsewhere`) or reads that one row anew (`loadTicker`); - the stored row is the copy, or this very row: written as it is; - otherwise another program changed it, and that change is folded in.
    */
-  private rowToSave(metadata: TickerMetadata): ResolvedTickerRow {
+  private rowToSave(metadata: TickerMetadata, snapshot?: TickerRecord): ResolvedTickerRow {
     const symbol = metadata.ticker;
     const mine = serializeJson(metadata);
+    const snapshotBase = snapshot && serializeJson(snapshot.metadata);
     return {
       symbol,
       preview: metadata,
       resolve: (stored) => {
-        const base = this.copies.get(symbol);
+        const base = snapshotBase ?? this.copies.get(symbol);
         if (base === undefined) return metadata;
         if (stored === null) return null;
         if (stored === base || stored === mine) return metadata;

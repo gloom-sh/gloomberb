@@ -1,6 +1,6 @@
 import { equityListingKey, isCounterName } from "../../../tickers/search/mainland-names";
 import { resolveCounterAdd } from "../../../cli/counter-add";
-import { verifiedAddWithChoice } from "../../../cli/named-listings";
+import { listingSnapshot, verifiedAddWithChoice } from "../../../cli/named-listings";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { Dispatch } from "react";
 import { apiClient } from "../../../api-client";
@@ -10,8 +10,9 @@ import type { DataProvider } from "../../../types/data-provider";
 import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import type { AppAction, AppState } from "../../../state/app/context";
+import type { Quote } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
-import { conflictingIsins, matchesListingChoice, type QuickAddListing } from "../../../tickers/collection-listings";
+import { conflictingIsins, matchesListingChoice, savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import {
   buildBrokerProfileConfig,
@@ -208,7 +209,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
     // Its identity must still match the live row and, when it was only held in memory, a fresh verification.
     let opened: TickerRecord | undefined;
-    let commitListing: QuickAddListing | undefined;
+    let confirmation: { choice: QuickAddListing; quote: Quote } | undefined;
     if (listingKey && typed.trim() === listingKey) {
       const saved = currentState.tickers.get(listingKey);
       if (openedTicker) {
@@ -219,7 +220,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
             throw new Error(t("Could not verify listing"));
           }
           opened = verified.ticker;
-          if (openedListing) commitListing = verified.choice;
+          if (openedListing) confirmation = verified;
         } else {
           opened = saved;
         }
@@ -239,6 +240,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     // Use the freshly verified repository copy for both kinds of AP save.
     // The terminal can still hold an older snapshot of the same symbol.
     const ticker = openedListing ? resolvedTicker : liveOwner;
+    const commitListing = confirmation?.choice;
     // Quote and cost lookups can outlive the form or the selected owner.
     // Recheck at the write boundary for both membership and position saves.
     const canCommit = (current = ticker) => {
@@ -256,7 +258,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }
       return true;
     };
-    return { currentState, portfolio, ticker, commitListing, canCommit };
+    return { currentState, portfolio, ticker, confirmation, canCommit };
   };
 
   /** Lands on the synced profile's portfolio once a broker is connected. */
@@ -376,7 +378,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     },
 
     async setPortfolioPositionFromWorkflow(values, listingKey, openedTicker, openedListing) {
-      const { currentState, portfolio, ticker, commitListing, canCommit } = await resolveManualPortfolioAndTicker(
+      const { currentState, portfolio, ticker, confirmation, canCommit } = await resolveManualPortfolioAndTicker(
         values, listingKey, openedTicker, openedListing,
       );
 
@@ -422,6 +424,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       const typedRate = rateText && rateText !== opened.costFx ? readCostFxRate(rateText, FORM_COST_FX_WORDING) : undefined;
       const toPortfolio = createBaseConverter(dataProvider, heldCurrencyUnit(portfolioCurrency).currency);
       let result: ReturnType<typeof setManualPortfolioPosition>;
+      let current = ticker;
       try {
         const bought = await resolvePositionCostFx({
           date: dateAcquired ?? undefined, costFx: typedRate, history: apiClient,
@@ -433,10 +436,20 @@ export function createCommandBarCollectionWorkflowActions(options: {
         const costFx = bought ? bought.costFx : !rateText && opened.costFx ? null : undefined;
         // FX may have taken long enough for another client to update the row.
         // Preserve unrelated changes, but never replace lots the form did not show.
-        let current = ticker;
-        if (commitListing && openedTicker) {
-          const latest = await tickerRepository.loadTicker(ticker.metadata.ticker);
-          if (latest?.metadata.ticker !== commitListing.savedSymbol) throw new Error(t("Could not verify listing"));
+        if (confirmation && openedTicker) {
+          const { choice: commitListing, quote } = confirmation;
+          // Another client may now own this portfolio's position under a qualified alias.
+          const rows = await listingSnapshot(tickerRepository);
+          let latest: TickerRecord | null;
+          try {
+            latest = savedChoice(commitListing, rows, "portfolio", portfolio.id, quote, commitListing.verify?.companyId);
+          } catch {
+            throw new Error(t("Could not verify listing"));
+          }
+          // A staged listing also needs its proposed key to still be free on every venue.
+          if (latest?.metadata.ticker !== commitListing.savedSymbol || (!latest && rows.has(ticker.metadata.ticker))) {
+            throw new Error(t("Could not verify listing"));
+          }
           current = latest ?? ticker;
           const lots = (row: TickerRecord) => row.metadata.positions.filter(position => position.portfolio === portfolio.id);
           if (!matchesListingChoice(current, commitListing) || !sameListingIdentity(current, openedTicker)
@@ -459,7 +472,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         if (error instanceof LotCostFxMergeError) throw new Error(`${error.message} Give its Cost FX or Purchase Date.`);
         throw error;
       }
-      await tickerRepository.saveTicker(result.ticker);
+      await tickerRepository.saveTicker(result.ticker, confirmation?.choice.savedSymbol ? current : undefined);
       dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
       if (adopted) {
         dispatch({ type: "SET_CONFIG", config: adopted });
@@ -476,12 +489,12 @@ export function createCommandBarCollectionWorkflowActions(options: {
     },
 
     async addTickerMembershipFromWorkflow(values, listingKey, openedTicker, openedListing) {
-      const { currentState, portfolio, ticker, canCommit } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
+      const { currentState, portfolio, ticker, confirmation, canCommit } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
 
       if (!canCommit()) return;
       const result = addTickerToPortfolio(ticker, portfolio.id);
       if (result.changed) {
-        await tickerRepository.saveTicker(result.ticker);
+        await tickerRepository.saveTicker(result.ticker, confirmation?.choice.savedSymbol ? ticker : undefined);
         dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
       }
 
