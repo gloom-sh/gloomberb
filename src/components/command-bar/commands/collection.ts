@@ -303,11 +303,8 @@ export async function executeCollectionCommandAction(options: {
         )
     );
 
-  // A listing selection must remain cancellable, even with one eligible watchlist.
-  const confirmWatchlist = options.resolvedListing && kind === "watchlist" && !options.explicitTargetId;
-  if (!targetId || confirmWatchlist) {
+  if (!targetId) {
     const targetOptions = getCollectionTargetOptions(stateForCommand, kind, action, resolvedTicker.ticker)
-      .filter((option) => !targetId || option.id === targetId)
       .map((option) => ({
         id: option.id,
         label: option.label,
