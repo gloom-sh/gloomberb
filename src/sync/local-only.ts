@@ -2,6 +2,7 @@ import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Quote, TickerFinancials } from "../types/financials";
 import type { BrokerContractRef } from "../types/instrument";
 import type { Portfolio, TickerPosition, TickerRecord } from "../types/ticker";
+import { mergedLotPortfolio } from "../portfolio/suffixed-listings";
 
 /**
  * Broker connections the user keeps on this device (`BrokerInstanceConfig.localOnly`), and the
@@ -37,7 +38,7 @@ export function isLocalOnlyPortfolio(portfolio: Pick<Portfolio, "id" | "brokerIn
 }
 
 function isLocalOnlyPosition(position: Pick<TickerPosition, "portfolio" | "brokerInstanceId">, scope: LocalOnlyScope): boolean {
-  return scope.portfolioIds.has(position.portfolio) || !!position.brokerInstanceId && scope.instanceIds.has(position.brokerInstanceId);
+  return isLocalOnlyPortfolioId(position.portfolio, scope) || !!position.brokerInstanceId && scope.instanceIds.has(position.brokerInstanceId);
 }
 
 function isLocalOnlyContract(contract: Pick<BrokerContractRef, "brokerInstanceId">, scope: LocalOnlyScope): boolean {
@@ -53,16 +54,50 @@ export function publicConfig<T extends Pick<AppConfig, "brokerInstances" | "port
   return { ...config, brokerInstances, portfolios };
 }
 
-/** The ticker as Cloud sync may see it: without positions, portfolios or contracts of connections kept on this device. */
+function isLocalOnlyPortfolioId(portfolioId: string, scope: LocalOnlyScope): boolean {
+  return isLocalOnlyPortfolio({ id: portfolioId }, scope);
+}
+
+function publicMergedLots(
+  mergedLots: TickerRecord["metadata"]["mergedLots"],
+  scope: LocalOnlyScope,
+): { mergedLots: TickerRecord["metadata"]["mergedLots"]; changed: boolean } {
+  if (!mergedLots) return { mergedLots: undefined, changed: false };
+  let changed = false;
+  const kept: Record<string, string[]> = {};
+  for (const [alias, lots] of Object.entries(mergedLots)) {
+    const filtered = lots.filter((lot) => {
+      const portfolioId = mergedLotPortfolio(lot);
+      return portfolioId === null || !isLocalOnlyPortfolioId(portfolioId, scope);
+    });
+    if (filtered.length !== lots.length) changed = true;
+    if (filtered.length > 0) kept[alias] = filtered;
+  }
+  if (!changed) return { mergedLots, changed: false };
+  return { mergedLots: Object.keys(kept).length > 0 ? kept : undefined, changed: true };
+}
+
+/** The ticker as Cloud sync may see it: without positions, portfolios, contracts or migration receipts of connections kept on this device. */
 function publicTicker(ticker: TickerRecord, scope: LocalOnlyScope | null): TickerRecord {
   if (!scope) return ticker;
   const { metadata } = ticker;
   const positions = metadata.positions.filter((position) => !isLocalOnlyPosition(position, scope));
-  const portfolios = metadata.portfolios.filter((id) => !scope.portfolioIds.has(id));
+  const portfolios = metadata.portfolios.filter((id) => !isLocalOnlyPortfolioId(id, scope));
   const contracts = metadata.broker_contracts?.filter((contract) => !isLocalOnlyContract(contract, scope));
+  const receipts = publicMergedLots(metadata.mergedLots, scope);
   if (positions.length === metadata.positions.length && portfolios.length === metadata.portfolios.length
-    && contracts?.length === metadata.broker_contracts?.length) return ticker;
-  return { ...ticker, metadata: { ...metadata, positions, portfolios, ...(contracts ? { broker_contracts: contracts } : {}) } };
+    && contracts?.length === metadata.broker_contracts?.length && !receipts.changed) return ticker;
+  const { mergedLots: _dropped, ...rest } = metadata;
+  return {
+    ...ticker,
+    metadata: {
+      ...rest,
+      positions,
+      portfolios,
+      ...(contracts ? { broker_contracts: contracts } : {}),
+      ...(receipts.mergedLots ? { mergedLots: receipts.mergedLots } : {}),
+    },
+  };
 }
 
 export function publicTickers(tickers: Map<string, TickerRecord>, scope: LocalOnlyScope | null): Map<string, TickerRecord> {
