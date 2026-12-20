@@ -44,6 +44,7 @@ import {
 import type { PortfolioValuationBasis } from "../../../../portfolio/valuation-basis";
 import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futures-positions";
 import { isOptionTicker, optionContractSizeLabel, positionContractMultiplier } from "../../../../portfolio/position-metrics";
+import { portfolioDisplayTicker } from "../../../../portfolio/display-ticker";
 import { dailyFuturesHistory, loadPortfolioFuturesTerms } from "../../../../portfolio/futures-terms";
 import { loadPurchaseDateCostFx } from "../../../../portfolio/cost-fx";
 import {
@@ -374,7 +375,7 @@ async function loadPortfolioQuoteInputs(
 ) {
   const resolved = await ctx.resolvePortfolio?.(target.id);
   if (!resolved) throw new Error(`Holdings for ${target.id} are not available here.`);
-  const tickers = [...resolved.tickers].sort(bySymbol);
+  const tickers = resolved.tickers.map(portfolioDisplayTicker).sort(bySymbol);
   const currency = resolvePortfolioTotalsCurrency(target.portfolio, ctx.config.baseCurrency);
   const futuresHeld = tickers.filter((ticker) => isFuturesTicker(ticker)
     && ticker.metadata.positions.some((position) => position.portfolio === target.id && position.shares !== 0));
@@ -773,7 +774,7 @@ async function watchlistHoldings(
 ): Promise<HeadlessRowsResult> {
   const members = await ctx.resolveWatchlist?.(target.id);
   if (!members) throw new Error(`Watchlist ${target.id} is not available here.`);
-  const tickers = [...members].sort(bySymbol);
+  const tickers = members.map(portfolioDisplayTicker).sort(bySymbol);
   const visible = tickers.slice(0, limit);
   const quotes = await loadCollectionQuotes(visible, target, ctx.marketData);
   ctx.signal.throwIfAborted();

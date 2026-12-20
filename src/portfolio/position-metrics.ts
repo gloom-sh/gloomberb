@@ -7,6 +7,7 @@ import { heldCurrencyUnit, resolveCurrencyUnit } from "../utils/currency-units";
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { parseOptionTicker } from "../utils/options";
 import { isFuturesTicker } from "./futures-positions";
+import { portfolioExchange } from "./display-ticker";
 
 /** Standard US equity/ETF/index OCC listed option contract multiplier (100 shares per contract). */
 const OPTION_STANDARD_MULTIPLIER = 100;
@@ -87,7 +88,7 @@ export function isOptionTicker(ticker: OptionIdentityTicker): boolean {
   const category = ticker.metadata.assetCategory?.trim().toUpperCase() ?? "";
   if (category) return OPTION_CATEGORIES.has(category);
   const { symbol, exchange: keyExchange } = parsePublicTickerKey(ticker.metadata.ticker);
-  const exchange = canonicalExchange(ticker.metadata.exchange || keyExchange);
+  const exchange = canonicalExchange(portfolioExchange(ticker.metadata) || keyExchange);
   if (exchange === "OPTIONS" || exchange === "OPR" || exchange === "OPRA") return true;
   return parseOptionTicker(symbol) !== null;
 }
@@ -103,8 +104,9 @@ export function defaultOptionContractMultiplier(ticker: OptionIdentityTicker): n
   if (category && !STANDARD_OCC_OPTION_CATEGORIES.has(category)) return null;
   if (isFuturesTicker(ticker)) return null;
   const { symbol, exchange: keyExchange } = parsePublicTickerKey(ticker.metadata.ticker);
-  if (ticker.metadata.exchange != null && typeof ticker.metadata.exchange !== "string") return null;
-  const rawExchange = ticker.metadata.exchange?.trim() || keyExchange;
+  const saved = portfolioExchange(ticker.metadata);
+  if (saved === null) return null;
+  const rawExchange = saved.trim() || keyExchange;
   if (rawExchange) {
     const venue = canonicalExchange(rawExchange);
     if (venue && !STANDARD_OCC_OPTION_VENUES.has(venue)) return null;

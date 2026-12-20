@@ -75,6 +75,7 @@ import { listedMarketCapitalization, selectMarketCapitalization } from "../../..
 import { chunked, LIST_FINANCIALS_CONCURRENCY, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { liveMarketCapitalization } from "../../../../../market-data/quotes/live-valuation";
 import { delistingLabel } from "../../../../../market-data/quotes/delisting";
+import { portfolioDisplayTicker } from "../../../../../portfolio/display-ticker";
 import { quoteExportUnit } from "../../../../../market-data/quotes/export-identity";
 import { reportedQuoteVolume } from "../../../../../market-data/market/index-level";
 import { isYieldIndexSymbol } from "../../../../../tickers/index-roots";
@@ -624,7 +625,8 @@ export async function valuePortfolioPositions({
   const holdings: AllocationHolding[] = [];
   const known = (value: number | null | undefined): number | null => value != null && Number.isFinite(value) ? value : null;
 
-  for (const rawTicker of tickers) {
+  for (const saved of tickers) {
+    const rawTicker = portfolioDisplayTicker(saved);
     const futuresTerms = isFuturesTicker(rawTicker) ? futures?.get(rawTicker.metadata.ticker) ?? { size: null, settlement: null } : null;
     // A future's move as FUT and `quote` measure it with its terms.
     const quote = futuresQuoteFromSettle(portfolioQuote(rawTicker, quotes.get(rawTicker.metadata.ticker), id), futuresTerms);
@@ -968,7 +970,7 @@ const NOT_AVAILABLE = "n/a";
  * stored key in `symbol`.
  */
 export function listingLabel(ticker: TickerRecord): string {
-  return savedListingName(ticker).key;
+  return savedListingName(portfolioDisplayTicker(ticker)).key;
 }
 
 /**
@@ -1181,7 +1183,7 @@ async function showCollectionWithMarketData(
   const structured = ctx.cliOptions?.format != null && ctx.cliOptions.format !== "text";
   const filtered = tickers.filter((ticker) =>
     isPortfolio ? ticker.metadata.portfolios.includes(id) : ticker.metadata.watchlists.includes(id)
-  );
+  ).map(portfolioDisplayTicker);
   // A portfolio reports in its own currency, as its pane totals; a watchlist in the base currency.
   const currency = resolvePortfolioTotalsCurrency(matchedPortfolio, config.baseCurrency);
   const toBase = createBaseConverter(dataProvider, currency);
