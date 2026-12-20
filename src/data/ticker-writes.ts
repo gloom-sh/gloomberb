@@ -1,3 +1,4 @@
+import { resolveListingCreation, type ListingCreation } from "../tickers/collection-ownership";
 import type { TickerRecord } from "../types/ticker";
 import { collectionListingKey } from "../tickers/listing-identity";
 
@@ -11,7 +12,8 @@ export type TickerCollectionKind = "watchlist" | "portfolio";
 export type TickerSaveExpectation =
   | TickerRecord
   | "create-only"
-  | { createOnly: TickerCollectionKind };
+  | { createOnly: TickerCollectionKind }
+  | ListingCreation;
 
 export function createOnlyExpectation(kind: TickerCollectionKind): TickerSaveExpectation {
   return { createOnly: kind };
@@ -30,7 +32,7 @@ export function tickerSaveSnapshot(expectation: TickerSaveExpectation | undefine
 }
 
 export function tickerAlreadyExists(symbol: string): Error {
-  return new Error(`Ticker ${symbol} already exists. Reopen the listing to review the saved row.`);
+  return new Error(`A saved listing for ${symbol} already exists or has changed. Reopen the listing to review it.`);
 }
 
 function ownsCollection(ticker: TickerRecord, kind: TickerCollectionKind | "all"): boolean {
@@ -56,10 +58,17 @@ export function createOnlyTickerConflict(
   if (!scope) return false;
   const symbol = ticker.metadata.ticker.trim().toUpperCase();
   const listing = collectionListingKey(ticker);
-  return saved.some((row) => (
+  if (saved.some((row) => (
     row.metadata.ticker.trim().toUpperCase() === symbol
       || (listing !== null && ownsCollection(row, scope) && collectionListingKey(row) === listing)
-  ));
+  ))) return true;
+  if (expectation && typeof expectation === "object" && "choice" in expectation) {
+    // A verified create must still resolve from the same source, including
+    // when an alias now has contradictory or missing venue evidence.
+    const rows = new Map(saved.map(row => [row.metadata.ticker, row]));
+    return !resolveListingCreation(rows, ticker, expectation);
+  }
+  return false;
 }
 
 interface TickerWrites {

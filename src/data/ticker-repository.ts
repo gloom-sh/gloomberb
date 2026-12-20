@@ -79,6 +79,7 @@ export class TickerRepository {
     if (createOnlyScope(snapshot)) {
       return runTickerWrite(this, symbol, async () => {
         const metadata = serializeJson(ticker.metadata);
+        const proposed = { metadata: parseTickerMetadata(metadata) };
         const normalizedSymbol = symbol.trim().toUpperCase();
         const inserted = await this.tickers.insertIfAbsent({ symbol, metadata }, (rows) => {
           const saved: TickerRecord[] = [];
@@ -90,7 +91,7 @@ export class TickerRepository {
               // Corrupt rows are omitted by loadAllTickers too, so they cannot own a listing.
             }
           }
-          return createOnlyTickerConflict(ticker, saved, snapshot);
+          return createOnlyTickerConflict(proposed, saved, snapshot);
         });
         if (!inserted) throw tickerAlreadyExists(symbol);
         this.copies.set(symbol, metadata);

@@ -2,6 +2,8 @@ import { executeCollectionCommandAction } from "../commands/collection";
 import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createTempDbPath, removeTempDbFiles } from "../../../test-support/temp-db";
+import { JsonTickerRepository } from "../../../data/json-ticker-repository";
+import type { StorageLike } from "../../../data/json-storage";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { tickerWriteRevision } from "../../../data/ticker-writes";
@@ -859,15 +861,18 @@ describe("command-bar collection workflow actions", () => {
     ["0700", "700.HK", "HKEX", "HKD"],
   ] as const;
 
-  async function ordinaryAP(persistence: AppPersistence, [symbol, alias, exchange, currency]: typeof ordinaryAliases[number]) {
-    const app = new TickerRepository(persistence.tickers);
-    const other = new TickerRepository(persistence.tickers);
+  async function ordinaryAP(persistence: AppPersistence | StorageLike, [symbol, alias, exchange, currency]: typeof ordinaryAliases[number]) {
+    const repository = () => persistence instanceof AppPersistence
+      ? new TickerRepository(persistence.tickers) : new JsonTickerRepository(persistence);
+    const other = repository();
     const { state, workflowDeps, pluginRegistry, dispatch } = chineseCollectionHarness(() => "issuer:test");
     state.config.portfolios = [{ id: "main", name: "Main", currency }];
     const saved = createTestTicker(alias, symbol, {
       exchange, currency, assetCategory: "EQUITY", tags: ["keep"], isin: "KYG875721634",
     });
     await other.saveTicker(saved);
+    const app = repository();
+    const save = app.saveTicker.bind(app);
     const writes = spyOn(app, "saveTicker");
     state.tickers.set(alias, (await app.loadTicker(alias))!);
     const dataProvider = createTestDataProvider({
@@ -915,7 +920,7 @@ describe("command-bar collection workflow actions", () => {
       collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
       getFieldStringValue: (_, value) => String(value), notify: () => {},
     });
-    return { app, other, state, dataProvider, writes, effects, open, submit };
+    return { app, other, state, dataProvider, writes, save, effects, open, submit };
   }
 
   for (const listing of ordinaryAliases) {
@@ -963,12 +968,72 @@ describe("command-bar collection workflow actions", () => {
     }
   }
 
+  const concurrentListings = [
+    ["0700", "HKEX", "HKD", true],
+    ["700:HKEX", "HKEX", "HKD", true],
+    ["700.HK", "BJSE", "HKD", true],
+    ["80700", "HKEX", "CNY", false],
+    ["700", "BJSE", "CNY", false],
+  ] as const;
+
+  function competingHolding(symbol: string, exchange: string, currency: string) {
+    return createTestTicker(symbol, "Other client", {
+      currency, exchange, assetCategory: "EQUITY", portfolios: ["main"], watchlists: ["w1"],
+      positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency, broker: "manual" }],
+    });
+  }
+
+  for (const withShares of [false, true]) {
+    for (const [symbol, venue, currency, conflict] of concurrentListings) {
+      test(`browser AP ${withShares ? "position" : "membership"} with a late ${symbol} on ${venue}`, async () => {
+        const values = new Map<string, string>();
+        const storage = {
+          getItem: (key: string) => values.get(key) ?? null,
+          setItem: (key: string, value: string) => { values.set(key, value); },
+          removeItem: (key: string) => { values.delete(key); },
+        };
+        const { state, other, open, submit, effects, save, writes } = await ordinaryAP(storage, researchAliases[0]);
+        state.config.baseCurrency = "USD";
+        state.config.portfolios[0]!.currency = "USD";
+        const route = await open();
+        if (withShares) Object.assign(route.values, { shares: "6", avgCost: "300", currency: "HKD" });
+        const rival = competingHolding(symbol, venue, currency);
+        const unrelated = createTestTicker("XYZ", "Unrelated", { watchlists: ["w2"] });
+        let before: TickerRecord[] = [];
+        writes.mockImplementation(async (...args) => {
+          await other.saveTicker(unrelated);
+          await other.saveTicker(rival);
+          before = await new JsonTickerRepository(storage).loadAllTickers();
+          return save(...args);
+        });
+        if (conflict) {
+          await expect(submit(route)).rejects.toThrow(/already exists/i);
+          expect(await new JsonTickerRepository(storage).loadAllTickers()).toEqual(before);
+          expect(state.tickers.has("0700")).toBe(false);
+          expect(state.config.portfolios[0]!.currency).toBe("USD");
+          expect(effects).toEqual([]);
+        } else {
+          await submit(route);
+          expect((await new JsonTickerRepository(storage).loadTicker("0700"))?.metadata).toMatchObject({
+            currency: "HKD", portfolios: ["main"], positions: withShares ? [expect.objectContaining({ shares: 6 })] : [],
+          });
+          expect(effects).toEqual(["UPDATE_TICKER", ...(withShares ? ["SET_CONFIG", "persist"] : []), "event", "notice"]);
+        }
+        expect(writes).toHaveBeenCalledTimes(1);
+        expect(before).toHaveLength(3);
+        const stored = await new JsonTickerRepository(storage).loadAllTickers();
+        expect(stored).toEqual(expect.arrayContaining(before));
+        expect(stored).toHaveLength(conflict ? 3 : 4);
+      });
+    }
+  }
+
   describe("ordinary AP waiting for a second SQLite writer", () => {
     afterEach(removeTempDbFiles);
 
     for (const withShares of [false, true]) {
-      for (const occupied of [true, false]) {
-        test(`${withShares ? "position" : "membership"} ${occupied ? "rejects a competing holding" : "publishes once after commit"}`, async () => {
+      for (const [symbol, venue, currency, occupied] of [...concurrentListings, ["", "", "", false] as const]) {
+        test(`${withShares ? "position" : "membership"} ${occupied ? "rejects a competing holding" : "publishes once after commit"} ${symbol} ${venue}`, async () => {
           const path = createTempDbPath("portfolio-create");
           const persistence = new AppPersistence(path, { interactive: true });
           const second = new AppPersistence(path);
@@ -995,27 +1060,23 @@ describe("command-bar collection workflow actions", () => {
             const pending = submit(route);
             expect(await Promise.race([queued.promise, pending])).toBe(true);
             expect(second.tickers.get("0700")).toBeNull();
-            if (occupied) {
-              await other.saveTicker(createTestTicker("0700", "Other terminal", {
-                currency: "HKD", exchange: "HKEX", isin: "KYG875721634", portfolios: ["main"], watchlists: ["w1"],
-                positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "HKD", broker: "manual" }],
-              }));
-            }
+            if (symbol) await other.saveTicker(competingHolding(symbol, venue, currency));
             db.exec("COMMIT");
-            const before = second.tickers.get("0700");
+            const before = second.tickers.getAll();
             const earlyEffects = [...effects];
             expect(access.flush()).toBe(true);
             if (occupied) {
               await expect(pending).rejects.toThrow(/already exists/i);
-              expect(before).toBeTruthy();
-              expect(second.tickers.get("0700")).toBe(before);
-              expect(persistence.tickers.get("0700")).toBe(before);
+              expect(before).toHaveLength(2);
+              expect(second.tickers.getAll()).toEqual(before);
+              expect(persistence.tickers.getAll()).toEqual(before);
               expect(state.tickers.has("0700")).toBe(false);
               expect(state.config.portfolios[0]!.currency).toBe("USD");
               expect(effects).toEqual([]);
             } else {
               await pending;
-              expect(before).toBeNull();
+              expect(second.tickers.getAll()).toEqual(expect.arrayContaining(before));
+              expect(second.tickers.getAll()).toHaveLength(before.length + 1);
               expect((await other.loadTicker("0700"))?.metadata).toMatchObject({
                 portfolios: ["main"], currency: "HKD",
                 positions: withShares ? [expect.objectContaining({ shares: 6, avgCost: 300, portfolio: "main" })] : [],
@@ -1794,7 +1855,7 @@ describe("command-bar collection workflow actions", () => {
   });
 
   for (const action of ["AW", "AP membership", "AP position"] as const) {
-    test(`staged Chinese ${action} cannot replace a holding saved after verification`, async () => {
+    test.each(["600519", "600519:SSE"])(`staged Chinese ${action} cannot duplicate or replace a late %s holding`, async symbol => {
       const persistence = new AppPersistence(":memory:");
       try {
         const app = new TickerRepository(persistence.tickers);
@@ -1807,8 +1868,8 @@ describe("command-bar collection workflow actions", () => {
         const notify = () => { effects.push("notice"); };
         const choice = { key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY" } };
         const opened = createTestTicker("600519", choice.name, { exchange: "SSE", currency: "CNY", assetCategory: "EQUITY" });
-        const holding = createTestTicker("600519", choice.name, {
-          ...opened.metadata, portfolios: ["main"], watchlists: ["w1"],
+        const holding = createTestTicker(symbol, choice.name, {
+          ...opened.metadata, ticker: symbol, portfolios: ["main"], watchlists: ["w1"],
           positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "CNY", broker: "manual" }],
         });
         const save = app.saveTicker.bind(app);
@@ -1828,7 +1889,7 @@ describe("command-bar collection workflow actions", () => {
         }) : action === "AP position" ? actions.setPortfolioPositionFromWorkflow(values, "600519", opened, choice)
           : actions.addTickerMembershipFromWorkflow(values, "600519", opened, choice);
         await expect(submit).rejects.toThrow(/already exists/i);
-        expect((await other.loadTicker("600519"))?.metadata).toMatchObject(holding.metadata);
+        expect(await other.loadAllTickers()).toMatchObject([holding]);
         expect(effects).toEqual([]);
       } finally {
         persistence.close();

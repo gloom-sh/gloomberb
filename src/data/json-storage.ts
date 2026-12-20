@@ -14,8 +14,11 @@ export class SafeJsonStorage<T> {
     readonly key: string,
     private readonly fallback: T,
     private readonly validate: (value: unknown) => value is T = (_value): _value is T => true,
+    initialize: "eager" | "lazy" = "eager",
   ) {
     this.value = fallback;
+    // A shared store reads on demand and must not remove data outside its write lock.
+    if (initialize === "lazy") return;
     try {
       const raw = storage?.getItem(key) ?? null;
       if (raw !== null) {
@@ -36,7 +39,7 @@ export class SafeJsonStorage<T> {
    * Re-read shared browser storage before a write so another tab's changes are
    * folded into the saved value. An unreadable value leaves the current copy intact.
    */
-  readLatest(): T {
+  readLatest(mode: "strict" | "fallback" = "fallback"): T {
     if (!this.storage) return this.value;
     try {
       const raw = this.storage.getItem(this.key);
@@ -48,6 +51,7 @@ export class SafeJsonStorage<T> {
       if (!this.validate(parsed)) throw new Error("Invalid stored value");
       this.value = parsed;
     } catch (error) {
+      if (mode === "strict") throw error;
       logFailure("data.json-storage", "Refreshing browser JSON storage failed")(error);
     }
     return this.value;

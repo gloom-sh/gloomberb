@@ -100,16 +100,15 @@ export class TickerStore {
     const settled = Promise.withResolvers<void>();
     let inserted: boolean | undefined;
     const immediate = this.access.write("add ticker", () => {
-      this.db.transaction(() => {
+      inserted = this.db.transaction(() => {
         if (conflicts?.(this.db.query<StoredTickerRecord, []>("SELECT symbol, metadata FROM tickers ORDER BY symbol").all())) {
-          inserted = false;
-          return;
+          return false;
         }
         const result = this.db.query(
           `INSERT INTO tickers (symbol, metadata, updated_at) VALUES (?, ?, ?)
            ON CONFLICT(symbol) DO NOTHING`,
         ).run(row.symbol, row.metadata, Date.now());
-        inserted = result.changes === 1;
+        return result.changes === 1;
       }).immediate();
     }, { settled: settled.resolve });
     if (!immediate) await settled.promise;

@@ -159,7 +159,7 @@ export function savedChoice(
   tickers: Map<string, TickerRecord>,
   kind: "portfolio" | "watchlist",
   collectionId: string,
-  quote: Quote,
+  quote: Pick<Quote, "currency" | "instrumentType">,
   companyId?: string,
 ) {
   const { exchange } = parsePublicTickerKey(choice.key);

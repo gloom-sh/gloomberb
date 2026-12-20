@@ -98,6 +98,23 @@ describe("browser local persistence", () => {
     });
   });
 
+  test("ticker writes never fall back to a cached document or acknowledge a failed save", async () => {
+    const storage = new MemoryStorage();
+    const first = new JsonTickerRepository(storage);
+    const second = new JsonTickerRepository(storage);
+    await first.createTicker(createTestTicker("A").metadata);
+    await second.saveTicker(createTestTicker("B"), "create-only");
+    await first.deleteTicker("A");
+    expect((await second.loadAllTickers()).map(row => row.metadata.ticker)).toEqual(["B"]);
+    storage.failWrites = true;
+    await expect(second.saveTicker(createTestTicker("C"), "create-only")).rejects.toThrow("full");
+    expect(await second.loadTicker("C")).toBeNull();
+    storage.failWrites = false;
+    storage.setItem(BROWSER_STORAGE_KEYS.tickers, "{");
+    await expect(first.saveTicker(createTestTicker("D"), "create-only")).rejects.toThrow();
+    expect(storage.getItem(BROWSER_STORAGE_KEYS.tickers)).toBe("{");
+  });
+
   test("normalizes config and persists tickers, plugin state, and session state", async () => {
     const storage = new MemoryStorage();
     storage.values.set(BROWSER_STORAGE_KEYS.config, JSON.stringify({ theme: 42 }));

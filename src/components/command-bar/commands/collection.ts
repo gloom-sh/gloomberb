@@ -29,8 +29,8 @@ import { AmbiguousCollectionTickerError, normalizedResearchAlias, resolveCollect
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
+import { listingCreation } from "../../../tickers/collection-ownership";
 import { matchesListingChoice, retainListingIsin, type QuickAddListing } from "../../../tickers/collection-listings";
-import { createOnlyExpectation } from "../../../data/ticker-writes";
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
 
@@ -92,18 +92,15 @@ export async function executeCollectionCommandAction(options: {
     options.notify(t("Could not verify listing") + " · " + raw, { type: "error" });
     return;
   }
-  let named: TickerRecord | undefined;
-  let openedListing: QuickAddListing | undefined;
+  let verifiedListing: Awaited<ReturnType<typeof verifiedAddWithChoice>> | undefined;
   let listingKey = options.listingKey ?? options.resolvedListing?.key;
   if (action === "add" && options.resolvedListing && !counter && !options.selectedTicker && !list?.separated) {
     try {
       if (options.isCurrent && !options.isCurrent()) return;
       const choice = options.resolvedListing;
       if (choice.disabled) throw new Error("Unavailable listing");
-      const verified = await verifiedAddWithChoice(choice, deps.tickerRepository, deps.dataProvider, kind, listingTarget ?? "");
-      if (!verified) throw new Error("Unverified listing");
-      named = verified.ticker;
-      openedListing = verified.choice;
+      verifiedListing = await verifiedAddWithChoice(choice, deps.tickerRepository, deps.dataProvider, kind, listingTarget ?? "");
+      if (!verifiedListing) throw new Error("Unverified listing");
     } catch {
       if (!options.isCurrent || options.isCurrent()) {
         options.notify(t("Could not verify listing") + " · " + (raw || options.resolvedListing.key), { type: "error" });
@@ -131,11 +128,9 @@ export async function executeCollectionCommandAction(options: {
         const choice = listingKey ? matches.choices.find(row => row.key === listingKey) : matches.choices[0];
         if (!choice || choice.disabled) throw new Error("Unavailable listing");
         listingKey = choice.key;
-        const verified = await verifiedAddWithChoice(choice, deps.tickerRepository, deps.dataProvider, kind,
+        verifiedListing = await verifiedAddWithChoice(choice, deps.tickerRepository, deps.dataProvider, kind,
           listingTarget ?? "");
-        if (!verified) throw new Error("Unverified listing");
-        named = verified.ticker;
-        openedListing = verified.choice;
+        if (!verifiedListing) throw new Error("Unverified listing");
       } else if (listingKey) {
         throw new Error("Listing no longer available");
       }
@@ -144,6 +139,8 @@ export async function executeCollectionCommandAction(options: {
       return;
     }
   }
+  const named = verifiedListing?.ticker;
+  let openedListing = verifiedListing?.choice;
   if ((named || counter) && options.isCurrent && !options.isCurrent()) return;
   const selected = named ?? counter?.ticker ?? options.selectedTicker;
   // One typed symbol is decided as a symbol of a pasted list is: a match the list would leave for a choice is not added.
@@ -288,7 +285,9 @@ export async function executeCollectionCommandAction(options: {
     // AP submits against the saved key. Without its row the form would look the bare code up again.
     if ((counter || named) && !options.resolvedListing && !options.getState().tickers.has(resolvedTicker.symbol)) {
       const { ticker, symbol } = resolvedTicker;
-      await deps.tickerRepository.saveTicker(ticker, openedListing && !openedListing.savedSymbol ? createOnlyExpectation("portfolio") : undefined);
+      const creation = verifiedListing && !verifiedListing.choice.savedSymbol
+        ? listingCreation(verifiedListing, kind, preferredTargetId) : undefined;
+      await deps.tickerRepository.saveTicker(ticker, creation);
       deps.dispatch({ type: "UPDATE_TICKER", ticker });
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
       if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
@@ -369,7 +368,8 @@ export async function executeCollectionCommandAction(options: {
   // A listing that joined a portfolio with no shares, from the add row's venue list.
   let addedToPortfolio: TickerRecord | null = null;
   if (!selectSavedOwner(targetId)) return;
-  const snapshot = openedListing?.savedSymbol ? resolvedTicker.ticker : openedListing ? createOnlyExpectation(kind) : undefined;
+  const snapshot = openedListing?.savedSymbol ? resolvedTicker.ticker
+    : verifiedListing ? listingCreation(verifiedListing, kind, targetId) : undefined;
   if (kind === "watchlist") {
     const applied = await applyCollectionMembershipChange(
       resolvedTicker.ticker,
