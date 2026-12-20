@@ -173,7 +173,12 @@ export async function submitCommandBarWorkflow(options: {
           break;
         }
         case "set-portfolio-position":
-          await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, readOpenedListingKey(route.payloadMeta));
+          await collectionWorkflowActions.setPortfolioPositionFromWorkflow(
+            route.values,
+            readOpenedListingKey(route.payloadMeta),
+            readOpenedListingTicker(route.payloadMeta),
+            readOpenedListingChoice(route.payloadMeta),
+          );
           break;
         default:
           break;

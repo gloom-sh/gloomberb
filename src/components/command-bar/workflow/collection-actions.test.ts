@@ -30,6 +30,7 @@ import {
   openedListingMeta,
   readOpenedListingChoice,
   readOpenedListingKey,
+  readOpenedListingTicker,
 } from "./portfolio-position";
 import { getLanguage, setLanguage } from "../../../i18n";
 import type { ConfirmModalOptions } from "../../form-modal";
@@ -2003,8 +2004,9 @@ describe("command-bar collection workflow actions", () => {
     afterEach(removeTempDbFiles);
 
     for (const backend of ["SQLite", "browser"] as const) {
-      for (const action of ["AW", "AP membership", "AP position"] as const) {
-        const position = action === "AP position";
+      for (const action of ["AW", "AP membership", "AP position", "position form"] as const) {
+        const position = action === "AP position" || action === "position form";
+        const positionForm = action === "position form";
         const watch = action === "AW";
         const changes = ["deleted", "replacement", "alias owner", "membership", "unrelated",
           ...(position ? ["lots", "lots with IDs", "lot ID only", "first position taken"] : [])];
@@ -2075,7 +2077,20 @@ describe("command-bar collection workflow actions", () => {
                 },
               } });
             }
-            const pending = watch ? executeCollectionCommandAction({
+            const route = positionForm
+              ? buildSetPortfolioPositionRoute(state.config, { activeCollectionId: "main", activeTicker: opened })!
+              : null;
+            if (route) {
+              expect(readOpenedListingTicker(route.payloadMeta)).toEqual(opened);
+              route.values.shares = "7";
+              route.values.avgCost = "25";
+              route.values.currency = "CNY";
+            }
+            const pending = route ? submitCommandBarWorkflow({
+              route, visibleFields: route.fields, activeLayoutIndex: 0, dispatch: deps.dispatch,
+              pluginRegistry, collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
+              getFieldStringValue: (_field, value) => String(value ?? ""), notify,
+            }) : watch ? executeCollectionCommandAction({
               commandId: "add-watchlist", explicitTargetId: "w2", resolvedListing: choice,
               getState: deps.getState, buildWorkflowDeps: () => deps, activeCollectionId: "w2", activeTickerSymbol: null,
               openModeRoute: () => {}, pushRoute: () => {}, openAddToPortfolioWorkflow: () => {}, closeAll: () => {}, notify,
@@ -2144,6 +2159,55 @@ describe("command-bar collection workflow actions", () => {
         });
       }
     }
+
+    test("the position form conflicts when its holding changed after the form opened", async () => {
+      const path = createTempDbPath("position-form-opened");
+      const first = new AppPersistence(path, { interactive: true });
+      const second = new AppPersistence(path);
+      try {
+        const app = new TickerRepository(first.tickers);
+        const other = new TickerRepository(second.tickers);
+        const initial = createTestTicker("AAPL", "Apple", {
+          portfolios: ["main"],
+          positions: [{ portfolio: "main", shares: 10, avgCost: 100, currency: "USD", broker: "manual" }],
+        });
+        await other.saveTicker(initial);
+        const opened = (await app.loadTicker("AAPL"))!;
+        const config = createDefaultConfig(":memory:");
+        config.portfolios[0]!.currency = "USD";
+        const state = createInitialState(config);
+        state.tickers.set("AAPL", opened);
+        const route = buildSetPortfolioPositionRoute(config, { activeCollectionId: "main", activeTicker: opened })!;
+        route.values.shares = "12";
+        route.values.avgCost = "110";
+        route.values.currency = "USD";
+        const newer = { metadata: {
+          ...opened.metadata,
+          positions: [{ ...opened.metadata.positions[0]!, shares: 91 }],
+        } };
+        await other.saveTicker(newer);
+        state.tickers.set("AAPL", (await other.loadTicker("AAPL"))!);
+        const effects: string[] = [];
+        const pluginRegistry = { events: new EventBus() } as PluginRegistry;
+        const actions = createCommandBarCollectionWorkflowActions({
+          activeCollectionId: "main", activeTickerSymbol: "AAPL",
+          dataProvider: createTestDataProvider(), dispatch: event => { effects.push(event.type); },
+          getState: () => state, notify: () => { effects.push("notice"); }, persistConfig: () => {},
+          pluginRegistry, setActiveCollection: () => {}, tickerRepository: app,
+        });
+        await expect(submitCommandBarWorkflow({
+          route, visibleFields: route.fields, activeLayoutIndex: 0,
+          dispatch: event => { effects.push(event.type); }, pluginRegistry, collectionWorkflowActions: actions,
+          extractBrokerWorkflowValues: () => ({}), getFieldStringValue: (_field, value) => String(value ?? ""),
+          notify: () => { effects.push("notice"); },
+        })).rejects.toThrow(/changed/i);
+        expect((await other.loadTicker("AAPL"))?.metadata.positions?.[0]?.shares).toBe(91);
+        expect(effects).toEqual([]);
+      } finally {
+        second.close();
+        first.close();
+      }
+    });
   });
 
   test("an indexed supplemental listing cannot open AP or AW under a different issuer", async () => {

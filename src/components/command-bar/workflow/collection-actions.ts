@@ -190,11 +190,14 @@ export function createCommandBarCollectionWorkflowActions(options: {
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
     // Its identity must still match the live row and, when it was only held in memory, a fresh verification.
     let opened: TickerRecord | undefined;
+    let editBaseline: TickerRecord | undefined;
     let creation: ListingCreation | undefined;
     let confirmation: { choice: QuickAddListing; quote: Quote } | undefined;
     let fromResearch: ((rows: Map<string, TickerRecord>) => TickerRecord) | undefined;
     if (listingKey && typed.trim() === listingKey) {
       const saved = currentState.tickers.get(listingKey);
+      // Keep the row the form opened on so target edits made elsewhere conflict instead of being replaced.
+      if (saved) editBaseline = openedTicker ?? saved;
       if (openedTicker) {
         if (saved && !sameListingIdentity(saved, openedTicker)) throw new Error(t("Could not verify listing"));
         if (openedListing || openedTicker.researchAlias || !saved) {
@@ -264,9 +267,12 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }
       return true;
     };
-    const save = (next: TickerRecord, current: TickerRecord) =>
-      tickerRepository.saveTicker(next, creation ?? (confirmation?.choice.savedSymbol
-        ? listingEdit(confirmation, "portfolio", portfolio.id, current) : undefined));
+    const save = (next: TickerRecord, current: TickerRecord) => {
+      const editSnapshot = editBaseline && tickerListing(editBaseline).key ? editBaseline : undefined;
+      return tickerRepository.saveTicker(next, creation ?? (confirmation?.choice.savedSymbol
+        ? listingEdit(confirmation, "portfolio", portfolio.id, current)
+        : editSnapshot));
+    };
     return { currentState, portfolio, ticker, confirmation, canCommit, fromResearch, save };
   };
 
