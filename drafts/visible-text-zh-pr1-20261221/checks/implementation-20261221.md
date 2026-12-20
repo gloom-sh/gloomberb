@@ -11,8 +11,12 @@ Baseline: `ed50fe9e1ab96835f60ee03669a8c46b54a2088c`
 - `src/market-data/market/change-basis.ts`
 - `src/utils/datetime-format.test.ts`
 - `src/market-data/market/change-basis.test.ts`
+- `src/plugins/builtin/portfolio/portfolio-list/summary/index.tsx`
+- `src/plugins/builtin/equities/dividend-yield/pane.tsx`
+- `src/i18n/zh-cn.ts`
+- `src/i18n/zh-tw.ts`
 
-The formatter cache keys now include the active language. Simplified and Traditional Chinese display dates, weekdays, months, relative ages, countdowns, feed times, detail dates, reader day/time labels, filing dates and day/time cells. Machine-oriented reader dates, CSV/JSON values and raw source values retain ISO forms. Change-basis labels cover close, settle, previous close, session reference, ex-dividend reference, mixed closes, UTC-day, 24-hour and extended-session wording.
+The formatter cache keys now include the active language. Simplified and Traditional Chinese display dates, weekdays, months, relative ages, countdowns, feed times, detail dates, reader day/time labels, filing dates and day/time cells. Machine-oriented reader dates, CSV/JSON values and raw source values retain ISO forms. Change-basis labels cover close, settle, previous close, session reference, ex-dividend reference, mixed closes, UTC-day, 24-hour and extended-session wording. Portfolio sync/Flex labels and dividend price-status labels now consume the Chinese dictionary and localized date output.
 
 ## Checks
 
@@ -36,4 +40,4 @@ bun test --isolate --timeout 20000 \
 
 ## Remaining verification
 
-Real Web route captures for DES, portfolio/watchlist, dividends, financials and disclosure still need to be replayed under `zh-CN` and `zh-TW`. OpenTUI should be run in tmux with an isolated `GLOOMBERB_HOME` to verify narrow columns and status lines. The full-suite failures need separate baseline triage before they can be attributed to this change.
+Current-bundle Web captures for financials and dividends are complete in both Chinese locales. The disclosure route still needs a direct pane entry or expanded replay fixture. Narrow TUI smoke is complete at 120×40, 110×24 and 80×24. The full-suite failures need separate baseline triage before they can be attributed to this change.

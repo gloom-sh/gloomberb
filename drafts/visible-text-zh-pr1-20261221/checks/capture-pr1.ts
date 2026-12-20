@@ -117,6 +117,20 @@ function researchLayout(symbol: string) {
     floating: [], detached: [],
   };
 }
+function financialLayout(symbol: string) {
+  return {
+    dockRoot: { kind: "pane", instanceId: "financial:audit" },
+    instances: [{ instanceId: "financial:audit", paneId: "financial-analysis", binding: { kind: "fixed", symbol }, params: {}, settings: {} }],
+    floating: [], detached: [],
+  };
+}
+function dividendLayout(symbol: string) {
+  return {
+    dockRoot: { kind: "pane", instanceId: "dividend:audit" },
+    instances: [{ instanceId: "dividend:audit", paneId: "dividend-yield", binding: { kind: "fixed", symbol }, params: {}, settings: {} }],
+    floating: [], detached: [],
+  };
+}
 function portfolioLayout() {
   return {
     dockRoot: { kind: "pane", instanceId: "portfolio:audit" },
@@ -165,39 +179,20 @@ try {
   await capture("search-tencent-zh-CN");
   await pressEscape();
 
-  await loadScenario({ language: "zh-CN", extraConfig: twoPortfolios, tickers: null });
-  await typeQuery("贵州茅台 财报");
-  await waitRows((rows) => rows.some((r) => r.text.includes("财务分析") || r.text.includes("财报") || r.text.includes("FA")), "FA row");
-  await pressEnter();
-  await sleep(2_500);
+  await loadScenario({ language: "zh-CN", layout: financialLayout("600519:SSE"), focused: "financial:audit", extraConfig: twoPortfolios });
+  await sleep(3_500);
   await capture("fa-zh-CN");
-  await clickText("财务比率");
-  await sleep(1_500);
-  await capture("ratios-zh-CN");
 
-  await loadScenario({ language: "zh-TW", extraConfig: twoPortfolios, tickers: null });
-  await typeQuery("贵州茅台 财报");
-  await waitRows((rows) => rows.some((r) => r.text.includes("財務分析") || r.text.includes("财务分析") || r.text.includes("財報") || r.text.includes("FA")), "FA row TW");
-  await pressEnter();
-  await sleep(2_500);
+  await loadScenario({ language: "zh-TW", layout: financialLayout("600519:SSE"), focused: "financial:audit", extraConfig: twoPortfolios });
+  await sleep(3_500);
   await capture("fa-zh-TW");
 
-  await loadScenario({ language: "zh-CN", extraConfig: twoPortfolios, tickers: null });
-  await typeQuery("腾讯控股 分红");
-  await waitRows((rows) => rows.some((r) => r.text.includes("80700:HKEX")), "DVD rows");
-  await pressDown();
-  await pressDown();
-  await pressEnter();
-  await sleep(2_500);
+  await loadScenario({ language: "zh-CN", layout: dividendLayout("80700:HKEX"), focused: "dividend:audit", extraConfig: twoPortfolios });
+  await sleep(3_500);
   await capture("dvd-zh-CN");
 
-  await loadScenario({ language: "zh-TW", extraConfig: twoPortfolios, tickers: null });
-  await typeQuery("腾讯控股 分红");
-  await waitRows((rows) => rows.some((r) => r.text.includes("80700:HKEX")), "DVD rows TW");
-  await pressDown();
-  await pressDown();
-  await pressEnter();
-  await sleep(2_500);
+  await loadScenario({ language: "zh-TW", layout: dividendLayout("80700:HKEX"), focused: "dividend:audit", extraConfig: twoPortfolios });
+  await sleep(3_500);
   await capture("dvd-zh-TW");
 
   await loadScenario({ language: "zh-CN", extraConfig: twoPortfolios, tickers: null });

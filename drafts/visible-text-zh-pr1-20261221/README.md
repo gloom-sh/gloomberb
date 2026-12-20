@@ -1,6 +1,6 @@
 # PR-1 中文可见文本规格包（2026-12-21）
 
-本目录只包含 PR-1 的规格、修复清单、验收案例和说明，不含产品源码改动。PR-1 负责共享日期、时间与涨跌基准本地化，对应审计 T-01、T-02、T-03。PR-2/PR-3 的业务词典与 PR-6/PR-7 的繁体页面词典不在本目录范围。
+本目录包含 PR-1 的规格、修复清单、验收案例、源码实现记录和真实入口证据。PR-1 负责共享日期、时间与涨跌基准本地化，对应审计 T-01、T-02、T-03。PR-2/PR-3 的业务词典与 PR-6/PR-7 的繁体页面词典不在本目录范围。
 
 ## 基线
 
@@ -30,16 +30,22 @@
 - `Synced`/`Flex`/`price as of`/`Stale price` 等状态在 PR-1 统一处理，PR-3 只消费其输出。
 - 所有 formatter cache key 必须包含语言，运行时 `LANG` 切换不能读旧缓存。
 
-## 未验项
+## 实现阶段未验项
 
-本轮未修改源码、未运行新增测试、未推送、未创建公开 PR。真实 Web 当前证据来自 `current-main` 捕获；实现后仍需补跑 320–1800 宽度、TUI/Electrobun、CSV/JSON 导出与 en/es/ja/ko 回归。
+源码已在本地实现并提交，未推送或创建公开 PR。公告入口的离线 replay 搜索匹配仍未修复。财报和分红当前 bundle 回放已完成，CSV/JSON 导出、完整 320–1800 宽度矩阵、Electrobun 原生窗口和 en/es/ja/ko 端到端回归仍未在本阶段补跑。
 
 ## Implementation phase status
 
-源码实现已获授权并完成第一阶段，当前改动仍只覆盖 PR-1 的共享日期、时间与涨跌基准模块。修改文件为 `src/utils/datetime-format.ts`、`src/utils/day-format.ts`、`src/utils/utc-time.ts`、`src/market-data/market/change-basis.ts`，新增测试为 `src/utils/datetime-format.test.ts`，并扩展 `src/market-data/market/change-basis.test.ts`。
+源码实现已获授权并完成第一阶段，当前改动仍只覆盖 PR-1 的共享日期、时间与涨跌基准模块。修改文件包括共享 formatter、涨跌基准、组合摘要、分红页和简繁字典。新增测试为 `src/utils/datetime-format.test.ts`，并扩展 `src/market-data/market/change-basis.test.ts`。
 
 已完成的清单项包括 T-01 的日期、星期、月份、相对时间、倒计时、时区缓存与显示入口，T-02 的 close、settle、previous close、session reference、ex-dividend reference、mixed closes、UTC day、24h 与延长时段标签，以及 T-03 的中文日期/时间状态基础。CSV/JSON/CLI 使用的 ISO 日期和原始字段边界保持不变。
 
-验证记录见 `checks/implementation-20261221.md`。聚焦测试 94/94、五组 typecheck、Knip、floating-promises、Web build 和 UI tokens 检查均已完成。全量测试为 4,689 pass、8 skip、8 fail，失败集中在 PR-1 范围外的插件测试和独立工作树 registry 接口，未命中本次 PR-1 聚焦文件。由于未单独运行未改源码的基线，全量失败的“既有”属性尚未独立证明。
+验证记录见 `checks/implementation-20261221.md`。聚焦测试 94/94、五组 typecheck、Knip、floating-promises、Web build 和 UI tokens 检查均已完成。上一阶段全量测试为 4,689 pass、8 skip、8 fail，失败集中在 PR-1 范围外的插件测试和独立工作树 registry 接口，未命中本次 PR-1 聚焦文件。由于未单独运行未改源码的基线，全量失败的“既有”属性尚未独立证明。本轮针对新增状态文案再次完成 94 个聚焦测试、五组 typecheck、Knip 和 floating-promises。
 
-本阶段尚未推送或创建公开 PR。真实 Web 多页面回放、OpenTUI 狭窄宽度回归和全量测试失败的基线归因仍待完成。PR-2 与 PR-3 源码范围保持未修改。
+本阶段尚未推送或创建公开 PR。PR-2 与 PR-3 源码范围保持未修改。
+
+## Follow-up Web and TUI phase
+
+The Web replay fixture was corrected to serve the current worktree `dist/web` and to open the `financial-analysis` and `dividend-yield` panes directly with fixed listings. Current Chromium captures now cover financials in zh-CN/zh-TW and dividend price-status text in zh-CN/zh-TW. Financial statement periods remain ISO, while the dividend footer shows localized `价格截至`/`價格截至` with localized dates. The disclosure command-bar route remains blocked by a replay search fixture and is recorded as unverified.
+
+The narrow TUI smoke covers 120×40, 110×24 and 80×24. All three sizes start in an isolated profile, retain the shell, command bar, market status and footer, and clean their profiles afterward. At 80×24 the portfolio title is abbreviated with an ellipsis. The footer remains readable. The PR-1-only baseline cannot exercise the Chinese command-row or a populated change-basis row because those require PR-2 command parsing or persisted market fixtures.

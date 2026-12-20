@@ -26,7 +26,7 @@ import { formatPortfolioAmount, type PortfolioSummaryTotals } from "./totals";
 import { formatAllocationDrift, formatAllocationWeight, type PortfolioCashLine } from "../../../../../portfolio/allocation";
 import { quoteSourceFooterSegment } from "../../../shared/source-footer";
 import { fxStatusLabel, isFxRateStale, type FxRateStatus } from "../../../../../utils/fx-status";
-import { t } from "../../../../../i18n";
+import { t, tf } from "../../../../../i18n";
 import type { PortfolioValuationBasis } from "../../../../../portfolio/valuation-basis";
 
 /** What the value beside it is priced at, short enough that the header row keeps it with the value. */
@@ -131,10 +131,10 @@ function formatSourceBadge(account: BrokerAccount, liveGateway: boolean): { labe
     const today = syncedAt?.toDateString() === new Date().toDateString();
     return {
       label: !syncedAt
-        ? "Synced"
+        ? t("Synced")
         : today
-          ? `Synced ${formatClockTime(syncedAt)}`
-          : `Synced ${formatShortDate(syncedAt, { year: false })}`,
+          ? tf("Synced {time}", { time: formatClockTime(syncedAt) })
+          : tf("Synced {date}", { date: formatShortDate(syncedAt, { year: false }) }),
       kind: "cloud",
     };
   }
@@ -142,10 +142,10 @@ function formatSourceBadge(account: BrokerAccount, liveGateway: boolean): { labe
     const asOfDate = account.asOfDate ? parseIsoDateAsLocalDate(account.asOfDate) : null;
     return {
       label: asOfDate
-        ? `Flex ${formatShortDate(asOfDate, { year: false })}`
+        ? tf("Flex {date}", { date: formatShortDate(asOfDate, { year: false }) })
         : account.updatedAt
-          ? `Flex ${formatShortDate(account.updatedAt, { year: false })}`
-        : "Flex",
+          ? tf("Flex {date}", { date: formatShortDate(account.updatedAt, { year: false }) })
+        : t("Flex"),
       kind: "flex",
     };
   }

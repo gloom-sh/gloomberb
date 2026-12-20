@@ -431,8 +431,6 @@ export function closeDayLabel(date: string, now = Date.now()): string {
 export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): string {
   const language = getLanguage();
   const chinese = language === "zh-CN" || language === "zh-TW";
-  const closedAt = language === "zh-TW" ? "於" : "于";
-  const holiday = language === "zh-TW" ? "假日" : "节假日";
   const compare = language === "zh-TW" ? "較" : "较";
   const close = language === "zh-TW" ? "收盤" : "收盘";
   const settle = language === "zh-TW" ? "結算價" : "结算价";
@@ -469,6 +467,8 @@ export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): str
 export function changeBasisNote(basis: QuoteChangeBasis | null | undefined, now = Date.now()): string | null {
   const language = getLanguage();
   const chinese = language === "zh-CN" || language === "zh-TW";
+  const closedAt = language === "zh-TW" ? "於" : "于";
+  const holiday = language === "zh-TW" ? "假日" : "节假日";
   if (basis?.kind === "ex-dividend reference") return chinese
     ? (language === "zh-TW" ? "TWSE 的除息參考價不是前一日收盤價。" : "TWSE 的除息参考价不是前一日收盘价。")
     : "The TWSE ex-dividend reference is not the previous close.";
