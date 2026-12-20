@@ -3760,29 +3760,29 @@ test("same-revision fixed point holds for canonical [10,5,5] + A:[5] + B:[5] fro
   expect(extractTickers(cloud).find((row) => row.ticker === aliasA)).toBeUndefined();
   expect(extractTickers(cloud).find((row) => row.ticker === aliasB)).toBeUndefined();
 
-  const expected = { shares: [10, 5, 5, 5, 5], totalShares: 30, receiptsA: 2, receiptsB: 2 };
+  const expected = { shares: [10, 5, 5], totalShares: 20, receiptsA: 2, receiptsB: 2 };
   expect(snapshotView(proposals[0]!)).toEqual(expected);
   expect(snapshotView(firstDisk)).toEqual(expected);
   expect(snapshotView(proposals[1]!)).toEqual(expected);
   expect(snapshotView(retryDisk)).toEqual(expected);
   expect(snapshotView(extractTickers(cloud))).toEqual(expected);
 
-  // Session 3: legitimate remote sale of two migrated 5s (canonical [10,5,5], no alias rows) -> 20 shares, A:2/B:2.
+  // Session 3: distinct genuine remote sale to a lower quantity (canonical [10,5], no alias rows) -> 15 shares, A:2/B:2.
   revision += 1;
   cloud = remoteSnapshot(
     coreCollectionsSyncContributor.id,
-    structuredClone(collectionsPayload([rowWith(symbol, [10, 5, 5])])),
+    structuredClone(collectionsPayload([rowWith(symbol, [10, 5])])),
     "2026-12-17T02:00:00.000Z",
   );
   const saleRun = await runCollectionSyncSession(dbPath, currency, transport);
   expect(saleRun.statuses[0]!.phase).toBe("synced");
-  const afterSale = { shares: [10, 5, 5], totalShares: 20, receiptsA: 2, receiptsB: 2 };
+  const afterSale = { shares: [10, 5], totalShares: 15, receiptsA: 2, receiptsB: 2 };
   expect(snapshotView(await readDiskTickers(dbPath))).toEqual(afterSale);
   expect(snapshotView(extractTickers(cloud))).toEqual(afterSale);
 
-  // Session 4 & 5: subsequent partial ([10,5,5]+A:[5]+B:[5]) and full ([10]+A:[5,5]+B:[5,5]) stale replays stay at 20.
+  // Session 4 & 5: subsequent partial ([10,5]+A:[5]+B:[5]) and full ([10]+A:[5,5]+B:[5,5]) stale replays stay at 15.
   for (const [idx, staleRows] of [
-    [rowWith(symbol, [10, 5, 5]), rowWith(aliasA, [5]), rowWith(aliasB, [5])],
+    [rowWith(symbol, [10, 5]), rowWith(aliasA, [5]), rowWith(aliasB, [5])],
     [rowWith(symbol, [10]), rowWith(aliasA, [5, 5]), rowWith(aliasB, [5, 5])],
   ].entries()) {
     revision += 1;
@@ -3824,7 +3824,10 @@ test("same-revision fixed-point matrix across canonical migrated copies and inde
   };
 
   // Bounded matrix combining native lot shape, symmetric/asymmetric/new-alias seeds, canonical migrated
-  // copies (0..2), and independently varied partial/full/empty supplies across A and B.
+  // copies (0..3), and independently varied partial/full/empty supplies across A and B.
+  // `expectedTotal` asserts the independent expected quantity for cases with a defined history
+  // (duplicate replay, partial sale, absent alias explaining canonical + live other alias, or brand-new alias);
+  // wire-ambiguous mixed cases omit `expectedTotal` and assert fixed-point + receipt stability.
   const cases: Array<{
     nativeShares: number[];
     seedA: number;
@@ -3832,33 +3835,42 @@ test("same-revision fixed-point matrix across canonical migrated copies and inde
     pullCanon5s: number;
     pullA: number;
     pullB: number;
+    expectedTotal?: number;
   }> = [
-    // Symmetric A:2, B:2 with varied canonical copies and independent partial supplies
-    { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 0, pullA: 1, pullB: 1 },
+    // Defined history: partial sale on both A and B (1 surviving 5 on each) -> 20
+    { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 0, pullA: 1, pullB: 1, expectedTotal: 20 },
+    // Wire-ambiguous mixed canonical + partial supplies (resolved consistently at 15)
     { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 1, pullA: 1, pullB: 1 },
-    { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 1 },
-    { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 0 },
-    { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 0, pullB: 1 },
+    // Defined history: duplicate-replay fixture (canonical [10,5,5] + stale A:[5] + stale B:[5]) -> 20
+    { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 1, expectedTotal: 20 },
+    // Defined history: completely absent alias explains canonical [5,5], live other alias merges -> 25
+    { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 0, expectedTotal: 25 },
+    { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 0, pullB: 1, expectedTotal: 25 },
+    // Defined history: single-lot per alias, absent alias explains canonical [5], live other alias merges -> 20
+    { nativeShares: [10], seedA: 1, seedB: 1, pullCanon5s: 1, pullA: 1, pullB: 0, expectedTotal: 20 },
+    { nativeShares: [10], seedA: 1, seedB: 1, pullCanon5s: 1, pullA: 0, pullB: 1, expectedTotal: 20 },
+    // Wire-ambiguous mixed full + partial alias supplies with canonical copies
     { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 1, pullA: 2, pullB: 1 },
     { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 1, pullA: 1, pullB: 2 },
     { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 2, pullB: 1 },
     { nativeShares: [10], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 2 },
-    // Identical native [5] + symmetric A:2, B:2
+    // Identical native [5] + symmetric A:2, B:2 (duplicate replay at c=2 -> 15)
     { nativeShares: [5], seedA: 2, seedB: 2, pullCanon5s: 1, pullA: 1, pullB: 1 },
-    { nativeShares: [5], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 1 },
+    { nativeShares: [5], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 1, expectedTotal: 15 },
     { nativeShares: [5], seedA: 2, seedB: 2, pullCanon5s: 2, pullA: 2, pullB: 1 },
-    // Asymmetric A:1, B:2 and reversed A:2, B:1 with canonical migrated copies
+    // Asymmetric A:1, B:2 and reversed A:2, B:1 (duplicate replay at c=2 -> 20)
     { nativeShares: [10], seedA: 1, seedB: 2, pullCanon5s: 1, pullA: 1, pullB: 1 },
     { nativeShares: [10], seedA: 2, seedB: 1, pullCanon5s: 1, pullA: 1, pullB: 1 },
-    { nativeShares: [10], seedA: 1, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 1 },
-    { nativeShares: [10], seedA: 2, seedB: 1, pullCanon5s: 2, pullA: 1, pullB: 1 },
+    { nativeShares: [10], seedA: 1, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 1, expectedTotal: 20 },
+    { nativeShares: [10], seedA: 2, seedB: 1, pullCanon5s: 2, pullA: 1, pullB: 1, expectedTotal: 20 },
     { nativeShares: [5], seedA: 1, seedB: 2, pullCanon5s: 1, pullA: 1, pullB: 1 },
     { nativeShares: [5], seedA: 2, seedB: 1, pullCanon5s: 1, pullA: 1, pullB: 1 },
-    // New alias arriving alongside partially supplied alias
-    { nativeShares: [10], seedA: 0, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 1 },
-    { nativeShares: [10], seedA: 2, seedB: 0, pullCanon5s: 2, pullA: 1, pullB: 1 },
-    { nativeShares: [10], seedA: 1, seedB: 2, pullCanon5s: 3, pullA: 2, pullB: 1 },
-    { nativeShares: [10], seedA: 2, seedB: 1, pullCanon5s: 3, pullA: 1, pullB: 2 },
+    // Defined history: brand-new live alias arriving alongside canonical [10,5,5] + stale other alias -> 25
+    { nativeShares: [10], seedA: 0, seedB: 2, pullCanon5s: 2, pullA: 1, pullB: 1, expectedTotal: 25 },
+    { nativeShares: [10], seedA: 2, seedB: 0, pullCanon5s: 2, pullA: 1, pullB: 1, expectedTotal: 25 },
+    // Defined history: brand-new extra purchase on one alias alongside canonical copies + stale other alias -> 30
+    { nativeShares: [10], seedA: 1, seedB: 2, pullCanon5s: 3, pullA: 2, pullB: 1, expectedTotal: 30 },
+    { nativeShares: [10], seedA: 2, seedB: 1, pullCanon5s: 3, pullA: 1, pullB: 2, expectedTotal: 30 },
   ];
 
   for (const [index, entry] of cases.entries()) {
@@ -3915,6 +3927,7 @@ test("same-revision fixed-point matrix across canonical migrated copies and inde
     // Same-revision fixed point: first proposal, reopened SQLite after reject, retry proposal,
     // reopened SQLite after retry, and accepted cloud state all match on positions and receipts.
     const firstProposalView = view(proposals[0]!);
+    if (entry.expectedTotal !== undefined) expect(firstProposalView.totalShares).toBe(entry.expectedTotal);
     expect(view(firstDisk)).toEqual(firstProposalView);
     expect(view(proposals[1]!)).toEqual(firstProposalView);
     expect(view(retryDisk)).toEqual(firstProposalView);

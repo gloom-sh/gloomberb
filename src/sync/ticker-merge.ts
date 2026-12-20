@@ -41,49 +41,102 @@ export type MergedLots = Record<string, string[]>;
 type ReceiptSide = "local-only" | "local" | "pulled" | "both";
 type PulledAliasLots = ReadonlyMap<string, ReadonlyMap<string, number>>;
 type NativeLotsByTicker = Map<string, Map<string, number>>;
+type UnpushedAliasLotsByTicker = Map<string, Map<string, Map<string, number>>>;
 
-/** Read device-local remembered native canonical lot counts from `core.collections` sync memo. */
-export function readNativeLotsMemo(raw: unknown): NativeLotsByTicker {
-  const result: NativeLotsByTicker = new Map();
-  if (!isRecord(raw) || !isRecord(raw.nativeLots)) return result;
-  for (const [ticker, rawLots] of Object.entries(raw.nativeLots)) {
-    if (!isRecord(rawLots)) continue;
-    const counts = new Map<string, number>();
-    for (const [lot, count] of Object.entries(rawLots)) {
-      if (typeof count === "number" && Number.isInteger(count) && count > 0) counts.set(lot, count);
+/** Read device-local sync provenance from `core.collections` memo. */
+export function readCollectionsMemo(raw: unknown): {
+  nativeLots: NativeLotsByTicker;
+  unpushedAliasLots: UnpushedAliasLotsByTicker;
+} {
+  const nativeLots: NativeLotsByTicker = new Map();
+  const unpushedAliasLots: UnpushedAliasLotsByTicker = new Map();
+  if (!isRecord(raw)) return { nativeLots, unpushedAliasLots };
+  if (isRecord(raw.nativeLots)) {
+    for (const [ticker, rawLots] of Object.entries(raw.nativeLots)) {
+      if (!isRecord(rawLots)) continue;
+      const counts = new Map<string, number>();
+      for (const [lot, count] of Object.entries(rawLots)) {
+        if (typeof count === "number" && Number.isInteger(count) && count > 0) counts.set(lot, count);
+      }
+      if (counts.size > 0) nativeLots.set(ticker, counts);
     }
-    if (counts.size > 0) result.set(ticker, counts);
   }
-  return result;
+  if (isRecord(raw.unpushedAliasLots)) {
+    for (const [ticker, rawAliases] of Object.entries(raw.unpushedAliasLots)) {
+      if (!isRecord(rawAliases)) continue;
+      const byAlias = new Map<string, Map<string, number>>();
+      for (const [alias, rawLots] of Object.entries(rawAliases)) {
+        if (!isRecord(rawLots)) continue;
+        const counts = new Map<string, number>();
+        for (const [lot, count] of Object.entries(rawLots)) {
+          if (typeof count === "number" && Number.isInteger(count) && count > 0) counts.set(lot, count);
+        }
+        if (counts.size > 0) byAlias.set(alias, counts);
+      }
+      if (byAlias.size > 0) unpushedAliasLots.set(ticker, byAlias);
+    }
+  }
+  return { nativeLots, unpushedAliasLots };
 }
 
 /**
- * Compute the minimal device-local native-lot provenance memo to persist after a pull: only store
- * native counts that cannot already be inferred from `positions - mergedLots` (i.e. when native
- * copies coexist with sold historical receipts for the exact same lot fingerprint).
+ * Compute the minimal device-local provenance memo to persist after a pull:
+ * - `nativeLots`: only native canonical counts that cannot already be inferred from
+ *   `positions - mergedLots` (when native copies coexist with sold historical receipts);
+ * - `unpushedAliasLots`: only before the first saved baseline, counts of alias receipts newly
+ *   added during an unpushed pull so retrying the same snapshot keeps newly migrated alias lots
+ *   stable without inflating native counts.
  */
-export function serializeNativeLotsMemo(
-  prior: ReadonlyMap<string, ReadonlyMap<string, number>>,
-  tickers: ReadonlyMap<string, TickerRecord>,
-  updated: ReadonlyMap<string, ReadonlyMap<string, number>>,
-): Record<string, Record<string, number>> {
+export function serializeCollectionsMemo(
+  priorNative: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  priorUnpushed: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, number>>>,
+  beforeTickers: ReadonlyMap<string, TickerRecord>,
+  afterTickers: ReadonlyMap<string, TickerRecord>,
+  updatedNative: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  hasBaseline: boolean,
+): Record<string, unknown> {
   const nativeLots: Record<string, Record<string, number>> = {};
-  for (const ticker of [...tickers.keys()].sort()) {
-    const candidate = updated.has(ticker) ? updated.get(ticker) : prior.get(ticker);
-    if (!candidate || candidate.size === 0) continue;
-    const record = tickers.get(ticker)!;
-    const finalLots = countLotFingerprints(record.metadata.positions);
-    const finalReceipts = countAllReceipts(readMergedLots(record.metadata.mergedLots));
-    const kept: Record<string, number> = {};
-    for (const lot of [...candidate.keys()].sort()) {
-      const finalCount = finalLots.get(lot) ?? 0;
-      const clamped = Math.min(finalCount, candidate.get(lot) ?? 0);
-      const inferred = Math.max(0, finalCount - (finalReceipts.get(lot) ?? 0));
-      if (clamped > inferred) kept[lot] = clamped;
+  const unpushedAliasLots: Record<string, Record<string, Record<string, number>>> = {};
+  for (const ticker of [...afterTickers.keys()].sort()) {
+    const record = afterTickers.get(ticker)!;
+    const finalMergedLots = readMergedLots(record.metadata.mergedLots);
+    const candidate = updatedNative.has(ticker) ? updatedNative.get(ticker) : priorNative.get(ticker);
+    if (candidate && candidate.size > 0) {
+      const finalLots = countLotFingerprints(record.metadata.positions);
+      const finalReceipts = countAllReceipts(finalMergedLots);
+      const kept: Record<string, number> = {};
+      for (const lot of [...candidate.keys()].sort()) {
+        const finalCount = finalLots.get(lot) ?? 0;
+        const clamped = Math.min(finalCount, candidate.get(lot) ?? 0);
+        const inferred = Math.max(0, finalCount - (finalReceipts.get(lot) ?? 0));
+        if (clamped > inferred) kept[lot] = clamped;
+      }
+      if (Object.keys(kept).length > 0) nativeLots[ticker] = kept;
     }
-    if (Object.keys(kept).length > 0) nativeLots[ticker] = kept;
+    if (!hasBaseline && Object.keys(finalMergedLots).length > 0) {
+      const prevByAlias = countAliasReceipts(readMergedLots(beforeTickers.get(ticker)?.metadata.mergedLots));
+      const finalByAlias = countAliasReceipts(finalMergedLots);
+      const keptByAlias: Record<string, Record<string, number>> = {};
+      for (const alias of [...finalByAlias.keys()].sort()) {
+        const finalCounts = finalByAlias.get(alias)!;
+        const prevCounts = prevByAlias.get(alias);
+        const priorCounts = priorUnpushed.get(ticker)?.get(alias);
+        const keptLots: Record<string, number> = {};
+        for (const lot of [...finalCounts.keys()].sort()) {
+          const finalCount = finalCounts.get(lot)!;
+          const grew = Math.max(0, finalCount - (prevCounts?.get(lot) ?? 0));
+          const nextNew = Math.min(finalCount, (priorCounts?.get(lot) ?? 0) + grew);
+          if (nextNew > 0) keptLots[lot] = nextNew;
+        }
+        if (Object.keys(keptLots).length > 0) keptByAlias[alias] = keptLots;
+      }
+      if (Object.keys(keptByAlias).length > 0) unpushedAliasLots[ticker] = keptByAlias;
+    }
   }
-  return nativeLots;
+  return {
+    ...(Object.keys(nativeLots).length > 0 ? { nativeLots } : {}),
+    ...(Object.keys(unpushedAliasLots).length > 0 ? { unpushedAliasLots } : {}),
+  };
 }
 
 function readMergedLots(raw: unknown): MergedLots {
@@ -336,10 +389,11 @@ function selectCarriedReceipts(
   knownNative: ReadonlyMap<string, number>,
   pulled: MergedLots,
   pulledAliasLots: PulledAliasLots | undefined,
+  unpushedAliasLots: ReadonlyMap<string, ReadonlyMap<string, number>> | undefined,
   receiptSides: ReadonlyMap<string, ReceiptSide>,
   comparable: boolean,
   unattributedSide: "local" | "pulled",
-): { active: MergedLots; preserved: MergedLots } {
+): { active: MergedLots; preserved: MergedLots; extraCanonNative: Map<string, number> } {
   const sourceTotals = countAllReceipts(source);
   const sourceByAlias = countAliasReceipts(source);
   const pulledTotals = countAllReceipts(pulled);
@@ -350,6 +404,7 @@ function selectCarriedReceipts(
 
   const keepByAlias = new Map<string, Map<string, number>>();
   const preserveByAlias = new Map<string, Map<string, number>>();
+  const extraCanonNative = new Map<string, number>();
   const addBudget = (target: Map<string, Map<string, number>>, alias: string, lot: string, count: number) => {
     if (count <= 0) return;
     let map = target.get(alias);
@@ -444,12 +499,14 @@ function selectCarriedReceipts(
     const pulledLiveOverlap = Math.min(pulledCoveredFromSource, liveMigrated, selectedMigrated);
     const remainingSourceLive = liveMigrated - pulledLiveOverlap;
     let unexplainedLive = Math.min(remainingSourceLive, unexplainedSelectedLive);
+    const genuineExtraCanon = Math.max(0, unexplainedSelectedLive - unexplainedLive);
+    if (genuineExtraCanon > 0) extraCanonNative.set(lot, genuineExtraCanon);
     const pulledSoldOverlap = pulledCoveredFromSource - pulledLiveOverlap;
     let unexplainedSold = Math.max(0, soldMigrated - pulledSoldOverlap);
 
-    // Sort aliases deterministically; the four passes below allocate absent copies across all
-    // aliases before actively suppressing supplied copies, making allocation order-independent
-    // and an exact fixed point on unchanged-revision retries.
+    // Sort aliases deterministically; explicit passes below separate completely absent aliases,
+    // prior supplied copies, partially supplied aliases' absent copies, and newly added unpushed
+    // alias copies so stale replays never double-count while keeping retries an exact fixed point.
     aliasEntries.sort((left, right) => (left.alias < right.alias ? -1 : left.alias > right.alias ? 1 : 0));
 
     const alloc = aliasEntries.map((entry) => {
@@ -457,21 +514,35 @@ function selectCarriedReceipts(
       // receipts that can suppress unmatched supplied copies on this alias.
       const absentCap = Math.min(entry.extraInSource, Math.max(0, entry.sourceCount - entry.suppliedOnAlias));
       const suppliedCap = entry.extraInSource - absentCap;
+      const newCap = Math.min(suppliedCap, unpushedAliasLots?.get(entry.alias)?.get(lot) ?? 0);
+      const priorCap = suppliedCap - newCap;
       return {
         ...entry,
         absentCap,
+        suppliedCap,
         absentRem: absentCap,
-        suppliedRem: suppliedCap,
+        priorRem: priorCap,
+        newRem: newCap,
         activeSold: 0,
         activeLive: 0,
       };
     });
 
-    // Pass 1: Account for copies already absent from each alias across all aliases before assigning
-    // sold receipts that actively suppress supplied lots.
+    // Pass 1a: Account for absent copies on partially supplied aliases before completely absent
+    // aliases, keeping completely absent aliases available to explain canonical live copies.
     for (const entry of alloc) {
       if (unexplainedSold <= 0) break;
-      if (entry.absentRem <= 0) continue;
+      if (entry.suppliedCap <= 0 || entry.absentRem <= 0) continue;
+      const take = Math.min(entry.absentRem, unexplainedSold);
+      entry.absentRem -= take;
+      unexplainedSold -= take;
+    }
+
+    // Pass 1b: Account for remaining absent copies on completely absent aliases before suppressing
+    // any supplied lot on another alias.
+    for (const entry of alloc) {
+      if (unexplainedSold <= 0) break;
+      if (entry.suppliedCap > 0 || entry.absentRem <= 0) continue;
       const take = Math.min(entry.absentRem, unexplainedSold);
       entry.absentRem -= take;
       unexplainedSold -= take;
@@ -481,16 +552,45 @@ function selectCarriedReceipts(
     // must actively suppress stale supplied copies.
     for (const entry of alloc) {
       if (unexplainedSold <= 0) break;
-      if (entry.suppliedRem <= 0) continue;
-      const take = Math.min(entry.suppliedRem, unexplainedSold);
+      if (entry.priorRem <= 0) continue;
+      const take = Math.min(entry.priorRem, unexplainedSold);
       entry.activeSold += take;
-      entry.suppliedRem -= take;
+      entry.priorRem -= take;
+      unexplainedSold -= take;
+    }
+    for (const entry of alloc) {
+      if (unexplainedSold <= 0) break;
+      if (entry.newRem <= 0) continue;
+      const take = Math.min(entry.newRem, unexplainedSold);
+      entry.activeSold += take;
+      entry.newRem -= take;
       unexplainedSold -= take;
     }
 
-    // Pass 3: Match unexplained live canonical copies against remaining absent alias copies across
-    // all aliases before suppressing supplied lots, so canonical copies explained by absent copies
-    // stay stable across first apply and unchanged-revision retry.
+    // Pass 3a: Let completely absent aliases explain canonical live copies before suppressing
+    // live lots supplied by another alias.
+    for (const entry of alloc) {
+      if (unexplainedLive <= 0) break;
+      if (entry.suppliedCap > 0 || entry.absentRem <= 0) continue;
+      const take = Math.min(entry.absentRem, unexplainedLive);
+      entry.absentRem -= take;
+      unexplainedLive -= take;
+    }
+
+    // Pass 3b: Match remaining canonical live copies against prior supplied copies across all
+    // aliases before spending live coverage on partially supplied aliases' absent slots, so
+    // duplicate-replay fixtures stay suppressed consistently on first apply and retry.
+    for (const entry of alloc) {
+      if (unexplainedLive <= 0) break;
+      if (entry.priorRem <= 0) continue;
+      const take = Math.min(entry.priorRem, unexplainedLive);
+      entry.activeLive += take;
+      entry.priorRem -= take;
+      unexplainedLive -= take;
+    }
+
+    // Pass 3c: Leftover canonical live copies absorb remaining absent slots on partially supplied
+    // aliases before touching newly added unpushed alias lots.
     for (const entry of alloc) {
       if (unexplainedLive <= 0) break;
       if (entry.absentRem <= 0) continue;
@@ -499,14 +599,13 @@ function selectCarriedReceipts(
       unexplainedLive -= take;
     }
 
-    // Pass 4: Any remaining unexplained live canonical copies actively suppress stale supplied
-    // copies across aliases.
+    // Pass 3d: Only if canonical live copies still remain, match against newly added unpushed lots.
     for (const entry of alloc) {
       if (unexplainedLive <= 0) break;
-      if (entry.suppliedRem <= 0) continue;
-      const take = Math.min(entry.suppliedRem, unexplainedLive);
+      if (entry.newRem <= 0) continue;
+      const take = Math.min(entry.newRem, unexplainedLive);
       entry.activeLive += take;
-      entry.suppliedRem -= take;
+      entry.newRem -= take;
       unexplainedLive -= take;
     }
 
@@ -514,7 +613,7 @@ function selectCarriedReceipts(
     for (const entry of alloc) {
       const activeBase = entry.pulledOnAlias + entry.activeSold + entry.activeLive;
       const deferred = entry.absentCap;
-      const atRiskCount = comparable ? entry.suppliedRem : 0;
+      const atRiskCount = comparable ? entry.priorRem + entry.newRem : 0;
       if (atRiskCount > 0 && parsedMissing) {
         const key = `${entry.alias}\0${lot}`;
         pendingCarry.set(key, {
@@ -562,6 +661,7 @@ function selectCarriedReceipts(
   return {
     active: emitBudgetedReceipts(source, keepByAlias),
     preserved: emitBudgetedReceipts(source, preserveByAlias),
+    extraCanonNative,
   };
 }
 
@@ -669,6 +769,7 @@ function mergeMergedLots(
   selectedPositions: readonly TickerPosition[],
   pulledAliasLots: PulledAliasLots | undefined,
   priorNative: ReadonlyMap<string, number> | undefined,
+  priorUnpushed: ReadonlyMap<string, ReadonlyMap<string, number>> | undefined,
   receiptSides: ReadonlyMap<string, ReceiptSide>,
   comparable: boolean,
   sameListing: boolean,
@@ -698,16 +799,22 @@ function mergeMergedLots(
   const carriedPulledSold = sameListing
     ? selectPulledSoldReceipts(pulled, pulledPositions, knownNative, receiptSides)
     : {};
-  const emptyCarry: { active: MergedLots; preserved: MergedLots } = { active: {}, preserved: {} };
+  const emptyCarry: { active: MergedLots; preserved: MergedLots; extraCanonNative: Map<string, number> } = {
+    active: {},
+    preserved: {},
+    extraCanonNative: new Map(),
+  };
   const carriedLocal = sameListing
     ? selectCarriedReceipts(
       local, localLotCounts, selectedLots, knownNative, pulled, pulledAliasLots,
+      comparable ? undefined : priorUnpushed,
       receiptSides, comparable, unattributedSide,
     )
     : emptyCarry;
   const carriedBaseline = comparable && sameListing
     ? selectCarriedReceipts(
       baseline, baselineLotCounts, selectedLots, knownNative, pulled, pulledAliasLots,
+      undefined,
       receiptSides, true, unattributedSide,
     )
     : emptyCarry;
@@ -744,7 +851,10 @@ function mergeMergedLots(
       const priorEffective = comparable
         ? Math.max(localNative, Math.min(baselineLotCounts.get(lot) ?? 0, knownNative.get(lot) ?? 0))
         : localNative;
-      const survivedNative = Math.min(selectedCount, priorEffective);
+      const extraNewCanon = comparable
+        ? Math.min(carriedLocal.extraCanonNative.get(lot) ?? 0, carriedBaseline.extraCanonNative.get(lot) ?? 0)
+        : (carriedLocal.extraCanonNative.get(lot) ?? 0);
+      const survivedNative = Math.min(selectedCount, Math.min(selectedCount, priorEffective) + extraNewCanon);
       if (survivedNative > 0) nextNativeLots.set(lot, survivedNative);
     }
   }
@@ -896,6 +1006,8 @@ export interface PulledTickersMerge {
   preservedReceipts?: Map<string, MergedLots>;
   /** Device-local remembered native canonical lot counts, keyed by listing ticker then lot fingerprint. */
   priorNativeLots?: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  /** Device-local unpushed newly added alias receipts (before first baseline), keyed by listing ticker, alias, then lot fingerprint. */
+  priorUnpushedAliasLots?: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, number>>>;
   /** Updated native canonical lot counts computed during this pull, keyed by listing ticker then lot fingerprint. */
   nextNativeLots?: NativeLotsByTicker;
 }
@@ -1043,6 +1155,7 @@ export function mergePulledTicker(
     positions,
     merge.pulledAliasLots,
     merge.priorNativeLots?.get(String(pulled.ticker)),
+    merge.priorUnpushedAliasLots?.get(String(pulled.ticker)),
     receiptSides,
     comparable,
     Boolean(sameListing),

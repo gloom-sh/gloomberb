@@ -32,9 +32,9 @@ import {
   lastSyncedTickersById,
   latestBrokerPortfolioSyncs,
   mergePulledTicker,
-  readNativeLotsMemo,
+  readCollectionsMemo,
   sameAsStored,
-  serializeNativeLotsMemo,
+  serializeCollectionsMemo,
   withoutUnpulledHoldings,
   type MergedLots,
   type PulledTickersMerge,
@@ -138,13 +138,15 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       pulledAliasLots.set(record.metadata.ticker, counts);
     }
     const rawMemo = memo?.get() ?? null;
-    const priorNativeLots = readNativeLotsMemo(rawMemo);
+    const { nativeLots: priorNativeLots, unpushedAliasLots: priorUnpushedAliasLots } = readCollectionsMemo(rawMemo);
+    const hasBaseline = merge.lastSyncedTickers !== null;
     const preservedReceipts = new Map<string, MergedLots>();
     const nextNativeLots = new Map<string, Map<string, number>>();
     const listingMerge: PulledTickersMerge = {
       ...merge,
       ...(pulledAliasLots.size > 0 ? { pulledAliasLots, preservedReceipts } : {}),
       ...(priorNativeLots.size > 0 ? { priorNativeLots } : {}),
+      ...(!hasBaseline && priorUnpushedAliasLots.size > 0 ? { priorUnpushedAliasLots } : {}),
       nextNativeLots,
     };
 
@@ -174,9 +176,17 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
     restorePreservedReceipts(nextTickers, changed, preservedReceipts);
     if (memo) {
-      const serialized = serializeNativeLotsMemo(priorNativeLots, nextTickers, nextNativeLots);
-      const nextMemo = Object.keys(serialized).length > 0 ? { nativeLots: serialized } : {};
-      if (Object.keys(serialized).length > 0 ? !sameAsStored(nextMemo, rawMemo) : priorNativeLots.size > 0) {
+      const nextMemo = serializeCollectionsMemo(
+        priorNativeLots,
+        priorUnpushedAliasLots,
+        state.tickers,
+        nextTickers,
+        nextNativeLots,
+        hasBaseline,
+      );
+      const hasNext = Object.keys(nextMemo).length > 0;
+      const hadPrior = priorNativeLots.size > 0 || priorUnpushedAliasLots.size > 0;
+      if (hasNext ? !sameAsStored(nextMemo, rawMemo) : hadPrior) {
         memo.set(nextMemo);
       }
     }
