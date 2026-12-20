@@ -2,6 +2,7 @@ import type { TickerRecord } from "../../../types/ticker";
 import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../../utils/exchanges";
 import { resolveCurrencyUnit } from "../../../utils/currency-units";
 import { tickerHasListingSuffix, listingSuffixExchange, listingSuffixMatchesExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
+import { normalizeTickerInput } from "../../../tickers/search";
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import { searchContractKey } from "../../../tickers/search/identity";
 import { equityListingKey } from "../../../tickers/search/mainland-names";
@@ -50,6 +51,20 @@ export function tickerListing(ticker: TickerRecord) {
 
 export function tickerListingKey(ticker: TickerRecord): string | null {
   return tickerListing(ticker).key;
+}
+
+/** A typed suffix can normalize (700.HK to 0700.HK) before saved-row lookup.
+ * Use that spelling for collection resolution without upserting a provider row. */
+export function normalizedResearchAlias(
+  source: TickerRecord, rows: ReadonlyMap<string, TickerRecord>,
+): TickerRecord | null {
+  const { metadata } = source;
+  if (!tickerHasListingSuffix(metadata.ticker) || metadata.broker_contracts?.length) return null;
+  const ticker = normalizeTickerInput(null, metadata.ticker);
+  if (!ticker || rows.has(ticker) || !tickerHasListingSuffix(ticker)) return null;
+  const normalized = { metadata: { ...metadata, ticker } };
+  const identity = listingIdentity(source);
+  return identity && identity === listingIdentity(normalized) ? normalized : null;
 }
 
 function listingIdentity(ticker: TickerRecord): string | null {

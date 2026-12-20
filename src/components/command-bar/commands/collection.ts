@@ -23,8 +23,9 @@ import {
   getCollectionCommandVerb,
   type CollectionCommandId,
 } from "../helpers";
+import type { PortfolioFormTicker } from "../workflow/portfolio-position";
 import type { CommandBarRoute } from "../workflow/types";
-import { AmbiguousCollectionTickerError, resolveCollectionTicker, tickerListing, tickerListingKey } from "../workflow/collection-ticker";
+import { AmbiguousCollectionTickerError, normalizedResearchAlias, resolveCollectionTicker, tickerListing, tickerListingKey } from "../workflow/collection-ticker";
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
@@ -36,7 +37,7 @@ export async function executeCollectionCommandAction(options: {
   commandId: CollectionCommandId;
   rawInput?: string;
   explicitTargetId?: string | null;
-  selectedTicker?: TickerRecord;
+  selectedTicker?: PortfolioFormTicker;
   listingKey?: string;
   /** A Chinese command-bar request already chose this verified listing; skip name lookup, keep the checks. */
   resolvedListing?: QuickAddListing;
@@ -47,7 +48,7 @@ export async function executeCollectionCommandAction(options: {
   buildWorkflowDeps: () => WorkflowDeps;
   openModeRoute: (screen: "ticker-search", initialQuery?: string, payload?: Record<string, unknown>) => void;
   openAddToPortfolioWorkflow: (
-    ticker: TickerRecord,
+    ticker: PortfolioFormTicker,
     preferredPortfolioId?: string | null,
     openedListing?: QuickAddListing,
   ) => void;
@@ -152,8 +153,12 @@ export async function executeCollectionCommandAction(options: {
     options.closeAll({ revertThemePreview: false });
     return;
   }
-  const resolvedInput = selected
-    ? { symbol: selected.metadata.ticker, ticker: selected }
+  const stored = !selected && raw && options.commandId === "add-portfolio" && !options.directMembership
+    ? options.getState().tickers.get(raw.toUpperCase()) : undefined;
+  const normalized = stored && normalizedResearchAlias(stored, options.getState().tickers);
+  const input = selected ?? normalized;
+  const resolvedInput = input
+    ? { symbol: input.metadata.ticker, ticker: input }
     : await resolveTickerInput(
       options.rawInput,
       options.activeTickerSymbol,
@@ -183,12 +188,9 @@ export async function executeCollectionCommandAction(options: {
           return false;
         }
       }
-      const liveTickers = options.getState().tickers;
-      const savedSymbol = openedListing?.savedSymbol
-        ?? (liveTickers.get(resolvedTicker.ticker.metadata.ticker) === resolvedTicker.ticker
-          ? resolvedTicker.ticker.metadata.ticker
-          : undefined);
-      const ticker = resolveCollectionTicker(resolvedTicker.ticker, liveTickers, kind, collectionId, savedSymbol);
+      const ticker = resolveCollectionTicker(
+        resolvedTicker.ticker, options.getState().tickers, kind, collectionId, openedListing?.savedSymbol,
+      );
       if (tickerListing(resolvedTicker.ticker).conflict || tickerListing(ticker).conflict) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return false;
@@ -239,6 +241,13 @@ export async function executeCollectionCommandAction(options: {
           ? manualPortfolios[0]!.id
           : null);
 
+    // Ordinary AP can synthesize a collection key from a saved research alias.
+    // Keep the source through target selection and on the form, never on disk.
+    const source = normalized ? stored : stateForCommand.tickers.get(resolvedInput.symbol);
+    const researchAlias = options.selectedTicker?.researchAlias ?? (
+      !named && !counter && !stateForCommand.tickers.has(resolvedTicker.symbol) ? source?.metadata.ticker : undefined
+    );
+    const formTicker = () => researchAlias ? { ...resolvedTicker.ticker, researchAlias } : resolvedTicker.ticker;
     if (!preferredTargetId) {
       options.pushRoute({
         kind: "picker",
@@ -267,7 +276,7 @@ export async function executeCollectionCommandAction(options: {
           symbol: named ? raw ?? listingKey ?? resolvedTicker.symbol : counter?.input ?? resolvedTicker.symbol,
           listingKey,
           // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
-          ticker: named ? undefined : resolvedTicker.ticker,
+          ticker: named ? undefined : formTicker(),
           ...(openedListing ? { resolvedListing: openedListing } : {}),
         },
       });
@@ -283,7 +292,7 @@ export async function executeCollectionCommandAction(options: {
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
       if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
     }
-    options.openAddToPortfolioWorkflow(resolvedTicker.ticker, preferredTargetId, openedListing);
+    options.openAddToPortfolioWorkflow(formTicker(), preferredTargetId, openedListing);
     return;
   }
 

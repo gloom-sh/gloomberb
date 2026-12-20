@@ -12,6 +12,9 @@ import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-curren
 import { DATE_FIELD_EXAMPLES } from "../../../utils/calendar-date";
 import { US_CENTS } from "../../../utils/currency-units";
 
+/** A new collection row can be derived from an existing, separately stored research alias. */
+export type PortfolioFormTicker = TickerRecord & { researchAlias?: string };
+
 export interface SetPortfolioPositionWorkflowState {
   fields: CommandBarWorkflowField[];
   values: Record<string, CommandBarFieldValue>;
@@ -26,10 +29,13 @@ export interface SetPortfolioPositionWorkflowState {
  */
 export function openedListingMeta(
   listingKey: string | null,
-  openedTicker?: TickerRecord | null,
+  openedTicker?: PortfolioFormTicker | null,
   openedListing?: QuickAddListing,
-): { listingKey: string; openedTicker?: TickerRecord; openedListing?: QuickAddListing } | undefined {
-  const ticker = openedTicker ? { metadata: { ...openedTicker.metadata } } : undefined;
+): { listingKey: string; openedTicker?: PortfolioFormTicker; openedListing?: QuickAddListing } | undefined {
+  const ticker = openedTicker ? {
+    metadata: { ...openedTicker.metadata },
+    ...(openedTicker.researchAlias ? { researchAlias: openedTicker.researchAlias } : {}),
+  } : undefined;
   const listing = openedListing
     ? {
       ...openedListing,
@@ -51,8 +57,8 @@ export function readOpenedListingKey(meta: Record<string, unknown> | undefined):
 }
 
 /** A verified listing carried in memory while its form is open, so cancelling writes nothing. */
-export function readOpenedListingTicker(meta: Record<string, unknown> | undefined): TickerRecord | undefined {
-  const ticker = meta?.openedTicker as TickerRecord | undefined;
+export function readOpenedListingTicker(meta: Record<string, unknown> | undefined): PortfolioFormTicker | undefined {
+  const ticker = meta?.openedTicker as PortfolioFormTicker | undefined;
   return ticker && typeof ticker === "object" && ticker.metadata && typeof ticker.metadata.ticker === "string"
     ? ticker
     : undefined;
