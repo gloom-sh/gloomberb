@@ -1,6 +1,6 @@
 import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
 import { resolveTickerSearch, upsertTickerFromSearchResult } from "../tickers/search";
-import { listingChoices, savedChoice, verifiedListing, type QuickAddListing } from "../tickers/collection-listings";
+import { listingChoices, retainListingIsin, savedChoice, verifiedListing, type QuickAddListing } from "../tickers/collection-listings";
 import { readListingNames } from "../tickers/search/listing-names";
 import { equityListingKey } from "../tickers/search/mainland-names";
 import { parseExplicitVenueQuery } from "../tickers/search/ranking";
@@ -62,7 +62,7 @@ export async function verifiedAddWithChoice(
   // through the picker or position form for the confirmation lookup.
   const companyId = found.result.companyId;
   const verifiedChoice = companyId ? { ...choice, verify: { ...choice.verify, companyId } } : choice;
-  if (saved) return { ticker: saved, choice: verifiedChoice };
+  if (saved) return { ticker: saved, choice: retainListingIsin(verifiedChoice, saved) };
   const staged = new StagedTickerRepository(store);
   const { ticker, created } = await upsertTickerFromSearchResult(staged, {
     ...found.result, currency: quote.currency, exchange,

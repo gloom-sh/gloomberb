@@ -180,7 +180,7 @@ function resolvedFromProvider(
   index: Map<string, LocalDirectoryEntry>,
 ): ResolvedChineseListing | null {
   const local = index.get(evidence.key);
-  if (local) return local;
+  if (local) return evidence.companyId ? { ...local, companyId: evidence.companyId } : local;
   const currency = evidence.currency?.trim().toUpperCase()
     ?? (evidence.exchange === "SSE" || evidence.exchange === "SZSE" ? "CNY" : "");
   const type = evidence.type?.trim() || "EQUITY";

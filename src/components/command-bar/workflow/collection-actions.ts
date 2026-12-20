@@ -11,7 +11,7 @@ import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import type { AppAction, AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
-import { matchesListingChoice, type QuickAddListing } from "../../../tickers/collection-listings";
+import { conflictingIsins, matchesListingChoice, retainListingIsin, type QuickAddListing } from "../../../tickers/collection-listings";
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import {
   buildBrokerProfileConfig,
@@ -106,6 +106,7 @@ function normalizedTickerCurrency(ticker: TickerRecord): string {
 function sameListingIdentity(left: TickerRecord, right: TickerRecord): boolean {
   if (normalizedTickerListingKey(left) !== normalizedTickerListingKey(right)) return false;
   if (normalizedTickerCurrency(left) !== normalizedTickerCurrency(right)) return false;
+  if (conflictingIsins(left.metadata.isin, right.metadata.isin)) return false;
   const leftKind = classifyInstrumentKind(left.metadata.assetCategory);
   const rightKind = classifyInstrumentKind(right.metadata.assetCategory);
   return leftKind === rightKind || leftKind === "other" || rightKind === "other";
@@ -239,17 +240,18 @@ export function createCommandBarCollectionWorkflowActions(options: {
       buildWorkflowDeps(),
     )).ticker;
     const ticker = resolveCollectionTicker(resolvedTicker, getState().tickers, "portfolio", portfolio.id);
+    const commitListing = openedListing && retainListingIsin(openedListing, resolvedTicker);
     // Quote and cost lookups can outlive the form or the selected owner.
     // Recheck at the write boundary for both membership and position saves.
     const canCommit = () => {
-      if (!openedListing) return true;
+      if (!commitListing) return true;
       if (options.isFormOpen && !options.isFormOpen()) return false;
       const live = getState();
       if (!live.config.portfolios.some((entry) => entry.id === portfolioId && isManualPortfolio(entry))) {
         throw new Error("Choose a manual portfolio.");
       }
       const owner = resolveCollectionTicker(ticker, live.tickers, "portfolio", portfolioId);
-      if (owner !== ticker || !matchesListingChoice(owner, openedListing) || !openedTicker || !sameListingIdentity(owner, openedTicker)) {
+      if (owner !== ticker || !matchesListingChoice(owner, commitListing) || !openedTicker || !sameListingIdentity(owner, openedTicker)) {
         throw new Error(t("Could not verify listing"));
       }
       return true;

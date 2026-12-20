@@ -28,7 +28,7 @@ import { AmbiguousCollectionTickerError, resolveCollectionTicker } from "../work
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
-import { matchesListingChoice, type QuickAddListing } from "../../../tickers/collection-listings";
+import { matchesListingChoice, retainListingIsin, type QuickAddListing } from "../../../tickers/collection-listings";
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
 
@@ -197,6 +197,7 @@ export async function executeCollectionCommandAction(options: {
           return false;
         }
       }
+      if (openedListing) openedListing = retainListingIsin(openedListing, ticker);
       resolvedTicker = { ...resolvedTicker, symbol: ticker.metadata.ticker, ticker };
       return true;
     } catch (error) {

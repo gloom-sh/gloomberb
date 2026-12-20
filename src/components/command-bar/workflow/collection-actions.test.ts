@@ -9,6 +9,8 @@ import { appReducer, createInitialState, type AppAction, type AppState } from ".
 import { createDefaultConfig, type AppConfig } from "../../../types/config";
 import type { DataProvider } from "../../../types/data-provider";
 import type { TickerPosition, TickerRecord } from "../../../types/ticker";
+import { resolveChineseListingIdentity } from "../../../tickers/chinese-listing-identity";
+import { chineseListingChoice } from "../routes/root/chinese-write-items";
 import type { QuickAddListing } from "../../../tickers/collection-listings";
 import { EventBus } from "../../../plugins/event-bus";
 import type { PluginRegistry } from "../../../plugins/registry";
@@ -466,15 +468,14 @@ describe("command-bar collection workflow actions", () => {
     expect(state.tickers.get("80700")?.metadata.positions).toEqual([]);
   });
 
-  test("Chinese portfolio form carries its verified choice and rejects a changed issuer at submit", async () => {
+  function chineseCollectionHarness(issuer: () => string | undefined, duringQuote = () => {}) {
     const config = createDefaultConfig(":memory:");
     config.portfolios = [{ id: "main", name: "Main", currency: "CNY" }];
+    config.watchlists = [{ id: "w1", name: "One" }, { id: "w2", name: "Two" }];
     const state = createInitialState(config);
     const saved = new Map<string, TickerRecord>();
     const savedWrites: TickerRecord[] = [];
-    let companyId = "issuer:moutai";
-    let duringQuote = () => {};
-    let formOpen = true;
+
     const dataProvider = createTestDataProvider({
       search: async () => [{
         providerId: "test",
@@ -483,7 +484,7 @@ describe("command-bar collection workflow actions", () => {
         name: "Kweichow Moutai",
         type: "EQUITY",
         currency: "CNY",
-        companyId,
+        companyId: issuer(),
       }],
       getQuote: async (symbol, exchange) => {
         duringQuote();
@@ -517,6 +518,112 @@ describe("command-bar collection workflow actions", () => {
         deleteTicker: async () => {},
       },
     };
+    return { state, saved, savedWrites, workflowDeps, dispatch, pluginRegistry };
+  }
+
+  test("an indexed supplemental listing cannot open AP or AW under a different issuer", async () => {
+    const result = await resolveChineseListingIdentity("甲公司", {
+      readNames: async () => ({
+        exact: true,
+        listings: [{ key: "600001:SSE", code: "600001", exchange: "SSE", name: "甲公司" }],
+      }),
+      search: async () => [
+        { key: "600001:SSE", code: "600001", exchange: "SSE", name: "Alpha", companyId: "issuer:alpha" },
+        { key: "600519:SSE", code: "600519", exchange: "SSE", name: "Alpha", companyId: "issuer:alpha" },
+      ],
+    });
+    if (result.kind !== "resolved") throw new Error("Expected supplemental listing");
+    const listing = result.listings.find(row => row.key === "600519:SSE")!;
+    expect(listing.name).toBe("贵州茅台");
+    const { state, savedWrites, workflowDeps } = chineseCollectionHarness(() => "issuer:other");
+    const opened: string[] = [];
+    const notices: string[] = [];
+    for (const commandId of ["add-portfolio", "add-watchlist"] as const) {
+      await executeCollectionCommandAction({
+        commandId, resolvedListing: chineseListingChoice(listing),
+        activeCollectionId: null, activeTickerSymbol: null,
+        getState: () => state, buildWorkflowDeps: () => workflowDeps,
+        openModeRoute: () => {}, closeAll: () => {},
+        openAddToPortfolioWorkflow: () => { opened.push("form"); },
+        pushRoute: () => { opened.push("picker"); },
+        notify: body => { notices.push(body); },
+      });
+    }
+    expect(savedWrites).toHaveLength(0);
+    expect(opened).toEqual([]);
+    expect(notices.filter(body => body.includes("Could not verify listing"))).toHaveLength(2);
+    expect(listing.companyId).toBe("issuer:alpha");
+    const local = await resolveChineseListingIdentity("600519:SSE");
+    expect(local.kind === "resolved" && local.listings[0]?.companyId).toBeUndefined();
+  });
+
+  for (const companyId of ["issuer:moutai", undefined]) {
+    const source = companyId ? "saved" : "live";
+    test(`AW retains the ${source} ISIN through target selection and revalidation`, async () => {
+      const { state, saved, savedWrites, workflowDeps } = chineseCollectionHarness(() => companyId);
+      const row = (isin?: string) => createTestTicker("600519", "贵州茅台", { exchange: "SSE", currency: "CNY", isin });
+      const original = row("CNE0000018R8");
+      saved.set("600519", source === "saved" ? original : row());
+      state.tickers.set("600519", source === "live" ? original : row());
+      let picked: QuickAddListing | undefined;
+      const run = (resolvedListing: QuickAddListing, explicitTargetId?: string) => executeCollectionCommandAction({
+        commandId: "add-watchlist", resolvedListing, explicitTargetId,
+        activeCollectionId: null, activeTickerSymbol: null,
+        getState: () => state, buildWorkflowDeps: () => workflowDeps,
+        openModeRoute: () => {}, closeAll: () => {}, notify: () => {}, openAddToPortfolioWorkflow: () => {},
+        pushRoute: route => {
+          if (route.kind === "picker") picked = route.payload?.resolvedListing as QuickAddListing;
+        },
+      });
+      await run({ key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY" } });
+      if (!picked) throw new Error("Expected AW picker");
+      expect(savedWrites).toHaveLength(0);
+      const changed = row("CNE000000001");
+      state.tickers.set("600519", changed);
+      await run(picked, "w2");
+      expect(savedWrites).toHaveLength(0);
+      expect(changed.metadata.watchlists).toEqual([]);
+      state.tickers.set("600519", original);
+      saved.set("600519", changed);
+      await run(picked, "w2");
+      expect(savedWrites).toHaveLength(0);
+      saved.set("600519", original);
+      await run(picked, "w2");
+      expect(savedWrites).toHaveLength(1);
+      expect(savedWrites[0]?.metadata.watchlists).toEqual(["w2"]);
+    });
+
+    test(`AP rejects a live ISIN change during verification with ${companyId ?? "no issuer ID"}`, async () => {
+      const row = (isin?: string) => createTestTicker("600519", "贵州茅台", { exchange: "SSE", currency: "CNY", isin });
+      const original = row("CNE0000018R8");
+      const changed = row("CNE000000001");
+      const { state, saved, savedWrites, workflowDeps } = chineseCollectionHarness(() => companyId, () => {
+        state.tickers.set("600519", changed);
+      });
+      const actions = createCommandBarCollectionWorkflowActions({
+        ...workflowDeps, activeCollectionId: "main", activeTickerSymbol: null,
+        notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+      });
+      const choice = { key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY", companyId } };
+      const values = { portfolioId: "main", ticker: "600519" };
+      // The ISIN may be known only from the opened row or only from the repository at submit.
+      for (const opened of [original, row()]) {
+        state.tickers.set("600519", opened);
+        saved.set("600519", opened === original ? row() : original);
+        await expect(actions.addTickerMembershipFromWorkflow(values, "600519", opened, choice))
+          .rejects.toThrow("Could not verify listing");
+        expect(savedWrites).toHaveLength(0);
+        expect(changed.metadata.portfolios).toEqual([]);
+      }
+    });
+  }
+
+  test("Chinese portfolio form carries its verified choice and rejects a changed issuer at submit", async () => {
+    let companyId = "issuer:moutai";
+    let duringQuote = () => {};
+    let formOpen = true;
+    const { state, saved, savedWrites, workflowDeps, dispatch, pluginRegistry } =
+      chineseCollectionHarness(() => companyId, () => duringQuote());
     const choice: QuickAddListing = {
       key: "600519:SSE",
       name: "贵州茅台",
