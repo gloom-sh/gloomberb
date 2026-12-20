@@ -303,8 +303,12 @@ export async function executeCollectionCommandAction(options: {
         )
     );
 
-  if (!targetId) {
+  // Choosing a Chinese AW result confirms only the listing. Even a single
+  // previewed watchlist needs a separate, cancellable target selection.
+  const confirmWatchlist = options.commandId === "add-watchlist" && options.resolvedListing && !options.explicitTargetId;
+  if (!targetId || confirmWatchlist) {
     const targetOptions = getCollectionTargetOptions(stateForCommand, kind, action, resolvedTicker.ticker)
+      .filter(option => !targetId || option.id === targetId)
       .map((option) => ({
         id: option.id,
         label: option.label,

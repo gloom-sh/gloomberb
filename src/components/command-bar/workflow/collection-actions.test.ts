@@ -13,7 +13,8 @@ import { createDefaultConfig, type AppConfig } from "../../../types/config";
 import type { DataProvider } from "../../../types/data-provider";
 import type { TickerPosition, TickerRecord } from "../../../types/ticker";
 import { resolveChineseListingIdentity } from "../../../tickers/chinese-listing-identity";
-import { chineseListingChoice } from "../routes/root/chinese-write-items";
+import { parseChineseWriteRequest, resolveChineseWriteRequest } from "../routes/root/chinese-request";
+import { buildChineseWriteActionItems, chineseListingChoice, chineseWriteTargetPreview } from "../routes/root/chinese-write-items";
 import { resolveCollectionTicker } from "./collection-ticker";
 import { savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import { EventBus } from "../../../plugins/event-bus";
@@ -523,6 +524,88 @@ describe("command-bar collection workflow actions", () => {
       },
     };
     return { state, saved, savedWrites, workflowDeps, dispatch, pluginRegistry };
+  }
+
+  for (const activeCollectionId of ["w2", null]) {
+    const target = activeCollectionId ?? "w1";
+    const label = activeCollectionId ? "Two" : "One";
+    for (const ambiguous of [false, true]) {
+      test(`Chinese AW confirms the ${activeCollectionId ? "active" : "sole"} watchlist after ${ambiguous ? "dual-counter" : "single"} listing selection`, async () => {
+        const persistence = new AppPersistence(":memory:");
+        try {
+          const app = new TickerRepository(persistence.tickers);
+          const other = new TickerRepository(persistence.tickers);
+          const { state, workflowDeps, pluginRegistry } = chineseCollectionHarness(() => "issuer:tencent");
+          if (!activeCollectionId) state.config.watchlists = state.config.watchlists.slice(0, 1);
+          const original = createTestTicker("80700", "Tencent RMB", {
+            exchange: "HKEX", currency: "CNY", assetCategory: "EQUITY", tags: ["keep"],
+          });
+          // Exercise both a new listing and a saved one with metadata to preserve.
+          if (ambiguous) await other.saveTicker(original);
+          const row = await app.loadTicker("80700");
+          if (row) state.tickers.set("80700", row);
+          const dataProvider = createTestDataProvider({
+            search: async () => [{ symbol: "80700", exchange: "HKEX", currency: "CNY", type: "EQUITY",
+              name: "Tencent RMB", companyId: "issuer:tencent", providerId: "test" }],
+            getQuote: async () => createTestQuote({
+              symbol: "80700", exchangeName: "HKEX", currency: "CNY", instrumentType: "EQUITY",
+            }),
+          });
+          const routes: CommandBarRoute[] = [];
+          const executeCollectionCommand: Parameters<typeof activatePickerSelectionAction>[0]["executeCollectionCommand"] =
+            (commandId, rawInput, explicitTargetId, selectedTicker, directMembership, listingKey, resolvedListing) =>
+              executeCollectionCommandAction({
+                commandId, rawInput, explicitTargetId, selectedTicker, directMembership, listingKey, resolvedListing,
+                activeCollectionId, activeTickerSymbol: null, getState: () => state,
+                buildWorkflowDeps: () => ({ ...workflowDeps, dataProvider, tickerRepository: app }),
+                pushRoute: route => routes.push(route), openModeRoute: () => {}, openAddToPortfolioWorkflow: () => {},
+                closeAll: () => {}, notify: () => {},
+              });
+          const request = parseChineseWriteRequest(ambiguous ? "添加自选 腾讯控股" : "添加自选 腾讯控股-R")!;
+          const result = await resolveChineseWriteRequest(request, { search: async () => [] });
+          if (result.kind !== "resolved") throw new Error("Expected Chinese watchlist request");
+          const items = buildChineseWriteActionItems({
+            request, listings: result.listings, executeCollectionCommand, isCurrent: () => true,
+            targetPreview: listing => chineseWriteTargetPreview(state, activeCollectionId, "watchlist", listing),
+          });
+          expect(items).toHaveLength(ambiguous ? 2 : 1);
+          const item = items.find(entry => entry.name === "80700:HKEX")!;
+          expect(item.defaultSelectable).toBe(!ambiguous);
+          expect(item.lines?.[0]?.segments[0]?.text).toBe(`80700:HKEX → ${label}`);
+          expect(tickerWriteRevision(app, "80700")).toBe(0);
+          // Dismiss the first picker, then select the listing again and confirm its displayed target.
+          for (const confirm of [false, true]) {
+            await item.action();
+            expect(tickerWriteRevision(app, "80700")).toBe(0);
+            expect(await other.loadTicker("80700")).toEqual(row);
+            const route = routes.pop();
+            if (route?.kind !== "picker") throw new Error("Expected watchlist confirmation");
+            expect(route.pickerId).toBe("collection-target");
+            expect(route.payload).toMatchObject({
+              listingKey: "80700:HKEX", resolvedListing: { key: "80700:HKEX", verify: { companyId: "issuer:tencent" } },
+            });
+            expect(route.options).toMatchObject([{ id: target, label }]);
+            expect(route.options).toHaveLength(1);
+            if (!confirm) continue;
+            let pending: Promise<void> | undefined;
+            activatePickerSelectionAction({
+              route, selectedId: route.options[0]!.id, pluginRegistry, layout: state.config.layout,
+              executeCollectionCommand: (...args) => pending = executeCollectionCommand(...args),
+              collectionWorkflowActions: {} as never, closeAll: () => {}, persistLayoutChange: () => {},
+              openInlineConfirm: () => {}, setBaseCurrency: () => false,
+            });
+            await pending;
+          }
+          expect(tickerWriteRevision(app, "80700")).toBe(1);
+          expect((await other.loadTicker("80700"))?.metadata).toMatchObject({
+            ...row?.metadata, exchange: "HKEX", currency: "CNY", watchlists: [target],
+          });
+          expect(await other.loadTicker("0700")).toBeNull();
+        } finally {
+          persistence.close();
+        }
+      });
+    }
   }
 
   for (const outcome of ["cancel", "reject"] as const) {
@@ -1668,13 +1751,15 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
       rawInput?: string;
       explicitTargetId?: string | null;
       activeCollectionId?: string | null;
-      resolvedListing: { key: string; name: string; verify: { currency: string; type: string; companyId?: string } };
+      selectedTicker?: TickerRecord;
+      resolvedListing?: QuickAddListing;
     }) => executeCollectionCommandAction({
       commandId: options.commandId,
       rawInput: options.rawInput,
       explicitTargetId: options.explicitTargetId,
       activeCollectionId: options.activeCollectionId ?? null,
       activeTickerSymbol: null,
+      selectedTicker: options.selectedTicker,
       resolvedListing: options.resolvedListing,
       getState: () => state,
       buildWorkflowDeps: () => deps,
@@ -1691,34 +1776,18 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
       name: "贵州茅台",
       verify: { currency: "CNY", type: "EQUITY", companyId: "issuer:600519" },
     };
-    // The action row itself confirms an active or sole eligible watchlist:
-    // execution writes only after its fresh verification.
+    // Ordinary AW on a selected ticker still adds directly to an active or sole watchlist.
     const allLists = state.config.watchlists;
-    await run({
-      commandId: "add-watchlist",
-      activeCollectionId: "w2",
-      resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
-    });
-    expect(savedWrites).toHaveLength(1);
-    expect(saved.get("600519")?.metadata.watchlists).toEqual(["w2"]);
-    expect(routes).toHaveLength(0);
-    state.tickers.clear();
-    saved.clear();
-    savedWrites.length = 0;
-
-    state.config.watchlists = allLists.slice(0, 1);
-    await run({
-      commandId: "add-watchlist",
-      activeCollectionId: null,
-      resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
-    });
-    expect(savedWrites).toHaveLength(1);
-    expect(saved.get("600519")?.metadata.watchlists).toEqual(["w1"]);
-    expect(routes).toHaveLength(0);
-    state.tickers.clear();
-    saved.clear();
-    savedWrites.length = 0;
-    routes.length = 0;
+    for (const activeCollectionId of ["w2", null]) {
+      state.config.watchlists = activeCollectionId ? allLists : allLists.slice(0, 1);
+      await run({ commandId: "add-watchlist", activeCollectionId, selectedTicker: ticker("AAPL") });
+      expect(savedWrites).toHaveLength(1);
+      expect(saved.get("AAPL")?.metadata.watchlists).toEqual([activeCollectionId ?? "w1"]);
+      expect(routes).toHaveLength(0);
+      state.tickers.clear();
+      saved.clear();
+      savedWrites.length = 0;
+    }
     await run({ commandId: "add-watchlist", explicitTargetId: "w2", resolvedListing: kweichow });
     expect(savedWrites).toHaveLength(0);
     expect(state.tickers.size).toBe(0);
