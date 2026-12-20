@@ -298,12 +298,8 @@ export async function executeCollectionCommandAction(options: {
         )
     );
 
-  // Choosing a Chinese listing only previews the write. Even a sole or
-  // preferred watchlist needs confirmation on the target picker.
-  const confirmWatchlist = options.resolvedListing && kind === "watchlist" && !options.explicitTargetId;
-  if (!targetId || confirmWatchlist) {
+  if (!targetId) {
     const targetOptions = getCollectionTargetOptions(stateForCommand, kind, action, resolvedTicker.ticker)
-      .filter((option) => !targetId || option.id === targetId)
       .map((option) => ({
         id: option.id,
         label: option.label,
