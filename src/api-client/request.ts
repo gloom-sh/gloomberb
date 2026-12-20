@@ -18,6 +18,11 @@ import {
 } from "../core/connection-health";
 import { SESSION_COOKIE_NAMES } from "./session-cookie";
 import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection, isNetworkFailure } from "../utils/network-failure";
+import { listedFuturesSymbol } from "../market-data/futures-board";
+import { kindFromListingSyntax } from "../tickers/instrument-kind";
+import { BAR_INTERVAL_UNIT_MS, parseBarInterval } from "../time-series/resolution";
+import { parsePublicTickerKey } from "../utils/exchanges";
+import { futuresListingVenue } from "../utils/futures-generic";
 
 import { DEFAULT_API_URL, getCloudApiBaseUrl } from "./base-url";
 
@@ -36,6 +41,47 @@ export const UNREACHABLE_REQUEST_TIMEOUT_MS = 3_000;
 const READ_RESEND_AFTER_MS = 3_000;
 /** Batch searches intentionally take many seconds; resending would double server work. */
 const UNRESENT_READ_PATHS = new Set(["/market/search/batch"]);
+const HISTORY_DAY_MS = 24 * 60 * 60_000;
+
+function isIntradayHistoryInterval(interval: string | null): boolean {
+  const parsed = parseBarInterval(interval);
+  return parsed !== null && parsed.count * BAR_INTERVAL_UNIT_MS[parsed.unit] < HISTORY_DAY_MS;
+}
+
+/**
+ * Classifies `/market/history` futures targets using existing listing/futures metadata:
+ * continuous aliases (`ES=F`), dated contracts (`CLZ26.NYM`, `MGCZ26.CMX`), generics (`CL1`),
+ * and listings on futures venues, while excluding non-futures indices such as `DX-Y.NYB`.
+ */
+function isFuturesHistoryTarget(rawSymbol: string, rawExchange: string): boolean {
+  const parsed = parsePublicTickerKey(rawSymbol);
+  const symbol = parsed.symbol;
+  const exchange = parsed.exchange ?? rawExchange.trim();
+  if (!symbol) return false;
+  const kind = kindFromListingSyntax(symbol, exchange);
+  if (kind === "future") return true;
+  if (kind !== null) return false;
+  if (symbol.startsWith("DX-Y.")) return false;
+  if (futuresListingVenue(symbol, exchange) !== null) return true;
+  if (exchange) return false;
+  const dot = symbol.lastIndexOf(".");
+  const listed = listedFuturesSymbol(dot > 0 ? symbol.slice(0, dot) : symbol);
+  return listed !== null && (dot < 0 || listed === symbol);
+}
+
+/**
+ * Intraday futures history can legitimately take several seconds upstream.
+ * Suppress only the speculative hedge resend; real failure retries stay active in `sendRead`.
+ */
+function isUnhedgedIntradayFuturesHistory(path: string): boolean {
+  const queryIndex = path.indexOf("?");
+  if (queryIndex < 0) return false;
+  if (path.slice(0, queryIndex) !== "/market/history") return false;
+  const search = path.slice(queryIndex + 1).split("#")[0]!;
+  const params = new URLSearchParams(search);
+  if (!isIntradayHistoryInterval(params.get("interval"))) return false;
+  return isFuturesHistoryTarget(params.get("symbol") ?? "", params.get("exchange") ?? "");
+}
 /** Fail-fast window for subsequent reads after a hung read; writes always attempt to send. */
 const HUNG_FAIL_FAST_MS = 5_000;
 const DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS = 45_000;
@@ -664,7 +710,9 @@ export class CloudApiRequestTransport {
       limitMs: Math.max(limit, answerMs),
       read,
       // Broker reads hit external brokerages with tight per-account rate limits; never hedge them after 3s.
+      // Intraday futures history can legitimately take several seconds; skip the speculative hedge while keeping real retries.
       resendAfterMs: read && !this.unreachable && !UNRESENT_READ_PATHS.has(pathname) && !pathname.startsWith("/brokers/")
+        && !isUnhedgedIntradayFuturesHistory(path)
         ? Math.min(READ_RESEND_AFTER_MS, Math.floor(answerMs / 2))
         : null,
     };
