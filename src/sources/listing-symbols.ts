@@ -138,6 +138,15 @@ export function tickerHasListingSuffix(ticker: string): boolean {
   return KNOWN_SUFFIXES.has(ticker.slice(dot));
 }
 
+/** Positive venue evidence for a stored listing, including suffixes shared by several venues. */
+export function listingSuffixMatchesExchange(ticker: string, exchange: string): boolean {
+  const dot = ticker.lastIndexOf(".");
+  if (dot < 0) return false;
+  const suffix = ticker.slice(dot);
+  const canonical = canonicalExchange(exchange);
+  return HOST_SUFFIX_ENTRIES.some(([venue, entry]) => venue === canonical && entry === suffix);
+}
+
 /** Unknown venue mappings cannot establish a suffix conflict. */
 export function listingSuffixConflictsWithExchange(ticker: string, exchange: string): boolean {
   if (!tickerHasListingSuffix(ticker)) return false;

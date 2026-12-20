@@ -233,14 +233,16 @@ export function createCommandBarCollectionWorkflowActions(options: {
       portfolio.id,
       buildWorkflowDeps(),
     )).ticker;
-    const liveOwner = resolveCollectionTicker(resolvedTicker, getState().tickers, "portfolio", portfolio.id);
+    const commitListing = confirmation?.choice;
+    const liveOwner = resolveCollectionTicker(
+      resolvedTicker, getState().tickers, "portfolio", portfolio.id, commitListing?.savedSymbol,
+    );
     if (tickerListing(resolvedTicker).conflict || tickerListing(liveOwner).conflict) {
       throw new Error(t("Could not verify listing"));
     }
     // Use the freshly verified repository copy for both kinds of AP save.
     // The terminal can still hold an older snapshot of the same symbol.
     const ticker = openedListing ? resolvedTicker : liveOwner;
-    const commitListing = confirmation?.choice;
     // Quote and cost lookups can outlive the form or the selected owner.
     // Recheck at the write boundary for both membership and position saves.
     const canCommit = (current = ticker) => {
@@ -253,7 +255,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       if (!live.config.portfolios.some((entry) => entry.id === portfolioId && isManualPortfolio(entry))) {
         throw new Error("Choose a manual portfolio.");
       }
-      const owner = resolveCollectionTicker(ticker, live.tickers, "portfolio", portfolioId);
+      const owner = resolveCollectionTicker(ticker, live.tickers, "portfolio", portfolioId, commitListing.savedSymbol);
       if (tickerListing(owner).conflict || owner !== liveOwner || owner.metadata.ticker !== current.metadata.ticker
         || !matchesListingChoice(owner, commitListing) || !sameListingIdentity(owner, current)
         || !openedTicker || !sameListingIdentity(owner, openedTicker)) {

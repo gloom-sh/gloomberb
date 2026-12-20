@@ -1,7 +1,7 @@
 import type { TickerRecord } from "../../../types/ticker";
-import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
+import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, usShareClassSpellings } from "../../../utils/exchanges";
 import { resolveCurrencyUnit } from "../../../utils/currency-units";
-import { tickerHasListingSuffix, listingSuffixConflictsWithExchange, listingSuffixExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
+import { tickerHasListingSuffix, listingSuffixExchange, listingSuffixMatchesExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import { searchContractKey } from "../../../tickers/search/identity";
 import { equityListingKey } from "../../../tickers/search/mainland-names";
@@ -35,11 +35,16 @@ export function tickerListing(ticker: TickerRecord) {
     primary = venue;
   }
   if (routed) exchange = primary;
-  const conflict = !!(primary && primary !== exchange)
+  if ((primary && primary !== exchange)
     || (stored && stored !== "SMART" && stored !== exchange)
-    || (parsed.exchange && parsed.exchange !== "SMART" && parsed.exchange !== exchange)
-    || !!(suffixed && exchange && listingSuffixConflictsWithExchange(parsed.symbol, exchange));
-  if (!exchange || !isKnownExchangeCode(exchange) || conflict) return unresolved(conflict);
+    || (parsed.exchange && parsed.exchange !== "SMART" && parsed.exchange !== exchange)) return unresolved(true);
+  if (!exchange || !isKnownExchangeCode(exchange)) return unresolved(false);
+  // Require positive suffix evidence even when the venue has no mapping (BJSE).
+  // MKC.V on NYSE is a share class. Keep it out of alias matching without
+  // treating its class letter as contradictory venue evidence for ordinary adds.
+  if (suffixed && !listingSuffixMatchesExchange(parsed.symbol, exchange)) {
+    return unresolved(!usShareClassSpellings(parsed.symbol, exchange));
+  }
   return { symbol, key: equityListingKey(symbol, exchange), conflict: false };
 }
 
@@ -80,9 +85,6 @@ function listingRow(
   if (!venue) return null;
   const own = equivalent.find((candidate) => !tickerHasListingSuffix(parsePublicTickerKey(candidate.metadata.ticker).symbol));
   if (own) return own;
-  // A saved row already keyed as its listing (0700.HK) is the row to add to, not an alias to split into a second one.
-  if (tickers.get(ticker.metadata.ticker) === ticker
-    && tickerListingKey(ticker) === equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange)) return ticker;
   const onVenue = (row: TickerRecord | undefined) => !!row && canonicalExchange(row.metadata.exchange) === venue.exchange;
   const bare = tickers.get(venue.symbol);
   const venueKey = publicTickerKey(venue.symbol, venue.exchange);
@@ -101,13 +103,15 @@ export function resolveCollectionTicker(
   tickers: ReadonlyMap<string, TickerRecord>,
   kind: CollectionKind,
   collectionId?: string | null,
+  savedSymbol?: string,
 ): TickerRecord {
   ticker = tickers.get(ticker.metadata.ticker) ?? ticker;
   const identity = listingIdentity(ticker);
-  if (!identity) return listingRow(ticker, [], tickers) ?? ticker;
-  const equivalent = [...new Map([...tickers, [ticker.metadata.ticker, ticker]]).values()]
-    .filter((candidate) => listingIdentity(candidate) === identity);
-  return resolveCollectionGroup(ticker, equivalent, tickers, kind, collectionId);
+  const equivalent = identity
+    ? [...new Map([...tickers, [ticker.metadata.ticker, ticker]]).values()]
+      .filter((candidate) => listingIdentity(candidate) === identity)
+    : [];
+  return resolveCollectionGroup(ticker, equivalent, tickers, kind, collectionId, savedSymbol);
 }
 
 /** Select an owner without narrowing an already verified listing group by storage spelling. */
@@ -117,6 +121,7 @@ export function resolveCollectionGroup(
   tickers: ReadonlyMap<string, TickerRecord>,
   kind: CollectionKind,
   collectionId?: string | null,
+  savedSymbol?: string,
 ): TickerRecord {
   const owners = equivalent.filter((candidate) => ownsCollection(candidate, kind, collectionId));
   if (owners.length > 1) throw new AmbiguousCollectionTickerError(owners.map((owner) => owner.metadata.ticker), kind);
@@ -125,5 +130,13 @@ export function resolveCollectionGroup(
   // If existing records own different collections, the requested empty record
   // can join a new collection without changing either existing owner.
   const otherOwners = collectionId ? equivalent.filter((candidate) => ownsCollection(candidate, kind)) : [];
-  return otherOwners.length === 1 ? otherOwners[0]! : listingRow(ticker, equivalent, tickers) ?? ticker;
+  if (otherOwners.length === 1) return otherOwners[0]!;
+  // A verified, saved alias is already a storage destination. Only ordinary
+  // research lookups need to synthesize a row when no collection owns it.
+  if (savedSymbol) {
+    if (ticker.metadata.ticker === savedSymbol) return ticker;
+    const saved = equivalent.find(row => row.metadata.ticker === savedSymbol);
+    if (saved) return saved;
+  }
+  return listingRow(ticker, equivalent, tickers) ?? ticker;
 }

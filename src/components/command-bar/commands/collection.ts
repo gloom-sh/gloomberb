@@ -183,7 +183,9 @@ export async function executeCollectionCommandAction(options: {
           return false;
         }
       }
-      const ticker = resolveCollectionTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId);
+      const ticker = resolveCollectionTicker(
+        resolvedTicker.ticker, options.getState().tickers, kind, collectionId, openedListing?.savedSymbol,
+      );
       if (tickerListing(resolvedTicker.ticker).conflict || tickerListing(ticker).conflict) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return false;
@@ -204,8 +206,7 @@ export async function executeCollectionCommandAction(options: {
         }
       }
       if (openedListing) openedListing = retainListingIsin(openedListing, ticker);
-      // Verification refreshed the repository's save baseline. The live owner
-      // checks identity, but its older metadata must never replace that row.
+      // Check the live owner for drift, then edit the freshly verified snapshot.
       const owner = openedListing && named ? named : ticker;
       resolvedTicker = { ...resolvedTicker, symbol: owner.metadata.ticker, ticker: owner };
       return true;

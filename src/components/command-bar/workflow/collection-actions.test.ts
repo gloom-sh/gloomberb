@@ -35,7 +35,7 @@ import { commands } from "../commands/registry";
 import { activatePickerSelectionAction } from "../picker-activation";
 import { buildPickerListState } from "../routing/list-state";
 import { getRowPresentation } from "../view-model";
-import type { CommandBarRoute } from "./types";
+import type { CommandBarRoute, CommandBarWorkflowRoute } from "./types";
 import { submitCommandBarWorkflow } from "./submit";
 import { buildLayoutNameWorkflowRoute, buildSetPortfolioPositionRoute } from "./builtin";
 import { buildAddToPortfolioFormRoute } from "../../form-modal/routes";
@@ -818,6 +818,134 @@ describe("command-bar collection workflow actions", () => {
     }
   });
 
+  for (const [input, exchange, currency, expected] of [
+    ["0700.HK", "HKEX", "HKD", "0700"],
+    ["MKC.V", "NYSE", "USD", "MKC.V"],
+  ] as const) {
+    test(`ordinary AW and AP still resolve ${input} on ${exchange} as ${expected}`, async () => {
+      const { state, workflowDeps, savedWrites } = chineseCollectionHarness(() => undefined);
+      const alias = createTestTicker(input, input, { exchange, currency });
+      state.tickers.set(input, alias);
+      const opened: string[] = [];
+      const run = (commandId: "add-watchlist" | "add-portfolio") => executeCollectionCommandAction({
+        commandId, selectedTicker: alias, activeCollectionId: commandId === "add-watchlist" ? "w2" : "main",
+        activeTickerSymbol: null, getState: () => state, buildWorkflowDeps: () => workflowDeps,
+        openAddToPortfolioWorkflow: row => opened.push(row.metadata.ticker),
+        pushRoute: () => { throw new Error("Unexpected picker"); },
+        openModeRoute: () => {}, notify: () => {}, closeAll: () => {},
+      });
+      await run("add-portfolio");
+      expect(opened).toEqual([expected]);
+      expect(savedWrites).toHaveLength(0);
+      await run("add-watchlist");
+      expect(savedWrites.map(row => row.metadata.ticker)).toEqual([expected]);
+      expect(savedWrites[0]?.metadata.watchlists).toEqual(["w2"]);
+    });
+  }
+
+  for (const [symbol, alias, exchange, currency] of [
+    ["0700", "0700.HK", "HKEX", "HKD"],
+    ["600519", "600519.SS", "SSE", "CNY"],
+    ["000001", "000001.SZ", "SZSE", "CNY"],
+    ["VOD", "VOD.L", "LSE", "GBP"],
+    ["7203", "7203.T", "JPX", "JPY"],
+    ["EDP", "EDP.LS", "LIS", "EUR"],
+  ] as const) {
+    test(`a known suffix conflicts with an unmapped primary venue for ${alias}`, () => {
+      const row = createTestTicker(alias, symbol, {
+        exchange: "SMART", currency, assetCategory: "EQUITY", portfolios: ["main"],
+        broker_contracts: [{ brokerId: "ibkr", symbol, exchange: "SMART", primaryExchange: "BJSE", currency, secType: "STK" }],
+      });
+      const choice = { key: symbol + ":" + exchange, name: symbol, verify: { currency, type: "EQUITY" } };
+      const quote = createTestQuote({ symbol, exchangeName: exchange, currency, instrumentType: "EQUITY" });
+      expect(() => savedChoice(choice, new Map([[alias, row]]), "portfolio", "main", quote))
+        .toThrow("Unknown or ambiguous saved venue");
+    });
+
+    for (const commandId of ["add-watchlist", "add-portfolio"] as const) {
+      test(`verified ${commandId} keeps the lone unowned ${alias} row through confirmation`, async () => {
+        const persistence = new AppPersistence(":memory:");
+        try {
+          const app = new TickerRepository(persistence.tickers);
+          const other = new TickerRepository(persistence.tickers);
+          const { state, workflowDeps, pluginRegistry, dispatch } = chineseCollectionHarness(() => "issuer:test");
+          const watch = commandId === "add-watchlist";
+          const target = watch ? "w2" : "main";
+          state.config.portfolios = [{ id: "main", name: "Main", currency }];
+          const initial = createTestTicker(alias, symbol, { exchange, currency, assetCategory: "EQUITY", tags: ["keep"] });
+          await other.saveTicker(initial);
+          const original = persistence.tickers.get(alias);
+          state.tickers.set(alias, (await app.loadTicker(alias))!);
+          const dataProvider = createTestDataProvider({
+            search: async () => [{ providerId: "test", symbol, exchange, currency, type: "EQUITY", name: symbol, companyId: "issuer:test" }],
+            getQuote: async () => createTestQuote({ symbol, exchangeName: exchange, currency, instrumentType: "EQUITY" }),
+          });
+          const deps = { ...workflowDeps, dataProvider, tickerRepository: app };
+          const actions = createCommandBarCollectionWorkflowActions({
+            ...deps, activeCollectionId: target, activeTickerSymbol: null, notify: () => {},
+            persistConfig: () => {}, setActiveCollection: () => {},
+          });
+          const choice = { key: symbol + ":" + exchange, name: symbol, verify: { currency, type: "EQUITY" } };
+          const routes: (CommandBarRoute | CommandBarWorkflowRoute)[] = [];
+          const execute: Parameters<typeof activatePickerSelectionAction>[0]["executeCollectionCommand"] =
+            (id, rawInput, explicitTargetId, selectedTicker, directMembership, listingKey, resolvedListing) =>
+              executeCollectionCommandAction({
+                commandId: id, rawInput, explicitTargetId, selectedTicker, directMembership, listingKey, resolvedListing,
+                activeCollectionId: target, activeTickerSymbol: null, getState: () => state, buildWorkflowDeps: () => deps,
+                openModeRoute: () => {}, notify: () => {}, closeAll: () => {}, pushRoute: route => routes.push(route),
+                openAddToPortfolioWorkflow: (row, portfolioId, listing) => {
+                  const form = buildAddToPortfolioFormRoute(row, portfolioId, state, listing);
+                  if (form.kind !== "route") throw new Error("Expected position form");
+                  routes.push(form.route);
+                },
+              });
+          // Dismiss the first confirmation. Reopen and submit through the actual picker or form.
+          for (const confirm of [false, true]) {
+            await execute(commandId, symbol, undefined, undefined, false, undefined, choice);
+            expect(tickerWriteRevision(app, alias)).toBe(0);
+            expect(persistence.tickers.get(alias)).toBe(original);
+            expect(await other.loadTicker(symbol)).toBeNull();
+            const route = routes.pop();
+            expect(route?.kind).toBe(watch ? "picker" : "workflow");
+            if (watch && route?.kind === "picker") {
+              expect(route.payload?.resolvedListing).toMatchObject({ key: choice.key, savedSymbol: alias });
+              if (!confirm) continue;
+              let pending: Promise<void> | undefined;
+              activatePickerSelectionAction({
+                route, selectedId: target, pluginRegistry, layout: state.config.layout, collectionWorkflowActions: actions,
+                executeCollectionCommand: (...args) => pending = execute(...args), closeAll: () => {},
+                persistLayoutChange: () => {}, openInlineConfirm: () => {}, setBaseCurrency: () => false,
+              });
+              await pending;
+            } else if (route?.kind === "workflow") {
+              expect(readOpenedListingChoice(route.payloadMeta)).toMatchObject({ key: choice.key, savedSymbol: alias });
+              expect(route.values.ticker).toBe(alias);
+              if (!confirm) continue;
+              route.values.shares = "7";
+              route.values.avgCost = "25";
+              await submitCommandBarWorkflow({
+                route, visibleFields: route.fields, activeLayoutIndex: 0, dispatch, pluginRegistry,
+                collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
+                getFieldStringValue: (_, value) => String(value), notify: () => {},
+              });
+            }
+          }
+          expect(tickerWriteRevision(app, alias)).toBe(1);
+          expect(tickerWriteRevision(app, symbol)).toBe(0);
+          const saved = await other.loadAllTickers();
+          expect(saved).toHaveLength(1);
+          expect(saved[0]!.metadata).toMatchObject({
+            ticker: alias, exchange, currency, tags: ["keep"], watchlists: watch ? [target] : [],
+            portfolios: watch ? [] : [target], positions: watch ? [] : [{ portfolio: target, shares: 7, avgCost: 25 }],
+          });
+          expect([...state.tickers.keys()]).toEqual([alias]);
+        } finally {
+          persistence.close();
+        }
+      });
+    }
+  }
+
   for (const [symbol, alias, conflict, primaries] of [
     ["0700", "700", "changed owner"],
     ["0700", "700", "ambiguous owners"],
@@ -834,6 +962,11 @@ describe("command-bar collection workflow actions", () => {
     ["0700", "700", "unknown venue", ["UNKNOWN"]],
     ["0700", "700", "ambiguous venue", ["SEHK", "NYSE"]],
     ["0700", "700.HK", "conflicting suffix", ["NYSE"]],
+    ["0700", "700.HK", "conflicting suffix", ["BJSE"]],
+    ["0700.HK", "0700", "changed owner"],
+    ["0700.HK", "700", "changed owner", ["SEHK"]],
+    ["0700", "700", "different venue", ["BJSE"]],
+    ["0700", "80700.HK", "distinct counter", ["SEHK"]],
     ["0700", "700:NYSE", "conflicting qualifier", ["SEHK"]],
     ["0700", "80700", "distinct counter", ["SEHK"]],
     ["0700", "700", "different venue", ["NYSE"]],
