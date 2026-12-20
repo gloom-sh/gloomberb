@@ -21,6 +21,12 @@ import { useRootProviderSearch } from "./provider-search";
 import { isProviderResultItem } from "./search-providers";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
 import { commandShortcutQuery, isBareCapitalCode, type ShortcutIntent } from "./shortcuts";
+import type { ChineseReadOnlyActionId, ChineseReadOnlyRequestState } from "./chinese-request";
+import {
+  buildChineseReadOnlyActionItems,
+  buildChineseReadOnlyErrorItem,
+  type ChineseReadOnlyActionTemplate,
+} from "./chinese-request-items";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
 
@@ -62,6 +68,8 @@ interface UseCommandBarRootRuntimeOptions {
   providerCategoryPriorities?: CommandBarCategoryPriorities;
   providerSearching?: boolean;
   rootShortcutIntent: ShortcutIntent;
+  chineseRequest: ChineseReadOnlyRequestState;
+  getReadOnlyActionTemplate: (action: ChineseReadOnlyActionId) => ChineseReadOnlyActionTemplate | null;
 }
 
 export function useCommandBarRootRuntime({
@@ -83,6 +91,8 @@ export function useCommandBarRootRuntime({
   providerCategoryPriorities,
   providerSearching = false,
   rootShortcutIntent,
+  chineseRequest,
+  getReadOnlyActionTemplate,
 }: UseCommandBarRootRuntimeOptions): {
   activeMatch: ReturnType<typeof matchPrefix>;
   orderedRootResults: ResultItem[];
@@ -110,6 +120,7 @@ export function useCommandBarRootRuntime({
     currentRoute,
     rootModeInfo: { kind: rootModeKind },
     rootQuery,
+    rootQueryRef,
     rootSelectionNavigatedRef,
     setRootHoveredIdx,
     setRootSelectedIdx,
@@ -135,6 +146,7 @@ export function useCommandBarRootRuntime({
     tickerActionItems,
     writeTickerSearchCache,
   } = actions;
+  const chineseActive = chineseRequest.active;
   const previousRootSelectionContextRef = useRef<{ query: string; mode: string } | null>(null);
   const previousRootResultIdsRef = useRef<string[]>([]);
   /** The row the untouched highlight rests on once the query's answer is in, and the answer it was on. */
@@ -167,7 +179,7 @@ export function useCommandBarRootRuntime({
     writeTickerSearchCache,
   });
 
-  const rootResultModel = useMemo(() => buildRootResultModel({
+  const rootResultModel = useMemo(() => chineseActive ? { items: [], initialIdx: 0 } : buildRootResultModel({
     activeCollectionId,
     activeTickerData,
     activeTickerSymbol,
@@ -235,31 +247,32 @@ export function useCommandBarRootRuntime({
     runSecurityDescriptionShortcut,
     state,
     tickerActionItems,
+    chineseActive,
   ]);
 
   // `DES VOD LN` searches the listing the code names, as Enter opens it; `DES SAP SE` the company.
-  const rootSecurityDescriptionArg = activeMatch?.command.id === "security-description" && activeMatch.arg.length >= 1
+  const rootSecurityDescriptionArg = !chineseActive && activeMatch?.command.id === "security-description" && activeMatch.arg.length >= 1
     && !(rootShortcutIntent.kind !== "none" && rootShortcutIntent.plainLanguage)
     ? (endsInLegalForm(activeMatch.arg) ? null : readTerminalListingCode(activeMatch.arg)?.key) ?? readNearMissListing(activeMatch.arg)?.symbol ?? activeMatch.arg
     : null;
-  const shortcutTickerQuery = !currentRoute && isBareCapitalCode(rootQuery)
+  const shortcutTickerQuery = !chineseActive && !currentRoute && isBareCapitalCode(rootQuery)
     && ((rootShortcutIntent.kind !== "none" && rootQuery.trim() === rootShortcutIntent.prefix)
       || (isThreeLetterTickerQuery(rootQuery) && (activeMatch || rootShortcutIntent.kind !== "none"))) ? rootQuery.trim() : null;
   // Free text that no prefix claims also goes to symbol search, so "nvidia" finds NVDA without the backtick.
   const rootListingChoice = useMemo(() => {
-    if (currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
+    if (chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
     if (renamedListingFor(rootQuery)) return null;
     return listingChoiceQuery(rootQuery);
-  }, [activeMatch, currentRoute, rootQuery, rootShortcutIntent.kind]);
+  }, [activeMatch, chineseActive, currentRoute, rootQuery, rootShortcutIntent.kind]);
   const rootExplicitVenue = useMemo(() => (
-    currentRoute || activeMatch || rootShortcutIntent.kind !== "none" ? null : parseExplicitVenueQuery(rootQuery)
-  ), [activeMatch, currentRoute, rootQuery, rootShortcutIntent.kind]);
+    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" ? null : parseExplicitVenueQuery(rootQuery)
+  ), [activeMatch, chineseActive, currentRoute, rootQuery, rootShortcutIntent.kind]);
   // `VOD LN`, `AAPL GP` and `700.HK` search the symbol they are read as, and the rows say which listing they name.
   const rootTickerReading = useMemo(() => (
-    currentRoute || activeMatch || rootShortcutIntent.kind !== "none" || rootListingChoice ? null : readRootTickerQuery(rootQuery)
-  ), [activeMatch, currentRoute, rootListingChoice, rootQuery, rootShortcutIntent.kind]);
+    chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none" || rootListingChoice ? null : readRootTickerQuery(rootQuery)
+  ), [activeMatch, chineseActive, currentRoute, rootListingChoice, rootQuery, rootShortcutIntent.kind]);
   const rootPlainTickerSearchArg = useMemo(() => {
-    if (currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
+    if (chineseActive || currentRoute || activeMatch || rootShortcutIntent.kind !== "none") return null;
     // An explicit venue choice also searches one-letter symbols and names shared with local actions.
     if (rootListingChoice) return rootListingChoice.symbol;
     if (rootTickerReading) return rootTickerReading.search;
@@ -277,7 +290,7 @@ export function useCommandBarRootRuntime({
       && normalizeCommandTickerSearchText(item.label) === normalizedQuery
     ));
     return hasExactLocalRow && !isThreeLetterTickerQuery(trimmed) ? null : symbolQuery;
-  }, [activeMatch, currentRoute, pluginInstallItem, rootListingChoice, rootQuery, rootResultModel.items, rootShortcutIntent.kind, rootTickerReading]);
+  }, [activeMatch, chineseActive, currentRoute, pluginInstallItem, rootListingChoice, rootQuery, rootResultModel.items, rootShortcutIntent.kind, rootTickerReading]);
   const rootTickerSearchArg = rootSecurityDescriptionArg ?? shortcutTickerQuery ?? rootPlainTickerSearchArg;
 
   const {
@@ -310,7 +323,7 @@ export function useCommandBarRootRuntime({
   });
   const routeNames = currentRoute?.kind === "mode" && currentRoute.screen === "ticker-search"
     && (!currentRoute.payload?.action || currentRoute.payload.action === "security-description");
-  const plainNameQuery = rootPlainTickerSearchArg && (!rootTickerReading || fundQuery(rootQuery)) ? rootQuery : null;
+  const plainNameQuery = !chineseActive && rootPlainTickerSearchArg && (!rootTickerReading || fundQuery(rootQuery)) ? rootQuery : null;
   const nameQuery = currentRoute ? (routeNames ? tickerSearchRouteQuery : null) : rootSecurityDescriptionArg ?? plainNameQuery;
   const matches = useEquityNames(activePortfolio?.brokerId || activePortfolio?.brokerInstanceId ? null : nameQuery);
   const rootCategoryPriorities = useMemo(() => matches && !currentRoute
@@ -331,15 +344,58 @@ export function useCommandBarRootRuntime({
     && !rootResultModel.items.some((item) => exactFunctionShortcut(shortcutTickerQuery, item));
   const rootSymbolAnswerPending = !rootResultsCurrent && (shortcutNeedsListing || rootSecurityDescriptionArg !== null || (rootPlainTickerSearchArg !== null
     && (rootTickerReading !== null || rootListingChoice !== null || rootExplicitVenue !== null || readsAsSymbol(rootPlainTickerSearchArg, answeredRootResults))));
+  const calendarItems = useMemo(() => {
+    if (!chineseActive || chineseRequest.parsed?.phrase !== "财报") return [];
+    const byCode = new Map(paneShortcutItems({
+      includePromptableTickerTemplates: true,
+      searchedQuery: "财报",
+    }).map((item) => [item.shortcutQuery?.toUpperCase(), item]));
+    return ["ERN", "EVTS", "RIPL"].flatMap((code) => {
+      const item = byCode.get(code);
+      return item ? [item] : [];
+    });
+  }, [chineseActive, chineseRequest.parsed?.phrase, paneShortcutItems]);
+  // Invalidate retained row callbacks on edit, dismissal or unmount.
+  const currentChineseResolution = useRef(chineseRequest.resolution);
+  useLayoutEffect(() => {
+    currentChineseResolution.current = chineseRequest.resolution;
+    return () => { currentChineseResolution.current = null; };
+  }, [chineseRequest.resolution]);
+  const chineseItems = useMemo(() => {
+    if (!chineseActive || !chineseRequest.parsed) return [];
+    const resolution = chineseRequest.resolution;
+    if (!resolution || resolution.kind === "deferred") return [];
+    if (resolution.kind === "error") return [buildChineseReadOnlyErrorItem(resolution)];
+    return buildChineseReadOnlyActionItems({
+      request: resolution.request,
+      listings: resolution.listings,
+      actionTemplate: getReadOnlyActionTemplate(resolution.request.action),
+      createPaneTemplateItem,
+      calendarItems: resolution.request.phrase === "财报" ? calendarItems : [],
+      isCurrent: () => currentChineseResolution.current === resolution && rootQueryRef.current.trim() === resolution.query,
+    });
+  }, [
+    calendarItems,
+    chineseActive,
+    chineseRequest.parsed,
+    chineseRequest.resolution,
+    createPaneTemplateItem,
+    getReadOnlyActionTemplate,
+    rootQueryRef,
+  ]);
   // Nor does the AI hold a place for itself meanwhile: its Thinking row would
   // lead the list until the symbol's rows came in above it.
-  const orderedRootResults = useMemo(() => {
+  const normalOrderedRootResults = useMemo(() => {
     const literal = rootSymbolAnswerPending ? answeredRootResults.filter((item) => !isAssistPlaceholderRow(item)) : answeredRootResults;
     if (currentRoute || !matches) return literal;
     return orderListResults(appendEquityRows(literal, matches, runSecurityDescriptionShortcut), {
       sectionOrder: rootSectionOrder, categoryPriorities: rootCategoryPriorities,
     });
   }, [answeredRootResults, currentRoute, matches, rootCategoryPriorities, rootSectionOrder, rootSymbolAnswerPending, runSecurityDescriptionShortcut]);
+  const orderedRootResults = chineseActive ? chineseItems : normalOrderedRootResults;
+  const effectiveRootResultsCurrent = chineseActive ? !chineseRequest.pending : rootResultsCurrent;
+  const effectiveRootSearching = chineseActive ? chineseRequest.pending : rootSearching;
+  const effectiveRootSymbolAnswerPending = chineseActive ? false : rootSymbolAnswerPending;
 
   useLayoutEffect(() => {
     if (currentRoute) return;
@@ -376,16 +432,18 @@ export function useCommandBarRootRuntime({
       if (pinnedIdx >= 0 && isDefaultSelectable(orderedRootResults[pinnedIdx]!)) return pinnedIdx;
       // Untouched, the selection follows the best row on offer until the answer is in.
       const defaultIdx = orderedRootResults.findIndex(isDefaultSelectable);
-      if (defaultIdx < 0 || rootSymbolAnswerPending) return -1;
+      if (defaultIdx < 0 || effectiveRootSymbolAnswerPending) return -1;
       const selected = clampIndex(Math.max(rootResultModel.initialIdx, defaultIdx), resultIds.length);
-      pinnedRootRowRef.current = rootResultsCurrent && resultIds[selected]
+      pinnedRootRowRef.current = effectiveRootResultsCurrent && resultIds[selected]
         ? { id: resultIds[selected]!, answer: activeRootProviderResultsKey }
         : null;
       return selected;
     });
   }, [
     activeRootProviderResultsKey,
-    rootResultsCurrent,
+    chineseActive,
+    effectiveRootResultsCurrent,
+    effectiveRootSymbolAnswerPending,
     activeMatch?.command.id,
     currentRoute,
     orderedRootResults,
@@ -394,13 +452,12 @@ export function useCommandBarRootRuntime({
     rootQuery,
     rootResultModel.initialIdx,
     rootSelectionNavigatedRef,
-    rootSymbolAnswerPending,
     setRootHoveredIdx,
     setRootSelectedIdx,
   ]);
 
   useEffect(() => {
-    if (!activeRootProviderResultsKey) return;
+    if (chineseActive || !activeRootProviderResultsKey) return;
     // A later answer that only reorders the rows leaves the highlight on its row.
     const pinned = pinnedRootRowRef.current;
     if (pinned && pinned.answer !== activeRootProviderResultsKey
@@ -411,7 +468,7 @@ export function useCommandBarRootRuntime({
     pinnedRootRowRef.current = top ? { id: top.id, answer: activeRootProviderResultsKey } : null;
     setRootHoveredIdx(null);
     nativeListScrollRef.current?.scrollTo(0);
-  }, [activeRootProviderResultsKey, nativeListScrollRef, setRootHoveredIdx, setRootSelectedIdx]);
+  }, [activeRootProviderResultsKey, chineseActive, nativeListScrollRef, setRootHoveredIdx, setRootSelectedIdx]);
 
   const rootGhostCompletion = !currentRoute && rootShortcutIntent.kind === "inferred-complete"
     ? rootShortcutIntent.completionQuery
@@ -419,15 +476,15 @@ export function useCommandBarRootRuntime({
   const rootGhostSuffix = rootGhostCompletion && rootGhostCompletion.startsWith(rootQuery)
     ? rootGhostCompletion.slice(rootQuery.length)
     : null;
-  const listingLeadsShortcut = shortcutTickerQuery !== null && (rootSymbolAnswerPending ||
+  const listingLeadsShortcut = !chineseActive && shortcutTickerQuery !== null && (rootSymbolAnswerPending ||
     (orderedRootResults[0] != null && isLiteralTickerResult(orderedRootResults[0], shortcutTickerQuery)));
-  const rootShortcutFeedback = useMemo(() => listingLeadsShortcut ? null : buildRootShortcutFeedback({
+  const rootShortcutFeedback = useMemo(() => chineseActive || listingLeadsShortcut ? null : buildRootShortcutFeedback({
     activeCollectionId,
     activeTickerSymbol,
     currentRoute,
     rootShortcutIntent,
     state,
-  }), [activeCollectionId, activeTickerSymbol, currentRoute, listingLeadsShortcut, rootShortcutIntent, state]);
+  }), [activeCollectionId, activeTickerSymbol, chineseActive, currentRoute, listingLeadsShortcut, rootShortcutIntent, state]);
 
   return {
     activeMatch,
@@ -435,8 +492,8 @@ export function useCommandBarRootRuntime({
     rootCategoryPriorities,
     rootGhostSuffix,
     rootResultModel,
-    rootResultsCurrent,
-    rootSearching,
+    rootResultsCurrent: effectiveRootResultsCurrent,
+    rootSearching: effectiveRootSearching,
     rootSectionOrder,
     rootShortcutFeedback,
     rootShortcutIntent,
