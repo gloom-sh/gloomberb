@@ -46,7 +46,7 @@ export async function namedListings(input: string, tickers: Map<string, TickerRe
 }
 
 /** Re-resolve the selected key without saved aliases. Never publish a tentative row. */
-export async function verifiedAdd(
+export async function verifiedAddWithChoice(
   choice: QuickAddListing, store: TickerSource, provider: DataProvider,
   kind: "watchlist" | "portfolio", collectionId: string,
 ) {
@@ -58,11 +58,19 @@ export async function verifiedAdd(
   if (!quote || isQuoteStaleForCurrentSession(quote) || !verifiedListing(choice, found, quote)) return null;
   const tickers = new Map((await store.loadAllTickers()).map(ticker => [ticker.metadata.ticker, ticker]));
   const saved = savedChoice(choice, tickers, kind, collectionId, quote, found.result.companyId);
-  if (saved) return saved;
+  // A local directory choice may only learn the issuer here. Retain it
+  // through the picker or position form for the confirmation lookup.
+  const companyId = found.result.companyId;
+  const verifiedChoice = companyId ? { ...choice, verify: { ...choice.verify, companyId } } : choice;
+  if (saved) return { ticker: saved, choice: verifiedChoice };
   const staged = new StagedTickerRepository(store);
   const { ticker, created } = await upsertTickerFromSearchResult(staged, {
     ...found.result, currency: quote.currency, exchange,
   });
   if (!created || equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange) !== choice.key) return null;
-  return ticker;
+  return { ticker, choice: verifiedChoice };
+}
+
+export async function verifiedAdd(...args: Parameters<typeof verifiedAddWithChoice>) {
+  return (await verifiedAddWithChoice(...args))?.ticker ?? null;
 }

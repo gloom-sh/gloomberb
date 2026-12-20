@@ -1,4 +1,4 @@
-import { isListingName, namedListings, verifiedAdd } from "../../../cli/named-listings";
+import { isListingName, namedListings, verifiedAdd, verifiedAddWithChoice } from "../../../cli/named-listings";
 import { isCounterName, equityListingKey } from "../../../tickers/search/mainland-names";
 import { matchesCounter, resolveCounterAdd } from "../../../cli/counter-add";
 import { getLanguage, t, tf } from "../../../i18n";
@@ -28,7 +28,7 @@ import { AmbiguousCollectionTickerError, resolveCollectionTicker } from "../work
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
-import type { QuickAddListing } from "../../../tickers/collection-listings";
+import { matchesListingChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
 
@@ -98,10 +98,10 @@ export async function executeCollectionCommandAction(options: {
       if (options.isCurrent && !options.isCurrent()) return;
       const choice = options.resolvedListing;
       if (choice.disabled) throw new Error("Unavailable listing");
-      const ticker = await verifiedAdd(choice, deps.tickerRepository, deps.dataProvider, kind, listingTarget ?? "");
-      if (!ticker) throw new Error("Unverified listing");
-      named = ticker;
-      openedListing = choice;
+      const verified = await verifiedAddWithChoice(choice, deps.tickerRepository, deps.dataProvider, kind, listingTarget ?? "");
+      if (!verified) throw new Error("Unverified listing");
+      named = verified.ticker;
+      openedListing = verified.choice;
     } catch {
       if (!options.isCurrent || options.isCurrent()) {
         options.notify(t("Could not verify listing") + " · " + (raw || options.resolvedListing.key), { type: "error" });
@@ -184,7 +184,8 @@ export async function executeCollectionCommandAction(options: {
       }
       const ticker = resolveCollectionTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId);
       if (named && (equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange) !== listingKey
-        || ticker.metadata.currency !== named.metadata.currency)) {
+        || ticker.metadata.currency !== named.metadata.currency
+        || (openedListing && !matchesListingChoice(ticker, openedListing)))) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return false;
       }
@@ -253,7 +254,7 @@ export async function executeCollectionCommandAction(options: {
           listingKey,
           // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
           ticker: named ? undefined : resolvedTicker.ticker,
-          ...(options.resolvedListing ? { resolvedListing: options.resolvedListing } : {}),
+          ...(openedListing ? { resolvedListing: openedListing } : {}),
         },
       });
       return;
@@ -296,8 +297,12 @@ export async function executeCollectionCommandAction(options: {
         )
     );
 
-  if (!targetId) {
+  // Choosing a Chinese listing only previews the write. Even a sole or
+  // preferred watchlist needs confirmation on the target picker.
+  const confirmWatchlist = options.resolvedListing && kind === "watchlist" && !options.explicitTargetId;
+  if (!targetId || confirmWatchlist) {
     const targetOptions = getCollectionTargetOptions(stateForCommand, kind, action, resolvedTicker.ticker)
+      .filter((option) => !targetId || option.id === targetId)
       .map((option) => ({
         id: option.id,
         label: option.label,
@@ -330,7 +335,7 @@ export async function executeCollectionCommandAction(options: {
         action,
         symbol: named ? raw ?? listingKey ?? resolvedTicker.symbol : counter?.input ?? resolvedTicker.symbol,
         listingKey,
-        ...(options.resolvedListing ? { resolvedListing: options.resolvedListing } : {}),
+        ...(openedListing ? { resolvedListing: openedListing } : {}),
       },
     });
     return;

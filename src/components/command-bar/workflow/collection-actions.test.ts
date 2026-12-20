@@ -473,6 +473,8 @@ describe("command-bar collection workflow actions", () => {
     const saved = new Map<string, TickerRecord>();
     const savedWrites: TickerRecord[] = [];
     let companyId = "issuer:moutai";
+    let duringQuote = () => {};
+    let formOpen = true;
     const dataProvider = createTestDataProvider({
       search: async () => [{
         providerId: "test",
@@ -483,12 +485,15 @@ describe("command-bar collection workflow actions", () => {
         currency: "CNY",
         companyId,
       }],
-      getQuote: async (symbol, exchange) => createTestQuote({
-        symbol,
-        exchangeName: exchange ?? "SSE",
-        currency: "CNY",
-        instrumentType: "EQUITY",
-      }),
+      getQuote: async (symbol, exchange) => {
+        duringQuote();
+        return createTestQuote({
+          symbol,
+          exchangeName: exchange ?? "SSE",
+          currency: "CNY",
+          instrumentType: "EQUITY",
+        });
+      },
     });
     const events = new EventBus();
     const pluginRegistry = { events } as PluginRegistry;
@@ -524,7 +529,8 @@ describe("command-bar collection workflow actions", () => {
       explicitTargetId: "main",
       activeCollectionId: "main",
       activeTickerSymbol: null,
-      resolvedListing: choice,
+      // A local directory choice may first learn its issuer during verification.
+      resolvedListing: { ...choice, verify: { currency: "CNY", type: "EQUITY" } },
       getState: () => state,
       buildWorkflowDeps: () => workflowDeps,
       openModeRoute: () => {},
@@ -546,6 +552,7 @@ describe("command-bar collection workflow actions", () => {
       activeCollectionId: "main",
       activeTickerSymbol: null,
       ...workflowDeps,
+      isFormOpen: () => formOpen,
       notify: () => {},
       persistConfig: () => {},
       setActiveCollection: () => {},
@@ -568,6 +575,34 @@ describe("command-bar collection workflow actions", () => {
     expect(state.tickers.has("600519")).toBe(false);
 
     companyId = "issuer:moutai";
+
+    // Replacing the explicit ticker must never fall back to ordinary symbol entry.
+    state.tickers.set("OTHER", ticker("OTHER"));
+    route.values.ticker = "OTHER";
+    await expect(submit()).rejects.toThrow("Could not verify listing");
+    route.values.ticker = "600519";
+    expect(state.tickers.get("OTHER")?.metadata.portfolios).toEqual([]);
+
+    // A verification may outlive the form, target, or listing it started on.
+    duringQuote = () => { formOpen = false; };
+    await submit();
+    expect(savedWrites).toHaveLength(0);
+    formOpen = true;
+    const portfolios = state.config.portfolios;
+    duringQuote = () => { state.config.portfolios = []; };
+    await expect(submit()).rejects.toThrow("Choose a manual portfolio");
+    state.config.portfolios = portfolios;
+    route.values.shares = "10";
+    route.values.avgCost = "100";
+    const replaced = createTestTicker("600519", "Other", { exchange: "SZSE", currency: "CNY" });
+    duringQuote = () => { state.tickers.set("600519", replaced); };
+    await expect(submit()).rejects.toThrow("Could not verify listing");
+    expect(state.tickers.get("600519")).toBe(replaced);
+    expect(replaced.metadata.positions).toEqual([]);
+    expect(savedWrites).toHaveLength(0);
+
+    state.tickers.delete("600519");
+    duringQuote = () => {};
     await expect(submit()).resolves.toBe("close");
     expect(savedWrites).toHaveLength(1);
     expect(saved.get("600519")?.metadata).toMatchObject({
@@ -803,6 +838,36 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
       name: "贵州茅台",
       verify: { currency: "CNY", type: "EQUITY", companyId: "issuer:600519" },
     };
+    // Even an active or sole target needs a separate confirmation. Cancelling
+    // this picker must not persist a ticker or change membership.
+    const allLists = state.config.watchlists;
+    for (const activeCollectionId of ["w2", null]) {
+      state.config.watchlists = activeCollectionId ? allLists : allLists.slice(0, 1);
+      await run({
+        commandId: "add-watchlist",
+        activeCollectionId,
+        resolvedListing: { ...kweichow, verify: { currency: "CNY", type: "EQUITY" } },
+      });
+      expect(savedWrites).toHaveLength(0);
+      expect(routes.pop()).toMatchObject({
+        pickerId: "collection-target",
+        options: [{ id: activeCollectionId ?? "w1" }],
+        payload: { listingKey: kweichow.key, resolvedListing: kweichow },
+      });
+    }
+    await run({ commandId: "add-watchlist", explicitTargetId: "w2", resolvedListing: kweichow });
+    expect(savedWrites).toHaveLength(0);
+    expect(state.tickers.size).toBe(0);
+    state.config.watchlists = allLists;
+
+    // The live owner can differ from the repository snapshot even at the same key and currency.
+    const changed = createTestTicker("600519", "Fund", { exchange: "SSE", currency: "CNY", assetCategory: "ETF" });
+    state.tickers.set("600519", changed);
+    await run({ commandId: "add-watchlist", explicitTargetId: "w1", resolvedListing: kweichow });
+    expect(savedWrites).toHaveLength(0);
+    expect(changed.metadata.watchlists).toEqual([]);
+    state.tickers.clear();
+
     await run({ commandId: "add-watchlist", rawInput: "贵州茅台", explicitTargetId: "w1", resolvedListing: kweichow });
     expect(savedWrites).toHaveLength(1);
     expect(saved.get("600519")?.metadata).toMatchObject({ exchange: "SSE", currency: "CNY", watchlists: ["w1"] });

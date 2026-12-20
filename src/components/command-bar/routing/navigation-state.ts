@@ -92,11 +92,12 @@ export function useCommandBarNavigationState({
   // Selection and hover clone the top route without leaving it. A pending
   // lookup belongs to this visit, even if a later visit shows the same picker.
   const routeVisitRef = useRef(0);
-  useLayoutEffect(() => () => { routeVisitRef.current++; }, []);
 
   const currentRoute = routeStack[routeStack.length - 1] ?? null;
   const currentRouteRef = useRef<CommandBarRoute | null>(currentRoute);
   currentRouteRef.current = currentRoute;
+  // Editing and restoring the same text must not revive an in-flight collection command.
+  useLayoutEffect(() => () => { routeVisitRef.current++; }, [rootQuery, currentRoute?.query]);
 
   useEffect(() => {
     if (currentRouteRef.current) return;

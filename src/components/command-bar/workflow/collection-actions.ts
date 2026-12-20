@@ -11,7 +11,7 @@ import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import type { AppAction, AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
-import type { QuickAddListing } from "../../../tickers/collection-listings";
+import { matchesListingChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import {
   buildBrokerProfileConfig,
@@ -114,6 +114,7 @@ function sameListingIdentity(left: TickerRecord, right: TickerRecord): boolean {
 export function createCommandBarCollectionWorkflowActions(options: {
   activeCollectionId: string | null;
   activeTickerSymbol: string | null;
+  isFormOpen?: () => boolean;
   dataProvider: DataProvider;
   dispatch: Dispatch<AppAction>;
   getState: () => AppState;
@@ -206,6 +207,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
     const portfolio = currentState.config.portfolios.find((entry) => entry.id === portfolioId);
     if (!portfolio || !isManualPortfolio(portfolio)) throw new Error("Choose a manual portfolio.");
     const typed = coerceFieldString(values.ticker);
+    if (openedListing && (!openedTicker || !listingKey || typed.trim() !== listingKey)) {
+      throw new Error(t("Could not verify listing"));
+    }
     // The row the form opened on while its Ticker reads as it opened: typed, AAA saved for the ASX fund is the US one.
     // Its identity must still match the live row and, when it was only held in memory, a fresh verification.
     let opened: TickerRecord | undefined;
@@ -235,7 +239,22 @@ export function createCommandBarCollectionWorkflowActions(options: {
       buildWorkflowDeps(),
     )).ticker;
     const ticker = resolveCollectionTicker(resolvedTicker, getState().tickers, "portfolio", portfolio.id);
-    return { currentState, portfolio, ticker };
+    // Quote and cost lookups can outlive the form or the selected owner.
+    // Recheck at the write boundary for both membership and position saves.
+    const canCommit = () => {
+      if (!openedListing) return true;
+      if (options.isFormOpen && !options.isFormOpen()) return false;
+      const live = getState();
+      if (!live.config.portfolios.some((entry) => entry.id === portfolioId && isManualPortfolio(entry))) {
+        throw new Error("Choose a manual portfolio.");
+      }
+      const owner = resolveCollectionTicker(ticker, live.tickers, "portfolio", portfolioId);
+      if (owner !== ticker || !matchesListingChoice(owner, openedListing) || !openedTicker || !sameListingIdentity(owner, openedTicker)) {
+        throw new Error(t("Could not verify listing"));
+      }
+      return true;
+    };
+    return { currentState, portfolio, ticker, canCommit };
   };
 
   /** Lands on the synced profile's portfolio once a broker is connected. */
@@ -355,7 +374,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     },
 
     async setPortfolioPositionFromWorkflow(values, listingKey, openedTicker, openedListing) {
-      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
+      const { currentState, portfolio, ticker, canCommit } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
 
       // 18,50, 1.234,5 and 123.456 read as typed; 1,234 could be either reading and fails naming both.
       // Negative for a short; zero is no position. A future counts contracts, and the messages say so.
@@ -420,6 +439,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         if (error instanceof LotCostFxMergeError) throw new Error(`${error.message} Give its Cost FX or Purchase Date.`);
         throw error;
       }
+      if (!canCommit()) return;
       await tickerRepository.saveTicker(result.ticker);
       dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
       if (adopted) {
@@ -437,8 +457,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
     },
 
     async addTickerMembershipFromWorkflow(values, listingKey, openedTicker, openedListing) {
-      const { currentState, portfolio, ticker } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
+      const { currentState, portfolio, ticker, canCommit } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing);
 
+      if (!canCommit()) return;
       const result = addTickerToPortfolio(ticker, portfolio.id);
       if (result.changed) {
         await tickerRepository.saveTicker(result.ticker);

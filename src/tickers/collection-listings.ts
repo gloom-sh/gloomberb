@@ -117,6 +117,29 @@ export function verifiedListing(choice: QuickAddListing, found: ResolvedTickerSe
   return (!type || classifyInstrumentKind(type) === kind) && (!quote.instrumentType || classifyInstrumentKind(quote.instrumentType) === kind);
 }
 
+function matchesListingEvidence(
+  metadata: TickerRecord["metadata"], key: string, currency?: string, type?: string, companyId?: string,
+): boolean {
+  const { exchange } = parsePublicTickerKey(key);
+  const contractConflict = metadata.broker_contracts?.some((brokerContract) =>
+    searchContractKey({ brokerContract, type: metadata.assetCategory ?? "" })
+    || (brokerContract.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== exchange)
+    || (brokerContract.currency && brokerContract.currency !== currency));
+  return !(contractConflict || (metadata.exchange && canonicalExchange(metadata.exchange) !== exchange)
+    || (/^\d+\.(SS|SZ|HK)$/.test(metadata.ticker) && equityListingKey(metadata.ticker) !== key)
+    || (metadata.currency && metadata.currency !== currency)
+    || (metadata.assetCategory && classifyInstrumentKind(metadata.assetCategory) !== classifyInstrumentKind(type))
+    || (metadata.isin && companyId?.startsWith("isin:") && metadata.isin !== companyId.slice(5)));
+}
+
+/** Check the live owner as strictly as the repository snapshot used for verification. */
+export function matchesListingChoice(ticker: TickerRecord, choice: QuickAddListing): boolean {
+  const { metadata } = ticker;
+  const { currency, type, companyId } = choice.verify ?? {};
+  return equityListingKey(metadata.ticker, metadata.exchange) === choice.key
+    && matchesListingEvidence(metadata, choice.key, currency, type, companyId);
+}
+
 export function savedChoice(
   choice: QuickAddListing,
   tickers: Map<string, TickerRecord>,
@@ -125,20 +148,12 @@ export function savedChoice(
   quote: Quote,
   companyId?: string,
 ) {
-  const { symbol, exchange } = parsePublicTickerKey(choice.key);
+  const { symbol } = parsePublicTickerKey(choice.key);
   const rows = [...tickers.values()].filter(({ metadata }) => equityListingKey(metadata.ticker, metadata.exchange) === choice.key);
   const bare = tickers.get(symbol);
   if (bare && !bare.metadata.exchange) throw new Error("Unknown saved venue");
   for (const { metadata } of rows) {
-    const contractConflict = metadata.broker_contracts?.some((brokerContract) =>
-      searchContractKey({ brokerContract, type: metadata.assetCategory ?? "" })
-      || (brokerContract.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== exchange)
-      || (brokerContract.currency && brokerContract.currency !== quote.currency));
-    if (contractConflict || (metadata.exchange && canonicalExchange(metadata.exchange) !== exchange)
-      || (/^\d+\.(SS|SZ|HK)$/.test(metadata.ticker) && equityListingKey(metadata.ticker) !== choice.key)
-      || (metadata.currency && metadata.currency !== quote.currency)
-      || (metadata.assetCategory && classifyInstrumentKind(metadata.assetCategory) !== classifyInstrumentKind(quote.instrumentType))
-      || (metadata.isin && companyId?.startsWith("isin:") && metadata.isin !== companyId.slice(5))) {
+    if (!matchesListingEvidence(metadata, choice.key, quote.currency, quote.instrumentType, companyId)) {
       throw new Error("Conflicting saved listing");
     }
   }
