@@ -21,7 +21,7 @@ The formatter cache keys now include the active language. Simplified and Traditi
 ## Checks
 
 - Focused tests for PR-1 and existing CLI date behavior: **94 passed, 0 failed** across 3 files.
-- Full test suite: **4,689 passed, 8 skipped, 8 failed** across 334 files. The failures were outside the PR-1 focused files. They involved `plugins/gloom-byok-ai` and an independent worktree registry interface. A separate baseline run was not performed, so their pre-existing status is not independently established.
+- Full-suite comparison is recorded in `checks/full-test-comparison-20261221.md`. The clean PR-1 parent has **4,591 passed, 8 skipped, 0 failed**, and the current source-tree-only run has **4,462 passed, 8 skipped, 0 failed**. The current root full run has 8 failures because an ignored untracked `plugins/` tree adds 227 tests. None of those failures appears in the controlled `src` comparison.
 - `bun run typecheck`: passed for OpenTUI, DOM, Cloudflare, scripts and plugin tests.
 - `bun run knip`: completed without reported findings.
 - `bun run check:floating-promises`: passed with no new floating promises.
