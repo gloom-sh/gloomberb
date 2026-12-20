@@ -31,6 +31,8 @@ import {
   readOpenedListingChoice,
   readOpenedListingKey,
   readOpenedListingTicker,
+  readPositionFormOrigin,
+  readPositionSource,
 } from "./portfolio-position";
 import { getLanguage, setLanguage } from "../../../i18n";
 import type { ConfirmModalOptions } from "../../form-modal";
@@ -2774,6 +2776,374 @@ describe("command-bar collection workflow actions", () => {
       expect(written?.positions.filter((position) => position.portfolio === "main")).toHaveLength(mode === "position" ? 1 : 0);
     });
   }
+
+  describe("portfolio picker and tickerless saved position protection", () => {
+    function createPickerHarness(initial: TickerRecord, options: { baseCurrency?: string; dataProvider?: DataProvider } = {}) {
+      const persistence = new AppPersistence(":memory:");
+      const app = new TickerRepository(persistence.tickers);
+      const other = new TickerRepository(persistence.tickers);
+      const config = createDefaultConfig(":memory:");
+      config.baseCurrency = options.baseCurrency ?? "USD";
+      config.portfolios = [
+        { id: "main", name: "Main", currency: "USD" },
+        { id: "second", name: "Second", currency: "USD" },
+      ];
+      const state = createInitialState(config);
+      const events = new EventBus();
+      const pluginRegistry = { events } as PluginRegistry;
+      const notices: string[] = [];
+      const effects: string[] = [];
+      const dispatch = (action: AppAction) => {
+        effects.push(action.type);
+        if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker);
+        else if (action.type === "SET_CONFIG") state.config = action.config;
+      };
+      const dataProvider = options.dataProvider ?? createTestDataProvider({ getExchangeRate: async () => 1 });
+      const deps = { dataProvider, tickerRepository: app, pluginRegistry, dispatch, getState: () => state };
+      const actions = createCommandBarCollectionWorkflowActions({
+        ...deps,
+        activeCollectionId: "main",
+        activeTickerSymbol: null,
+        notify: (body) => {
+          effects.push(`notice:${body}`);
+          notices.push(body);
+        },
+        persistConfig: (next) => {
+          effects.push("persist");
+          state.config = next;
+        },
+        setActiveCollection: () => {},
+      });
+      let picker: Extract<CommandBarRoute, { kind: "picker" }> | undefined;
+      let form: CommandBarWorkflowRoute | undefined;
+      const openForm = (
+        ticker: Parameters<typeof buildAddToPortfolioFormRoute>[0],
+        portfolioId?: string | null,
+        openedListing?: QuickAddListing,
+        positionSource?: "saved" | "staged",
+      ) => {
+        const result = buildAddToPortfolioFormRoute(ticker, portfolioId, state, openedListing, positionSource);
+        if (result.kind === "route" && result.route.kind === "workflow") form = result.route;
+        else if (result.kind === "notice") notices.push(result.message);
+      };
+      const run = (input: Pick<
+        Parameters<typeof executeCollectionCommandAction>[0],
+        "commandId" | "rawInput" | "explicitTargetId" | "selectedTicker" | "directMembership"
+        | "listingKey" | "resolvedListing" | "positionOrigin" | "isCurrent"
+      >) => executeCollectionCommandAction({
+        ...input,
+        activeCollectionId: null,
+        activeTickerSymbol: null,
+        getState: () => state,
+        buildWorkflowDeps: () => deps,
+        openModeRoute: () => {},
+        openAddToPortfolioWorkflow: openForm,
+        pushRoute: (route) => {
+          if (route.kind === "picker") picker = route;
+        },
+        notify: (body) => notices.push(body),
+        closeAll: () => {},
+      });
+      const openPicker = async () => {
+        picker = undefined;
+        form = undefined;
+        notices.length = 0;
+        effects.length = 0;
+        await run({ commandId: "add-portfolio", rawInput: initial.metadata.ticker });
+        return picker;
+      };
+      const pick = async (portfolioId: string) => {
+        if (!picker) throw new Error("Expected portfolio picker");
+        let pending: Promise<void> | undefined;
+        activatePickerSelectionAction({
+          route: picker,
+          selectedId: portfolioId,
+          pluginRegistry,
+          layout: state.config.layout,
+          collectionWorkflowActions: actions,
+          closeAll: () => {},
+          persistLayoutChange: () => {},
+          openInlineConfirm: () => {},
+          setBaseCurrency: () => false,
+          executeCollectionCommand: (
+            commandId, rawInput, explicitTargetId, selectedTicker, directMembership,
+            listingKey, resolvedListing, positionOrigin,
+          ) => {
+            pending = run({
+              commandId, rawInput, explicitTargetId, selectedTicker, directMembership,
+              listingKey, resolvedListing, positionOrigin,
+            });
+            return pending;
+          },
+        });
+        if (!pending) throw new Error("Expected picker action");
+        await pending;
+        return form;
+      };
+      const submit = (route: CommandBarWorkflowRoute) => submitCommandBarWorkflow({
+        route,
+        visibleFields: route.fields,
+        activeLayoutIndex: 0,
+        dispatch,
+        pluginRegistry,
+        collectionWorkflowActions: actions,
+        extractBrokerWorkflowValues: () => ({}),
+        getFieldStringValue: (_field, value) => String(value ?? ""),
+        notify: (body) => notices.push(body),
+      });
+      const seed = async () => {
+        await other.saveTicker(initial);
+        state.tickers.set(initial.metadata.ticker, (await app.loadTicker(initial.metadata.ticker))!);
+      };
+      return { persistence, app, other, state, notices, effects, seed, openPicker, pick, submit };
+    }
+
+    const savedApple = () => createTestTicker("AAPL", "Apple", {
+      exchange: "NASDAQ",
+      currency: "USD",
+      assetCategory: "EQUITY",
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: 4, avgCost: 100, currency: "USD", broker: "manual" }],
+      broker_contracts: [{
+        brokerId: "ibkr", symbol: "AAPL", exchange: "SMART", primaryExchange: "NASDAQ",
+        currency: "USD", secType: "STK",
+      }],
+      tags: ["keep"],
+    });
+
+    test("portfolio picker keeps a saved holding and saves only the chosen portfolio", async () => {
+      const original = savedApple();
+      const harness = createPickerHarness(original);
+      try {
+        await harness.seed();
+        const picker = await harness.openPicker();
+        expect(readPositionFormOrigin(picker?.payload?.positionOrigin)).toMatchObject({
+          source: "saved",
+          ticker: { metadata: { ticker: "AAPL", portfolios: ["main"], positions: original.metadata.positions } },
+        });
+        expect(harness.effects).toEqual([]);
+        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
+
+        const form = await harness.pick("second");
+        expect(form, harness.notices.join(" | ")).toBeDefined();
+        expect(form?.values).toMatchObject({ portfolioId: "second", ticker: "AAPL", shares: "", avgCost: "" });
+        expect(readPositionSource(form?.payloadMeta)).toBe("saved");
+        expect(readOpenedListingTicker(form?.payloadMeta)?.metadata).toEqual(original.metadata);
+        expect(readOpenedListingKey(form?.payloadMeta)).toBe("AAPL");
+        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
+
+        Object.assign(form!.values, { shares: "6", avgCost: "120", currency: "USD" });
+        await harness.submit(form!);
+        const saved = (await harness.other.loadTicker("AAPL"))!;
+        expect(saved.metadata.positions).toEqual(expect.arrayContaining([
+          expect.objectContaining({ portfolio: "main", shares: 4, avgCost: 100 }),
+          expect.objectContaining({ portfolio: "second", shares: 6, avgCost: 120, broker: "manual" }),
+        ]));
+        expect(saved.metadata.broker_contracts).toEqual(original.metadata.broker_contracts);
+        expect(saved.metadata.tags).toEqual(["keep"]);
+        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(1);
+      } finally {
+        harness.persistence.close();
+      }
+    });
+
+    test("portfolio picker keeps an unchanged broker-contract holding intact", async () => {
+      const original = savedApple();
+      const harness = createPickerHarness(original);
+      try {
+        await harness.seed();
+        await harness.openPicker();
+        const form = await harness.pick("main");
+        expect(form, harness.notices.join(" | ")).toBeDefined();
+        expect(form?.values).toMatchObject({ shares: "4", avgCost: "100" });
+        await harness.submit(form!);
+        const saved = (await harness.other.loadTicker("AAPL"))!;
+        expect(saved.metadata.positions).toEqual(original.metadata.positions);
+        expect(saved.metadata.broker_contracts).toEqual(original.metadata.broker_contracts);
+        expect(saved.metadata.tags).toEqual(["keep"]);
+      } finally {
+        harness.persistence.close();
+      }
+    });
+
+    test("portfolio picker rejects a removed target instead of choosing another portfolio", async () => {
+      const original = savedApple();
+      const harness = createPickerHarness(original);
+      try {
+        await harness.seed();
+        await harness.openPicker();
+        harness.state.config.portfolios = harness.state.config.portfolios.filter((portfolio) => portfolio.id !== "second");
+        const form = await harness.pick("second");
+        expect(form).toBeUndefined();
+        expect(harness.notices).toContain("Choose a manual portfolio.");
+        expect((await harness.other.loadTicker("AAPL"))?.metadata).toEqual(original.metadata);
+        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
+      } finally {
+        harness.persistence.close();
+      }
+    });
+
+    test("an add-position form refuses a removed selected portfolio instead of falling back", () => {
+      const harness = createPickerHarness(savedApple());
+      try {
+        expect(buildAddToPortfolioFormRoute(savedApple(), "removed", harness.state)).toEqual({
+          kind: "notice",
+          message: "Choose a manual portfolio.",
+        });
+      } finally {
+        harness.persistence.close();
+      }
+    });
+
+    test("portfolio picker rejects a saved row whose listing identity changed while open", async () => {
+      const original = savedApple();
+      const harness = createPickerHarness(original);
+      try {
+        await harness.seed();
+        await harness.openPicker();
+        const replaced = createTestTicker("AAPL", "Another listing", {
+          exchange: "ASX",
+          currency: "AUD",
+          assetCategory: "EQUITY",
+          portfolios: ["main"],
+          positions: original.metadata.positions,
+        });
+        await harness.other.saveTicker(replaced);
+        harness.state.tickers.set("AAPL", replaced);
+        const form = await harness.pick("second");
+        expect(form).toBeUndefined();
+        expect(harness.notices).toContain("Could not verify listing");
+        expect((await harness.other.loadTicker("AAPL"))?.metadata.exchange).toBe("ASX");
+        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
+      } finally {
+        harness.persistence.close();
+      }
+    });
+
+    test("a holding deleted after the portfolio-picked form opens cannot be recreated", async () => {
+      const harness = createPickerHarness(savedApple());
+      try {
+        await harness.seed();
+        await harness.openPicker();
+        const form = await harness.pick("second");
+        expect(form, harness.notices.join(" | ")).toBeDefined();
+        harness.effects.length = 0;
+        await harness.other.deleteTicker("AAPL");
+        harness.state.tickers.delete("AAPL");
+        Object.assign(form!.values, { shares: "6", avgCost: "120", currency: "USD" });
+        await expect(harness.submit(form!)).rejects.toThrow(/changed/i);
+        expect(await harness.other.loadTicker("AAPL")).toBeNull();
+        expect(harness.state.tickers.has("AAPL")).toBe(false);
+        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
+        expect(harness.effects).toEqual([]);
+      } finally {
+        harness.persistence.close();
+      }
+    });
+
+    test("removing the selected portfolio after the form opens rejects without falling back", async () => {
+      const original = savedApple();
+      const harness = createPickerHarness(original);
+      try {
+        await harness.seed();
+        await harness.openPicker();
+        const form = await harness.pick("second");
+        expect(form, harness.notices.join(" | ")).toBeDefined();
+        harness.effects.length = 0;
+        harness.state.config.portfolios = harness.state.config.portfolios.filter((portfolio) => portfolio.id !== "second");
+        Object.assign(form!.values, { shares: "6", avgCost: "120", currency: "USD" });
+        await expect(harness.submit(form!)).rejects.toThrow("Choose a manual portfolio.");
+        expect((await harness.other.loadTicker("AAPL"))?.metadata).toEqual(original.metadata);
+        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
+        expect(harness.effects).toEqual([]);
+      } finally {
+        harness.persistence.close();
+      }
+    });
+
+    test("a tickerless position form uses the saved row when an existing symbol is typed", async () => {
+      const original = savedApple();
+      const harness = createPickerHarness(original);
+      try {
+        await harness.seed();
+        const route = buildSetPortfolioPositionRoute(harness.state.config, {
+          activeCollectionId: "main",
+          activeTicker: null,
+        })!;
+        expect(route.values.ticker).toBe("");
+        expect(readOpenedListingKey(route.payloadMeta)).toBeUndefined();
+        expect(readOpenedListingTicker(route.payloadMeta)).toBeUndefined();
+        const typed = applyFormValue(route, "ticker", "AAPL");
+        Object.assign(typed.values, { shares: "4", avgCost: "100", currency: "USD" });
+        await harness.submit(typed);
+        const saved = (await harness.other.loadTicker("AAPL"))!;
+        expect(saved.metadata.positions).toEqual(original.metadata.positions);
+        expect(saved.metadata.broker_contracts).toEqual(original.metadata.broker_contracts);
+        expect(saved.metadata.tags).toEqual(["keep"]);
+      } finally {
+        harness.persistence.close();
+      }
+    });
+
+    for (const change of ["holding deleted", "holding changed", "portfolio deleted"] as const) {
+      test(`a tickerless form rejects ${change} before writing`, async () => {
+        const original = savedApple();
+        let mutated = false;
+        let harness!: ReturnType<typeof createPickerHarness>;
+        const dataProvider = createTestDataProvider({
+          getExchangeRate: async (code) => {
+            if (!mutated) {
+              mutated = true;
+              if (change === "holding deleted") {
+                await harness.other.deleteTicker("AAPL");
+                harness.state.tickers.delete("AAPL");
+              } else if (change === "holding changed") {
+                const changed = structuredClone(original);
+                changed.metadata.positions[0]!.shares = 91;
+                await harness.other.saveTicker(changed);
+                harness.state.tickers.set("AAPL", changed);
+              } else {
+                harness.state.config.portfolios = harness.state.config.portfolios.filter((portfolio) => portfolio.id !== "main");
+              }
+            }
+            return code === "TRY" ? 1 / 41.37 : 1;
+          },
+        });
+        harness = createPickerHarness(original, { baseCurrency: "TRY", dataProvider });
+        try {
+          await harness.seed();
+          const route = buildSetPortfolioPositionRoute(harness.state.config, {
+            activeCollectionId: "main",
+            activeTicker: null,
+          })!;
+          const typed = applyFormValue(route, "ticker", "AAPL");
+          Object.assign(typed.values, {
+            shares: "12",
+            avgCost: "32",
+            currency: "USD",
+            dateAcquired: "2024-03-01",
+            costFx: "32",
+          });
+          harness.effects.length = 0;
+          await expect(harness.submit(typed)).rejects.toThrow(
+            change === "portfolio deleted" ? "Choose a manual portfolio." : /changed/i,
+          );
+          expect(mutated).toBe(true);
+          expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
+          expect(harness.effects).toEqual([]);
+          if (change === "holding deleted") {
+            expect(await harness.other.loadTicker("AAPL")).toBeNull();
+          } else if (change === "holding changed") {
+            expect((await harness.other.loadTicker("AAPL"))?.metadata.positions[0]?.shares).toBe(91);
+          } else {
+            expect((await harness.other.loadTicker("AAPL"))?.metadata).toEqual(original.metadata);
+          }
+        } finally {
+          harness.persistence.close();
+        }
+      });
+    }
+  });
 });
 
 describe("the position form's Purchase Date and Cost FX, as position set --date and --cost-fx", () => {

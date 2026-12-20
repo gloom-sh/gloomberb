@@ -17,12 +17,59 @@ export type PortfolioFormTicker = TickerRecord & { researchAlias?: string };
 
 export type PositionSource = "saved" | "staged";
 
+/** The opening snapshot carried through target pickers into a portfolio position form. */
+export interface PositionFormOrigin {
+  ticker: PortfolioFormTicker;
+  source: PositionSource;
+  openedListing?: QuickAddListing;
+}
+
 export interface SetPortfolioPositionWorkflowState {
   fields: CommandBarWorkflowField[];
   values: Record<string, CommandBarFieldValue>;
   pendingLabel: string;
   /** The saved row the form opened on, which its Ticker field shows as its key. */
   listingKey: string | null;
+}
+
+function clonePortfolioFormTicker(ticker: PortfolioFormTicker): PortfolioFormTicker {
+  return {
+    metadata: structuredClone(ticker.metadata),
+    ...(ticker.researchAlias ? { researchAlias: ticker.researchAlias } : {}),
+  };
+}
+
+function cloneOpenedListing(openedListing: QuickAddListing): QuickAddListing {
+  return {
+    ...openedListing,
+    ...(openedListing.verify ? { verify: { ...openedListing.verify } } : {}),
+  };
+}
+
+export function createPositionFormOrigin(
+  ticker: PortfolioFormTicker,
+  source: PositionSource,
+  openedListing?: QuickAddListing,
+): PositionFormOrigin {
+  return {
+    ticker: clonePortfolioFormTicker(ticker),
+    source,
+    ...(openedListing ? { openedListing: cloneOpenedListing(openedListing) } : {}),
+  };
+}
+
+export function readPositionFormOrigin(value: unknown): PositionFormOrigin | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as Record<string, unknown>;
+  const ticker = readOpenedListingTicker({ openedTicker: record.ticker });
+  const source = record.source === "saved" || record.source === "staged" ? record.source : undefined;
+  if (!ticker || !source) return undefined;
+  const openedListing = readOpenedListingChoice({ openedListing: record.openedListing });
+  return {
+    ticker,
+    source,
+    ...(openedListing ? { openedListing } : {}),
+  };
 }
 
 /**
@@ -35,16 +82,8 @@ export function openedListingMeta(
   openedListing?: QuickAddListing,
   positionSource?: PositionSource,
 ): { listingKey: string; positionSource?: PositionSource; openedTicker?: PortfolioFormTicker; openedListing?: QuickAddListing } | undefined {
-  const ticker = openedTicker ? {
-    metadata: structuredClone(openedTicker.metadata),
-    ...(openedTicker.researchAlias ? { researchAlias: openedTicker.researchAlias } : {}),
-  } : undefined;
-  const listing = openedListing
-    ? {
-      ...openedListing,
-      ...(openedListing.verify ? { verify: { ...openedListing.verify } } : {}),
-    }
-    : undefined;
+  const ticker = openedTicker ? clonePortfolioFormTicker(openedTicker) : undefined;
+  const listing = openedListing ? cloneOpenedListing(openedListing) : undefined;
   return listingKey
     ? {
       listingKey,
@@ -94,6 +133,8 @@ interface ManualPortfolioPositionWorkflowOptions {
   positionOptional?: boolean;
   defaultAvgCost?: number | null;
   hidePortfolioFieldWhenSingleOption?: boolean;
+  /** Refuse a preferred id that no longer names a manual portfolio instead of choosing another one. */
+  requirePreferredPortfolio?: boolean;
 }
 
 /**
@@ -132,7 +173,12 @@ function buildManualPortfolioPositionWorkflow(
   const manualPortfolios = config.portfolios.filter(isManualPortfolio);
   if (manualPortfolios.length === 0) return null;
 
-  const preferredPortfolio = manualPortfolios.find((portfolio) => portfolio.id === options.preferredPortfolioId) ?? manualPortfolios[0]!;
+  const preferredPortfolioId = options.preferredPortfolioId?.trim();
+  const preferredPortfolio = preferredPortfolioId
+    ? manualPortfolios.find((portfolio) => portfolio.id === preferredPortfolioId)
+      ?? (options.requirePreferredPortfolio ? undefined : manualPortfolios[0])
+    : manualPortfolios[0];
+  if (!preferredPortfolio) return null;
   const prefill = options.ticker ? getManualPortfolioPositionPrefill(options.ticker, preferredPortfolio.id) : null;
   const preferredPosition = prefill?.position ?? null;
   // Lots with nothing to total start blank, not at the default cost.
@@ -274,5 +320,6 @@ export function buildAddToPortfolioWorkflow(
     positionOptional: true,
     defaultAvgCost: options.defaultAvgCost,
     hidePortfolioFieldWhenSingleOption: true,
+    requirePreferredPortfolio: true,
   });
 }

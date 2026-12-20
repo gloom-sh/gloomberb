@@ -201,8 +201,10 @@ export function createCommandBarCollectionWorkflowActions(options: {
         if (options.isFormOpen && !options.isFormOpen()) return false;
         const live = getState();
         const row = live.tickers.get(symbol);
-        if (!row || !samePositionTarget(base, row, portfolioId)
-          || !live.config.portfolios.some(entry => entry.id === portfolioId && isManualPortfolio(entry))) {
+        if (!live.config.portfolios.some(entry => entry.id === portfolioId && isManualPortfolio(entry))) {
+          throw new Error("Choose a manual portfolio.");
+        }
+        if (!row || !samePositionTarget(base, row, portfolioId)) {
           throw listingEditConflict(symbol);
         }
         return true;
@@ -260,7 +262,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     if (!resolvedTicker) {
       // A manually changed ticker resolves independently of the original form row.
       const resolved = await resolveTickerInputOrThrow(typed, activeTickerSymbol, portfolio.id, buildWorkflowDeps());
-      if (source && resolved.source === "local") return savedPosition(resolved.ticker);
+      if (resolved.source === "local") return savedPosition(resolved.ticker);
       resolvedTicker = resolved.ticker;
     }
     const commitListing = confirmation?.choice;

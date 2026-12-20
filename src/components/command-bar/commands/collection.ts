@@ -1,10 +1,11 @@
-import { isListingName, namedListings, verifiedAddWithChoice } from "../../../cli/named-listings";
+import { isListingName, listingSnapshot, namedListings, verifiedAddWithChoice } from "../../../cli/named-listings";
 import { isCounterName, equityListingKey } from "../../../tickers/search/mainland-names";
 import { matchesCounter, resolveCounterAdd } from "../../../cli/counter-add";
 import { getLanguage, t, tf } from "../../../i18n";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
+import { listingEditConflict } from "../../../data/ticker-writes";
 import {
   addTickerToPortfolio,
   isManualPortfolio,
@@ -23,14 +24,19 @@ import {
   getCollectionCommandVerb,
   type CollectionCommandId,
 } from "../helpers";
-import type { PortfolioFormTicker } from "../workflow/portfolio-position";
 import type { CommandBarRoute } from "../workflow/types";
 import { AmbiguousCollectionTickerError, normalizedResearchAlias, resolveCollectionTicker, tickerListing, tickerListingKey } from "../workflow/collection-ticker";
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
-import { listingCreation, listingEdit } from "../../../tickers/collection-ownership";
+import { listingCreation, listingEdit, sameListingIdentity } from "../../../tickers/collection-ownership";
 import { matchesListingChoice, retainListingIsin, type QuickAddListing } from "../../../tickers/collection-listings";
+import {
+  createPositionFormOrigin,
+  type PositionFormOrigin,
+  type PortfolioFormTicker,
+  type PositionSource,
+} from "../workflow/portfolio-position";
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
 
@@ -52,7 +58,10 @@ export async function executeCollectionCommandAction(options: {
     ticker: PortfolioFormTicker,
     preferredPortfolioId?: string | null,
     openedListing?: QuickAddListing,
+    positionSource?: PositionSource,
   ) => void;
+  /** The portfolio picker's opening snapshot, preserved until the form opens. */
+  positionOrigin?: PositionFormOrigin;
   /** Join the named collection without the position form. */
   directMembership?: boolean;
   pushRoute: (route: CommandBarRoute) => void;
@@ -62,6 +71,45 @@ export async function executeCollectionCommandAction(options: {
   const kind = getCollectionCommandKind(options.commandId);
   const action = getCollectionCommandAction(options.commandId);
   const deps = options.buildWorkflowDeps();
+  // The portfolio picker already verified this listing. Carry its opening
+  // snapshot and source straight into the form so saving checks that saved
+  // row and the chosen portfolio, without re-resolving or choosing a fallback.
+  if (options.positionOrigin) {
+    const targetId = options.explicitTargetId?.trim() ?? "";
+    const targetExists = () => !!targetId && options.getState().config.portfolios.some(
+      (portfolio) => portfolio.id === targetId && isManualPortfolio(portfolio),
+    );
+    if (options.commandId !== "add-portfolio" || action !== "add" || !targetExists()) {
+      options.notify(t("Choose a manual portfolio."), { type: "error" });
+      return;
+    }
+    const { ticker, source, openedListing } = options.positionOrigin;
+    if (source === "saved") {
+      let rows: Map<string, TickerRecord>;
+      try {
+        rows = await listingSnapshot(deps.tickerRepository);
+      } catch {
+        options.notify(t("Could not verify listing"), { type: "error" });
+        return;
+      }
+      const saved = rows.get(ticker.metadata.ticker);
+      if (!saved) {
+        options.notify(listingEditConflict(ticker.metadata.ticker).message, { type: "error" });
+        return;
+      }
+      if (!sameListingIdentity(saved, ticker)) {
+        options.notify(t("Could not verify listing"), { type: "error" });
+        return;
+      }
+    }
+    if (options.isCurrent && !options.isCurrent()) return;
+    if (!targetExists()) {
+      options.notify(t("Choose a manual portfolio."), { type: "error" });
+      return;
+    }
+    options.openAddToPortfolioWorkflow(ticker, targetId, openedListing, source);
+    return;
+  }
   // Capture before the first lookup. A picker returning without a target
   // must not adopt a collection that became active while it was open.
   const listingTarget = options.explicitTargetId ?? (action === "add" && !options.listingKey
@@ -247,6 +295,10 @@ export async function executeCollectionCommandAction(options: {
     );
     const formTicker = () => researchAlias ? { ...resolvedTicker.ticker, researchAlias } : resolvedTicker.ticker;
     if (!preferredTargetId) {
+      const openingTicker = formTicker();
+      const positionSource: PositionSource = stateForCommand.tickers.has(openingTicker.metadata.ticker)
+        ? "saved"
+        : "staged";
       options.pushRoute({
         kind: "picker",
         pickerId: "collection-target",
@@ -274,8 +326,9 @@ export async function executeCollectionCommandAction(options: {
           symbol: named ? raw ?? listingKey ?? resolvedTicker.symbol : counter?.input ?? resolvedTicker.symbol,
           listingKey,
           // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
-          ticker: named ? undefined : formTicker(),
+          ticker: named ? undefined : openingTicker,
           ...(openedListing ? { resolvedListing: openedListing } : {}),
+          positionOrigin: createPositionFormOrigin(openingTicker, positionSource, openedListing),
         },
       });
       return;
@@ -292,7 +345,11 @@ export async function executeCollectionCommandAction(options: {
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
       if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
     }
-    options.openAddToPortfolioWorkflow(formTicker(), preferredTargetId, openedListing);
+    const openingTicker = formTicker();
+    const positionSource: PositionSource = options.getState().tickers.has(openingTicker.metadata.ticker)
+      ? "saved"
+      : "staged";
+    options.openAddToPortfolioWorkflow(openingTicker, preferredTargetId, openedListing, positionSource);
     return;
   }
 

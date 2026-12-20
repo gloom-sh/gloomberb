@@ -1,6 +1,10 @@
 import type { BrokerDirectoryEntry } from "../../brokers/directory";
 import { tf } from "../../i18n";
-import { buildAddToPortfolioWorkflow, openedListingMeta } from "../command-bar/workflow/portfolio-position";
+import {
+  buildAddToPortfolioWorkflow,
+  openedListingMeta,
+  type PositionSource,
+} from "../command-bar/workflow/portfolio-position";
 import type { PluginRegistry } from "../../plugins/registry";
 import {
   getFocusedCollectionId,
@@ -21,6 +25,7 @@ import { resolveEntryData } from "../../market-data/selectors";
 import { instrumentFromTicker } from "../../market-data/request-types";
 import { listedSymbol, listHomeMarket } from "../../portfolio/listed-symbol";
 import { tickerDisplayName } from "../../portfolio/column-values";
+import { isManualPortfolio } from "../../portfolio/mutations";
 
 /** What to fill in, once the host resolved what the caller asked for. */
 export type FormRouteResult =
@@ -122,6 +127,7 @@ export function buildAddToPortfolioFormRoute(
   portfolioId: string | null | undefined,
   state: AppState,
   openedListing?: QuickAddListing,
+  positionSource?: PositionSource,
 ): FormRouteResult {
   const workflow = buildAddToPortfolioWorkflow(state.config, {
     preferredPortfolioId: portfolioId,
@@ -129,7 +135,12 @@ export function buildAddToPortfolioFormRoute(
     quoteCurrency: loadedQuoteCurrency(state, ticker),
     defaultAvgCost: state.financials.get(ticker.metadata.ticker)?.quote?.price ?? null,
   });
-  if (!workflow) return { kind: "notice", message: "Create a manual portfolio first." };
+  if (!workflow) {
+    return {
+      kind: "notice",
+      message: portfolioId?.trim() ? "Choose a manual portfolio." : "Create a manual portfolio first.",
+    };
+  }
   return {
     kind: "route",
     route: {
@@ -147,7 +158,7 @@ export function buildAddToPortfolioFormRoute(
       successBehavior: "close",
       payload: { kind: "builtin", actionId: "add-portfolio" },
       payloadMeta: openedListingMeta(workflow.listingKey, ticker, openedListing,
-        state.tickers.has(ticker.metadata.ticker) ? "saved" : "staged"),
+        positionSource ?? (state.tickers.has(ticker.metadata.ticker) ? "saved" : "staged")),
     },
   };
 }
@@ -167,7 +178,9 @@ export function buildPortfolioPositionOfferRoute(
     activeQuoteCurrency: loadedQuoteCurrency(state, ticker),
   });
   // A book gone by the time the form opens is not swapped for another.
-  if (!route || !state.config.portfolios.some((entry) => entry.id === portfolioId)) return { kind: "none" };
+  if (!route || !state.config.portfolios.some((entry) => entry.id === portfolioId && isManualPortfolio(entry))) {
+    return { kind: "none" };
+  }
   return {
     kind: "route",
     route: {

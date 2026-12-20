@@ -1,6 +1,7 @@
 import type { PaneTemplateCreateOptions } from "../../types/plugin";
 import type { TickerRecord } from "../../types/ticker";
 import type { QuickAddListing } from "../../tickers/collection-listings";
+import type { PositionSource } from "../command-bar/workflow/portfolio-position";
 import type { CommandBarWorkflowRoute } from "../command-bar/workflow/types";
 
 /** A yes-or-no question before an action that is hard to take back. */
@@ -35,7 +36,7 @@ export type FormModalRequest =
   | { kind: "plugin-command"; commandId: string; values?: Record<string, string>; focus?: string }
   /** `options` are the caller's own (a symbol, an instrument), kept for the pane the form creates. */
   | { kind: "pane-template"; templateId: string; arg?: string; options?: PaneTemplateCreateOptions }
-  | { kind: "add-to-portfolio"; ticker: TickerRecord; portfolioId?: string | null; openedListing?: QuickAddListing }
+  | { kind: "add-to-portfolio"; ticker: TickerRecord; portfolioId?: string | null; openedListing?: QuickAddListing; positionSource?: PositionSource }
   /** Set Portfolio Position for a listing just added to the portfolio with no shares. */
   | { kind: "portfolio-position"; ticker: TickerRecord; portfolioId: string }
   | { kind: "route"; route: CommandBarWorkflowRoute }
