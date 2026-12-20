@@ -1,0 +1,22 @@
+[
+  {
+    "text": "EQ | 0700 | Tencent Holdings Limited | HKEX",
+    "selected": true,
+    "rect": {
+      "x": 25,
+      "y": 62,
+      "width": 784,
+      "height": 18
+    }
+  },
+  {
+    "text": "问 AI — 注册后可用 | ✦",
+    "selected": false,
+    "rect": {
+      "x": 25,
+      "y": 116,
+      "width": 784,
+      "height": 18
+    }
+  }
+]

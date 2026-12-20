@@ -1,11 +1,57 @@
 import { MISSING_VALUE } from "./format";
 import { toTimestampMillis } from "./timestamp";
 import { parseInstant, readerClockZone } from "./utc-time";
+import { getLanguage } from "../i18n";
 
 export { readerClockZone };
 import { timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
 
 export type DisplayDateValue = Date | string | number | null | undefined;
+
+type DateLanguage = "en" | "zh-CN" | "zh-TW";
+
+function dateLanguage(): DateLanguage {
+  const language = getLanguage();
+  return language === "zh-CN" || language === "zh-TW" ? language : "en";
+}
+
+const ZH_WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+const ZH_TW_WEEKDAYS = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"] as const;
+
+function localizedWeekday(date: Date, language = dateLanguage()): string {
+  if (language === "zh-CN" || language === "zh-TW") {
+    const weekday = date.getUTCDay();
+    return (language === "zh-CN" ? ZH_WEEKDAYS : ZH_TW_WEEKDAYS)[weekday]!;
+  }
+  return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][date.getUTCDay()]!;
+}
+
+function localizedCalendarDate(
+  parts: { year: string; month: string; day: string; weekday?: string },
+  language: DateLanguage,
+  options: Pick<ShortDateOptions, "year" | "day">,
+): string {
+  if (language === "en") {
+    const year = parts.year && options.year !== false ? ` ${options.year === "2-digit" ? `'${parts.year.slice(-2)}` : parts.year}` : "";
+    return `${parts.day.padStart(options.day === "2-digit" ? 2 : 1, "0")} ${parts.month}${year}`;
+  }
+  const year = options.year === false ? "" : `${options.year === "2-digit" ? parts.year.slice(-2) : parts.year}年`;
+  return `${year}${Number(parts.month)}月${options.day === "2-digit" ? parts.day.padStart(2, "0") : Number(parts.day)}日`;
+}
+
+function localizedRelative(count: number, unit: "m" | "h" | "d", language = dateLanguage()): string {
+  if (language === "zh-CN") return `${count}${unit === "m" ? "分钟" : unit === "h" ? "小时" : "天"}`;
+  if (language === "zh-TW") return `${count}${unit === "m" ? "分鐘" : unit === "h" ? "小時" : "天"}`;
+  return `${count}${unit}`;
+}
+
+function localizedJustNow(language = dateLanguage()): string {
+  return language === "zh-CN" ? "刚刚" : language === "zh-TW" ? "剛剛" : "just now";
+}
+
+function localizedUnknown(language = dateLanguage()): string {
+  return language === "zh-CN" ? "未知" : language === "zh-TW" ? "未知" : "unknown";
+}
 
 /** A value as a Date; text that names a date and time but no zone is UTC (`parseInstant`), never the host's clock. */
 export function parseDisplayDate(value: DisplayDateValue): Date | null {
@@ -32,24 +78,33 @@ export function formatRelativeTime(value: DisplayDateValue, now = Date.now(), fa
   const ms = now - date.getTime();
   if (!Number.isFinite(ms)) return fallback;
   const elapsed = elapsedUnits(ms);
-  return elapsed ? `${elapsed.count}${elapsed.unit}` : "<1m";
+  const language = dateLanguage();
+  return elapsed ? localizedRelative(elapsed.count, elapsed.unit, language) : language === "en" ? "<1m" : language === "zh-CN" ? "<1分钟" : "<1分鐘";
 }
 
 /** Age of an epoch-ms timestamp: "just now", "5m ago", "3h ago", "2d ago"; `empty` when unset. */
 export function formatRelativeAge(timestamp: number | undefined, now = Date.now(), empty = "never"): string {
-  if (!timestamp) return empty;
+  if (!timestamp) {
+    const language = dateLanguage();
+    return empty !== "never" || language === "en" ? empty : language === "zh-CN" ? "从未" : "從未";
+  }
   const elapsed = elapsedUnits(now - timestamp);
-  return elapsed ? `${elapsed.count}${elapsed.unit} ago` : "just now";
+  const language = dateLanguage();
+  return elapsed ? `${localizedRelative(elapsed.count, elapsed.unit, language)}${language === "en" ? " ago" : "前"}` : localizedJustNow(language);
 }
 
 /** Time until something scheduled, on the same ladder: "in <1m", "in 25m", "in 3h", "in 3h 20m". */
 export function formatCountdown(ms: number): string {
-  if (ms <= 60_000) return "in <1m";
+  const language = dateLanguage();
+  if (ms <= 60_000) return language === "en" ? "in <1m" : language === "zh-CN" ? "不到1分钟后" : "不到1分鐘後";
   const totalMin = Math.floor(ms / 60_000);
-  if (totalMin < 60) return `in ${totalMin}m`;
+  if (totalMin < 60) return language === "en" ? `in ${totalMin}m` : `${totalMin}${language === "zh-CN" ? "分钟" : "分鐘"}后`;
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
-  return m > 0 ? `in ${h}h ${m}m` : `in ${h}h`;
+  if (language === "en") return m > 0 ? `in ${h}h ${m}m` : `in ${h}h`;
+  const hour = language === "zh-CN" ? "小时" : "小時";
+  const minute = language === "zh-CN" ? "分钟" : "分鐘";
+  return m > 0 ? `${h}${hour}${m}${minute}后` : `${h}${hour}后`;
 }
 
 // Reuse the locale formatter when a feed contains older items. Constructing
@@ -62,15 +117,16 @@ export function formatCountdown(ms: number): string {
  */
 export function formatTimeAgo(date: Date | string, { short = false }: { short?: boolean } = {}): string {
   const ts = toTimestampMillis(date);
-  if (Number.isNaN(ts)) return "unknown";
+  const language = dateLanguage();
+  if (Number.isNaN(ts)) return localizedUnknown(language);
   const elapsed = elapsedUnits(Date.now() - ts);
-  if (!elapsed) return short ? "<1m" : "just now";
+  if (!elapsed) return short ? (language === "en" ? "<1m" : language === "zh-CN" ? "<1分钟" : "<1分鐘") : localizedJustNow(language);
   if (elapsed.unit === "d" && elapsed.count >= 7) {
     // As a feed writes a day past the week: "5 Nov", "5 Nov '25" in another year, never "11/5/26".
     const date = new Date(ts);
     return formatShortDate(date, { year: date.getFullYear() === new Date().getFullYear() ? false : "2-digit" });
   }
-  return `${elapsed.count}${elapsed.unit}${short ? "" : " ago"}`;
+  return short ? localizedRelative(elapsed.count, elapsed.unit, language) : `${localizedRelative(elapsed.count, elapsed.unit, language)}${language === "en" ? " ago" : "前"}`;
 }
 
 export interface ShortDateOptions {
@@ -80,6 +136,8 @@ export interface ShortDateOptions {
   day?: "numeric" | "2-digit";
   /** Read the day in UTC, for date-only values that name a calendar day rather than an instant. */
   utc?: boolean;
+  /** Read the date in a named IANA timezone. `utc` takes precedence for date-only values. */
+  timeZone?: string;
   /** Shown when the value is missing or does not parse. */
   fallback?: string;
 }
@@ -101,11 +159,12 @@ export function formatShortDate(value: DisplayDateValue, options: ShortDateOptio
   const date = parseDisplayDate(value);
   if (!date) return options.fallback ?? MISSING_VALUE;
   const { year = "numeric", day = "numeric", utc = false } = options;
-  const timeZone = utc ? "UTC" : readerClockZone();
-  const key = `${year}:${day}:${timeZone}`;
+  const timeZone = utc ? "UTC" : options.timeZone ?? readerClockZone();
+  const language = dateLanguage();
+  const key = `${language}:${year}:${day}:${timeZone}`;
   let formatter = shortDateFormatters.get(key);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
+    formatter = new Intl.DateTimeFormat(language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en-US", {
       month: "short",
       day,
       year: year || undefined,
@@ -113,7 +172,9 @@ export function formatShortDate(value: DisplayDateValue, options: ShortDateOptio
     });
     shortDateFormatters.set(key, formatter);
   }
-  return dayFirstParts(formatter, date);
+  if (language === "en") return dayFirstParts(formatter, date);
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  return localizedCalendarDate({ year: parts.year!, month: parts.month!, day: parts.day! }, language, { year, day });
 }
 
 const MONTH_ABBREVIATIONS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -127,7 +188,11 @@ const ISO_MONTH = /^\d{2}(\d{2})-(0[1-9]|1[0-2])(?:$|-)/;
  */
 export function formatMonthYear(value: string | null | undefined, fallback = MISSING_VALUE): string {
   const match = ISO_MONTH.exec(value ?? "");
-  return match ? `${MONTH_ABBREVIATIONS[Number(match[2]) - 1]} '${match[1]}` : fallback;
+  if (!match) return fallback;
+  const language = dateLanguage();
+  return language === "zh-CN" || language === "zh-TW"
+    ? `${value!.slice(0, 4)}年${Number(match[2])}月`
+    : `${MONTH_ABBREVIATIONS[Number(match[2]) - 1]} '${match[1]}`;
 }
 
 const weekdayDayFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -136,13 +201,18 @@ const weekdayDayFormatters = new Map<string, Intl.DateTimeFormat>();
 export function formatWeekdayDay(value: DisplayDateValue, { timeZone = readerClockZone(), year = false }: { timeZone?: string; year?: boolean } = {}): string {
   const date = parseDisplayDate(value);
   if (!date) return MISSING_VALUE;
-  const key = `${timeZone}:${year}`;
+  const language = dateLanguage();
+  const key = `${language}:${timeZone}:${year}`;
   let formatter = weekdayDayFormatters.get(key);
   if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short", year: year ? "numeric" : undefined, timeZone });
+    formatter = new Intl.DateTimeFormat(language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en-US", { weekday: "short", day: "numeric", month: "short", year: year ? "numeric" : undefined, timeZone });
     weekdayDayFormatters.set(key, formatter);
   }
-  return dayFirstParts(formatter, date);
+  if (language === "en") return dayFirstParts(formatter, date);
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  const calendar = localizedCalendarDate({ year: parts.year!, month: parts.month!, day: parts.day! }, language, { year: year ? "numeric" : false, day: "numeric" });
+  const weekday = parts.weekday ?? localizedWeekday(date, language);
+  return `${weekday} ${calendar}`;
 }
 
 /**
@@ -153,22 +223,32 @@ export function formatWeekdayDay(value: DisplayDateValue, { timeZone = readerClo
  * which can fall on the evening before or on a weekend.
  */
 export function formatFilingDate(value: DisplayDateValue, fallback = "\u2014"): string {
+  const date = parseDisplayDate(value);
+  if (!date) return fallback;
+  const language = dateLanguage();
+  if (language === "zh-CN" || language === "zh-TW") return date.toISOString().slice(0, 10);
   return formatShortDate(value, { day: "2-digit", utc: true, fallback });
 }
 
-const utcClockFormatter = new Intl.DateTimeFormat("en-US", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-  timeZone: "UTC",
-});
-const utcWeekdayClockFormatter = new Intl.DateTimeFormat("en-US", {
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-  timeZone: "UTC",
-});
+const weekdayClockFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatWeekdayClock(date: Date, timeZone: string): string {
+  const language = dateLanguage();
+  const key = `${language}:${timeZone}`;
+  let formatter = weekdayClockFormatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en-US", {
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone,
+    });
+    weekdayClockFormatters.set(key, formatter);
+  }
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  return language === "en" ? formatter.format(date).replace(",", "") : `${parts.weekday} ${parts.hour}:${parts.minute}`;
+}
 
 function utcMidnight(date: Date): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
@@ -202,8 +282,8 @@ export function formatFeedTime(
   if (!utc) return formatZonedFeedTime(date, now, timeZone ?? readerClockZone(), dayToday);
   const today = new Date(now);
   const daysAgo = Math.round((utcMidnight(today) - utcMidnight(date)) / 86_400_000);
-  if (daysAgo === 0 && !dayToday) return utcClockFormatter.format(date);
-  if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) return utcWeekdayClockFormatter.format(date).replace(",", "");
+  if (daysAgo === 0 && !dayToday) return formatClockTime(date, fallback, "UTC");
+  if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) return formatWeekdayClock(date, "UTC");
   return formatShortDate(date, { year: date.getUTCFullYear() === today.getUTCFullYear() ? false : "2-digit", utc });
 }
 
@@ -220,17 +300,19 @@ function formatZonedFeedTime(date: Date, now: number, timeZone: string, dayToday
   const daysAgo = Math.round((today.midnight - stamp.midnight) / 86_400_000);
   if (daysAgo === 0 && !dayToday) return formatClockTime(date, MISSING_VALUE, timeZone);
   if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) {
-    let formatter = zonedWeekdayClockFormatters.get(timeZone);
+    const language = dateLanguage();
+    const key = `${language}:${timeZone}`;
+    let formatter = zonedWeekdayClockFormatters.get(key);
     if (!formatter) {
-      formatter = new Intl.DateTimeFormat("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
-      zonedWeekdayClockFormatters.set(timeZone, formatter);
+      formatter = new Intl.DateTimeFormat(language === "zh-CN" ? "zh-CN" : language === "zh-TW" ? "zh-TW" : "en-US", { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+      zonedWeekdayClockFormatters.set(key, formatter);
     }
-    return formatter.format(date).replace(",", "");
+    if (language === "en") return formatter.format(date).replace(",", "");
+    const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+    return `${parts.weekday} ${parts.hour}:${parts.minute}`;
   }
   return formatShortDate(stamp.midnight, { year: stamp.year === today.year ? false : "2-digit", utc: true });
 }
-
-const detailDateFormatters = new Map<string, Intl.DateTimeFormat>();
 
 /**
  * A date and time on the reader's clock (readerClockZone) unless `timeZone`
@@ -242,17 +324,7 @@ export function formatDetailDate(value: DisplayDateValue, fallback = MISSING_VAL
   const date = parseDisplayDate(value);
   if (!date) return fallback;
 
-  let formatter = detailDateFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      timeZone,
-    });
-    detailDateFormatters.set(timeZone, formatter);
-  }
-  const datePart = dayFirstParts(formatter, date);
+  const datePart = formatShortDate(date, { year: "numeric", timeZone });
   return `${datePart}, ${formatDetailTime(date, fallback, timeZone)}`;
 }
 
@@ -292,8 +364,6 @@ export function formatDetailTime(value: DisplayDateValue, fallback = MISSING_VAL
   return `${formatClockTime(date, fallback, timeZone)} ${localTimeZoneShortName(date, timeZone)}`;
 }
 
-const zonedDayFormatters = new Map<string, Intl.DateTimeFormat>();
-
 /**
  * An instant on the reader's clock (or `timeZone`'s) with its day and zone
  * named, the year only when it is not this one: "20 Nov 14:30 HKT", "3 Mar
@@ -305,13 +375,7 @@ export function formatZonedMoment(value: DisplayDateValue, now = Date.now(), tim
   if (!date) return MISSING_VALUE;
   const zone = timeZone;
   const withYear = zonedDateTimeParts(date.getTime(), zone).year !== zonedDateTimeParts(now, zone).year;
-  const key = `${zone}:${withYear}`;
-  let formatter = zonedDayFormatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", year: withYear ? "numeric" : undefined, timeZone: zone });
-    zonedDayFormatters.set(key, formatter);
-  }
-  return `${dayFirstParts(formatter, date)} ${formatDetailTime(date, MISSING_VALUE, zone)}`;
+  return `${formatShortDate(date, { year: withYear ? "numeric" : false, timeZone: zone })} ${formatDetailTime(date, MISSING_VALUE, zone)}`;
 }
 
 /**

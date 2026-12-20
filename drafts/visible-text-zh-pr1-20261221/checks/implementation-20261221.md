@@ -1,0 +1,39 @@
+# PR-1 implementation check record
+
+Date: 2026-12-21 Asia/Shanghai
+Baseline: `ed50fe9e1ab96835f60ee03669a8c46b54a2088c`
+
+## Implemented source files
+
+- `src/utils/datetime-format.ts`
+- `src/utils/day-format.ts`
+- `src/utils/utc-time.ts`
+- `src/market-data/market/change-basis.ts`
+- `src/utils/datetime-format.test.ts`
+- `src/market-data/market/change-basis.test.ts`
+
+The formatter cache keys now include the active language. Simplified and Traditional Chinese display dates, weekdays, months, relative ages, countdowns, feed times, detail dates, reader day/time labels, filing dates and day/time cells. Machine-oriented reader dates, CSV/JSON values and raw source values retain ISO forms. Change-basis labels cover close, settle, previous close, session reference, ex-dividend reference, mixed closes, UTC-day, 24-hour and extended-session wording.
+
+## Checks
+
+- Focused tests for PR-1 and existing CLI date behavior: **94 passed, 0 failed** across 3 files.
+- Full test suite: **4,689 passed, 8 skipped, 8 failed** across 334 files. The failures were outside the PR-1 focused files. They involved `plugins/gloom-byok-ai` and an independent worktree registry interface. A separate baseline run was not performed, so their pre-existing status is not independently established.
+- `bun run typecheck`: passed for OpenTUI, DOM, Cloudflare, scripts and plugin tests.
+- `bun run knip`: completed without reported findings.
+- `bun run check:floating-promises`: passed with no new floating promises.
+- `bun run web:build`: passed.
+- `bun run check:ui-tokens`: 580 views across 193 functions passed. It emitted 16 existing registry-plugin warnings and no failures.
+- `git diff --check`: passed.
+
+## Focused command
+
+```bash
+bun test --isolate --timeout 20000 \
+  src/utils/datetime-format.test.ts \
+  src/market-data/market/change-basis.test.ts \
+  src/cli/result.test.ts
+```
+
+## Remaining verification
+
+Real Web route captures for DES, portfolio/watchlist, dividends, financials and disclosure still need to be replayed under `zh-CN` and `zh-TW`. OpenTUI should be run in tmux with an isolated `GLOOMBERB_HOME` to verify narrow columns and status lines. The full-suite failures need separate baseline triage before they can be attributed to this change.

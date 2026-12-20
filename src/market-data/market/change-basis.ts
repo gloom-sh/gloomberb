@@ -5,6 +5,7 @@ import type { Quote } from "../../types/financials";
 import { canonicalExchange } from "../../utils/exchanges";
 import { isFiniteNumber } from "../../utils/guards";
 import { formatUtcDayTime } from "../../utils/utc-time";
+import { getLanguage } from "../../i18n";
 import { fxPrintTradingDay } from "../../utils/fx-market-hours";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import { futuresChangeBasis, futuresQuoteMonth, futuresSettleText, isFuturesInstrument } from "../futures-contract";
@@ -428,20 +429,33 @@ export function closeDayLabel(date: string, now = Date.now()): string {
  * "24h".
  */
 export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): string {
+  const language = getLanguage();
+  const chinese = language === "zh-CN" || language === "zh-TW";
+  const closedAt = language === "zh-TW" ? "於" : "于";
+  const holiday = language === "zh-TW" ? "假日" : "节假日";
+  const compare = language === "zh-TW" ? "較" : "较";
+  const close = language === "zh-TW" ? "收盤" : "收盘";
+  const settle = language === "zh-TW" ? "結算價" : "结算价";
+  const reference = language === "zh-TW" ? "參考價" : "参考价";
+  const exDividend = language === "zh-TW" ? "除息參考價" : "除息参考价";
   switch (basis.kind) {
     case "previous close":
-      return "vs prev close";
+      return chinese ? `${compare}${language === "zh-TW" ? "前一日收盤" : "前收盘"}` : "vs prev close";
     case "session reference":
     case "ex-dividend reference":
-      return `vs ${basis.date ? `${sessionDay(basis.date, now)} ` : ""}${basis.kind}`;
+      if (!chinese) return `vs ${basis.date ? `${sessionDay(basis.date, now)} ` : ""}${basis.kind}`;
+      return `${compare}${basis.date ? ` ${sessionDay(basis.date, now)} ` : ""}${basis.kind === "ex-dividend reference" ? exDividend : reference}`;
     case "utc day":
       // Read after the next 00:00 UTC, before its source rolls, the move is still the day before's, and says so.
+      if (chinese) return basis.day && basis.day !== new Date(now).toISOString().slice(0, 10)
+        ? `自 ${sessionDay(basis.day, now)} UTC 00:00 起` : "自 UTC 00:00 起";
       return basis.day && basis.day !== new Date(now).toISOString().slice(0, 10)
         ? `since ${sessionDay(basis.day, now)} 00:00 UTC` : "since 00:00 UTC";
     case "24h":
-      return "24h";
+      return chinese ? (language === "zh-TW" ? "近24小時" : "近24小时") : "24h";
     default:
-      return `vs ${sessionDay(basis.date, now)} ${basis.kind}`;
+      if (!chinese) return `vs ${sessionDay(basis.date, now)} ${basis.kind}`;
+      return `${compare} ${sessionDay(basis.date, now)} ${basis.kind === "settle" ? settle : close}`;
   }
 }
 
@@ -453,16 +467,26 @@ export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): str
  * closed Thu 12 Feb to Fri 20 Feb, holidays". Null when there is neither.
  */
 export function changeBasisNote(basis: QuoteChangeBasis | null | undefined, now = Date.now()): string | null {
-  if (basis?.kind === "ex-dividend reference") return "The TWSE ex-dividend reference is not the previous close.";
-  if (basis?.kind === "session reference") return "TWSE uses the ex-dividend or ex-rights reference on those dates, not the previous close.";
+  const language = getLanguage();
+  const chinese = language === "zh-CN" || language === "zh-TW";
+  if (basis?.kind === "ex-dividend reference") return chinese
+    ? (language === "zh-TW" ? "TWSE 的除息參考價不是前一日收盤價。" : "TWSE 的除息参考价不是前一日收盘价。")
+    : "The TWSE ex-dividend reference is not the previous close.";
+  if (basis?.kind === "session reference") return chinese
+    ? (language === "zh-TW" ? "TWSE 在這些日期使用除息或除權參考價，不是前一日收盤價。" : "TWSE 在这些日期使用除息或除权参考价，而不是前一日收盘价。")
+    : "TWSE uses the ex-dividend or ex-rights reference on those dates, not the previous close.";
   if (!basis || basis.kind !== "close") return null;
   const notes: string[] = [];
   const ratio = basis.split ? splitRatioText(basis.split.priceFactor) : null;
-  if (basis.split && ratio) notes.push(`${ratio} split ${sessionDay(basis.split.exDate, now)}, close adjusted`);
+  if (basis.split && ratio) notes.push(chinese
+    ? `${ratio}，${sessionDay(basis.split.exDate, now)}，${language === "zh-TW" ? "收盤價已調整" : "收盘价已调整"}`
+    : `${ratio} split ${sessionDay(basis.split.exDate, now)}, close adjusted`);
   if (basis.venue && basis.closed?.length) {
     const days = basis.closed.map((date) => sessionDay(date, now));
     const span = days.length === 1 ? days[0] : days.length === 2 ? `${days[0]} and ${days[1]}` : `${days[0]} to ${days.at(-1)}`;
-    notes.push(`${basis.venue} closed ${span}, ${days.length === 1 ? "holiday" : "holidays"}`);
+    notes.push(chinese
+      ? `${basis.venue} ${closedAt} ${span} 休市（${holiday}）`
+      : `${basis.venue} closed ${span}, ${days.length === 1 ? "holiday" : "holidays"}`);
   }
   return notes.length ? notes.join("; ") : null;
 }
@@ -480,7 +504,9 @@ export function combinedChangeBasisLabel(bases: Iterable<QuoteChangeBasis | null
   const labels = new Set<string>();
   for (const basis of bases) if (basis) labels.add(changeBasisLabel(basis, now));
   if (labels.size === 0) return null;
-  return labels.size === 1 ? [...labels][0]! : MIXED_CHANGE_BASIS_LABEL;
+  if (labels.size === 1) return [...labels][0]!;
+  const language = getLanguage();
+  return language === "zh-CN" ? "较多个收盘价" : language === "zh-TW" ? "較多個收盤價" : MIXED_CHANGE_BASIS_LABEL;
 }
 
 /** An extended session as a day's move names its print in words, where there is room: "after hours vs Tue 10 Nov close". */
@@ -507,8 +533,13 @@ export function dayMoveBasisLabel(
   for (const print of prints) if (print) sessions.add(print);
   if (!basis || sessions.size === 0) return basis;
   const [session] = sessions;
-  const print = sessions.size > 1 ? (marks ? "EXT" : "extended hours")
-    : marks ? EXTENDED_SESSION_MARKS[session!] : EXTENDED_PRINT_WORDS[session!];
+  const language = getLanguage();
+  const print = sessions.size > 1 ? (marks ? "EXT" : language === "zh-CN" ? "多时段" : language === "zh-TW" ? "多時段" : "extended hours")
+    : marks ? EXTENDED_SESSION_MARKS[session!] : language === "zh-CN"
+      ? ({ PRE: "盘前", POST: "盘后", OVERNIGHT: "夜盘" } as const)[session!]
+      : language === "zh-TW"
+        ? ({ PRE: "盤前", POST: "盤後", OVERNIGHT: "夜盤" } as const)[session!]
+        : EXTENDED_PRINT_WORDS[session!];
   return `${print} ${basis}`;
 }
 

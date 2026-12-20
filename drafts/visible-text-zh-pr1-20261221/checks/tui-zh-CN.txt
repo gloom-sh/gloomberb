@@ -1,0 +1,40 @@
+  > 搜索或运行命令 · Ask Gloom  Ctrl+P                                   帮助 ? SSE 休市 · 9:30 Shanghai 开盘 CSI 300 —
+┌─:: 主投资组合 ⚡ ─────────── ?  ... ─┐ :: 主投资组合  ⧉ 已链接到 主投资组合                                ⚡     ...
+ [主投资组合] 自选列表                     主投资组合 中暂无股票。
+  代码     市值 (USD) ▼   盈亏 (USD)
+
+  暂无股票。
+  按 a 添加。
+
+   导入 CSV  Enter  从券商导入
+
+
+
+
+
+
+
+
+
+
+
+
+  + 代码
+└─                     [s] grid [a]dd ─┘
+
+:: #everyone                        ...
+
+  登录后即可chat。
+
+   免费注册  Enter  登录
+
+                                         :: Gloom Trending                                                          ...
+
+                                           登录后即可view research attention。
+
+                                            免费注册  Enter  登录
+
+
+
+
+  +                                                                                               ☁ 登录 ◷延迟 15m 反馈

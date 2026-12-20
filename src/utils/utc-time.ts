@@ -1,5 +1,6 @@
 import { createListenerSet } from "./listeners";
 import { hostTimeZone, timeZoneHasSeasonLabels, timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
+import { getLanguage } from "../i18n";
 
 /**
  * Every time the app shows, in panes and in CLI text alike, reads on one clock: the zone the reader set
@@ -68,12 +69,27 @@ export function parseReportTime(value: unknown): ReportTime | null {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const ZH_WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+const ZH_TW_WEEKDAYS = ["週日", "週一", "週二", "週三", "週四", "週五", "週六"] as const;
 const WEEK_MS = 7 * 86_400_000;
 /** Region/City names and UTC; offsets (`+09:00`) and abbreviations (`JST`) are not zones a clock is kept in. */
 const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 /** Zones that read the same as UTC all year: a reader there needs no second time. */
 const UTC_ZONES = new Set(["UTC", "ETC/UTC", "UCT", "ETC/UCT", "GMT", "ETC/GMT", "GMT0", "ETC/GMT0", "ETC/GMT+0", "ETC/GMT-0",
   "GREENWICH", "ETC/GREENWICH", "UNIVERSAL", "ETC/UNIVERSAL", "ZULU", "ETC/ZULU"]);
+
+function localizedWeekday(index: number): string {
+  const language = getLanguage();
+  if (language === "zh-CN") return ZH_WEEKDAYS[index]!;
+  if (language === "zh-TW") return ZH_TW_WEEKDAYS[index]!;
+  return WEEKDAYS[index]!;
+}
+
+function localizedDayText(year: number, month: number, day: number, includeYear: boolean): string {
+  const language = getLanguage();
+  if (language === "zh-CN" || language === "zh-TW") return `${includeYear ? `${year}年` : ""}${month + 1}月${day}日`;
+  return `${day} ${MONTHS[month]}${includeYear ? ` ${year}` : ""}`;
+}
 
 /** The zone the reader set, UTC included (`setReaderClockZone`). */
 let clockZone: string | null = null;
@@ -335,7 +351,7 @@ export function zonedClock(time: number, zone: string): { date: string; time: st
   const date = `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
   const clock = `${String(local.hour).padStart(2, "0")}:${String(local.minute).padStart(2, "0")}`;
   const otherDay = date !== new Date(time).toISOString().slice(0, 10);
-  return { date, time: clock, label: otherDay ? `${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${clock}` : clock };
+  return { date, time: clock, label: otherDay ? `${localizedWeekday(new Date(`${date}T00:00:00Z`).getUTCDay())} ${clock}` : clock };
 }
 
 /**
@@ -353,8 +369,9 @@ function readerParts(time: number, seconds = false) {
   const local = zonedDateTimeParts(time, readerClockZone());
   const date = `${local.year}-${String(local.month).padStart(2, "0")}-${String(local.day).padStart(2, "0")}`;
   const clock = [local.hour, local.minute, ...(seconds ? [local.second] : [])].map((part) => String(part).padStart(2, "0")).join(":");
-  const weekday = WEEKDAYS[new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay()]!;
-  return { date, clock, weekday, day: `${local.day} ${MONTHS[local.month - 1]}`, year: local.year };
+  const weekday = localizedWeekday(new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay());
+  const day = getLanguage() === "zh-CN" || getLanguage() === "zh-TW" ? `${local.month}月${local.day}日` : `${local.day} ${MONTHS[local.month - 1]}`;
+  return { date, clock, weekday, day, year: local.year };
 }
 
 /** `08:08` on the reader's clock (`08:08:15` with `seconds`), for text that names the zone once beside it. */
@@ -405,8 +422,8 @@ export function formatReaderSeconds(value: unknown): string {
  */
 export function formatUtcDayTime(value: ReportTime, now = Date.now()): string {
   const date = new Date(value.time);
-  const year = date.getUTCFullYear() === new Date(now).getUTCFullYear() ? "" : ` ${date.getUTCFullYear()}`;
-  const day = `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}${year}`;
+  const includeYear = date.getUTCFullYear() !== new Date(now).getUTCFullYear();
+  const day = `${localizedWeekday(date.getUTCDay())} ${localizedDayText(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), includeYear)}`;
   return value.dateOnly ? day : `${day} ${date.toISOString().slice(11, 16)}`;
 }
 
@@ -419,8 +436,8 @@ export function formatUtcDayTime(value: ReportTime, now = Date.now()): string {
 export function formatReaderDayTime(value: ReportTime, now = Date.now()): string {
   if (value.dateOnly) {
     const date = new Date(value.time);
-    const year = date.getUTCFullYear() === readerParts(now).year ? "" : ` ${date.getUTCFullYear()}`;
-    return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}${year}`;
+    const includeYear = date.getUTCFullYear() !== readerParts(now).year;
+    return `${localizedWeekday(date.getUTCDay())} ${localizedDayText(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), includeYear)}`;
   }
   const local = readerParts(value.time);
   return `${local.weekday} ${local.day}${local.year === readerParts(now).year ? "" : ` ${local.year}`} ${local.clock}`;

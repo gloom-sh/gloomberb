@@ -1,4 +1,4 @@
-import { formatFilingDate, formatShortDate, parseDisplayDate, type DisplayDateValue } from "./datetime-format";
+import { formatClockTime, formatFilingDate, formatShortDate, parseDisplayDate, type DisplayDateValue } from "./datetime-format";
 import { MISSING_VALUE } from "./format";
 import { readerClockZone } from "./utc-time";
 
@@ -83,8 +83,6 @@ export function isoFromDayText(text: string): string | null {
   return day ? `${day} ${timed[2]}:${timed[3]}${timed[4] ?? ""}` : null;
 }
 
-const dayTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-
 /**
  * An instant as a table writes it beside its day: `09 Oct 2026 21:21`, the day
  * first as every table's dates, on the reader's clock unless a zone is given;
@@ -94,11 +92,5 @@ const dayTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 export function formatDayTime(value: DisplayDateValue, timeZone = readerClockZone()): string {
   const date = parseDisplayDate(value);
   if (!date) return MISSING_VALUE;
-  let formatter = dayTimeFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
-    dayTimeFormatters.set(timeZone, formatter);
-  }
-  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
-  return `${parts.day} ${parts.month} ${parts.year} ${parts.hour}:${parts.minute}`;
+  return `${formatShortDate(date, { day: "2-digit", year: "numeric", timeZone })} ${formatClockTime(date, MISSING_VALUE, timeZone)}`;
 }

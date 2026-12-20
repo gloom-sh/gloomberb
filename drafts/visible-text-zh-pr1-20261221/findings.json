@@ -1,0 +1,320 @@
+[
+  {
+    "id": "T-01",
+    "title": "共享日期、星期与相对时间仍硬编码英文",
+    "priority": "P1",
+    "area": "共享日期与时间",
+    "user_path": "行情详情、组合/自选、分红、公告、财报与比率中的日期、星期、月份和相对时间",
+    "surfaces": [
+      "src/utils/datetime-format.ts:99-159, 221-327",
+      "src/utils/day-format.ts:32-106",
+      "src/utils/utc-time.ts:366-460",
+      "src/app/since-last-visit/model.ts:336",
+      "src/plugins/builtin/equities/ticker-detail/financials/display.ts:18-22"
+    ],
+    "source_text": [
+      "18 Dec 2026",
+      "31 Dec 2025",
+      "Fri 15:00",
+      "15 May 2026",
+      "yesterday 16:00",
+      "Mar 2026",
+      "30 Sep 2026"
+    ],
+    "current_zh_cn": {
+      "overview quote/date": "18 Dec 收盘；31 Dec 2025；11 Dec；27 Nov",
+      "portfolio row": "Fri 15:00",
+      "dividend table": "15 May 2026",
+      "financial period end": "2026-09-30（ISO）",
+      "return strip": "yesterday 16:00",
+      "chart axis": "2026-03 / 2026-04（ISO 月）"
+    },
+    "current_zh_tw": {
+      "overview quote/date": "18 Dec 收盤；31 Dec 2025；11 Dec；27 Nov",
+      "portfolio row": "Fri 15:00",
+      "dividend table": "15 May 2026",
+      "financial period end": "30 Sep 2026（英文日期）",
+      "return strip": "yesterday 16:00",
+      "chart axis": "Mar 2026 / Apr / May（英文月份）"
+    },
+    "suggested_zh_cn": {
+      "full date": "2026年12月18日",
+      "short date": "12月18日",
+      "weekday": "周五（周一至周日：周一、周二、周三、周四、周五、周六、周日）",
+      "relative day": "昨天 16:00",
+      "month axis": "2026年3月 / 4月 / 5月",
+      "dense financial table": "可保留 2026-12-18 这类 ISO 日期，但简繁一致"
+    },
+    "suggested_zh_tw": {
+      "full date": "2026年12月18日",
+      "short date": "12月18日",
+      "weekday": "週五（週一至週日：週一、週二、週三、週四、週五、週六、週日）",
+      "relative day": "昨天 16:00",
+      "month axis": "2026年3月 / 4月 / 5月",
+      "dense financial table": "可保留 2026-12-18 這類 ISO 日期，但簡繁一致"
+    },
+    "terminology_basis": "中文界面自然日期应使用中文月/日/星期；密集财报表格和机器导出可保留 ISO YYYY-MM-DD。UTC、HKT、SGT 等时区缩写保留。",
+    "format_impact": {
+      "date": true,
+      "number": false,
+      "currency": false,
+      "note": "共享格式化函数硬编码 en-US 与英文月份/星期数组；财报 zh-CN 与 zh-TW 还出现 ISO 与英文日期不一致。"
+    },
+    "source_boundary": "只本地化客户端显示的日期/时间；公告正文、来源标题、导出 CSV/JSON 和 API 中的原始日期保持原样。",
+    "pr_groups": [
+      "PR-1 共享日期/时间与涨跌基准"
+    ],
+    "acceptance": [
+      "为 datetime-format/day-format/utc-time 增加 zh-CN 与 zh-TW 日期样例测试；导出仍输出 ISO。",
+      "真实 Web：DES 600519、PF/WL、DVD、FA、DISC 在 zh-CN/zh-TW 各检查一次；当前 main 捕获见 current-main/。",
+      "旧证据回放：python3 -B drafts/zh-user-journey-20261218/verify.py（仅校验归档，不代表当前 UI）。"
+    ],
+    "evidence": [
+      "current-main/overview-600519-zh-CN.txt",
+      "current-main/overview-600519-zh-TW.txt",
+      "current-main/portfolio-zh-CN.txt",
+      "current-main/dvd-zh-CN.txt",
+      "current-main/fa-zh-TW.txt",
+      "drafts/zh-user-journey-20261218/screens/main-dvd.txt"
+    ],
+    "pr_scope": "shared formatter refactor, zh-CN + zh-TW + en regression",
+    "proposed_keys": [
+      "locale-aware formatShortDate / formatWeekdayDay / formatMonthYear / formatFilingDate / formatFeedTime / formatDetailDate / formatZonedMoment",
+      "locale-aware formatDay / formatDaysInText / formatDayTime",
+      "locale-aware formatUtcDayTime / formatReaderDayTime / formatReaderWeekdayTime / formatReaderStamp / formatReaderMoment",
+      "relative templates: just now, {count}m ago, {count}h ago, {count}d ago, yesterday {time}, in {minutes}m, in {hours}h {minutes}m"
+    ],
+    "reuse_keys": [
+      "formatShortDate",
+      "formatDay",
+      "formatReaderTime",
+      "formatReaderSeconds",
+      "formatReaderSpan",
+      "NAV · as of {date} (existing locale-aware path)"
+    ],
+    "risks": [
+      "428 direct date-formatter call sites",
+      "formatter caches must include language",
+      "CLI/headless/export ISO stability",
+      "legacy dayFromText parsing of English dates",
+      "timezone abbreviation/city fallback"
+    ],
+    "dependencies": [],
+    "acceptance_ids": [
+      "P1-A01",
+      "P1-A02",
+      "P1-A03",
+      "P1-A04",
+      "P1-A05",
+      "P1-A08",
+      "P1-A09",
+      "P1-A10",
+      "P1-A11",
+      "P1-A12"
+    ]
+  },
+  {
+    "id": "T-02",
+    "title": "涨跌基准“vs … close”仍为英文",
+    "priority": "P1",
+    "area": "共享日期与时间",
+    "user_path": "行情概览、组合/自选摘要中的日内涨跌基准说明",
+    "surfaces": [
+      "src/market-data/market/change-basis.ts:427-520",
+      "src/plugins/builtin/portfolio/portfolio-list/summary/index.tsx:239-243",
+      "src/plugins/builtin/portfolio/portfolio-list/summary/totals.ts:321"
+    ],
+    "source_text": [
+      "vs Thu 17 Dec close",
+      "vs prev close",
+      "vs mixed closes",
+      "AH vs Thu 17 Dec close",
+      "vs Thu 17 Dec settle",
+      "since 00:00 UTC",
+      "24h"
+    ],
+    "current_zh_cn": {
+      "portfolio summary": "vs Thu 17 Dec close（实测）",
+      "watchlist summary": "vs Thu 17 Dec close（实测）",
+      "mixed/extended/settle": "英文回退"
+    },
+    "current_zh_tw": {
+      "portfolio summary": "vs Thu 17 Dec close（实测）",
+      "watchlist summary": "vs Thu 17 Dec close（实测）",
+      "mixed/extended/settle": "英文回退"
+    },
+    "suggested_zh_cn": {
+      "vs {date} close": "较 {date} 收盘",
+      "vs prev close": "较前收盘",
+      "vs mixed closes": "较多个收盘价",
+      "AH vs {date} close": "盘后较 {date} 收盘",
+      "vs {date} settle": "较 {date} 结算价",
+      "since 00:00 UTC": "自 UTC 00:00 起",
+      "24h": "近24小时"
+    },
+    "suggested_zh_tw": {
+      "vs {date} close": "較 {date} 收盤",
+      "vs prev close": "較前收盤",
+      "vs mixed closes": "較多個收盤價",
+      "AH vs {date} close": "盤後較 {date} 收盤",
+      "vs {date} settle": "較 {date} 結算價",
+      "since 00:00 UTC": "自 UTC 00:00 起",
+      "24h": "近24小時"
+    },
+    "terminology_basis": "涨跌基准是用户判断日内变化的关键口径，应保留日期/时段/结算类型，但使用中文比较词；不得简化为“较昨日”而丢失具体收盘日。",
+    "format_impact": {
+      "date": true,
+      "number": false,
+      "currency": false,
+      "note": "与 T-01 共享日期格式；还涉及比较短语、盘前/盘后和结算语义。"
+    },
+    "source_boundary": "只翻译客户端生成的基准说明；行情数值、日期、交易所和合约结算来源不变。",
+    "pr_groups": [
+      "PR-1 共享日期/时间与涨跌基准"
+    ],
+    "acceptance": [
+      "bun test src/market-data/market/change-basis.test.ts",
+      "bun test src/plugins/builtin/portfolio/portfolio-list/metrics.test.ts",
+      "真实 Web：PF/WL 普通收盘、盘后、混合收盘、期货结算四种情况 zh-CN/zh-TW。"
+    ],
+    "evidence": [
+      "current-main/portfolio-zh-CN.txt",
+      "current-main/portfolio-zh-TW.txt",
+      "drafts/zh-user-journey-20261218/screens/form-wide.txt",
+      "drafts/zh-user-journey-20261218/terminal/hold120.txt"
+    ],
+    "pr_scope": "shared change-basis label grammar, zh-CN + zh-TW",
+    "proposed_keys": [
+      "vs {date} close",
+      "vs {date} settle",
+      "vs prev close",
+      "vs mixed closes",
+      "vs {date} session reference",
+      "vs {date} ex-dividend reference",
+      "since 00:00 UTC",
+      "since {date} 00:00 UTC",
+      "24h",
+      "AH vs {date} close",
+      "PM vs {date} close",
+      "EXT vs {date} close"
+    ],
+    "reuse_keys": [
+      "sessionDay",
+      "formatUtcDayTime",
+      "combinedChangeBasisLabel",
+      "dayMoveBasisLabel",
+      "changeBasisLabel"
+    ],
+    "risks": [
+      "narrow summary width",
+      "extended-hours semantics",
+      "mixed-market totals",
+      "futures settle vs close",
+      "UTC day vs 24h"
+    ],
+    "dependencies": [
+      "T-01 date formatting"
+    ],
+    "acceptance_ids": [
+      "P1-A06",
+      "P1-A07",
+      "P1-A10",
+      "P1-A11"
+    ]
+  },
+  {
+    "id": "T-03",
+    "title": "同步状态、Flex 与“yesterday”动态日期仍为英文",
+    "priority": "P2",
+    "area": "共享日期与时间",
+    "user_path": "返回用户提示条、券商同步状态和价格时间戳",
+    "surfaces": [
+      "src/app/since-last-visit/model.ts:336",
+      "src/plugins/builtin/portfolio/portfolio-list/summary/index.tsx:120-149",
+      "src/plugins/builtin/equities/dividend-yield/pane.tsx:300-313"
+    ],
+    "source_text": [
+      "Synced 18 Dec",
+      "Synced 09:30",
+      "Flex 17 Dec",
+      "yesterday 16:05",
+      "price as of 18 Dec 2026, 14:46 Shanghai"
+    ],
+    "current_zh_cn": {
+      "portfolio cloud badge": "Synced 18 Dec",
+      "portfolio flex badge": "Flex 17 Dec",
+      "return strip time": "yesterday 16:05",
+      "dividend footer": "price as of 18 Dec 2026, 14:46 Shanghai"
+    },
+    "current_zh_tw": {
+      "portfolio cloud badge": "Synced 18 Dec",
+      "portfolio flex badge": "Flex 17 Dec",
+      "return strip time": "yesterday 16:05",
+      "dividend footer": "price as of 18 Dec 2026, 14:46 Shanghai"
+    },
+    "suggested_zh_cn": {
+      "Synced {date/time}": "已同步 {date/time}",
+      "Flex {date}": "Flex {date}",
+      "yesterday {time}": "昨天 {time}",
+      "price as of {date/time}": "价格截至 {date/time}"
+    },
+    "suggested_zh_tw": {
+      "Synced {date/time}": "已同步 {date/time}",
+      "Flex {date}": "Flex {date}",
+      "yesterday {time}": "昨天 {time}",
+      "price as of {date/time}": "價格截至 {date/time}"
+    },
+    "terminology_basis": "状态前缀（已同步/价格截至）应中文化；Flex 是券商/品牌名，保留。相对日期与绝对日期遵循 T-01。",
+    "format_impact": {
+      "date": true,
+      "number": false,
+      "currency": false,
+      "note": "动态拼接的日期无法被现有整句词典命中。"
+    },
+    "source_boundary": "Flex 品牌、券商名、价格数值和来源时区保留；仅翻译客户端状态前缀。",
+    "pr_groups": [
+      "PR-1 共享日期/时间与涨跌基准"
+    ],
+    "acceptance": [
+      "真实 Web：带 cloud/flex 券商的组合摘要、返回用户提示条、DVD 页脚 zh-CN/zh-TW；检查“已同步/价格截至/昨天”。"
+    ],
+    "evidence": [
+      "current-main/dvd-zh-CN.txt",
+      "current-main/portfolio-zh-CN.txt",
+      "drafts/zh-user-journey-20261218/terminal/prefs.txt"
+    ],
+    "pr_scope": "shared sync status, price-as-of and relative status time, zh-CN + zh-TW",
+    "proposed_keys": [
+      "Synced {date/time}",
+      "Flex {date}",
+      "price as of {date/time}",
+      "Stale price",
+      "Reference price time unavailable",
+      "yesterday {time}",
+      "no price time"
+    ],
+    "reuse_keys": [
+      "formatShortDate",
+      "formatClockTime",
+      "formatVisitTime",
+      "footerStamp",
+      "footerDate",
+      "readerStampParts"
+    ],
+    "risks": [
+      "Flex brand name stays",
+      "dynamic date strings bypass whole-sentence dictionary",
+      "footerStamp returns null for today",
+      "timezone/city labels"
+    ],
+    "dependencies": [
+      "T-01 date formatting"
+    ],
+    "acceptance_ids": [
+      "P1-A05",
+      "P1-A07",
+      "P1-A09",
+      "P1-A11"
+    ]
+  }
+]
