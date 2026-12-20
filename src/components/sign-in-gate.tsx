@@ -1,5 +1,6 @@
 /** Mandatory sign-in for the hosted browser terminal. */
 import { useState } from "react";
+import { apiClient } from "../api-client";
 import { t } from "../i18n";
 import { useAppLanguage } from "../i18n/react";
 import { matchesKeyChord, parseKeyChord } from "../app/keybindings";
@@ -77,8 +78,10 @@ function GateEmailSignIn({
         initialMode="signup"
         shortcutScope={GATE_SCOPE}
         onModeChange={onModeChange}
-        // Where it heard about Gloom is asked once the gate, and setup after it, have closed.
-        onSignedIn={(user) => markHeardFromDue(user.id)}
+        // The session closes the gate before the form's continuation can run.
+        onSessionEstablished={(user) => {
+          if (apiClient.getCurrentUser()?.id === user.id) markHeardFromDue(user.id);
+        }}
         footer={(
           <Box flexDirection="row">
             <Button

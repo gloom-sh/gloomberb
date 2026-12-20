@@ -1,5 +1,5 @@
-import { describe, expect, spyOn, test } from "bun:test";
-import { act, createElement } from "react";
+import { describe, expect, mock, spyOn, test } from "bun:test";
+import { act, createElement, useEffect } from "react";
 import { apiClient, type AuthUser } from "../api-client";
 import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
@@ -14,6 +14,7 @@ import {
   deriveUsernameFromEmail,
   isUsernameConflictError,
 } from "./auth-model";
+import { useEmailAuthAttempt } from "./email-auth-attempt";
 
 describe("deriveUsernameFromEmail", () => {
   test("builds a server-legal username from the email local part", () => {
@@ -176,6 +177,42 @@ describe("the signup question after account dialogs", () => {
     id: "signup-question", email: "fixture@example.invalid", emailVerified: true, username: "fixture",
     name: "Fixture", image: null, plan: "free", createdAt: "", updatedAt: "",
   };
+
+  test("an established session can be reported after the email form unmounts", async () => {
+    const response = Promise.withResolvers<AuthUser>();
+    const signup = spyOn(apiClient, "signUp").mockReturnValue(response.promise);
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(null);
+    const refresh = spyOn(apiClient, "getSession").mockResolvedValue(verified);
+    const mounted = Promise.withResolvers<() => void>();
+    const onSessionEstablished = mock((_user: AuthUser) => {});
+    const onSignedIn = mock(() => {});
+    function EmailAttempt() {
+      const { submit } = useEmailAuthAttempt({
+        mode: "signup", email: verified.email, password: "fixture-password",
+        onFocusField: () => {}, onSwitchToLogin: () => {}, onSessionEstablished, onSignedIn,
+      });
+      useEffect(() => { mounted.resolve(submit); }, [submit]);
+      return null;
+    }
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(EmailAttempt)); });
+      const submit = await mounted.promise;
+      await act(async () => { submit(); });
+      expect(signup).toHaveBeenCalledTimes(1);
+      user.mockReturnValue(verified);
+      await tui.destroy();
+      await act(async () => { response.resolve(verified); });
+      expect(onSessionEstablished).toHaveBeenCalledWith(verified);
+      expect(onSignedIn).not.toHaveBeenCalled();
+    } finally {
+      response.resolve(verified);
+      refresh.mockRestore();
+      user.mockRestore();
+      signup.mockRestore();
+      await tui.destroy();
+    }
+  });
 
   test("an upgrade continuation has priority, and a different account cannot inherit its question", async () => {
     const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(verified);
