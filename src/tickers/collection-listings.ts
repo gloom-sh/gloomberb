@@ -1,4 +1,4 @@
-import { resolveCollectionGroup, resolveCollectionTicker } from "../components/command-bar/workflow/collection-ticker";
+import { resolveCollectionGroup, resolveCollectionTicker, tickerListingKey } from "../components/command-bar/workflow/collection-ticker";
 import { parseListingWithdrawal } from "../market-data/quotes/delisting";
 import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerCandidates, type ResolvedTickerSearch } from "./search";
 import { readListingNames, type ListingMatches } from "./search/listing-names";
@@ -134,14 +134,16 @@ export function retainListingIsin(choice: QuickAddListing, ticker: TickerRecord)
 }
 
 function matchesListingEvidence(
-  metadata: TickerRecord["metadata"], key: string, { currency, type, companyId, isin }: QuickAddListing["verify"] = {},
+  ticker: TickerRecord, key: string, { currency, type, companyId, isin }: QuickAddListing["verify"] = {},
 ): boolean {
+  const { metadata } = ticker;
   const { exchange } = parsePublicTickerKey(key);
+  const routed = canonicalExchange(metadata.exchange) === "SMART";
   const contractConflict = metadata.broker_contracts?.some((brokerContract) =>
     searchContractKey({ brokerContract, type: metadata.assetCategory ?? "" })
     || (brokerContract.primaryExchange && canonicalExchange(brokerContract.primaryExchange) !== exchange)
     || (brokerContract.currency && brokerContract.currency !== currency));
-  return !(contractConflict || (metadata.exchange && canonicalExchange(metadata.exchange) !== exchange)
+  return !(contractConflict || (metadata.exchange && !routed && canonicalExchange(metadata.exchange) !== exchange)
     || (/^\d+\.(SS|SZ|HK)$/.test(metadata.ticker) && equityListingKey(metadata.ticker) !== key)
     || (metadata.currency && metadata.currency !== currency)
     || (metadata.assetCategory && classifyInstrumentKind(metadata.assetCategory) !== classifyInstrumentKind(type))
@@ -151,9 +153,8 @@ function matchesListingEvidence(
 
 /** Check the live owner as strictly as the repository snapshot used for verification. */
 export function matchesListingChoice(ticker: TickerRecord, choice: QuickAddListing): boolean {
-  const { metadata } = ticker;
-  return equityListingKey(metadata.ticker, metadata.exchange) === choice.key
-    && matchesListingEvidence(metadata, choice.key, choice.verify);
+  return tickerListingKey(ticker) === choice.key
+    && matchesListingEvidence(ticker, choice.key, choice.verify);
 }
 
 export function savedChoice(
@@ -165,11 +166,11 @@ export function savedChoice(
   companyId?: string,
 ) {
   const { symbol } = parsePublicTickerKey(choice.key);
-  const rows = [...tickers.values()].filter(({ metadata }) => equityListingKey(metadata.ticker, metadata.exchange) === choice.key);
+  const rows = [...tickers.values()].filter((ticker) => tickerListingKey(ticker) === choice.key);
   const bare = tickers.get(symbol);
   if (bare && !bare.metadata.exchange) throw new Error("Unknown saved venue");
-  for (const { metadata } of rows) {
-    if (!matchesListingEvidence(metadata, choice.key, {
+  for (const ticker of rows) {
+    if (!matchesListingEvidence(ticker, choice.key, {
       currency: quote.currency, type: quote.instrumentType, companyId, isin: choice.verify?.isin,
     })) {
       throw new Error("Conflicting saved listing");

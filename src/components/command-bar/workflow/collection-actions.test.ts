@@ -16,7 +16,7 @@ import { resolveChineseListingIdentity } from "../../../tickers/chinese-listing-
 import { parseChineseWriteRequest, resolveChineseWriteRequest } from "../routes/root/chinese-request";
 import { buildChineseWriteActionItems, chineseListingChoice, chineseWriteTargetPreview } from "../routes/root/chinese-write-items";
 import { resolveCollectionTicker } from "./collection-ticker";
-import { savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
+import { matchesListingChoice, savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import { EventBus } from "../../../plugins/event-bus";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { createCommandBarCollectionWorkflowActions } from "./collection-actions";
@@ -740,6 +740,41 @@ describe("command-bar collection workflow actions", () => {
     }
   });
 
+  test("collection ownership recognizes a SMART broker holding by its primary exchange", () => {
+    for (const [symbol, primaryExchange, exchange, key, currency] of [
+      ["AAPL", "NASDAQ", "NASDAQ", "AAPL:NASDAQ", "USD"],
+      ["700", "SEHK", "HKEX", "0700:HKEX", "HKD"],
+    ] as const) {
+      const holding = createTestTicker(symbol, symbol, {
+        exchange: "SMART", currency, assetCategory: "EQUITY", portfolios: ["main"],
+        broker_contracts: [{
+          brokerId: "ibkr", symbol, exchange: "SMART", primaryExchange, currency, secType: "STK",
+        }],
+      });
+      const choice = { key, name: symbol, verify: { currency, type: "EQUITY" } };
+      const quote = createTestQuote({
+        symbol: symbol === "700" ? "0700" : symbol,
+        exchangeName: exchange, currency, instrumentType: "EQUITY",
+      });
+      const rows = new Map([[symbol, holding]]);
+      expect(resolveCollectionTicker(holding, rows, "portfolio", "main")).toBe(holding);
+      expect(matchesListingChoice(holding, choice)).toBe(true);
+      expect(savedChoice(choice, rows, "portfolio", "main", quote)).toBe(holding);
+    }
+
+    const mixed = createTestTicker("AAPL", "Apple", {
+      exchange: "SMART", currency: "USD", assetCategory: "EQUITY", portfolios: ["main"],
+      broker_contracts: [
+        { brokerId: "ibkr", symbol: "AAPL", exchange: "SMART", primaryExchange: "NASDAQ", currency: "USD" },
+        { brokerId: "ibkr", symbol: "AAPL", exchange: "SMART", primaryExchange: "NYSE", currency: "USD" },
+      ],
+    });
+    const choice = { key: "AAPL:NASDAQ", name: "Apple", verify: { currency: "USD", type: "EQUITY" } };
+    const quote = createTestQuote({ symbol: "AAPL", exchangeName: "NASDAQ", currency: "USD", instrumentType: "EQUITY" });
+    expect(matchesListingChoice(mixed, choice)).toBe(false);
+    expect(savedChoice(choice, new Map([["AAPL", mixed]]), "portfolio", "main", quote)).toBeNull();
+  });
+
   test("numeric options, futures and bonds do not join an equity owner by padding", () => {
     const owner = createTestTicker("0700", "Tencent", {
       exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY", portfolios: ["main"],
@@ -904,6 +939,98 @@ describe("command-bar collection workflow actions", () => {
       persistence.close();
     }
   });
+
+  for (const savedBeforeOpen of [true, false]) {
+    test(`Chinese AP ${savedBeforeOpen ? "reuses an existing" : "recognizes a newly confirmed"} SMART broker holding by its primary exchange`, async () => {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const app = new TickerRepository(persistence.tickers);
+        const other = new TickerRepository(persistence.tickers);
+        const { state, workflowDeps } = chineseCollectionHarness(() => "issuer:apple");
+        state.config.portfolios = [
+          { id: "broker", name: "Broker", currency: "USD", brokerId: "ibkr", brokerInstanceId: "ibkr-main" },
+          { id: "main", name: "Main", currency: "USD" },
+        ];
+        state.config.watchlists = [{ id: "w1", name: "One" }];
+        const brokerContract = {
+          brokerId: "ibkr", brokerInstanceId: "ibkr-main", conId: 265598,
+          symbol: "AAPL", exchange: "SMART", primaryExchange: "NASDAQ",
+          currency: "USD", secType: "STK",
+        };
+        const holding = createTestTicker("AAPL", "Apple", {
+          exchange: "SMART", currency: "USD", assetCategory: "STK",
+          portfolios: ["broker"],
+          positions: [{
+            portfolio: "broker", shares: 5, avgCost: 100, currency: "USD",
+            broker: "ibkr", brokerInstanceId: "ibkr-main", brokerContractId: 265598,
+          }],
+          broker_contracts: [brokerContract],
+        });
+        if (savedBeforeOpen) {
+          await other.saveTicker(holding);
+          state.tickers.set("AAPL", (await app.loadTicker("AAPL"))!);
+        }
+        const dataProvider = createTestDataProvider({
+          search: async () => [{
+            providerId: "test", symbol: "AAPL", exchange: "NASDAQ", currency: "USD",
+            name: "Apple", type: "Common Stock", companyId: "issuer:apple",
+          }],
+          getQuote: async () => createTestQuote({
+            symbol: "AAPL", exchangeName: "NASDAQ", listingExchangeName: "NASDAQ",
+            currency: "USD", instrumentType: "Common Stock", price: 200, lastUpdated: Date.now(),
+          }),
+        });
+        const deps = { ...workflowDeps, dataProvider, tickerRepository: app };
+        let opened: { ticker: TickerRecord; portfolioId?: string | null; choice?: QuickAddListing } | undefined;
+        const notices: string[] = [];
+        await executeCollectionCommandAction({
+          commandId: "add-portfolio", rawInput: "苹果", explicitTargetId: "main",
+          activeCollectionId: "main", activeTickerSymbol: null,
+          resolvedListing: {
+            key: "AAPL:NASDAQ", name: "Apple",
+            verify: { currency: "USD", type: "EQUITY", companyId: "issuer:apple" },
+          },
+          getState: () => state, buildWorkflowDeps: () => deps,
+          openModeRoute: () => {}, pushRoute: () => {}, closeAll: () => {},
+          notify: body => notices.push(body),
+          openAddToPortfolioWorkflow: (ticker, portfolioId, choice) => { opened = { ticker, portfolioId, choice }; },
+        });
+        expect(notices).toEqual([]);
+        expect(opened?.portfolioId).toBe("main");
+        expect(opened?.ticker.metadata.ticker).toBe("AAPL");
+        if (!savedBeforeOpen) {
+          // Another client saves the broker-linked holding before the form confirms.
+          await other.saveTicker(holding);
+        } else {
+          expect(opened?.ticker.metadata).toMatchObject({
+            exchange: "SMART", portfolios: ["broker"], positions: holding.metadata.positions,
+            broker_contracts: [brokerContract],
+          });
+        }
+        const actions = createCommandBarCollectionWorkflowActions({
+          ...deps, activeCollectionId: "main", activeTickerSymbol: null,
+          notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
+        });
+        await actions.setPortfolioPositionFromWorkflow({
+          ticker: opened!.ticker.metadata.ticker, portfolioId: "main",
+          shares: "6", avgCost: "101", currency: "USD",
+        }, opened!.ticker.metadata.ticker, opened!.ticker, opened!.choice);
+        const saved = await other.loadTicker("AAPL");
+        expect(saved?.metadata.exchange).toBe("SMART");
+        expect(saved?.metadata.broker_contracts).toEqual([brokerContract]);
+        expect(saved?.metadata.portfolios).toEqual(["broker", "main"]);
+        expect(saved?.metadata.positions).toHaveLength(2);
+        expect(saved?.metadata.positions).toContainEqual(holding.metadata.positions[0]);
+        expect(saved?.metadata.positions).toContainEqual(expect.objectContaining({
+          portfolio: "main", shares: 6, avgCost: 101, currency: "USD", broker: "manual",
+        }));
+        expect(await other.loadTicker("AAPL:NASDAQ")).toBeNull();
+        expect(tickerWriteRevision(app, "AAPL")).toBe(1);
+      } finally {
+        persistence.close();
+      }
+    });
+  }
 
   for (const conflict of ["changed owner", "ambiguous owners", "new alias", "occupied key"] as const) {
     test(`AP rechecks durable listing ownership after FX: ${conflict}`, async () => {

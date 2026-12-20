@@ -8,6 +8,7 @@ import { equityListingKey } from "../../../../tickers/search/mainland-names";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { ResultItem } from "../../list/model";
 import { resolvePreferredCollectionTarget } from "../../workflow/ops";
+import { tickerListingKey } from "../../workflow/collection-ticker";
 import type {
   ChineseWriteCommandId,
   ChineseWriteRequest,
@@ -37,9 +38,10 @@ function savedWatchlistMemberships(
 ): ReadonlySet<string> | null {
   const key = equityListingKey(listing.code, listing.exchange);
   const currency = listing.currency.trim().toUpperCase();
-  const matches = [...state.tickers.values()].filter(({ metadata }) => {
+  const matches = [...state.tickers.values()].filter((ticker) => {
+    const { metadata } = ticker;
     const savedCurrency = metadata.currency?.trim().toUpperCase();
-    return equityListingKey(metadata.ticker, metadata.exchange) === key
+    return tickerListingKey(ticker) === key
       && (!savedCurrency || savedCurrency === currency);
   });
   if (matches.length === 0) return null;

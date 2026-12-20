@@ -14,12 +14,9 @@ export class AmbiguousCollectionTickerError extends Error {
   }
 }
 
-function listingIdentity(ticker: TickerRecord): string | null {
+/** The listing key a saved row names, reading a SMART route through its unique primary exchange. */
+export function tickerListingKey(ticker: TickerRecord): string | null {
   const metadata = ticker.metadata;
-  // A shared root symbol and exchange cannot identify an option, future or bond.
-  const instrumentKind = classifyInstrumentKind(metadata.assetCategory);
-  if ((metadata.assetCategory?.trim() && instrumentKind !== "equity" && instrumentKind !== "fund")
-    || (metadata.broker_contracts ?? []).some((brokerContract) => searchContractKey({ brokerContract, type: metadata.assetCategory || "" }))) return null;
   const parsed = parsePublicTickerKey(metadata.ticker);
   let exchange = parsed.exchange ?? canonicalExchange(metadata.exchange);
   if (exchange === "SMART") {
@@ -33,8 +30,18 @@ function listingIdentity(ticker: TickerRecord): string | null {
     exchange ||= listingSuffixExchange(symbol) ?? "";
     symbol = symbol.slice(0, symbol.lastIndexOf("."));
   }
+  return exchange ? equityListingKey(symbol, exchange) : null;
+}
+
+function listingIdentity(ticker: TickerRecord): string | null {
+  const metadata = ticker.metadata;
+  // A shared root symbol and exchange cannot identify an option, future or bond.
+  const instrumentKind = classifyInstrumentKind(metadata.assetCategory);
+  if ((metadata.assetCategory?.trim() && instrumentKind !== "equity" && instrumentKind !== "fund")
+    || (metadata.broker_contracts ?? []).some((brokerContract) => searchContractKey({ brokerContract, type: metadata.assetCategory || "" }))) return null;
+  const key = tickerListingKey(ticker);
   const currency = resolveCurrencyUnit(metadata.currency).currency;
-  return exchange && currency ? `${equityListingKey(symbol, exchange)}:${currency}` : null;
+  return key && currency ? `${key}:${currency}` : null;
 }
 
 function ownsCollection(ticker: TickerRecord, kind: CollectionKind, collectionId?: string | null): boolean {
