@@ -127,6 +127,7 @@ export function usePositionsImport({
       store: registry.tickerRepository,
       dataProvider: registry.marketData,
       zeroSummaries: file.ibkrZeroSummaries,
+      skippedGroups: file.ibkrSkippedGroups,
     });
 
     // The listing of a position whose ISIN trades in several places: one of them, null to skip it, undefined to leave it.

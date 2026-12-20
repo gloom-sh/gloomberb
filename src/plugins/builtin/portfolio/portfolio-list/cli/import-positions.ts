@@ -204,7 +204,7 @@ export async function importPositionsFileCommand(
       // Looked up as `portfolio add` looks a list up; listings found are kept in memory until the import is saved.
       const { resolutions, zeroSummaryResolutions, conflicts } = await lookUpFilePositions(
         file.positions,
-        { store, dataProvider, listings: options.listings, zeroSummaries: file.ibkrZeroSummaries },
+        { store, dataProvider, listings: options.listings, zeroSummaries: file.ibkrZeroSummaries, skippedGroups: file.ibkrSkippedGroups },
         { onRetry: retryNotice(ctx), onProgress: progressNotice(ctx) },
       );
       if (conflicts.length > 0) throw listingConflictError(conflicts);

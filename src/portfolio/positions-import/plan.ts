@@ -342,6 +342,28 @@ function scopeEvidenceToPlan(ev: IbkrScopeEvidence, ticker: TickerRecord): IbkrP
   };
 }
 
+function skippedScopeEvidenceToPlan(
+  ev: IbkrScopeEvidence,
+  resolvedTickers: readonly TickerRecord[],
+): IbkrPlanEvidence {
+  const resolvedIsin = resolvedTickers.length === 1 && resolvedTickers[0]!.metadata.isin
+    ? resolvedTickers[0]!.metadata.isin.toUpperCase()
+    : null;
+  return {
+    groupKey: null,
+    scope: ev.scope,
+    isZero: false,
+    fileVenues: ev.venues,
+    specificVenue: specificIbkrVenue(ev.venues),
+    fileIsin: ev.isin,
+    fileConid: ev.conid,
+    fileCurrency: ev.currency,
+    fileSymbols: new Set(ev.symbols),
+    resolvedIsin,
+    resolvedTickers,
+  };
+}
+
 function zeroIbkrEvidence(
   zero: IbkrZeroSummary,
   resolvedZeros?: ReadonlyMap<string, readonly TickerRecord[]>,
@@ -442,6 +464,12 @@ export function buildPositionsImportPlan({
       for (const ev of position.ibkrEvidence ?? []) {
         nonzeroEvidence.push(scopeEvidenceToPlan(ev, group.ticker));
       }
+    }
+  }
+  for (const skippedGroup of file.ibkrSkippedGroups ?? []) {
+    const resolvedTickers = resolvedZeros?.get(skippedGroup.lookupSymbol) ?? [];
+    for (const ev of skippedGroup.evidence) {
+      nonzeroEvidence.push(skippedScopeEvidenceToPlan(ev, resolvedTickers));
     }
   }
   const nonzeroIndex = new Map<string, IbkrScopeIndex<number>>();

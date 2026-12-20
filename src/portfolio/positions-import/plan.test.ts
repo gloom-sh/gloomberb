@@ -1468,6 +1468,63 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       ],
       provider: splitTradegateProvider,
     },
+    // Netted-to-zero lots (A +4 and B -4) must preserve A's missing-Conid evidence against A's split-destination
+    // 7-share or 0-share summary (with writable distinct account C lot for the zero-summary variant).
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,-4,EUR,TRADEGATE,LOT",
+      ],
+      provider: splitTradegateProvider,
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,0,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,-4,EUR,TRADEGATE,LOT",
+        "C,Core,SAP,DE0007164600,111,1,EUR,TRADEGATE,LOT",
+      ],
+      provider: splitTradegateProvider,
+    },
+    // ISIN-only summary against symbol-only netted lots links via read-only validation lookup.
+    {
+      rows: [
+        "A,Core,,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,-4,EUR,TRADEGATE,LOT",
+      ],
+      provider: splitTradegateProvider,
+    },
+    {
+      rows: [
+        "A,Core,,DE0007164600,111,0,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,-4,EUR,TRADEGATE,LOT",
+        "C,Core,SAP,DE0007164600,111,1,EUR,TRADEGATE,LOT",
+      ],
+      provider: splitTradegateProvider,
+    },
+    // Netted rolled-up SUMMARY (+7 and -7) still preserves covered lot's missing Conid against A/blank SUMMARY (Conid 222).
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,DE0007164600,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,DE0007164600,222,-7,EUR,TRADEGATE,SUMMARY",
+        "A,,SAP,,222,7,EUR,TRADEGATE,SUMMARY",
+      ],
+      provider: splitTradegateProvider,
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,DE0007164600,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,DE0007164600,222,-7,EUR,TRADEGATE,SUMMARY",
+        "A,,SAP,,222,0,EUR,TRADEGATE,SUMMARY",
+        "C,Core,SAP,DE0007164600,111,1,EUR,TRADEGATE,LOT",
+      ],
+      provider: splitTradegateProvider,
+    },
   ];
   const perScopeRefusalPersistence = new AppPersistence(":memory:");
   try {
@@ -1581,6 +1638,50 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       ],
       expected: { FWB2: 7, XETRA: 7 },
     },
+    // Unrelated net-zero group stays skipped without blocking a writable position or saving a ticker.
+    {
+      rows: [
+        "C,Core,SAP,DE0007164600,111,1,EUR,TRADEGATE,LOT",
+        "A,Core,MSFT,,,4,USD,NASDAQ,LOT",
+        "B,Core,MSFT,,,-4,USD,NASDAQ,LOT",
+      ],
+      expected: { FWB2: 1 },
+    },
+    // Distinct-model and distinct-Conid netted lots stay skipped alongside A/Core 7-share or 0-share summary + C lot.
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Growth,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,-4,EUR,TRADEGATE,LOT",
+      ],
+      expected: { FWB2: 7 },
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,0,EUR,TRADEGATE,SUMMARY",
+        "A,Growth,SAP,,,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,-4,EUR,TRADEGATE,LOT",
+        "C,Core,SAP,DE0007164600,111,1,EUR,TRADEGATE,LOT",
+      ],
+      expected: { FWB2: 1 },
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,7,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,222,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,-4,EUR,TRADEGATE,LOT",
+      ],
+      expected: { FWB2: 7 },
+    },
+    {
+      rows: [
+        "A,Core,SAP,DE0007164600,111,0,EUR,TRADEGATE,SUMMARY",
+        "A,Core,SAP,,222,4,EUR,TRADEGATE,LOT",
+        "B,Core,SAP,,222,-4,EUR,TRADEGATE,LOT",
+        "C,Core,SAP,DE0007164600,111,1,EUR,TRADEGATE,LOT",
+      ],
+      expected: { FWB2: 1 },
+    },
   ];
   for (const { rows, expected } of perScopeControls) {
     for (const mode of ["merge", "replace"] as const) {
@@ -1598,6 +1699,7 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
             file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
           });
           expect(plan.error).toBeUndefined();
+          if (rows.some((r) => r.includes(",-4,"))) expect(plan.skipped.some((s) => s.kind === "netZero")).toBe(true);
           expect(Object.fromEntries(plan.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual(expected);
 
           const { context } = createTestCliContext({ config, store, dataProvider: splitTradegateProvider });
@@ -1607,6 +1709,7 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
             .filter((t) => t.metadata.ticker.startsWith("SAP") && t.metadata.positions.length > 0)
             .map((t) => [t.metadata.exchange, t.metadata.positions.reduce((s, p) => s + p.shares, 0)]));
           expect(savedSap).toEqual(expected);
+          expect(await store.loadTicker("MSFT")).toBeNull();
           if (mode === "merge") expect((await store.loadTicker("1810"))?.metadata.positions).toEqual(xiaomiBefore);
           else expect((await store.loadTicker("1810"))?.metadata.positions).toEqual([]);
         } finally {

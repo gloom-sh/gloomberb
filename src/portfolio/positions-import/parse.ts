@@ -127,11 +127,30 @@ export interface IbkrZeroSummary {
   line: number;
 }
 
+/** A skipped nonzero IBKR merge group (e.g. netted to zero across accounts) retained only for overlap validation. */
+export interface IbkrSkippedGroup {
+  lookupSymbol: string;
+  symbol: string;
+  ticker: string | null;
+  isin: string | null;
+  exchange: string | null;
+  currency: string | null;
+  listingCurrency: string | null;
+  evidence: IbkrScopeEvidence[];
+  line: number;
+}
+
 const zeroSummariesByPositions = new WeakMap<readonly FilePosition[], readonly IbkrZeroSummary[]>();
+const skippedGroupsByPositions = new WeakMap<readonly FilePosition[], readonly IbkrSkippedGroup[]>();
 
 /** Validation-only zero-share IBKR summaries parsed alongside a `PositionsFile.positions` array. */
 export function zeroSummariesForPositions(positions: readonly FilePosition[]): readonly IbkrZeroSummary[] | undefined {
   return zeroSummariesByPositions.get(positions);
+}
+
+/** Validation-only skipped nonzero IBKR groups (such as net-zero merges) parsed alongside `PositionsFile.positions`. */
+export function skippedGroupsForPositions(positions: readonly FilePosition[]): readonly IbkrSkippedGroup[] | undefined {
+  return skippedGroupsByPositions.get(positions);
 }
 
 export interface PositionsFile {
@@ -140,12 +159,15 @@ export interface PositionsFile {
   skipped: SkippedFileRow[];
   /** Zero-share IBKR summaries kept only for post-lookup overlap checks (never imported as positions). */
   ibkrZeroSummaries?: IbkrZeroSummary[];
+  /** Skipped nonzero IBKR merge groups (e.g. netted to zero) kept only for post-lookup overlap checks. */
+  ibkrSkippedGroups?: IbkrSkippedGroup[];
 }
 
 /** Whether a parsed file contains any IBKR section positions regardless of which section came first. */
 export function hasIbkrPositions(file: PositionsFile): boolean {
   return file.layout === "ibkr"
     || !!file.ibkrZeroSummaries?.length
+    || !!file.ibkrSkippedGroups?.length
     || file.positions.some((position) =>
       !!(position.ibkrEvidence?.length || position.ibkrLotVenues?.length || position.ibkrSymbolVenues?.length));
 }
@@ -1900,6 +1922,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       bySymbol.set(key, groups.map(({ rows }) => rows));
     }
     const positions: FilePosition[] = [];
+    const ibkrSkippedGroups: IbkrSkippedGroup[] = [];
     for (const [key, groups] of bySymbol) {
       const tags = new Set<string>();
       for (const rows of groups) {
@@ -1939,6 +1962,22 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
         const merged = mergeRows(rows);
         if (!("position" in merged)) {
           skipped.push(...merged.skipped);
+          // Preserve per-scope validation evidence (including covered lots and missing fields)
+          // even when nonzero IBKR rows net to zero or skip on currency mismatch.
+          if (ibkrEvidence.length) {
+            const first = rows[0]!;
+            ibkrSkippedGroups.push({
+              lookupSymbol: `skipped:${first.line}:${key}`,
+              symbol: first.symbol,
+              ticker: rows.find((row) => row.ticker)?.ticker ?? null,
+              isin: first.isin,
+              exchange: rows.find((row) => row.exchange)?.exchange ?? null,
+              currency: rows.find((row) => row.currency)?.currency ?? null,
+              listingCurrency: rows.find((row) => row.listingCurrency)?.listingCurrency ?? null,
+              evidence: ibkrEvidence,
+              line: first.line,
+            });
+          }
           continue;
         }
         // Another lookup key can still resolve to this ticker. Keep per-scope evidence
@@ -2003,7 +2042,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
         line: row.line,
       });
     }
-    if (ibkrZeroSummaries.length > 0 && positions.some((p) => !!p.ibkrEvidence?.length)) {
+    if (ibkrZeroSummaries.length > 0 && (positions.some((p) => !!p.ibkrEvidence?.length) || ibkrSkippedGroups.length > 0)) {
       const distinctZeroLookups = new Set(ibkrZeroSummaries.map(ibkrZeroLookupKey)).size;
       if (distinctZeroLookups > MAX_IBKR_ZERO_SUMMARY_LOOKUPS) {
         throw new PositionsFileError(
@@ -2013,7 +2052,14 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       }
     }
     if (ibkrZeroSummaries.length) zeroSummariesByPositions.set(positions, ibkrZeroSummaries);
-    return { layout, positions, skipped, ...(ibkrZeroSummaries.length ? { ibkrZeroSummaries } : {}) };
+    if (ibkrSkippedGroups.length) skippedGroupsByPositions.set(positions, ibkrSkippedGroups);
+    return {
+      layout,
+      positions,
+      skipped,
+      ...(ibkrZeroSummaries.length ? { ibkrZeroSummaries } : {}),
+      ...(ibkrSkippedGroups.length ? { ibkrSkippedGroups } : {}),
+    };
   } catch (error) {
     if (error instanceof IbkrScopeWorkLimitError) {
       throw new PositionsFileError(error.message, "too-many");

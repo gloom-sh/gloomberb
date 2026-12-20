@@ -6,9 +6,12 @@ import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../
 import {
   ibkrZeroLookupKey,
   MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
+  MAX_IMPORT_POSITIONS,
   PositionsFileError,
+  skippedGroupsForPositions,
   zeroSummariesForPositions,
   type FilePosition,
+  type IbkrSkippedGroup,
   type IbkrZeroSummary,
 } from "../../../../../portfolio/positions-import/parse";
 import { attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
@@ -90,27 +93,45 @@ function pushQueryKey(queries: Map<string, string[]>, query: string, key: string
   else queries.set(query, [key]);
 }
 
+type ValidationLookupItem = Pick<
+  IbkrZeroSummary,
+  "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "currency"
+>;
+
 /**
- * Resolves validation-only zero-share IBKR summaries through the same ISIN/symbol listing resolution
- * as nonzero rows, backed by a cloned read-only overlay so zero rows never mutate staged or persisted state.
- * Deduplicates identical lookup specs and refuses uncapped distinct zero lookups explicitly.
+ * Resolves validation-only IBKR rows (zero-share summaries and skipped net-zero groups) through
+ * the same ISIN/symbol listing resolution as nonzero rows, backed by a cloned read-only overlay
+ * so validation-only rows never mutate staged or persisted state.
+ * Deduplicates identical lookup specs and enforces explicit lookup bounds before any network call.
  */
-async function resolveZeroSummaries(
+async function resolveValidationListings(
   zeros: readonly IbkrZeroSummary[],
+  skippedGroups: readonly IbkrSkippedGroup[],
   staging: StagedTickerRepository,
   dataProvider: DataProvider,
   existingIsinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
 ): Promise<Map<string, readonly TickerRecord[]>> {
-  const byLookupKey = new Map<string, { sample: IbkrZeroSummary; lookupSymbols: string[] }>();
-  for (const zero of zeros) {
-    const key = ibkrZeroLookupKey(zero);
+  const zeroLookupKeys = new Set<string>();
+  const skippedLookupKeys = new Set<string>();
+  const byLookupKey = new Map<string, { sample: ValidationLookupItem; lookupSymbols: string[] }>();
+  const register = (item: ValidationLookupItem, bucket: Set<string>) => {
+    const key = ibkrZeroLookupKey(item);
+    bucket.add(key);
     const entry = byLookupKey.get(key);
-    if (entry) entry.lookupSymbols.push(zero.lookupSymbol);
-    else byLookupKey.set(key, { sample: zero, lookupSymbols: [zero.lookupSymbol] });
-  }
-  if (byLookupKey.size > MAX_IBKR_ZERO_SUMMARY_LOOKUPS) {
+    if (entry) entry.lookupSymbols.push(item.lookupSymbol);
+    else byLookupKey.set(key, { sample: item, lookupSymbols: [item.lookupSymbol] });
+  };
+  for (const zero of zeros) register(zero, zeroLookupKeys);
+  for (const group of skippedGroups) register(group, skippedLookupKeys);
+  if (zeroLookupKeys.size > MAX_IBKR_ZERO_SUMMARY_LOOKUPS) {
     throw new PositionsFileError(
-      `The IBKR file lists ${byLookupKey.size.toLocaleString("en-US")} distinct zero-share summary listings alongside open positions, and validation takes at most ${MAX_IBKR_ZERO_SUMMARY_LOOKUPS.toLocaleString("en-US")}. Filter out closed zero positions or export one level of detail.`,
+      `The IBKR file lists ${zeroLookupKeys.size.toLocaleString("en-US")} distinct zero-share summary listings alongside open positions, and validation takes at most ${MAX_IBKR_ZERO_SUMMARY_LOOKUPS.toLocaleString("en-US")}. Filter out closed zero positions or export one level of detail.`,
+      "too-many",
+    );
+  }
+  if (skippedLookupKeys.size > MAX_IMPORT_POSITIONS) {
+    throw new PositionsFileError(
+      `The file lists more than ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`,
       "too-many",
     );
   }
@@ -128,7 +149,7 @@ async function resolveZeroSummaries(
     for (const key of lookupSymbols) resolved.set(key, tickers);
   };
   const queries = new Map<string, string[]>();
-  const byIsin: { sample: IbkrZeroSummary; lookupSymbols: string[] }[] = [];
+  const byIsin: { sample: ValidationLookupItem; lookupSymbols: string[] }[] = [];
   for (const group of byLookupKey.values()) {
     if (group.sample.isin) byIsin.push(group);
     else {
@@ -138,15 +159,15 @@ async function resolveZeroSummaries(
   }
   const missingIsins = [...new Set(byIsin.map(({ sample }) => sample.isin!).filter((isin) => !existingIsinAnswers.has(isin)))];
   const fetchedIsins = missingIsins.length ? await searchIsins(missingIsins, dataProvider) : new Map<string, InstrumentSearchResult[] | Error>();
-  for (const { sample: zero, lookupSymbols } of byIsin) {
-    const isin = zero.isin!;
+  for (const { sample: item, lookupSymbols } of byIsin) {
+    const isin = item.isin!;
     const answer = existingIsinAnswers.get(isin) ?? fetchedIsins.get(isin);
     const choice = Array.isArray(answer)
       ? chooseIsinListing(isin, answer, {
-        exchange: zero.exchange,
-        listingCurrency: zero.listingCurrency,
-        costCurrency: zero.currency,
-        ticker: zero.ticker,
+        exchange: item.exchange,
+        listingCurrency: item.listingCurrency,
+        costCurrency: item.currency,
+        ticker: item.ticker,
       })
       : null;
     if (choice?.kind === "listing") {
@@ -159,8 +180,8 @@ async function resolveZeroSummaries(
         candidates.push(ticker);
       }
       setGroup(lookupSymbols, candidates);
-    } else if (zero.ticker) {
-      const query = withVenue(zero.ticker, zero.exchange);
+    } else if (item.ticker) {
+      const query = withVenue(item.ticker, item.exchange);
       for (const key of lookupSymbols) pushQueryKey(queries, query, key);
     } else {
       setGroup(lookupSymbols, []);
@@ -183,12 +204,13 @@ async function resolveZeroSummaries(
 
 export async function lookUpFilePositions(
   positions: readonly FilePosition[],
-  { tickers, store, dataProvider, listings, zeroSummaries }: {
+  { tickers, store, dataProvider, listings, zeroSummaries, skippedGroups }: {
     tickers?: ReadonlyMap<string, TickerRecord>;
     store: AppTickerRepositoryPort;
     dataProvider: DataProvider;
     listings?: ReadonlyMap<string, string>;
     zeroSummaries?: readonly IbkrZeroSummary[];
+    skippedGroups?: readonly IbkrSkippedGroup[];
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
   const staging = new StagedTickerRepository(store);
@@ -286,9 +308,13 @@ export async function lookUpFilePositions(
       set({ ticker, notes: change ? [change] : [] });
     }
   }
-  const zeros = zeroSummaries ?? zeroSummariesForPositions(positions);
-  const zeroSummaryResolutions = zeros?.length && positions.some((p) => p.ibkrEvidence?.length)
-    ? await resolveZeroSummaries(zeros, staging, dataProvider, isinAnswers)
+  const zeros = zeroSummaries ?? zeroSummariesForPositions(positions) ?? [];
+  const skipped = skippedGroups ?? skippedGroupsForPositions(positions) ?? [];
+  const hasOpenIbkr = positions.some((p) => !!p.ibkrEvidence?.length);
+  const needZeros = zeros.length > 0 && (hasOpenIbkr || skipped.length > 0);
+  const needSkipped = skipped.length > 0 && (hasOpenIbkr || zeros.length > 0 || skipped.length > 1);
+  const zeroSummaryResolutions = needZeros || needSkipped
+    ? await resolveValidationListings(needZeros ? zeros : [], needSkipped ? skipped : [], staging, dataProvider, isinAnswers)
     : undefined;
   if (zeroSummaryResolutions?.size) {
     attachZeroSummaryResolutions(resolutions, zeroSummaryResolutions);
