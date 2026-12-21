@@ -3341,24 +3341,237 @@ describe("malformed saved exchange tolerance during portfolio CSV import", () =>
     }
 
     // Positive control: a malformed row whose stored key unambiguously names a different venue (SHOP:XNAS)
-    // does not block importing SHOP on TSX.
-    const distinctDir = mkdtempSync(join(tmpdir(), "gloom-malformed-distinct-"));
-    const distinctPersistence = new AppPersistence(join(distinctDir, "gloom.db"));
-    try {
-      const store = new TickerRepository(distinctPersistence.tickers);
-      const mainPf: Portfolio = { id: "main", name: "Main", currency: "CAD", targetWeights: { "SHOP:XNAS": 50 } };
-      const config = { ...createDefaultConfig(distinctDir), portfolios: [mainPf] };
-      await saveConfig(config);
-      await store.saveTicker(malformedRecord("SHOP:XNAS", 42, { portfolios: ["main"], positions: [badLot] }));
-      const shopCsv = "Symbol,Shares,Exchange,Currency\nSHOP,9,TSX,CAD\n";
-      const { context } = createTestCliContext({ config, store, dataProvider: fixtureProvider }, { format: "json", dryRun: false });
-      await importPositionsFileCommand({ path: "-", name: "Main", mode: "merge" }, context, async () => new TextEncoder().encode(shopCsv));
-      expect((await store.loadTicker("SHOP"))?.metadata).toMatchObject({ exchange: "TSX", positions: [{ shares: 9 }] });
-      expect((await store.loadTicker("SHOP:XNAS"))?.metadata.exchange).toBe(42);
-      expect((await store.loadTicker("SHOP:XNAS"))?.metadata.positions).toEqual([badLot]);
-    } finally {
-      distinctPersistence.close();
-      rmSync(distinctDir, { recursive: true, force: true });
+    // does not block importing SHOP on TSX in either Merge or Replace.
+    for (const mode of ["merge", "replace"] as const) {
+      const distinctDir = mkdtempSync(join(tmpdir(), "gloom-malformed-distinct-"));
+      const distinctPersistence = new AppPersistence(join(distinctDir, "gloom.db"));
+      try {
+        const store = new TickerRepository(distinctPersistence.tickers);
+        const mainPf: Portfolio = { id: "main", name: "Main", currency: "CAD", targetWeights: { "SHOP:XNAS": 50 } };
+        const config = { ...createDefaultConfig(distinctDir), portfolios: [mainPf] };
+        await saveConfig(config);
+        await store.saveTicker(malformedRecord("SHOP:XNAS", 42, { portfolios: ["main"], positions: [badLot] }));
+        const shopCsv = "Symbol,Shares,Exchange,Currency\nSHOP,9,TSX,CAD\n";
+        const { context } = createTestCliContext({ config, store, dataProvider: fixtureProvider }, { format: "json", dryRun: false });
+        await importPositionsFileCommand({ path: "-", name: "Main", mode }, context, async () => new TextEncoder().encode(shopCsv));
+        expect((await store.loadTicker("SHOP"))?.metadata).toMatchObject({ exchange: "TSX", positions: [{ shares: 9 }] });
+        const afterShopXnas = (await store.loadTicker("SHOP:XNAS"))!;
+        expect(afterShopXnas.metadata.exchange).toBe(42);
+        if (mode === "merge") {
+          expect(afterShopXnas.metadata.positions).toEqual([badLot]);
+          expect((await loadConfig(distinctDir)).portfolios.find((p) => p.id === "main")?.targetWeights).toEqual({ "SHOP:XNAS": 50 });
+        } else {
+          expect(afterShopXnas.metadata.portfolios).toEqual([]);
+          expect(afterShopXnas.metadata.positions).toEqual([]);
+          expect((await loadConfig(distinctDir)).portfolios.find((p) => p.id === "main")?.targetWeights).toBeUndefined();
+        }
+      } finally {
+        distinctPersistence.close();
+        rmSync(distinctDir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("malformed suffixed aliases (VOD.L, 700.HK) and SMART-routed ISIN lookups refuse atomically while distinct venues and 80700 proceed", async () => {
+    const msftLot = {
+      portfolio: "main", shares: 10, avgCost: 300, currency: "USD", broker: "manual",
+      dateAcquired: "2024-02-01", costFxRate: 0.90, costFxCurrency: "EUR", costFxSource: "manual" as const,
+    };
+    const badLot = {
+      portfolio: "main", shares: 5, avgCost: 150, currency: "GBP", broker: "manual",
+      dateAcquired: "2024-05-01", costFxRate: 1.15, costFxCurrency: "EUR", costFxSource: "manual" as const,
+    };
+    const isinVenueProvider = createTestDataProvider({
+      search: async (query) => {
+        const upper = query.toUpperCase();
+        if (upper === "MSFT" || upper === "MSFT:NASDAQ") {
+          return [{ providerId: "fixture", symbol: "MSFT", name: "Microsoft Corp.", exchange: "NASDAQ", type: "EQUITY", currency: "USD", homeListing: true }];
+        }
+        if (upper === "GB00BH4HKS39") {
+          return [{ providerId: "fixture", symbol: "VOD", name: "Vodafone Group", exchange: "LSE", type: "EQUITY", currency: "GBP", homeListing: true }];
+        }
+        if (upper === "KYG875721634") {
+          return [{ providerId: "fixture", symbol: "0700", name: "Tencent Holdings", exchange: "HKEX", type: "EQUITY", currency: "HKD", homeListing: true }];
+        }
+        if (upper === "US0378331005") {
+          return [{
+            providerId: "fixture", symbol: "AAPL", name: "Apple Inc.",
+            exchange: "SMART", primaryExchange: "NASDAQ", type: "EQUITY", currency: "USD", homeListing: true,
+          }];
+        }
+        if (upper === "VOD" || upper === "VOD:NASDAQ") {
+          return [{ providerId: "fixture", symbol: "VOD", name: "Vodafone ADR", exchange: "NASDAQ", type: "EQUITY", currency: "USD", homeListing: true }];
+        }
+        return [];
+      },
+      getQuote: async (symbol, exchange) => {
+        const base = symbol.toUpperCase().split(":")[0]!;
+        const ex = (exchange || symbol.split(":")[1] || "").toUpperCase();
+        if (base === "MSFT") return createTestQuote({ symbol: "MSFT", name: "Microsoft Corp.", listingExchangeName: ex || "NASDAQ", currency: "USD" });
+        if (base === "VOD") return createTestQuote({ symbol: "VOD", name: "Vodafone", listingExchangeName: ex || "NASDAQ", currency: ex === "LSE" ? "GBP" : "USD" });
+        if (base === "0700") return createTestQuote({ symbol: "0700", name: "Tencent Holdings", listingExchangeName: ex || "HKEX", currency: "HKD" });
+        if (base === "AAPL") return createTestQuote({ symbol: "AAPL", name: "Apple Inc.", listingExchangeName: ex || "NASDAQ", currency: "USD" });
+        throw new Error(`No quote for ${symbol}`);
+      },
+    });
+
+    const refusalCases: readonly {
+      label: string;
+      badKey: string;
+      csv: string;
+      lookupKey: string;
+      expectedResolvedKey: string;
+      expectedResolvedExchange: string;
+    }[] = [
+      {
+        label: "one-letter suffix VOD.L vs ISIN VOD on LSE",
+        badKey: "VOD.L",
+        csv: "Symbol,ISIN,Shares,Currency\nMSFT,,12,USD\n,GB00BH4HKS39,8,GBP\n",
+        lookupKey: "GB00BH4HKS39",
+        expectedResolvedKey: "VOD",
+        expectedResolvedExchange: "LSE",
+      },
+      {
+        label: "HK suffixed short code 700.HK vs ISIN 0700 on HKEX",
+        badKey: "700.HK",
+        csv: "Symbol,ISIN,Shares,Currency\nMSFT,,12,USD\n,KYG875721634,8,HKD\n",
+        lookupKey: "KYG875721634",
+        expectedResolvedKey: "0700",
+        expectedResolvedExchange: "HKEX",
+      },
+      {
+        label: "malformed AAPL:XNAS vs SMART-routed ISIN AAPL with primaryExchange NASDAQ",
+        badKey: "AAPL:XNAS",
+        csv: "Symbol,ISIN,Shares,Currency\nMSFT,,12,USD\n,US0378331005,8,USD\n",
+        lookupKey: "US0378331005",
+        expectedResolvedKey: "AAPL",
+        expectedResolvedExchange: "SMART",
+      },
+    ];
+
+    for (const { label, badKey, csv, lookupKey, expectedResolvedKey, expectedResolvedExchange } of refusalCases) {
+      const dir = mkdtempSync(join(tmpdir(), "gloom-malformed-review-refuse-"));
+      const persistence = new AppPersistence(join(dir, "gloom.db"));
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        const mainPf: Portfolio = { id: "main", name: "Main", currency: "USD", targetWeights: { MSFT: 50, [badKey]: 50 } };
+        const config = { ...createDefaultConfig(dir), portfolios: [mainPf] };
+        await saveConfig(config);
+
+        await store.saveTickers([
+          createTestTicker("MSFT", "Microsoft Corp.", { exchange: "NASDAQ", currency: "USD", portfolios: ["main"], positions: [msftLot] }),
+          malformedRecord(badKey, 42, { portfolios: ["main"], positions: [badLot] }),
+        ]);
+        const allBefore = await store.loadAllTickers();
+        const holdingsBefore = allBefore.filter((t) => t.metadata.portfolios.includes("main"));
+        const changes = () => persistence.database.connection.query("SELECT total_changes()").get();
+        const before = changes();
+
+        const file = parsePositionsFile(csv, NOW);
+        const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: isinVenueProvider });
+        const resolved = lookup.resolutions.get(lookupKey);
+        expect(resolved && "ticker" in resolved ? [resolved.ticker.metadata.ticker, resolved.ticker.metadata.exchange] : null, label)
+          .toEqual([expectedResolvedKey, expectedResolvedExchange]);
+
+        for (const mode of ["merge", "replace"] as const) {
+          const plan = buildPositionsImportPlan({
+            file, resolutions: lookup.resolutions, portfolio: mainPf, holdings: holdingsBefore, mode,
+          });
+          expect(plan.error, `${label} ${mode}`).toMatch(/malformed listing exchange/i);
+          expect(plan.rows, `${label} ${mode}`).toEqual([]);
+          expect(plan.removed, `${label} ${mode}`).toEqual([]);
+          expect(() => applyPositionsImportPlan(plan, {
+            portfolioId: "main", config, holdings: holdingsBefore, current: (k) => holdingsBefore.find((h) => h.metadata.ticker === k),
+          }), `${label} ${mode}`).toThrow(/malformed listing exchange/i);
+
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider: isinVenueProvider }, { format: "json", dryRun });
+            await expect(importPositionsFileCommand({ path: "-", name: "Main", mode }, context,
+              async () => new TextEncoder().encode(csv)), `${label} ${mode} dryRun=${dryRun}`)
+              .rejects.toThrow(/malformed listing exchange/i);
+          }
+        }
+        // Zero writes: original holding, lots, cost FX, targets and MSFT stay untouched; no duplicate bare row saved.
+        expect(changes(), label).toEqual(before);
+        expect(await store.loadAllTickers(), label).toEqual(allBefore);
+        expect(await store.loadTicker(expectedResolvedKey), label).toBeNull();
+        expect((await store.loadTicker(badKey))?.metadata.exchange, label).toBe(42);
+        expect((await store.loadTicker(badKey))?.metadata.positions, label).toEqual([badLot]);
+        expect((await store.loadTicker("MSFT"))?.metadata.positions, label).toEqual([msftLot]);
+        expect((await loadConfig(dir)).portfolios.find((p) => p.id === "main")?.targetWeights, label)
+          .toEqual({ MSFT: 50, [badKey]: 50 });
+      } finally {
+        persistence.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    // Control 1: 80700 and 80700.HK (RMB counter) remain distinct from 0700 on HKEX in both Merge and Replace.
+    for (const mode of ["merge", "replace"] as const) {
+      const hkDir = mkdtempSync(join(tmpdir(), "gloom-malformed-80700-ctrl-"));
+      const hkPersistence = new AppPersistence(join(hkDir, "gloom.db"));
+      try {
+        const store = new TickerRepository(hkPersistence.tickers);
+        const mainPf: Portfolio = { id: "main", name: "Main", currency: "HKD", targetWeights: { "80700.HK": 60, "80700": 40 } };
+        const config = { ...createDefaultConfig(hkDir), portfolios: [mainPf] };
+        await saveConfig(config);
+        const rmbLot = { portfolio: "main", shares: 4, avgCost: 300, currency: "CNY", broker: "manual" };
+        await store.saveTickers([
+          malformedRecord("80700.HK", 42, { currency: "CNY", portfolios: ["main"], positions: [rmbLot] }),
+          malformedRecord("80700", 42, { currency: "CNY", portfolios: ["main"], positions: [rmbLot] }),
+        ]);
+        const csv = "Symbol,ISIN,Shares,Currency\n,KYG875721634,8,HKD\n";
+        const { context } = createTestCliContext({ config, store, dataProvider: isinVenueProvider }, { format: "json", dryRun: false });
+        await importPositionsFileCommand({ path: "-", name: "Main", mode }, context, async () => new TextEncoder().encode(csv));
+        expect((await store.loadTicker("0700"))?.metadata).toMatchObject({ exchange: "HKEX", positions: [{ shares: 8 }] });
+        for (const counterKey of ["80700.HK", "80700"]) {
+          const counter = (await store.loadTicker(counterKey))!;
+          expect(counter.metadata.exchange).toBe(42);
+          if (mode === "merge") {
+            expect(counter.metadata.portfolios).toEqual(["main"]);
+            expect(counter.metadata.positions).toEqual([rmbLot]);
+          } else {
+            expect(counter.metadata.portfolios).toEqual([]);
+            expect(counter.metadata.positions).toEqual([]);
+          }
+        }
+        expect((await loadConfig(hkDir)).portfolios.find((p) => p.id === "main")?.targetWeights)
+          .toEqual(mode === "merge" ? { "80700.HK": 60, "80700": 40 } : undefined);
+      } finally {
+        hkPersistence.close();
+        rmSync(hkDir, { recursive: true, force: true });
+      }
+    }
+
+    // Control 2: genuinely different venue (malformed VOD.L vs VOD on NASDAQ) proceeds in both Merge and Replace.
+    for (const mode of ["merge", "replace"] as const) {
+      const vodDir = mkdtempSync(join(tmpdir(), "gloom-malformed-vod-ctrl-"));
+      const vodPersistence = new AppPersistence(join(vodDir, "gloom.db"));
+      try {
+        const store = new TickerRepository(vodPersistence.tickers);
+        const mainPf: Portfolio = { id: "main", name: "Main", currency: "USD", targetWeights: { "VOD.L": 50 } };
+        const config = { ...createDefaultConfig(vodDir), portfolios: [mainPf] };
+        await saveConfig(config);
+        await store.saveTicker(malformedRecord("VOD.L", 42, { currency: "GBP", portfolios: ["main"], positions: [badLot] }));
+        const csv = "Symbol,Shares,Exchange,Currency\nVOD,9,NASDAQ,USD\n";
+        const { context } = createTestCliContext({ config, store, dataProvider: isinVenueProvider }, { format: "json", dryRun: false });
+        await importPositionsFileCommand({ path: "-", name: "Main", mode }, context, async () => new TextEncoder().encode(csv));
+        expect((await store.loadTicker("VOD"))?.metadata).toMatchObject({ exchange: "NASDAQ", positions: [{ shares: 9 }] });
+        const vodL = (await store.loadTicker("VOD.L"))!;
+        expect(vodL.metadata.exchange).toBe(42);
+        if (mode === "merge") {
+          expect(vodL.metadata.portfolios).toEqual(["main"]);
+          expect(vodL.metadata.positions).toEqual([badLot]);
+          expect((await loadConfig(vodDir)).portfolios.find((p) => p.id === "main")?.targetWeights).toEqual({ "VOD.L": 50 });
+        } else {
+          expect(vodL.metadata.portfolios).toEqual([]);
+          expect(vodL.metadata.positions).toEqual([]);
+          expect((await loadConfig(vodDir)).portfolios.find((p) => p.id === "main")?.targetWeights).toBeUndefined();
+        }
+      } finally {
+        vodPersistence.close();
+        rmSync(vodDir, { recursive: true, force: true });
+      }
     }
   });
 });
