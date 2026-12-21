@@ -5289,3 +5289,441 @@ test("same-controller accepted baseline digest matches persisted SQLite JSON acr
     expect(listing.mergedLots?.[aliasB]).toEqual([fp5, fp5]);
   }
 });
+
+/** Minimal two-device harness for manual-lot conflict, adoption checkpoint, and resolution tests. */
+function createManualLotSyncHarness() {
+  let cloudSnapshot: SyncSnapshot | null = null;
+  let revision = 0;
+  let rejected = 0;
+
+  const makeDevice = (name: string, options?: {
+    accountId?: () => string | null | undefined;
+    sessionIdentity?: () => object | null;
+    useWorkspaceStore?: boolean;
+  }) => {
+    const dbPath = createTempDbPath(`sync-manual-lot-${name}`);
+    let persistence = new AppPersistence(dbPath);
+    let repository = new TickerRepository(persistence.tickers);
+    let state = createInitialState(createDefaultConfig(":memory:"));
+    let controller = new CloudSyncController();
+    let afterSave: ((row: TickerRecord) => Promise<void>) | undefined;
+    let beforePush: (() => Promise<void>) | undefined;
+    let onRejected: (() => void) | undefined;
+
+    const connect = () => {
+      const baseSave = repository.saveTicker.bind(repository);
+      repository.saveTicker = async (row) => {
+        await baseSave(row);
+        const hook = afterSave;
+        afterSave = undefined;
+        await hook?.(row);
+      };
+      const transport: SyncTransport = {
+        id: "test-cloud",
+        isAvailable: () => true,
+        pullSnapshot: async () => ({
+          snapshot: cloudSnapshot ? structuredClone(cloudSnapshot) : null,
+          revision: cloudSnapshot ? revision : null,
+          updatedAt: cloudSnapshot?.createdAt ?? null,
+        }),
+        pushSnapshot: async (proposal, pushOpts) => {
+          const hook = beforePush;
+          beforePush = undefined;
+          await hook?.();
+          if (pushOpts?.baseRevision !== revision) {
+            rejected += 1;
+            onRejected?.();
+            throw new SyncRevisionConflictError();
+          }
+          cloudSnapshot = structuredClone({ ...proposal, clientId: name });
+          return { revision: ++revision, updatedAt: proposal.createdAt };
+        },
+      };
+      const contributors = [coreConfigSyncContributor, coreCollectionsSyncContributor].map((contributor) => ({
+        pluginId: "core",
+        contributor,
+      }));
+      controller.setRuntime({
+        getState: () => state,
+        dispatch: (action) => { state = appReducer(state, action); },
+        tickerRepository: repository,
+        getContributors: () => contributors,
+        getTransport: () => ({ pluginId: "test", transport }),
+        baselineStore: createSyncBaselineStore(persistence.pluginState),
+        ...(options?.useWorkspaceStore ? { workspaceStore: createAccountWorkspaceStore(persistence.pluginState) } : {}),
+        ...(options?.accountId ? { getAccountId: options.accountId } : {}),
+        ...(options?.sessionIdentity ? { getSessionIdentity: options.sessionIdentity } : {}),
+      });
+    };
+    connect();
+
+    return {
+      get state() { return state; },
+      get controller() { return controller; },
+      setAfterSave(fn: ((row: TickerRecord) => Promise<void>) | undefined) { afterSave = fn; },
+      setBeforePush(fn: (() => Promise<void>) | undefined) { beforePush = fn; },
+      setOnRejected(fn: (() => void) | undefined) { onRejected = fn; },
+      configure(update: (config: AppState["config"]) => AppState["config"]) {
+        state = appReducer(state, { type: "SET_CONFIG", config: update(state.config) });
+      },
+      async setTickers(records: readonly TickerRecord[]) {
+        const next = new Map(records.map((record) => [record.metadata.ticker, structuredClone(record)]));
+        for (const symbol of state.tickers.keys()) {
+          if (!next.has(symbol)) await repository.deleteTicker(symbol);
+        }
+        for (const row of next.values()) await repository.saveTicker(row);
+        state = appReducer(state, { type: "SET_TICKERS", tickers: next });
+      },
+      sync: () => controller.requestSync({ reason: "test" }),
+      async restart() {
+        const savedConfig = structuredClone({ ...normalizeConfigForSave(state.config) });
+        controller.clearRuntime();
+        persistence.close();
+        persistence = new AppPersistence(dbPath);
+        repository = new TickerRepository(persistence.tickers);
+        state = createInitialState(normalizeLoadedConfig(savedConfig, ":memory:").config);
+        state = {
+          ...state,
+          tickers: new Map((await repository.loadAllTickers()).map((row) => [row.metadata.ticker, row])),
+        };
+        controller = new CloudSyncController();
+        connect();
+      },
+      async diskTickers() {
+        return new TickerRepository(persistence.tickers).loadAllTickers();
+      },
+      close() {
+        controller.clearRuntime();
+        persistence.close();
+      },
+    };
+  };
+
+  return {
+    makeDevice,
+    get revision() { return revision; },
+    get rejected() { return rejected; },
+    get snapshot() { return cloudSnapshot; },
+  };
+}
+
+test("manual-lot sync converges one-sided reordered edits and complete-snapshot omissions silently", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const lot1 = { portfolio: "main", broker: "manual", shares: 20, avgCost: 19, currency: "USD" };
+    const lot2 = { portfolio: "main", broker: "manual", shares: 5, avgCost: 19, currency: "USD" };
+    const edited1 = { ...lot1, shares: 70 };
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot1, lot2] })]);
+    await a.sync();
+    await b.sync();
+
+    // Locally reordering identical lots must not overwrite a peer edit.
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lot2, lot1] })]);
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [edited1, lot2] })]);
+    await b.sync();
+    await a.sync();
+    expect(a.controller.getManualLotConflict()).toBeNull();
+    expect(a.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares).sort((x, y) => x - y)).toEqual([5, 70]);
+
+    // Complete snapshot omitting a sold row deletes the unchanged local manual lot across view and SQLite.
+    await b.setTickers([]);
+    await b.sync();
+    await a.sync();
+    await b.sync();
+    expect(a.controller.getManualLotConflict()).toBeNull();
+    expect(a.state.tickers.get("LOT")?.metadata.positions ?? []).toEqual([]);
+    expect((await a.diskTickers()).flatMap((row) => row.metadata.positions)).toEqual([]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each(["keep-local", "use-cloud", "keep-both"] as const)("concurrent manual-lot edits pause safely and converge idempotently on %s", async (choice) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const shared = { portfolio: "main", broker: "manual", shares: 20, avgCost: 19, currency: "USD" };
+    const buyA = {
+      portfolio: "main", broker: "manual", shares: 4, avgCost: 98, currency: "USD",
+      priceBasis: "percent-of-par" as const, costFxRate: 1.1, costFxCurrency: "EUR", costFxSource: "manual" as const,
+    };
+    const buyB = {
+      portfolio: "main", broker: "manual", shares: 9, avgCost: 99, currency: "USD",
+      priceBasis: "percent-of-par" as const, costFxRate: 1.15, costFxCurrency: "EUR",
+      costFxSource: "close" as const, costFxDate: "2026-03-04",
+    };
+    const growthLot = { portfolio: "growth", broker: "manual", shares: 15, avgCost: 30, currency: "USD" };
+    const withGrowth = (config: AppState["config"]) => ({
+      ...config,
+      portfolios: [...config.portfolios, { id: "growth", name: "Growth", currency: "USD" }],
+    });
+    a.configure(withGrowth);
+    b.configure(withGrowth);
+    await a.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main", "growth"], positions: [shared, growthLot] })]);
+    await a.sync();
+    await b.sync();
+
+    await a.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main", "growth"], positions: [shared, buyA, growthLot] })]);
+    await b.setTickers([createTestTicker("NOTE", "Treasury", { assetCategory: "BOND", portfolios: ["main", "growth"], positions: [shared, buyB, growthLot] })]);
+    await b.sync();
+    const revBefore = env.revision;
+    await a.sync();
+
+    const conflict = a.controller.getManualLotConflict();
+    expect(conflict).not.toBeNull();
+    expect(a.controller.getStatus().phase).toBe("conflict");
+    expect(conflict!.scopes).toHaveLength(1);
+    expect(conflict!.scopes[0]).toMatchObject({ portfolioId: "main", ticker: "NOTE" });
+    expect(env.revision).toBe(revBefore);
+
+    // Dismiss and re-poll: inputs and cloud remain untouched; reopen restores prompt.
+    a.controller.dismissManualLotConflict(conflict!.id);
+    await a.sync();
+    expect(a.controller.getManualLotConflict()?.dismissed).toBe(true);
+    expect(env.revision).toBe(revBefore);
+    a.controller.reopenManualLotConflict();
+    expect(a.controller.getManualLotConflict()?.dismissed).toBe(false);
+
+    const res = await a.controller.resolveManualLotConflict(conflict!.id, choice);
+    expect(res).toEqual({ ok: true, status: "applied" });
+    await b.sync();
+    const settledRev = env.revision;
+    await a.sync();
+    await b.sync();
+    expect(env.revision).toBe(settledRev);
+
+    const expectedMain = choice === "keep-local" ? [4, 20] : choice === "use-cloud" ? [9, 20] : [4, 9, 20];
+    for (const dev of [a, b]) {
+      const lots = dev.state.tickers.get("NOTE")!.metadata.positions;
+      const mainLots = lots.filter((lot) => lot.portfolio === "main");
+      expect(mainLots.map((lot) => lot.shares).sort((x, y) => x - y)).toEqual(expectedMain);
+      expect(lots.filter((lot) => lot.portfolio === "growth").map((lot) => lot.shares)).toEqual([15]);
+      if (choice === "keep-local" || choice === "keep-both") {
+        expect(mainLots.find((lot) => lot.shares === 4)).toMatchObject({ priceBasis: "percent-of-par", costFxSource: "manual" });
+      }
+      if (choice === "use-cloud" || choice === "keep-both") {
+        expect(mainLots.find((lot) => lot.shares === 9)).toMatchObject({
+          priceBasis: "percent-of-par", costFxSource: "close", costFxDate: "2026-03-04",
+        });
+      }
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each([
+  { sanitized: false, choice: "keep-local" as const },
+  { sanitized: false, choice: "use-cloud" as const },
+  { sanitized: true, choice: "keep-local" as const },
+  { sanitized: true, choice: "use-cloud" as const },
+])("remote broker profile removal preserves unsynced manual lot until resolved (sanitized=$sanitized, choice=$choice)", async ({ sanitized, choice }) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  const brokerBook = "broker:flex-1:demo";
+  try {
+    const withBroker = (config: AppState["config"]) => ({
+      ...config,
+      brokerInstances: [{ id: "flex-1", label: "Flex", brokerType: "ibkr", config: {} }],
+      portfolios: [...config.portfolios, {
+        id: brokerBook, name: "Flex Demo", currency: "USD", brokerId: "ibkr",
+        brokerInstanceId: "flex-1", brokerAccountId: "demo", lastSyncedAt: 100,
+      }],
+    });
+    const sharedLot = { portfolio: "main", broker: "manual", shares: 10, avgCost: 20, currency: "USD" };
+    const importedLot = { portfolio: brokerBook, broker: "ibkr", shares: 103, brokerInstanceId: "flex-1" };
+    const owner = sanitized ? b : a;
+    owner.configure(withBroker);
+    await owner.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main", brokerBook], positions: [sharedLot, importedLot] })]);
+    await owner.sync();
+    await (sanitized ? a : b).sync();
+
+    const manualPurchase = { portfolio: brokerBook, broker: "manual", shares: 6, avgCost: 19, currency: "USD" };
+    const { brokerInstanceId: _stripped, ...wireImport } = importedLot;
+    await a.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main", brokerBook], positions: [sharedLot, sanitized ? wireImport : importedLot] }),
+      createTestTicker("MANUAL", "MANUAL", { portfolios: [brokerBook], positions: [manualPurchase] }),
+    ]);
+
+    b.configure((config) => ({
+      ...config,
+      brokerInstances: [],
+      portfolios: config.portfolios.filter((portfolio) => portfolio.id !== brokerBook),
+    }));
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [sharedLot] })]);
+    await b.sync();
+    await a.sync();
+
+    const conflict = a.controller.getManualLotConflict();
+    expect(conflict).not.toBeNull();
+    expect(conflict!.scopes[0]).toMatchObject({ kind: "removed-portfolio", portfolioId: brokerBook, ticker: "MANUAL" });
+    expect(a.state.config.brokerInstances).toHaveLength(1);
+    expect(a.state.tickers.get("MANUAL")?.metadata.positions).toHaveLength(1);
+
+    const resolved = await a.controller.resolveManualLotConflict(conflict!.id, choice);
+    expect(resolved).toEqual({ ok: true, status: "applied" });
+    await b.sync();
+    await a.sync();
+    await b.sync();
+
+    for (const dev of [a, b]) {
+      expect(dev.state.config.brokerInstances).toEqual([]);
+      const portfolio = dev.state.config.portfolios.find((entry) => entry.id === brokerBook);
+      const hasImports = [...dev.state.tickers.values()].some((row) =>
+        row.metadata.positions.some((lot) => lot.broker !== "manual"),
+      );
+      expect(hasImports).toBe(false);
+      if (choice === "keep-local") {
+        expect(portfolio).toBeDefined();
+        expect(portfolio?.brokerId).toBeUndefined();
+        expect(portfolio?.brokerInstanceId).toBeUndefined();
+        expect(dev.state.tickers.get("MANUAL")?.metadata.positions.map((lot) => lot.shares)).toEqual([6]);
+      } else {
+        expect(portfolio).toBeUndefined();
+        expect(dev.state.tickers.get("MANUAL")?.metadata.positions ?? []).toEqual([]);
+      }
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test.each(["none", "save", "restart"] as const)("rejected CAS push tracks immutable adoption checkpoint across late edits (%s)", async (late) => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    const initial = { portfolio: "main", broker: "manual", shares: 30, avgCost: 19, currency: "USD" };
+    const peer1 = { ...initial, shares: 60 };
+    const peer2 = { ...initial, shares: 80 };
+    const other = { portfolio: "main", broker: "manual", shares: 7, avgCost: 19, currency: "USD" };
+    const lateLocal = { ...initial, shares: late === "save" ? 30 : 100 };
+
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [initial] })]);
+    await a.sync();
+    await b.sync();
+
+    await a.setTickers([
+      createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [initial] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+    ]);
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [peer1] })]);
+    await b.sync();
+
+    if (late === "save") {
+      a.setAfterSave(async () => {
+        await a.setTickers([
+          createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lateLocal] }),
+          createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+        ]);
+      });
+    }
+    a.setBeforePush(async () => {
+      await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [peer2] })]);
+      await b.sync();
+      if (late === "restart") {
+        await a.setTickers([
+          createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [lateLocal] }),
+          createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+        ]);
+      }
+    });
+    if (late === "restart") a.setOnRejected(() => a.controller.clearRuntime());
+
+    await a.sync();
+    expect(env.rejected).toBe(1);
+
+    if (late === "none") {
+      await b.sync();
+      expect(a.controller.getManualLotConflict()).toBeNull();
+      expect(a.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([80]);
+      expect(a.state.tickers.get("OTHER")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+      expect(b.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([80]);
+      expect(b.state.tickers.get("OTHER")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+    } else {
+      if (late === "restart") {
+        await a.restart();
+        await a.sync();
+      }
+      const conflict = a.controller.getManualLotConflict();
+      expect(conflict).not.toBeNull();
+      expect(conflict!.scopes).toHaveLength(1);
+      expect(conflict!.scopes[0]).toMatchObject({ ticker: "LOT", portfolioId: "main" });
+      const res = await a.controller.resolveManualLotConflict(conflict!.id, "keep-local");
+      expect(res).toEqual({ ok: true, status: "applied" });
+      await b.sync();
+      expect(b.state.tickers.get("LOT")?.metadata.positions.map((lot) => lot.shares)).toEqual([lateLocal.shares]);
+      expect(b.state.tickers.get("OTHER")?.metadata.positions.map((lot) => lot.shares)).toEqual([7]);
+    }
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("stale manual-lot conflict choices are rejected after local edits, newer cloud revisions, or account switches", async () => {
+  const env = createManualLotSyncHarness();
+  let currentAccount: string | null = "acct-1";
+  let session: object | null = { id: "s1" };
+  const a = env.makeDevice("a", {
+    accountId: () => currentAccount,
+    sessionIdentity: () => session,
+    useWorkspaceStore: true,
+  });
+  const b = env.makeDevice("b");
+  try {
+    const base = { portfolio: "main", broker: "manual", shares: 10, avgCost: 19, currency: "USD" };
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [base] })]);
+    await a.sync();
+    await b.sync();
+
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 12 }] })]);
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 14 }] })]);
+    await b.sync();
+    await a.sync();
+
+    const conflict1 = a.controller.getManualLotConflict()!;
+    expect(conflict1).not.toBeNull();
+
+    // 1. Stale after local edit.
+    await a.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 16 }] })]);
+    const staleLocal = await a.controller.resolveManualLotConflict(conflict1.id, "use-cloud");
+    expect(staleLocal.ok).toBe(false);
+    if (!staleLocal.ok) expect(staleLocal.reason).toBe("stale");
+    expect(a.state.tickers.get("LOT")?.metadata.positions[0]?.shares).toBe(16);
+
+    const conflict2 = a.controller.getManualLotConflict()!;
+    expect(conflict2.id).not.toBe(conflict1.id);
+
+    // 2. Stale after newer cloud revision.
+    await b.setTickers([createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 18 }] })]);
+    await b.sync();
+    const revBefore = env.revision;
+    const staleRemote = await a.controller.resolveManualLotConflict(conflict2.id, "keep-local");
+    expect(staleRemote.ok).toBe(false);
+    if (!staleRemote.ok) expect(staleRemote.reason).toBe("stale");
+    expect(env.revision).toBe(revBefore);
+
+    const conflict3 = a.controller.getManualLotConflict()!;
+    expect(conflict3.remoteRevision).toBe(revBefore);
+
+    // 3. Stale after account switch (even before resetAccount is called, live account mismatch blocks writes).
+    currentAccount = "acct-2";
+    session = { id: "s2" };
+    const staleAccount = await a.controller.resolveManualLotConflict(conflict3.id, "keep-local");
+    expect(staleAccount.ok).toBe(false);
+    if (!staleAccount.ok) expect(staleAccount.reason).toBe("account-changed");
+    expect(a.controller.getManualLotConflict()).toBeNull();
+    expect(env.revision).toBe(revBefore);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
