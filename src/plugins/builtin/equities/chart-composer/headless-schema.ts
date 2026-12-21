@@ -70,7 +70,7 @@ export const paneSchemas = {
     discovery: {
       id: "chart-composer",
       aliases: ["custom chart", "mixed series chart", "chart composer", "economic chart"],
-      limitations: ["FRED observations do not include historical vintage availability dates."],
+      limitations: ["FRED observations plot at their period dates as last revised; a series with no release history carries no availability dates."],
       screenshotReadiness: "ready",
     },
   },

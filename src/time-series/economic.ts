@@ -117,29 +117,34 @@ export function hasAvailabilityDates(points: readonly Pick<TimeSeriesPoint, "ava
 
 const FIGURE_DECIMALS_MAX = 4;
 
-/** The decimals a figure is written in, up to four: 5723.7547 has four, 4.1 one, 159209 none. */
+/** The decimals a figure is written in: 5723.7547 has four, 4.1 one, 159209 none. Five stands for any more. */
 function writtenDecimals(value: number): number {
-  for (let digits = 0; digits < FIGURE_DECIMALS_MAX; digits += 1) {
+  for (let digits = 0; digits <= FIGURE_DECIMALS_MAX; digits += 1) {
     const scaled = Math.abs(value) * 10 ** digits;
     if (Math.abs(scaled - Math.round(scaled)) <= 1e-9 * Math.max(1, scaled)) return digits;
   }
-  return FIGURE_DECIMALS_MAX;
+  return FIGURE_DECIMALS_MAX + 1;
 }
 
 /**
  * The decimals an economic series' figures print at: the most its publisher writes, and no more than a
  * figure the size of its latest needs: two from a thousand, three from a hundred, four below. Deposits of
  * 5723.7547 billion read 5,723.75, a CPI of 337.196 keeps its three, an unemployment rate of 4.1 its one,
- * and a payroll count of 159209 none. One count for the whole series, read from its latest figure as a
- * price's is, so a value does not change width as the cursor moves.
+ * and a payroll count of 159209 none. A series written past four decimals was worked out, not rounded for
+ * publication (a monthly average of 13108.5580952381, a median CPI of 3.489596768): it reads at two, or
+ * at the three or four a series that stays under one needs. One count for the whole series, so a value
+ * does not change width as the cursor moves.
  */
 export function economicFigureDecimals(points: readonly Pick<TimeSeriesPoint, "value">[]): number {
   let written = 0;
   let latest = 0;
+  let largest = 0;
   for (const { value } of points) {
     if (typeof value !== "number" || !Number.isFinite(value)) continue;
     latest = Math.abs(value);
-    if (written < FIGURE_DECIMALS_MAX) written = Math.max(written, writtenDecimals(value));
+    largest = Math.max(largest, latest);
+    if (written <= FIGURE_DECIMALS_MAX) written = Math.max(written, writtenDecimals(value));
   }
+  if (written > FIGURE_DECIMALS_MAX) return largest >= 1 ? 2 : largest >= 0.1 ? 3 : FIGURE_DECIMALS_MAX;
   return Math.min(written, latest >= 1_000 ? 2 : latest >= 100 ? 3 : FIGURE_DECIMALS_MAX);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { FinancialStatement, TickerFinancials } from "../types/financials";
 import { alignTimeSeries } from "./alignment";
-import { extractFredSeries } from "./economic";
+import { economicFigureDecimals, extractFredSeries, hasAvailabilityDates } from "./economic";
 import {
   deriveQuarterlyStatements,
   extractFundamentalSeries,
@@ -709,6 +709,36 @@ describe("economic vintage extraction", () => {
     expect(point?.availableAt?.toISOString().slice(0, 10)).toBe("2024-02-10");
     expect(point?.date.toISOString().slice(0, 10)).toBe("2024-02-10");
     expect(point?.value).toBe(123.4);
+  });
+
+  test("the day a served value became available dates the observation without moving it", () => {
+    const [dated, undated] = extractFredSeries([
+      { date: "2026-12-09", value: 5723.7547, availableOn: "2026-12-18" },
+      { date: "2026-12-16", value: 5730.1, availableOn: null },
+    ]);
+    expect(dated?.date.toISOString().slice(0, 10)).toBe("2026-12-09");
+    expect([dated?.availableOn, dated?.availableAt]).toEqual(["2026-12-18", undefined]);
+    expect(undated?.availableOn).toBeUndefined();
+    expect(hasAvailabilityDates([undated!])).toBe(false);
+    expect(hasAvailabilityDates([undated!, dated!])).toBe(true);
+  });
+
+  test("figures print at the decimals their publisher writes, within what their size needs", () => {
+    const decimals = (...values: number[]) => economicFigureDecimals(values.map((value) => ({ value })));
+    // Billions written to four decimals read to the cent of a billion; a count has none.
+    expect(decimals(5005.3582, 5723.7547)).toBe(2);
+    expect(decimals(159_209, 159_150)).toBe(0);
+    expect(decimals(337.196, 336.9)).toBe(3);
+    expect(decimals(102.2902)).toBe(3);
+    // A rate keeps the decimal it is published at, whatever a round figure among them looks like.
+    expect(decimals(3.9, 4, 4.1)).toBe(1);
+    expect(decimals(4.25, 4.3)).toBe(2);
+    expect(decimals(5.7299, 5.7443)).toBe(4);
+    // Averages and medians carried to a float's length were never rounded for publication.
+    expect(decimals(13108.5580952381, 14507.9736363636)).toBe(2);
+    expect(decimals(3.489596768, 2.8081575376)).toBe(2);
+    expect(decimals(-0.51694312, 0.2243871)).toBe(3);
+    expect(decimals()).toBe(0);
   });
 });
 
