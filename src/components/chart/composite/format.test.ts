@@ -126,7 +126,7 @@ describe("published figures in their own unit and scale", () => {
     expect(compositeAxisTicks(axis(6_560_000, 6_810_000, "million USD", "economic:million usd", 0)).map((tick) => tick.label))
       .toEqual(["6,800,000", "6,750,000", "6,700,000", "6,650,000", "6,600,000"]);
     // A level that crosses zero keeps a bare 0 beside ticks that need decimals.
-    expect(compositeAxisTicks(axis(-0.03, 0.03, "pp", "economic:pp", 2)).map((tick) => tick.label))
+    expect(compositeAxisTicks(axis(-0.03, 0.03, "index", "economic:index", 2)).map((tick) => tick.label))
       .toEqual(["0.02", "0", "-0.02"]);
   });
 

@@ -362,7 +362,6 @@ export function baseSecuritySeries(
 
 const FRED_CATALOG_UNITS: Readonly<Record<string, string>> = {
   "percent": "%",
-  "percentage points": "pp",
   "millions of u.s. dollars": "million USD",
   "millions of dollars": "million USD",
   "billions of dollars": "billion USD",
@@ -374,19 +373,31 @@ const FRED_CATALOG_UNITS: Readonly<Record<string, string>> = {
   "dollars per hour": "USD/hour",
   "u.s. dollars per metric ton": "USD/ton",
   "thousands of persons": "thousand people",
-  "thousands of units": "thousand units",
   "level in thousands": "thousand",
   "billion cubic feet": "billion cubic feet",
   "index": "index",
   "hours": "hours",
 };
 
+/**
+ * FRED's units in the catalog's words: its listed ones, and any other scale of a thing as the listed ones read,
+ * so "Billions of Chained 2017 Dollars" is "billion chained 2017 USD" and "Thousands of Units" "thousand units".
+ */
 function fredCatalogUnit(units: string): string {
-  return FRED_CATALOG_UNITS[units.toLowerCase()] ?? units;
+  const listed = FRED_CATALOG_UNITS[units.toLowerCase()];
+  if (listed) return listed;
+  const scaled = /^(thousand|million|billion|trillion)s of (.+)$/i.exec(units);
+  if (!scaled) return units;
+  const counted = scaled[2]!.toLowerCase().replace(/\b(?:u\.s\. |us )?dollars\b/, "USD").replace(/\bpersons\b/, "people");
+  return `${scaled[1]!.toLowerCase()} ${counted}`;
 }
 
 /** FRED's word for a plain count of things (jobless claims), which has no unit to state. */
 const BARE_COUNT_UNIT = /^(?:number|count)$/i;
+/** An exchange rate's unit ("Brazilian Reals to One U.S. Dollar") says again the pair its title names. */
+const EXCHANGE_RATE_UNIT = /\bto one\b/i;
+/** The longest unit a legend states beside a value: past it the unit would crowd the series' own name out of a narrow legend. */
+const STATED_UNIT_MAX_LENGTH = 24;
 
 export function baseEconomicSeries(
   spec: ChartSeriesSpec,
@@ -398,8 +409,8 @@ export function baseEconomicSeries(
   const sourceUnits = data.info?.units?.trim();
   const units = sourceUnits || "value";
   const catalogUnit = fredCatalogUnit(units);
-  // "Percent Change from Year Ago" and "Percent per Annum" are percent too; percentage points are not a percentage.
-  const isPercent = catalogUnit !== "pp" && units.toLowerCase().includes("percent");
+  // "Percent Change from Year Ago" and "Percent per Annum" are percent too.
+  const isPercent = units.toLowerCase().includes("percent");
   // An ICE option-adjusted spread reads in bp, as CRD and `fred` print it and CDX quotes, not FRED's percentage points.
   const basisPoints = isPercent && /^percent$/i.test(units) && isIceSpreadSeries(spec.source.seriesId);
   const observed = extractFredSeries(data.observations, { providerId: "fred", timestampMode: "period-end" });
@@ -409,8 +420,9 @@ export function baseEconomicSeries(
     : observed;
   // What the figures count, beside each value as `fn` prints it: 5,723.75 billion USD, never a bare 5.7K,
   // and 77.73 USD/barrel as a futures price states what its currency buys. A percentage and a spread
-  // already say theirs, and a count has none.
-  const statedUnit = sourceUnits && !isPercent && !BARE_COUNT_UNIT.test(catalogUnit) ? catalogUnit : undefined;
+  // already say theirs, a count has none, and an exchange rate's is its title.
+  const statedUnit = sourceUnits && !isPercent && !BARE_COUNT_UNIT.test(catalogUnit) && !EXCHANGE_RATE_UNIT.test(catalogUnit)
+    && catalogUnit.length <= STATED_UNIT_MAX_LENGTH ? catalogUnit : undefined;
   return {
     id: spec.id,
     label: spec.label?.trim() || data.info?.title?.trim() || spec.source.seriesId,
