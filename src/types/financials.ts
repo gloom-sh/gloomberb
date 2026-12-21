@@ -556,6 +556,8 @@ export interface DeclaredDividendAction {
 export interface DividendCashEstimate {
   declaredCurrency: string;
   declaredAmount?: number;
+  /** Ordinary shares one depositary receipt represents when declaredAmount is per ordinary share. */
+  ordinarySharesPerReceipt?: number;
   fixingDate?: string;
   basis: string;
 }

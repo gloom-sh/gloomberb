@@ -16,13 +16,24 @@ export function dividendNoticeSource(raw: DividendNoticeSource | undefined): Div
   return { publisher, url, ...(scheduleUrl ? { scheduleUrl } : {}) };
 }
 
-export function declaredDividendCash(row: DeclaredDividendAction, currency?: string | null): { amount: string; estimate?: string } {
+export function declaredDividendCash(row: DeclaredDividendAction, currency?: string | null): { amount: string; estimate?: string; shortEstimate?: string } {
   const cash = currency ? formatDistributionAmount(row.amount, currency) : String(row.amount);
   const estimate = row.cashEstimate;
   if (!estimate || estimate.declaredAmount == null) return { amount: cash };
+  const ratio = estimate.ordinarySharesPerReceipt;
+  if (ratio != null && Number.isFinite(ratio) && ratio > 0 && ratio !== 1) {
+    const perShare = formatDistributionAmount(estimate.declaredAmount, estimate.declaredCurrency);
+    const perReceipt = formatDistributionAmount(estimate.declaredAmount * ratio, estimate.declaredCurrency);
+    return {
+      amount: `${perShare} ${estimate.declaredCurrency}/sh`,
+      estimate: `${perReceipt} ${estimate.declaredCurrency}/ADS; ${currency || "Cash"} estimated ${cash}/ADS${estimate.fixingDate ? `; FX fixing ${estimate.fixingDate}` : ""}${estimate.basis ? `; ${estimate.basis}` : ""}`,
+      shortEstimate: `est. ${cash}/ADS`,
+    };
+  }
   return {
     amount: `${formatDistributionAmount(estimate.declaredAmount, estimate.declaredCurrency)} ${estimate.declaredCurrency}`,
     estimate: `${currency || "Cash"} estimated ${cash}; FX ${estimate.fixingDate ? `fixing ${estimate.fixingDate}` : "fixing unavailable"}${estimate.basis ? `; ${estimate.basis}` : ""}`,
+    shortEstimate: `est. ${cash}`,
   };
 }
 
