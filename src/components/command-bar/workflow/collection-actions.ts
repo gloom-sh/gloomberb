@@ -15,7 +15,8 @@ import type { TickerRecord } from "../../../types/ticker";
 import { savedPositionListing } from "../../../tickers/listing-identity";
 import { matchesListingChoice, savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import {
-  listingCreation, listingEdit, normalizedTickerListingKey, resolveListingCreation, sameListingIdentity, samePositionTarget, type ListingCreation,
+  listingCreation, listingEdit, normalizedTickerListingKey, resolveListingCreation,
+  sameListingIdentity, samePortfolioHolding, samePositionTarget, type ListingCreation,
 } from "../../../tickers/collection-ownership";
 import {
   buildBrokerProfileConfig,
@@ -233,7 +234,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       }
       if (openedTicker) {
         const verified = await revalidateOpenedListing(openedTicker, openedListing, portfolio.id);
-        if (!verified || !sameListingIdentity(verified.ticker, openedTicker)) {
+        if (!verified || !sameListingIdentity(verified.ticker, openedTicker)
+          || (openedListing && !samePortfolioHolding(openedTicker, verified.ticker, portfolioId))) {
           throw new Error(t("Could not verify listing"));
         }
         // A research alias is a saved source, but its collection destination is new.
@@ -492,20 +494,12 @@ export function createCommandBarCollectionWorkflowActions(options: {
             throw new Error(t("Could not verify listing"));
           }
           current = latest ?? ticker;
-          const lots = (row: TickerRecord) => row.metadata.positions.filter(position => position.portfolio === portfolio.id);
           if (!matchesListingChoice(current, commitListing) || !sameListingIdentity(current, openedTicker)
-            || JSON.stringify(lots(current)) !== JSON.stringify(lots(openedTicker))) {
+            || !samePortfolioHolding(openedTicker, current, portfolio.id)) {
             throw new Error(t("Could not verify listing"));
           }
         }
         if (fromResearch) current = fromResearch(await listingSnapshot(tickerRepository));
-        if (openedTicker && openedTicker.metadata.portfolios.includes(portfolio.id)) {
-          const rows = await listingSnapshot(tickerRepository);
-          const durable = rows.get(openedTicker.metadata.ticker);
-          if (!durable || !durable.metadata.portfolios.includes(portfolio.id)) {
-            throw listingEditConflict(openedTicker.metadata.ticker);
-          }
-        }
         if (!canCommit(current)) return;
         result = setManualPortfolioPosition(current, portfolio.id, {
           shares,
@@ -540,15 +534,18 @@ export function createCommandBarCollectionWorkflowActions(options: {
     async addTickerMembershipFromWorkflow(values, listingKey, openedTicker, openedListing, source) {
       const { currentState, portfolio, ticker, canCommit, fromResearch, save } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing, source);
 
-      const rows = await listingSnapshot(tickerRepository);
-      const durable = rows.get(ticker.metadata.ticker);
-      if (openedTicker && openedTicker.metadata.portfolios.includes(portfolio.id)
-        && (!durable || !durable.metadata.portfolios.includes(portfolio.id))) {
-        throw listingEditConflict(ticker.metadata.ticker);
-      }
-      const current = fromResearch ? fromResearch(rows) : durable ?? ticker;
-      if (!canCommit(current)) return;
+      const current = fromResearch ? fromResearch(await listingSnapshot(tickerRepository)) : ticker;
       const result = addTickerToPortfolio(current, portfolio.id);
+      if (!result.changed) {
+        // A no-op skips the guarded save. Check the same instrument and
+        // holding in storage before reporting that it is already a member.
+        const rows = await listingSnapshot(tickerRepository);
+        const durable = rows.get(current.metadata.ticker);
+        if (!durable || !samePositionTarget(current, durable, portfolio.id)) {
+          throw listingEditConflict(current.metadata.ticker);
+        }
+      }
+      if (!canCommit(current)) return;
       if (result.changed) {
         const saved = await save(result.ticker, current);
         dispatch({ type: "UPDATE_TICKER", ticker: saved ?? result.ticker });

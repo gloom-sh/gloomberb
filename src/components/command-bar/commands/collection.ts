@@ -90,7 +90,7 @@ export async function executeCollectionCommandAction(options: {
       options.notify(t("Choose a manual portfolio."), { type: "error" });
       return;
     }
-    const { ticker, source, openedListing } = options.positionOrigin;
+    const { ticker, source, openedListing, storageOnly } = options.positionOrigin;
     if (source === "saved") {
       let rows: Map<string, TickerRecord>;
       try {
@@ -101,14 +101,16 @@ export async function executeCollectionCommandAction(options: {
       }
       const saved = rows.get(ticker.metadata.ticker);
       const live = options.getState().tickers.get(ticker.metadata.ticker);
-      if (!saved || !live) {
+      // A verified row may not have reached the terminal yet. Its exact
+      // storage key is still required, and any live copy must agree.
+      if (!saved || (!live && !storageOnly)) {
         options.notify(listingEditConflict(ticker.metadata.ticker).message, { type: "error" });
         return;
       }
       const matches = (row: TickerRecord) => openedListing
         ? sameListingIdentity(ticker, row) && matchesListingChoice(row, openedListing)
         : samePositionTarget(ticker, row, explicitPortfolioId) && !savedPositionListing(row)?.conflict;
-      if (!matches(saved) || !matches(live)) {
+      if (!matches(saved) || (live && !matches(live))) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return;
       }
@@ -239,13 +241,10 @@ export async function executeCollectionCommandAction(options: {
 
   const stateForCommand = options.getState();
   let resolvedTicker = resolvedInput;
-  // A Chinese add can resolve from durable storage before the row has reached
-  // the terminal state map. Keep the stored holding as the source of truth so
-  // membership and position checks do not treat it as a new listing.
-  const durableRows = action === "add" ? await listingSnapshot(deps.tickerRepository) : null;
-  const durableTicker = durableRows?.get(resolvedInput.symbol);
-  if (durableTicker && !stateForCommand.tickers.has(resolvedInput.symbol)) {
-    resolvedTicker = { ...resolvedInput, ticker: durableTicker };
+  // Verified choices already carry the row and saved key from the same snapshot.
+  if (action === "add" && !verifiedListing && !stateForCommand.tickers.has(resolvedInput.symbol)) {
+    const durable = (await listingSnapshot(deps.tickerRepository)).get(resolvedInput.symbol);
+    if (durable) resolvedTicker = { ...resolvedInput, ticker: durable };
   }
   if (positionForm && "source" in resolvedInput && resolvedInput.source === "local"
     && !stateForCommand.tickers.has(resolvedInput.symbol)) {
@@ -330,11 +329,11 @@ export async function executeCollectionCommandAction(options: {
       !named && !counter && !stateForCommand.tickers.has(resolvedTicker.symbol) ? source?.metadata.ticker : undefined
     );
     const formTicker = () => researchAlias ? { ...resolvedTicker.ticker, researchAlias } : resolvedTicker.ticker;
+    const formOrigin = () => createPositionFormOrigin(
+      formTicker(), options.getState().tickers.has(resolvedTicker.symbol), openedListing,
+    );
     if (!preferredTargetId) {
-      const openingTicker = formTicker();
-      const positionSource: PositionSource = stateForCommand.tickers.has(openingTicker.metadata.ticker)
-        ? "saved"
-        : "staged";
+      const positionOrigin = formOrigin();
       options.pushRoute({
         kind: "picker",
         pickerId: "collection-target",
@@ -362,9 +361,9 @@ export async function executeCollectionCommandAction(options: {
           symbol: named ? raw ?? listingKey ?? resolvedTicker.symbol : counter?.input ?? resolvedTicker.symbol,
           listingKey,
           // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
-          ticker: named ? undefined : openingTicker,
+          ticker: named ? undefined : positionOrigin.ticker,
           ...(openedListing ? { resolvedListing: openedListing } : {}),
-          positionOrigin: createPositionFormOrigin(openingTicker, positionSource, openedListing),
+          positionOrigin,
         },
       });
       return;
@@ -372,7 +371,8 @@ export async function executeCollectionCommandAction(options: {
 
     if (!selectSavedOwner(preferredTargetId)) return;
     // AP submits against the saved key. Without its row the form would look the bare code up again.
-    if ((counter || named) && !options.resolvedListing && !options.getState().tickers.has(resolvedTicker.symbol)) {
+    if ((counter || named) && !options.resolvedListing && !openedListing?.savedSymbol
+      && !options.getState().tickers.has(resolvedTicker.symbol)) {
       const { ticker, symbol } = resolvedTicker;
       const creation = verifiedListing && !verifiedListing.choice.savedSymbol
         ? listingCreation(verifiedListing, kind, preferredTargetId) : undefined;
@@ -381,11 +381,8 @@ export async function executeCollectionCommandAction(options: {
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
       if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
     }
-    const openingTicker = formTicker();
-    const positionSource: PositionSource = options.getState().tickers.has(openingTicker.metadata.ticker)
-      ? "saved"
-      : "staged";
-    options.openAddToPortfolioWorkflow(openingTicker, preferredTargetId, openedListing, positionSource);
+    const origin = formOrigin();
+    options.openAddToPortfolioWorkflow(origin.ticker, preferredTargetId, origin.openedListing, origin.source);
     return;
   }
 

@@ -21,6 +21,8 @@ export type PositionSource = "saved" | "staged";
 export interface PositionFormOrigin {
   ticker: PortfolioFormTicker;
   source: PositionSource;
+  /** Verification found this saved row before the terminal had loaded it. */
+  storageOnly?: true;
   openedListing?: QuickAddListing;
 }
 
@@ -48,12 +50,14 @@ function cloneOpenedListing(openedListing: QuickAddListing): QuickAddListing {
 
 export function createPositionFormOrigin(
   ticker: PortfolioFormTicker,
-  source: PositionSource,
+  inState: boolean,
   openedListing?: QuickAddListing,
 ): PositionFormOrigin {
+  const storageOnly = !inState && openedListing?.savedSymbol === ticker.metadata.ticker;
   return {
     ticker: clonePortfolioFormTicker(ticker),
-    source,
+    source: inState || storageOnly ? "saved" : "staged",
+    ...(storageOnly ? { storageOnly: true } : {}),
     ...(openedListing ? { openedListing: cloneOpenedListing(openedListing) } : {}),
   };
 }
@@ -68,6 +72,7 @@ export function readPositionFormOrigin(value: unknown): PositionFormOrigin | und
   return {
     ticker,
     source,
+    ...(record.storageOnly === true && openedListing?.savedSymbol === ticker.metadata.ticker ? { storageOnly: true } : {}),
     ...(openedListing ? { openedListing } : {}),
   };
 }

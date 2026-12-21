@@ -87,7 +87,7 @@ function createHarness(
     pluginRegistry,
     setActiveCollection: () => {},
     tickerRepository: {
-      loadAllTickers: async () => [],
+      loadAllTickers: async () => [initialTicker, ...options.others ?? []],
       loadTicker: async () => null,
       saveTicker: async (record) => {
         saved.push(record);
@@ -2913,7 +2913,7 @@ describe("command-bar collection workflow actions", () => {
         await other.saveTicker(initial);
         state.tickers.set(initial.metadata.ticker, (await app.loadTicker(initial.metadata.ticker))!);
       };
-      return { persistence, app, other, state, notices, effects, seed, openPicker, pick, submit, deps, run, form: () => form };
+      return { persistence, app, other, state, notices, effects, seed, openPicker, pick, submit, deps, run, picker: () => picker, form: () => form };
     }
 
     const savedApple = () => createTestTicker("AAPL", "Apple", {
@@ -2930,6 +2930,135 @@ describe("command-bar collection workflow actions", () => {
     });
 
     for (const backend of ["SQLite", "browser"] as const) {
+      test.each(["deleted", "removed", "replaced", "new lot", "unrelated"])(
+        `${backend} AP verifies an already-held ticker before acknowledging blank shares: %s`, async change => {
+          const initial = savedApple();
+          initial.metadata.positions = [];
+          const h = createPickerHarness(initial, { backend, dataProvider: appleProvider() });
+          try {
+            await h.seed();
+            await h.openPicker();
+            const form = await h.pick("main");
+            if (!form) throw new Error(h.notices.join(" | "));
+            expect(form.values.shares).toBe("");
+            const config = structuredClone(h.state.config);
+            const next = structuredClone(initial);
+            if (change === "removed") next.metadata.portfolios = [];
+            if (change === "replaced") next.metadata.broker_contracts![0]!.conId = 987;
+            if (change === "new lot") next.metadata.positions = savedApple().metadata.positions;
+            if (change === "unrelated") next.metadata.watchlists.push("other");
+            if (change === "deleted") await h.other.deleteTicker("AAPL");
+            else await h.other.saveTicker(next);
+            const before = await h.other.loadAllTickers();
+            expect(h.effects).toEqual([]);
+            const submit = h.submit(form, true);
+            if (change === "unrelated") {
+              await submit;
+              expect(h.effects).toEqual(["event", "notice"]);
+              expect(h.notices).toEqual([expect.stringContaining("already in")]);
+            } else {
+              await expect(submit).rejects.toThrow(/changed/i);
+              expect(h.effects).toEqual([]);
+              expect(h.notices).toEqual([]);
+            }
+            expect(tickerWriteRevision(h.app, "AAPL")).toBe(0);
+            expect(await h.other.loadAllTickers()).toEqual(before);
+            expect(h.state.config).toEqual(config);
+          } finally {
+            h.persistence.close();
+          }
+        },
+      );
+
+      test.each([
+        "storage only", "deleted before pick", "dropped from UI", "removed", "removed with shares", "added with shares",
+        "removed during FX", "unrelated", "unrelated with shares",
+      ])(`${backend} Chinese AP keeps the verified opening membership: %s`, async change => {
+        const symbol = "600519";
+        const storageOnly = change === "storage only" || change === "deleted before pick";
+        const member = !storageOnly && change !== "added with shares";
+        const initial = createTestTicker(symbol, "贵州茅台", {
+          exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", isin: "CNE0000018R8",
+          portfolios: member ? ["main"] : [],
+        });
+        const { workflowDeps } = chineseCollectionHarness(() => "issuer:moutai");
+        const h = createPickerHarness(initial, { backend, dataProvider: workflowDeps.dataProvider });
+        try {
+          h.state.config.portfolios[0]!.fixedCurrency = true;
+          if (storageOnly) await h.other.saveTicker(initial);
+          else await h.seed();
+          const config = structuredClone(h.state.config);
+          const request = parseChineseWriteRequest("添加持仓 贵州茅台")!;
+          const result = await resolveChineseWriteRequest(request, { search: async () => [] });
+          if (result.kind !== "resolved") throw new Error("Missing Chinese AP listing");
+          const [item] = buildChineseWriteActionItems({
+            request, listings: result.listings, isCurrent: () => true,
+            targetPreview: listing => chineseWriteTargetPreview(h.state, null, "portfolio", listing),
+            executeCollectionCommand: (commandId, rawInput, explicitTargetId, selectedTicker, directMembership, listingKey, resolvedListing) =>
+              h.run({ commandId, rawInput, explicitTargetId, selectedTicker, directMembership, listingKey, resolvedListing }),
+          });
+          await item!.action();
+          expect(h.picker()?.pickerId).toBe("collection-target");
+          const origin = readPositionFormOrigin(h.picker()?.payload?.positionOrigin);
+          expect(origin?.openedListing?.savedSymbol).toBe(symbol);
+          if (storageOnly) expect(h.state.tickers.has(symbol)).toBe(false);
+          if (change === "deleted before pick") await h.other.deleteTicker(symbol);
+          if (change === "dropped from UI") h.state.tickers.delete(symbol);
+          const beforePick = await h.other.loadAllTickers();
+          const route = await h.pick("main");
+          expect(h.effects).toEqual([]);
+          expect(tickerWriteRevision(h.app, symbol)).toBe(0);
+          if (change === "deleted before pick" || change === "dropped from UI") {
+            expect(route).toBeUndefined();
+            expect(h.notices).toEqual([expect.stringMatching(/changed/i)]);
+            expect(await h.other.loadAllTickers()).toEqual(beforePick);
+            expect(h.state.config).toEqual(config);
+            return;
+          }
+          if (!route) throw new Error(h.notices.join(" | "));
+          expect(origin?.source).toBe("saved");
+          expect(readPositionSource(route.payloadMeta)).toBe("saved");
+          expect(route.values.shares).toBe("");
+          const withShares = change.endsWith("with shares") || change === "removed during FX";
+          if (withShares) Object.assign(route.values, { shares: "7", avgCost: "25", currency: "CNY" });
+          const next = (await h.other.loadTicker(symbol))!;
+          next.metadata.watchlists.push("other");
+          next.metadata.tags.push("newer");
+          if (change.startsWith("removed")) next.metadata.portfolios = [];
+          if (change === "added with shares") next.metadata.portfolios.push("main");
+          let duringFx = false;
+          if (change === "removed during FX") {
+            route.values.costFx = "0.14";
+            h.deps.dataProvider.getExchangeRate = async () => {
+              duringFx = true;
+              await h.other.saveTicker(next);
+              return 0.14;
+            };
+          } else await h.other.saveTicker(next);
+          const submit = h.submit(route);
+          if (change.startsWith("removed") || change.startsWith("added")) {
+            await expect(submit).rejects.toThrow(/changed|verify/i);
+            expect(duringFx).toBe(change === "removed during FX");
+            expect(h.effects).toEqual([]);
+            expect(h.notices).toEqual([]);
+            expect(tickerWriteRevision(h.app, symbol)).toBe(0);
+            expect(await h.other.loadAllTickers()).toEqual([next]);
+          } else {
+            await submit;
+            const writes = member && !withShares ? 0 : 1;
+            expect(tickerWriteRevision(h.app, symbol)).toBe(writes);
+            expect(h.effects).toEqual([...(writes ? ["UPDATE_TICKER"] : []), "event", "notice"]);
+            expect(await h.other.loadAllTickers()).toEqual([{ metadata: {
+              ...next.metadata, portfolios: ["main"],
+              positions: withShares ? [{ portfolio: "main", shares: 7, avgCost: 25, currency: "CNY", broker: "manual" }] : [],
+            } }]);
+          }
+          expect(h.state.config).toEqual(config);
+        } finally {
+          h.persistence.close();
+        }
+      });
+
       test.each(["missing portfolio", "broker portfolio", "disappeared holding"])(
         `${backend} AP refuses a stale command before opening the form: %s`, async scenario => {
           const h = createPickerHarness(savedApple(), { backend, dataProvider: appleProvider() });

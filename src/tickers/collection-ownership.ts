@@ -111,8 +111,12 @@ function sameSavedInstrument(base: TickerRecord, current: TickerRecord): boolean
 
 /** Compare the opening holding, ignoring edits to other portfolios and descriptive fields. */
 export function samePositionTarget(base: TickerRecord, current: TickerRecord, portfolioId: string): boolean {
-  return sameSavedInstrument(base, current)
-    && base.metadata.portfolios.includes(portfolioId) === current.metadata.portfolios.includes(portfolioId)
+  return sameSavedInstrument(base, current) && samePortfolioHolding(base, current, portfolioId);
+}
+
+/** A listing can belong to a portfolio even before its first lot is recorded. */
+export function samePortfolioHolding(base: TickerRecord, current: TickerRecord, portfolioId: string): boolean {
+  return base.metadata.portfolios.includes(portfolioId) === current.metadata.portfolios.includes(portfolioId)
     && lotSignature(base, portfolioId) === lotSignature(current, portfolioId);
 }
 
