@@ -5,6 +5,7 @@ import type { FxRateObservation } from "../../../../../market-data/hooks";
 import { useRemoteUiNode } from "../../../../../remote/semantic-tree";
 import { baseCurrencyFiguresNote } from "../../../../../utils/fundamentals";
 import { colors } from "../../../../../theme/colors";
+import type { TickerInstrumentKind } from "../../../../../types/instrument";
 import type { TickerRecord } from "../../../../../types/ticker";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../../ui";
 import { formatDay } from "../../../../../utils/day-format";
@@ -13,6 +14,7 @@ import { displayWidth } from "../../../../../utils/format";
 import { mayBeUsEquityOrFundTicker } from "../../../../../utils/sec";
 import { CompanyQuestions } from "./company-questions";
 import { FundamentalsGrid, fundamentalsCurrencyGridColumns, shownFundamentalsConversions } from "./components";
+import { figureLabel, figureShortLabel, overviewText, presentedFigure } from "./figure-labels";
 import { OverviewLink } from "./links";
 import { FINANCIALS, HOLDERS } from "./model";
 import type { OtherListingItem } from "./other-listings";
@@ -22,12 +24,6 @@ import type { OverviewFunctionLink, StatField } from "./types";
 const FINANCIAL = ["Revenue", "Income to Common Shareholders", "Net Income", "FCF", "Op Margin", "Profit Marg"];
 const OWNERSHIP = ["Shares Out", "Float", "Inst Own", "Insider Own", "Short Float"];
 const EVENTS = ["Earnings", "Ex-Dividend", "Record date", "Next pay", "Last Ex", "Last Paid"];
-const LABELS: Record<string, string> = {
-  "Market Cap": "Market cap", "Income to Common Shareholders": "Common net income", "Net Income": "Net income",
-  FCF: "Free cash flow", "Op Margin": "Operating margin", "Profit Marg": "Net margin",
-  "Shares Out": "Shares outstanding", "Inst Own": "Institutions", "Insider Own": "Insiders", "Short Float": "Short % of float",
-  "Fwd Div Yld": "Fwd div yield", "TTM Div Yld": "TTM div yield", "Div Yield": "Div yield",
-};
 
 interface Group {
   title: string;
@@ -57,23 +53,10 @@ function groupsFor(fields: StatField[], trailingEnd: string | undefined, stateme
   return { groups: groups.filter((group) => group.fields.length), events, more };
 }
 
-function presented(field: StatField, width: number, date?: string): StatField {
-  const { label, value, detail } = field;
-  // Only fold a period repeated verbatim in the heading. A filed FCF may end on another day.
-  const sameDate = date && Array.isArray(detail) && detail[0] === date.replace(" · ", " to ");
-  const full = LABELS[label] ?? label;
-  const note = typeof detail === "string" ? detail : detail?.[0];
-  const fits = displayWidth(t(full)) + displayWidth(value) + 2 + (note && !sameDate ? displayWidth(note) + 1 : 0) <= width;
-  const shown = label === "Shares Out" && !fits ? "Shares out" : fits ? full : label;
-  return {
-    ...field, label: shown,
-    value: /^(Fwd )?P\/E/.test(label) && /^\d[\d,.]*$/.test(value) ? value + "×" : value,
-    detail: sameDate ? undefined : detail,
-  };
-}
-
-export function CompanyFigures({ ticker, name, fields, width, trailingEnd, statements, onOpen, onOpenListing, otherListings, rates, markets, driver }: {
+export function CompanyFigures({ ticker, kind, name, fields, width, trailingEnd, statements, onOpen, onOpenListing, otherListings, rates, markets, driver }: {
   ticker: TickerRecord;
+  /** The listing's kind as the overview resolves it, which a few labels are worded by. */
+  kind: TickerInstrumentKind;
   name: string;
   fields: StatField[];
   width: number;
@@ -130,16 +113,16 @@ export function CompanyFigures({ ticker, name, fields, width, trailingEnd, state
       {rows.map((row, i) => <Box key={row.title} flexDirection="row" gap={gap}>
         {groups.slice(i * columns, (i + 1) * columns).map(({ title, link, fields, date }) => {
           const split = columns === 2 && i === 1;
-          const showDate = date && displayWidth(date + t(title)) + 4 <= colWidth ? date : undefined;
+          const showDate = date && displayWidth(date + overviewText(title)) + 4 <= colWidth ? date : undefined;
           return <Box key={title} flexDirection="column" flexGrow={1} flexBasis={0} minWidth={0}
             style={native ? { gap: "var(--gloom-space-sm)" } : undefined}>
             <Box flexDirection="row" alignItems="center" justifyContent="space-between">
-              {link ? <OverviewLink heading label={t(title)} onPress={() => onOpen(link)} />
-                : <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{t(title)}</Text>}
+              {link ? <OverviewLink heading label={overviewText(title)} onPress={() => onOpen(link)} />
+                : <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{overviewText(title)}</Text>}
               {showDate && <Text fg={colors.textDim}>{showDate}</Text>}
             </Box>
-            <FundamentalsGrid fields={fields.map((field) => presented(field, colWidth, showDate))}
-              expandedLabels columns={split ? 2 : 1} columnGap={gap} width={split ? width : colWidth} onOpenLink={onOpen} />
+            <FundamentalsGrid fields={fields.map((field) => presentedFigure(field, colWidth, kind, showDate))}
+              labelText={(label) => figureLabel(label, kind)} shortLabelText={figureShortLabel} expandedLabels columns={split ? 2 : 1} columnGap={gap} width={split ? width : colWidth} onOpenLink={onOpen} />
           </Box>;
         })}
       </Box>)}

@@ -55,7 +55,7 @@ export function OverviewSignals({ cards, width, openAll }: { cards: AskFeedCard[
   }).slice(0, 2);
   usePaneMenuItems("overview:signals", () => lead ? [
     ...rest.map((card) => ({ id: card.id, label: card.line, onSelect: () => setPicked(card.id) })),
-    { id: "all-signals", label: "All signals", onSelect: openAll },
+    { id: "all-signals", label: t("All signals"), onSelect: openAll },
   ] : [], [lead, rest, openAll]);
   if (!lead) return null;
   return <Box flexDirection="column" flexShrink={0} data-gloom-role="overview-signals"
@@ -93,14 +93,14 @@ export function SignalList({ cards, request, width, focused, onClose }: {
         <SectionHeading title="Earlier signals" />
         <SignalGroups cards={history.cards} width={width} pick={setPicked} historical />
       </>}
-      {history.pending && <Text fg={colors.textMuted}>Checking earlier signals…</Text>}
+      {history.pending && <Text fg={colors.textMuted}>{t("Checking earlier signals…")}</Text>}
       {history.more && <Button variant="plain" label="Load earlier signals" onPress={history.more} />}
     </DetailScrollBody> : <DetailScrollBody key={picked} resetScrollKey={picked}>
       {about && <Text fg={colors.textDim} wrapText>
         {[about.symbol, about.exchange, alternate].filter(Boolean).join(" · ")}
       </Text>}
       {history.cards.includes(selected) ? <Box flexDirection="column">
-        <Text wrapText fg={colors.textMuted}>{formatDay(selected.day)} · Historical</Text>
+        <Text wrapText fg={colors.textMuted}>{formatDay(selected.day)} · {t("Historical")}</Text>
         <Text wrapText fg={colors.textBright}>{feedCardLine(selected)}</Text>
         <SignalProof rows={selected.research!.evidence} width={width} />
         <Text wrapText fg={colors.textDim}>{selected.research!.source} · {formatDay(selected.research!.observed)}</Text>
