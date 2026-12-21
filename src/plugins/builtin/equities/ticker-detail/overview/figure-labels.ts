@@ -1,4 +1,4 @@
-import { tc, tf } from "../../../../../i18n";
+import { formatTemplate, t, tc, tf } from "../../../../../i18n";
 import type { TickerInstrumentKind } from "../../../../../types/instrument";
 import { displayWidth } from "../../../../../utils/format";
 import type { StatField } from "./types";
@@ -30,6 +30,17 @@ export function figureLabel(label: string, kind: TickerInstrumentKind): string {
   const year = /^Fwd P\/E (.+)$/.exec(label)?.[1];
   if (year) return tf("Fwd P/E {year}", { year });
   return kind === "fund" && FUND_UNITS.has(label) ? tc("overview fund:", label) : overviewText(label);
+}
+
+/**
+ * A whole shorter form of a figure's label for a cell too narrow for it, where the language words one: Chinese
+ * reads a forward P/E's year in the twelve cells English's `Fwd P/E FY27` takes. Elsewhere none, and the cell cuts it.
+ */
+export function figureShortLabel(label: string): string | undefined {
+  const year = /^Fwd P\/E (.+)$/.exec(label)?.[1];
+  const key = "Fwd P/E {year}, short";
+  const short = year ? t(key) : key;
+  return short === key ? undefined : formatTemplate(short, { year: year! });
 }
 
 /**

@@ -6979,6 +6979,7 @@ export const zhCN: Record<string, string> = {
   "overview:Div yield": "股息率",
   "overview:Evidence": "依据",
   "Fwd P/E {year}": "预期市盈率 {year}",
+  "Fwd P/E {year}, short": "预期PE {year}",
   "Fiscal year end": "财年结束日",
   "Full profile": "完整资料",
   "Show less": "收起",

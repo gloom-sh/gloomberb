@@ -14,7 +14,7 @@ import { displayWidth } from "../../../../../utils/format";
 import { mayBeUsEquityOrFundTicker } from "../../../../../utils/sec";
 import { CompanyQuestions } from "./company-questions";
 import { FundamentalsGrid, fundamentalsCurrencyGridColumns, shownFundamentalsConversions } from "./components";
-import { figureLabel, overviewText, presentedFigure } from "./figure-labels";
+import { figureLabel, figureShortLabel, overviewText, presentedFigure } from "./figure-labels";
 import { OverviewLink } from "./links";
 import { FINANCIALS, HOLDERS } from "./model";
 import type { OtherListingItem } from "./other-listings";
@@ -122,7 +122,7 @@ export function CompanyFigures({ ticker, kind, name, fields, width, trailingEnd,
               {showDate && <Text fg={colors.textDim}>{showDate}</Text>}
             </Box>
             <FundamentalsGrid fields={fields.map((field) => presentedFigure(field, colWidth, kind, showDate))}
-              labelText={(label) => figureLabel(label, kind)} expandedLabels columns={split ? 2 : 1} columnGap={gap} width={split ? width : colWidth} onOpenLink={onOpen} />
+              labelText={(label) => figureLabel(label, kind)} shortLabelText={figureShortLabel} expandedLabels columns={split ? 2 : 1} columnGap={gap} width={split ? width : colWidth} onOpenLink={onOpen} />
           </Box>;
         })}
       </Box>)}

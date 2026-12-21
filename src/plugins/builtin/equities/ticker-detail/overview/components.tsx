@@ -463,6 +463,7 @@ export function FundamentalsGrid({
   expandedLabels = false,
   columnGap = STAT_COLUMN_GAP,
   labelText = t,
+  shortLabelText,
   onOpenLink,
   onOpenListing,
 }: {
@@ -471,6 +472,8 @@ export function FundamentalsGrid({
   expandedLabels?: boolean;
   /** A label in the app's language; the overview words some by the listing's kind (figureLabel). */
   labelText?: (label: string) => string;
+  /** A whole shorter label for a cell too narrow for the label, where there is one (figureShortLabel). */
+  shortLabelText?: (label: string) => string | undefined;
   /** Fixed column count; by default as many as keep each value near its label. */
   columns?: number;
   /** Gap between columns in cells/characters (defaults to STAT_COLUMN_GAP). */
@@ -504,7 +507,7 @@ export function FundamentalsGrid({
       const content = (
         <ColumnGridPair
           label={labelText(field.label)}
-          shortLabel={field.label === "Income to Common Shareholders" ? t("Common NI") : undefined}
+          shortLabel={field.label === "Income to Common Shareholders" ? t("Common NI") : shortLabelText?.(field.label)}
           labelWidth={labelWidth}
           width={colWidth}
           value={field.value}

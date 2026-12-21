@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { getLanguage, setLanguage, t } from "../../../../../i18n";
-import { figureLabel, overviewText, presentedFigure } from "./figure-labels";
+import { displayWidth } from "../../../../../utils/format";
+import { figureLabel, figureShortLabel, overviewText, presentedFigure } from "./figure-labels";
 import { quoteText } from "./quote-labels";
 
 const initialLanguage = getLanguage();
@@ -76,6 +77,10 @@ describe("overview figure labels", () => {
     expect(shown({ label: "Inst Own", value: "62.1%" }, 40, "fund")).toBe("机构持股");
     expect(figureLabel("Fwd P/E FY27", "equity")).toBe("预期市盈率 FY27");
     expect(figureLabel("Fwd P/E", "equity")).toBe("预期市盈率");
+    // A grid cell holds the twelve cells English's Fwd P/E FY27 takes; the year survives in them.
+    expect(figureShortLabel("Fwd P/E FY27")).toBe("预期PE FY27");
+    expect(displayWidth(figureShortLabel("Fwd P/E FY27")!)).toBeLessThanOrEqual(displayWidth("Fwd P/E FY27"));
+    expect(figureShortLabel("Fwd P/E")).toBeUndefined();
     expect(presentedFigure({ label: "Fwd P/E FY27", value: "28.5" }, 40, "equity")).toMatchObject({ label: "Fwd P/E FY27", value: "28.5×" });
     // Other panes keep their own words for the same English.
     expect(overviewText("Valuation")).toBe("估值");
@@ -104,6 +109,7 @@ describe("overview figure labels", () => {
         for (const kind of ["equity", "fund"] as const) expect(figureLabel(label, kind), `${language} ${label}`).toBe(t(label));
       }
       for (const title of ["Valuation", "Financials", "Ownership", "Evidence"]) expect(overviewText(title)).toBe(t(title));
+      expect(figureShortLabel("Fwd P/E FY27"), language).toBeUndefined();
     }
   });
 });
