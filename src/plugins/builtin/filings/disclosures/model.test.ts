@@ -1,14 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { CloudDisclosureItem, CloudDisclosuresRequest } from "../../../../api-client/disclosures";
 import type { HeadlessPaneContext } from "../../../../types/headless";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
 import { markdownLinks } from "../../../../components/markdown-text";
 import { MARKDOWN_HEADING_RE, markdownPlainText, parseInlineMarkdown } from "../../../../utils/markdown";
 import { disclosuresHeadless } from "./headless";
+import { getLanguage, setLanguage } from "../../../../i18n";
 import {
   ALL_VALUE,
   ALL_WATCHED_SCOPE,
   disclosureDetailBody,
+  formatDisclosureFullLocalTime,
   formatDisclosureLocalTime,
   PAN_ASIA_VALUE,
   parseDisclosuresArg,
@@ -53,6 +55,9 @@ const sampleItem = (overrides: Partial<CloudDisclosureItem> = {}): CloudDisclosu
 });
 
 describe("disclosures pane model", () => {
+  const previousLanguage = getLanguage();
+  afterEach(() => setLanguage(previousLanguage));
+
   test("formats local intraday, prior-day, and day-only exchange timestamps accurately", () => {
     const item = sampleItem();
     // Same Tokyo calendar day -> HH:mm JST
@@ -75,6 +80,14 @@ describe("disclosures pane model", () => {
         new Date("2026-11-27T10:00:00.000Z"),
       ),
     ).toBe("27 Nov 2026");
+  });
+
+  test("localizes disclosure dates on Chinese surfaces while preserving the timezone abbreviation", () => {
+    setLanguage("zh-CN");
+    expect(formatDisclosureLocalTime(sampleItem(), new Date("2026-11-27T16:00:00.000Z"))).toBe("11月27日 15:30");
+    expect(formatDisclosureFullLocalTime(sampleItem())).toBe("2026年11月27日 15:30 JST");
+    setLanguage("zh-TW");
+    expect(formatDisclosureFullLocalTime(sampleItem())).toBe("2026年11月27日 15:30 JST");
   });
 
   test("parses DISC command-bar arguments for markets, watchlists, portfolios, and explicit tickers", () => {

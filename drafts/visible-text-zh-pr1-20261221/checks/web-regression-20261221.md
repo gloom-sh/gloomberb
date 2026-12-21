@@ -1,33 +1,39 @@
 # PR-1 Web replay record
 
-## Current bundle and fixture correction
+## Fixture correction
 
-The original attempt loaded the audit snapshot bundle from `/private/tmp/gloomberb-visible-text-audit-ed50/dist/web`. That result was discarded and is not used as repair evidence. `checks/capture-pr1.ts` now serves the current worktree bundle at `/Users/lbm7/Workspace/studios/investment/projects/gloomberb/dist/web`, while retaining the isolated Chromium profile created by `launchBrowser` and the offline replay from `drafts/pr3514-main-ed50-20261220/readonly-current/replay`.
+The first attempt loaded the audit snapshot bundle from `/private/tmp/gloomberb-visible-text-audit-ed50/dist/web`. That capture is excluded from PR-1 evidence. `checks/capture-pr1.ts` now serves the current worktree bundle at `/Users/lbm7/Workspace/studios/investment/projects/gloomberb/dist/web` with the isolated Chromium profile created by `launchBrowser` and the offline replay at `drafts/pr3514-main-ed50-20261220/readonly-current/replay`.
 
-The first financials attempt used a command-bar query and waited for a translated FA result row. The current PR-1 baseline does not contain the PR-2 Chinese command parser, so that predicate could never be a valid PR-1 entry. The script now opens the real `financial-analysis` pane directly with a fixed `600519:SSE` binding. It also opens the real `dividend-yield` pane directly with a fixed `80700:HKEX` binding. This keeps the Web check within PR-1 and avoids depending on PR-2 command behavior.
+The command-bar financials and disclosure attempts were replaced with direct pane layouts. The script now opens these real pane ids with fixed listings or settings.
 
-## Current replay results
+- `financial-analysis` with `600519:SSE`
+- `dividend-yield` with `80700:HKEX`
+- `disclosures` with `settings.arg = "3988:HKEX"`
 
-The current worktree bundle completed these real Chromium stages before the existing disclosure search predicate stopped the script:
+This fixture change removes the dependency on PR-2 Chinese command parsing and uses the replay responses already present for financials, dividends and disclosures. The prior command-bar failure and the old-bundle capture are retained only as historical context and are excluded from pass counts.
 
-- `overview-zh-CN`, `overview-zh-TW`
-- `portfolio-zh-CN`, `portfolio-zh-TW`
-- settings search and settings dialog in zh-CN
-- empty command bar and Tencent search in zh-CN
-- `fa-zh-CN` and `fa-zh-TW`
-- `dvd-zh-CN` and `dvd-zh-TW`
+## Current bundle results
 
-Financials evidence shows `2026-09-30`, `2025-12-31`, `2024-12-31` and other period-end values in ISO form in both Chinese locales. The dividend footer now shows `价格截至 2026年12月18日, 14:46 Shanghai` in zh-CN and `價格截至 2026年12月18日, 14:46 Shanghai` in zh-TW.
+Current Chromium replay completed the following routes in both requested Chinese locales where listed.
 
-The disclosure stage still stops because the offline replay does not expose the expected `3988:HKEX` search result through that command-bar route. No old-bundle capture is counted as a current PR-1 pass. The financials and dividend captures are current-bundle evidence.
+| Route | zh-CN | zh-TW | Evidence |
+| --- | --- | --- | --- |
+| Financial statements | passed | passed | `fa-zh-CN.txt`, `fa-zh-TW.txt` |
+| Dividend price status | passed | passed | `dvd-zh-CN.txt`, `dvd-zh-TW.txt` |
+| Disclosure list | passed | passed | `disclosures-zh-CN.txt`, `disclosures-zh-TW.txt` |
+| Disclosure detail | passed | passed | `disclosure-detail-zh-CN.txt`, `disclosure-detail-zh-TW.txt` |
 
-## Evidence files
+Financial statement periods remain ISO, including `2026-09-30` and `2025-12-31`. Dividend price status uses `价格截至` and `價格截至` with localized dates. Disclosure list dates use forms such as `12月18日 17:16` and day-only dates use `2026年12月11日`. Disclosure detail uses `2026年12月18日 17:16 HKT` in both Chinese locales. Source titles, company legal names, listing keys, HKEXnews and provider-owned categories remain unchanged.
+
+The disclosure detail capture still contains source-owned English `Announcement` and `Results` labels. Those belong to the PR-3 terminology scope. The date and time rendering is covered by PR-1.
+
+## Evidence
 
 - `checks/capture-pr1.ts`
-- `web-evidence/fa-zh-CN.txt` and `fa-zh-TW.txt`
-- `web-evidence/dvd-zh-CN.txt` and `dvd-zh-TW.txt`
-- matching PNG screenshots under `web-evidence/screens/`
+- `web-evidence/fa-zh-CN.txt`, `fa-zh-TW.txt`
+- `web-evidence/dvd-zh-CN.txt`, `dvd-zh-TW.txt`
+- `web-evidence/disclosures-zh-CN.txt`, `disclosures-zh-TW.txt`
+- `web-evidence/disclosure-detail-zh-CN.txt`, `disclosure-detail-zh-TW.txt`
+- matching screenshots under `web-evidence/screens/`
 
-## Remaining boundary
-
-Disclosure route replay needs a direct pane entry or an expanded replay fixture. It is outside the requested financials and narrow-TUI repair and remains unverified in this pass.
+No old-bundle capture is counted as current PR-1 evidence.

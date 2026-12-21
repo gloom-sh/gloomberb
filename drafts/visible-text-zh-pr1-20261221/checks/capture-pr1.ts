@@ -131,6 +131,13 @@ function dividendLayout(symbol: string) {
     floating: [], detached: [],
   };
 }
+function disclosuresLayout(arg: string) {
+  return {
+    dockRoot: { kind: "pane", instanceId: "disclosures:audit" },
+    instances: [{ instanceId: "disclosures:audit", paneId: "disclosures", binding: { kind: "none" }, params: {}, settings: { arg } }],
+    floating: [], detached: [],
+  };
+}
 function portfolioLayout() {
   return {
     dockRoot: { kind: "pane", instanceId: "portfolio:audit" },
@@ -195,16 +202,19 @@ try {
   await sleep(3_500);
   await capture("dvd-zh-TW");
 
-  await loadScenario({ language: "zh-CN", extraConfig: twoPortfolios, tickers: null });
-  await typeQuery("中国银行 公告");
-  await waitRows((rows) => rows.some((r) => r.text.includes("3988:HKEX")), "DISC rows");
-  await pressDown();
-  await pressEnter();
-  await sleep(2_500);
+  await loadScenario({ language: "zh-CN", layout: disclosuresLayout("3988:HKEX"), focused: "disclosures:audit", extraConfig: twoPortfolios, tickers: null });
+  await sleep(3_500);
   await capture("disclosures-zh-CN");
   await pressEnter();
-  await sleep(1_500);
+  await sleep(1_800);
   await capture("disclosure-detail-zh-CN");
+
+  await loadScenario({ language: "zh-TW", layout: disclosuresLayout("3988:HKEX"), focused: "disclosures:audit", extraConfig: twoPortfolios, tickers: null });
+  await sleep(3_500);
+  await capture("disclosures-zh-TW");
+  await pressEnter();
+  await sleep(1_800);
+  await capture("disclosure-detail-zh-TW");
 
   await loadScenario({ language: "zh-CN", extraConfig: twoPortfolios, tickers: null, onboardingComplete: false });
   await capture("onboarding-zh-CN");

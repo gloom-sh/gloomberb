@@ -6,6 +6,8 @@ import type {
 } from "../../../../api-client/disclosures";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
 import { canonicalTickerKey } from "../../../../utils/exchanges";
+import { formatClockTime, formatShortDate } from "../../../../utils/datetime-format";
+import { getLanguage } from "../../../../i18n";
 import {
   formatDisclosureReaderMarkdown,
   type DisclosureReaderDocumentState,
@@ -203,6 +205,14 @@ export function formatDisclosureLocalTime(
   if (!Number.isFinite(date.getTime())) return "—";
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? "";
+  const sameLocalDay = localDayKey(date, tz) === localDayKey(now, tz);
+
+  if (getLanguage() === "zh-CN" || getLanguage() === "zh-TW") {
+    if (item.datePrecision === "day") return formatShortDate(date, { day: "2-digit", year: "numeric", timeZone: tz });
+    const hhmm = formatClockTime(date, "", tz);
+    if (sameLocalDay) return abbr ? `${hhmm} ${abbr}` : hhmm;
+    return `${formatShortDate(date, { day: "2-digit", year: false, timeZone: tz })} ${hhmm}`;
+  }
 
   if (item.datePrecision === "day") {
     try {
@@ -217,7 +227,6 @@ export function formatDisclosureLocalTime(
     }
   }
 
-  const sameLocalDay = localDayKey(date, tz) === localDayKey(now, tz);
   try {
     const hhmm = cachedFormatter(`hhmm:${tz}`, "en-GB", {
       timeZone: tz,
@@ -249,6 +258,11 @@ export function formatDisclosureFullLocalTime(
   if (!Number.isFinite(date.getTime())) return "—";
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? tz;
+  if (getLanguage() === "zh-CN" || getLanguage() === "zh-TW") {
+    const datePart = formatShortDate(date, { day: "2-digit", year: "numeric", timeZone: tz });
+    if (item.datePrecision === "day") return datePart;
+    return `${datePart} ${formatClockTime(date, "", tz)} ${abbr}`;
+  }
   try {
     if (item.datePrecision === "day") {
       return cachedFormatter(`day:${tz}`, "en-GB", {

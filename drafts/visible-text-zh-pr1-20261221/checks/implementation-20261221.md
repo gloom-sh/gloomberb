@@ -1,7 +1,8 @@
 # PR-1 implementation check record
 
 Date: 2026-12-21 Asia/Shanghai
-Baseline: `ed50fe9e1ab96835f60ee03669a8c46b54a2088c`
+Baseline reference: `ed50fe9e1ab96835f60ee03669a8c46b54a2088c`
+Implementation history: `adccbeabfd4bf32ba60ee08529b8837df5ad1a2b` followed by `93d34b36e0a52ac88bb4e0b84c1229baf27324bc`
 
 ## Implemented source files
 
@@ -9,35 +10,39 @@ Baseline: `ed50fe9e1ab96835f60ee03669a8c46b54a2088c`
 - `src/utils/day-format.ts`
 - `src/utils/utc-time.ts`
 - `src/market-data/market/change-basis.ts`
-- `src/utils/datetime-format.test.ts`
-- `src/market-data/market/change-basis.test.ts`
 - `src/plugins/builtin/portfolio/portfolio-list/summary/index.tsx`
 - `src/plugins/builtin/equities/dividend-yield/pane.tsx`
+- `src/plugins/builtin/filings/disclosures/model.ts`
 - `src/i18n/zh-cn.ts`
 - `src/i18n/zh-tw.ts`
+- `src/utils/datetime-format.test.ts`
+- `src/market-data/market/change-basis.test.ts`
+- `src/plugins/builtin/filings/disclosures/model.test.ts`
 
-The formatter cache keys now include the active language. Simplified and Traditional Chinese display dates, weekdays, months, relative ages, countdowns, feed times, detail dates, reader day/time labels, filing dates and day/time cells. Machine-oriented reader dates, CSV/JSON values and raw source values retain ISO forms. Change-basis labels cover close, settle, previous close, session reference, ex-dividend reference, mixed closes, UTC-day, 24-hour and extended-session wording. Portfolio sync/Flex labels and dividend price-status labels now consume the Chinese dictionary and localized date output.
+T-01, T-02 and T-03 are implemented. Formatter cache keys include language. Simplified and Traditional Chinese dates, weekdays, months, relative ages, countdowns, feed times, detail dates, reader day/time labels, filing dates and day/time cells are localized. Machine-oriented reader dates, CSV/JSON values and raw source values retain ISO forms. Change-basis labels cover close, settle, previous close, session reference, ex-dividend reference, mixed closes, UTC-day, 24-hour and extended-session wording. Portfolio sync/Flex, dividend price status, and disclosure date/time displays consume the shared localized output.
 
-## Checks
+## Final checks
 
-- Focused tests for PR-1 and existing CLI date behavior: **94 passed, 0 failed** across 3 files.
-- Full-suite comparison is recorded in `checks/full-test-comparison-20261221.md`. The clean PR-1 parent has **4,591 passed, 8 skipped, 0 failed**, and the current source-tree-only run has **4,462 passed, 8 skipped, 0 failed**. The current root full run has 8 failures because an ignored untracked `plugins/` tree adds 227 tests. None of those failures appears in the controlled `src` comparison.
+- Final focused tests including disclosures, dates, change basis and CLI date behavior: **101 passed, 0 failed** across 4 files.
+- Current source-tree test: **4,463 passed, 8 skipped, 0 failed** across 298 files.
+- Parent implementation baseline full test: **4,596 passed, 8 skipped, 0 failed**.
+- Official main full test: **4,977 passed, 8 skipped, 0 failed**.
+- Current root full test: **4,624 passed, 8 skipped, 16 failed, 14 errors**. The failures are caused by the ignored, untracked `plugins/` tree and repository scan timeouts. They do not reproduce in the clean parent or current `src/`-only run.
 - `bun run typecheck`: passed for OpenTUI, DOM, Cloudflare, scripts and plugin tests.
-- `bun run knip`: completed without reported findings.
+- `bun run knip`: completed without findings.
 - `bun run check:floating-promises`: passed with no new floating promises.
 - `bun run web:build`: passed.
-- `bun run check:ui-tokens`: 580 views across 193 functions passed. It emitted 16 existing registry-plugin warnings and no failures.
 - `git diff --check`: passed.
 
-## Focused command
+## Real entry checks
 
-```bash
-bun test --isolate --timeout 20000 \
-  src/utils/datetime-format.test.ts \
-  src/market-data/market/change-basis.test.ts \
-  src/cli/result.test.ts
-```
+- Current-bundle Chromium passed financials and dividend routes in zh-CN and zh-TW.
+- Current-bundle Chromium passed disclosures list and detail routes in zh-CN and zh-TW after direct-pane fixture correction.
+- Real tmux TUI smoke passed at 120×40, 110×24 and 80×24. The 80-column title uses an ellipsis while the shell, status and footer remain readable.
 
-## Remaining verification
+## Unverified boundaries
 
-Current-bundle Web captures for financials and dividends are complete in both Chinese locales. The disclosure route still needs a direct pane entry or expanded replay fixture. Narrow TUI smoke is complete at 120×40, 110×24 and 80×24. The full-suite failures need separate baseline triage before they can be attributed to this change.
+- Full-root test failures remain an environment boundary caused by ignored external plugin files. They are absent from the clean parent baseline and current `src/`-only run.
+- Electrobun native windows were not replayed.
+- The PR-1-only baseline cannot exercise PR-2 Chinese command parsing or a populated command-row change-basis flow.
+- PR-2 and PR-3 source ranges remain unchanged.
