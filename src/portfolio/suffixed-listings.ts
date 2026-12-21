@@ -4,6 +4,7 @@ import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-s
 import { heldCurrencyUnit, normalizeHeldCurrencyCode } from "../utils/currency-units";
 import { compatibleVenues } from "../utils/portfolio-venue";
 import { moveWatchlistGroupSymbols } from "./watchlist-groups";
+import { portfolioExchange } from "./display-ticker";
 import { canonicalExchange, exchangeCodeVenues, isKnownExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../utils/exchanges";
 
 /**
@@ -45,8 +46,10 @@ const COMMON_STOCK = /^(STK|STOCK|EQUITY|COMMON STOCK)$/i;
 /** A receipt prevents counting a lot twice, even if a stale row disagrees
  * about the security. Only use its FX metadata when the known details agree. */
 function canShareCostFx(listing: TickerMetadata, alias: TickerMetadata): boolean {
-  if (typeof listing.exchange !== "string" || typeof alias.exchange !== "string"
-    || !compatibleVenues(listing.exchange, alias.exchange)) return false;
+  const listingExchange = portfolioExchange(listing);
+  const aliasExchange = portfolioExchange(alias);
+  if (listingExchange === null || aliasExchange === null
+    || !compatibleVenues(listingExchange, aliasExchange)) return false;
   for (const field of ["isin", "cusip", "assetCategory", "currency"] as const) {
     const left = listing[field] ?? "";
     const right = alias[field] ?? "";
@@ -75,10 +78,11 @@ function isBrokerRow(metadata: TickerMetadata): boolean {
 
 /** Whether a row is a manual suffixed alias row whose positions `mergeSuffixedListings` can migrate. */
 export function isMigratableSuffixedAlias(metadata: TickerMetadata): boolean {
-  if (isBrokerRow(metadata) || typeof metadata.exchange !== "string") return false;
+  const exchange = portfolioExchange(metadata);
+  if (isBrokerRow(metadata) || exchange === null) return false;
   const parsed = parsePublicTickerKey(metadata.ticker);
   if (!tickerHasListingSuffix(parsed.symbol)) return false;
-  return listingSuffixVenue(parsed.symbol, parsed.exchange ?? metadata.exchange) !== null;
+  return listingSuffixVenue(parsed.symbol, parsed.exchange ?? exchange) !== null;
 }
 
 function union(left: readonly string[], right: readonly string[]): string[] {
@@ -113,8 +117,9 @@ function listingKey(
   create: boolean,
 ): string | null {
   const onVenue = (key: string) => {
-    const saved = rows.get(key)?.metadata.exchange;
-    return typeof saved === "string" && canonicalExchange(saved) === exchange;
+    const row = rows.get(key);
+    const saved = row ? portfolioExchange(row.metadata) : null;
+    return saved !== null && canonicalExchange(saved) === exchange;
   };
   const venueKey = publicTickerKey(symbol, exchange);
   if (onVenue(symbol)) return symbol;
@@ -124,7 +129,8 @@ function listingKey(
   // A malformed row may hide this listing unless its key identifies a
   // different venue. Read the original qualifier before aliases like TSE collapse.
   for (const key of keysBySymbol.get(symbol) ?? []) {
-    if (typeof rows.get(key)?.metadata.exchange === "string") continue;
+    const row = rows.get(key);
+    if (row && portfolioExchange(row.metadata) !== null) continue;
     const code = typedExchangeCode(key);
     const venues = exchangeCodeVenues(code);
     if (!isKnownExchangeCode(code) || venues.length !== 1 || venues[0] === exchange) return null;
@@ -149,10 +155,11 @@ export function mergeSuffixedListings(tickers: readonly TickerRecord[]): Suffixe
   const moved = new Map<string, string>();
   const keptCustom: SuffixedListingMerge["keptCustom"] = [];
   for (const { metadata: suffixed } of tickers) {
-    if (isBrokerRow(suffixed) || typeof suffixed.exchange !== "string") continue;
+    const suffixedExchange = portfolioExchange(suffixed);
+    if (isBrokerRow(suffixed) || suffixedExchange === null) continue;
     const parsed = parsePublicTickerKey(suffixed.ticker);
     if (!tickerHasListingSuffix(parsed.symbol)) continue;
-    const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixed.exchange);
+    const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? suffixedExchange);
     if (!venue) continue;
     const filed = isFiled(suffixed);
     const key = listingKey(venue.symbol, venue.exchange, rows, keysBySymbol, filed);

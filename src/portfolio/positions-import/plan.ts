@@ -5,7 +5,18 @@
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
-import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey, publicTickerKey } from "../../utils/exchanges";
+import {
+  canonicalExchange,
+  exchangeCodeVenues,
+  isKnownExchangeCode,
+  isUsEquityExchange,
+  parsePublicTickerKey,
+  publicTickerKey,
+  typedExchangeCode,
+  usShareClassSpellings,
+} from "../../utils/exchanges";
+import { hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
+import { portfolioExchange } from "../display-ticker";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
 import {
   adoptFirstPositionCurrency,
@@ -283,16 +294,90 @@ function sharedQuoteFallbackVenues(aVenues: readonly string[], bVenues: readonly
   return shared.size > 1 ? shared : null;
 }
 
-function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchange: string } {
+function hasMalformedExchange(ticker: TickerRecord): boolean {
+  return portfolioExchange(ticker.metadata) === null;
+}
+
+function malformedExchangeError(key: string): string {
+  return `Saved ticker ${key} has a malformed listing exchange, so the import cannot safely match or update it. Fix the saved exchange on ${key} before importing it.`;
+}
+
+function keyRulesOutVenue(key: string, exchange: string): boolean {
+  if (!exchange) return false;
+  const code = typedExchangeCode(key);
+  if (!code || !isKnownExchangeCode(code)) return false;
+  const venues = exchangeCodeVenues(code);
+  return venues.length === 1 && venues[0] !== exchange;
+}
+
+/**
+ * Whether a saved row with a malformed exchange could be the same security/venue
+ * as an imported `(symbol, exchange)` listing. Only a stored key that unambiguously
+ * names a different single known venue rules it out.
+ */
+function malformedSavedMayMatchVenue(saved: TickerRecord, symbol: string, exchange: string): boolean {
+  if (!hasMalformedExchange(saved)) return false;
+  const savedSymbol = parsePublicTickerKey(saved.metadata.ticker).symbol.toUpperCase();
+  const wantedSymbol = symbol.toUpperCase();
+  if (!savedSymbol || !wantedSymbol) return false;
+  const spellings = usShareClassSpellings(wantedSymbol, exchange || undefined) ?? [];
+  const hkWanted = exchange === "HKEX" ? hongKongWorkingCode(wantedSymbol, "HKEX") : null;
+  const hkSaved = exchange === "HKEX" ? hongKongWorkingCode(savedSymbol, "HKEX") : null;
+  let matchesSymbol = savedSymbol === wantedSymbol
+    || spellings.includes(savedSymbol)
+    || (!!hkWanted && !!hkSaved && hkWanted === hkSaved);
+  if (!matchesSymbol) {
+    const suffix = listingSuffixVenue(savedSymbol);
+    if (suffix && suffix.symbol.toUpperCase() === wantedSymbol && (!exchange || suffix.exchange === exchange)) {
+      matchesSymbol = true;
+    }
+  }
+  if (!matchesSymbol) return false;
+  return !keyRulesOutVenue(saved.metadata.ticker, exchange);
+}
+
+function positionVenueHint(position: FilePosition): string {
+  const parsed = parsePublicTickerKey(position.ticker ?? position.symbol);
+  if (parsed.exchange) return parsed.exchange;
+  if (!position.exchange) return "";
+  const codes = brokerVenueCodes(position.exchange);
+  return codes.length === 1 ? codes[0]! : "";
+}
+
+function malformedSavedBlockerForPosition(
+  position: FilePosition,
+  malformedSaved: readonly TickerRecord[],
+): TickerRecord | null {
+  const rawSymbol = (position.ticker ?? position.symbol).trim();
+  const parsed = rawSymbol ? parsePublicTickerKey(rawSymbol) : null;
+  const posSymbol = parsed?.symbol.toUpperCase() ?? "";
+  const posExchange = positionVenueHint(position);
+  const posIsin = position.isin?.trim().toUpperCase() ?? "";
+  for (const saved of malformedSaved) {
+    if (posSymbol && malformedSavedMayMatchVenue(saved, posSymbol, posExchange)) return saved;
+    if (posIsin && typeof saved.metadata.isin === "string" && saved.metadata.isin.trim().toUpperCase() === posIsin) {
+      if (!posExchange || !keyRulesOutVenue(saved.metadata.ticker, posExchange)) return saved;
+    }
+  }
+  return null;
+}
+
+function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchange: string; malformedExchange: boolean } {
   const parsed = parsePublicTickerKey(ticker.metadata.ticker);
+  const saved = portfolioExchange(ticker.metadata);
+  if (saved === null) {
+    return { symbol: parsed.symbol.toUpperCase(), exchange: "", malformedExchange: true };
+  }
   return {
     symbol: parsed.symbol.toUpperCase(),
-    exchange: canonicalExchange(ticker.metadata.exchange || parsed.exchange),
+    exchange: canonicalExchange(saved || parsed.exchange),
+    malformedExchange: false,
   };
 }
 
 function listingGroupKey(ticker: TickerRecord): string {
-  const { symbol, exchange } = resolvedListingIdentity(ticker);
+  const { symbol, exchange, malformedExchange } = resolvedListingIdentity(ticker);
+  if (malformedExchange) return `malformed:${ticker.metadata.ticker}`;
   return symbol && exchange ? `${symbol}\0${exchange}` : `raw:${ticker.metadata.ticker}`;
 }
 
@@ -302,8 +387,11 @@ function listingGroupKey(ticker: TickerRecord): string {
  * `SAP` vs `SAP:XETR` both on `XETRA`), while keeping different venues on the same bare key separate.
  */
 function sameResolvedListing(ca: TickerRecord, cb: TickerRecord): boolean {
+  const aEx = portfolioExchange(ca.metadata);
+  const bEx = portfolioExchange(cb.metadata);
+  if (aEx === null || bEx === null) return false;
   if (ca.metadata.ticker === cb.metadata.ticker) {
-    return !conflictingIbkrVenues([ca.metadata.exchange, cb.metadata.exchange]);
+    return !conflictingIbkrVenues([aEx, bEx]);
   }
   const a = resolvedListingIdentity(ca);
   const b = resolvedListingIdentity(cb);
@@ -315,10 +403,13 @@ function matchSavedTicker(
   savedByKey: ReadonlyMap<string, TickerRecord>,
   savedByListing: ReadonlyMap<string, TickerRecord>,
 ): TickerRecord | null {
+  const tickerIdentity = resolvedListingIdentity(ticker);
+  if (tickerIdentity.malformedExchange) return null;
   const byKey = savedByKey.get(ticker.metadata.ticker);
-  const byKeyExchange = byKey ? resolvedListingIdentity(byKey).exchange : "";
-  const tickerExchange = resolvedListingIdentity(ticker).exchange;
-  if (byKey && byKeyExchange && byKeyExchange === tickerExchange) return byKey;
+  const byKeyIdentity = byKey ? resolvedListingIdentity(byKey) : null;
+  if (byKey && byKeyIdentity && !byKeyIdentity.malformedExchange && byKeyIdentity.exchange && byKeyIdentity.exchange === tickerIdentity.exchange) {
+    return byKey;
+  }
   const byListing = savedByListing.get(listingGroupKey(ticker));
   if (byListing) return byListing;
   if (byKey && sameResolvedListing(ticker, byKey)) return byKey;
@@ -356,7 +447,9 @@ function freshTickerForQualifiedKey(ticker: TickerRecord, qualified: string): Ti
 function preserveSavedStateOnMatch(ticker: TickerRecord, saved: TickerRecord): TickerRecord {
   if (ticker === saved) return ticker;
   const cloned = structuredClone(saved);
-  if (ticker.metadata.exchange && !cloned.metadata.exchange) cloned.metadata.exchange = ticker.metadata.exchange;
+  const tickerExchange = portfolioExchange(ticker.metadata);
+  const savedExchange = portfolioExchange(cloned.metadata);
+  if (tickerExchange && savedExchange === "") cloned.metadata.exchange = tickerExchange;
   if (ticker.metadata.currency && !cloned.metadata.currency) cloned.metadata.currency = ticker.metadata.currency;
   if (ticker.metadata.name && !cloned.metadata.name) cloned.metadata.name = ticker.metadata.name;
   if (ticker.metadata.sector && !cloned.metadata.sector) cloned.metadata.sector = ticker.metadata.sector;
@@ -390,10 +483,14 @@ function ibkrEvidenceMatches(a: IbkrPlanEvidence, b: IbkrPlanEvidence): boolean 
     for (const ca of a.resolvedTickers) {
       for (const cb of b.resolvedTickers) {
         if (sameResolvedListing(ca, cb)) return true;
+        const caExchange = portfolioExchange(ca.metadata);
+        const cbExchange = portfolioExchange(cb.metadata);
         if (sharedFallbacks
+          && caExchange !== null
+          && cbExchange !== null
           && parsePublicTickerKey(ca.metadata.ticker).symbol.toUpperCase() === parsePublicTickerKey(cb.metadata.ticker).symbol.toUpperCase()
-          && sharedFallbacks.has(canonicalExchange(ca.metadata.exchange))
-          && sharedFallbacks.has(canonicalExchange(cb.metadata.exchange))) {
+          && sharedFallbacks.has(canonicalExchange(caExchange))
+          && sharedFallbacks.has(canonicalExchange(cbExchange))) {
           return true;
         }
       }
@@ -511,6 +608,7 @@ export function buildPositionsImportPlan({
   const heldByKey = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const heldByListing = new Map<string, TickerRecord>();
   for (const ticker of holdings) {
+    if (hasMalformedExchange(ticker)) continue;
     const key = listingGroupKey(ticker);
     if (!heldByListing.has(key)) heldByListing.set(key, ticker);
   }
@@ -524,15 +622,24 @@ export function buildPositionsImportPlan({
   }
   const savedByListing = new Map<string, TickerRecord>();
   const savedBySymbol = new Map<string, TickerRecord[]>();
+  const malformedSaved: TickerRecord[] = [];
   for (const ticker of savedByKey.values()) {
-    const listKey = listingGroupKey(ticker);
-    if (!savedByListing.has(listKey)) savedByListing.set(listKey, ticker);
-    const base = resolvedListingIdentity(ticker).symbol;
+    const identity = resolvedListingIdentity(ticker);
+    if (identity.malformedExchange) {
+      malformedSaved.push(ticker);
+    } else {
+      const listKey = listingGroupKey(ticker);
+      if (!savedByListing.has(listKey)) savedByListing.set(listKey, ticker);
+    }
+    const base = identity.symbol;
     if (base) {
       const list = savedBySymbol.get(base);
       if (list) list.push(ticker);
       else savedBySymbol.set(base, [ticker]);
     }
+  }
+  for (const ticker of holdings) {
+    if (hasMalformedExchange(ticker) && !malformedSaved.includes(ticker)) malformedSaved.push(ticker);
   }
   interface PlanGroup {
     ticker: TickerRecord;
@@ -543,6 +650,7 @@ export function buildPositionsImportPlan({
     matchedSaved: TickerRecord | null;
   }
   const groups = new Map<string, PlanGroup>();
+  const unresolvedPositions: FilePosition[] = [];
   const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
@@ -551,6 +659,7 @@ export function buildPositionsImportPlan({
     const label = position.lookupSymbol.includes("@") ? position.lookupSymbol : position.symbol;
     if (!resolution || "error" in resolution) {
       skipped.push({ line, label, reason: resolution?.error ?? "not looked up", kind: "lookup", symbol: position.symbol });
+      unresolvedPositions.push(position);
       if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: [] });
       continue;
     }
@@ -604,6 +713,30 @@ export function buildPositionsImportPlan({
   const failPlan = (error: string): PositionsImportPlan => ({
     layout: file.layout, mode, error, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices,
   });
+  // Refuse atomically when an imported row targets a saved ticker whose exchange is malformed:
+  // never treat a malformed venue as a positive identity match or duplicate/repair it silently.
+  for (const group of groups.values()) {
+    if (hasMalformedExchange(group.ticker)) {
+      return failPlan(malformedExchangeError(group.ticker.metadata.ticker));
+    }
+    if (malformedSaved.length > 0) {
+      const { symbol, exchange } = resolvedListingIdentity(group.ticker);
+      const blocker = malformedSaved.find((saved) =>
+        saved.metadata.ticker === group.ticker.metadata.ticker
+        || malformedSavedMayMatchVenue(saved, symbol, exchange));
+      if (blocker) {
+        return failPlan(malformedExchangeError(blocker.metadata.ticker));
+      }
+    }
+  }
+  if (malformedSaved.length > 0) {
+    for (const position of unresolvedPositions) {
+      const blocker = malformedSavedBlockerForPosition(position, malformedSaved);
+      if (blocker) {
+        return failPlan(malformedExchangeError(blocker.metadata.ticker));
+      }
+    }
+  }
   // Validate ownership against saved rows beyond target holdings and across all import groups:
   // if a saved row for a symbol has a blank exchange while multiple distinct-venue groups import
   // that symbol, ownership of the legacy saved key cannot be proven and must be refused atomically.
@@ -620,7 +753,10 @@ export function buildPositionsImportPlan({
     const hasBlankGroup = symbolGroups.some((g) => !resolvedListingIdentity(g.ticker).exchange);
     const venues = [...new Set(symbolGroups.map((g) => resolvedListingIdentity(g.ticker).exchange).filter(Boolean))].sort();
     if (venues.length < 2 && !(venues.length >= 1 && hasBlankGroup)) continue;
-    const blankSaved = (savedBySymbol.get(base) ?? []).find((saved) => !resolvedListingIdentity(saved).exchange);
+    const blankSaved = (savedBySymbol.get(base) ?? []).find((saved) => {
+      const id = resolvedListingIdentity(saved);
+      return !id.malformedExchange && !id.exchange;
+    });
     if (blankSaved) {
       const venueList = hasBlankGroup ? [...venues, "unspecified exchange"] : venues;
       return failPlan(
@@ -637,8 +773,9 @@ export function buildPositionsImportPlan({
     const qualified = publicTickerKey(symbol, exchange);
     const existingQualified = savedByKey.get(qualified);
     if (existingQualified) {
-      const existingExchange = resolvedListingIdentity(existingQualified).exchange;
-      if (!existingExchange || existingExchange !== exchange) {
+      const existingIdentity = resolvedListingIdentity(existingQualified);
+      if (existingIdentity.malformedExchange) return malformedExchangeError(existingQualified.metadata.ticker);
+      if (!existingIdentity.exchange || existingIdentity.exchange !== exchange) {
         return `Saved ticker ${qualified} does not match ${symbol} on ${exchange}, so the import cannot safely assign ${qualified}.`;
       }
       group.matchedSaved = existingQualified;
@@ -682,11 +819,12 @@ export function buildPositionsImportPlan({
     }
     const saved = savedByKey.get(finalKey);
     if (saved) {
-      const savedExchange = resolvedListingIdentity(saved).exchange;
+      const savedIdentity = resolvedListingIdentity(saved);
+      if (savedIdentity.malformedExchange) return failPlan(malformedExchangeError(finalKey));
       const groupExchange = resolvedListingIdentity(group.ticker).exchange;
-      if (savedExchange && groupExchange && savedExchange !== groupExchange) {
+      if (savedIdentity.exchange && groupExchange && savedIdentity.exchange !== groupExchange) {
         return failPlan(
-          `Saved ticker ${finalKey} belongs to ${savedExchange}, not ${groupExchange}, so the import cannot safely write both under ${finalKey}.`,
+          `Saved ticker ${finalKey} belongs to ${savedIdentity.exchange}, not ${groupExchange}, so the import cannot safely write both under ${finalKey}.`,
         );
       }
     }
@@ -833,7 +971,8 @@ export function buildPositionsImportPlan({
       else costFxAction = lots.length > 1 && costFx.source === "blended" ? "blend" : "keep";
     }
     const notes = [...group.notes];
-    const exchange = canonicalExchange(group.ticker.metadata.exchange);
+    const groupRawExchange = portfolioExchange(group.ticker.metadata);
+    const exchange = groupRawExchange ? canonicalExchange(groupRawExchange) : "";
     // A US account's symbol on another market is a different line of the company, or another company.
     if (isUsBrokerLayout(file.layout) && exchange && !isUsEquityExchange(exchange)) {
       notes.push(`listed on ${exchange}, not in the US; check it is the one the account holds`);

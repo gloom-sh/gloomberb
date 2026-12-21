@@ -43,6 +43,7 @@ import { useDialogKeyboard, type PromptContext } from "../../../../../ui/dialog"
 import { errorMessage } from "../../../../../utils/errors";
 import { logFailure } from "../../../../../utils/log-failure";
 import { canonicalExchange, displayTickerKey } from "../../../../../utils/exchanges";
+import { portfolioExchange } from "../../../../../portfolio/display-ticker";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { wrapTextLines } from "../../../../../utils/text-wrap";
 import type { PositionSymbolLookup } from "./lookup";
@@ -334,7 +335,10 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const renderPosition = useCallback((row: PositionsImportRow, column: PositionColumn): DataTableCell => {
     switch (column.id) {
       // The venue says which listing the symbol went to: ASML.AS is ASML on AMS, not the NASDAQ line.
-      case "ticker": return { text: row.ticker.metadata.ticker, note: canonicalExchange(row.ticker.metadata.exchange) || undefined, color: colors.textBright };
+      case "ticker": {
+        const exchange = portfolioExchange(row.ticker.metadata);
+        return { text: row.ticker.metadata.ticker, note: (exchange ? canonicalExchange(exchange) : "") || undefined, color: colors.textBright };
+      }
       case "name": return { text: row.ticker.metadata.name ?? "", color: colors.text };
       case "shares": return { text: positionsImportShares(row), color: colors.text, value: row.shares };
       case "cost": return { text: positionsImportCost(row), color: row.avgCost === null ? colors.textMuted : colors.text, value: row.avgCost };
@@ -357,7 +361,8 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
       case "listing":
         if (choice.picked) {
           // The venue is the choice: it stays in the text, where a fitted column keeps it, not in a note it can drop.
-          const venue = canonicalExchange(choice.picked.metadata.exchange);
+          const rawExchange = portfolioExchange(choice.picked.metadata);
+          const venue = rawExchange ? canonicalExchange(rawExchange) : "";
           const ticker = displayTickerKey(choice.picked.metadata.ticker);
           return venue && !ticker.includes(":")
             ? { text: `${ticker} ${venue}`, keepEnd: ` ${venue}`, color: colors.positive }

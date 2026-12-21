@@ -27,13 +27,15 @@ import { fredSeriesArgument, fredSeriesNotListing } from "../../series/fred-argu
 import { MAX_JOINED_NAME_LOOKUPS, MAX_JOINED_NAME_WORDS, NAME_WRITTEN_WORD, ONE_WORD_NAME, busyAsMiss, commodityFutureReadAs, companyListingArg, companyNameListingArg, findCompanyName, oneWordCompanyName, readDollarIndexCode, serviceNamedCompany } from "./names";
 import { bareListingVenues, chosenListingNote, coinListingNotes, describeOtherListings, ownedCodeNotes } from "./notes";
 import { type BareListingQuote, type BareQuote, type CliListing, type ListingArg, ListingArgError, type ListingDataRequest, MAX_OTHER_LISTINGS, type NotATicker, type ReadListing, bareQuoteOnce, builderDexMarket, checkListingExchange, isNoProviderError, loadListingQuoteAnswer, loadSavedListing, loadSavedListingOf, loadSuffixedRow, notTradedText, nothingTradesAs, parseListingArg, readHongKongShortCode, readVenueSuffix, savedListingCandidates, savedSuffixVenue, settleSharedCode } from "./parse";
+import { portfolioExchange } from "../../portfolio/display-ticker";
 
 /** The listing on one venue, as `SYM:EXCH` names it, under the venue's own symbol when search lists one. */
 function namedListing(listing: CliListing, venue: Pick<ListingVenue, "exchange" | "symbol">): CliListing {
   const { exchange } = venue;
   const symbol = venue.symbol ?? listing.symbol;
   const key = `${symbol}:${exchange}`;
-  const saved = canonicalExchange(listing.saved?.metadata.exchange) === exchange ? listing.saved : null;
+  const rawSavedExchange = listing.saved ? portfolioExchange(listing.saved.metadata) : null;
+  const saved = rawSavedExchange !== null && canonicalExchange(rawSavedExchange) === exchange ? listing.saved : null;
   return { symbol, exchange, key, saved, request: { symbol: key, exchange } };
 }
 
@@ -328,7 +330,8 @@ export async function resolveCliListing(
   if (usLine) listing = { ...listing, exchange: usLine, key: `${listing.symbol}:${usLine}` };
   const saved = bareRow ? bareRow.row : found;
   // A code nothing could read stays the venue it is saved on.
-  const savedExchange = canonicalExchange(saved?.metadata.exchange);
+  const rawSavedExchange = saved ? portfolioExchange(saved.metadata) : "";
+  const savedExchange = rawSavedExchange ? canonicalExchange(rawSavedExchange) : "";
   if (listing.sharedCode && savedExchange) listing = { symbol: listing.symbol, exchange: savedExchange, key: `${listing.symbol}:${savedExchange}` };
   const resolved: CliListing = {
     ...listing,
@@ -336,7 +339,7 @@ export async function resolveCliListing(
     typed: typed.trim(),
     request: listing.exchange
       ? { symbol: listing.key, exchange: listing.exchange }
-      : { symbol: listing.symbol, exchange: saved?.metadata.exchange ?? "" },
+      : { symbol: listing.symbol, exchange: rawSavedExchange ?? "" },
     ...usLine ? { bareRead: true as const } : {},
   };
   // A bare code no source quotes (O8A, listed in Frankfurt alone) is the listing `quote` reads it on, for every command.
@@ -444,8 +447,9 @@ export async function readShareClassCode(
   const venues = await listingVenues(code, deps).catch(quiet([] as ListingVenue[]));
   // BRKB has no US line; a code that has one is a ticker of its own.
   if (joined && venues.some((venue) => isUsEquityExchange(venue.exchange))) return null;
-  const savedExchange = saved ? canonicalExchange(saved.metadata.exchange) : "";
-  const savedLine = saved ? { symbol: saved.metadata.ticker, exchange: savedExchange, name: saved.metadata.name } : null;
+  const rawSavedExchange = saved ? portfolioExchange(saved.metadata) : "";
+  const savedExchange = rawSavedExchange ? canonicalExchange(rawSavedExchange) : "";
+  const savedLine = saved && rawSavedExchange !== null ? { symbol: saved.metadata.ticker, exchange: savedExchange, name: saved.metadata.name } : null;
   // A class row saved with no exchange (an import, an older profile) is still the class: search names its US
   // line, and with search out of reach the row itself is read. Never the name search, which finds funds on it.
   const searched = savedLine && isUsEquityExchange(savedExchange) ? null : await usShareClassLine(dotted, deps).catch(quiet(null));

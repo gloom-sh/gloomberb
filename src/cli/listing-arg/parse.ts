@@ -26,6 +26,7 @@ import { type TerminalListingCode, readTerminalListingCode, readNearMissListing,
 import { listingAbroadVenue } from "../../utils/sec";
 import { savedAbroadForBareSymbol, savedUsListingOf } from "../../tickers/search/bare-symbol";
 import { listingSuffixCandidate, tickerHasListingSuffix, hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
+import { portfolioExchange } from "../../portfolio/display-ticker";
 
 export const EXCHANGE_OPTION = {
   flags: "--exchange <code>",
@@ -419,7 +420,8 @@ async function loadSavedSpelling(store: ListingStore, listing: ListingArg): Prom
   }
   for (const key of new Set([listing.key, publicTickerKey(listing.symbol, listing.exchange), listing.symbol])) {
     const ticker = await store.loadTicker(key);
-    if (ticker && (key === listing.key || canonicalExchange(ticker.metadata.exchange) === listing.exchange)) return ticker;
+    const savedExchange = ticker ? portfolioExchange(ticker.metadata) : null;
+    if (ticker && savedExchange !== null && (key === listing.key || canonicalExchange(savedExchange) === listing.exchange)) return ticker;
   }
   return null;
 }
@@ -460,8 +462,10 @@ export async function loadSavedListingOf(
 
 export async function loadSuffixedRow(store: ListingStore, key: string, exchange: string): Promise<TickerRecord | null> {
   const ticker = await store.loadTicker(key);
-  const savedExchange = canonicalExchange(ticker?.metadata.exchange);
-  return ticker && (!savedExchange || savedExchange === exchange) ? ticker : null;
+  const rawExchange = ticker ? portfolioExchange(ticker.metadata) : null;
+  if (!ticker || rawExchange === null) return null;
+  const savedExchange = canonicalExchange(rawExchange);
+  return !savedExchange || savedExchange === exchange ? ticker : null;
 }
 
 export interface CliListing extends ListingArg {
@@ -568,7 +572,8 @@ export function listingIdentity(
   quote?: Pick<Quote, "name" | "listingExchangeName" | "exchangeName"> & Partial<Pick<Quote, "symbol">> | null,
 ): ListingIdentity {
   const quoteExchange = canonicalExchange(quote?.listingExchangeName || quote?.exchangeName);
-  const exchange = listing.exchange || quoteExchange || canonicalExchange(listing.saved?.metadata.exchange);
+  const rawSavedExchange = listing.saved ? portfolioExchange(listing.saved.metadata) : "";
+  const exchange = listing.exchange || quoteExchange || (rawSavedExchange ? canonicalExchange(rawSavedExchange) : "");
   // The listing's own quote names it, as a portfolio and search do; a quote that prices another venue names another listing's company.
   return { symbol: listing.symbol, exchange, name: quotedListingName(exchange, quote) || listing.saved?.metadata.name?.trim() || null };
 }
@@ -643,11 +648,15 @@ export function listingFields(saved: Pick<SavedListingName, "key" | "symbol" | "
 /** The listing a saved ticker row is, as a collection command names it after adding or removing it. */
 export function savedListingName(ticker: TickerRecord): SavedListingName {
   const { symbol, exchange: stored } = parsePublicTickerKey(ticker.metadata.ticker);
-  // A row stored under its venue (ASML:XAMS) with none beside it is that venue's listing.
-  const exchange = canonicalExchange(ticker.metadata.exchange) || stored || "";
-  const key = exchange ? `${symbol}:${exchange}` : symbol;
+  const rawExchange = portfolioExchange(ticker.metadata);
+  // A row stored under its venue (ASML:XAMS) with none beside it is that venue's listing,
+  // unless its saved exchange is malformed and cannot establish a venue.
+  const exchange = rawExchange === null ? "" : (canonicalExchange(rawExchange) || stored || "");
+  const key = rawExchange === null
+    ? displayTickerKey(ticker.metadata.ticker)
+    : (exchange ? `${symbol}:${exchange}` : symbol);
   // A row saved without a company carries its symbol as the name.
-  const typed = ticker.metadata.name?.trim();
+  const typed = typeof ticker.metadata.name === "string" ? ticker.metadata.name.trim() : "";
   const name = typed && typed !== symbol && typed !== ticker.metadata.ticker ? typed : null;
   return { symbol, exchange, key, name, label: name ? `${key} (${name})` : key };
 }

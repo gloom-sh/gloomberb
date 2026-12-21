@@ -163,15 +163,6 @@ export interface PositionsFile {
   ibkrSkippedGroups?: IbkrSkippedGroup[];
 }
 
-/** Whether a parsed file contains any IBKR section positions regardless of which section came first. */
-export function hasIbkrPositions(file: PositionsFile): boolean {
-  return file.layout === "ibkr"
-    || !!file.ibkrZeroSummaries?.length
-    || !!file.ibkrSkippedGroups?.length
-    || file.positions.some((position) =>
-      !!(position.ibkrEvidence?.length || position.ibkrLotVenues?.length || position.ibkrSymbolVenues?.length));
-}
-
 /** Why the file cannot be imported. */
 export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty" | "venues" | "scope";
 

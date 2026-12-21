@@ -6,14 +6,12 @@ import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import type { MarketContext } from "../../../../../cli/types";
 import { mergeSavedSuffixedListings } from "../../../../../portfolio/suffixed-listings";
 import { withoutStaleWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
-import { withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
 import { listingFields, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
 import { lookUpFilePositions } from "../positions-import/lookup";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
 import {
-  hasIbkrPositions,
   MAX_IMPORT_POSITIONS,
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
@@ -46,6 +44,7 @@ import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import { progressNotice, retryNotice } from "./bulk-symbols";
 import { failPortfolioCommand, PortfolioCliError } from "./shared";
 import { errorMessage } from "../../../../../utils/errors";
+import { logFailure } from "../../../../../utils/log-failure";
 
 export const POSITIONS_IMPORT_USAGE = "Usage: gloom portfolio import <file> [--name <portfolio>] [--merge | --replace] [--listing <ISIN>=<listing>] [--dry-run]";
 
@@ -137,21 +136,28 @@ function importHeadline(plan: PositionsImportPlan, portfolio: Portfolio, created
   return `${dryRun ? "Would import" : "Imported"} ${changed} position${changed === 1 ? "" : "s"} into "${portfolio.name}" ${source} (${summary.added} new, ${summary.updated} updated).`;
 }
 
-// A Flex conflict can surface during lookup. Stage the usual collection migrations
+// Validation or lookup can refuse an import. Stage the usual collection migrations
 // until the entire file passes validation, including changes to portfolio targets.
-async function stageFlexListings(market: MarketContext) {
+async function stageCollectionMigrations(market: MarketContext) {
   const store = new StagedTickerRepository(market.store);
   let config = market.config;
   let migrations: TickerRecord[] = [];
-  await mergeSavedSuffixedListings(await store.loadAllTickers(), config, {
-    config: async (next) => { config = next; },
-    tickers: async (rows) => { migrations = rows; },
-  });
-  // Lookup can enrich a ticker in place. Keep those edits out of the migration.
-  for (const row of migrations) await store.saveTicker(structuredClone(row));
-  config = withoutStaleWatchlistGroupSymbols(config, await store.loadAllTickers());
+  try {
+    await mergeSavedSuffixedListings(await store.loadAllTickers(), config, {
+      config: async (next) => { config = next; },
+      tickers: async (rows) => { migrations = rows; },
+    });
+    // Lookup can enrich a ticker in place. Keep those edits out of the migration.
+    for (const row of migrations) await store.saveTicker(structuredClone(row));
+  } catch (error) {
+    logFailure("cli.suffixed-listings", "Merging suffixed listing rows failed")(error);
+  }
+  try {
+    config = withoutStaleWatchlistGroupSymbols(config, await store.loadAllTickers());
+  } catch (error) {
+    logFailure("cli.suffixed-listings", "Dropping stale watchlist group symbols failed")(error);
+  }
   const commit = async () => {
-    if (config !== market.config) await saveConfig(config);
     if (migrations.length) await market.store.saveTickers(migrations);
   };
   return { config, store, commit };
@@ -179,12 +185,10 @@ export async function importPositionsFileCommand(
     }
     return failPortfolioCommand(ctx, error, `Failed to read ${options.path}.`);
   }
-  const flex = hasIbkrPositions(file);
-  const withData = flex ? withMarketData : withCollectionMarketData;
-  await withData(ctx, async (market) => {
+  await withMarketData(ctx, async (market) => {
     try {
-      const staged = flex ? await stageFlexListings(market) : null;
-      const { config, store } = staged ?? market;
+      const staged = await stageCollectionMigrations(market);
+      const { config, store } = staged;
       const { dataProvider } = market;
       const name = options.name ?? defaultImportPortfolioName(file.layout, options.path);
       const existing = findNamedCollection(config.portfolios, name);
@@ -234,18 +238,21 @@ export async function importPositionsFileCommand(
       }
 
       const changes = plan.rows.some((row) => !row.unchanged) || plan.removed.length > 0;
-      if (!dryRun) await staged?.commit();
+      let applied: ReturnType<typeof applyPositionsImportPlan> | null = null;
       if (!dryRun && changes) {
         const latest = new Map<string, TickerRecord>([...plan.rows.map((row) => row.ticker), ...holdings]
           .map((ticker) => [ticker.metadata.ticker, ticker] as const));
-        const applied = applyPositionsImportPlan(plan, {
+        applied = applyPositionsImportPlan(plan, {
           portfolioId: portfolio.id,
           config: created?.config ?? config,
           holdings,
           current: (key) => latest.get(key),
         });
-        await market.store.saveTickers(applied.tickers);
-        const nextConfig = applied.config ?? created?.config;
+      }
+      if (!dryRun) {
+        await staged.commit();
+        if (applied && applied.tickers.length > 0) await market.store.saveTickers(applied.tickers);
+        const nextConfig = applied?.config ?? created?.config ?? (config !== market.config ? config : null);
         if (nextConfig) await saveConfig(nextConfig);
       }
 

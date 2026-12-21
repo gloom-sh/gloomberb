@@ -53,6 +53,7 @@ import { delistingLabel, parseListingWithdrawal, withdrawalLabel } from "../../m
 import type { ListingWithdrawal } from "../../types/financials";
 import { hasNonLatinLetters } from "../../utils/typed-text";
 import { isNetworkFailure } from "../../utils/network-failure";
+import { portfolioExchange } from "../../portfolio/display-ticker";
 export {
   OTHER_VENUES_CATEGORY,
   type ResolvedTickerSearch,
@@ -173,19 +174,24 @@ export function createLocalTickerSearchCandidates(
 ): TickerSearchCandidate[] {
   return Array.from(tickers).flatMap((ticker) => {
     const symbol = normalizeTickerSymbol(ticker.metadata.ticker);
-    const savedExchange = canonicalExchange(ticker.metadata.exchange);
+    const rawSavedExchange = portfolioExchange(ticker.metadata);
+    const savedExchange = rawSavedExchange ? canonicalExchange(rawSavedExchange) : "";
     // Search's row of the saved listing itself, under any key it was saved by (9992, 9992:XHKG).
-    const savedListing = savedExchange || parsePublicTickerKey(symbol).exchange ? publicTickerKey(symbol, ticker.metadata.exchange) : null;
+    const savedListing = rawSavedExchange !== null && (savedExchange || parsePublicTickerKey(symbol).exchange)
+      ? publicTickerKey(symbol, rawSavedExchange)
+      : null;
     const ownRow = savedListing ? options.providerListings?.get(savedListing) : undefined;
     // The same symbol on another venue can be another security (MSFT's BYMA
     // receipt, NVO on Warsaw); it must not type or route the saved listing.
-    const venueHint = ownRow ?? providerHints.get(symbol);
+    const venueHint = rawSavedExchange === null ? undefined : (ownRow ?? providerHints.get(symbol));
     const hint = venueHint && savedExchange && isOtherVenue(venueHint, savedExchange) ? undefined : venueHint;
-    const exchangeLabel = ticker.metadata.exchange || hint?.exchange || hint?.primaryExchange;
+    const exchangeLabel = rawSavedExchange === null ? undefined : (rawSavedExchange || hint?.exchange || hint?.primaryExchange);
     const hintPrimaryExchange = canonicalExchange(hint?.primaryExchange);
-    const primaryExchangeLabel = !savedExchange || !hintPrimaryExchange || savedExchange === hintPrimaryExchange
-      ? hint?.primaryExchange
-      : undefined;
+    const primaryExchangeLabel = rawSavedExchange === null
+      ? undefined
+      : (!savedExchange || !hintPrimaryExchange || savedExchange === hintPrimaryExchange
+        ? hint?.primaryExchange
+        : undefined);
     const contractResults = (ticker.metadata.broker_contracts ?? [])
       .filter((brokerContract) => searchContractKey({ brokerContract, type: ticker.metadata.assetCategory || "" }))
       .map((brokerContract): InstrumentSearchResult => ({
@@ -210,7 +216,7 @@ export function createLocalTickerSearchCandidates(
           exchangeLabel: venue,
           primaryExchangeLabel: contractKey ? result!.primaryExchange : primaryExchangeLabel,
           providerRank: options.providerRanks?.get(symbol)
-            ?? options.providerRanks?.get(publicTickerKey(symbol, ticker.metadata.exchange)),
+            ?? (savedListing ? options.providerRanks?.get(savedListing) : undefined),
           popularity: options.providerPopularity?.get(symbol),
           category: "Saved",
           kind: "ticker",
@@ -252,8 +258,10 @@ function createProviderTickerSearchCandidates(
     if (currency && !result.currency) result = { ...result, currency };
     const listingKey = publicTickerKey(symbol, listingExchange(result));
     const savedTicker = localTickers.get(listingKey) ?? localTickers.get(symbol);
+    const savedExchange = savedTicker ? portfolioExchange(savedTicker.metadata) : null;
     const saved = !!savedTicker
-      && publicTickerKey(savedTicker.metadata.ticker, savedTicker.metadata.exchange) === listingKey;
+      && savedExchange !== null
+      && publicTickerKey(savedTicker.metadata.ticker, savedExchange) === listingKey;
     return [{
       id: buildProviderCandidateId(result, symbol),
       contractKey: searchContractKey(result),
@@ -566,8 +574,10 @@ function savedTickerFor(
   tickers: ReadonlyMap<string, TickerRecord>,
   allowPeerUsListingVenues = false,
 ): TickerRecord | null {
-  return tickers.get(symbol)
-    ?? findExactTickerSearchMatch(createLocalTickerSearchCandidates(tickers.values()), symbol, { allowPeerUsListingVenues })?.ticker
+  const exact = tickers.get(symbol);
+  if (exact) return exact;
+  const validTickers = Array.from(tickers.values()).filter((ticker) => portfolioExchange(ticker.metadata) !== null);
+  return findExactTickerSearchMatch(createLocalTickerSearchCandidates(validTickers), symbol, { allowPeerUsListingVenues })?.ticker
     ?? null;
 }
 
@@ -871,7 +881,8 @@ function buildProviderHints(
     const score = searchResultPopularity(result);
     if (score != null) popularity.set(symbol, Math.max(score, popularity.get(symbol) ?? score));
     const existing = results.get(symbol);
-    const preferredExchange = localTickers.get(symbol)?.metadata.exchange;
+    const localTicker = localTickers.get(symbol);
+    const preferredExchange = localTicker ? (portfolioExchange(localTicker.metadata) ?? undefined) : undefined;
     if (
       !existing
       || getProviderHintScore(result, preferredExchange) > getProviderHintScore(existing, preferredExchange)
