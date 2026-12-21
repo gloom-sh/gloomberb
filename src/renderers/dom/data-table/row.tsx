@@ -9,6 +9,7 @@ import type {
   DataTableSectionHeader,
 } from "../../../components/ui/data-table";
 import { tableColumnLeadGap } from "../../../components/ui/table-layout";
+import { reportCellTime } from "../../../components/ui/data-table/render-cell";
 import { tableCellSpill } from "../../../components/ui/data-table/spill";
 import { displayWidth } from "../../../utils/format";
 import { WebIcon } from "../desktop/icons";
@@ -422,6 +423,7 @@ function WebDataTableRowInner<
     >
       {columns.map((column, columnIndex) => {
         const cell = cells[columnIndex]!;
+        const time = reportCellTime(cell);
         const spillsOn = spills[columnIndex] === true;
         const spilledInto = columnIndex > 0 && spills[columnIndex - 1] === true;
         return (
@@ -429,7 +431,8 @@ function WebDataTableRowInner<
             key={column.id}
             data-gloom-role="data-table-cell"
             // The instant behind a shortened time ("Wed 11:27"), so a rendered-view report can print it whole.
-            data-gloom-cell-instant={cell.value instanceof Date && Number.isFinite(cell.value.getTime()) ? cell.value.toISOString() : undefined}
+            data-gloom-cell-instant={time?.instant}
+            data-gloom-cell-date={time?.rawDate}
             // The full-precision number behind a rounded cell (a trade of -9.4596 for -9.45963753), for the same reports.
             data-gloom-cell-value={typeof cell.value === "number" && Number.isFinite(cell.value) ? String(cell.value) : undefined}
             // A row that owes no value here (DataTableCell.mayBeBlank): a strict capture leaves the cell out, dash or words.

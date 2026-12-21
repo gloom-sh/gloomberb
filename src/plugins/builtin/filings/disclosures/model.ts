@@ -7,6 +7,7 @@ import type {
 import { t, tf } from "../../../../i18n";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
 import { canonicalTickerKey } from "../../../../utils/exchanges";
+import { formatShortDate } from "../../../../utils/datetime-format";
 import {
   formatDisclosureReaderMarkdown,
   type DisclosureReaderDocumentState,
@@ -214,10 +215,10 @@ export function formatDisclosureLocalTime(
   if (!Number.isFinite(date.getTime())) return "—";
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? "";
-
   if (language === "zh-CN" && item.datePrecision === "day") return localDayKey(date, tz);
   if (item.datePrecision === "day") {
     try {
+      if (language === "zh-TW") return formatShortDate(date, { day: "2-digit", timeZone: tz, language });
       return cachedFormatter(`day:${tz}`, "en-GB", {
         timeZone: tz,
         day: "2-digit",
@@ -229,13 +230,13 @@ export function formatDisclosureLocalTime(
     }
   }
 
-  const sameLocalDay = localDayKey(date, tz) === localDayKey(now, tz);
   try {
     const hhmm = localClock(date, tz);
-    if (sameLocalDay) {
+    if (localDayKey(date, tz) === localDayKey(now, tz)) {
       return abbr ? `${hhmm} ${abbr}` : hhmm;
     }
     if (language === "zh-CN") return `${localDayKey(date, tz).slice(5)} ${hhmm}`;
+    if (language === "zh-TW") return `${formatShortDate(date, { day: "2-digit", year: false, timeZone: tz, language })} ${hhmm}`;
     const dayMonth = cachedFormatter(`dayMonth:${tz}`, "en-GB", {
       timeZone: tz,
       day: "2-digit",
@@ -245,6 +246,14 @@ export function formatDisclosureLocalTime(
   } catch {
     return date.toISOString().slice(5, 16).replace("T", " ");
   }
+}
+
+/** A day-only release exports the exchange calendar day. A timed release keeps its source instant. */
+export function disclosureTimeCell(item: CloudDisclosureItem, language: string, now = new Date()) {
+  const text = formatDisclosureLocalTime(item, now, language);
+  const day = item.datePrecision === "day" ? new Date(item.publishedAt) : null;
+  const value = day && Number.isFinite(day.getTime()) ? localDayKey(day, item.marketTimezone || "UTC") : item.publishedAt;
+  return { text, value };
 }
 
 export function formatDisclosureFullLocalTime(
@@ -259,6 +268,10 @@ export function formatDisclosureFullLocalTime(
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? tz;
   try {
+    if (language === "zh-TW") {
+      const day = formatShortDate(date, { day: "2-digit", timeZone: tz, language });
+      return item.datePrecision === "day" ? day : `${day} ${localClock(date, tz)} ${abbr}`;
+    }
     if (language === "zh-CN") {
       const day = localDayKey(date, tz);
       if (item.datePrecision === "day") return day;

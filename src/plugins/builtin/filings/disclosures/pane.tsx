@@ -53,8 +53,8 @@ import {
   disclosureTitle,
   disclosureScopeParams,
   disclosureSourceLabel,
+  disclosureTimeCell,
   formatDisclosureFullLocalTime,
-  formatDisclosureLocalTime,
   PAN_ASIA_VALUE,
   parseDisclosuresArg,
   symbolsForScope,
@@ -570,15 +570,11 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const timeColumn = useMemo<FeedDataTableTimeColumn>(
     () => ({
       label: "Local Time",
-      width: 13,
+      width: language === "zh-TW" ? 14 : 13,
       instant: true,
-      format: (ts) => {
-        const matched = rows.find((item) => item.publishedAt === String(ts));
-        if (matched) return formatDisclosureLocalTime(matched, new Date(), language);
-        return String(ts).slice(5, 16).replace("T", " ");
-      },
+      format: (ts) => String(ts).slice(5, 16).replace("T", " "),
     }),
-    [rows, language],
+    [language],
   );
 
   const feedItems = useMemo<FeedDataTableItem[]>(() => {
@@ -657,6 +653,8 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         ),
         title: disclosureHeadline(item, language),
         timestamp: item.publishedAt,
+        // Read at render time so a timed release can age past exchange midnight between feed updates.
+        get timestampDisplay() { return disclosureTimeCell(item, language); },
         detailTitle: disclosureTitle(item, language),
         detailFacts: facts,
         detailMeta: [

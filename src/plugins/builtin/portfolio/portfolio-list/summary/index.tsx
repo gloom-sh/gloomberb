@@ -7,6 +7,7 @@ import type { BrokerConnectionStatus } from "../../../../../types/broker";
 import type { TickerFinancials } from "../../../../../types/financials";
 import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import type { BrokerAccount, BrokerCashBalance } from "../../../../../types/trading";
+import { readerDate } from "../../../../../utils/utc-time";
 import { formatClockTime, formatShortDate, readerStampParts } from "../../../../../utils/datetime-format";
 import { convertCurrency, displayWidth, formatPercentRaw } from "../../../../../utils/format";
 import { baseConversionLabel } from "../../../../../cli/base-conversion-label";
@@ -128,13 +129,13 @@ function formatSourceBadge(account: BrokerAccount, liveGateway: boolean): { labe
   }
   if (account.source === "cloud") {
     const syncedAt = account.updatedAt ? new Date(account.updatedAt) : null;
-    const today = syncedAt?.toDateString() === new Date().toDateString();
+    const today = syncedAt && readerDate(syncedAt.getTime()) === readerDate(Date.now());
     return {
       label: !syncedAt
-        ? "Synced"
+        ? t("Synced")
         : today
-          ? `Synced ${formatClockTime(syncedAt)}`
-          : `Synced ${formatShortDate(syncedAt, { year: false })}`,
+          ? tf("Synced {time}", { time: formatClockTime(syncedAt) })
+          : tf("Synced {date}", { date: formatShortDate(syncedAt, { year: false }) }),
       kind: "cloud",
     };
   }
@@ -142,10 +143,10 @@ function formatSourceBadge(account: BrokerAccount, liveGateway: boolean): { labe
     const asOfDate = account.asOfDate ? parseIsoDateAsLocalDate(account.asOfDate) : null;
     return {
       label: asOfDate
-        ? `Flex ${formatShortDate(asOfDate, { year: false })}`
+        ? tf("Flex {date}", { date: formatShortDate(account.asOfDate, { year: false, utc: true }) })
         : account.updatedAt
-          ? `Flex ${formatShortDate(account.updatedAt, { year: false })}`
-        : "Flex",
+          ? tf("Flex {date}", { date: formatShortDate(account.updatedAt, { year: false }) })
+        : t("Flex"),
       kind: "flex",
     };
   }

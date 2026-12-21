@@ -17,7 +17,7 @@ import { useTranslationRevision } from "../../../i18n/react";
 import { assertUtcHeaderReadsUtc, CLOCK_COLUMN_SAMPLE_LIMIT, hasClockText, isClockHeaderCheckEnabled, parseCellInstant, readerZoneLabel, withCellZoneLabel, zoneColumnLabel, zoneColumnLabelBounded } from "../../../utils/utc-time";
 import { maxTimeZoneLabelLength, timeZoneHasSeasonLabels } from "../../../utils/zoned-date-time";
 import { useReaderClockZone } from "../../use-reader-clock-zone";
-import { figureColumnCells } from "./render-cell";
+import { figureColumnCells, reportCellTime } from "./render-cell";
 import { mutedRowCells } from "./muted-row";
 import { useDataTableColumnOrder } from "./use-column-order";
 import { dataTableDisplayColumns, dataTableReportTextColumns } from "./display-columns";
@@ -529,7 +529,7 @@ export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps
           // A header padded to center it over its column (FA's periods) is read as its words.
           columnLabel: normalize(column.label),
           text: normalize(cell.reportText ?? cell.text),
-          ...(cell.value instanceof Date && Number.isFinite(cell.value.getTime()) ? { instant: cell.value.toISOString() } : {}),
+          ...reportCellTime(cell),
           ...(typeof cell.value === "number" && Number.isFinite(cell.value) ? { value: cell.value } : {}),
           ...(cell.reportValueUnit ? { unit: cell.reportValueUnit, ...cell.value == null ? { value: null } : {} } : {}),
           // Read by the JSON and CSV, never drawn or printed as text.

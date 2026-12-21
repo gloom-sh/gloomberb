@@ -52,7 +52,7 @@ import { atRegularSessionPrice, regularSessionMarketCapitalization } from "../..
 import { listingEnterpriseValue, type ListingEnterpriseValue } from "../../../../../market-data/quotes/listing-enterprise-value";
 import { formatReportedMoney, REPORTING_CURRENCY_NOT_SOURCED } from "../../../../../utils/reported-money";
 import { enterpriseValueCheck, enterpriseValueComputed, fundamentalsCurrency, financialEnterpriseValue, fundamentalsEpsCurrency } from "../../../../../utils/fundamentals";
-import { formatShortDate } from "../../../../../utils/datetime-format";
+import { formatCountdown, formatShortDate } from "../../../../../utils/datetime-format";
 import { safeExternalUrl } from "../../../../../utils/external-url";
 import type { FundBondFacts } from "../../../../../api-client/fund-facts";
 import { bondFigures, bondYieldLabel } from "../../../../../market-data/bond-funds";
@@ -153,7 +153,10 @@ function calendarDate(date: string, _today: string): string {
 /** "in 49d", then "49d" for a narrow column. */
 function daysAhead(days: number, prefix?: string): string[] {
   const lead = prefix ? `${prefix} ` : "";
-  return days === 0 ? [`${lead}today`] : [`${lead}in ${days}d`, `${lead}${days}d`];
+  const language = getLanguage();
+  const chinese = language === "zh-CN" || language === "zh-TW";
+  if (days === 0) return [lead + (chinese ? "今天" : "today")];
+  return [lead + formatCountdown(days * 86_400_000), `${lead}${days}${chinese ? "天" : "d"}`];
 }
 
 /** What the Account column reads names from: the portfolios, the brokers' accounts and their profiles. */

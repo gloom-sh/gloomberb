@@ -1,5 +1,6 @@
 /** Traditional Chinese dictionary, keyed by the original English UI text. */
 export const zhTW: Record<string, string> = {
+  "Shanghai": "上海",
   "NAV · as of {date}": "NAV · 截至{date}",
   // ── Common UI ────────────────────────────────────────────────
   "Back": "返回",
@@ -1025,6 +1026,14 @@ export const zhTW: Record<string, string> = {
   "Connected {broker}.": "已連線 {broker}。",
   "Failed to test {label}.": "測試 {label} 失敗。",
   "Synced {label}.": "已同步 {label}。",
+  "Synced": "已同步",
+  "Synced {time}": "已同步 {time}",
+  "Synced {date}": "已同步 {date}",
+  "Flex": "Flex",
+  "Flex {date}": "Flex {date}",
+  "price as of": "價格截至",
+  "Stale price": "價格已過期",
+  "Reference price time unavailable": "參考價格時間不可用",
   "Failed to sync {label}.": "同步 {label} 失敗。",
   "{action} is unavailable for this profile.": "此設定檔無法執行 {action}。",
   "Disconnect broker?": "確定要中斷券商連線嗎？",

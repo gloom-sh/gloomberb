@@ -186,6 +186,8 @@ interface DesktopPaneShotRenderedCell {
   text: string;
   /** The ISO instant behind a cell whose text shortens a time ("Wed 11:27"), from the table cell's export value. */
   instant?: string;
+  /** A source day or timestamp without a zone, kept verbatim for export. */
+  rawDate?: string;
   /** The full-precision number behind a cell whose text rounds it (a trade of -9.4596), from the same export value. */
   value?: number | null;
   unit?: string;

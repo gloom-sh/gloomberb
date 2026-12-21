@@ -12,12 +12,12 @@ export const TIMING_LABEL: Record<EarningsTiming, string> = { bmo: "BMO", dmh: "
 
 /** "29 Oct" */
 export function shortDate(date: string): string {
-  return formatShortDate(utcDate(date), { year: false, utc: true });
+  return formatShortDate(utcDate(date), { year: false, utc: true, language: "en" });
 }
 
 /** "29 Oct '26" */
 export function datedYear(date: string): string {
-  return formatShortDate(utcDate(date), { year: "2-digit", utc: true });
+  return formatShortDate(utcDate(date), { year: "2-digit", utc: true, language: "en" });
 }
 
 /** "Wed" */

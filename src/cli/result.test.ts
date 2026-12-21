@@ -30,7 +30,7 @@ import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment, totalHintsWidth } from "../components/layout/pane/footer/model";
-import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, resetReaderClockHostZoneForTests, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
+import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockSetting, readerClockZone, readerColumnZoneLabel, resetReaderClockHostZoneForTests, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
 import { formatClockTime, formatDetailDate, formatShortDate } from "../utils/datetime-format";
 import { formatDayTime } from "../utils/day-format";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
@@ -45,6 +45,49 @@ import { returnTableColumns, returnTimeCell } from "../plugins/builtin/equities/
 import { checkDataTableUtcHeaders, reportedRows, resolveDataTableClockColumns, resolveDataTableReportedProps } from "../components/ui/data-table";
 import { createDataTableCsv } from "../components/data-table/export";
 import { renderHeadlessPaneText } from "./pane-functions/headless";
+import { getLanguage, setLanguage } from "../i18n";
+
+test("rendered string instants keep ISO exports under Chinese date localization", async () => {
+  const timestamp = "2026-12-31T23:59:00Z";
+  const rows = [{ key: timestamp, at: timestamp }];
+  const columns = [{ id: "at", label: "Time", clockLabel: "Time", width: 20, align: "left" as const }];
+  const renderCell = (row: (typeof rows)[number]) => ({ text: formatDayTime(row.at), value: row.at });
+  const previousZone = readerClockSetting();
+  const previousLanguage = getLanguage();
+  setReaderClockZone("Asia/Hong_Kong");
+  try {
+    const languages = ["zh-CN", "zh-TW"] as const;
+    for (const language of languages) {
+      setLanguage(language);
+      const snapshotRows = reportedRows({
+        columns,
+        items: rows,
+        renderCell,
+        getItemKey: (row: typeof rows[number]) => row.key,
+        isSelected: () => false,
+      } as never);
+      expect(snapshotRows[0]!.cells[0]!.instant).toBe("2026-12-31T23:59:00.000Z");
+      const report = await buildDomPaneReportFromRender(
+        { token: "TEST", label: "Test", capability: { id: "test" }, options: {}, pane: {}, instance: { settings: {} } } as never,
+        {
+          symbols: ["TEST"],
+          render: {
+            rows: snapshotRows.map((row) => ({ ...row, tableIndex: 0 })),
+            reportRows: snapshotRows.map((row) => ({ ...row, tableIndex: 0 })),
+            truncationReasons: [],
+            truncated: false,
+            visibleText: "",
+          },
+        } as never,
+      );
+      expect(report.text).toContain("2027-01-01 07:59 HKT");
+      expect(report.tables!.tables[0]!.rows[0]![0]).toBe("2026-12-31T23:59:00.000Z");
+    }
+  } finally {
+    setReaderClockZone(previousZone);
+    setLanguage(previousLanguage);
+  }
+});
 
 test("mixed quotes name the venue for each calendar reopen, including the first to reopen", () => {
   const fixtures = [["CL=F", "NYM"], ["GC=F", "CMX"], ["LMT", "NYSE"], ["TLT", "NASDAQ"], ["0883", "HKEX"]] as const;
@@ -153,7 +196,6 @@ import { buildDividendMetrics, fetchDividendData, toDividendPayment } from "../p
 import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/equities/dividend-yield/headless";
 import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
 import { exportRowsTable, exportTextTable, renderReportCsv, renderReportNdjson } from "./report-tables";
-import { getLanguage, setLanguage } from "../i18n";
 import { chartHeadless } from "../plugins/builtin/equities/chart-composer/headless";
 import { serializeHeadlessPaneResult } from "./pane-functions/headless";
 import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
@@ -414,10 +456,11 @@ describe("serializeCliResult", () => {
   test("machine envelopes, report parameters and precision stay identical across display languages", () => {
     const previous = getLanguage();
     try {
-      const data = [{ symbol: "AAPL", amount: 4_780_000_000_000, precision: 123456.789123, ratio: 0.000123456789 }];
+      const data = [{ symbol: "AAPL", at: "2026-12-31T23:59:00Z", amount: 4_780_000_000_000, precision: 123456.789123, ratio: 0.000123456789 }];
       const metadata = { report: "valuation", range: "1Y", interval: "1d", limit: 50, sort: "amount", adjusted: true, filters: ["US", "USD"] };
       const columns = [
         { key: "symbol", header: "Symbol" },
+        { key: "at", header: "Time UTC", format: (value: unknown) => formatDayTime(String(value), "Asia/Hong_Kong") },
         { key: "amount", header: "Amount", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
         { key: "precision", header: "Precision" },
         { key: "ratio", header: "Ratio" },
@@ -438,7 +481,8 @@ describe("serializeCliResult", () => {
       const envelope = JSON.parse(outputs.en!.json);
       expect(envelope.metadata).toEqual(metadata);
       expect(envelope.data[0]).toEqual(data[0]);
-      expect(envelope.columns.map((column: { key: string }) => column.key)).toEqual(["symbol", "amount", "precision", "ratio"]);
+      expect(envelope.columns.map((column: { key: string }) => column.key)).toEqual(["symbol", "at", "amount", "precision", "ratio"]);
+      expect(outputs.en!.csv).toContain("2026-12-31T23:59:00Z");
       expect(outputs.en!.csv).toContain("123456.789123,0.000123456789");
       expect(outputs.en!.ndjson).toContain('"precision":123456.789123,"ratio":0.000123456789');
     } finally {
@@ -1621,6 +1665,31 @@ test("cached per-zone formatUpdatedAt switches cleanly across reader zones", () 
     expect(formatUpdatedAt(sample)).toBe("Last updated 5 Dec at 21:30 CET");
   } finally {
     setReaderClockZone(null);
+  }
+});
+
+test("table CSV and rendered reports keep raw dates and reader-clock text across languages", () => {
+  const language = getLanguage();
+  const at = "2026-12-31T23:59:00.000Z";
+  const columns = [{ id: "at", label: "Time", width: 20, align: "left" }] as const;
+  try {
+    for (const locale of ["zh-CN", "zh-TW", "en"] as const) {
+      setLanguage(locale);
+      const text = formatDayTime(at, "Asia/Hong_Kong");
+      const items = [
+        { text }, { text: `${formatDayTime(at, "UTC")} UTC` }, { text, value: at },
+        { text: "12月31日", value: "2026-12-31" }, { text, value: "2026-12-31 23:59" },
+        { text: "2027年2月29日 07:59" },
+      ];
+      const table = { columns, items, renderCell: (row: typeof items[number]) => row };
+      const expected = ["2027-01-01 07:59", "2026-12-31 23:59 UTC", at, "2026-12-31", "2026-12-31 23:59", "2027年2月29日 07:59"];
+      expect(createDataTableCsv(table).trim().split(/\r?\n/).slice(1)).toEqual(expected);
+      const rows = reportedRows({ ...table, getItemKey: (_: unknown, i: number) => String(i), isSelected: () => false } as never);
+      expect(rows[2]!.cells[0]).toMatchObject({ instant: at });
+      expect(exportTextTable("Times", ["Time"], rows.map((row) => row.cells)).rows).toEqual(expected.map((value) => [value]));
+    }
+  } finally {
+    setLanguage(language);
   }
 });
 
