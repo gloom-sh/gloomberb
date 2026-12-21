@@ -2905,6 +2905,13 @@ describe("the listing of a position named by ISIN", () => {
     const tradegate = chooseIsinListing(WORLD, world, hints({ exchange: "Tradegate" }));
     expect(picked(tradegate)).toBe("EUNL:XETRA");
     expect(tradegate.kind === "listing" && tradegate.note).toContain("on Xetra for the file's Tradegate");
+    const germany = [listing("SAP", "XETRA", "EUR"), listing("SAP", "FWB2", "EUR")];
+    const broker = hints({ exchange: "Tradegate" });
+    expect(picked(chooseIsinListing("DE0007164600", germany, broker))).toBe("SAP:XETRA");
+    expect(chooseIsinListing("DE0007164600", germany, broker, [hints({ exchange: "FWB2" })]).kind).toBe("choose");
+    // Tradegate ranks Xetra first even when Frankfurt is also compatible and marked home.
+    const frankfurtHome = [germany[0]!, { ...germany[1]!, homeListing: true }];
+    expect(chooseIsinListing("DE0007164600", frankfurtHome, hints({}), [broker]).kind).toBe("choose");
     // Two lines on one venue: the listing currency tells them apart.
     expect(picked(chooseIsinListing(WORLD, world, hints({ exchange: "London Stock Exchange", listingCurrency: "GBP" })))).toBe("SWDA:LSE");
   });
@@ -2997,6 +3004,139 @@ describe("the listing of a position named by ISIN", () => {
       context, async () => new TextEncoder().encode(csv));
     return printed[0]!.result.data;
   }
+
+  const appleListings = [listing("APC", "XETRA", "EUR"), { ...aapl, homeListing: true }];
+  const appleProvider = createTestDataProvider({
+    search: async (query) => query === apple ? appleListings
+      : [...appleListings, msft].filter((row) => row.symbol === query.split(":")[0]),
+    getQuote: async (symbol, exchange) => createTestQuote({
+      symbol, listingExchangeName: exchange, currency: symbol === "APC" ? "EUR" : "USD",
+    }),
+  });
+  const heldApple = () => createTestTicker("APC", aapl.name, {
+    exchange: "XETRA", currency: "EUR", isin: apple, portfolios: ["main"],
+    positions: [5, 3].map((shares, i) => ({
+      ...lot(shares, i ? 110 : 90, "EUR"), costFxCurrency: "USD", costFxRate: i ? 1.1 : 1.2, costFxSource: "manual" as const,
+    })),
+  });
+
+  test("a home listing cannot split a bare ISIN row from a holding on another venue", async () => {
+    const known = `APC,${apple},XETRA,5`;
+    for (const shares of [3, -5]) {
+      const bare = `,${apple},,${shares}`;
+      for (const order of [[known, bare], [bare, known]]) {
+        const csv = ["Symbol,ISIN,Exchange,Shares", ...order, "MSFT,,NASDAQ,2"].join("\n");
+        for (const mode of ["merge", "replace"] as const) {
+          const persistence = new AppPersistence(":memory:");
+          try {
+            const store = new TickerRepository(persistence.tickers);
+            await store.saveTicker(heldApple());
+            const original = (await store.loadTicker("APC"))!;
+            const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+            const before = writes();
+
+            // The app can confirm the listing without repeating lookup.
+            const file = parsePositionsFile(csv, NOW);
+            const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider: appleProvider });
+            const plan = (picks?: Map<string, TickerRecord>) => buildPositionsImportPlan({
+              file, portfolio, holdings: [original], mode, resolutions, picks,
+            });
+            const pending = plan();
+            expect(pending.choices).toHaveLength(1);
+            const choice = pending.choices[0]!;
+            expect(choice.shares).toBe(shares);
+            expect(choice.options.map(({ ticker }) => ticker.metadata.ticker).sort()).toEqual(["AAPL", "APC"]);
+            const apc = choice.options.find(({ ticker }) => ticker.metadata.exchange === "XETRA")!.ticker;
+            const confirmed = plan(new Map([[choice.key, apc]]));
+            expect(confirmed.rows.find((row) => row.ticker.metadata.ticker === "APC")?.shares).toBe(shares === 3 ? 8 : undefined);
+            expect(confirmed.removed).toEqual([]);
+
+            for (const dryRun of [true, false]) {
+              if (mode === "replace") {
+                await expect(run(store, csv, mode, dryRun, undefined, appleProvider)).rejects.toThrow(/Replace needs/);
+                expect(writes()).toEqual(before);
+              } else {
+                const result = await run(store, csv, mode, dryRun, undefined, appleProvider);
+                expect(result.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+                expect(result.choices).toHaveLength(1);
+                if (dryRun) expect(writes()).toEqual(before);
+                else expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 2 }]);
+              }
+              expect(await store.loadTicker("AAPL")).toBeNull();
+              expect(await store.loadTicker("APC")).toEqual(original);
+            }
+            const result = await run(store, csv, mode, false, [apple, "APC:XETRA"], appleProvider);
+            expect(result.choices).toEqual([]);
+            if (shares === 3) {
+              expect(result.positions).toContainEqual(expect.objectContaining({ symbol: "APC", shares: 8, unchanged: true, costFxAction: "keep" }));
+            } else {
+              expect(result.skipped).toMatchObject([{ kind: "netZero" }, { kind: "netZero" }]);
+            }
+            expect(await store.loadTicker("APC")).toEqual(original);
+            expect(await store.loadTicker("AAPL")).toBeNull();
+            expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 2 }]);
+          } finally {
+            persistence.close();
+          }
+        }
+      }
+    }
+  });
+
+  test("home selection still works when every row is bare, names the home listing or rules out the other venue", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(heldApple());
+      const symbolOnly = ["Symbol,ISIN,Exchange,Shares", "APC,,XETRA,5", `,${apple},,3`, "MSFT,,NASDAQ,2"].join("\n");
+      const mixed = await run(store, symbolOnly, "merge", true, undefined, appleProvider);
+      expect(mixed.choices).toHaveLength(1);
+      expect(mixed.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+      for (const [first, second, shares] of [
+        [`,${apple},,5,`, `,${apple},,3,`, 8],
+        [`AAPL,${apple},NASDAQ,5,`, `,${apple},,3,`, 8],
+        [`APC,${apple},XETRA,5,EUR`, `,${apple},,3,USD`, 3],
+      ] as const) {
+        const csv = ["Symbol,ISIN,Exchange,Shares,Price Currency", first, second].join("\n");
+        const result = await run(store, csv, "merge", true, undefined, appleProvider);
+        expect(result.choices).toEqual([]);
+        expect(result.positions).toContainEqual(expect.objectContaining({ symbol: "AAPL", shares }));
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a bare symbol cannot silently take a saved venue when another row specifies a compatible venue", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const held = (ticker: string, exchange: string) => createTestTicker(ticker, world[0]!.name, {
+        exchange, currency: "USD", isin: WORLD, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+      });
+      await store.saveTickers([held("IWDA", "LSE"), held("IWDA:AMS", "AMS")]);
+      const before = await store.loadAllTickers();
+      const dataProvider = createTestDataProvider({
+        search: async (query) => query === WORLD ? [] : query.startsWith("MSFT") ? [msft] : world.filter((row) => row.symbol === "IWDA"),
+      });
+      for (const isin of ["", WORLD]) {
+        const csv = [
+          "Symbol,ISIN,Exchange,Shares", `IWDA,${isin},AMS,5`, `IWDA,${isin},,3`, "MSFT,,NASDAQ,2",
+        ].join("\n");
+        const preview = await run(store, csv, "merge", true, undefined, dataProvider);
+        expect(preview.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+        expect(preview.choices).toHaveLength(1);
+        expect(preview.choices[0].listings).toHaveLength(2);
+        await expect(run(store, csv, "replace", false, undefined, dataProvider)).rejects.toThrow(/Replace needs/);
+        expect(await store.loadAllTickers()).toEqual(before);
+        const confirmed = await run(store, csv, "merge", true, [isin || "IWDA", "IWDA:AMS"], dataProvider);
+        expect(confirmed.choices).toEqual([]);
+        expect(confirmed.positions).toContainEqual(expect.objectContaining({ exchange: "AMS", shares: 8 }));
+      }
+    } finally {
+      persistence.close();
+    }
+  });
 
   const costHeader = "Symbol,ISIN,Exchange,Shares,Avg Cost,Cost Currency";
   const appleLots = () => createTestTicker("AAPL", aapl.name, {

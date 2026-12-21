@@ -215,8 +215,20 @@ function ordered(rows: readonly InstrumentSearchResult[], currency: string | nul
   return [...rows].sort((left, right) => rank(left) - rank(right) || venueOf(left).localeCompare(venueOf(right)));
 }
 
+/** A broker hint can point to one venue while still accepting another as a fallback. */
+export function prefersBrokerVenue(hint: string | null, alternative: string, preferred: string): boolean {
+  if (!hint || alternative === preferred) return false;
+  const venues = brokerVenueCodes(hint);
+  return venues.find((venue) => venue === alternative || venue === preferred) === alternative;
+}
+
 /** Intersect the file's constraints before applying broker venue preferences or home-listing hints. */
-export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchResult[], hints: IsinListingHints): IsinListing {
+export function chooseIsinListing(
+  isin: string,
+  rows: readonly InstrumentSearchResult[],
+  hints: IsinListingHints,
+  otherRows: readonly ListingFields[] = [],
+): IsinListing {
   const { codes: venues, own } = readBrokerVenue(hints.exchange);
   const candidates = rows.filter((row) => {
     const venue = venueOf(row);
@@ -239,12 +251,22 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
   // listingMismatch already checked explicit price units. A shared currency can only order choices.
   const listingCurrency = hints.sharedCurrency ? null : majorCurrency(hints.listingCurrency);
   const choiceCurrency = majorCurrency(hints.listingCurrency ?? hints.costCurrency);
-  const pick = (result: InstrumentSearchResult, why: string): IsinListing => ({
-    kind: "listing", result, note: candidates.length > 1 ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null,
-  });
   const choose = (results: InstrumentSearchResult[], scope: string): IsinListing => ({
     kind: "choose", results: ordered(results, choiceCurrency), reason: `${results.length} listings ${scope}: choose one`,
   });
+  const pick = (result: InstrumentSearchResult, why: string): IsinListing => {
+    // A preference is not evidence that the file holds two different listings.
+    const venue = venueOf(result);
+    if (matches.length > 1 && otherRows.some((other) => {
+      const excluded = listingMismatch(other, result.symbol, venue, result.currency);
+      return matches.some((row) => row !== result
+        && (excluded || prefersBrokerVenue(other.exchange, venueOf(row), venue))
+        && !listingMismatch(other, row.symbol, venueOf(row), row.currency));
+    })) {
+      return choose(matches, `for ISIN ${isin}`);
+    }
+    return { kind: "listing", result, note: candidates.length > 1 ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null };
+  };
   for (const [index, venue] of venues.entries()) {
     const onVenue = matches.filter((row) => venueOf(row) === venue);
     if (onVenue.length === 0) continue;
