@@ -104,7 +104,7 @@ export function CompanyQuestions({ onOpen, us, width, driver, pe, symbol, name }
         <Button label={pro ? first.label + " · Pro" : first.label} title={pro ? first.label + " · Pro" : first.label} variant="plain" flush compact stopPropagation onPress={() => open(first)}>
           <Box flexDirection="row" gap={1} alignItems="center">
             <Text fg={colors.text}>{label}</Text>
-            {showTarget && <Text fg={colors.borderFocused}>{first.name}</Text>}
+            {showTarget && <Text fg={colors.borderFocused}>{t(first.name)}</Text>}
             {displayWidth(label) + 2 <= room && <Icon name="open" color={colors.borderFocused} />}
           </Box>
         </Button>

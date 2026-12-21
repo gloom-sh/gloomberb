@@ -392,7 +392,7 @@ export function buildPortfolioSummarySegments({
   candidates.push(createSummarySegment("day", [
     { text: "Day", tone: "label" },
     pnlPart(accountMetrics.dailyPnl),
-    { text: `(${formatPercentRaw(accountMetrics.dailyPnlPct)}${holdingsOnly ? " ex cash" : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.dailyPnlPct, 2) },
+    { text: `(${formatPercentRaw(accountMetrics.dailyPnlPct)}${holdingsOnly ? ` ${t("ex cash")}` : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.dailyPnlPct, 2) },
     // The broker's own day is from its account's close, not the quotes': it names none.
     ...(dayNamesBasis ? dayBasisPart(totals) : []),
   ]));
@@ -402,12 +402,12 @@ export function buildPortfolioSummarySegments({
     candidates[valIndex] = { ...createSummarySegment("val", valParts), alone: noted };
   }
   if (!period) candidates.push(createSummarySegment("pnl", [
-    { text: !Number.isFinite(account?.unrealizedPnl)
-      && totals.unrealizedPnlBasis === "broker-snapshot" ? "Broker P&L"
+      { text: !Number.isFinite(account?.unrealizedPnl)
+      && totals.unrealizedPnlBasis === "broker-snapshot" ? t("Broker P&L")
       : !Number.isFinite(account?.unrealizedPnl)
-        && totals.unrealizedPnlBasis === "mixed" ? "Mixed P&L" : "P&L", tone: "label" },
+        && totals.unrealizedPnlBasis === "mixed" ? t("Mixed P&L") : t("P&L"), tone: "label" },
     pnlPart(accountMetrics.unrealizedPnl),
-    { text: `(${formatPercentRaw(accountMetrics.unrealizedPnlPct)}${holdingsOnly ? " on cost" : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.unrealizedPnlPct, 2) },
+    { text: `(${formatPercentRaw(accountMetrics.unrealizedPnlPct)}${holdingsOnly ? ` ${t("on cost")}` : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.unrealizedPnlPct, 2) },
   ]));
 
   // A book with shorts splits its gross into the two sides, after the headline numbers.

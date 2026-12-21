@@ -59,4 +59,20 @@ describe("quote labels", () => {
       expect(quoteText(label)).toBe(label);
     }
   });
+
+  test("PR-2 Simplified Chinese vocabulary keeps overview and member terms visible", () => {
+    setLanguage("zh-CN");
+    expect(["Valuation", "Revenue", "Net income", "Free cash flow", "Operating margin", "Net margin"].map(t)).toEqual([
+      "估值", "营业总收入", "净利润", "自由现金流", "营业利润率", "净利率",
+    ]);
+    expect(t("equity:Shares outstanding")).toBe("总股本");
+    expect(t("fund:Shares outstanding")).toBe("流通份额");
+    expect(t("Float")).toBe("流通股");
+    expect(t("fund:Float")).toBe("流通份额");
+    expect(t("P&L")).toBe("盈亏");
+    expect(t("Broker P&L")).toBe("券商盈亏");
+    expect(t("Mixed P&L")).toBe("混合盈亏");
+    expect(t("members")).toBe("成员");
+    expect(t("matches")).toBe("匹配项");
+  });
 });

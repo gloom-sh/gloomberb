@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { PaneLinkMenu } from "../../../../../components";
-import { t } from "../../../../../i18n";
+import { t, tf } from "../../../../../i18n";
 import type { FxRateObservation } from "../../../../../market-data/hooks";
 import { useRemoteUiNode } from "../../../../../remote/semantic-tree";
 import { baseCurrencyFiguresNote } from "../../../../../utils/fundamentals";
@@ -72,6 +72,18 @@ function presented(field: StatField, width: number, date?: string): StatField {
   };
 }
 
+function fundLikeTicker(ticker: TickerRecord): boolean {
+  return /^(ETF|FUND|MUTUAL_FUND)$/i.test(ticker.metadata.assetCategory ?? "");
+}
+
+function localizedFigureLabel(label: string, fundLike: boolean): string {
+  const forwardPe = /^Fwd P\/E (.+)$/.exec(label);
+  if (forwardPe) return tf("Fwd P/E {year}", { year: forwardPe[1]! });
+  if (label === "Shares Out") return t(fundLike ? "fund:Shares outstanding" : "equity:Shares outstanding");
+  if (label === "Float") return t(fundLike ? "fund:Float" : "Float");
+  return t(label);
+}
+
 export function CompanyFigures({ ticker, name, fields, width, trailingEnd, statements, onOpen, onOpenListing, otherListings, rates, markets, driver }: {
   ticker: TickerRecord;
   name: string;
@@ -89,6 +101,7 @@ export function CompanyFigures({ ticker, name, fields, width, trailingEnd, state
   const { nativePaneChrome: native } = useUiCapabilities();
   const [active, setActive] = useState("");
   const { groups, events, more } = groupsFor(fields, trailingEnd, statements);
+  const fundLike = fundLikeTicker(ticker);
   const pe = fields.find((field) => field.label === "P/E (TTM)")?.value;
   const columns = Math.min(groups.length, width >= 112 ? 3 : width >= 74 ? 2 : 1);
   const gap = width >= 110 ? 6 : 4;
@@ -138,7 +151,11 @@ export function CompanyFigures({ ticker, name, fields, width, trailingEnd, state
                 : <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{t(title)}</Text>}
               {showDate && <Text fg={colors.textDim}>{showDate}</Text>}
             </Box>
-            <FundamentalsGrid fields={fields.map((field) => presented(field, colWidth, showDate))}
+            <FundamentalsGrid fields={fields.map((field) => {
+              const shown = presented(field, colWidth, showDate);
+              const label = localizedFigureLabel(field.label, fundLike);
+              return { ...shown, label };
+            })}
               expandedLabels columns={split ? 2 : 1} columnGap={gap} width={split ? width : colWidth} onOpenLink={onOpen} />
           </Box>;
         })}
