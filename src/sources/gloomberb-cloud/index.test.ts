@@ -1522,32 +1522,37 @@ describe("Taiwan board alias fallback (saved TWSE keys for TPEx stocks)", () => 
     });
     expect(providerQuoteMatchesTarget(phison, "8299:TWSE", "TWSE")).toBe(true);
 
-    // TWSE controls (2330, 2317) and unknown codes (9999) make NO TPEX call on NOT_FOUND.
-    await expect(provider.getQuote("2330:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
-    await expect(provider.getQuote("2317:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
-    await expect(provider.getQuote("9999:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    // TWSE controls (2330, 2317), unknown codes (9999), and prefix/pattern non-members (8299ZZ, 70000Z) make NO TPEX call on NOT_FOUND.
+    for (const nonMember of ["2330", "2317", "9999", "8299ZZ", "70000Z"]) {
+      await expect(provider.getQuote(`${nonMember}:TWSE`, "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    }
     expect(quoteCalls).toEqual([
       ["8299", "TWSE"],
       ["8299", "TPEX"],
       ["2330", "TWSE"],
       ["2317", "TWSE"],
       ["9999", "TWSE"],
+      ["8299ZZ", "TWSE"],
+      ["70000Z", "TWSE"],
     ]);
 
-    // Same gating applies to getQuoteMetadata.
+    // Same exact-membership gating applies to getQuoteMetadata.
     quoteCalls.length = 0;
     const meta = await provider.getQuoteMetadata("8299:TWSE", "TWSE");
     expect(meta).toMatchObject({ listingExchangeName: "TWSE" });
-    await expect(provider.getQuoteMetadata("2330:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
-    await expect(provider.getQuoteMetadata("9999:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    for (const nonMember of ["2330", "9999", "8299ZZ", "70000Z"]) {
+      await expect(provider.getQuoteMetadata(`${nonMember}:TWSE`, "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    }
     expect(quoteCalls).toEqual([
       ["8299", "TWSE"],
       ["8299", "TPEX"],
       ["2330", "TWSE"],
       ["9999", "TWSE"],
+      ["8299ZZ", "TWSE"],
+      ["70000Z", "TWSE"],
     ]);
 
-    // Batch quote fallback retries ONLY confirmed TPEx codes (never 2330, 2317, or 9999).
+    // Batch quote fallback retries ONLY confirmed exact TPEx codes (never 2330, 2317, 9999, 8299ZZ, or 70000Z).
     const batchCalls: Array<Array<{ symbol: string; exchange?: string }>> = [];
     apiClient.getCloudQuotesBatch = async (targets) => {
       batchCalls.push(targets);
@@ -1590,6 +1595,8 @@ describe("Taiwan board alias fallback (saved TWSE keys for TPEx stocks)", () => 
       { symbol: "2330:TWSE", exchange: "TWSE" },
       { symbol: "2317:TWSE", exchange: "TWSE" },
       { symbol: "9999:TWSE", exchange: "TWSE" },
+      { symbol: "8299ZZ:TWSE", exchange: "TWSE" },
+      { symbol: "70000Z:TWSE", exchange: "TWSE" },
     ]);
     expect(batchCalls).toEqual([
       [
@@ -1597,6 +1604,8 @@ describe("Taiwan board alias fallback (saved TWSE keys for TPEx stocks)", () => 
         { symbol: "2330", exchange: "TWSE" },
         { symbol: "2317", exchange: "TWSE" },
         { symbol: "9999", exchange: "TWSE" },
+        { symbol: "8299ZZ", exchange: "TWSE" },
+        { symbol: "70000Z", exchange: "TWSE" },
       ],
       [{ symbol: "8299", exchange: "TPEX" }],
     ]);
@@ -1606,10 +1615,22 @@ describe("Taiwan board alias fallback (saved TWSE keys for TPEx stocks)", () => 
       listingExchangeName: "TWSE",
       tradingExchangeName: "TPEX",
     });
-    expect(batch.find((entry) => entry.target.symbol === "2330:TWSE")?.quote).toBeNull();
-    expect(batch.find((entry) => entry.target.symbol === "9999:TWSE")?.quote).toBeNull();
+    for (const nonMember of ["2330:TWSE", "9999:TWSE", "8299ZZ:TWSE", "70000Z:TWSE"]) {
+      expect(batch.find((entry) => entry.target.symbol === nonMember)?.quote).toBeNull();
+    }
 
-    // Financials also gate on TPEx membership without retrying 2330 or 9999.
+    // A batch with only prefix/pattern non-members makes a single TWSE call and zero TPEX calls.
+    batchCalls.length = 0;
+    await provider.getQuotesBatch([
+      { symbol: "8299ZZ:TWSE", exchange: "TWSE" },
+      { symbol: "70000Z:TWSE", exchange: "TWSE" },
+    ]);
+    expect(batchCalls).toEqual([[
+      { symbol: "8299ZZ", exchange: "TWSE" },
+      { symbol: "70000Z", exchange: "TWSE" },
+    ]]);
+
+    // Financials also require exact TPEx membership without retrying 2330, 9999, 8299ZZ, or 70000Z.
     const finCalls: Array<[string, string | undefined]> = [];
     apiClient.getCloudFinancials = async (symbol, exchange) => {
       finCalls.push([symbol, exchange]);
@@ -1644,13 +1665,16 @@ describe("Taiwan board alias fallback (saved TWSE keys for TPEx stocks)", () => 
       listingExchangeName: "TWSE",
       tradingExchangeName: "TPEX",
     });
-    await expect(provider.getTickerFinancials("2330:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
-    await expect(provider.getTickerFinancials("9999:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    for (const nonMember of ["2330", "9999", "8299ZZ", "70000Z"]) {
+      await expect(provider.getTickerFinancials(`${nonMember}:TWSE`, "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    }
     expect(finCalls).toEqual([
       ["8299", "TWSE"],
       ["8299", "TPEX"],
       ["2330", "TWSE"],
       ["9999", "TWSE"],
+      ["8299ZZ", "TWSE"],
+      ["70000Z", "TWSE"],
     ]);
   });
 

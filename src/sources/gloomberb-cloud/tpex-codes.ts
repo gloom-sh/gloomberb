@@ -98,14 +98,9 @@ const TPEX_CODE_LIST: ReadonlySet<string> = new Set(
 );
 
 /**
- * Positive membership check for Taipei Exchange (TPEx) codes: exact mainboard,
- * ETF/REIT, and Emerging Stock Board codes; 4-digit TPEx company convertibles
- * or rights suffixes (e.g. 82993); and 7xxxxx TPEx warrants.
+ * Exact full-code membership check for Taipei Exchange (TPEx) listed codes
+ * (no prefix or pattern acceptance).
  */
 export function isKnownTpexCode(symbol: string): boolean {
-  const code = symbol.trim().toUpperCase();
-  if (!/^[0-9][0-9A-Z]{3,5}$/.test(code)) return false;
-  if (TPEX_CODE_LIST.has(code)) return true;
-  if (/^\d{4}[0-9A-Z]{1,2}$/.test(code) && TPEX_CODE_LIST.has(code.slice(0, 4))) return true;
-  return /^7\d{4}[0-9A-Z]$/.test(code);
+  return TPEX_CODE_LIST.has(symbol.trim().toUpperCase());
 }
