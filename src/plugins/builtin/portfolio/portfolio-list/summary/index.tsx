@@ -402,10 +402,10 @@ export function buildPortfolioSummarySegments({
     candidates[valIndex] = { ...createSummarySegment("val", valParts), alone: noted };
   }
   if (!period) candidates.push(createSummarySegment("pnl", [
-      { text: !Number.isFinite(account?.unrealizedPnl)
-      && totals.unrealizedPnlBasis === "broker-snapshot" ? t("Broker P&L")
+    { text: !Number.isFinite(account?.unrealizedPnl)
+      && totals.unrealizedPnlBasis === "broker-snapshot" ? "Broker P&L"
       : !Number.isFinite(account?.unrealizedPnl)
-        && totals.unrealizedPnlBasis === "mixed" ? t("Mixed P&L") : t("P&L"), tone: "label" },
+        && totals.unrealizedPnlBasis === "mixed" ? "Mixed P&L" : "P&L", tone: "label" },
     pnlPart(accountMetrics.unrealizedPnl),
     { text: `(${formatPercentRaw(accountMetrics.unrealizedPnlPct)}${holdingsOnly ? ` ${t("on cost")}` : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.unrealizedPnlPct, 2) },
   ]));

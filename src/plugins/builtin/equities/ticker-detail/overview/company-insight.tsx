@@ -20,6 +20,7 @@ import { useOpenFilingLink } from "../../../shared/open-filing";
 import type { NewsPreview } from "../../../markets/news/overview-headlines";
 import type { AskFeedCard } from "../../../shared/signals/signal-feed";
 import { WhatChanged } from "./changes";
+import { overviewText } from "./figure-labels";
 import { FINANCIALS } from "./model";
 import type { OverviewFunctionLink } from "./types";
 import { useSales } from "./use-sales";
@@ -150,7 +151,7 @@ export function CompanyInsight({ ticker, statements, name, onOpen, width, news, 
   const changes = (preview?: NewsPreview) => <WhatChanged width={width} news={preview} cards={cards} featured={featured} ask={canAsk && !showSales ? ask : undefined} openSignals={openSignals}
     revenue={move ? {
       id: "sales", when: growth ? "FY " + growth.year : formatDay(move.to), source: source?.form ?? t("Annual"), text: headline,
-      action: growth ? t("Revenue mix") : t("Revenue"), expanded: showSales, open: () => setShowSales(!showSales),
+      action: growth ? t("Revenue mix") : overviewText("Revenue"), expanded: showSales, open: () => setShowSales(!showSales),
     } : undefined} />;
   return <>
     {news ? news(width, changes) : changes()}

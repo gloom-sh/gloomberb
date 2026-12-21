@@ -95,7 +95,9 @@ export function CompanyQuestions({ onOpen, us, width, driver, pe, symbol, name }
   const pro = !band && !hasProAccess;
   const room = width - (pro ? 5 : 0) - (others.length ? 9 : 0);
   const shortLabel = first.hint === "CALLS" ? (driver ? t("Search the Q4 call") : t("What changed on the call?")) : t(first.name);
-  const showTarget = band && displayWidth(first.label) + 12 <= room;
+  // The function the question opens, measured as it reads, with the gaps and icon beside it.
+  const target = t(first.name);
+  const showTarget = band && displayWidth(first.label) + displayWidth(target) + 4 <= room;
   const label = [first.label, shortLabel, t(first.name)].find((text) => displayWidth(text) <= room) ?? first.hint;
   return (
     <Box flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
@@ -104,7 +106,7 @@ export function CompanyQuestions({ onOpen, us, width, driver, pe, symbol, name }
         <Button label={pro ? first.label + " · Pro" : first.label} title={pro ? first.label + " · Pro" : first.label} variant="plain" flush compact stopPropagation onPress={() => open(first)}>
           <Box flexDirection="row" gap={1} alignItems="center">
             <Text fg={colors.text}>{label}</Text>
-            {showTarget && <Text fg={colors.borderFocused}>{t(first.name)}</Text>}
+            {showTarget && <Text fg={colors.borderFocused}>{target}</Text>}
             {displayWidth(label) + 2 <= room && <Icon name="open" color={colors.borderFocused} />}
           </Box>
         </Button>

@@ -90,11 +90,11 @@ export function SignalList({ cards, request, width, focused, onClose }: {
     detailContent={!selected ? <DetailScrollBody key="list" resetScrollKey={request}>
       <SignalGroups cards={cards} width={width} pick={setPicked} />
       {history.cards.length > 0 && <>
-        <SectionHeading title={t("Earlier signals")} />
+        <SectionHeading title="Earlier signals" />
         <SignalGroups cards={history.cards} width={width} pick={setPicked} historical />
       </>}
       {history.pending && <Text fg={colors.textMuted}>{t("Checking earlier signals…")}</Text>}
-      {history.more && <Button variant="plain" label={t("Load earlier signals")} onPress={history.more} />}
+      {history.more && <Button variant="plain" label="Load earlier signals" onPress={history.more} />}
     </DetailScrollBody> : <DetailScrollBody key={picked} resetScrollKey={picked}>
       {about && <Text fg={colors.textDim} wrapText>
         {[about.symbol, about.exchange, alternate].filter(Boolean).join(" · ")}
