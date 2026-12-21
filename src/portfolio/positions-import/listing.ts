@@ -196,10 +196,14 @@ export function listingMismatch(hints: ListingFields, ticker: string, exchange: 
   return null;
 }
 
-/** A manual choice must be a live listing returned for this ISIN and match the row itself. */
+export function isLiveIsinResult(row: InstrumentSearchResult): boolean {
+  return !!row.symbol && !!venueOf(row) && !row.delisting && !parseListingWithdrawal(row.withdrawal);
+}
+
+/** A symbol must match the row and a live listing when search has coverage for this ISIN. */
 export function matchesIsinResult(row: InstrumentSearchResult, hints: ListingFields, ticker: string, exchange: string): boolean {
   const venue = venueOf(row);
-  if (!venue || row.delisting || parseListingWithdrawal(row.withdrawal) || listingMismatch(hints, row.symbol, venue, row.currency)) return false;
+  if (!isLiveIsinResult(row) || listingMismatch(hints, row.symbol, venue, row.currency)) return false;
   const candidate = importListingIdentity(ticker, exchange);
   const result = importListingIdentity(row.symbol, venue);
   return candidate.symbol === result.symbol && candidate.exchange === result.exchange;
@@ -216,7 +220,7 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
   const { codes: venues, own } = readBrokerVenue(hints.exchange);
   const candidates = rows.filter((row) => {
     const venue = venueOf(row);
-    return row.symbol && venue && !row.delisting && !parseListingWithdrawal(row.withdrawal)
+    return isLiveIsinResult(row)
       && (!isUsOtcVenue(venue) || venues.includes(venue));
   });
   if (candidates.length === 0) return { kind: "none" };

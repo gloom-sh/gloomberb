@@ -26,7 +26,7 @@ import {
   type IbkrRowScope,
   type IbkrScopeEvidence,
 } from "./ibkr-scope";
-import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, listingMismatch, specificIbkrVenue } from "./listing";
+import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, listingChoiceDetail, listingMismatch, specificIbkrVenue } from "./listing";
 import {
   isUsBrokerLayout,
   normalizedIbkrFileSymbols,
@@ -109,7 +109,7 @@ export interface ListingOption {
 
 /** A file symbol's listing, the listings to choose from (an ISIN that trades in several places), or why it has none. */
 export type ImportSymbolResolution =
-  | { ticker: TickerRecord; notes?: readonly string[] }
+  | { ticker: TickerRecord; notes?: readonly string[]; isinFallback?: "symbol" | "confirmed" }
   | { error: string; evidence?: TickerRecord }
   | { choices: readonly ListingOption[]; reason: string };
 
@@ -567,6 +567,16 @@ export function buildPositionsImportPlan({
   for (const ticker of holdings) {
     if (!savedByKey.has(ticker.metadata.ticker)) savedByKey.set(ticker.metadata.ticker, ticker);
   }
+  // An ISIN can trade on several venues. Without a live ISIN answer, only a
+  // saved listing of that security can verify a symbol lookup automatically.
+  const savedListingsByIsin = new Map<string, Set<string>>();
+  for (const ticker of savedByKey.values()) {
+    const isin = ticker.metadata.isin?.toUpperCase();
+    if (!isin) continue;
+    const listings = savedListingsByIsin.get(isin) ?? new Set<string>();
+    listings.add(listingGroupKey(ticker));
+    savedListingsByIsin.set(isin, listings);
+  }
   interface PlanGroup {
     ticker: TickerRecord;
     positions: FilePosition[];
@@ -587,7 +597,22 @@ export function buildPositionsImportPlan({
   };
   const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
   for (const position of file.positions) {
-    const resolution = resolutions.get(position.lookupSymbol);
+    let resolution = resolutions.get(position.lookupSymbol);
+    if (position.isin && resolution && "ticker" in resolution && resolution.isinFallback) {
+      const { ticker, isinFallback } = resolution;
+      const known = savedListingsByIsin.get(position.isin);
+      const mismatch = positionMismatch(position, ticker)
+        ?? (known && !known.has(listingGroupKey(ticker)) ? `ISIN ${position.isin} is saved for a different listing` : null);
+      if (mismatch) {
+        resolution = { error: `${ticker.metadata.ticker}: ${mismatch}`, evidence: ticker };
+      } else if (!known && isinFallback === "symbol") {
+        recordVenues(position, ticker);
+        resolution = {
+          choices: [{ ticker, detail: listingChoiceDetail(ticker.metadata) }],
+          reason: `Could not verify ISIN ${position.isin} for ${ticker.metadata.ticker}. Confirm the listing before importing.`,
+        };
+      }
+    }
     const line = position.lines[0]!;
     // Two positions of one ISIN on different listings go by their own keys, so the two never read alike.
     const label = position.lookupSymbol.includes("@") ? position.lookupSymbol : position.symbol;
@@ -855,7 +880,11 @@ export function buildPositionsImportPlan({
   }
   const rows: PositionsImportRow[] = [];
   for (const [key, group] of groups) {
-    const ambiguity = ambiguousHoldings.get(key);
+    // A qualified key can have a different saved owner from the provisional bare key.
+    const isins = new Set(group.positions.flatMap((position) => position.isin ?? []));
+    const ambiguity = ambiguousHoldings.get(key)
+      ?? (isins.size > 1 ? `Conflicting ISINs for ${group.ticker.metadata.ticker}.` : null)
+      ?? group.positions.map((position) => positionMismatch(position, group.ticker)).find(Boolean);
     if (ambiguity) {
       for (const position of group.positions) {
         skipped.push({ line: position.lines[0]!, label: position.symbol, reason: ambiguity, kind: "lookup", symbol: position.symbol });

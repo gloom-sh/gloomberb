@@ -946,6 +946,8 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
         const ctrlPersistence = new AppPersistence(":memory:");
         try {
           const store = await seed(ctrlPersistence);
+          // A saved match verifies SAP even when ISIN search has no coverage.
+          await store.saveTicker(createTestTicker("SAP", "SAP", { exchange: "XETRA", currency: "EUR", isin: "DE0007164600" }));
           const holdings = await store.loadAllTickers();
           const xiaomiBefore = structuredClone(holdings.find((h) => h.metadata.ticker === "1810")!.metadata.positions);
 
@@ -1198,14 +1200,17 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
           const store = await seed(ctrlPersistence);
           const holdings = await store.loadAllTickers();
           const file = parsePositionsFile(csv, NOW);
-          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: splitUsdQuoteProvider });
+          // Only the German ISIN has search coverage. Confirm the US listing explicitly.
+          const listings = file.positions.some((p) => p.isin === "US8030542042")
+            ? new Map([["US8030542042", "SAP:XETRA"]]) : undefined;
+          const lookup = await lookUpFilePositions(file.positions, { store, dataProvider: splitUsdQuoteProvider, listings });
           const plan = buildPositionsImportPlan({
             file, portfolio: hkPortfolio, mode, holdings, resolutions: lookup.resolutions, baseCurrency: "CNY",
           });
           expect(plan.error).toBeUndefined();
           expect(Object.fromEntries(plan.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual(expected);
           const { context } = createTestCliContext({ config, store, dataProvider: splitUsdQuoteProvider });
-          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode }, context,
+          await importPositionsFileCommand({ path: "-", name: hkPortfolio.name, mode, listings }, context,
             async () => new TextEncoder().encode(csv));
           const savedSap = Object.fromEntries((await store.loadAllTickers())
             .filter((t) => t.metadata.ticker.startsWith("SAP") && t.metadata.positions.length > 0)
@@ -2973,6 +2978,87 @@ describe("the listing of a position named by ISIN", () => {
       context, async () => new TextEncoder().encode(csv));
     return printed[0]!.result.data;
   }
+
+  test("symbol fallback and explicit picks cannot contradict a saved ISIN when search has no live listings", async () => {
+    const csv = `Symbol,ISIN,Shares\nMSFT,${apple},8`;
+    for (const owner of ["main", "other"]) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTickers([
+          createTestTicker("AAPL", aapl.name, {
+            exchange: "NASDAQ", isin: apple, portfolios: [owner],
+            positions: [lot(2, 30), lot(3, 40)].map((entry) => ({ ...entry, portfolio: owner })),
+          }),
+          heldCounter("0700"),
+        ]);
+        const before = await store.loadAllTickers();
+        const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+        const initial = writes();
+        for (const coverage of ["empty", "error", "withdrawn"]) {
+          const dataProvider = createTestDataProvider({
+            search: async (query) => {
+              if (query !== apple) return query.split(":")[0] === "MSFT" ? [msft] : [];
+              if (coverage === "error") throw new Error("ISIN search unavailable");
+              return coverage === "empty" ? [] : [{ ...aapl, withdrawal: { on: "2025-01-01", reason: null } }];
+            },
+          });
+          for (const mode of ["merge", "replace"] as const) {
+            for (const pick of [undefined, [apple, "MSFT:NASDAQ"] as [string, string]]) {
+              await expect(run(store, csv, mode, false, pick, dataProvider)).rejects.toThrow(/None of the positions/);
+            }
+          }
+          const mixed = await run(store, `${csv}\n0700,,8`, "merge", true, undefined, dataProvider);
+          expect(mixed.skipped).toMatchObject([{ kind: "lookup", reason: expect.stringContaining(apple) }]);
+          expect(mixed.choices).toEqual([]);
+          expect(mixed.positions).toMatchObject([{ symbol: "0700", shares: 8 }]);
+        }
+        expect(writes()).toEqual(initial);
+        expect(await store.loadAllTickers()).toEqual(before);
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("a symbol without ISIN evidence needs confirmation, while a saved ISIN match resolves directly", async () => {
+    const csv = `Symbol,ISIN,Shares\nAAPL,${apple},8\nMSFT,,3`;
+    const dataProvider = createTestDataProvider({
+      search: async (query) => [aapl, msft].filter((row) => row.symbol === query.split(":")[0]),
+    });
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(heldCounter("0700"));
+      const before = await store.loadAllTickers();
+      const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+      const initial = writes();
+      const preview = await run(store, csv, "merge", true, undefined, dataProvider);
+      expect(preview.positions).toMatchObject([{ symbol: "MSFT", shares: 3 }]);
+      expect(preview.skipped).toMatchObject([{ kind: "choose", reason: expect.stringContaining(`Could not verify ISIN ${apple}`) }]);
+      expect(preview.choices[0].listings).toMatchObject([{ symbol: "AAPL", exchange: "NASDAQ" }]);
+      await expect(run(store, csv, "replace", false, undefined, dataProvider)).rejects.toThrow(/Replace needs/);
+      expect(writes()).toEqual(initial);
+      expect(await store.loadAllTickers()).toEqual(before);
+
+      const file = parsePositionsFile(csv, NOW);
+      const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+      const plan = (picks?: Map<string, TickerRecord>) => buildPositionsImportPlan({
+        file, portfolio, mode: "merge", holdings: before, resolutions, picks,
+      });
+      const option = plan().choices[0]!.options[0]!.ticker;
+      expect(plan(new Map([[apple, option]])).rows.map((row) => row.shares)).toEqual([8, 3]);
+      const confirmed = await run(store, csv, "merge", false, [apple, "AAPL:NASDAQ"], dataProvider);
+      expect(confirmed.positions).toMatchObject([{ symbol: "AAPL", shares: 8 }, { symbol: "MSFT", shares: 3 }]);
+      const saved = (await store.loadTicker("AAPL"))!;
+      await store.saveTicker({ metadata: { ...saved.metadata, isin: apple } });
+      const verified = await run(store, csv, "merge", true, undefined, dataProvider);
+      expect(verified.skipped).toEqual([]);
+      expect(verified.positions).toMatchObject([{ symbol: "AAPL", shares: 8 }, { symbol: "MSFT", shares: 3 }]);
+    } finally {
+      persistence.close();
+    }
+  });
 
   test("CLI refuses contradictory listings and ambiguous costs without touching holdings, FX or pending migrations", async () => {
     const persistence = new AppPersistence(":memory:");

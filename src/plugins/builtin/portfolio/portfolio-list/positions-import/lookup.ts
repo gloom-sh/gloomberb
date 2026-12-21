@@ -1,7 +1,7 @@
 import type { AppTickerRepositoryPort } from "../../../../../core/app-service-ports";
 import { ListingArgError } from "../../../../../cli/listing-arg";
 import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
-import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail, matchesIsinResult } from "../../../../../portfolio/positions-import/listing";
+import { brokerVenueCodes, chooseIsinListing, isLiveIsinResult, listingChoiceDetail, matchesIsinResult } from "../../../../../portfolio/positions-import/listing";
 import {
   ibkrZeroLookupKey,
   MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
@@ -321,19 +321,20 @@ export async function lookUpFilePositions(
       const { ticker } = lookup;
       for (const key of keys) {
         const position = byKey.get(key)!;
-        if (position.isin && (targets?.picked.has(key) || answered.has(key))) {
-          const { ticker: symbol, exchange, isin } = ticker.metadata;
+        let isinFallback: "symbol" | "confirmed" | undefined;
+        if (position.isin) {
+          const { ticker: symbol, exchange } = ticker.metadata;
           const answer = isinAnswers.get(position.isin);
-          const verified = Array.isArray(answer) && answer.length
-            ? answer.some((row) => matchesIsinResult(row, position, symbol, exchange))
-            : isin?.toUpperCase() === position.isin;
-          if (!verified) {
+          if (!Array.isArray(answer) || !answer.some(isLiveIsinResult)) {
+            // The plan also has the target holdings and can check saved ISIN evidence.
+            isinFallback = targets?.picked.has(key) || answered.has(key) ? "confirmed" : "symbol";
+          } else if (!answer.some((row) => matchesIsinResult(row, position, symbol, exchange))) {
             resolutions.set(key, { error: `${lookup.input} does not match the file's listing for ISIN ${position.isin}.`, evidence: ticker });
             continue;
           }
         }
         noteUnsaved(ticker);
-        resolutions.set(key, { ticker, notes: change ? [change] : [] });
+        resolutions.set(key, { ticker, notes: change ? [change] : [], ...(isinFallback ? { isinFallback } : {}) });
       }
     }
   }
