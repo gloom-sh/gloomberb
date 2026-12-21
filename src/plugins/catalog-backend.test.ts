@@ -1,9 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { apiClient } from "../api-client";
-import { CapabilityRegistry, chartSeriesResolveOutputSchema } from "../capabilities";
+import { CapabilityRegistry } from "../capabilities";
 import { formatCompositeSeriesValue } from "../components/chart/composite/format";
-import { resolveLoadedSeries } from "../series/resolve";
+import { registeredSeriesCapability } from "../series/capability";
+import { SeriesRegistry } from "../series/registry";
+import { TICKER_PLACEHOLDER } from "../series/validate";
 import type { ResolvedSeries } from "../time-series/types";
+import { parseSeriesExpression } from "./builtin/equities/chart-composer/series-expression";
 import { getDesktopBackendPlugins } from "./catalog-backend";
 import { getLoadablePlugins } from "./catalog";
 import { paneStateNamespace } from "./test-fixture";
@@ -91,20 +94,32 @@ describe("built-in chart series", () => {
     }
   });
 
-  test("every built-in loaded series and line survives the registered series schema", async () => {
+  test("every loaded series and line resolves through its built-in namespace capability", async () => {
+    const capabilities = new CapabilityRegistry();
+    const registry = new SeriesRegistry({
+      onNamespaceChange(namespace, owner) {
+        if (owner) capabilities.register(owner, registeredSeriesCapability(registry, namespace));
+      },
+    });
     const points = [{ date: "2026-11-29", value: 41 }];
     for (const plugin of getDesktopBackendPlugins()) {
       for (const definition of plugin.series ?? []) {
         if (!definition.load) continue;
-        // Only replace the data source. Keep the definition and the namespace capability's real projection.
+        // Only replace the data source. Keep each definition and the namespace's real resolver.
         const lines = definition.lines?.map((line) => [line.id, points]);
         const load = () => lines ? { lines: Object.fromEntries(lines) } : points;
-        for (const line of definition.lines ?? [undefined]) {
-          const series = await resolveLoadedSeries({ ...definition, load }, {
-            viewport, line, ticker: definition.input === "ticker" ? "AAPL" : undefined,
-          });
-          expect(chartSeriesResolveOutputSchema.parse(series)).toEqual(series);
-        }
+        registry.register(plugin.id, { ...definition, load });
+      }
+    }
+    const entries = registry.catalog();
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      for (const { expression } of entry.lines ?? [entry]) {
+        const source = parseSeriesExpression(expression.replace(TICKER_PLACEHOLDER, "AAPL"));
+        if (source?.kind !== "capability") throw new Error(`Expected a chart capability for ${expression}`);
+        const series = await capabilities.invoke<ResolvedSeries>(source.capabilityId, "resolve",
+          { seriesId: source.seriesId, viewport }, { renderer: true });
+        expect(series.points[0]?.value).toBe(41);
       }
     }
   });
