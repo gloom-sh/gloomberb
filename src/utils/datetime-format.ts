@@ -93,19 +93,17 @@ export function formatRelativeAge(timestamp: number | undefined, now = Date.now(
   return elapsed ? `${localizedRelative(elapsed.count, elapsed.unit, language)}${language === "en" ? " ago" : "前"}` : localizedJustNow(language);
 }
 
-/** Time until something scheduled, on the same ladder: "in <1m", "in 25m", "in 3h", "in 3h 20m". */
+/** Time until something scheduled, on the same ladder: "in <1m", "in 25m", "in 3h", "in 3h 20m", "in 2d". */
 export function formatCountdown(ms: number): string {
   const language = dateLanguage();
   const after = language === "zh-TW" ? "後" : "后";
-  if (ms <= 60_000) return language === "en" ? "in <1m" : language === "zh-CN" ? "不到1分钟后" : "不到1分鐘後";
-  const totalMin = Math.floor(ms / 60_000);
-  if (totalMin < 60) return language === "en" ? `in ${totalMin}m` : `${totalMin}${language === "zh-CN" ? "分钟" : "分鐘"}${after}`;
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  if (language === "en") return m > 0 ? `in ${h}h ${m}m` : `in ${h}h`;
-  const hour = language === "zh-CN" ? "小时" : "小時";
-  const minute = language === "zh-CN" ? "分钟" : "分鐘";
-  return m > 0 ? `${h}${hour}${m}${minute}${after}` : `${h}${hour}${after}`;
+  const elapsed = elapsedUnits(ms);
+  if (!elapsed || ms === 60_000) return language === "en" ? "in <1m" : language === "zh-CN" ? "不到1分钟后" : "不到1分鐘後";
+  const { count, unit } = elapsed;
+  const minutes = unit === "h" ? Math.floor(ms / 60_000) % 60 : 0;
+  const main = localizedRelative(count, unit, language);
+  const rest = minutes ? localizedRelative(minutes, "m", language) : "";
+  return language === "en" ? `in ${main}${rest ? ` ${rest}` : ""}` : `${main}${rest}${after}`;
 }
 
 // Reuse the locale formatter when a feed contains older items. Constructing
@@ -120,12 +118,14 @@ export function formatTimeAgo(date: Date | string, { short = false }: { short?: 
   const ts = toTimestampMillis(date);
   const language = dateLanguage();
   if (Number.isNaN(ts)) return localizedUnknown(language);
-  const elapsed = elapsedUnits(Date.now() - ts);
+  const now = Date.now();
+  const elapsed = elapsedUnits(now - ts);
   if (!elapsed) return short ? (language === "en" ? "<1m" : language === "zh-CN" ? "<1分钟" : "<1分鐘") : localizedJustNow(language);
   if (elapsed.unit === "d" && elapsed.count >= 7) {
     // As a feed writes a day past the week: "5 Nov", "5 Nov '25" in another year, never "11/5/26".
-    const date = new Date(ts);
-    return formatShortDate(date, { year: date.getFullYear() === new Date().getFullYear() ? false : "2-digit" });
+    const zone = readerClockZone();
+    const sameYear = zonedDateTimeParts(ts, zone).year === zonedDateTimeParts(now, zone).year;
+    return formatShortDate(ts, { year: sameYear ? false : "2-digit", timeZone: zone });
   }
   return short ? localizedRelative(elapsed.count, elapsed.unit, language) : `${localizedRelative(elapsed.count, elapsed.unit, language)}${language === "en" ? " ago" : "前"}`;
 }

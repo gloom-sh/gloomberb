@@ -63,3 +63,19 @@ test("relative labels localize and preserve the existing English ladder", () => 
   const recent = Date.now() - 5 * 60_000;
   expect(formatTimeAgo(new Date(recent))).toBe("5分钟前");
 });
+
+test("reader dates order the year on the local calendar and countdowns keep whole days", () => {
+  setReaderClockZone("Asia/Hong_Kong");
+  const at = Date.parse("2026-12-31T23:59:00Z");
+  const before = Date.parse("2026-12-31T15:59:00Z");
+  for (const [locale, stamp, days] of [
+    ["zh-CN", "周五 2027年1月1日 07:59", "49天后"],
+    ["zh-TW", "週五 2027年1月1日 07:59", "49天後"],
+    ["en", "Fri 1 Jan 2027 07:59", "in 49d"],
+  ] as const) {
+    setLanguage(locale);
+    expect(formatReaderDayTime({ time: at, dateOnly: false }, before)).toBe(stamp);
+    expect(formatReaderDayTime({ time: at, dateOnly: false }, at)).not.toContain("2027");
+    expect(formatCountdown(49 * 86_400_000)).toBe(days);
+  }
+});

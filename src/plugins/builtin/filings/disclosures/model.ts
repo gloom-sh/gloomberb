@@ -7,8 +7,7 @@ import type {
 import { t, tf } from "../../../../i18n";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../../types/ticker";
 import { canonicalTickerKey } from "../../../../utils/exchanges";
-import { formatClockTime, formatShortDate } from "../../../../utils/datetime-format";
-import { getLanguage } from "../../../../i18n";
+import { formatShortDate } from "../../../../utils/datetime-format";
 import {
   formatDisclosureReaderMarkdown,
   type DisclosureReaderDocumentState,
@@ -210,24 +209,16 @@ export function formatDisclosureLocalTime(
     "publishedAt" | "marketTimezone" | "datePrecision" | "country"
   >,
   now = new Date(),
-  language = getLanguage(),
+  language = "en",
 ): string {
   const date = new Date(item.publishedAt);
   if (!Number.isFinite(date.getTime())) return "—";
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? "";
-  const sameLocalDay = localDayKey(date, tz) === localDayKey(now, tz);
-
-  if (language === "zh-TW") {
-    if (item.datePrecision === "day") return formatShortDate(date, { day: "2-digit", year: "numeric", timeZone: tz });
-    const hhmm = formatClockTime(date, "", tz);
-    if (sameLocalDay) return abbr ? `${hhmm} ${abbr}` : hhmm;
-    return `${formatShortDate(date, { day: "2-digit", year: false, timeZone: tz })} ${hhmm}`;
-  }
-
   if (language === "zh-CN" && item.datePrecision === "day") return localDayKey(date, tz);
   if (item.datePrecision === "day") {
     try {
+      if (language === "zh-TW") return formatShortDate(date, { day: "2-digit", timeZone: tz, language });
       return cachedFormatter(`day:${tz}`, "en-GB", {
         timeZone: tz,
         day: "2-digit",
@@ -241,10 +232,11 @@ export function formatDisclosureLocalTime(
 
   try {
     const hhmm = localClock(date, tz);
-    if (sameLocalDay) {
+    if (localDayKey(date, tz) === localDayKey(now, tz)) {
       return abbr ? `${hhmm} ${abbr}` : hhmm;
     }
     if (language === "zh-CN") return `${localDayKey(date, tz).slice(5)} ${hhmm}`;
+    if (language === "zh-TW") return `${formatShortDate(date, { day: "2-digit", year: false, timeZone: tz, language })} ${hhmm}`;
     const dayMonth = cachedFormatter(`dayMonth:${tz}`, "en-GB", {
       timeZone: tz,
       day: "2-digit",
@@ -261,18 +253,17 @@ export function formatDisclosureFullLocalTime(
     CloudDisclosureItem,
     "publishedAt" | "marketTimezone" | "datePrecision" | "country"
   >,
-  language = getLanguage(),
+  language = "en",
 ): string {
   const date = new Date(item.publishedAt);
   if (!Number.isFinite(date.getTime())) return "—";
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? tz;
-  if (language === "zh-TW") {
-    const datePart = formatShortDate(date, { day: "2-digit", year: "numeric", timeZone: tz });
-    if (item.datePrecision === "day") return datePart;
-    return `${datePart} ${formatClockTime(date, "", tz)} ${abbr}`;
-  }
   try {
+    if (language === "zh-TW") {
+      const day = formatShortDate(date, { day: "2-digit", timeZone: tz, language });
+      return item.datePrecision === "day" ? day : `${day} ${localClock(date, tz)} ${abbr}`;
+    }
     if (language === "zh-CN") {
       const day = localDayKey(date, tz);
       if (item.datePrecision === "day") return day;

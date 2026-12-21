@@ -30,8 +30,8 @@ export function ccassParticipantCell(name: string, id: string | null): DataTable
 
 export function ccassDay(value: string): DataTableCell {
   const cell = dayCell(value);
-  return getLanguage() === "zh-CN" && typeof cell.value === "string"
-    ? { ...cell, text: cell.value, reportText: formatShortDate(value, { day: "2-digit", utc: true, language: "en" }) }
+  return (getLanguage() === "zh-CN" || getLanguage() === "zh-TW") && typeof cell.value === "string"
+    ? { ...cell, text: cell.value, reportText: formatShortDate(cell.value, { day: "2-digit", utc: true, language: "en" }) }
     : cell;
 }
 

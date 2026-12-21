@@ -149,7 +149,7 @@ export function collectionQuoteHeadline(quote: CollectionQuote | undefined): {
 /** The words a row's move ends with, as `quote` says them; null for a quote with no move. */
 function changeBasisText(quote: CollectionQuote | undefined): string | null {
   const basis = quoteChangeBasis(quote);
-  return basis ? changeBasisLabel(basis) : null;
+  return basis ? changeBasisLabel(basis, Date.now(), "en") : null;
 }
 
 /** The extended print as export fields: all null without one. */
@@ -802,7 +802,7 @@ export function portfolioDayMove(
   return {
     change,
     changePercent: valuationChangePercent({ change, previousValue }),
-    basis: dayMoveBasisLabel(bases, prints, { now }),
+    basis: dayMoveBasisLabel(bases, prints, { now, language: "en" }),
     fx,
   };
 }

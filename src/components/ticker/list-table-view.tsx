@@ -468,7 +468,7 @@ export function TickerListTableView({
         ...exportsExchange ? [exchangeShortName(quote?.tradingExchangeName || quote?.exchangeName, quote?.fullExchangeName) || ticker.metadata.exchange || ""] : [],
         ...exportsYieldMove ? [isYieldIndexSymbol(ticker.metadata.ticker) && move != null && Number.isFinite(move) ? String(toBasisPoints(move, 1)) : ""] : [],
         // What CHG% is measured from, as `quote` and QQ say it: a close, a settle, a coin's 00:00 UTC.
-        basis ? changeBasisLabel(basis) : "",
+        basis ? changeBasisLabel(basis, Date.now(), "en") : "",
         ...cells,
       ];
     };

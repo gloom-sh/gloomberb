@@ -3,6 +3,7 @@ import { projectCompositeTimestamp } from "./time-scale";
 import type { CompositeChartScene } from "./types";
 import { getLanguage } from "../../../i18n";
 import { formatShortDate } from "../../../utils/datetime-format";
+import { clipToDisplayWidth, displayWidth } from "../../../utils/format";
 import { clamp } from "../../../utils/math";
 import { timeZoneLabel, zonedWallClockMs, zonedWallClockToUtcMs } from "../../../utils/zoned-date-time";
 
@@ -495,15 +496,21 @@ function formatInteriorLabel(
 
 function resolveLabelStart(center: number, label: string, width: number): number {
   return clamp(
-    Math.round(center - label.length / 2),
+    Math.round(center - displayWidth(label) / 2),
     0,
-    Math.max(width - label.length, 0),
+    Math.max(width - displayWidth(label), 0),
   );
 }
 
 function writeLabel(axis: string[], start: number, label: string): void {
-  for (let index = 0; index < label.length && start + index < axis.length; index += 1) {
-    axis[start + index] = label[index]!;
+  // The axis is indexed by terminal cells. A wide date character occupies two.
+  let column = start;
+  for (const char of label) {
+    const width = displayWidth(char);
+    if (column + width > axis.length) break;
+    axis[column] = char;
+    if (width === 2) axis[column + 1] = "";
+    column += width;
   }
 }
 
@@ -624,8 +631,8 @@ function layoutTimeAxis({
 
   if (candidates.length === 1 || firstTimestamp === lastTimestamp) {
     const label = formatBoundaryLabel(firstTimestamp, lastTimestamp, interval, clock);
-    const visibleLabel = label.slice(0, axisWidth);
-    const start = Math.max(Math.floor((axisWidth - visibleLabel.length) / 2), 0);
+    const visibleLabel = clipToDisplayWidth(label, axisWidth);
+    const start = Math.max(Math.floor((axisWidth - displayWidth(visibleLabel)) / 2), 0);
     writeLabel(axis, start, visibleLabel);
     return {
       text: axis.join(""),
@@ -634,30 +641,31 @@ function layoutTimeAxis({
         ratio: 0.5,
         label: visibleLabel,
         start,
-        end: start + visibleLabel.length - 1,
+        end: start + displayWidth(visibleLabel) - 1,
       }],
     };
   }
 
   let startLabel = formatBoundaryLabel(firstTimestamp, lastTimestamp, interval, clock);
   let endLabel = formatBoundaryLabel(lastTimestamp, firstTimestamp, interval, clock);
-  if (startLabel.length + endLabel.length + 1 > axisWidth) {
+  const endpointsFit = () => displayWidth(startLabel) + displayWidth(endLabel) + 1 <= axisWidth;
+  if (!endpointsFit()) {
     startLabel = formatBoundaryLabel(firstTimestamp, lastTimestamp, interval, clock, false);
     endLabel = formatBoundaryLabel(lastTimestamp, firstTimestamp, interval, clock, false);
   }
-  if (startLabel.length + endLabel.length + 1 > axisWidth) {
+  if (!endpointsFit()) {
     // A standalone same-year chart still needs its year. Shorten the right
     // endpoint first instead of dropping that context from both boundaries.
     if (new Date(clock.wall(firstTimestamp)).getUTCFullYear() === new Date(clock.wall(lastTimestamp)).getUTCFullYear()) {
       endLabel = formatBoundaryLabel(lastTimestamp, firstTimestamp, interval, clock, false, false);
     }
   }
-  if (startLabel.length + endLabel.length + 1 > axisWidth) {
+  if (!endpointsFit()) {
     startLabel = formatBoundaryLabel(firstTimestamp, lastTimestamp, interval, clock, false, false);
     endLabel = formatBoundaryLabel(lastTimestamp, firstTimestamp, interval, clock, false, false);
   }
-  if (startLabel.length + endLabel.length + 1 > axisWidth) {
-    const visibleLabel = startLabel.slice(0, axisWidth);
+  if (!endpointsFit()) {
+    const visibleLabel = clipToDisplayWidth(startLabel, axisWidth);
     writeLabel(axis, 0, visibleLabel);
     return {
       text: axis.join(""),
@@ -666,7 +674,7 @@ function layoutTimeAxis({
         ratio: 0,
         label: visibleLabel,
         start: 0,
-        end: visibleLabel.length - 1,
+        end: displayWidth(visibleLabel) - 1,
       }],
     };
   }
@@ -674,12 +682,13 @@ function layoutTimeAxis({
   const minimumGap = interval.unit === "month" || interval.unit === "year" ? 2 : 1;
   const endpointGap = endpointLabelGap(interval, span, axisWidth);
   const at = (ratio: number) => ratio * Math.max(axisWidth - 1, 0);
+  const startWidth = displayWidth(startLabel);
   const endStartFor = (label: string) => Math.max(
-    startLabel.length + 1,
+    startWidth + 1,
     Math.min(
       // The endpoint sits under the last observation; with no reserved offset
       // that is the right edge.
-      axisWidth - label.length - (axisWidth > startLabel.length + label.length + 2 ? 1 : 0),
+      axisWidth - displayWidth(label) - (axisWidth > startWidth + displayWidth(label) + 2 ? 1 : 0),
       resolveLabelStart(at(endRatio), label, axisWidth),
     ),
   );
@@ -694,7 +703,7 @@ function layoutTimeAxis({
     const firstTick = interiors.find((entry) => formatInteriorLabel(entry.timestamp, firstTimestamp, interval, clock) !== endLabel);
     if (firstTick) {
       const label = formatInteriorLabel(firstTick.timestamp, firstTimestamp, interval, clock);
-      showStart = resolveLabelStart(at(firstTick.ratio), label, axisWidth) > startLabel.length - 1 + endpointGap;
+      showStart = resolveLabelStart(at(firstTick.ratio), label, axisWidth) > startWidth - 1 + endpointGap;
     }
   }
 
@@ -706,13 +715,13 @@ function layoutTimeAxis({
       ratio: 0,
       label: startLabel,
       start: 0,
-      end: startLabel.length - 1,
+      end: startWidth - 1,
     });
   }
 
   const endStart = endStartFor(endLabel);
   let previousTimestamp = firstTimestamp;
-  let previousEnd = showStart ? startLabel.length - 1 : -1;
+  let previousEnd = showStart ? startWidth - 1 : -1;
   // The first tick follows the start label, the rest follow a tick.
   let previousGap = showStart ? endpointGap : 0;
   for (const candidate of interiors) {
@@ -723,7 +732,7 @@ function layoutTimeAxis({
     // A year boundary inside the final year would repeat the right endpoint's year.
     if (label === endLabel) continue;
     const start = resolveLabelStart(at(candidate.ratio), label, axisWidth);
-    const end = start + label.length - 1;
+    const end = start + displayWidth(label) - 1;
     if (start <= previousEnd + previousGap) continue;
     if (end >= endStart - endpointGap) continue;
     writeLabel(axis, start, label);
@@ -745,7 +754,7 @@ function layoutTimeAxis({
     ratio: endRatio,
     label: endLabel,
     start: endStart,
-    end: endStart + endLabel.length - 1,
+    end: endStart + displayWidth(endLabel) - 1,
   });
 
   return {

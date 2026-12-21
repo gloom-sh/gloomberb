@@ -102,9 +102,29 @@ describe("disclosures pane model", () => {
   });
 
   test("localizes disclosure dates on Chinese surfaces while preserving the timezone abbreviation", () => {
-    setLanguage("zh-TW");
+    setLanguage("en");
     expect(formatDisclosureLocalTime(sampleItem(), new Date("2026-11-27T16:00:00.000Z"), "zh-TW")).toBe("11月27日 15:30");
     expect(formatDisclosureFullLocalTime(sampleItem(), "zh-TW")).toBe("2026年11月27日 15:30 JST");
+  });
+
+  test("exchange dates follow the explicit locale across New Year and fall back to UTC for unknown zones", () => {
+    const item = sampleItem({ publishedAt: "2026-12-31T16:05:00Z" });
+    const now = new Date("2027-01-01T15:00:00Z");
+    setLanguage("zh-CN");
+    expect(formatDisclosureLocalTime(item, now, "zh-TW")).toBe("1月01日 01:05");
+    expect(formatDisclosureFullLocalTime(item, "en")).toMatch(/^01 Jan 2027(?:,| at) 01:05 JST$/);
+    const unknown = { ...item, marketTimezone: "Invalid/Zone" };
+    expect(formatDisclosureLocalTime(unknown, now, "zh-TW")).toBe("12-31 16:05");
+    expect(formatDisclosureLocalTime({ ...unknown, datePrecision: "day" }, now, "zh-TW")).toBe("2026-12-31");
+    expect(formatDisclosureFullLocalTime(unknown, "zh-TW")).toBe("2026-12-31T16:05:00.000Z");
+  });
+
+  test("DISC headless keeps its original release text and instant in a Chinese UI", async () => {
+    const item = sampleItem({ datePrecision: "day" });
+    const context = { apiClient: { getCloudDisclosures: async () => ({ items: [item], markets: [] }) } } as unknown as HeadlessPaneContext;
+    setLanguage("zh-TW");
+    const report = await disclosuresHeadless.load({ rawArgument: "", argument: "", symbols: [], options: {} }, context);
+    expect(report.rows[0]).toMatchObject({ releasedLocal: "27 Nov 2026", publishedAt: item.publishedAt });
   });
 
   test("parses DISC command-bar arguments for markets, watchlists, portfolios, and explicit tickers", () => {

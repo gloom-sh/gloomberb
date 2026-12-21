@@ -153,11 +153,10 @@ function calendarDate(date: string, _today: string): string {
 /** "in 49d", then "49d" for a narrow column. */
 function daysAhead(days: number, prefix?: string): string[] {
   const lead = prefix ? `${prefix} ` : "";
-  if (days === 0) return [`${lead}${getLanguage() === "zh-CN" ? "今天" : getLanguage() === "zh-TW" ? "今天" : "today"}`];
   const language = getLanguage();
-  const countdown = language === "en" ? `in ${days}d` : formatCountdown(days * 86_400_000);
-  const compact = language === "zh-CN" ? `${days}天` : language === "zh-TW" ? `${days}天` : `${days}d`;
-  return [`${lead}${countdown}`, `${lead}${compact}`];
+  const chinese = language === "zh-CN" || language === "zh-TW";
+  if (days === 0) return [lead + (chinese ? "今天" : "today")];
+  return [lead + formatCountdown(days * 86_400_000), `${lead}${days}${chinese ? "天" : "d"}`];
 }
 
 /** What the Account column reads names from: the portfolios, the brokers' accounts and their profiles. */

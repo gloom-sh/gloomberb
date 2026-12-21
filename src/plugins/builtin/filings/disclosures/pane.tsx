@@ -570,7 +570,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const timeColumn = useMemo<FeedDataTableTimeColumn>(
     () => ({
       label: "Local Time",
-      width: 13,
+      width: language === "zh-TW" ? 14 : 13,
       instant: true,
       format: (ts) => {
         const matched = rows.find((item) => item.publishedAt === String(ts));

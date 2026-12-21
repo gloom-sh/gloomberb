@@ -5,8 +5,7 @@ import type { Quote } from "../../types/financials";
 import { canonicalExchange } from "../../utils/exchanges";
 import { isFiniteNumber } from "../../utils/guards";
 import { formatUtcDayTime } from "../../utils/utc-time";
-import { formatShortDate } from "../../utils/datetime-format";
-import { getLanguage } from "../../i18n";
+import { getLanguage, type AppLanguage } from "../../i18n";
 import { fxPrintTradingDay } from "../../utils/fx-market-hours";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import { futuresChangeBasis, futuresQuoteMonth, futuresSettleText, isFuturesInstrument } from "../futures-contract";
@@ -411,8 +410,8 @@ export function printPredatesChangeBasis(
 }
 
 /** `Fri 16 Oct`, with the year when it is not `now`'s. */
-export function sessionDay(date: string, now = Date.now()): string {
-  return formatUtcDayTime({ time: Date.parse(`${date}T00:00:00Z`), dateOnly: true }, now);
+export function sessionDay(date: string, now = Date.now(), language = getLanguage()): string {
+  return formatUtcDayTime({ time: Date.parse(`${date}T00:00:00Z`), dateOnly: true }, now, language);
 }
 
 /**
@@ -420,8 +419,9 @@ export function sessionDay(date: string, now = Date.now()): string {
  * worded as the close a move is from ("vs Mon 16 Nov close"), so a report that
  * shows an after-hours print beside it dates the two apart (headlineCloseDate).
  */
-export function closeDayLabel(date: string, now = Date.now()): string {
-  return `${sessionDay(date, now)} close`;
+export function closeDayLabel(date: string, now = Date.now(), language = getLanguage()): string {
+  const close = language === "zh-CN" ? "收盘" : language === "zh-TW" ? "收盤" : "close";
+  return `${sessionDay(date, now, language)} ${close}`;
 }
 
 /**
@@ -429,11 +429,9 @@ export function closeDayLabel(date: string, now = Date.now()): string {
  * Oct close", "vs Fri 16 Oct settle", "vs prev close", "since 00:00 UTC",
  * "24h".
  */
-export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): string {
-  const language = getLanguage();
+export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now(), language = getLanguage()): string {
   const chinese = language === "zh-CN" || language === "zh-TW";
   const compare = language === "zh-TW" ? "較" : "较";
-  const close = language === "zh-TW" ? "收盤" : "收盘";
   const settle = language === "zh-TW" ? "結算價" : "结算价";
   const reference = language === "zh-TW" ? "參考價" : "参考价";
   const exDividend = language === "zh-TW" ? "除息參考價" : "除息参考价";
@@ -442,19 +440,21 @@ export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): str
       return chinese ? `${compare}${language === "zh-TW" ? "前一日收盤" : "前收盘"}` : "vs prev close";
     case "session reference":
     case "ex-dividend reference":
-      if (!chinese) return `vs ${basis.date ? `${sessionDay(basis.date, now)} ` : ""}${basis.kind}`;
-      return `${compare}${basis.date ? ` ${sessionDay(basis.date, now)} ` : ""}${basis.kind === "ex-dividend reference" ? exDividend : reference}`;
+      if (!chinese) return `vs ${basis.date ? `${sessionDay(basis.date, now, language)} ` : ""}${basis.kind}`;
+      return `${compare}${basis.date ? ` ${sessionDay(basis.date, now, language)} ` : ""}${basis.kind === "ex-dividend reference" ? exDividend : reference}`;
     case "utc day":
       // Read after the next 00:00 UTC, before its source rolls, the move is still the day before's, and says so.
       if (chinese) return basis.day && basis.day !== new Date(now).toISOString().slice(0, 10)
-        ? `自 ${sessionDay(basis.day, now)} UTC 00:00 起` : "自 UTC 00:00 起";
+        ? `自 ${sessionDay(basis.day, now, language)} UTC 00:00 起` : "自 UTC 00:00 起";
       return basis.day && basis.day !== new Date(now).toISOString().slice(0, 10)
-        ? `since ${sessionDay(basis.day, now)} 00:00 UTC` : "since 00:00 UTC";
+        ? `since ${sessionDay(basis.day, now, language)} 00:00 UTC` : "since 00:00 UTC";
     case "24h":
       return chinese ? (language === "zh-TW" ? "近24小時" : "近24小时") : "24h";
-    default:
-      if (!chinese) return `vs ${sessionDay(basis.date, now)} ${basis.kind}`;
-      return `${compare} ${sessionDay(basis.date, now)} ${basis.kind === "settle" ? settle : close}`;
+    case "close":
+      return `${chinese ? compare : "vs"} ${closeDayLabel(basis.date, now, language)}`;
+    case "settle":
+      if (!chinese) return `vs ${sessionDay(basis.date, now, language)} ${basis.kind}`;
+      return `${compare} ${sessionDay(basis.date, now, language)} ${settle}`;
   }
 }
 
@@ -465,8 +465,7 @@ export function changeBasisLabel(basis: QuoteChangeBasis, now = Date.now()): str
  * "HKEX closed Mon 19 Oct, holiday"; three or more read as a span, "TWSE
  * closed Thu 12 Feb to Fri 20 Feb, holidays". Null when there is neither.
  */
-export function changeBasisNote(basis: QuoteChangeBasis | null | undefined, now = Date.now()): string | null {
-  const language = getLanguage();
+export function changeBasisNote(basis: QuoteChangeBasis | null | undefined, now = Date.now(), language = getLanguage()): string | null {
   const chinese = language === "zh-CN" || language === "zh-TW";
   const closedAt = language === "zh-TW" ? "於" : "于";
   const holiday = language === "zh-TW" ? "假日" : "节假日";
@@ -480,18 +479,16 @@ export function changeBasisNote(basis: QuoteChangeBasis | null | undefined, now 
   const notes: string[] = [];
   const ratio = basis.split ? splitRatioText(basis.split.priceFactor) : null;
   if (basis.split && ratio) {
-    const split = language === "zh-CN" || language === "zh-TW"
-      ? ratio.replace(/^(\d+)-for-(\d+)(?: reverse split)?$/, (_, left: string, right: string) => `${left} 拆 ${right}`)
-      : ratio;
-    const splitDay = chinese
-      ? formatShortDate(`${basis.split.exDate}T00:00:00Z`, { year: false, utc: true })
-      : sessionDay(basis.split.exDate, now);
+    const splitDay = sessionDay(basis.split.exDate, now, language);
+    // The source ratio is after-for-before. Chinese names the original shares first.
+    const split = ratio.replace(/^(\d+)-for-(\d+)( reverse)?$/, (_, after, before, reverse) =>
+      `${before}${reverse ? "合" : "拆"}${after}`);
     notes.push(chinese
       ? `${split}，${splitDay}，${language === "zh-TW" ? "收盤價已調整" : "收盘价已调整"}`
-      : `${split} split ${sessionDay(basis.split.exDate, now)}, close adjusted`);
+      : `${ratio} split ${splitDay}, close adjusted`);
   }
   if (basis.venue && basis.closed?.length) {
-    const days = basis.closed.map((date) => sessionDay(date, now));
+    const days = basis.closed.map((date) => sessionDay(date, now, language));
     const span = days.length === 1 ? days[0] : chinese
       ? days.length === 2 ? `${days[0]}至${days[1]}` : `${days[0]}至${days.at(-1)}`
       : days.length === 2 ? `${days[0]} and ${days[1]}` : `${days[0]} to ${days.at(-1)}`;
@@ -511,12 +508,11 @@ const MIXED_CHANGE_BASIS_LABEL = "vs mixed closes";
  * an HKEX and a US listing never names one date for both. Null without a
  * basis.
  */
-export function combinedChangeBasisLabel(bases: Iterable<QuoteChangeBasis | null | undefined>, now = Date.now()): string | null {
+export function combinedChangeBasisLabel(bases: Iterable<QuoteChangeBasis | null | undefined>, now = Date.now(), language = getLanguage()): string | null {
   const labels = new Set<string>();
-  for (const basis of bases) if (basis) labels.add(changeBasisLabel(basis, now));
+  for (const basis of bases) if (basis) labels.add(changeBasisLabel(basis, now, language));
   if (labels.size === 0) return null;
   if (labels.size === 1) return [...labels][0]!;
-  const language = getLanguage();
   return language === "zh-CN" ? "较多个收盘价" : language === "zh-TW" ? "較多個收盤價" : MIXED_CHANGE_BASIS_LABEL;
 }
 
@@ -537,14 +533,13 @@ export const EXTENDED_PRINT_WORDS: Record<ExtendedSession, string> = { PRE: "pre
 export function dayMoveBasisLabel(
   bases: Iterable<QuoteChangeBasis | null | undefined>,
   prints: Iterable<ExtendedSession | null | undefined>,
-  { marks = false, now = Date.now() }: { marks?: boolean; now?: number } = {},
+  { marks = false, now = Date.now(), language = getLanguage() }: { marks?: boolean; now?: number; language?: AppLanguage } = {},
 ): string | null {
-  const basis = combinedChangeBasisLabel(bases, now);
+  const basis = combinedChangeBasisLabel(bases, now, language);
   const sessions = new Set<ExtendedSession>();
   for (const print of prints) if (print) sessions.add(print);
   if (!basis || sessions.size === 0) return basis;
   const [session] = sessions;
-  const language = getLanguage();
   const print = sessions.size > 1 ? (marks ? "EXT" : language === "zh-CN" ? "多时段" : language === "zh-TW" ? "多時段" : "extended hours")
     : marks ? EXTENDED_SESSION_MARKS[session!] : language === "zh-CN"
       ? ({ PRE: "盘前", POST: "盘后", OVERNIGHT: "夜盘" } as const)[session!]
@@ -561,13 +556,13 @@ export function dayMoveBasisLabel(
  */
 export function changeBasisJson(basis: QuoteChangeBasis | null, now = Date.now()) {
   if (!basis) return null;
-  const note = changeBasisNote(basis, now);
+  const note = changeBasisNote(basis, now, "en");
   return {
     kind: basis.kind,
     date: "date" in basis ? basis.date : null,
     ...("closed" in basis && basis.closed?.length ? { closed: [...basis.closed] } : {}),
     ...("split" in basis && basis.split ? { split: { ...basis.split } } : {}),
-    label: changeBasisLabel(basis, now),
+    label: changeBasisLabel(basis, now, "en"),
     ...(note ? { note } : {}),
   };
 }
