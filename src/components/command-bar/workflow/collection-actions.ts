@@ -80,13 +80,13 @@ export interface CommandBarCollectionWorkflowActions {
     listingKey?: string,
     openedTicker?: TickerRecord,
     openedListing?: QuickAddListing,
-  ) => Promise<void>;
+  ) => Promise<void | "cancelled">;
   addTickerMembershipFromWorkflow: (
     values: Record<string, CommandBarFieldValue>,
     listingKey?: string,
     openedTicker?: TickerRecord,
     openedListing?: QuickAddListing,
-  ) => Promise<void>;
+  ) => Promise<void | "cancelled">;
 }
 
 export function createCommandBarCollectionWorkflowActions(options: {
@@ -396,7 +396,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         const costFx = bought ? bought.costFx : !rateText && opened.costFx ? null : undefined;
         if (verified) {
           const latest = await verified.beforeCommit();
-          if (!latest) return;
+          if (!latest) return "cancelled";
           current = latest;
         }
         result = setManualPortfolioPosition(current, portfolio.id, {
@@ -442,7 +442,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
       const verified = openedListing ? await verifyPortfolioAdd(values, listingKey, openedTicker, openedListing) : undefined;
       const { currentState, portfolio, ticker } = verified ?? await resolveManualPortfolioAndTicker(values, listingKey);
       const current = verified ? await verified.beforeCommit() : ticker;
-      if (!current) return;
+      if (!current) return "cancelled";
       const result = addTickerToPortfolio(current, portfolio.id);
       if (result.changed && verified) {
         const saved = await verified.save(result.ticker, current);

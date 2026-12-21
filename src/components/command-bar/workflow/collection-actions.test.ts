@@ -2561,7 +2561,7 @@ describe("command-bar collection workflow actions", () => {
       );
     }
 
-    test.each(["remove before open", "remove before submit", "cancel", "failed write", "timeout", "verified AW"])(
+    test.each(["remove before open", "remove before submit", "cancel", "cancel with shares", "failed write", "timeout", "verified AW"])(
       "verified commands await the terminal's queued SQLite changes: %s", async scenario => {
         const initial = moutaiRow();
         const { workflowDeps } = chineseCollectionHarness(() => "issuer:moutai");
@@ -2572,13 +2572,15 @@ describe("command-bar collection workflow actions", () => {
           const symbol = initial.metadata.ticker;
           const watch = h.state.config.watchlists[0]!.id;
           const aw = scenario === "verified AW";
+          const cancel = scenario.startsWith("cancel");
           if (!aw) await h.seed();
           if (!aw && scenario !== "remove before open") await open();
+          if (scenario === "cancel with shares") Object.assign(h.form()!.values, { shares: "7", avgCost: "25" });
           if (scenario === "failed write") {
             db.exec("CREATE TRIGGER refuse BEFORE INSERT ON tickers BEGIN SELECT RAISE(ABORT, 'disk error'); END");
           }
           db.exec("BEGIN IMMEDIATE");
-          if (aw || scenario === "cancel") await h.app.saveTicker(initial);
+          if (aw || cancel) await h.app.saveTicker(initial);
           else await h.run({ commandId: "remove-portfolio", rawInput: symbol, explicitTargetId: "main" });
           expect(h.first!.tickers.isQueued(symbol)).toBe(true);
           const revision = tickerWriteRevision(h.app, symbol);
@@ -2592,12 +2594,13 @@ describe("command-bar collection workflow actions", () => {
           expect(h.notices).toEqual([]);
           expect(tickerWriteRevision(h.app, symbol)).toBe(revision);
           if (scenario === "remove before open") expect(h.form()).toBeUndefined();
-          if (scenario === "cancel") h.cancel();
+          if (cancel) h.cancel();
           if (scenario !== "timeout") {
             db.exec("ROLLBACK");
             expect(h.first!.database.access.flush()).toBe(true);
           }
-          if (aw || scenario === "remove before open" || scenario === "cancel") await pending;
+          if (cancel) expect(await pending).toBe("stay");
+          else if (aw || scenario === "remove before open") await pending;
           else await expect(pending).rejects.toThrow(/verify|changed|write/i);
           expect(h.state.config).toEqual(config);
           if (aw) {

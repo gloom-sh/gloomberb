@@ -168,11 +168,10 @@ export async function submitCommandBarWorkflow(options: {
           if ((route.payloadMeta?.openedListing || route.payloadMeta?.openedTicker) && (!openedTicker || !openedListing)) {
             throw new Error("Could not verify listing");
           }
-          if (!position) {
-            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey, openedTicker, openedListing);
-          } else {
-            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey, openedTicker, openedListing);
-          }
+          const result = position
+            ? await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey, openedTicker, openedListing)
+            : await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey, openedTicker, openedListing);
+          if (result === "cancelled") return "stay";
           break;
         }
         case "set-portfolio-position":
