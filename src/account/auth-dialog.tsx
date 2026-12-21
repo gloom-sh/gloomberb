@@ -16,7 +16,7 @@ import { planPitch } from "./upgrade-pitch";
 import { AuthForm, authFormTitle } from "./auth-form";
 import type { AccountMode } from "./auth-model";
 import { CloudVerificationPanel } from "./verification-panel";
-import { ProviderSignIn, offersProviderSignIn } from "./provider-sign-in";
+import { ProviderSignIn, offersProviderSignIn, takeLogInDue } from "./provider-sign-in";
 import { markHeardFromDue } from "./heard-from";
 import { promptDeviceSignIn } from "./device-signin-dialog";
 import { getCurrentPluginTarget } from "../plugins/current-target";
@@ -254,6 +254,8 @@ export function AuthDialogHost() {
         });
     };
     authDialogListeners.add(listener);
+    // Back from Google or GitHub with nobody signed in: the form the press was made in, on Log in.
+    if (takeLogInDue() && !apiClient.isSignedIn()) listener({ mode: "login", placement: "provider-return" });
     return () => {
       authDialogListeners.delete(listener);
     };
