@@ -3301,6 +3301,84 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  for (const [kind, type, description] of [
+    ["cash", "Cash", ""], ["bond", "Bond", ""], ["option", "Option", ""],
+    ["pending", "", "Pending Activity"], ["noTicker", "Stock", ""],
+  ] as const) {
+    test(`an identifier-free ${kind} row leaves absent holdings removable only in Replace`, async () => {
+      const csv = description
+        ? `Symbol,Shares,Description\nMSFT,3,Microsoft\n,100,${description}`
+        : `Symbol,Shares,Security Type\nMSFT,3,Stock\n,100,${type}`;
+      for (const mode of ["merge", "replace"] as const) {
+        const persistence = new AppPersistence(":memory:");
+        try {
+          const store = new TickerRepository(persistence.tickers);
+          await store.saveTicker(createTestTicker("AAPL", aapl.name, {
+            exchange: "NASDAQ", isin: apple, cusip: "037833100", portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+          }));
+          const original = await store.loadTicker("AAPL");
+          for (const dryRun of [true, false]) {
+            const result = await run(store, csv, mode, dryRun);
+            expect(result.skipped).toMatchObject([{ kind }]);
+            expect(result.positions).toMatchObject([{ symbol: "MSFT", shares: 3 }]);
+            expect(result.removed).toMatchObject(mode === "replace" ? [{ symbol: "AAPL" }] : []);
+            if (dryRun) expect(await store.loadAllTickers()).toEqual([original!]);
+          }
+          const saved = await store.loadTicker("AAPL");
+          if (mode === "replace") expect(saved!.metadata).toMatchObject({ portfolios: [], positions: [] });
+          else expect(saved).toEqual(original);
+          expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 3 }]);
+        } finally {
+          persistence.close();
+        }
+      }
+    });
+  }
+
+  test("a live ISIN match supplies an empty saved quote currency and preserves the lots", async () => {
+    const csv = `ISIN,Price Currency,Shares\n${apple},USD,5`;
+    for (const mode of ["merge", "replace"] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(createTestTicker("AAPL", aapl.name, {
+          exchange: "NASDAQ", currency: "", isin: apple, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+        }));
+        const original = await store.loadTicker("AAPL");
+        expect(original!.metadata.currency).toBe("");
+        for (const dryRun of [true, false]) {
+          const result = await run(store, csv, mode, dryRun);
+          expect(result.skipped).toEqual([]);
+          expect(result.positions).toMatchObject([{ symbol: "AAPL", exchange: "NASDAQ", shares: 5, heldLots: 2, unchanged: true }]);
+          expect(await store.loadTicker("AAPL")).toEqual(original);
+        }
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("a live ISIN match cannot override a conflicting saved quote currency", async () => {
+    const csv = `ISIN,Price Currency,Shares\n${apple},USD,5`;
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(createTestTicker("AAPL", aapl.name, {
+        exchange: "NASDAQ", currency: "EUR", isin: apple, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+      }));
+      const original = await store.loadTicker("AAPL");
+      const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+      const before = writes();
+      for (const mode of ["merge", "replace"] as const) {
+        await expect(run(store, csv, mode, false)).rejects.toThrow(/None of the positions/);
+        expect(writes()).toEqual(before);
+        expect(await store.loadTicker("AAPL")).toEqual(original);
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("Replace protects a two-lot holding for every skipped or refused row, with and without a saved ISIN", async () => {
     const columns = "Symbol,ISIN,Exchange,Shares,Security Type,Cost Currency,WKN,CUSIP";
     const cases: Record<SkipKind, string[]> = {
