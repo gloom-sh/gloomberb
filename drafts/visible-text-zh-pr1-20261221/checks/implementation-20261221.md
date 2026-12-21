@@ -24,7 +24,7 @@ T-01, T-02 and T-03 are implemented. Formatter cache keys include language. Simp
 ## Final checks
 
 - Final focused tests including disclosures, dates, change basis and CLI date behavior: **101 passed, 0 failed** across 4 files.
-- Current source-tree test: **4,463 passed, 8 skipped, 0 failed** across 298 files.
+- Current integrated source-tree test: **4,849 passed, 8 skipped, 0 failed** across 308 files.
 - Parent implementation baseline full test: **4,596 passed, 8 skipped, 0 failed**.
 - Official main full test: **4,977 passed, 8 skipped, 0 failed**.
 - Current root full test: **4,624 passed, 8 skipped, 16 failed, 14 errors**. The failures are caused by the ignored, untracked `plugins/` tree and repository scan timeouts. They do not reproduce in the clean parent or current `src/`-only run.

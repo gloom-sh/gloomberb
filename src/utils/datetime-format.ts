@@ -10,8 +10,8 @@ export type DisplayDateValue = Date | string | number | null | undefined;
 
 type DateLanguage = "en" | "zh-CN" | "zh-TW";
 
-function dateLanguage(): DateLanguage {
-  const language = getLanguage();
+function dateLanguage(override?: DateLanguage): DateLanguage {
+  const language = override ?? getLanguage();
   return language === "zh-CN" || language === "zh-TW" ? language : "en";
 }
 
@@ -139,6 +139,8 @@ export interface ShortDateOptions {
   utc?: boolean;
   /** Read the date in a named IANA timezone. `utc` takes precedence for date-only values. */
   timeZone?: string;
+  /** Select an explicit display language for report/export text. */
+  language?: DateLanguage;
   /** Shown when the value is missing or does not parse. */
   fallback?: string;
 }
@@ -161,7 +163,7 @@ export function formatShortDate(value: DisplayDateValue, options: ShortDateOptio
   if (!date) return options.fallback ?? MISSING_VALUE;
   const { year = "numeric", day = "numeric", utc = false } = options;
   const timeZone = utc ? "UTC" : options.timeZone ?? readerClockZone();
-  const language = dateLanguage();
+  const language = dateLanguage(options.language);
   const key = `${language}:${year}:${day}:${timeZone}`;
   let formatter = shortDateFormatters.get(key);
   if (!formatter) {

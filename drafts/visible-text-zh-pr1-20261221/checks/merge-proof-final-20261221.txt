@@ -16,4 +16,6 @@ The merge also exposed the following semantic compatibility rules.
 The merge was not committed in this record until the new source tests and typechecks passed. The resulting commit is recorded in the final README after commit creation.
 
 Final fix commit: `8bcede6ae8243d74965220b2bc153cb0baf020d4`
+Current integrated src test: `4,849 pass / 8 skip / 0 fail`
+Final probe: `65/65`
 Main integration commit: `dc86d667326e428c6590f7362a7c4047beff2f9a`

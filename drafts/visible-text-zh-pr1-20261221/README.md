@@ -54,11 +54,9 @@ The narrow TUI smoke covers 120×40, 110×24 and 80×24. All three sizes start i
 
 T-01、T-02、T-03 已实现并完成最终材料整理。当前 bundle 的真实 Web 回放已通过财报、分红、公告列表和公告详情的 zh-CN/zh-TW 入口。120×40、110×24、80×24 的真实 TUI smoke 已通过，80 列下标题使用省略号，底部状态保持可读。
 
-最终 focused tests 为 101/101。当前 `src/` 对照为 4,463 pass、8 skip、0 fail。干净的 PR-1 父实现基线 `adccbeab...` 为 4,596 pass、8 skip、0 fail。官方 `main` detached 基线 `ed50fe9e...` 为 4,977 pass、8 skip、0 fail。
+最终聚焦测试为 192/192，覆盖日期、涨跌基准、公告、CLI 日期、CCASS 和 13F 报告边界。当前整合树的 `src/` 全量测试为 4,849 pass、8 skip、0 fail。官方 `main` detached 基线为 4,977 pass、8 skip、0 fail。PR-1 父实现 `adccbeab...` 的干净完整基线为 4,596 pass、8 skip、0 fail。
 
-当前根目录完整测试为 4,624 pass、8 skip、16 fail、14 errors。失败来自当前根目录 Git 忽略的外部 `plugins/` 目录和仓库扫描超时，干净父基线与当前 `src/` 对照均没有失败。因此 PR-1 源码没有在受控源码测试中引入失败，但完整根目录环境仍保留一个未清理的测试边界。最终交验时应将该环境边界一并复验。
-
-最终检查和摘要见 `checks/implementation-20261221.md`、`checks/full-test-final-comparison-20261221.md`、`checks/web-regression-20261221.md`、`checks/tui-regression-20261221.md`。本地归档校验见 `SHA256SUMS`。
+当前根目录完整测试仍会扫描 Git 忽略的外部 `plugins/` 测试树和大量本地 worktree/drafts 文件，属于环境边界。最终交验以干净 worktree 和当前 `src/` 全量结果为准。最终检查和摘要见 `checks/implementation-20261221.md`、`checks/full-test-final-comparison-20261221.md`、`checks/web-regression-20261221.md`、`checks/tui-regression-20261221.md`。本地归档校验见 `SHA256SUMS`。
 
 ## Latest main integration
 

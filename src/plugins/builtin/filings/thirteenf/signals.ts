@@ -80,7 +80,7 @@ function quarterFallbackForms(data: QuarterFallback, now: Date, localize = false
       tf("{newer} not indexed yet", dates),
     ];
   }
-  const date = (period: string) => formatShortDate(period, { utc: true, year });
+  const date = (period: string) => formatShortDate(period, { utc: true, year, language: "en" });
   const newer = date(target);
   const shown = `showing ${date(data.period)}`;
   if (overdue) return [
