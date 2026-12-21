@@ -54,7 +54,7 @@ import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { exchangeLineCoinListing, isRoundTheClockCoin, withExchangeLinesAsCoinListings } from "../../utils/crypto-pair";
 import { canonicalExchange, canonicalTickerKey, parsePublicTickerKey, usShareClassSpellings } from "../../utils/exchanges";
 import { normalizePriceHistory, priceHistoryIntervalMs, reachesLatestSettledSession } from "../../utils/price-history";
-import { createProviderMiss, isRateLimited, ProviderBusyError, providerMissReason, StaleHistoryError } from "../provider-errors";
+import { createProviderMiss, isNotFoundProviderMiss, isRateLimited, ProviderBusyError, providerMissReason, StaleHistoryError } from "../provider-errors";
 import { parseListingDelisting } from "../../market-data/quotes/delisting";
 import { isRetryableApiError, markAskedTwice, sourceDidNotAnswer, wasAskedTwice } from "../../api-client/errors";
 import { assertSecRegistrantMatches } from "../sec-registrant";
@@ -102,6 +102,7 @@ import { cloudSearchBatch, cloudSplitHistoryBatch, cloudTickerChangesBatch } fro
 import { cappedAnswerStart, firstBarDate, reachesWindowStart, withOlderBars } from "./dated-chunks";
 import { chunked, mapWithConcurrency } from "../../utils/concurrency";
 import { errorMessage } from "../../utils/errors";
+import { isKnownTpexCode } from "./tpex-codes";
 
 const providerId = GLOOMBERB_CLOUD_PROVIDER_ID;
 /** Listings in one quote batch request: the most the service reads in a signed-out batch. */
@@ -513,6 +514,28 @@ function retainRequestedQuoteSymbol(quote: Quote, ticker: string): Quote {
   return requestedExchange || tickerHasListingSuffix(ticker) ? { ...quote, symbol: ticker } : quote;
 }
 
+/** Whether a request asked TWSE for a confirmed TPEx listing code. */
+function canFallbackTaiwanBoard(target: { symbol: string; exchange?: string }): boolean {
+  return canonicalExchange(target.exchange) === "TWSE" && isKnownTpexCode(target.symbol);
+}
+
+/** Requires positive TPEX venue and symbol identity before relabeling a TWSE fallback response. */
+function matchesTpexFallbackQuote(quote: Quote | null | undefined, symbol: string): quote is Quote {
+  return !!quote && quoteMetadataMatchesTarget(quoteMetadataFromQuote(quote), symbol, "TPEX");
+}
+
+/** Preserves the requested listing venue while marking the board the quote actually trades on. */
+function onRequestedBoard(quote: Quote, requestedExchange: string, tradingBoard: string): Quote {
+  return {
+    ...quote,
+    listingExchangeName: requestedExchange,
+    listingExchangeFullName: requestedExchange,
+    exchangeName: requestedExchange,
+    fullExchangeName: requestedExchange,
+    tradingExchangeName: tradingBoard,
+  };
+}
+
 function retainRequestedFinancialsSymbol(financials: TickerFinancials, ticker: string): TickerFinancials {
   if (financials.quote && usShareClassSpellings(ticker, financials.quote.listingExchangeName)?.includes(financials.quote.symbol)) {
     return { ...financials, quote: { ...financials.quote, symbol: ticker } };
@@ -595,13 +618,32 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     const target = classFinancialsTarget(cloudInstrumentTarget(ticker, exchange));
     return withCloudFallback(async () => {
       const response = await apiClient.getCloudFinancials(target.symbol, target.exchange, context?.statementHistory);
-      if (isStaleCloudResponse(response)) {
-        throw createProviderMiss(`Cloud financials are stale for ${ticker}`);
+      try {
+        if (isStaleCloudResponse(response)) {
+          throw createProviderMiss(`Cloud financials are stale for ${ticker}`);
+        }
+        const payload = unwrapRequiredCloudResponse(response, `Cloud financials are unavailable for ${ticker}`);
+        return retainRequestedFinancialsSymbol(mapCloudFinancials(payload, response.providerMeta), ticker);
+      } catch (error) {
+        if (!isNotFoundProviderMiss(error) || !canFallbackTaiwanBoard(target)) throw error;
+        try {
+          const fallbackResponse = await apiClient.getCloudFinancials(target.symbol, "TPEX", context?.statementHistory);
+          if (isStaleCloudResponse(fallbackResponse)) {
+            throw createProviderMiss(`Cloud financials are stale for ${ticker}`);
+          }
+          const fallbackPayload = unwrapRequiredCloudResponse(fallbackResponse, `Cloud financials are unavailable for ${ticker}`);
+          const mapped = mapCloudFinancials(fallbackPayload, fallbackResponse.providerMeta);
+          if (!matchesTpexFallbackQuote(mapped.quote, target.symbol)) {
+            throw mapped.quote ? otherListingMiss(ticker, mapped.quote) : createProviderMiss(`Cloud financials did not identify ${target.symbol} on TPEX`);
+          }
+          return retainRequestedFinancialsSymbol({
+            ...mapped,
+            quote: onRequestedBoard(mapped.quote, "TWSE", "TPEX"),
+          }, ticker);
+        } catch {
+          throw error;
+        }
       }
-      return retainRequestedFinancialsSymbol(mapCloudFinancials(
-        unwrapRequiredCloudResponse(response, `Cloud financials are unavailable for ${ticker}`),
-        response.providerMeta,
-      ), ticker);
     }, `Cloud financials are unavailable for ${ticker}`);
   }
 
@@ -665,16 +707,30 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     const target = cloudInstrumentTarget(ticker, exchange);
     return withCloudFallback(
       async () => {
-        const response = await apiClient.getCloudQuote(target.symbol, target.exchange);
-        const payload = unwrapRequiredCloudResponse(response, `Cloud quotes are unavailable for ${ticker}`);
-        // A stale answer is the last price the service has. It stays flagged, so
-        // no freshness check passes it and only a request with no current quote
-        // from any source falls back to it. A close the service could not place,
-        // an index's verified one or a share's on a venue it keeps no hours for,
-        // is not stale (mapQuote's withVerifiedIndexClose).
-        const answered = mapQuote(isStaleCloudResponse(response) ? { ...payload, stale: true } : payload, response.providerMeta);
-        if (pricesOtherListing(answered, target)) throw otherListingMiss(ticker, answered);
-        return retainRequestedQuoteSymbol(answered, ticker);
+        const readQuote = async (quoteTarget: ReturnType<typeof cloudInstrumentTarget>) => {
+          const response = await apiClient.getCloudQuote(quoteTarget.symbol, quoteTarget.exchange);
+          const payload = unwrapRequiredCloudResponse(response, `Cloud quotes are unavailable for ${ticker}`);
+          // A stale answer is the last price the service has. It stays flagged, so
+          // no freshness check passes it and only a request with no current quote
+          // from any source falls back to it. A close the service could not place,
+          // an index's verified one or a share's on a venue it keeps no hours for,
+          // is not stale (mapQuote's withVerifiedIndexClose).
+          const answered = mapQuote(isStaleCloudResponse(response) ? { ...payload, stale: true } : payload, response.providerMeta);
+          if (pricesOtherListing(answered, quoteTarget)) throw otherListingMiss(ticker, answered);
+          return answered;
+        };
+        try {
+          return retainRequestedQuoteSymbol(await readQuote(target), ticker);
+        } catch (error) {
+          if (!isNotFoundProviderMiss(error) || !canFallbackTaiwanBoard(target)) throw error;
+          try {
+            const fallback = await readQuote({ symbol: target.symbol, exchange: "TPEX" });
+            if (!matchesTpexFallbackQuote(fallback, target.symbol)) throw otherListingMiss(ticker, fallback);
+            return retainRequestedQuoteSymbol(onRequestedBoard(fallback, "TWSE", "TPEX"), ticker);
+          } catch {
+            throw error;
+          }
+        }
       },
       `Cloud quotes are unavailable for ${ticker}`,
     );
@@ -684,11 +740,28 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     const perpetual = perpetualTarget(ticker, exchange);
     if (perpetual) return quoteMetadataFromQuote(await getPerpetualQuote(perpetual));
     const target = cloudInstrumentTarget(ticker, exchange);
-    const response = await apiClient.getCloudQuote(target.symbol, target.exchange);
-    const quote = mapQuote(unwrapRequiredCloudResponse(response, `Cloud quote metadata is unavailable for ${ticker}`), response.providerMeta);
-    const metadata = quoteMetadataFromQuote(quote);
-    if (isStaleCloudResponse(response)) metadata.source.stale = true;
-    return quoteMetadataMatchesTarget(metadata, ticker, target.exchange) ? metadata : null;
+    const readMetadata = async (quoteTarget: ReturnType<typeof cloudInstrumentTarget>) => {
+      const response = await apiClient.getCloudQuote(quoteTarget.symbol, quoteTarget.exchange);
+      const quote = mapQuote(unwrapRequiredCloudResponse(response, `Cloud quote metadata is unavailable for ${ticker}`), response.providerMeta);
+      const metadata = quoteMetadataFromQuote(quote);
+      if (isStaleCloudResponse(response)) metadata.source.stale = true;
+      return { quote, metadata };
+    };
+    try {
+      const { metadata } = await readMetadata(target);
+      return quoteMetadataMatchesTarget(metadata, ticker, target.exchange) ? metadata : null;
+    } catch (error) {
+      if (!isNotFoundProviderMiss(error) || !canFallbackTaiwanBoard(target)) throw error;
+      try {
+        const { quote, metadata } = await readMetadata({ symbol: target.symbol, exchange: "TPEX" });
+        if (!quoteMetadataMatchesTarget(metadata, target.symbol, "TPEX")) return null;
+        const boarded = quoteMetadataFromQuote(onRequestedBoard(quote, "TWSE", "TPEX"));
+        if (metadata.source.stale) boarded.source.stale = true;
+        return quoteMetadataMatchesTarget(boarded, ticker, target.exchange) ? boarded : null;
+      } catch {
+        throw error;
+      }
+    }
   }
 
   async getQuotesBatch(
@@ -741,7 +814,7 @@ export class GloomberbCloudProvider implements AssetDataProvider {
       }
       const payload = unwrapRequiredCloudResponse(response, "Cloud quotes are unavailable");
       const { matched, missing } = matchCloudBatchItems(submitted, payload.items);
-      return [...rejected, ...matched.map(({ target, item }) => {
+      const results: QuoteBatchResult[] = [...rejected, ...matched.map(({ target, item }) => {
         // A successful batch can contain an expired cache fallback for only
         // one listing: the last price the service has, flagged stale as the
         // single-quote route flags it. No freshness check passes it, so the
@@ -762,6 +835,40 @@ export class GloomberbCloudProvider implements AssetDataProvider {
           error: mapBatchError(item, `Cloud quotes are unavailable for ${target.symbol}`),
         };
       }), ...missing.map((target) => ({ target, quote: null, error: createProviderMiss(`Cloud quotes are unavailable for ${target.symbol}`) }))];
+      const tpexFallbacks = results.flatMap((entry, index) => {
+        if (entry.quote || !isNotFoundProviderMiss(entry.error)) return [];
+        const request = cloudInstrumentTarget(entry.target.symbol, entry.target.exchange);
+        return canFallbackTaiwanBoard(request) ? [{ index, target: entry.target, request: { symbol: request.symbol, exchange: "TPEX" } }] : [];
+      });
+      if (tpexFallbacks.length > 0) {
+        try {
+          const uniqueRequests = [...new Map(tpexFallbacks.map((entry) => [entry.request.symbol, entry.request])).values()];
+          const fallbackResponse = await apiClient.getCloudQuotesBatch(
+            uniqueRequests,
+            options.forceRefresh ? "refresh" : "cache-first",
+          );
+          if (!isStaleCloudResponse(fallbackResponse) && (fallbackResponse.status === "success" || fallbackResponse.status === "partial") && fallbackResponse.data) {
+            const { matched: fallbackMatched } = matchCloudBatchItems(
+              uniqueRequests,
+              fallbackResponse.data.items,
+            );
+            const byFallbackSymbol = new Map(fallbackMatched.map(({ target, item }) => [target.symbol, item]));
+            for (const entry of tpexFallbacks) {
+              const item = byFallbackSymbol.get(entry.request.symbol);
+              if (!item || (item.status !== "success" && item.status !== "partial") || !item.data) continue;
+              const answered = mapQuote(item.stale === true ? { ...item.data, stale: true } : item.data);
+              if (!matchesTpexFallbackQuote(answered, entry.request.symbol)) continue;
+              results[entry.index] = {
+                target: entry.target,
+                quote: retainRequestedQuoteSymbol(onRequestedBoard(answered, "TWSE", "TPEX"), entry.target.symbol),
+              };
+            }
+          }
+        } catch (error) {
+          logFailure("sources.gloomberb-cloud.index", "Retrying TWSE quote batch misses on TPEX failed")(error);
+        }
+      }
+      return results;
     }, "Cloud quotes are unavailable");
   }
 

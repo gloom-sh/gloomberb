@@ -33,6 +33,7 @@ import { automationActive, describeUsageFunction, recordFunctionOpen } from "../
 import { keysClearedByChange } from "./fields";
 import { findReusablePaneInstance, retargetPaneInstance, withFreeTickerInstanceId } from "./pane-reuse";
 import { optionPaneState, optionSettings } from "../../../cli/pane-functions/options";
+import { qualifyBareNumericForExchange } from "../../../sources/listing-symbols";
 import {
   resolveTickerInputOrThrow,
   resolveTickerListInput,
@@ -178,7 +179,10 @@ async function resolvePaneTemplateOptions(
   // A ticker function that also takes several (INS MO,PM,LMT) opens on the list as given; one of them is its ticker.
   const listed = resolvedOptions?.symbols?.length ?? 0;
   const resolvesTicker = template.shortcut?.argPlaceholder === "ticker" && listed <= 1 && (tickerNamed || !opensWithoutTicker);
-  const named = resolvedOptions?.symbol ?? (listed === 1 ? resolvedOptions?.symbols?.[0] : undefined) ?? resolvedOptions?.arg;
+  const rawNamed = resolvedOptions?.symbol ?? (listed === 1 ? resolvedOptions?.symbols?.[0] : undefined) ?? resolvedOptions?.arg;
+  const named = rawNamed && template.shortcut?.defaultNumericExchange
+    ? qualifyBareNumericForExchange(rawNamed, template.shortcut.defaultNumericExchange) ?? rawNamed
+    : rawNamed;
   if (resolvesTicker) {
     if (resolvedOptions?.instrument === null && !resolvedOptions.ticker) {
       const publicQuery = named ?? baseContext.activeTicker ?? "";

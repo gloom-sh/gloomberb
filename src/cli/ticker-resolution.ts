@@ -38,6 +38,7 @@ import {
 } from "./listing-arg";
 import { listingChangeLine, loadListingFate, noLongerTradingNote, searchRecordedListingEnd, tradingListing } from "../tickers/listing-fate";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../market-data/quotes/delisting";
+import { quoteTradingExchange } from "../market-data/quotes/metadata";
 import { securityInputKey } from "./symbol-args";
 import {
   describeFormerIssuer,
@@ -405,6 +406,9 @@ async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider
   if (!Number.isFinite(quote.price) || quote.price === 0 || !(quote.lastUpdated > 0)) return null;
   if (quote.delisting || noLongerTradingNote(listing.key, quote)) return null;
   if (UNLISTED_TYPES.has(quote.instrumentType?.trim().toUpperCase() ?? "")) return null;
+  // Save new listings under TPEX only when a quote routed from the legacy TWSE alias to TPEX.
+  const tradingExchange = quoteTradingExchange(quote);
+  const resolvedExchange = !currentSnapshot && exchange === "TWSE" && tradingExchange === "TPEX" ? "TPEX" : exchange;
   const optionName = parseOptionTicker(listing.symbol) ? optionContractName(listing.symbol) : null;
   const quotedName = quote.name?.trim();
   return {
@@ -415,9 +419,9 @@ async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider
       name: optionName && (!quotedName || quotedName.toUpperCase() === listing.symbol.toUpperCase())
         ? optionName
         : quotedName || listing.symbol,
-      exchange,
+      exchange: resolvedExchange,
       ...quote.currency ? { currency: quote.currency } : {},
-      type: quote.instrumentType || (optionName || exchange === "OPTIONS" || exchange === "OPR" || exchange === "OPRA" ? "OPTION" : ""),
+      type: quote.instrumentType || (optionName || resolvedExchange === "OPTIONS" || resolvedExchange === "OPR" || resolvedExchange === "OPRA" ? "OPTION" : ""),
     },
   };
 }
@@ -474,12 +478,14 @@ async function nameFromListingQuote(
     const quote = known ?? await dataProvider.getQuote(metadata.ticker, metadata.exchange);
     const name = quote.name?.trim();
     const quoteExchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
+    const tradingExchange = quoteTradingExchange(quote);
     const ownExchange = canonicalExchange(metadata.exchange);
+    const isConfirmedTpexAlias = ownExchange === "TPEX" && quoteExchange === "TWSE" && tradingExchange === "TPEX";
     if (acceptsSnapshotIssuer) {
       const quoted = { symbol: quote.symbol ?? "", exchange: quoteExchange };
       if ((!snapshotListingKey(quoted)?.exchange && !quote.delisting) || !matchesSnapshotListing(savedListingName(ticker), quoted)
         || !acceptsSnapshotIssuer(name || null)) return { ticker, quote: null };
-    } else if (quoteExchange !== ownExchange || (!quoteExchange && !quote.delisting)) return { ticker, quote: null };
+    } else if ((quoteExchange !== ownExchange && !isConfirmedTpexAlias) || (!quoteExchange && !quote.delisting)) return { ticker, quote: null };
     if (!name || name === metadata.name || (isLowQualityTickerName(name, metadata.ticker) && !isLowQualityTickerName(metadata.name, metadata.ticker))) return { ticker, quote };
     const named: TickerRecord = { ...ticker, metadata: { ...metadata, name } };
     await store.saveTicker(named);
