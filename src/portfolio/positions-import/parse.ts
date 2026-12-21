@@ -98,6 +98,8 @@ export interface FilePosition {
   dateAcquired: string | null;
   /** The file's lines (from 1) the position was read from. */
   lines: number[];
+  /** Original amounts for a second aggregation after lookup, before netting or rounding. */
+  sourceRows?: readonly PositionAmounts[];
 }
 
 /** Why a row is not imported: one of `SKIP_REASONS`, a symbol that did not resolve, a listing still to choose, or one the importer skipped. */
@@ -1184,21 +1186,39 @@ function tidy(value: number): number {
   return Number(value.toPrecision(15));
 }
 
-/** Several accounts or lots of one symbol are one position: shares added up, cost by shares, the earliest date. */
-function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { skipped: SkippedFileRow[] } {
+type PositionAmounts = Pick<ReadRow, "line" | "shares" | "avgCost" | "currency" | "dateAcquired">;
+
+/** Sum original rows in file order so lookup groups never change rounding or absolute cost weights. */
+export function positionTotals(rows: readonly PositionAmounts[]) {
+  const first = rows[0]!;
+  const shares = tidy(rows.reduce((sum, row) => sum + row.shares, 0));
+  const held = rows.reduce((sum, row) => sum + Math.abs(row.shares), 0);
+  const costed = rows.every((row) => row.avgCost !== null);
+  const avgCost = rows.length === 1 ? first.avgCost
+    : costed ? tidy(rows.reduce((sum, row) => sum + row.avgCost! * Math.abs(row.shares), 0) / held) : null;
+  const dates = rows.map((row) => row.dateAcquired).filter((date): date is string => !!date).sort();
+  return { shares, avgCost, currency: first.currency, dateAcquired: dates[0] ?? null, lines: rows.map((row) => row.line) };
+}
+
+/** Several accounts or lots with the same listing constraints share a lookup. */
+function mergeRows(rows: readonly ReadRow[], openGroups: readonly ReadRow[]): { position: FilePosition } | { skipped: SkippedFileRow[] } {
   const first = rows[0]!;
   const skipAll = (kind: SkipKind, reason: string) => ({
     skipped: rows.map((row) => skippedFileRow(row, row.line, row.symbol, kind, reason)),
   });
   const currencies = new Set(rows.map((row) => row.currency ?? ""));
   if (currencies.size > 1) return skipAll("currencies", `${SKIP_REASONS.currencies} (${[...currencies].map((code) => code || "none").join(", ")})`);
-  const shares = tidy(rows.reduce((sum, row) => sum + row.shares, 0));
-  if (shares === 0) return skipAll("netZero", SKIP_REASONS.netZero);
-  const held = rows.reduce((sum, row) => sum + Math.abs(row.shares), 0);
-  const costed = rows.every((row) => row.avgCost !== null);
-  const avgCost = rows.length === 1 ? first.avgCost
-    : costed ? tidy(rows.reduce((sum, row) => sum + row.avgCost! * Math.abs(row.shares), 0) / held) : null;
-  const dates = rows.map((row) => row.dateAcquired).filter((date): date is string => !!date).sort();
+  const totals = positionTotals(rows);
+  // Offsetting rows still contribute cost if another group resolves to the same listing.
+  // Leave standalone closed positions skipped, without requiring a lookup.
+  if (totals.shares === 0 && !openGroups.some((other) =>
+    (!first.isin || !other.isin || first.isin === other.isin)
+    && (!first.ticker || !other.ticker || first.ticker === other.ticker))) {
+    return skipAll("netZero", SKIP_REASONS.netZero);
+  }
+  const sourceRows = rows.length > 1 || first.shares !== totals.shares
+    ? rows.map(({ line, shares, avgCost, currency, dateAcquired }) => ({ line, shares, avgCost, currency, dateAcquired }))
+    : undefined;
   return {
     position: {
       symbol: first.symbol,
@@ -1211,11 +1231,8 @@ function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { ski
       listingCurrency: first.listingCurrency,
       sharedCurrency: rows.every((row) => !row.listingCurrency || row.sharedCurrency),
       description: rows.find((row) => row.description)?.description ?? null,
-      shares,
-      avgCost,
-      currency: first.currency,
-      dateAcquired: dates[0] ?? null,
-      lines: rows.map((row) => row.line),
+      ...totals,
+      ...(sourceRows ? { sourceRows } : {}),
     },
   };
 }
@@ -1925,6 +1942,10 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       }
       bySymbol.set(key, [...groups.values()]);
     }
+    // Each group has uniform identifiers. Only its first row is needed to check for possible matches.
+    const openGroups = [...bySymbol.values()].flat()
+      .filter((rows) => rows.reduce((sum, row) => sum + row.shares, 0) !== 0)
+      .map((rows) => rows[0]!);
     const positions: FilePosition[] = [];
     const ibkrSkippedGroups: IbkrSkippedGroup[] = [];
     for (const [key, groups] of bySymbol) {
@@ -1963,7 +1984,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
         }
         const rowVenues = [...new Set(rows.flatMap((row) =>
           row.ibkr ? ibkrRowVenueConstraints(row as IbkrReadRow).map(ibkrVenueIdentity) : []))];
-        const merged = mergeRows(rows);
+        const merged = mergeRows(rows, openGroups);
         if (!("position" in merged)) {
           skipped.push(...merged.skipped);
           // Preserve per-scope validation evidence (including covered lots and missing fields)

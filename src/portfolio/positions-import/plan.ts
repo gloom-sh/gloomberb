@@ -30,7 +30,9 @@ import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importLis
 import {
   isUsBrokerLayout,
   normalizedIbkrFileSymbols,
+  positionTotals,
   readIsin,
+  SKIP_REASONS,
   skippedFileRow,
   type FilePosition,
   type IbkrZeroSummary,
@@ -331,29 +333,16 @@ export function sameCost(left: number, right: number): boolean {
   return Math.abs(left - right) <= 1e-9 * Math.max(1, Math.abs(left), Math.abs(right));
 }
 
-/** One listing from several of the file's symbols: as the file's own rows of one symbol are added up. */
-function combine(positions: readonly FilePosition[]): FilePosition | { kind: SkipKind; reason: string } {
-  if (positions.length === 1) return positions[0]!;
+/** Listing constraints, names and broker scopes belong to each lookup. Only combine the amounts. */
+function combine(positions: readonly FilePosition[]): ReturnType<typeof positionTotals> | { kind: SkipKind; reason: string } {
+  if (positions.length === 1 && positions[0]!.shares !== 0) return positions[0]!;
   const currencies = new Set(positions.map((position) => position.currency ?? ""));
   if (currencies.size > 1) {
     return { kind: "currencies", reason: `the same listing in different currencies (${[...currencies].map((code) => code || "none").join(", ")})` };
   }
-  const shares = Number(positions.reduce((sum, position) => sum + position.shares, 0).toPrecision(15));
-  if (shares === 0) return { kind: "netZero", reason: "rows net to zero shares" };
-  const held = positions.reduce((sum, position) => sum + Math.abs(position.shares), 0);
-  const avgCost = positions.every((position) => position.avgCost !== null)
-    ? Number((positions.reduce((sum, position) => sum + position.avgCost! * Math.abs(position.shares), 0) / held).toPrecision(15))
-    : null;
-  const dates = positions.map((position) => position.dateAcquired).filter((date): date is string => !!date).sort();
-  return {
-    ...positions[0]!,
-    description: positions.find((position) => position.description)?.description ?? null,
-    shares,
-    avgCost,
-    currency: positions[0]!.currency,
-    dateAcquired: dates[0] ?? null,
-    lines: positions.flatMap((position) => position.lines).sort((left, right) => left - right),
-  };
+  const rows = positions.flatMap((position) => position.sourceRows ?? [{ ...position, line: position.lines[0]! }]);
+  const totals = positionTotals(rows.sort((a, b) => a.line - b.line));
+  return totals.shares === 0 ? { kind: "netZero", reason: SKIP_REASONS.netZero } : totals;
 }
 
 /**
@@ -720,7 +709,9 @@ export function buildPositionsImportPlan({
     ibkrVenues.set(key, venues);
   };
   const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
-  for (const position of file.positions) {
+  // Offsetting rows can contribute to an open listing, but never claim their own storage key.
+  const openFirst = file.positions.toSorted((a, b) => Number(a.shares === 0) - Number(b.shares === 0));
+  for (const position of openFirst) {
     let resolution = resolutions.get(position.lookupSymbol);
     if (position.isin && resolution && "ticker" in resolution && resolution.isinFallback) {
       const { ticker, isinFallback } = resolution;
@@ -735,6 +726,20 @@ export function buildPositionsImportPlan({
           choices: [{ ticker, detail: listingChoiceDetail(ticker.metadata) }],
           reason: `Could not verify ISIN ${position.isin} for ${ticker.metadata.ticker}. Confirm the listing before importing.`,
         };
+      }
+    }
+    if (position.shares === 0) {
+      const candidates = !resolution ? [] : "ticker" in resolution ? [resolution.ticker]
+        : "choices" in resolution ? resolution.choices.map((option) => option.ticker)
+        : resolution.evidence ? [resolution.evidence] : [];
+      const pick = picks?.get(position.lookupSymbol);
+      const selected = pick && candidates.includes(pick) ? [pick] : candidates;
+      if (!selected.some((ticker) => groups.has(listingGroupKey(ticker)))) {
+        for (const line of position.lines) {
+          skipped.push(skippedFileRow(position, line, position.symbol, "netZero", SKIP_REASONS.netZero));
+        }
+        if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: candidates });
+        continue;
       }
     }
     const line = position.lines[0]!;

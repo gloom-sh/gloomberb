@@ -2998,6 +2998,100 @@ describe("the listing of a position named by ISIN", () => {
     return printed[0]!.result.data;
   }
 
+  const costHeader = "Symbol,ISIN,Exchange,Shares,Avg Cost,Cost Currency";
+  const appleLots = () => createTestTicker("AAPL", aapl.name, {
+    exchange: "NASDAQ", isin: apple, portfolios: ["main"], positions: [lot(5, 100), lot(5, 150)],
+  });
+
+  test("a missing venue preserves the absolute cost weights and both unchanged lots", async () => {
+    const full = [
+      costHeader, `AAPL,${apple},NASDAQ,10,100,USD`, `AAPL,${apple},NASDAQ,-5,100,USD`, `AAPL,${apple},NASDAQ,5,200,USD`,
+    ].join("\n");
+    const split = full.replace("NASDAQ,5,200", ",5,200");
+    for (const mode of ["merge", "replace"] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(appleLots());
+        const original = await store.loadTicker("AAPL");
+        const expected = await run(store, full, mode, true);
+        expect(expected.positions).toMatchObject([{
+          symbol: "AAPL", shares: 10, avgCost: 125, currency: "USD", heldLots: 2, unchanged: true, lotsCombined: false,
+        }]);
+        for (const dryRun of [true, false]) {
+          const result = await run(store, split, mode, dryRun);
+          expect(result.skipped).toEqual([]);
+          expect(result.positions).toEqual(expected.positions);
+          expect(await store.loadTicker("AAPL")).toEqual(original);
+        }
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("one listing has the same cost and lots in every row order with partial identifiers", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(appleLots());
+      const original = await store.loadTicker("AAPL");
+      const amounts = ["10,100,USD", "-5,100,USD", "5,200,USD"];
+      const full = `AAPL,${apple},NASDAQ`;
+      const noSymbol = `,${apple},NASDAQ`;
+      const noIsin = "AAPL,,NASDAQ";
+      const partial = [noSymbol, noIsin, `AAPL,${apple},`];
+      for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+        const csv = (ids: string[]) => [costHeader, ...order.map((index, i) => `${ids[i]},${amounts[index]}`)].join("\n");
+        const expected = await run(store, csv([full, full, full]), "merge", true);
+        const { shares, avgCost, currency, heldLots, unchanged, lines } = expected.positions[0];
+        // The two equally identified rows can even cancel before the third is added.
+        for (const ids of [
+          partial, [noSymbol, noIsin, noIsin], [noIsin, noSymbol, noSymbol],
+          ...partial.flatMap((id) => [[id, full, full], [id, id, full]]),
+        ]) {
+          const input = csv(ids);
+          const result = await run(store, input, "merge", false);
+          expect(result.skipped, input).toEqual([]);
+          expect(result.positions, input).toMatchObject([{ shares, avgCost, currency, heldLots, unchanged, lines }]);
+          expect(await store.loadTicker("AAPL"), input).toEqual(original);
+        }
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("interleaved Flex accounts keep the earliest purchase date and the lots' purchase FX", async () => {
+    const columns = "ClientAccountID,Symbol,ISIN,ListingExchange,Position,Avg Cost,Cost Currency,Price,Price Currency,Date Acquired,Description";
+    const csv = (venue: string) => [
+      columns,
+      `A,AAPL,${apple},NASDAQ,10,100,USD,195,USD,2024-06-01,`,
+      `B,AAPL,${apple},${venue},5,200,USD,196,USD,2024-01-01,Apple Inc.`,
+      `C,AAPL,${apple},NASDAQ,-5,100,USD,197,USD,2024-05-01,Apple`,
+    ].join("\n");
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const ticker = appleLots();
+      ticker.metadata.positions = ticker.metadata.positions.map((position, index) => ({
+        ...position, dateAcquired: index ? "2024-02-01" : "2024-01-01",
+        costFxRate: index ? 0.9 : 0.8, costFxCurrency: "EUR", costFxSource: "manual",
+      }));
+      await store.saveTicker(ticker);
+      const original = await store.loadTicker("AAPL");
+      const expected = await run(store, csv("NASDAQ"), "replace", true);
+      expect(expected.positions).toMatchObject([{
+        shares: 10, avgCost: 125, currency: "USD", dateAcquired: "2024-01-01", costFxAction: "keep", unchanged: true,
+      }]);
+      const result = await run(store, csv(""), "replace", false);
+      expect(result.positions).toEqual(expected.positions);
+      expect(await store.loadTicker("AAPL")).toEqual(original);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("symbol fallback and explicit picks cannot contradict a saved ISIN when search has no live listings", async () => {
     const csv = `Symbol,ISIN,Shares\nMSFT,${apple},8`;
     for (const owner of ["main", "other"]) {
