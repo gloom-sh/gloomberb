@@ -240,14 +240,14 @@ describe("CapabilityRegistry", () => {
       id: "prices", label: "Prices", color: "#fff", unit: "USD", unitGroup: "price", nativeFrequency: "daily",
       style: "band", dataShape: "band", transform: "raw", axis: "left", panelId: "main", interpolation: "none",
       returnBasis: "price", convertedFrom: "HKD", priceAssetCategory: "fund", priceListingTickTable: "hkex-reduced",
-      statedUnit: "USD / share", valueDecimals: 3, tickGrid: 0.001, historyStart: date, historyResolution: "1d",
+      statedUnit: "USD / share", valueDecimals: 3, figureDecimals: 2, tickGrid: 0.001, historyStart: date, historyResolution: "1d",
       timeBasis: { kind: "market", exchange: "HKEX", timeZone: "Asia/Hong_Kong" },
-      points: [{ date, observedAt: date, barStart: date, value: 1.234, rawValue: null, provenance: { currency: "HKD" } }],
+      points: [{ date, observedAt: date, barStart: date, availableOn: "2026-01-09", value: 1.234, rawValue: null, provenance: { currency: "HKD" } }],
     };
     const parse = chartSeriesResolveOutputSchema.parse;
     expect(parse(JSON.parse(JSON.stringify(series)))).toEqual(series);
     for (const invalid of [
-      { wholeValues: false }, { valueDecimals: 1.5 }, { tickGrid: Infinity }, { returnBasis: "unknown" },
+      { wholeValues: false }, { valueDecimals: 1.5 }, { figureDecimals: -1 }, { tickGrid: Infinity }, { returnBasis: "unknown" },
       { historyStart: "invalid" }, { extra: true }, { timeBasis: { ...series.timeBasis, extra: true } },
       { points: [{ ...series.points[0], provenance: { quality: "unknown" } }] },
       { points: new Array(MAX_CHART_SERIES_POINTS + 1) },

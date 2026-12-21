@@ -345,7 +345,7 @@ const provenance = fields<Provenance>({
 
 const optionalAmount = optional(nullable(finiteNumber));
 const point = fields<TimeSeriesPoint>({
-  date: dateValue, observedAt: dateValue, availableAt: optional(dateValue), barStart: optional(dateValue),
+  date: dateValue, observedAt: dateValue, availableAt: optional(dateValue), availableOn: optional(isoDate), barStart: optional(dateValue),
   releasedOn: optional(isoDate), value: nullable(finiteNumber), rawValue: optionalAmount,
   nativeAmount: optional(fields({ value: finiteNumber, currency: shortString })),
   open: optionalAmount, high: optionalAmount, low: optionalAmount, close: optionalAmount, volume: optionalAmount,
@@ -363,6 +363,7 @@ const parseSeries = fields<ResolvedSeries>({
   convertedFrom: optional(shortString), statedUnit: optional(shortString), priceAssetCategory: optional(text(64)),
   priceListingTickTable: optional(oneOf("hkex-reduced", "hkex", "sgx", "sgx-fund", "cn-etf")),
   valueDecimals: optional(integer(0, 100)),
+  figureDecimals: optional(integer(0, 100)),
   wholeValues: optional(oneOf(true)),
   tickGrid: optional((value, path) => {
     const grid = finiteNumber(value, path);
