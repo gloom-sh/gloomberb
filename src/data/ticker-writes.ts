@@ -1,37 +1,6 @@
-import { resolveListingCreation, type ListingCreation, type ListingEdit, type SavedPositionEdit } from "../tickers/collection-ownership";
-import type { TickerRecord } from "../types/ticker";
-import { collectionListingKey } from "../tickers/listing-identity";
+import type { ListingCreation, ListingEdit } from "../tickers/collection-ownership";
 
-export type TickerCollectionKind = "watchlist" | "portfolio";
-
-/**
- * Omit for an ordinary save, pass the verified row for an edit, or require
- * that no saved row owns this listing. A kind limits that check to holders of
- * that collection kind; plain "create-only" checks both kinds.
- */
-export type TickerSaveExpectation =
-  | ListingEdit
-  | SavedPositionEdit
-  | TickerRecord
-  | "create-only"
-  | { createOnly: TickerCollectionKind }
-  | ListingCreation;
-
-export function createOnlyExpectation(kind: TickerCollectionKind): TickerSaveExpectation {
-  return { createOnly: kind };
-}
-
-export function createOnlyScope(
-  expectation: TickerSaveExpectation | undefined,
-): TickerCollectionKind | "all" | null {
-  if (expectation === "create-only") return "all";
-  if (expectation && typeof expectation === "object" && "createOnly" in expectation) return expectation.createOnly;
-  return null;
-}
-
-export function isListingEdit(expectation?: TickerSaveExpectation): expectation is ListingEdit | SavedPositionEdit | TickerRecord {
-  return !!expectation && typeof expectation === "object" && ("base" in expectation || "metadata" in expectation);
-}
+export type TickerSaveExpectation = ListingCreation | ListingEdit;
 
 export function listingEditConflict(symbol: string): Error {
   return new Error(`The saved listing or collection changed for ${symbol}. Reopen the listing to review it.`);
@@ -39,42 +8,6 @@ export function listingEditConflict(symbol: string): Error {
 
 export function tickerAlreadyExists(symbol: string): Error {
   return new Error(`A saved listing for ${symbol} already exists or has changed. Reopen the listing to review it.`);
-}
-
-function ownsCollection(ticker: TickerRecord, kind: TickerCollectionKind | "all"): boolean {
-  const { metadata } = ticker;
-  if (kind === "watchlist") return (metadata.watchlists?.length ?? 0) > 0;
-  if (kind === "portfolio") return (metadata.portfolios?.length ?? 0) > 0 || (metadata.positions?.length ?? 0) > 0;
-  return (metadata.watchlists?.length ?? 0) > 0
-    || (metadata.portfolios?.length ?? 0) > 0
-    || (metadata.positions?.length ?? 0) > 0;
-}
-
-/**
- * Whether a create-only save would overwrite the same key or duplicate a
- * listing another writer has already put into a collection. Unowned research
- * aliases stay compatible with an ordinary save's separate destination row.
- */
-export function createOnlyTickerConflict(
-  ticker: TickerRecord,
-  saved: readonly TickerRecord[],
-  expectation: TickerSaveExpectation | undefined,
-): boolean {
-  const scope = createOnlyScope(expectation);
-  if (!scope) return false;
-  const symbol = ticker.metadata.ticker.trim().toUpperCase();
-  const listing = collectionListingKey(ticker);
-  if (saved.some((row) => (
-    row.metadata.ticker.trim().toUpperCase() === symbol
-      || (listing !== null && ownsCollection(row, scope) && collectionListingKey(row) === listing)
-  ))) return true;
-  if (expectation && typeof expectation === "object" && "createOnly" in expectation && "choice" in expectation) {
-    // A verified create must still resolve from the same source, including
-    // when an alias now has contradictory or missing venue evidence.
-    const rows = new Map(saved.map(row => [row.metadata.ticker, row]));
-    return !resolveListingCreation(rows, ticker, expectation);
-  }
-  return false;
 }
 
 interface TickerWrites {

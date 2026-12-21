@@ -1,10 +1,8 @@
+import type { QuickAddListing } from "../../tickers/collection-listings";
+import { isManualPortfolio } from "../../portfolio/mutations";
 import type { BrokerDirectoryEntry } from "../../brokers/directory";
 import { tf } from "../../i18n";
-import {
-  buildAddToPortfolioWorkflow,
-  openedListingMeta,
-  type PositionSource,
-} from "../command-bar/workflow/portfolio-position";
+import { buildAddToPortfolioWorkflow, openedListingMeta } from "../command-bar/workflow/portfolio-position";
 import type { PluginRegistry } from "../../plugins/registry";
 import {
   getFocusedCollectionId,
@@ -14,7 +12,6 @@ import {
 import { commandPromptTicker } from "../../layout/selected-ticker";
 import type { CommandDef, PaneTemplateCreateOptions } from "../../types/plugin";
 import type { TickerRecord } from "../../types/ticker";
-import type { QuickAddListing } from "../../tickers/collection-listings";
 import { buildPaneTemplateWorkflowRoute } from "../command-bar/pane-templates/workflow-route";
 import { buildBrokerWorkflowRoute } from "../command-bar/workflow/broker";
 import { buildBuiltInWorkflowRoute, buildSetPortfolioPositionRoute } from "../command-bar/workflow/builtin";
@@ -25,7 +22,6 @@ import { resolveEntryData } from "../../market-data/selectors";
 import { instrumentFromTicker } from "../../market-data/request-types";
 import { listedSymbol, listHomeMarket } from "../../portfolio/listed-symbol";
 import { tickerDisplayName } from "../../portfolio/column-values";
-import { isManualPortfolio } from "../../portfolio/mutations";
 
 /** What to fill in, once the host resolved what the caller asked for. */
 export type FormRouteResult =
@@ -127,20 +123,17 @@ export function buildAddToPortfolioFormRoute(
   portfolioId: string | null | undefined,
   state: AppState,
   openedListing?: QuickAddListing,
-  positionSource?: PositionSource,
 ): FormRouteResult {
+  if (openedListing && !state.config.portfolios.some(p => p.id === portfolioId && isManualPortfolio(p))) {
+    return { kind: "notice", message: "Choose a manual portfolio." };
+  }
   const workflow = buildAddToPortfolioWorkflow(state.config, {
     preferredPortfolioId: portfolioId,
     ticker,
     quoteCurrency: loadedQuoteCurrency(state, ticker),
     defaultAvgCost: state.financials.get(ticker.metadata.ticker)?.quote?.price ?? null,
   });
-  if (!workflow) {
-    return {
-      kind: "notice",
-      message: portfolioId?.trim() ? "Choose a manual portfolio." : "Create a manual portfolio first.",
-    };
-  }
+  if (!workflow) return { kind: "notice", message: "Create a manual portfolio first." };
   return {
     kind: "route",
     route: {
@@ -157,8 +150,9 @@ export function buildAddToPortfolioFormRoute(
       error: null,
       successBehavior: "close",
       payload: { kind: "builtin", actionId: "add-portfolio" },
-      payloadMeta: openedListingMeta(workflow.listingKey, ticker, openedListing,
-        positionSource ?? (state.tickers.has(ticker.metadata.ticker) ? "saved" : "staged")),
+      payloadMeta: openedListing
+        ? { listingKey: workflow.listingKey, openedTicker: structuredClone(ticker), openedListing: structuredClone(openedListing) }
+        : openedListingMeta(workflow.listingKey),
     },
   };
 }
@@ -178,9 +172,7 @@ export function buildPortfolioPositionOfferRoute(
     activeQuoteCurrency: loadedQuoteCurrency(state, ticker),
   });
   // A book gone by the time the form opens is not swapped for another.
-  if (!route || !state.config.portfolios.some((entry) => entry.id === portfolioId && isManualPortfolio(entry))) {
-    return { kind: "none" };
-  }
+  if (!route || !state.config.portfolios.some((entry) => entry.id === portfolioId)) return { kind: "none" };
   return {
     kind: "route",
     route: {

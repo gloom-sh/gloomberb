@@ -78,7 +78,12 @@ export async function handleDesktopBackendRequest(
       if (!backend.rpcs.getRpcWindowKey(rpc)) throw new Error("This window is no longer open.");
       const { tickerRepository } = backend.requireServices();
       if (request.method === "ticker.save") {
-        return (await tickerRepository.saveTicker(request.payload.ticker, request.payload.snapshot)) ?? null;
+        const { ticker, snapshot } = request.payload;
+        if (snapshot) {
+          return await tickerRepository.saveTicker(ticker, snapshot, () => ({ config: backend.requireConfig() })) ?? null;
+        }
+        await tickerRepository.saveTicker(ticker);
+        return null;
       }
       await tickerRepository.deleteTicker(request.payload.symbol);
       return null;

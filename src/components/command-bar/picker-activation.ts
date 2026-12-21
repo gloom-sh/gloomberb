@@ -9,7 +9,6 @@ import { isCollectionCommand, type CollectionCommandId } from "./helpers";
 import type { CommandBarPickerRoute } from "./workflow/types";
 import type { TickerRecord } from "../../types/ticker";
 import type { QuickAddListing } from "../../tickers/collection-listings";
-import { readPositionFormOrigin, type PositionFormOrigin } from "./workflow/portfolio-position";
 
 const log = debugLog.createLogger("command-bar");
 
@@ -39,7 +38,7 @@ export function activatePickerSelectionAction({
     directMembership?: boolean,
     listingKey?: string,
     resolvedListing?: QuickAddListing,
-    positionOrigin?: PositionFormOrigin,
+    positionOrigin?: object,
   ) => Promise<void>;
   layout: LayoutConfig;
   openInlineConfirm: OpenInlineConfirm;
@@ -114,10 +113,8 @@ export function activatePickerSelectionAction({
       const ticker = commandId === "add-portfolio" ? route.payload?.ticker as TickerRecord | undefined : undefined;
       const key = route.payload?.listingKey;
       const resolvedListing = route.payload?.resolvedListing as QuickAddListing | undefined;
-      const positionOrigin = commandId === "add-portfolio"
-        ? readPositionFormOrigin(route.payload?.positionOrigin)
-        : undefined;
-      if (commandId === "add-portfolio" && !positionOrigin) return;
+      const positionOrigin = route.payload?.positionOrigin;
+      if (resolvedListing && commandId === "add-portfolio" && !positionOrigin) return;
       executeCollectionCommand(
         commandId,
         symbol,
@@ -126,7 +123,7 @@ export function activatePickerSelectionAction({
         false,
         typeof key === "string" ? key : undefined,
         resolvedListing,
-        positionOrigin,
+        positionOrigin as object | undefined,
       )
         .catch(reportCollectionError);
       return;

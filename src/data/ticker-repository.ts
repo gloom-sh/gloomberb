@@ -1,17 +1,14 @@
-import { verificationKeys, verificationRows } from "./ticker-verification";
-import { resolveListingEdit } from "../tickers/collection-ownership";
+import { verificationRows } from "./ticker-verification";
+import { checkListingTarget, resolveListingCreation, resolveListingEdit, type ListingState } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
 import type { TickerRecord, TickerMetadata } from "../types/ticker";
 import type { ResolvedTickerRow, StoredTickerRecord, TickerStore } from "./ticker-store";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import {
-  createOnlyScope,
-  createOnlyTickerConflict,
   hasPendingTickerWrite,
   readTickerSnapshot,
   runTickerWrite,
   tickerAlreadyExists,
-  isListingEdit,
   listingEditConflict,
   type TickerSaveExpectation,
 } from "./ticker-writes";
@@ -85,28 +82,30 @@ export class TickerRepository {
 
   /** A change built from a verification snapshot must merge against that row, not the older UI copy. */
   saveTicker(ticker: TickerRecord): Promise<void>;
-  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<TickerRecord | void>;
-  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<TickerRecord | void> {
+  saveTicker(ticker: TickerRecord, snapshot: TickerSaveExpectation, getState: ListingState): Promise<TickerRecord | void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation, getState?: ListingState): Promise<TickerRecord | void> {
     const symbol = ticker.metadata.ticker;
-    if (createOnlyScope(snapshot)) {
+    if (snapshot && "createOnly" in snapshot) {
       return runTickerWrite(this, symbol, async () => {
         const metadata = serializeJson(ticker.metadata);
         const proposed = { metadata: parseTickerMetadata(metadata) };
         const normalizedSymbol = symbol.trim().toUpperCase();
         const inserted = await this.tickers.insertIfAbsent({ symbol, metadata }, (rows) => {
           if (rows.some(row => row.symbol.trim().toUpperCase() === normalizedSymbol)) return true;
-          const saved = verifiedRows(rows, verificationKeys(symbol, snapshot));
-          return createOnlyTickerConflict(proposed, [...saved.rows.values()], snapshot);
+          const saved = verifiedRows(rows, [symbol, snapshot.choice.key]);
+          checkListingTarget(snapshot, getState!, saved.rows);
+          return !resolveListingCreation(saved.rows, proposed, snapshot);
         });
         if (!inserted) throw tickerAlreadyExists(symbol);
         this.copies.set(symbol, metadata);
         this.goneElsewhere.delete(symbol);
       });
     }
-    if (isListingEdit(snapshot)) {
+    if (snapshot) {
       return runTickerWrite(this, symbol, async () => {
         const written = await this.tickers.updateIfCurrent(symbol, rows => {
-          const stored = verifiedRows(rows, verificationKeys(symbol, snapshot));
+          const stored = verifiedRows(rows, [symbol, snapshot.choice.key]);
+          checkListingTarget(snapshot, getState!, stored.rows);
           const metadata = resolveListingEdit(stored, ticker, snapshot);
           return metadata ? serializeJson(metadata) : null;
         });

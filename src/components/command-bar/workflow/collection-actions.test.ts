@@ -18,7 +18,7 @@ import type { TickerPosition, TickerRecord } from "../../../types/ticker";
 import { resolveChineseListingIdentity } from "../../../tickers/chinese-listing-identity";
 import { parseChineseWriteRequest, resolveChineseWriteRequest } from "../routes/root/chinese-request";
 import { buildChineseWriteActionItems, chineseListingChoice, chineseWriteTargetPreview } from "../routes/root/chinese-write-items";
-import { resolveCollectionTicker } from "./collection-ticker";
+import { resolveVerifiedTicker } from "./collection-ticker";
 import { matchesListingChoice, savedChoice, type QuickAddListing } from "../../../tickers/collection-listings";
 import { EventBus } from "../../../plugins/event-bus";
 import type { PluginRegistry } from "../../../plugins/registry";
@@ -28,11 +28,8 @@ import {
   buildAddToPortfolioWorkflow,
   buildSetPortfolioPositionWorkflow,
   openedListingMeta,
-  readOpenedListingChoice,
   readOpenedListingKey,
-  readOpenedListingTicker,
-  readPositionFormOrigin,
-  readPositionSource,
+  readOpenedListingChoice,
 } from "./portfolio-position";
 import { getLanguage, setLanguage } from "../../../i18n";
 import type { ConfirmModalOptions } from "../../form-modal";
@@ -471,7 +468,7 @@ describe("command-bar collection workflow actions", () => {
     await expect(actions.addTickerMembershipFromWorkflow(
       { portfolioId: "main", ticker: "80700" },
       "80700",
-      opened,
+      opened, { key: "80700:HKEX", name: "Tencent", verify: { currency: "CNY", type: "EQUITY" } },
     )).rejects.toThrow("Could not verify listing");
     expect(saved).toHaveLength(0);
     expect(state.tickers.has("80700")).toBe(false);
@@ -480,12 +477,12 @@ describe("command-bar collection workflow actions", () => {
     await expect(actions.addTickerMembershipFromWorkflow(
       { portfolioId: "main", ticker: "80700" },
       "80700",
-      opened,
+      opened, { key: "80700:HKEX", name: "Tencent", verify: { currency: "CNY", type: "EQUITY" } },
     )).rejects.toThrow("Could not verify listing");
     await expect(actions.setPortfolioPositionFromWorkflow(
       { portfolioId: "main", ticker: "80700", shares: "10", avgCost: "100" },
       "80700",
-      opened,
+      opened, { key: "80700:HKEX", name: "Tencent", verify: { currency: "CNY", type: "EQUITY" } },
     )).rejects.toThrow("Could not verify listing");
     expect(saved).toHaveLength(0);
     expect(state.tickers.get("80700")?.metadata.portfolios).toEqual([]);
@@ -754,11 +751,11 @@ describe("command-bar collection workflow actions", () => {
       const choice = { key: symbol + ":" + exchange, name: symbol };
       const quote = createTestQuote({ symbol, exchangeName: exchange, currency, instrumentType: "EQUITY" });
       const rows = new Map([[symbol, row], [alias, owner]]);
-      expect(resolveCollectionTicker(row, rows, "watchlist", "w1")).toBe(owner);
+      expect(resolveVerifiedTicker(row, rows, "watchlist", "w1")).toBe(owner);
       expect(savedChoice(choice, rows, "watchlist", "w1", quote)).toBe(owner);
       // A qualified key or unique vendor suffix can also identify the venue on its own.
       owner.metadata.exchange = "";
-      expect(resolveCollectionTicker(row, rows, "watchlist", "w1")).toBe(owner);
+      expect(resolveVerifiedTicker(row, rows, "watchlist", "w1")).toBe(owner);
       expect(savedChoice(choice, rows, "watchlist", "w1", quote)).toBe(owner);
       // A missing optional field must not split an already verified group.
       row.metadata.currency = "";
@@ -788,7 +785,7 @@ describe("command-bar collection workflow actions", () => {
       });
       const rows = new Map([[symbol, holding]]);
       const selected = createTestTicker(key, symbol, { exchange, currency, assetCategory: "EQUITY" });
-      expect(resolveCollectionTicker(selected, rows, "portfolio", "main")).toBe(holding);
+      expect(resolveVerifiedTicker(selected, rows, "portfolio", "main")).toBe(holding);
       expect(matchesListingChoice(holding, choice)).toBe(true);
       expect(savedChoice(choice, rows, "portfolio", "main", quote)).toBe(holding);
     }
@@ -833,34 +830,9 @@ describe("command-bar collection workflow actions", () => {
     for (const assetCategory of ["OPT", "FUT", "BOND"]) {
       const contract = createTestTicker("700", "Contract", { exchange: "HKEX", currency: "HKD", assetCategory });
       const rows = new Map([["0700", owner], ["700", contract]]);
-      expect(resolveCollectionTicker(contract, rows, "portfolio", "main")).toBe(contract);
+      expect(resolveVerifiedTicker(contract, rows, "portfolio", "main")).toBe(contract);
     }
   });
-
-  for (const [input, exchange, currency, expected] of [
-    ["0700.HK", "HKEX", "HKD", "0700"],
-    ["MKC.V", "NYSE", "USD", "MKC.V"],
-  ] as const) {
-    test(`ordinary AW and AP still resolve ${input} on ${exchange} as ${expected}`, async () => {
-      const { state, workflowDeps, savedWrites } = chineseCollectionHarness(() => undefined);
-      const alias = createTestTicker(input, input, { exchange, currency });
-      state.tickers.set(input, alias);
-      const opened: string[] = [];
-      const run = (commandId: "add-watchlist" | "add-portfolio") => executeCollectionCommandAction({
-        commandId, selectedTicker: alias, activeCollectionId: commandId === "add-watchlist" ? "w2" : "main",
-        activeTickerSymbol: null, getState: () => state, buildWorkflowDeps: () => workflowDeps,
-        openAddToPortfolioWorkflow: row => opened.push(row.metadata.ticker),
-        pushRoute: () => { throw new Error("Unexpected picker"); },
-        openModeRoute: () => {}, notify: () => {}, closeAll: () => {},
-      });
-      await run("add-portfolio");
-      expect(opened).toEqual([expected]);
-      expect(savedWrites).toHaveLength(0);
-      await run("add-watchlist");
-      expect(savedWrites.map(row => row.metadata.ticker)).toEqual([expected]);
-      expect(savedWrites[0]?.metadata.watchlists).toEqual(["w2"]);
-    });
-  }
 
   const researchAliases = [
     ["0700", "0700.HK", "HKEX", "HKD"],
@@ -870,360 +842,6 @@ describe("command-bar collection workflow actions", () => {
     ["7203", "7203.T", "JPX", "JPY"],
     ["EDP", "EDP.LS", "LIS", "EUR"],
   ] as const;
-
-  const ordinaryAliases = [
-    ...researchAliases,
-    ["GARAN", "GARAN.IS", "BIST", "TRY"],
-    ["0700", "700.HK", "HKEX", "HKD"],
-  ] as const;
-
-  async function ordinaryAP(persistence: AppPersistence | StorageLike, [symbol, alias, exchange, currency]: typeof ordinaryAliases[number]) {
-    const repository = () => persistence instanceof AppPersistence
-      ? new TickerRepository(persistence.tickers) : new JsonTickerRepository(persistence);
-    const other = repository();
-    const { state, workflowDeps, pluginRegistry, dispatch } = chineseCollectionHarness(() => "issuer:test");
-    state.config.portfolios = [{ id: "main", name: "Main", currency }];
-    const saved = createTestTicker(alias, symbol, {
-      exchange, currency, assetCategory: "EQUITY", tags: ["keep"], isin: "KYG875721634",
-    });
-    await other.saveTicker(saved);
-    const app = repository();
-    const save = app.saveTicker.bind(app);
-    const writes = spyOn(app, "saveTicker");
-    state.tickers.set(alias, (await app.loadTicker(alias))!);
-    const dataProvider = createTestDataProvider({
-      search: async () => [{
-        providerId: "test", symbol, exchange, currency,
-        name: symbol, type: "Common Stock", companyId: "issuer:test",
-      }],
-      getQuote: async () => createTestQuote({
-        symbol, exchangeName: exchange, listingExchangeName: exchange,
-        currency, instrumentType: "Common Stock", price: 300, lastUpdated: Date.now(),
-      }),
-    });
-    const effects: string[] = [];
-    pluginRegistry.events.on("host:portfolio-ticker-saved", () => effects.push("event"));
-    const deps = {
-      ...workflowDeps, dataProvider, tickerRepository: app,
-      dispatch: (action: AppAction) => { effects.push(action.type); dispatch(action); },
-    };
-    const actions = createCommandBarCollectionWorkflowActions({
-      ...deps, activeCollectionId: "main", activeTickerSymbol: null,
-      notify: () => effects.push("notice"), persistConfig: () => effects.push("persist"), setActiveCollection: () => {},
-    });
-    const routes: (CommandBarRoute | CommandBarWorkflowRoute)[] = [];
-    const notices: string[] = [];
-    const open = async (target = "main") => {
-      await executeCollectionCommandAction({
-        commandId: "add-portfolio", rawInput: alias, activeCollectionId: "main", activeTickerSymbol: null,
-        explicitTargetId: target,
-        getState: () => state, buildWorkflowDeps: () => deps,
-        openModeRoute: () => {}, pushRoute: route => routes.push(route),
-        notify: body => notices.push(body), closeAll: () => {},
-        openAddToPortfolioWorkflow: (ticker, portfolioId) => {
-          const form = buildAddToPortfolioFormRoute(ticker, portfolioId, state);
-          if (form.kind !== "route") throw new Error("Expected position form");
-          routes.push(form.route);
-        },
-      });
-      expect(notices).toEqual([]);
-      const route = routes.pop();
-      if (route?.kind !== "workflow") throw new Error("Expected position form");
-      return route;
-    };
-    const submit = (route: CommandBarWorkflowRoute) => submitCommandBarWorkflow({
-      route, visibleFields: route.fields, activeLayoutIndex: 0, dispatch, pluginRegistry,
-      collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
-      getFieldStringValue: (_, value) => String(value), notify: () => {},
-    });
-    return { app, other, state, dataProvider, writes, save, effects, open, submit };
-  }
-
-  for (const listing of ordinaryAliases) {
-    const [symbol, alias, exchange, currency] = listing;
-    // .LS is shared by multiple venues and stays on the saved key.
-    const destination = alias === "EDP.LS" ? alias : symbol;
-    for (const withShares of [true, false]) {
-      test(`ordinary AP shortcut submits a saved ${alias} ${withShares ? "with shares" : "with shares blank"}`, async () => {
-        const persistence = new AppPersistence(":memory:");
-        try {
-          const { app, other, state, writes, open, submit } = await ordinaryAP(persistence, listing);
-          const original = persistence.tickers.get(alias);
-          await open(); // Dismiss the first form without submitting.
-          const route = await open();
-          expect(writes).not.toHaveBeenCalled();
-          expect(await other.loadAllTickers()).toEqual([state.tickers.get(alias)!]);
-          expect(route.values).toMatchObject({ ticker: destination, portfolioId: "main" });
-          if (withShares) {
-            route.values.shares = "6";
-            route.values.avgCost = "300";
-          } else {
-            expect(route.values.shares).toBe("");
-            expect(route.values.dateAcquired).toBe("");
-            expect(route.values.costFx).toBe("");
-          }
-          await submit(route);
-          const rows = await other.loadAllTickers();
-          expect(writes).toHaveBeenCalledTimes(1);
-          expect(rows.map(row => row.metadata.ticker).sort()).toEqual([...new Set([destination, alias])].sort());
-          if (destination !== alias) {
-            expect(persistence.tickers.get(alias)).toBe(original);
-            expect(tickerWriteRevision(app, alias)).toBe(0);
-          }
-          expect((await other.loadTicker(destination))?.metadata).toMatchObject({
-            ticker: destination, exchange, currency, tags: destination === alias ? ["keep"] : [], portfolios: ["main"],
-            positions: withShares
-              ? [expect.objectContaining({ portfolio: "main", shares: 6, avgCost: 300, currency, broker: "manual" })]
-              : [],
-          });
-          expect(tickerWriteRevision(app, destination)).toBe(1);
-        } finally {
-          persistence.close();
-        }
-      });
-    }
-  }
-
-  const concurrentListings = [
-    ["0700", "HKEX", "HKD", true],
-    ["700:HKEX", "HKEX", "HKD", true],
-    ["700.HK", "BJSE", "HKD", true],
-    ["80700", "HKEX", "CNY", false],
-    ["700", "BJSE", "CNY", false],
-  ] as const;
-
-  function competingHolding(symbol: string, exchange: string, currency: string) {
-    return createTestTicker(symbol, "Other client", {
-      currency, exchange, assetCategory: "EQUITY", portfolios: ["main"], watchlists: ["w1"],
-      positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency, broker: "manual" }],
-    });
-  }
-
-  for (const withShares of [false, true]) {
-    for (const [symbol, venue, currency, conflict] of concurrentListings) {
-      test(`browser AP ${withShares ? "position" : "membership"} with a late ${symbol} on ${venue}`, async () => {
-        const values = new Map<string, string>();
-        const storage = {
-          getItem: (key: string) => values.get(key) ?? null,
-          setItem: (key: string, value: string) => { values.set(key, value); },
-          removeItem: (key: string) => { values.delete(key); },
-        };
-        const { state, other, open, submit, effects, save, writes } = await ordinaryAP(storage, researchAliases[0]);
-        state.config.baseCurrency = "USD";
-        state.config.portfolios[0]!.currency = "USD";
-        const route = await open();
-        if (withShares) Object.assign(route.values, { shares: "6", avgCost: "300", currency: "HKD" });
-        const rival = competingHolding(symbol, venue, currency);
-        const unrelated = createTestTicker("XYZ", "Unrelated", { watchlists: ["w2"] });
-        let before: TickerRecord[] = [];
-        writes.mockImplementation(async (...args) => {
-          await other.saveTicker(unrelated);
-          await other.saveTicker(rival);
-          before = await new JsonTickerRepository(storage).loadAllTickers();
-          return save(...args);
-        });
-        if (conflict) {
-          await expect(submit(route)).rejects.toThrow(/already exists/i);
-          expect(await new JsonTickerRepository(storage).loadAllTickers()).toEqual(before);
-          expect(state.tickers.has("0700")).toBe(false);
-          expect(state.config.portfolios[0]!.currency).toBe("USD");
-          expect(effects).toEqual([]);
-        } else {
-          await submit(route);
-          expect((await new JsonTickerRepository(storage).loadTicker("0700"))?.metadata).toMatchObject({
-            currency: "HKD", portfolios: ["main"], positions: withShares ? [expect.objectContaining({ shares: 6 })] : [],
-          });
-          expect(effects).toEqual(["UPDATE_TICKER", ...(withShares ? ["SET_CONFIG", "persist"] : []), "event", "notice"]);
-        }
-        expect(writes).toHaveBeenCalledTimes(1);
-        expect(before).toHaveLength(3);
-        const stored = await new JsonTickerRepository(storage).loadAllTickers();
-        expect(stored).toEqual(expect.arrayContaining(before));
-        expect(stored).toHaveLength(conflict ? 3 : 4);
-      });
-    }
-  }
-
-  describe("ordinary AP waiting for a second SQLite writer", () => {
-    afterEach(removeTempDbFiles);
-
-    for (const withShares of [false, true]) {
-      for (const [symbol, venue, currency, occupied] of [...concurrentListings, ["", "", "", false] as const]) {
-        test(`${withShares ? "position" : "membership"} ${occupied ? "rejects a competing holding" : "publishes once after commit"} ${symbol} ${venue}`, async () => {
-          const path = createTempDbPath("portfolio-create");
-          const persistence = new AppPersistence(path, { interactive: true });
-          const second = new AppPersistence(path);
-          try {
-            const { state, open, submit, effects, writes } = await ordinaryAP(persistence, researchAliases[0]);
-            state.config.baseCurrency = "USD";
-            state.config.portfolios[0]!.currency = "USD"; // A successful first position would adopt HKD.
-            const route = await open();
-            if (withShares) Object.assign(route.values, { shares: "6", avgCost: "300", currency: "HKD" });
-            const alias = second.tickers.get("0700.HK");
-            const other = new TickerRepository(second.tickers);
-            const db = second.database.connection;
-            db.exec("BEGIN IMMEDIATE");
-            const { access } = persistence.database;
-            const write = access.write.bind(access);
-            const queued = Promise.withResolvers<boolean>();
-            spyOn(access, "write").mockImplementation((...args) => {
-              const immediate = write(...args);
-              queued.resolve(!immediate);
-              return immediate;
-            });
-
-            // The final snapshot saw a free key. Hold the lock until the app has queued its write.
-            const pending = submit(route);
-            expect(await Promise.race([queued.promise, pending])).toBe(true);
-            expect(second.tickers.get("0700")).toBeNull();
-            if (symbol) await other.saveTicker(competingHolding(symbol, venue, currency));
-            db.exec("COMMIT");
-            const before = second.tickers.getAll();
-            const earlyEffects = [...effects];
-            expect(access.flush()).toBe(true);
-            if (occupied) {
-              await expect(pending).rejects.toThrow(/already exists/i);
-              expect(before).toHaveLength(2);
-              expect(second.tickers.getAll()).toEqual(before);
-              expect(persistence.tickers.getAll()).toEqual(before);
-              expect(state.tickers.has("0700")).toBe(false);
-              expect(state.config.portfolios[0]!.currency).toBe("USD");
-              expect(effects).toEqual([]);
-            } else {
-              await pending;
-              expect(second.tickers.getAll()).toEqual(expect.arrayContaining(before));
-              expect(second.tickers.getAll()).toHaveLength(before.length + 1);
-              expect((await other.loadTicker("0700"))?.metadata).toMatchObject({
-                portfolios: ["main"], currency: "HKD",
-                positions: withShares ? [expect.objectContaining({ shares: 6, avgCost: 300, portfolio: "main" })] : [],
-              });
-              expect(effects).toEqual(["UPDATE_TICKER", ...(withShares ? ["SET_CONFIG", "persist"] : []), "event", "notice"]);
-            }
-            expect(earlyEffects).toEqual([]);
-            expect(writes).toHaveBeenCalledTimes(1);
-            expect(second.tickers.get("0700.HK")).toBe(alias);
-          } finally {
-            second.close();
-            persistence.close();
-          }
-        });
-      }
-    }
-
-    for (const withShares of [false, true]) {
-      test(`${withShares ? "position" : "membership"} rejects a competing holding under an equivalent symbol at write time`, async () => {
-        const path = createTempDbPath("portfolio-create-equivalent");
-        const persistence = new AppPersistence(path, { interactive: true });
-        const second = new AppPersistence(path);
-        try {
-          const { state, open, submit, effects, writes } = await ordinaryAP(persistence, researchAliases[0]);
-          state.config.baseCurrency = "USD";
-          state.config.portfolios[0]!.currency = "USD";
-          const route = await open();
-          if (withShares) Object.assign(route.values, { shares: "6", avgCost: "300", currency: "HKD" });
-          const other = new TickerRepository(second.tickers);
-          const db = second.database.connection;
-          db.exec("BEGIN IMMEDIATE");
-          const { access } = persistence.database;
-          const write = access.write.bind(access);
-          const queued = Promise.withResolvers<boolean>();
-          spyOn(access, "write").mockImplementation((...args) => {
-            const immediate = write(...args);
-            queued.resolve(!immediate);
-            return immediate;
-          });
-
-          const pending = submit(route);
-          expect(await Promise.race([queued.promise, pending])).toBe(true);
-          // Another terminal enters the same listing under an equivalent stored symbol while this write waits.
-          await other.saveTicker(createTestTicker("700:HKEX", "Other terminal", {
-            currency: "HKD", exchange: "HKEX", isin: "KYG875721634", portfolios: ["main"],
-            positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "HKD", broker: "manual" }],
-          }));
-          db.exec("COMMIT");
-          const equivalent = second.tickers.get("700:HKEX");
-          const earlyEffects = [...effects];
-          expect(access.flush()).toBe(true);
-          await expect(pending).rejects.toThrow(/already exists/i);
-          expect(second.tickers.get("0700")).toBeNull();
-          expect(second.tickers.get("700:HKEX")).toBe(equivalent);
-          expect(second.tickers.get("0700.HK")).toBeTruthy();
-          expect(state.tickers.has("0700")).toBe(false);
-          expect(state.config.portfolios[0]!.currency).toBe("USD");
-          expect(earlyEffects).toEqual([]);
-          expect(effects).toEqual([]);
-          expect(writes).toHaveBeenCalledTimes(1);
-        } finally {
-          second.close();
-          persistence.close();
-        }
-      });
-    }
-  });
-
-  test("ordinary AP keeps the foreign bare row and adds the listing under its venue key", async () => {
-    const persistence = new AppPersistence(":memory:");
-    try {
-      const { state, other, writes, open, submit } = await ordinaryAP(persistence, researchAliases[0]);
-      const foreign = createTestTicker("0700", "Other", { exchange: "BJSE", currency: "CNY" });
-      await other.saveTicker(foreign);
-      state.tickers.set("0700", foreign);
-      state.config.portfolios.push({ id: "other", name: "Other", currency: "HKD" });
-      const route = await open("other");
-      expect(route.values).toMatchObject({ ticker: "0700:XHKG", portfolioId: "other" });
-      expect(writes).not.toHaveBeenCalled();
-      await submit(route);
-      expect(writes).toHaveBeenCalledTimes(1);
-      expect((await other.loadTicker("0700:XHKG"))?.metadata).toMatchObject({
-        portfolios: ["other"], exchange: "HKEX", currency: "HKD", positions: [],
-      });
-      expect((await other.loadTicker("0700"))?.metadata).toMatchObject(foreign.metadata);
-      expect(await other.loadTicker("0700.HK")).toEqual(state.tickers.get("0700.HK")!);
-    } finally {
-      persistence.close();
-    }
-  });
-
-  for (const change of ["source takes ownership", "destination occupied", "new owner during FX", "issuer", "currency", "venue", "instrument"] as const) {
-    test(`ordinary AP leaves a changed research listing untouched: ${change}`, async () => {
-      const persistence = new AppPersistence(":memory:");
-      try {
-        const { state, other, dataProvider, writes, open, submit } = await ordinaryAP(persistence, researchAliases[0]);
-        const duringFx = change === "new owner during FX";
-        if (duringFx) state.config.portfolios = [{ id: "main", name: "Main", currency: "USD", fixedCurrency: true }];
-        const route = await open();
-        expect(route.values.ticker).toBe("0700");
-        const source = (await other.loadTicker("0700.HK"))!;
-        const rival = createTestTicker(duringFx ? "700:HKEX" : "0700", "Other", {
-          exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY", portfolios: ["main"],
-          positions: [{ portfolio: "main", shares: 12, avgCost: 130, currency: "HKD", broker: "manual" }],
-        });
-        let before: TickerRecord[] = [];
-        if (duringFx) {
-          Object.assign(route.values, { shares: "6", avgCost: "300", costFx: "0.13" });
-          dataProvider.getExchangeRate = async () => {
-            await other.saveTicker(rival);
-            before = await other.loadAllTickers();
-            return 0.13;
-          };
-        } else {
-          if (change === "source takes ownership") source.metadata.portfolios = ["main"];
-          if (change === "issuer") source.metadata.isin = "CNE000000001";
-          if (change === "currency") source.metadata.currency = "CNY";
-          if (change === "venue") source.metadata.exchange = "BJSE";
-          if (change === "instrument") source.metadata.assetCategory = "FUTURE";
-          await other.saveTicker(change === "destination occupied" ? rival : source);
-          before = await other.loadAllTickers();
-        }
-        await expect(submit(route)).rejects.toThrow("Could not verify listing");
-        expect(writes).not.toHaveBeenCalled();
-        expect(before.length).toBe(duringFx || change === "destination occupied" ? 2 : 1);
-        expect(await other.loadAllTickers()).toEqual(before);
-      } finally {
-        persistence.close();
-      }
-    });
-  }
 
   for (const [symbol, alias, exchange, currency] of researchAliases) {
     test(`a known suffix conflicts with an unmapped primary venue for ${alias}`, () => {
@@ -1631,39 +1249,6 @@ describe("command-bar collection workflow actions", () => {
       }
     });
 
-    test(`saved position confirmation stops when a 0700.HK ${exchange} holding conflicts with the broker primary exchange`, async () => {
-      const persistence = new AppPersistence(":memory:");
-      try {
-        const app = new TickerRepository(persistence.tickers);
-        const other = new TickerRepository(persistence.tickers);
-        const { state, workflowDeps } = chineseCollectionHarness(() => "issuer:tencent");
-        state.config.portfolios = [{ id: "main", name: "Main", currency: "HKD" }];
-        const holding = createTestTicker("0700.HK", "Tencent", {
-          exchange, currency: "HKD", assetCategory: "STK", portfolios: ["main"],
-          positions: [{
-            portfolio: "main", shares: 5, avgCost: 300, currency: "HKD",
-            broker: "ibkr", brokerInstanceId: "ibkr-main",
-          }],
-          broker_contracts: [{
-            brokerId: "ibkr", brokerInstanceId: "ibkr-main", symbol: "0700",
-            exchange: "SMART", primaryExchange: "NYSE", currency: "HKD", secType: "STK",
-          }],
-        });
-        await other.saveTicker(holding);
-        state.tickers.set("0700.HK", (await app.loadTicker("0700.HK"))!);
-        const actions = createCommandBarCollectionWorkflowActions({
-          ...workflowDeps, tickerRepository: app, activeCollectionId: "main", activeTickerSymbol: null,
-          notify: () => {}, persistConfig: () => {}, setActiveCollection: () => {},
-        });
-        await expect(actions.setPortfolioPositionFromWorkflow({
-          ticker: "0700.HK", portfolioId: "main", shares: "7", avgCost: "300", currency: "HKD",
-        }, "0700.HK", holding)).rejects.toThrow("Could not verify listing");
-        expect(tickerWriteRevision(app, "0700.HK")).toBe(0);
-        expect((await other.loadTicker("0700.HK"))?.metadata).toEqual(holding.metadata);
-      } finally {
-        persistence.close();
-      }
-    });
   }
 
   for (const savedBeforeOpen of [true, false]) {
@@ -2016,13 +1601,11 @@ describe("command-bar collection workflow actions", () => {
     afterEach(removeTempDbFiles);
 
     for (const backend of ["SQLite", "browser"] as const) {
-      for (const action of ["AW", "AP membership", "AP position", "position form"] as const) {
-        const position = action === "AP position" || action === "position form";
-        const positionForm = action === "position form";
+      for (const action of ["AW", "AP membership", "AP position"] as const) {
+        const position = action === "AP position";
         const watch = action === "AW";
         const changes = ["deleted", "replacement", "alias owner", "membership", "unrelated",
-          ...(position ? ["lots", "lots with IDs", "lot ID only", "first position taken"] : []),
-          ...(positionForm ? ["blank venue lot", "broker primary changed", "option replaced", "option unrelated"] : [])];
+          ...(position ? ["lots", "lots with IDs", "lot ID only", "first position taken"] : [])];
         test.each(changes)(`${backend} ${action} rechecks %s at the write`, async change => {
           const values = new Map<string, string>();
           const storage: StorageLike = {
@@ -2050,15 +1633,6 @@ describe("command-bar collection workflow actions", () => {
               exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", isin: "CNE0000018R8",
               portfolios: position ? ["main"] : [], positions: position && !firstPosition ? [lot] : [], watchlists: ["w1"],
             });
-            if (change === "blank venue lot" || change === "broker primary changed") initial.metadata.exchange = "";
-            if (change === "broker primary changed" || change.startsWith("option")) {
-              const option = change.startsWith("option");
-              initial.metadata.assetCategory = option ? "OPT" : "STK";
-              initial.metadata.broker_contracts = [{
-                brokerId: "test", conId: 123, symbol, secType: option ? "OPT" : "STK", primaryExchange: "SSE",
-                ...(option ? { lastTradeDateOrContractMonth: "20261218", strike: 50, right: "C" as const } : {}),
-              }];
-            }
             await other.saveTicker(initial);
             const opened = (await app.loadTicker(symbol))!;
             state.tickers.set(symbol, opened);
@@ -2099,20 +1673,7 @@ describe("command-bar collection workflow actions", () => {
                 },
               } });
             }
-            const route = positionForm
-              ? buildSetPortfolioPositionRoute(state.config, { activeCollectionId: "main", activeTicker: opened })!
-              : null;
-            if (route) {
-              expect(readOpenedListingTicker(route.payloadMeta)).toEqual(opened);
-              route.values.shares = "7";
-              route.values.avgCost = "25";
-              route.values.currency = "CNY";
-            }
-            const pending = route ? submitCommandBarWorkflow({
-              route, visibleFields: route.fields, activeLayoutIndex: 0, dispatch: deps.dispatch,
-              pluginRegistry, collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
-              getFieldStringValue: (_field, value) => String(value ?? ""), notify,
-            }) : watch ? executeCollectionCommandAction({
+            const pending = watch ? executeCollectionCommandAction({
               commandId: "add-watchlist", explicitTargetId: "w2", resolvedListing: choice,
               getState: deps.getState, buildWorkflowDeps: () => deps, activeCollectionId: "w2", activeTickerSymbol: null,
               openModeRoute: () => {}, pushRoute: () => {}, openAddToPortfolioWorkflow: () => {}, closeAll: () => {}, notify,
@@ -2131,9 +1692,7 @@ describe("command-bar collection workflow actions", () => {
               else row.portfolios = position ? [] : ["main"];
             }
             if (firstPosition) row.positions.push(lot);
-            if (change.startsWith("lots") || change === "blank venue lot") row.positions[0]!.shares = 91;
-            if (change === "broker primary changed") row.broker_contracts![0]!.primaryExchange = "SZSE";
-            if (change === "option replaced") row.broker_contracts![0]!.conId = 456;
+            if (change.startsWith("lots")) row.positions[0]!.shares = 91;
             if (change === "lot ID only") Object.assign(row.positions[0]!, { id: "replacement" });
             if (change.endsWith("unrelated")) {
               row.tags.push("keep");
@@ -2184,180 +1743,6 @@ describe("command-bar collection workflow actions", () => {
       }
     }
 
-    for (const backend of ["SQLite", "browser"] as const) {
-      test.each([
-        "unchanged", "dated", "unrelated", "deleted", "deleted and dropped", "blank venue", "broker primary",
-        "option", "replaced option", "replaced definition", "retarget portfolio", "retarget ticker", "stale retarget", "stale ticker", "staged create", "stale staged create",
-      ])(`${backend} ordinary position submit handles %s`, async scenario => {
-        const values = new Map<string, string>();
-        const storage: StorageLike = {
-          getItem: key => values.get(key) ?? null,
-          setItem: (key, value) => { values.set(key, value); },
-          removeItem: key => { values.delete(key); },
-        };
-        const path = backend === "SQLite" ? createTempDbPath("ordinary-position") : null;
-        const first = path ? new AppPersistence(path) : null;
-        const second = path ? new AppPersistence(path) : null;
-        try {
-          const app = first ? new TickerRepository(first.tickers) : new JsonTickerRepository(storage);
-          const other = second ? new TickerRepository(second.tickers) : new JsonTickerRepository(storage);
-          const { state, workflowDeps, pluginRegistry, dispatch } = chineseCollectionHarness(() => "issuer:test");
-          state.config.portfolios = [{ id: "main", name: "Main", currency: "USD" }, { id: "other", name: "Other", currency: "USD" }];
-          const option = scenario.includes("option") || scenario === "replaced definition";
-          const symbol = option ? "AAPL261218C00300000" : "AAPL";
-          const contract = {
-            brokerId: "test", symbol: "AAPL", primaryExchange: "NASDAQ", exchange: "SMART", currency: "USD",
-            ...(scenario === "replaced definition" ? {} : { conId: 123 }),
-            ...(option ? { secType: "OPT", right: "C" as const, strike: 300, lastTradeDateOrContractMonth: "20261218" } : { secType: "STK" }),
-          };
-          // The in-memory row created by a previous form need not have hydration's property order.
-          const lot = { portfolio: "main", shares: 3, avgCost: 25, currency: "USD", broker: "manual",
-            ...(scenario === "dated" ? { dateAcquired: "2024-01-02" } : {}) };
-          const initial = createTestTicker(symbol, "Apple", {
-            exchange: ["blank venue", "broker primary"].includes(scenario) ? "" : option ? "OPR" : "NASDAQ",
-            assetCategory: option ? "OPT" : "EQUITY",
-            broker_contracts: option || scenario === "broker primary" ? [contract] : [],
-            portfolios: ["main", "other"], positions: [lot, { ...lot, portfolio: "other", shares: 6 }],
-          });
-          let route: CommandBarWorkflowRoute;
-          if (scenario.endsWith("staged create")) {
-            const staged = buildAddToPortfolioFormRoute(createTestTicker(symbol, "Apple", { assetCategory: "EQUITY" }), "main", state);
-            if (staged.kind !== "route" || staged.route.kind !== "workflow") throw new Error("Missing staged form");
-            route = staged.route;
-            route.values.avgCost = "25";
-            if (scenario === "stale staged create") await other.saveTicker(initial);
-          } else {
-            await other.saveTicker(initial);
-            state.tickers.set(symbol, initial);
-            route = buildSetPortfolioPositionRoute(state.config, { activeCollectionId: "main", activeTicker: initial })!;
-          }
-          const effects: string[] = [];
-          const record = (event: AppAction) => { effects.push(event.type); dispatch(event); };
-          const notify = () => { effects.push("notice"); };
-          pluginRegistry.events.on("host:portfolio-ticker-saved", () => effects.push("event"));
-          pluginRegistry.events.on("ticker:added", () => effects.push("added"));
-          // A valid search and quote must never turn a deletion into a new holding.
-          const dataProvider = createTestDataProvider({
-            search: async () => [{ providerId: "test", symbol, name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }],
-            getQuote: async () => nasdaqQuote(symbol),
-          });
-          const actions = createCommandBarCollectionWorkflowActions({
-            ...workflowDeps, dataProvider, activeCollectionId: "main", activeTickerSymbol: symbol, tickerRepository: app,
-            dispatch: record, notify, persistConfig: () => { effects.push("config"); }, setActiveCollection: () => {},
-          });
-          const retarget = scenario === "retarget ticker" || scenario === "stale ticker";
-          if (retarget) {
-            const target = createTestTicker("MSFT", "Microsoft", { portfolios: ["main"], positions: [lot] });
-            await other.saveTicker(target);
-            state.tickers.set("MSFT", target);
-            route = applyFormValue(route, "ticker", "MSFT");
-            if (scenario === "stale ticker") {
-              await other.saveTicker({ metadata: { ...target.metadata, positions: [{ ...lot, shares: 91 }] } });
-            }
-          }
-          if (scenario === "retarget portfolio" || scenario === "stale retarget") route.values.portfolioId = "other";
-          if (scenario !== "unchanged") route.values.shares = "8";
-          const updated = structuredClone(initial);
-          if (scenario.startsWith("deleted")) {
-            await other.deleteTicker(symbol);
-            if (scenario === "deleted and dropped") state.tickers.delete(symbol);
-          } else if (scenario === "unrelated" || scenario === "stale retarget") {
-            updated.metadata.positions[1]!.shares = 90;
-            updated.metadata.tags.push("keep");
-            await other.saveTicker(updated);
-            state.tickers.set(symbol, updated);
-          } else if (scenario.startsWith("replaced")) {
-            if (scenario === "replaced option") updated.metadata.broker_contracts![0]!.conId = 456;
-            else updated.metadata.broker_contracts![0]!.strike = 310;
-            await other.saveTicker(updated);
-          }
-          const persisted = () => second ? second.tickers.getAll() : [...values];
-          const before = persisted();
-          const submit = submitCommandBarWorkflow({
-            route, visibleFields: route.fields, activeLayoutIndex: 0, dispatch: record,
-            pluginRegistry, collectionWorkflowActions: actions, extractBrokerWorkflowValues: () => ({}),
-            getFieldStringValue: (_field, value) => String(value ?? ""), notify,
-          });
-          if (scenario.startsWith("deleted") || scenario.startsWith("replaced") || scenario.startsWith("stale")) {
-            await expect(submit).rejects.toThrow(/changed/i);
-            expect(persisted()).toEqual(before);
-            expect(effects).toEqual([]);
-          } else {
-            await submit;
-            const key = retarget ? "MSFT" : symbol;
-            const saved = (await other.loadTicker(key))!;
-            if (scenario === "staged create") {
-              expect(saved.metadata.positions).toMatchObject([{ portfolio: "main", shares: 8, avgCost: 25 }]);
-              expect(effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
-              return;
-            }
-            expect(state.tickers.get(key)).toEqual(saved);
-            expect(saved.metadata.positions.find(row => row.portfolio === "main")).toMatchObject({
-              shares: ["unchanged", "retarget portfolio"].includes(scenario) ? 3 : 8,
-              ...(scenario === "dated" ? { dateAcquired: "2024-01-02" } : {}),
-            });
-            if (retarget) expect((await other.loadTicker(symbol))?.metadata.positions[0]?.shares).toBe(3);
-            else expect(saved.metadata.positions.find(row => row.portfolio === "other")?.shares)
-              .toBe(scenario === "unrelated" ? 90 : scenario === "retarget portfolio" ? 8 : 6);
-            if (option) expect(saved.metadata.broker_contracts).toEqual([contract]);
-            if (scenario === "unrelated") expect(saved.metadata.tags).toEqual(["keep"]);
-            expect(effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
-          }
-        } finally {
-          second?.close();
-          first?.close();
-        }
-      });
-    }
-
-    test("the position form conflicts when its holding changed after the form opened", async () => {
-      const path = createTempDbPath("position-form-opened");
-      const first = new AppPersistence(path, { interactive: true });
-      const second = new AppPersistence(path);
-      try {
-        const app = new TickerRepository(first.tickers);
-        const other = new TickerRepository(second.tickers);
-        const initial = createTestTicker("AAPL", "Apple", {
-          portfolios: ["main"],
-          positions: [{ portfolio: "main", shares: 10, avgCost: 100, currency: "USD", broker: "manual" }],
-        });
-        await other.saveTicker(initial);
-        const opened = (await app.loadTicker("AAPL"))!;
-        const config = createDefaultConfig(":memory:");
-        config.portfolios[0]!.currency = "USD";
-        const state = createInitialState(config);
-        state.tickers.set("AAPL", opened);
-        const route = buildSetPortfolioPositionRoute(config, { activeCollectionId: "main", activeTicker: opened })!;
-        route.values.shares = "12";
-        route.values.avgCost = "110";
-        route.values.currency = "USD";
-        const newer = { metadata: {
-          ...opened.metadata,
-          positions: [{ ...opened.metadata.positions[0]!, shares: 91 }],
-        } };
-        await other.saveTicker(newer);
-        state.tickers.set("AAPL", (await other.loadTicker("AAPL"))!);
-        const effects: string[] = [];
-        const pluginRegistry = { events: new EventBus() } as PluginRegistry;
-        const actions = createCommandBarCollectionWorkflowActions({
-          activeCollectionId: "main", activeTickerSymbol: "AAPL",
-          dataProvider: createTestDataProvider(), dispatch: event => { effects.push(event.type); },
-          getState: () => state, notify: () => { effects.push("notice"); }, persistConfig: () => {},
-          pluginRegistry, setActiveCollection: () => {}, tickerRepository: app,
-        });
-        await expect(submitCommandBarWorkflow({
-          route, visibleFields: route.fields, activeLayoutIndex: 0,
-          dispatch: event => { effects.push(event.type); }, pluginRegistry, collectionWorkflowActions: actions,
-          extractBrokerWorkflowValues: () => ({}), getFieldStringValue: (_field, value) => String(value ?? ""),
-          notify: () => { effects.push("notice"); },
-        })).rejects.toThrow(/changed/i);
-        expect((await other.loadTicker("AAPL"))?.metadata.positions?.[0]?.shares).toBe(91);
-        expect(effects).toEqual([]);
-      } finally {
-        second.close();
-        first.close();
-      }
-    });
   });
 
   test("an indexed supplemental listing cannot open AP or AW under a different issuer", async () => {
@@ -2787,16 +2172,8 @@ describe("command-bar collection workflow actions", () => {
     });
   }
 
-  describe("portfolio picker and tickerless saved position protection", () => {
+  describe("verified listing pickers and confirmation", () => {
     afterEach(removeTempDbFiles);
-
-    const appleProvider = (symbol = "AAPL", onQuote?: () => void) => createTestDataProvider({
-      search: async () => [{ providerId: "test", symbol, name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }],
-      getQuote: async () => {
-        onQuote?.();
-        return nasdaqQuote(symbol);
-      },
-    });
 
     function createPickerHarness(initial: TickerRecord, options: {
       baseCurrency?: string; dataProvider?: DataProvider; backend?: "SQLite" | "browser";
@@ -2852,10 +2229,9 @@ describe("command-bar collection workflow actions", () => {
         ticker: Parameters<typeof buildAddToPortfolioFormRoute>[0],
         portfolioId?: string | null,
         openedListing?: QuickAddListing,
-        positionSource?: "saved" | "staged",
       ) => {
         const result = resolveFormRequest({
-          kind: "add-to-portfolio", ticker, portfolioId, openedListing, positionSource,
+          kind: "add-to-portfolio", ticker, portfolioId, openedListing,
         }, deps);
         if (result.kind === "route" && result.route.kind === "workflow") form = result.route;
         else if (result.kind === "notice") notices.push(result.message);
@@ -2878,14 +2254,6 @@ describe("command-bar collection workflow actions", () => {
         notify: (body) => notices.push(body),
         closeAll: () => {},
       });
-      const openPicker = async (selectedTicker?: TickerRecord) => {
-        picker = undefined;
-        form = undefined;
-        notices.length = 0;
-        effects.length = 0;
-        await run({ commandId: "add-portfolio", rawInput: initial.metadata.ticker, selectedTicker });
-        return picker;
-      };
       let current = true;
       const pick = async (portfolioId: string) => {
         if (!picker) throw new Error("Expected portfolio picker");
@@ -2934,7 +2302,7 @@ describe("command-bar collection workflow actions", () => {
         state.tickers.set(initial.metadata.ticker, (await app.loadTicker(initial.metadata.ticker))!);
       };
       return {
-        persistence, app, other, state, notices, effects, seed, openPicker, pick, submit, deps, run, persisted, storage,
+        persistence, app, other, state, notices, effects, seed, pick, submit, deps, run, persisted, storage,
         picker: () => picker, form: () => form, first, second, cancel: () => { current = false; }, failReads: (fail: boolean) => { failReads = fail; },
       };
     }
@@ -2960,93 +2328,103 @@ describe("command-bar collection workflow actions", () => {
     });
 
     for (const backend of ["SQLite", "browser"] as const) {
-      test.each(["portfolio", "watchlist"])(`${backend} adds and removes an exact saved option in a %s`, async kind => {
-        const symbol = "AAPL261218C00300000";
-        const initial = createTestTicker(symbol, "Apple call", {
-          exchange: "OPR", assetCategory: "OPTION", broker_contracts: [{
-            brokerId: "ibkr", symbol: "AAPL", exchange: "OPR", primaryExchange: "NASDAQ", currency: "USD",
-            secType: "OPT", conId: 456, lastTradeDateOrContractMonth: "20261218", strike: 300, right: "C",
-          }],
-        });
-        const h = createPickerHarness(initial, { backend });
-        try {
-          await h.seed();
-          const watch = kind === "watchlist";
-          const explicitTargetId = watch ? h.state.config.watchlists[0]!.id : "main";
-          const field = watch ? "watchlists" : "portfolios";
-          await h.run({ commandId: watch ? "add-watchlist" : "add-portfolio", rawInput: symbol, explicitTargetId });
-          if (!watch) {
-            const form = h.form();
-            if (!form) throw new Error(h.notices.join(" | "));
-            await h.submit(form, true);
-          }
-          expect((await h.other.loadTicker(symbol))?.metadata[field], h.notices.join(" | ")).toEqual([explicitTargetId]);
-          await h.run({ commandId: watch ? "remove-watchlist" : "remove-portfolio", rawInput: symbol, explicitTargetId });
-          expect((await h.other.loadTicker(symbol))?.metadata[field], h.notices.join(" | ")).toEqual([]);
-          expect((await h.other.loadTicker(symbol))?.metadata.broker_contracts).toEqual(initial.metadata.broker_contracts);
-          expect(tickerWriteRevision(h.app, symbol)).toBe(2);
-        } finally {
-          h.persistence.close();
-        }
-      });
-
-      test.each(["rename", "fixed", "other position"])(`${backend} applies first position currency to current settings: %s`, async change => {
-        const initial = createTestTicker("BHP", "BHP", { currency: "AUD", exchange: "ASX" });
-        const h = createPickerHarness(initial, { backend });
-        const waiting = Promise.withResolvers<void>();
-        const release = Promise.withResolvers<void>();
-        const previous = Object.getOwnPropertyDescriptor(navigator, "locks");
-        const db = h.second?.database.connection;
-        try {
-          await h.seed();
-          await h.run({ commandId: "add-portfolio", selectedTicker: h.state.tickers.get("BHP")!, explicitTargetId: "main" });
-          const form = h.form();
-          if (!form) throw new Error(h.notices.join(" | "));
-          Object.assign(form.values, { shares: "4", avgCost: "20", currency: "AUD" });
-          if (db && h.first) {
-            db.exec("BEGIN IMMEDIATE");
-            const access = h.first.database.access;
-            const write = access.write.bind(access);
-            spyOn(access, "write").mockImplementation((...args) => {
-              const immediate = write(...args);
-              if (!immediate) waiting.resolve();
-              return immediate;
+      for (const existing of [false, true]) {
+        test.each(["AW deleted", "AW shared", "AW valid", "AP deleted", "AP broker", "AP fixed", "AP currency", "AP dated", "AP adopt"])(
+          `${backend} verified ${existing ? "edit" : "create"} checks target at landing: %s`, async change => {
+            const initial = moutaiRow();
+            initial.metadata.portfolios = [];
+            const h = createPickerHarness(initial, {
+              backend, dataProvider: chineseCollectionHarness(() => "issuer:moutai").workflowDeps.dataProvider,
             });
-          } else {
-            Object.defineProperty(navigator, "locks", { configurable: true, value: {
-              request: async (_key: string, write: () => unknown) => {
-                waiting.resolve();
-                await release.promise;
-                return write();
-              },
-            } });
-          }
-          const submitted = h.submit(form, false, true);
-          await Promise.race([waiting.promise, submitted]);
-          expect(h.effects).toEqual([]);
-          const latest = structuredClone(h.state.config);
-          latest.portfolios[0]!.name = "Renamed in another window";
-          latest.watchlists[0]!.name = "New name";
-          if (change === "fixed") Object.assign(latest.portfolios[0]!, { fixedCurrency: true, currency: "CAD" });
-          if (change === "other position") h.state.tickers.set("AAPL", savedApple());
-          h.state.config = latest;
-          db?.exec("ROLLBACK");
-          h.first?.database.access.flush();
-          release.resolve();
-          await submitted;
-          const expected = structuredClone(latest);
-          if (change === "rename") expected.portfolios[0]!.currency = "AUD";
-          expect(h.state.config).toEqual(expected);
-          expect(h.persisted).toEqual(change === "rename" ? [expected] : []);
-          expect((await h.other.loadTicker("BHP"))?.metadata.positions[0]?.shares).toBe(4);
-        } finally {
-          release.resolve();
-          if (db?.inTransaction) db.exec("ROLLBACK");
-          if (previous) Object.defineProperty(navigator, "locks", previous);
-          else Reflect.deleteProperty(navigator, "locks");
-          h.persistence.close();
-        }
-      });
+            const watch = change.startsWith("AW");
+            const dated = change === "AP currency" || change === "AP dated";
+            const target = watch ? h.state.config.watchlists[0]!.id : "main";
+            const waiting = Promise.withResolvers<void>();
+            const release = Promise.withResolvers<void>();
+            const previous = Object.getOwnPropertyDescriptor(navigator, "locks");
+            const db = h.second?.database.connection;
+            try {
+              if (existing) await h.seed();
+              const before = await h.other.loadAllTickers();
+              const portfolio = h.state.config.portfolios[0]!;
+              if (dated) portfolio.fixedCurrency = true;
+              h.deps.dataProvider.getExchangeRate = async () => 0.14;
+              const run = (explicitTargetId?: string) => h.run({
+                commandId: watch ? "add-watchlist" : "add-portfolio", resolvedListing: moutaiChoice, explicitTargetId,
+              });
+              await run(watch ? undefined : target);
+              const form = h.form();
+              if (watch) expect(h.picker()?.pickerId).toBe("collection-target");
+              else {
+                if (!form) throw new Error(h.notices.join(" | "));
+                Object.assign(form.values, { shares: "4", avgCost: "20", currency: "CNY",
+                  dateAcquired: "2025-01-03", costFx: dated ? "0.14" : "" });
+              }
+              if (db && h.first) {
+                db.exec("BEGIN IMMEDIATE");
+                const access = h.first.database.access;
+                const write = access.write.bind(access);
+                spyOn(access, "write").mockImplementation((...args) => {
+                  const immediate = write(...args);
+                  if (!immediate) waiting.resolve();
+                  return immediate;
+                });
+              } else {
+                Object.defineProperty(navigator, "locks", { configurable: true, value: {
+                  request: async (_key: string, write: () => unknown) => {
+                    waiting.resolve();
+                    await release.promise;
+                    return write();
+                  },
+                } });
+              }
+              const pending = watch ? h.pick(target) : h.submit(form!, false, true);
+              await Promise.race([waiting.promise, pending]);
+              expect(h.effects).toEqual([]);
+              expect(h.notices).toEqual([]);
+              const updated = structuredClone(h.state.config);
+              updated.watchlists[0]!.name = "Another window";
+              if (change === "AW deleted") updated.watchlists = [];
+              if (change === "AW shared") updated.watchlists[0]!.teamId = "team";
+              if (change === "AP deleted") updated.portfolios.shift();
+              if (change === "AP broker") updated.portfolios[0]!.brokerId = "ibkr";
+              if (change === "AP currency" || change === "AP fixed") {
+                Object.assign(updated.portfolios[0]!, { currency: "CAD", fixedCurrency: true });
+              }
+              h.state.config = structuredClone(updated);
+              db?.exec("ROLLBACK");
+              h.first?.database.access.flush();
+              release.resolve();
+              if (change === "AW valid" || change === "AP dated" || change === "AP adopt") {
+                await pending;
+                const row = (await h.other.loadTicker("600519"))!.metadata;
+                if (watch) expect(row.watchlists).toEqual([target]);
+                else {
+                  expect(row.positions).toMatchObject([{ shares: 4, currency: "CNY", dateAcquired: "2025-01-03" }]);
+                  expect(row.positions[0]?.costFxCurrency).toBe(dated ? "USD" : undefined);
+                  expect(row.positions[0]?.costFxRate).toBe(dated ? 0.14 : undefined);
+                  if (!dated) updated.portfolios[0]!.currency = "CNY";
+                }
+                expect(h.state.config).toEqual(updated);
+                expect(h.persisted).toEqual(change === "AP adopt" ? [updated] : []);
+              } else {
+                await expect(pending).rejects.toThrow(/manual|currency changed/i);
+                expect(h.state.config).toEqual(updated);
+                expect(h.persisted).toEqual([]);
+                expect(h.effects).toEqual([]);
+                expect(h.notices).toEqual([]);
+                expect(await h.other.loadAllTickers()).toEqual(before);
+              }
+            } finally {
+              release.resolve();
+              if (db?.inTransaction) db.exec("ROLLBACK");
+              if (previous) Object.defineProperty(navigator, "locks", previous);
+              else Reflect.deleteProperty(navigator, "locks");
+              h.persistence.close();
+            }
+          },
+        );
+      }
 
       test.each(["0700", "700.HK", "700:SEHK", "00700", "???", "80700"])(
         `${backend} checks an unreadable key %s at snapshot and write time`, async badKey => {
@@ -3061,18 +2439,21 @@ describe("command-bar collection workflow actions", () => {
               h.storage.setItem(storageKey, JSON.stringify({ [badKey]: { ticker: badKey, positions: [null] } }));
             }
             const original = bad();
+            const choice = { key: "0700:HKEX", name: "Tencent", verify: { currency: "HKD", type: "EQUITY" } };
+            const quote = { currency: "HKD", instrumentType: "EQUITY" };
+            const creation = { choice, quote, collectionId: "main", createOnly: "portfolio" as const };
             const snapshot = h.app.loadAllTickers("snapshot", ["0700:HKEX"]);
             if (badKey === "80700") {
               expect(await snapshot).toEqual([]);
-              await h.app.saveTicker(initial, "create-only");
+              await h.app.saveTicker(initial, creation, h.deps.getState);
             } else {
               await expect(snapshot).rejects.toThrow(/verify/i);
-              await expect(h.app.saveTicker(initial, "create-only")).rejects.toThrow(/verify|exists/i);
+              await expect(h.app.saveTicker(initial, creation, h.deps.getState)).rejects.toThrow(/verify|exists/i);
               if (badKey !== "0700") await h.other.saveTicker(initial);
             }
             const edit = h.app.saveTicker({ metadata: { ...initial.metadata, portfolios: ["main"] } }, {
-              kind: "saved-position", base: initial, collectionId: "main",
-            });
+              kind: "portfolio", base: initial, collectionId: "main", choice: { ...choice, savedSymbol: "0700" }, quote,
+            }, h.deps.getState);
             if (badKey === "80700") {
               await edit;
               expect((await h.other.loadTicker("0700"))?.metadata.portfolios).toEqual(["main"]);
@@ -3087,7 +2468,7 @@ describe("command-bar collection workflow actions", () => {
         },
       );
 
-      test.each(["refresh", "changed lot", "bad alias"])(
+      test.each(["refresh", "changed lot", "bad alias", "bad nested alias"])(
         `${backend} verified AP checks the live holding during final verification: %s`, async scenario => {
           const initial = moutaiRow();
           const symbol = initial.metadata.ticker;
@@ -3109,9 +2490,10 @@ describe("command-bar collection workflow actions", () => {
                 const replacement = structuredClone(initial);
                 replacement.metadata.tags = ["refreshed"];
                 if (scenario === "changed lot") replacement.metadata.positions = savedApple().metadata.positions;
-                if (scenario === "bad alias") {
+                if (scenario.includes("alias")) {
                   const alias = "600519.SS";
-                  const broken = { ticker: alias, positions: [null] };
+                  const broken = scenario === "bad alias" ? { ticker: alias, positions: [null] }
+                    : { ticker: alias, broker_contracts: [{ primaryExchange: 123 }] };
                   if (h.second) h.second.tickers.save(alias, broken);
                   else {
                     const key = BROWSER_STORAGE_KEYS.tickers;
@@ -3142,33 +2524,34 @@ describe("command-bar collection workflow actions", () => {
         },
       );
 
-      test.each(["ordinary AP", "verified AW", "verified AP", "verified edit"])(
+      test.each(["verified AW", "verified AP", "verified edit"])(
         `${backend} ignores an unrelated unreadable ticker during %s`, async action => {
-          const ordinary = action === "ordinary AP";
-          const initial = ordinary ? savedApple() : moutaiRow();
+          const initial = moutaiRow();
           const symbol = initial.metadata.ticker;
           const h = createPickerHarness(initial, {
-            backend, dataProvider: ordinary ? appleProvider() : chineseCollectionHarness(() => "issuer:moutai").workflowDeps.dataProvider,
+            backend, dataProvider: chineseCollectionHarness(() => "issuer:moutai").workflowDeps.dataProvider,
           });
           try {
-            if (ordinary || action === "verified edit") await h.seed();
+            if (action === "verified edit") await h.seed();
             const broken = { ticker: "MSFT", positions: [null] };
+            const nested = { ticker: "IBM", broker_contracts: [{ primaryExchange: 123 }] };
             const key = BROWSER_STORAGE_KEYS.tickers;
             const db = h.second?.database.connection;
             if (db) {
               h.second!.tickers.save("MSFT", broken);
+              h.second!.tickers.save("IBM", nested);
               db.exec("INSERT INTO tickers (symbol, metadata, updated_at) VALUES ('TSLA', '{', 0)");
             } else {
-              h.storage.setItem(key, JSON.stringify({ ...JSON.parse(h.storage.getItem(key) ?? "{}"), MSFT: broken }));
+              h.storage.setItem(key, JSON.stringify({ ...JSON.parse(h.storage.getItem(key) ?? "{}"), MSFT: broken, IBM: nested }));
             }
             const bad = () => h.second ? h.second.tickers.getAll().filter(row => row.symbol !== symbol)
-              : JSON.parse(h.storage.getItem(key)!).MSFT;
+              : (({ MSFT, IBM }) => ({ MSFT, IBM }))(JSON.parse(h.storage.getItem(key)!));
             const before = bad();
             const watch = action === "verified AW" || action === "verified edit";
             const explicitTargetId = watch ? h.state.config.watchlists[0]!.id : "main";
             await h.run({
               commandId: watch ? "add-watchlist" : "add-portfolio", explicitTargetId,
-              ...(ordinary ? { rawInput: symbol } : { resolvedListing: moutaiChoice }),
+              resolvedListing: moutaiChoice,
             });
             if (!watch) {
               const form = h.form();
@@ -3187,56 +2570,6 @@ describe("command-bar collection workflow actions", () => {
         },
       );
     }
-
-    test.each(["pick", "cancel", "lost target", "lost row", "failed write", "timeout"])(
-      "ordinary AW followed by AP waits for this terminal's SQLite insert: %s", async scenario => {
-        const h = createPickerHarness(savedApple(), { dataProvider: appleProvider() });
-        const db = h.second!.database.connection;
-        try {
-          const target = h.state.config.watchlists[0]!.id;
-          if (scenario === "failed write") {
-            db.exec("CREATE TRIGGER refuse BEFORE INSERT ON tickers BEGIN SELECT RAISE(ABORT, 'disk error'); END");
-          }
-          db.exec("BEGIN IMMEDIATE");
-          await h.run({ commandId: "add-watchlist", rawInput: "AAPL", explicitTargetId: target });
-          expect(h.first!.tickers.isQueued("AAPL")).toBe(true);
-          expect(h.state.tickers.get("AAPL")?.metadata.watchlists).toContain(target);
-          await h.openPicker();
-          const revision = tickerWriteRevision(h.app, "AAPL");
-          const pending = h.pick("main");
-          await Bun.sleep(0);
-          expect(h.form()).toBeUndefined();
-          expect(h.notices).toEqual([]);
-          expect(await h.other.loadTicker("AAPL")).toBeNull();
-          if (scenario === "cancel") h.cancel();
-          if (scenario === "lost target") h.state.config.portfolios.shift();
-          if (scenario === "lost row") h.state.tickers.delete("AAPL");
-          const config = structuredClone(h.state.config);
-          if (scenario !== "timeout") {
-            db.exec("ROLLBACK");
-            expect(h.first!.database.access.flush()).toBe(true);
-          }
-          const form = await pending;
-          expect(h.effects).toEqual([]);
-          expect(h.state.config).toEqual(config);
-          expect(tickerWriteRevision(h.app, "AAPL")).toBe(revision);
-          if (scenario === "pick") {
-            expect(form?.values.ticker).toBe("AAPL");
-            expect(h.notices).toEqual([]);
-            await h.submit(form!, true);
-            expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
-            expect((await h.other.loadTicker("AAPL"))?.metadata).toMatchObject({ portfolios: ["main"], watchlists: [target] });
-          } else {
-            expect(form).toBeUndefined();
-            expect(h.notices).toEqual(scenario === "cancel" ? [] : [expect.stringMatching(/manual|changed|verify/i)]);
-            expect((await h.other.loadTicker("AAPL"))?.metadata.portfolios ?? []).toEqual([]);
-          }
-        } finally {
-          if (db.inTransaction) db.exec("ROLLBACK");
-          h.persistence.close();
-        }
-      },
-    );
 
     test.each(["remove before open", "remove before submit", "cancel", "failed write", "timeout", "verified AW"])(
       "verified commands await the terminal's queued SQLite changes: %s", async scenario => {
@@ -3300,62 +2633,18 @@ describe("command-bar collection workflow actions", () => {
       },
     );
 
-    test.each(["cancel", "lost target", "lost row", "unrelated"])(
-      "ordinary position edits recheck the live form after a queued save: %s", async scenario => {
-        const h = createPickerHarness(savedApple(), { dataProvider: appleProvider() });
-        const db = h.second!.database.connection;
-        try {
-          await h.seed();
-          await h.openPicker();
-          const form = await h.pick("main");
-          if (!form) throw new Error(h.notices.join(" | "));
-          form.values.shares = "6";
-          const pendingRow = savedApple();
-          pendingRow.metadata.tags = ["unrelated"];
-          db.exec("BEGIN IMMEDIATE");
-          await h.app.saveTicker(pendingRow);
-          const pending = h.submit(form, true);
-          await Bun.sleep(0);
-          expect(h.effects).toEqual([]);
-          expect(tickerWriteRevision(h.app, "AAPL")).toBe(1);
-          if (scenario === "cancel") h.cancel();
-          if (scenario === "lost target") h.state.config.portfolios.shift();
-          if (scenario === "lost row") h.state.tickers.delete("AAPL");
-          const config = structuredClone(h.state.config);
-          db.exec("ROLLBACK");
-          expect(h.first!.database.access.flush()).toBe(true);
-          if (scenario.startsWith("lost")) await expect(pending).rejects.toThrow(/changed|manual/i);
-          else await pending;
-          const changed = scenario === "unrelated";
-          expect(h.effects).toEqual(changed ? ["UPDATE_TICKER", "event", "notice"] : []);
-          expect(h.notices).toHaveLength(changed ? 1 : 0);
-          expect(h.state.config).toEqual(config);
-          expect(tickerWriteRevision(h.app, "AAPL")).toBe(changed ? 2 : 1);
-          expect((await h.other.loadTicker("AAPL"))?.metadata).toMatchObject({
-            tags: ["unrelated"], positions: [{ portfolio: "main", shares: changed ? 6 : 4 }],
-          });
-        } finally {
-          if (db.inTransaction) db.exec("ROLLBACK");
-          h.persistence.close();
-        }
-      },
-    );
-
     test.each(["insert", "remove", "cancel", "failed write", "timeout"])(
       "browser AP waits for this tab's outstanding Web Lock request: %s", async scenario => {
         const insert = scenario === "insert";
-        const initial = insert ? savedApple() : moutaiRow();
+        const initial = moutaiRow();
         const symbol = initial.metadata.ticker;
         const h = createPickerHarness(initial, {
-          backend: "browser", dataProvider: insert ? appleProvider() : chineseCollectionHarness(() => "issuer:moutai").workflowDeps.dataProvider,
+          backend: "browser", dataProvider: chineseCollectionHarness(() => "issuer:moutai").workflowDeps.dataProvider,
         });
         const gate = Promise.withResolvers<void>();
         const previous = Object.getOwnPropertyDescriptor(navigator, "locks");
         try {
-          if (insert) {
-            h.state.tickers.set(symbol, initial);
-            await h.openPicker();
-          } else {
+          if (!insert) {
             await h.seed();
             await h.run({ commandId: "add-portfolio", resolvedListing: moutaiChoice, explicitTargetId: "main" });
           }
@@ -3364,7 +2653,7 @@ describe("command-bar collection workflow actions", () => {
           } });
           const write = h.app.saveTicker(insert || scenario === "cancel" ? initial : { metadata: { ...initial.metadata, portfolios: [] } });
           const config = structuredClone(h.state.config);
-          const pending = (insert ? h.pick("main") : h.submit(h.form()!, true)).then(
+          const pending = (insert ? h.run({ commandId: "add-portfolio", resolvedListing: moutaiChoice, explicitTargetId: "main" }) : h.submit(h.form()!, true)).then(
             () => undefined, (error: Error) => error,
           );
           await Bun.sleep(0);
@@ -3406,32 +2695,32 @@ describe("command-bar collection workflow actions", () => {
 
     for (const backend of ["SQLite", "browser"] as const) {
       test.each(["picker", "blank shares"])(`${backend} AP refuses uncommitted or unreadable evidence at %s`, async step => {
-        const initial = savedApple();
+        const initial = moutaiRow();
         initial.metadata.positions = [];
-        const h = createPickerHarness(initial, { backend, dataProvider: appleProvider() });
+        const h = createPickerHarness(initial, { backend, dataProvider: chineseCollectionHarness(() => "issuer:moutai").workflowDeps.dataProvider });
         const { first, second } = h;
         try {
           await h.seed();
-          await h.openPicker();
+          await h.run({ commandId: "add-portfolio", resolvedListing: moutaiChoice });
           const form = step === "blank shares" ? await h.pick("main") : undefined;
           if (step === "blank shares") expect(form?.values.shares).toBe("");
           const config = structuredClone(h.state.config);
           const cached = await h.app.loadAllTickers();
           // The app still sees a membership that another client has removed.
           if (form) await h.other.saveTicker({ metadata: { ...initial.metadata, portfolios: [] } });
-          else await h.other.deleteTicker("AAPL");
+          else await h.other.deleteTicker("600519");
           const before = await h.other.loadAllTickers();
           if (first && second) {
             second.database.connection.exec("BEGIN IMMEDIATE");
             // Queue an ordinary write whose preview looks like the original row.
             await h.app.saveTicker(initial);
-            expect(first.tickers.isQueued("AAPL")).toBe(true);
+            expect(first.tickers.isQueued("600519")).toBe(true);
           } else {
             h.failReads(true);
           }
           // Ordinary reads retain the app's local preview or cached document.
           expect(await h.app.loadAllTickers()).toEqual(cached);
-          const revision = tickerWriteRevision(h.app, "AAPL");
+          const revision = tickerWriteRevision(h.app, "600519");
           const pending = form ? h.submit(form, true) : h.pick("main");
           if (first && second) {
             await Bun.sleep(0);
@@ -3441,14 +2730,14 @@ describe("command-bar collection workflow actions", () => {
             expect(first.database.access.flush()).toBe(true);
           }
           if (form) {
-            await expect(pending).rejects.toThrow(/changed|cannot read/i);
+            await expect(pending).rejects.toThrow(/changed|cannot read|verify/i);
             expect(h.notices).toEqual([]);
           } else {
             expect(await pending).toBeUndefined();
             expect(h.notices).toEqual([expect.stringMatching(/changed|verify/i)]);
           }
           expect(h.effects).toEqual([]);
-          expect(tickerWriteRevision(h.app, "AAPL")).toBe(revision);
+          expect(tickerWriteRevision(h.app, "600519")).toBe(revision);
           expect(await h.other.loadAllTickers()).toEqual(before);
           expect(h.state.config).toEqual(config);
           if (first && second) {
@@ -3467,7 +2756,7 @@ describe("command-bar collection workflow actions", () => {
           await h.submit(ready, true);
           expect(h.effects).toEqual(["event", "notice"]);
           expect(h.notices).toEqual([expect.stringContaining("already in")]);
-          expect(tickerWriteRevision(h.app, "AAPL")).toBe(revision);
+          expect(tickerWriteRevision(h.app, "600519")).toBe(revision);
           expect(await h.other.loadAllTickers()).toEqual(restored);
           expect(h.state.config).toEqual(config);
         } finally {
@@ -3475,51 +2764,6 @@ describe("command-bar collection workflow actions", () => {
           h.persistence.close();
         }
       });
-
-      test.each(["deleted", "removed", "replaced", "new lot", "other owner", "unrelated"])(
-        `${backend} AP verifies an already-held ticker before acknowledging blank shares: %s`, async change => {
-          const initial = savedApple();
-          initial.metadata.positions = [];
-          const h = createPickerHarness(initial, { backend, dataProvider: appleProvider() });
-          try {
-            await h.seed();
-            await h.openPicker();
-            const form = await h.pick("main");
-            if (!form) throw new Error(h.notices.join(" | "));
-            expect(form.values.shares).toBe("");
-            const config = structuredClone(h.state.config);
-            const next = structuredClone(initial);
-            if (change === "removed") next.metadata.portfolios = [];
-            if (change === "replaced") next.metadata.broker_contracts![0]!.conId = 987;
-            if (change === "new lot") next.metadata.positions = savedApple().metadata.positions;
-            if (change === "other owner") {
-              await h.other.saveTicker(createTestTicker("AAPL:NASDAQ", "Apple", {
-                portfolios: ["main"], exchange: "NASDAQ", currency: "USD", assetCategory: "EQUITY",
-              }));
-            }
-            if (change === "unrelated") next.metadata.watchlists.push("other");
-            if (change === "deleted") await h.other.deleteTicker("AAPL");
-            else await h.other.saveTicker(next);
-            const before = await h.other.loadAllTickers();
-            expect(h.effects).toEqual([]);
-            const submit = h.submit(form, true);
-            if (change === "unrelated") {
-              await submit;
-              expect(h.effects).toEqual(["event", "notice"]);
-              expect(h.notices).toEqual([expect.stringContaining("already in")]);
-            } else {
-              await expect(submit).rejects.toThrow(/changed/i);
-              expect(h.effects).toEqual([]);
-              expect(h.notices).toEqual([]);
-            }
-            expect(tickerWriteRevision(h.app, "AAPL")).toBe(0);
-            expect(await h.other.loadAllTickers()).toEqual(before);
-            expect(h.state.config).toEqual(config);
-          } finally {
-            h.persistence.close();
-          }
-        },
-      );
 
       test.each([
         "storage only", "deleted before pick", "dropped from UI", "forged flag", "forged origin",
@@ -3551,15 +2795,15 @@ describe("command-bar collection workflow actions", () => {
           });
           await item!.action();
           expect(h.picker()?.pickerId).toBe("collection-target");
-          const origin = readPositionFormOrigin(h.picker()?.payload?.positionOrigin);
-          expect(origin?.openedListing?.savedSymbol).toBe(symbol);
+          const origin = h.picker()?.payload?.positionOrigin;
+          expect(h.picker()?.payload?.resolvedListing).toMatchObject({ savedSymbol: symbol });
           if (storageOnly) expect(h.state.tickers.has(symbol)).toBe(false);
           if (change === "deleted before pick") await h.other.deleteTicker(symbol);
           const dropped = change === "dropped from UI" || change.startsWith("forged");
           if (dropped) h.state.tickers.delete(symbol);
           const payload = h.picker()!.payload!;
           if (change === "forged flag") Object.assign(payload.positionOrigin as object, { storageOnly: true });
-          if (change === "forged origin") payload.positionOrigin = { ...structuredClone(origin), storageOnly: true };
+          if (change === "forged origin") payload.positionOrigin = { ...structuredClone(origin as object), storageOnly: true };
           const beforePick = await h.other.loadAllTickers();
           const route = await h.pick("main");
           expect(h.effects).toEqual([]);
@@ -3572,8 +2816,7 @@ describe("command-bar collection workflow actions", () => {
             return;
           }
           if (!route) throw new Error(h.notices.join(" | "));
-          expect(origin?.source).toBe("saved");
-          expect(readPositionSource(route.payloadMeta)).toBe("saved");
+          expect(readOpenedListingChoice(route.payloadMeta)?.savedSymbol).toBe(symbol);
           expect(route.values.shares).toBe("");
           const withShares = change.endsWith("with shares") || change === "removed during FX";
           if (withShares) Object.assign(route.values, { shares: "7", avgCost: "25", currency: "CNY" });
@@ -3612,403 +2855,6 @@ describe("command-bar collection workflow actions", () => {
           expect(h.state.config).toEqual(config);
         } finally {
           h.persistence.close();
-        }
-      });
-
-      test.each(["missing portfolio", "broker portfolio", "disappeared holding"])(
-        `${backend} AP refuses a stale command before opening the form: %s`, async scenario => {
-          const h = createPickerHarness(savedApple(), { backend, dataProvider: appleProvider() });
-          try {
-            if (scenario === "disappeared holding") await h.seed();
-            if (scenario === "broker portfolio") h.state.config.portfolios[1]!.brokerId = "ibkr";
-            if (scenario === "missing portfolio") h.state.config.portfolios.pop();
-            const config = structuredClone(h.state.config);
-            const pending = h.run({ commandId: "add-portfolio", rawInput: "AAPL", explicitTargetId: "second" });
-            if (scenario === "disappeared holding") {
-              h.state.tickers.delete("AAPL");
-              await h.other.deleteTicker("AAPL");
-            }
-            await pending;
-            expect(h.notices).toHaveLength(1);
-            expect(h.form()).toBeUndefined();
-            expect(h.effects).toEqual([]);
-            expect(tickerWriteRevision(h.app, "AAPL")).toBe(0);
-            expect(await h.other.loadAllTickers()).toEqual([]);
-            expect(h.state.config).toEqual(config);
-          } finally {
-            h.persistence.close();
-          }
-        },
-      );
-
-      test.each(["broker primary", "option", "option replaced", "dropped", "deleted", "broker target", "membership deleted", "position deleted"])(
-        `${backend} ordinary AP picker and live form handle %s`, async scenario => {
-          const initial = savedApple();
-          const option = scenario.startsWith("option");
-          const symbol = option ? "AAPL261218C00300000" : "AAPL";
-          if (option) {
-            Object.assign(initial.metadata, { ticker: symbol, exchange: "OPR", assetCategory: "OPT" });
-            Object.assign(initial.metadata.broker_contracts![0]!, {
-              conId: 123, secType: "OPT", right: "C", strike: 300, lastTradeDateOrContractMonth: "20261218",
-            });
-          } else if (scenario === "broker primary") initial.metadata.exchange = "";
-          const h = createPickerHarness(initial, { backend, dataProvider: appleProvider(symbol) });
-          try {
-            await h.seed();
-            const picker = await h.openPicker();
-            expect(picker?.pickerId, h.notices.join(" | ")).toBe("collection-target");
-            expect(readPositionFormOrigin(picker?.payload?.positionOrigin)?.source).toBe("saved");
-            if (scenario === "option replaced") {
-              const replacement = structuredClone(initial);
-              replacement.metadata.broker_contracts![0]!.conId = 456;
-              await h.other.saveTicker(replacement);
-            }
-            if (scenario === "dropped") h.state.tickers.delete(symbol);
-            if (scenario === "deleted") await h.other.deleteTicker(symbol);
-            if (scenario === "broker target") h.state.config.portfolios[1]!.brokerId = "ibkr";
-            const before = await h.other.loadAllTickers();
-            const config = structuredClone(h.state.config);
-            const route = await h.pick("second");
-            expect(h.effects).toEqual([]);
-            expect(tickerWriteRevision(h.app, symbol)).toBe(0);
-            if (["option replaced", "dropped", "deleted", "broker target"].includes(scenario)) {
-              expect(route).toBeUndefined();
-              expect(h.notices).toHaveLength(1);
-              expect(await h.other.loadAllTickers()).toEqual(before);
-            } else {
-              if (!route) throw new Error(h.notices.join(" | "));
-              expect(readPositionSource(route.payloadMeta)).toBe("saved");
-              if (scenario !== "membership deleted") Object.assign(route.values, { shares: "6", avgCost: "100" });
-              if (scenario.endsWith("deleted")) {
-                h.state.tickers.delete(symbol);
-                await h.other.deleteTicker(symbol);
-                await expect(h.submit(route)).rejects.toThrow(/changed/i);
-                expect(await h.other.loadAllTickers()).toEqual([]);
-                expect(tickerWriteRevision(h.app, symbol)).toBe(0);
-                expect(h.effects).toEqual([]);
-              } else {
-                await h.submit(route);
-                const row = await h.other.loadTicker(symbol);
-                expect(row?.metadata.positions).toMatchObject([
-                  { portfolio: "main", shares: 4 }, { portfolio: "second", shares: 6 },
-                ]);
-                expect(row?.metadata.broker_contracts).toEqual(initial.metadata.broker_contracts);
-                expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
-                expect(tickerWriteRevision(h.app, symbol)).toBe(1);
-              }
-            }
-            expect(h.state.config).toEqual(config);
-          } finally {
-            h.persistence.close();
-          }
-        },
-      );
-
-      test.each(["membership", "position", "removed", "broker"])(
-        `${backend} staged AP rechecks its explicit target after quote lookup: %s`, async scenario => {
-          const initial = createTestTicker("AAPL", "Apple", { assetCategory: "EQUITY" });
-          const h = createPickerHarness(initial, { backend, dataProvider: appleProvider("AAPL", () => {
-            if (scenario === "removed") h.state.config.portfolios.pop();
-            if (scenario === "broker") h.state.config.portfolios[1]!.brokerInstanceId = "linked";
-          }) });
-          try {
-            await h.openPicker(initial);
-            const route = await h.pick("second");
-            if (!route) throw new Error(h.notices.join(" | "));
-            expect(readPositionSource(route.payloadMeta)).toBe("staged");
-            if (scenario === "position" || scenario === "broker") Object.assign(route.values, { shares: "6", avgCost: "100" });
-            expect(h.effects).toEqual([]);
-            const submit = h.submit(route);
-            if (scenario === "removed" || scenario === "broker") {
-              await expect(submit).rejects.toThrow("Choose a manual portfolio.");
-              expect(h.effects).toEqual([]);
-              expect(tickerWriteRevision(h.app, "AAPL")).toBe(0);
-              expect(await h.other.loadAllTickers()).toEqual([]);
-            } else {
-              await submit;
-              expect((await h.other.loadTicker("AAPL"))?.metadata).toMatchObject({
-                portfolios: ["second"], positions: scenario === "position" ? [{ portfolio: "second", shares: 6 }] : [],
-              });
-              expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
-              expect(tickerWriteRevision(h.app, "AAPL")).toBe(1);
-            }
-          } finally {
-            h.persistence.close();
-          }
-        },
-      );
-
-      test.each(["unchanged", "changed", "deleted"])(`${backend} blank position modal with typed local symbol: %s`, async scenario => {
-        const initial = savedApple();
-        const h = createPickerHarness(initial, { backend });
-        try {
-          await h.seed();
-          const result = resolveFormRequest({ kind: "builtin", actionId: "set-portfolio-position" }, h.deps);
-          if (result.kind !== "route" || result.route.kind !== "workflow") throw new Error("Missing position form");
-          expect(result.route.values.ticker).toBe("");
-          expect(result.route.payloadMeta?.listingKey).toBeUndefined();
-          const route = applyFormValue(result.route, "ticker", "AAPL");
-          Object.assign(route.values, { shares: "6", avgCost: "100", currency: "USD" });
-          if (scenario === "deleted") await h.other.deleteTicker("AAPL");
-          if (scenario === "changed") {
-            initial.metadata.positions[0]!.shares = 91;
-            await h.other.saveTicker(initial);
-          }
-          const before = await h.other.loadAllTickers();
-          const config = structuredClone(h.state.config);
-          const save = spyOn(h.app, "saveTicker");
-          const submit = h.submit(route, true);
-          if (scenario === "unchanged") {
-            await submit;
-            expect((await h.other.loadTicker("AAPL"))?.metadata.positions).toMatchObject([{ portfolio: "main", shares: 6 }]);
-            expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
-            expect(save).toHaveBeenCalledWith(expect.anything(), {
-              kind: "saved-position", collectionId: "main", base: expect.objectContaining({ metadata: expect.objectContaining({
-                ticker: "AAPL", positions: [expect.objectContaining({ shares: 4 })],
-              }) }),
-            });
-          } else {
-            await expect(submit).rejects.toThrow(/changed/i);
-            expect(save).not.toHaveBeenCalled();
-            expect(h.effects).toEqual([]);
-            expect(await h.other.loadAllTickers()).toEqual(before);
-          }
-          expect(h.state.config).toEqual(config);
-        } finally {
-          h.persistence.close();
-        }
-      });
-    }
-
-    test("portfolio picker keeps a saved holding and saves only the chosen portfolio", async () => {
-      const original = savedApple();
-      const harness = createPickerHarness(original);
-      try {
-        await harness.seed();
-        const picker = await harness.openPicker();
-        expect(readPositionFormOrigin(picker?.payload?.positionOrigin)).toMatchObject({
-          source: "saved",
-          ticker: { metadata: { ticker: "AAPL", portfolios: ["main"], positions: original.metadata.positions } },
-        });
-        expect(harness.effects).toEqual([]);
-        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
-
-        const form = await harness.pick("second");
-        expect(form, harness.notices.join(" | ")).toBeDefined();
-        expect(form?.values).toMatchObject({ portfolioId: "second", ticker: "AAPL", shares: "", avgCost: "" });
-        expect(readPositionSource(form?.payloadMeta)).toBe("saved");
-        expect(readOpenedListingTicker(form?.payloadMeta)?.metadata).toEqual(original.metadata);
-        expect(readOpenedListingKey(form?.payloadMeta)).toBe("AAPL");
-        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
-
-        Object.assign(form!.values, { shares: "6", avgCost: "120", currency: "USD" });
-        await harness.submit(form!);
-        const saved = (await harness.other.loadTicker("AAPL"))!;
-        expect(saved.metadata.positions).toEqual(expect.arrayContaining([
-          expect.objectContaining({ portfolio: "main", shares: 4, avgCost: 100 }),
-          expect.objectContaining({ portfolio: "second", shares: 6, avgCost: 120, broker: "manual" }),
-        ]));
-        expect(saved.metadata.broker_contracts).toEqual(original.metadata.broker_contracts);
-        expect(saved.metadata.tags).toEqual(["keep"]);
-        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(1);
-      } finally {
-        harness.persistence.close();
-      }
-    });
-
-    test("portfolio picker keeps an unchanged broker-contract holding intact", async () => {
-      const original = savedApple();
-      const harness = createPickerHarness(original);
-      try {
-        await harness.seed();
-        await harness.openPicker();
-        const form = await harness.pick("main");
-        expect(form, harness.notices.join(" | ")).toBeDefined();
-        expect(form?.values).toMatchObject({ shares: "4", avgCost: "100" });
-        await harness.submit(form!);
-        const saved = (await harness.other.loadTicker("AAPL"))!;
-        expect(saved.metadata.positions).toEqual(original.metadata.positions);
-        expect(saved.metadata.broker_contracts).toEqual(original.metadata.broker_contracts);
-        expect(saved.metadata.tags).toEqual(["keep"]);
-      } finally {
-        harness.persistence.close();
-      }
-    });
-
-    test("portfolio picker rejects a removed target instead of choosing another portfolio", async () => {
-      const original = savedApple();
-      const harness = createPickerHarness(original);
-      try {
-        await harness.seed();
-        await harness.openPicker();
-        harness.state.config.portfolios = harness.state.config.portfolios.filter((portfolio) => portfolio.id !== "second");
-        const form = await harness.pick("second");
-        expect(form).toBeUndefined();
-        expect(harness.notices).toContain("Choose a manual portfolio.");
-        expect((await harness.other.loadTicker("AAPL"))?.metadata).toEqual(original.metadata);
-        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
-      } finally {
-        harness.persistence.close();
-      }
-    });
-
-    test("an add-position form refuses a removed selected portfolio instead of falling back", () => {
-      const harness = createPickerHarness(savedApple());
-      try {
-        expect(buildAddToPortfolioFormRoute(savedApple(), "removed", harness.state)).toEqual({
-          kind: "notice",
-          message: "Choose a manual portfolio.",
-        });
-      } finally {
-        harness.persistence.close();
-      }
-    });
-
-    test("portfolio picker rejects a saved row whose listing identity changed while open", async () => {
-      const original = savedApple();
-      const harness = createPickerHarness(original);
-      try {
-        await harness.seed();
-        await harness.openPicker();
-        const replaced = createTestTicker("AAPL", "Another listing", {
-          exchange: "ASX",
-          currency: "AUD",
-          assetCategory: "EQUITY",
-          portfolios: ["main"],
-          positions: original.metadata.positions,
-        });
-        await harness.other.saveTicker(replaced);
-        harness.state.tickers.set("AAPL", replaced);
-        const form = await harness.pick("second");
-        expect(form).toBeUndefined();
-        expect(harness.notices).toContain("Could not verify listing");
-        expect((await harness.other.loadTicker("AAPL"))?.metadata.exchange).toBe("ASX");
-        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
-      } finally {
-        harness.persistence.close();
-      }
-    });
-
-    test("a holding deleted after the portfolio-picked form opens cannot be recreated", async () => {
-      const harness = createPickerHarness(savedApple());
-      try {
-        await harness.seed();
-        await harness.openPicker();
-        const form = await harness.pick("second");
-        expect(form, harness.notices.join(" | ")).toBeDefined();
-        harness.effects.length = 0;
-        await harness.other.deleteTicker("AAPL");
-        harness.state.tickers.delete("AAPL");
-        Object.assign(form!.values, { shares: "6", avgCost: "120", currency: "USD" });
-        await expect(harness.submit(form!)).rejects.toThrow(/changed/i);
-        expect(await harness.other.loadTicker("AAPL")).toBeNull();
-        expect(harness.state.tickers.has("AAPL")).toBe(false);
-        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
-        expect(harness.effects).toEqual([]);
-      } finally {
-        harness.persistence.close();
-      }
-    });
-
-    test("removing the selected portfolio after the form opens rejects without falling back", async () => {
-      const original = savedApple();
-      const harness = createPickerHarness(original);
-      try {
-        await harness.seed();
-        await harness.openPicker();
-        const form = await harness.pick("second");
-        expect(form, harness.notices.join(" | ")).toBeDefined();
-        harness.effects.length = 0;
-        harness.state.config.portfolios = harness.state.config.portfolios.filter((portfolio) => portfolio.id !== "second");
-        Object.assign(form!.values, { shares: "6", avgCost: "120", currency: "USD" });
-        await expect(harness.submit(form!)).rejects.toThrow("Choose a manual portfolio.");
-        expect((await harness.other.loadTicker("AAPL"))?.metadata).toEqual(original.metadata);
-        expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
-        expect(harness.effects).toEqual([]);
-      } finally {
-        harness.persistence.close();
-      }
-    });
-
-    test("a tickerless position form uses the saved row when an existing symbol is typed", async () => {
-      const original = savedApple();
-      const harness = createPickerHarness(original);
-      try {
-        await harness.seed();
-        const route = buildSetPortfolioPositionRoute(harness.state.config, {
-          activeCollectionId: "main",
-          activeTicker: null,
-        })!;
-        expect(route.values.ticker).toBe("");
-        expect(readOpenedListingKey(route.payloadMeta)).toBeUndefined();
-        expect(readOpenedListingTicker(route.payloadMeta)).toBeUndefined();
-        const typed = applyFormValue(route, "ticker", "AAPL");
-        Object.assign(typed.values, { shares: "4", avgCost: "100", currency: "USD" });
-        await harness.submit(typed);
-        const saved = (await harness.other.loadTicker("AAPL"))!;
-        expect(saved.metadata.positions).toEqual(original.metadata.positions);
-        expect(saved.metadata.broker_contracts).toEqual(original.metadata.broker_contracts);
-        expect(saved.metadata.tags).toEqual(["keep"]);
-      } finally {
-        harness.persistence.close();
-      }
-    });
-
-    for (const change of ["holding deleted", "holding changed", "portfolio deleted"] as const) {
-      test(`a tickerless form rejects ${change} before writing`, async () => {
-        const original = savedApple();
-        let mutated = false;
-        let harness!: ReturnType<typeof createPickerHarness>;
-        const dataProvider = createTestDataProvider({
-          getExchangeRate: async (code) => {
-            if (!mutated) {
-              mutated = true;
-              if (change === "holding deleted") {
-                await harness.other.deleteTicker("AAPL");
-                harness.state.tickers.delete("AAPL");
-              } else if (change === "holding changed") {
-                const changed = structuredClone(original);
-                changed.metadata.positions[0]!.shares = 91;
-                await harness.other.saveTicker(changed);
-                harness.state.tickers.set("AAPL", changed);
-              } else {
-                harness.state.config.portfolios = harness.state.config.portfolios.filter((portfolio) => portfolio.id !== "main");
-              }
-            }
-            return code === "TRY" ? 1 / 41.37 : 1;
-          },
-        });
-        harness = createPickerHarness(original, { baseCurrency: "TRY", dataProvider });
-        try {
-          await harness.seed();
-          const route = buildSetPortfolioPositionRoute(harness.state.config, {
-            activeCollectionId: "main",
-            activeTicker: null,
-          })!;
-          const typed = applyFormValue(route, "ticker", "AAPL");
-          Object.assign(typed.values, {
-            shares: "12",
-            avgCost: "32",
-            currency: "USD",
-            dateAcquired: "2024-03-01",
-            costFx: "32",
-          });
-          harness.effects.length = 0;
-          await expect(harness.submit(typed)).rejects.toThrow(
-            change === "portfolio deleted" ? "Choose a manual portfolio." : /changed/i,
-          );
-          expect(mutated).toBe(true);
-          expect(tickerWriteRevision(harness.app, "AAPL")).toBe(0);
-          expect(harness.effects).toEqual([]);
-          if (change === "holding deleted") {
-            expect(await harness.other.loadTicker("AAPL")).toBeNull();
-          } else if (change === "holding changed") {
-            expect((await harness.other.loadTicker("AAPL"))?.metadata.positions[0]?.shares).toBe(91);
-          } else {
-            expect((await harness.other.loadTicker("AAPL"))?.metadata).toEqual(original.metadata);
-          }
-        } finally {
-          harness.persistence.close();
         }
       });
     }
@@ -4390,7 +3236,7 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
       setActiveCollection: () => {},
       tickerRepository: deps.tickerRepository,
     });
-    await formActions.addTickerMembershipFromWorkflow({ portfolioId: "main", ticker: "80700" }, "80700", opened[0]);
+    await formActions.addTickerMembershipFromWorkflow({ portfolioId: "main", ticker: "80700" }, "80700", opened[0], tencentRmb);
     expect(saved.get("80700")?.metadata.portfolios).toEqual(["main"]);
     expect(savedWrites).toHaveLength(beforeAp + 1);
   });

@@ -8,7 +8,7 @@ import { equityListingKey } from "../../../../tickers/search/mainland-names";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { ResultItem } from "../../list/model";
 import { resolvePreferredCollectionTarget } from "../../workflow/ops";
-import { tickerListingKey } from "../../workflow/collection-ticker";
+import { tickerListingKey } from "../../../../tickers/listing-identity";
 import type {
   ChineseWriteCommandId,
   ChineseWriteRequest,

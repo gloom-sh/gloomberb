@@ -14,7 +14,7 @@ import {
 } from "../helpers";
 import { resolveBrokerWorkflowSelection, type WorkflowStringValues } from "./broker";
 import { parseOwnerValue } from "./builtin";
-import { readOpenedListingChoice, readOpenedListingKey, readOpenedListingTicker, readPositionSource } from "./portfolio-position";
+import { readOpenedListingChoice, readOpenedListingKey, readOpenedListingTicker } from "./portfolio-position";
 import { recordPluginCommandOpen } from "../commands/plugin/items";
 import type { PaneTemplateCreateOptions } from "../../../types/plugin";
 import type {
@@ -165,22 +165,18 @@ export async function submitCommandBarWorkflow(options: {
           const listingKey = readOpenedListingKey(route.payloadMeta);
           const openedTicker = readOpenedListingTicker(route.payloadMeta);
           const openedListing = readOpenedListingChoice(route.payloadMeta);
-          const source = readPositionSource(route.payloadMeta);
+          if ((route.payloadMeta?.openedListing || route.payloadMeta?.openedTicker) && (!openedTicker || !openedListing)) {
+            throw new Error("Could not verify listing");
+          }
           if (!position) {
-            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey, openedTicker, openedListing, source);
+            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey, openedTicker, openedListing);
           } else {
-            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey, openedTicker, openedListing, source);
+            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey, openedTicker, openedListing);
           }
           break;
         }
         case "set-portfolio-position":
-          await collectionWorkflowActions.setPortfolioPositionFromWorkflow(
-            route.values,
-            readOpenedListingKey(route.payloadMeta),
-            readOpenedListingTicker(route.payloadMeta),
-            readOpenedListingChoice(route.payloadMeta),
-            readPositionSource(route.payloadMeta),
-          );
+          await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, readOpenedListingKey(route.payloadMeta));
           break;
         default:
           break;

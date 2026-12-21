@@ -264,7 +264,12 @@ export async function applyCollectionMembershipChange(
   const result = withCollectionMembership(ticker, kind, action, collectionId);
   if (!result.changed) return result;
 
-  const saved = await deps.tickerRepository.saveTicker(result.ticker, snapshot) ?? result.ticker;
+  if (!snapshot) {
+    await deps.tickerRepository.saveTicker(result.ticker);
+    deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
+    return result;
+  }
+  const saved = await deps.tickerRepository.saveTicker(result.ticker, snapshot, deps.getState) ?? result.ticker;
   deps.dispatch({ type: "UPDATE_TICKER", ticker: saved });
   return { changed: true, ticker: saved };
 }

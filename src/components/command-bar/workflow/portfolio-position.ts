@@ -12,18 +12,6 @@ import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-curren
 import { DATE_FIELD_EXAMPLES } from "../../../utils/calendar-date";
 import { US_CENTS } from "../../../utils/currency-units";
 
-/** A new collection row can be derived from an existing, separately stored research alias. */
-export type PortfolioFormTicker = TickerRecord & { researchAlias?: string };
-
-export type PositionSource = "saved" | "staged";
-
-/** The opening snapshot carried through target pickers into a portfolio position form. */
-export interface PositionFormOrigin {
-  ticker: PortfolioFormTicker;
-  source: PositionSource;
-  openedListing?: QuickAddListing;
-}
-
 export interface SetPortfolioPositionWorkflowState {
   fields: CommandBarWorkflowField[];
   values: Record<string, CommandBarFieldValue>;
@@ -32,62 +20,12 @@ export interface SetPortfolioPositionWorkflowState {
   listingKey: string | null;
 }
 
-function clonePortfolioFormTicker(ticker: PortfolioFormTicker): PortfolioFormTicker {
-  return {
-    metadata: structuredClone(ticker.metadata),
-    ...(ticker.researchAlias ? { researchAlias: ticker.researchAlias } : {}),
-  };
-}
-
-function cloneOpenedListing(openedListing: QuickAddListing): QuickAddListing {
-  return {
-    ...openedListing,
-    ...(openedListing.verify ? { verify: { ...openedListing.verify } } : {}),
-  };
-}
-
-export function createPositionFormOrigin(
-  ticker: PortfolioFormTicker,
-  inState: boolean,
-  openedListing?: QuickAddListing,
-): PositionFormOrigin {
-  return {
-    ticker: clonePortfolioFormTicker(ticker),
-    source: inState || openedListing?.savedSymbol === ticker.metadata.ticker ? "saved" : "staged",
-    ...(openedListing ? { openedListing: cloneOpenedListing(openedListing) } : {}),
-  };
-}
-
-export function readPositionFormOrigin(value: unknown): PositionFormOrigin | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  // Preserve the object identity used to look up the command's private snapshot.
-  const origin = value as PositionFormOrigin;
-  if (!readOpenedListingTicker({ openedTicker: origin.ticker })) return undefined;
-  if (origin.source !== "saved" && origin.source !== "staged") return undefined;
-  if (origin.openedListing && !readOpenedListingChoice({ openedListing: origin.openedListing })) return undefined;
-  return origin;
-}
-
 /**
  * The route meta that keeps a position form on the row it opened on. Typed, a bare symbol is its US listing: AAA
  * saved for the ASX fund reads as the NYSE Arca one, so a form saved with its Ticker unchanged would hold that.
  */
-export function openedListingMeta(
-  listingKey: string | null,
-  openedTicker?: PortfolioFormTicker | null,
-  openedListing?: QuickAddListing,
-  positionSource?: PositionSource,
-): { listingKey: string; positionSource?: PositionSource; openedTicker?: PortfolioFormTicker; openedListing?: QuickAddListing } | undefined {
-  const ticker = openedTicker ? clonePortfolioFormTicker(openedTicker) : undefined;
-  const listing = openedListing ? cloneOpenedListing(openedListing) : undefined;
-  return listingKey
-    ? {
-      listingKey,
-      ...(ticker ? { openedTicker: ticker } : {}),
-      ...(positionSource ? { positionSource } : {}),
-      ...(listing ? { openedListing: listing } : {}),
-    }
-    : undefined;
+export function openedListingMeta(listingKey: string | null): { listingKey: string } | undefined {
+  return listingKey ? { listingKey } : undefined;
 }
 
 /** The row a submitted position form opened on, from its route meta. */
@@ -95,14 +33,9 @@ export function readOpenedListingKey(meta: Record<string, unknown> | undefined):
   return typeof meta?.listingKey === "string" && meta.listingKey ? meta.listingKey : undefined;
 }
 
-export function readPositionSource(meta: Record<string, unknown> | undefined): PositionSource | undefined {
-  const source = meta?.positionSource;
-  return source === "saved" || source === "staged" ? source : undefined;
-}
-
 /** A verified listing carried in memory while its form is open, so cancelling writes nothing. */
-export function readOpenedListingTicker(meta: Record<string, unknown> | undefined): PortfolioFormTicker | undefined {
-  const ticker = meta?.openedTicker as PortfolioFormTicker | undefined;
+export function readOpenedListingTicker(meta: Record<string, unknown> | undefined): TickerRecord | undefined {
+  const ticker = meta?.openedTicker as TickerRecord | undefined;
   return ticker && typeof ticker === "object" && ticker.metadata && typeof ticker.metadata.ticker === "string"
     ? ticker
     : undefined;
@@ -129,8 +62,6 @@ interface ManualPortfolioPositionWorkflowOptions {
   positionOptional?: boolean;
   defaultAvgCost?: number | null;
   hidePortfolioFieldWhenSingleOption?: boolean;
-  /** Refuse a preferred id that no longer names a manual portfolio instead of choosing another one. */
-  requirePreferredPortfolio?: boolean;
 }
 
 /**
@@ -169,12 +100,7 @@ function buildManualPortfolioPositionWorkflow(
   const manualPortfolios = config.portfolios.filter(isManualPortfolio);
   if (manualPortfolios.length === 0) return null;
 
-  const preferredPortfolioId = options.preferredPortfolioId?.trim();
-  const preferredPortfolio = preferredPortfolioId
-    ? manualPortfolios.find((portfolio) => portfolio.id === preferredPortfolioId)
-      ?? (options.requirePreferredPortfolio ? undefined : manualPortfolios[0])
-    : manualPortfolios[0];
-  if (!preferredPortfolio) return null;
+  const preferredPortfolio = manualPortfolios.find((portfolio) => portfolio.id === options.preferredPortfolioId) ?? manualPortfolios[0]!;
   const prefill = options.ticker ? getManualPortfolioPositionPrefill(options.ticker, preferredPortfolio.id) : null;
   const preferredPosition = prefill?.position ?? null;
   // Lots with nothing to total start blank, not at the default cost.
@@ -316,6 +242,5 @@ export function buildAddToPortfolioWorkflow(
     positionOptional: true,
     defaultAvgCost: options.defaultAvgCost,
     hidePortfolioFieldWhenSingleOption: true,
-    requirePreferredPortfolio: true,
   });
 }

@@ -15,7 +15,6 @@ import type { CommandBarEnvironment } from "../surface/environment";
 import type { CommandBarRoute } from "../workflow/types";
 import type { OpenInlineConfirm } from "./confirm";
 import type { QuickAddListing } from "../../../tickers/collection-listings";
-import type { PositionFormOrigin, PositionSource } from "../workflow/portfolio-position";
 
 interface UseCommandBarRouteActionsOptions {
   env: CommandBarEnvironment;
@@ -28,7 +27,6 @@ interface UseCommandBarRouteActionsOptions {
     ticker: TickerRecord,
     preferredPortfolioId?: string | null,
     openedListing?: QuickAddListing,
-    positionSource?: PositionSource,
   ) => void;
   openBuiltInWorkflow: (actionId: string) => void;
   openInlineConfirm: OpenInlineConfirm;
@@ -110,7 +108,7 @@ export function useCommandBarRouteActions({
     directMembership?: boolean,
     listingKey?: string,
     resolvedListing?: QuickAddListing,
-    positionOrigin?: PositionFormOrigin,
+    positionOrigin?: object,
   ) => {
     const request = ++collectionRequest.current;
     const visit = routeVisitRef.current;

@@ -1,6 +1,7 @@
 import type { TickerMetadata, TickerRecord } from "../../../../types/ticker";
 import { backendRequest } from "../backend-rpc";
-import { isListingEdit, listingEditConflict, readTickerSnapshot, runTickerWrite, type TickerSaveExpectation } from "../../../../data/ticker-writes";
+import { checkListingTarget, type ListingState } from "../../../../tickers/collection-ownership";
+import { listingEditConflict, readTickerSnapshot, runTickerWrite, type TickerSaveExpectation } from "../../../../data/ticker-writes";
 
 export class RemoteTickerRepository {
   async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
@@ -26,11 +27,12 @@ export class RemoteTickerRepository {
   }
 
   saveTicker(ticker: TickerRecord): Promise<void>;
-  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<TickerRecord | void>;
-  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation): Promise<TickerRecord | void> {
+  saveTicker(ticker: TickerRecord, snapshot: TickerSaveExpectation, getState: ListingState): Promise<TickerRecord | void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation, getState?: ListingState): Promise<TickerRecord | void> {
     return runTickerWrite(this, ticker.metadata.ticker, async () => {
+      if (snapshot) checkListingTarget(snapshot, getState!);
       const saved = await backendRequest("ticker.save", { ticker, snapshot });
-      if (isListingEdit(snapshot)) {
+      if (snapshot && "base" in snapshot) {
         if (!saved) throw listingEditConflict(ticker.metadata.ticker);
         return saved;
       }

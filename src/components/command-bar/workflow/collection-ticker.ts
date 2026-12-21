@@ -1,11 +1,11 @@
 import type { TickerRecord } from "../../../types/ticker";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
-import { tickerHasListingSuffix, listingSuffixVenue } from "../../../sources/listing-symbols";
-import { normalizeTickerInput } from "../../../tickers/search";
-import { listingIdentity, tickerListing, tickerListingKey } from "../../../tickers/listing-identity";
+import { resolveCurrencyUnit } from "../../../utils/currency-units";
+import { tickerHasListingSuffix, listingSuffixConflictsWithExchange, listingSuffixExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
+import { classifyInstrumentKind } from "../../../tickers/search/ranking";
+import { searchContractKey } from "../../../tickers/search/identity";
+import { listingIdentity as verifiedIdentity } from "../../../tickers/listing-identity";
 import type { CollectionKind } from "./tickers";
-
-export { tickerListing, tickerListingKey };
 
 export class AmbiguousCollectionTickerError extends Error {
   constructor(symbols: string[], kind: CollectionKind) {
@@ -14,18 +14,27 @@ export class AmbiguousCollectionTickerError extends Error {
   }
 }
 
-/** A typed suffix can normalize (700.HK to 0700.HK) before saved-row lookup.
- * Use that spelling for collection resolution without upserting a provider row. */
-export function normalizedResearchAlias(
-  source: TickerRecord, rows: ReadonlyMap<string, TickerRecord>,
-): TickerRecord | null {
-  const { metadata } = source;
-  if (!tickerHasListingSuffix(metadata.ticker) || metadata.broker_contracts?.length) return null;
-  const ticker = normalizeTickerInput(null, metadata.ticker);
-  if (!ticker || rows.has(ticker) || !tickerHasListingSuffix(ticker)) return null;
-  const normalized = { metadata: { ...metadata, ticker } };
-  const identity = listingIdentity(source);
-  return identity && identity === listingIdentity(normalized) ? normalized : null;
+function listingIdentity(ticker: TickerRecord): string | null {
+  const metadata = ticker.metadata;
+  // A shared root symbol and exchange cannot identify an option, future or bond.
+  const instrumentKind = classifyInstrumentKind(metadata.assetCategory);
+  if ((metadata.assetCategory?.trim() && instrumentKind !== "equity" && instrumentKind !== "fund")
+    || (metadata.broker_contracts ?? []).some((brokerContract) => searchContractKey({ brokerContract, type: metadata.assetCategory || "" }))) return null;
+  const parsed = parsePublicTickerKey(metadata.ticker);
+  let exchange = parsed.exchange ?? canonicalExchange(metadata.exchange);
+  if (exchange === "SMART") {
+    const venues = new Set((metadata.broker_contracts ?? []).map((contract) => canonicalExchange(contract.primaryExchange)).filter(Boolean));
+    if (venues.size !== 1) return null;
+    exchange = [...venues][0]!;
+  }
+  let symbol = parsed.symbol;
+  if (tickerHasListingSuffix(symbol)) {
+    if (exchange && listingSuffixConflictsWithExchange(symbol, exchange)) return null;
+    exchange ||= listingSuffixExchange(symbol) ?? "";
+    symbol = symbol.slice(0, symbol.lastIndexOf("."));
+  }
+  const currency = resolveCurrencyUnit(metadata.currency).currency;
+  return exchange && currency ? `${symbol}:${exchange}:${currency}` : null;
 }
 
 function ownsCollection(ticker: TickerRecord, kind: CollectionKind, collectionId?: string | null): boolean {
@@ -68,13 +77,28 @@ export function resolveCollectionTicker(
   tickers: ReadonlyMap<string, TickerRecord>,
   kind: CollectionKind,
   collectionId?: string | null,
-  savedSymbol?: string,
 ): TickerRecord {
   ticker = tickers.get(ticker.metadata.ticker) ?? ticker;
   const identity = listingIdentity(ticker);
+  if (!identity) return listingRow(ticker, [], tickers) ?? ticker;
+  const equivalent = [...new Map([...tickers, [ticker.metadata.ticker, ticker]]).values()]
+    .filter((candidate) => listingIdentity(candidate) === identity);
+  return resolveCollectionGroup(ticker, equivalent, tickers, kind, collectionId);
+}
+
+/** Chinese adds must keep the verified key and include all canonical venue aliases. */
+export function resolveVerifiedTicker(
+  ticker: TickerRecord,
+  tickers: ReadonlyMap<string, TickerRecord>,
+  kind: CollectionKind,
+  collectionId?: string | null,
+  savedSymbol?: string,
+): TickerRecord {
+  ticker = tickers.get(ticker.metadata.ticker) ?? ticker;
+  const identity = verifiedIdentity(ticker);
   const equivalent = identity
     ? [...new Map([...tickers, [ticker.metadata.ticker, ticker]]).values()]
-      .filter((candidate) => listingIdentity(candidate) === identity)
+      .filter((candidate) => verifiedIdentity(candidate) === identity)
     : [];
   return resolveCollectionGroup(ticker, equivalent, tickers, kind, collectionId, savedSymbol);
 }

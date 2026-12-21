@@ -21,6 +21,7 @@ export function tickerListing(ticker: TickerRecord) {
   // but no storage qualifier or suffix can override conflicting broker evidence.
   let primary = "";
   for (const contract of metadata.broker_contracts ?? []) {
+    if (!contract || (contract.primaryExchange != null && typeof contract.primaryExchange !== "string")) return unresolved(true);
     const venue = canonicalExchange(contract.primaryExchange);
     if (!venue) continue;
     if (primary && primary !== venue) return unresolved(true);
@@ -53,17 +54,6 @@ function canJoinCollectionListing(ticker: TickerRecord): boolean {
       brokerContract,
       type: metadata.assetCategory || "",
     })));
-}
-
-/** An ordinary saved position can lack a venue. If a broker supplied the
- * primary alone, check it against any qualifier or suffix on the saved key.
- * A derivative's own venue need not be the primary venue of its underlying. */
-export function savedPositionListing(row: TickerRecord) {
-  if (!canJoinCollectionListing(row)) return null;
-  const { metadata } = row;
-  return !metadata.exchange?.trim() && metadata.broker_contracts?.some(ref => ref.primaryExchange)
-    ? tickerListing({ metadata: { ...metadata, exchange: "SMART" } })
-    : tickerListing(row);
 }
 
 /** A listing key that may group saved equity or fund rows independent of their storage spelling. */

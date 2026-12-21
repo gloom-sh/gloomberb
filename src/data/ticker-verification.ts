@@ -3,19 +3,11 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import { normalizeSymbol, parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
 import { isRecord } from "../utils/guards";
-import type { TickerSaveExpectation } from "./ticker-writes";
-
-/** Include the saved source of a staged research alias as well as its destination. */
-export function verificationKeys(symbol: string, expected?: TickerSaveExpectation): string[] {
-  const choice = expected && typeof expected === "object" && "choice" in expected ? expected.choice : undefined;
-  if (!choice) return [symbol];
-  return choice.savedSymbol ? [symbol, choice.key, choice.savedSymbol] : [symbol, choice.key];
-}
 
 // Only used to rule out ownership by an unreadable row. Neither the venue
 // nor the currency inside that row can be relied on to distinguish listings.
 function possibleSymbols(key: string): string[] {
-  const { symbol } = parsePublicTickerKey(key);
+  const symbol = parsePublicTickerKey(key).symbol.trim();
   if (!symbol || symbol.includes(":") || !/[\p{L}\p{N}]/u.test(symbol)) return [];
   const variants = usShareClassSpellings(symbol) ?? [symbol];
   if (tickerHasListingSuffix(symbol) || /^\d{6}\.SH$/.test(symbol)) variants.push(symbol.slice(0, symbol.lastIndexOf(".")));
@@ -52,7 +44,9 @@ export function verificationRows<T>(
       }
       const metadata = hydrateTickerMetadata(data);
       if (typeof metadata.exchange !== "string" || (metadata.assetCategory != null && typeof metadata.assetCategory !== "string")
-        || metadata.broker_contracts?.some(contract => !isRecord(contract))) {
+        || metadata.broker_contracts?.some(contract => !isRecord(contract)
+          || [contract.primaryExchange, contract.secType, contract.exchange, contract.currency]
+            .some(field => field != null && typeof field !== "string"))) {
         throw new Error("Invalid stored ticker identity.");
       }
       rows.set(key, { metadata });

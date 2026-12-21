@@ -1,4 +1,5 @@
-import { resolveCollectionGroup, resolveCollectionTicker, tickerListing, tickerListingKey } from "../components/command-bar/workflow/collection-ticker";
+import { tickerListing, tickerListingKey } from "./listing-identity";
+import { resolveCollectionGroup, resolveVerifiedTicker } from "../components/command-bar/workflow/collection-ticker";
 import { parseListingWithdrawal } from "../market-data/quotes/delisting";
 import { candidateExchange, LISTING_SEARCH_LIMIT, listingExchange, searchTickerCandidates, type ResolvedTickerSearch } from "./search";
 import { readListingNames, type ListingMatches } from "./search/listing-names";
@@ -183,7 +184,7 @@ export function savedChoice(
   const instrument = classifyInstrumentKind(quote.instrumentType);
   const owner = instrument === "equity" || instrument === "fund"
     ? resolveCollectionGroup(rows[0]!, rows, tickers, kind, collectionId, choice.savedSymbol)
-    : resolveCollectionTicker(rows[0]!, tickers, kind, collectionId, choice.savedSymbol);
+    : resolveVerifiedTicker(rows[0]!, tickers, kind, collectionId, choice.savedSymbol);
   if (!rows.includes(owner)) throw new Error("Ambiguous saved listing");
   return owner;
 }

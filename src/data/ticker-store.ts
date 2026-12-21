@@ -131,13 +131,21 @@ export class TickerStore {
   private async guardedWrite<T>(operation: string, write: (rows: readonly StoredTickerRecord[]) => T): Promise<T> {
     const settled = Promise.withResolvers<void>();
     let result: T | undefined;
+    let failure: unknown;
     const immediate = this.access.write(operation, () => {
-      result = this.db.transaction(() => write(
-        this.db.query<StoredTickerRecord, []>("SELECT symbol, metadata FROM tickers ORDER BY symbol").all(),
-      )).immediate();
+      try {
+        result = this.db.transaction(() => write(
+          this.db.query<StoredTickerRecord, []>("SELECT symbol, metadata FROM tickers ORDER BY symbol").all(),
+        )).immediate();
+      } catch (error) {
+        // Deferred writes report completion separately. Retain the reason
+        // a confirmation was rejected so the form can ask for a new quote.
+        failure = error;
+        throw error;
+      }
     }, { settled: settled.resolve });
     if (!immediate) await settled.promise;
-    if (result === undefined) throw new Error(`Could not ${operation}.`);
+    if (result === undefined) throw failure ?? new Error(`Could not ${operation}.`);
     return result;
   }
 

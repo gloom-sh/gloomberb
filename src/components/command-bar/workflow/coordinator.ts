@@ -8,7 +8,6 @@ import type { QuickAddListing } from "../../../tickers/collection-listings";
 import { openFormModal, type FormModalRequest } from "../../form-modal";
 import { createLiveCollectionActions, type FormModalDeps } from "../../form-modal/deps";
 import type { CommandBarNotifyFn } from "./collection-actions";
-import type { PositionSource } from "./portfolio-position";
 
 interface UseCommandBarWorkflowCoordinatorOptions {
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
@@ -49,14 +48,12 @@ export function useCommandBarWorkflowCoordinator({
     ticker: TickerRecord,
     preferredPortfolioId?: string | null,
     openedListing?: QuickAddListing,
-    positionSource?: PositionSource,
   ) => {
     openForm({
       kind: "add-to-portfolio",
       ticker,
       portfolioId: preferredPortfolioId,
       ...(openedListing ? { openedListing } : {}),
-      ...(positionSource ? { positionSource } : {}),
     });
   }, [openForm]);
 

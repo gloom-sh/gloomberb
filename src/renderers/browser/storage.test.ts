@@ -4,7 +4,6 @@ import { createBrowserConfigStore, BROWSER_DATA_DIR } from "./config-host";
 import { JsonPersistence } from "../../data/json-persistence";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "../../data/json-storage";
 import { JsonTickerRepository } from "../../data/json-ticker-repository";
-import { createOnlyExpectation } from "../../data/ticker-writes";
 import { createTestTicker } from "../../test-support/ticker";
 import { createTestBrokerAdapter } from "../../test-support/broker";
 import { createMarginAccount } from "../../test-support/margin-account";
@@ -35,16 +34,10 @@ describe("browser local persistence", () => {
     expect(data.get()).toEqual({ count: 2 });
   });
 
-  test("create-only saves reject a taken ticker while ordinary saves still update it", async () => {
-    const storage = new MemoryStorage();
-    const tickers = new JsonTickerRepository(storage);
-    const holding = createTestTicker("0700", "Tencent", { portfolios: ["main"] });
-    await tickers.saveTicker(holding, "create-only");
-    const replacement = createTestTicker("0700", "Tencent", { watchlists: ["other"] });
-    await expect(tickers.saveTicker(replacement, "create-only")).rejects.toThrow(/already exists/i);
-    expect((await new JsonTickerRepository(storage).loadTicker("0700"))?.metadata).toMatchObject(holding.metadata);
-    await tickers.saveTicker(replacement);
-    expect((await tickers.loadTicker("0700"))?.metadata).toMatchObject(replacement.metadata);
+  const getState = () => ({ config: createDefaultConfig(":memory:") });
+  const create = (key: string) => ({
+    createOnly: "portfolio" as const, collectionId: "main",
+    choice: { key, name: key }, quote: { currency: "HKD", instrumentType: "EQUITY" },
   });
 
   test("create-only saves read shared storage at write time so another tab keeps its holding", async () => {
@@ -55,11 +48,11 @@ describe("browser local persistence", () => {
       exchange: "HKEX", currency: "HKD", portfolios: ["main"],
       positions: [{ portfolio: "main", shares: 6, avgCost: 300, currency: "HKD", broker: "manual" }],
     });
-    await secondTab.saveTicker(holding, "create-only");
+    await secondTab.saveTicker(holding);
     const staleConfirmation = createTestTicker("0700", "Tencent", {
       exchange: "HKEX", currency: "HKD", watchlists: ["w1"],
     });
-    await expect(firstTab.saveTicker(staleConfirmation, createOnlyExpectation("portfolio")))
+    await expect(firstTab.saveTicker(staleConfirmation, create("0700:HKEX"), getState))
       .rejects.toThrow(/already exists/i);
     const reloaded = new JsonTickerRepository(storage);
     expect((await reloaded.loadTicker("0700"))?.metadata).toMatchObject(holding.metadata);
@@ -75,10 +68,10 @@ describe("browser local persistence", () => {
     await otherTab.saveTicker(createTestTicker("0700.HK", "Tencent", {
       exchange: "HKEX", currency: "HKD", portfolios: ["main"],
       positions: [{ portfolio: "main", shares: 8, avgCost: 290, currency: "HKD", broker: "manual" }],
-    }), "create-only");
+    }));
     await expect(firstTab.saveTicker(createTestTicker("0700", "Tencent", {
       exchange: "HKEX", currency: "HKD", portfolios: ["main"],
-    }), createOnlyExpectation("portfolio"))).rejects.toThrow(/already exists/i);
+    }), create("0700:HKEX"), getState)).rejects.toThrow(/already exists/i);
     expect(await new JsonTickerRepository(storage).loadTicker("0700")).toBeNull();
 
     const initial = createTestTicker("600519", "Kweichow Moutai", {
@@ -91,7 +84,10 @@ describe("browser local persistence", () => {
       positions: [{ portfolio: "main", shares: 7, avgCost: 120, currency: "CNY", broker: "manual" }],
     });
     await otherTab.saveTicker(newer);
-    await firstTab.saveTicker({ metadata: { ...base.metadata, watchlists: ["w1", "w2"] } }, base);
+    await firstTab.saveTicker({ metadata: { ...base.metadata, watchlists: ["w1", "w2"] } }, {
+      kind: "watchlist", collectionId: "w2", base, choice: { key: "600519:SSE", name: "Moutai", savedSymbol: "600519", verify: { currency: "CNY" } },
+      quote: { currency: "CNY", instrumentType: "EQUITY" },
+    }, () => ({ config: { ...getState().config, watchlists: [{ id: "w2", name: "Two" }] } }));
     expect((await new JsonTickerRepository(storage).loadTicker("600519"))?.metadata).toMatchObject({
       ticker: "600519", isin: "CNE0000018R8", watchlists: ["w1", "w2"], portfolios: ["main"],
       positions: [expect.objectContaining({ portfolio: "main", shares: 7, avgCost: 120 })],
@@ -103,15 +99,15 @@ describe("browser local persistence", () => {
     const first = new JsonTickerRepository(storage);
     const second = new JsonTickerRepository(storage);
     await first.createTicker(createTestTicker("A").metadata);
-    await second.saveTicker(createTestTicker("B"), "create-only");
+    await second.saveTicker(createTestTicker("B"));
     await first.deleteTicker("A");
     expect((await second.loadAllTickers()).map(row => row.metadata.ticker)).toEqual(["B"]);
     storage.failWrites = true;
-    await expect(second.saveTicker(createTestTicker("C"), "create-only")).rejects.toThrow("full");
+    await expect(second.saveTicker(createTestTicker("C", "C", { exchange: "HKEX" }), create("C:HKEX"), getState)).rejects.toThrow("full");
     expect(await second.loadTicker("C")).toBeNull();
     storage.failWrites = false;
     storage.setItem(BROWSER_STORAGE_KEYS.tickers, "{");
-    await expect(first.saveTicker(createTestTicker("D"), "create-only")).rejects.toThrow();
+    await expect(first.saveTicker(createTestTicker("D"), create("D:HKEX"), getState)).rejects.toThrow();
     expect(storage.getItem(BROWSER_STORAGE_KEYS.tickers)).toBe("{");
   });
 

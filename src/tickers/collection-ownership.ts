@@ -1,17 +1,16 @@
 import type { Quote } from "../types/financials";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
-import { canonicalExchange } from "../utils/exchanges";
-import { scopedBrokerContractIdentityKey } from "../utils/instrument-identity";
+import type { AppConfig } from "../types/config";
+import { adoptFirstPositionCurrency, hasOpenPortfolioPositions, isManualPortfolio } from "../portfolio/mutations";
+import { resolvePortfolioTotalsCurrency } from "../portfolio/totals-currency";
 import { resolveCurrencyUnit } from "../utils/currency-units";
-import { normalizedResearchAlias, resolveCollectionTicker, tickerListingKey } from "../components/command-bar/workflow/collection-ticker";
+import { tickerListingKey } from "./listing-identity";
 import { conflictingIsins, matchesListingChoice, savedChoice, type QuickAddListing } from "./collection-listings";
-import { savedPositionListing } from "./listing-identity";
 import { hydrateTickerMetadata } from "./metadata";
 import { equityListingKey } from "./search/mainland-names";
 import { classifyInstrumentKind } from "./search/ranking";
 
-export function normalizedTickerListingKey(ticker: TickerRecord): string {
-  // Ordinary position forms can also open on a ticker without a verified venue.
+function normalizedTickerListingKey(ticker: TickerRecord): string {
   return tickerListingKey(ticker) ?? equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange);
 }
 
@@ -33,8 +32,37 @@ export function sameListingIdentity(left: TickerRecord, right: TickerRecord): bo
 /** Serializable listing evidence for the storage transaction, including over desktop RPC. */
 interface ListingTarget {
   collectionId: string;
+  valuation?: { currency: string; portfolioCurrency: string; firstPosition: boolean };
   choice: QuickAddListing;
   quote: Pick<Quote, "currency" | "instrumentType">;
+}
+
+export type ListingState = () => { config: AppConfig; tickers?: ReadonlyMap<string, TickerRecord> };
+
+/** Read the current target inside the write lock, including in the desktop backend. */
+export function checkListingTarget(
+  expected: ListingCreation | ListingEdit, getState: ListingState, rows?: Map<string, TickerRecord>,
+): void {
+  const { config, tickers } = getState();
+  const { collectionId, valuation } = expected;
+  const kind = "createOnly" in expected ? expected.createOnly : expected.kind;
+  if (kind === "watchlist") {
+    if (!config.watchlists.some(list => list.id === collectionId && !list.teamId)) {
+      throw new Error("Choose a manual watchlist.");
+    }
+    return;
+  }
+  const portfolio = config.portfolios.find(p => p.id === collectionId);
+  if (!portfolio || !isManualPortfolio(portfolio)) throw new Error("Choose a manual portfolio.");
+  if (!valuation) return;
+  const first = valuation.firstPosition
+    && !(rows && hasOpenPortfolioPositions(collectionId, rows.values()))
+    && !(tickers && hasOpenPortfolioPositions(collectionId, tickers.values()));
+  const adopted = first && adoptFirstPositionCurrency(config, collectionId, valuation.currency);
+  const target = adopted ? adopted.portfolios.find(p => p.id === collectionId) : portfolio;
+  if (resolvePortfolioTotalsCurrency(target, config.baseCurrency) !== valuation.portfolioCurrency) {
+    throw new Error("Portfolio currency changed. Reopen the position to confirm Cost FX.");
+  }
 }
 
 export interface ListingCreation extends ListingTarget {
@@ -55,18 +83,8 @@ export function resolveListingCreation(
   const { choice, quote, createOnly: kind, collectionId } = expected;
   if (rows.has(opened.metadata.ticker) || tickerListingKey(opened) !== choice.key) return null;
   try {
-    const source = savedChoice(choice, rows, kind, collectionId, quote, choice.verify?.companyId);
-    // A staged listing had no saved row. Only ordinary AP can have a research
-    // source, which must still resolve to exactly the same free destination.
-    if (!choice.savedSymbol) return source ? null : opened;
-    if (kind !== "portfolio" || !source || source.metadata.ticker !== choice.savedSymbol
-      || !matchesListingChoice(source, choice) || !sameListingIdentity(source, opened)) return null;
-    const destination = resolveCollectionTicker(source, rows, kind, collectionId);
-    if (destination.metadata.ticker === opened.metadata.ticker) return destination;
-    const normalized = normalizedResearchAlias(source, rows);
-    if (normalized) {
-      const typed = resolveCollectionTicker(normalized, rows, kind, collectionId);
-      if (typed.metadata.ticker === opened.metadata.ticker) return typed;
+    if (!choice.savedSymbol && !savedChoice(choice, rows, kind, collectionId, quote, choice.verify?.companyId)) {
+      return opened;
     }
   } catch {
     // Conflicting evidence or an ambiguous owner cannot authorize a new row.
@@ -88,57 +106,10 @@ export function listingEdit(
   return { kind, collectionId, base, choice, quote: { currency: quote.currency, instrumentType: quote.instrumentType } };
 }
 
-/** An ordinary form edits the exact saved key, even for instruments without a public listing. */
-export interface SavedPositionEdit {
-  kind: "saved-position";
-  collectionId: string;
-  base: TickerRecord;
-}
-
-function savedInstrument(row: TickerRecord): string {
-  const { ticker, exchange, assetCategory, broker_contracts } = row.metadata;
-  const contracts = (broker_contracts ?? []).map(contract =>
-    JSON.stringify([scopedBrokerContractIdentityKey(contract), canonicalExchange(contract.primaryExchange)])).sort();
-  return JSON.stringify([ticker, canonicalExchange(exchange), normalizedTickerCurrency(row),
-    assetCategory?.trim().toUpperCase() ?? "", contracts]);
-}
-
-function sameSavedInstrument(base: TickerRecord, current: TickerRecord): boolean {
-  const known = (before?: string, now?: string) => !before?.trim() || before.trim().toUpperCase() === now?.trim().toUpperCase();
-  return savedInstrument(base) === savedInstrument(current)
-    && known(base.metadata.isin, current.metadata.isin) && known(base.metadata.cusip, current.metadata.cusip);
-}
-
-/** Compare the opening holding, ignoring edits to other portfolios and descriptive fields. */
-export function samePositionTarget(base: TickerRecord, current: TickerRecord, portfolioId: string): boolean {
-  return sameSavedInstrument(base, current) && samePortfolioHolding(base, current, portfolioId);
-}
-
 /** A listing can belong to a portfolio even before its first lot is recorded. */
 export function samePortfolioHolding(base: TickerRecord, current: TickerRecord, portfolioId: string): boolean {
   return base.metadata.portfolios.includes(portfolioId) === current.metadata.portfolios.includes(portfolioId)
     && lotSignature(base, portfolioId) === lotSignature(current, portfolioId);
-}
-
-/** A caller with only a verified row must still identify one unambiguous collection change. */
-function snapshotEdit(base: TickerRecord, proposed: TickerRecord): ListingEdit | null {
-  const { metadata } = base;
-  const key = tickerListingKey(base);
-  if (!key) return null;
-  const watchlists = proposed.metadata.watchlists.filter(id => !metadata.watchlists.includes(id));
-  const portfolios = new Set(proposed.metadata.portfolios.filter(id => !metadata.portfolios.includes(id)));
-  for (const portfolio of new Set(proposed.metadata.positions.map(lot => lot.portfolio))) {
-    if (lotSignature(proposed, portfolio) !== lotSignature(base, portfolio)) {
-      portfolios.add(portfolio);
-    }
-  }
-  if (watchlists.length + portfolios.size !== 1) return null;
-  const { currency, assetCategory: type, isin, ticker: savedSymbol, name } = metadata;
-  return {
-    base, kind: watchlists.length ? "watchlist" : "portfolio", collectionId: watchlists[0] ?? [...portfolios][0]!,
-    choice: { key, name, savedSymbol, verify: { currency, type, isin } },
-    quote: { currency, instrumentType: type },
-  };
 }
 
 function targetLots(row: TickerRecord, portfolio: string) {
@@ -152,22 +123,11 @@ function lotSignature(row: TickerRecord, portfolio: string): string {
   return JSON.stringify(positions.map(lot => JSON.stringify(lot)).sort());
 }
 
-/** No-op acknowledgements need the same ownership check as saved edits. */
-export function uniquePositionOwner(rows: Map<string, TickerRecord>, current: TickerRecord, collectionId: string): boolean {
-  const listing = savedPositionListing(current);
-  if (listing?.conflict) return false;
-  // Do not require an equity venue or group unrelated derivative contracts.
-  return !listing?.key || ![...rows.values()].some(row => row !== current && savedPositionListing(row)?.key === listing.key
-    && (row.metadata.portfolios.includes(collectionId) || targetLots(row, collectionId).length));
-}
-
 /** Resolve from durable rows under the writer lock. Copy only the confirmed target onto the latest row. */
 export function resolveListingEdit(
   stored: { rows: Map<string, TickerRecord>; raw: Map<string, TickerMetadata> },
-  proposed: TickerRecord, expected: ListingEdit | SavedPositionEdit | TickerRecord,
+  proposed: TickerRecord, edit: ListingEdit,
 ): TickerMetadata | null {
-  const edit = "base" in expected ? expected : snapshotEdit(expected, proposed);
-  if (!edit) return null;
   const { base, kind, collectionId } = edit;
   const symbol = base.metadata.ticker;
   const raw = stored.raw.get(symbol);
@@ -176,16 +136,11 @@ export function resolveListingEdit(
     const { rows } = stored;
     const current = rows.get(symbol)!;
     if (current.metadata.ticker !== symbol) return null;
-    if (edit.kind !== "saved-position") {
-      const { choice, quote } = edit;
-      if (choice.savedSymbol !== symbol || (base.metadata.isin?.trim() && !current.metadata.isin?.trim())
-        || savedChoice(choice, rows, edit.kind, collectionId, quote, choice.verify?.companyId) !== current
-        || !matchesListingChoice(current, choice) || !sameListingIdentity(base, current)
-        || !sameListingIdentity(base, proposed)) return null;
-    } else {
-      if (!sameSavedInstrument(base, current) || !sameSavedInstrument(base, proposed)) return null;
-      if (!uniquePositionOwner(rows, current, collectionId)) return null;
-    }
+    const { choice, quote } = edit;
+    if (choice.savedSymbol !== symbol || (base.metadata.isin?.trim() && !current.metadata.isin?.trim())
+      || savedChoice(choice, rows, edit.kind, collectionId, quote, choice.verify?.companyId) !== current
+      || !matchesListingChoice(current, choice) || !sameListingIdentity(base, current)
+      || !sameListingIdentity(base, proposed)) return null;
 
     const field = kind === "watchlist" ? "watchlists" : "portfolios";
     const member = current.metadata[field].includes(collectionId);
