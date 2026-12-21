@@ -1,3 +1,4 @@
+import { finiteOrNull } from "../utils/guards";
 import { debugLog } from "../utils/debug-log";
 import type {
   CapabilitySeriesSource,
@@ -228,22 +229,26 @@ const isoDate: Parser<string> = (value, path) => {
 
 type Provenance = NonNullable<TimeSeriesPoint["provenance"]>;
 type PriceIssue = NonNullable<ResolvedSeries["valuationPriceIssues"]>[number];
+// Rejected inputs are evidence, never plotted. Match JSON.stringify for NaN and infinities
+// even when the provider runs locally, and still reject nonnumeric data.
+const diagnosticNumber: Parser<number | null> = (value, path) => value === null || typeof value === "number"
+  ? finiteOrNull(value) : fail(path, "expected a number or null.");
 const pricePoint = fields<Extract<PriceIssue, { kind: "history" }>["point"]>({
-  date: isoDate, open: optional(finiteNumber), high: optional(finiteNumber), low: optional(finiteNumber), close: finiteNumber,
+  date: isoDate, open: optional(diagnosticNumber), high: optional(diagnosticNumber), low: optional(diagnosticNumber), close: diagnosticNumber,
   historySource: optional(fields({
     provider: text(80), symbol: text(64), exchange: shortString, currency: shortString, verifiedLineageStart: optional(isoDate),
   })),
-  priceVenue: optional(text(80)), priceAsOf: optional(isoDate), priceDelayMinutes: optional(finiteNumber),
-  volume: optional(finiteNumber), venueVolume: optional(fields({ venue: text(80), volume: finiteNumber })),
+  priceVenue: optional(text(80)), priceAsOf: optional(isoDate), priceDelayMinutes: optional(diagnosticNumber),
+  volume: optional(diagnosticNumber), venueVolume: optional(fields({ venue: text(80), volume: diagnosticNumber })),
   volumeBasis: optional(text(160)), partial: optional(booleanValue), quoteOnly: optional(oneOf(true)), quoteDerived: optional(oneOf(true)),
   filled: optional(booleanValue), unsettled: optional(booleanValue), sessionClose: optional(booleanValue), beforeClose: optional(booleanValue),
-  rescaled: optional(finiteNumber), contract: optional(text(64)), closeRebuilt: optional(booleanValue),
+  rescaled: optional(diagnosticNumber), contract: optional(text(64)), closeRebuilt: optional(booleanValue),
   closeCopied: optional(booleanValue), regularSessionFinal: optional(booleanValue),
 });
 const quoteIssue = fields<Extract<PriceIssue, { kind: "quote" }>>({
   kind: oneOf("quote"), reason: oneOf("stale", "invalid-price", "invalid-timestamp"), affectedAt: optional(isoDate),
   quote: fields({
-    symbol: text(64), currency: shortString, price: finiteNumber, lastUpdated: finiteNumber,
+    symbol: text(64), currency: shortString, price: diagnosticNumber, lastUpdated: diagnosticNumber,
     stale: optional(booleanValue), providerId: optional(text(80)),
   }),
 });

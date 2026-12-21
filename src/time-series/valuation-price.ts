@@ -1,16 +1,16 @@
 import type { PricePoint, Quote } from "../types/financials";
 import { hasValidQuoteObservationTime } from "../market-data/quotes/freshness";
 import { regularSessionValuationPrice, regularSessionValuationTime } from "../market-data/quotes/regular-session-valuation";
-import { mergePriceHistoryIntegrity, pricePointIntegrity } from "../utils/price-history-integrity";
+import { mergePriceHistoryIntegrity, pricePointIntegrity, type DiagnosticNumbers, type ReportedPricePoint } from "../utils/price-history-integrity";
 
 export type ValuationPriceIssue = ({
   kind: "quote";
   reason: "stale" | "invalid-price" | "invalid-timestamp";
-  quote: Pick<Quote, "symbol" | "currency" | "price" | "lastUpdated" | "stale" | "providerId">;
+  quote: DiagnosticNumbers<Pick<Quote, "symbol" | "currency" | "price" | "lastUpdated" | "stale" | "providerId">>;
 } | {
   kind: "history";
   reason: "invalid-price";
-  point: Omit<PricePoint, "date"> & { date: string };
+  point: ReportedPricePoint;
 }) & { affectedAt?: string };
 
 export function valuationQuoteIssue(quote: Quote | undefined): ValuationPriceIssue | undefined {
