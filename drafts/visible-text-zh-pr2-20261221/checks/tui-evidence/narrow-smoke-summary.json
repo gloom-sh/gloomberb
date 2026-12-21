@@ -1,0 +1,31 @@
+{
+  "cases": [
+    {
+      "width": 120,
+      "height": 40,
+      "shell": true,
+      "commandbar": true,
+      "has_footer": true,
+      "has_empty_or_loading": true,
+      "profile_cleaned": true
+    },
+    {
+      "width": 110,
+      "height": 24,
+      "shell": true,
+      "commandbar": true,
+      "has_footer": true,
+      "has_empty_or_loading": true,
+      "profile_cleaned": true
+    },
+    {
+      "width": 80,
+      "height": 24,
+      "shell": true,
+      "commandbar": true,
+      "has_footer": true,
+      "has_empty_or_loading": true,
+      "profile_cleaned": true
+    }
+  ]
+}
