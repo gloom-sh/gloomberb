@@ -12,6 +12,7 @@ import { registerAskGloomPaneHandler } from "../../../ask-gloom/pane-request";
 import { registerCloudAuthCommands } from "./auth-commands";
 import { registerMcpConnectCommand } from "./mcp-connect/command";
 import { registerCloudUpgradeCommand } from "./upgrade-command";
+import { CloudSyncConflictStatusWidget } from "./sync-conflict-widget";
 import { CloudUpgradeStatusWidget } from "./upgrade-status-widget";
 import { CloudVerificationStatusWidget } from "./verification-status-widget";
 import { registerMcpConnectSection } from "./mcp-connect/sections";
@@ -50,6 +51,7 @@ const cloudAccountModule: PluginModule = {
   slots: {
     "status:widget": () => (
       <>
+        <CloudSyncConflictStatusWidget />
         <CloudVerificationStatusWidget />
         <CloudUpgradeStatusWidget />
       </>

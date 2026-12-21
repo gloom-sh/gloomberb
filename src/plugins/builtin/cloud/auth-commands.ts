@@ -3,6 +3,7 @@ import { apiClient } from "../../../api-client";
 import { chatController } from "./chat/controller";
 import { requestAuthDialog } from "../../../account/auth-dialog";
 import { requestDeviceSignInDialog } from "../../../account/device-signin-dialog";
+import { cloudSyncController } from "../../../sync/controller";
 
 export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
   ctx.registerCommand({
@@ -73,6 +74,22 @@ export function registerCloudAuthCommands(ctx: GloomPluginContext): void {
     execute: async () => {
       await apiClient.sendVerification();
       ctx.notify({ body: "Verification email sent.", type: "success" });
+    },
+  });
+
+  ctx.registerCommand({
+    id: "sync-review-conflict",
+    label: "Review Sync Conflict",
+    description: "Review and resolve a paused portfolio manual-lot sync conflict",
+    keywords: ["sync", "conflict", "portfolio", "lot", "review", "cloud"],
+    category: "config",
+    hidden: () => cloudSyncController.getManualLotConflict() === null,
+    execute: () => {
+      if (!cloudSyncController.getManualLotConflict()) {
+        ctx.notify({ body: "No sync conflict is pending.", type: "info" });
+        return;
+      }
+      cloudSyncController.reopenManualLotConflict();
     },
   });
 
