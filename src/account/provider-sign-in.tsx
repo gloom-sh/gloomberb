@@ -92,15 +92,29 @@ export function takeProviderReturn(now: number = Date.now(), store: MarkStore | 
   }
 }
 
+/** Back from a provider's page with nobody signed in: the form the press was made in opens again, once. */
+let logInDue = false;
+
 /**
  * The app is back from a provider's page: the dialog the press was made in is gone, so what it does once an
  * account is in happens here. Where it heard about Gloom is only ever asked of an account not asked before.
+ * Back with nobody signed in (the email already has an account with a password, or the provider's page was
+ * left), the form is due again, on Log in: the email and password under the buttons are the way that is left.
  */
 export function resumeProviderSignIn(
   user: Pick<AuthUser, "id"> | null,
   returned: boolean = takeProviderReturn(),
 ): void {
-  if (returned && user) markHeardFromDue(user.id);
+  if (!returned) return;
+  if (user) markHeardFromDue(user.id);
+  else logInDue = true;
+}
+
+/** Whether the Log in form is due after a provider's page. The mark goes with the read. */
+export function takeLogInDue(): boolean {
+  const due = logInDue;
+  logInDue = false;
+  return due;
 }
 
 /**

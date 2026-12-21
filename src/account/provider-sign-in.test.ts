@@ -7,6 +7,7 @@ import {
   providerForKey,
   providerReturnAddress,
   resumeProviderSignIn,
+  takeLogInDue,
   takeProviderReturn,
 } from "./provider-sign-in";
 
@@ -84,6 +85,21 @@ describe("Google and GitHub in the account dialog", () => {
     resumeProviderSignIn({ id: "account-back" }, true);
     expect(heardFromDueAccount()).toBe("account-back");
     expect(takeHeardFromDue("account-back")).toBe(true);
+    takeLogInDue();
+  });
+
+  test("a tab that comes back with nobody signed in is due the Log in form, once", () => {
+    expect(takeLogInDue()).toBe(false);
+    // Not back from a provider's page: nothing opens by itself.
+    resumeProviderSignIn(null, false);
+    expect(takeLogInDue()).toBe(false);
+    // Back signed in: the account is in, no form.
+    resumeProviderSignIn({ id: "account-in" }, true);
+    expect(takeLogInDue()).toBe(false);
+    takeHeardFromDue("account-in");
+    resumeProviderSignIn(null, true);
+    expect(takeLogInDue()).toBe(true);
+    expect(takeLogInDue()).toBe(false);
   });
 });
 
