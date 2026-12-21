@@ -11,7 +11,7 @@ import type { InstrumentSearchResult } from "../../types/instrument";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { createTestTicker } from "../../test-support/ticker";
 import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
-import { MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS, parsePositionsFile } from "./parse";
+import { MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS, parsePositionsFile, type SkipKind } from "./parse";
 import { positionsImportStatus } from "./describe";
 import { brokerVenueCodes, chooseIsinListing, conflictingIbkrVenues, type IsinListingHints } from "./listing";
 import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, StalePositionsImportError, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";
@@ -3301,6 +3301,138 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("Replace protects a two-lot holding for every skipped or refused row, with and without a saved ISIN", async () => {
+    const columns = "Symbol,ISIN,Exchange,Shares,Security Type,Cost Currency,WKN,CUSIP";
+    const cases: Record<SkipKind, string[]> = {
+      cash: [`AAPL,${apple},NASDAQ,5,Cash`],
+      pending: [`Pending Activity,${apple},NASDAQ,5`],
+      option: [`AAPL,${apple},NASDAQ,5,Option`],
+      bond: [`037833100,${apple},NASDAQ,5`],
+      unsupported: ["Symbol,ISIN,ListingExchange,Position,AssetCategory", `AAPL,${apple},NASDAQ,5,FUT`],
+      noTicker: [",,NASDAQ,5,,,,037833100"],
+      wknOnly: [",,NASDAQ,5,,,865985"],
+      notSymbol: ["AA PL,,NASDAQ,5"],
+      noShares: [`AAPL,${apple},NASDAQ,--`],
+      zero: [`,${apple},NASDAQ,0`],
+      netZero: [`,${apple},NASDAQ,5`, `,${apple},NASDAQ,-5`],
+      currencies: [`AAPL,${apple},NASDAQ,3,,USD`, `AAPL,${apple},NASDAQ,2,,EUR`],
+      lookup: [`,${apple},NASDAQ,5`],
+      choose: [`,${apple},NASDAQ,5`],
+      skipChoice: [`,${apple},NASDAQ,5`],
+    };
+    for (const isin of [apple, undefined]) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(createTestTicker("AAPL", aapl.name, {
+          exchange: "NASDAQ", isin, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+        }));
+        const original = await store.loadTicker("AAPL");
+        const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+        for (const [kind, lines] of Object.entries(cases)) {
+          const csv = [columns, "MSFT,,NASDAQ,3", ...lines].join("\n");
+          const file = parsePositionsFile(csv, NOW);
+          const holdings = await store.loadAllTickers();
+          const resolutions = new Map<string, ImportSymbolResolution>([
+            ["MSFT", { ticker: createTestTicker("MSFT", msft.name) }],
+            [apple, kind === "lookup" ? { error: "search unavailable" } : {
+              choices: [{ ticker: createTestTicker("AAPL", aapl.name), detail: "NASDAQ" }], reason: "confirm listing",
+            }],
+          ]);
+          const plan = buildPositionsImportPlan({
+            file, resolutions, portfolio, mode: "replace", holdings,
+            picks: kind === "skipChoice" ? new Map([[apple, null]]) : undefined,
+          });
+          expect(plan.skipped[0]?.kind, csv).toBe(kind);
+          expect(plan.rows.map((row) => row.ticker.metadata.ticker), csv).toEqual(["MSFT"]);
+          expect(plan.removed, csv).toEqual([]);
+          const apply = () => applyPositionsImportPlan(plan, {
+            portfolioId: portfolio.id, config, holdings, current: (key) => holdings.find((row) => row.metadata.ticker === key),
+          });
+          const before = writes();
+          if (plan.replaceBlockers.length) {
+            expect(apply).toThrow(/Replace needs/);
+            expect(writes()).toEqual(before);
+          } else {
+            expect(plan.kept, csv).toEqual([original!]);
+            await store.saveTickers(apply().tickers);
+          }
+          expect(await store.loadTicker("AAPL"), csv).toEqual(original);
+        }
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("a CUSIP in the symbol column cannot hide the skipped row's ISIN from Replace", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(createTestTicker("AAPL", aapl.name, {
+        exchange: "NASDAQ", isin: apple, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+      }));
+      const original = await store.loadTicker("AAPL");
+      const csv = `Symbol/CUSIP,ISIN,Shares\n037833100,${apple},5\nMSFT,,3`;
+      const saved = await run(store, csv, "replace", false);
+      expect(saved.skipped).toMatchObject([{ kind: "bond", isin: apple, cusip: "037833100" }]);
+      expect(saved.kept).toMatchObject([{ symbol: "AAPL" }]);
+      expect(await store.loadTicker("AAPL")).toEqual(original);
+      expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 3 }]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a literal zero with only an ISIN and venue cannot remove an unidentified holding", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(createTestTicker("IWDA", world[0]!.name, {
+        exchange: "AMS", currency: "USD", portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+      }));
+      const original = await store.loadAllTickers();
+      const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+      const initial = writes();
+      const csv = `ISIN,Exchange,Shares\n${WORLD},AMS,0\n${apple},NASDAQ,8`;
+      for (const dryRun of [true, false]) {
+        await expect(run(store, csv, "replace", dryRun)).rejects.toThrow(/Replace needs/);
+      }
+      expect(writes()).toEqual(initial);
+      expect(await store.loadAllTickers()).toEqual(original);
+      // A distinct venue rules out the unidentified holding.
+      const other = await run(store, csv.replace("AMS", "LSE"), "replace", true);
+      expect(other.removed).toMatchObject([{ symbol: "IWDA", exchange: "AMS" }]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a verified Flex zero protects its own listing and leaves an unrelated holding removable", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const holding = (symbol: string) => createTestTicker(symbol, symbol, {
+        exchange: "NASDAQ", portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+      });
+      await store.saveTickers([holding("AAPL"), holding("NVDA")]);
+      const original = await store.loadTicker("AAPL");
+      const csv = [
+        "ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+        `A,,${apple},NASDAQ,0,SUMMARY`,
+        "B,MSFT,,NASDAQ,3,SUMMARY",
+      ].join("\n");
+      const saved = await run(store, csv, "replace", false);
+      expect(saved.kept).toMatchObject([{ symbol: "AAPL" }]);
+      expect(saved.removed).toMatchObject([{ symbol: "NVDA" }]);
+      expect(await store.loadTicker("AAPL")).toEqual(original);
+      expect((await store.loadTicker("NVDA"))!.metadata.positions).toEqual([]);
+      expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 3 }]);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("routed search hits use the primary exchange and keep the original AAPL lots", async () => {
     const routed = { ...aapl, exchange: "SMART", primaryExchange: "NASDAQ" };
     const dataProvider = createTestDataProvider({ search: async (query) => query === apple ? [routed] : [] });
@@ -3309,7 +3441,7 @@ describe("the listing of a position named by ISIN", () => {
       try {
         const store = new TickerRepository(persistence.tickers);
         await store.saveTicker(createTestTicker("AAPL", aapl.name, {
-          exchange: "NASDAQ", isin: apple, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+          exchange: "NASDAQ", portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
         }));
         const before = await store.loadTicker("AAPL");
         for (const csv of [

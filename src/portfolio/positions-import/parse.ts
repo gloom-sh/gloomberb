@@ -74,6 +74,7 @@ export interface FilePosition {
   isin: string | null;
   /** The German security code, which nothing looks up: a row with only this is skipped. */
   wkn: string | null;
+  cusip?: string;
   /** The venue the file names (Xetra, Euronext Paris, NDQ), as it writes it. */
   exchange: string | null;
   /** Suppressed Flex lot venues for checking resolved destinations only. */
@@ -111,8 +112,30 @@ export interface SkippedFileRow {
   kind: SkipKind;
   /** The row's symbol (or ISIN), cleaned, when it has one: a holding of it is never removed by a replace. */
   symbol: string | null;
-  /** A separate ISIN beside the symbol on a row skipped before listing lookup. */
+  ticker?: string;
   isin?: string;
+  cusip?: string;
+  wkn?: string;
+  exchange?: string;
+  listingCurrency?: string;
+  sharedCurrency?: boolean;
+}
+
+/** Preserve the same identity evidence at every exit from parsing and planning. */
+export function skippedFileRow(
+  row: Pick<FilePosition, "ticker" | "isin" | "cusip" | "wkn" | "exchange" | "listingCurrency" | "sharedCurrency"> & { symbol: string | null },
+  line: number, label: string, kind: SkipKind, reason: string,
+): SkippedFileRow {
+  const { symbol, ticker, isin, cusip, wkn, exchange, listingCurrency, sharedCurrency } = row;
+  return {
+    line, label, kind, reason, symbol,
+    ...(ticker && ticker !== symbol ? { ticker } : {}),
+    ...(isin ? { isin } : {}),
+    ...(cusip ? { cusip } : {}),
+    ...(wkn ? { wkn } : {}),
+    ...(exchange ? { exchange } : {}),
+    ...(listingCurrency ? { listingCurrency, sharedCurrency } : {}),
+  };
 }
 
 /** A skipped zero-share IBKR summary row retained only for read-only listing resolution and overlap validation. */
@@ -898,6 +921,7 @@ interface ReadRow {
   ticker: string | null;
   isin: string | null;
   wkn: string | null;
+  cusip?: string;
   exchange: string | null;
   listingCurrency: string | null;
   /** A shared Currency column may describe the account rather than the quote. */
@@ -1006,13 +1030,19 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const ticker = cleaned.replace(/\//g, ".");
   const label = clip((ticker ? tickerCell : isin ?? (wkn && !description ? wkn : description)) || lead);
   const identifier = ticker || isin;
-  const skip = (kind: keyof typeof SKIP_REASONS): RowReading => ({
-    kind: "skipped",
-    skipped: { line, label, reason: SKIP_REASONS[kind], kind,
-      ...(kind === "zero" && ticker && isin ? { isin } : {}),
-      symbol: kind === "option" ? (rawSymbol && rawSymbol.length <= MAX_SYMBOL_CELL ? rawSymbol : null)
-        : identifier && identifier.length <= MAX_SYMBOL_CELL ? identifier : null },
-  });
+  const cusip = CUSIP.test(ticker) ? ticker : cell("cusip").toUpperCase();
+  const sharedCurrency = header.sharedCurrency && header.listingCurrencyColumn === header.positionCurrencyColumn;
+  const skip = (kind: keyof typeof SKIP_REASONS): RowReading => {
+    const symbol = kind === "option" ? rawSymbol : identifier;
+    return {
+      kind: "skipped",
+      skipped: skippedFileRow({
+        symbol: symbol && symbol.length <= MAX_SYMBOL_CELL ? symbol : null,
+        ticker: ticker && ticker.length <= MAX_SYMBOL_CELL ? ticker : null,
+        isin, wkn, cusip: cusip.length === 9 ? cusip : undefined, exchange, listingCurrency, sharedCurrency,
+      }, line, label, kind, SKIP_REASONS[kind]),
+    };
+  };
   if (PENDING_ROW.test(rawSymbol) || (!rawSymbol && description && PENDING_ROW.test(description))) return skip("pending");
   const plain = (text: string | null) => fold(text ?? "");
   if (/\*\*$/.test(rawSymbol) || CASH_SYMBOL.test(rawSymbol) || CASH_TYPE.test(type) || (header.layout === "ibkr" && type === "forex")
@@ -1119,7 +1149,8 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       wkn,
       exchange,
       listingCurrency,
-      sharedCurrency: header.sharedCurrency && header.listingCurrencyColumn === header.positionCurrencyColumn,
+      sharedCurrency,
+      ...(cusip.length === 9 ? { cusip } : {}),
       description,
       shares,
       avgCost,
@@ -1157,10 +1188,7 @@ function tidy(value: number): number {
 function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { skipped: SkippedFileRow[] } {
   const first = rows[0]!;
   const skipAll = (kind: SkipKind, reason: string) => ({
-    skipped: rows.map((row) => ({
-      line: row.line, label: row.symbol, reason, kind, symbol: row.symbol,
-      ...(row.ticker && row.isin ? { isin: row.isin } : {}),
-    })),
+    skipped: rows.map((row) => skippedFileRow(row, row.line, row.symbol, kind, reason)),
   });
   const currencies = new Set(rows.map((row) => row.currency ?? ""));
   if (currencies.size > 1) return skipAll("currencies", `${SKIP_REASONS.currencies} (${[...currencies].map((code) => code || "none").join(", ")})`);
@@ -1178,6 +1206,7 @@ function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { ski
       ticker: first.ticker,
       isin: first.isin,
       wkn: rows.find((row) => row.wkn)?.wkn ?? null,
+      ...(first.cusip ? { cusip: first.cusip } : {}),
       exchange: first.exchange,
       listingCurrency: first.listingCurrency,
       sharedCurrency: rows.every((row) => !row.listingCurrency || row.sharedCurrency),
