@@ -39,7 +39,7 @@ export class TickerRepository {
 
   /** A verification snapshot is never adopted as the app's copy or as evidence of a deletion. */
   async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
-    const rows = this.tickers.getAll();
+    const rows = this.tickers.getAll(mode);
     if (mode !== "snapshot") {
       // A row this program holds a copy of that is gone was deleted elsewhere, whoever wrote it last.
       const present = new Set(rows.map((row) => row.symbol));

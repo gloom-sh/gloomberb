@@ -2800,10 +2800,17 @@ describe("command-bar collection workflow actions", () => {
         removeItem: key => { values.delete(key); },
       };
       const path = options.backend === "browser" ? null : createTempDbPath("portfolio-picker");
-      const first = path ? new AppPersistence(path) : null;
+      const first = path ? new AppPersistence(path, { interactive: true }) : null;
       const second = path ? new AppPersistence(path) : null;
       const persistence = { close() { second?.close(); first?.close(); } };
-      const app = first ? new TickerRepository(first.tickers) : new JsonTickerRepository(storage);
+      let failReads = false;
+      const app = first ? new TickerRepository(first.tickers) : new JsonTickerRepository({
+        ...storage,
+        getItem(key) {
+          if (failReads) throw new Error("Cannot read ticker storage");
+          return storage.getItem(key);
+        },
+      });
       const other = second ? new TickerRepository(second.tickers) : new JsonTickerRepository(storage);
       const config = createDefaultConfig(":memory:");
       config.baseCurrency = options.baseCurrency ?? "USD";
@@ -2913,7 +2920,10 @@ describe("command-bar collection workflow actions", () => {
         await other.saveTicker(initial);
         state.tickers.set(initial.metadata.ticker, (await app.loadTicker(initial.metadata.ticker))!);
       };
-      return { persistence, app, other, state, notices, effects, seed, openPicker, pick, submit, deps, run, picker: () => picker, form: () => form };
+      return {
+        persistence, app, other, state, notices, effects, seed, openPicker, pick, submit, deps, run,
+        picker: () => picker, form: () => form, first, second, failReads: (fail: boolean) => { failReads = fail; },
+      };
     }
 
     const savedApple = () => createTestTicker("AAPL", "Apple", {
@@ -2930,6 +2940,71 @@ describe("command-bar collection workflow actions", () => {
     });
 
     for (const backend of ["SQLite", "browser"] as const) {
+      test.each(["picker", "blank shares"])(`${backend} AP refuses uncommitted or unreadable evidence at %s`, async step => {
+        const initial = savedApple();
+        initial.metadata.positions = [];
+        const h = createPickerHarness(initial, { backend, dataProvider: appleProvider() });
+        const { first, second } = h;
+        try {
+          await h.seed();
+          await h.openPicker();
+          const form = step === "blank shares" ? await h.pick("main") : undefined;
+          if (step === "blank shares") expect(form?.values.shares).toBe("");
+          const config = structuredClone(h.state.config);
+          const cached = await h.app.loadAllTickers();
+          // The app still sees a membership that another client has removed.
+          if (form) await h.other.saveTicker({ metadata: { ...initial.metadata, portfolios: [] } });
+          else await h.other.deleteTicker("AAPL");
+          const before = await h.other.loadAllTickers();
+          if (first && second) {
+            second.database.connection.exec("BEGIN IMMEDIATE");
+            // Queue an ordinary write whose preview looks like the original row.
+            await h.app.saveTicker(initial);
+            expect(first.tickers.isQueued("AAPL")).toBe(true);
+          } else {
+            h.failReads(true);
+          }
+          // Ordinary reads retain the app's local preview or cached document.
+          expect(await h.app.loadAllTickers()).toEqual(cached);
+          const revision = tickerWriteRevision(h.app, "AAPL");
+          if (form) {
+            await expect(h.submit(form, true)).rejects.toThrow(/changed|cannot read/i);
+            expect(h.notices).toEqual([]);
+          } else {
+            expect(await h.pick("main")).toBeUndefined();
+            expect(h.notices).toEqual([expect.stringMatching(/changed|verify/i)]);
+          }
+          expect(h.effects).toEqual([]);
+          expect(tickerWriteRevision(h.app, "AAPL")).toBe(revision);
+          expect(await h.other.loadAllTickers()).toEqual(before);
+          expect(h.state.config).toEqual(config);
+          if (first && second) {
+            expect(await h.app.loadAllTickers("snapshot")).toEqual(before);
+            second.database.connection.exec("ROLLBACK");
+            expect(first.database.access.flush()).toBe(true);
+          } else {
+            await expect(h.app.loadAllTickers("snapshot")).rejects.toThrow("Cannot read ticker storage");
+            h.failReads(false);
+          }
+          // With a readable, committed row the same selection can be acknowledged once.
+          await h.other.saveTicker(initial);
+          const restored = await h.other.loadAllTickers();
+          expect(await h.app.loadAllTickers("snapshot")).toEqual(restored);
+          h.notices.length = 0;
+          const ready = form ?? await h.pick("main");
+          if (!ready) throw new Error(h.notices.join(" | "));
+          await h.submit(ready, true);
+          expect(h.effects).toEqual(["event", "notice"]);
+          expect(h.notices).toEqual([expect.stringContaining("already in")]);
+          expect(tickerWriteRevision(h.app, "AAPL")).toBe(revision);
+          expect(await h.other.loadAllTickers()).toEqual(restored);
+          expect(h.state.config).toEqual(config);
+        } finally {
+          if (second?.database.connection.inTransaction) second.database.connection.exec("ROLLBACK");
+          h.persistence.close();
+        }
+      });
+
       test.each(["deleted", "removed", "replaced", "new lot", "unrelated"])(
         `${backend} AP verifies an already-held ticker before acknowledging blank shares: %s`, async change => {
           const initial = savedApple();
@@ -2971,7 +3046,8 @@ describe("command-bar collection workflow actions", () => {
       );
 
       test.each([
-        "storage only", "deleted before pick", "dropped from UI", "removed", "removed with shares", "added with shares",
+        "storage only", "deleted before pick", "dropped from UI", "forged flag", "forged origin",
+        "removed", "removed with shares", "added with shares",
         "removed during FX", "unrelated", "unrelated with shares",
       ])(`${backend} Chinese AP keeps the verified opening membership: %s`, async change => {
         const symbol = "600519";
@@ -3003,12 +3079,16 @@ describe("command-bar collection workflow actions", () => {
           expect(origin?.openedListing?.savedSymbol).toBe(symbol);
           if (storageOnly) expect(h.state.tickers.has(symbol)).toBe(false);
           if (change === "deleted before pick") await h.other.deleteTicker(symbol);
-          if (change === "dropped from UI") h.state.tickers.delete(symbol);
+          const dropped = change === "dropped from UI" || change.startsWith("forged");
+          if (dropped) h.state.tickers.delete(symbol);
+          const payload = h.picker()!.payload!;
+          if (change === "forged flag") Object.assign(payload.positionOrigin as object, { storageOnly: true });
+          if (change === "forged origin") payload.positionOrigin = { ...structuredClone(origin), storageOnly: true };
           const beforePick = await h.other.loadAllTickers();
           const route = await h.pick("main");
           expect(h.effects).toEqual([]);
           expect(tickerWriteRevision(h.app, symbol)).toBe(0);
-          if (change === "deleted before pick" || change === "dropped from UI") {
+          if (change === "deleted before pick" || dropped) {
             expect(route).toBeUndefined();
             expect(h.notices).toEqual([expect.stringMatching(/changed/i)]);
             expect(await h.other.loadAllTickers()).toEqual(beforePick);

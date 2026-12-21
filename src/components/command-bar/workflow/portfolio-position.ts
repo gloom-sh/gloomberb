@@ -21,8 +21,6 @@ export type PositionSource = "saved" | "staged";
 export interface PositionFormOrigin {
   ticker: PortfolioFormTicker;
   source: PositionSource;
-  /** Verification found this saved row before the terminal had loaded it. */
-  storageOnly?: true;
   openedListing?: QuickAddListing;
 }
 
@@ -53,28 +51,21 @@ export function createPositionFormOrigin(
   inState: boolean,
   openedListing?: QuickAddListing,
 ): PositionFormOrigin {
-  const storageOnly = !inState && openedListing?.savedSymbol === ticker.metadata.ticker;
   return {
     ticker: clonePortfolioFormTicker(ticker),
-    source: inState || storageOnly ? "saved" : "staged",
-    ...(storageOnly ? { storageOnly: true } : {}),
+    source: inState || openedListing?.savedSymbol === ticker.metadata.ticker ? "saved" : "staged",
     ...(openedListing ? { openedListing: cloneOpenedListing(openedListing) } : {}),
   };
 }
 
 export function readPositionFormOrigin(value: unknown): PositionFormOrigin | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const record = value as Record<string, unknown>;
-  const ticker = readOpenedListingTicker({ openedTicker: record.ticker });
-  const source = record.source === "saved" || record.source === "staged" ? record.source : undefined;
-  if (!ticker || !source) return undefined;
-  const openedListing = readOpenedListingChoice({ openedListing: record.openedListing });
-  return {
-    ticker,
-    source,
-    ...(record.storageOnly === true && openedListing?.savedSymbol === ticker.metadata.ticker ? { storageOnly: true } : {}),
-    ...(openedListing ? { openedListing } : {}),
-  };
+  // Preserve the object identity used to look up the command's private snapshot.
+  const origin = value as PositionFormOrigin;
+  if (!readOpenedListingTicker({ openedTicker: origin.ticker })) return undefined;
+  if (origin.source !== "saved" && origin.source !== "staged") return undefined;
+  if (origin.openedListing && !readOpenedListingChoice({ openedListing: origin.openedListing })) return undefined;
+  return origin;
 }
 
 /**

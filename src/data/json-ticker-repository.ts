@@ -39,8 +39,10 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       (value): value is StoredTickers => isRecord(value), "lazy");
   }
 
-  async loadAllTickers(): Promise<TickerRecord[]> {
-    return Object.values(this.data.readLatest()).flatMap((metadata) => {
+  async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
+    // A cached document can support display but cannot verify a holding.
+    const rows = this.data.readLatest(mode === "snapshot" ? "strict" : "fallback");
+    return Object.values(rows).flatMap((metadata) => {
       const ticker = hydrate(metadata);
       return ticker ? [ticker] : [];
     });

@@ -41,6 +41,13 @@ import {
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
 
+// Routes are mutable. Only the command that opened a picker knows whether
+// its verified saved row had already reached the terminal at that point.
+const portfolioOpenings = new WeakMap<PositionFormOrigin, {
+  origin: PositionFormOrigin;
+  storageOnly: boolean;
+}>();
+
 export async function executeCollectionCommandAction(options: {
   commandId: CollectionCommandId;
   rawInput?: string;
@@ -90,7 +97,12 @@ export async function executeCollectionCommandAction(options: {
       options.notify(t("Choose a manual portfolio."), { type: "error" });
       return;
     }
-    const { ticker, source, openedListing, storageOnly } = options.positionOrigin;
+    const opening = portfolioOpenings.get(options.positionOrigin);
+    if (!opening) {
+      options.notify(listingEditConflict(options.positionOrigin.ticker.metadata.ticker).message, { type: "error" });
+      return;
+    }
+    const { ticker, source, openedListing } = opening.origin;
     if (source === "saved") {
       let rows: Map<string, TickerRecord>;
       try {
@@ -103,7 +115,7 @@ export async function executeCollectionCommandAction(options: {
       const live = options.getState().tickers.get(ticker.metadata.ticker);
       // A verified row may not have reached the terminal yet. Its exact
       // storage key is still required, and any live copy must agree.
-      if (!saved || (!live && !storageOnly)) {
+      if (!saved || (!live && !opening.storageOnly)) {
         options.notify(listingEditConflict(ticker.metadata.ticker).message, { type: "error" });
         return;
       }
@@ -329,11 +341,14 @@ export async function executeCollectionCommandAction(options: {
       !named && !counter && !stateForCommand.tickers.has(resolvedTicker.symbol) ? source?.metadata.ticker : undefined
     );
     const formTicker = () => researchAlias ? { ...resolvedTicker.ticker, researchAlias } : resolvedTicker.ticker;
-    const formOrigin = () => createPositionFormOrigin(
-      formTicker(), options.getState().tickers.has(resolvedTicker.symbol), openedListing,
-    );
+    const formOrigin = (inState: boolean) => createPositionFormOrigin(formTicker(), inState, openedListing);
     if (!preferredTargetId) {
-      const positionOrigin = formOrigin();
+      const inState = options.getState().tickers.has(resolvedTicker.symbol);
+      const positionOrigin = formOrigin(inState);
+      portfolioOpenings.set(positionOrigin, {
+        origin: structuredClone(positionOrigin),
+        storageOnly: !inState && positionOrigin.source === "saved",
+      });
       options.pushRoute({
         kind: "picker",
         pickerId: "collection-target",
@@ -381,7 +396,7 @@ export async function executeCollectionCommandAction(options: {
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
       if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
     }
-    const origin = formOrigin();
+    const origin = formOrigin(options.getState().tickers.has(resolvedTicker.symbol));
     options.openAddToPortfolioWorkflow(origin.ticker, preferredTargetId, origin.openedListing, origin.source);
     return;
   }

@@ -117,6 +117,7 @@ export function activatePickerSelectionAction({
       const positionOrigin = commandId === "add-portfolio"
         ? readPositionFormOrigin(route.payload?.positionOrigin)
         : undefined;
+      if (commandId === "add-portfolio" && !positionOrigin) return;
       executeCollectionCommand(
         commandId,
         symbol,

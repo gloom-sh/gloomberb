@@ -32,7 +32,7 @@ export class TickerStore {
     private readonly access: SqliteAccess = createSqliteAccess(db),
   ) {}
 
-  getAll(): StoredTickerRecord[] {
+  getAll(mode?: "snapshot"): StoredTickerRecord[] {
     const rows = this.access.run("load tickers", () => (
       this.db
         .query<StoredTickerRecord, []>(
@@ -40,7 +40,8 @@ export class TickerStore {
         )
         .all()
     ));
-    if (this.pending.size === 0) return rows;
+    // A queued preview can still be merged, dropped or fail when the lock clears.
+    if (mode === "snapshot" || this.pending.size === 0) return rows;
     const bySymbol = new Map(rows.map((row) => [row.symbol, row]));
     for (const [symbol, { metadata }] of this.pending) {
       if (metadata == null) bySymbol.delete(symbol);
