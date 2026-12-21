@@ -100,6 +100,8 @@ export interface FilePosition {
   lines: number[];
   /** Original amounts for a second aggregation after lookup, before netting or rounding. */
   sourceRows?: readonly PositionAmounts[];
+  /** A rejected group still needs a listing so another row cannot supply a partial total. */
+  conflict?: SkippedFileRow[];
 }
 
 /** Why a row is not imported: one of `SKIP_REASONS`, a symbol that did not resolve, a listing still to choose, or one the importer skipped. */
@@ -1203,20 +1205,21 @@ export function positionTotals(rows: readonly PositionAmounts[]) {
 /** Several accounts or lots with the same listing constraints share a lookup. */
 function mergeRows(rows: readonly ReadRow[], openGroups: readonly ReadRow[]): { position: FilePosition } | { skipped: SkippedFileRow[] } {
   const first = rows[0]!;
-  const skipAll = (kind: SkipKind, reason: string) => ({
-    skipped: rows.map((row) => skippedFileRow(row, row.line, row.symbol, kind, reason)),
-  });
+  const skipAll = (kind: SkipKind, reason: string) =>
+    rows.map((row) => skippedFileRow(row, row.line, row.symbol, kind, reason));
   const currencies = new Set(rows.map((row) => row.currency ?? ""));
-  if (currencies.size > 1) return skipAll("currencies", `${SKIP_REASONS.currencies} (${[...currencies].map((code) => code || "none").join(", ")})`);
+  const conflict = currencies.size > 1
+    ? skipAll("currencies", `${SKIP_REASONS.currencies} (${[...currencies].map((code) => code || "none").join(", ")})`)
+    : undefined;
   const totals = positionTotals(rows);
   // Offsetting rows still contribute cost if another group resolves to the same listing.
   // Leave standalone closed positions skipped, without requiring a lookup.
-  if (totals.shares === 0 && !openGroups.some((other) =>
+  if (!conflict && totals.shares === 0 && !openGroups.some((other) =>
     (!first.isin || !other.isin || first.isin === other.isin)
     && (!first.ticker || !other.ticker || first.ticker === other.ticker))) {
-    return skipAll("netZero", SKIP_REASONS.netZero);
+    return { skipped: skipAll("netZero", SKIP_REASONS.netZero) };
   }
-  const sourceRows = rows.length > 1 || first.shares !== totals.shares
+  const sourceRows = !conflict && (rows.length > 1 || first.shares !== totals.shares)
     ? rows.map(({ line, shares, avgCost, currency, dateAcquired }) => ({ line, shares, avgCost, currency, dateAcquired }))
     : undefined;
   return {
@@ -1232,6 +1235,7 @@ function mergeRows(rows: readonly ReadRow[], openGroups: readonly ReadRow[]): { 
       sharedCurrency: rows.every((row) => !row.listingCurrency || row.sharedCurrency),
       description: rows.find((row) => row.description)?.description ?? null,
       ...totals,
+      ...(conflict ? { conflict, currency: null, avgCost: null } : {}),
       ...(sourceRows ? { sourceRows } : {}),
     },
   };
@@ -1988,7 +1992,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
         if (!("position" in merged)) {
           skipped.push(...merged.skipped);
           // Preserve per-scope validation evidence (including covered lots and missing fields)
-          // even when nonzero IBKR rows net to zero or skip on currency mismatch.
+          // even when nonzero IBKR rows net to zero.
           if (ibkrEvidence.length) {
             const first = rows[0]!;
             ibkrSkippedGroups.push({

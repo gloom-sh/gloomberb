@@ -986,14 +986,12 @@ describe("files", () => {
     expect(() => parsePositionsFile(`Symbol,Quantity\n${rows.join("\n")}\n`, NOW)).toThrow(/at most 1,000/);
   });
 
-  test("a row whose symbol is not a ticker, one without shares, and rows of one symbol in two currencies are skipped", () => {
+  test("invalid rows are skipped and currency conflicts retain their listing for lookup", () => {
     const file = parsePositionsFile("Symbol,Shares,Avg Cost,Currency\nSee note 1,3,10,USD\nAMZN,,180,USD\nNESN,10,90,CHF\nNESN,5,95,EUR\n", NOW);
-    expect(file.positions).toEqual([]);
-    expect(skipped(file)).toEqual([
-      ["See note 1", SKIP_REASONS.notSymbol],
-      ["AMZN", SKIP_REASONS.noShares],
-      ["NESN", `${SKIP_REASONS.currencies} (CHF, EUR)`],
-      ["NESN", `${SKIP_REASONS.currencies} (CHF, EUR)`],
-    ]);
+    expect(skipped(file)).toEqual([["See note 1", SKIP_REASONS.notSymbol], ["AMZN", SKIP_REASONS.noShares]]);
+    expect(file.positions).toMatchObject([{
+      symbol: "NESN", currency: null, avgCost: null,
+      conflict: [4, 5].map((line) => ({ line, kind: "currencies", reason: `${SKIP_REASONS.currencies} (CHF, EUR)` })),
+    }]);
   });
 });
