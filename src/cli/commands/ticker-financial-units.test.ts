@@ -2,7 +2,7 @@ import { expect, setSystemTime, spyOn, test } from "bun:test";
 import { runPaneFunction } from "../pane-functions";
 import { reverseDcfModule } from "../../plugins/builtin/equities/reverse-dcf";
 import { createDefaultConfig } from "../../types/config";
-import type { CorporateActionsData, TickerFinancials } from "../../types/financials";
+import type { DeclaredDividendAction, CorporateActionsData, TickerFinancials } from "../../types/financials";
 import { fundamentalsReportTables, renderFundamentalsReport, selectRecentTickerNews } from "./ticker";
 import { marketDataCliCommands } from "./market";
 import { createTestCliContext } from "../../test-support/cli-context";
@@ -11,6 +11,8 @@ import { renderReportCsv } from "../report-tables";
 import { serializeCliResult } from "../result";
 import { DEFAULT_CLI_OPTIONS } from "../options";
 import { buildEventRows, buildNextUp } from "../../plugins/builtin/equities/research/event-model";
+import { buildDividendColumns } from "../../plugins/builtin/equities/dividend-yield/model";
+import { declaredDividendRow, formatDeclaredAmount, formatDividendRowAmount } from "../../plugins/builtin/equities/dividend-yield/view";
 import { declaredDividendCash } from "../../utils/declared-dividends";
 import { withheldMarketCap } from "../../utils/market-capitalization";
 import { sharesOutstandingInReceipts } from "../../utils/depositary-receipt";
@@ -440,6 +442,47 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
 
     // Green path: plain USD-declared dividend stays formatted directly in USD with no estimate qualifier.
     expect(declaredDividendCash({ exDate: "2027-03-11", amount: 0.4992 }, "USD")).toEqual({ amount: "$0.4992" });
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a sourced dividend row keeps the issuer's amount beside an estimated or withheld conversion, and an estimate with no issuer amount says so", () => {
+  const row = {
+    exDate: "2027-03-11", amount: 1.37,
+    cashEstimate: { declaredCurrency: "TWD", declaredAmount: 9, ordinarySharesPerReceipt: 5, basis: "5 common shares per ADS; not final" },
+  };
+  const shown = (dividend: DeclaredDividendAction) => {
+    const built = declaredDividendRow(dividend, "USD");
+    return { amount: formatDividendRowAmount(built), declared: built.declared ? formatDeclaredAmount(built.declared) : null,
+      columns: buildDividendColumns([built]).map((column) => column.id) };
+  };
+  expect(shown(row)).toEqual({ amount: "estimated $1.37", declared: "NT$9.00/sh", columns: ["exDate", "amount", "declared"] });
+  expect(shown({ ...row, amount: undefined })).toEqual({ amount: "withheld", declared: "NT$9.00/sh", columns: ["exDate", "amount", "declared"] });
+  expect(shown({ exDate: "2027-03-11", amount: 0.5 })).toEqual({ amount: "$0.50", declared: null, columns: ["exDate", "amount"] });
+  // A row from before the issuer's amount was served is still an estimate, never a declared $1.37.
+  expect(declaredDividendCash({ ...row, cashEstimate: { declaredCurrency: "TWD", basis: "FX not fixed" } }, "USD"))
+    .toEqual({ amount: "est. $1.37", estimate: "TWD amount unavailable; FX not fixed" });
+});
+
+test("history prints an intraday bar's missing volume as missing and a reported zero as 0", async () => {
+  setSystemTime(new Date("2026-12-21T08:00:00Z"));
+  try {
+    const bar = { open: 185_600, high: 185_600, low: 185_600, close: 185_600 };
+    const cli = createTestCliContext({
+      dataProvider: createTestDataProvider({
+        getQuote: async () => ({ ...quote, symbol: "005930", currency: "KRW", price: 185_600, listingExchangeName: "KRX", exchangeName: "KRX", marketState: "CLOSED" as const }),
+        getPriceHistory: async () => [
+          { ...bar, date: new Date("2026-12-21T05:30:00Z"), volume: 775_997 },
+          { ...bar, date: new Date("2026-12-21T05:45:00Z"), volume: 0 },
+          { ...bar, date: new Date("2026-12-21T06:00:00Z") },
+        ],
+      }),
+    }, { format: "csv" });
+    await marketDataCliCommands.find((entry) => entry.name === "history")!.execute(["005930:KRX", "--range", "1D"], cli.context);
+    const printed = serializeCliResult(cli.printed[0]!.result, cli.context.cliOptions, cli.printed[0]!.options).trim().split(/\r?\n/);
+    const volume = printed[0]!.split(",").findIndex((name) => /volume/i.test(name));
+    expect(printed.slice(1).map((line) => line.split(",")[volume])).toEqual(["775997", "0", ""]);
   } finally {
     setSystemTime();
   }

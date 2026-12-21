@@ -40,7 +40,7 @@ import { isCloudSessionRequired, useResearchCloudSession } from "../../shared/re
 import { fetchDividendData, filedTrailingEpsBasis, reconcileDividendPayout, repriceDividendMetrics, statedForwardRate, type DividendData } from "./client";
 import { dividendReferencePrice } from "../../../../utils/trailing-dividend";
 import { useTickerQuoteStream } from "../../../../state/hooks/live-ticker-financials";
-import { buildTrailingCashChartPoints, convertedFromText, dividendAmountDigits, dividendRowStatus, formatConvertedAmount, formatDividendRowAmount, formatDividendYield, forwardEstimateText, growthPaymentsDetail, PAYOUT_BASIS, PAYOUT_NOT_MEANINGFUL, staleHistoryText, toDividendRows, trailingPaymentsText, trailingSpecialText, type DividendAmountDigits, type DividendRow } from "./view";
+import { buildTrailingCashChartPoints, convertedFromText, declaredDividendRow, dividendAmountDigits, dividendRowStatus, formatConvertedAmount, formatDeclaredAmount, formatDividendRowAmount, formatDividendYield, forwardEstimateText, growthPaymentsDetail, PAYOUT_BASIS, PAYOUT_NOT_MEANINGFUL, staleHistoryText, toDividendRows, trailingPaymentsText, trailingSpecialText, type DividendAmountDigits, type DividendRow } from "./view";
 import {
   DEFAULT_SORT_PREFERENCE,
   SCHEDULE_LINK_LABEL,
@@ -191,7 +191,7 @@ function renderCell(
         attributes: TextAttributes.BOLD,
       };
     case "declared":
-      return { text: row.declared ? formatDistributionAmount(row.declared.amount, row.declared.currency, digits.declared.get(row.declared.currency)) : "", color: colors.textDim };
+      return { text: row.declared ? formatDeclaredAmount(row.declared, digits.declared) : "", color: colors.textDim };
     case "currency":
       return { text: row.currency, color: colors.textDim };
     case "status":
@@ -336,13 +336,13 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     const notices = new Map<string, Partial<DividendRow>>();
     const ahead: DividendRow[] = [];
     for (const dividend of data?.declared ?? []) {
-      if (!dividend.source || !currency || dividend.amount == null) continue;
+      if (!dividend.source || !currency) continue;
       const notice = { pending: true as const, ...(dividend.payDate ? { payDate: dividend.payDate } : {}), ...(dividend.special ? { special: true as const } : {}),
         source: dividend.source.publisher, sourceUrl: dividend.source.url, sourceScheduleUrl: dividend.source.scheduleUrl };
       // A declaration the history already holds (ex-dated, its cash not fixed yet) is that row: the row keeps the
       // cash the listing and the issuer state and takes the notice. One still ahead of the history is a row of its own.
       if (listedDates.has(dividend.exDate)) notices.set(dividend.exDate, notice);
-      else ahead.push({ key: `declared:${dividend.exDate}`, exDate: dividend.exDate, amount: dividend.amount, currency, cashEstimate: dividend.cashEstimate, ...notice });
+      else ahead.push({ ...declaredDividendRow(dividend, currency), ...notice });
     }
     return [...ahead, ...listed.map((row): DividendRow => ({ ...row, ...notices.get(row.exDate) }))];
   }, [currency, data?.declared, payments]);

@@ -20,7 +20,14 @@ export function declaredDividendCash(row: DeclaredDividendAction, currency?: str
   const hasCash = typeof row.amount === "number" && Number.isFinite(row.amount) && row.amount > 0;
   const cash = hasCash ? (currency ? formatDistributionAmount(row.amount!, currency) : String(row.amount)) : null;
   const estimate = row.cashEstimate;
-  if (!estimate || estimate.declaredAmount == null) return { amount: cash ?? "" };
+  if (!estimate) return { amount: cash ?? "" };
+  // The issuer's own amount is not on record: the cash is still an estimate, and says so.
+  if (estimate.declaredAmount == null) {
+    return {
+      amount: cash ? `est. ${cash}` : "",
+      estimate: `${estimate.declaredCurrency} amount unavailable${estimate.basis ? `; ${estimate.basis}` : ""}`,
+    };
+  }
   const ratio = estimate.ordinarySharesPerReceipt;
   if (ratio != null && Number.isFinite(ratio) && ratio > 0 && ratio !== 1) {
     const perShare = formatDistributionAmount(estimate.declaredAmount, estimate.declaredCurrency);
