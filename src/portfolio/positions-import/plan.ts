@@ -879,6 +879,12 @@ export function buildPositionsImportPlan({
     throw error;
   }
   const rows: PositionsImportRow[] = [];
+  // An ISIN-only row need not name its holding's storage key anywhere in the file.
+  // Keep the listing match even when a group contributes no position to write.
+  const skippedListings = new Set<string>();
+  for (const candidates of resolvedZeros?.values() ?? []) {
+    for (const candidate of candidates) skippedListings.add(listingGroupKey(candidate));
+  }
   for (const [key, group] of groups) {
     // A qualified key can have a different saved owner from the provisional bare key.
     const isins = new Set(group.positions.flatMap((position) => position.isin ?? []));
@@ -893,6 +899,7 @@ export function buildPositionsImportPlan({
     }
     const combined = combine(group.positions);
     if ("reason" in combined) {
+      skippedListings.add(key);
       for (const position of group.positions) {
         skipped.push({ line: position.lines[0]!, label: position.symbol, reason: combined.reason, kind: combined.kind, symbol: position.symbol });
       }
@@ -961,8 +968,20 @@ export function buildPositionsImportPlan({
   const namedIsins = new Set(skipped.flatMap((row) => row.symbol && readIsin(row.symbol) ? [readIsin(row.symbol)!] : []));
   const unlisted = mode === "replace" ? holdings.filter((ticker) => !imported.has(ticker.metadata.ticker)) : [];
   // A holding the file names on a skipped row, by its ticker or by its ISIN.
-  const kept = unlisted.filter((ticker) => symbolKeys(ticker.metadata.ticker).some((key) => named.has(key))
+  const kept = unlisted.filter((ticker) => skippedListings.has(listingGroupKey(ticker))
+    || symbolKeys(ticker.metadata.ticker).some((key) => named.has(key))
     || (!!ticker.metadata.isin && namedIsins.has(ticker.metadata.isin.toUpperCase())));
+  const removed = unlisted.filter((ticker) => !kept.includes(ticker));
+  const replaceBlockers = skipped.filter((row) => !REPLACE_SAFE_SKIPS.has(row.kind));
+  // Identical rows may cancel in the parser, before a listing can be matched.
+  // An ISIN alone cannot exclude a holding whose ISIN was never saved.
+  if (removed.some((ticker) => !ticker.metadata.isin)) {
+    for (const row of file.skipped) {
+      if (row.kind === "netZero" && row.symbol && readIsin(row.symbol)) {
+        replaceBlockers.push({ ...row, reason: "rows net to zero before lookup and a holding has no ISIN to compare" });
+      }
+    }
+  }
   // A saved listing the portfolio holds lots of without listing it among its holdings.
   for (const row of rows) {
     const state = holdingState(row.ticker, portfolio.id);
@@ -973,9 +992,9 @@ export function buildPositionsImportPlan({
     mode,
     rows,
     skipped,
-    removed: unlisted.filter((ticker) => !kept.includes(ticker)),
+    removed,
     kept,
-    replaceBlockers: skipped.filter((row) => !REPLACE_SAFE_SKIPS.has(row.kind)),
+    replaceBlockers,
     choices,
     reviewed,
   };

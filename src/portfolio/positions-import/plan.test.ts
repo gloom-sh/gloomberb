@@ -3228,6 +3228,40 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("Replace protects lots when ISIN-only rows net to zero before or after lookup", async () => {
+    const columns = "ISIN,Exchange,Shares,Price Currency,Avg Cost,Cost Currency";
+    const plus = `${WORLD},AMS,5,USD,35,USD`;
+    const minus = `${WORLD},AMS,-5,,35,USD`;
+    const unrelated = `${apple},NASDAQ,8,USD,35,USD`;
+    const dataProvider = createTestDataProvider({ search: async (query) => query === WORLD ? world : query === apple ? [aapl] : [] });
+    for (const order of [[plus, minus], [minus, plus]]) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(createTestTicker("IWDA", world[0]!.name, {
+          exchange: "AMS", currency: "USD", portfolios: ["main"],
+          positions: [lot(2, 30), lot(3, 40)],
+        }));
+        const before = await store.loadTicker("IWDA");
+        const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+        const initial = writes();
+        const csv = [columns, ...order, unrelated].join("\n");
+        const preview = await run(store, csv, "replace", true, undefined, dataProvider);
+        expect(preview.kept).toMatchObject([{ symbol: "IWDA", exchange: "AMS" }]);
+        expect(preview.removed).toEqual([]);
+        expect(preview.skipped).toMatchObject([{ kind: "netZero" }, { kind: "netZero" }]);
+        const identical = csv.replace(minus, plus.replace(",5,", ",-5,"));
+        await expect(run(store, identical, "replace", false, undefined, dataProvider)).rejects.toThrow(/Replace needs/);
+        expect(writes()).toEqual(initial);
+        const saved = await run(store, csv, "replace", false, undefined, dataProvider);
+        expect(saved.positions).toMatchObject([{ symbol: "AAPL", shares: 8 }]);
+        expect(await store.loadTicker("IWDA")).toEqual(before);
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
   test("a USD row without a venue cannot borrow Amsterdam or replace the London lots", async () => {
     const columns = "Symbol,ISIN,Listing Exchange,Position,Price Currency,Avg Cost,Cost Currency";
     const amsterdam = `IWDA,${WORLD},AMS,8,USD,35,USD`;
