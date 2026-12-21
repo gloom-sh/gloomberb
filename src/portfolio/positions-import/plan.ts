@@ -979,7 +979,7 @@ export function buildPositionsImportPlan({
   skipped.sort((left, right) => left.line - right.line);
   const imported = new Set(rows.map((row) => row.ticker.metadata.ticker));
   const named = new Set(skipped.flatMap((row) => row.symbol ? symbolKeys(row.symbol) : []));
-  const namedIsins = new Set(skipped.flatMap((row) => row.symbol && readIsin(row.symbol) ? [readIsin(row.symbol)!] : []));
+  const namedIsins = new Set(skipped.flatMap((row) => row.isin ?? readIsin(row.symbol ?? "") ?? []));
   const unlisted = mode === "replace" ? holdings.filter((ticker) => !imported.has(ticker.metadata.ticker)) : [];
   // A holding the file names on a skipped row, by its ticker or by its ISIN.
   const kept = unlisted.filter((ticker) => skippedListings.has(listingGroupKey(ticker))

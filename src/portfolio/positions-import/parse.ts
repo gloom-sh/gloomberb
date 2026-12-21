@@ -111,6 +111,8 @@ export interface SkippedFileRow {
   kind: SkipKind;
   /** The row's symbol (or ISIN), cleaned, when it has one: a holding of it is never removed by a replace. */
   symbol: string | null;
+  /** A separate ISIN beside the symbol on a row skipped before listing lookup. */
+  isin?: string;
 }
 
 /** A skipped zero-share IBKR summary row retained only for read-only listing resolution and overlap validation. */
@@ -1007,6 +1009,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const skip = (kind: keyof typeof SKIP_REASONS): RowReading => ({
     kind: "skipped",
     skipped: { line, label, reason: SKIP_REASONS[kind], kind,
+      ...(kind === "zero" && ticker && isin ? { isin } : {}),
       symbol: kind === "option" ? (rawSymbol && rawSymbol.length <= MAX_SYMBOL_CELL ? rawSymbol : null)
         : identifier && identifier.length <= MAX_SYMBOL_CELL ? identifier : null },
   });
@@ -1154,7 +1157,10 @@ function tidy(value: number): number {
 function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { skipped: SkippedFileRow[] } {
   const first = rows[0]!;
   const skipAll = (kind: SkipKind, reason: string) => ({
-    skipped: rows.map((row) => ({ line: row.line, label: row.symbol, reason, kind, symbol: row.symbol })),
+    skipped: rows.map((row) => ({
+      line: row.line, label: row.symbol, reason, kind, symbol: row.symbol,
+      ...(row.ticker && row.isin ? { isin: row.isin } : {}),
+    })),
   });
   const currencies = new Set(rows.map((row) => row.currency ?? ""));
   if (currencies.size > 1) return skipAll("currencies", `${SKIP_REASONS.currencies} (${[...currencies].map((code) => code || "none").join(", ")})`);

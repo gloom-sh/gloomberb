@@ -3301,6 +3301,26 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("rows skipped before lookup protect a holding named by the ISIN beside a different symbol", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(createTestTicker("AAPL", aapl.name, {
+        exchange: "NASDAQ", isin: apple, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+      }));
+      const before = await store.loadTicker("AAPL");
+      for (const shares of [[0], [5, -5]]) {
+        const csv = ["Symbol,ISIN,Shares", ...shares.map((n) => `MSFT,${apple},${n}`), "80700,,8"].join("\n");
+        const saved = await run(store, csv, "replace", false);
+        expect(saved.kept).toMatchObject([{ symbol: "AAPL" }]);
+        expect(await store.loadTicker("AAPL")).toEqual(before);
+        expect(await store.loadTicker("MSFT")).toBeNull();
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("Replace protects lots when ISIN-only rows net to zero before or after lookup", async () => {
     const columns = "ISIN,Exchange,Shares,Price Currency,Avg Cost,Cost Currency";
     const plus = `${WORLD},AMS,5,USD,35,USD`;
