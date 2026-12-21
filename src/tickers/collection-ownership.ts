@@ -163,17 +163,17 @@ export function uniquePositionOwner(rows: Map<string, TickerRecord>, current: Ti
 
 /** Resolve from durable rows under the writer lock. Copy only the confirmed target onto the latest row. */
 export function resolveListingEdit(
-  stored: Record<string, TickerMetadata>, proposed: TickerRecord, expected: ListingEdit | SavedPositionEdit | TickerRecord,
+  stored: { rows: Map<string, TickerRecord>; raw: Map<string, TickerMetadata> },
+  proposed: TickerRecord, expected: ListingEdit | SavedPositionEdit | TickerRecord,
 ): TickerMetadata | null {
   const edit = "base" in expected ? expected : snapshotEdit(expected, proposed);
   if (!edit) return null;
   const { base, kind, collectionId } = edit;
   const symbol = base.metadata.ticker;
-  const raw = stored[symbol];
+  const raw = stored.raw.get(symbol);
   if (!raw || !collectionId || proposed.metadata.ticker !== symbol) return null;
   try {
-    const rows = new Map(Object.entries(stored).map(([key, metadata]) =>
-      [key, { metadata: hydrateTickerMetadata(metadata as unknown as Record<string, unknown>) }]));
+    const { rows } = stored;
     const current = rows.get(symbol)!;
     if (current.metadata.ticker !== symbol) return null;
     if (edit.kind !== "saved-position") {

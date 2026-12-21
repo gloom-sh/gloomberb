@@ -1,3 +1,4 @@
+import { verificationKeys, verificationRows } from "./ticker-verification";
 import { resolveListingEdit } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
@@ -40,14 +41,14 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       (value): value is StoredTickers => isRecord(value), "lazy");
   }
 
-  async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
-    // A cached document can support display but cannot verify a holding.
-    const rows = mode === "snapshot"
-      ? await readTickerSnapshot(this, () => this.data.readLatest("strict"))
-      : this.data.readLatest();
+  async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
+    if (mode === "snapshot") {
+      const stored = await readTickerSnapshot(this, () => this.data.readLatest("strict"));
+      return [...verificationRows(Object.entries(stored), keys).rows.values()];
+    }
+    const rows = this.data.readLatest();
     return Object.values(rows).flatMap((metadata) => {
       const ticker = hydrate(metadata);
-      if (!ticker && mode === "snapshot") throw new Error("Cannot verify stored ticker.");
       return ticker ? [ticker] : [];
     });
   }
@@ -86,15 +87,12 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       const current = this.data.readLatest("strict");
       if (createOnly) {
         if (Object.hasOwn(current, symbol)) throw tickerAlreadyExists(symbol);
-        const saved = Object.values(current).map((metadata) => {
-          const row = hydrate(metadata);
-          if (!row) throw new Error("Cannot verify stored ticker.");
-          return row;
-        });
-        if (createOnlyTickerConflict(ticker, saved, snapshot)) throw tickerAlreadyExists(symbol);
+        const saved = verificationRows(Object.entries(current), verificationKeys(symbol, snapshot));
+        if (createOnlyTickerConflict(ticker, [...saved.rows.values()], snapshot)) throw tickerAlreadyExists(symbol);
       }
       if (isListingEdit(snapshot)) {
-        const metadata = resolveListingEdit(current, ticker, snapshot);
+        const stored = verificationRows(Object.entries(current), verificationKeys(symbol, snapshot));
+        const metadata = resolveListingEdit(stored, ticker, snapshot);
         if (!metadata) throw listingEditConflict(symbol);
         const saved = { metadata: hydrateTickerMetadata(metadata as unknown as Record<string, unknown>) };
         this.data.setStrict({ ...current, [symbol]: metadata });

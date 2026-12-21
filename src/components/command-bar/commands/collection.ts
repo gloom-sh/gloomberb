@@ -106,7 +106,7 @@ export async function executeCollectionCommandAction(options: {
     if (source === "saved") {
       let rows: Map<string, TickerRecord>;
       try {
-        rows = await listingSnapshot(deps.tickerRepository);
+        rows = await listingSnapshot(deps.tickerRepository, ticker.metadata.ticker, ticker.researchAlias);
       } catch {
         if (options.isCurrent && !options.isCurrent()) return;
         options.notify(t("Could not verify listing"), { type: "error" });
@@ -268,7 +268,7 @@ export async function executeCollectionCommandAction(options: {
   // Verified choices already carry the row and saved key from the same snapshot.
   if (action === "add" && !verifiedListing && !options.getState().tickers.has(resolvedInput.symbol)) {
     try {
-      const durable = (await listingSnapshot(deps.tickerRepository)).get(resolvedInput.symbol);
+      const durable = (await listingSnapshot(deps.tickerRepository, resolvedInput.symbol)).get(resolvedInput.symbol);
       if (durable) resolvedTicker = { ...resolvedInput, ticker: durable };
     } catch {
       if (!options.isCurrent || options.isCurrent()) options.notify(t("Could not verify listing"), { type: "error" });
@@ -295,11 +295,10 @@ export async function executeCollectionCommandAction(options: {
       const ticker = resolveCollectionTicker(
         resolvedTicker.ticker, options.getState().tickers, kind, collectionId, openedListing?.savedSymbol,
       );
-      // Ordinary AP edits a stored instrument, including contracts whose
-      // underlying trades on a different venue. Keep listing verification
-      // for new rows, Chinese listings and direct collection commands.
+      // Ordinary membership commands use the saved instrument. A contract's
+      // primary exchange can describe its underlying instead of the contract.
       const conflicts = (row: TickerRecord) =>
-        positionForm && !named && !counter && stateForCommand.tickers.has(row.metadata.ticker)
+        !named && !counter && stateForCommand.tickers.has(row.metadata.ticker)
           ? savedPositionListing(row)?.conflict
           : tickerListing(row).conflict;
       if (conflicts(resolvedTicker.ticker) || conflicts(ticker)) {

@@ -61,8 +61,12 @@ export async function handleDesktopBackendRequest(
       if (paneIdFromDetachedRpcKey(backend.rpcs.getRpcWindowKey(rpc))) return null;
       void desktopUpdater.apply((progress) => sendUpdateProgress(rpc, progress));
       return null;
-    case "ticker.loadAll":
-      return backend.requireServices().tickerRepository.loadAllTickers(request.payload ?? undefined);
+    case "ticker.loadAll": {
+      const { tickerRepository } = backend.requireServices();
+      return request.payload && typeof request.payload === "object"
+        ? tickerRepository.loadAllTickers("snapshot", request.payload.keys)
+        : tickerRepository.loadAllTickers(request.payload ?? undefined);
+    }
     case "ticker.changesElsewhere":
       return backend.requireServices().tickerRepository.changesElsewhere?.() ?? null;
     case "ticker.takeDeletedElsewhere":

@@ -214,7 +214,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
         kind: "saved-position", collectionId: portfolioId, base,
       });
       const beforeCommit = async () => {
-        const rows = await listingSnapshot(tickerRepository);
+        const rows = await listingSnapshot(tickerRepository, symbol);
         const durable = rows.get(symbol);
         if (!durable || !samePositionTarget(base, durable, portfolioId) || !uniquePositionOwner(rows, durable, portfolioId)) {
           throw listingEditConflict(symbol);
@@ -306,8 +306,9 @@ export function createCommandBarCollectionWorkflowActions(options: {
         throw listingEditConflict(current.metadata.ticker);
       }
       const owner = resolveCollectionTicker(ticker, live.tickers, "portfolio", portfolioId, commitListing.savedSymbol);
-      if (tickerListing(owner).conflict || owner !== liveOwner || owner.metadata.ticker !== current.metadata.ticker
-        || !matchesListingChoice(owner, commitListing) || !sameListingIdentity(owner, current)
+      if (tickerListing(owner).conflict || !samePositionTarget(liveOwner, owner, portfolioId)
+        || owner.metadata.ticker !== current.metadata.ticker || !matchesListingChoice(owner, commitListing)
+        || !sameListingIdentity(owner, current)
         || !openedTicker || !sameListingIdentity(owner, openedTicker)) {
         throw new Error(t("Could not verify listing"));
       }
@@ -321,7 +322,7 @@ export function createCommandBarCollectionWorkflowActions(options: {
     const beforeCommit = async (membershipOnly = false) => {
       const noOp = membershipOnly && ticker.metadata.portfolios.includes(portfolioId);
       if (!confirmation && !creation && !noOp) return ticker;
-      const rows = await listingSnapshot(tickerRepository);
+      const rows = await listingSnapshot(tickerRepository, ticker.metadata.ticker, creation?.choice.savedSymbol);
       if (fromResearch) return fromResearch(rows);
       if (noOp) {
         const durable = rows.get(ticker.metadata.ticker);
@@ -501,8 +502,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
       const positionTickers = new Map(getState().tickers);
       positionTickers.set(ticker.metadata.ticker, ticker);
       const firstPosition = !hasOpenPortfolioPositions(portfolio.id, positionTickers.values());
-      const adopted = firstPosition ? adoptFirstPositionCurrency(getState().config, portfolio.id, currency) : null;
-      const valued = adopted ?? getState().config;
+      const config = getState().config;
+      const valued = (firstPosition ? adoptFirstPositionCurrency(config, portfolio.id, currency) : null) ?? config;
       const portfolioCurrency = resolvePortfolioTotalsCurrency(
         valued.portfolios.find((entry) => entry.id === portfolio.id) ?? portfolio, valued.baseCurrency);
       const opened = positionCostTermsPrefill(getManualPortfolioPositionPrefill(ticker, portfolio.id).position, portfolioCurrency);
@@ -539,10 +540,15 @@ export function createCommandBarCollectionWorkflowActions(options: {
         throw error;
       }
       const saved = await save(result.ticker, current);
+      // The valuation above was provisional. Another window can change the
+      // portfolio or add a first holding while the ticker write is waiting.
+      const latest = getState();
+      const nextConfig = firstPosition && !hasOpenPortfolioPositions(portfolio.id, latest.tickers.values())
+        ? adoptFirstPositionCurrency(latest.config, portfolio.id, currency) : null;
       dispatch({ type: "UPDATE_TICKER", ticker: saved ?? result.ticker });
-      if (adopted) {
-        dispatch({ type: "SET_CONFIG", config: adopted });
-        persistConfig(adopted);
+      if (nextConfig) {
+        dispatch({ type: "SET_CONFIG", config: nextConfig });
+        persistConfig(nextConfig);
       }
       pluginRegistry.events.emit("host:portfolio-ticker-saved", {
         symbol: result.ticker.metadata.ticker,

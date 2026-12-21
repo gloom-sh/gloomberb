@@ -274,7 +274,7 @@ interface DesktopBackendRequestMap {
   "update.start": { request: { release: ReleaseInfo }; response: null };
   /** Installs the staged update and relaunches. Sent only when the user presses Restart. */
   "update.apply": { request: null; response: null };
-  "ticker.loadAll": { request: "snapshot" | null; response: TickerRecord[] };
+  "ticker.loadAll": { request: "snapshot" | { keys: readonly string[] } | null; response: TickerRecord[] };
   /** Changes when another program commits to the database (`TickerStore.changesElsewhere`). */
   "ticker.changesElsewhere": { request: null; response: number | null };
   /** The rows another program deleted that the backend held (`TickerRepository.takeRowsDeletedElsewhere`). */

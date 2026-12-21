@@ -46,10 +46,10 @@ export async function namedListings(input: string, tickers: Map<string, TickerRe
 }
 
 /** Verification reads do not replace the live rows on which ordinary edits are based. */
-export async function listingSnapshot(store: TickerSource) {
+export async function listingSnapshot(store: TickerSource, symbol: string, source?: string) {
   // Snapshot mode waits for both repository promises and queued commits.
   // The cleanup wait alone accepts failed writes and has no deadline.
-  const rows = await store.loadAllTickers("snapshot");
+  const rows = await store.loadAllTickers("snapshot", source ? [symbol, source] : [symbol]);
   return new Map(rows.map(ticker => [ticker.metadata.ticker, ticker]));
 }
 
@@ -64,7 +64,7 @@ export async function verifiedAddWithChoice(
   if (found?.kind !== "provider") return null;
   const quote = await provider.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
   if (!quote || isQuoteStaleForCurrentSession(quote) || !verifiedListing(choice, found, quote)) return null;
-  const tickers = await listingSnapshot(store);
+  const tickers = await listingSnapshot(store, choice.key, choice.savedSymbol);
   const saved = savedChoice(choice, tickers, kind, collectionId, quote, found.result.companyId);
   // A local directory choice may only learn the issuer here. Retain it
   // through the picker or position form for the confirmation lookup.

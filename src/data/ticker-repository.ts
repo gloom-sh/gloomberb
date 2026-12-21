@@ -1,7 +1,8 @@
+import { verificationKeys, verificationRows } from "./ticker-verification";
 import { resolveListingEdit } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
 import type { TickerRecord, TickerMetadata } from "../types/ticker";
-import type { ResolvedTickerRow, TickerStore } from "./ticker-store";
+import type { ResolvedTickerRow, StoredTickerRecord, TickerStore } from "./ticker-store";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import {
   createOnlyScope,
@@ -19,6 +20,10 @@ import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merg
 
 function parseTickerMetadata(json: string): TickerMetadata {
   return hydrateTickerMetadata(JSON.parse(json) as Record<string, unknown>);
+}
+
+function verifiedRows(rows: readonly StoredTickerRecord[], keys?: readonly string[]) {
+  return verificationRows(rows.map(row => [row.symbol, row.metadata] as const), keys, JSON.parse);
 }
 
 /**
@@ -39,24 +44,23 @@ export class TickerRepository {
   }
 
   /** A verification snapshot is never adopted as the app's copy or as evidence of a deletion. */
-  async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
-    const rows = mode === "snapshot"
-      ? await readTickerSnapshot(this, () => this.tickers.getAll(mode), () => this.tickers.pendingWrites())
-      : this.tickers.getAll();
-    if (mode !== "snapshot") {
-      // A row this program holds a copy of that is gone was deleted elsewhere, whoever wrote it last.
-      const present = new Set(rows.map((row) => row.symbol));
-      for (const symbol of this.copies.keys()) {
-        if (!present.has(symbol) && !this.writing(symbol)) this.goneElsewhere.add(symbol);
-      }
+  async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
+    if (mode === "snapshot") {
+      const stored = await readTickerSnapshot(this, () => this.tickers.getAll(mode), () => this.tickers.pendingWrites());
+      return [...verifiedRows(stored, keys).rows.values()];
+    }
+    const rows = this.tickers.getAll();
+    // A row this program holds a copy of that is gone was deleted elsewhere, whoever wrote it last.
+    const present = new Set(rows.map((row) => row.symbol));
+    for (const symbol of this.copies.keys()) {
+      if (!present.has(symbol) && !this.writing(symbol)) this.goneElsewhere.add(symbol);
     }
     return rows.flatMap((row) => {
       try {
         const record = { metadata: parseTickerMetadata(row.metadata) };
-        if (mode !== "snapshot") this.noteRead(row.symbol, row.metadata);
+        this.noteRead(row.symbol, row.metadata);
         return [record];
       } catch (error) {
-        if (mode === "snapshot") throw error;
         logFailure("data.ticker-repository", "Reading stored ticker metadata failed")(error);
         return [];
       }
@@ -90,12 +94,9 @@ export class TickerRepository {
         const proposed = { metadata: parseTickerMetadata(metadata) };
         const normalizedSymbol = symbol.trim().toUpperCase();
         const inserted = await this.tickers.insertIfAbsent({ symbol, metadata }, (rows) => {
-          const saved: TickerRecord[] = [];
-          for (const row of rows) {
-            if (row.symbol.trim().toUpperCase() === normalizedSymbol) return true;
-            saved.push({ metadata: parseTickerMetadata(row.metadata) });
-          }
-          return createOnlyTickerConflict(proposed, saved, snapshot);
+          if (rows.some(row => row.symbol.trim().toUpperCase() === normalizedSymbol)) return true;
+          const saved = verifiedRows(rows, verificationKeys(symbol, snapshot));
+          return createOnlyTickerConflict(proposed, [...saved.rows.values()], snapshot);
         });
         if (!inserted) throw tickerAlreadyExists(symbol);
         this.copies.set(symbol, metadata);
@@ -105,7 +106,7 @@ export class TickerRepository {
     if (isListingEdit(snapshot)) {
       return runTickerWrite(this, symbol, async () => {
         const written = await this.tickers.updateIfCurrent(symbol, rows => {
-          const stored = Object.fromEntries(rows.map(row => [row.symbol, JSON.parse(row.metadata) as TickerMetadata]));
+          const stored = verifiedRows(rows, verificationKeys(symbol, snapshot));
           const metadata = resolveListingEdit(stored, ticker, snapshot);
           return metadata ? serializeJson(metadata) : null;
         });

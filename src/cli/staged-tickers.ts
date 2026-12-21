@@ -24,9 +24,9 @@ export class StagedTickerRepository {
     return this.snapshot ? this.snapshot.get(symbol) ?? null : this.base.loadTicker(symbol);
   }
 
-  async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
+  async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
     const rows = this.snapshot ? [...this.snapshot.values()]
-      : mode === "snapshot" ? await this.base.loadAllTickers(mode)
+      : mode === "snapshot" ? await this.base.loadAllTickers(mode, keys)
       : await (this.saved ??= this.base.loadAllTickers());
     const merged = new Map(rows.map((ticker) => [ticker.metadata.ticker, ticker] as const));
     for (const [symbol, ticker] of this.staged) merged.set(symbol, ticker);

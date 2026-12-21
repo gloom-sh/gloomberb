@@ -3,11 +3,11 @@ import { backendRequest } from "../backend-rpc";
 import { isListingEdit, listingEditConflict, readTickerSnapshot, runTickerWrite, type TickerSaveExpectation } from "../../../../data/ticker-writes";
 
 export class RemoteTickerRepository {
-  async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
+  async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
     // A view write can still be waiting to send its RPC. The backend waits
     // separately for any acknowledged writes still queued in SQLite.
     return mode === "snapshot"
-      ? readTickerSnapshot(this, () => backendRequest("ticker.loadAll", mode))
+      ? readTickerSnapshot(this, () => backendRequest("ticker.loadAll", keys ? { keys } : mode))
       : backendRequest("ticker.loadAll", null);
   }
 
