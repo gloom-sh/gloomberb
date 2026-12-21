@@ -164,8 +164,18 @@ foreach ($Root in @($Folder, $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP)) {
 }
 Get-ChildItem -LiteralPath $DumpDir -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Line "minidump $($_.Name), $($_.Length) bytes" }
 
-# Leave nothing running for the next install.
-foreach ($Process in (Get-AppProcesses $Folder)) {
+# Leave nothing running for the next install, which replaces the app's files.
+# The app quits as its window's close button quits it: on Windows on Arm a
+# process stopped by force can stay behind with those files locked.
+$QuitBy = (Get-Date).AddSeconds(60)
+while (($Left = Get-AppProcesses $Folder).Count -gt 0 -and (Get-Date) -lt $QuitBy) {
+  Get-Process -Id $Left.ProcessId -ErrorAction SilentlyContinue |
+    Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } |
+    ForEach-Object { $null = $_.CloseMainWindow() }
+  Start-Sleep -Milliseconds 500
+}
+foreach ($Process in $Left) {
+  Write-Line "still running 60 s after its window was closed, stopped by force: $($Process.Name) (pid $($Process.ProcessId))"
   Stop-Process -Id $Process.ProcessId -Force -ErrorAction SilentlyContinue
 }
 
