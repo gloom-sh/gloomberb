@@ -2859,6 +2859,24 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("the app checks venue, symbol, price currency and saved ISIN before accepting a pick", () => {
+    const ticker = createTestTicker("80700", "Tencent", { exchange: "HKEX", currency: "CNY", isin: tencent });
+    for (const [row, pick] of [
+      [rmb.replace("HKEX", "NYSE"), ticker],
+      [rmb.replace("80700,HKEX", "80700.HK,NYSE"), ticker],
+      [rmb.replace("80700", "0700"), ticker],
+      [rmb.replace("CNY", "HKD"), ticker],
+      [rmb, createTestTicker("80700", "Tencent", { exchange: "HKEX", currency: "CNY", isin: apple })],
+    ] as const) {
+      const file = parsePositionsFile(`${header}\n${row}`, NOW);
+      const resolutions = new Map([[tencent, { choices: [{ ticker: pick, detail: "HKEX" }], reason: "choose" }]]);
+      const plan = buildPositionsImportPlan({ file, portfolio, mode: "replace", holdings: [heldCounter("80700")],
+        resolutions, picks: new Map([[tencent, pick]]) });
+      expect(plan.rows).toHaveLength(0);
+      expect(plan.replaceBlockers).toMatchObject([{ kind: "lookup" }]);
+    }
+  });
+
   test("app choices require a matching listing and preserve the cost unit after confirmation", async () => {
     const persistence = new AppPersistence(":memory:");
     try {
@@ -2916,6 +2934,49 @@ describe("the listing of a position named by ISIN", () => {
       } finally {
         persistence.close();
       }
+    }
+  });
+
+  test("only the target's duplicate or unverified keys block a listing", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const elsewhere = heldCounter("00700", "", "other");
+      await store.saveTicker(elsewhere);
+      const csv = `${header}\n${hkd}`;
+      expect((await run(store, csv, "merge", false)).positions).toMatchObject([{ symbol: "0700", heldLots: 0 }]);
+      expect((await store.loadTicker("00700"))!.metadata.positions).toEqual(elsewhere.metadata.positions);
+      await store.saveTicker(heldCounter("00700"));
+      const both = await store.loadAllTickers();
+      for (const mode of ["merge", "replace"] as const) {
+        await expect(run(store, csv, mode, false)).rejects.toThrow(/None of the positions/);
+      }
+      expect(await store.loadAllTickers()).toEqual(both);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a cost-only row cannot inherit a neighbouring counter, in either file order", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const unconfirmed = `${tencent},,,,,35,CNY,5`;
+      for (const pair of [[rmb, unconfirmed], [unconfirmed, rmb]]) {
+        const csv = [header, ...pair].join("\n");
+        const preview = await run(store, csv, "merge", true);
+        expect(preview.positions).toMatchObject([{ symbol: "80700", shares: 8, currency: "USD" }]);
+        expect(preview.skipped).toMatchObject([{ kind: "choose" }]);
+        expect(await store.loadAllTickers()).toEqual([]);
+        const confirmed = await run(store, csv, "merge", true, [tencent, "0700:HKEX"]);
+        expect(confirmed.positions.map((row: { symbol: string }) => row.symbol).sort()).toEqual(["0700", "80700"]);
+      }
+      const saved = await run(store, [header, unconfirmed, rmb].join("\n"), "merge", false);
+      expect(saved.positions).toMatchObject([{ symbol: "80700", shares: 8, currency: "USD" }]);
+      expect((await store.loadTicker("80700"))!.metadata.positions).toMatchObject([{ shares: 8, avgCost: 35, currency: "USD" }]);
+      expect(await store.loadTicker("0700")).toBeNull();
+    } finally {
+      persistence.close();
     }
   });
 

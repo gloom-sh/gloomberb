@@ -188,6 +188,8 @@ function symbolKeys(symbol: string): string[] {
   const bare = symbol.trim().toUpperCase().split(":")[0] ?? "";
   const squash = (text: string) => text.replace(/[^A-Z0-9]/g, "");
   const keys = new Set([squash(bare)]);
+  const hkCode = hongKongWorkingCode(bare);
+  if (hkCode) keys.add(hkCode);
   const root = bare.search(/[.\s/-]/);
   if (root > 0) keys.add(squash(bare.slice(0, root)));
   keys.delete("");
@@ -307,19 +309,10 @@ function sameResolvedListing(ca: TickerRecord, cb: TickerRecord): boolean {
   return !!a.symbol && a.symbol === b.symbol && !!a.exchange && a.exchange === b.exchange;
 }
 
-function matchSavedTicker(
-  ticker: TickerRecord,
-  savedByKey: ReadonlyMap<string, TickerRecord>,
-  savedByListing: ReadonlyMap<string, TickerRecord>,
-): TickerRecord | null {
-  const byKey = savedByKey.get(ticker.metadata.ticker);
-  const byKeyExchange = byKey ? resolvedListingIdentity(byKey).exchange : "";
-  const tickerExchange = resolvedListingIdentity(ticker).exchange;
-  if (byKey && byKeyExchange && byKeyExchange === tickerExchange) return byKey;
-  const byListing = savedByListing.get(listingGroupKey(ticker));
-  if (byListing) return byListing;
-  if (byKey && !tickerExchange && !byKeyExchange) return byKey;
-  return null;
+function positionMismatch(position: FilePosition, candidate: TickerRecord): string | null {
+  const { ticker, exchange, currency, isin } = candidate.metadata;
+  if (position.isin && isin && position.isin !== isin.toUpperCase()) return `expected ISIN ${position.isin}, found ${isin}`;
+  return listingMismatch(position, ticker, exchange, currency);
 }
 
 /**
@@ -506,14 +499,18 @@ export function buildPositionsImportPlan({
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
   holdings = holdings.filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id));
+  const blankHoldings = new Map<string, TickerRecord>();
   const heldByKey = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const heldByListing = new Map<string, TickerRecord>();
   const ambiguousHoldings = new Map<string, string>();
   for (const ticker of holdings) {
     const key = listingGroupKey(ticker);
     const { symbol, exchange } = resolvedListingIdentity(ticker);
-    const hkCode = !exchange && hongKongWorkingCode(symbol);
-    if (hkCode) ambiguousHoldings.set(`${hkCode}\0HKEX`, `Saved ticker ${ticker.metadata.ticker} has no listing exchange. Confirm its exchange before importing.`);
+    if (!exchange) {
+      blankHoldings.set(symbol, ticker);
+      const hkCode = hongKongWorkingCode(symbol);
+      if (hkCode) blankHoldings.set(hkCode, ticker);
+    }
     if (heldByListing.has(key)) ambiguousHoldings.set(key, `Multiple holdings match ${symbol} on ${exchange}. Resolve the duplicate listings before importing.`);
     else heldByListing.set(key, ticker);
   }
@@ -524,14 +521,6 @@ export function buildPositionsImportPlan({
   }
   for (const ticker of holdings) {
     if (!savedByKey.has(ticker.metadata.ticker)) savedByKey.set(ticker.metadata.ticker, ticker);
-  }
-  const savedByListing = new Map<string, TickerRecord>();
-  const blankHoldings = new Map<string, TickerRecord>();
-  for (const ticker of savedByKey.values()) {
-    const listKey = listingGroupKey(ticker);
-    if (!savedByListing.has(listKey)) savedByListing.set(listKey, ticker);
-    const { symbol, exchange } = resolvedListingIdentity(ticker);
-    if (!exchange && heldByKey.has(ticker.metadata.ticker)) blankHoldings.set(symbol, ticker);
   }
   interface PlanGroup {
     ticker: TickerRecord;
@@ -594,15 +583,13 @@ export function buildPositionsImportPlan({
     // just because they provisionally claimed the same bare key, and identical venues combine even
     // when isolated choice staging vs shared symbol staging assigned different provisional keys.
     const groupKey = listingGroupKey(ticker);
-    const matchedHolding = matchSavedTicker(ticker, heldByKey, heldByListing);
-    const matchedSaved = matchedHolding ?? matchSavedTicker(ticker, savedByKey, savedByListing);
+    const matchedHolding = heldByListing.get(groupKey) ?? null;
+    // Other portfolios reserve their exact storage key, never a spelling alias in the target.
+    const saved = savedByKey.get(ticker.metadata.ticker);
+    const matchedSaved = matchedHolding ?? (saved && listingGroupKey(saved) === groupKey ? saved : null);
     recordVenues(position, ticker);
-    const mismatch = (candidate: TickerRecord) => {
-      const { ticker: key, exchange, currency, isin } = candidate.metadata;
-      if (position.isin && isin && position.isin !== isin.toUpperCase()) return `expected ISIN ${position.isin}, found ${isin}`;
-      return listingMismatch(position, key, exchange, currency);
-    };
-    const conflict = ambiguousHoldings.get(groupKey) ?? mismatch(ticker) ?? (matchedSaved && mismatch(matchedSaved));
+    const conflict = positionMismatch(position, ticker)
+      ?? (matchedSaved && positionMismatch(position, matchedSaved));
     if (conflict) {
       skipped.push({ line, label, reason: `${ticker.metadata.ticker}: ${conflict}`, kind: "lookup", symbol: position.symbol });
       if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: [ticker] });
@@ -639,17 +626,25 @@ export function buildPositionsImportPlan({
     else groupsBySymbol.set(base, [group]);
   }
   for (const [base, symbolGroups] of groupsBySymbol) {
-    if (symbolGroups.length < 2) continue;
+    const blankSaved = blankHoldings.get(base);
+    if (!blankSaved) continue;
+    if (symbolGroups.length === 1) {
+      const group = symbolGroups[0]!;
+      const { exchange } = resolvedListingIdentity(group.ticker);
+      // Treat different padding as a possible match only for a Hong Kong code.
+      if (exchange && (exchange === "HKEX" || resolvedListingIdentity(blankSaved).symbol === base)) {
+        ambiguousHoldings.set(listingGroupKey(group.ticker),
+          `Saved ticker ${blankSaved.metadata.ticker} has no listing exchange. Confirm its exchange before importing.`);
+      }
+      continue;
+    }
     const hasBlankGroup = symbolGroups.some((g) => !resolvedListingIdentity(g.ticker).exchange);
     const venues = [...new Set(symbolGroups.map((g) => resolvedListingIdentity(g.ticker).exchange).filter(Boolean))].sort();
     if (venues.length < 2 && !(venues.length >= 1 && hasBlankGroup)) continue;
-    const blankSaved = blankHoldings.get(base);
-    if (blankSaved) {
-      const venueList = hasBlankGroup ? [...venues, "unspecified exchange"] : venues;
-      return failPlan(
-        `Saved ticker ${blankSaved.metadata.ticker} has no listing exchange, so the import cannot tell which ${base} listing (${venueList.join(", ")}) owns it. Set the exchange on ${blankSaved.metadata.ticker} or import one listing at a time.`,
-      );
-    }
+    const venueList = hasBlankGroup ? [...venues, "unspecified exchange"] : venues;
+    return failPlan(
+      `Saved ticker ${blankSaved.metadata.ticker} has no listing exchange, so the import cannot tell which ${base} listing (${venueList.join(", ")}) owns it. Set the exchange on ${blankSaved.metadata.ticker} and import again.`,
+    );
   }
   // Resolve provisional storage-key collisions across distinct venues against ALL saved rows
   // (not only target holdings) without cloning lots, memberships, watchlists, or other saved state.
@@ -815,7 +810,14 @@ export function buildPositionsImportPlan({
     throw error;
   }
   const rows: PositionsImportRow[] = [];
-  for (const group of groups.values()) {
+  for (const [key, group] of groups) {
+    const ambiguity = ambiguousHoldings.get(key);
+    if (ambiguity) {
+      for (const position of group.positions) {
+        skipped.push({ line: position.lines[0]!, label: position.symbol, reason: ambiguity, kind: "lookup", symbol: position.symbol });
+      }
+      continue;
+    }
     const combined = combine(group.positions);
     if ("reason" in combined) {
       for (const position of group.positions) {

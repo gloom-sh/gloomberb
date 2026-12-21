@@ -172,8 +172,8 @@ function matchesVenue(hint: string | null, venue: string): boolean {
   if (!expected) return true;
   if (!venue) return false;
   if (compatibleVenues(expected, venue)) return true;
-  // A full directory name wins over a first-word search hint (Nasdaq Stockholm).
   if (GERMAN_VENUE_IDS.has(expected) && GERMAN.some((code) => code === venue)) return true;
+  // A full directory name wins over a first-word search hint (Nasdaq Stockholm).
   if (exchangeByName.get(brokerVenueName(hint))) return false;
   return brokerVenueCodes(hint).includes(venue);
 }
@@ -184,6 +184,7 @@ type ListingFields = Pick<IsinListingHints, "ticker" | "exchange" | "listingCurr
 export function listingMismatch(hints: ListingFields, ticker: string, exchange: string, currency?: string): string | null {
   const candidate = importListingIdentity(ticker, exchange);
   const venue = candidate.exchange;
+  if (!compatibleVenues(venue, exchange)) return `conflicting exchange ${exchange} for ${ticker}`;
   if (!matchesVenue(hints.exchange, venue)) return `expected exchange ${hints.exchange}`;
   if (hints.ticker) {
     const expected = importListingIdentity(hints.ticker, venue);
@@ -195,9 +196,12 @@ export function listingMismatch(hints: ListingFields, ticker: string, exchange: 
   return null;
 }
 
-export function matchesIsinResult(row: InstrumentSearchResult, ticker: string, exchange: string): boolean {
+/** A manual choice must be a live listing returned for this ISIN and match the row itself. */
+export function matchesIsinResult(row: InstrumentSearchResult, hints: ListingFields, ticker: string, exchange: string): boolean {
+  const venue = venueOf(row);
+  if (!venue || row.delisting || parseListingWithdrawal(row.withdrawal) || listingMismatch(hints, row.symbol, venue, row.currency)) return false;
   const candidate = importListingIdentity(ticker, exchange);
-  const result = importListingIdentity(row.symbol, venueOf(row));
+  const result = importListingIdentity(row.symbol, venue);
   return candidate.symbol === result.symbol && candidate.exchange === result.exchange;
 }
 
@@ -243,7 +247,11 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
     const why = index === 0 && own ? `on ${exchangeName(venue)}, as the file says` : `on ${exchangeName(venue)} for the file's ${hints.exchange}`;
     return onVenue.length === 1 ? pick(onVenue[0]!, why) : choose(onVenue, `on ${exchangeName(venue)}`);
   }
-  if (pool.length === 1) return pick(pool[0]!, hints.ticker ? `the listing of ${hints.ticker}` : `its listing in ${listingCurrency}`);
+  if (pool.length === 1) {
+    const why = hints.ticker ? `the listing of ${hints.ticker}` : inCurrency.length
+      ? `its listing in ${listingCurrency}` : `on ${exchangeName(venueOf(pool[0]!))}`;
+    return pick(pool[0]!, why);
+  }
   const home = pool.filter((row) => row.homeListing === true);
   if (home.length === 1 && (listingCurrency || !hints.costCurrency)
     && !pool.some((row) => row !== home[0] && venueOf(row) === venueOf(home[0]!))) {

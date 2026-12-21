@@ -539,6 +539,7 @@ interface Header {
   /** Named columns override broker defaults for values, independently of the IBKR rollup key. */
   positionCurrencyColumn: number | null;
   listingCurrencyColumn: number | null;
+  sharedCurrency: boolean;
   /** Whether its names are in another language than English, whose numbers write a decimal comma. */
   local: boolean;
   layout: PositionsLayoutId | null;
@@ -651,6 +652,7 @@ function readHeader(cells: readonly string[]): Header | null {
     columns, names, activity, typeColumn, local, layout, detailColumn, sideColumn,
     ibkrAccountIdColumns, ibkrAccountAliasColumns, ibkrModelColumns, ibkrConidColumn, ...currencies.read,
     positionCurrencyColumn: cost >= 0 ? cost : currencies.read.costCurrencyColumn,
+    sharedCurrency: trading < 0 && cost < 0 && columns.price === undefined,
   };
   header.listingCurrencyColumn = trading >= 0 ? trading : currencies.listing;
   if (cost >= 0 && header.listingCurrencyColumn === cost) {
@@ -995,7 +997,10 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const currency = header.costCurrency ?? readCurrency(at(header.positionCurrencyColumn)) ?? options.defaultCurrency;
   const listingCurrency = readCurrency(at(header.listingCurrencyColumn));
   const exchangeCell = cell("exchange");
-  const { symbol: cleaned, exchange } = brokerListing(cleanSymbol(tickerCell), exchangeCell.length <= MAX_SYMBOL_CELL ? exchangeCell : "", listingCurrency ?? currency, header.layout);
+  const venueCell = exchangeCell.length <= MAX_SYMBOL_CELL ? exchangeCell : "";
+  const { symbol: cleaned, exchange: market } = brokerListing(cleanSymbol(tickerCell), venueCell, listingCurrency ?? currency, header.layout);
+  // A symbol suffix can supply a missing venue, but must not overwrite a conflicting exchange cell.
+  const exchange = venueCell && venueCell !== market && conflictingIbkrVenues([venueCell, market]) ? venueCell : market;
   const ticker = cleaned.replace(/\//g, ".");
   const label = clip((ticker ? tickerCell : isin ?? (wkn && !description ? wkn : description)) || lead);
   const identifier = ticker || isin;
@@ -1111,8 +1116,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       wkn,
       exchange,
       listingCurrency,
-      sharedCurrency: header.listingCurrencyColumn === header.positionCurrencyColumn
-        && !["price currency", "trading currency", "instrument currency"].some((name) => header.names.has(name)),
+      sharedCurrency: header.sharedCurrency && header.listingCurrencyColumn === header.positionCurrencyColumn,
       description,
       shares,
       avgCost,
@@ -1135,6 +1139,10 @@ function listingPart(text: string | null, currency = false): string | null {
  * EUNL on Xetra are one fund on two listings, held twice.
  */
 function sameListing(left: ReadRow, right: ReadRow): boolean {
+  // An ISIN with only a cost unit must reach lookup independently. Inheriting
+  // a neighbouring row's symbol or price currency would silently choose its counter.
+  if (left.isin && !left.ibkr && !right.ibkr
+    && !!(left.ticker || left.listingCurrency) !== !!(right.ticker || right.listingCurrency)) return false;
   const agree = (a: string | null, b: string | null) => a === null || b === null || a === b;
   if (left.ibkr && right.ibkr
     && conflictingIbkrVenues([
