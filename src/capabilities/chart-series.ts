@@ -4,13 +4,10 @@ import type {
   ChartSeriesSpec,
   ChartViewportSpec,
   ResolvedSeries,
-  SeriesStyle,
-  SeriesTimestampMode,
-  SeriesTransform,
   TimeSeriesPoint,
 } from "../time-series/types";
 import { TIME_RANGES } from "../time-series/range";
-import { chartBarSizeSource, isChartResolution, isCustomChartResolution, type ChartBarSize } from "../time-series/resolution";
+import { chartBarSizeSource, isChartResolution, isCustomChartResolution, isManualChartResolution, type ChartBarSize } from "../time-series/resolution";
 import type {
   CapabilityInvoker,
   CapabilitySchema,
@@ -42,13 +39,9 @@ export const MAX_CHART_SERIES_POINTS = 20_000;
 const CAPABILITY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const SERIES_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._~%:/-]{0,239}$/;
 const chartSeriesLog = debugLog.createLogger("chart-series");
-const ranges = new Set<string>(TIME_RANGES);
-const periods = new Set(["auto", "daily", "weekly", "monthly", "quarterly", "annual", "ttm"]);
-const styles = new Set(["line", "area", "step", "columns", "points", "candles", "hollow", "heikin-ashi", "ohlc", "hlc"]);
-const transforms = new Set(["raw", "percent", "index100", "yoy", "qoq", "log"]);
-const shapes = new Set(["scalar", "ohlcv", "event", "band"]);
-const axes = new Set(["left", "right"]);
-const interpolations = new Set(["none", "step-after"]);
+const rangeValue = oneOf(...TIME_RANGES);
+const style = oneOf("line", "area", "step", "columns", "points", "candles", "hollow", "heikin-ashi", "ohlc", "hlc", "band");
+const transform = oneOf("raw", "percent", "index100", "yoy", "qoq", "log");
 
 export function isValidChartCapabilityId(value: string): boolean {
   return CAPABILITY_ID_PATTERN.test(value);
@@ -69,7 +62,7 @@ function object(value: unknown, path: string): Record<string, unknown> {
 
 function onlyKeys(input: Record<string, unknown>, path: string, allowed: readonly string[]): void {
   const extra = Object.keys(input).find((key) => !allowed.includes(key));
-  if (extra) fail(path, `unsupported field "${extra}".`);
+  if (extra !== undefined) fail(path, `unsupported field "${extra}".`);
 }
 
 function boundedString(value: unknown, path: string, max: number): string {
@@ -81,27 +74,6 @@ function boundedString(value: unknown, path: string, max: number): string {
 
 function optionalString(value: unknown, path: string, max: number): string | undefined {
   return value === undefined ? undefined : boundedString(value, path, max);
-}
-
-function enumValue<T extends string>(value: unknown, path: string, allowed: Set<string>): T {
-  if (typeof value !== "string" || !allowed.has(value)) fail(path, `unsupported value ${String(value)}.`);
-  return value as T;
-}
-
-function finiteNumber(value: unknown, path: string, nullable = false): number | null {
-  if (nullable && value === null) return null;
-  if (typeof value !== "number" || !Number.isFinite(value)) fail(path, "expected a finite number.");
-  return value;
-}
-
-function optionalNumber(value: unknown, path: string, nullable = false): number | null | undefined {
-  return value === undefined ? undefined : finiteNumber(value, path, nullable);
-}
-
-function dateValue(value: unknown, path: string): Date {
-  const date = value instanceof Date ? new Date(value) : new Date(value as string | number);
-  if (!Number.isFinite(date.getTime())) fail(path, "expected a valid date.");
-  return date;
 }
 
 function catalogRequest(value: unknown): ChartSeriesCatalogRequest {
@@ -118,7 +90,7 @@ function catalogRequest(value: unknown): ChartSeriesCatalogRequest {
 function viewport(value: unknown): ChartViewportSpec {
   const input = object(value, "resolve viewport");
   onlyKeys(input, "resolve viewport", ["range", "resolution", "dateWindow", "maxPoints", "extendedHours"]);
-  const range = enumValue<ChartViewportSpec["range"]>(input.range, "viewport range", ranges);
+  const range = rangeValue(input.range, "viewport range");
   if (!isChartResolution(input.resolution)) fail("viewport resolution", `unsupported value ${String(input.resolution)}.`);
   const resolution = input.resolution;
   if (input.extendedHours !== undefined && typeof input.extendedHours !== "boolean") fail("viewport extended hours", "expected a boolean.");
@@ -178,8 +150,8 @@ function catalogItem(value: unknown, index: number): ChartSeriesCatalogItem {
     ...(optionalString(item.detail, `catalog item ${index} detail`, 100) !== undefined
       ? { detail: item.detail as string }
       : {}),
-    ...(item.style !== undefined ? { style: enumValue<SeriesStyle>(item.style, `catalog item ${index} style`, styles) } : {}),
-    ...(item.transform !== undefined ? { transform: enumValue<SeriesTransform>(item.transform, `catalog item ${index} transform`, transforms) } : {}),
+    ...(item.style !== undefined ? { style: style(item.style, `catalog item ${index} style`) } : {}),
+    ...(item.transform !== undefined ? { transform: transform(item.transform, `catalog item ${index} transform`) } : {}),
   };
 }
 
@@ -191,109 +163,224 @@ function catalogOutput(value: unknown): ChartSeriesCatalogItem[] {
   return value.map(catalogItem);
 }
 
-function point(value: unknown, index: number): TimeSeriesPoint {
-  const input = object(value, `point ${index}`);
-  onlyKeys(input, `point ${index}`, [
-    "date", "observedAt", "availableAt", "value", "open", "high", "low", "close", "volume", "periodLabel", "provenance",
-  ]);
-  const provenance = input.provenance === undefined ? undefined : object(input.provenance, `point ${index} provenance`);
-  if (provenance) onlyKeys(provenance, `point ${index} provenance`, ["providerId", "quality"]);
-  const quality = provenance?.quality === undefined
-    ? undefined
-    : enumValue<"reported" | "derived" | "estimated">(
-        provenance.quality,
-        `point ${index} provenance quality`,
-        new Set(["reported", "derived", "estimated"]),
-      );
-  return {
-    date: dateValue(input.date, `point ${index} date`),
-    observedAt: dateValue(input.observedAt, `point ${index} observedAt`),
-    ...(input.availableAt !== undefined ? { availableAt: dateValue(input.availableAt, `point ${index} availableAt`) } : {}),
-    value: finiteNumber(input.value, `point ${index} value`, true),
-    ...(input.open !== undefined ? { open: optionalNumber(input.open, `point ${index} open`, true) } : {}),
-    ...(input.high !== undefined ? { high: optionalNumber(input.high, `point ${index} high`, true) } : {}),
-    ...(input.low !== undefined ? { low: optionalNumber(input.low, `point ${index} low`, true) } : {}),
-    ...(input.close !== undefined ? { close: optionalNumber(input.close, `point ${index} close`, true) } : {}),
-    ...(input.volume !== undefined ? { volume: optionalNumber(input.volume, `point ${index} volume`, true) } : {}),
-    ...(input.periodLabel !== undefined ? { periodLabel: boundedString(input.periodLabel, `point ${index} period label`, 120) } : {}),
-    ...(provenance ? {
-      provenance: {
-        ...(provenance.providerId !== undefined
-          ? { providerId: boundedString(provenance.providerId, `point ${index} provider ID`, 80) }
-          : {}),
-        ...(quality ? { quality } : {}),
-      },
-    } : {}),
+type Parser<T> = (value: unknown, path: string) => T;
+
+// One table both authorizes and decodes each field. Even optional members need a
+// parser, so extending the public type without its wire format fails typecheck.
+function fields<T extends object>(parsers: { [K in keyof T]-?: Parser<T[K]> }): Parser<T> {
+  const keys = Object.keys(parsers) as (keyof T & string)[];
+  return (value, path) => {
+    const input = object(value, path);
+    onlyKeys(input, path, keys);
+    const output = {} as T;
+    for (const key of keys) {
+      const parsed = parsers[key](input[key], `${path} ${key}`);
+      if (parsed !== undefined) output[key] = parsed;
+    }
+    return output;
   };
 }
 
-function resolvedOutput(value: unknown): ResolvedSeries {
-  const input = object(value, "resolve output");
-  onlyKeys(input, "resolve output", [
-    "id", "label", "color", "unit", "unitGroup", "nativeFrequency", "timestampMode", "dataShape", "style", "transform",
-    "axis", "panelId", "interpolation", "timeBasis", "latestChangePercent", "points", "warning", "savedAt", "hidden", "attribution",
-    "priceOf",
-  ]);
-  if (!Array.isArray(input.points)) fail("resolve output points", "expected an array.");
-  if (input.points.length > MAX_CHART_SERIES_POINTS) {
-    fail("resolve output points", `returned ${input.points.length} points; maximum is ${MAX_CHART_SERIES_POINTS}.`);
-  }
-  const timeBasis = input.timeBasis === undefined ? undefined : object(input.timeBasis, "resolve output time basis");
-  if (timeBasis) onlyKeys(timeBasis, "resolve output time basis", ["kind", "timeZone", "cadenceMs"]);
-  const kind = timeBasis?.kind === undefined ? undefined : enumValue<"market">(timeBasis.kind, "time basis kind", new Set(["market"]));
-  const warning = optionalString(input.warning, "resolve output warning", 500);
-  const attribution = input.attribution === undefined ? undefined : object(input.attribution, "resolve output attribution");
-  if (attribution) onlyKeys(attribution, "resolve output attribution", ["source", "publisher", "publishedAt"]);
-  const publisher = attribution ? optionalString(attribution.publisher, "resolve output publisher", 160) : undefined;
-  const publishedAt = attribution ? optionalString(attribution.publishedAt, "resolve output publication time", 64) : undefined;
-  if (publishedAt !== undefined && !Number.isFinite(Date.parse(publishedAt))) fail("resolve output publication time", "expected an ISO date.");
-  return {
-    id: boundedString(input.id, "resolve output ID", 160),
-    label: boundedString(input.label, "resolve output label", 160),
-    color: boundedString(input.color, "resolve output color", 64),
-    unit: typeof input.unit === "string" && input.unit.length <= 64 ? input.unit : fail("resolve output unit", "expected a string of at most 64 characters."),
-    unitGroup: boundedString(input.unitGroup, "resolve output unit group", 64),
-    nativeFrequency: enumValue(input.nativeFrequency, "resolve output frequency", periods),
-    ...(input.timestampMode !== undefined
-      ? { timestampMode: enumValue<SeriesTimestampMode>(input.timestampMode, "resolve output timestamp mode", new Set(["available-at", "period-end"])) }
-      : {}),
-    dataShape: enumValue(input.dataShape, "resolve output data shape", shapes),
-    style: enumValue(input.style, "resolve output style", styles),
-    transform: enumValue(input.transform, "resolve output transform", transforms),
-    axis: enumValue(input.axis, "resolve output axis", axes),
-    panelId: boundedString(input.panelId, "resolve output panel ID", 80),
-    interpolation: enumValue(input.interpolation, "resolve output interpolation", interpolations),
-    ...(timeBasis ? {
-      timeBasis: {
-        kind: kind!,
-        timeZone: boundedString(timeBasis.timeZone, "time basis timezone", 80),
-        ...(timeBasis.cadenceMs !== undefined
-          ? { cadenceMs: finiteNumber(timeBasis.cadenceMs, "time basis cadence") as number }
-          : {}),
-      },
-    } : {}),
-    ...(input.latestChangePercent !== undefined
-      ? { latestChangePercent: finiteNumber(input.latestChangePercent, "resolve output latest change") as number }
-      : {}),
-    points: input.points.map(point),
-    ...(warning !== undefined ? { warning } : {}),
-    ...(input.savedAt !== undefined ? { savedAt: finiteNumber(input.savedAt, "resolve output saved copy time") as number } : {}),
-    ...(attribution ? { attribution: {
-      source: boundedString(attribution.source, "resolve output source", 160),
-      ...(publisher !== undefined ? { publisher } : {}),
-      ...(publishedAt !== undefined ? { publishedAt } : {}),
-    } } : {}),
-    ...(input.hidden !== undefined
-      ? typeof input.hidden === "boolean" ? { hidden: input.hidden } : fail("resolve output hidden", "expected a boolean.")
-      : {}),
-    ...(input.priceOf !== undefined ? { priceOf: boundedString(input.priceOf, "resolve output price ticker", 64) } : {}),
+function optional<T>(parse: Parser<T>): Parser<T | undefined> {
+  return (value, path) => value === undefined ? undefined : parse(value, path);
+}
+
+function nullable<T>(parse: Parser<T>): Parser<T | null> {
+  return (value, path) => value === null ? null : parse(value, path);
+}
+
+function arrayOf<T>(parse: Parser<T>, itemName?: string): Parser<T[]> {
+  return (value, path) => {
+    if (!Array.isArray(value)) fail(path, "expected an array.");
+    if (value.length > MAX_CHART_SERIES_POINTS) {
+      fail(path, `returned ${value.length} ${itemName ?? "item"}s; maximum is ${MAX_CHART_SERIES_POINTS}.`);
+    }
+    return Array.from(value, (item, index) => parse(item, `${itemName ?? path} ${index}`));
   };
 }
+
+function oneOf<const T extends string | number | boolean>(...allowed: T[]): Parser<T> {
+  return (value, path) => allowed.find((item) => item === value) ?? fail(path, `unsupported value ${String(value)}.`);
+}
+
+const text = (max: number): Parser<string> => (value, path) => boundedString(value, path, max);
+const shortString: Parser<string> = (value, path) => typeof value === "string" && value.length <= 64
+  ? value : fail(path, "expected a string of at most 64 characters.");
+const booleanValue = oneOf(true, false);
+const finiteNumber: Parser<number> = (value, path) => typeof value === "number" && Number.isFinite(value)
+  ? value : fail(path, "expected a finite number.");
+function integer(min: number, max: number): Parser<number> {
+  return (value, path) => typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
+    ? value : fail(path, `expected an integer from ${min} to ${max}.`);
+}
+
+const dateValue: Parser<Date> = (value, path) => {
+  if (!(value instanceof Date || typeof value === "number" || typeof value === "string")) fail(path, "expected a valid date.");
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) fail(path, "expected a valid date.");
+  return date;
+};
+const isoDate: Parser<string> = (value, path) => {
+  const date = boundedString(value, path, 64);
+  if (!Number.isFinite(Date.parse(date))) fail(path, "expected an ISO date.");
+  return date;
+};
+
+type Provenance = NonNullable<TimeSeriesPoint["provenance"]>;
+type PriceIssue = NonNullable<ResolvedSeries["valuationPriceIssues"]>[number];
+const pricePoint = fields<Extract<PriceIssue, { kind: "history" }>["point"]>({
+  date: isoDate, open: optional(finiteNumber), high: optional(finiteNumber), low: optional(finiteNumber), close: finiteNumber,
+  historySource: optional(fields({
+    provider: text(80), symbol: text(64), exchange: shortString, currency: shortString, verifiedLineageStart: optional(isoDate),
+  })),
+  priceVenue: optional(text(80)), priceAsOf: optional(isoDate), priceDelayMinutes: optional(finiteNumber),
+  volume: optional(finiteNumber), venueVolume: optional(fields({ venue: text(80), volume: finiteNumber })),
+  volumeBasis: optional(text(160)), partial: optional(booleanValue), quoteOnly: optional(oneOf(true)), quoteDerived: optional(oneOf(true)),
+  filled: optional(booleanValue), unsettled: optional(booleanValue), sessionClose: optional(booleanValue), beforeClose: optional(booleanValue),
+  rescaled: optional(finiteNumber), contract: optional(text(64)), closeRebuilt: optional(booleanValue),
+  closeCopied: optional(booleanValue), regularSessionFinal: optional(booleanValue),
+});
+const quoteIssue = fields<Extract<PriceIssue, { kind: "quote" }>>({
+  kind: oneOf("quote"), reason: oneOf("stale", "invalid-price", "invalid-timestamp"), affectedAt: optional(isoDate),
+  quote: fields({
+    symbol: text(64), currency: shortString, price: finiteNumber, lastUpdated: finiteNumber,
+    stale: optional(booleanValue), providerId: optional(text(80)),
+  }),
+});
+const historyIssue = fields<Extract<PriceIssue, { kind: "history" }>>({
+  kind: oneOf("history"), reason: oneOf("invalid-price"), affectedAt: optional(isoDate), point: pricePoint,
+});
+const valuationPriceIssues = arrayOf<PriceIssue>((value, path) =>
+  object(value, path).kind === "quote" ? quoteIssue(value, path) : historyIssue(value, path));
+
+// Legacy filing provenance is still part of the public point type.
+const period = oneOf("annual", "quarterly");
+const filing = { cik: text(32), startDate: isoDate, endDate: isoDate, accessionNumber: text(64), filed: isoDate };
+const concept = fields({ concept: text(256), unit: text(64) });
+const earningsResult = fields<NonNullable<Provenance["earningsResult"]>>({
+  version: oneOf(1),
+  reported: fields({
+    ...filing, basis: oneOf("us-gaap"), shareBasis: oneOf("ordinary"), period: oneOf("annual"),
+    currency: oneOf("EUR"), form: oneOf("20-F", "20-F/A"),
+    values: fields({ basicEps: finiteNumber, eps: finiteNumber }),
+    anchors: fields({
+      netIncome: finiteNumber, totalRevenue: finiteNumber, operatingIncome: finiteNumber,
+      basicShares: finiteNumber, dilutedShares: finiteNumber, grossProfit: optional(finiteNumber),
+    }),
+    concepts: fields({
+      basicEps: concept, eps: concept, netIncome: concept, totalRevenue: concept, operatingIncome: concept,
+      basicShares: concept, dilutedShares: concept, grossProfit: optional(concept),
+    }),
+  }),
+});
+const observation = { period, endDate: isoDate, currency: shortString, value: finiteNumber };
+const providerObservation = optional(fields({ ...observation, provider: oneOf("gloom"), sourceField: text(160) }));
+const companyFacts = fields({ kind: oneOf("companyfacts") });
+const filingTable = fields({
+  kind: oneOf("filing-table"), documentUrl: text(2048), documentSha256: text(64),
+  table: oneOf("summary-quarterly-results"), unitScale: oneOf(1000000),
+});
+const operatingResult = fields<NonNullable<Provenance["operatingResult"]>>({
+  version: oneOf(1),
+  reported: optional(fields({
+    ...filing, period, currency: oneOf("USD"), form: text(64),
+    values: fields({ grossProfit: finiteNumber, operatingExpense: finiteNumber, operatingIncome: finiteNumber }),
+    anchors: optional(fields({ totalRevenue: optional(finiteNumber), costOfRevenue: optional(finiteNumber) })),
+    origin: (value, path) => object(value, path).kind === "companyfacts" ? companyFacts(value, path) : filingTable(value, path),
+  })),
+  provider: optional(fields({
+    grossProfit: providerObservation, operatingExpense: providerObservation, operatingIncome: providerObservation,
+    totalExpenses: providerObservation, ebitda: providerObservation,
+  })),
+  derived: optional(fields({
+    ebitda: optional(fields({
+      ...observation, definition: oneOf("operating-income-plus-depreciation-amortization"),
+      inputs: fields({ operatingIncome: finiteNumber, depreciationAndAmortization: finiteNumber }),
+    })),
+  })),
+});
+
+const provenance = fields<Provenance>({
+  providerId: optional(text(80)), quality: optional(oneOf("reported", "derived", "estimated")), currency: optional(shortString),
+  priceHistoryIntegrity: optional(fields({ reason: oneOf("inconsistent-ohlc"), sourcePoints: arrayOf(pricePoint) })),
+  valuationPriceIssues: optional(valuationPriceIssues),
+  secEpsBasis: optional(fields({
+    status: oneOf("split-adjusted", "unresolved"), source: oneOf("sec"), originalValue: finiteNumber,
+    originalFiled: optional(isoDate), basisDate: isoDate, factor: optional(finiteNumber),
+    evidence: arrayOf(fields({
+      date: isoDate, ratio: finiteNumber, accessionNumber: text(64), filed: isoDate, comparativePeriodEnd: optional(isoDate),
+      beforeAccessionNumber: optional(text(64)), beforeEps: optional(finiteNumber), afterEps: optional(finiteNumber),
+    })),
+  })),
+  unavailableEarnings: optional(arrayOf(oneOf("basicEps", "eps"))),
+  earningsResult: optional(earningsResult),
+  operatingResult: optional(operatingResult),
+  operatingResultAggregation: optional(fields({
+    kind: oneOf("trailing-four-quarters"),
+    sourcePeriods: arrayOf(fields({
+      date: isoDate, currency: optional(shortString), operatingResult: optional(operatingResult),
+      depreciationAndAmortization: optional(finiteNumber), grossProfit: optional(finiteNumber),
+      operatingExpense: optional(finiteNumber), operatingIncome: optional(finiteNumber),
+      totalExpenses: optional(finiteNumber), ebitda: optional(finiteNumber),
+    })),
+    unavailableFields: arrayOf(oneOf("grossProfit", "operatingExpense", "operatingIncome", "totalExpenses", "ebitda")),
+  })),
+});
+
+const optionalAmount = optional(nullable(finiteNumber));
+const point = fields<TimeSeriesPoint>({
+  date: dateValue, observedAt: dateValue, availableAt: optional(dateValue), barStart: optional(dateValue),
+  releasedOn: optional(isoDate), value: nullable(finiteNumber), rawValue: optionalAmount,
+  nativeAmount: optional(fields({ value: finiteNumber, currency: shortString })),
+  open: optionalAmount, high: optionalAmount, low: optionalAmount, close: optionalAmount, volume: optionalAmount,
+  priceVenue: optional(fields({ venue: text(80), asOf: finiteNumber })), priceDelayMinutes: optional(finiteNumber),
+  quoteOnly: optional(oneOf(true)), fell: optional(booleanValue), periodLabel: optional(text(120)),
+  fiscalPeriod: optional(text(120)), contract: optional(text(64)), partial: optional(booleanValue),
+  legs: optional(arrayOf(fields({ contract: nullable(text(64)), price: finiteNumber }))),
+  roll: optional(booleanValue), conversionFactor: optional(finiteNumber), provenance: optional(provenance),
+});
+
+const parseSeries = fields<ResolvedSeries>({
+  id: text(160), label: text(160), compactLabel: optional(text(160)), legendContext: optional(text(500)),
+  color: text(64), unit: shortString, rawUnit: optional(shortString), unitGroup: text(64),
+  returnBasis: optional(oneOf("total", "price")), returnBasisReason: optional(text(500)), returnRollNote: optional(text(500)),
+  convertedFrom: optional(shortString), statedUnit: optional(shortString), priceAssetCategory: optional(text(64)),
+  priceListingTickTable: optional(oneOf("hkex-reduced", "hkex", "sgx", "sgx-fund", "cn-etf")),
+  valueDecimals: optional(integer(0, 100)),
+  wholeValues: optional(oneOf(true)),
+  tickGrid: optional((value, path) => {
+    const grid = finiteNumber(value, path);
+    return grid > 0 ? grid : fail(path, "expected a positive grid.");
+  }),
+  volumeUnit: optional(shortString), volumeBasis: optional(oneOf("index-members")),
+  nativeFrequency: oneOf("auto", "daily", "weekly", "monthly", "quarterly", "annual", "ttm"),
+  unreportedPeriod: optional(oneOf("quarterly")),
+  notMeaningful: optional(fields({ reason: text(500), asOf: isoDate })),
+  historyResolution: optional(nullable((value, path) => isManualChartResolution(value) ? value : fail(path, "unsupported resolution."))),
+  barSize: optional((value, path) => isCustomChartResolution(value) ? value : fail(path, "unsupported bar size.")),
+  historyStart: optional(dateValue), timestampMode: optional(oneOf("available-at", "period-end")),
+  dataShape: oneOf("scalar", "ohlcv", "event", "band"), style, transform,
+  axis: oneOf("left", "right"), panelId: text(80), interpolation: oneOf("none", "step-after"),
+  timeBasis: optional(fields({
+    kind: oneOf("market"), timeZone: text(80), exchange: optional(shortString), cadenceMs: optional(finiteNumber),
+  })),
+  listing: optional(fields({ symbol: text(64), exchange: shortString })), expression: optional(text(2048)),
+  formulaLegs: optional(arrayOf(text(160))), formulaLeader: optional(text(160)),
+  observationKind: optional(oneOf("market", "dataset")), latestChangePercent: optional(finiteNumber),
+  latestChangeBasisPoints: optional(finiteNumber), priorClose: optional(finiteNumber),
+  points: arrayOf(point, "point"),
+  attribution: optional(fields({
+    source: text(160), publisher: optional(text(160)), publishedAt: optional(isoDate), fredUpdatedAt: optional(text(64)),
+  })),
+  priceOf: optional(text(64)), valuationPriceIssues: optional(valuationPriceIssues),
+  warning: optional(text(500)), savedAt: optional(finiteNumber), hidden: optional(booleanValue),
+  stacked: optional(booleanValue), negativeColor: optional(text(64)), profile: optional(fields({ rows: integer(1, MAX_CHART_SERIES_POINTS) })),
+});
 
 export const chartSeriesCatalogRequestSchema: CapabilitySchema<ChartSeriesCatalogRequest> = { parse: catalogRequest };
 export const chartSeriesCatalogOutputSchema: CapabilitySchema<ChartSeriesCatalogItem[]> = { parse: catalogOutput };
 export const chartSeriesResolveRequestSchema: CapabilitySchema<ChartSeriesResolveRequest> = { parse: resolveRequest };
-export const chartSeriesResolveOutputSchema: CapabilitySchema<ResolvedSeries> = { parse: resolvedOutput };
+export const chartSeriesResolveOutputSchema: CapabilitySchema<ResolvedSeries> = { parse: (value) => parseSeries(value, "resolve output") };
 
 /**
  * Set on the capabilities registered series resolve through. The composer
