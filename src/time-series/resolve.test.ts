@@ -166,6 +166,56 @@ describe("resolveChartSpecData", () => {
     expect(recovered.warnings.some((warning) => warning.includes("exact coverage dates are unavailable"))).toBe(false);
   });
 
+  test("economic series state their unit and decimals, and warn of missing vintage dates only when none are served", async () => {
+    const spec = buildCustomChartPreset("FRED:DPSSCBW027SBOG,FRED:DGS10,FRED:PAYEMS,FRED:DCOILWTICO,FRED:ICSA,FRED:GDPC1,FRED:DEXBZUS");
+    const rows: Record<string, { units: string; observations: FredSeriesData["observations"] }> = {
+      // Weekly deposits as served: each value dated by the revision it was last published in.
+      DPSSCBW027SBOG: { units: "Billions of U.S. Dollars", observations: [
+        { date: "2026-12-02", value: 5711.0823, availableOn: "2026-12-18" },
+        { date: "2026-12-09", value: 5723.7547, availableOn: "2026-12-18" },
+      ] },
+      // A daily rate has no release history: its rows carry a null.
+      DGS10: { units: "Percent", observations: [
+        { date: "2026-12-17", value: 4.1, availableOn: null }, { date: "2026-12-18", value: 4, availableOn: null },
+      ] },
+      PAYEMS: { units: "Thousands of Persons", observations: [{ date: "2026-10-01", value: 159104 }, { date: "2026-11-01", value: 159209 }] },
+      DCOILWTICO: { units: "Dollars per Barrel", observations: [{ date: "2026-12-14", value: 78.1 }, { date: "2026-12-15", value: 77.73 }] },
+      ICSA: { units: "Number", observations: [{ date: "2026-12-05", value: 184000 }, { date: "2026-12-12", value: 181000 }] },
+      GDPC1: { units: "Billions of Chained 2017 Dollars", observations: [{ date: "2026-04-01", value: 24500.1 }, { date: "2026-07-01", value: 24665.2 }] },
+      DEXBZUS: { units: "Brazilian Reals to One U.S. Dollar", observations: [{ date: "2026-12-10", value: 5.7443 }, { date: "2026-12-11", value: 5.7299 }] },
+    };
+    const result = await resolveChartSpecData(spec, {
+      now: new Date("2026-12-21T00:00:00Z"),
+      loadFredSeries: async (request: { seriesId: string }) => fredLoad({
+        observations: rows[request.seriesId]!.observations,
+        info: { id: request.seriesId, title: request.seriesId, units: rows[request.seriesId]!.units, frequency: "",
+          seasonalAdjustment: "", source: "FRED", notes: "" },
+      }),
+    });
+    expect(result.errors).toEqual([]);
+    expect(result.series.map((series) => [series.unit, series.unitGroup, series.statedUnit, series.figureDecimals])).toEqual([
+      // Four decimals as published read to two at this size; the unit is stated beside the value, never dropped.
+      ["billion USD", "economic:billion usd", "billion USD", 2],
+      // A rate published as 4.1 and 4 keeps one decimal, and its percent sign says its unit.
+      ["%", "percent", undefined, 1],
+      ["thousand people", "economic:thousand people", "thousand people", 0],
+      // A price says what its currency buys, as a futures price does.
+      ["USD/barrel", "economic:usd/barrel", "USD/barrel", 2],
+      // A plain count has no unit to state.
+      ["Number", "economic:number", undefined, 0],
+      // Any scale of a thing reads in the catalog's words, short enough to sit beside a name.
+      ["billion chained 2017 USD", "economic:billion chained 2017 usd", "billion chained 2017 USD", 1],
+      // An exchange rate's title names its pair: stating it again would crowd the name out of a narrow legend.
+      ["Brazilian Reals to One U.S. Dollar", "economic:brazilian reals to one u.s. dollar", undefined, 4],
+    ]);
+    const deposits = result.series[0]!;
+    // The revision date dates the value; the point stays on its period.
+    expect(deposits.points.map((point) => [point.date.toISOString().slice(0, 10), point.availableOn, point.availableAt]))
+      .toEqual([["2026-12-02", "2026-12-18", undefined], ["2026-12-09", "2026-12-18", undefined]]);
+    const vintageWarnings = result.warnings.filter((warning) => warning.includes("FRED vintage dates are unavailable"));
+    expect(vintageWarnings.map((warning) => warning.split(":")[0])).toEqual(["DGS10", "PAYEMS", "DCOILWTICO", "ICSA", "GDPC1", "DEXBZUS"]);
+  });
+
   test("qualified price charts retain quote metadata without injecting the fetched snapshot into history", async () => {
     let quoteCalls = 0;
     let financialCalls = 0;

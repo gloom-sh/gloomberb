@@ -46,6 +46,8 @@ import { ratePathModule } from "../../plugins/builtin/macro/rate-path";
 import { ratePathHeadless } from "../../plugins/builtin/macro/rate-path/headless";
 import { ratePathDateRange, ratePathMixedDatesNotice } from "../../plugins/builtin/macro/rate-path/model";
 import { assessPaneScreenshot, chartNodePlottedCount, shotExitCode } from "./screenshot-assessment";
+import { chartEvidenceMismatchesFor } from "./screenshot-chart-evidence";
+import { servedSeriesInterval } from "../../plugins/builtin/equities/chart-composer/semantic";
 import { buildDesktopShotPayload } from "./screenshot-payload";
 import { tickerNewsQuery } from "../../plugins/builtin/markets/news/ticker-news";
 import { getLanguage, setLanguage } from "../../i18n";
@@ -1386,6 +1388,43 @@ test("empty charts exit non-zero via shot and fn paths while populated standalon
   const mixedReport = await buildDomPaneReportFromRender(mixedResolved, mixedShot);
   expect(mixedReport.data.empty).toBe(false);
   expect(reportFailure(mixedReport.data, "fn VIX", { tables: mixedReport.tables })).toBeNull();
+});
+
+test("a strict capture asked for the bars a published series already observes at accepts the chart left on Auto", () => {
+  // A chart of FRED series alone has no bars to size, so the pane keeps Auto and draws each series as it observes.
+  const points = (stepDays: number) => Array.from({ length: 12 }, (_, index) => (
+    { date: new Date(Date.UTC(2026, 8, 2 + index * stepDays)) }
+  ));
+  const weekly = servedSeriesInterval({ nativeFrequency: "auto", points: points(7) });
+  expect(weekly).toBe("weekly");
+  expect(servedSeriesInterval({ nativeFrequency: "auto", points: points(30) })).toBe("monthly");
+  // A market series says the bars it was served in, whatever its points are spaced at.
+  expect(servedSeriesInterval({ nativeFrequency: "auto", historyResolution: "1d", points: points(7) })).toBe("1d");
+
+  const series = (id: string, interval: string | undefined) => ({
+    id, sourceKind: "economic" as const, economicSeriesId: id, style: "step", transform: "raw", panelId: "main", visible: true,
+    pointCount: 12, interval: interval ?? null,
+  });
+  const mismatches = (asked: string, drawn: string, intervals: Array<string | undefined>) => {
+    const baseSeries = intervals.map((interval, index) => series(`S${index}`, interval));
+    return chartEvidenceMismatchesFor(
+      [{ role: "chart-data", label: "Chart", metadata: {
+        kind: "chart-composer", symbols: [], rangePreset: "5Y", resolution: drawn, projectedPointCount: 24, baseSeries,
+      } }] as never,
+      { kind: "chart-composer", symbols: [], rangePreset: "5Y", resolution: asked,
+        baseSeries: baseSeries.map(({ pointCount: _count, interval: _interval, ...expected }) => expected) },
+    );
+  };
+  expect(mismatches("1wk", "auto", [weekly, weekly])).toEqual([]);
+  expect(mismatches("1mo", "auto", ["monthly"])).toEqual([]);
+  expect(mismatches("auto", "auto", [weekly])).toEqual([]);
+  // Weekly points are not the monthly or daily bars a capture asked for, and one weekly series does not speak for a monthly one.
+  expect(mismatches("1mo", "auto", [weekly])).toEqual(["rendered chart resolution does not match"]);
+  expect(mismatches("1d", "auto", [weekly])).toEqual(["rendered chart resolution does not match"]);
+  expect(mismatches("1wk", "auto", [weekly, "monthly"])).toEqual(["rendered chart resolution does not match"]);
+  expect(mismatches("1wk", "auto", [undefined])).toEqual(["rendered chart resolution does not match"]);
+  // A chart that took another bar size is still caught, whatever its series observe at.
+  expect(mismatches("1wk", "1d", [weekly])).toEqual(["rendered chart resolution does not match"]);
 });
 
 test("ERN history suppresses BMO/AMC on weekend releases and respects --limit", async () => {
