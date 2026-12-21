@@ -1,11 +1,12 @@
+import { ownershipCell, ownershipDay, ownershipText } from "../ownership-display";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { createElement } from "react";
 import { TickerBadgeList } from "../../../../components/ticker/badge/list";
 import { TextAttributes } from "../../../../ui";
 import type { DataTableCell } from "../../../../components";
 import { colors, priceColor } from "../../../../theme/colors";
-import { dayCell } from "../../../../components/ui/day-cell";
 import {
+  actionLabel,
   holdingActionLabel,
   formatChangeShares,
   formatMoneyCompact,
@@ -46,10 +47,10 @@ export function renderBrowserCell(
     case "cik":
       return { text: row.cik, color: colors.textDim };
     case "period":
-      return { ...dayCell(row.periodOfReport), color: colors.textDim };
+      return { ...ownershipDay(row.periodOfReport), color: colors.textDim };
     case "filed":
       // With its year, as PERIOD: a fund that stopped filing did so years ago.
-      return { ...dayCell(row.filedAsOfDate), color: colors.textDim };
+      return { ...ownershipDay(row.filedAsOfDate), color: colors.textDim };
     case "value":
       return { text: formatMoneyCompact(row.tableValueTotal), color: colors.text };
     case "rows":
@@ -121,11 +122,11 @@ export function renderHoldingCell(
         text: formatChangeShares(row.sharesChange),
         color: row.sharesChange == null ? colors.textDim : priceColor(row.sharesChange),
       };
-    case "action":
-      return {
-        text: holdingActionLabel(row),
-        color: actionColor(row.action),
-      };
+    case "action": {
+      const action = ownershipText(actionLabel(row.action));
+      const text = holdingActionLabel(row, action);
+      return { ...ownershipCell(holdingActionLabel(row), text), color: actionColor(row.action) };
+    }
     default:
       return renderPositionCell(row, column.id, column.width, rowState.selected);
   }
@@ -160,13 +161,13 @@ export function renderTimelineCell(
   switch (column.id) {
     case "period":
       return {
-        ...dayCell(row.periodOfReport),
+        ...ownershipDay(row.periodOfReport),
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };
     case "filed":
       // The whole day, as the period beside it: the list spans years.
-      return { ...dayCell(row.filedAsOfDate), color: colors.textDim };
+      return { ...ownershipDay(row.filedAsOfDate), color: colors.textDim };
     case "value":
       return { text: formatMoneyCompact(row.tableValueTotal), color: colors.text };
     case "rows":
@@ -178,7 +179,7 @@ export function renderTimelineCell(
       };
     case "form":
       return {
-        text: amendmentLabel(row) ?? row.submissionType,
+        ...ownershipCell(amendmentLabel(row) ?? row.submissionType),
         color: amendmentKind(row) === "unknown" ? colors.warning : colors.textDim,
       };
   }

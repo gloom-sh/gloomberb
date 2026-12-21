@@ -92,9 +92,11 @@ export function createDataTableCsv<
   getExportMetadata,
   exportIdentity,
 }: Pick<DataTableProps<T, C>, "unfittedColumns" | "reportColumns" | "items" | "renderCell" | "renderSectionHeader" | "getExportMetadata" | "exportIdentity"> & { columns: readonly C[] }): string {
-  const tableColumns = unfittedColumns ?? unfittedTableColumns(fittedColumns);
+  const reportable = (column: C) => !column.displayOnly;
+  const tableColumns = (unfittedColumns ?? unfittedTableColumns(fittedColumns)).filter(reportable);
   // The figures a report carries beside the drawn ones (each period's growth beside a statement's) export after them.
-  const columns = reportColumns?.length ? [...tableColumns, ...reportColumns] : tableColumns;
+  const extraColumns = reportColumns?.filter(reportable) ?? [];
+  const columns = extraColumns.length ? [...tableColumns, ...extraColumns] : tableColumns;
   // A pane that exports a table it does not draw (all its columns) reads the figures as the table draws them.
   const cell = figureColumnCells(renderCell);
   const records = items.flatMap((item, index) => renderSectionHeader?.(item, index) ? [] : [{ item, index }]);

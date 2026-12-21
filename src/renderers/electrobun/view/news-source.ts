@@ -147,7 +147,7 @@ export function createDesktopNewsSource(
 
     if (cloudPage && backendFailed) {
       return {
-        articles: filterNewsArticlesForQuery(dedupeNewsArticles(cloudPage.articles), normalized),
+        articles: filterNewsArticlesForQuery(dedupeNewsArticles(cloudPage.articles, normalized), normalized),
         nextCursor: cloudPage.nextCursor ?? null,
         access: cloudPage.access ?? null,
         companyFrom: cloudPage.companyFrom ?? null,
@@ -157,7 +157,7 @@ export function createDesktopNewsSource(
 
     if (!cloudPage && backendPage) {
       return {
-        articles: filterNewsArticlesForQuery(dedupeNewsArticles(backendPage.articles), normalized),
+        articles: filterNewsArticlesForQuery(dedupeNewsArticles(backendPage.articles, normalized), normalized),
         nextCursor: backendPage.nextCursor ?? null,
         access: backendPage.access ?? null,
         companyFrom: backendPage.companyFrom ?? null,
@@ -166,7 +166,7 @@ export function createDesktopNewsSource(
     }
 
     const mergedArticles = filterNewsArticlesForQuery(
-      dedupeNewsArticles([...cloudPage!.articles, ...backendPage!.articles]),
+      dedupeNewsArticles([...cloudPage!.articles, ...backendPage!.articles], normalized),
       normalized,
     );
     return {

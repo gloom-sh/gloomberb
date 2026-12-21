@@ -5,8 +5,7 @@ import { Box, Text, useUiCapabilities } from "../../../../ui";
 import { usePaneAppConfig, usePaneSettingValue, usePaneTicker, useUpdatePaneSettings } from "../../../../state/app/context";
 import { colors, priceColor } from "../../../../theme/colors";
 import { isPlainKey } from "../../../../utils/keyboard";
-import { formatFixed, signedFixed, MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../utils/format";
-import { formatShortDate } from "../../../../utils/datetime-format";
+import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../market-data/market/format";
 import { getRegularSessionDisplay } from "../../../../market-data/market/status";
 import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
@@ -17,7 +16,7 @@ import {
 } from "../../../../utils/option-expiry";
 import { canonicalTickerKey, displayTickerKey } from "../../../../utils/exchanges";
 import {
-  COIN_OPTIONS_HINT, coinOptionsAlternativesText, coinOptionsExchange, isCoinWithoutOptions, isOptionsUnavailableError, listedOptionsAlternative,
+  COIN_OPTIONS_HINT, coinOptionsAlternativesText, coinOptionsExchange, isCoinWithoutOptions, isOptionsUnavailableError, listedCoinOptions, listedOptionsAlternative,
   optionsListingCoverageTitle, optionsUnavailableDetails, optionsUnavailableHint, optionsUnavailableTitle,
 } from "../../../../market-data/options-alternatives";
 import { useChartQueries, useOptionsQuery, useResolvedEntryValue, useTickerFinancials } from "../../../../market-data/hooks";
@@ -32,14 +31,13 @@ import {
   QueryBar,
   Spinner,
   StatGrid,
-  statGridColumns,
   statGridRows,
   type StatItem,
   type QueryBarFilter,
   type DataTableVisibleRange,
 } from "../../../../components";
 import { createDataTableCsv } from "../../../../components/data-table/export";
-import { statDetailFits, statGridWithin } from "../../../../components/ui/stat-grid";
+import { statGridWithin } from "../../../../components/ui/stat-grid";
 import { useShortcut } from "../../../../react/input";
 import { useOptionalDialog, type AlertContext } from "../../../../ui/dialog";
 import { useLiveQuoteEntries, useQuoteUpdates } from "../../../../state/hooks/quote-streaming";
@@ -53,7 +51,7 @@ import { OPTIONS_CALCULATOR_TEMPLATE_ID } from "../options-calculator/model";
 import { getCachedFuturesCurve, loadFuturesCurve } from "../../commodities/futures-curve/client";
 import { buildChainCalcParams, resolveCalcSide } from "./calc-seed";
 import { useOptionsCatalogue } from "./expiry-catalogue";
-import { calculateOptionGreeks, calculateOptionsSummary, IV_FILLED_DETAIL, IV_FILLED_NOTE, IV_FILLED_SHORT, IV_UNSOLVED_NOTE, IV_UNSOLVED_SHORT, optionChainRate, solveChainVolatilities, type OptionsSummary } from "./analytics";
+import { calculateOptionGreeks, calculateOptionsSummary, IV_FILLED_DETAIL, IV_FILLED_NOTE, IV_FILLED_SHORT, IV_UNSOLVED_NOTE, IV_UNSOLVED_SHORT, optionChainRate, solveChainVolatilities } from "./analytics";
 import {
   DEFAULT_OPTION_FIELD_IDS,
   OPTION_FIELD_DEFS,
@@ -62,7 +60,6 @@ import {
   fitOptionFieldIds,
   OPTION_COLUMN_DROP_ORDER,
   findNearestStrikeIndex,
-  formatIv,
   optionColumnColor,
   renderOptionCell,
   resolveDefaultStrikeTarget,
@@ -84,16 +81,16 @@ import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming"
 import { signedPositionDirection } from "../../../../portfolio/position-metrics";
 import { optionMarketReference } from "./market-reference";
 import { useOptionsEnrichment } from "./enrichment";
-import type { OptionsEnrichmentSnapshot } from "./enrichment-model";
 import { optionMid, withQuotesUnderIntrinsicMarked, type OptionSide } from "../../shared/volatility";
 import type { TickerRecord } from "../../../../types/ticker";
-import type { IvStats } from "../iv-history/client";
 import { useIvRank } from "../iv-history/rank";
+import { closeSurfaceTag, loadLatestCloseSurfaceAtmIv } from "../vol-surface/stored";
+import { optionsStatBand, optionsSummaryItems } from "./summary-band";
 import { useOptionsSessionOpen, useThrottledValue } from "../../shared/volatility/live-session";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { optionCarry, optionCostOfSpot } from "./carry";
 import {
-  formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionChainValuationTime, optionHeaderSpot, optionModelSpot,
+  extendedSession, formatModelSpotPrice, formatSpotTime, isVixOptionUnderlying, latestOptionSpot, modelSpotExtendedPrint, modelSpotLabel, modelSpotStamp, modelSpotStampVariants, optionChainValuationTime, optionHeaderSpot, optionModelSpot,
   vixOptionModelSpot, type OptionModelSpot,
 } from "./model-spot";
 import { chainOpenInterestAsOf, loadListedOpenInterest, openInterestAsOfLabel, readListedOpenInterest, statedOpenInterestAsOf, volumeSessionLabel } from "./open-interest-as-of";
@@ -122,10 +119,6 @@ const SIDE_KEY = "x";
 
 function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function formatRatio(value: number | null | undefined): string {
-  return value == null || !Number.isFinite(value) ? MISSING_VALUE : formatFixed(value, 2);
 }
 
 /** The minimal record the chain needs for a symbol that is bound but not saved in any list. */
@@ -160,6 +153,17 @@ function spotItem(
       color: quote.stale ? colors.textDim : priceColor(Number.isFinite(move) ? move! : 0),
     };
   }
+  if (!modelSpot && extendedSession(quote) != null) {
+    const ext = latestOptionSpot(quote);
+    return {
+      id: "spot",
+      label: "Spot",
+      value: MISSING_VALUE,
+      detail: `${ext.session} ${formatMarketPrice(ext.price, options)} (not applied)`,
+      detailVariants: [`${ext.session} (not applied)`, "session close missing"],
+      color: colors.textDim,
+    };
+  }
   const change = Number.isFinite(quote.change) ? quote.change : 0;
   return {
     id: "spot",
@@ -169,89 +173,6 @@ function spotItem(
       ? `${formatSignedMarketPrice(quote.change, options)} ${formatPercentRaw(quote.changePercent)}` : undefined,
     color: quote.stale ? colors.textDim : priceColor(change),
   };
-}
-
-/** The chain's volatility, expected move and flow figures, in the order the stat band reads them. */
-function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
-  spot: StatItem;
-  summary: OptionsSummary | null;
-  enrichment: OptionsEnrichmentSnapshot | null;
-  currency: string;
-  ivRank?: { stats: IvStats | null } | null;
-}): StatItem[] {
-  // The chain columns draw an empty IV as a dash; a summary figure reads "--" like its neighbours.
-  const iv = (value: number | null | undefined) => value == null || !(value > 0) ? MISSING_VALUE : formatIv(value);
-  const whole = (value: number | null | undefined) => value == null ? MISSING_VALUE : String(Math.round(value));
-  const rank = ivRank?.stats ?? null;
-  const move = (amount: number | null | undefined, percent: number | null | undefined): Pick<StatItem, "value" | "detail"> =>
-    amount == null || percent == null ? { value: MISSING_VALUE } : { value: `${formatFixed(amount, 2)} ${currency}`.trim(), detail: `${formatFixed(percent, 2)}%` };
-  const points = (value: number | null | undefined) => value == null ? null : signedFixed(value * 100, 2);
-  const skew = points(enrichment?.skew25);
-  const slope = points(enrichment?.termSlope);
-  const slopeAnnualized = enrichment?.termSlopeAnnualized === true;
-  // The selected expiry is the active choice in the bar above, so the slope names only the one it runs to:
-  // the later expiry's IV less the selected one's. The year goes first where both share it.
-  const neighbour = enrichment?.neighbourExpiration ?? null;
-  const slopeTo = neighbour == null ? undefined : `to ${formatExpDate(neighbour)}`;
-  const sameYear = neighbour != null && enrichment != null
-    && new Date(neighbour * 1000).getUTCFullYear() === new Date(enrichment.expiration * 1000).getUTCFullYear();
-  const slopeToShort = sameYear && slopeTo ? [slopeTo.replace(/ '\d{2}$/, "")] : undefined;
-  // A blank flow figure says why. A contract sent without a count leaves its total unknown, not zero;
-  // with every contract counted, a blank ratio has no calls to divide by.
-  const uncounted = (count: number, what: string, short: string): Pick<StatItem, "detail" | "detailVariants"> =>
-    ({ detail: `${count} ${count === 1 ? "contract" : "contracts"} without ${what}`, detailVariants: [`${count} without ${short}`] });
-  const volumeBlank = summary && summary.expirationVolume == null && summary.uncounted.volume
-    ? uncounted(summary.uncounted.volume, "a volume count", "volume") : {};
-  const putCallVolumeBlank = summary && summary.putCallVolumeRatio == null && summary.expirationVolume != null ? { detail: "no call volume" } : {};
-  const putCallOpenInterestBlank = !summary || summary.putCallOpenInterestRatio != null ? {}
-    : summary.uncounted.openInterest ? uncounted(summary.uncounted.openInterest, "an OI count", "OI") : { detail: "no call OI" };
-  const straddleStrike = enrichment?.expectedMove.strike ?? null;
-  const straddleMatchesUniqueAtm = straddleStrike != null && summary?.atmStrike != null
-    && Math.abs(straddleStrike - summary.atmStrike) <= 1e-6;
-  const straddleItem = (() => {
-    const base = move(enrichment?.expectedMove.straddle, enrichment?.expectedMove.straddlePercent);
-    if (!base.detail || straddleStrike == null || straddleMatchesUniqueAtm) return base;
-    const strikeTag = `K ${formatStrikeLabel(straddleStrike)}`;
-    return { ...base, detail: `${base.detail} · ${strikeTag}`, detailVariants: [`${base.detail} ${strikeTag}`, strikeTag] };
-  })();
-  return [
-    spot,
-    { id: "atm-iv", label: "ATM IV", value: iv(summary?.atmImpliedVolatility) },
-    { id: "hv30", label: "HV30", value: iv(summary?.historicalVolatility30d) },
-    { id: "iv-hv", label: "IV/HV", value: formatRatio(summary?.impliedHistoricalRatio) },
-    ...(ivRank ? [{
-      id: "ivr", label: "IV30 Rank", value: whole(rank?.rank),
-      detail: rank ? `pctl ${whole(rank.percentile)} · ${formatShortDate(rank.date, { year: false, utc: true })}` : undefined,
-    }] : []),
-    { id: "straddle", label: "Straddle", ...straddleItem },
-    { id: "sigma", label: "1σ fit", ...move(enrichment?.expectedMove.sigma, enrichment?.expectedMove.sigmaPercent) },
-    // Their signs read only with the detail (put less call; to the later expiry): see readableFigures.
-    { id: "skew", label: "Skew", value: skew == null ? MISSING_VALUE : `${skew} pp`, detail: "25d P-C", detailVariants: ["P-C"] },
-    { id: "slope", label: "Slope", value: slope == null ? MISSING_VALUE : `${slope} ${slopeAnnualized ? "pp/y" : "pp"}`,
-      detail: slopeTo, detailVariants: slopeToShort },
-    { id: "volume", label: "Volume", value: summary?.expirationVolume == null ? MISSING_VALUE : formatCompact(summary.expirationVolume, { fixedDecimals: true }),
-      ...volumeBlank },
-    { id: "pc-volume", label: "P/C vol", value: formatRatio(summary?.putCallVolumeRatio), ...putCallVolumeBlank },
-    { id: "pc-oi", label: "P/C OI", value: formatRatio(summary?.putCallOpenInterestRatio), ...putCallOpenInterestBlank },
-  ];
-}
-
-/** The figures whose sign reads only with their detail: the skew's put less call, the slope's later expiry. */
-const READ_WITH_DETAIL = new Set(["skew", "slope"]);
-
-/**
- * The figures as the band lays them out at `columns`: one whose sign reads
- * only with its detail, where no form of the detail fits beside it in a cell,
- * takes a whole row after the other figures rather than show a bare sign.
- */
-function readableFigures(figures: StatItem[], statItems: StatItem[], width: number, columns: number): StatItem[] {
-  const whole = new Set(figures.filter((item) => READ_WITH_DETAIL.has(item.id ?? "") && item.value !== MISSING_VALUE
-    && !statDetailFits(statItems, width, columns, item)).map((item) => item.id));
-  if (whole.size === 0) return figures;
-  return [
-    ...figures.filter((item) => !whole.has(item.id)),
-    ...figures.filter((item) => whole.has(item.id)).map((item) => ({ ...item, wide: true })),
-  ];
 }
 
 export function OptionsView({ width, height, focused, nestedInTabs = false, ivRank: showIvRank = false }: OptionsViewProps) {
@@ -510,13 +431,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // The window is read once per chain snapshot, and again when a price first
   // arrives, so streamed quotes never move strikes in or out under the cursor.
   const underlyingPrice = underlying?.quote?.price;
-  const windowCenter = useMemo(
-    () => resolveDefaultStrikeTarget(parsed?.strike, underlyingPrice),
-    [strikeChain, parsed?.strike, underlyingPrice == null],
-  );
   // The band reads deltas at the spot and instant the chain's Greeks are valued at, so a strike in it prints a delta in it.
-  const rawWindowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange, sessionInstrument),
-    [strikeChain, spot == null, sessionInstrument]);
+  const rawWindowSpot = useMemo(() => optionModelSpot(underlyingStale ? null : underlying?.quote, strikeChain, Date.now(), effectiveExchange, sessionInstrument, underlying?.priceHistory),
+    [strikeChain, spot == null, sessionInstrument, underlying?.priceHistory]);
   const windowChainValuationTime = useMemo(
     () => optionChainValuationTime(strikeChain, Date.now(), effectiveExchange, sessionInstrument),
     [strikeChain, effectiveExchange, sessionInstrument],
@@ -524,6 +441,10 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const windowSpot = useMemo(
     () => isVixOptions ? vixOptionModelSpot(rawWindowSpot, selectedExpiration ?? null, vxCurve.data, windowChainValuationTime) : rawWindowSpot,
     [isVixOptions, rawWindowSpot, selectedExpiration, vxCurve.data, windowChainValuationTime],
+  );
+  const windowCenter = useMemo(
+    () => resolveDefaultStrikeTarget(parsed?.strike, windowSpot?.price ?? underlyingPrice),
+    [strikeChain, parsed?.strike, (windowSpot?.price ?? underlyingPrice) == null],
   );
   const windowUseSpotAsForward = windowSpot?.basis === "future";
   const windowDividendYield = windowUseSpotAsForward && strikeChain ? optionChainRate(strikeChain) : dividendYield;
@@ -687,8 +608,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // stated explicitly when unmatched), else the close a chain from the close
   // was quoted against, else the latest price (docs/research-data.md#greeks-spot-and-time).
   const underlyingQuote = underlyingStale ? null : underlying?.quote;
-  const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange, sessionInstrument) : null,
-    [liveChain, underlyingQuote, effectiveExchange, sessionInstrument]);
+  const rawModelSpot = useMemo(() => liveChain ? optionModelSpot(underlyingQuote, liveChain, Date.now(), effectiveExchange, sessionInstrument, underlying?.priceHistory) : null,
+    [liveChain, underlyingQuote, effectiveExchange, sessionInstrument, underlying?.priceHistory]);
   const chainValuationTime = useMemo(
     () => optionChainValuationTime(liveChain, Date.now(), effectiveExchange, sessionInstrument),
     [liveChain, effectiveExchange, sessionInstrument],
@@ -884,6 +805,40 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     },
     [summaryInput, dailyHistory, underlying?.quote, underlying?.quoteMetadata?.instrumentType, effectiveExchange],
   );
+  const closeSurfaceTargetKey = !abroad && effectiveTicker && listedCoinOptions(effectiveTicker) == null
+    ? `${effectiveTicker}|${selectedExpiration ?? ""}` : null;
+  const needCloseSurfaceAtm = summary != null && summary.atmImpliedVolatility == null && closeSurfaceTargetKey != null;
+  // Latch once requested for the current (ticker, expiry) so live updates flickering
+  // atmImpliedVolatility between null and a value never tear down and reload the fallback.
+  const [latchedCloseSurfaceKey, setLatchedCloseSurfaceKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (needCloseSurfaceAtm && closeSurfaceTargetKey && latchedCloseSurfaceKey !== closeSurfaceTargetKey) {
+      setLatchedCloseSurfaceKey(closeSurfaceTargetKey);
+    }
+  }, [needCloseSurfaceAtm, closeSurfaceTargetKey, latchedCloseSurfaceKey]);
+  const loadCloseSurface = closeSurfaceTargetKey != null
+    && (needCloseSurfaceAtm || latchedCloseSurfaceKey === closeSurfaceTargetKey);
+  const closeSurfaceAtmLoader = useCallback(
+    (_force: boolean, signal: AbortSignal) => loadLatestCloseSurfaceAtmIv(effectiveTicker, { expiration: selectedExpiration, signal }),
+    [effectiveTicker, selectedExpiration],
+  );
+  const closeSurfaceAtmState = useAsyncResource(loadCloseSurface ? closeSurfaceAtmLoader : null);
+  const closeSurfaceAtm = needCloseSurfaceAtm ? closeSurfaceAtmState.data ?? null : null;
+  useRemoteUiNode(closeSurfaceAtm ? {
+    role: "report-notice",
+    label: "ATM IV close surface",
+    getMetadata: () => ({
+      text: `ATM IV from ${closeSurfaceTag(closeSurfaceAtm.sessionDate)}${closeSurfaceAtm.matchedExpiry ? "" : ` (${expiryIsoDate(closeSurfaceAtm.expiration)} expiry)`}: live chain yielded no ATM IV.`,
+      key: "atmIvSource",
+      value: {
+        basis: "close-surface",
+        sessionDate: closeSurfaceAtm.sessionDate,
+        capturedAt: closeSurfaceAtm.capturedAt,
+        expiration: expiryIsoDate(closeSurfaceAtm.expiration),
+        matchedExpiry: closeSurfaceAtm.matchedExpiry,
+      },
+    }),
+  } : null);
   const enrichmentState = useOptionsEnrichment({
     instrument: baseRequest?.instrument ?? null, expiration: selectedExpiration,
     selectedEntry: strikeChain === expirationChain ? expirationChainEntry
@@ -907,11 +862,11 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     }).catch(logFailure("options.view", "Open analytics as-of dialog failed"));
   }, [dialog, enrichment]);
   usePaneFooter("options-enrichment", () => ({ info: [
-    ...(enrichmentState.loading ? [{ id: "enrichment-loading", progress: true, parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
+    ...(enrichmentState.loading || (needCloseSurfaceAtm && closeSurfaceAtmState.loading) ? [{ id: "enrichment-loading", progress: true, parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
     // When the analytics are from, only when that is not today.
     ...[timestampFooterSegment("enrichment-asof", "analytics", enrichment?.asOf)].flatMap((segment) => segment && enrichment ? [{
       ...segment, title: analyticsAsOfRows(enrichment).map((row) => `${row.label}: ${row.value}`).join("\n") }] : []),
-  ] }), [enrichmentState.loading, enrichment]);
+  ] }), [enrichmentState.loading, needCloseSurfaceAtm, closeSurfaceAtmState.loading, enrichment]);
   const optionColumns = useMemo<OptionColumn[]>(() => createOptionColumns(shownFieldIds).map((column) => ({
     ...column,
     headerColor: optionColumnColor(column, colors.panel),
@@ -963,22 +918,22 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const scenarioContract = selectedSide === "put" ? selectedRow?.put : selectedSide === "call" ? selectedRow?.call : null;
   const scenarioMid = scenarioContract ? optionMid(scenarioContract) : null;
   const scenarioVolatility = selectedRow?.impliedVolatility ?? 0;
-  const scenarioAvailable = !!calcParams && scenarioMid != null && !!scenarioContract
+  const scenarioAvailable = !!calcParams && greeksSpot != null && scenarioMid != null && !!scenarioContract
     && !!scenarioContract.currency && scenarioContract.currency === underlying?.quote?.currency;
   const openScenario = useCallback(() => {
     const contract = scenarioContract;
-    if (!contract || !scenarioAvailable || !selectedSide || scenarioMid == null) return;
+    if (!contract || !scenarioAvailable || !selectedSide || scenarioMid == null || greeksSpot == null) return;
     const leg = { id: crypto.randomUUID(), side: selectedSide, quantity: 1, strike: contract.strike,
       expiration: contract.expiration, price: scenarioMid, volatility: scenarioVolatility, multiplier: 100 };
     createPaneFromTemplate("options-scenario-pane", { symbol: canonicalTickerKey(effectiveTicker, effectiveExchange),
-      values: { seedLeg: JSON.stringify(leg), spot: String(spot),
+      values: { seedLeg: JSON.stringify(leg), spot: String(greeksSpot),
         currency: contract.currency,
         ...(dividendYield == null ? {} : { dividendYield: String(dividendYield * 100) }),
-        // The scenario values at the underlying's print; the chain's quote time goes with the leg, so a roll from an earlier session shows.
+        // The scenario values at the chain's model spot and valuation time so closed quotes never mix with extended prints.
         ...(Number.isFinite(chainAsOfMs) ? { optionQuotesAt: new Date(chainAsOfMs).toISOString() } : {}),
-        asOf: new Date(underlying?.quote?.lastUpdated ?? Date.now()).toISOString() } });
+        asOf: new Date(modelSpot?.valuationTime ?? underlying?.quote?.lastUpdated ?? Date.now()).toISOString() } });
   }, [scenarioContract, scenarioAvailable, scenarioMid, scenarioVolatility, createPaneFromTemplate, dividendYield, effectiveTicker,
-    effectiveExchange, selectedSide, spot, underlying?.quote?.lastUpdated, chainAsOfMs]);
+    effectiveExchange, selectedSide, greeksSpot, modelSpot?.valuationTime, underlying?.quote?.lastUpdated, chainAsOfMs]);
 
   // A contract opens as its own listing: quote, chart and Trade. It stays on
   // the chain's broker while that profile is on, else it opens by its symbol.
@@ -1044,7 +999,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
 
   // Back to where the chain opens: the held contract's strike, else the money.
   const defaultStrikeIndex = strikes.length === 0 ? -1 : (() => {
-    const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, spot);
+    const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, greeksSpot ?? spot);
     return targetStrike == null ? -1 : findNearestStrikeIndex(strikes, targetStrike);
   })();
   const goToDefaultStrike = useCallback(() => {
@@ -1123,12 +1078,12 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
 
   useEffect(() => {
     if (strikes.length === 0 || userSelectedStrikeRef.current) return;
-    const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, spot);
+    const targetStrike = resolveDefaultStrikeTarget(parsed?.strike, greeksSpot ?? spot);
     if (targetStrike == null) return;
     setScrollToIndexAlign("center");
     setStrikeIdx(findNearestStrikeIndex(strikes, targetStrike));
     setAutoScrollVersion((version) => version + 1);
-  }, [selectedExpiration, parsed?.strike, spot, strikes]);
+  }, [selectedExpiration, parsed?.strike, greeksSpot, spot, strikes]);
 
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped || event.targetEditable) return;
@@ -1213,30 +1168,14 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const statWidth = Math.max(1, width - (nativePaneChrome ? 0 : 2));
   const figures = optionsSummaryItems({
     spot: spotItem(underlying, isOpt ? undefined : ticker.metadata.assetCategory, modelSpot),
-    summary, enrichment, currency: isVixOptions ? "pts" : underlying?.quote?.currency || ticker.metadata.currency || "",
+    summary, closeSurfaceAtm, enrichment, currency: isVixOptions ? "pts" : underlying?.quote?.currency || ticker.metadata.currency || "",
     ivRank: showIvRank ? { stats: ivRank } : null,
   });
-  // The band keeps the chain's row budget (3, 4 or 6 rows by width). A live
-  // Slope or IVR detail is the widest cell and would otherwise halve the
-  // columns and push the chain down; the detail is cut short instead.
-  const statRowBudget = width >= 110 ? 3 : width >= 65 ? 4 : 6;
-  const figureColumns = Math.max(statGridColumns(figures, statWidth), Math.ceil(figures.length / statRowBudget));
-  // The expiry leads the band, since the strip above can scroll it out of
-  // view. It joins the figures as one more cell where the row budget leaves a
-  // cell wide enough for all of it, and otherwise takes a row of its own so no
-  // figure is squeezed. Sized for four-digit days, so the band does not
-  // reflow as the chain's as-of arrives or the expiry steps.
   // Dated as the expiry strip dates it ("13 Nov '26"), never the ISO day a report carries.
   const expiryLabel = selectedExpiration == null ? "" : `${formatExpDate(selectedExpiration)}${expirySettles ? ` ${expirySettles}` : ""}`;
   const expiryDetail = greekDays ? `(${expiryDays} · Greeks ${greekDays})` : `(${expiryDays})`;
   const expiryItem: StatItem = { id: "expiry", label: "Expiry", value: expiryLabel, detail: expiryDetail };
-  const cellColumns = Math.max(figureColumns, Math.ceil((figures.length + 1) / statRowBudget));
-  const expiryCells = Math.max(...figures.map((item) => item.label.length), expiryItem.label.length) + 1
-    + expiryLabel.length + 2 + Math.max("(9999d)".length, expiryDetail.length);
-  const expiryInline = Math.floor((statWidth - 2 * (cellColumns - 1)) / cellColumns) >= expiryCells;
-  const statColumns = expiryInline ? cellColumns : figureColumns;
-  const expiryCell = expiryInline ? expiryItem : { ...expiryItem, wide: true };
-  const statItems = [expiryCell, ...readableFigures(figures, [expiryCell, ...figures], statWidth, statColumns)];
+  const { columns: statColumns, items: statItems } = optionsStatBand({ figures, expiryItem, width, statWidth });
   // A short band gives up figures from the end, by lines: a row that wraps
   // takes two. The expiry leads, so it stays.
   const summaryLines = Math.min(statGridRows(statItems, statWidth, statColumns), Math.max(0, height - 6));

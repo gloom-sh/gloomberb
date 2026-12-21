@@ -57,17 +57,32 @@ const SESSION_EXPIRY_GRACE_MS = 5_000;
  */
 const CONFIRMATION_CLOSE_MARGIN_MS = 2_000;
 
+/** Why a tool call that acts on the UI or needs approval did not run while its conversation was in the background. */
+export const DETACHED_TOOL_DENIED_NOTE =
+  "This conversation is running in the background while the user views another conversation, so this action did not run. Answer with read-only data or wait until the user returns to this conversation.";
+
 /** How a confirmation prompt ended. */
-type ConfirmationAnswer = "approved" | "declined" | "expired" | "abandoned";
+type ConfirmationAnswer = "approved" | "declined" | "expired" | "abandoned" | "backgrounded";
 
 export interface ASKGControllerManifest {
   tools: ClientToolManifest[];
   manifestHash: string;
 }
 
+export interface ASKGToolGuardContext {
+  /** True when the call takes turns (non-read write tier, unknown manifest entry, or requires confirmation). */
+  takesTurns: boolean;
+  /** Manifest write tier when known, or undefined for an unknown tool. */
+  manifestWriteTier?: ClientToolManifest["writeTier"];
+  /** Gate verdict once `gateCall` has run (`silent`, `ask`, or `refusal`). */
+  gate?: ASKGToolGate | null;
+  /** True when this call requires user confirmation (manifest, frame, or gate). */
+  requiresConfirmation?: boolean;
+}
+
 export interface ASKGToolGuard {
   /** Denial note when this call must not run now, or null to allow it. */
-  check(call: ASKGToolCallEvent): string | null;
+  check(call: ASKGToolCallEvent, context?: ASKGToolGuardContext): string | null;
   /** Called when this tool navigates from the full-window tab to a layout. */
   noteLayoutNavigation?(call: ASKGToolCallEvent): void;
   /** Clears per-turn state when a turn ends, cancels, or the session disposes. */
@@ -199,6 +214,10 @@ export class ASKGSessionController {
 
   getState(): ASKGConversationState {
     return this.state;
+  }
+
+  isDisposed(): boolean {
+    return this.disposed;
   }
 
   subscribe(listener: () => void): () => void {
@@ -346,17 +365,15 @@ export class ASKGSessionController {
     }
   }
 
-  /** Replaces the open transcript with a stored one. */
+  /** Replaces the open transcript with a stored one while no turn is streaming. */
   openConversation(conversation: ASKGConversationDetail): void {
-    if (this.disposed) return;
-    this.cancel();
+    if (this.disposed || isTurnRunning(this.state)) return;
     this.dispatch({ type: "conversation-opened", conversation });
   }
 
-  /** Clears the pane for a new conversation without dropping the session. */
+  /** Clears the pane for a new conversation without dropping the session while idle. */
   startConversation(): void {
-    if (this.disposed) return;
-    this.cancel();
+    if (this.disposed || isTurnRunning(this.state)) return;
     this.dispatch({ type: "conversation-started" });
   }
 
@@ -422,16 +439,23 @@ export class ASKGSessionController {
       elapsedMs: Math.max(0, this.now() - startedAt),
       note,
     });
-    const blockedBeforeQueue = this.options.toolGuard?.check(call);
+    const manifestTool = this.manifest?.tools.find((entry) => entry.name === call.name);
+    // Decided before anything is awaited, so two calls that arrive together
+    // take turns in the order they came.
+    const exclusive = this.takesTurns(call);
+    const localAsks = requiresLocalConfirmation(call) || manifestTool?.confirm === "always";
+    const baseGuardContext: ASKGToolGuardContext = {
+      takesTurns: exclusive,
+      manifestWriteTier: manifestTool?.writeTier,
+      requiresConfirmation: localAsks,
+    };
+    const blockedBeforeQueue = this.options.toolGuard?.check(call, baseGuardContext);
     if (blockedBeforeQueue) {
       await deny(blockedBeforeQueue);
       return;
     }
 
     const refuse = (): Promise<void> => deny(CONFIRMATION_WAITING_NOTE);
-    // Decided before anything is awaited, so two calls that arrive together
-    // take turns in the order they came.
-    const exclusive = this.takesTurns(call);
     if (exclusive && this.confirmations.size > 0) {
       await refuse();
       return;
@@ -456,7 +480,7 @@ export class ASKGSessionController {
         });
         return;
       }
-      const blockedBeforeGate = this.options.toolGuard?.check(call);
+      const blockedBeforeGate = this.options.toolGuard?.check(call, baseGuardContext);
       if (blockedBeforeGate) {
         await deny(blockedBeforeGate);
         return;
@@ -478,9 +502,17 @@ export class ASKGSessionController {
         return;
       }
       // This app's own manifest says which tools ask first, whatever the frame says.
-      const asks = requiresLocalConfirmation(call)
-        || this.manifest?.tools.find((tool) => tool.name === call.name)?.confirm === "always"
-        || gate?.kind === "ask";
+      const asks = localAsks || gate?.kind === "ask";
+      const gatedGuardContext: ASKGToolGuardContext = {
+        ...baseGuardContext,
+        gate,
+        requiresConfirmation: asks,
+      };
+      const blockedAfterGate = this.options.toolGuard?.check(call, gatedGuardContext);
+      if (blockedAfterGate) {
+        await deny(blockedAfterGate);
+        return;
+      }
       let confirmed = false;
       let confirmedChange: string | undefined;
       if (asks) {
@@ -490,6 +522,11 @@ export class ASKGSessionController {
         if (signal?.aborted || this.toolRowStatus(call.toolCallId) !== "pending") return;
         if (preview?.kind === "refusal") {
           await deliver(failure(preview.message));
+          return;
+        }
+        const blockedBeforeConfirm = this.options.toolGuard?.check(call, gatedGuardContext);
+        if (blockedBeforeConfirm) {
+          await deny(blockedBeforeConfirm);
           return;
         }
         if (preview?.kind === "change") confirmedChange = preview.confirmKey;
@@ -511,6 +548,10 @@ export class ASKGSessionController {
             startedAt + toolCallRemainingMs(call, startedAt),
           );
           if (answer === "abandoned") return;
+          if (answer === "backgrounded") {
+            await deny(DETACHED_TOOL_DENIED_NOTE);
+            return;
+          }
           if (answer === "expired") {
             await deliver({
               turnId: call.turnId,
@@ -537,7 +578,7 @@ export class ASKGSessionController {
         }
       }
 
-      const blockedBeforeRun = this.options.toolGuard?.check(call);
+      const blockedBeforeRun = this.options.toolGuard?.check(call, gatedGuardContext);
       if (blockedBeforeRun) {
         await deny(blockedBeforeRun);
         return;
@@ -691,6 +732,13 @@ export class ASKGSessionController {
     this.settleConfirmation(toolCallId, approved ? "approved" : "declined");
   }
 
+  /** Denies any waiting confirmation prompts immediately when a turn moves into the background. */
+  denyPendingConfirmations(): void {
+    for (const toolCallId of [...this.confirmations.keys()]) {
+      this.settleConfirmation(toolCallId, "backgrounded");
+    }
+  }
+
   /** Drops confirmations whose answer can no longer reach the turn. */
   private abandonPendingConfirmations(): void {
     for (const toolCallId of [...this.confirmations.keys()]) {
@@ -830,14 +878,15 @@ export class ASKGSessionController {
   cancel(): void {
     if (this.disposed || this.options.accountSignal?.aborted) return;
     const turn = activeTurn(this.state);
+    const wasStreaming = turn?.status === "streaming";
+    const remoteTurnId = turn?.remoteTurnId ?? (wasStreaming ? turn?.id : undefined);
     this.abandonPendingConfirmations();
     this.options.toolGuard?.reset?.();
     this.turnAbort?.abort();
     this.turnAbort = null;
     if (turn) this.dispatch({ type: "turn-cancelled", turnId: turn.id });
     const sessionId = this.session?.sessionId;
-    const remoteTurnId = turn?.remoteTurnId;
-    if (sessionId && remoteTurnId) {
+    if (wasStreaming && sessionId && remoteTurnId) {
       void this.options.transport.cancelTurn(sessionId, remoteTurnId, { signal: this.options.accountSignal })
         .catch(logFailure("cloud.askg.controller", "Cancel the turn on the server failed"));
     }

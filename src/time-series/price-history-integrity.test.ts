@@ -1,9 +1,11 @@
 import { expect, setSystemTime, test } from "bun:test";
+import { getLanguage, setLanguage } from "../i18n";
+import { historyDisplayDate, historyGapLabels, historyIntegrityLabel, historyText, historyVolumeLabel } from "../plugins/builtin/equities/ticker-detail/data-panes/history-display";
 import type { PricePoint } from "../types/financials";
 import type { HeadlessPaneContext } from "../types/headless";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import { createTestCliContext } from "../test-support/cli-context";
-import { closeOnlyCount, missingVolumeBars, missingVolumeNotice, pricePointIntegrity, pricePointValues } from "../utils/price-history-integrity";
+import { closeOnlyCount, missingVolumeBars, missingVolumeNotice, priceHistoryRescaleNotice, pricePointIntegrity, pricePointValues, rescaledBarCount } from "../utils/price-history-integrity";
 import { historicalPricesHeadless, returnsHeadless } from "../plugins/builtin/equities/ticker-detail/headless";
 import { loadChartPaneModel } from "../plugins/builtin/equities/chart-composer/headless";
 import { extractPriceSeries } from "./market";
@@ -16,7 +18,7 @@ import { buildPriceReturnFields } from "../market-data/performance";
 import { pricePointsToResolvedSeries } from "../components/chart/composite/price-series";
 import { applyCompositeChartCursor, buildCompositeChartScene } from "../components/chart/composite/scene";
 import { CHART_SPEC_VERSION, type ChartSpec, type ResolvedSeries, type SeriesPeriod, type SeriesTransform } from "./types";
-import { historyContractDrawdown, historyMissingVolumeNote, historyRolls, historyRows } from "../cli/history-rows";
+import { historyChangeBaseNote, historyMissingPeriodsNote, historyContractDrawdown, historyMissingVolumeNote, historyRolls, historyRows } from "../cli/history-rows";
 import { exportRowsTable, renderReportCsv } from "../cli/report-tables";
 import { withShotPriceHistory } from "../cli/pane-functions/data";
 import { marketDataCliCommands } from "../cli/commands/market";
@@ -37,6 +39,57 @@ const history: PricePoint[] = [
   { date: new Date("2026-09-14T13:30:00Z"), close: 761 },
 ];
 const source = { kind: "security" as const, instrument: { symbol: "SPY", exchange: "ARCX" }, fieldId: "market.ohlcv" };
+
+test("Chinese HP dates distinguish trading days from reader-local times and mark partial bars", () => {
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    expect(historyText("OPEN")).toBe("开盘价");
+    const row = { timed: true, date: "16 Dec 2026 04:55", exportDate: "2026-12-15 20:55", partial: false };
+    expect(historyDisplayDate(row, "5m")).toBe("2026-12-16 04:55");
+    const daily = { ...row, timed: false, exportDate: "2026-12-15", date: "15 Dec 2026" };
+    expect(historyDisplayDate(daily, "1d")).toBe("2026-12-15");
+    expect(historyDisplayDate({ ...daily, partial: true }, "1mo")).toBe("2026-12 至今");
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("HP gap notices keep the comparison base and the report's original dates", () => {
+  const language = getLanguage();
+  const times = ["2026-01-01", "2026-04-01"].map(Date.parse);
+  try {
+    setLanguage("zh-CN");
+    const [gap, change, roll] = historyGapLabels(times, "1mo", ["2026-04-01 (GCJ26)"]);
+    expect(gap).toContain("2026-02 至 2026-03（2 个月）");
+    expect(change).toContain("2026-04 相对 2026-01");
+    expect(roll).toContain("2026-04-01 (GCJ26)");
+    expect(historyMissingPeriodsNote(times, "1mo")).toBe("No bars for 2026-02 to 2026-03 (2 months)");
+    expect(historyChangeBaseNote(times, "1mo")).toBe("CHG marked * spans the missing bars: 2026-04 is from 2026-01");
+    expect(historyIntegrityLabel([{ flag: "high<close", close: 90 }])).toContain("最高价低于开盘价或收盘价");
+
+    // Weekly and daily gaps share the CLI's holeRange boundaries across languages.
+    const weeklyTimes = ["2026-01-05", "2026-01-19"].map(Date.parse);
+    expect(historyMissingPeriodsNote(weeklyTimes, "1wk")).toBe("No bar for the week of 2026-01-12");
+    expect(historyGapLabels(weeklyTimes, "1wk", [])[0]).toContain("2026-01-12");
+    const dailyTimes = ["2026-01-02", "2026-01-26"].map(Date.parse);
+    expect(historyMissingPeriodsNote(dailyTimes, "1d")).toBe("No bars for 2026-01-03 to 2026-01-25 (3 weeks)");
+    expect(historyGapLabels(dailyTimes, "1d", [])[0]).toContain("2026-01-03 至 2026-01-25（3 周）");
+
+    // Shared rescale counter matches the CLI rescale notice and ignores invalid or unit factors.
+    const rescaledPoints = [{ rescaled: 10 }, { rescaled: 1 }, { rescaled: 0 }, { rescaled: Number.NaN }, { rescaled: 100 }];
+    expect(rescaledBarCount(rescaledPoints)).toBe(2);
+    expect(priceHistoryRescaleNotice(rescaledPoints)).toContain("2 bars");
+
+    // English helpers stay free of Chinese punctuation and keep sentence spacing.
+    setLanguage("en");
+    expect(historyGapLabels(times, "1mo", ["2026-04-01 (GCJ26)"])[0]).not.toContain("、");
+    expect(historyIntegrityLabel([{ flag: "high<close", close: 90 }, { flag: "low>high", close: null }])).not.toContain("、");
+    expect(historyVolumeLabel(5, 10, 2)).toContain("(—). 2 of these");
+  } finally {
+    setLanguage(language);
+  }
+});
 
 test("HP keeps history's trading dates, contract runs and last-trade flags at the same range", async () => {
   const points: PricePoint[] = [

@@ -8,7 +8,8 @@ import type {
   GloomPluginContext,
 } from "../../../../../../types/plugin";
 import { abortable, settleWithin } from "../../../../../../utils/async-deadline";
-import { formatFeedTime, readerClockZone } from "../../../../../../utils/datetime-format";
+import { newsListTime } from "./row";
+import { newsSearchTerms } from "../news-labels";
 import { logFailure } from "../../../../../../utils/log-failure";
 import { openNewsStoryPane } from "./pop-out";
 import { NEWS_QUERY_PRESETS } from "../../../../../../news/query-presets";
@@ -18,6 +19,7 @@ const STORY_ROW_LIMIT = 4;
 
 /** A word keeps inner hyphens and dots, so "10-K" and "U.S." stay one word. */
 const WORD = /[\p{L}\p{N}]+(?:[-.][\p{L}\p{N}]+)*/gu;
+const HAN = /\p{Script=Han}/u;
 
 function queryTokens(query: string): string[] {
   // One-letter words would match nearly every story by prefix.
@@ -26,12 +28,13 @@ function queryTokens(query: string): string[] {
 
 /** Each word, and the parts of a hyphenated one, so "driven" still finds "AI-driven". */
 function storyWords(article: NewsArticle): string[] {
-  const words = `${article.title} ${article.summary ?? ""} ${article.source}`.toLowerCase().match(WORD) ?? [];
+  const text = [article.title, article.summary, article.source, ...newsSearchTerms(article)].join(" ");
+  const words = text.toLowerCase().match(WORD) ?? [];
   return words.flatMap((word) => (/[-.]/.test(word) ? [word, ...word.split(/[-.]/)] : [word]));
 }
 
 /**
- * Loaded stories whose headline, summary, source or tickers have a word that
+ * Loaded stories whose headline, summary, source, labels or tickers have a word that
  * starts with every word of the query, newest first. Prefixes rather than
  * substrings, so "hor" finds Hormuz but not every "author" and "shortage".
  */
@@ -48,7 +51,7 @@ function matchLoadedStories(
       const tickers = article.tickers.map((ticker) => ticker.toLowerCase());
       return tokens.every((token) => (
         tickers.some((ticker) => ticker.startsWith(token))
-        || words.some((word) => word.startsWith(token))
+        || words.some((word) => (HAN.test(token) ? word.includes(token) : word.startsWith(token)))
       ));
     })
     .sort((left, right) => right.publishedAt.getTime() - left.publishedAt.getTime())
@@ -117,6 +120,8 @@ export function createLoadedStorySearchProvider(
     minQueryLength: 3,
     debounceMs: 150,
     async provide(query, _context, signal): Promise<CommandBarResultDef[]> {
+      // Common Chinese topics such as 财报 and 并购 need only two characters.
+      if (query.trim().length < 3 && !HAN.test(query)) return [];
       if (deps.isSignedIn()) return [];
       const service = deps.getService();
       if (!service) return [];
@@ -128,8 +133,8 @@ export function createLoadedStorySearchProvider(
         label: article.title,
         detail: article.source,
         // On the reader's clock, as every news list reads its times (newsTimeCell).
-        right: formatFeedTime(article.publishedAt, now, undefined, { timeZone: readerClockZone() }),
-        keywords: article.tickers,
+        right: newsListTime(article.publishedAt, now),
+        keywords: [...article.tickers, ...newsSearchTerms(article)],
         execute: () => openNewsStoryPane(article, ctx.createPaneFromTemplate),
       }));
     },

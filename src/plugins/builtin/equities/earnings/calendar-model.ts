@@ -1,3 +1,5 @@
+import { tf } from "../../../../i18n";
+import { earningsDate, earningsDay, earningsText } from "./display";
 import type { EarningsTiming } from "../../../../api-client/earnings";
 import { addDays, isSession, marketDays, ownershipRank, type BoardReport, type MarketDay } from "./board-model";
 import { shortDate, weekday } from "./format";
@@ -55,11 +57,20 @@ export function calendarWeekDates(today: string, offset: number): string[] {
 }
 
 /** "Last week", "This week", "Next week", then "Week of 3 Nov". */
-export function calendarWeekLabel(today: string, offset: number): string {
+function calendarWeekLabel(today: string, offset: number): string {
   if (offset === -1) return "Last week";
   if (offset === 0) return "This week";
   if (offset === 1) return "Next week";
   return `Week of ${shortDate(calendarWeekDates(today, offset)[0]!)}`;
+}
+
+export function calendarWeekTitle(today: string, offset: number): string {
+  if (offset >= -1 && offset <= 1) return earningsText(calendarWeekLabel(today, offset));
+  return tf("Week of {date}", { date: earningsDate(calendarWeekDates(today, offset)[0]!) });
+}
+
+export function calendarDayLabel(date: string, today: string): string {
+  return date === today ? earningsText("Today") : earningsDay(date);
 }
 
 /** The weeks `--week` names, as offsets from this week. */
@@ -115,9 +126,9 @@ function dayLabel(date: string, today: string): string {
  * reports (a holiday) leave no section.
  */
 export function boardRangeDays(range: BoardRange, today: string): MarketDay[] {
-  if (ISO_DAY.test(range)) return [{ label: dayLabel(range, today), from: range, to: range }];
+  if (ISO_DAY.test(range)) return [{ label: dayLabel(range, today), dated: range !== today, from: range, to: range }];
   if (!WEEK_OFFSET.test(range)) return marketDays(today);
-  return calendarWeekDates(today, Number(range)).map((date) => ({ label: dayLabel(date, today), from: date, to: date }));
+  return calendarWeekDates(today, Number(range)).map((date) => ({ label: dayLabel(date, today), dated: date !== today, from: date, to: date }));
 }
 
 /** What the range reads as: "Last week", "Week of 2 Nov", "Thu 15 Oct", or null for the days ahead. */
@@ -128,14 +139,15 @@ export function boardRangeLabel(range: BoardRange, today: string): string | null
 
 /** The range in a sentence ("No reports … last week"): "today", "on Thu 15 Oct", "in the week of 2 Nov"; null for the days ahead. */
 export function boardRangeWords(range: BoardRange, today: string): string | null {
-  if (ISO_DAY.test(range)) return range === today ? "today" : `on ${dayLabel(range, today)}`;
+  if (ISO_DAY.test(range)) return range === today ? earningsText("today") : tf("on {day}", { day: earningsDay(range) });
   if (!WEEK_OFFSET.test(range)) return null;
   const offset = Number(range);
-  return offset >= -1 && offset <= 1 ? calendarWeekLabel(today, offset).toLowerCase() : `in the week of ${shortDate(calendarWeekDates(today, offset)[0]!)}`;
+  return offset >= -1 && offset <= 1 ? calendarWeekTitle(today, offset).toLowerCase()
+    : tf("in the week of {date}", { date: earningsDate(calendarWeekDates(today, offset)[0]!) });
 }
 
 /** What the market-wide board says with no report in the range `boardRangeWords` names. */
-export const noCalendarReportsTitle = (rangeWords: string | null) => `No reports on the calendar ${rangeWords ?? "these days"}.`;
+export const noCalendarReportsTitle = (rangeWords: string | null) => tf("No reports on the calendar {range}.", { range: rangeWords ?? earningsText("these days") });
 
 function bySize(left: BoardReport, right: BoardReport, mineFirst: boolean): number {
   const rank = ownershipRank(left, mineFirst) - ownershipRank(right, mineFirst);

@@ -1,3 +1,5 @@
+import { useAppLanguage } from "../i18n/react";
+import { translatedHintLabel } from "./ui/key-hint-words";
 import { isPlainKey } from "../utils/keyboard";
 import { useCallback, useMemo, useRef } from "react";
 import { useShortcut } from "../react/input";
@@ -40,6 +42,7 @@ export function useExternalLinkFooter({
   showHint = true,
   onOpen,
 }: UseExternalLinkFooterOptions) {
+  const language = useAppLanguage();
   const rendererHost = useRendererHost();
   const url = normalizeUrl(rawUrl);
   const sourceLabel = source?.trim() || null;
@@ -78,10 +81,10 @@ export function useExternalLinkFooter({
       info: [...info, ...linkInfo],
       hints: [
         ...hints,
-        ...(url && showHint ? [{ id: "open", key: "o", label: "pen", onPress: openUrl }] : []),
+        ...(url && showHint ? [{ id: "open", key: "o", label: translatedHintLabel("Open", "pen"), onPress: openUrl }] : []),
       ],
     };
-  }, [hints, info, label, openUrl, showHint, sourceLabel, url]);
+  }, [hints, info, label, language, openUrl, showHint, sourceLabel, url]);
 
   usePaneFooter(registrationId, () => footer, [footer]);
 

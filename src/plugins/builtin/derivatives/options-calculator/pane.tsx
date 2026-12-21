@@ -24,6 +24,7 @@ import { useThrottledValue } from "../../shared/volatility/live-session";
 import { valueBinomialOption, solveBinomialImpliedVolatility, effectiveBinomialSteps } from "./binomial";
 import { draftFromCalculatorInputs, parseCashDividends } from "./inputs";
 import { calculatorSurfaceCopy, loadCalculatorSurfaceVol } from "./surface";
+import { extendedSession } from "../options/model-spot";
 import { loadContractPremiumHistory, premiumSeries } from "./premium-history";
 import type { ResolvedSeries } from "../../../../time-series/types";
 import { OptionQuoteContext, optionQuoteContextHeight } from "../options/quote-context";
@@ -119,7 +120,8 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
   const liveInputs = useThrottledValue(useMemo(() => {
     if (!priceLinked || !reference) return null;
     const spotQuote = spotLinked ? resolveEntryData(liveEntries.get(buildQuoteKey({ symbol: draft.symbol, exchange: "" }))) : null;
-    const spot = spotQuote && !spotQuote.stale && spotQuote.price > 0 && Number.isFinite(spotQuote.price) ? spotQuote.price : null;
+    const spot = spotQuote && !spotQuote.stale && extendedSession(spotQuote) == null && spotQuote.price > 0 && Number.isFinite(spotQuote.price)
+      ? spotQuote.price : null;
     const quote = freshOptionQuote(liveEntries.get(buildOptionQuoteKey(reference.contractSymbol)),
       { now: Math.max(freshnessNow, Date.now()), subscriptionStartedAt });
     // The link needs a fresh contract quote: a live spot against the saved

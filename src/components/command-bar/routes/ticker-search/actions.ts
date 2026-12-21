@@ -11,11 +11,16 @@ import { instrumentFromTicker, type InstrumentRef } from "../../../../market-dat
 import { getSearchResultSymbol } from "../../../../tickers/search/result";
 import { otherListingTickerKey } from "../../../../tickers/search/upsert";
 import {
+  isOtherVenueItem,
+  matchesExplicitVenue,
+  OTHER_VENUES_CATEGORY,
+  parseExplicitVenueQuery,
   rankTickerSearchItems,
   upsertTickerFromSearchResult,
   type TickerSearchCandidate,
   type TickerSearchInstrumentClass,
 } from "../../../../tickers/search";
+import { t, tf } from "../../../../i18n";
 import type { ResultItem, TickerPick } from "../../list/model";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../../../../market-data/quotes/delisting";
 import { savedTickerOpenKey } from "../../../../tickers/open-target";
@@ -73,20 +78,25 @@ export function useCommandBarTickerSearchActions({
     })();
   }, [pickTicker, pluginRegistry, resolveSearchTicker]);
 
-  const mapTickerSearchCandidateToResultItem = useCallback((candidate: TickerSearchCandidate): ResultItem => {
+  const mapTickerSearchCandidateToResultItem = useCallback((candidate: TickerSearchCandidate, showCurrency = false): ResultItem => {
     const detail = formatTickerSearchDetail(candidate);
     // The class lives in the badge, so the trailing text carries only the venue rather than saying "Equity" twice on one row.
     const badge = formatInstrumentBadge(candidate);
-    const right = candidate.exchangeLabel || candidate.primaryExchangeLabel || candidate.right || undefined;
+    const right = candidate.exchangeLabel === "SMART"
+      ? candidate.primaryExchangeLabel || candidate.result?.brokerContract?.primaryExchange || candidate.right
+      : candidate.exchangeLabel || candidate.primaryExchangeLabel || candidate.right;
     // The candidate's detail leads with the name; the rest repeats the badge or venue.
     const leadingName = candidate.detail.split(" | ")[0]?.trim();
-    const name = leadingName && leadingName.toUpperCase() !== candidate.label.toUpperCase() ? leadingName : undefined;
+    const company = leadingName && leadingName.toUpperCase() !== candidate.label.toUpperCase() ? leadingName : undefined;
+    const currency = showCurrency ? candidate.result?.currency ?? candidate.ticker?.metadata.currency : undefined;
+    const name = currency && company ? `${currency} · ${company}` : company ?? currency;
     // A listing that no longer trades says so under its row, with its last session, or when and why its exchange withdrew it.
     const delisting = parseListingDelisting(candidate.result?.delisting);
     const withdrawal = delisting ? undefined : parseListingWithdrawal(candidate.result?.withdrawal);
     const ended = delisting ? delistingLabel(delisting) : withdrawal ? withdrawalLabel(withdrawal) : null;
     const lines = ended ? [{ segments: [{ text: ended, emphasis: "muted" as const }] }] : undefined;
 
+    const otherVenue = isOtherVenueItem(candidate);
     const base = {
       id: candidate.id,
       contractKey: candidate.contractKey,
@@ -101,7 +111,8 @@ export function useCommandBarTickerSearchActions({
       name,
       right,
       ...(lines ? { lines, stoppedTrading: true } : {}),
-      category: candidate.category,
+      category: otherVenue ? OTHER_VENUES_CATEGORY : candidate.category,
+      ...(otherVenue ? { otherVenue: true as const, defaultSelectable: false } : {}),
       prefetchInstrument: rowPrefetchInstrument(candidate, tickersRef.current),
     };
 
@@ -128,18 +139,23 @@ export function useCommandBarTickerSearchActions({
     };
   }, [openTickerResearch, pickTicker, pluginRegistry, resolveSearchTicker]);
 
-  const buildTickerSearchResultItems = useCallback((candidates: TickerSearchCandidate[], query: string): ResultItem[] => (
-    candidates.length > 0
-      ? candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate))
-      : [{
-        id: "no-results",
-        label: `No matches for "${query}"`,
-        detail: "Try a symbol, company name, exchange, or asset type",
-        category: "Search",
-        kind: "info",
-        action: () => {},
-      }]
-  ), [mapTickerSearchCandidateToResultItem]);
+  const buildTickerSearchResultItems = useCallback((candidates: TickerSearchCandidate[], query: string): ResultItem[] => {
+    const showCurrency = /^\d+$/.test(query.trim())
+      && new Set(candidates.map((row) => row.exchangeLabel || row.primaryExchangeLabel)).size > 1;
+    if (candidates.length > 0) {
+      return candidates.map((candidate) => mapTickerSearchCandidateToResultItem(candidate, showCurrency));
+    }
+    const explicitVenue = parseExplicitVenueQuery(query);
+    return [{
+      id: "no-results",
+      label: explicitVenue ? tf("No listing on {venue}", { venue: explicitVenue.venueLabel }) : tf('No matches for "{query}"', { query }),
+      detail: explicitVenue ? t("Change the exchange or choose a listing on another venue") : t("Try a symbol, company name, exchange, or asset type"),
+      category: "Search",
+      kind: "info",
+      ...(explicitVenue ? { translate: false, disabled: true, defaultSelectable: false } : {}),
+      action: () => {},
+    }];
+  }, [mapTickerSearchCandidateToResultItem]);
 
   const readTickerSearchCache = useCallback((
     query: string,
@@ -173,15 +189,19 @@ export function useCommandBarTickerSearchActions({
     category?: string;
     limit?: number;
   }): ResultItem[] => {
+    const explicitVenue = query ? parseExplicitVenueQuery(query) : null;
     const items = query
       ? rankTickerSearchItems(createQuickLookTickerCandidates(tickers.values(), query), query)
       : createQuickLookTickerCandidates(tickers.values());
     return items
       .slice(0, options?.limit)
-      .map((candidate) => ({
-        ...mapTickerSearchCandidateToResultItem(candidate),
-        category: options?.category ?? candidate.category,
-      }));
+      .map((candidate) => {
+        const offVenue = explicitVenue != null && !matchesExplicitVenue(candidate, explicitVenue);
+        const mapped = mapTickerSearchCandidateToResultItem(
+          offVenue ? { ...candidate, category: OTHER_VENUES_CATEGORY, otherVenue: true } : candidate,
+        );
+        return offVenue ? mapped : { ...mapped, category: options?.category ?? candidate.category };
+      });
   }, [mapTickerSearchCandidateToResultItem, tickers]);
 
   return {

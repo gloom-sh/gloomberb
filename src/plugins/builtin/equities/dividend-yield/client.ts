@@ -12,7 +12,7 @@ import { regularSessionValuationPrice } from "../../../../market-data/quotes/reg
 import { dividendNoticeSource, readDividendDeclarations, scheduledDividend } from "../../../../utils/declared-dividends";
 import { atSourcePrecision, cashInMajorUnits } from "../../../../utils/dividend-cash";
 import { lapsedDividend, monthlyHistoryEnd } from "../../../../utils/forward-dividend";
-import type { DeclaredCash, DeclaredDividendAction, TickerFinancials } from "../../../../types/financials";
+import type { DeclaredCash, DeclaredDividendAction, DividendNoticeSource, TickerFinancials } from "../../../../types/financials";
 import { logFailure } from "../../../../utils/log-failure";
 import { isCryptoInstrumentType } from "../../../../tickers/search/ranking";
 import { isCryptoPairSymbol } from "../../../../utils/crypto-pair";
@@ -189,18 +189,28 @@ export function toDividendPayment(
   };
 }
 
+/** Only attribute a form to HKEXnews when the link itself names the exchange. */
+function formNotice(form: unknown): DividendNoticeSource | undefined {
+  if (!form || typeof form !== "object" || !("url" in form) || typeof form.url !== "string") return undefined;
+  const source = dividendNoticeSource({ publisher: "HKEXnews", url: form.url });
+  if (!source) return undefined;
+  const url = new URL(source.url);
+  if (url.username || url.password || !/(^|\.)hkexnews\.hk$/i.test(url.hostname)) return undefined;
+  return source;
+}
+
 /**
  * The dividends a history row holds by its issuer's own announcement forms
  * (Gloom Cloud's `parts` of an HKEX row): each with its amount, whether it is
  * a special and the form's type, summing to the row. Null for a row without
  * them, or with parts that are no cash or do not sum to it.
  */
-function formParts(value: unknown, amount: number): { amount: number; special: boolean; type: string }[] | null {
+function formParts(value: unknown, amount: number): { amount: number; special: boolean; type: string; form: unknown }[] | null {
   if (!Array.isArray(value) || value.length === 0) return null;
   const parts = value.flatMap((part) => {
-    const { amount: cash, special, type } = (part ?? {}) as { amount?: unknown; special?: unknown; type?: unknown };
+    const { amount: cash, special, type, form } = (part ?? {}) as { amount?: unknown; special?: unknown; type?: unknown; form?: unknown };
     return typeof cash === "number" && Number.isFinite(cash) && cash > 0 && typeof special === "boolean"
-      ? [{ amount: cash, special, type: typeof type === "string" ? type : "" }] : [];
+      ? [{ amount: cash, special, type: typeof type === "string" ? type : "", form }] : [];
   });
   const sum = parts.reduce((total, part) => total + part.amount, 0);
   return parts.length === value.length && Math.abs(sum - amount) <= 1e-6 * Math.max(1, amount) ? parts : null;
@@ -315,13 +325,22 @@ export async function fetchDividendData(
     const source = dividendNoticeSource(action.source);
     const row = payment ? { ...payment, paymentDate: action.payDate ? reportedDividendDate(Date.parse(action.payDate) / 1000) : null,
       recordDate: action.recordDate ? reportedDividendDate(Date.parse(action.recordDate) / 1000) : null,
-      ...(declared ? { declared } : {}), ...("cashEstimate" in action && action.cashEstimate ? { cashEstimate: action.cashEstimate } : {}),
-      ...(source ? { source } : {}) } : null;
-    const parts = row && partsOf(action);
-    if (row && parts) return parts.map((part) => ({ ...row, amount: part.amount, type: part.special ? "special" as const : "cash" as const,
-      ...(part.special ? { special: true as const } : {}), formTyped: true as const, ...(part.type ? { formType: part.type } : {}),
-      ...(declared && row.amount > 0 ? { declared: { ...declared, amount: declared.amount * part.amount / row.amount } } : {}) }));
-    return row ? [row] : [];
+      ...(declared ? { declared } : {}), ...("cashEstimate" in action && action.cashEstimate ? { cashEstimate: action.cashEstimate } : {}) } : null;
+    if (!row) return [];
+    const parts = partsOf(action);
+    if (!parts) return [source ? { ...row, source } : row];
+    return parts.map((part) => {
+      // A row-level notice can back a single payment. On a split, keep its schedule only on the matching form.
+      const form = formNotice(part.form);
+      const useRowSource = form ? form.url === source?.url : parts.length === 1;
+      const linked = useRowSource ? source : form;
+      return {
+        ...row, amount: part.amount, type: part.special ? "special" as const : "cash" as const,
+        ...(linked ? { source: linked } : {}),
+        ...(part.special ? { special: true as const } : {}), formTyped: true as const, ...(part.type ? { formType: part.type } : {}),
+        ...(declared && row.amount > 0 ? { declared: { ...declared, amount: declared.amount * part.amount / row.amount } } : {}),
+      };
+    });
   }).sort((a, b) => b.exDate.getTime() - a.exDate.getTime()) : [];
   // A regular payment and an extra one on one ex-date are one row of the history: the row says it is both.
   const combined = combinedPaymentTimes(listed);

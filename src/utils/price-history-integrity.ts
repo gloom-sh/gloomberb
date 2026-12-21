@@ -127,12 +127,16 @@ export function pricePointWicks(point: PricePoint): { high: number | undefined; 
   };
 }
 
+export function rescaledBarCount(points: readonly Pick<PricePoint, "rescaled">[]): number {
+  return points.filter(({ rescaled }) => rescaled != null && Number.isFinite(rescaled) && rescaled > 0 && rescaled !== 1).length;
+}
+
 /**
  * "2 bars came from the source at a tenth or a hundredth of their price; shown scaled back to the bars around them.",
  * or undefined for none: the bars served in the wrong unit (`PricePoint.rescaled`), as `history` flags them rescaled.
  */
 export function priceHistoryRescaleNotice(points: readonly Pick<PricePoint, "rescaled">[]): string | undefined {
-  const count = points.filter(({ rescaled }) => rescaled != null && Number.isFinite(rescaled) && rescaled > 0 && rescaled !== 1).length;
+  const count = rescaledBarCount(points);
   return count > 0
     ? `${count === 1 ? "1 bar" : `${count} bars`} came from the source in the wrong unit; shown scaled back to the bars around ${count === 1 ? "it" : "them"}.`
     : undefined;

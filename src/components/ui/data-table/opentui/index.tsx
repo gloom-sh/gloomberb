@@ -44,6 +44,7 @@ import {
   columnsShownWhole,
   cutColumnText,
   fitColumnCellText,
+  fittedColumnIndexes,
   CUT_FIGURE,
   resolveDataTableColumnClips,
   resolveDataTableVisibleWindow,
@@ -146,10 +147,12 @@ function OpenTuiDataTableRowInner<
   selectedTextOverridesCellColor,
   columnClips,
   cellWidths,
+  sourceIndexes,
   columnsKey,
 }: {
   /** Where the row leaves the width of each column's text as it draws it, for the table to fit its columns to. */
   cellWidths: Map<string, RowCellWidths>;
+  sourceIndexes: readonly number[] | undefined;
   columnsKey: string;
   /** Only compared by the row memo; see `getRowVersion`. */
   rowVersion?: unknown;
@@ -320,7 +323,7 @@ function OpenTuiDataTableRowInner<
         const clip = columnClips?.[columnIndex] ?? null;
         const cellColumn = cellColumns[columnIndex] ?? column;
         const made = madeCells[columnIndex]!;
-        widths[columnIndex] = made.content === undefined ? displayWidth(made.text) : made.contentWidth ?? null;
+        widths[sourceIndexes?.[columnIndex] ?? columnIndex] = made.content === undefined ? displayWidth(made.text) : made.contentWidth ?? null;
         const leadGap = tableColumnLeadGap(displayColumns, columnIndex, columnGap);
         const inset = insetOf(columnIndex);
         // The edge before this column moved right by what the name before it took; the one after it, by what its own text took.
@@ -421,6 +424,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
   fillAvailableWidth = true,
   showHorizontalScrollbar = true,
   freezeFirstColumn: freezeFirstColumnProp,
+  tableTop,
   openAtEnd = false,
   scrollToIndex,
   scrollToIndexFrom,
@@ -539,6 +543,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       : columns,
     [besideHeader, columnGap, columns, contentWidths, horizontalPadding, measuredViewportWidth, showHorizontalScrollbar, sortedLabel],
   );
+  const sourceIndexes = useMemo(() => fittedColumnIndexes(columns, fittedColumns), [columns, fittedColumns]);
   const tableWidth = useMemo(
     () => getTableWidth(fittedColumns, columnGap, horizontalPadding),
     [columnGap, fittedColumns, horizontalPadding],
@@ -556,6 +561,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     () => expandTableColumns(fittedColumns, contentWidth, columnGap, horizontalPadding),
     [columnGap, fittedColumns, contentWidth, horizontalPadding],
   );
+  const tableTopNode = tableTop?.(displayColumns);
   // What each cell's text is made for, and measured at: the columns as an unfitted table draws them, never the
   // fit's. Text that fits itself to its column (a price's digits) does not shrink with the blank the fit took
   // from it, nor, made for the room the fit gave it, measure wider and so take more on the next fit.
@@ -568,10 +574,10 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       horizontalPadding,
     );
     return displayColumns.map((column, index) => {
-      const width = unfitted[index]?.width ?? column.width;
+      const width = unfitted[sourceIndexes?.[index] ?? index]?.width ?? column.width;
       return width === column.width ? column : { ...column, width };
     });
-  }, [columnGap, columns, displayColumns, fillAvailableWidth, fittedColumns, horizontalPadding, measuredViewportWidth, setTableWidth]);
+  }, [columnGap, columns, displayColumns, fillAvailableWidth, fittedColumns, horizontalPadding, measuredViewportWidth, setTableWidth, sourceIndexes]);
   const columnStarts = useMemo(
     () => tableColumnStarts(displayColumns, columnGap),
     [columnGap, displayColumns],
@@ -580,7 +586,8 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
   useEffect(() => {
     const body = scrollRef.current;
     if (!body) return;
-    const moved = fittedColumns !== columns && fittedColumns.some((column, index) => column.width !== tableColumnWidth(columns[index]!));
+    const moved = fittedColumns !== columns && (fittedColumns.length !== columns.length
+      || fittedColumns.some((column, index) => column.width !== tableColumnWidth(columns[index]!)));
     if (moved) drawnTableColumns.set(body, fittedColumns);
     else drawnTableColumns.delete(body);
   }, [columns, fittedColumns, scrollRef]);
@@ -648,8 +655,8 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     }
     const boundary = dropBoundaryAt(event);
     const to = boundary === null ? null : columnDropIndex(press.from, boundary);
-    if (to !== null) onColumnMove?.(press.columnId, to);
-  }, [dropBoundaryAt, onColumnMove, onHeaderClick]);
+    if (to !== null) onColumnMove?.(press.columnId, sourceIndexes?.[to] ?? to);
+  }, [dropBoundaryAt, onColumnMove, onHeaderClick, sourceIndexes]);
   // A frozen board's rows run on past the last column, blank, so scrolled to its far end it starts a column
   // whole beside the frozen one, as each step does (tableScrollStep).
   const scrollContentWidth = contentWidth + (freezeFirstColumn && horizontalScrollbarVisible
@@ -962,6 +969,11 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       backgroundColor={colors.bg}
       overflow="hidden"
     >
+      {tableTopNode ? (
+        <Box height={1} flexShrink={0} paddingX={1} overflow="hidden">
+          <Text fg={colors.text}>{tableTopNode}</Text>
+        </Box>
+      ) : null}
       <ScrollBox
         id={headerScrollId}
         ref={headerScrollRef}
@@ -1061,7 +1073,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       {moreColumns ? (
         <Box
           position="absolute"
-          top={0}
+          top={tableTopNode ? 1 : 0}
           left={moreColumns.left}
           width={displayWidth(moreColumns.text)}
           height={1}
@@ -1083,7 +1095,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       {earlierColumns ? (
         <Box
           position="absolute"
-          top={0}
+          top={tableTopNode ? 1 : 0}
           left={earlierColumns.left}
           width={displayWidth(earlierColumns.text)}
           height={1}
@@ -1163,6 +1175,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
                     selectedTextOverridesCellColor={selectedTextOverridesCellColor}
                     columnClips={columnClips}
                     cellWidths={rowCellWidths}
+                    sourceIndexes={sourceIndexes}
                     columnsKey={columnsKey}
                   />
                 );

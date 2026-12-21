@@ -30,14 +30,15 @@ function signalInk(kind: string, fallback: string) {
 }
 
 /** Keep each topic attached to its own date when switching the lead. */
-export function SignalHeading({ card, year }: { card: AskFeedCard; year?: boolean }) {
+export function SignalHeading({ card, year, call }: { card: AskFeedCard; year?: boolean; call?: string }) {
   const colors = useThemeColors();
   const kind = card.research?.action?.kind ?? "";
   const ink = signalInk(kind, colors.text);
   return <Box flexDirection="row" alignItems="center" minWidth={0} style={{ gap: "var(--gloom-space-sm)" }}>
     <Icon name={symbols.get(kind) ?? "overview"} color={ink} size={14} />
-    <Text fg={ink} attributes={TextAttributes.BOLD} style={{ ...face, ...NATIVE_CLIP_STYLE }}>{card.research?.family}</Text>
-    <Text fg={colors.textMuted} style={{ ...mono, flexShrink: 0 }}>{formatDay(card.day, year ? "full" : "no-year")}</Text>
+    <Text fg={ink} attributes={TextAttributes.BOLD} wrapText={!!call}
+      style={call ? { ...face, minWidth: 0, textAlign: "left" } : { ...face, ...NATIVE_CLIP_STYLE }}>{call ?? card.research?.family}</Text>
+    {!call && <Text fg={colors.textMuted} style={{ ...mono, flexShrink: 0 }}>{formatDay(card.day, year ? "full" : "no-year")}</Text>}
   </Box>;
 }
 
@@ -128,19 +129,19 @@ function Guidance({ chart, ink }: { chart: Extract<Graphic, { kind: "target" }>;
   </Box>;
 }
 
-function CallExcerpt({ quote, topic, ink }: { quote: string; topic: string; ink: string }) {
+function CallExcerpt({ quote, topic, ink, featured }: { quote: string; topic: string; ink: string; featured?: boolean }) {
   const colors = useThemeColors();
   // Mark both sides of a comparison using only the speaker's words.
   const parts = quote.split(/((?:[$€£¥]\d+(?:[,.]\d+)*(?: (?:trillion|billion|million))?|\b\d+(?:[,.]\d+)*(?: (?:trillion|billion|million)|%)))/i);
-  return <Box flexDirection="column" style={{ ...stack, borderLeft: "solid var(--gloom-space-xs) " + ink, paddingLeft: "var(--gloom-space-md)" }}>
+  return <Box flexDirection="column" style={featured ? stack : { ...stack, borderLeft: "solid var(--gloom-space-xs) " + ink, paddingLeft: "var(--gloom-space-md)" }}>
     <Text fg={colors.textBright} wrapText style={clamp}>
-      {parts.map((part, i) => i % 2 && i <= 3 ? <Span key={i} fg={ink} attributes={TextAttributes.BOLD}>{part}</Span> : part)}
+      {parts.map((part, i) => i % 2 && i <= 3 ? <Span key={i} fg={ink} attributes={TextAttributes.BOLD} style={{ display: "inline" }}>{part}</Span> : part)}
     </Text>
-    <Text fg={colors.text} style={face}>{topic}</Text>
+    {!featured && <Text fg={colors.text} style={face}>{topic}</Text>}
   </Box>;
 }
 
-export function SignalPreview({ card, width, compact }: { card: AskFeedCard; width: number; compact?: boolean }) {
+export function SignalPreview({ card, width, compact, featured }: { card: AskFeedCard; width: number; compact?: boolean; featured?: boolean }) {
   const colors = useThemeColors();
   const summary = signalSummary(card);
   const kind = card.research?.action?.kind ?? "";
@@ -154,7 +155,7 @@ export function SignalPreview({ card, width, compact }: { card: AskFeedCard; wid
     {chart?.kind === "revision" ? <ForecastRevision chart={chart} />
       : chart?.kind === "split" ? <SplitChange chart={chart} ink={ink} width={width} />
       : !summary ? <Text wrapText fg={colors.textBright} style={clamp}>{feedCardLine(card)}</Text>
-      : "quote" in summary ? <CallExcerpt {...summary} ink={ink} />
+      : "quote" in summary ? <CallExcerpt {...summary} ink={ink} featured={featured} />
       : <>
         <Text fg={colors.textBright} wrapText style={reading}>{record ? summary.topic.split(" · ")[0] + " · " + chart.side : summary.topic}</Text>
         <Box flexDirection="row" flexWrap="wrap" alignItems="center" justifyContent="space-between"

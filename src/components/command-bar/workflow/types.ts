@@ -50,6 +50,8 @@ interface CommandBarModeRoute extends CommandBarRouteBase {
   query: string;
   selectedIdx: number;
   hoveredIdx: number | null;
+  /** True once the user explicitly moved selection on this query. */
+  navigated?: boolean;
   payload?: Record<string, unknown>;
 }
 
@@ -72,6 +74,7 @@ export interface CommandBarPickerRoute extends CommandBarRouteBase {
     | "delete-watchlist"
     | "delete-portfolio"
     | "disconnect-broker"
+    | "collection-listing"
     | "collection-target"
     | "broker-type"
     | "base-currency";

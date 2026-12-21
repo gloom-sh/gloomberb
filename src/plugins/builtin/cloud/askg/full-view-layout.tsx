@@ -2,14 +2,16 @@ import { t, tc, tf } from "../../../../i18n";
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { formatChordForHost, parseKeyChord, primaryModifierFor } from "../../../../app/keybindings";
 import type { ASKGConversationSummary } from "../../../../api-client/askg";
-import { Button, Icon, IconButton } from "../../../../components";
+import { Button, Icon, IconButton, InputSearchBar } from "../../../../components";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { DESKTOP_LINE_HEIGHT, READER_COLUMN_FONT } from "../../../../components/reader/reader-text";
 import { useThemeColors } from "../../../../theme/theme-context";
-import { Box, ScrollBox, Text, TextAttributes } from "../../../../ui";
+import { Box, ScrollBox, Text, TextAttributes, type InputRenderable } from "../../../../ui";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 import { parseInstant, readerDate } from "../../../../utils/utc-time";
 import { askgConversationLabel } from "./conversation-store";
+import type { ASKGConversationListItem } from "./live-runs";
+import { runStatusDisplay } from "./sidebar";
 
 /**
  * The Ask tab's frame (see `full-view.ts`): the conversations down a rail on
@@ -152,6 +154,7 @@ const RAIL_ROW_STYLE = {
   boxSizing: "border-box",
 } as const;
 const RAIL_LABEL_STYLE = { ...NATIVE_CLIP_STYLE, flex: "1 1 auto" } as const;
+const RAIL_STATUS_STYLE = { flexShrink: 0, fontSize: "var(--gloom-type-caption)" } as const;
 const RAIL_HEADING_STYLE = { padding: "var(--gloom-space-sm) var(--gloom-space-sm) var(--gloom-space-xs)" } as const;
 /**
  * The rail's foot: what Gloom knows about the person, under a rule of its
@@ -200,6 +203,14 @@ export function AskRail({
   cursorId,
   note,
   profile,
+  focused,
+  searchQuery,
+  searchFocused,
+  searchFocusToken,
+  onSearchChange,
+  onSearchFocus,
+  onSearchBlur,
+  onSearchNavigateDown,
   onEditProfile,
   onNew,
   onOpen,
@@ -207,13 +218,21 @@ export function AskRail({
   onDelete,
   onPress,
 }: {
-  conversations: readonly ASKGConversationSummary[];
+  conversations: readonly ASKGConversationListItem[];
   openId: string | null;
   cursorId: string | null;
   /** The list could not be read, or is being read for the first time. */
   note: string | null;
   /** What the person wrote about how they invest; empty when nothing. */
   profile: string;
+  focused: boolean;
+  searchQuery: string;
+  searchFocused: boolean;
+  searchFocusToken: number;
+  onSearchChange: (query: string) => void;
+  onSearchFocus: () => void;
+  onSearchBlur: () => void;
+  onSearchNavigateDown: () => void;
   onEditProfile: () => void;
   onNew: () => void;
   onOpen: (conversationId: string) => void;
@@ -225,6 +244,7 @@ export function AskRail({
 }) {
   const colors = useThemeColors();
   useReaderClockZone();
+  const searchInputRef = useRef<InputRenderable | null>(null);
   const now = Date.now();
   let lastGroup: string | null = null;
   // A pointer crossing the list on its way elsewhere rests on nothing.
@@ -247,6 +267,21 @@ export function AskRail({
       onMouseDown={onPress}
     >
       <Button label="New conversation" shortcut={newConversationKey} variant="secondary" height={1.5} onPress={onNew} />
+      <InputSearchBar
+        value={searchQuery}
+        focused={focused}
+        active={searchFocused}
+        width="100%"
+        focusToken={searchFocusToken}
+        inputRef={searchInputRef}
+        placeholder={[t("Search conversations…"), t("Search…")]}
+        debounceMs={0}
+        onFocus={onSearchFocus}
+        onBlur={onSearchBlur}
+        onQueryChange={onSearchChange}
+        onNavigateDown={onSearchNavigateDown}
+        onSubmit={onSearchNavigateDown}
+      />
       <ScrollBox flexGrow={1} minHeight={0} scrollY focusable={false}>
         {conversations.map((conversation) => {
           const group = askRailGroup(conversation, now);
@@ -255,6 +290,7 @@ export function AskRail({
           const open = conversation.id === openId;
           const cursor = conversation.id === cursorId;
           const label = askgConversationLabel(conversation);
+          const badge = runStatusDisplay(conversation.runStatus, cursor, false);
           return (
             <Box key={conversation.id} flexDirection="column" flexShrink={0}>
               {heading ? (
@@ -269,6 +305,7 @@ export function AskRail({
                 data-gloom-interactive="true"
                 data-gloom-reveal-scope="true"
                 data-active={open ? "true" : undefined}
+                data-run-status={conversation.runStatus}
                 backgroundColor={cursor ? colors.selected : open ? "var(--gloom-hover-fill)" : undefined}
                 hoverBackgroundColor={cursor ? undefined : "var(--gloom-hover-fill)"}
                 style={RAIL_ROW_STYLE}
@@ -284,6 +321,11 @@ export function AskRail({
                 >
                   {label}
                 </Text>
+                {badge ? (
+                  <Text fg={badge.color} selectable={false} style={RAIL_STATUS_STYLE}>
+                    {badge.text}
+                  </Text>
+                ) : null}
                 <Box flexShrink={0} data-gloom-reveal="hover">
                   <IconButton icon="close" label={tf("Delete {label}", { label })} onPress={() => onDelete(conversation.id)} />
                 </Box>

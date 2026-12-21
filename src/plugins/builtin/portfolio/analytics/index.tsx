@@ -1,3 +1,4 @@
+import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneSettingValue } from "../../../../public/react";
 import { PortfolioRiskPane } from "./risk-pane";
 import { portfolioRiskHeadless } from "./risk-headless";
@@ -21,7 +22,8 @@ import {
 import type { PaneProps } from "../../../../types/plugin";
 import type { PluginModule } from "../../plugin-module";
 import { colors } from "../../../../theme/colors";
-import { convertCurrency, formatCompactAmount } from "../../../../utils/format";
+import { convertCurrency, formatCompactAmount, formatPercentRaw } from "../../../../utils/format";
+import { getLanguage } from "../../../../i18n";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import {
   getFocusedCollectionId,
@@ -59,7 +61,7 @@ import {
   sortSectorRows,
   type SectorSortPreference,
 } from "./sector-model";
-import { describePortfolioTab, resolvePortfolioId, resolveTemplatePortfolioId } from "./portfolio-selection";
+import { portfolioTabLabel, resolvePortfolioId, resolveTemplatePortfolioId } from "./portfolio-selection";
 import { findNamedCollection, unknownCollectionArgError } from "../../../../portfolio/collection-name";
 import {
   analyticsFigures,
@@ -101,12 +103,14 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
     () => portfolios.find((portfolio) => portfolio.id === activePortfolioId) ?? null,
     [activePortfolioId, portfolios],
   );
+  const language = useAppLanguage();
   const portfolioTabs = useMemo(
     () => portfolios.map((portfolio) => ({
-      label: describePortfolioTab(portfolio, config.brokerInstances),
+      label: portfolioTabLabel(portfolio, config),
+      translate: false,
       value: portfolio.id,
     })),
-    [config.brokerInstances, portfolios],
+    [config, language, portfolios],
   );
 
   const handlePortfolioSelect = useCallback((portfolioId: string) => {
@@ -300,8 +304,8 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
     return {
       series,
       formatValue: returns
-        ? (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(2)}%`
-        : (value: number) => formatCompactAmount(value),
+        ? formatPercentRaw
+        : (value: number) => formatCompactAmount(value, { locale: getLanguage() }),
       formatAxisValue: returns ? formatPercentAxis : formatHistoryValueAxis,
       ...(performance?.stale ? { legendAccessory: <Text fg={colors.textDim}>cached</Text>, legendAccessoryWidth: 6 } : {}),
       remoteKind: "portfolio-account-history",

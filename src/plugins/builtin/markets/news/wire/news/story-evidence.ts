@@ -1,3 +1,5 @@
+import { getLanguage, t, tf } from "../../../../../../i18n";
+import { newsLabel } from "../news-labels";
 import type { NewsInsiderFiling, NewsStoryItem } from "../../../../../../news/types";
 import { formatCurrency, formatNumber } from "../../../../../../utils/format";
 import { formatShortDate } from "../../../../../../utils/datetime-format";
@@ -134,6 +136,7 @@ export function groupInsiderFilings(filings: readonly NewsInsiderFiling[]): Insi
 
 /** `18 Sep 2026`; a span `31 Aug–2 Sep 2026`, the year once when both days share it. */
 function tradeDaySpan(first: string, last: string): string {
+  if (getLanguage() === "zh-CN") return first === last ? first : first + " 至 " + last;
   const day = (date: string, year: boolean) => formatShortDate(`${date}T00:00:00Z`, { utc: true, year: year ? "numeric" : false });
   if (first === last) return day(first, true);
   // The month once too when both days are in it: 3–4 Sep 2026.
@@ -156,6 +159,17 @@ const averagePrice = (price: number) => formatCurrency(price, "USD", 4);
  * traded 18 Sep 2026, 2 lines, no 10b5-1 plan`.
  */
 export function insiderFilingSummary(filing: NewsInsiderFiling): string {
+  if (getLanguage() === "zh-CN") {
+    return [
+      tf("{action} {shares} shares at avg {price}", {
+        action: newsLabel(filing.side === "sale" ? "Sold" : "Bought"),
+        shares: shareCount(filing.shares), price: averagePrice(filing.weightedPrice),
+      }),
+      tf("traded {dates}", { dates: tradeDaySpan(filing.firstTradeDate, filing.lastTradeDate) }),
+      tf("{count} filing lines", { count: filing.lines }),
+      t(planText(filing.rule10b51)),
+    ].join("，");
+  }
   return [
     `${filing.side === "sale" ? "Sold" : "Bought"} ${shareCount(filing.shares)} shares at avg ${averagePrice(filing.weightedPrice)}`,
     `traded ${tradeDaySpan(filing.firstTradeDate, filing.lastTradeDate)}`,
@@ -167,6 +181,12 @@ export function insiderFilingSummary(filing: NewsInsiderFiling): string {
 /** An insider's filings in all: `4,236,740 shares for $946,627,633.48 in 3 Form 4s, traded 31 Aug–18 Sep 2026`. */
 export function insiderGroupTotal(group: InsiderFilingGroup): string {
   const count = group.filings.length;
+  if (getLanguage() === "zh-CN") {
+    return tf("{action} {shares} shares for {value} in {count} Form 4 filings, traded {dates}", {
+      action: newsLabel(group.side === "sale" ? "Sold" : "Bought"), shares: shareCount(group.shares),
+      value: dollars(group.value), count, dates: tradeDaySpan(group.firstTradeDate, group.lastTradeDate),
+    });
+  }
   return `${group.side === "sale" ? "Sold" : "Bought"} ${shareCount(group.shares)} shares for ${dollars(group.value)} in ${count} Form ${count === 1 ? "4" : "4s"}, traded ${tradeDaySpan(group.firstTradeDate, group.lastTradeDate)}`;
 }
 

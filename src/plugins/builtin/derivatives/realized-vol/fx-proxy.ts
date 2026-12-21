@@ -6,12 +6,13 @@ import { fxVolatilityPair, fxVolatilityProxyFund } from "../../../../market-data
 import type { PricePoint } from "../../../../types/financials";
 import { abortError } from "../../../../utils/async-deadline";
 import { errorMessage } from "../../../../utils/errors";
-import { loadIvHistory, type ImpliedVolatilityApi, type IvHistoryPayload, type IvMethod } from "../iv-history/client";
+import { loadIvHistory, type ImpliedVolatilityApi, type IvHistoryPayload, type IvReadingMethod } from "../iv-history/client";
 import { staleness } from "../iv-history/model";
 import { realizedVolatilityResult } from "../../shared/volatility";
-import { optionsClosedText, usOptionsReopen } from "../../shared/volatility/live-session";
+import { usOptionsReopen } from "../../shared/volatility/live-session";
 import { createSurfaceDependencies, loadVolatilitySurface, type SurfaceLoaderDependencies } from "../vol-surface/client";
 import type { SurfaceSnapshot } from "../vol-surface/model";
+import { loadLatestCloseSurfaceAtmIv } from "../vol-surface/stored";
 
 /**
  * An FX pair has no option chain here, and OTC FX volatility is not served: the options of a currency
@@ -22,8 +23,8 @@ export interface FxVolProxy {
   pair: string;
   /** The fund whose options stand in (FXY). */
   fund: string;
-  /** The fund's stored 30-day IV on its latest ranked close; null when there is none. */
-  iv30: { value: number; date: string; method: IvMethod } | null;
+  /** The fund's stored 30-day IV on its latest close (or stored close-surface fallback); null when there is none. */
+  iv30: { value: number; date: string; method: IvReadingMethod } | null;
   /** The fund's listed expiries that price an ATM IV now, of those read; null when its chains could not be read. */
   expiries: { usable: number; read: number } | null;
   /** What could not be read, said once: the proxy's history or its chains. */
@@ -38,12 +39,20 @@ export interface FxVolProxyDependencies {
 const CANCELLED = "FX volatility proxy load was cancelled";
 const usableAtm = (value: number | null) => value != null && Number.isFinite(value) && value > 0;
 
-/** The fund's 30-day IV on the close its rank is read on, else its newest reading with one. */
+/** The fund's newest 30-day IV, preferring the ranked close on ties and a newer quote-mid reading when fresher. */
 function proxyIv30(payload: IvHistoryPayload): FxVolProxy["iv30"] {
   const ranked = payload.stats?.iv30;
-  if (ranked && Number.isFinite(ranked.value) && ranked.value > 0) return { value: ranked.value, date: ranked.date, method: ranked.method };
-  const row = [...payload.series ?? []].reverse().find((point) => usableAtm(point.iv30));
-  return row ? { value: row.iv30!, date: row.sessionDate, method: row.method } : null;
+  const rankedChoice = ranked && Number.isFinite(ranked.value) && ranked.value > 0
+    ? { value: ranked.value, date: ranked.date, method: ranked.method }
+    : null;
+  const newestRow = [...payload.series ?? []].reverse().find((point) => usableAtm(point.iv30));
+  const seriesChoice = newestRow
+    ? { value: newestRow.iv30!, date: newestRow.sessionDate, method: newestRow.method }
+    : null;
+  if (rankedChoice && seriesChoice) {
+    return seriesChoice.date > rankedChoice.date ? seriesChoice : rankedChoice;
+  }
+  return rankedChoice ?? seriesChoice;
 }
 
 /** The fund's spot for its chains: the newest stored reading's. */
@@ -78,7 +87,14 @@ export async function loadFxVolProxy(
     if (request.signal?.aborted) throw abortError(CANCELLED);
     return { pair, fund, iv30: null, expiries: null, error: `${fund} IV history: ${errorMessage(error)}` };
   }
-  const iv30 = proxyIv30(payload);
+  let iv30 = proxyIv30(payload);
+  const today = new Date(dependencies.surface.now?.() ?? Date.now()).toISOString().slice(0, 10);
+  if (!iv30 || staleness(iv30.date, today).stale) {
+    const surfaceAtm = await loadLatestCloseSurfaceAtmIv(fund, { targetDays: 30, today, signal: request.signal, api: dependencies.iv });
+    if (surfaceAtm && (!iv30 || surfaceAtm.sessionDate > iv30.date)) {
+      iv30 = { value: surfaceAtm.value, date: surfaceAtm.sessionDate, method: "close-surface" };
+    }
+  }
   const spot = proxySpot(payload);
   let expiries: FxVolProxy["expiries"] = null;
   let error: string | null = null;
@@ -150,7 +166,8 @@ export function fxProxyIvLessRv(
   const through = proxy.iv30.date;
   const lastBar = history.length ? history.map(barDay).sort().at(-1)! : null;
   if (staleness(through, lastBar).stale) {
-    return { hv20: null, spread: null, stale: true, note: `${proxy.fund} has no IV30 since ${through}`, hvBasis: null };
+    const what = proxy.iv30.method === "close-surface" ? "close-surface ATM IV" : "IV30";
+    return { hv20: null, spread: null, stale: true, note: `${proxy.fund} has no ${what} since ${through}`, hvBasis: null };
   }
   const upTo = history
     .filter((point) => barDay(point) <= through)
@@ -166,11 +183,12 @@ export function fxProxyIvLessRv(
   if (windowAdjusted) {
     return { hv20, spread: proxy.iv30.value - hv20, stale: false, note: null, hvBasis: "roll-adjusted" };
   }
+  const spreadWhat = proxy.iv30.method === "close-surface" ? "ATM IV - HV20" : "IV30 - HV20";
   return {
     hv20,
     spread: null,
     stale: false,
-    note: hv20 != null ? `${continuousSymbol} HV20 is unadjusted across rolls (no contract coverage for the 20-bar window); IV30 - HV20 withheld` : null,
+    note: hv20 != null ? `${continuousSymbol} HV20 is unadjusted across rolls (no contract coverage for the 20-bar window); ${spreadWhat} withheld` : null,
     hvBasis: hv20 != null ? "unadjusted" : null,
   };
 }
@@ -178,29 +196,31 @@ export function fxProxyIvLessRv(
 /**
  * The fund's chain as its cell says it: how many of its expiries price an ATM
  * IV (`2 of 4`), and outside the options session with none priced, when
- * options reopen (`reopen`). The count leads: none priced is what the last
- * session's quotes gave, which the open is no promise to change. Null when its
- * chains could not be read.
+ * options reopen (`reopen`). Null when its chains could not be read.
  */
 export function fxProxyChain(proxy: Pick<FxVolProxy, "expiries">, now: number):
-  { count: string; reopen: { at: string | null; short: string | null } | null } | null {
+  { count: string; closed: boolean; reopen: { at: string | null; short: string | null } | null } | null {
   if (!proxy.expiries) return null;
-  const count = `${proxy.expiries.usable} of ${proxy.expiries.read}`;
-  return { count, reopen: proxy.expiries.usable === 0 ? usOptionsReopen(now) : null };
+  const reopen = proxy.expiries.usable === 0 ? usOptionsReopen(now) : null;
+  return { count: `${proxy.expiries.usable} of ${proxy.expiries.read}`, closed: reopen != null, reopen };
 }
 
-/** The report's line for the chain: `2 of 4 expiries with ATM IV`, or `0 of 4 expiries with ATM IV from the last session's quotes. Options closed until ….` */
+/** The report's line for the chain: `2 of 4 expiries with ATM IV`, or outside the session when the surface fills at the open. */
 export function fxProxyChainText(proxy: Pick<FxVolProxy, "expiries">, now: number): string {
   const chain = fxProxyChain(proxy, now);
   if (!chain) return MISSING_VALUE;
   if (!chain.reopen) return `${chain.count} expiries with ATM IV`;
-  return `${chain.count} expiries with ATM IV from the last session's quotes. ${optionsClosedText(chain.reopen)}`;
+  return chain.reopen.at ? `Surface fills at the open (${chain.reopen.at})` : "Options closed; surface fills at the open";
 }
 
 /** "FXY chain", the label the fund's chain reads under. */
 export const fxProxyChainLabel = (proxy: Pick<FxVolProxy, "fund">) => `${proxy.fund} chain`;
 
-/** "FXY IV30", the label the proxy reads under in the pane, the chart legend and the report. */
-export const fxProxyLabel = (proxy: Pick<FxVolProxy, "fund">) => `${proxy.fund} IV30`;
+/** "FXY IV30" for stored IV30, or "FXY ATM IV" when the stored close-surface slice stands in. */
+export const fxProxyLabel = (proxy: Pick<FxVolProxy, "fund"> & Partial<Pick<FxVolProxy, "iv30">>) =>
+  proxy.iv30?.method === "close-surface" ? `${proxy.fund} ATM IV` : `${proxy.fund} IV30`;
+/** "IV30 - HV20" for stored IV30, or "ATM IV - HV20" when the stored close-surface slice stands in. */
+export const fxProxySpreadLabel = (proxy: Partial<Pick<FxVolProxy, "iv30">>) =>
+  proxy.iv30?.method === "close-surface" ? "ATM IV - HV20" : "IV30 - HV20";
 /** What the proxy is, said once: "FXY options, a thin ETF proxy". */
 export const fxProxyNote = (proxy: Pick<FxVolProxy, "fund">) => `${proxy.fund} options, a thin ETF proxy`;

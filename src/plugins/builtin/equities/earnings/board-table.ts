@@ -1,12 +1,13 @@
+import { earningsBasisCell, earningsCell, earningsColumn, earningsDate, earningsText } from "./display";
 import { MISSING_VALUE } from "../../../../utils/format";
 import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { withCompanyLogo } from "../../../../components/company-logo";
-import { TABLE_COLUMN_GAP, tableColumnLeadGap, tableColumnWidth } from "../../../../components/ui/table-layout";
+import { dropColumnsToFit, TABLE_COLUMN_GAP, tableColumnLeadGap, tableColumnWidth } from "../../../../components/ui/table-layout";
 import { colors } from "../../../../theme/colors";
 import { notMeaningfulCell } from "../../../../components/ui/not-meaningful";
 import { isNotMeaningful } from "../../../../utils/growth";
 import { TextAttributes } from "../../../../ui";
-import { reportDateLabel, ACTUAL_PENDING, actualPending, epsBasisName, epsBasisPair, estimateEarningsEpsBasis } from "../../shared/earnings-report";
+import { reportDateLabel, ACTUAL_PENDING, actualPending, epsBasisName, estimateEarningsEpsBasis } from "../../shared/earnings-report";
 import { listingAbroadVenue } from "../../../../utils/sec";
 import type { BoardKind, BoardReport, BoardRow, BoardSort } from "./board-model";
 import { epsText, impliedText, moneyText, moveSize, signedPercent, TIMING_LABEL, shortDate, type Surprise } from "./format";
@@ -102,19 +103,16 @@ export function boardColumns(
 ): BoardColumn[] {
   // Every column but the name, with the space a left-aligned column keeps from a right-aligned one before it (BASIS
   // after EPS ACT), so the last column is never cut at the pane's edge.
-  const fixed = (list: BoardColumn[]) =>
+  const fixed = (list: readonly BoardColumn[]) =>
     list.reduce((sum, column, index) =>
       sum + tableColumnLeadGap(list, index, TABLE_COLUMN_GAP) + (column.id === "name" ? 0 : tableColumnWidth(column)) + TABLE_COLUMN_GAP, 2);
   // Beside figures in yuan or Hong Kong dollars, the cap says it is in dollars.
-  let columns = ALL_COLUMNS.filter((column) => KIND_COLUMNS[kind].has(column.id)).map((column) =>
+  const eligible = ALL_COLUMNS.filter((column) => KIND_COLUMNS[kind].has(column.id)).map((column) =>
     column.id === "cap" && currencies ? { ...column, label: "MKT CAP $", width: 9 }
       : column.id === "symbol" ? { ...column, width: symbolWidth }
         : currencies && CURRENCY_FIGURES.has(column.id) ? { ...column, width: column.width + CURRENCY_CODE_WIDTH }
-          : column);
-  for (const id of DROP_ORDER[kind]) {
-    if (fixed(columns) + NAME_MIN_WIDTH <= width) break;
-    columns = columns.filter((column) => column.id !== id);
-  }
+          : column).map(earningsColumn);
+  const columns = dropColumnsToFit(eligible, width, DROP_ORDER[kind], (shown) => fixed(shown) + NAME_MIN_WIDTH);
   // The name takes what the other columns leave.
   const nameWidth = Math.max(NAME_MIN_WIDTH, width - fixed(columns));
   return columns.map((column) => (column.id === "name" ? { ...column, width: nameWidth } : column));
@@ -157,15 +155,19 @@ export function renderBoardCell(row: BoardRow, column: BoardColumn, context: Boa
       return withCompanyLogo({ text: report.name, color: colors.text }, report, context.logos === true);
     case "when": {
       const timing = report.timing ? TIMING_LABEL[report.timing] : MISSING_VALUE;
-      const text = row.showDay ? `${shortDate(report.date)} ${timing}` : timing;
+      const original = row.showDay ? `${shortDate(report.date)} ${timing}` : timing;
+      const prefix = row.showDay ? `${earningsDate(report.date)} ` : "";
       // An expected time, from the company's last reports, reads quieter than an announced one; so does a projected
       // date once no STATUS column says it is.
       const quiet = report.expectedTiming || (!context.statusShown && report.dateStatus === "projected");
-      return { text, color: quiet ? colors.textMuted : dim };
+      return { ...earningsCell(original, prefix + earningsText(timing)), color: quiet ? colors.textMuted : dim };
     }
     case "status":
       // A projected date reads quieter than an announced one, as an expected time does.
-      return { text: reportDateLabel(report) || MISSING_VALUE, color: report.dateStatus === "projected" ? colors.textMuted : dim };
+      return {
+        ...earningsCell(reportDateLabel(report) || MISSING_VALUE, reportDateLabel(report, earningsText) || MISSING_VALUE),
+        color: report.dateStatus === "projected" ? colors.textMuted : dim,
+      };
     case "cap":
       return { text: moneyText(report.marketCap), color: dim };
     case "epsEstimate":
@@ -174,10 +176,10 @@ export function renderBoardCell(row: BoardRow, column: BoardColumn, context: Boa
       return { text: report.epsAnalysts == null ? MISSING_VALUE : String(report.epsAnalysts), color: dim };
     case "epsActual":
       // A report out with no actual yet says so; the company's press release's figure reads quieter until the calendar's replaces it.
-      if (actualPending(report, listingAbroadVenue(report.symbol) != null)) return { text: ACTUAL_PENDING, color: dim };
+      if (actualPending(report, listingAbroadVenue(report.symbol) != null)) return { ...earningsCell(ACTUAL_PENDING), color: dim };
       return inReportCurrency({ text: epsText(report.epsActual), color: report.epsActual == null ? dim : report.provisional ? colors.textMuted : colors.text }, report, report.epsActual);
     case "basis":
-      return { text: epsBasisPair(report.epsActual == null ? null : epsBasisName(report.epsBasis),
+      return { ...earningsBasisCell(report.epsActual == null ? null : epsBasisName(report.epsBasis),
         estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null })), color: dim };
     case "epsSurprise":
       return signedSurpriseCell(report.epsSurprise);

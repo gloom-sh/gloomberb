@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { createGloomberbCloudCapabilities, GloomberbCloudProvider } from "./index";
 import type { NewsCapability } from "../../capabilities";
 import { apiClient, setCloudApiFetchTransport, type CloudNewsPayload } from "../../api-client";
@@ -1017,6 +1017,142 @@ describe("GloomberbCloudProvider", () => {
     expect(calls[callsBeforeRefresh]).toEqual(initialWindow);
   });
 
+  test("preserves exact intraday futures resolution bounds and newest bar across bucket boundaries, plus explicit and delisted bounds", async () => {
+    const calls: Array<{ symbol: string; exchange: string; params: Record<string, string | number | undefined> }> = [];
+    const boundaryBar = { date: "2026-10-16T14:05:00Z", open: 5900, high: 5902, low: 5899.5, close: 5901.25, volume: 420 };
+    const previousBar = { date: "2026-10-16T14:00:00Z", open: 5898, high: 5900.5, low: 5897.5, close: 5900, volume: 380 };
+    apiClient.getCloudHistory = async (symbol, exchange, params = {}) => {
+      calls.push({ symbol, exchange, params: { ...params } });
+      return {
+        status: "success",
+        data: [previousBar, boundaryBar],
+      };
+    };
+
+    const provider = new GloomberbCloudProvider();
+    jest.useFakeTimers();
+    try {
+      // Exact 5-minute bucket boundary: rolling start/end stay unrounded and the newest boundary bar stays visible.
+      jest.setSystemTime(new Date("2026-10-16T14:05:00.000Z"));
+      const aliasAtBoundary = await provider.getPriceHistoryForResolutionWithMetadata("ES=F", "", "1W", "5m");
+      expect(calls.at(-1)).toEqual({
+        symbol: "ES=F",
+        exchange: "",
+        params: {
+          interval: "5min",
+          startDate: "2026-10-09T14:05:00Z",
+          endDate: "2026-10-16T14:05:00Z",
+        },
+      });
+      expect(aliasAtBoundary.points.map((point) => point.date.toISOString())).toEqual([
+        "2026-10-16T14:00:00.000Z",
+        "2026-10-16T14:05:00.000Z",
+      ]);
+
+      // Mid-bucket timestamp on a dated contract: exact moving start and end are preserved without truncating the newest bar.
+      jest.setSystemTime(new Date("2026-10-16T14:05:37.000Z"));
+      const datedMidBucket = await provider.getPriceHistoryForResolutionWithMetadata("CLZ26.NYM", "", "1D", "5m");
+      expect(calls.at(-1)).toEqual({
+        symbol: "CLZ26.NYM",
+        exchange: "",
+        params: {
+          interval: "5min",
+          startDate: "2026-10-15T14:05:37Z",
+          endDate: "2026-10-16T14:05:37Z",
+        },
+      });
+      expect(datedMidBucket.points.at(-1)?.date.toISOString()).toBe("2026-10-16T14:05:00.000Z");
+
+      // Explicit detailed bounds stay exact.
+      await provider.getDetailedPriceHistoryWithMetadata(
+        "CLZ26.NYM",
+        "",
+        new Date("2026-10-15T13:17:29.000Z"),
+        new Date("2026-10-16T14:05:11.000Z"),
+        "5m",
+      );
+      expect(calls.at(-1)).toEqual({
+        symbol: "CLZ26.NYM",
+        exchange: "",
+        params: {
+          interval: "5min",
+          startDate: "2026-10-15T13:17:29Z",
+          endDate: "2026-10-16T14:05:11Z",
+        },
+      });
+
+      // History recovery bounds stay exact and match the validated retention window.
+      const recoveryAt = Date.parse("2026-10-16T14:05:37Z");
+      const recoveryStart = new Date("2026-10-12T14:05:37Z");
+      const recoveryEnd = new Date("2026-10-16T14:05:37Z");
+      await provider.getDetailedPriceHistoryWithMetadata(
+        "ES=F",
+        "",
+        recoveryStart,
+        recoveryEnd,
+        "5m",
+        {
+          historyRecovery: {
+            sourceKey: "provider:gloomberb-cloud",
+            request: {
+              symbol: "ES=F",
+              exchange: "",
+              entityKey: "ES=F",
+              interval: "5min",
+              requestedStart: Date.parse("2026-10-09T14:05:37Z"),
+              requestedEnd: recoveryEnd.getTime(),
+            },
+            retention: {
+              version: 1,
+              source: "gloom",
+              symbol: "ES=F",
+              exchange: "",
+              interval: "5min",
+              requestedStart: Date.parse("2026-10-09T14:05:37Z"),
+              requestedEnd: recoveryEnd.getTime(),
+              observedAt: recoveryAt,
+              availableStart: Date.parse("2026-10-11T14:05:37Z"),
+            },
+          },
+        },
+      );
+      expect(calls.at(-1)).toMatchObject({
+        symbol: "ES=F",
+        exchange: "",
+        params: {
+          interval: "5min",
+          startDate: "2026-10-12T14:05:37Z",
+          endDate: "2026-10-16T14:05:37Z",
+        },
+      });
+      expect(calls.at(-1)?.params.historyRecovery).toBeDefined();
+
+      // Delisted listings keep their last-session end bound on follow-up rolling reads.
+      const delistedCalls: Array<{ startDate?: string; endDate?: string }> = [];
+      apiClient.getCloudHistory = async (_symbol, _exchange, params = {}) => {
+        delistedCalls.push({ startDate: params.startDate, endDate: params.endDate });
+        return {
+          status: "success",
+          delisting: { status: "delisted", historyStart: "2020-01-02", lastTradeDate: "2026-09-30" },
+          data: [{ date: "2026-09-30T14:00:00Z", close: 72.5 }],
+        };
+      };
+      await provider.getPriceHistoryForResolutionWithMetadata("CLV26.NYM", "", "1W", "5m");
+      expect(delistedCalls).toEqual([
+        { startDate: "2026-10-09T14:05:37Z", endDate: "2026-10-16T14:05:37Z" },
+        { startDate: "2026-09-24T00:00:00Z", endDate: "2026-10-01T00:00:00Z" },
+      ]);
+      delistedCalls.length = 0;
+      jest.setSystemTime(new Date("2026-10-16T14:09:42.000Z"));
+      await provider.getPriceHistoryForResolutionWithMetadata("CLV26.NYM", "", "1W", "5m");
+      expect(delistedCalls).toEqual([
+        { startDate: "2026-09-24T00:00:00Z", endDate: "2026-10-01T00:00:00Z" },
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("fetches options chains from the cloud market endpoint", async () => {
     apiClient.ensureVerifiedSession = async () => verifiedUser;
 
@@ -1289,6 +1425,29 @@ describe("GloomberbCloudProvider", () => {
     expect(requestedStoryId).toBe("story-1");
     expect(story?.items?.map((item) => item.id)).toEqual(["item-2", "item-1"]);
     expect(story?.items?.[0]?.publishedAt).toEqual(new Date("2026-04-01T10:05:00.000Z"));
+  });
+
+  test("preserves Gloom Wire publisher label and keyFacts bullets from cloud news responses", async () => {
+    apiClient.getCloudNewsStory = async () => makeCloudNewsPayload({
+      primarySource: "gloom-wire",
+      primaryPublisher: "Gloom Wire",
+      keyFacts: ["Revenue guidance lifted to $95B", "  ", "Gross margin guided to 47.5%"],
+      items: [{
+        id: "item-1",
+        sourceKey: "gloom-wire",
+        sourceName: "Bloomberg",
+        title: "Apple Lifts Outlook on iPhone Demand",
+        url: "https://www.bloomberg.com/news/articles/aapl-outlook",
+        publishedAt: "2026-04-01T10:00:00.000Z",
+      }],
+    });
+
+    const source = createGloomberbCloudCapabilities().find((capability) => capability.kind === "news") as NewsCapability;
+    const story = await source.provider.fetchNewsStory?.("story-1");
+
+    expect(story?.source).toBe("Gloom Wire");
+    expect(story?.keyFacts).toEqual(["Revenue guidance lifted to $95B", "Gross margin guided to 47.5%"]);
+    expect(story?.items?.[0]?.sourceName).toBe("Bloomberg");
   });
 });
 

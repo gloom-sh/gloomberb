@@ -319,7 +319,51 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
         snapshot = { ...snapshot, failures: snapshot.failures.map((failure) => failure.expiration === requested ? { ...failure, message } : failure) };
       }
     }
-    const available = snapshot.expiries.some((expiry) => expiry.fit);
+    let available = snapshot.expiries.some((expiry) => expiry.fit);
+    const sessionInstrument = { ...instrument, instrumentType: quote?.instrumentType };
+    const session = coin ? undefined : sessionInstrument;
+    const coverage = !date && !coin && !available && snapshot.expiries.length > 0 ? surfaceQuoteCoverage(snapshot) : null;
+    const unclean = coverage?.expiries ? `${uncleanSurfaceTitle(coverage)}. ${uncleanSurfaceDetail(coverage)}` : null;
+    const reopen = !date && !coin && !available && snapshot.catalogue.length > 0 ? usOptionsReopen(Date.now(), sessionInstrument) : null;
+    // When live or last-session quotes fail cleaning (e.g. outside regular US options hours), fall back to the
+    // latest stored close surface, dated as such, matching the interactive pane.
+    let fallbackNote: string | null = null;
+    let lastIv30: { value: number; date: string } | null = null;
+    let storedClose: string | null | undefined;
+    if (!date && !coin && !available && snapshot.catalogue.length > 0) {
+      storedClose = await Promise.resolve()
+        .then(() => loadSurfaceDates(instrument.symbol, { signal: ctx.signal }, ctx.apiClient))
+        .then((payload) => payload.dates?.[0] ?? null,
+          logFailure("vol-surface.headless", "Read the stored close dates for surface fallback failed", undefined));
+      ctx.signal.throwIfAborted();
+      if (storedClose) {
+        try {
+          let storedSnapshot = await loadDatedSurface(symbol, storedClose, { signal: ctx.signal, api: ctx.apiClient });
+          if (requested != null && findListedExpiry(requested, storedSnapshot.catalogue) == null) {
+            storedSnapshot = { ...storedSnapshot, failures: [...storedSnapshot.failures, { expiration: requested, message: unlistedExpiryText(requested, storedSnapshot.catalogue) }] };
+          }
+          if (storedSnapshot.expiries.some((expiry) => expiry.fit)) {
+            snapshot = storedSnapshot;
+            available = true;
+            fallbackNote = [
+              unclean,
+              reopen ? optionsClosedText(reopen) : null,
+              `Showing the ${storedClose} stored close surface.`,
+            ].filter(Boolean).join(" ");
+          }
+        } catch (error) {
+          ctx.signal.throwIfAborted();
+          logFailure("vol-surface.headless", "Load stored close fallback surface failed", null)(error);
+        }
+      }
+      if (!available && reopen) {
+        lastIv30 = await Promise.resolve()
+          .then(() => loadIvHistory(instrument.symbol, { signal: ctx.signal, days: 30 }, ctx.apiClient))
+          .then((payload) => payload.stats?.iv30 ?? null,
+            logFailure("vol-surface.headless", "Read the last close's IV30 for a closed session failed", null));
+        ctx.signal.throwIfAborted();
+      }
+    }
     const gaps = available ? surfaceExpiryGaps(snapshot.expiries, snapshot.requested) : null;
     // An expiry that failed as the whole surface did (no connection) is not listed again under its own date.
     const surfaceWide = new Set(snapshot.failures.filter((failure) => failure.expiration == null).map((failure) => failure.message));
@@ -341,8 +385,6 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
     // Calendar arbitrage compares expiries, so it belongs to the whole surface.
     const warnings = [...expiryWarnings, ...snapshot.warnings.filter((warning) => !perExpiry.has(warning))
       .map((warning) => ({ expiry: "All", warning }))];
-    const sessionInstrument = { ...instrument, instrumentType: quote?.instrumentType };
-    const session = coin ? undefined : sessionInstrument;
     const smile = tab === "smile" ? smileSections(snapshot, requested, session) : null;
     const termView = tab === "term" ? termSection(snapshot, axis, readings) : null;
     const skewView = tab === "skew" ? skewSection(snapshot) : null;
@@ -363,7 +405,7 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
     const viewUsable =
       tab === "smile" ? (smile?.sections.length ?? 0) > 0
       : tab === "term" ? (termView?.hasData ?? false) || hasDvol
-      : tab === "skew" ? (skewView?.hasData ?? false) || hasDvol
+      : tab === "skew" ? (skewView?.hasData ?? false) || available || hasDvol
       : tab === "forwards" ? (forwardsView?.hasData ?? false) || hasDvol
       : available || hasDvol;
     const failed = !viewUsable;
@@ -373,23 +415,8 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
     const savedCopy = <T>(value: T) => savedAts.length ? servedFromSavedCopy(value, Math.min(...savedAts)) : value;
     const settles = surfaceSettlementTime(snapshot);
     const liveFeed = snapshot.stored ? null : surfaceFeedFreshness(snapshot, CLOUD_QUOTE_DELAY_MINUTES, session);
-    // A live chain with no expiry fitted leads with its quotes, as the pane does: what failed the cleaning. Outside
-    // the US options session it adds whether a stored close stands in, when options reopen and IV30 at the last
-    // close, and promises no surface at the open. A coin's options trade around the clock.
-    const coverage = !date && !coin && !available && snapshot.expiries.length > 0 ? surfaceQuoteCoverage(snapshot) : null;
-    const unclean = coverage?.expiries ? `${uncleanSurfaceTitle(coverage)}. ${uncleanSurfaceDetail(coverage)}` : null;
-    const reopen = !date && !coin && !available && snapshot.catalogue.length > 0 ? usOptionsReopen(Date.now(), sessionInstrument) : null;
-    // The pane shows the latest stored close surface then; the report names the command that prints it.
-    // Undefined when the stored dates could not be read: the report then says nothing of a stored close.
-    const [lastIv30, storedClose] = reopen ? await Promise.all([
-      loadIvHistory(instrument.symbol, { signal: ctx.signal, days: 30 }, ctx.apiClient).then((payload) => payload.stats?.iv30 ?? null,
-        logFailure("vol-surface.headless", "Read the last close's IV30 for a closed session failed", null)),
-      loadSurfaceDates(instrument.symbol, { signal: ctx.signal }, ctx.apiClient).then((payload) => payload.dates?.[0] ?? null,
-        logFailure("vol-surface.headless", "Read the stored close dates for a closed session failed", undefined)),
-    ]) : [null, undefined];
-    ctx.signal.throwIfAborted();
-    const closedNotice = reopen ? [unclean, storedClose === null ? `No stored close for ${symbol}.` : null, optionsClosedText(reopen)]
-      .filter(Boolean).join(" ") : unclean;
+    const closedNotice = !available && reopen ? [unclean, storedClose === null ? `No stored close for ${symbol}.` : null, optionsClosedText(reopen)]
+      .filter(Boolean).join(" ") : !available ? unclean : null;
     return {
       sections: [
         ...(dvol && !(dvol instanceof Error) ? [dvolSection(dvol, available ? snapshot : null)] : []),
@@ -405,7 +432,8 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
       ...(gaps ? { incompleteDetail: gaps } : {}),
       errors: [...fate?.errors ?? loadErrors, ...smile?.errors ?? [], ...dvol instanceof Error ? [`DVOL: ${dvol.message}`] : []],
       ...(fate?.empty ? { empty: fate.empty } : {}),
-      ...(stored || spotBasis || tab === "skew" || settles || dvol || closedNotice || events ? { notes: [
+      ...(stored || spotBasis || tab === "skew" || settles || dvol || closedNotice || fallbackNote || events ? { notes: [
+        ...fallbackNote ? [fallbackNote] : [],
         ...closedNotice ? [`${closedNotice}${lastIv30
           ? ` IV30 at the ${lastIv30.date} close: ${formatIv(lastIv30.value)}.` : ""}${storedClose
           ? ` The ${storedClose} close surface: gloom fn OVDV ${symbol} --date ${storedClose}.` : ""}`] : [],

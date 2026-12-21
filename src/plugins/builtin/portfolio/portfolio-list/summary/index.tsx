@@ -22,8 +22,8 @@ import {
   resolvePortfolioNetLiquidation,
   type BrokerSnapshotBasis,
 } from "../account-metrics";
-import { formatPortfolioAmount, type PortfolioSummaryTotals } from "./totals";
-import { formatAllocationDrift, formatAllocationWeight, type PortfolioCashLine } from "../../../../../portfolio/allocation";
+import { formatPortfolioAmount, formatPortfolioPnl, type PortfolioSummaryTotals } from "./totals";
+import { allocationTotal, formatAllocationDrift, formatAllocationWeight, type PortfolioCashLine } from "../../../../../portfolio/allocation";
 import { quoteSourceFooterSegment } from "../../../shared/source-footer";
 import { fxStatusLabel, isFxRateStale, type FxRateStatus } from "../../../../../utils/fx-status";
 import { t, tf } from "../../../../../i18n";
@@ -284,7 +284,11 @@ export function buildPortfolioSummarySegments({
   /** Cash entered by hand, in the totals currency, with the total it is weighed against. */
   manualCash?: (Pick<PortfolioCashLine, "value" | "weight" | "targetWeight" | "drift"> & { total: number | null }) | null;
 }): PortfolioSummarySegment[] {
-  const money = (value: number | undefined, signed = false) => formatPortfolioAmount(value, currency, { signed, baseCurrency, named: otherCurrencies });
+  const amountOptions = { baseCurrency, named: otherCurrencies };
+  const money = (value: number | undefined) => formatPortfolioAmount(value, currency, amountOptions);
+  const pnlPart = (value: number | null): PortfolioSummarySegment["parts"][number] => ({
+    ...formatPortfolioPnl(value, currency, amountOptions), tone: "value", bold: true,
+  });
   if (!isPortfolioTab) {
     return totals.watchlistCount > 0
       ? [createSummarySegment("avg-day", [
@@ -313,10 +317,11 @@ export function buildPortfolioSummarySegments({
     ])
     : null;
 
+  const partial = !!totals.unavailableSymbols?.length || !!totals.unknownContractSizeSymbols?.length;
   // Holdings plus the cash, as weights divide by it; like Net Liq for a broker account.
   if (manualCash) {
     candidates.push(createSummarySegment("total", [
-      { text: "Total", tone: "label" },
+      { text: partial || manualCash.value == null ? "Priced subtotal" : "Total", tone: "label" },
       { text: money(manualCash.total ?? Number.NaN), tone: "value", bold: true },
     ]));
   }
@@ -337,11 +342,20 @@ export function buildPortfolioSummarySegments({
     { text: money(totalMarketValue), tone: "value", bold: true },
   ];
   const noted = valuationBasis ? createSummarySegment("val", [...valParts, {
-    text: valuationBasis === "regular-close" && totals.hasFutures ? PRICED_AT_SETTLE_TEXT : PRICED_AT_TEXT[valuationBasis],
+    text: t(valuationBasis === "regular-close" && totals.hasFutures ? PRICED_AT_SETTLE_TEXT : PRICED_AT_TEXT[valuationBasis]),
     tone: "muted",
   }]) : createSummarySegment("val", valParts);
   candidates.push(noted);
   const valIndex = candidates.length - 1;
+
+  // Keep the complete value unavailable and name the net subtotal of priced holdings separately.
+  if (partial && !broker && !manualCash && totals.allocationHoldings) {
+    const subtotal = allocationTotal(totals.allocationHoldings, null);
+    if (subtotal != null) candidates.push(createSummarySegment("priced-net", [
+      { text: "Priced net", tone: "label" },
+      { text: money(subtotal), tone: "value", bold: true },
+    ]));
+  }
 
   if (totals.hasShorts && totals.netMktValue != null) {
     candidates.push(createSummarySegment("net-value", [
@@ -368,7 +382,7 @@ export function buildPortfolioSummarySegments({
   if (period) {
     candidates.push(createSummarySegment("pnl", [
       { text: period.label, tone: "label" },
-      { text: money(period.total ?? Number.NaN, true), tone: "value", color: period.total == null ? undefined : priceColor(period.total), bold: true },
+      pnlPart(period.total),
       { text: `(${formatPercentRaw(period.contribution ?? Number.NaN)})`, tone: "muted", color: period.contribution == null ? undefined : shownPriceColor(period.contribution, 2) },
     ]));
   }
@@ -376,7 +390,7 @@ export function buildPortfolioSummarySegments({
   const holdingsOnly = !!manualCash && !broker;
   candidates.push(createSummarySegment("day", [
     { text: "Day", tone: "label" },
-    { text: money(accountMetrics.dailyPnl, true), tone: "value", color: priceColor(accountMetrics.dailyPnl), bold: true },
+    pnlPart(accountMetrics.dailyPnl),
     { text: `(${formatPercentRaw(accountMetrics.dailyPnlPct)}${holdingsOnly ? " ex cash" : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.dailyPnlPct, 2) },
     // The broker's own day is from its account's close, not the quotes': it names none.
     ...(dayNamesBasis ? dayBasisPart(totals) : []),
@@ -391,7 +405,7 @@ export function buildPortfolioSummarySegments({
       && totals.unrealizedPnlBasis === "broker-snapshot" ? "Broker P&L"
       : !Number.isFinite(account?.unrealizedPnl)
         && totals.unrealizedPnlBasis === "mixed" ? "Mixed P&L" : "P&L", tone: "label" },
-    { text: money(accountMetrics.unrealizedPnl, true), tone: "value", color: priceColor(accountMetrics.unrealizedPnl), bold: true },
+    pnlPart(accountMetrics.unrealizedPnl),
     { text: `(${formatPercentRaw(accountMetrics.unrealizedPnlPct)}${holdingsOnly ? " on cost" : ""})`, tone: "muted", color: shownPriceColor(accountMetrics.unrealizedPnlPct, 2) },
   ]));
 
@@ -420,7 +434,7 @@ export function buildPortfolioSummarySegments({
   const realized = accountMetrics.realizedPnl != null
     ? createSummarySegment("realized", [
       { text: "Realized", tone: "label" },
-      { text: money(accountMetrics.realizedPnl, true), tone: "value", color: priceColor(accountMetrics.realizedPnl), bold: true },
+      pnlPart(accountMetrics.realizedPnl),
     ])
     : null;
   return [
@@ -595,8 +609,8 @@ export function buildPortfolioSummaryNotices({
   const unpriced = (totals.unavailableSymbols ?? []).filter((symbol) => !unsized.has(symbol));
   const uncosted = (totals.unavailableCostSymbols ?? []).filter((symbol) => !unsized.has(symbol));
   if (unsized.size > 0) notices.push(`No contract size, so not valued: ${listSymbols([...unsized])}`);
-  if (unpriced.length) notices.push(`Market value unavailable: ${listSymbols(unpriced)}`);
-  if (uncosted.length) notices.push(`Cost unavailable: ${listSymbols(uncosted)}`);
+  if (unpriced.length) notices.push(tf("Market value unavailable: {symbols}", { symbols: listSymbols(unpriced) }));
+  if (uncosted.length) notices.push(tf("Cost unavailable: {symbols}", { symbols: listSymbols(uncosted) }));
   return notices;
 }
 

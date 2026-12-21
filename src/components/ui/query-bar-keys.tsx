@@ -9,15 +9,7 @@ import { choiceDialog } from "./choice-dialog";
 import { logFailure } from "../../utils/log-failure";
 import { MultiSelectDialogContent } from "./multi-select/dialog";
 import type { QueryBarFilter, QueryBarSearch, QueryBarView } from "./query-bar";
-
-interface ChoiceOption {
-  value: string;
-  label: string;
-  group?: string;
-  description?: string;
-  disabled?: boolean;
-  color?: string;
-}
+import type { SelectButtonOption } from "./select-button";
 
 /**
  * The keyboard side of a QueryBar, for every pane that has one: `/` focuses the
@@ -56,7 +48,7 @@ export function useQueryBarKeys({
   /** `reselect` runs when the option already selected is chosen again. */
   const choose = async (
     title: string,
-    options: readonly ChoiceOption[],
+    options: readonly SelectButtonOption[],
     current: string,
     apply: (value: string) => void,
     reselect?: () => void,
@@ -68,6 +60,7 @@ export function useQueryBarKeys({
       choices: options.map((option) => ({
         id: option.value,
         label: option.label,
+        translate: option.translate,
         group: option.group,
         description: option.description,
         disabled: option.disabled,
@@ -199,6 +192,7 @@ export function useQueryBarKeys({
 /** A filter as its menu entry names it: `Delta: 0.30` for a choice, its label for the rest. */
 export function queryBarFilterSummary(filter: QueryBarFilter): string {
   if (filter.kind === "toggle" || filter.kind === "text" || filter.kind === "multi") return t(filter.label);
-  const currentLabel = filter.options.find((option) => option.value === filter.value)?.label ?? String(filter.value);
-  return `${t(filter.label)}: ${t(currentLabel)}`;
+  const current = filter.options.find((option) => option.value === filter.value);
+  const label = current?.label ?? String(filter.value);
+  return `${t(filter.label)}: ${current?.translate === false ? label : t(label)}`;
 }

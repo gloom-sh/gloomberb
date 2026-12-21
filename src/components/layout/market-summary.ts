@@ -16,7 +16,7 @@ import { MISSING_VALUE, displayWidth, formatPercentRaw } from "../../utils/forma
 import { formatMarketPriceWithCurrency, liveQuoteFormatOptions } from "../../market-data/market/format";
 import { exchangeShortName, getSessionMoveDisplay, marketStateColor } from "../../market-data/market/status";
 import { resolveHeaderMarket, systemTimeZone, type HeaderMarketTarget } from "../../market-data/market/header-market";
-import { hasCnFixedPriceTrading, venueSessionNow, type VenueSessionNow, type VenueSessionPhase } from "../../market-data/market/venue-session";
+import { hasCnFixedPriceTrading, mainlandFeedPhase, venueSessionNow, type VenueSessionNow, type VenueSessionPhase } from "../../market-data/market/venue-session";
 import { isAlwaysOpenExchange } from "../../market-data/market/freshness";
 import { classifyInstrumentType } from "../../tickers/instrument-kind";
 import { canonicalExchange } from "../../utils/exchanges";
@@ -267,7 +267,9 @@ function headerMarketState(
       marketOpen: session.phase === "open",
     };
   }
-  const phase = quote?.stale === true ? null : quotedPhase(quote?.marketState);
+  const phase = venue === "SSE" || venue === "SZSE"
+    ? mainlandFeedPhase(venue, now, quote?.marketState, quote?.lastUpdated, quote?.stale)
+    : quote?.stale === true ? null : quotedPhase(quote?.marketState);
   if (!phase) return none;
   const name = target.venue
     ?? (exchangeShortName(quote?.listingExchangeName || quote?.exchangeName, quote?.fullExchangeName) || venue);

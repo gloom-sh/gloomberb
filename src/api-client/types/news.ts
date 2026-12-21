@@ -83,6 +83,7 @@ export interface CloudNewsPayload {
   id: string;
   headline: string;
   summary: string;
+  keyFacts?: string[];
   topic?: string;
   topics?: string[];
   category: string;

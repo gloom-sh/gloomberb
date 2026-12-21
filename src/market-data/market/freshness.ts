@@ -369,6 +369,7 @@ function findRegularSessionBoundary(
   const today = Date.UTC(year, month - 1, day) / MS_PER_DAY;
   for (let offset = 0; offset <= SESSION_LOOKBACK_DAYS; offset++) {
     const date = new Date((today + offset * options.direction) * MS_PER_DAY).toISOString().slice(0, 10);
+    if (options.direction === 1 && uncoveredMainlandDate(canonical, date)) return null;
     const published = getPublishedUsEquitySession(canonical === "OPTIONS" ? "NYSE" : canonical, date);
     let timestamp: number | null = null;
     if (published) {
@@ -443,7 +444,12 @@ export function latestRegularSessionOpen(
   return findRegularSessionBoundary(exchange, time, { boundary: "open", direction: -1, weekendDays })?.timestamp ?? null;
 }
 
-/** Next regular session open strictly after `time`, or null if 24/7 or open hour unknown. */
+/** A weekday is not evidence of trading outside the published mainland calendars. */
+function uncoveredMainlandDate(venue: string, date: string): boolean {
+  return (venue === "SSE" || venue === "SZSE") && !hasPublishedSessionCalendar(venue, date);
+}
+
+/** Next regular open strictly after `time`, or null if the opening is unknown. */
 export function nextRegularSessionOpen(
   exchange: string | undefined,
   time: number,
@@ -457,6 +463,14 @@ export function isRegularSessionTime(
   time: number,
   weekendDays?: readonly number[],
 ): boolean | null {
+  const venue = canonicalExchange(exchange);
+  if ((venue === "SSE" || venue === "SZSE") && Number.isFinite(time)) {
+    const date = exchangeLocalDate(venue, time);
+    if (date && uncoveredMainlandDate(venue, date)) {
+      const weekday = localWeekday(date);
+      return weekday != null && !isTradingWeekday(venue, weekday, weekendDays) ? false : null;
+    }
+  }
   const open = latestRegularSessionOpen(exchange, time, weekendDays);
   if (open === null) return null;
   const close = latestRegularSessionClose(exchange, time, weekendDays);
@@ -556,13 +570,23 @@ export function middayBreakOn(exchange: string | undefined, now: number): { star
   if (!pause || !timeZone || !Number.isFinite(now)) return null;
   const { year, month, day } = zonedDateTimeParts(now, timeZone);
   const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  if (!isLocalTradingDay(canonical, date)) return null;
+  if (uncoveredMainlandDate(canonical, date) || !isLocalTradingDay(canonical, date)) return null;
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
   const [start, end] = weekday === 5 && pause.friday ? pause.friday : pause.weekdays;
   const close = regularCloseMinutes(canonical, date);
   if (close !== undefined && close <= end) return null;
   const at = (minutes: number) => zonedWallClockToUtcMs(timeZone, year, month, day, Math.floor(minutes / 60), minutes % 60, 0);
   return { start: at(start), end: at(end), timeZone };
+}
+
+/** The current pause, distinct from the whole trading day used for history and delayed prints. */
+export function activeMiddayBreak(exchange: string, now: number) {
+  const pause = middayBreakOn(exchange, now);
+  if (!pause || now < pause.start || now >= pause.end) return null;
+  const venue = canonicalExchange(exchange);
+  if ((venue === "SSE" || venue === "SZSE" || venue === "HKEX")
+    && !hasPublishedSessionCalendar(venue, zonedDateKey(now, pause.timeZone))) return null;
+  return pause;
 }
 
 function usSessionState(timestampMs: number, exchange: string | undefined): UsSessionState {

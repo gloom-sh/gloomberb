@@ -28,7 +28,7 @@ function hiloSettings(): PaneSettingsDef {
       },
       {
         key: "sort",
-        label: "Sort",
+        label: "Sort by",
         type: "select",
         options: [
           { value: "recent", label: "Most recent" },

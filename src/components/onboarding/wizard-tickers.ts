@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PluginRegistry } from "../../plugins/registry";
 import { useAppStateRef } from "../../state/app/context";
-import { LISTING_SEARCH_LIMIT, searchTickerCandidates, type TickerSearchCandidate } from "../../tickers/search";
+import { isOtherVenueItem, LISTING_SEARCH_LIMIT, searchTickerCandidates, type TickerSearchCandidate } from "../../tickers/search";
 import { isProviderBusy } from "../../sources/provider-errors";
 import { t } from "../../i18n";
 import {
@@ -80,7 +80,7 @@ export function useOnboardingTickers({
       }).then((found) => {
         if (searchSeqRef.current !== seq) return;
         const seen = new Set<string>();
-        setResults(found.map(searchPick).filter((pick) => {
+        setResults(found.filter((candidate) => !isOtherVenueItem(candidate)).map(searchPick).filter((pick) => {
           if (!pick.symbol || seen.has(pick.symbol)) return false;
           seen.add(pick.symbol);
           return true;

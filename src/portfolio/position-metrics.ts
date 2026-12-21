@@ -7,6 +7,7 @@ import { heldCurrencyUnit, resolveCurrencyUnit } from "../utils/currency-units";
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { parseOptionTicker } from "../utils/options";
 import { isFuturesTicker } from "./futures-positions";
+import { portfolioExchange } from "./display-ticker";
 
 /** Standard US equity/ETF/index OCC listed option contract multiplier (100 shares per contract). */
 const OPTION_STANDARD_MULTIPLIER = 100;
@@ -87,7 +88,7 @@ export function isOptionTicker(ticker: OptionIdentityTicker): boolean {
   const category = ticker.metadata.assetCategory?.trim().toUpperCase() ?? "";
   if (category) return OPTION_CATEGORIES.has(category);
   const { symbol, exchange: keyExchange } = parsePublicTickerKey(ticker.metadata.ticker);
-  const exchange = canonicalExchange(ticker.metadata.exchange || keyExchange);
+  const exchange = canonicalExchange(portfolioExchange(ticker.metadata) || keyExchange);
   if (exchange === "OPTIONS" || exchange === "OPR" || exchange === "OPRA") return true;
   return parseOptionTicker(symbol) !== null;
 }
@@ -103,7 +104,9 @@ export function defaultOptionContractMultiplier(ticker: OptionIdentityTicker): n
   if (category && !STANDARD_OCC_OPTION_CATEGORIES.has(category)) return null;
   if (isFuturesTicker(ticker)) return null;
   const { symbol, exchange: keyExchange } = parsePublicTickerKey(ticker.metadata.ticker);
-  const rawExchange = ticker.metadata.exchange?.trim() || keyExchange;
+  const saved = portfolioExchange(ticker.metadata);
+  if (saved === null) return null;
+  const rawExchange = saved.trim() || keyExchange;
   if (rawExchange) {
     const venue = canonicalExchange(rawExchange);
     if (venue && !STANDARD_OCC_OPTION_VENUES.has(venue)) return null;
@@ -249,7 +252,7 @@ export function getPortfolioPositionMetrics(
   const currencyFor = (position: typeof positions[number]) =>
     position.priceBasis === "percent-of-par" || ticker.metadata.assetCategory?.trim().toUpperCase() === "BOND"
       ? position.currency?.trim() || ticker.metadata.currency?.trim() || ""
-      : position.currency || fallbackCurrency;
+      : position.currency?.trim() || fallbackCurrency;
   const currencies = new Set(positions.map(currencyFor));
   const bases = new Set(positions.map(position => resolvePriceBasis(position.priceBasis, ticker.metadata.assetCategory)));
   const priceBasis = bases.size === 0 ? resolvePriceBasis(undefined, ticker.metadata.assetCategory) : bases.size === 1 ? [...bases][0]! : null;

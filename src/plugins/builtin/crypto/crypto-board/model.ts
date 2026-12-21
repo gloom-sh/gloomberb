@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../../utils/format";
 import { formatDay } from "../../../../components/ui/day-cell";
 import type { CryptoAssetKind, CryptoMarketAsset, CryptoPeg } from "../../../../api-client/crypto-markets";
 import type { DataTableColumn } from "../../../../components";
-import { getTableWidth, markHiddenTableColumns } from "../../../../components/ui/table-layout";
+import { fitCryptoColumns } from "./display";
 import { buildQuoteKey, resolveEntryData } from "../../../../market-data/selectors";
 import { delayedFeedLagMs } from "../../../../market-data/market/freshness";
 import { quoteSourceName } from "../../../../market-data/quotes/export-identity";
@@ -603,21 +603,5 @@ const MAX_NAME_WIDTH = 24;
  */
 export function buildCryptoColumns(width: number, kind: CryptoAssetKind = "coin", withSupply = false): CryptoColumn[] {
   const specs = kind !== "stablecoin" ? COLUMN_SPECS : withSupply ? STABLECOIN_SUPPLY_COLUMN_SPECS : STABLECOIN_COLUMN_SPECS;
-  const optional = specs.flatMap((column) => column.optional ?? []).sort((a, b) => b - a);
-  let dropped = new Set<number>();
-  // Measured the way the table draws them (header floors, gaps, padding and the
-  // extra gutter after a right-aligned column), so the last column never clips.
-  const fits = (columns: typeof specs) => getTableWidth(columns) <= width;
-  const visible = () => specs.filter((column) => !column.optional || !dropped.has(column.optional));
-  for (const priority of optional) {
-    if (fits(visible())) break;
-    dropped = new Set([...dropped, priority]);
-  }
-  const columns = visible();
-  const spare = Math.max(0, width - getTableWidth(columns));
-  const column = ({ optional: _optional, ...rest }: CryptoColumnSpec): CryptoColumn => rest;
-  return markHiddenTableColumns(specs.map(column), columns.map(column).map((entry) =>
-    entry.id === "name"
-      ? { ...entry, width: Math.min(MAX_NAME_WIDTH, entry.width + spare) }
-      : entry));
+  return fitCryptoColumns<CryptoColumn>(specs, width, MAX_NAME_WIDTH);
 }

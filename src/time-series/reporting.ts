@@ -1,5 +1,6 @@
 import type { TickerFinancials } from "../types/financials";
 import { isYieldIndexSymbol } from "../tickers/index-roots";
+import { getLanguage } from "../i18n";
 import { toBasisPoints } from "../utils/basis-points";
 import { formatCompact, formatNumber } from "../utils/format";
 import { growthRate, rateValue } from "../utils/growth";
@@ -35,7 +36,7 @@ function formatMetricValue(id: string, value: number): string {
   if (id.includes("Margin")) return `${formatNumber(value, 1)}%`;
   if (id.startsWith("valuation.")) return `${formatNumber(value, id.endsWith("pegRatio") ? 2 : 1)}x`;
   if (id.endsWith("eps")) return formatNumber(value, 2);
-  return formatCompact(value);
+  return formatCompact(value, { locale: getLanguage() });
 }
 
 export function metricDef(kind: GraphKind, metric: GraphMetricKey): MetricDefinition {

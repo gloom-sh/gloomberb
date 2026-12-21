@@ -3,6 +3,7 @@ import { logFailure } from "../../../../utils/log-failure";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   buildTickerSearchCandidates,
+  isOtherVenueItem,
   searchTickerCandidates,
 } from "../../../../tickers/search";
 import { useOptionalAppSelector } from "../../../../state/app/context";
@@ -192,7 +193,7 @@ export function useCatalogUniverse(query: string): {
       });
       setSearch({
         query: instrumentQuery,
-        instruments: candidates.map(candidateToInstrument),
+        instruments: candidates.filter((candidate) => !isOtherVenueItem(candidate)).map(candidateToInstrument),
         loading: false,
       });
     };
@@ -217,7 +218,7 @@ export function useCatalogUniverse(query: string): {
         if (cancelled) return;
         setSearch({
           query: instrumentQuery,
-          instruments: candidates.map(candidateToInstrument),
+          instruments: candidates.filter((candidate) => !isOtherVenueItem(candidate)).map(candidateToInstrument),
           loading: false,
         });
       }).catch(() => {
@@ -349,7 +350,7 @@ export function useSeriesCatalogSuggestions({
         if (cancelled) return;
         setSearch({
           query: instrumentQuery,
-          instruments: candidates.map(candidateToInstrument),
+          instruments: candidates.filter((candidate) => !isOtherVenueItem(candidate)).map(candidateToInstrument),
           loading: false,
           error: null,
         });

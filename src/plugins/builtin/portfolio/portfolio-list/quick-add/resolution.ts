@@ -1,12 +1,15 @@
+import { listingChoices, localNameQuery, savedChoice, verifiedListing, type QuickAddListing } from "../../../../../tickers/collection-listings";
 import { logFailure } from "../../../../../utils/log-failure";
 import { foldTypedText, hasNonLatinLetters } from "../../../../../utils/typed-text";
 import { getSharedRegistry } from "../../../../registry";
 import {
   AmbiguousContractError,
   AmbiguousTickerError,
+  listingChoiceQuery,
   resolveTickerSearch,
   type ResolvedTickerSearch,
 } from "../../../../../tickers/search";
+import { readListingNames } from "../../../../../tickers/search/listing-names";
 import { findListingOfCompanyName, isCompanyNameInput } from "../../../../../tickers/company-name-listing";
 import { readExactJapaneseName, readJapaneseName, type JapaneseNameReading } from "../../../../../tickers/search/japanese-names";
 import type { DataProvider } from "../../../../../types/data-provider";
@@ -61,8 +64,8 @@ export type QuickAddValidation =
   | { status: "checking"; query: string; progress?: { looked: number; total: number } }
   | (ResolvedQuickAdd & { status: "ready" })
   | (ResolvedQuickAdd & { status: "duplicate" })
-  /** The symbol names several listings and none is the default: the add row asks which. */
-  | { status: "choose"; query: string; listings?: JapaneseNameReading["listings"] }
+  /** Ask explicitly for ambiguous symbols and for every offline name match. */
+  | { status: "choose"; query: string; listings?: readonly QuickAddListing[] }
   | { status: "missing"; query: string; message: string }
   | { status: "error"; query: string; message: string }
   /**
@@ -93,10 +96,20 @@ export function mayBeQuickAddList(value: string): boolean {
   return QUICK_ADD_LIST_SEPARATOR.test(folded) || isCompanyNameInput(folded);
 }
 
+/** A single exchange name can itself contain spaces. Keep explicit lists on the batch path. */
+export async function isSpacedListingName(value: string): Promise<boolean> {
+  const text = foldTypedText(value).trim();
+  if (QUICK_ADD_LIST_SEPARATOR.test(text) || text.length > QUICK_ADD_MAX_QUERY_LENGTH) return false;
+  if (!/\p{Script=Han}/u.test(text) && !/^\d+\s+ETF$/i.test(text)) return false;
+  const matches = await readListingNames(text, { required: true });
+  return !!(matches?.exact || matches?.fundCount);
+}
+
 export function isPlausibleListingQuery(query: string): boolean {
-  return query.length > 0
-    && query.length <= QUICK_ADD_MAX_QUERY_LENGTH
-    && (QUICK_ADD_SYMBOL_RE.test(query) || QUICK_ADD_NAME_RE.test(query));
+  if (!query || query.length > QUICK_ADD_MAX_QUERY_LENGTH) return false;
+  if (QUICK_ADD_SYMBOL_RE.test(query) || QUICK_ADD_NAME_RE.test(query)) return true;
+  const name = localNameQuery(query);
+  return !!name && /\p{Script=Han}/u.test(name.text) && /^[\p{Script=Han}A-Z0-9*()& -]+$/u.test(name.text);
 }
 
 async function resolveQuickAddListing(query: string, tickers: Map<string, TickerRecord>, dataProvider: DataProvider) {
@@ -203,7 +216,9 @@ export async function resolveQuickAddValidation({
   collectionKind,
   tickers,
   financials,
+  selected,
 }: {
+  selected?: QuickAddListing;
   query: string;
   tickers: Map<string, TickerRecord>;
   financials: Map<string, { quote?: Quote | null }>;
@@ -217,10 +232,35 @@ export async function resolveQuickAddValidation({
   if (!registry) {
     return { status: "error", query, message: "Ticker lookup unavailable" };
   }
-  // Beside the search, so a symbol that changed (FB is now META) costs no wait.
-  const changes = startTickerChangeLookup(registry.marketData, query);
 
   try {
+    if (collectionKind !== "pane" && !selected) {
+      const listings = await listingChoices(query, tickers, registry.marketData);
+      if (listings) return { status: "choose", query, listings };
+      // An exchange suffix without a matching name belongs to the original listing picker.
+      if (localNameQuery(query)?.exchange) {
+        if (listingChoiceQuery(query)) return { status: "choose", query };
+        if (hasNonLatinLetters(query)) return { status: "missing", query, message: "No exact ticker match" };
+      }
+    }
+    if (selected?.verify && collectionKind !== "pane") {
+      const found = await resolveQuickAddListing(query, new Map(), registry.marketData);
+      const failure = { status: "error", query, message: "Could not verify listing" } as const;
+      if (selected.key !== query || found?.kind !== "provider") return failure;
+      const { symbol, exchange } = parsePublicTickerKey(query);
+      const quote = await registry.marketData.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
+      if (!verifiedListing(selected, found, quote)) return failure;
+      const ticker = savedChoice(selected, tickers, collectionKind, collectionId, quote, found.result.companyId);
+      // Some index listings omit currency. Only fill it from the independently verified quote.
+      const listing = found.result.currency ? found : { ...found, result: { ...found.result, currency: quote.currency } };
+      return {
+        status: tickerBelongsToCollection(ticker, collectionKind, collectionId) ? "duplicate" : "ready",
+        query, symbol: ticker?.metadata.ticker ?? symbol, ticker, quote, change: null,
+        resolved: ticker ? { kind: "local", symbol: ticker.metadata.ticker, ticker } : withQuotedListingName(listing, quote),
+      };
+    }
+    // Beside the search, so a symbol that changed (FB is now META) costs no wait.
+    const changes = startTickerChangeLookup(registry.marketData, query);
     const found = await resolveQuickAddListing(query, tickers, registry.marketData);
     if (!found) {
       const payload = await changes.settle();
@@ -269,7 +309,7 @@ export async function resolveQuickAddValidation({
       formerIssuer: describeFormerIssuer(query, payload, quote ? quotedListing(quote) : { name }),
     };
   } catch (error) {
-    if (error instanceof AmbiguousTickerError && !(error instanceof AmbiguousContractError)) {
+    if (!selected?.verify && error instanceof AmbiguousTickerError && !(error instanceof AmbiguousContractError)) {
       return collectionKind !== "pane" && QUICK_ADD_SYMBOL_RE.test(query) ? { status: "choose", query } : {
         status: "choose",
         query,

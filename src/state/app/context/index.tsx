@@ -279,11 +279,31 @@ function useScopedTicker(scopedPaneId: string | null) {
     scopedPaneId ? resolveInstrumentForPane(state, scopedPaneId)?.instrument : undefined
   ));
   const listing = useAppSelector((state) => scopedPaneId ? resolveListingForPane(state, scopedPaneId) : undefined);
-  const ticker = useMemo(() => tickerForInstrument(savedTicker, contract, listing), [savedTicker, contract, listing]);
+  const baseTicker = useMemo(() => tickerForInstrument(savedTicker, contract, listing), [savedTicker, contract, listing]);
   const cachedFinancials = useAppSelector((state) => (
     symbol ? state.financials.get(symbol) ?? null : null
   ));
-  const marketFinancials = useTickerFinancials(contract === undefined ? null : symbol, contract === undefined ? null : ticker);
+  const marketFinancials = useTickerFinancials(contract === undefined ? null : symbol, contract === undefined ? null : baseTicker);
+  const stripCachedQuote = Boolean(contract || contract === undefined || savedTicker?.metadata.broker_contracts?.length);
+  const financials = useMemo(() => (
+    marketFinancials ?? (cachedFinancials && stripCachedQuote
+      ? { ...cachedFinancials, quote: undefined, quoteContributions: undefined, quoteMetadata: undefined, priceHistory: [] }
+      : cachedFinancials)
+  ), [cachedFinancials, marketFinancials, stripCachedQuote]);
+  const quoteIdentity = financials?.quote ?? financials?.quoteMetadata;
+  const quoteExchangeName = financials?.quote?.exchangeName;
+  const ticker = useMemo(
+    () => tickerForInstrument(savedTicker, contract, listing, quoteIdentity),
+    [
+      savedTicker,
+      contract,
+      listing,
+      quoteIdentity?.instrumentType,
+      quoteIdentity?.currency,
+      quoteIdentity?.listingExchangeName,
+      quoteExchangeName,
+    ],
+  );
 
   return useMemo(() => {
     if (!scopedPaneId) return { symbol: null, ticker: null, financials: null, error: undefined };
@@ -291,11 +311,9 @@ function useScopedTicker(scopedPaneId: string | null) {
       symbol,
       ticker,
       error: contract === undefined && hasAmbiguousTickerContracts(savedTicker) ? "Choose a contract in search." : undefined,
-      financials: marketFinancials ?? (cachedFinancials && (contract || contract === undefined || savedTicker?.metadata.broker_contracts?.length)
-        ? { ...cachedFinancials, quote: undefined, quoteContributions: undefined, quoteMetadata: undefined, priceHistory: [] }
-        : cachedFinancials),
+      financials,
     };
-  }, [cachedFinancials, contract, marketFinancials, savedTicker, scopedPaneId, symbol, ticker]);
+  }, [contract, financials, savedTicker, scopedPaneId, symbol, ticker]);
 }
 
 export function useFocusedTicker() {

@@ -1,4 +1,5 @@
 /** Which function `HELP` followed by a mnemonic, and F1, mean. */
+import { t } from "../../../../i18n";
 import { commands as builtInCommands, getCommandPrefixes, type Command } from "../../../../components/command-bar/commands/registry";
 import { FUNCTION_HELP, type FunctionHelp } from "../../../../cli/pane-functions/function-help";
 import { usageFunctionForPane } from "../../../../telemetry/usage-counts";
@@ -138,15 +139,16 @@ export type HelpRequest =
 const MAX_SEARCH_MATCHES = 8;
 
 function searchScore(fn: HelpFunction, terms: string[], query: string): number {
-  const name = fn.name.toLowerCase();
-  const text = [name, fn.description, fn.help?.summary ?? "", ...fn.aliases, ...fn.searchFields].join(" ");
-  // "options" is OMON before it is Options Flow.
-  let score = name === terms.join(" ") ? 4 : 0;
+  const names = [fn.name, t(fn.name)].map((name) => name.toLowerCase());
+  const summary = fn.help?.summary ?? "";
+  const text = [fn.description, t(fn.description), summary, t(summary), ...fn.aliases, ...fn.searchFields].join(" ");
+  // Exact names and codes outrank a mention in another function's summary.
+  let score = names.includes(terms.join(" ")) ? 4 : 0;
   for (const term of terms) {
     const upper = term.toUpperCase();
     if (fn.code === upper || fn.aliases.includes(upper)) score += 8;
     else if (fn.code.startsWith(upper)) score += 4;
-    else if (matchesFunctionPhrase(name, term)) score += 3;
+    else if (names.some((name) => matchesFunctionPhrase(name, term))) score += 3;
     else if (matchesFunctionPhrase(text, term)) score += 1;
     else return glossaryNamesFunction(fn.code, query) ? 1 : 0;
   }

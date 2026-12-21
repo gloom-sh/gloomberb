@@ -12,6 +12,8 @@ import {
   missingExpiryText, nextLiveExpiry,
 } from "../../../../utils/option-expiry";
 import { surfaceTreasuryRate } from "../vol-surface/model";
+import { loadLatestCloseSurfaceAtmIv, type CloseSurfaceAtmIv } from "../vol-surface/stored";
+import type { ImpliedVolatilityApi } from "../iv-history/client";
 import { daysToExpiryFrom, extractImpliedForward, optionDelta, optionMid, solveImpliedVolatility, valueOption } from "../../shared/volatility";
 import type { YieldPoint } from "../../macro/yield-curve/treasury-data";
 import { optionExpirationClose, parseLegs, scenarioCurrency, validatePosition, type ScenarioControls, type ScenarioLeg, type ScenarioPosition } from "./model";
@@ -50,6 +52,8 @@ export interface ScenarioMarketSnapshot {
   modelSpot?: OptionModelSpot | null;
   /** True when US listed options are outside their regular trading session at load time. */
   optionsClosed?: boolean;
+  /** Latest stored close-surface ATM IV fallback when chain quotes yield no IV. */
+  closeSurfaceAtm?: CloseSurfaceAtmIv | null;
   rateAsOf: string[];
   warnings: string[];
   /** Why the requested expiry has no chain, naming the listed dates nearest it. */
@@ -78,12 +82,14 @@ export interface ScenarioLoaderDependencies {
   loadYieldCurve(): Promise<YieldPoint[]>;
   /** The distribution history, read when the fundamentals state no dividend yield or a forward one that may have stopped. */
   loadCorporateActions?(instrument: InstrumentRef): Promise<CorporateActionsData | null>;
+  /** Optional stored close-surface ATM IV fallback when quoted contracts lack solvable or provider IV. */
+  loadCloseSurfaceAtm?(symbol: string, options?: { expiration?: number; today?: string; signal?: AbortSignal }): Promise<CloseSurfaceAtmIv | null>;
   now?: () => number;
 }
 
 export function createScenarioDependencies(
   marketData?: DataProvider,
-  cloudApi: { getCloudYieldCurve(): Promise<YieldPoint[]> } = apiClient,
+  cloudApi: { getCloudYieldCurve(): Promise<YieldPoint[]>; impliedVolatility?: ImpliedVolatilityApi["impliedVolatility"] } = apiClient,
 ): ScenarioLoaderDependencies {
   const coordinator = marketData ? new MarketDataCoordinator(marketData) : getSharedMarketDataCoordinator();
   const unavailable = () => Promise.reject(new Error("Market data coordinator unavailable"));
@@ -94,6 +100,10 @@ export function createScenarioDependencies(
     loadVxCurve: loadFuturesCurve,
     loadYieldCurve: () => cloudApi.getCloudYieldCurve(),
     loadCorporateActions: (instrument) => coordinator?.loadCorporateActions(instrument) ?? unavailable(),
+    ...(cloudApi.impliedVolatility ? {
+      loadCloseSurfaceAtm: (symbol: string, options?: { expiration?: number; today?: string; signal?: AbortSignal }) =>
+        loadLatestCloseSurfaceAtmIv(symbol, { ...options, api: cloudApi as ImpliedVolatilityApi }),
+    } : {}),
   };
 }
 
@@ -252,6 +262,31 @@ export async function loadScenarioMarket(
   const currency = [symbolMatches(quote?.symbol, symbol) ? quote?.currency : undefined,
     symbolMatches(financialsSymbol, symbol) ? financials?.quote?.currency : undefined,
     chain?.calls[0]?.currency, chain?.puts[0]?.currency].find((value) => !!value?.trim())?.trim().toUpperCase() ?? "";
+  // Load stored close-surface ATM IV only when at least one two-sided contract on the chain
+  // lacks usable provider IV and cannot solve midpoint IV, so healthy chains make zero extra requests.
+  const chainContracts = chain ? [...chain.calls, ...chain.puts] : [];
+  const twoSidedContracts = chainContracts.filter((contract) => positive(contract.strike) && optionMid(contract) != null);
+  let needsSurfaceFallback = false;
+  if (dependencies.loadCloseSurfaceAtm && chain && twoSidedContracts.some((contract) => !usableVolatility(contract.impliedVolatility))) {
+    if (spot != null && rate.rate != null) {
+      const probePricing: StrategyPricing = {
+        spot, asOf, rate: rate.rate, dividendYield: vix ? rate.rate : (dividend?.value ?? 0),
+        closedBasis: modelSpot?.basis === "future" || optionsClosed || modelSpot?.basis === "close",
+      };
+      const quotedWithoutFallback = quoteStrategyChain(chain, spot, probePricing);
+      needsSurfaceFallback = quotedWithoutFallback.calls.length + quotedWithoutFallback.puts.length < twoSidedContracts.length;
+    } else {
+      needsSurfaceFallback = true;
+    }
+  }
+  const closeSurfaceAtm = needsSurfaceFallback
+    ? await dependencies.loadCloseSurfaceAtm!(symbol, {
+      expiration: rateExpiration,
+      today: new Date(now).toISOString().slice(0, 10),
+      signal: request.signal,
+    }).catch(() => null)
+    : null;
+  if (request.signal?.aborted) throw abortError(CANCELLED);
   return {
     symbol, exchange: request.instrument.exchange, spot, currency,
     asOf,
@@ -259,7 +294,9 @@ export async function loadScenarioMarket(
     ...(dividend?.basis === "stopped" ? { dividendLastPaid: dividend.lastPaid ?? null } : {}),
     ...(dividend?.historyEnds ? { dividendHistoryEnds: dividend.historyEnds } : {}),
     source: quoteCurrent ? quoteEntry?.source ?? quote!.providerId ?? null : null,
-    underlyingQuote: quoteCurrent ? quote : null, modelSpot, optionsClosed, rateAsOf: rate.asOf, warnings: [...new Set(warnings)],
+    underlyingQuote: quoteCurrent ? quote : null, modelSpot, optionsClosed,
+    ...(closeSurfaceAtm ? { closeSurfaceAtm } : {}),
+    rateAsOf: rate.asOf, warnings: [...new Set(warnings)],
     ...(missingExpiry ? { missingExpiry } : {}),
     ...(chainUnavailable ? { chainUnavailable } : {}),
     ...(failure?.retry ? { chainRetry: true } : {}),
@@ -453,7 +490,7 @@ export function scenarioPositionFromSettings(
       : null;
     if (delta != null && !pricing) throw new Error("Choosing the put by delta needs the Treasury rate; supply --rate, or pick it with --strike");
     const seeded = scenarioStrategyLegs(market.chain, spot, settings.strategy, pricing, strike, collarStrikes, delta,
-      unusableChainText(market, exchange));
+      unusableChainText(market, exchange), market.closeSurfaceAtm);
     legs = seeded.legs;
     currency = seedCurrency(market.chain, legs, market.currency, exchange ?? market.exchange, settings.currency);
     optionQuotesAt = alignedOptionQuoteTime(market.chain, market.modelSpot);
@@ -589,7 +626,12 @@ export interface QuotedChain {
 }
 
 /** The quoted chain every seed reads, as `scenarioStrategyLegs` describes it. */
-function quoteStrategyChain(chain: OptionsChain, spot: number, pricing: StrategyPricing | null): QuotedChain {
+function quoteStrategyChain(
+  chain: OptionsChain,
+  spot: number,
+  pricing: StrategyPricing | null,
+  closeSurfaceAtm?: CloseSurfaceAtmIv | null,
+): QuotedChain {
   const parity = new Map<number, StrategyParity | null>();
   const parityFor = (expiration: number) => {
     if (!pricing || pricing.closedBasis) return null;
@@ -617,7 +659,12 @@ function quoteStrategyChain(chain: OptionsChain, spot: number, pricing: Strategy
       : expiry ? solveImpliedVolatility({ side, spot: expiry.forward, strike: contract.strike,
         daysToExpiry: expiry.daysToExpiry, rate: pricing!.rate, dividendYield: pricing!.rate }, mid).volatility : null;
     if (usableVolatility(volatility)) return [{ contract, side, mid, volatility, solved: true }];
-    return usableVolatility(contract.impliedVolatility) ? [{ contract, side, mid, volatility: contract.impliedVolatility, solved: false }] : [];
+    if (usableVolatility(contract.impliedVolatility)) return [{ contract, side, mid, volatility: contract.impliedVolatility, solved: false }];
+    // Only apply close-surface ATM IV when the contract's expiry matches the stored surface slice exactly.
+    if (closeSurfaceAtm && closeSurfaceAtm.expiration === contract.expiration && usableVolatility(closeSurfaceAtm.value)) {
+      return [{ contract, side, mid, volatility: closeSurfaceAtm.value, solved: false, closeSurfaceDate: closeSurfaceAtm.sessionDate }];
+    }
+    return [];
   });
   const nearest = (a: { contract: { strike: number } }, b: { contract: { strike: number } }) =>
     Math.abs(a.contract.strike - spot) - Math.abs(b.contract.strike - spot);
@@ -651,8 +698,9 @@ function quoteStrategyChain(chain: OptionsChain, spot: number, pricing: Strategy
 function scenarioStrategyLegs(
   chain: OptionsChain, spot: number, strategy: ScenarioStrategy, pricing: StrategyPricing | null, strike?: number,
   collar: { put?: number; call?: number } = {}, delta?: number, unusable: UnusableChainText = defaultUnusableChainText,
+  closeSurfaceAtm?: CloseSurfaceAtmIv | null,
 ): { legs: ScenarioLeg[]; parity: StrategyParity | null } {
-  const { calls, puts, parityFor } = quoteStrategyChain(chain, spot, pricing);
+  const { calls, puts, parityFor } = quoteStrategyChain(chain, spot, pricing, closeSurfaceAtm);
   const anchored = ({ contract }: { contract: { strike: number } }) => strike == null || Math.abs(contract.strike - strike) < 1e-9;
   const missing = (candidates: { contract: { strike: number } }[], at = strike, what: string = strategy === "csp" ? "put to sell" : strategy) => {
     if (at == null) return new Error(unusable("strategy"));
@@ -666,9 +714,7 @@ function scenarioStrategyLegs(
   if (strategy === "put" || strategy === "csp") {
     const put = delta == null ? puts.find(anchored) : nearestDeltaContract(puts, -delta, spot, pricing, parityFor);
     if (!put) throw missing(puts);
-    return { legs: [{ id: put.contract.contractSymbol, side: "put", quantity: strategy === "csp" ? -1 : 1, strike: put.contract.strike,
-      expiration: put.contract.expiration, price: put.mid, priceSource: "mid", volatility: put.volatility, multiplier: 100,
-      ...(put.solved ? { volatilitySource: "mid" as const } : {}) }],
+    return { legs: [seededLeg(put, strategy === "csp" ? -1 : 1)],
     parity: put.solved ? parityFor(put.contract.expiration) : null };
   }
   const first = calls.find((entry) => anchored(entry) && (strategy === "vertical"
@@ -680,16 +726,21 @@ function scenarioStrategyLegs(
       .sort((a, b) => a.contract.strike - b.contract.strike)[0]!
     : puts.find(({ contract }) => contract.expiration === first.contract.expiration && contract.strike === first.contract.strike)!;
   if (first.contract.currency !== second.contract.currency) throw new Error("Strategy quote currencies differ");
-  const legs = [first, second].map(({ contract, mid, volatility, solved }, index): ScenarioLeg => ({
-    id: contract.contractSymbol, side: index === 1 && strategy === "straddle" ? "put" : "call",
-    quantity: index === 1 && strategy === "vertical" ? -1 : 1, strike: contract.strike,
-    expiration: contract.expiration, price: mid, priceSource: "mid", volatility, multiplier: 100,
-    ...(solved ? { volatilitySource: "mid" as const } : {}),
+  const legs = [first, second].map((entry, index): ScenarioLeg => ({
+    ...seededLeg(entry, index === 1 && strategy === "vertical" ? -1 : 1),
+    side: index === 1 && strategy === "straddle" ? "put" : "call",
   }));
   return { legs, parity: first.solved || second.solved ? parityFor(first.contract.expiration) : null };
 }
 
-export interface QuotedContract { contract: OptionsChain["calls"][number]; side: ScenarioLeg["side"]; mid: number; volatility: number; solved: boolean }
+export interface QuotedContract {
+  contract: OptionsChain["calls"][number];
+  side: ScenarioLeg["side"];
+  mid: number;
+  volatility: number;
+  solved: boolean;
+  closeSurfaceDate?: string;
+}
 
 /** Why a chain seeds nothing: `what` it has no usable quote for, then the next live expiry to try unless `next` is false. */
 export type UnusableChainText = (what: string, next?: boolean) => string;
@@ -752,9 +803,13 @@ export function nearestDeltaContract(
 }
 
 /** A seeded leg: `quantity` contracts of a quoted option, entered at its midpoint with the IV that midpoint implies, as every seed enters it. */
-export function seededLeg({ contract, side, mid, volatility, solved }: QuotedContract, quantity: number): ScenarioLeg {
-  return { id: contract.contractSymbol, side, quantity, strike: contract.strike, expiration: contract.expiration, price: mid,
-    priceSource: "mid", volatility, multiplier: 100, ...(solved ? { volatilitySource: "mid" as const } : {}) };
+export function seededLeg({ contract, side, mid, volatility, solved, closeSurfaceDate }: QuotedContract, quantity: number): ScenarioLeg {
+  return {
+    id: contract.contractSymbol, side, quantity, strike: contract.strike, expiration: contract.expiration, price: mid,
+    priceSource: "mid", volatility, multiplier: 100,
+    ...(solved ? { volatilitySource: "mid" as const }
+      : closeSurfaceDate ? { volatilitySource: "close-surface" as const, volatilityAsOf: closeSurfaceDate } : {}),
+  };
 }
 
 /** What a strategy screen picks from a quoted chain: its legs, and the shares it holds with them (a covered call's). */
@@ -783,7 +838,7 @@ export function seedScreenPosition(
     spot: market.spot, asOf: market.asOf, rate: market.rate, dividendYield: carry,
     closedBasis: isClosedOptionsSnapshot(market),
   };
-  const quoted = quoteStrategyChain(chain, market.spot, pricing);
+  const quoted = quoteStrategyChain(chain, market.spot, pricing, market.closeSurfaceAtm);
   const { legs, shares } = pick(quoted, pricing, unusableChainText(market, market.exchange));
   const first = Math.min(...legs.map((leg) => leg.expiration));
   const parity = legs.some((leg) => leg.expiration === first && leg.volatilitySource === "mid") ? quoted.parityFor(first) : null;
@@ -822,10 +877,7 @@ function collarLegs(
   if (put.contract.currency !== call.contract.currency) throw new Error("Strategy quote currencies differ");
   const legs = [[put, "put", 1], [call, "call", -1]] as const;
   return {
-    legs: legs.map(([{ contract, mid, volatility, solved }, side, quantity]): ScenarioLeg => ({
-      id: contract.contractSymbol, side, quantity, strike: contract.strike, expiration: contract.expiration, price: mid,
-      priceSource: "mid", volatility, multiplier: 100, ...(solved ? { volatilitySource: "mid" as const } : {}),
-    })),
+    legs: legs.map(([entry, side, quantity]): ScenarioLeg => ({ ...seededLeg(entry, quantity), side })),
     parity: put.solved || call.solved ? parityFor(put.contract.expiration) : null,
   };
 }

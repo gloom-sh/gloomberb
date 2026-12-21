@@ -1,3 +1,5 @@
+import { executeCollectionCommandAction } from "../commands/collection";
+import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { apiClient } from "../../../api-client";
 import { getPortfolioPositionMetrics, resolvePortfolioPositionPnl } from "../../../portfolio/position-metrics";
@@ -99,6 +101,164 @@ test("submitting the displayed layout name unchanged keeps its canonical name", 
 });
 
 describe("command-bar collection workflow actions", () => {
+  test("AW and AP keep the target through listing selection and discard cancelled or invalid quotes", async () => {
+    const { state, pluginRegistry, actions } = createHarness(ticker("AAPL"));
+    state.config.watchlists.push({ id: "other", name: "Other" });
+    state.config.portfolios.push({ id: "second", name: "Second", currency: "CNY" });
+    const saved: TickerRecord[] = [];
+    const opened: string[] = [];
+    const routes: CommandBarRoute[] = [];
+    let currency = "USD";
+    let current = true;
+    let duringQuote = () => {};
+    let duringSearch = () => {};
+    const dataProvider = createTestDataProvider({
+      search: async () => {
+        duringSearch();
+        return [{ symbol: "159919", exchange: "SZSE", type: "ETF", currency: "CNY",
+          providerId: "test", name: "Harvest", searchAliases: ["300ETF"] }];
+      },
+      getQuote: async () => {
+        duringQuote();
+        return createTestQuote({ symbol: "159919", exchangeName: "SZSE", currency, instrumentType: "ETF" });
+      },
+    });
+    const run = (commandId: "add-watchlist" | "add-portfolio", explicitTargetId?: string, listingKey?: string, rawInput = "300ETF") =>
+      executeCollectionCommandAction({
+        commandId, rawInput, explicitTargetId, listingKey, isCurrent: () => current,
+        activeCollectionId: "main", activeTickerSymbol: null, getState: () => state,
+        buildWorkflowDeps: () => ({
+          dataProvider, pluginRegistry, getState: () => state, dispatch: () => {},
+          tickerRepository: {
+            loadAllTickers: async () => [], loadTicker: async () => null,
+            saveTicker: async row => { saved.push(row); },
+            createTicker: async () => { throw new Error("unexpected create"); }, deleteTicker: async () => {},
+          },
+        }),
+        openAddToPortfolioWorkflow: (row, id) => opened.push(row.metadata.ticker + "/" + id),
+        pushRoute: route => routes.push(route), notify: () => {}, openModeRoute: () => {}, closeAll: () => {},
+      });
+    for (const command of ["add-portfolio", "add-watchlist"] as const) {
+      const target = command === "add-portfolio" ? "second" : "other";
+      await run(command, target);
+      const route = routes.pop();
+      if (route?.kind !== "picker") throw new Error("Expected listing picker");
+      expect(route.payload).toMatchObject({ commandId: command, input: "300ETF", target });
+      expect(route.options.length).toBeGreaterThan(1);
+      let pending: Promise<void> | undefined;
+      activatePickerSelectionAction({
+        route, selectedId: "159919:SZSE", pluginRegistry, layout: state.config.layout,
+        collectionWorkflowActions: actions, closeAll: () => {}, persistLayoutChange: () => {},
+        setBaseCurrency: () => false, openInlineConfirm: () => {},
+        executeCollectionCommand: (id, input, owner, _ticker, _direct, key) => {
+          expect([id, input, owner, key]).toEqual([command, "300ETF", target, "159919:SZSE"]);
+          return pending = run(command, target, key);
+        },
+      });
+      expect(pending).toBeDefined();
+      await pending;
+    }
+    currency = "CNY";
+    for (const command of ["add-portfolio", "add-watchlist"] as const) {
+      const target = command === "add-portfolio" ? "second" : "other";
+      duringQuote = () => { current = false; };
+      await run(command, target, "159919:SZSE");
+      expect(current).toBe(false);
+      current = true;
+      const config = state.config;
+      duringQuote = () => { state.config = { ...config, watchlists: [], portfolios: [] }; };
+      await run(command, target, "159919:SZSE");
+      state.config = config;
+    }
+    // Root commands have no explicit target. Removing the active collection
+    // while resolving the name or quote must not redirect the add to the sole survivor.
+    for (const command of ["add-portfolio", "add-watchlist"] as const) {
+      const original = state.config;
+      const a = { id: "main", name: "Active", currency: "CNY" };
+      const b = { id: "other", name: "Other", currency: "CNY" };
+      const field = command === "add-portfolio" ? "portfolios" : "watchlists";
+      const both = { ...original, [field]: [a, b] };
+      const removeActive = () => { state.config = { ...both, [field]: [b] }; };
+      state.config = both;
+      duringQuote = removeActive;
+      await run(command, undefined, undefined, "沪深300ETF嘉实");
+      expect(state.config[field]).toEqual([b]);
+      expect(routes).toHaveLength(0);
+      expect(saved).toHaveLength(0);
+      expect(opened).toHaveLength(0);
+
+      state.config = both;
+      duringQuote = () => {};
+      duringSearch = removeActive;
+      await run(command);
+      expect(state.config[field]).toEqual([b]);
+      const picker = routes.pop();
+      if (picker?.kind !== "picker") throw new Error("Expected listing picker");
+      expect(picker.payload?.target).toBe("main");
+      duringSearch = () => {};
+      await run(command, String(picker.payload?.target), "159919:SZSE");
+      expect(routes).toHaveLength(0);
+      expect(saved).toHaveLength(0);
+      expect(opened).toHaveLength(0);
+      state.config = original;
+    }
+    duringQuote = () => {};
+    await run("add-portfolio", "removed", "159919:SZSE");
+    expect(saved).toHaveLength(0);
+    expect(opened).toHaveLength(0);
+    await run("add-watchlist", "other", "159919:SZSE");
+    expect(saved[0]?.metadata.watchlists).toEqual(["other"]);
+    await run("add-portfolio", "second", "159919:SZSE");
+    expect(opened).toEqual(["159919/second"]);
+  });
+
+  test("AW and AP use the RMB listing even when a provider aliases its name to the HKD holding", async () => {
+    const hkd = createTestTicker("0700", "My Tencent", { exchange: "HKEX", currency: "HKD", portfolios: ["main"] });
+    const { state, pluginRegistry } = createHarness(hkd);
+    const dataProvider = createTestDataProvider({
+      search: async () => [{ symbol: "0700", exchange: "HKEX", currency: "HKD", name: "Tencent",
+        providerId: "test", type: "Common Stock", searchAliases: ["腾讯控股-R"] }],
+      getQuote: async (symbol, exchange) => createTestQuote({ symbol, exchangeName: exchange, currency: "CNY", instrumentType: "EQUITY" }),
+    });
+    const opened: TickerRecord[] = [];
+    const saved = new Map(state.tickers);
+    const deps = {
+      getState: () => state, pluginRegistry, dataProvider,
+      dispatch: (action: AppAction) => {
+        if (action.type === "UPDATE_TICKER") state.tickers.set(action.ticker.metadata.ticker, action.ticker);
+      },
+      tickerRepository: {
+        loadTicker: async (key: string) => saved.get(key) ?? null,
+        loadAllTickers: async () => [...saved.values()],
+        saveTicker: async (record: TickerRecord) => { saved.set(record.metadata.ticker, record); },
+        createTicker: async () => { throw new Error("unexpected unverified write"); },
+        deleteTicker: async () => {},
+      },
+    };
+    const run = (commandId: "add-watchlist" | "add-portfolio", rawInput: string) => executeCollectionCommandAction({
+      commandId, rawInput, activeCollectionId: null, activeTickerSymbol: "0700",
+      explicitTargetId: commandId === "add-portfolio" ? "main" : state.config.watchlists[0]!.id,
+      getState: deps.getState, buildWorkflowDeps: () => deps,
+      openAddToPortfolioWorkflow: (row) => opened.push(row),
+      openModeRoute: () => {}, notify: () => {}, pushRoute: () => {}, closeAll: () => {},
+    });
+    await run("add-portfolio", "腾讯控股-R:NYSE");
+    expect(opened).toHaveLength(0);
+    expect(saved.size).toBe(1);
+    await run("add-portfolio", "騰訊控股－Ｒ");
+    expect(opened[0]?.metadata).toMatchObject({ ticker: "80700", currency: "CNY", exchange: "HKEX" });
+    expect(state.tickers.get("80700")?.metadata.portfolios).toEqual([]);
+    await run("add-watchlist", "腾讯控股-R:HKEX");
+    expect(saved.get("80700")?.metadata.watchlists).toEqual([state.config.watchlists[0]!.id]);
+    expect(saved.get("0700")).toEqual(hkd);
+
+    const form = createHarness(hkd, { dataProvider });
+    await form.actions.addTickerMembershipFromWorkflow({ portfolioId: "main", ticker: "小米集团-R" });
+    expect(form.saved[0]?.metadata).toMatchObject({ ticker: "81810", exchange: "HKEX", currency: "CNY", portfolios: ["main"] });
+    await expect(form.actions.addTickerMembershipFromWorkflow({ portfolioId: "main", ticker: "未知-R" })).rejects.toThrow();
+    expect(form.saved).toHaveLength(1);
+  });
+
   test("Delete Watchlist displays and confirms the literal name for the ID it deletes", async () => {
     const previous = getLanguage();
     try {
@@ -264,10 +424,10 @@ describe("the position form's Purchase Date and Cost FX, as position set --date 
     const history = spyOn(apiClient, "getCloudHistory").mockImplementation(async (symbol) => ({ status: "success",
       data: symbol === "TRY=X" ? [{ date: "2024-03-01T00:00:00.000Z", close: 31.3694 }] : [] }) as never);
     expect(await save(aapl(), { ...buy, dateAcquired: "1.3.2024" }))
-      .toMatchObject({ dateAcquired: "2024-03-01", costFxRate: 31.3694, costFxCurrency: "TRY" });
+      .toMatchObject({ dateAcquired: "2024-03-01", costFxRate: 31.3694, costFxCurrency: "TRY", costFxSource: "close", costFxDate: "2024-03-01" });
     expect(history).toHaveBeenCalled();
     // A typed rate is the one paid, read with either decimal mark, and wins over the date's close.
-    expect(await save(aapl(), { ...buy, dateAcquired: "2024-03-01", costFx: "32,15" })).toMatchObject({ dateAcquired: "2024-03-01", costFxRate: 32.15 });
+    expect(await save(aapl(), { ...buy, dateAcquired: "2024-03-01", costFx: "32,15" })).toMatchObject({ dateAcquired: "2024-03-01", costFxRate: 32.15, costFxSource: "manual" });
     await expect(save(aapl(), { ...buy, costFx: "0.0319" })).rejects.toThrow(
       "Cost FX 0.0319 looks inverted: it is the TRY paid for one USD, and today's is 41.37 TRY per USD. Or give the Purchase Date, and its daily FX close is used.");
     await expect(save(aapl(), { ...buy, currency: "TRY", avgCost: "17000", costFx: "32" }))

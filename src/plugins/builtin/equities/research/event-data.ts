@@ -103,11 +103,11 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
     buildEventRows(actionsData, analystData, financialsData, displayCurrency)
   ), [actionsData, analystData, displayCurrency, financialsData]);
   const sourceNotice = useMemo(() => (
-    actionsLoading || analystLoading
+    !symbol || actionsLoading || analystLoading
       ? null
       : eventSourceNotice({
         variant,
-        symbol: symbol ?? "this ticker",
+        symbol,
         actions: actionsData,
         actionsError,
         // A fund has no analyst estimates to miss.
@@ -117,8 +117,7 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
   ), [actionsData, actionsError, actionsLoading, analystData, analystError, analystLoading, fund, symbol, variant]);
   const loading = actionsLoading || analystLoading || historyLoading || (calendarLoading && !!recordedActions);
   const authWall = !loading && !actionsData && !analystData && (isCloudSessionRequired(actionsError) || isCloudSessionRequired(analystError));
-  // Parallel requests fail with the same message ("No ticker selected"), so the
-  // footer must report each distinct reason once.
+  // Parallel requests can fail with the same message. Report each distinct reason once.
   const error = [...new Set([actionsError, analystError].filter((value): value is string => !!value && !isCloudSessionRequired(value)))]
     .join(" | ") || null;
   const reload = useCallback(() => {

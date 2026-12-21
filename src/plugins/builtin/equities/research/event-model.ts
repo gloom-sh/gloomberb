@@ -31,6 +31,7 @@ import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { declaredDividendCash, declaredDividends, scheduledDividend, SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import { fiscalPeriodText, fiscalQuarterInYear, fiscalQuarterText, fiscalYearText } from "../earnings/fiscal-quarter";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
+import { getLanguage } from "../../../../i18n";
 import { isReasonCode, readableStatus } from "../../../../utils/reason-codes";
 import { fundamentalsEpsCurrency, SERVED_TRAILING_EPS } from "../../../../utils/fundamentals";
 import { isNotMeaningful, NOT_MEANINGFUL, NOT_MEANINGFUL_TEXT, NOT_MEANINGFUL_TONE, type Rate } from "../../../../utils/growth";
@@ -959,6 +960,6 @@ function hasAnalystEstimates(data: AnalystResearchData): boolean {
 
 export function formatEventMetric(value: number | undefined, currency: string | undefined, kind: "eps" | "revenue"): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  const formatted = kind === "eps" ? formatNumber(value, 2) : formatCompact(value);
+  const formatted = kind === "eps" ? formatNumber(value, 2) : formatCompact(value, { locale: getLanguage() });
   return currency ? `${formatted} ${currency}` : formatted;
 }

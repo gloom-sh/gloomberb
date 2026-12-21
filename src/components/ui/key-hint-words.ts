@@ -1,4 +1,5 @@
 import { formatShortcutForHost, keyNotationFor } from "../../app/keybindings/labels";
+import { t } from "../../i18n";
 import { displayWidth } from "../../utils/format";
 
 /** What a key hint says, read three ways from one definition. */
@@ -9,6 +10,12 @@ export interface KeyHintSource {
   /** The action's name in the pane menu, when it is not the hint read as words. */
   title?: string;
   id?: string;
+}
+
+/** Keep English mnemonics like [a]dd, but separate translated words from the shortcut. */
+export function translatedHintLabel(action: string, englishSuffix: string): string {
+  const label = t(action);
+  return label === action ? englishSuffix : ` ${label}`;
 }
 
 /** Letters and digits only, lower case: "re-arm" is `rearm`, "Re-arm" too. */

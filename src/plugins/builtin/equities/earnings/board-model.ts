@@ -1,3 +1,4 @@
+import { earningsDay, earningsText } from "./display";
 import type { EarningsCalendarReport, EarningsHistoryPayload, EarningsTiming } from "../../../../api-client/earnings";
 import { getExtendedSessionDisplay, getRegularSessionMoveDisplay } from "../../../../market-data/market/status";
 import { getPublishedUsEquityCalendarDay } from "../../../../market-data/published-us-sessions";
@@ -96,6 +97,8 @@ function weekEnd(date: string): string {
 
 export interface MarketDay {
   label: string;
+  /** A dated heading, as opposed to a relative one such as Tomorrow. */
+  dated?: boolean;
   from: string;
   to: string;
 }
@@ -109,7 +112,8 @@ export function marketDays(today: string): MarketDay[] {
   const days: MarketDay[] = [];
   if (isSession(today)) days.push({ label: "Today", from: today, to: today });
   const next = nextSession(today);
-  days.push({ label: next === addDays(today, 1) ? "Tomorrow" : `${weekday(next)} ${shortDate(next)}`, from: next, to: next });
+  const tomorrow = next === addDays(today, 1);
+  days.push({ label: tomorrow ? "Tomorrow" : `${weekday(next)} ${shortDate(next)}`, dated: !tomorrow, from: next, to: next });
   const restStart = addDays(next, 1);
   const restEnd = weekEnd(next);
   if (restStart <= restEnd) days.push({ label: "Rest of week", from: restStart, to: restEnd });
@@ -532,7 +536,8 @@ export function boardRows(
       .sort((left, right) => rank(left) - rank(right) || compare(left, right, sort)
         || left.date.localeCompare(right.date) || left.symbol.localeCompare(right.symbol));
     if (inDay.length === 0) continue;
-    rows.push({ kind: "section", key: `section:${day.label}`, label: `${day.label} (${inDay.length})` });
+    const label = day.dated ? earningsDay(day.from) : earningsText(day.label);
+    rows.push({ kind: "section", key: `section:${day.label}`, label: `${label} (${inDay.length})` });
     const showDay = day.from !== day.to;
     for (const report of inDay) rows.push({ kind: "report", key: report.key, report, showDay });
   }

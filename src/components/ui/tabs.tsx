@@ -138,7 +138,7 @@ function TabsView({
   } : null, "tabs", true);
   useRemoteUiNode({
     role: "tabs",
-    label: "Tabs",
+    label: t("Tabs"),
     actions: {
       select: (input) => {
         const value = resolveTabValue(input, tabs);

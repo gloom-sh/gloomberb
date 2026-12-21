@@ -12,6 +12,8 @@ import { isPlainKey, type KeyboardModifierEventLike } from "../../utils/keyboard
 import { pageCursorTarget } from "./page-cursor";
 
 export interface ListViewItem {
+  /** False for names supplied by the user. */
+  translate?: boolean;
   id: string;
   label: string;
   description?: string;
@@ -163,7 +165,7 @@ function DefaultRow({
           flexShrink={1}
           minWidth={0}
         >
-          {t(item.label)}
+          {item.translate === false ? item.label : t(item.label)}
         </Text>
       </Box>
       {item.detail && (

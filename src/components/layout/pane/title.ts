@@ -72,6 +72,8 @@ export function getBasePaneDisplayTitle(
   paneDef: PaneDef,
   panes?: ReadonlyMap<string, PaneDef>,
 ): string {
+  // CCASSM saves its default title when reusing the scanner across tabs.
+  if (instance.paneId === "ccass-market" && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.paneId === "chat") {
     const channelId = typeof instance.settings?.channelId === "string" && instance.settings.channelId.trim()
       ? instance.settings.channelId.trim()
@@ -101,6 +103,8 @@ export function getBasePaneDisplayTitle(
     return ticker ? `${mnemonic} ${titleTickerKey(ticker)}` : mnemonic;
   }
 
+  // ERN, EVTS and NI store the default name as an explicit title, including in saved layouts.
+  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry") && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.title) return displayStoredTitle(instance.title);
 
   if (instance.paneId === "portfolio-list") {

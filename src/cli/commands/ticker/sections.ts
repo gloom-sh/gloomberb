@@ -6,6 +6,7 @@ import { formatReportedMoney } from "../../../utils/reported-money";
 import { ttmAtAppRate, appTtmRate } from "../../../utils/fundamentals";
 import { type CashRunway, type RunwayEstimate, formatRunwayMonths, burnsCash } from "../../../utils/cash-runway";
 import { formatCompact, formatCurrencyCode, formatCurrency } from "../../../utils/format";
+import { getLanguage } from "../../../i18n";
 import { type MarketFormatOptions, withStablePriceDigits, formatMarketQuantity, formatMarketCostWithCurrency, formatMarketPriceWithCurrency } from "../../../market-data/market/format";
 import { cliStyles, renderSection, renderStats, wrapText, cliTerminalWidth, type CliStatEntry, colorBySign } from "../../../utils/cli-output";
 import { formatQuoteBookTime } from "../../../market-data/quotes/time";
@@ -22,6 +23,7 @@ import type { NewsArticle } from "../../../news/types";
 import type { TickerRecord } from "../../../types/ticker";
 import type { CliCommandContext } from "../../../types/plugin";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, lotCostFxRate, resolvePortfolioMarketValue, resolvePortfolioPositionPnl } from "../../../portfolio/position-metrics";
+import { listingCurrency, portfolioQuote } from "../../../portfolio/valuation-quote";
 import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-currency";
 import { isFuturesTicker } from "../../../portfolio/futures-positions";
 import { isOptionTicker, positionContractMultiplier } from "../../../portfolio/position-metrics";
@@ -215,8 +217,8 @@ export function buildStatementMetrics(
     ["Diluted EPS", withEstimateMark(money(statement.eps, true), isEstimatedPerShare(statement, "eps"))],
     // Labelled only when the service says the row counts receipts.
     ["Diluted Shares", statement.dilutedShares != null && statement.shareBasis === "depositary_receipt"
-      ? `${formatCompact(statement.dilutedShares)} (ADR equivalent)`
-      : formatCompact(statement.dilutedShares)],
+      ? `${formatCompact(statement.dilutedShares, { locale: getLanguage() })} (ADR equivalent)`
+      : formatCompact(statement.dilutedShares, { locale: getLanguage() })],
   ];
 }
 
@@ -226,17 +228,17 @@ export function buildStatementMetrics(
  */
 /** `504.5M (as of 2026-09-03)`: a share count with the day it was counted, when that is known (a 10-K or 10-Q cover count). */
 export function datedCount(count: number, asOf: string | undefined): string {
-  return asOf ? `${formatCompact(count)} (as of ${asOf})` : formatCompact(count);
+  return asOf ? `${formatCompact(count, { locale: getLanguage() })} (as of ${asOf})` : formatCompact(count, { locale: getLanguage() });
 }
 
 export function sharesOutstandingText(fundamentals: TickerFinancials["fundamentals"], inReceipts: boolean): string {
   const shares = fundamentals?.sharesOutstanding;
-  if (shares == null) return formatCompact(shares);
+  if (shares == null) return formatCompact(shares, { locale: getLanguage() });
   if (!inReceipts) return datedCount(shares, fundamentals?.sharesOutstandingAsOf);
   const ordinary = fundamentals?.shareBasis === "depositary_receipt" ? fundamentals.underlyingOrdinaryShares : undefined;
   return ordinary != null && Number.isFinite(ordinary) && ordinary > 0
-    ? `${formatCompact(shares)} (ADR equivalent = ${formatCompact(ordinary)} ordinary shares)`
-    : `${formatCompact(shares)} (ADR equivalent)`;
+    ? `${formatCompact(shares, { locale: getLanguage() })} (ADR equivalent = ${formatCompact(ordinary, { locale: getLanguage() })} ordinary shares)`
+    : `${formatCompact(shares, { locale: getLanguage() })} (ADR equivalent)`;
 }
 
 /** Provider prose is wrapped; `verbatim` keeps the user's own spacing, such as a table in a note. */
@@ -382,9 +384,8 @@ export function shouldFetchSecFilings(
   });
 }
 
-export async function appendTickerPositions(lines: string[], tickerFile: TickerRecord | null, quote: TickerFinancials["quote"],
+export async function appendTickerPositions(lines: string[], tickerFile: TickerRecord | null, candidate: TickerFinancials["quote"],
   config: AppConfig, toBase: ReportBaseConverter, rates: ReportRateNotes, converterFor: (currency: string) => ReportBaseConverter): Promise<void> {
-  const quoteCurrency = quote?.currency?.trim() || tickerFile?.metadata.currency?.trim() || "";
   const codes = writesCurrencyCodes(config);
   const money = codes ? formatCurrencyCode : formatCurrency;
   const conversions = new Map<string, { convert: ReportBaseConverter; currencies: Set<string> }>();
@@ -394,6 +395,8 @@ export async function appendTickerPositions(lines: string[], tickerFile: TickerR
     const positions = tickerFile.metadata.positions.filter((position) => position.shares !== 0);
 
     for (const [index, position] of positions.entries()) {
+      const quote = portfolioQuote(tickerFile, candidate, position.portfolio);
+      const quoteCurrency = listingCurrency(tickerFile, quote);
       const portfolio = config.portfolios.find((portfolio) => portfolio.id === position.portfolio);
       const portfolioName = portfolio?.name ?? position.portfolio;
       const currency = resolvePortfolioTotalsCurrency(portfolio, config.baseCurrency);

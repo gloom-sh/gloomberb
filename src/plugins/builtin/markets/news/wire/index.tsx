@@ -1,3 +1,4 @@
+import { newsLabel } from "./news-labels";
 import type { PluginModule } from "../../../plugin-module";
 import {
   BREAKING_NEWS_NOTIFICATIONS_ENABLED_KEY,
@@ -59,8 +60,8 @@ const BreakingPane = createNewsPresetPane({
   title: "Breaking news",
   query: NEWS_QUERY_PRESETS.breaking,
   // A story can merge several outlets, so one source name would misattribute it.
-  columns: ["time", "title", "tickers", "categories", "importance"],
-  defaultSort: { columnId: "importance", direction: "desc" },
+  columns: ["rank", "time", "title", "tickers", "categories", "importance"],
+  defaultSort: { columnId: "rank", direction: "desc" },
   emptyStateTitle: "No breaking news",
   emptyStateHint: "Breaking stories appear when high-priority headlines arrive.",
 });
@@ -97,7 +98,7 @@ function createNewsWirePanes(includeFeedManagement: boolean): PluginModule["pane
               key: "rssSources",
               actionId: "rss-sources",
               label: "RSS Sources",
-              description: "Enable or disable bundled feeds, or add, edit, and remove custom RSS sources.",
+              description: "Add, edit, toggle, or remove custom RSS sources.",
               type: "action",
               storage: "plugin",
               actionLabel: "Open",
@@ -200,12 +201,13 @@ const newsWirePaneTemplates: PluginModule["paneTemplates"] = [
       openWithoutArg: true,
       argOptions: () => NEWS_INDUSTRY_CODES
         .filter((entry) => entry.code !== "ALL")
-        .map((entry) => ({ value: entry.code, label: entry.label })),
+        .map((entry) => ({ value: entry.code, label: newsLabel(entry.label) })),
     },
     // An unknown code still opens, on a body that lists the codes.
     createInstance: (_context, options) => {
       const input = options?.arg?.trim();
-      const code = input ? parseNewsIndustryCode(input)?.code ?? input.toUpperCase() : "ALL";
+      const entry = parseNewsIndustryCode(input) ?? NEWS_INDUSTRY_CODES.find((topic) => newsLabel(topic.label) === input);
+      const code = entry?.code ?? (input ? input.toUpperCase() : "ALL");
       return { title: code === "ALL" ? TOPIC_NEWS_TITLE : `NI ${code}`, params: { code } };
     },
   },

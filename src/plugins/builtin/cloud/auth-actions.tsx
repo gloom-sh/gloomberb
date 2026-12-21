@@ -103,7 +103,7 @@ function LockState({ none }: { none?: string }) {
 const subscribeWallUser = (listener: () => void) => apiClient.subscribeCurrentUser(listener);
 const getWallUserId = () => apiClient.getCurrentUser()?.id;
 
-function useWallView(placement: string, rendered: boolean): void {
+export function useWallView(placement: string, rendered: boolean): void {
   const visible = usePaneVisible();
   const userId = useSyncExternalStore(subscribeWallUser, getWallUserId, getWallUserId);
   useEffect(() => {
@@ -130,7 +130,7 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
     );
   }
   if (offer.pending || offer.none) return <LockState none={offer.none} />;
-  const hint = [paneHint, offer.free].filter(Boolean).join(" ") || undefined;
+  const hint = [paneHint && t(paneHint), offer.free].filter(Boolean).join(" ") || undefined;
   const title = needsVerification
     ? tf("Verify your email to {action}.", { action: t(action) })
     : pro ? tf("Gloom Cloud Pro: Sign in to {action}.", { action: t(action) })
@@ -188,8 +188,8 @@ export function CloudProWall({ placement, title, message, lock, symbol, exchange
   return (
     <PaneStatusBody
       empty
-      emptyTitle={title}
-      emptyMessage={message}
+      emptyTitle={t(title)}
+      emptyMessage={t(message)}
       emptyHint={offer.free}
       actions={<>
         <Button label={t("Upgrade to Pro")} onPress={openUpgrade} />

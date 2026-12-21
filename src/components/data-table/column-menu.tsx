@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
 import { t, tf } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useOptionalDialog } from "../../ui/dialog";
 import { logFailure } from "../../utils/log-failure";
@@ -9,7 +10,7 @@ import type { DataTableColumn } from "../ui";
 const NO_ITEMS: readonly ContextMenuItem[] = [];
 
 function columnName(column: DataTableColumn): string {
-  return column.label.trim() || column.title || column.id;
+  return column.displayLabel?.trim() || column.label.trim() || column.title || column.id;
 }
 
 /**
@@ -32,6 +33,7 @@ export function useDataTableColumnMenuItems({
   reset: () => void;
 }): readonly ContextMenuItem[] {
   const dialog = useOptionalDialog();
+  const language = useAppLanguage();
   const latest = useRef({ columns, anchoredColumns, onColumnMove });
   latest.current = { columns, anchoredColumns, onColumnMove };
   const movable = !!onColumnMove && columns.length - anchoredColumns >= 2;
@@ -70,10 +72,10 @@ export function useDataTableColumnMenuItems({
     return [
       ...dialog ? [{
         id: "move-column",
-        label: "Move Column…",
+        label: t("Move Column…"),
         onSelect: () => move().catch(logFailure("data-table", "Move Column failed")),
       }] : [],
-      ...customized ? [{ id: "reset-columns", label: "Reset Columns", onSelect: reset }] : [],
+      ...customized ? [{ id: "reset-columns", label: t("Reset Columns"), onSelect: reset }] : [],
     ];
-  }, [customized, dialog, enabled, movable, reset]);
+  }, [customized, dialog, enabled, language, movable, reset]);
 }

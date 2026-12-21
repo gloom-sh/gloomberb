@@ -19,6 +19,11 @@ import { loadBrowserRows, sliceLatestFilingsPage } from "../../plugins/builtin/f
 import { buildBrowserRows } from "../../plugins/builtin/filings/thirteenf/model";
 import type { ThirteenFFormSummary } from "../../plugins/builtin/filings/thirteenf/types";
 import { onboardingCoachRows } from "../../components/onboarding/onboarding-frame";
+import { getLanguage, setLanguage } from "../../i18n";
+import { createDataTableCsv } from "../../components/data-table/export";
+import { boardReport, type BoardRow } from "../../plugins/builtin/equities/earnings/board-model";
+import { boardColumns, renderBoardCell } from "../../plugins/builtin/equities/earnings/board-table";
+import { loadNoEarningsText } from "../../plugins/builtin/equities/earnings/no-earnings";
 import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
 import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
 import { catalystDateBasis } from "../../plugins/builtin/filings/catalysts/model";
@@ -221,6 +226,41 @@ test("reported quarters past the pending window show EPS unavailable instead of 
   }
 });
 
+test("the earnings board CSV keeps analyst counts when translated headers take more room", () => {
+  const report = boardReport({
+    symbol: "AAPL", name: "Apple", date: "2027-03-10", dateStatus: "projected", fiscalPeriod: "2027-01", timing: "amc",
+    timingSource: "history", reportedAt: null, marketCap: null, epsEstimate: 2.31, epsAnalysts: 24, epsActual: null,
+    revenueEstimate: null, revenueAnalysts: null, revenueActual: null, implied: null, realized: null, averageMove: 0.03, averageReports: 8,
+  }, new Map());
+  const items: BoardRow[] = [{ kind: "report", key: report.key, report, showDay: true }];
+  const csv = () => createDataTableCsv({
+    columns: boardColumns(140, { kind: "upcoming" }), items, renderCell: (row, column) => renderBoardCell(row, column),
+  });
+  const language = getLanguage();
+  try {
+    setLanguage("en");
+    const english = csv();
+    expect(english).toContain(",ESTS,");
+    expect(english).toContain(",24,");
+    setLanguage("zh-CN");
+    expect(csv()).toBe(english);
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("ERN explains an ETF in the pane language and keeps the command-line hint in English", async () => {
+  const provider = { getQuote: async () => createTestQuote({ symbol: "SPY", instrumentType: "ETF" }) };
+  const language = getLanguage();
+  try {
+    setLanguage("zh-CN");
+    expect(await loadNoEarningsText(provider, "SPY", "pane")).toBe("SPY 是 ETF，不发布财报。请试试 ERN AAPL。");
+    expect(await loadNoEarningsText(provider, "SPY", "cli")).toBe("SPY is an ETF; ETFs have no earnings. Try `fn ERN AAPL`.");
+  } finally {
+    setLanguage(language);
+  }
+});
+
 test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue is already available", async () => {
   const ticker = "BASIS";
   const today = "2026-12-04";
@@ -257,6 +297,18 @@ test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue
     const rows = historyRows(payload, today, null);
     const basis = historyColumns(160, rows).find((column) => column.id === "basis")!;
     expect(renderHistoryCell(rows[0]!, basis).text).toBe("–/adj");
+    const historyCsv = () => createDataTableCsv({
+      columns: historyColumns(240, rows), items: rows, renderCell: (row, column) => renderHistoryCell(row, column),
+    });
+    const language = getLanguage();
+    const original = historyCsv();
+    try {
+      setLanguage("zh-CN");
+      expect(renderHistoryCell(rows[0]!, basis).text).not.toBe("–/adj");
+      expect(historyCsv()).toBe(original);
+    } finally {
+      setLanguage(language);
+    }
     for (const args of [["ERN", ticker], ["EVT", ticker]]) {
       const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(args), { command: "fn" });
       const report = await buildFunctionReport(resolved, market, ticker, catalog);

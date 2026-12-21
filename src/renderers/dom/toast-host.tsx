@@ -1,5 +1,7 @@
 /** @jsxImportSource react */
 import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { t } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
 import { useActionShortcut } from "../../ui";
 import {
   createToastStore,
@@ -12,6 +14,7 @@ import { WebButton } from "./desktop/controls";
 import { WebIconButton } from "./desktop/icons";
 
 function ToastViewport({ store }: { store: ToastStore }) {
+  useAppLanguage();
   const toasts = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   useToastsShown(toasts);
   const { dismiss } = store;
@@ -19,7 +22,7 @@ function ToastViewport({ store }: { store: ToastStore }) {
   const dismissShortcut = useActionShortcut("notification-dismiss");
   const newestActionId = toasts.findLast((toast) => toast.options?.action)?.id;
   return (
-    <div className="gloom-toast-viewport" aria-label="Notifications" aria-live="polite">
+    <div className="gloom-toast-viewport" aria-label={t("Notifications")} aria-live="polite">
       {toasts.map((toast) => {
         const { action, secondaryAction, title, subtitle } = toast.options ?? {};
         const activate = () => {
@@ -71,7 +74,7 @@ function ToastViewport({ store }: { store: ToastStore }) {
               )}
               <WebIconButton
                 icon="close"
-                label="Dismiss notification"
+                label={t("Dismiss notification")}
                 shortcut={dismissShortcut || undefined}
                 onPress={() => dismiss(toast.id)}
               />

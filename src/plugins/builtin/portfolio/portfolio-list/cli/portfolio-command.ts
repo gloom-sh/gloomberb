@@ -240,7 +240,7 @@ async function addTickerToPortfolioCommand(
   await addOneSymbol(ctx, market, {
     symbol,
     exchange,
-    collection: { kind: "portfolio", name: portfolio.name },
+    collection: { kind: "portfolio", id: portfolio.id, name: portfolio.name },
     notes,
     retry: (key) => `gloom portfolio add ${shellWord(portfolio.name)} ${key}`,
     reject: cashRefusal(portfolio, exchange),
@@ -453,7 +453,8 @@ async function setPositionCommand(
           .values().next().value ?? null
         : null;
       const boughtRate = storedRate ?? dated?.rate ?? null;
-      const rateDate = costFx?.date ?? dated?.date ?? null;
+      const rateDate = storedRate !== null ? lot?.costFxDate ?? null : dated?.date ?? null;
+      const rateSource = storedRate !== null ? lot?.costFxSource ?? "saved" : dated ? "close" : null;
       // The purchase date shows where it was given or sets the rate; a lot in the portfolio's currency otherwise prints as it did.
       const purchaseDate = lot?.dateAcquired && (cost.date || foreign) ? lot.dateAcquired : null;
       ctx.printResult({
@@ -464,7 +465,11 @@ async function setPositionCommand(
               contractSize: (multiplier ?? optionMultiplier) != null ? optionContractSizeLabel((multiplier ?? optionMultiplier)!) : null }
             : {}),
           ...(purchaseDate ? { dateAcquired: purchaseDate } : {}),
-          ...(foreign ? { costFxRate: boughtRate, costFxCurrency: portfolioCurrency, costFxDate: rateDate } : {}),
+          ...(foreign ? {
+            costFxRate: boughtRate, costFxCurrency: portfolioCurrency, costFxDate: rateDate, costFxSource: rateSource,
+            costFxFromCurrency: currency, costFxToCurrency: portfolioCurrency,
+            costFxAppliedRate: boughtRate, costFxAppliedRateExact: boughtRate === null ? null : String(boughtRate),
+          } : {}),
           ...(currencyNote ? { totalsCurrency: portfolioCurrency } : {}),
         },
         warnings: notes.length > 0 ? notes : undefined,

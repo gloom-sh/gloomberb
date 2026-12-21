@@ -1,3 +1,7 @@
+import { readListingNames } from "./listing-names";
+import { decodeNames } from "./name-snapshot";
+import counterPairs from "./hk-counter-pairs.json";
+import { readEquityNames, readExchangeNames, readMainlandNames } from "./mainland-names";
 import { instrumentTypeLabel } from "../instrument-kind";
 import { describe, expect, jest, test } from "bun:test";
 import type { DataProvider } from "../../types/data-provider";
@@ -9,8 +13,12 @@ import {
   buildTickerSearchCandidates,
   createLocalTickerSearchCandidates,
   findExactTickerSearchMatch,
+  isOtherVenueItem,
   listingChoiceQuery,
+  matchesExplicitVenue,
   normalizeTickerInput,
+  OTHER_VENUES_CATEGORY,
+  parseExplicitVenueQuery,
   rankTickerSearchItems,
   resolveTickerSearch,
   searchTickerCandidates,
@@ -36,6 +44,47 @@ function makeSearchResult(
   };
 }
 
+test("a numeric listing leads its issuer's other codes regardless of provider order or home venue", () => {
+  const stock = makeSearchResult("002594", "BYD Company Limited", { exchange: "SZSE", currency: "CNY", homeListing: true });
+  const other = makeSearchResult("1211", stock.name, { exchange: "HKEX", currency: "HKD", searchAliases: ["002594"] });
+  for (const providerResults of [[stock, other], [other, stock]]) {
+    for (const homeVenue of [undefined, "HKEX"]) {
+      const options = { query: "002594", providerResults, homeVenue, tickers: new Map() };
+      const items = buildTickerSearchCandidates(options);
+      expect(items.map((item) => item.symbol)).toEqual(["002594", "1211"]);
+      expect(items[0]?.category).toBe("Primary Listing");
+      expect(buildTickerSearchCandidates({ ...options, totalLimit: 1 })[0]?.symbol).toBe("002594");
+      expect(findExactTickerSearchMatch(items.slice(1), "002594")).toBeNull();
+      expect(findExactTickerSearchMatch(items, "1211:HKEX")?.symbol).toBe("1211");
+    }
+  }
+});
+
+test("a zero-padded home listing still leads its bare code over another venue's same digits", () => {
+  const regional = makeSearchResult("700", "Certara Inc.", { exchange: "XHAM", currency: "EUR" });
+  const tencent = makeSearchResult("0700", "Tencent Holdings Limited", { exchange: "HKEX", currency: "HKD",
+    homeListing: true, preferredNameMatch: true, searchAliases: ["700"] });
+  for (const homeVenue of [undefined, "HKEX"]) {
+    const items = buildTickerSearchCandidates({ query: "700", providerResults: [regional, tencent], homeVenue, tickers: new Map() });
+    expect(items.map((item) => item.symbol)).toEqual(["0700", "700"]);
+  }
+});
+
+test("saving the other line of a numeric listing never makes its alias the requested code", () => {
+  const saved = createTestTicker("1211", "BYD Company Limited", { exchange: "HKEX", currency: "HKD" });
+  const items = buildTickerSearchCandidates({
+    query: "002594",
+    tickers: new Map([["1211", saved]]),
+    homeVenue: "HKEX",
+    providerResults: [
+      makeSearchResult("1211", saved.metadata.name, { exchange: "HKEX", searchAliases: ["002594"] }),
+      makeSearchResult("002594", saved.metadata.name, { exchange: "SZSE" }),
+    ],
+  });
+  expect(items[0]?.symbol).toBe("002594");
+  expect(items.find((row) => row.symbol === "1211")?.saved).toBe(true);
+});
+
 test("a fresh exact coin-name search offers spot before tracker listings, without rewriting explicit searches", () => {
   const tracker = makeSearchResult("BITCOIN.XBT", "Bitcoin Tracker One XBT Provider", { exchange: "SFB", type: "ETF" });
   const spot = makeSearchResult("BTC-USD", "Bitcoin", { exchange: "CCC", type: "CRYPTOCURRENCY" });
@@ -52,6 +101,25 @@ function makeDataProvider(results: InstrumentSearchResult[]): DataProvider {
     search: async () => results,
   });
 }
+
+test("a bare index code offers the verified index alongside existing listings without changing broker searches", async () => {
+  const korean = makeSearchResult("000300", "Dhautonex", { exchange: "KRX" });
+  const index = makeSearchResult("000300", "CSI 300", { exchange: "SSE", type: "INDEX" });
+  const calls: string[] = [];
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      calls.push(query);
+      return query === "000300.SS" ? [makeSearchResult("510300"), index] : [korean];
+    },
+  });
+  const options = { query: "000300", tickers: new Map(), dataProvider };
+  const listings = await searchTickerCandidates(options);
+  expect(listings.map((row) => row.exchangeLabel)).toEqual(["KRX", "SSE"]);
+  calls.length = 0;
+  await searchTickerCandidates({ ...options, query: "000300:KRX" });
+  await searchTickerCandidates({ ...options, searchContext: { brokerId: "test" } });
+  expect(calls).not.toContain("000300.SS");
+});
 
 describe("ticker-search utilities", () => {
   test.each([
@@ -2090,6 +2158,83 @@ describe("ticker-search utilities", () => {
     expect(await upsertTickerFromSearchResult(repository as any, result)).toMatchObject({ created: false, ticker });
   });
 
+  test("upsertTickerFromSearchResult coordinates competing keys without blocking unrelated symbols or retries", async () => {
+    const store = new Map<string, TickerRecord>();
+    let releaseAbcLoad!: () => void;
+    const abcLoadGate = new Promise<void>((resolve) => { releaseAbcLoad = resolve; });
+    let abcLoadEntered!: () => void;
+    const abcEnteredPromise = new Promise<void>((resolve) => { abcLoadEntered = resolve; });
+    let gatedOnce = false;
+    let failOnce = true;
+
+    const repository = {
+      loadTicker: async (symbol: string) => {
+        if (symbol === "ABC" && !gatedOnce) {
+          gatedOnce = true;
+          abcLoadEntered();
+          await abcLoadGate;
+        }
+        if (symbol === "RETRY" && failOnce) {
+          failOnce = false;
+          throw new Error("transient load failure");
+        }
+        return store.get(symbol) ?? null;
+      },
+      createTicker: async (metadata: TickerRecord["metadata"]) => {
+        const record: TickerRecord = { metadata };
+        store.set(metadata.ticker, record);
+        return record;
+      },
+      saveTicker: async (ticker: TickerRecord) => {
+        store.set(ticker.metadata.ticker, ticker);
+      },
+    };
+
+    // 1. Start ABC on HKEX (pauses inside loadTicker) and ABC on SGX concurrently.
+    const abcHk = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("ABC", "ABC HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    await abcEnteredPromise;
+    const abcSg = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("ABC", "ABC SG", { exchange: "SGX", currency: "SGD" }),
+    );
+
+    // 2. Unrelated symbol completes immediately while ABC is still paused.
+    const msft = await upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("MSFT", "Microsoft", { exchange: "NASDAQ", currency: "USD" }),
+    );
+    expect(msft.created).toBe(true);
+    expect(msft.ticker.metadata).toMatchObject({ ticker: "MSFT", exchange: "NASDAQ" });
+
+    // Release ABC gate and verify both venues preserve distinct keys.
+    releaseAbcLoad();
+    const [hkResult, sgResult] = await Promise.all([abcHk, abcSg]);
+    expect(hkResult.ticker.metadata).toMatchObject({ ticker: "ABC", exchange: "HKEX" });
+    expect(sgResult.ticker.metadata).toMatchObject({ ticker: "ABC:XSES", exchange: "SGX" });
+    expect([...store.keys()].sort()).toEqual(["ABC", "ABC:XSES", "MSFT"]);
+
+    // 3. Rejection on one call does not block a queued waiter or subsequent retry on the same key.
+    const firstFail = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    const queuedAfterFail = upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry SG", { exchange: "SGX", currency: "SGD" }),
+    );
+    await expect(firstFail).rejects.toThrow(/transient load failure/);
+    const queued = await queuedAfterFail;
+    expect(queued.ticker.metadata).toMatchObject({ ticker: "RETRY", exchange: "SGX" });
+    const retried = await upsertTickerFromSearchResult(
+      repository as any,
+      makeSearchResult("RETRY", "Retry HK", { exchange: "HKEX", currency: "HKD" }),
+    );
+    expect(retried.ticker.metadata).toMatchObject({ ticker: "RETRY:XHKG", exchange: "HKEX" });
+  });
+
   test("exposes local ticker candidates in saved category", () => {
     expect(createLocalTickerSearchCandidates([createTestTicker("TSLA", "Tesla")])).toEqual([
       expect.objectContaining({
@@ -2214,4 +2359,323 @@ describe("ticker-search utilities", () => {
       expect(resolved, query).toMatchObject({ kind: "provider", symbol: "XU100.IS", result: { exchange: "BIST" } });
     }
   });
+
+  test("constrains explicit-venue queries to the named venue and labels off-venue listings under Other Venues", async () => {
+    const usListingVenues = ["NYSE", "NASDAQ", "AMEX", "ARCA", "BATS"];
+    expect(parseExplicitVenueQuery("腾讯控股:NYSE")).toMatchObject({
+      baseQuery: "腾讯控股",
+      venueLabel: "NYSE",
+      exactVenue: "NYSE",
+      venues: usListingVenues,
+    });
+    expect(parseExplicitVenueQuery("腾讯控股：NYSE")).toMatchObject({
+      baseQuery: "腾讯控股",
+      venueLabel: "NYSE",
+      exactVenue: "NYSE",
+      venues: usListingVenues,
+    });
+    expect(parseExplicitVenueQuery("SPY:AMEX")).toMatchObject({
+      baseQuery: "SPY",
+      venueLabel: "AMEX",
+      exactVenue: "AMEX",
+    });
+    expect(parseExplicitVenueQuery("SPY:AMEX")?.venues).toEqual(expect.arrayContaining(usListingVenues));
+    expect(parseExplicitVenueQuery("SPY:NYSE AMERICAN")).toMatchObject({
+      baseQuery: "SPY",
+      venueLabel: "AMEX",
+      exactVenue: "AMEX",
+    });
+    expect(parseExplicitVenueQuery("TCEHY:OTC")).toMatchObject({
+      baseQuery: "TCEHY",
+      venueLabel: "OTC",
+      exactVenue: "OTC",
+      venues: ["OTC"],
+    });
+    expect(parseExplicitVenueQuery("7203:TSE")).toMatchObject({ baseQuery: "7203", venueLabel: "TSE", venues: ["TSX", "JPX"] });
+    for (const nonVenue of ["腾讯控股", "NET:", "NET:N", "FRED:DFII10", "KALSHI:KXBTC"]) {
+      expect(parseExplicitVenueQuery(nonVenue), nonVenue).toBeNull();
+    }
+
+    const tencent = makeSearchResult("0700", "Tencent Holdings Limited", {
+      exchange: "HKEX",
+      currency: "HKD",
+      homeListing: true,
+      searchAliases: ["腾讯控股", "腾讯"],
+    });
+    const tencentOtc = makeSearchResult("TCEHY", "Tencent Holdings Limited", {
+      exchange: "OTC",
+      currency: "USD",
+      searchAliases: ["腾讯控股", "Tencent"],
+    });
+    const tencentPnk = makeSearchResult("TCEHY", "Tencent Holdings Limited", {
+      exchange: "PNK",
+      currency: "USD",
+      searchAliases: ["Tencent"],
+    });
+    const spyArca = makeSearchResult("SPY", "SPDR S&P 500 ETF Trust", { exchange: "ARCA", type: "ETF", currency: "USD" });
+    const spyAsx = makeSearchResult("SPY", "SPDR S&P 500 ETF Trust", { exchange: "ASX", type: "ETF", currency: "AUD" });
+    const qqqNasdaq = makeSearchResult("QQQ", "Invesco QQQ Trust", { exchange: "NASDAQ", type: "ETF", currency: "USD" });
+    const qqqByma = makeSearchResult("QQQ", "Invesco QQQ Trust", { exchange: "BYMA", type: "ETF", currency: "ARS" });
+    const arkkBats = makeSearchResult("ARKK", "ARK Innovation ETF", { exchange: "BATS", type: "ETF", currency: "USD" });
+    const arkkKuwait = makeSearchResult("ARKK", "Arkan Al-Kuwait Real Estate", { exchange: "KUWAIT", type: "Common Stock", currency: "KWD" });
+    const brkNyse = makeSearchResult("BRK.B", "Berkshire Hathaway Inc.", { exchange: "NYSE", type: "Common Stock", currency: "USD", homeListing: true });
+    const brkcArca = makeSearchResult("BRKC", "Direxion Daily BRKB Bull 2X ETF", { exchange: "ARCA", type: "ETF", currency: "USD" });
+    const bocHk = makeSearchResult("3988", "Bank of China Limited", {
+      exchange: "HKEX",
+      currency: "HKD",
+      searchAliases: ["中国银行"],
+    });
+    const bocSh = makeSearchResult("601988", "Bank of China Limited", {
+      exchange: "SSE",
+      currency: "CNY",
+      homeListing: true,
+      searchAliases: ["中国银行", "中国银行:HKEX", "中国银行:NYSE"],
+    });
+    const csi300 = makeSearchResult("510300", "Huatai-PB CSI 300 ETF", {
+      exchange: "SSE",
+      type: "ETF",
+      currency: "CNY",
+    });
+    const appleUs = makeSearchResult("AAPL", "Apple Inc.", {
+      exchange: "NASDAQ",
+      currency: "USD",
+      homeListing: true,
+      popularity: 1000,
+    });
+    const appleLse = makeSearchResult("0R2V", "Apple Inc.", {
+      exchange: "LSE",
+      currency: "USD",
+      popularity: 10,
+    });
+    const toyota = makeSearchResult("7203", "Toyota Motor Corporation", { exchange: "JPX", currency: "JPY", homeListing: true });
+    const rbc = makeSearchResult("RY", "Royal Bank of Canada", { exchange: "TSX", currency: "CAD", homeListing: true });
+    const rbcUs = makeSearchResult("RY", "Royal Bank of Canada", { exchange: "NYSE", currency: "USD" });
+    const roche = makeSearchResult("ROP", "Roche Holding AG", { exchange: "SWX", currency: "CHF", searchAliases: ["ROG"] });
+    const eurusd = makeSearchResult("EURUSD=X", "EUR/USD", { exchange: "CCY", type: "CURRENCY", currency: "USD" });
+
+    const dataProvider = createTestDataProvider({
+      search: async (query) => {
+        const q = query.trim();
+        if (q.includes("腾讯控股")) return [tencent, tencentOtc];
+        if (q.toLowerCase().startsWith("tencent")) return [tencent, tencentOtc];
+        if (q.toUpperCase().startsWith("TCEHY")) return [tencentPnk];
+        if (q.toUpperCase().startsWith("SPY")) return [spyArca, spyAsx];
+        if (q.toUpperCase().startsWith("QQQ")) return [qqqNasdaq, qqqByma];
+        if (q.toUpperCase().startsWith("ARKK")) return [arkkKuwait, arkkBats];
+        if (q.toUpperCase().startsWith("BRK.B")) return [brkcArca, brkNyse];
+        if (q.includes("中国银行")) return [bocSh, bocHk];
+        if (q.includes("510300")) return [csi300];
+        if (q.toLowerCase().includes("apple")) return [appleUs, appleLse];
+        if (q.startsWith("7203")) return [toyota];
+        if (q.toUpperCase().startsWith("RY")) return [rbcUs, rbc];
+        if (q.toUpperCase().startsWith("ROG") || q.toUpperCase().startsWith("ROP")) return [roche];
+        if (q.toUpperCase().startsWith("EURUSD")) return [eurusd];
+        return [];
+      },
+    });
+
+    const savedTencent = new Map([["0700:HKEX", createTestTicker("0700:HKEX", "Tencent Holdings Limited", { exchange: "HKEX", currency: "HKD" })]]);
+    for (const query of ["腾讯控股:NYSE", "腾讯控股：NYSE", "Tencent:NYSE"]) {
+      const candidates = await searchTickerCandidates({ query, tickers: savedTencent, dataProvider });
+      expect(candidates.every((item) => item.category === OTHER_VENUES_CATEGORY && item.otherVenue === true), query).toBe(true);
+      expect(candidates.map((item) => item.exchangeLabel), query).toEqual(expect.arrayContaining(["HKEX", "OTC"]));
+      expect(await resolveTickerSearch({ query, activeTicker: null, tickers: savedTencent, dataProvider }), query).toBeNull();
+    }
+
+    // US primary listing venues (NYSE, NASDAQ, AMEX/NYSE American, ARCA, BATS) act as one market, while OTC stays excluded.
+    for (const [query, symbol, exchange, otherExchange] of [
+      ["SPY:NYSE", "SPY", "ARCA", "ASX"],
+      ["SPY:AMEX", "SPY", "ARCA", "ASX"],
+      ["SPY:NYSE AMERICAN", "SPY", "ARCA", "ASX"],
+      ["QQQ:NYSE", "QQQ", "NASDAQ", "BYMA"],
+      ["ARKK:NYSE", "ARKK", "BATS", "KUWAIT"],
+      ["BRK.B:NYSE", "BRK.B", "NYSE", null],
+    ] as const) {
+      const candidates = await searchTickerCandidates({ query, tickers: new Map(), dataProvider });
+      expect(candidates[0], query).toMatchObject({ symbol, exchangeLabel: exchange });
+      expect(candidates[0]?.otherVenue, query).toBeUndefined();
+      if (otherExchange) {
+        expect(candidates.find((item) => item.exchangeLabel === otherExchange), query).toMatchObject({
+          category: OTHER_VENUES_CATEGORY,
+          otherVenue: true,
+        });
+      }
+      expect(await resolveTickerSearch({ query, activeTicker: null, tickers: new Map(), dataProvider, allowPeerUsListingVenues: true }), query)
+        .toMatchObject({ kind: "provider", symbol, result: { exchange } });
+    }
+    expect(await resolveTickerSearch({ query: "TCEHY:OTC", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "TCEHY", result: { exchange: "PNK" } });
+
+    // A SMART-routed broker row without primaryExchange still resolves its venue from `right`.
+    const smartBrokerRow = { label: "0700", symbol: "0700", exchangeLabel: "SMART", right: "HKEX" };
+    expect(matchesExplicitVenue(smartBrokerRow, parseExplicitVenueQuery("腾讯控股:HKEX")!)).toBe(true);
+    expect(matchesExplicitVenue(smartBrokerRow, parseExplicitVenueQuery("腾讯控股:NYSE")!)).toBe(false);
+    expect(matchesExplicitVenue({ label: "0700", symbol: "0700", exchangeLabel: "SMART", right: "SMART" }, parseExplicitVenueQuery("腾讯控股:HKEX")!)).toBe(false);
+    expect(isOtherVenueItem({ otherVenue: true })).toBe(true);
+    expect(isOtherVenueItem({ category: OTHER_VENUES_CATEGORY })).toBe(true);
+    expect(isOtherVenueItem({ category: "Primary Listing" })).toBe(false);
+
+    const bocCandidates = await searchTickerCandidates({ query: "中国银行:HKEX", tickers: new Map(), dataProvider });
+    expect(bocCandidates.map((item) => [item.symbol, item.exchangeLabel, item.category, item.otherVenue])).toEqual([
+      ["3988", "HKEX", "Primary Listing", undefined],
+      ["601988", "SSE", OTHER_VENUES_CATEGORY, true],
+    ]);
+    expect(await resolveTickerSearch({ query: "中国银行:HKEX", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "3988", result: { exchange: "HKEX" } });
+
+    const csiOffVenue = await searchTickerCandidates({ query: "510300:HKEX", tickers: new Map(), dataProvider });
+    expect(csiOffVenue.map((item) => [item.symbol, item.category, item.otherVenue])).toEqual([
+      ["510300", OTHER_VENUES_CATEGORY, true],
+    ]);
+    expect(await resolveTickerSearch({ query: "510300:HKEX", activeTicker: null, tickers: new Map(), dataProvider })).toBeNull();
+    expect(await resolveTickerSearch({ query: "510300:SSE", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "510300", result: { exchange: "SSE" } });
+
+    const bareTencent = await searchTickerCandidates({ query: "腾讯控股", tickers: new Map(), dataProvider });
+    expect(bareTencent[0]).toMatchObject({ symbol: "0700", exchangeLabel: "HKEX", category: "Primary Listing" });
+    expect(bareTencent[0]?.otherVenue).toBeUndefined();
+
+    const appleLondon = await searchTickerCandidates({ query: "Apple:LSE", tickers: new Map(), dataProvider });
+    expect(appleLondon.map((item) => [item.symbol, item.exchangeLabel, item.category, item.otherVenue])).toEqual([
+      ["0R2V", "LSE", "Primary Listing", undefined],
+      ["AAPL", "NASDAQ", OTHER_VENUES_CATEGORY, true],
+    ]);
+
+    expect(await resolveTickerSearch({ query: "ROG:SWX", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "ROP", result: { exchange: "SWX" } });
+    expect(await resolveTickerSearch({ query: "EURUSD:CCY", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "EURUSD=X", result: { exchange: "CCY" } });
+    expect(await resolveTickerSearch({ query: "7203:TSE", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "7203", result: { exchange: "JPX" } });
+    expect(await resolveTickerSearch({ query: "RY:TSE", activeTicker: null, tickers: new Map(), dataProvider }))
+      .toMatchObject({ kind: "provider", symbol: "RY", result: { exchange: "TSX" } });
+  });
+});
+
+test("old A-share snapshots retain aliases and new rows carry their own listing identity", async () => {
+  const legacy = { source: ["fixture"], asOf: "2026-01-01", fetchedAt: "2026-01-01T00:00:00Z",
+    names: [["000001", "平安银行", "ping an yin hang"], ["600887", "XD伊利股", "yi li gu fen", "伊利股份"]] };
+  expect(decodeNames(legacy)).toMatchObject([
+    { code: "000001", exchange: "SZSE", type: "EQUITY", currency: "CNY" },
+    { code: "600887", exchange: "SSE", alias: "伊利股份" },
+  ]);
+  expect(() => decodeNames({ ...legacy, version: 3 })).toThrow();
+  expect(() => decodeNames({ ...legacy, version: 2, names: [["510300", "SSE", "CNY", "ETF", "300ETF", "3 0 0 e t f"]] })).toThrow();
+  const directory = await readExchangeNames();
+  expect(directory.version).toBe(2);
+  expect(Date.parse(directory.fetchedAt)).toBeGreaterThan(0);
+  expect(directory.asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(new Set(directory.source.filter((s) => s.startsWith("https:")).map((s) => new URL(s).hostname)))
+    .toEqual(new Set(["www.hkex.com.hk", "query.sse.com.cn", "www.szse.cn"]));
+  const byKey = new Map(directory.names.map((row) => [row.code + ":" + row.exchange, row]));
+  expect(byKey.size).toBe(directory.names.length);
+  expect(counterPairs.asOf).toBe(directory.sourceDates.HKEX);
+  const published = directory.names.filter(row => row.exchange === "HKEX" && row.currency === "CNY");
+  expect(counterPairs.pairs.map(([hkd, cny]) => [hkd, cny]).sort())
+    .toEqual(published.map(row => [row.hkdCounter, row.code]).sort());
+  expect(new Set(counterPairs.pairs.flatMap(([hkd, cny]) => [hkd, cny])).size).toBe(2 * published.length);
+  for (const [hkd, , isin] of counterPairs.pairs) {
+    expect(byKey.get(hkd + ":HKEX")).toMatchObject({ currency: "HKD", type: "EQUITY" });
+    expect(isin).toMatch(/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/);
+  }
+  expect(byKey.get("0700:HKEX")).toMatchObject({ type: "EQUITY", currency: "HKD", reading: "teng xun kong gu" });
+  expect(byKey.get("80700:HKEX")).toMatchObject({ type: "EQUITY", currency: "CNY", reading: "teng xun kong gu" });
+  expect(byKey.get("3988:HKEX")?.reading).toBe("zhong guo yin hang");
+  expect(byKey.get("1810:HKEX")?.reading).toBe("xiao mi ji tuan");
+  expect(structuredClone(byKey.get("510300:SSE"))).toMatchObject({
+    type: "ETF", currency: "CNY", shortName: "300ETF", name: "沪深300ETF华泰柏瑞", manager: "华泰柏瑞基金管理有限公司",
+    former: { name: "沪深300ETF", notice: expect.stringMatching(/^https:\/\/www\.sse\.com\.cn\/disclosure\//) },
+  });
+  expect(byKey.get("159919:SZSE")).toMatchObject({ type: "ETF", name: "沪深300ETF嘉实", manager: "嘉实基金管理有限公司" });
+  expect(byKey.has("000300:SSE")).toBe(false);
+  expect(byKey.has("2800:HKEX")).toBe(false);
+});
+
+test("exchange spellings keep punctuation and take precedence over character folding", async () => {
+  for (const [name, key] of [
+    ["香港小輪（集團）", "0050:HKEX"],
+    ["Ｈ＆Ｈ國際控股", "1112:HKEX"],
+    ["Ｋ ＣＡＳＨ集團", "2483:HKEX"],
+    ["昇兴股份", "002752:SZSE"],
+    ["乾照光电", "300102:SZSE"],
+    ["昇辉科技", "300423:SZSE"],
+  ] as const) {
+    const result = await readListingNames(name);
+    expect(result?.listings.map((row) => row.key), name).toContain(key);
+  }
+});
+
+test("read-only local search accepts repeated equivalent venues but rejects conflicting qualifiers", async () => {
+  const keys = async (query: string) => (await readListingNames(query))?.listings.map((row) => row.key) ?? [];
+  expect(await keys("中国银行:HKEX:XHKG")).toEqual(["3988:HKEX"]);
+  expect(await keys("510300:SSE:SSE")).toEqual(["510300:SSE"]);
+  expect(await keys("300ETF:SSE:XSHG")).toEqual(await keys("300ETF:SSE"));
+  expect(await keys("TXKG:HKEX:NYSE")).toEqual([]);
+  expect(await keys("300ETF:HKEX:SSE")).toEqual([]);
+});
+
+test("exchange ETF lookup preserves identifiers, official names and independent index rows", async () => {
+  const search = async (query: string) => (await readListingNames(query))?.listings ?? [];
+  const short = await search("300ETF");
+  expect(await search("HS300")).toMatchObject([{ key: "515390:SSE", shortName: "HS300" }]);
+  expect(short[0]).toMatchObject({ key: "510300:SSE", type: "ETF", shortName: "300ETF" });
+  expect(await search("３００ ＥＴＦ")).toEqual(short);
+  expect(short.some((listing) => listing.key === "159919:SZSE")).toBe(true);
+  expect(new Set(short.map((listing) => listing.key)).size).toBe(short.length);
+  expect((await search("沪深 300 ETF"))[0]).toMatchObject({
+    key: "510300:SSE", former: { name: "沪深300ETF" },
+  });
+  expect(await search("沪深300ETF嘉实")).toMatchObject([{ key: "159919:SZSE", manager: "嘉实基金管理有限公司" }]);
+  expect(await search("１５９９１５．ＳＺ")).toMatchObject([{ name: "创业板ETF易方达", type: "ETF" }]);
+  expect((await search("沪深300"))[0]).toMatchObject({ key: "000300:SSE", type: "INDEX" });
+  expect((await search("300ETF:SZSE")).every((row) => row.exchange === "SZSE")).toBe(true);
+  for (const query of ["510300:HKEX", "159915:SSE", "300ETF:NYSE", "510300.SZ"]) expect(await search(query)).toEqual([]);
+  const mixed = await search("银行");
+  expect(mixed.some((listing) => listing.key === "3988:HKEX")).toBe(true);
+  expect(mixed.some((listing) => listing.key === "515290:SSE")).toBe(true);
+});
+
+test("read-only equity names combine scripts, venue limits and separate Hong Kong counters", async () => {
+  const keys = async (query: string) => (await readEquityNames(query))?.listings.map((row) => row.key) ?? [];
+  for (const query of ["TXKG", "tengxunkonggu", "腾讯控股", "騰訊控股", "ＴＸＫＧ：ＨＫＥＸ", "txkg.HK", "txkg:XHKG"]) {
+    expect(await keys(query)).toEqual(["0700:HKEX", "80700:HKEX"]);
+  }
+  expect(await keys("騰訊控股－Ｒ")).toEqual(["80700:HKEX"]);
+  expect(await keys("小米集团-R")).toEqual(["81810:HKEX"]);
+  expect((await readEquityNames("小米集團－ＷＲ"))?.otherCounters).toEqual(new Set(["1810:HKEX"]));
+  expect(await keys("xmjt")).toEqual(["1810:HKEX", "81810:HKEX"]);
+  expect(await keys("小米集团")).toEqual(await keys("小米集團"));
+  expect(await keys("銀行")).toContain("3988:HKEX");
+  expect(await keys("銀行")).toEqual(await keys("银行"));
+  expect(await keys("集團")).toContain("1810:HKEX");
+  expect(await keys("中國銀行")).toEqual(["601988:SSE", "3988:HKEX"]);
+  expect(await keys("中国银行:HKEX")).toEqual(["3988:HKEX"]);
+  expect(await keys("中國銀行:SSE")).toEqual(["601988:SSE"]);
+  for (const query of ["TX:NYSE", "TXKG:NYSE", "腾讯控股:NYSE", "510300:HKEX", "HKEX:TXKG", "HELP", "TX"]) {
+    expect(await keys(query)).toEqual([]);
+  }
+  expect(await readMainlandNames("TXKG")).toBeNull();
+  expect(await keys("沪深300ETF")).not.toContain("510300:SSE");
+});
+
+test("mainland readings fold full-width input, disambiguate words and preserve homophones", async () => {
+  const keys = async (query: string) => (await readMainlandNames(query))?.listings.map((listing) => listing.key) ?? [];
+  for (const query of ["贵州茅台", "ＧＺＭＴ", "guizhoumaotai", "gzmt:SSE", "GZMT.SH"]) {
+    expect(await keys(query)).toEqual(["600519:SSE"]);
+  }
+  expect(await keys("pinganyinhang")).toContain("000001:SZSE");
+  expect(await keys("chongqingyinhang")).toContain("601963:SSE");
+  expect(await keys("zhongqingyinxing")).not.toContain("601963:SSE");
+  expect(await keys("zhonghekeji")).toEqual(expect.arrayContaining(["000777:SZSE", "000925:SZSE"]));
+  expect(await keys("ZGYH")).toEqual(expect.arrayContaining(["601881:SSE", "601988:SSE"]));
+  expect(await keys("yunlügufen")).toContain("000807:SZSE");
+  expect(await keys("yunlvgufen")).toContain("000807:SZSE");
+  expect(await keys("wan ke a")).toEqual([]);
+  expect(await keys("wankea")).toContain("000002:SZSE");
+  expect(await keys("mokea")).toContain("000002:SZSE");
+  expect(await keys("BYD")).toEqual(["002594:SZSE"]);
+  expect((await keys("ylgf")).length).toBeGreaterThan(5);
+  for (const query of ["gz", "000001", "GZMT:SZSE", "GZMT:NYSE", "PAYH:HKEX", "AW GZMT", "BYD ETF"]) {
+    expect(await keys(query)).toEqual([]);
+  }
 });

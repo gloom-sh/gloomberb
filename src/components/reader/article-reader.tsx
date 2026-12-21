@@ -11,7 +11,9 @@ import {
   useUiCapabilities,
   type ScrollBoxRenderable,
 } from "../../ui";
-import { t } from "../../i18n";
+import { t, tf } from "../../i18n";
+import { useAppLanguage } from "../../i18n/react";
+import { translatedHintLabel } from "../ui/key-hint-words";
 import { displayWidth } from "../../utils/format";
 import { wrapTextLines } from "../../utils/text-wrap";
 import { usePaneFooter, usePaneMenuItems, type PaneHint } from "../layout/pane/footer";
@@ -336,21 +338,22 @@ function ArticleReaderView({
     event.stopPropagation();
   }, { enabled: focused });
 
+  const language = useAppLanguage();
   const hints = useMemo<PaneHint[]>(() => [
-    ...(onNext !== undefined ? [{ id: "reader-next", key: "n", label: "ext", title: "Next Article", disabled: !onNext, onPress: () => onNext?.() }] : []),
-    ...(onPrevious !== undefined ? [{ id: "reader-previous", key: "p", label: "rev", title: "Previous Article", disabled: !onPrevious, onPress: () => onPrevious?.() }] : []),
-  ], [onNext, onPrevious]);
+    ...(onNext !== undefined ? [{ id: "reader-next", key: "n", label: translatedHintLabel("Next Article", "ext"), title: t("Next Article"), disabled: !onNext, onPress: () => onNext?.() }] : []),
+    ...(onPrevious !== undefined ? [{ id: "reader-previous", key: "p", label: translatedHintLabel("Previous Article", "rev"), title: t("Previous Article"), disabled: !onPrevious, onPress: () => onPrevious?.() }] : []),
+  ], [language, onNext, onPrevious]);
   usePaneFooter("article-reader", () => ({ order: -2, hints }), [hints]);
   usePaneMenuItems("article-reader:menu", () => [
-    { id: "reader-section-next", label: "Next Section", accelerator: navigationKeyLabel(navigation, "next-item"), onSelect: () => jump(1) },
-    { id: "reader-section-previous", label: "Previous Section", accelerator: navigationKeyLabel(navigation, "prev-item"), onSelect: () => jump(-1) },
+    { id: "reader-section-next", label: t("Next Section"), accelerator: navigationKeyLabel(navigation, "next-item"), onSelect: () => jump(1) },
+    { id: "reader-section-previous", label: t("Previous Section"), accelerator: navigationKeyLabel(navigation, "prev-item"), onSelect: () => jump(-1) },
     ...(collapseAt !== null && !raw
-      ? [{ id: "reader-more", label: expanded ? "Show Less" : "Read More", onSelect: () => setExpanded((value) => !value) }]
+      ? [{ id: "reader-more", label: expanded ? t("Show Less") : t("Read More"), onSelect: () => setExpanded((value) => !value) }]
       : []),
     ...(rawText?.trim()
-      ? [{ id: "reader-raw", label: raw ? "Show Reader View" : "Show Original Text", onSelect: () => setRaw((value) => !value) }]
+      ? [{ id: "reader-raw", label: raw ? t("Show Reader View") : t("Show Original Text"), onSelect: () => setRaw((value) => !value) }]
       : []),
-  ], [collapseAt, expanded, jump, navigation, raw, rawText]);
+  ], [collapseAt, expanded, jump, language, navigation, raw, rawText]);
 
   const header = (
     <Box flexDirection="column" style={desktop ? { marginBottom: "1.1em" } : undefined}>
@@ -394,8 +397,8 @@ function ArticleReaderView({
       ))}
       {!raw && hiddenCount > 0 ? (
         <Box style={desktop ? { fontSize: READER_APP_FONT, lineHeight: "normal", marginTop: "0.4em" } : undefined}>
-          <ActionRow label="Read more" expanded={false} onPress={() => setExpanded(true)}>
-            <Text fg={colors.textDim}>{`${readingMinutes(body.slice(visibleBody.length))} min`}</Text>
+          <ActionRow label={t("Read more")} expanded={false} onPress={() => setExpanded(true)}>
+            <Text fg={colors.textDim}>{tf("{minutes} min", { minutes: readingMinutes(body.slice(visibleBody.length)) })}</Text>
           </ActionRow>
         </Box>
       ) : null}

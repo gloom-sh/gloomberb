@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { formatDay } from "../../../../components/ui/day-cell";
+import { useAppLanguage } from "../../../../i18n/react";
+import { tf } from "../../../../i18n";
+import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
+import { cryptoCell, cryptoDay, cryptoOptions, cryptoText, venueCell } from "./display";
 import { Box, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { withCompanyLogo } from "../../../../components/company-logo";
 import {
@@ -65,7 +68,6 @@ import {
   type CryptoRow,
   type CryptoSortPreference,
   type CryptoTab,
-  utcCloseAsOfText,
 } from "./model";
 import {
   STABLECOIN_SUPPLY_PUBLISHER, stackedSupply, SUPPLY_RANGES, supplyByCode, supplyFailure, supplyHistoryStart, type SupplyRangeId,
@@ -85,8 +87,6 @@ const CRYPTO_TAB_VALUES = CRYPTO_TABS.map((tab) => tab.value);
 
 /** Supply moves once a day; the server reads its source daily, so half-hourly is plenty. */
 const SUPPLY_REFRESH_MS = 30 * 60_000;
-
-const SUPPLY_RANGE_OPTIONS = SUPPLY_RANGES.map(({ value, label }) => ({ value, label }));
 
 /** The most of the stablecoin tab the supply chart takes, under the rows. */
 const STABLECOIN_SUPPLY_CHART_SHARE = 1 / 3;
@@ -140,8 +140,13 @@ function renderCryptoCell(row: CryptoRow, column: CryptoColumn, logos: boolean):
       return { text: row.volume24h == null ? MISSING_VALUE : formatCompact(row.volume24h, { fixedDecimals: true }), color: colors.textDim };
     case "marketCap":
       return { text: row.marketCap == null ? MISSING_VALUE : formatCompact(row.marketCap, { fixedDecimals: true }), color: colors.textDim };
-    case "pegText":
-      return { text: row.pegText || MISSING_VALUE, color: row.peg?.accrues || (row.peg && row.peg.currency !== "USD") ? colors.text : colors.textDim };
+    case "pegText": {
+      const original = row.pegText || MISSING_VALUE;
+      const text = row.peg?.accrues
+        ? tf(row.peg.kind === "bond" ? "{currency} bond" : "{currency} yield", { currency: row.peg.currency })
+        : original;
+      return { ...cryptoCell(original, text), color: row.peg?.accrues || (row.peg && row.peg.currency !== "USD") ? colors.text : colors.textDim };
+    }
     case "offPegBp": {
       const severity = offPegSeverity(row.offPegBp);
       return {
@@ -158,15 +163,15 @@ function renderCryptoCell(row: CryptoRow, column: CryptoColumn, logos: boolean):
       return { text: row.high24hText, value: row.high24h, ...widenedTone(row.high24hWidened) };
     case "priceVenueText":
       // A price held back is said on its own row, in the warning color; an exchange's own or the composite is dim.
-      return { text: row.priceVenueText, color: row.delayed ? colors.warning : colors.textDim };
+      return { ...venueCell(row.priceVenueText), color: row.delayed ? colors.warning : colors.textDim };
     case "low24hVenueText":
-      return { text: row.low24hVenueText, color: row.low24hWidened ? colors.warning : colors.textDim };
+      return { ...venueCell(row.low24hVenueText), color: row.low24hWidened ? colors.warning : colors.textDim };
     case "high24hVenueText":
-      return { text: row.high24hVenueText, color: row.high24hWidened ? colors.warning : colors.textDim };
+      return { ...venueCell(row.high24hVenueText), color: row.high24hWidened ? colors.warning : colors.textDim };
     case "low24hAt":
-      return { text: formatDayRangeTime(row.low24hAt), value: row.low24hAt == null ? null : new Date(row.low24hAt), color: colors.textDim };
+      return extremeTime(row.low24hAt);
     case "high24hAt":
-      return { text: formatDayRangeTime(row.high24hAt), value: row.high24hAt == null ? null : new Date(row.high24hAt), color: colors.textDim };
+      return extremeTime(row.high24hAt);
     case "supply":
       return { text: row.supply == null ? MISSING_VALUE : formatCompact(row.supply, { fixedDecimals: true }) };
     case "supply7dPercent":
@@ -180,6 +185,12 @@ function renderCryptoCell(row: CryptoRow, column: CryptoColumn, logos: boolean):
     case "supplyShare":
       return { text: row.supplyShare == null ? MISSING_VALUE : `${row.supplyShare.toFixed(2)}%`, color: colors.textDim };
   }
+}
+
+function extremeTime(time: number | null) {
+  const original = formatDayRangeTime(time);
+  const text = original.replace(/^[A-Za-z]{3}(?= )/, cryptoText);
+  return { text, reportText: original, value: time == null ? null : new Date(time), color: colors.textDim };
 }
 
 const formatSupply = (value: number) => formatCompact(value, { fixedDecimals: true });
@@ -279,7 +290,9 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
   } : null);
   // Supply columns join only once there is supply to show; an outage leaves the price columns as they are.
   const hasSupply = !!supplyRows && supplyRows.size > 0;
-  const columns = useMemo(() => buildCryptoColumns(width, assetKind, hasSupply), [assetKind, hasSupply, width]);
+  const language = useAppLanguage();
+  const clockZone = useReaderClockZone();
+  const columns = useMemo(() => buildCryptoColumns(width, assetKind, hasSupply), [assetKind, clockZone, hasSupply, language, width]);
   // A row held back says so in its own VENUE cell, and the footer then dates the board without claiming a delay for
   // all of it. Too narrow for that column, the footer's clock says the delay.
   const venueShown = columns.some((column) => column.id === "priceVenueText");
@@ -289,13 +302,13 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
       rows: venueShown ? observations.map((row) => row.dataSource === "delayed" ? { quoteTime: row.quoteTime } : row) : observations,
       freshness: CRYPTO_BOARD_FRESHNESS,
     }, now);
-    const line = paneFooterLine(freshness);
+    const line = paneFooterLine(freshness.asOfLabel ? { ...freshness, asOfLabel: cryptoText(freshness.asOfLabel) } : freshness);
     const delay = paneFooterDelay(freshness);
     return [
       ...(line ? [{ id: "updated", asOf: true, parts: [{ text: line, tone: "muted" as const }] }] : []),
       ...(delay ? [delayedFooterSegment({ id: "delay", quoteStatus: true, ...delay })] : []),
     ];
-  }, [now, observations, venueShown]);
+  }, [clockZone, language, now, observations, venueShown]);
 
   // Other is muted against the theme it is drawn on; the coins take the shared series palette, which the chart themes.
   const otherColor = useThemeColors().textMuted;
@@ -304,21 +317,22 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
     if (!stacked) return [];
     return stackedSeries(stacked.dates, stacked.layers.map((layer, index) => ({
       ...layer,
+      label: layer.id === "other" ? cryptoText(layer.label) : layer.label,
       color: layer.id === "other" ? otherColor : SERIES_COLORS[index % SERIES_COLORS.length]!,
     })), { calendarSpaced: true });
-  }, [otherColor, stablecoins, supply, supplyRange]);
+  }, [language, otherColor, stablecoins, supply, supplyRange]);
   const supplyFigures = useMemo<StatItem[]>(() => {
     const total = supply?.total;
     if (!stablecoins || !total) return [];
     const since = supplyHistoryStart(supply);
     return [
-      { id: "total", label: "Total supply", value: formatSupply(total.supply), ...(supply.asOf ? { detail: utcCloseAsOfText(supply.asOf) } : {}) },
-      changeFigure("change-7d", "7D change", total.change7d, total.change7dPercent),
-      changeFigure("change-30d", "30D change", total.change30d, total.change30dPercent),
+      { id: "total", label: cryptoText("Total supply"), value: formatSupply(total.supply), ...(supply.asOf ? { detail: tf("as of {date} UTC close", { date: cryptoDay(supply.asOf) }) } : {}) },
+      changeFigure("change-7d", cryptoText("7D change"), total.change7d, total.change7dPercent),
+      changeFigure("change-30d", cryptoText("30D change"), total.change30d, total.change30dPercent),
       // Its publisher and where the count starts, as the DeFi tab's source says them: ALL draws from that day's few coins.
-      { id: "source", label: "Source", value: STABLECOIN_SUPPLY_PUBLISHER, ...(since ? { detail: `daily since ${formatDay(since)}` } : {}) },
+      { id: "source", label: cryptoText("Source"), value: STABLECOIN_SUPPLY_PUBLISHER, ...(since ? { detail: tf("daily since {date}", { date: cryptoDay(since) }) } : {}) },
     ];
-  }, [stablecoins, supply]);
+  }, [language, stablecoins, supply]);
   const supplyError = !supply && supplyResource.error ? supplyResource.error : null;
 
   // Kept between quotes, so the tab strip skips the renders a board update gives the pane.
@@ -351,21 +365,21 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
   });
   usePaneFooter("crypto-board", () => ({
     info: defi ? [
-      ...(defiResource.loading && !defiPayload ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      ...(defiPayload && defiResource.error ? [{ id: "refresh", parts: [{ text: "refresh failed", tone: "warning" as const }] }] : []),
-      ...(defiResource.data?.stale ? [{ id: "cached", parts: [{ text: "cached", tone: "warning" as const }] }] : []),
+      ...(defiResource.loading && !defiPayload ? [{ id: "loading", progress: true, parts: [{ text: cryptoText("loading"), tone: "muted" as const }] }] : []),
+      ...(defiPayload && defiResource.error ? [{ id: "refresh", parts: [{ text: cryptoText("refresh failed"), tone: "warning" as const }] }] : []),
+      ...(defiResource.data?.stale ? [{ id: "cached", parts: [{ text: cryptoText("cached"), tone: "warning" as const }] }] : []),
     ] : [
       // Background refreshes run every 15s; only the first load is worth a label.
-      ...(resource.loading && !data ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      ...(data && resource.error ? [{ id: "refresh", parts: [{ text: "refresh failed", tone: "warning" as const }] }] : []),
+      ...(resource.loading && !data ? [{ id: "loading", progress: true, parts: [{ text: cryptoText("loading"), tone: "muted" as const }] }] : []),
+      ...(data && resource.error ? [{ id: "refresh", parts: [{ text: cryptoText("refresh failed"), tone: "warning" as const }] }] : []),
       ...statusInfo,
-      ...(resource.data?.stale ? [{ id: "cached", parts: [{ text: "cached", tone: "warning" as const }] }] : []),
+      ...(resource.data?.stale ? [{ id: "cached", parts: [{ text: cryptoText("cached"), tone: "warning" as const }] }] : []),
     ],
-  }), [data, defi, defiPayload, defiResource.data?.stale, defiResource.error, defiResource.loading, statusInfo, resource.data?.stale, resource.error, resource.loading]);
+  }), [language, data, defi, defiPayload, defiResource.data?.stale, defiResource.error, defiResource.loading, statusInfo, resource.data?.stale, resource.error, resource.loading]);
 
   const reloadSupply = supplyResource.reload;
   const logos = useUiCapabilities().nativePaneChrome === true;
-  const renderCell = useCallback((row: CryptoRow, column: CryptoColumn) => renderCryptoCell(row, column, logos), [logos]);
+  const renderCell = useCallback((row: CryptoRow, column: CryptoColumn) => renderCryptoCell(row, column, logos), [clockZone, language, logos]);
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => (
     handleRefreshKey(event, () => {
       resource.reload();
@@ -388,9 +402,9 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
       {defi ? <DefiTvlView width={width} height={bodyHeight} focused={focused} resource={defiState} /> : <PaneStatusBody
         loading={resource.loading && !data}
         error={!data ? resource.error : null}
-        subject="crypto prices"
+        subject={cryptoText("crypto prices")}
         empty={!!data && !rows.length}
-        emptyTitle="No crypto assets returned."
+        emptyTitle={cryptoText("No crypto assets returned.")}
       >
         <DataTableView<CryptoRow, CryptoColumn>
           focused={focused}
@@ -420,7 +434,7 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
           onVisibleRangeChange={setVisibleRange}
           renderCell={renderCell}
           selectedTextOverridesCellColor
-          emptyStateTitle="No crypto assets returned."
+          emptyStateTitle={cryptoText("No crypto assets returned.")}
           // The pegs are what the tab is read for: the rows come first, the supply under them in at most a third.
           rootAfter={stablecoins ? (
             <ChartTableHeader
@@ -428,7 +442,7 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
               height={bodyHeight}
               tableRows={rows.length}
               tableColumns={columns}
-              query={<QueryBar width={width} view={{ value: supplyRange, options: SUPPLY_RANGE_OPTIONS, onChange: setSupplyRange, chartRange: true }} />}
+              query={<QueryBar width={width} view={{ value: supplyRange, options: cryptoOptions(SUPPLY_RANGES), onChange: setSupplyRange, chartRange: true }} />}
               figures={supplyFigures}
               chart={{
                 series: supplySeries,
@@ -436,7 +450,7 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
                 formatAxisValue: formatCompactAxis,
                 remoteKind: "stablecoin-supply-history",
                 loading: supplyResource.loading && !supply,
-                empty: supplyError ? "Stablecoin supply is unavailable right now." : "No stablecoin supply history yet.",
+                empty: supplyError ? cryptoText("Stablecoin supply is unavailable right now.") : cryptoText("No stablecoin supply history yet."),
                 maxShare: STABLECOIN_SUPPLY_CHART_SHARE,
               }}
             />

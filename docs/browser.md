@@ -8,13 +8,14 @@
 
 - Many functions open signed out, including Market Movers (`MOST`), 13F funds (`13F`), earnings (`ERN`, `EVTS`), institutional holders (`HDS`), Treasury auctions (`AUCT`), the bond tape (`TRACE`), trading halts (`HALT`), Fear & Greed (`FNG`), comment letters (`CLTR`), prediction markets (`PM`) and polls (`POLL`). Free access has rate limits, higher when signed in. The Gaps tab in Market Movers requires Pro.
 - Some panes, such as filings and insider transactions, need a free, verified Gloom Cloud account; others need Pro. Chat needs a free account and is read-only until its email is verified.
+- Log in or sign up with an email and a password, or with **Continue with Google** or **Continue with GitHub** over the form. Those leave for gloom.sh, sign you in there (or make the account when that email has none) and bring you back to the app, on the company and tab in the address when it names them. An account made with Google or GitHub has no password, so the buttons are its way in; in the desktop app and the terminal it uses **Sign in with the browser instead** on the same form.
 - Free data is delayed: equity and options quotes by 15 minutes, news by 12 hours. Plus adds real-time data and Pro adds additional datasets.
 
 ## Links
 
 - A function link opens one function, as typing it would: `term.gloom.sh/?fn=ERN&arg=NVDA` opens NVDA's earnings. The argument is one word: a symbol, a comma list, or what the function shows (`?fn=PERP&arg=BTC` opens Bitcoin's perpetuals). A link to a function that acts on its text, such as Ask Gloom (`?fn=ASKG&arg=...`), Theses or Chat, waits for you to click Run on the notice that shows the command. `?ticker=NVDA&tab=news` opens the research pane on a tab.
 - A share link opens the shared pane as the sender saw it, with a chart's drawings and zoom or a news pane's open story. Opening one needs no account, though panes served by Gloom Cloud ask the receiver to sign in. Creating one needs a verified account.
-- Signed in on a Mac, **Open in Desktop App** in the command bar hands the ticker on screen to the desktop app, which keeps alerts running: the ticker of the pane in focus, on the research tab it is open on here, or the research pane's when the pane in focus shows none. The notice that follows has a Download button for a computer without the app ([gloom.sh/download](https://gloom.sh/download)). The command is not listed on Windows, where the desktop app does not open links yet, on a phone, a tablet or Linux, or with no ticker on screen.
+- When you’re signed in on macOS or Windows, **Open in Desktop App** in the command bar opens the focused pane’s ticker in the desktop app on the same research tab. If that pane has no ticker, the command uses the research pane’s ticker. The notice that follows offers a [download](https://gloom.sh/download) if you need the app. The command stays hidden on phones, tablets and Linux, and when no ticker is on screen.
 
 ## Plugins
 

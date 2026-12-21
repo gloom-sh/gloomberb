@@ -180,8 +180,14 @@ function mergeDuplicateArticle(existing: NewsArticle, item: NewsArticle): NewsAr
     const winner = storyRevisionTime(item) > storyRevisionTime(existing)
       || (sameSummary && compatibleTimeline && item.importance > existing.importance) ? item : existing;
     const other = winner === item ? existing : item;
-    return !hasStoryItems(winner) && sameSummary && hasStoryItems(other)
-      ? { ...winner, items: other.items }
+    const mergedItems = !hasStoryItems(winner) && sameSummary && hasStoryItems(other) ? other.items : winner.items;
+    const mergedFacts = !(winner.keyFacts?.length) && sameSummary && other.keyFacts?.length ? other.keyFacts : winner.keyFacts;
+    return mergedItems !== winner.items || mergedFacts !== winner.keyFacts
+      ? {
+          ...winner,
+          ...(mergedItems !== winner.items ? { items: mergedItems } : {}),
+          ...(mergedFacts !== winner.keyFacts ? { keyFacts: mergedFacts } : {}),
+        }
       : winner;
   }
   const winner = shouldReplaceDuplicate(existing, item)
@@ -196,7 +202,14 @@ function mergeDuplicateArticle(existing: NewsArticle, item: NewsArticle): NewsAr
   };
 }
 
-export function dedupeNewsArticles(items: NewsArticle[]): NewsArticle[] {
+/** These feeds are ranked before paging. A later article can be less
+ * material, or cover an event that broke earlier. Preserve that order. */
+export function hasNewsRank(query: NewsQuery): boolean {
+  const feed = normalizeNewsFeed(query);
+  return feed === "top" || feed === "breaking" || feed === "ticker";
+}
+
+export function dedupeNewsArticles(items: NewsArticle[], query?: NewsQuery): NewsArticle[] {
   // A publisher can correct a story's URL. Collapse stable IDs first so the
   // same story cannot survive twice under its old and new URLs.
   const byId = new Map<string, NewsArticle>();
@@ -214,18 +227,27 @@ export function dedupeNewsArticles(items: NewsArticle[]): NewsArticle[] {
     }
     byKey.set(key, mergeDuplicateArticle(existing, item));
   }
-  return sortByPublishedAt([...byKey.values()]).slice(0, MAX_ARTICLES);
+  const unique = [...byKey.values()];
+  return (query && hasNewsRank(query) ? unique : sortByPublishedAt(unique)).slice(0, MAX_ARTICLES);
 }
 
 export function mergeNewsArticle(base: NewsArticle, detail: NewsArticle): NewsArticle {
   const detailItems = detail.items ?? [];
   const baseItems = base.items ?? [];
+  const detailFacts = detail.keyFacts ?? [];
+  const baseFacts = base.keyFacts ?? [];
   const olderDetail = storyRevisionTime(detail) < storyRevisionTime(base);
+  const keyFacts = olderDetail && baseFacts.length > 0
+    ? baseFacts
+    : detailFacts.length > 0
+      ? detailFacts
+      : baseFacts;
   return {
     ...base,
     ...detail,
     ...(olderDetail ? base : {}),
     items: olderDetail && baseItems.length > 0 ? baseItems : detailItems.length > 0 ? detailItems : baseItems,
+    ...(keyFacts.length > 0 ? { keyFacts } : {}),
   };
 }
 

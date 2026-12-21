@@ -1,3 +1,8 @@
+import { isListingName, namedListings, verifiedAdd } from "./named-listings";
+import { isCounterName } from "../tickers/search/mainland-names";
+import { LIST_FINANCIALS_CONCURRENCY, mapWithConcurrency } from "../utils/concurrency";
+import { resolveCounterAdd } from "./counter-add";
+import { formatTemplate } from "../i18n";
 import type { DataProvider } from "../types/data-provider";
 import type { TickerRecord } from "../types/ticker";
 import { listingFields, listingVenues, savedListingName, type ListingChoice } from "./listing-arg";
@@ -320,7 +325,9 @@ export const NO_MATCH = /^No ticker match found for /;
  * count is always there, the others when there are any, and the symbols that
  * went nowhere are named so the list can be fixed.
  */
-export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repeated: number, { names = Infinity }: {
+export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repeated: number, { names = Infinity, format = formatTemplate }: {
+  /** The interactive add notice passes its translator. CLI output stays in English. */
+  format?: typeof formatTemplate;
   /** The most symbols a group names, the rest counted (`and 12 more`): a notice has room for a few lines. */
   names?: number;
 } = {}): string {
@@ -328,35 +335,40 @@ export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repe
   const inputs = (status: SymbolStatus) => rows.filter((row) => row.status === status)
     .map((row) => status === "not_a_symbol" || status === "not_looked_up" ? row.input.trim() : symbolInputKey(row.input));
   const listed = (named: readonly string[], separator = ", ") => named.length > names
-    ? `${named.slice(0, names).join(separator)} and ${named.length - names} more`
+    ? format("{shown} and {count} more", { shown: named.slice(0, names).join(separator), count: named.length - names })
     : named.join(separator);
   const counts = SETTLED[verb]
     .map(([status, word], index) => ({ count: inputs(status).length, word, index }))
     .filter(({ count, index }) => index === 0 || count > 0)
-    .map(({ count, word }) => `${count} ${word}`);
+    .map(({ count, word }) => format(`{count} ${word}`, { count }));
   const missing = inputs("not_found");
-  if (missing.length > 0) counts.push(`${missing.length} not found: ${listed(missing)}`);
+  if (missing.length > 0) counts.push(format("{count} not found: {symbols}", { count: missing.length, symbols: listed(missing) }));
   const groups = [counts.join(", ")];
   const choices = inputs("needs_choice");
-  if (choices.length > 0) groups.push(`${choices.length} need${choices.length === 1 ? "s" : ""} a choice: ${listed(choices)}`);
+  if (choices.length > 0) groups.push(format(choices.length === 1 ? "{count} needs a choice: {symbols}" : "{count} need a choice: {symbols}", { count: choices.length, symbols: listed(choices) }));
   const failed = inputs("failed");
   // Codes left for a choice of exchange that all list on one venue: the flag that adds them there.
   const shared = verb === "add" ? sharedExchangeChoice(rows) : null;
   const flag = shared
-    ? ` (${shared.inputs.length === failed.length ? "each lists" : `${shared.inputs.length} of them list`} on ${shared.exchange}: add them with --exchange ${shared.exchange})`
+    ? format(shared.inputs.length === failed.length
+      ? " (each lists on {exchange}: add them with --exchange {exchange})"
+      : " ({count} of them list on {exchange}: add them with --exchange {exchange})",
+      { count: shared.inputs.length, exchange: shared.exchange })
     : "";
-  if (failed.length > 0) groups.push(`${failed.length} not ${verb === "add" ? "added" : "removed"}: ${listed(failed)}${flag}`);
+  if (failed.length > 0) groups.push(format(verb === "add" ? "{count} not added: {symbols}" : "{count} not removed: {symbols}", { count: failed.length, symbols: listed(failed) }) + flag);
   const unanswered = inputs("not_looked_up");
-  if (unanswered.length > 0) groups.push(`${unanswered.length} not looked up: ${listed(unanswered)}`);
+  if (unanswered.length > 0) groups.push(format("{count} not looked up: {symbols}", { count: unanswered.length, symbols: listed(unanswered) }));
   const junk = inputs("not_a_symbol");
   if (junk.length > 0) {
-    groups.push(`${junk.length} not ${junk.length === 1 ? "a symbol" : "symbols"}: ${listed(junk, junk.some((input) => input.includes(",")) ? "; " : ", ")}`);
+    groups.push(format(junk.length === 1 ? "{count} not a symbol: {symbols}" : "{count} not symbols: {symbols}", {
+      count: junk.length, symbols: listed(junk, junk.some((input) => input.includes(",")) ? "; " : ", "),
+    }));
   }
-  if (repeated > 0) groups.push(`${repeated} repeat${repeated === 1 ? "" : "s"} skipped`);
+  if (repeated > 0) groups.push(format(repeated === 1 ? "{count} repeat skipped" : "{count} repeats skipped", { count: repeated }));
   // An add names the rows that landed off the list's main venues, to check or name with their venue (BP:LSE).
-  const off = verb === "add" ? offVenueSummary(rows, listed) : null;
+  const off = verb === "add" ? offVenueSummary(rows, listed, format) : null;
   if (off) groups.push(off);
-  return `${groups.join("; ")}.`;
+  return format("{summary}.", { summary: groups.join("; ") });
 }
 
 /** Rows a list must have before the venues most of them landed on are its main ones. */
@@ -420,14 +432,20 @@ export function sharedExchangeChoice(rows: readonly SymbolRow[]): { exchange: st
 const UNVENUED = new Set(["CCY", "CRYPTO", "FX"]);
 
 /** "8 landed outside the list's main venues (LSE, JPX): BP:NYSE, NTT:WSE, ...", each as typed beside the listing it went to. */
-function offVenueSummary(rows: readonly SymbolRow[], listed: (named: readonly string[]) => string = (named) => named.join(", ")): string | null {
+function offVenueSummary(
+  rows: readonly SymbolRow[],
+  listed: (named: readonly string[]) => string,
+  format: typeof formatTemplate,
+): string | null {
   const off = offVenueRows(rows);
   if (!off) return null;
   const named = off.rows.map((row) => {
     const typed = symbolInputKey(row.input);
-    return row.listing && typed !== row.listing ? `${typed} as ${row.listing}` : row.listing ?? typed;
+    return row.listing && typed !== row.listing ? format("{typed} as {listing}", { typed, listing: row.listing }) : row.listing ?? typed;
   });
-  return `${off.rows.length} landed outside the list's main venues (${off.main.join(", ")}): ${listed(named)}`;
+  return format("{count} landed outside the list's main venues ({venues}): {symbols}", {
+    count: off.rows.length, venues: off.main.join(", "), symbols: listed(named),
+  });
 }
 
 /** A message in a line's parentheses, without the subject the line already names or its closing stop. */
@@ -654,7 +672,25 @@ export async function addSymbols({
   const staged = new StagedTickerRepository(store);
   const rejected = new Map(symbols.map((input) => [input, reject?.(input) ?? null] as const));
   const members = member ? (await store.loadAllTickers()).filter(member) : [];
-  const looked = await resolveTickersForCli(symbols.filter((input) => !rejected.get(input)), staged, dataProvider, exchange, { onRetry, onProgress, retry, askWhenAmbiguous });
+  const pending = symbols.filter((input) => !rejected.get(input));
+  const counters: string[] = [];
+  const regular: string[] = [];
+  for (const input of pending) {
+    if (isCounterName(input)) counters.push(input);
+    else regular.push(input);
+  }
+  const looked = await resolveTickersForCli(regular, staged, dataProvider, exchange, {
+    onRetry, onProgress: (count) => onProgress?.(count, pending.length), retry, askWhenAmbiguous,
+  });
+  if (counters.length) {
+    let count = looked.length;
+    const verified = await mapWithConcurrency(counters, LIST_FINANCIALS_CONCURRENCY, async (input) => {
+      const result = await resolveCounterAdd(input, staged, dataProvider, exchange);
+      onProgress?.(++count, pending.length);
+      return result;
+    });
+    looked.push(...verified);
+  }
   // The list's venues, with those of the symbols added beside: a US, HKEX and SGX add keeps a bare ES3 on SGX.
   const venues = listVenues(members, looked.flatMap((resolution) => resolution.error ? [] : [resolution.ticker]));
   const resolutions = await Promise.all(looked.map((resolution) => keepListVenue(resolution, venues, { exchange, staged, dataProvider, retry, waitMs: venueWaitMs })));
@@ -686,12 +722,40 @@ export async function resolveListTicker(
   { store, dataProvider, exchange, member }: { store: TickerSource; dataProvider: DataProvider; exchange: string | undefined; member: BulkSymbolsOptions["member"] },
 ): Promise<CliTicker> {
   const staged = new StagedTickerRepository(store);
-  const looked: CliTickerResolution = { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange) };
+  // Position and target writes need the same counter verification as membership adds.
+  const looked: CliTickerResolution = isCounterName(symbol)
+    ? await resolveCounterAdd(symbol, staged, dataProvider, exchange)
+    : { input: symbol, ...await resolveCliTicker(symbol, staged, dataProvider, exchange) };
   const members = member ? (await store.loadAllTickers()).filter(member) : [];
   const kept = await keepListVenue(looked, listVenues(members), { exchange, staged, dataProvider });
   if (kept.error) throw kept.error;
   await staged.commit();
   return kept;
+}
+
+async function resolveNamedAdd(
+  input: string, store: TickerSource, dataProvider: DataProvider, exchange: string | undefined,
+  target: { kind: "portfolio" | "watchlist"; id: string }, retry?: (key: string) => string,
+): Promise<CliTickerResolution | null> {
+  const tickers = new Map((await store.loadAllTickers()).map(row => [row.metadata.ticker, row]));
+  const matches = await namedListings(input, tickers, dataProvider, exchange);
+  if (!matches) return null;
+  const { choices, exact } = matches;
+  if (!exact) {
+    const lines = choices.slice(0, 10).map(({ key, name, description, verify, disabled }) =>
+      [key, name, verify?.type, verify?.currency, description, disabled ? "unavailable" : retry?.(key)].filter(Boolean).join(" · "));
+    throw new ListingChoiceError(
+      `Choose a listing for "${input}" (${choices.length} matches). Enter a code and exchange.`,
+      lines.join("\n"), choices, choices.length, null,
+    );
+  }
+  const choice = choices[0]!;
+  const ticker = await verifiedAdd(choice, store, dataProvider, target.kind, target.id);
+  if (!ticker) throw new Error(`Could not verify listing ${choice.key} for "${input}".`);
+  return {
+    input, ticker, readAs: input + " → " + choice.key, notes: [], ended: null, change: null,
+    formerIssuer: null, coinNote: null, bareSymbol: null, otherVenues: null,
+  };
 }
 
 /**
@@ -700,7 +764,8 @@ export async function resolveListTicker(
  */
 export async function addSymbol(
   input: string,
-  { exchange, store, dataProvider, reject, retry, dryRun = false, add, member }: {
+  { exchange, store, dataProvider, reject, retry, dryRun = false, add, member, target }: {
+    target?: { kind: "portfolio" | "watchlist"; id: string };
     exchange: string | undefined;
     store: TickerSource;
     dataProvider: DataProvider;
@@ -717,7 +782,14 @@ export async function addSymbol(
   let lookup: CliTickerResolution;
   try {
     // A list waits for the symbol's history, which decides whether the match is stored; so does one symbol.
-    lookup = { input, ...await resolveCliTicker(input, staged, dataProvider, exchange, { retry, changeGraceMs: LOOKUP_TIMEOUT_MS }) };
+    if (isCounterName(input)) {
+      lookup = await resolveCounterAdd(input, staged, dataProvider, exchange);
+    } else {
+      const named = target && isListingName(input)
+        ? await resolveNamedAdd(input, store, dataProvider, exchange, target, retry)
+        : null;
+      lookup = named ?? { input, ...await resolveCliTicker(input, staged, dataProvider, exchange, { retry, changeGraceMs: LOOKUP_TIMEOUT_MS }) };
+    }
   } catch (caught) {
     lookup = { input, error: caught instanceof Error ? caught : new Error(String(caught)) };
   }

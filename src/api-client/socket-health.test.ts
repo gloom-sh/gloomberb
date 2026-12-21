@@ -5,6 +5,7 @@ import {
   type ConnectionHealthStatus,
 } from "../core/connection-health";
 import { CloudApiSocket, SOCKET_CONNECT_TIMEOUT_MS, SOCKET_FIRST_RECONNECT_MAX_MS, SOCKET_PING_ANSWER_MS, SOCKET_QUIET_PING_MS } from "./socket";
+import { QUOTE_SUBSCRIPTION_FLUSH_MS } from "./socket-quotes";
 import { followDataServiceHealth, QUOTE_STREAM_DOWN_GRACE_MS } from "../market-data/connection-follow";
 import { createTestSocketDeps, TestWebSocket } from "../test-support/cloud-api";
 
@@ -154,6 +155,56 @@ describe("CloudApiSocket connection health", () => {
       expect(sockets.map((opened) => opened.url)).toEqual(["wss://api.example.test/api/cloud/ws"]);
       sockets[0]!.open();
       expect(health.getSnapshot().sources[0]).toMatchObject({ status: "connected", socketState: "open" });
+    } finally {
+      socket.dispose();
+    }
+  });
+});
+
+describe("CloudApiSocket queued quote subscriptions", () => {
+  const apple = { symbol: "AAPL", exchange: "NASDAQ" };
+  const microsoft = { symbol: "MSFT", exchange: "NASDAQ" };
+
+  function queueSecondSubscription() {
+    jest.useFakeTimers();
+    const sockets = installStrictWebSocket();
+    const socket = new CloudApiSocket(createTestSocketDeps(), healthWithSocketSource());
+    socket.subscribeQuotes([apple], () => {});
+    const first = sockets[0]!;
+    first.open();
+    socket.subscribeQuotes([microsoft], () => {});
+    return { socket, sockets, first };
+  }
+
+  test("an open socket sends a queued subscription and a ping without the WebSocket global", () => {
+    const { socket, first } = queueSecondSubscription();
+    try {
+      expect(first.sent).toEqual([{ type: "market.subscribe", symbols: [apple] }]);
+      expect(Reflect.deleteProperty(globalThis, "WebSocket")).toBe(true);
+      jest.advanceTimersByTime(QUOTE_SUBSCRIPTION_FLUSH_MS);
+      expect(first.sent.at(-1)).toEqual({ type: "market.subscribe", symbols: [microsoft] });
+
+      jest.advanceTimersByTime(SOCKET_QUIET_PING_MS);
+      expect(first.sent.at(-1)).toEqual({ type: "ping" });
+    } finally {
+      socket.dispose();
+    }
+  });
+
+  test("a flush after close is safe without the WebSocket global and reconnect replays both subscriptions", () => {
+    const { socket, sockets, first } = queueSecondSubscription();
+    try {
+      first.closeWith({ code: 1006, reason: "" });
+      const testWebSocket = globalThis.WebSocket;
+      expect(Reflect.deleteProperty(globalThis, "WebSocket")).toBe(true);
+      jest.advanceTimersByTime(QUOTE_SUBSCRIPTION_FLUSH_MS);
+      expect(first.sent).toEqual([{ type: "market.subscribe", symbols: [apple] }]);
+
+      globalThis.WebSocket = testWebSocket;
+      jest.advanceTimersByTime(SOCKET_FIRST_RECONNECT_MAX_MS);
+      const next = sockets[1]!;
+      next.open();
+      expect(next.sent).toEqual([{ type: "market.subscribe", symbols: [apple, microsoft] }]);
     } finally {
       socket.dispose();
     }

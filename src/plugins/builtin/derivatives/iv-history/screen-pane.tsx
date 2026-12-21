@@ -13,14 +13,16 @@ import { Box, Text, useUiCapabilities } from "../../../../ui";
 import { wrapTextLines } from "../../../../utils/text-wrap";
 import { compareSortValues, type SortDirection } from "../../../../utils/sort-values";
 import { loadIvScreen, loadScreenVolatilities, type ScreenHv } from "./client";
+import { loadLatestCloseSurfaceAtmIv } from "../vol-surface/stored";
 import { useTickerColumn } from "../../shared/column-fit";
 import { formatPoints, formatRank, formatSpot, formatVol, readingLabel, readingValue, sharedDates, shortDate, vcaDefinitions, verdictLabel } from "./format";
-import { VCA_LIMIT, projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, screenPaneNotices, type VcaPreset } from "./model";
+import { VCA_CLOSE_SURFACE_FALLBACK_LIMIT, VCA_LIMIT, projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, type ScreenCloseSurfaceFallback, screenCloseSurfaceCapNote, screenPaneNotices, type VcaPreset } from "./model";
 import { vcaUniverse } from "./universe";
 import { MovedTickerState } from "../../../../components/layout/pane/ticker-fate-gate";
 import type { MovedTickerChange } from "../../../../tickers/ticker-changes";
 import { resolveOptionScreenListings } from "../../../../market-data/options-listings";
 import { usListingsOnlyNote } from "../../../../utils/sec";
+import { logFailure } from "../../../../utils/log-failure";
 import { useAssetData } from "../../../runtime";
 
 type SortId = Exclude<keyof RichCheapRow, "stale" | "riskReversalFullYear">;
@@ -65,8 +67,12 @@ const VCA_COLUMN_DROP_ORDER = ["spot", "iv1yPercentile", "iv1y", ["riskReversalP
  */
 const rowSymbol = (row: RichCheapRow) => row.symbol;
 function vcaColumns(rows: readonly RichCheapRow[], dates: RichCheapDates = richCheapDates(rows)): DataTableColumn[] {
-  // A close solved from quote midpoints names itself, which a date alone has no room for.
-  const dateWidth = rows.some((row) => !row.stale && readingSource(row.method, row.basis) === "close mid") ? 16 : 12;
+  // A close solved from quote midpoints or close surface names itself, which a date alone has no room for.
+  const dateWidth = rows.some((row) => {
+    if (row.stale) return false;
+    const source = readingSource(row.method, row.basis);
+    return source === "close mid" || source === "close surface";
+  }) ? 20 : 12;
   return VCA_COLUMNS.filter((column) => {
     switch (column.id) {
       case "date": return !dates.reading;
@@ -94,6 +100,8 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const universe = useMemo(() => vcaUniverse(scope, symbolsText, collectionId, [...tickers.values()]), [scope, symbolsText, collectionId, tickers]);
   const key = universe.instruments.map(({ symbol, exchange }) => exchange ? `${symbol}:${exchange}` : symbol).join(",");
   const [hv, setHv] = useState<Map<string, ScreenHv | null>>(new Map());
+  const [closeSurfaces, setCloseSurfaces] = useState<Map<string, ScreenCloseSurfaceFallback | null>>(new Map());
+  const [surfaceCapNote, setSurfaceCapNote] = useState<string | null>(null);
   // Symbols whose company moved: their rows have no HV and the footer says where each company went.
   const [moved, setMoved] = useState<Array<{ symbol: string; change: MovedTickerChange }>>([]);
   const loader = useCallback(async (_force: boolean, signal: AbortSignal) => {
@@ -111,7 +119,23 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
       : { version: 1 as const, asOf: "", rows: [] };
     signal.throwIfAborted();
     setHv(new Map());
+    setCloseSurfaces(new Map());
+    setSurfaceCapNote(null);
     setMoved([]);
+    if (instruments.length) {
+      const allNeedsSurface = projectRichCheap(payload.rows).filter((row) => row.iv30 == null || row.stale);
+      const needsSurface = allNeedsSurface.slice(0, VCA_CLOSE_SURFACE_FALLBACK_LIMIT);
+      setSurfaceCapNote(screenCloseSurfaceCapNote(allNeedsSurface.length));
+      if (needsSurface.length) {
+        const today = new Date().toISOString().slice(0, 10);
+        void Promise.all(needsSurface.map(async (row) => {
+          const atm = await loadLatestCloseSurfaceAtmIv(row.symbol, { targetDays: 30, today, signal });
+          if (!signal.aborted && atm) {
+            setCloseSurfaces((previous) => new Map(previous).set(row.symbol, { value: atm.value, sessionDate: atm.sessionDate, spot: atm.spot }));
+          }
+        })).catch(logFailure("iv-history.screen-pane", "Load close surface ATM IV fallback failed"));
+      }
+    }
     if (instruments.length) void loadScreenVolatilities(instruments, Promise.resolve(payload.rows), HV_WINDOW, { signal,
       onValue: (symbol, value) => { if (!signal.aborted) setHv((previous) => new Map(previous).set(symbol, value)); },
       onFates: (fates) => {
@@ -134,9 +158,9 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   });
   const { sort, sortProps } = useTableSort<{ columnId: SortId; direction: SortDirection }>({ columnId: "percentile", direction: "desc" }, { firstDirection: "desc" });
   const rows = useMemo(() => {
-    const projected = projectRichCheap(resource.data?.rows ?? [], hv);
+    const projected = projectRichCheap(resource.data?.rows ?? [], hv, closeSurfaces);
     return projected.sort((left, right) => compareSortValues(left[sort.columnId], right[sort.columnId], sort.direction));
-  }, [resource.data, hv, sort]);
+  }, [resource.data, hv, closeSurfaces, sort]);
   const dates = useMemo(() => richCheapDates(rows), [rows]);
   const hasSkew = useMemo(() => rows.some((row) => row.riskReversal != null), [rows]);
   const shownColumns = useMemo(() => vcaColumns(rows, dates), [rows, dates]);
@@ -148,7 +172,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const movedOnly = universe.instruments.length === 1 && moved[0]?.symbol === universe.instruments[0]!.symbol ? moved[0]!.change : null;
   const refusal = resource.data?.allRefused ? resource.data.refused.join(" ") : undefined;
   const notices = [universe.error, resource.error, ...(!refusal ? resource.data?.refused ?? [] : []),
-    ...(movedOnly ? [] : [...moved.map((entry) => entry.change.note), ...coverageNotices])]
+    ...(movedOnly ? [] : [...moved.map((entry) => entry.change.note), ...coverageNotices, surfaceCapNote])]
     .filter((value): value is string => !!value);
   usePaneNoticeFooter({ registrationId: "iv-screen-notices", notices, focused });
   const openHistory = (row: RichCheapRow) => createPaneFromTemplate("iv-history-pane", { symbol: row.symbol });

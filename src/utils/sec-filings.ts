@@ -1,5 +1,6 @@
 import type { SecFilingItem } from "../types/data-provider";
 import { formatCompact } from "./format";
+import { getLanguage } from "../i18n";
 import { secFilingItemCodes } from "./sec";
 
 /** How many filings a full list asks for: the most the filings service returns for one issuer. */
@@ -316,7 +317,7 @@ export function form4TradeText(filing: Pick<SecFilingItem, "cik" | "form4">): st
   const unit = form4SecurityUnit(trade);
   if (isOtherIssuerForm4(filing)) {
     const subject = trade.issuerTicker ? `${trade.issuerTicker} ${unit}` : unit;
-    return `${verb} ${formatCompact(trade.shares)} ${subject}${price} (${trade.issuerName})`;
+    return `${verb} ${formatCompact(trade.shares, { locale: getLanguage() })} ${subject}${price} (${trade.issuerName})`;
   }
-  return `${trade.ownerName ? `${trade.ownerName}: ` : ""}${verb} ${formatCompact(trade.shares)} ${unit}${price}`;
+  return `${trade.ownerName ? `${trade.ownerName}: ` : ""}${verb} ${formatCompact(trade.shares, { locale: getLanguage() })} ${unit}${price}`;
 }

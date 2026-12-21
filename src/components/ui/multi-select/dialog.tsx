@@ -1,3 +1,5 @@
+import { t } from "../../../i18n";
+import { displayWidth } from "../../../utils/format";
 import { itemNavigationStep, matchesKeyChord, navigationKeyLabel, parseKeyChord, useKeybindings } from "../../../app/keybindings";
 import { Box, Text, useUiCapabilities, type InputRenderable, TextAttributes } from "../../../ui";
 import { useShortcut, useViewport } from "../../../react/input";
@@ -220,7 +222,7 @@ function DesktopMultiSelectMenu({
       label={title}
       selection="multi"
       items={options.length === 0
-        ? [{ id: "\u0000empty", label: emptyLabel ?? "None", disabled: true }]
+        ? [{ id: "\u0000empty", label: emptyLabel ?? t("None"), disabled: true }]
         : [
           ...options.map((option) => ({
             id: option.value,
@@ -457,7 +459,7 @@ export function MultiSelectDialogContent({
           <TextField
             inputRef={filterRef}
             value={filter}
-            placeholder="Filter"
+            placeholder={t("Filter")}
             focused
             onChange={setFilter}
           />
@@ -532,7 +534,7 @@ function MultiSelectDialogButtonInner({
   selectedValues,
   onChange,
   disabled = false,
-  emptyLabel = "None",
+  emptyLabel = t("None"),
   ordered = false,
   idPrefix,
   renderTrigger,
@@ -647,7 +649,7 @@ function MultiSelectDialogButtonInner({
       <Box
         id={idPrefix ? `${idPrefix}:button` : undefined}
         height={1}
-        width={buttonText.length}
+        width={displayWidth(buttonText)}
         flexDirection="row"
         backgroundColor={disabled ? colors.panel : colors.selected}
         onMouseDown={startTriggerPress}

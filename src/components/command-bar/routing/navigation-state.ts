@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { AppAction } from "../../../state/app/context";
 import { automationActive } from "../../../telemetry/usage-counts";
 import type { Command } from "../commands/registry";
@@ -22,6 +22,7 @@ interface CloseCommandBarOptions {
 interface UseCommandBarNavigationStateResult {
   closeAll: (options?: CloseCommandBarOptions) => void;
   currentRoute: CommandBarRoute | null;
+  routeVisitRef: RefObject<number>;
   currentRouteRef: RefObject<CommandBarRoute | null>;
   dismissCommandBar: () => void;
   /**
@@ -88,6 +89,11 @@ export function useCommandBarNavigationState({
   const [routeStack, setRouteStack] = useState<CommandBarRoute[]>([]);
   const lastMainBrowseRef = useRef<CommandBarMainSnapshot>({ query: "", selectedIdx: 0 });
 
+  // Selection and hover clone the top route without leaving it. A pending
+  // lookup belongs to this visit, even if a later visit shows the same picker.
+  const routeVisitRef = useRef(0);
+  useLayoutEffect(() => () => { routeVisitRef.current++; }, []);
+
   const currentRoute = routeStack[routeStack.length - 1] ?? null;
   const currentRouteRef = useRef<CommandBarRoute | null>(currentRoute);
   currentRouteRef.current = currentRoute;
@@ -108,6 +114,7 @@ export function useCommandBarNavigationState({
     if (options?.revertThemePreview !== false) {
       restoreThemePreview();
     }
+    routeVisitRef.current++;
     dispatch({ type: "SET_COMMAND_BAR", open: false });
     setRouteStack([]);
     setRootSelectedIdx(0);
@@ -123,6 +130,7 @@ export function useCommandBarNavigationState({
   }, [dispatch]);
 
   const pushRoute = useCallback((route: CommandBarRoute) => {
+    routeVisitRef.current++;
     setRouteStack((current) => {
       if (current.length === 0) {
         return [{ ...route, restoreMain: lastMainBrowseRef.current }];
@@ -155,6 +163,7 @@ export function useCommandBarNavigationState({
       setRootHoveredIdx(null);
     }
 
+    routeVisitRef.current++;
     setRouteStack((current) => current.slice(0, -1));
   }, [closeAll, currentRoute, routeStack.length, setRootQuery]);
 
@@ -172,6 +181,7 @@ export function useCommandBarNavigationState({
     closeAll,
     currentRoute,
     currentRouteRef,
+    routeVisitRef,
     dismissCommandBar,
     isAutomationQuery,
     openingQuery,

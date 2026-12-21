@@ -470,6 +470,67 @@ export function useNoQuoteEnding(ticker: TickerRecord | null | undefined, enable
   return { ended: active && settled ? answer.ended : null, pending: active && !settled };
 }
 
+function readCachedQuoteIdentitySnapshot(
+  coordinator: SharedCoordinator | null,
+  instrument: InstrumentRef | null,
+): string {
+  if (!coordinator || !instrument) return "";
+  const quote = resolveEntryData(coordinator.getQuoteEntry(instrument));
+  const snapshot = resolveEntryData(coordinator.getSnapshotEntry(instrument));
+  const snapshotQuote = snapshot?.quote;
+  const meta = snapshot?.quoteMetadata;
+  const instrumentType = (quote?.instrumentType ?? snapshotQuote?.instrumentType ?? meta?.instrumentType)?.trim() ?? "";
+  const currency = (quote?.currency ?? snapshotQuote?.currency ?? meta?.currency)?.trim() ?? "";
+  const listingExchangeName = (quote?.listingExchangeName ?? snapshotQuote?.listingExchangeName ?? meta?.listingExchangeName)?.trim() ?? "";
+  const exchangeName = (quote?.exchangeName ?? snapshotQuote?.exchangeName)?.trim() ?? "";
+  if (!instrumentType && !currency && !listingExchangeName && !exchangeName) return "";
+  return `${instrumentType}\u001f${currency}\u001f${listingExchangeName}\u001f${exchangeName}`;
+}
+
+function parseQuoteIdentitySnapshot(
+  snapshot: string,
+): Partial<Pick<Quote, "instrumentType" | "currency" | "exchangeName" | "listingExchangeName">> | null {
+  if (!snapshot) return null;
+  const [instrumentType, currency, listingExchangeName, exchangeName] = snapshot.split("\u001f");
+  return {
+    ...(instrumentType ? { instrumentType } : {}),
+    ...(currency ? { currency } : {}),
+    ...(listingExchangeName ? { listingExchangeName } : {}),
+    ...(exchangeName ? { exchangeName } : {}),
+  };
+}
+
+/**
+ * Observe any already-loaded quote or quote metadata identity for a listing
+ * without starting a network request or re-rendering on price-only ticks.
+ */
+export function useCachedQuoteIdentity(
+  symbol: string | null | undefined,
+  ticker: TickerRecord | null | undefined,
+): Partial<Pick<Quote, "instrumentType" | "currency" | "exchangeName" | "listingExchangeName">> | null {
+  const instrument = useTickerInstrument(symbol, ticker);
+  const instrumentKey = instrument ? instrumentIdentityKey(instrument) : null;
+  const stableInstrument = useMemo(() => instrument, [instrumentKey]);
+  const keys = useMemo(
+    () => (stableInstrument ? [buildQuoteKey(stableInstrument), buildSnapshotKey(stableInstrument)] : []),
+    [stableInstrument],
+  );
+  const coordinator = getSharedMarketDataCoordinator();
+  const subscribe = useCallback((listener: () => void) => {
+    if (!coordinator || keys.length === 0) return () => {};
+    if (typeof coordinator.subscribeKeys === "function") {
+      return coordinator.subscribeKeys(keys, listener);
+    }
+    return coordinator.subscribe(listener);
+  }, [coordinator, keys]);
+  const getSnapshot = useCallback(
+    () => readCachedQuoteIdentitySnapshot(coordinator, stableInstrument),
+    [coordinator, stableInstrument],
+  );
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => "");
+  return useMemo(() => parseQuoteIdentitySnapshot(snapshot), [snapshot]);
+}
+
 /**
  * Observe quote entries already populated by the shared stream without issuing
  * one HTTP snapshot request per instrument.

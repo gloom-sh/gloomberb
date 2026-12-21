@@ -180,7 +180,7 @@ export interface DefiTvlProtocol {
   fees24h?: number | null;
   fees7d?: number | null;
   fees30d?: number | null;
-  /** The part of those fees the protocol kept (the source's revenue), USD. */
+  /** Protocol revenue in USD as reported by the source. Can be negative. */
   revenue24h?: number | null;
   revenue7d?: number | null;
   revenue30d?: number | null;

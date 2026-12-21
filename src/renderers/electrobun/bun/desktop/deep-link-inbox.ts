@@ -4,7 +4,7 @@ import { isDesktopDeepLinkHost } from "../../../../app/runtime/deeplink-hosts";
 export const MAX_PENDING_DEEP_LINKS = 20;
 
 /** A `gloomberb:` URL, the only kind of link the OS hands the app that it opens. */
-function isGloomberbDeepLink(rawUrl: unknown): rawUrl is string {
+export function isGloomberbDeepLink(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== "string" || !rawUrl) return false;
   try {
     return new URL(rawUrl).protocol === "gloomberb:";

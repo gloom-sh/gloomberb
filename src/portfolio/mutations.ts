@@ -1,5 +1,5 @@
 import type { AppConfig } from "../types/config";
-import type { Portfolio, PortfolioCash, TickerPosition, TickerRecord, Watchlist } from "../types/ticker";
+import type { Portfolio, PortfolioCash, PositionCostFx, TickerPosition, TickerRecord, Watchlist } from "../types/ticker";
 import type { Quote } from "../types/financials";
 import { minorUnitCode, normalizeHeldCurrencyCode, resolveCurrencyUnit, US_CENTS } from "../utils/currency-units";
 import { slugifyName } from "../utils/slugify";
@@ -7,7 +7,7 @@ import { parseCollectionRef } from "../team/collections";
 import { findNamedCollection } from "./collection-name";
 import { isFuturesTicker } from "./futures-positions";
 import { isOptionTicker } from "./position-metrics";
-import { manualPortfolioLots, mergeLotCostTerms, type LotCostFxConflict } from "./manual-lots";
+import { costFxFields, lotCostCurrency, manualPortfolioLots, mergeLotCostTerms, type LotCostFxConflict } from "./manual-lots";
 import { portfolioCashBalances, withPortfolioCashBalances } from "./cash-balances";
 
 export interface DeleteWatchlistResult {
@@ -42,7 +42,7 @@ export interface SetManualPortfolioPositionInput {
   /** The purchase date, YYYY-MM-DD. */
   dateAcquired?: string | null;
   /** The rate the cost was bought at: one unit of `currency` in `costFx.currency`. */
-  costFx?: { rate: number; currency: string } | null;
+  costFx?: PositionCostFx | null;
 }
 
 /**
@@ -464,12 +464,12 @@ export function setManualPortfolioPosition(
   // Editing a snapshot (for example after a split) changes neither its purchase date nor, while its
   // currency stays, the rate its cost was bought at. Several manual lots keep theirs merged.
   const manual = replacedPositions.length > 0 && replacedPositions.every((position) => position.broker === "manual");
-  const kept = manual ? mergeLotCostTerms(replacedPositions) : {};
+  const kept = manual ? mergeLotCostTerms(replacedPositions, ticker.metadata.currency) : {};
   const dateAcquired = input.dateAcquired === undefined ? kept.dateAcquired : input.dateAcquired;
   const keptCostFx = kept.costFx && kept.currency === nextCurrency ? kept.costFx : null;
   // Lots in this currency with a rate that cannot become the position's: refused rather than dropped or guessed.
   const ratedHere = replacedPositions.filter((position) =>
-    normalizeHeldCurrencyCode(position.currency) === nextCurrency && position.costFxRate != null && position.costFxCurrency);
+    lotCostCurrency(position, ticker.metadata.currency) === nextCurrency && position.costFxRate != null && position.costFxCurrency);
   if (input.costFx === undefined && kept.costFxConflict && ratedHere.length > 0) {
     throw new LotCostFxMergeError(replacedPositions.length, kept.costFxConflict, replacedPositions.filter((position) => position.costFxRate != null && position.costFxCurrency).length);
   }
@@ -489,7 +489,7 @@ export function setManualPortfolioPosition(
     currency: nextCurrency,
     broker: "manual",
     ...(dateAcquired ? { dateAcquired } : {}),
-    ...(costFx ? { costFxRate: costFx.rate, costFxCurrency: costFx.currency.trim().toUpperCase() } : {}),
+    ...(costFx ? costFxFields(costFx) : {}),
     ...(multiplier !== undefined ? { multiplier } : {}),
   });
 

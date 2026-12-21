@@ -1,4 +1,4 @@
-import { t } from "../../../../i18n";
+import { t, tf } from "../../../../i18n";
 import type { AppState } from "../../../../state/app/context";
 import type {
   CommandDef,
@@ -30,6 +30,7 @@ import { buildRootShortcutItem, overviewResult, type OpenDescription } from "./s
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
+import { parseExplicitVenueQuery } from "../../../../tickers/search";
 
 type RootShortcutIntent = ReturnType<typeof parseRootShortcutIntent>;
 
@@ -136,6 +137,7 @@ function isAssistSectionVisible(
   // A resolved shortcut is the user speaking the command language, so nothing is
   // asked of the AI, and a sign-up offer must not outrank that exact match.
   if (hasShortcutIntent) return false;
+  if (parseExplicitVenueQuery(query) != null) return false;
   if (!assist.enabled) {
     // Text led by a function code (`MOST foo`) is a command gone wrong, not a
     // question, so the sign-up offer would be the only row and take Enter.
@@ -156,11 +158,11 @@ function pastedListItem(
   executeCollectionCommand: RootResultModelOptions["executeCollectionCommand"],
 ): ResultItem {
   const shown = symbols.slice(0, 6).join(", ");
-  const listed = symbols.length > 6 ? `${shown} and ${symbols.length - 6} more` : shown;
+  const listed = symbols.length > 6 ? tf("{shown} and {count} more", { shown, count: symbols.length - 6 }) : shown;
   return {
     id: `pasted-list:${symbols.length}:${symbols[0]}`,
-    label: `Add ${symbols.length} symbols to a watchlist`,
-    detail: skipped.length > 0 ? `${listed} · leaves out ${skipped.join(" ")}` : listed,
+    label: tf("Add {count} symbols to a watchlist", { count: symbols.length }),
+    detail: skipped.length > 0 ? tf("{listed} · leaves out {skipped}", { listed, skipped: skipped.join(" ") }) : listed,
     category: PASTED_LIST_CATEGORY,
     kind: "action",
     action: () => { void executeCollectionCommand("add-watchlist", symbols.join(", ")); },
@@ -180,10 +182,10 @@ function buildBindKeyItem(
     : intent.prefix;
   return {
     id: `bind-key:${query}`,
-    label: `Bind a key to ${query}`,
+    label: tf("Bind a key to {query}", { query }),
     detail: intent.kind === "inferred-complete"
-      ? `${intent.label} for the focused ticker, on a key of your choice`
-      : `${intent.label}, on a key of your choice`,
+      ? tf("{action} for the focused ticker, on a key of your choice", { action: t(intent.label) })
+      : tf("{action}, on a key of your choice", { action: t(intent.label) }),
     category: "Keybindings",
     kind: "action",
     defaultSelectable: false,

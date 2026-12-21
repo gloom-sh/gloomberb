@@ -1,4 +1,5 @@
 import { MISSING_VALUE } from "../../../../utils/format";
+import { closeSurfaceTag } from "../vol-surface/stored";
 import { formatDay } from "../../../../utils/day-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, useChartTableSelection, usePaneFooter, usePaneNoticeFooter, usePaneTabs,
@@ -31,7 +32,7 @@ import { DEFAULT_WINDOWS, ESTIMATOR_OPTIONS, selectedWindows } from "./settings"
 import { priceSeriesUnit } from "../../../../market-data/market/index-level";
 import { quoteFormatOptions } from "../../../../market-data/market/format";
 import { currentIvCoverageNote, fxVolatilityPair } from "../../../../market-data/options-alternatives";
-import { fxProxyChain, fxProxyChainLabel, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy } from "./fx-proxy";
+import { fxProxyChain, fxProxyChainLabel, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, fxProxySpreadLabel, loadFxVolProxy } from "./fx-proxy";
 import { timestampFooterSegment } from "../../../../components/layout/pane/footer/freshness";
 import { dailyBarQuoteKey } from "../../../../time-series/daily-bar-state";
 
@@ -85,7 +86,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const ivLoader = useCallback(async (force: boolean, signal: AbortSignal) => {
     ivController.current?.abort();
     const currentQuote = quoteRef.current!;
-    return loadCurrentAtmIv({ instrument: instrument!, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
+    return loadCurrentAtmIv({ instrument: instrument!, quote: currentQuote, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
       forceRefresh: force, signal });
   }, [instrumentKey, spotAvailable]);
   const proxyLoader = useCallback(async (_force: boolean, signal: AbortSignal) => (
@@ -119,7 +120,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     const controller = new AbortController();
     ivController.current = controller;
     const owner = ivLoader;
-    const data = await refreshCurrentAtmIv({ instrument, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
+    const data = await refreshCurrentAtmIv({ instrument, quote: currentQuote, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
       signal: controller.signal }, previous);
     if (!controller.signal.aborted) setRefreshedIv({ owner, at: Date.now(), data });
   }, [ivLoader]);
@@ -127,12 +128,19 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const iv = { ...loadedIv, data: ivCoverage ? null : refreshedCurrent ?? loadedIv.data };
   ivDataRef.current = iv.data;
   const ivRefresh = useLiveSessionRefresh(refreshIv, ATM_IV_REFRESH_MS,
-    showIv && spotAvailable && !fxPair && !ivCoverage && !!iv.data?.reference && iv.data.reference.basis !== "stored-close" && !loadedIv.loading,
+    showIv && spotAvailable && !fxPair && !ivCoverage && !!iv.data?.reference
+      && iv.data.reference.basis !== "stored-close" && iv.data.reference.basis !== "close-surface" && !loadedIv.loading,
     loadedIv.updatedAt);
   const proxyData = showIv && fxPair ? proxy.data ?? null : null;
   // The proxy's IV30 is a dated close: drawn on its session, as the ATM IV is on its observation.
   const proxyPoint = proxyData?.iv30
-    ? { value: proxyData.iv30.value, date: new Date(`${proxyData.iv30.date}T00:00:00Z`), label: fxProxyLabel(proxyData) } : null;
+    ? {
+      value: proxyData.iv30.value,
+      date: new Date(`${proxyData.iv30.date}T00:00:00Z`),
+      label: proxyData.iv30.method === "close-surface"
+        ? `${fxProxyLabel(proxyData)} (${closeSurfaceTag(proxyData.iv30.date)})`
+        : fxProxyLabel(proxyData),
+    } : null;
   // The quote places a bar flagged partial on its venue's clock and can verify a US cash close at the bell; only
   // what decides that is a dependency, not every price tick.
   const barQuoteKey = dailyBarQuoteKey(quote);
@@ -225,24 +233,34 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
       id: "atm-iv",
       label: reference.basis === "stored-close" ? "IV30" : "ATM IV",
       value: percent(reference.value),
-      detail: reference.basis === "stored-close" && reference.closeDate
-        ? `${formatDay(reference.closeDate, "no-year")} stored close`
-        : `${Math.round(reference.daysToExpiry)}d`,
+      detail: reference.basis === "close-surface" && reference.closeDate
+        ? closeSurfaceTag(reference.closeDate)
+        : reference.basis === "stored-close" && reference.closeDate
+          ? `${formatDay(reference.closeDate, "no-year")} stored close`
+          : `${Math.round(reference.daysToExpiry)}d`,
+      // A close-surface ATM IV has no shorter form: a bare date would read as a live figure's.
       ...(reference.basis === "stored-close" && reference.closeDate
         ? { detailVariants: [`${formatDay(reference.closeDate, "no-year")} close`] } : {}),
     }]
       : proxyData ? [
         // A stale IV30 is marked here and said in the footer ("FXB has no IV30 since 2026-05-18").
         { id: "proxy-iv", label: fxProxyLabel(proxyData), value: percent(proxyData.iv30?.value),
-          detail: proxyData.iv30 ? `${formatDay(proxyData.iv30.date, "no-year")} close` : undefined, tone: proxySpread.stale ? "warning" : undefined },
-        { id: "proxy-spread", label: "IV30 - HV20", value: proxySpread.spread == null ? MISSING_VALUE : points(proxySpread.spread),
+          detail: proxyData.iv30
+            ? proxyData.iv30.method === "close-surface"
+              ? closeSurfaceTag(proxyData.iv30.date)
+              : `${formatDay(proxyData.iv30.date, "no-year")} ${proxyChain?.closed ? "last session" : "close"}`
+            : undefined,
+          ...(proxyData.iv30 && proxyData.iv30.method !== "close-surface" && proxyChain?.closed
+            ? { detailVariants: [`${formatDay(proxyData.iv30.date, "no-year")} close`] } : {}),
+          tone: proxySpread.stale ? "warning" : undefined },
+        { id: "proxy-spread", label: fxProxySpreadLabel(proxyData), value: proxySpread.spread == null ? MISSING_VALUE : points(proxySpread.spread),
           detail: proxySpread.hvBasis === "roll-adjusted" ? `pts (${model.symbol} roll-adj)`
             : proxySpread.hvBasis === "unadjusted" ? "unadjusted"
               : "pts",
           detailVariants: proxySpread.hvBasis === "unadjusted" ? ["unadjusted"] : ["pts"] },
         { id: "proxy-chain", label: fxProxyChainLabel(proxyData), ...(!proxyChain ? { value: MISSING_VALUE }
-          : proxyChain.reopen ? { value: proxyChain.count, detail: proxyChain.reopen.short ? `closed until ${proxyChain.reopen.short}` : "closed",
-            detailVariants: ["closed"] }
+          : proxyChain.reopen ? { value: "At open", detail: proxyChain.reopen.short ? `fills ${proxyChain.reopen.short}` : "surface fills at open",
+            detailVariants: [proxyChain.reopen.short ?? "at open"] }
             : { value: proxyChain.count, detail: "expiries with ATM IV", detailVariants: ["with ATM IV"] }) },
       ] : [];
   const contentHeight = Math.max(4, height - 1 - tabRows - statGridRows(coneStats, width));
@@ -257,9 +275,11 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
       { id: "estimator", label: "Estimator", value: estimator, options: ESTIMATOR_OPTIONS, onChange: (value: string) => setEstimator(value as RealizedVolatilityEstimator) },
       { id: "lookback", label: "Lookback", controlRef: lookbackKey.controlRef, value: String(lookback), options: LOOKBACK_OPTIONS, onChange: setLookback },
     ]} meta={reference
-      ? (reference.basis === "stored-close" && reference.closeDate
-        ? `Stored close IV30 · ${formatDay(reference.closeDate)} (no clean ATM quotes)`
-        : `ATM IV observed ${atmIvObservedLabel(reference.date)}`)
+      ? (reference.basis === "close-surface" && reference.closeDate
+        ? `ATM IV · ${closeSurfaceTag(reference.closeDate)} (no clean ATM quotes)`
+        : reference.basis === "stored-close" && reference.closeDate
+          ? `Stored close IV30 · ${formatDay(reference.closeDate)} (no clean ATM quotes)`
+          : `ATM IV observed ${atmIvObservedLabel(reference.date)}`)
       : proxyData ? fxProxyNote(proxyData) : "Annualized %"} />
     {!symbol ? <EmptyState title="Select a ticker." /> : <PaneStatusBody subject="realized volatility" loading={history.loading && !model}
       error={!model ? history.error ?? identityError ?? null : null} empty={!!model && !model.history.length}>

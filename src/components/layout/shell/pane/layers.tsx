@@ -1,4 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { t } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { VisiblePaneIdsProvider } from "../../../../state/app/activity";
 import { Box, type BoxRenderable, type LiveBoxFrame, useActionShortcut } from "../../../../ui";
 import { resolveOccludedPaneIds, visibleFocusTarget, type OcclusionPane } from "../pane-occlusion";
@@ -36,7 +38,7 @@ import { keepsPaneLayer } from "../fullscreen";
  */
 function withChangeTickerHint(footer: CombinedPaneFooter, ticker: string | null, key: string, onPress: () => void): CombinedPaneFooter {
   if (!ticker || !key) return footer;
-  return { ...footer, hints: [...footer.hints, { id: "change-ticker", key, label: " ticker", title: "Change Ticker", onPress, yieldsKey: true }] };
+  return { ...footer, hints: [...footer.hints, { id: "change-ticker", key, label: ` ${t("ticker")}`, title: t("Change Ticker"), onPress, yieldsKey: true }] };
 }
 
 type ShellMouseHandler = (event: any) => void;
@@ -258,6 +260,7 @@ function PaneLayerBody({
 }) {
   const paneId = pane.instance.instanceId;
   const nativeMove = nativePaneChrome && movable;
+  useAppLanguage();
   return (
     <PaneFooterProvider>
       {(registeredFooter) => {

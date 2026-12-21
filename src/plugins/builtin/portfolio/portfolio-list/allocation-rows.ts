@@ -1,3 +1,4 @@
+import { getLanguage, t } from "../../../../i18n";
 import { summaryRowKey, type TickerTableSummaryRow } from "../../../../components/ticker/list-table-view";
 import {
   CASH_SYMBOL,
@@ -52,7 +53,7 @@ export function allocationSummaryRows(
         id: `cash:${balance.currency}`,
         cells: {
           ticker: { text: cashLineLabel(balance.currency, currency, true) },
-          mkt_value: { text: formatCompactAmount(balance.value ?? undefined), value: balance.value },
+          mkt_value: { text: formatCompactAmount(balance.value ?? undefined, { locale: getLanguage() }), value: balance.value },
           weight: { text: formatAllocationWeight(balance.weight), value: balance.weight },
         },
       });
@@ -64,11 +65,11 @@ export function allocationSummaryRows(
       selectable: true,
       cells: {
         ticker: { text: several ? CASH_SYMBOL : cashLineLabel(cash.balances[0]?.currency, currency) },
-        mkt_value: { text: formatCompactAmount(cash.value ?? undefined), value: cash.value },
+        mkt_value: { text: formatCompactAmount(cash.value ?? undefined, { locale: getLanguage() }), value: cash.value },
         weight: { text: formatAllocationWeight(cash.weight), value: cash.weight },
         target_weight: { text: formatAllocationWeight(cash.targetWeight), value: cash.targetWeight },
         drift: signed(formatAllocationDrift(cash.drift), cash.drift),
-        trade_value: signed(formatCompactAmount(cash.tradeValue ?? undefined, { signed: true }), cash.tradeValue),
+        trade_value: signed(formatCompactAmount(cash.tradeValue ?? undefined, { signed: true, locale: getLanguage() }), cash.tradeValue),
       },
     });
   }
@@ -77,8 +78,9 @@ export function allocationSummaryRows(
   const lines = [...allocation.rows, ...(cash ? [cash] : [])];
   const drift = sumKnown(lines.map((line) => line.drift));
   const tradeValue = sumKnown(lines.map((line) => line.tradeValue));
+  const partial = allocation.rows.some((row) => row.held && row.marketValue == null) || cash?.balances.some((balance) => balance.value == null);
   const totalMarketValue = allocation.total
-    ?? (totals?.hasPositions ? (totals.netMktValue ?? (totals.hasShorts ? null : totals.totalMktValue)) : null);
+    ?? (!partial && totals?.hasPositions ? (totals.netMktValue ?? (totals.hasShorts ? null : totals.totalMktValue)) : null);
   const rawSignedCost = totals?.hasPositions
     ? (totals.signedCostBasis !== undefined ? totals.signedCostBasis : (totals.hasShorts ? Number.NaN : totals.totalCostBasis))
     : Number.NaN;
@@ -95,18 +97,18 @@ export function allocationSummaryRows(
   rows.push({
     id: "total",
     cells: {
-      ticker: { text: "TOTAL" },
-      ...(totalCost !== null ? { cost_basis: { text: formatCompact(totalCost), value: totalCost } } : {}),
+      ticker: { text: partial ? t("SUBTOTAL") : "TOTAL" },
+      ...(totalCost !== null ? { cost_basis: { text: formatCompact(totalCost, { locale: getLanguage() }), value: totalCost } } : {}),
       ...(totalMarketValue != null && Number.isFinite(totalMarketValue)
-        ? { mkt_value: { text: formatCompactAmount(totalMarketValue), value: totalMarketValue } }
+        ? { mkt_value: { text: formatCompactAmount(totalMarketValue, { locale: getLanguage() }), value: totalMarketValue } }
         : {}),
-      ...(totalDayPnl !== null ? { day_pnl: signed(formatCompactAmount(totalDayPnl, { signed: true }), totalDayPnl) } : {}),
-      ...(totalPnl !== null ? { pnl: signed(formatCompactAmount(totalPnl, { signed: true }), totalPnl) } : {}),
+      ...(totalDayPnl !== null ? { day_pnl: signed(formatCompactAmount(totalDayPnl, { signed: true, locale: getLanguage() }), totalDayPnl) } : {}),
+      ...(totalPnl !== null ? { pnl: signed(formatCompactAmount(totalPnl, { signed: true, locale: getLanguage() }), totalPnl) } : {}),
       ...(totalPnlPct !== null ? { pnl_pct: signed(formatPercentRaw(totalPnlPct), totalPnlPct) } : {}),
       weight: { text: formatAllocationWeight(weight), value: weight },
       target_weight: { text: formatAllocationWeight(allocation.targetSum), value: allocation.targetSum },
       drift: signed(formatAllocationDrift(drift), drift),
-      trade_value: signed(formatCompactAmount(tradeValue ?? undefined, { signed: true }), tradeValue),
+      trade_value: signed(formatCompactAmount(tradeValue ?? undefined, { signed: true, locale: getLanguage() }), tradeValue),
     },
   });
   return rows;

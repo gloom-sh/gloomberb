@@ -233,11 +233,21 @@ export function chainHasFilledIv(chain: OptionsChain): boolean {
 export function valueChainAtModelSpot(
   chain: OptionsChain, inputs: OptionModelInputs, now: number, exchange?: string,
 ): { chain: OptionsChain; spot: OptionModelSpot | null } {
-  const spot = optionModelSpot(inputs.quote, chain, now, exchange);
+  const sessionInstrument = inputs.quote ? {
+    symbol: chain.underlyingSymbol ?? inputs.quote.symbol,
+    exchange: exchange ?? inputs.quote.listingExchangeName ?? inputs.quote.exchangeName,
+    instrumentType: inputs.quote.instrumentType,
+  } : undefined;
+  const spot = optionModelSpot(inputs.quote, chain, now, exchange, sessionInstrument);
+  // If a quote was provided and optionModelSpot declined it (e.g. extended-hours print against closed option quotes),
+  // never fall back to raw inputs.spot.
+  const effectiveSpot = inputs.quote ? spot?.price : (spot?.price ?? inputs.spot);
   // A quote under intrinsic at that spot is shown marked stale, as the server marks one.
-  const marked = withQuotesUnderIntrinsicMarked(chain, spot?.price ?? inputs.spot);
+  const marked = withQuotesUnderIntrinsicMarked(chain, effectiveSpot);
   return {
-    chain: chainWithModelFigures(marked, spot ? { spot: spot.price, dividendYield: inputs.dividendYield, now: spot.valuationTime } : inputs),
+    chain: chainWithModelFigures(marked, spot
+      ? { spot: spot.price, dividendYield: inputs.dividendYield, now: spot.valuationTime }
+      : { ...inputs, spot: effectiveSpot }),
     spot,
   };
 }

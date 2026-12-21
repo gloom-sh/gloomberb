@@ -115,9 +115,8 @@ export function setupBreakingNewsNotifications(ctx: GloomPluginContext): () => v
   };
 
   const notifyNewBreakingArticles = (articles: MarketNewsItem[]): void => {
-    const latest = [...articles].sort(
-      (a, b) => b.publishedAt.getTime() - a.publishedAt.getTime(),
-    )[0];
+    // FIRST already ranks meaningful updates, including older stories.
+    const latest = articles[0];
     if (!latest) return;
 
     const extraCount = articles.length - 1;

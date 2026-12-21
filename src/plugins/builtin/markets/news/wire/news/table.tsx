@@ -1,8 +1,12 @@
+import { useAppLanguage } from "../../../../../../i18n/react";
+import { translatedHintLabel } from "../../../../../../components/ui/key-hint-words";
+import { newsLabel } from "../news-labels";
 import { MISSING_VALUE } from "../../../../../../utils/format";
 import { useCallback, useEffect, useMemo, type ReactNode, type RefObject } from "react";
-import type { ScrollBoxRenderable } from "../../../../../../ui";
+import { Box, type ScrollBoxRenderable } from "../../../../../../ui";
 import {
   DataTableStackView,
+  PageStackView,
   TickerBadgeList,
   sortStackItems,
   usePaneFooter,
@@ -23,6 +27,7 @@ import { formatNewsCategoryForColumn } from "../categories";
 import { useOpenTickerChoice } from "../../../../shared/ticker-choice";
 import { usePinnedList } from "../../../../../../components/use-pinned-moment";
 import { useReaderClockZone } from "../../../../../../components/use-reader-clock-zone";
+import { LatestNewsList } from "./latest";
 import { MIN_HEADLINE_WIDTH, NEWS_SOURCE_WIDTH, NEWS_TIME_WIDTH, newsHeadlineCell, newsSourceCell, newsTimeCell } from "./row";
 
 export type NewsColumnId =
@@ -87,6 +92,7 @@ function compareText(a: string, b: string): number {
 function compareArticle(a: MarketNewsItem, b: MarketNewsItem, columnId: NewsColumnId): number {
   switch (columnId) {
     case "rank":
+      return 0; // rank uses the incoming order directly
     case "importance":
       return a.importance - b.importance;
     case "time":
@@ -111,6 +117,9 @@ function sortNewsArticles(
   articles: MarketNewsItem[],
   preference: NewsSortPreference,
 ): MarketNewsItem[] {
+  if (preference.columnId === "rank") {
+    return preference.direction === "desc" ? articles : [...articles].reverse();
+  }
   return sortStackItems(
     articles,
     preference,
@@ -248,6 +257,8 @@ export function buildNewsColumns(
 }
 
 interface NewsArticleStackViewProps extends NewsArticleStackBaseProps {
+  /** Ticker news offers a reading list in addition to its sortable table. */
+  latest?: boolean;
   /**
    * The category the feed is chosen by (M&A for NI MNA): a story of it shows
    * no category, since the topic says it, and a list of only such stories has
@@ -272,6 +283,7 @@ interface NewsArticleStackViewProps extends NewsArticleStackBaseProps {
 
 export function NewsArticleStackView({
   articles,
+  latest,
   focused,
   width,
   readArticleIds,
@@ -300,6 +312,9 @@ export function NewsArticleStackView({
   titleForArticle,
   impliedCategory,
 }: NewsArticleStackViewProps) {
+  const ranks = useMemo(() => !latest && columnIds.includes("rank")
+    ? new Map(articles.map((item, index) => [item.id, index + 1]))
+    : null, [articles, columnIds, latest]);
   const sortedArticles = useMemo(
     () => sortNewsArticles(articles, sortPreference),
     [articles, sortPreference],
@@ -307,8 +322,13 @@ export function NewsArticleStackView({
   const selectedIdx = sortedArticles.findIndex((article) => article.id === selectedArticleId);
   // The TIME header names the zone the rows' times are on, which `config set timezone` can change while the pane is open.
   const clockZone = useReaderClockZone();
-  const columns = useMemo(() => buildNewsColumns(width, columnIds, clockZone, sortedArticles).map((column) => impliedCategory && column.id === "categories"
-    ? { ...column, omitWhenEmpty: true } : column), [clockZone, columnIds, impliedCategory, sortedArticles, width]);
+  const language = useAppLanguage();
+  const columns = useMemo(() => latest ? [] : buildNewsColumns(width, columnIds, clockZone, sortedArticles).map((column) => ({
+    ...column,
+    displayLabel: newsLabel(column.clockLabel ?? column.label),
+    title: column.title ? newsLabel(column.title) : undefined,
+    ...(impliedCategory && column.id === "categories" ? { omitWhenEmpty: true } : {}),
+  })), [clockZone, columnIds, impliedCategory, language, latest, sortedArticles, width]);
 
   const openArticle = useCallback((article: MarketNewsItem) => {
     onArticleRead?.(article.id);
@@ -356,8 +376,8 @@ export function NewsArticleStackView({
     : collectNewsDisplayTickers(sortedArticles[selectedIdx]!.tickers).join(" ");
   usePaneFooter("news-table:ticker", () => (rowTickersKey ? {
     order: -1,
-    hints: [{ id: "ticker", key: "t", label: "icker", onPress: () => openTickerChoice(rowTickersKey.split(" ")) }],
-  } : null), [openTickerChoice, rowTickersKey]);
+    hints: [{ id: "ticker", key: "t", label: translatedHintLabel("Ticker", "icker"), onPress: () => openTickerChoice(rowTickersKey.split(" ")) }],
+  } : null), [language, openTickerChoice, rowTickersKey]);
 
   const renderCell = useCallback((
     item: MarketNewsItem,
@@ -367,7 +387,7 @@ export function NewsArticleStackView({
   ): DataTableCell => {
     switch (column.id) {
       case "rank":
-        return { text: String(index + 1), color: colors.textDim };
+        return { text: String(ranks?.get(item.id) ?? index + 1), color: colors.textDim };
       case "time":
         return { ...newsTimeCell(item), value: item.publishedAt };
       case "source":
@@ -392,16 +412,22 @@ export function NewsArticleStackView({
       }
       case "categories": {
         const category = formatNewsCategoryForColumn(item.categories[0]);
+        const hidden = category && category === impliedCategory;
+        const label = newsLabel(category);
         return {
-          text: category && category === impliedCategory ? "" : category || MISSING_VALUE,
-          ...(category && category === impliedCategory ? { value: category } : {}),
+          text: hidden ? "" : label || MISSING_VALUE,
+          ...(hidden || label !== category ? { value: category } : {}),
+          ...(!hidden && label !== category ? { reportText: category } : {}),
           color: colors.textDim,
         };
       }
       case "sentiment": {
         const sentiment = item.sentiment;
+        const raw = sentiment ? sentiment.slice(0, 3) : MISSING_VALUE;
+        const text = sentiment && language === "zh-CN" ? newsLabel(sentiment) : raw;
         return {
-          text: sentiment ? sentiment.slice(0, 3) : MISSING_VALUE,
+          text,
+          ...(text !== raw ? { value: raw, reportText: raw } : {}),
           color: sentiment === "positive"
             ? colors.positive
             : sentiment === "negative"
@@ -415,8 +441,24 @@ export function NewsArticleStackView({
           color: item.importance >= 80 ? colors.positive : colors.textDim,
         };
     }
-  }, [impliedCategory, readArticleIds, titleForArticle]);
+  }, [impliedCategory, language, readArticleIds, titleForArticle, clockZone, ranks]);
 
+  if (latest && scrollRef) {
+    return (
+      <PageStackView focused={focused} detailOpen={detailOpen} onBack={onBack} detailTitle={detailTitle}
+        detailContent={detailContent} rootContent={(
+          <Box flexDirection="column" flexGrow={1} minHeight={0}>
+            {rootBefore}
+            {sortedArticles.length > 0 ? (
+              <LatestNewsList articles={sortedArticles} selectedId={selectedArticleId} onSelect={setSelectedArticleId}
+                onOpen={openArticle} prefetch={prefetchStory} readIds={readArticleIds} muted={isAfterPin}
+                width={width} focused={focused && !detailOpen} clockZone={clockZone} scrollRef={scrollRef}
+                onScroll={onBodyScrollActivity} listKey={visibleRangeKey} />
+            ) : emptyContent}
+          </Box>
+        )} />
+    );
+  }
   return (
     <DataTableStackView<MarketNewsItem, NewsTableColumn>
       focused={focused}

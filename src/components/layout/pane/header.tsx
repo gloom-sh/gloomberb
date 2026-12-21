@@ -339,7 +339,7 @@ export interface PaneHeaderQuickSetting {
  * desktop's tooltip and the terminal's hover label read the same.
  */
 function quickSettingTitle(setting: Pick<PaneHeaderQuickSetting, "label" | "active">): string {
-  return `${setting.label}: ${setting.active ? "on" : "off"}`;
+  return `${t(setting.label)}: ${t(setting.active ? "on" : "off")}`;
 }
 
 /**
@@ -393,7 +393,7 @@ function TerminalQuickSettingLabel({ setting, buttonStart, width, framed }: {
   width: number;
   framed: boolean;
 }) {
-  const placement = terminalQuickSettingLabelPlacement(t(quickSettingTitle(setting)), {
+  const placement = terminalQuickSettingLabelPlacement(quickSettingTitle(setting), {
     buttonStart,
     buttonWidth: displayWidth(quickSettingText(setting)),
     width,

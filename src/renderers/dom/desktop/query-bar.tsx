@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { t, tf } from "../../../i18n";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { HostQueryBarItem, HostQueryBarProps } from "../../../ui/host";
 import { withChoiceGroupHeadings } from "../../../components/ui/choice-groups";
@@ -271,7 +272,7 @@ function TextField({ item }: { item: HostQueryBarItem }) {
         <span
           className="gloom-qb-reset"
           role="button"
-          aria-label={`Clear ${item.label}`}
+          aria-label={tf("Clear {label}", { label: item.label })}
           onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
           onClick={(event) => { event.stopPropagation(); item.onReset(); }}
         >
@@ -343,7 +344,7 @@ function FilterChip({ item, open, onOpenChange, fit, quietLabel = false }: {
         <span
           className="gloom-qb-reset"
           role="button"
-          aria-label={`Reset ${item.label}`}
+          aria-label={tf("Reset {label}", { label: item.label })}
           onClick={(event) => {
             event.stopPropagation();
             onOpenChange(false);
@@ -463,7 +464,7 @@ export function WebQueryBar({ search, items, view, onClearAll, meta, asOf, leadi
           <span
             className="gloom-qb-reset"
             role="button"
-            aria-label="Clear search"
+            aria-label={t("Clear search")}
             onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); }}
             onClick={(event) => { event.stopPropagation(); search.onClear(); }}
           >
@@ -501,7 +502,7 @@ export function WebQueryBar({ search, items, view, onClearAll, meta, asOf, leadi
         item={{
           id: VIEW_MENU_ID,
           kind: "select",
-          label: view.label ?? "View",
+          label: view.label ?? t("View"),
           valueLabel: view.options.find((option) => option.value === view.value)?.label ?? view.value,
           narrowing: false,
           options: view.options.map((option) => ({
@@ -527,6 +528,8 @@ export function WebQueryBar({ search, items, view, onClearAll, meta, asOf, leadi
     <div
       ref={rootRef}
       className="gloom-qb"
+      role="group"
+      aria-label={t("Query bar")}
       data-gloom-role="query-bar"
       // The active title-bar tab above takes this band's colour (top-surface.ts).
       data-gloom-top-surface=""
@@ -557,8 +560,8 @@ export function WebQueryBar({ search, items, view, onClearAll, meta, asOf, leadi
             <FilterChip key={item.id} item={item} open={openId === item.id} onOpenChange={(open) => setOpen(item.id, open)} fit={fit} />
           ))}
           {onClearAll && (
-            <button type="button" className="gloom-qb-clear" onMouseDown={(event) => event.stopPropagation()} onClick={onClearAll}>
-              <span className="gloom-qb-text">Clear</span>
+            <button type="button" className="gloom-qb-clear" aria-label={t("Clear Filters")} onMouseDown={(event) => event.stopPropagation()} onClick={onClearAll}>
+              <span className="gloom-qb-text">{t("Clear")}</span>
             </button>
           )}
         </div>

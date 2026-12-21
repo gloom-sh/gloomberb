@@ -5,6 +5,7 @@ import { tickerDetailModule } from "../../../../plugins/builtin/equities/ticker-
 import type { Command } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
 import { orderListResults, type ResultItem } from "../../list/model";
+import { OTHER_VENUES_CATEGORY } from "../../../../tickers/search";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templates/items";
 import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-model";
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
@@ -12,10 +13,37 @@ import { getLanguage, setLanguage, t } from "../../../../i18n";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
 import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
+import { buildRootShortcutFeedback } from "./shortcut-feedback";
+import { buildRootShortcutItem } from "./shortcut-items";
 import { parseRootShortcutIntent } from "./shortcuts";
 
 /** The AI's rows, as the assist model files them. */
 const ASSIST_CATEGORY = "Ask AI";
+
+test("AW localizes the destination while preserving literal names, the command and English fallback", () => {
+  const previous = getLanguage();
+  const command: Command = { id: "add-watchlist", prefix: "AW", label: "Add to Watchlist", description: "", hasArg: true,
+    argPlaceholder: "ticker", category: "Portfolio" };
+  const query = "AW 贵州茅台";
+  const intent = parseRootShortcutIntent({ query, commands: [command], pluginCommands: [], paneTemplates: [], activeTicker: null });
+  const options = rootOptions({ rootQuery: query, rootShortcutIntent: intent, availableCommands: [command] });
+  const state = { ...options.state, tickers: new Map(), config: { ...options.state.config, watchlists: [{ id: "watchlist", name: "Watchlist" }] } };
+  const item = () => buildRootShortcutItem({ ...options, state });
+  const preview = () => buildRootShortcutFeedback({ ...options, currentRoute: null, state });
+  try {
+    setLanguage("zh-CN");
+    expect(item()).toMatchObject({ label: "将 贵州茅台 添加到自选列表", detail: "目标“自选列表”", right: "AW" });
+    expect(preview()).toContain("“自选列表”");
+    state.config.watchlists = [{ id: "mine", name: "Settings" }];
+    expect(preview()).toContain("“Settings”");
+    expect(item()?.detail).toBe("目标“Settings”");
+    setLanguage("en");
+    expect(item()).toMatchObject({ label: "Add 贵州茅台 to Watchlist", detail: 'Target "Settings"' });
+    expect(preview()).toBe('Shortcut: Add 贵州茅台 to "Settings"');
+  } finally {
+    setLanguage(previous);
+  }
+});
 
 test("Enter runs a typed DES symbol while the listing search is in flight", async () => {
   const command: Command = {
@@ -70,6 +98,24 @@ test("settings can be found by their translated label and their original name af
   }
 });
 
+test("exact function codes still rank first in the command bar over translated matches in zh-CN", () => {
+  const previous = getLanguage();
+  const availableCommands: Command[] = [
+    { id: "financial-analysis", prefix: "FA", label: "Financial Analysis", description: "Company statements", category: "Research", hasArg: true },
+    { id: "equity-screener", prefix: "EQS", label: "Equity Screener", description: "Screen stocks with FA metrics", category: "Markets" },
+    { id: "help", prefix: "HELP", label: "Help", description: "Support and shortcuts", category: "App" },
+  ];
+  try {
+    setLanguage("zh-CN");
+    for (const [code, expectedId] of [["FA", "financial-analysis"], ["EQS", "equity-screener"], ["HELP", "help"]] as const) {
+      const ordered = orderListResults(buildRootResultModel(rootOptions({ rootQuery: code, availableCommands })).items);
+      expect(ordered[0]?.id, code).toBe(expectedId);
+    }
+  } finally {
+    setLanguage(previous);
+  }
+});
+
 test("the lowercase word new names a creation command rather than the NEW listing", () => {
   const command: Command = {
     id: "new-portfolio", prefix: "", label: "New Portfolio", description: "Create a new portfolio", category: "Create",
@@ -77,6 +123,25 @@ test("the lowercase word new names a creation command rather than the NEW listin
   const model = buildRootResultModel(rootOptions({ rootQuery: "new", availableCommands: [command] }));
   expect(wordNamesCommand("new", model.items)).toBe(true);
   expect(wordNamesCommand("NEW", model.items)).toBe(false);
+});
+
+test.each(["search", "ticker"] as const)("Enter ignores a stale %s row even on the same exchange", (kind) => {
+  const highlighted: ResultItem = {
+    id: "hk", label: "3988", right: "HKEX", kind, category: "Instruments", detail: "Bank of China", action: () => {},
+  };
+  const renderedQuery = "中国银行:HKEX";
+  const enter = (query: string, navigated: boolean, searchPending: boolean) => rootEnterSelection({
+    query, renderedQuery, intent: { kind: "none" }, highlighted, navigated, searchPending, resolveTyped: () => null,
+  });
+  for (const navigated of [false, true]) {
+    for (const query of ["腾讯控股-R:HKEX", "中国银行:NYSE"]) {
+      const pending = enter(query, navigated, true);
+      expect(pending.selected).toBeUndefined();
+      expect(pending.wait).toBe(true);
+      expect(enter(query, navigated, false).selected).toBeUndefined();
+    }
+    expect(enter(renderedQuery, navigated, false).selected).toBe(highlighted);
+  }
 });
 
 test.each(["CAT", "GE"])("Enter on %s waits for the current result list", (query) => {
@@ -734,5 +799,94 @@ describe("a pasted list in the root result model", () => {
       expect(rows.some((item) => item.id.startsWith("pasted-list:")), rootQuery).toBe(false);
       expect(rows.some((item) => item.category === ASSIST_CATEGORY), rootQuery).toBe(true);
     }
+  });
+
+  test("explicit-venue queries never auto-open off-venue rows on Enter and suppress Ask AI", () => {
+    const offVenueRow: ResultItem = {
+      id: "search:0700:hkex",
+      label: "0700",
+      detail: "Tencent Holdings Limited",
+      category: OTHER_VENUES_CATEGORY,
+      kind: "search",
+      right: "HKEX",
+      otherVenue: true,
+      defaultSelectable: false,
+      action: () => {},
+    };
+    const onVenueRow: ResultItem = {
+      id: "search:3988:hkex",
+      label: "3988",
+      detail: "Bank of China Limited",
+      category: "Exact Match",
+      kind: "search",
+      right: "HKEX",
+      action: () => {},
+    };
+
+    const unnavigated = rootEnterSelection({
+      query: "腾讯控股:NYSE",
+      renderedQuery: "腾讯控股:NYSE",
+      intent: { kind: "none" },
+      highlighted: offVenueRow,
+      navigated: false,
+      searchPending: false,
+      resolveTyped: () => null,
+    });
+    expect(unnavigated.selected).toBeUndefined();
+
+    const navigated = rootEnterSelection({
+      query: "腾讯控股:NYSE",
+      renderedQuery: "腾讯控股:NYSE",
+      intent: { kind: "none" },
+      highlighted: offVenueRow,
+      navigated: true,
+      searchPending: false,
+      resolveTyped: () => null,
+    });
+    expect(navigated.selected).toBe(offVenueRow);
+
+    const onVenue = rootEnterSelection({
+      query: "中国银行:HKEX",
+      renderedQuery: "中国银行:HKEX",
+      intent: { kind: "none" },
+      highlighted: onVenueRow,
+      navigated: false,
+      searchPending: false,
+      resolveTyped: () => null,
+    });
+    expect(onVenue.selected).toBe(onVenueRow);
+
+    const { items } = buildRootResultModel(rootOptions({ rootQuery: "腾讯控股:NYSE", assist }));
+    expect(items.some((item) => item.category === ASSIST_CATEGORY)).toBe(false);
+
+    const gpRow: ResultItem = {
+      id: "pane-template:gp",
+      label: "Price Chart",
+      detail: "Chart 3988:HKEX",
+      category: "Panes",
+      kind: "action",
+      right: "GP 3988:HKEX",
+      action: () => {},
+    };
+    const gpEnter = rootEnterSelection({
+      query: "GP 3988:HKEX",
+      renderedQuery: "GP 3988:HKEX",
+      intent: {
+        kind: "complete",
+        source: "pane-template",
+        prefix: "GP",
+        label: "Price Chart",
+        description: "",
+        argKind: "ticker",
+        argText: "3988:HKEX",
+        completionQuery: null,
+        template: { id: "gp" } as unknown as PaneTemplateDef,
+      },
+      highlighted: gpRow,
+      navigated: false,
+      searchPending: false,
+      resolveTyped: () => gpRow,
+    });
+    expect(gpEnter.selected).toBe(gpRow);
   });
 });

@@ -52,6 +52,7 @@ SetupLogging=yes
 SetupIconFile={#SourceDir}\Resources\gloomberb-logo.ico
 WizardStyle=modern
 ChangesEnvironment=yes
+ChangesAssociations=yes
 #ifdef SignSetup
 ; A release's setup is signed, with the copy of Inno's engine it runs from the
 ; temp folder: Windows' Smart App Control blocks that copy unsigned, with no
@@ -76,6 +77,9 @@ Type: files; Name: "{autodesktop}\Gloomberb.lnk"
 Name: "{autoprograms}\Gloom"; Filename: "{app}\bin\launcher.exe"; WorkingDir: "{app}\bin"; IconFilename: "{app}\Resources\gloomberb-logo.ico"
 
 [Run]
+; Use the same ownership check as startup before writing any protocol values.
+; Run even on silent installs and when the user leaves Launch Gloom unchecked.
+Filename: "{app}\bin\gloom-url.exe"; Parameters: "--install-protocol"; Flags: runhidden waituntilterminated; WorkingDir: "{app}\bin"
 Filename: "{app}\bin\launcher.exe"; Description: "Launch Gloom"; Flags: nowait postinstall skipifsilent; WorkingDir: "{app}\bin"
 
 [Code]

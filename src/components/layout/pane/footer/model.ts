@@ -70,12 +70,13 @@ export function delayedFooterSegment({
   quoteStatus?: boolean;
   showLabel?: boolean;
 }): PaneFooterSegment {
+  const shortDelay = delay ? tf("{delay} delayed", { delay }) : t("delayed");
   return {
     id,
     ...(showLabel ? {} : { icon: "clock" }),
     label: detail,
     title: detail,
-    parts: [{ text: showLabel ? detail : `${DELAYED_FOOTER_GLYPH}${delay ?? ""} delayed`, tone: "warning" }],
+    parts: [{ text: showLabel ? detail : `${DELAYED_FOOTER_GLYPH}${delay ? "" : " "}${shortDelay}`, tone: "warning" }],
     ...(onPress ? { onPress } : {}),
     ...(quoteStatus ? { quoteStatus } : {}),
   };
@@ -584,7 +585,8 @@ function readableFailure(segment: PaneFooterSegment): PaneFooterSegment {
   const read = (parts: PaneFooterPart[]) => {
     let changed = false;
     const next = parts.map((part) => {
-      const text = failureTone(part) ? readableStatus(part.text) : part.text;
+      const readable = failureTone(part) ? readableStatus(part.text) : part.text;
+      const text = segment.id === "error" || segment.progress ? t(readable) : readable;
       if (text === part.text) return part;
       changed = true;
       return { ...part, text };

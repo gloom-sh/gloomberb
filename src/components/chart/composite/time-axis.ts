@@ -1,6 +1,7 @@
 import type { CompositeViewportRange } from "./interactions";
 import { projectCompositeTimestamp } from "./time-scale";
 import type { CompositeChartScene } from "./types";
+import { getLanguage } from "../../../i18n";
 import { clamp } from "../../../utils/math";
 import { timeZoneLabel, zonedWallClockMs, zonedWallClockToUtcMs } from "../../../utils/zoned-date-time";
 
@@ -411,6 +412,7 @@ function clockLabel(timestamp: number, unit: CompositeTimeAxisUnit): string {
 
 function calendarLabel(timestamp: number, includeYear: boolean): string {
   const date = new Date(timestamp);
+  if (getLanguage() === "zh-CN") return date.toISOString().slice(includeYear ? 0 : 5, 10);
   // Day-first, as every date outside the chart is written: "9 Nov 2026".
   const base = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
   return includeYear ? `${base} ${date.getUTCFullYear()}` : base;
@@ -479,6 +481,7 @@ function formatInteriorLabel(
         date.getUTCFullYear() !== previous.getUTCFullYear(),
       );
     case "month":
+      if (getLanguage() === "zh-CN") return date.toISOString().slice(0, 7);
       return date.getUTCFullYear() === previous.getUTCFullYear()
         ? MONTHS[date.getUTCMonth()]!
         : `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;

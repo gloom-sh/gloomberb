@@ -1,3 +1,6 @@
+import { tf } from "../../../../../i18n";
+import { useAppLanguage } from "../../../../../i18n/react";
+import { newsLabel } from "./news-labels";
 import { useEffect, useMemo } from "react";
 import type { PaneProps } from "../../../../../types/plugin";
 import type { MarketNewsItem } from "../../../../../types/news-source";
@@ -30,13 +33,6 @@ const COLUMNS: NewsColumnId[] = ["time", "source", "title", "tickers", "categori
 const VALID_CODES = NEWS_INDUSTRY_CODES.filter((entry) => entry.code !== "ALL")
   .map((entry) => entry.code)
   .join(" ");
-// The title carries the code (NI MNA), so the control names the topic.
-const CODE_OPTIONS: SelectButtonOption[] = NEWS_INDUSTRY_CODES.map((entry) => ({
-  value: entry.code,
-  label: entry.label,
-  description: entry.code === "ALL" ? undefined : entry.code,
-}));
-
 interface IndustryArticles {
   articles: MarketNewsItem[];
   loading: boolean;
@@ -85,13 +81,21 @@ export function IndustryPane(props: PaneProps) {
   const code = entry?.code ?? savedCode.trim().toUpperCase();
   usePaneTitle(code === "ALL" ? TOPIC_NEWS_TITLE : `NI ${code}`);
 
-  const options = entry
-    ? CODE_OPTIONS
-    : [...CODE_OPTIONS, { value: code, label: code, description: "Unknown code", disabled: true }];
+  const language = useAppLanguage();
+  const options = useMemo<SelectButtonOption[]>(() => {
+    const topics: SelectButtonOption[] = NEWS_INDUSTRY_CODES.map((topic) => ({
+      value: topic.code,
+      label: newsLabel(topic.label),
+      keywords: [topic.code, topic.label],
+      description: topic.code === "ALL" ? undefined : topic.code,
+    }));
+    if (!entry) topics.push({ value: code, label: code, description: newsLabel("Unknown code"), disabled: true });
+    return topics;
+  }, [code, entry, language]);
   const codeFilter: QueryBarFilter = {
     id: "code",
-    label: "Topic",
-    title: "NI code",
+    label: newsLabel("Topic"),
+    title: newsLabel("NI code"),
     value: code,
     defaultValue: "ALL",
     options,
@@ -131,8 +135,8 @@ function IndustryNewsBody({ focused, width, height, entry, code, codeFilter }: P
   }, [code, setSelectedArticleId]);
 
   const fallbackCopy = {
-    title: entry ? `No ${entry.label} news yet` : `${code} is not an NI code`,
-    hint: entry ? "Stories appear here as the wires publish them." : `Codes: ${VALID_CODES}`,
+    title: entry ? tf("No {topic} news yet", { topic: newsLabel(entry.label) }) : tf("{code} is not an NI code", { code }),
+    hint: entry ? newsLabel("Stories appear here as the wires publish them.") : tf("Codes: {codes}", { codes: VALID_CODES }),
   };
   const emptyCopy = entry
     ? newsListEmptyCopy({
@@ -161,14 +165,14 @@ function IndustryNewsBody({ focused, width, height, entry, code, codeFilter }: P
           loading={loaded.loading}
           error={loaded.error}
           empty
-          subject="Topic news"
+          subject={newsLabel("Topic news")}
           emptyTitle={emptyCopy.title}
           emptyMessage={emptyCopy.hint}
         />
       ) : (
         <PaneStatusBody
           empty
-          subject="Topic news"
+          subject={newsLabel("Topic news")}
           emptyTitle={emptyCopy.title}
           emptyMessage={emptyCopy.hint}
         />

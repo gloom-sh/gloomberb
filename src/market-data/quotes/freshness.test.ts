@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import type { CloudQuotePayload } from "../../api-client/types";
+import { europeanLine } from "./europe-listings";
+import { europeanMinutes, europeanOverviewQuote, europeanSession, europeanTarget } from "./europe-minute";
 import type { Quote } from "../../types/financials";
 import { quoteServedFromSavedCopy } from "../../data/saved-copies";
 import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
@@ -8,6 +11,10 @@ import { quoteDotMarketState, quoteSessionLabel } from "../market/status";
 import { venueSessionNow } from "../market/venue-session";
 import { createDailyNavQuote } from "../../test-support/daily-nav";
 import { setReaderClockZone } from "../../utils/utc-time";
+import { getLanguage, setLanguage } from "../../i18n";
+import { isHiloSavedCopyCurrent, scannerFeedIdentity } from "../../plugins/builtin/markets/scanner/feed";
+import { hiloEmptyState } from "../../plugins/builtin/markets/scanner/hilo-model";
+import { usScannerSessionState } from "../../plugins/builtin/markets/scanner/us-session";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
@@ -27,6 +34,74 @@ function quote(overrides: Partial<Quote>): Quote {
     ...overrides,
   };
 }
+
+describe("European minute prices on a delayed home listing", () => {
+  const end = Date.parse("2026-12-18T15:00:00Z");
+  const home = quote({ symbol: "SAP", price: 180, currency: "EUR", listingExchangeName: "XETRA", providerId: "gloomberb-cloud",
+    exchangeName: "XETRA", marketState: "REGULAR", lastUpdated: end - 900_000 });
+  const line = europeanTarget("SAP:XETR", "XETRA", home)!;
+  const bar: CloudQuotePayload = { ...home, symbol: "SAPD", price: 181, listingExchangeName: "CBOE",
+    exchangeName: "CBOE", lastUpdated: end - 60_000, dataSource: "live", providerId: "gloomberb-cloud" };
+
+  test("requires a matching listing, currency and class, and keeps direct prices", () => {
+    expect(line).toEqual({ symbol: "SAPD", currency: "EUR", venue: "XETRA" });
+    expect(europeanLine("SAN:XMAD", "MCE", "EUR")?.symbol).toBe("SANE");
+    expect(europeanLine("SAN:XPAR", "EPA", "EUR")?.symbol).toBe("SANP");
+    expect(europeanLine("SAN:XMAD", "EPA", "EUR")).toBeNull();
+    expect(europeanLine("NOVO-B", "CPH", "DKK")?.symbol).toBe("NOVOBC");
+    expect(europeanLine("HSBA", "LSE", "GBX")).toBeNull();
+    expect(europeanLine("UNKNOWN", "XETRA", "EUR")).toBeNull();
+    for (const change of [{ providerId: "broker" }, { symbol: "SIE" }, { listingExchangeName: "NYSE" }, { currency: "USD" },
+      { stale: true }, { marketState: "CLOSED" }, { dataSource: "live" }] as const) {
+      expect(europeanTarget("SAP", "XETRA", { ...home, ...change })).toBeNull();
+    }
+  });
+
+  test("the minute move uses the listing's adjusted close for this session only", () => {
+    const minute = { price: 181, end };
+    const delayed = { ...home, previousClose: 182, change: -2, changePercent: -1.1, bid: 179.99 };
+    const shown = europeanOverviewQuote(delayed, minute);
+    expect(shown).toMatchObject({ price: 181, change: -1, lastUpdated: end, previousClose: 182 });
+    expect(shown.changePercent).toBeCloseTo(-100 / 182);
+    expect(shown.bid).toBeUndefined();
+    expect(delayed.price).toBe(180);
+    for (const update of [{ changeSessionDate: "2026-12-17" }, { previousClose: undefined },
+      { previousClose: 0 }, { changeBasis: "none" }] as const) {
+      expect(europeanOverviewQuote({ ...delayed, ...update }, minute)).toMatchObject({ price: 181, changeBasis: "none" });
+    }
+  });
+
+  test("timestamps the completed minute, ignores old snapshots, and expires a silent stream", () => {
+    const prices = europeanMinutes(line);
+    for (const change of [{ price: NaN }, { stale: true }, { currency: "USD" }, { symbol: "SAP" },
+      { listingExchangeName: "NYSE" }, { dataSource: "delayed" }, { marketState: "CLOSED" },
+      { lastUpdated: end }, { lastUpdated: end - 1 }] as const) {
+      prices.add({ ...bar, ...change }, end + 10_000, home.price);
+      expect(prices.current(end + 10_000, home.lastUpdated)).toBeNull();
+    }
+    prices.add(bar, end + 10_000, home.price);
+    prices.add({ ...bar, price: 179, lastUpdated: end - 120_000 }, end + 11_000, home.price);
+    expect(prices.current(end + 11_000, home.lastUpdated)).toEqual({ end, price: 181 });
+    expect(prices.current(end + 11_000, end)).toBeNull();
+    expect(prices.current(end + 85_000, home.lastUpdated)).toBeNull();
+    expect(europeanSession(line.venue, Date.parse("2026-12-18T16:30:00Z"))).toBe(false);
+    expect(europeanSession(line.venue, Date.parse("2026-12-19T13:00:00Z"))).toBe(false);
+  });
+
+  test("isolated spikes disappear until a return or a second minute confirms the move", () => {
+    const prices = europeanMinutes(line);
+    const read = (offset: number, price: number) => {
+      const now = end + offset * 60_000 + 10_000;
+      prices.add({ ...bar, price, lastUpdated: bar.lastUpdated + offset * 60_000 }, now, home.price);
+      return prices.current(now, home.lastUpdated)?.price;
+    };
+    expect(read(0, 181)).toBe(181);
+    expect(read(1, 176)).toBeUndefined();
+    expect(read(2, 181)).toBe(181);
+    expect(read(3, 184)).toBeUndefined();
+    expect(read(4, 184.5)).toBe(184.5);
+  });
+});
 
 test.each(["OTC", "OQX", "OTC MARKETS OTCQX", "OTCQB", "PINK", "OTC MARKETS OTCID", "PINX", "OTHER OTC"])(
   "%s respects the US full closure without clearing an explicit stale flag", (venue) => {
@@ -868,4 +943,62 @@ test("a Friday regular-session US option close reads CLOSED, never stale, across
   const thursday = { ...putClose, lastUpdated: Date.parse("2026-12-03T20:57:00Z") };
   expect(withVerifiedIndexClose(thursday, saturday).stale).toBe(true);
   expect(isQuoteStaleForCurrentSession(quoteServedFromSavedCopy({ ...putClose, stale: true }, saturday - 60_000), saturday)).toBe(true);
+});
+
+test("HILO pauses on US closures, holidays and half-day closes, ignores earlier New York saved copies, and resumes on reopen", () => {
+  // Regular weekday (Tue 15 Dec 2026, EST = UTC-5): pre-market 04:00, regular 09:30-16:00, after-hours until 20:00, overnight closed.
+  expect(usScannerSessionState(Date.parse("2026-12-15T08:55:00Z"))).toEqual({ closed: true, tradingDay: "2026-12-15" });  // 03:55 EST
+  expect(usScannerSessionState(Date.parse("2026-12-15T09:05:00Z"))).toEqual({ closed: false, tradingDay: "2026-12-15" }); // 04:05 EST
+  expect(usScannerSessionState(Date.parse("2026-12-15T15:00:00Z"))).toEqual({ closed: false, tradingDay: "2026-12-15" }); // 10:00 EST
+  expect(usScannerSessionState(Date.parse("2026-12-16T00:55:00Z"))).toEqual({ closed: false, tradingDay: "2026-12-15" }); // 19:55 EST (past UTC midnight, still Dec 15 NY)
+  expect(usScannerSessionState(Date.parse("2026-12-16T01:05:00Z"))).toEqual({ closed: true, tradingDay: "2026-12-15" });  // 20:05 EST
+
+  // Summer DST (Tue 7 Jul 2026, EDT = UTC-4): 19:55 EDT open, 20:05 EDT closed.
+  expect(usScannerSessionState(Date.parse("2026-07-07T23:55:00Z"))).toEqual({ closed: false, tradingDay: "2026-07-07" });
+  expect(usScannerSessionState(Date.parse("2026-07-08T00:05:00Z"))).toEqual({ closed: true, tradingDay: "2026-07-07" });
+
+  // Weekends and US holidays stay closed all day.
+  expect(usScannerSessionState(Date.parse("2026-12-19T16:00:00Z")).closed).toBe(true); // Saturday
+  expect(usScannerSessionState(Date.parse("2026-11-26T16:00:00Z")).closed).toBe(true); // Thanksgiving
+  expect(usScannerSessionState(Date.parse("2026-12-25T16:00:00Z")).closed).toBe(true); // Christmas
+
+  // US half days (Black Friday 2026-11-27 & Christmas Eve 2026-12-24): regular 09:30-13:00 ET, late 13:00-17:00 ET, closed >= 17:00 ET.
+  for (const halfDay of ["2026-11-27", "2026-12-24"]) {
+    expect(usScannerSessionState(Date.parse(`${halfDay}T17:30:00Z`)).closed, `${halfDay} 12:30 ET`).toBe(false);
+    expect(usScannerSessionState(Date.parse(`${halfDay}T19:00:00Z`)).closed, `${halfDay} 14:00 ET`).toBe(false);
+    expect(usScannerSessionState(Date.parse(`${halfDay}T22:05:00Z`)).closed, `${halfDay} 17:05 ET`).toBe(true);
+  }
+
+  // Saved HILO copy check uses New York date: same NY day past UTC midnight stays valid; earlier NY day or NaN is ignored.
+  const dec15Session = { asOf: Date.parse("2026-12-15T15:00:00Z") };
+  expect(isHiloSavedCopyCurrent(dec15Session, usScannerSessionState(Date.parse("2026-12-16T00:55:00Z")).tradingDay)).toBe(true);
+  expect(isHiloSavedCopyCurrent(dec15Session, usScannerSessionState(Date.parse("2026-12-16T09:05:00Z")).tradingDay)).toBe(false);
+  expect(isHiloSavedCopyCurrent({ asOf: Number.NaN }, "2026-12-15")).toBe(false);
+
+  // Feed identity pauses while closed, resumes when session opens, and resets across a NY date rollover even without seeing closed.
+  const scope = '["u1",true,true]';
+  const closedId = scannerFeedIdentity("hilo", scope, true, "2026-12-15");
+  const dec15Id = scannerFeedIdentity("hilo", scope, false, "2026-12-15");
+  const dec16Id = scannerFeedIdentity("hilo", scope, false, "2026-12-16");
+  expect(closedId).toBe("closed");
+  expect(dec15Id).not.toBe(closedId);
+  expect(dec16Id).not.toBe(dec15Id);
+
+  // Closed empty state announces reopen time in both English and zh-CN.
+  const previous = getLanguage();
+  try {
+    const xmasEveClosed = Date.parse("2026-12-24T22:05:00Z"); // Thu 17:05 ET -> reopens Mon 28 Dec 09:30 ET
+    setLanguage("en");
+    const enClosed = hiloEmptyState({ filtered: false, status: "closed", now: xmasEveClosed });
+    expect(enClosed.title).toContain("Mon");
+    expect(enClosed.hint).toBe("New highs and lows resume at the open.");
+    setLanguage("zh-CN");
+    const zhClosed = hiloEmptyState({ filtered: false, status: "closed", now: xmasEveClosed });
+    expect(zhClosed.title).toContain("美股休市");
+    expect(zhClosed.title).toContain("周一");
+    expect(zhClosed.hint).toBe("开盘后恢复新高与新低统计。");
+    expect(hiloEmptyState({ filtered: true, status: "live", now: xmasEveClosed }).title).toBe("暂无达到最低股价的股票。");
+  } finally {
+    setLanguage(previous);
+  }
 });

@@ -252,6 +252,38 @@ describe("createDesktopNewsSource", () => {
     await expect(source.provider.fetchNewsPage!({ feed: "latest" })).rejects.toBeInstanceOf(ApiRequestError);
   });
 
+  test("ranked feeds keep service order through deduplication and paging and retire superseded rows on refresh", async () => {
+    const story = (id: string, hour: number) => makeCloudPayload({
+      id, headline: id, primaryUrl: `https://cloud.example/${id}`,
+      firstPublishedAt: `2026-06-10T${hour}:00:00.000Z`,
+      flags: { breaking: true, developing: false },
+    });
+    const lead = story("decision", 10);
+    const fresh = story("newer", 12);
+    const tail = story("page-two", 11);
+    for (const feed of ["top", "breaking", "ticker"] as const) {
+      let items = [lead, fresh];
+      const service = new NewsService();
+      const query: NewsQuery = { feed, limit: 2, ...(feed === "ticker" ? { ticker: "AAPL" } : {}) };
+      service.register(createDesktopNewsSource(makeBackend(), makeClient({
+        getCloudNews: async ({ cursor }) => cursor
+          ? { items: [fresh, tail], nextCursor: null }
+          : { items, nextCursor: items.length ? "next" : null },
+      })));
+      const ids = () => service.getQueryState(query).articles.map((item) => item.id);
+      await service.load(query);
+      expect(ids()).toEqual(["decision", "newer"]);
+      await service.loadMoreAndWait(query);
+      expect(ids()).toEqual(["decision", "newer", "page-two"]);
+      items = [fresh];
+      await service.load(query);
+      expect(ids()).toEqual(["newer", "page-two"]);
+      items = [];
+      await service.load(query);
+      expect(ids()).toEqual([]);
+    }
+  });
+
   test("uses Cloud paging cursor on loadMore without re-querying RSS", async () => {
     const backendQueries: NewsQuery[] = [];
     const cloudCursors: Array<string | undefined> = [];

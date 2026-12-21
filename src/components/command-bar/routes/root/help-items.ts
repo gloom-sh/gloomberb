@@ -15,8 +15,8 @@ function openHelp(request: FunctionHelpRequest): () => void {
 function functionItem(fn: HelpFunction): ResultItem {
   return {
     id: `help:${fn.code}`,
-    label: fn.name,
-    detail: fn.help?.summary ?? fn.description,
+    label: t(fn.name),
+    detail: t(fn.help?.summary ?? fn.description),
     category: "Help",
     kind: "action",
     right: fn.code,

@@ -1,3 +1,4 @@
+import { newsSearchTerms } from "./news-labels";
 import { t } from "../../../../../i18n";
 import type { NewsArticle } from "../../../../../news/types";
 
@@ -19,6 +20,7 @@ export function filterNewsArticles<T extends NewsArticle>(
       ...article.tickers,
       ...article.topics,
       ...article.categories,
+      ...newsSearchTerms(article),
     ].join(" ").toLowerCase();
     return tokens.every((token) => haystack.includes(token));
   });

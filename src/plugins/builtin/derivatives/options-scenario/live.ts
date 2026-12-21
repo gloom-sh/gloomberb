@@ -40,7 +40,11 @@ export function liveScenarioPosition(
     const volatility = solveImpliedVolatility({ side: leg.side, spot, strike: leg.strike,
       daysToExpiry: Math.max(0, (optionExpirationClose(leg.expiration) - asOf) / DAY_MS),
       rate: position.rate, dividendYield: position.dividendYield }, mid).volatility;
-    return volatility != null && Number.isFinite(volatility) && volatility >= 0 ? { ...leg, volatility } : leg;
+    if (volatility != null && Number.isFinite(volatility) && volatility >= 0) {
+      const { volatilityAsOf: _cleared, ...rest } = leg;
+      return { ...rest, volatility, volatilitySource: "mid" as const };
+    }
+    return leg;
   }) });
   for (const asOf of [Math.max(position.asOf, now), position.asOf]) {
     const candidate = at(asOf);

@@ -21,14 +21,17 @@ import {
   getForexQuoteCurrency,
   isExplicitMarketSymbol,
   isCryptoInstrumentType,
+  matchesExplicitVenue,
   normalizeSearchText,
   normalizeTickerSymbol,
+  parseExplicitVenueQuery,
   rankTickerSearchItems,
   themeQueryWord,
 } from "./ranking";
-import type {
-  ResolvedTickerSearch,
-  TickerSearchCandidate,
+import {
+  OTHER_VENUES_CATEGORY,
+  type ResolvedTickerSearch,
+  type TickerSearchCandidate,
 } from "./types";
 import {
   getSearchResultSymbol,
@@ -38,7 +41,7 @@ import {
 import { typedPerpetualListing } from "../perpetual-listing";
 import { isCryptoVenueCopy, isIndicativeValueListing } from "../instrument-kind";
 import { renamedListingFor, renamedListingFormerLine, renamedListingSymbol, type RenamedListing } from "../renamed-listings";
-import { endsInLegalForm, readNearMissListing, readVenueFirstListing, readTerminalListingCode } from "../terminal-codes";
+import { endsInLegalForm, mainlandIndexForCode, readNearMissListing, readVenueFirstListing, readTerminalListingCode } from "../terminal-codes";
 import { isProviderBusy, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../../sources/provider-errors";
 import { settleWithin } from "../../utils/async-deadline";
 import { companyNameExtraWords } from "../company-name";
@@ -50,14 +53,19 @@ import { delistingLabel, parseListingWithdrawal, withdrawalLabel } from "../../m
 import type { ListingWithdrawal } from "../../types/financials";
 import { hasNonLatinLetters } from "../../utils/typed-text";
 import { isNetworkFailure } from "../../utils/network-failure";
-export type {
-  ResolvedTickerSearch,
-  TickerSearchCandidate,
-  TickerSearchInstrumentClass,
+export {
+  OTHER_VENUES_CATEGORY,
+  type ResolvedTickerSearch,
+  type TickerSearchCandidate,
+  type TickerSearchInstrumentClass,
 } from "./types";
 export {
   findExactTickerSearchMatch,
+  isOtherVenueItem,
+  matchesExplicitVenue,
+  parseExplicitVenueQuery,
   rankTickerSearchItems,
+  type ExplicitVenueQuery,
 } from "./ranking";
 export { upsertTickerFromSearchResult } from "./upsert";
 export { candidateExchange, listingDistance, otherLegalFormRows, primaryCompanyLine } from "./home-listing";
@@ -308,6 +316,13 @@ export async function searchTickerCandidates({
     exactCoinNames: allowCoinNames && !searchContext?.brokerId && !searchContext?.brokerInstanceId,
   });
   const renamed = renamedListingFor(rawQuery);
+  const brokerScoped = !!searchContext?.brokerId || !!searchContext?.brokerInstanceId;
+  // A bare benchmark code is asked as its index beside the code itself, so the picker never waits on a second round trip.
+  const benchmark = brokerScoped ? undefined : mainlandIndexForCode(rawQuery.trim());
+  const benchmarkRows = benchmark
+    ? dataProvider.search(getListingSymbol(benchmark.code, benchmark.exchange), searchContext)
+      .catch(logFailure<InstrumentSearchResult[]>("tickers-search", "Index lookup failed", []))
+    : null;
   const [searched, renamedRow] = await Promise.all([
     searchProviderResults(
       dataProvider,
@@ -320,7 +335,6 @@ export async function searchTickerCandidates({
   ]);
   const { busy, unreachable } = searched;
   const withRenamed = renamedRow ? withRenamedListingRow(searched.results, renamedRow) : searched.results;
-  const brokerScoped = !!searchContext?.brokerId || !!searchContext?.brokerInstanceId;
   const results = brokerScoped ? withRenamed : await supplementUsFundHomeListings(query, withRenamed);
   // The symbol's lines are named at once the next time it is typed. An answer that may have
   // been cut short and found none of the lines leaves the ones search named before standing,
@@ -328,7 +342,17 @@ export async function searchTickerCandidates({
   const complete = answeredInFull(results, !!busy || !!unreachable);
   rememberSearchAnswer(query, results, complete);
   const checkCollision = !brokerScoped && isBareNameCollisionQuery(rawQuery);
-  const candidates = assemble(!complete && !brokerScoped ? withKnownListings(query, results) : results,
+  // Supplement the picker only. Keep bare-symbol resolution and the cached provider answer intact.
+  let listings = !complete && !brokerScoped ? withKnownListings(query, results) : results;
+  if (benchmark && benchmarkRows && !busy && !unreachable) {
+    const matches = (row: InstrumentSearchResult) => row.symbol === benchmark.code
+      && canonicalExchange(row.exchange) === benchmark.exchange && row.type === "INDEX";
+    if (!listings.some(matches)) {
+      const index = (await benchmarkRows).find(matches);
+      if (index) listings = [...listings, index];
+    }
+  }
+  const candidates = assemble(listings,
     !busy && !unreachable, checkCollision ? Infinity : totalLimit);
   // Saved tickers or another source's rows still answer. Nothing at all, because the data service
   // could not be reached or a source was busy, is no answer: not a name nothing lists.
@@ -461,6 +485,7 @@ function namesFormerIssuer(query: string, former: InstrumentSearchResult["former
  * link keeps its place below. Saved tickers keep theirs.
  */
 function withSuccessorFirst<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
+  if (parseExplicitVenueQuery(query)) return items;
   const successor = items.find((item) => item.kind === "search" && !item.saved && item.instrumentClass === "equity"
     && namesFormerIssuer(query, item.result?.formerIssuer));
   const former = successor?.result?.formerIssuer;
@@ -491,6 +516,8 @@ interface ResolveTickerSearchOptions {
    * the US listing the same bare symbol typed means (`savedAbroadForBareSymbol`).
    */
   savedRow?: boolean;
+  /** Whether a typed US listing venue (NYSE, NASDAQ, AMEX, ARCA, BATS) matches peer US listing venues (never OTC). */
+  allowPeerUsListingVenues?: boolean;
 }
 
 /** `NET:` asks which NET. `NET:N` narrows that list. `NET:XNYS` already names one. An index (`^VIX:`) is asked the same way. */
@@ -534,9 +561,13 @@ function lookupSpelling(requested: string, tickers: ReadonlyMap<string, TickerRe
 }
 
 /** The saved ticker a symbol names, as written or as a saved listing reads it. */
-function savedTickerFor(symbol: string, tickers: ReadonlyMap<string, TickerRecord>): TickerRecord | null {
+function savedTickerFor(
+  symbol: string,
+  tickers: ReadonlyMap<string, TickerRecord>,
+  allowPeerUsListingVenues = false,
+): TickerRecord | null {
   return tickers.get(symbol)
-    ?? findExactTickerSearchMatch(createLocalTickerSearchCandidates(tickers.values()), symbol)?.ticker
+    ?? findExactTickerSearchMatch(createLocalTickerSearchCandidates(tickers.values()), symbol, { allowPeerUsListingVenues })?.ticker
     ?? null;
 }
 
@@ -630,11 +661,11 @@ const isIndexRow = (result: InstrumentSearchResult | undefined) => /^\s*index\s*
 
 async function resolveTickerSymbol(
   symbol: string,
-  { query, tickers, dataProvider, searchContext, savedRow, includeNameCollisionHint }: ResolveTickerSearchOptions,
+  { query, tickers, dataProvider, searchContext, savedRow, includeNameCollisionHint, allowPeerUsListingVenues = false }: ResolveTickerSearchOptions,
   /** The `NET:` text that asked for every venue, or null to settle on one. */
   pickerQuery: string | null,
 ): Promise<ResolvedTickerSearch | null> {
-  const local = savedTickerFor(symbol, tickers);
+  const local = savedTickerFor(symbol, tickers, allowPeerUsListingVenues);
   if (local) {
     const contracts = new Map((local.metadata.broker_contracts ?? []).flatMap((brokerContract) => {
       const key = searchContractKey({ brokerContract, type: local.metadata.assetCategory || "" });
@@ -670,7 +701,12 @@ async function resolveTickerSymbol(
   const providerItems = createProviderTickerSearchCandidates(results, tickers);
   const literalMatches = providerItems.filter((item) => normalizeTickerSymbol(item.symbol) === symbol);
   let matches = literalMatches.length ? literalMatches
-    : providerItems.filter((item) => findExactTickerSearchMatch([item], symbol));
+    : providerItems.filter((item) => findExactTickerSearchMatch([item], symbol, { allowPeerUsListingVenues }));
+  const requestedExchange = parsePublicTickerKey(symbol).exchange;
+  if (allowPeerUsListingVenues && requestedExchange && matches.length > 1) {
+    const exactVenue = matches.filter((item) => item.result && canonicalExchange(listingExchange(item.result)) === requestedExchange);
+    if (exactVenue.length > 0) matches = exactVenue;
+  }
   // A code search lists only with its venue's suffix is that listing when it is an index (XU100 is the BIST 100,
   // listed as XU100.IS) or the only line: BMW, listed as BMW.DE and BMW.F, stays a code no listing is written as.
   if (!matches.length && !parsePublicTickerKey(symbol).exchange && !tickerHasListingSuffix(symbol)) {
@@ -1041,6 +1077,13 @@ export function providerSearchQueries(rawQuery: string): string[] {
 function buildProviderSearchQueries(query: string): string[] {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return [];
+  const explicitVenue = parseExplicitVenueQuery(trimmedQuery);
+  if (explicitVenue) {
+    const base = /^[A-Za-z0-9.^=\-/]+$/.test(explicitVenue.baseQuery)
+      ? explicitVenue.baseQuery.toUpperCase()
+      : explicitVenue.baseQuery;
+    return [...new Set([`${base}:${explicitVenue.typedCode}`, base])];
+  }
   const qualified = parsePublicTickerKey(trimmedQuery);
   if (qualified.exchange) return [trimmedQuery.toUpperCase(), qualified.symbol];
   if (tickerHasListingSuffix(trimmedQuery.toUpperCase())) return [trimmedQuery.toUpperCase()];
@@ -1139,8 +1182,12 @@ function searchResultKeywords(result: InstrumentSearchResult): string[] | undefi
 
 function assignTickerSearchCategories<T extends TickerSearchCandidate>(items: T[], query: string): T[] {
   let assignedPrimaryListing = false;
+  const explicitVenue = parseExplicitVenueQuery(query);
 
   return items.map((item) => {
+    if (explicitVenue && !matchesExplicitVenue(item, explicitVenue)) {
+      return { ...item, category: OTHER_VENUES_CATEGORY, otherVenue: true as const };
+    }
     // A company the theme's funds hold is not another listing of the one searched for, nor a saved row the query
     // names: it is related, whether its listing is saved or not.
     if (item.instrumentClass === "equity" && answersOnlyByKeyword(item, query)) {

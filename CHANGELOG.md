@@ -17,13 +17,14 @@ How to edit this file (update it in the release commit):
   a new minor version reads fine before its section is written.
 -->
 
-## 0.21: Company research, Ask Gloom, and interactive volatility charts
+## 0.21: Company research, safer portfolios, and Simplified Chinese
 
 - **Ask what drove sales.** The research updates from 0.20.33 through 0.20.36 put the sales breakdown, annual report and a question for Ask Gloom together in `Overview`. (0.21.0)
   ![Apple Overview showing sales growth by product](https://raw.githubusercontent.com/gloom-sh/gloomberb/489d52d7d74c6af163730c089eb050162c9b5cea/overview.png)
 - **Read volatility at the pointer.** Hover over the 3D surface in `OVDV` to see the selected expiry, strike and implied volatility. (0.21.0)
-- **Find filings across markets.** Ticker searches such as `gloom fn DISC PFG` now include all markets unless you choose one. (0.21.0)
+- **Keep every portfolio lot.** Collection sync preserves saved lots when it retries or merges edits; ambiguous IBKR Flex imports stop before changing your holdings. (0.21.4)
 - **Monthly Asian economic data.** `CAT` and `G` cover 54 monthly indicators for China, Hong Kong, Singapore, Japan, South Korea and Taiwan. (0.21.2)
+- **Gloom in Simplified Chinese.** `LANG zh-CN` covers research, charts, news, portfolios, settings and Ask Gloom; the command bar finds mainland companies and can open their financials, dividends or filings from a Chinese request. (0.21.3, 0.21.4)
 
 ## 0.20: A faster desktop app, broker CSV imports, and safer workspaces
 

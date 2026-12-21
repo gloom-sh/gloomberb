@@ -1,3 +1,4 @@
+import { readListingNames } from "./tickers/search/listing-names";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtemp, mkdir, rm, writeFile } from "fs/promises";
 import { join } from "path";
@@ -9,7 +10,8 @@ import {
   runCli,
   searchCandidatesForCli,
 } from "./cli/index";
-import { searchCandidateRows } from "./cli/commands/search";
+import { search as searchCommand, searchCandidateRows } from "./cli/commands/search";
+import { readMainlandNames } from "./tickers/search/mainland-names";
 import { loadListingQuoteAnswer } from "./cli/listing-arg/parse";
 import { resolveCliListing } from "./cli/listing-arg/resolve";
 import { createDefaultConfig } from "./types/config";
@@ -248,6 +250,25 @@ describe("CLI collection lists", () => {
 });
 
 describe("CLI portfolio commands", () => {
+  test("CSV and NDJSON keep the TOTAL key and flag partial portfolio values", async () => {
+    const config = { ...createDefaultConfig("/unused-book"), portfolios: [{ id: "main", name: "Main", currency: "USD" }] };
+    for (const partial of [false, true]) {
+      const ticker = createTestTicker("ABC", "ABC", { currency: "", portfolios: ["main"],
+        positions: [{ portfolio: "main", shares: 1, broker: "manual" }] });
+      const quote = createTestQuote({ symbol: "ABC", currency: partial ? "" : "USD" });
+      const cli = createTestCliContext({ config, store: { loadTicker: async () => ticker, loadAllTickers: async () => [ticker] },
+        dataProvider: createTestDataProvider({ getQuote: async () => quote }) }, { format: "csv" });
+      await showCollection("Main", cli.context);
+      const { result, options } = cli.printed[0]!;
+      const csv = serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "csv" }, options).trim().split("\n");
+      const total = csv.find((line) => line.startsWith("TOTAL,"))!.split(",");
+      expect(total[0]).toBe("TOTAL");
+      expect(total[csv[0]!.split(",").indexOf("partial")]).toBe(String(partial));
+      const ndjson = serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "ndjson" }, options);
+      expect(JSON.parse(ndjson.trim().split("\n").at(-1)!)).toMatchObject({ symbol: "TOTAL", partial });
+    }
+  });
+
   test("creates a manual portfolio and persists the generated id", async () => {
     const { dataDir } = await createCliFixture({
       portfolios: [{ id: "main", name: "Main Portfolio", currency: "USD" }],
@@ -555,6 +576,96 @@ describe("CLI portfolio commands", () => {
   });
 });
 
+// Run before other searches load the exchange directory.
+test("search --json keeps the entire TXKG response identical on cold and warm lookups", async () => {
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "TXKG"
+      ? [{ symbol: "TXKG", exchange: "NYSE", name: "Literal", type: "Common Stock", providerId: "fixture" }]
+      : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider }, { format: "json" });
+  const lookup = async () => {
+    await searchCommand("TXKG", { ...context, limit: 2 });
+    const { result, options } = printed.shift()!;
+    return serializeCliResult(result, context.cliOptions, options);
+  };
+  const cold = await lookup();
+  await readListingNames("TXKG"); // A regression could let the first search return before the import settles.
+  expect(await lookup()).toBe(cold);
+  expect(JSON.parse(cold)).toMatchObject({
+    data: [{ symbol: "TXKG" }, { symbol: "0700:HKEX", currency: "HKD" }],
+    metadata: { localMatchCount: 2 },
+    warnings: [expect.stringContaining("2 local listings match")],
+  });
+});
+
+test("fund search counts before limiting rows and only enriches an exact exchange identity", async () => {
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "300ETF" ? [
+      { symbol: "159300", exchange: "SZSE", type: "EQUITY", name: "300ETF", providerId: "test" },
+    ] : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider });
+  await searchCommand("300ETF", { ...context, limit: 1 });
+  expect(printed[0]?.result.metadata?.etfMatchCount).toBeGreaterThan(10);
+  expect(printed[0]?.result.data).toMatchObject([
+    { symbol: "159300:SZSE", type: "ETF", currency: "CNY", manager: "富国基金管理有限公司" },
+  ]);
+  await searchCommand("沪深300", { ...context, limit: 2 });
+  expect(printed[1]?.result.data).toMatchObject([
+    { symbol: "000300:SSE", type: "INDEX" }, { type: "ETF", manager: expect.any(String) },
+  ]);
+  await searchCommand("沪深300ETF", { ...context, limit: 1 });
+  expect(printed[2]?.result.data[0]).toMatchObject({ symbol: "510300:SSE", formerName: "沪深300ETF" });
+});
+
+test("search counts Hong Kong counters before the limit and filters the RMB counter", async () => {
+  const provider = createTestDataProvider({
+    search: async () => [{ symbol: "0700", exchange: "HKEX", name: "Tencent", searchAliases: ["腾讯控股", "腾讯控股-R"], type: "Common Stock", providerId: "fixture" }],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider: provider });
+  await searchCommand("腾讯控股-R", { ...context, limit: 1 });
+  expect(printed[0]?.result.data).toMatchObject([{ symbol: "80700:HKEX", currency: "CNY" }]);
+  await searchCommand("腾讯控股", { ...context, limit: 1 });
+  expect(printed[1]?.result.metadata?.localMatchCount).toBe(2);
+  expect(printed[1]?.result.data).toMatchObject([{ name: "Tencent" }]);
+  const empty = createTestCliContext({ dataProvider: createTestDataProvider({ search: async () => [] }) });
+  await searchCommand("中国银行", { ...empty.context, limit: 1 });
+  expect(empty.printed[0]?.result.metadata?.localMatchCount).toBe(2);
+  expect(empty.printed[0]?.result.data).toHaveLength(1);
+});
+
+test("search reports mainland ambiguity before limiting rows and preserves literal ticker priority", async () => {
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "PAYH"
+      ? [{ symbol: "PAYH", exchange: "BATS", name: "Literal ETF", type: "ETF", providerId: "test" }] : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider });
+  await searchCommand("ylgf", { ...context, limit: 1 });
+  expect(printed[0]?.result.data).toHaveLength(1);
+  expect(printed[0]?.result.metadata?.mainlandMatchCount).toBeGreaterThan(5);
+  await searchCommand("PAYH", context);
+  expect(printed[1]?.result.data.map((row: { symbol: string }) => row.symbol)).toEqual(["PAYH", "000001:SZSE"]);
+});
+
+test("search leaves provider rows and a full literal answer as the provider gave them", async () => {
+  const row = (symbol: string, exchange: string, name: string) => ({ symbol, exchange, name, type: "ETF", providerId: "test" });
+  const dataProvider = createTestDataProvider({
+    search: async (query) => query === "GLD" ? [row("GLD", "ARCA", "SPDR Gold Shares"), row("GLD", "BMV", "SPDR Gold Shares")]
+      : query === "BYD" ? [{ ...row("002594", "SZSE", "BYD Company Limited"), type: "EQUITY" }] : [],
+  });
+  const { context, printed } = createTestCliContext({ dataProvider });
+  // A loaded chunk answers before the provider, as it does in a real run.
+  expect((await readMainlandNames("gld"))?.listings.length).toBe(2);
+  await searchCommand("GLD", { ...context, limit: 2 });
+  expect(printed[0]?.result.data).toHaveLength(2);
+  expect(printed[0]?.result.metadata?.mainlandMatchCount).toBeUndefined();
+  expect(printed[0]?.result.warnings ?? []).toEqual([]);
+  await searchCommand("BYD", context);
+  expect(printed[1]?.result.data.map((entry: { name: string }) => entry.name)).toEqual(["BYD Company Limited"]);
+  expect(printed[1]?.result.metadata?.mainlandMatchCount).toBeUndefined();
+});
+
 describe("CLI search helpers", () => {
   test("a much larger company named BYD is visible beside the unchanged NYSE ticker", async () => {
     const listing = (symbol: string, name: string, exchange: string) => ({ providerId: "test", symbol, name, exchange, type: "Common Stock" });
@@ -834,5 +945,130 @@ describe("CLI search helpers", () => {
     const usQuote = await loadListingQuoteAnswer(quoteProvider, resolvedUs);
     expect(usQuote.quote?.currency).toBe("USD");
     expect(usQuote.quote?.listingExchangeName).toBe("NASDAQ");
+  });
+
+  test("explicit-venue CLI search separates off-venue alternatives from matches in text and JSON output", async () => {
+    const tencent = {
+      providerId: "test", symbol: "0700", name: "Tencent Holdings Limited", exchange: "HKEX", type: "Common Stock", currency: "HKD",
+      homeListing: true, searchAliases: ["腾讯控股"],
+    };
+    const bocHk = {
+      providerId: "test", symbol: "3988", name: "Bank of China Limited", exchange: "HKEX", type: "Common Stock", currency: "HKD",
+      searchAliases: ["中国银行"],
+    };
+    const tencentOtc = {
+      providerId: "test", symbol: "TCEHY", name: "Tencent Holdings Limited", exchange: "OTC", type: "Common Stock", currency: "USD",
+      searchAliases: ["腾讯控股"],
+    };
+    const spyArca = { providerId: "test", symbol: "SPY", name: "SPDR S&P 500 ETF Trust", exchange: "ARCA", type: "ETF", currency: "USD" };
+    const spyAsx = { providerId: "test", symbol: "SPY", name: "SPDR S&P 500 ETF Trust", exchange: "ASX", type: "ETF", currency: "AUD" };
+    const qqqNasdaq = { providerId: "test", symbol: "QQQ", name: "Invesco QQQ Trust", exchange: "NASDAQ", type: "ETF", currency: "USD" };
+    const qqqByma = { providerId: "test", symbol: "QQQ", name: "Invesco QQQ Trust", exchange: "BYMA", type: "ETF", currency: "ARS" };
+    const arkkBats = { providerId: "test", symbol: "ARKK", name: "ARK Innovation ETF", exchange: "BATS", type: "ETF", currency: "USD" };
+    const arkkKuwait = { providerId: "test", symbol: "ARKK", name: "Arkan Al-Kuwait Real Estate", exchange: "KUWAIT", type: "Common Stock", currency: "KWD" };
+    const brkNyse = { providerId: "test", symbol: "BRK.B", name: "Berkshire Hathaway Inc.", exchange: "NYSE", type: "Common Stock", currency: "USD" };
+    const bocSh = {
+      providerId: "test", symbol: "601988", name: "Bank of China Limited", exchange: "SSE", type: "Common Stock", currency: "CNY",
+      homeListing: true, searchAliases: ["中国银行", "中国银行:HKEX"],
+    };
+    const csi300 = {
+      providerId: "test", symbol: "510300", name: "Huatai-PB CSI 300 ETF", exchange: "SSE", type: "ETF", currency: "CNY",
+    };
+    const appleUs = {
+      providerId: "test", symbol: "AAPL", name: "Apple Inc.", exchange: "NASDAQ", type: "Common Stock", currency: "USD",
+      homeListing: true, popularity: 1000,
+    };
+    const appleLse = {
+      providerId: "test", symbol: "0R2V", name: "Apple Inc.", exchange: "LSE", type: "Common Stock", currency: "USD",
+      popularity: 10,
+    };
+    const dataProvider = createTestDataProvider({
+      search: async (query) => {
+        if (query.includes("腾讯控股")) return [tencent, tencentOtc];
+        if (query.toUpperCase().startsWith("SPY")) return [spyArca, spyAsx];
+        if (query.toUpperCase().startsWith("QQQ")) return [qqqNasdaq, qqqByma];
+        if (query.toUpperCase().startsWith("ARKK")) return [arkkKuwait, arkkBats];
+        if (query.toUpperCase().startsWith("BRK.B")) return [brkNyse];
+        if (query.includes("中国银行")) return [bocSh, bocHk];
+        if (query.includes("510300")) return [csi300];
+        if (query.toLowerCase().includes("apple")) return [appleUs, appleLse];
+        return [];
+      },
+    });
+    const runJson = async (query: string) => {
+      process.exitCode = 0;
+      const { context, printed } = createTestCliContext({ dataProvider });
+      await searchCommand(query, context);
+      return { printed: printed[0]!.result, exitCode: process.exitCode };
+    };
+
+    const tencentNyse = await runJson("腾讯控股:NYSE");
+    expect(tencentNyse.exitCode).toBe(1);
+    expect(tencentNyse.printed.data).toEqual([]);
+    expect(tencentNyse.printed.warnings).toContain("No listing on NYSE.");
+    expect(tencentNyse.printed.metadata).toMatchObject({
+      query: "腾讯控股:NYSE",
+      requestedExchange: "NYSE",
+      otherVenues: expect.arrayContaining([
+        expect.objectContaining({ category: "Other Venues", symbol: "0700:HKEX", exchange: "HKEX" }),
+        expect.objectContaining({ category: "Other Venues", symbol: "TCEHY", exchange: "OTC" }),
+      ]),
+    });
+    const tencentCandidates = await searchCandidatesForCli({ query: "腾讯控股:NYSE", tickers: [], dataProvider });
+    const tencentText = buildSearchReport({ query: "腾讯控股:NYSE", candidates: tencentCandidates });
+    expect(tencentText).toContain("No listing on NYSE.");
+    expect(tencentText).toContain("Other Venues");
+    expect(tencentText).toContain("0700:HKEX");
+    expect(tencentText).not.toContain("Primary Listing");
+
+    const bocHkex = await runJson("中国银行:HKEX");
+    expect(bocHkex.exitCode).toBe(0);
+    expect(bocHkex.printed.data).toEqual([expect.objectContaining({ category: "Primary Listing", symbol: "3988:HKEX", exchange: "HKEX" })]);
+    expect(bocHkex.printed.metadata).toMatchObject({
+      requestedExchange: "HKEX",
+      otherVenues: [expect.objectContaining({ category: "Other Venues", symbol: "601988:SSE", exchange: "SSE" })],
+    });
+    const bocCandidates = await searchCandidatesForCli({ query: "中国银行:HKEX", tickers: [], dataProvider });
+    const bocText = buildSearchReport({ query: "中国银行:HKEX", candidates: bocCandidates });
+    expect(bocText.indexOf("3988:HKEX")).toBeGreaterThan(-1);
+    expect(bocText.indexOf("Other Venues")).toBeGreaterThan(bocText.indexOf("3988:HKEX"));
+    expect(bocText.indexOf("601988:SSE")).toBeGreaterThan(bocText.indexOf("Other Venues"));
+
+    const csiHkex = await runJson("510300:HKEX");
+    expect(csiHkex.exitCode).toBe(1);
+    expect(csiHkex.printed.data).toEqual([]);
+    expect(csiHkex.printed.warnings).toContain("No listing on HKEX.");
+
+    const csiSse = await runJson("510300:SSE");
+    expect(csiSse.exitCode).toBe(0);
+    expect(csiSse.printed.data).toEqual([expect.objectContaining({ symbol: "510300:SSE", exchange: "SSE" })]);
+
+    const appleLondon = await runJson("Apple:LSE");
+    expect(appleLondon.exitCode).toBe(0);
+    expect(appleLondon.printed.data).toEqual([expect.objectContaining({ symbol: "0R2V:LSE", exchange: "LSE" })]);
+    expect(appleLondon.printed.metadata).toMatchObject({
+      otherVenues: [expect.objectContaining({ symbol: "AAPL", exchange: "NASDAQ" })],
+    });
+
+    const bareTencent = await runJson("腾讯控股");
+    expect(bareTencent.exitCode).toBe(0);
+    expect(bareTencent.printed.data[0]).toEqual(expect.objectContaining({ symbol: "0700:HKEX", exchange: "HKEX" }));
+
+    for (const [query, symbol, exchange, otherExchange] of [
+      ["SPY:NYSE", "SPY", "ARCA", "ASX"],
+      ["SPY:AMEX", "SPY", "ARCA", "ASX"],
+      ["QQQ:NYSE", "QQQ", "NASDAQ", "BYMA"],
+      ["ARKK:NYSE", "ARKK", "BATS", "KUWAIT"],
+      ["BRK.B:NYSE", "BRK.B", "NYSE", null],
+    ] as const) {
+      const result = await runJson(query);
+      expect(result.exitCode, query).toBe(0);
+      expect(result.printed.data, query).toEqual([expect.objectContaining({ symbol, exchange })]);
+      if (otherExchange) {
+        expect(result.printed.metadata, query).toMatchObject({
+          otherVenues: [expect.objectContaining({ category: "Other Venues", exchange: otherExchange })],
+        });
+      }
+    }
   });
 });

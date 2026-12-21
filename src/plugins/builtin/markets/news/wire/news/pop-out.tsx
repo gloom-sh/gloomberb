@@ -1,3 +1,4 @@
+import { newsLabel } from "../news-labels";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { NewsArticle } from "../../../../../../news/types";
 import { mergeNewsArticle } from "../../../../../../news/news-model";
@@ -107,13 +108,13 @@ export function NewsStoryPane({ focused, width }: PaneProps) {
         if (story) {
           setLoaded((current) => (current?.id === story.id ? mergeNewsArticle(current, story) : story));
         } else {
-          setError("Story detail unavailable.");
+          setError(newsLabel("Story detail unavailable."));
         }
         setLoading(false);
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : "Story detail unavailable.");
+        setError(cause instanceof Error ? cause.message : newsLabel("Story detail unavailable."));
         setLoading(false);
       });
     return () => {
@@ -142,9 +143,9 @@ export function NewsStoryPane({ focused, width }: PaneProps) {
     return (
       <PaneStatusBody
         empty
-        subject="Story"
-        emptyTitle="No story open."
-        emptyMessage="Open one from a news list."
+        subject={newsLabel("Story")}
+        emptyTitle={newsLabel("No story open.")}
+        emptyMessage={newsLabel("Open one from a news list.")}
       />
     );
   }
@@ -154,9 +155,9 @@ export function NewsStoryPane({ focused, width }: PaneProps) {
         loading={loading}
         error={error}
         empty={!loading && !error}
-        subject="Story"
-        emptyTitle="Story unavailable."
-        emptyMessage="Open it again from the list."
+        subject={newsLabel("Story")}
+        emptyTitle={newsLabel("Story unavailable.")}
+        emptyMessage={newsLabel("Open it again from the list.")}
       />
     );
   }

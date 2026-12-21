@@ -1,9 +1,12 @@
+import { getLanguage, tf } from "../../../../../../i18n";
+import { hasClockText, readerDate } from "../../../../../../utils/utc-time";
+import { newsLabel } from "../news-labels";
 import { TextAttributes } from "../../../../../../ui";
 import type { MarketNewsItem } from "../../../../../../types/news-source";
 import { colors } from "../../../../../../theme/colors";
-import { formatFeedTime, localTimeZoneShortName, readerClockZone } from "../../../../../../utils/datetime-format";
+import { formatFeedTime, parseDisplayDate, localTimeZoneShortName, readerClockZone } from "../../../../../../utils/datetime-format";
 import { MISSING_VALUE } from "../../../../../../utils/format";
-import { listedHeadline } from "../../../../../../news/news-model";
+import { listedHeadline, routineNoticeFields } from "../../../../../../news/news-model";
 
 /**
  * How a story reads in a row wherever stories are listed (the news tables, a ticker overview's latest
@@ -21,10 +24,23 @@ export interface NewsRowCell {
   text: string;
   color: string;
   attributes?: number;
+  reportText?: string;
+  value?: string;
+}
+
+/** Keep the same day boundaries and clock as the feed when localizing archived rows. */
+export function newsListTime(publishedAt: Date, now: number): string {
+  const date = parseDisplayDate(publishedAt);
+  if (!date) return MISSING_VALUE;
+  const text = formatFeedTime(date, now, MISSING_VALUE, { timeZone: readerClockZone() });
+  if (getLanguage() !== "zh-CN") return text;
+  if (hasClockText(text)) return text.replace(/^[A-Z][a-z]{2}(?= )/, newsLabel);
+  const day = readerDate(date.getTime());
+  return day.slice(0, 4) === readerDate(now).slice(0, 4) ? day.slice(5) : day;
 }
 
 export function newsTimeCell(article: MarketNewsItem, now = Date.now()): NewsRowCell {
-  return { text: formatFeedTime(article.publishedAt, now, MISSING_VALUE, { timeZone: readerClockZone() }), color: colors.textDim };
+  return { text: newsListTime(article.publishedAt, now), color: colors.textDim };
 }
 
 /** The zone news times read in, as a header over them names it: `HKT`, `PT`, `UTC`. */
@@ -40,9 +56,17 @@ export function newsHeadlineCell(
   article: MarketNewsItem,
   { read = false, title }: { read?: boolean; title?: string } = {},
 ): NewsRowCell {
+  const raw = title ?? listedHeadline(article);
+  let text = raw;
+  if (title == null && article.routine && article.routine.notices >= 2 && getLanguage() === "zh-CN") {
+    const count = article.routine.notices;
+    const date = routineNoticeFields(article).routineSince?.slice(0, 10);
+    const note = date ? tf("{count} notices since {date}", { count, date }) : tf("{count} notices", { count });
+    text = article.title + "（" + note + "）";
+  }
   return {
-    // A row standing for a run of routine notices says how many after its headline.
-    text: title ?? listedHeadline(article),
+    text,
+    ...(text !== raw ? { value: raw, reportText: raw } : {}),
     color: colors.text,
     attributes: read ? TextAttributes.NONE : TextAttributes.BOLD,
   };

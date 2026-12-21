@@ -1,7 +1,15 @@
+import { collectionNames, nameDirectories } from "../../../../tickers/collection-names";
+import { sortTickers } from "./pane/data";
+import counterPairs from "../../../../tickers/search/hk-counter-pairs.json";
+import { getRowAsOfIso } from "../../../../portfolio/column-values";
+import { portfolioQuote } from "../../../../portfolio/valuation-quote";
+import { buildPortfolioAllocation } from "../../../../portfolio/allocation";
+import { hydrateTickerMetadata } from "../../../../tickers/metadata";
 import { beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { CollectionSortPreference } from "../../../../state/app/context";
 import { createDefaultConfig, type ColumnConfig } from "../../../../types/config";
 import type { Quote, TickerFinancials } from "../../../../types/financials";
+import type { HeadlessPaneContext } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
 import { blendHex, colors } from "../../../../theme/colors";
 import { formatPercentRaw } from "../../../../utils/format";
@@ -9,7 +17,8 @@ import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
-import { costBasisFxLabel, costBasisFxNotes, valuePortfolioPositions } from "./cli/render";
+import { costBasisFxLabel, costBasisFxNotes, costFxColumns, directFxFields, valuePortfolioPositions } from "./cli/render";
+import { collectionHoldingsHeadless } from "./headless";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
   calculatePortfolioSummaryTotals,
@@ -21,12 +30,13 @@ import {
   type ColumnContext,
 } from "./metrics";
 import { createTestTicker } from "../../../../test-support/ticker";
-import { sizeWeightedMove, summarizeHeatmapGroups } from "../../markets/market-heatmap/model";
-import { buildPortfolioHeatmapAssets } from "../../markets/market-heatmap/portfolio";
-import { overlayScreenerQuoteEntries } from "../../../../market-data/quotes/screener-live-quotes";
+import { heatmapMove, sizeWeightedMove, summarizeHeatmapGroups } from "../../markets/market-heatmap/model";
+import { buildPortfolioHeatmapAssets, portfolioHeatmapQuoteEntries } from "../../markets/market-heatmap/portfolio";
+import { overlayScreenerQuoteEntries, type ScreenerQuoteOverlayOptions } from "../../../../market-data/quotes/screener-live-quotes";
+import { buildPortfolioFinancialsMap } from "../../../../market-data/portfolio-financials";
 import { buildQuoteKey } from "../../../../market-data/selectors";
 import type { QueryEntry } from "../../../../market-data/result-types";
-import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
+import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 import { listOnboardingPositions } from "../../../../components/onboarding/wizard-model";
 import { positionsImportCost } from "../../../../portfolio/positions-import/describe";
 import { ticketMoney, ticketOrderTotal, ticketPreviewCurrency } from "../../broker/broker-trading/ticket-parts";
@@ -57,6 +67,65 @@ const defaultColumnContext: ColumnContext = {
   now: 1_700_000_010_000,
 };
 
+test("the Name column and sort share read-only, listing-bound translations", async () => {
+  const hk = createTestTicker("0700.HK", "Tencent", {
+    exchange: "SMART", currency: "HKD", portfolios: ["main"], watchlists: ["watchlist"],
+    positions: [{ portfolio: "main", broker: "manual", shares: 5, avgCost: 35, currency: "USD", costFxRate: 7.013, costFxCurrency: "CNY" }],
+  });
+  const bank = createTestTicker("3988:XHKG", "Z Bank", { exchange: "HKEX", currency: "HKD" });
+  const original = structuredClone(hk);
+  const column: ColumnConfig = { id: "name", label: "Name", width: 32, align: "left" };
+  expect(nameDirectories([createTestTicker("AAPL")])).toEqual({ shares: false, exchange: false });
+  expect(nameDirectories([hk, bank])).toEqual({ shares: false, exchange: true });
+  expect(nameDirectories([createTestTicker("600519.SS", "Moutai", { exchange: "" })])).toEqual({ shares: true, exchange: false });
+  for (const [language, name, first] of [
+    ["en", "Tencent", hk], ["zh-CN", "腾讯控股", bank], ["zh-TW", "騰訊控股", bank], ["en", "Tencent", hk],
+  ] as const) {
+    const collectionName = await collectionNames(language, false, true);
+    for (const activeTab of ["main", undefined]) {
+      const ctx = { ...defaultColumnContext, activeTab, collectionName };
+      expect(getColumnValue(column, hk, undefined, ctx).text).toBe(name);
+      expect(getSortValue(column, hk, undefined, ctx)).toBe(name);
+      const sorted = sortTickers([hk, bank], new Map(), { columnId: "name", direction: "asc" }, ctx, [column]);
+      expect(sorted.tickers[0]).toBe(first);
+    }
+  }
+  expect(hk).toEqual(original);
+});
+
+test("Chinese names distinguish counters, markets, types and known listing conflicts", async () => {
+  const resolve = (await collectionNames("zh-CN", true, true))!;
+  const listing = (symbol: string, exchange: string, currency = "CNY", assetCategory?: string) =>
+    createTestTicker(symbol, "Saved", { exchange, currency, assetCategory });
+  for (const [hkd, rmb, isin] of counterPairs.pairs) {
+    const left = listing(hkd!, "HKEX", "HKD");
+    left.metadata.isin = isin;
+    expect(resolve(left)).toBeTruthy();
+    expect(resolve(listing(rmb!, "XHKG"))).toBeTruthy();
+    expect(resolve(listing(rmb!, "HKEX", "HKD"))).toBeUndefined();
+    expect(resolve(listing(hkd!, "HKEX"))).toBeUndefined();
+  }
+  expect(resolve(listing("00700", "HKEX", ""))).toBe("腾讯控股");
+  expect(resolve(listing("80700", "HKEX"))).toBe("腾讯控股-R");
+  expect(resolve(listing("0700", "SMART", "HKD"))).toBeUndefined();
+  expect(resolve(listing("0700.HK", "NYSE", "HKD"))).toBeUndefined();
+  expect(resolve(listing("0700", "HKEX", "HKD", "OPTION"))).toBeUndefined();
+  expect(resolve(listing("000001", "SZSE"))).toBe("平安银行");
+  expect(resolve(listing("000001", "SSE", "CNY", "INDEX"))).toBeUndefined();
+  expect(resolve(listing("159919:XSHE", "SZSE", "CNY", "ETF"))).toBe("沪深300ETF嘉实");
+  expect(resolve(listing("600519", "XSHG"))).toBe("贵州茅台");
+  const fund = listing("159919", "SZSE", "CNY", "ETF");
+  const quote = createTestQuote({ symbol: "159919", exchangeName: "SZSE", currency: "CNY", instrumentType: "EQUITY" });
+  expect(resolve(fund, quote)).toBe("沪深300ETF嘉实");
+  expect(resolve(fund, { ...quote, currency: "HKD" })).toBeUndefined();
+  expect(resolve(fund, { ...quote, instrumentType: "INDEX" })).toBeUndefined();
+  expect(resolve(listing("159919", "SZSE"), quote)).toBeUndefined();
+  const tencent = listing("0700", "HKEX", "HKD");
+  expect(resolve(tencent, createTestQuote({ symbol: "80700", exchangeName: "HKEX", currency: "CNY" }))).toBeUndefined();
+  tencent.metadata.isin = "other";
+  expect(resolve(tencent)).toBeUndefined();
+});
+
 describe("portfolio-metrics", () => {
   // HM > My Lists labelled BAE Systems' London line "BA", Boeing's ticker, only the footer's pound sign telling them apart.
   test("a list's heat map names each tile as the list does, a listing abroad with its venue", () => {
@@ -83,6 +152,51 @@ describe("portfolio-metrics", () => {
     const entries = new Map<string, QueryEntry<Quote>>([[buildQuoteKey(tnx), { phase: "ready", data: streamed, lastGoodData: streamed,
       source: "test", fetchedAt: Date.now(), staleAt: null, error: null, attempts: [] }]]);
     expect(overlayScreenerQuoteEntries([tnx], entries)[0]).toMatchObject({ price: 5.03, volume: null });
+  });
+
+  test("portfolio panels exclude a rejected price from cached and live data without losing historical bars", () => {
+    const symbol = "80700.HK";
+    const ticker = createTestTicker(symbol, "RMB counter", { exchange: "SMART", currency: "CNY" });
+    const data = createFinancials({ quote: { symbol: "0700.HK", currency: "HKD" }, priceHistory: [{ date: new Date(), close: 390 }] });
+    const source = new Map([[symbol, data]]);
+    for (const live of [new Map<string, TickerFinancials>(), source]) {
+      const row = buildPortfolioFinancialsMap([ticker], source, live, { portfolioId: "main" }).get(symbol);
+      expect(row?.quote).toBeUndefined();
+      expect(row?.priceHistory).toBe(data.priceHistory);
+      expect(buildPortfolioFinancialsMap([ticker], source, live).get(symbol)?.quote).toBe(data.quote);
+    }
+  });
+
+  test("a portfolio tile can use a broker value without displaying another counter's quote", () => {
+    const quote = createTestQuote({ symbol: "0700.HK", exchangeName: "HKEX", currency: "HKD", price: 420,
+      change: 20, changePercent: 5, volume: 300, name: "HKD counter", marketState: "REGULAR" });
+    const symbol = "80700.HK";
+    const financials = new Map([[symbol, createTestFinancials({ quote })]]);
+    for (const marketValue of [undefined, 800]) {
+      const ticker = createTestTicker(symbol, "RMB counter", { exchange: "SMART", currency: "CNY",
+        positions: [{ portfolio: "main", shares: 2, broker: "ibkr", currency: "CNY", marketValue }] });
+      const inputs = { tickers: [ticker], financials, collectionId: "main", currency: "CNY", exchangeRates: new Map([["HKD", 0.125], ["CNY", 0.14]]) };
+      const tile = buildPortfolioHeatmapAssets({ ...inputs, kind: "portfolio" }).assets[0]!;
+      expect(tile).toMatchObject({ name: "RMB counter", currency: "CNY", size: marketValue ?? null,
+        price: 0, change: null, hasChange: false, volume: null, marketState: null });
+      expect(heatmapMove(tile)).toBeNull();
+      const stream = (data: Quote, options?: ScreenerQuoteOverlayOptions) => {
+        const entries = new Map<string, QueryEntry<Quote>>([[buildQuoteKey(tile), { phase: "ready", data, lastGoodData: data,
+          source: "test", fetchedAt: Date.now(), staleAt: null, error: null, attempts: [] }]]);
+        return overlayScreenerQuoteEntries([tile], portfolioHeatmapQuoteEntries([ticker], "main", entries), options)[0]!;
+      };
+      expect(stream(quote)).toBe(tile);
+      const accepted = { ...quote, symbol, currency: "CNY", price: 390 };
+      expect(stream(accepted).price).toBe(390);
+      expect(heatmapMove(stream(accepted, { regularSession: true }))).toBe(5);
+      expect(heatmapMove(stream(accepted, { extendedSessions: true }))).toBe(5);
+      expect(heatmapMove(stream({ ...accepted, changePercent: 0 }))).toBe(0);
+      expect(heatmapMove(stream({ ...accepted, changePercent: Number.NaN }))).toBeNull();
+      expect(heatmapMove(tile)).toBeNull();
+      expect(buildPortfolioHeatmapAssets({ ...inputs, kind: "watchlist" }).assets[0]).toMatchObject({
+        currency: "HKD", price: 420, change: 20, hasChange: true,
+      });
+    }
   });
 
   // The watchlist showed ^TNX at -1.06% where `quote` said -5.4bp, and its CSV wrote AGE as "◷1d" beside an ISO as_of.
@@ -142,6 +256,10 @@ describe("portfolio-metrics", () => {
     expect(buildPortfolioSummaryNotices({ totals: unavailable, accountState: null, baseCurrency: "USD" }))
       .toEqual(["FX unavailable: EUR/USD", "Market value unavailable: SAP"]);
     expect(rendered).toContain("Val —");
+    expect(rendered).toContain("Priced net 1,200");
+    const allocation = buildPortfolioAllocation({ holdings: unavailable.allocationHoldings! });
+    const subtotal = allocationSummaryRows(allocation, { currency: "USD", totals: unavailable }).find((row) => row.id === "total");
+    expect(subtotal?.cells.ticker?.text).toBe("SUBTOTAL");
     expect(rendered).not.toContain("NaN");
     expect(rendered).not.toContain("2.4k");
 
@@ -441,6 +559,7 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+7.9k",
+      value: getSortValue(pnlColumn, ticker, financials, defaultColumnContext),
       color: expect.any(String),
     });
   });
@@ -495,12 +614,14 @@ describe("portfolio-metrics", () => {
 
     expect(getColumnValue(dayPnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       text: "+50.00",
+      value: 50,
       color: expect.any(String),
     });
     expect(getSortValue(dayPnlColumn, ticker, financials, defaultColumnContext)).toBe(50);
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+200.00",
+      value: 200,
       color: expect.any(String),
     });
     expect(getSortValue(pnlColumn, ticker, financials, defaultColumnContext)).toBe(200);
@@ -526,6 +647,7 @@ describe("portfolio-metrics", () => {
     expect(getColumnValue(pnlColumn, ticker, financials, defaultColumnContext)).toEqual({
       pnlBasis: "quote-and-cost",
       text: "+200.00",
+      value: 200,
       color: expect.any(String),
     });
     expect(calculatePortfolioSummaryTotals(
@@ -990,6 +1112,24 @@ describe("a hedge in the PF pane: long shares and short gold futures", () => {
     expect(gap).toMatchObject({ totalMktValue: 420_000, netMktValue: 420_000, totalCostBasis: 396_000, unrealizedPnl: 24_000, dailyPnl: 4_200,
       unknownContractSizeSymbols: ["GC=F"] });
     expect(gap.unavailableSymbols).toBeUndefined();
+    expect(gap.livePriced).toBe(false);
+
+    const skipped = calculatePortfolioSummaryTotals([unsized], financials, "USD", new Map(), true, "main");
+    expect(skipped.livePriced).toBe(false);
+    expect(skipped.totalCostBasis).toBeNaN();
+    const header = buildPortfolioSummarySegments({ totals: skipped, accountState: null })
+      .map((segment) => segment.parts.map((part) => part.text).join(" ")).join(" ");
+    expect(header).toContain("Gross —");
+    expect(header).toContain("Day —");
+    expect(header).toContain("P&L —");
+    const rows = allocationSummaryRows(buildPortfolioAllocation({ holdings: skipped.allocationHoldings! }), { currency: "USD", totals: skipped });
+    const cells = rows.find((row) => row.id === "total")!.cells;
+    expect(cells.ticker?.text).toBe("SUBTOTAL");
+    expect(cells.mkt_value).toBeUndefined();
+    expect(cells.day_pnl).toBeUndefined();
+    const accountState = { sourceLabel: "Broker", account: { accountId: "main", name: "Main", grossPositionValue: 3250 } };
+    const broker = buildPortfolioSummarySegments({ totals: skipped, accountState });
+    expect(broker.find((segment) => segment.id === "val")?.parts.map((part) => part.text)).toEqual(["Gross", "3,250"]);
   });
 
   test("a future's move is measured as FUT and quote measure it: again from the session before's settlement of the same contract only", () => {
@@ -1069,6 +1209,42 @@ test("a lira book's day move holds the dollar's move on the day for a dollar hol
     { ...context, futuresTerms: terms, futuresTermsVersion: 1 })).toBeCloseTo(50 * 10 * 50, 6);
 });
 
+test("cost FX stays in lot units and only current conversions inherit the spot timestamp", async () => {
+  const rate = 0.8547137087238649;
+  const observed = Date.UTC(2026, 11, 17, 12, 32);
+  const marks = [{ currency: "HKD", baseCurrency: "CNY", rate, asOf: observed, stale: true }];
+  const ticker = createTestTicker("0700", "Tencent", {
+    exchange: "HKEX", currency: "HKD", portfolios: ["main"], positions: [
+      { portfolio: "main", broker: "manual", shares: 10, currency: "HKD", avgCost: 300 },
+      { portfolio: "main", broker: "manual", shares: 2, currency: "USD", avgCost: 40,
+        costFxRate: 7.1, costFxCurrency: "CNY", costFxSource: "manual" },
+      { portfolio: "main", broker: "manual", shares: 3, currency: "HKD", avgCost: 290, dateAcquired: "2026-12-12",
+        costFxRate: 0.85, costFxCurrency: "CNY", costFxSource: "close", costFxDate: "2026-12-11" },
+      { portfolio: "main", broker: "manual", shares: 4, currency: "HKD" },
+    ],
+  });
+  const value = (spot: number) => valuePortfolioPositions({
+    tickers: [ticker], portfolioId: "main", currency: "CNY", baseCurrency: "CNY",
+    quotes: new Map([["0700", createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", price: 342 })]]),
+    toBase: async (v, c) => v * (c === "HKD" ? spot : 7.2),
+  });
+  const { positions } = await value(rate);
+  const fields = positions.map((entry) => costFxColumns(entry, "CNY", marks));
+  expect(fields[3]).toMatchObject({ costFxSource: "unavailable", costFxAppliedRateExact: null });
+  expect(fields[0]).toMatchObject({
+    costFxRate: null, costFxSource: "current", costFxAsOf: "2026-12-17T12:32:00.000Z", costFxStale: true,
+    costFxAppliedRateExact: String(rate), costFxFromCurrency: "HKD", costFxToCurrency: "CNY",
+  });
+  expect(fields[1]).toMatchObject({ costFxSource: "manual", costFxDate: null, costFxFromCurrency: "USD", costFxAppliedRate: 7.1 });
+  expect(fields[2]).toMatchObject({ costFxSource: "close", costFxDate: "2026-12-11", costFxAppliedRate: 0.85 });
+  expect(fields[2]).not.toHaveProperty("costFxAsOf");
+  expect(costBasisFxLabel(positions[2]!)).toContain("11 Dec 2026 close");
+  expect(directFxFields(rate)).toEqual({ directRate: rate, directRateExact: String(rate) });
+  const missing = await value(Number.NaN);
+  expect(costFxColumns(missing.positions[0]!, "CNY", [])).toMatchObject({ costFxSource: "unavailable", costFxAppliedRate: null });
+  expect(missing.positions[2]!.row.costBasis).toBe(739.5);
+});
+
 test("multi-currency CHF portfolio footer surfaces active FX rate and date, and cost-basis FX notes reflect actual close provenance and observation date", async () => {
   const asOf = Date.UTC(2026, 11, 4, 21, 59, 0);
   const now = Date.UTC(2026, 11, 6, 6, 0, 0);
@@ -1136,10 +1312,21 @@ test("multi-currency CHF portfolio footer surfaces active FX rate and date, and 
     ]),
   });
   const bySymbol = new Map(valuation.positions.map((entry) => [entry.ticker.metadata.ticker, entry]));
+  const cost = 370_000 * 0.79474 + 420_000 * 0.7912 + 60_000 * 0.8 + 350_000;
+  const market = (440_000 + 450_000 + 70_000) * 0.85266 + 360_000;
+  expect(valuation.exposure.net).toBeCloseTo(market, 6);
+  expect(valuation.totalPnl).toBeCloseTo(market - cost, 6);
+  expect(bySymbol.get("COGT")!.row).toMatchObject({ shares: 5000, avgCost: 12, positionCurrency: "USD", costBasis: 48000 });
   expect(costBasisFxLabel(bySymbol.get("MLYS")!)).toBe("USD/CHF 0.79474 · 15 Jun 2026 close");
   expect(costBasisFxLabel(bySymbol.get("XBI")!)).toBe("USD/CHF 0.7912 · 12 Jun 2026 close");
   expect(costBasisFxLabel(bySymbol.get("COGT")!)).toBe("USD/CHF 0.8 (recorded)");
   expect(costBasisFxLabel(bySymbol.get("ROP")!)).toBeNull();
+  expect(costFxColumns(bySymbol.get("XBI")!, "CHF", [])).toMatchObject({
+    costFxSource: "close", costFxDate: "2026-06-12", costFxFromCurrency: "USD", costFxToCurrency: "CHF",
+    costFxAppliedRate: 0.7912, costFxAppliedRateExact: "0.7912",
+  });
+  expect(costFxColumns(bySymbol.get("COGT")!, "CHF", [])).toMatchObject({ costFxSource: "saved", costFxDate: null });
+  expect(costFxColumns(bySymbol.get("ROP")!, "CHF", [])).toEqual({});
   expect(costBasisFxNotes(valuation, (symbols) => [...symbols].join(", "))).toEqual([
     "Cost-basis FX: USD/CHF 0.79474 · 15 Jun 2026 close (MLYS)",
     "Cost-basis FX: USD/CHF 0.7912 · 12 Jun 2026 close (XBI)",
@@ -1331,4 +1518,345 @@ test("portfolio percentages accept decimal commas and small contributions round 
   expect(parseWithholding("27,5%")).toBe(27.5);
   expect(formatPercentRaw(-0.004)).toBe("0.00%");
   expect(formatPercentRaw(-0.006)).toBe("-0.01%");
+});
+
+test("watchlists keep quote activity and Avg Day without a currency", () => {
+  const ticker = { metadata: hydrateTickerMetadata({ ticker: "ABC", watchlists: ["list"] }) };
+  const ctx = { ...defaultColumnContext, activeTab: undefined };
+  const financials = createFinancials({ quote: { symbol: "ABC", currency: "", volume: 420, marketState: "REGULAR" } });
+  const col = (id: string): ColumnConfig => ({ id, label: id, width: 16, align: "right" });
+  const sort = (id: string) => getSortValue(col(id), ticker, financials, ctx);
+  expect(sort("currency")).toBeNull();
+  expect(sort("volume")).toBe(420);
+  expect(sort("dollar_volume")).toBeNull();
+  expect(getColumnValue(col("volume"), ticker, financials, ctx).text).toContain("420");
+  expect(sort("change_pct")).toBeCloseTo(4.35);
+  expect(getColumnValue(col("change_pct"), ticker, financials, ctx).text).toBe("+4.35%");
+  expect(sort("as_of")).toBe(1_700_000_000_000);
+  expect(getRowAsOfIso(ticker, financials, ctx)).toBe(new Date(1_700_000_000_000).toISOString());
+  const bySymbol = new Map([["ABC", financials]]);
+  const tiles = buildPortfolioHeatmapAssets({ tickers: [ticker], financials: bySymbol, collectionId: "list",
+    kind: "watchlist", currency: "USD", exchangeRates: new Map(), sizeBy: "day-move" });
+  expect(tiles.assets[0]).toMatchObject({ currency: "", volume: 420, changePercent: 4.35 });
+  const totals = calculatePortfolioSummaryTotals([ticker], bySymbol, "USD", new Map(), false, "list");
+  expect(totals).toMatchObject({ watchlistCount: 1, avgWatchlistChange: 4.35 });
+});
+
+test("US portfolio exports preserve provider names, separate lots and original dollar totals", async () => {
+  const portfolio = { id: "main", name: "Main", currency: "USD" };
+  const config = { ...createDefaultConfig("/unused-book"), portfolios: [portfolio] };
+  const ticker = createTestTicker("AAPL", "Old Name", {
+    portfolios: ["main"], custom: { collectionDisplayName: { key: "AAPL:NASDAQ", name: "Core" } },
+    positions: [2, 3].map((shares) => ({ portfolio: "main", shares, avgCost: 100, currency: "USD", broker: "manual" })),
+  });
+  const result = await collectionHoldingsHeadless.load({ rawArgument: "main", argument: "main", symbols: [], options: {} }, {
+    config, signal: new AbortController().signal, apiClient: {} as HeadlessPaneContext["apiClient"],
+    resolvePortfolio: async () => ({ portfolio, tickers: [ticker] }),
+    marketData: createTestDataProvider({ getQuote: async () => createTestQuote({ symbol: "AAPL", name: "Apple", price: 150 }) }),
+  });
+  expect(result.metadata?.totals).toMatchObject({ costBasis: 500, marketValue: 750, unrealizedPnl: 250, total: 750 });
+  expect(result.rows).toHaveLength(2);
+  for (const row of result.rows) {
+    expect(row).toMatchObject({ symbol: "AAPL", name: "Apple", avgCost: 100, positionCurrency: "USD", priceCurrency: "USD" });
+    expect(row).not.toHaveProperty("costFxRate");
+  }
+});
+
+test("headless net and gross values add fractional longs and shorts in holding order", async () => {
+  const portfolio = { id: "main", name: "Main", currency: "USD" };
+  const config = { ...createDefaultConfig("/unused-book"), portfolios: [portfolio] };
+  // Grouping the longs first changes the net for 0.005 and the gross for 0.004.
+  for (const fraction of [0.005, 0.004]) {
+    const tickers = ["AAA", "BBB", "CCC"].map((symbol) => createTestTicker(symbol, symbol, {
+      portfolios: ["main"],
+      positions: [{ portfolio: "main", shares: symbol === "BBB" ? -1 : 1, broker: "manual", avgCost: 1, currency: "USD" }],
+    }));
+    const result = await collectionHoldingsHeadless.load({ rawArgument: "main", argument: "main", symbols: [], options: {} }, {
+      config, signal: new AbortController().signal, apiClient: {} as HeadlessPaneContext["apiClient"],
+      resolvePortfolio: async () => ({ portfolio, tickers }),
+      marketData: createTestDataProvider({ getQuote: async (symbol) => createTestQuote({ symbol, price: symbol === "CCC" ? fraction : 100 }) }),
+    });
+    expect(result.metadata?.totals).toMatchObject({ marketValue: fraction, grossMarketValue: 200 + fraction, total: fraction });
+  }
+});
+
+test("routing exchanges leave the listing to the suffix or the portfolio's contract", () => {
+  const position = { portfolio: "main", broker: "manual", shares: 1 };
+  const routed = (symbol: string, currency: string) => createTestTicker(symbol, symbol, {
+    exchange: "SMART", currency, positions: [position],
+  });
+  const value = (ticker: TickerRecord, symbol: string, currency: string, exchangeName = "SMART") => {
+    const quote = createTestQuote({ symbol, exchangeName, currency, price: 42 });
+    return calculatePortfolioSummaryTotals([ticker], new Map([[ticker.metadata.ticker, createTestFinancials({ quote })]]),
+      currency, new Map(), true, "main").totalMktValue;
+  };
+  const hkd = routed("0700", "HKD");
+  expect(value(hkd, "80700.HK", "CNY")).toBeNaN();
+  expect(value(hkd, "80700", "HKD")).toBeNaN();
+  expect(value(hkd, "00700.HK", "HKD")).toBe(42);
+  const bare = routed("80700", "CNY");
+  expect(value(bare, "0700.HK", "HKD", "HKEX")).toBeNaN();
+  expect(value(bare, "0700", "CNY")).toBeNaN();
+  expect(value(bare, "80700", "HKD")).toBeNaN();
+  expect(value(bare, "80700", "CNY")).toBe(42);
+  const rmb = routed("80700.HK", "CNY");
+  expect(value(rmb, "0700.HK", "HKD", "HKEX")).toBeNaN();
+  expect(value(rmb, "80700.HK", "HKD")).toBeNaN();
+  expect(value(rmb, "80700.HK", "CNY")).toBe(42);
+  const broker = createTestTicker("700", "Tencent", {
+    exchange: "SMART", currency: "HKD",
+    positions: [{ ...position, broker: "ibkr", brokerContractId: 2 }],
+    broker_contracts: [
+      { brokerId: "ibkr", symbol: "700", exchange: "SMART", primaryExchange: "NYSE", conId: 1 },
+      { brokerId: "ibkr", symbol: "700", exchange: "SMART", primaryExchange: "SEHK", conId: 2 },
+    ],
+  });
+  expect(value(broker, "80700.HK", "CNY")).toBeNaN();
+  expect(value(broker, "700", "HKD", "NYSE")).toBeNaN();
+  expect(value(broker, "00700.HK", "HKD")).toBe(42);
+  expect(value(broker, "0700", "HKD")).toBe(42);
+  expect(value(broker, "80700", "HKD")).toBeNaN();
+  expect(value(routed("0700:HKEX", "HKD"), "0700.HK", "HKD")).toBe(42);
+  expect(value(routed("00700.HK", "HKD"), "700", "HKD", "SEHK")).toBe(42);
+  expect(value(routed("600519.SS", "CNY"), "600519:SSE", "CNY")).toBe(42);
+  expect(value(routed("000001.SZ", "CNY"), "000001.SS", "CNY")).toBeNaN();
+});
+
+test("Hong Kong and mainland venue aliases agree on either side of a portfolio quote", () => {
+  for (const { symbol, currency, venue, aliases } of [
+    { symbol: "600519.SS", currency: "CNY", venue: "SSE", aliases: ["SHG", "SS", "SH", "XSHG", "SHH", "SHA"] },
+    { symbol: "000001.SZ", currency: "CNY", venue: "SZSE", aliases: ["SHE", "SZ", "XSHE", "SHZ"] },
+    { symbol: "0700.HK", currency: "HKD", venue: "HKEX", aliases: ["HKG", "SEHK", "HK", "XHKG"] },
+  ]) {
+    const holding = (exchange: string) => createTestTicker(symbol, symbol, { exchange, currency });
+    const quote = createTestQuote({ symbol, currency, exchangeName: venue });
+    for (const alias of aliases) {
+      expect(portfolioQuote(holding(alias), quote), alias).toBe(quote);
+      const reported = { ...quote, exchangeName: alias, listingExchangeName: alias, tradingExchangeName: alias };
+      expect(portfolioQuote(holding(venue), reported), alias).toBe(reported);
+      const bare = createTestTicker(symbol.split(".")[0]!, symbol, { exchange: alias, currency });
+      expect(portfolioQuote(bare, quote), alias).toBe(quote);
+      expect(portfolioQuote(bare, { ...quote, symbol: "999999" }), alias).toBeUndefined();
+    }
+  }
+});
+
+test("a matching listing cannot override a conflicting pricing venue", () => {
+  const ticker = createTestTicker("000001.SZ", "Ping An Bank", { exchange: "SMART", currency: "CNY" });
+  const quote = createTestQuote({ symbol: "000001", currency: "CNY", listingExchangeName: "SZSE", exchangeName: "SMART" });
+  expect(portfolioQuote(ticker, { ...quote, tradingExchangeName: "SSE" }, "main")).toBeUndefined();
+  expect(portfolioQuote(ticker, { ...quote, tradingExchangeName: "SHG" }, "main")).toBeUndefined();
+  expect(portfolioQuote(ticker, { ...quote, tradingExchangeName: "XSHE" }, "main")).toBeDefined();
+  expect(portfolioQuote(ticker, { ...quote, exchangeName: "SSE" }, "main")).toBeUndefined();
+});
+
+test("a missing listing currency does not turn a legacy holding into a USD position", async () => {
+  const ticker = { metadata: hydrateTickerMetadata({
+    ticker: "0700", exchange: "HKEX", portfolios: ["main"],
+    positions: [{ portfolio: "main", broker: "manual", shares: 7, avg_cost: 301 }],
+  }) };
+  const quote = createTestQuote({ symbol: "0700:HKEX", currency: "", price: 342 });
+  const quotes = new Map([["0700", quote]]);
+  const valuation = await valuePortfolioPositions({
+    tickers: [ticker], quotes, portfolioId: "main", currency: "CNY", baseCurrency: "USD",
+    toBase: async () => { throw new Error("No conversion without a currency"); },
+  });
+  expect(valuation.positions[0]?.row).toMatchObject({
+    quoteCurrency: null, positionCurrency: null, costBasis: null, marketValue: null, unrealizedPnl: null,
+  });
+  expect([...valuation.unavailableCost]).toEqual(["0700"]);
+  expect([...valuation.unavailableMarketValue]).toEqual(["0700"]);
+  const financials = new Map([["0700", createTestFinancials({ quote })]]);
+  const totals = calculatePortfolioSummaryTotals([ticker], financials, "CNY", new Map([["CNY", 0.14]]), true, "main");
+  expect(totals.netMktValue).toBeNaN();
+  expect(totals.unavailableSymbols).toEqual(["0700"]);
+  expect(totals.unavailableCostSymbols).toEqual(["0700"]);
+
+  // An identified HKD quote restores a legacy lot without a saved currency.
+  const restored = await valuePortfolioPositions({
+    tickers: [ticker], quotes: new Map([["0700", { ...quote, currency: "HKD" }]]),
+    portfolioId: "main", currency: "HKD", baseCurrency: "USD", toBase: async (value) => value,
+  });
+  expect(restored.positions[0]?.row).toMatchObject({ costBasis: 2107, marketValue: 2394, unrealizedPnl: 287 });
+});
+
+test("the HKD sibling cannot price an RMB holding, and cost survives an unavailable quote", async () => {
+  const ticker = createTestTicker("80700", "Tencent", {
+    exchange: "HKEX", currency: "CNY", portfolios: ["main"],
+    positions: [{ portfolio: "main", broker: "manual", shares: 8, avgCost: 265, currency: "CNY" }],
+  });
+  const context = { ...defaultColumnContext, baseCurrency: "CNY", exchangeRates: new Map([["HKD", 0.126], ["CNY", 0.14]]) };
+  const column = (id: string): ColumnConfig => ({ id, label: id, width: 12, align: "right" });
+  const valid = createTestQuote({ symbol: "80700.HK", exchangeName: "HKEX", currency: "CNY", price: 293.8 });
+  const price = (quote: Quote) => getSortValue(column("mkt_value"), ticker, createTestFinancials({ quote }), context);
+  expect(price(valid)).toBeCloseTo(2350.4);
+  expect(price({ ...valid, symbol: "80700:XHKG", currency: "" })).toBeCloseTo(2350.4);
+  expect(getSortValue(column("pnl"), ticker, createTestFinancials({ quote: valid }), context)).toBeCloseTo(230.4);
+  for (const patch of [{ symbol: "0700", currency: "HKD" }, { symbol: "0700" }, { currency: "HKD" },
+    { symbol: "80700:NYSE" }, { exchangeName: "NYSE" }]) {
+    const quote = { ...valid, ...patch };
+    const financials = createTestFinancials({ quote });
+    expect(price(quote)).toBeNull();
+    expect(getSortValue(column("cost_basis"), ticker, financials, context)).toBe(2120);
+    expect(getSortValue(column("pnl"), ticker, financials, context)).toBeNull();
+    const totals = calculatePortfolioSummaryTotals([ticker], new Map([["80700", financials]]), "CNY", context.exchangeRates, true, "main");
+    expect(totals.unavailableSymbols).toEqual(["80700"]);
+    expect(totals.signedCostBasis).toBe(2120);
+    const valuation = await valuePortfolioPositions({
+      tickers: [ticker], quotes: new Map([["80700", quote]]), portfolioId: "main", currency: "CNY", baseCurrency: "USD",
+      toBase: async (value) => value,
+    });
+    expect(valuation.positions[0]?.row).toMatchObject({ marketValue: null, costBasis: 2120, unrealizedPnl: null, dayChange: null });
+  }
+});
+
+test("a missing spot rate leaves separately recorded acquisition FX usable", async () => {
+  const ticker = createTestTicker("3988", "BOC", {
+    exchange: "HKEX", currency: "HKD", portfolios: ["main"],
+    positions: [
+      { portfolio: "main", broker: "manual", shares: 100, avgCost: 4, currency: "HKD", costFxRate: 0.85, costFxCurrency: "CNY" },
+      { portfolio: "main", broker: "manual", shares: 10, avgCost: 4, currency: "HKD" },
+    ],
+  });
+  const quote = createTestQuote({ symbol: "03988.HK", exchangeName: "HKEX", currency: "HKD", price: 6 });
+  const valuation = await valuePortfolioPositions({
+    tickers: [ticker], quotes: new Map([["3988", quote]]), portfolioId: "main", currency: "CNY", baseCurrency: "USD",
+    toBase: async () => Number.NaN,
+  });
+  expect(valuation.positions.map(({ row }) => row.costBasis)).toEqual([340, null]);
+  expect(valuation.positions.map(({ row }) => row.marketValue)).toEqual([null, null]);
+  expect([...valuation.unavailableCost]).toEqual(["3988"]);
+  expect(valuation.positions[0]?.row.quotePrice).toBe(6);
+});
+
+test("legacy HK stock marks must agree with the published counter independently of lot currency", () => {
+  const day = Date.parse(counterPairs.asOf + "T00:00:00+08:00");
+  const ticker = createTestTicker("80700.HK", "Custom", {
+    currency: "", exchange: "SMART", assetCategory: "STK",
+    positions: [{ portfolio: "fx", broker: "manual", shares: 8, avgCost: 35, currency: "USD", costFxRate: 7.013 }],
+  });
+  const quote = createTestQuote({ symbol: "80700", exchangeName: "SEHK", currency: "CNY" });
+  const before = structuredClone(ticker.metadata);
+  try {
+    setSystemTime(new Date(day));
+    const legacy = { metadata: hydrateTickerMetadata({ ticker: "80700", exchange: "HKEX", positions: before.positions }) };
+    expect(portfolioQuote(legacy, { ...quote, currency: "HKD" })).toBeUndefined();
+    expect(portfolioQuote(legacy, quote)).toBe(quote);
+    expect(portfolioQuote(ticker, quote)).toBe(quote);
+    for (const patch of [{ currency: "HKD" }, { currency: "" }, { instrumentType: "ETF" }, { symbol: "0700" }]) {
+      expect(portfolioQuote(ticker, { ...quote, ...patch })).toBeUndefined();
+    }
+    expect(ticker.metadata).toEqual(before);
+    const hkd = createTestTicker("700:XHKG", "Custom", { exchange: "SEHK", currency: "", assetCategory: "EQUITY" });
+    const sibling = { ...quote, symbol: "00700.HK" };
+    expect(portfolioQuote(hkd, sibling)).toBeUndefined();
+    expect(portfolioQuote(hkd, { ...sibling, currency: "HKD" })).toBeDefined();
+    const contract = { brokerId: "ibkr", symbol: "80700", primaryExchange: "SEHK", exchange: "SMART", secType: "STK" };
+    for (const patch of [{ symbol: "700" }, { localSymbol: "0700" }, { primaryExchange: "NYSE" }, { secType: "OPT" },
+      { currency: "HKD" }, { symbol: "80700:NYSE" }]) {
+      ticker.metadata.broker_contracts = [{ ...contract, ...patch }];
+      expect(portfolioQuote(ticker, { ...quote, currency: patch.currency ?? "CNY" })).toBeUndefined();
+    }
+    ticker.metadata.broker_contracts = [{ ...contract, currency: "CNY" }];
+    ticker.metadata.currency = "HKD";
+    expect(portfolioQuote(ticker, quote)).toBeUndefined();
+    ticker.metadata.currency = "";
+    ticker.metadata.broker_contracts = [contract];
+    expect(portfolioQuote(ticker, quote)).toBe(quote);
+    ticker.metadata.isin = "XX0000000000";
+    expect(portfolioQuote(ticker, quote)).toBeUndefined();
+    delete ticker.metadata.isin;
+    setSystemTime(new Date(day + 90 * 86400000 - 1));
+    expect(portfolioQuote(ticker, quote)).toBe(quote);
+    expect(portfolioQuote(ticker, { ...quote, currency: "HKD" })).toBeUndefined();
+    for (const now of [day - 1, day + 90 * 86400000]) {
+      setSystemTime(new Date(now));
+      ticker.metadata.currency = "";
+      expect(portfolioQuote(ticker, quote)).toBe(quote);
+      ticker.metadata.currency = "CNY";
+      expect(portfolioQuote(ticker, quote)).toBe(quote);
+      expect(portfolioQuote(ticker, { ...quote, currency: "HKD" })).toBeUndefined();
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a legacy HK stock without saved currency still values outside the counter directory window", async () => {
+  const day = Date.parse(counterPairs.asOf + "T00:00:00+08:00");
+  const ticker = createTestTicker("0700", "Tencent", {
+    exchange: "HKEX", assetCategory: "STK", currency: "", portfolios: ["main"],
+    positions: [{ portfolio: "main", broker: "manual", shares: 7, avgCost: 301 }],
+  });
+  const quote = createTestQuote({ symbol: "0700", exchangeName: "HKEX", currency: "HKD", price: 342 });
+  try {
+    for (const now of [day - 1, day + 90 * 86400000]) {
+      setSystemTime(new Date(now));
+      const valuation = await valuePortfolioPositions({
+        tickers: [ticker], quotes: new Map([["0700", quote]]), portfolioId: "main",
+        currency: "HKD", baseCurrency: "HKD", toBase: async (value) => value,
+      });
+      expect(valuation.positions[0]?.row).toMatchObject({ marketValue: 2394, costBasis: 2107, unrealizedPnl: 287 });
+      expect(portfolioQuote(ticker, { ...quote, symbol: "80700" })).toBeUndefined();
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a paired code alone does not establish an HK stock", () => {
+  for (const exchange of ["NYSE", "SMART"]) {
+    const ticker = createTestTicker("80700", "Other", { exchange, currency: "", assetCategory: "STK" });
+    const quote = createTestQuote({ symbol: "80700", exchangeName: exchange, currency: "USD" });
+    expect(portfolioQuote(ticker, quote)).toBe(quote);
+  }
+});
+
+test("summary P&L colours follow the displayed amount precision", () => {
+  const totals = {
+    totalMktValue: 0,
+    dailyPnl: 0.004,
+    dailyPnlPct: 0.004,
+    totalCostBasis: 100,
+    hasPositions: true,
+    unrealizedPnl: -0.004,
+    unrealizedPnlPct: -0.004,
+    avgWatchlistChange: 0,
+    watchlistCount: 0,
+  };
+  const withPeriod = buildPortfolioSummarySegments({
+    totals,
+    accountState: null,
+    currency: "USD",
+    period: { label: "1D", total: 0.004, contribution: 0.004 },
+  });
+  const periodPnl = withPeriod.find((segment) => segment.id === "pnl")!;
+  expect(periodPnl.parts[1]).toMatchObject({ text: "0.00", color: colors.neutral });
+  expect(periodPnl.parts[2]).toMatchObject({ text: "(0.00%)", color: colors.neutral });
+
+  const summary = buildPortfolioSummarySegments({ totals, accountState: null, currency: "USD" });
+  const day = summary.find((segment) => segment.id === "day")!;
+  expect(day.parts[1]).toMatchObject({ text: "0.00", color: colors.neutral });
+  expect(day.parts[2]).toMatchObject({ text: "(0.00%)", color: colors.neutral });
+  const pnl = summary.find((segment) => segment.id === "pnl")!;
+  expect(pnl.parts[1]).toMatchObject({ text: "0.00", color: colors.neutral });
+  expect(pnl.parts[2]).toMatchObject({ text: "(0.00%)", color: colors.neutral });
+
+  const smallYen = buildPortfolioSummarySegments({
+    totals: { ...totals, dailyPnl: 0.4, dailyPnlPct: 0.4, unrealizedPnl: -0.4, unrealizedPnlPct: -0.4 },
+    accountState: null,
+    currency: "JPY",
+    baseCurrency: "JPY",
+    otherCurrencies: true,
+  });
+  expect(smallYen.find((segment) => segment.id === "day")!.parts[1]).toMatchObject({ text: "¥0", color: colors.neutral });
+  expect(smallYen.find((segment) => segment.id === "pnl")!.parts[1]).toMatchObject({ text: "¥0", color: colors.neutral });
+
+  const roundedUp = buildPortfolioSummarySegments({
+    totals: { ...totals, dailyPnl: 0.005, dailyPnlPct: 0.005, unrealizedPnl: -0.005, unrealizedPnlPct: -0.005 },
+    accountState: null,
+    currency: "USD",
+  });
+  expect(roundedUp.find((segment) => segment.id === "day")!.parts[1]?.color).toBe(colors.positive);
+  expect(roundedUp.find((segment) => segment.id === "pnl")!.parts[1]?.color).toBe(colors.negative);
 });

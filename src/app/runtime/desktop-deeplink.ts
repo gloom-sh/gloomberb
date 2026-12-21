@@ -1,5 +1,5 @@
 import { logFailure } from "../../utils/log-failure";
-import { useEffect, type Dispatch } from "react";
+import { useEffect, useRef, type Dispatch } from "react";
 import { apiClient } from "../../api-client";
 import { getDockedPaneIds } from "../../layout/pane-manager";
 import type { PluginRegistry } from "../../plugins/registry";
@@ -23,6 +23,10 @@ import { PluginOffError, notifyPluginOff } from "../../plugins/plugin-off";
 import { materializeMarketplaceLayout } from "../../shares/portable-layout";
 import { settleTypedListingKey } from "../../tickers/listing-venues";
 import { functionLinkPlan, resolveDesktopDeepLinkAction, type DesktopDeepLinkAction } from "./deeplink-action";
+import { createLandingViewKeeper, subscribeWorkspaceSwapped, type LandingViewKeeper } from "./landing-view";
+import { cloudSyncController } from "../../sync/controller";
+import { isDialogOpen } from "../../ui/dialog-stack";
+import { useDialogState } from "../../ui/dialog";
 
 interface DesktopDeepLinkHandlerOptions {
   dispatch: Dispatch<AppAction>;
@@ -327,6 +331,16 @@ async function openSharedPaneInApp(
   }
 }
 
+/**
+ * Whether a link only opens a view, at once and without adding a second one when asked again: a ticker on its
+ * tab, or a function's pane. Such a view can be opened again after a sign-in swapped the workspace (landing-view.ts).
+ */
+function opensViewToKeep(rawUrl: string, pluginRegistry: PluginRegistry): boolean {
+  const action = resolveDesktopDeepLinkAction(rawUrl);
+  if (action.type === "open-ticker") return true;
+  return action.type === "open-function" && functionLinkPlan(pluginRegistry.paneTemplates.values(), action).kind === "run";
+}
+
 function handleDesktopDeepLink(rawUrl: string, options: DesktopDeepLinkHandlerOptions): void {
   const action = resolveDesktopDeepLinkAction(rawUrl);
   if (action.type === "unsupported") {
@@ -434,10 +448,37 @@ export function useDesktopDeepLinkRuntime({
     );
   }, [initialized, pluginRegistry]);
 
+  const landingView = useRef<LandingViewKeeper | null>(null);
   useEffect(() => {
     if (!initialized || desktopWindowKind === "detached" || !desktopDeepLinkBridge) return;
-    return desktopDeepLinkBridge.subscribe((deeplink) => {
-      handleDesktopDeepLink(deeplink.url, { dispatch, pluginRegistry, stateRef });
+    const options = { dispatch, pluginRegistry, stateRef };
+    const keeper = createLandingViewKeeper({
+      now: Date.now,
+      mergedPulls: () => cloudSyncController.getMergedPullCount(),
+      syncIdle: () => cloudSyncController.whenIdle(),
+      // A function's pane opens through the command bar, which stays shut under a dialog.
+      blocked: isDialogOpen,
+      open: (url) => handleDesktopDeepLink(url, options),
+      links: desktopDeepLinkBridge.landingLinks,
     });
+    landingView.current = keeper;
+    const stopSwaps = subscribeWorkspaceSwapped(keeper.workspaceSwapped);
+    const stopSync = cloudSyncController.subscribe(keeper.settle);
+    const stopLinks = desktopDeepLinkBridge.subscribe((deeplink) => {
+      handleDesktopDeepLink(deeplink.url, options);
+      if (deeplink.landing) keeper.landed(opensViewToKeep(deeplink.url, pluginRegistry) ? deeplink.url : null);
+    });
+    return () => {
+      stopLinks();
+      stopSwaps();
+      stopSync();
+      landingView.current = null;
+    };
   }, [desktopDeepLinkBridge, desktopWindowKind, dispatch, initialized, pluginRegistry, stateRef]);
+
+  // The sign-in dialog, or one that follows it, has closed: a view that waited behind it opens now.
+  const dialogOpen = useDialogState((dialog) => dialog.isOpen);
+  useEffect(() => {
+    if (!dialogOpen) landingView.current?.settle();
+  }, [dialogOpen]);
 }

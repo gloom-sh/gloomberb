@@ -62,6 +62,12 @@ import { optionQuoteSession } from "../../shared/volatility/quote-session";
 import { loadIvHistory, type IvStats } from "../iv-history/client";
 import type { SurfaceLoaderDependencies } from "../vol-surface/client";
 import {
+  closeSurfaceTag,
+  formatCloseSurfaceAtmIv,
+  loadLatestCloseSurfaceAtmIv,
+  type CloseSurfaceAtmIv,
+} from "../vol-surface/stored";
+import {
   IV_FILLED_NOTE,
   IV_UNSOLVED_NOTE,
   calculateOptionGreeks,
@@ -75,9 +81,11 @@ import { loadOptionsEnrichment } from "./enrichment-client";
 import type { OptionsEnrichmentSnapshot } from "./enrichment-model";
 import { isStaleOptionLast, optionQuoteSide, optionSpread } from "./market-reference";
 import {
+  extendedSession,
   formatModelSpotPrice,
   formatSpotTime,
   isVixOptionUnderlying,
+  latestOptionSpot,
   modelSpotExtendedPrint,
   modelSpotLabel,
   modelSpotStamp,
@@ -189,6 +197,16 @@ function spotSummaryEntry(
       ...(quote.currency ? { unit: quote.currency } : {}),
     };
   }
+  if (!modelSpot && extendedSession(quote) != null) {
+    const ext = latestOptionSpot(quote);
+    return {
+      key: "spot",
+      label: "Spot",
+      value: null,
+      formatted: `${MISSING_VALUE} · ${ext.session} ${formatMarketPrice(ext.price, options)} (not applied)`,
+      ...(quote.currency ? { unit: quote.currency } : {}),
+    };
+  }
   const move = Number.isFinite(quote.change) && Number.isFinite(quote.changePercent)
     ? `${formatSignedMarketPrice(quote.change, options)} ${formatPercentRaw(quote.changePercent)}`
     : null;
@@ -207,6 +225,7 @@ function summaryEntries({
   instrumentType,
   modelSpot,
   summary,
+  closeSurfaceAtm,
   enrichment,
   currency,
   ivRank,
@@ -215,6 +234,7 @@ function summaryEntries({
   instrumentType: string | undefined;
   modelSpot: OptionModelSpot | null;
   summary: OptionsSummary | null;
+  closeSurfaceAtm: CloseSurfaceAtmIv | null;
   enrichment: OptionsEnrichmentSnapshot | null;
   currency: string;
   ivRank: IvStats | null;
@@ -256,9 +276,16 @@ function summaryEntries({
 
   const withDetail = (value: string, detail: string | null) => detail ? `${value} · ${detail}` : value;
 
+  const atmIvValue = summary?.atmImpliedVolatility ?? closeSurfaceAtm?.value ?? null;
+  const atmIvFormatted = summary?.atmImpliedVolatility != null
+    ? iv(summary.atmImpliedVolatility)
+    : closeSurfaceAtm
+      ? formatCloseSurfaceAtmIv(closeSurfaceAtm, formatIv)
+      : MISSING_VALUE;
+
   return [
     spotSummaryEntry(quote, instrumentType, modelSpot),
-    { key: "atmIv", label: "ATM IV", value: summary?.atmImpliedVolatility ?? null, formatted: iv(summary?.atmImpliedVolatility) },
+    { key: "atmIv", label: "ATM IV", value: atmIvValue, formatted: atmIvFormatted },
     { key: "hv30", label: "HV30", value: summary?.historicalVolatility30d ?? null, formatted: iv(summary?.historicalVolatility30d) },
     { key: "ivHv", label: "IV/HV", value: summary?.impliedHistoricalRatio ?? null, formatted: formatRatio(summary?.impliedHistoricalRatio) },
     {
@@ -532,7 +559,7 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const sessionInstrument = { symbol: effectiveTicker, exchange: effectiveExchange, instrumentType };
     const vxCurve = await vxCurvePromise;
 
-    const rawModelSpot = optionModelSpot(underlyingQuote, strikeChain, now, effectiveExchange, sessionInstrument);
+    const rawModelSpot = optionModelSpot(underlyingQuote, strikeChain, now, effectiveExchange, sessionInstrument, financials?.priceHistory);
     const chainValuationTime = optionChainValuationTime(strikeChain, now, effectiveExchange, sessionInstrument);
     const modelSpot = isVixOptions
       ? vixOptionModelSpot(rawModelSpot, selectedExpiration, vxCurve, chainValuationTime)
@@ -586,7 +613,7 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const volatilities = solveChainVolatilities(strikeChain, greeksSpot, greeksDividendYield, modelSpot?.valuationTime, { useSpotAsForward });
 
     const allStrikes = buildStrikeList(strikeChain);
-    const windowCenter = resolveDefaultStrikeTarget(parsed?.strike, underlyingQuote?.price);
+    const windowCenter = resolveDefaultStrikeTarget(parsed?.strike, greeksSpot ?? underlyingQuote?.price);
     const windowDeltas = strikeWindow.kind === "delta"
       ? chainDeltasByStrike(strikeChain, greeksSpot, greeksDividendYield, modelSpot?.valuationTime, { useSpotAsForward })
       : null;
@@ -623,6 +650,15 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
       assetCategory: quote?.instrumentType,
     });
     const summary = calculateOptionsSummary(strikeChain, greeksSpot, reconciledDailyHistory, volatilities);
+    const closeSurfaceAtm = summary.atmImpliedVolatility == null && !isCoin
+      ? await loadLatestCloseSurfaceAtmIv(effectiveTicker, {
+        expiration: selectedExpiration,
+        today: new Date(now).toISOString().slice(0, 10),
+        signal: ctx.signal,
+        api: ctx.apiClient,
+      })
+      : null;
+    ctx.signal.throwIfAborted();
     const openInterestAsOf = statedOi ?? (listedOi ? chainOpenInterestAsOf(strikeChain, listedOi) : null);
     const expiryFacts = optionExpiryFacts(selectedExpiration, now, expiryVenue);
     const expiryDays = formatDaysToExpiry(selectedExpiration, now, expiryVenue);
@@ -661,6 +697,9 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const ivUnsolvedShown = optionFieldIds.includes("iv") && !marked && greeksSpot != null
       && tableRows.some((row) => row.call || row.put) && tableRows.every((row) => row.impliedVolatility == null);
     if (ivUnsolvedShown) notices.push(IV_UNSOLVED_NOTE);
+    if (closeSurfaceAtm) {
+      notices.push(`ATM IV from ${closeSurfaceTag(closeSurfaceAtm.sessionDate)}${closeSurfaceAtm.matchedExpiry ? "" : ` (${expiryIsoDate(closeSurfaceAtm.expiration)} expiry)`}: live chain yielded no ATM IV.`);
+    }
 
     const warnings = [...(enrichment?.warnings ?? []), ...(enrichment?.error ? [enrichment.error] : [])];
     if (summary.historicalVolatilityUnavailableReason) warnings.push(summary.historicalVolatilityUnavailableReason);
@@ -721,7 +760,7 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const sections: HeadlessBundleSection[] = [
       {
         title: "Summary",
-        entries: summaryEntries({ quote, instrumentType, modelSpot, summary, enrichment, currency: isVixOptions ? "pts" : currency, ivRank }),
+        entries: summaryEntries({ quote, instrumentType, modelSpot, summary, closeSurfaceAtm, enrichment, currency: isVixOptions ? "pts" : currency, ivRank }),
       },
       {
         title: "Chain",
@@ -769,6 +808,15 @@ export const optionsHeadless: HeadlessPaneDefinition<"bundle"> = {
       openInterestAsOf: openInterestAsOf?.date ?? null,
       atmStrike: summary.atmStrike,
       atmStrikes: summary.atmStrikes,
+      ...(closeSurfaceAtm ? {
+        atmIvSource: {
+          basis: "close-surface",
+          sessionDate: closeSurfaceAtm.sessionDate,
+          capturedAt: closeSurfaceAtm.capturedAt,
+          expiration: expiryIsoDate(closeSurfaceAtm.expiration),
+          matchedExpiry: closeSurfaceAtm.matchedExpiry,
+        },
+      } : {}),
       ...(enrichment?.expectedMove.strike != null ? { straddleStrike: enrichment.expectedMove.strike } : {}),
       ...(ivFilledShown ? { ivFilled: true } : {}),
       ...(ivUnsolvedShown ? { ivUnsolved: true } : {}),

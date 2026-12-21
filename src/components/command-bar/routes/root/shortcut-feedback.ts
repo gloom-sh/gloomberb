@@ -1,3 +1,5 @@
+import { collectionDisplayNameById } from "../../../../i18n/workspace-names";
+import { t, tf } from "../../../../i18n";
 import type { AppState } from "../../../../state/app/context";
 import { commandPromptTicker } from "../../../../layout/selected-ticker";
 import { normalizeTickerInput } from "../../../../tickers/search";
@@ -34,53 +36,55 @@ export function buildRootShortcutFeedback({
   if (currentRoute || rootShortcutIntent.kind === "none" || rootShortcutIntent.plainLanguage) return null;
 
   if (rootShortcutIntent.source === "pane-template") {
+    const action = t(rootShortcutIntent.label);
     const argKind = getPaneTemplateArgKind(rootShortcutIntent.template);
     if (argKind === "ticker") {
       if (rootShortcutIntent.template.shortcut?.argOptional && !rootShortcutIntent.argText && !rootShortcutIntent.inferredArg) {
-        return `Shortcut: ${rootShortcutIntent.label}`;
+        return tf("Shortcut: {action}", { action });
       }
       // Same ticker the intent inferred: the prompt's, so a linked desk counts.
       const inferFrom = commandPromptTicker(state)?.symbol ?? activeTickerSymbol;
       const symbol = normalizeTickerInput(inferFrom, rootShortcutIntent.argText);
       if (symbol) {
         return rootShortcutIntent.kind === "inferred-complete"
-          ? `Shortcut: ${rootShortcutIntent.label} for ${symbol} · Tab to accept`
-          : `Shortcut: ${rootShortcutIntent.label} for ${symbol}`;
+          ? tf("Shortcut: {action} for {symbol} · Tab to accept", { action, symbol })
+          : tf("Shortcut: {action} for {symbol}", { action, symbol });
       }
       return rootShortcutIntent.template.shortcut?.openWithoutArg && !rootShortcutIntent.argText
-        ? `Shortcut: ${rootShortcutIntent.label}`
-        : `Shortcut: ${rootShortcutIntent.label} · Enter to choose ticker`;
+        ? tf("Shortcut: {action}", { action })
+        : tf("Shortcut: {action} · Enter to choose ticker", { action });
     }
     if (argKind === "ticker-list") {
       if (rootShortcutIntent.argText) {
-        return `Shortcut: ${rootShortcutIntent.label} · ${rootShortcutIntent.argText}`;
+        return tf("Shortcut: {action} · {argument}", { action, argument: rootShortcutIntent.argText });
       }
       const inferred = normalizeTickerInput(activeTickerSymbol, undefined);
       if (inferred) {
-        return `Shortcut: ${rootShortcutIntent.label} for ${inferred} · Tab to accept`;
+        return tf("Shortcut: {action} for {symbol} · Tab to accept", { action, symbol: inferred });
       }
       // INS alone opens its own view (the market's insider buying), not a prompt for tickers.
       return rootShortcutIntent.template.shortcut?.openWithoutArg
-        ? `Shortcut: ${rootShortcutIntent.label}`
-        : `Shortcut: ${rootShortcutIntent.label} · Enter tickers`;
+        ? tf("Shortcut: {action}", { action })
+        : tf("Shortcut: {action} · Enter tickers", { action });
     }
-    return `Shortcut: ${rootShortcutIntent.label}`;
+    return tf("Shortcut: {action}", { action });
   }
 
   if (rootShortcutIntent.source === "plugin-command") {
+    const action = t(rootShortcutIntent.label);
     return rootShortcutIntent.argText
-      ? `Shortcut: ${rootShortcutIntent.label} · ${rootShortcutIntent.argText}`
-      : `Shortcut: ${rootShortcutIntent.label}`;
+      ? tf("Shortcut: {action} · {argument}", { action, argument: rootShortcutIntent.argText })
+      : tf("Shortcut: {action}", { action });
   }
 
   if (rootShortcutIntent.command.id === "security-description") {
     const symbol = normalizeTickerInput(activeTickerSymbol, rootShortcutIntent.argText);
     if (symbol) {
       return rootShortcutIntent.kind === "inferred-complete"
-        ? `Shortcut: ${rootShortcutIntent.prefix} ${symbol} · Tab to accept`
-        : `Shortcut: ${rootShortcutIntent.prefix} ${symbol}`;
+        ? tf("Shortcut: {code} {symbol} · Tab to accept", { code: rootShortcutIntent.prefix, symbol })
+        : tf("Shortcut: {code} {symbol}", { code: rootShortcutIntent.prefix, symbol });
     }
-    return "Shortcut: Description";
+    return t("Shortcut: Description");
   }
 
   if (isCollectionCommand(rootShortcutIntent.command.id)) {
@@ -103,17 +107,18 @@ export function buildRootShortcutFeedback({
         localTicker,
       )
       : null);
-    const preferredTargetName = preferredTargetId
-      ? (kind === "watchlist"
-        ? state.config.watchlists.find((entry) => entry.id === preferredTargetId)?.name
-        : state.config.portfolios.find((entry) => entry.id === preferredTargetId)?.name)
-      : null;
+    const preferredTargetName = collectionDisplayNameById(state.config, preferredTargetId);
     if (displayTicker) {
-      return preferredTargetName
-        ? `Shortcut: ${getCollectionCommandVerb(action)} ${displayTicker} ${action === "add" ? "to" : "from"} "${preferredTargetName}"`
-        : `Shortcut: ${getCollectionCommandVerb(action)} ${displayTicker} · choose ${kind}`;
+      if (preferredTargetName) {
+        return tf(action === "add" ? 'Shortcut: Add {symbol} to "{name}"' : 'Shortcut: Remove {symbol} from "{name}"', {
+          symbol: displayTicker, name: preferredTargetName,
+        });
+      }
+      return tf("Shortcut: {verb} {symbol} · choose {kind}", {
+        verb: t(getCollectionCommandVerb(action)), symbol: displayTicker, kind: t(kind),
+      });
     }
-    return `Shortcut: ${rootShortcutIntent.command.label}`;
+    return tf("Shortcut: {action}", { action: t(rootShortcutIntent.command.label) });
   }
 
   return null;

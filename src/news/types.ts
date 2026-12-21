@@ -69,6 +69,7 @@ export interface NewsArticle {
   /** Every time the service reported for the story (a later report's publication, when it was seen), kept as sent. */
   times?: NewsStoryTimes;
   summary?: string;
+  keyFacts?: string[];
   imageUrl?: string;
   topic: string;
   topics: string[];

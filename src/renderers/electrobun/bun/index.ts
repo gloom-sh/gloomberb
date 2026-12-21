@@ -13,6 +13,7 @@ import { installProcessCrashListeners } from "../../../telemetry/crash-reports-n
 import { renameLegacyMacApp } from "./desktop/app-name";
 import { scheduleDesktopRelaunch } from "./desktop/relaunch";
 import { settleInstallerFolder } from "./desktop/installer-folder";
+import { startWindowsDeepLinks } from "./desktop/windows-deep-links";
 import { ensureInstallRecords } from "./desktop/install-records";
 import { runWebviewScriptsOffThread } from "./window/webview-script-thread";
 import { errorMessage } from "../../../utils/errors";
@@ -93,6 +94,16 @@ Electrobun.events.on("context-menu-clicked", (event: unknown) => {
 Electrobun.events.on("open-url", (event: unknown) => {
   backend.openDeepLink(readOpenUrlEvent(event));
 });
+
+// Electrobun 2.0.5 only emits open-url on macOS. Its Windows launcher
+// passes its PID to Bun but drops its arguments (native/windows-url-relay.cs).
+if (process.platform === "win32") {
+  try {
+    startWindowsDeepLinks((url) => backend.openDeepLink(url));
+  } catch (error) {
+    console.error("[desktop] could not start Windows URL handling", errorMessage(error));
+  }
+}
 
 const applicationMenuMayRun = createApplicationMenuGate();
 ApplicationMenu.on("application-menu-clicked", (event: unknown) => {

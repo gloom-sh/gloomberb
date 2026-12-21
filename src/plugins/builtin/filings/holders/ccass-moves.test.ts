@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport } from "../../../../api-client";
 import type { HkCcassBigChangeRow, HkCcassBigChangesOptions, HkCcassMovesScope } from "../../../../api-client/hk-ccass";
+import { getLanguage, setLanguage } from "../../../../i18n";
+import { clipKeepingEnd } from "../../../../components/ui/table-layout";
+import { createDataTableCsv } from "../../../../components/data-table/export";
+import { ccassDay, ccassParticipantCell, ccassStockCell } from "./ccass-display";
 import { createCcassMovesLoader, readLatestCcassSession, type CcassMovesClient, type CcassMovesFilters } from "./ccass-moves";
 
 function move(date: string, code: string, partId = "B01955"): HkCcassBigChangeRow {
@@ -124,4 +128,57 @@ describe("CCASS moves scope", () => {
     await expect(readLatestCcassSession(missing.client)).rejects.toThrow();
     expect([...garbled.reads, ...missing.reads]).toEqual(["overview", "overview"]);
   });
+});
+
+test("CCASS keeps both Connect routes distinguishable on narrow rows and exports the original names", () => {
+  const language = getLanguage();
+  const name = "CHINA SECURITIES DEPOSITORY AND CLEARING";
+  const stock = { stockName: "TENCENT", stockNameZh: "騰訊控股", symbol: "0700.HK" };
+  const items = ["A00003", "A00004"];
+  const csv = () => createDataTableCsv({
+    columns: [
+      { id: "stock", label: "STOCK", width: 16, align: "left" },
+      { id: "participant", label: "PARTICIPANT", width: 16, align: "left" },
+    ],
+    items,
+    renderCell: (id, column) => column.id === "stock" ? ccassStockCell(stock) : ccassParticipantCell(name, id),
+  });
+  try {
+    setLanguage("en");
+    const original = csv();
+    setLanguage("zh-CN");
+    expect(ccassStockCell(stock).text).toBe(stock.stockNameZh);
+    expect(ccassStockCell({ ...stock, stockNameZh: " " }).text).toBe(stock.stockName);
+    expect(ccassStockCell({ ...stock, stockNameZh: null, stockName: "" }).text).toBe(stock.symbol);
+    const clipped = items.map((id) => {
+      const cell = ccassParticipantCell(name, id);
+      return clipKeepingEnd(cell.text, 16, cell.keepEnd);
+    });
+    expect(clipped[0]).toContain("沪");
+    expect(clipped[1]).toContain("深");
+    expect(csv()).toBe(original);
+  } finally {
+    setLanguage(language);
+  }
+});
+
+test("CCASS dates keep day-first report text and an ISO CSV value in both languages", () => {
+  const language = getLanguage();
+  const day = "2026-12-15";
+  try {
+    for (const locale of ["en", "zh-CN"] as const) {
+      setLanguage(locale);
+      const cell = ccassDay(day);
+      expect(cell.text).toBe(locale === "en" ? "15 Dec 2026" : day);
+      expect(cell.reportText ?? cell.text).toBe("15 Dec 2026");
+      const csv = createDataTableCsv({
+        columns: [{ id: "date", label: "DATE", width: 12, align: "left" }],
+        items: [day],
+        renderCell: ccassDay,
+      });
+      expect(csv.trim().split(/\r?\n/)).toEqual(["DATE", day]);
+    }
+  } finally {
+    setLanguage(language);
+  }
 });

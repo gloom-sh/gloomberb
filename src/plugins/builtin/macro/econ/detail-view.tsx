@@ -36,7 +36,10 @@ import { MISSING_VALUE, displayWidth } from "../../../../utils/format";
 import { useOpenTickerChoice } from "../../shared/ticker-choice";
 import { cpiCalendarYearGapReason } from "../../shared/cpi-year-gap";
 import { resolveFredMapping, projectFredHistory, fredHistoryUnits } from "./fred-series-map";
-import { actualColor, CALENDAR_TIME_ZONE_LABEL, econEventName, figureGap, figureGapText, timeLabel } from "./calendar-model";
+import { tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
+import { calendarText, releaseGap, releaseName } from "./display";
+import { actualColor, CALENDAR_TIME_ZONE_LABEL, econEventName, figureGap, timeLabel } from "./calendar-model";
 import { figureWithCurrency, priorWithPeriod } from "./figures";
 import { hasNoStatedTime, isAllDayEvent, type EconEvent } from "./types";
 import { errorMessage } from "../../../../utils/errors";
@@ -61,12 +64,12 @@ interface HistoryRow {
  * The value column is named like the chart's series, so the legend and the table read the same, but it
  * is never wider than the pane leaves: a long event name truncates in the header rather than pushing the right-aligned values off the edge ("162" read "16").
  */
-function historyColumns(label: string, width: number): DataTableColumn[] {
+function historyColumns(label: string, displayLabel: string, width: number): DataTableColumn[] {
   const overflows = (columns: DataTableColumn[]) => hasMeaningfulTableHorizontalOverflow(getTableWidth(columns), width - 1);
-  const date: DataTableColumn = { id: "date", label: "Period", width: 12, align: "left" };
-  const value: DataTableColumn = { id: "value", label, width: Math.max(10, Math.min(26, displayWidth(label) + 2)), align: "right" };
+  const date: DataTableColumn = { id: "date", label: "Period", displayLabel: calendarText("Period"), width: 12, align: "left" };
+  const value: DataTableColumn = { id: "value", label, displayLabel, width: Math.max(10, Math.min(26, displayWidth(displayLabel) + 2)), align: "right" };
   while (value.width > 10 && overflows([date, value])) value.width -= 1;
-  const columns: DataTableColumn[] = [date, value, { id: "change", label: "Chg", width: 10, align: "right" }];
+  const columns: DataTableColumn[] = [date, value, { id: "change", label: "Chg", displayLabel: calendarText("Chg"), width: 10, align: "right" }];
   return overflows(columns) ? columns.slice(0, 2) : columns;
 }
 
@@ -110,7 +113,7 @@ function formatLevelAxis(value: number, domain: CompositeAxisDomain): string {
  * a bare address.
  */
 function SourceLine({ source, kind, width }: { source: NonNullable<EconEvent["source"]>; kind: EconEvent["kind"]; width: number }) {
-  const detail = ` · ${kind === "central-bank-decision" ? "meeting calendar" : "release calendar"}`;
+  const detail = ` · ${calendarText(kind === "central-bank-decision" ? "meeting calendar" : "release calendar")}`;
   const room = Math.max(4, width - 2 - displayWidth(detail));
   return (
     <Box flexDirection="row" paddingX={1} height={1} flexShrink={0}>
@@ -128,13 +131,14 @@ const historyDate = (row: HistoryRow) => new Date(`${row.date}T00:00:00Z`);
 export function EconDetailView({ event, calendar, width, height, focused }: EconDetailViewProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [freshnessWarning, setFreshnessWarning] = useState<string | null>(null);
+  const [staleDay, setStaleDay] = useState<string | null>(null);
   // The history's refresh failed and the copy saved at this time (ms) answered instead.
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [data, setData] = useState<FredSeriesData | null>(null);
   // Null follows the latest period.
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
+  const language = useAppLanguage();
   const mapping = useMemo(() => resolveFredMapping(event.event, event.country, event.indicatorId), [event.event, event.country, event.indicatorId]);
   const request = useMemo<FredSeriesRequest | null>(() => {
     if (!mapping) return null;
@@ -153,7 +157,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       setData(null);
       setLoading(false);
       setError(null);
-      setFreshnessWarning(null);
+      setStaleDay(null);
       setSavedAt(null);
       return;
     }
@@ -164,7 +168,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       if (!cached.stale) {
         setLoading(false);
         setError(null);
-        setFreshnessWarning(null);
+        setStaleDay(null);
         setSavedAt(null);
         return;
       }
@@ -174,7 +178,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
 
     setLoading(true);
     setError(null);
-    setFreshnessWarning(null);
+    setStaleDay(null);
     setSavedAt(null);
 
     loadCachedFredSeries(
@@ -191,9 +195,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
         // A copy a failed refresh left says when it was saved, in the footer as every pane does;
         // a series its source has not updated since is a note.
         setSavedAt(saved ? entry.fetchedAt : null);
-        setFreshnessWarning(entry.stale && !saved
-          ? `Source not updated since ${footerDate(entry.fetchedAt)?.day ?? MISSING_VALUE}.`
-          : null);
+        setStaleDay(entry.stale && !saved ? footerDate(entry.fetchedAt)?.day ?? MISSING_VALUE : null);
       })
       .catch((err) => {
         if (isPermanentClientError(err)) setData(null);
@@ -208,7 +210,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   // screen, so they sit behind the footer's warning indicator.
   usePaneNoticeFooter({
     registrationId: "econ-detail",
-    notices: [freshnessWarning, data && error ? error : null].filter((notice): notice is string => !!notice),
+    notices: [staleDay && tf("Source not updated since {day}.", { day: staleDay }), data && error ? error : null].filter((notice): notice is string => !!notice),
     focused,
   });
 
@@ -221,11 +223,13 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
     hints: [{
       id: "related",
       key: "t",
-      label: relatedTickers.length === 1 ? "icker" : "ickers",
-      title: relatedTickers.length === 1 ? `Open ${relatedTickers[0]}` : "Open Related Ticker…",
+      label: language === "zh-CN" ? " " + calendarText("Related tickers") : relatedTickers.length === 1 ? "icker" : "ickers",
+      title: relatedTickers.length === 1
+        ? tf(language === "zh-CN" ? "Open related ticker {symbol}" : "Open {symbol}", { symbol: relatedTickers[0]! })
+        : calendarText("Open Related Ticker…"),
       onPress: () => openTickerChoice(relatedTickers),
     }],
-  } : null, [openTickerChoice, relatedTickers]);
+  } : null, [language, openTickerChoice, relatedTickers]);
   // `o` opens the publisher's calendar, the link on the last row.
   useExternalLinkFooter({ registrationId: "econ-detail:source", focused, url: event.source?.url ?? null });
 
@@ -233,24 +237,24 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   // the outcome first so a short detail keeps it.
   const gap = event.actual ? null : figureGap(event, Date.now(), calendar);
   // A US CPI y/y BLS could not publish (no index a year before it) says so, and why.
-  const unpublished = cpiCalendarYearGapReason(event);
+  const unpublished = calendarText(cpiCalendarYearGapReason(event) ?? "");
   const releaseItems: StatItem[] = [
     // An amount with its currency beside it (-556.5B JPY), where the server says it.
-    ...(event.actual ? [{ id: "actual", label: "Actual", value: figureWithCurrency(event.actual, event.currency)!, color: actualColor(event.actual, event.forecast) }]
-      : unpublished ? [{ id: "actual", label: "Actual", value: "Not published", detail: unpublished, color: colors.textMuted }]
+    ...(event.actual ? [{ id: "actual", label: calendarText("Actual"), value: figureWithCurrency(event.actual, event.currency)!, color: actualColor(event.actual, event.forecast) }]
+      : unpublished ? [{ id: "actual", label: calendarText("Actual"), value: calendarText("Not published"), detail: unpublished, color: colors.textMuted }]
       // Past its time with no figure in yet: when it was due, or that the source has none.
-      : gap ? [{ id: "actual", label: "Actual", value: figureGapText(event, gap), color: colors.warning }] : []),
-    ...(event.forecast ? [{ id: "forecast", label: "Forecast", value: figureWithCurrency(event.forecast, event.currency)! }] : []),
+      : gap ? [{ id: "actual", label: calendarText("Actual"), value: releaseGap(event, gap), color: colors.warning }] : []),
+    ...(event.forecast ? [{ id: "forecast", label: calendarText("Forecast"), value: figureWithCurrency(event.forecast, event.currency)! }] : []),
     // A prior for a period other than the one before (a month never published between them) names its period.
-    ...(event.prior ? [{ id: "prior", label: "Prior", value: priorWithPeriod({ ...event, prior: figureWithCurrency(event.prior, event.currency) })! }] : []),
+    ...(event.prior ? [{ id: "prior", label: calendarText("Prior"), value: priorWithPeriod({ ...event, prior: figureWithCurrency(event.prior, event.currency) })! }] : []),
     // The date the prior rate was observed, labelled as Central Bank Rates labels it.
-    ...(event.prior && event.priorAsOf ? [{ id: "priorAsOf", label: "As of", value: event.priorAsOf }] : []),
+    ...(event.prior && event.priorAsOf ? [{ id: "priorAsOf", label: calendarText("As of"), value: event.priorAsOf }] : []),
     // A bank that states no time has none here, and says so; a publisher's own clock sits under the time.
     hasNoStatedTime(event)
-      ? { id: "time", label: "Release", value: "No time stated", detail: event.timeNote! }
+      ? { id: "time", label: calendarText("Release"), value: calendarText("No time stated"), detail: calendarText(event.timeNote!) }
       : isAllDayEvent(event)
-      ? { id: "time", label: "Release", value: "All day" }
-      : { id: "time", label: "Release", value: `${timeLabel(event.date)} ${CALENDAR_TIME_ZONE_LABEL}`,
+      ? { id: "time", label: calendarText("Release"), value: calendarText("All day") }
+      : { id: "time", label: calendarText("Release"), value: `${timeLabel(event.date)} ${CALENDAR_TIME_ZONE_LABEL}`,
         ...(event.localTime && event.timeZone ? { detail: `${event.localTime} ${event.timeZone.split("/").at(-1)!.replaceAll("_", " ")}` } : {}) },
   ];
   const sourceLine = event.source ? <SourceLine source={event.source} kind={event.kind} width={width} /> : null;
@@ -264,7 +268,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   const rows = useMemo<HistoryRow[]>(() => projected
     .map((obs, index) => ({ date: obs.date, value: obs.value, change: index > 0 ? obs.value - projected[index - 1]!.value : null }))
     .reverse(), [projected]);
-  const label = econEventName(event);
+  const label = releaseName(event);
   const series = useMemo(() => [staticSeries(
     projected.map((obs) => scalarPoint(new Date(`${obs.date}T00:00:00Z`), obs.value)),
     { id: "fred-history", label, color: colors.positive, calendarSpaced: true },
@@ -273,18 +277,18 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   const link = useChartTableSelection({
     rows, getId: historyKey, getDate: historyDate, selectedId, onSelect: setSelectedDate, focused,
   });
-  const columns = useMemo(() => historyColumns(label, width), [label, width]);
+  const columns = useMemo(() => historyColumns(econEventName(event), label, width), [event, label, width, language]);
 
   // A stale cache stays on screen while its refresh runs or fails.
   if (!mapping || ((loading || error) && !data)) {
     return (
       <Box flexDirection="column" width={width} height={height}>
-        <StatGrid items={mapping ? [...releaseItems, { id: "series", label: "Series", value: mapping.seriesId }] : releaseItems} width={width} />
+        <StatGrid items={mapping ? [...releaseItems, { id: "series", label: calendarText("Series"), value: mapping.seriesId }] : releaseItems} width={width} />
         <PaneStatusBody
           loading={!!mapping && loading && !data}
           error={mapping && !loading && !data ? error : null}
           empty={!mapping}
-          emptyTitle="No historical data available for this indicator"
+          emptyTitle={calendarText("No historical data available for this indicator")}
           align="center"
         />
         {sourceLine}
@@ -298,8 +302,8 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
   // adjustment say what the chart and the history below are measured in.
   const statItems: StatItem[] = [
     ...releaseItems,
-    { id: "series", label: "Series", value: mapping.seriesId, wide: true,
-      detail: [units, data.info?.frequency, data.info?.seasonalAdjustment].filter(Boolean).join(" · ") || undefined },
+    { id: "series", label: calendarText("Series"), value: mapping.seriesId, wide: true,
+      detail: [units, data.info?.frequency, data.info?.seasonalAdjustment].filter((item): item is string => !!item).map(calendarText).join(" · ") || undefined },
   ];
   const relatedRows = mapping.relatedTickers.length > 0 ? 1 : 0;
   const afterRows = relatedRows + (sourceLine ? 1 : 0);
@@ -327,7 +331,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
           {sourceLine}
           {relatedRows ? (
             <Box paddingX={1} height={1} flexDirection="row" flexShrink={0}>
-              <Text fg={colors.textDim}>Related: </Text>
+              <Text fg={colors.textDim}>{calendarText("Related: ")}</Text>
               <TickerBadgeList symbols={mapping.relatedTickers} width={Math.max(8, width - 12)} liveQuote={false} />
             </Box>
           ) : null}
@@ -343,7 +347,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       selectedTextOverridesCellColor
       sortColumnId={null}
       sortDirection="desc"
-      emptyStateTitle="No observations."
+      emptyStateTitle={calendarText("No observations.")}
     />
   );
 }

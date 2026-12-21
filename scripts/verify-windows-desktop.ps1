@@ -16,6 +16,8 @@ $LegacyInstallerPath = Join-Path $Root "artifacts\stable-$Platform-GloomberbSetu
 $UpdateManifestPath = Join-Path $Root "artifacts\stable-$Platform-update.json"
 # Electrobun's folder for the app, where the installer installs (windows-installer.iss).
 $ManagedAppDir = Join-Path $env:LOCALAPPDATA "com.vincelwt.gloomberb\stable\app"
+$StartMenuShortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk"
+$ProtocolKey = "HKCU:\Software\Classes\gloomberb"
 $GuiArtifactDir = Join-Path $Root "artifacts\windows-gui-verification"
 $BundleAppIconPath = Join-Path $BundleDir "Resources\app.ico"
 $BundleLogoIconPath = Join-Path $BundleDir "Resources\gloomberb-logo.ico"
@@ -1289,8 +1291,7 @@ function Assert-InstallerReplacesEarlierInstall {
       if (Test-Path $UninstallKey) {
         throw "The installer left the earlier install's record"
       }
-      $Shortcut = Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk"
-      $Target = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut).TargetPath
+      $Target = (New-Object -ComObject WScript.Shell).CreateShortcut($StartMenuShortcut).TargetPath
       if ($Target -ne (Join-Path $ManagedAppDir "bin\launcher.exe")) {
         throw "The Start menu shortcut opens '$Target', not the app in $ManagedAppDir"
       }
@@ -1298,8 +1299,9 @@ function Assert-InstallerReplacesEarlierInstall {
     } finally {
       Remove-Item -Recurse -Force $EarlierDir -ErrorAction SilentlyContinue
       Remove-Item -Recurse -Force (Split-Path -Parent $ManagedAppDir) -ErrorAction SilentlyContinue
+      Remove-Item -Path $ProtocolKey -Recurse -Force -ErrorAction SilentlyContinue
       Remove-Item -Path $UninstallKey -Recurse -Force -ErrorAction SilentlyContinue
-      Remove-Item -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk") -ErrorAction SilentlyContinue
+      Remove-Item -Force -LiteralPath $StartMenuShortcut -ErrorAction SilentlyContinue
       [Environment]::SetEnvironmentVariable("Path", $PreviousUserPath, "User")
     }
   }
@@ -1644,98 +1646,124 @@ function Save-LaunchFailureDiagnostics {
     -Path $OutputPath -Encoding UTF8
 }
 
-function Capture-OnboardingScreenshot {
+function Capture-ProfileWindow {
   param(
     [string]$InstallDir,
-    [string]$OutputPath
+    [ValidateSet("research", "onboarding")][string]$Scenario
   )
 
-  $OnboardingHome = Join-Path $SmokeRoot "onboarding-home"
-  $OnboardingProcess = $null
-  $OnboardingWindowProcessIds = @()
+  $ProfileProcess = $null
+  $ProfileWindowProcessIds = @()
   $TrackedProcesses = New-Object System.Collections.Generic.List[object]
+  try {
+    $InitialWindows = @(Get-VisibleWindows)
+    $InitialWindowHandles = New-WindowHandleSet $InitialWindows
+    Save-WindowInventory (Join-Path $GuiArtifactDir "windows-$Scenario-before-launch.txt")
+
+    $ProfileProcess = Start-Process `
+      -FilePath (Join-Path $InstallDir "bin\launcher.exe") `
+      -WorkingDirectory (Join-Path $InstallDir "bin") `
+      -RedirectStandardOutput (Join-Path $GuiArtifactDir "windows-$Scenario-stdout.log") `
+      -RedirectStandardError (Join-Path $GuiArtifactDir "windows-$Scenario-stderr.log") `
+      -PassThru
+    $TrackedProcesses.Add([pscustomobject]@{
+      Id = $ProfileProcess.Id
+      ProcessName = "launcher"
+      Process = $ProfileProcess
+      StateError = $null
+    })
+    try {
+      $ProfileProcess.EnableRaisingEvents = $true
+    } catch {
+      $TrackedProcesses[0].StateError = $_.Exception.Message
+    }
+    $ProfileWindows = @(Wait-ForNewWindows `
+      -KnownHandles $InitialWindowHandles `
+      -MinimumCount 1 `
+      -Label "Gloomberb $Scenario window" `
+      -OnDiscovered { param($Windows) Add-TrackedWindowProcesses $TrackedProcesses $Windows })
+    $ProfileWindowProcessIds += $ProfileProcess.Id
+    $ProfileWindowProcessIds += @($ProfileWindows | Select-Object -ExpandProperty Id | Where-Object { $_ })
+
+    Save-WindowInventory (Join-Path $GuiArtifactDir "windows-$Scenario-after-launch.txt")
+    $null = Capture-WindowScreenshotByTitle `
+      -Title "Gloom" `
+      -Path (Join-Path $GuiArtifactDir "windows-gui-$Scenario.png") `
+      -Label "$Scenario window" `
+      -InitialDelaySeconds 8
+    Assert-NativeEventsRead (Join-Path $GuiArtifactDir "windows-$Scenario-stderr.log") "The $Scenario window"
+    $Config = Get-Content -LiteralPath (Join-Path $env:GLOOMBERB_HOME "config.json") -Raw | ConvertFrom-Json
+    if ($Scenario -eq "research") {
+      if ($Config.onboardingComplete -ne $true -or $Config.onboardingProgress -or
+          $Config.layouts[$Config.activeLayoutIndex].name -ne "Research") {
+        throw "The fresh desktop profile did not open Research with setup complete."
+      }
+    } elseif ($Config.onboardingComplete -ne $false -or $Config.onboardingProgress.rerun -ne $true -or
+              $Config.onboardingProgress.stage -ne "portfolio") {
+      throw "The desktop did not retain the saved setup rerun."
+    }
+  } catch {
+    $ProfileFailure = $_
+    try {
+      Save-LaunchFailureDiagnostics `
+        -TrackedProcesses $TrackedProcesses.ToArray() `
+        -FailureMessage $ProfileFailure.Exception.Message `
+        -Stage "$Scenario-failure-before-cleanup" `
+        -OutputPath (Join-Path $GuiArtifactDir "windows-$Scenario-failure.json")
+    } catch {
+      Write-Host "Could not save $Scenario failure diagnostics: $($_.Exception.Message)"
+    }
+    try {
+      Capture-DesktopScreenshot (Join-Path $GuiArtifactDir "windows-$Scenario-failure.png")
+    } catch {
+      Write-Host "Could not capture $Scenario failure screenshot: $($_.Exception.Message)"
+    }
+    throw $ProfileFailure
+  } finally {
+    Stop-ProcessIds $ProfileWindowProcessIds
+
+    if ($ProfileProcess -and -not $ProfileProcess.HasExited) {
+      Stop-Process -Id $ProfileProcess.Id -Force -ErrorAction SilentlyContinue
+    }
+    Close-TrackedProcessHandles $TrackedProcesses.ToArray()
+  }
+}
+
+function Capture-ProfileScreenshots {
+  param([string]$InstallDir)
+
+  $ProfileHome = Join-Path $SmokeRoot "first-run-home"
   $PreviousHome = $env:HOME
   $PreviousUserProfile = $env:USERPROFILE
   $PreviousGloomberbHome = $env:GLOOMBERB_HOME
   $PreviousElectrobunConsole = $env:ELECTROBUN_CONSOLE
 
-  if (Test-Path $OnboardingHome) {
-    Remove-Item -Path $OnboardingHome -Recurse -Force
+  if (Test-Path $ProfileHome) {
+    Remove-Item -Path $ProfileHome -Recurse -Force
   }
-  New-Item -ItemType Directory -Force -Path $OnboardingHome | Out-Null
+  New-Item -ItemType Directory -Force -Path $ProfileHome | Out-Null
 
   try {
-    $env:HOME = $OnboardingHome
-    $env:USERPROFILE = $OnboardingHome
-    $env:GLOOMBERB_HOME = Join-Path $OnboardingHome ".gloomberb"
+    $env:HOME = $ProfileHome
+    $env:USERPROFILE = $ProfileHome
+    $env:GLOOMBERB_HOME = Join-Path $ProfileHome ".gloomberb"
     $env:ELECTROBUN_CONSOLE = "1"
 
-    $InitialWindows = @(Get-VisibleWindows)
-    $InitialWindowHandles = New-WindowHandleSet $InitialWindows
-    Save-WindowInventory (Join-Path $GuiArtifactDir "windows-onboarding-before-launch.txt")
+    Capture-ProfileWindow $InstallDir "research"
 
-    $OnboardingProcess = Start-Process `
-      -FilePath (Join-Path $InstallDir "bin\launcher.exe") `
-      -WorkingDirectory (Join-Path $InstallDir "bin") `
-      -RedirectStandardOutput (Join-Path $GuiArtifactDir "windows-onboarding-stdout.log") `
-      -RedirectStandardError (Join-Path $GuiArtifactDir "windows-onboarding-stderr.log") `
-      -PassThru
-    $TrackedProcesses.Add([pscustomobject]@{
-      Id = $OnboardingProcess.Id
-      ProcessName = "launcher"
-      Process = $OnboardingProcess
-      StateError = $null
-    })
-    try {
-      $OnboardingProcess.EnableRaisingEvents = $true
-    } catch {
-      $TrackedProcesses[0].StateError = $_.Exception.Message
-    }
-    $OnboardingWindows = @(Wait-ForNewWindows `
-      -KnownHandles $InitialWindowHandles `
-      -MinimumCount 1 `
-      -Label "Gloomberb onboarding window" `
-      -OnDiscovered { param($Windows) Add-TrackedWindowProcesses $TrackedProcesses $Windows })
-    $OnboardingWindowProcessIds += $OnboardingProcess.Id
-    $OnboardingWindowProcessIds += @($OnboardingWindows | Select-Object -ExpandProperty Id | Where-Object { $_ })
-
-    Save-WindowInventory (Join-Path $GuiArtifactDir "windows-onboarding-after-launch.txt")
-    $null = Capture-WindowScreenshotByTitle `
-      -Title "Gloom" `
-      -Path $OutputPath `
-      -Label "Onboarding window" `
-      -InitialDelaySeconds 8
-    Assert-NativeEventsRead (Join-Path $GuiArtifactDir "windows-onboarding-stderr.log") "The onboarding window"
-  } catch {
-    $OnboardingFailure = $_
-    try {
-      Save-LaunchFailureDiagnostics `
-        -TrackedProcesses $TrackedProcesses.ToArray() `
-        -FailureMessage $OnboardingFailure.Exception.Message `
-        -Stage "onboarding-failure-before-cleanup" `
-        -OutputPath (Join-Path $GuiArtifactDir "windows-onboarding-failure.json")
-    } catch {
-      Write-Host "Could not save onboarding failure diagnostics: $($_.Exception.Message)"
-    }
-    try {
-      Capture-DesktopScreenshot (Join-Path $GuiArtifactDir "windows-onboarding-failure.png")
-    } catch {
-      Write-Host "Could not capture onboarding failure screenshot: $($_.Exception.Message)"
-    }
-    throw $OnboardingFailure
+    # Reopen the same profile with the progress saved by Run Setup Again.
+    $ConfigPath = Join-Path $env:GLOOMBERB_HOME "config.json"
+    $Config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json -AsHashtable
+    $Config.onboardingComplete = $false
+    $Config.onboardingProgress = @{ version = 1; stage = "portfolio"; rerun = $true }
+    $Config | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $ConfigPath -Encoding utf8NoBOM
+    Capture-ProfileWindow $InstallDir "onboarding"
   } finally {
-    Stop-ProcessIds $OnboardingWindowProcessIds
-
-    if ($OnboardingProcess -and -not $OnboardingProcess.HasExited) {
-      Stop-Process -Id $OnboardingProcess.Id -Force -ErrorAction SilentlyContinue
-    }
-    Close-TrackedProcessHandles $TrackedProcesses.ToArray()
-
     Restore-EnvironmentVariable "HOME" $PreviousHome
     Restore-EnvironmentVariable "USERPROFILE" $PreviousUserProfile
     Restore-EnvironmentVariable "GLOOMBERB_HOME" $PreviousGloomberbHome
     Restore-EnvironmentVariable "ELECTROBUN_CONSOLE" $PreviousElectrobunConsole
-    Remove-Item -Path $OnboardingHome -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -Path $ProfileHome -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
 
@@ -1760,6 +1788,8 @@ function Assert-TuiStarts {
 
 $RequiredPaths = @(
   (Join-Path $BundleDir "bin\launcher.exe"),
+  (Join-Path $BundleDir "bin\gloom-url.exe"),
+  (Join-Path $BundleDir "Resources\uninstall-url.ps1"),
   (Join-Path $BundleDir "bin\bun.exe"),
   (Join-Path $BundleDir "bin\gloom.cmd"),
   (Join-Path $BundleDir "bin\gloomberb.cmd"),
@@ -1824,6 +1854,7 @@ if (-not $NativeLibraries) {
   throw "Missing OpenTUI Windows native DLL in $CoreDir"
 }
 
+if (Test-Path $ProtocolKey) { throw "Refusing to overwrite an existing Gloom URL handler" }
 $InstallDir = Join-Path $SmokeRoot "installed app with spaces"
 $InstallLog = Join-Path $SmokeRoot "install.log"
 $UninstallLog = Join-Path $SmokeRoot "uninstall.log"
@@ -1874,9 +1905,7 @@ try {
 
   Disable-InstalledDesktopUpdates -InstallDir $InstallDir
 
-  Capture-OnboardingScreenshot `
-    -InstallDir $InstallDir `
-    -OutputPath (Join-Path $GuiArtifactDir "windows-gui-onboarding.png")
+  Capture-ProfileScreenshots -InstallDir $InstallDir
 
   $SeededDesktopConfig = Seed-DesktopConfig
 
@@ -2061,10 +2090,11 @@ try {
   # first start in Electrobun's folder writes Electrobun's, and this install
   # is elsewhere. What it added goes by hand.
   Remove-Item -LiteralPath $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -Path $ProtocolKey -Recurse -Force -ErrorAction SilentlyContinue
   $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
   $InstallBin = (Join-Path $InstallDir "bin").ToLowerInvariant()
   [Environment]::SetEnvironmentVariable("Path", ((@($UserPath -split ";") | Where-Object { $_ -and ($_.Trim().TrimEnd("\").ToLowerInvariant() -ne $InstallBin) }) -join ";"), "User")
-  Remove-Item -Force (Join-Path ([Environment]::GetFolderPath("Programs")) "Gloom.lnk") -ErrorAction SilentlyContinue
+  Remove-Item -Force -LiteralPath $StartMenuShortcut -ErrorAction SilentlyContinue
 }
 
 Assert-InstallerReplacesEarlierInstall

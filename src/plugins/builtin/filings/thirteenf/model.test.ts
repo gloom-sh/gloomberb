@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { getLanguage, setLanguage } from "../../../../i18n";
+import { netFundChange, quarterFallbackFooter, quarterFallbackText } from "./signals";
 import { apiClient } from "../../../../api-client";
 import { deriveHeadlessFreshness } from "../../../../cli/pane-functions/freshness";
 import { serializeHeadlessPaneResult } from "../../../../cli/pane-functions/headless";
@@ -58,6 +60,13 @@ function headlessCtx(): HeadlessPaneContext {
     signal: new AbortController().signal,
   } as HeadlessPaneContext;
 }
+
+test("missing entry or exit counts cannot establish a zero net change", () => {
+  expect(netFundChange({ newCount: null, exitCount: null })).toBeNull();
+  expect(netFundChange({ newCount: 2, exitCount: null })).toBeNull();
+  expect(netFundChange({ newCount: 0, exitCount: 0 })).toBe(0);
+  expect(netFundChange({ newCount: 0, exitCount: 3 })).toBe(-3);
+});
 
 describe("13F top-funds ranking bases", () => {
   let cloudSpy: ReturnType<typeof spyOn> | null = null;
@@ -416,4 +425,23 @@ describe("13F top-funds ranking bases", () => {
       }
     }
   });
+});
+
+test("quarter fallback notices translate every footer length while reports stay in English", () => {
+  const language = getLanguage();
+  const data = { period: "2026-06-30", fallbackFromPeriod: "2026-09-30" };
+  try {
+    setLanguage("zh-CN");
+    for (const [day, expected] of [["2026-11-10", "13Fs due 16 Nov"], ["2026-12-05", "still being indexed"]] as const) {
+      const now = new Date(day);
+      const [footer] = quarterFallbackFooter(data, now);
+      expect(footer!.parts[0]!.text).toContain("06-30");
+      for (const parts of [footer!.parts, ...footer!.variants!]) {
+        expect(parts[0]!.text).toMatch(/09-30.*(索引|收录)/);
+      }
+      expect(quarterFallbackText(data, now)).toContain(expected);
+    }
+  } finally {
+    setLanguage(language);
+  }
 });

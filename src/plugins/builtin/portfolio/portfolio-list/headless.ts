@@ -33,6 +33,8 @@ import {
   valuePortfolioPositions,
   costAtTodaysRateNotes,
   costBasisFxLabel,
+  costFxColumns,
+  directFxFields,
   costBasisFxNotes,
   unpricedCashNote,
   totalWeight,
@@ -42,6 +44,7 @@ import {
 import type { PortfolioValuationBasis } from "../../../../portfolio/valuation-basis";
 import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futures-positions";
 import { isOptionTicker, optionContractSizeLabel, positionContractMultiplier } from "../../../../portfolio/position-metrics";
+import { portfolioDisplayTicker } from "../../../../portfolio/display-ticker";
 import { dailyFuturesHistory, loadPortfolioFuturesTerms } from "../../../../portfolio/futures-terms";
 import { loadPurchaseDateCostFx } from "../../../../portfolio/cost-fx";
 import {
@@ -283,7 +286,7 @@ function unavailableFigureErrors(
   const explained = (symbol: string) => unknownContractSize.has(symbol) || unsettled.has(symbol);
   const noValue = [...unavailableMarketValue].filter((symbol) => !explained(symbol));
   const pnlOnly = [...unavailablePnl].filter((symbol) => !unavailableMarketValue.has(symbol) && !explained(symbol));
-  const noCost = pnlOnly.filter((symbol) => unavailableCost.has(symbol));
+  const noCost = [...unavailableCost].filter((symbol) => !unavailableMarketValue.has(symbol) && !explained(symbol));
   const noPnl = pnlOnly.filter((symbol) => !unavailableCost.has(symbol));
   const them = (symbols: readonly string[]) => (symbols.length === 1 ? "it" : "them");
   const unsized = [...unknownContractSize];
@@ -292,14 +295,13 @@ function unavailableFigureErrors(
     ...(unsized.length ? [`No contract size for ${unsized.join(", ")}, so ${unsized.length === 1 ? "its" : "their"} value, cost and P&L are unknown; totals and weights leave ${them(unsized)} out.`] : []),
     ...(unpriced.length ? [`No confirmed settlement for ${unpriced.join(", ")}, so ${unpriced.length === 1 ? "it is" : "they are"} not valued at the close; totals and weights leave ${them(unpriced)} out.`] : []),
     ...(noValue.length ? [`No market value for ${noValue.join(", ")}; totals and weights leave ${them(noValue)} out.`] : []),
-    ...(noCost.length ? [`No cost for ${noCost.join(", ")}, so ${noCost.length === 1 ? "its" : "their"} P&L is unknown; totals and weights still count ${them(noCost)}.`] : []),
+    ...(noCost.length ? [`No cost for ${noCost.join(", ")}; totals and weights still count ${them(noCost)}.`] : []),
     ...(noPnl.length ? [`P&L unavailable for ${noPnl.join(", ")}; totals and weights still count ${them(noPnl)}.`] : []),
   ];
 }
 
 /** What a position line fills in; every other column of it prints blank. */
 const POSITION_LINE_KEYS = new Set(["symbol", "shares", "marketValue", "weight", "targetWeight", "drift", "tradeShares", "tradeValue"]);
-const TOTAL_SYMBOL = "TOTAL";
 /** What the TOTAL line fills in, as `portfolio show` does. */
 const TOTAL_LINE_KEYS = new Set(["symbol", "marketValue", "unrealizedPnl", "weight", "targetWeight"]);
 
@@ -331,7 +333,7 @@ function withPositionLines(
   const lineLabel = (row: HeadlessPaneRow) => typeof row.positionLots === "number" ? `(${row.positionLots} lots)` : null;
   const isLine = (row: HeadlessPaneRow) => typeof row.positionLots === "number" || row.cashLine === true || row.totalLine === true;
   return {
-    rows: [...rows, ...total ? [{ ...total, totalLine: true, symbol: TOTAL_SYMBOL }] : []].flatMap((row, index): HeadlessPaneRow[] => {
+    rows: [...rows, ...total ? [{ ...total, totalLine: true }] : []].flatMap((row, index): HeadlessPaneRow[] => {
       if (cashPart(row)) {
         const part = { ...row, cashLabel: cashLineLabel(String(row.priceCurrency ?? ""), "", true), weight: row.balanceWeight,
           targetWeight: null, drift: null, tradeShares: null, tradeValue: null };
@@ -373,7 +375,7 @@ async function loadPortfolioQuoteInputs(
 ) {
   const resolved = await ctx.resolvePortfolio?.(target.id);
   if (!resolved) throw new Error(`Holdings for ${target.id} are not available here.`);
-  const tickers = [...resolved.tickers].sort(bySymbol);
+  const tickers = resolved.tickers.map(portfolioDisplayTicker).sort(bySymbol);
   const currency = resolvePortfolioTotalsCurrency(target.portfolio, ctx.config.baseCurrency);
   const futuresHeld = tickers.filter((ticker) => isFuturesTicker(ticker)
     && ticker.metadata.positions.some((position) => position.portfolio === target.id && position.shares !== 0));
@@ -422,8 +424,10 @@ async function portfolioHoldings(
 
   const allocationBySymbol = new Map(allocation.rows.map((row) => [row.symbol, row]));
   const held = valuation.positions.filter((entry) => entry.position);
-  const gross = held.reduce((sum, entry) => sum + Math.abs(finite(entry.row.marketValue) ?? 0), 0);
-  const sum = (key: string) => held.reduce((total, entry) => total + (finite(entry.row[key]) ?? 0), 0);
+  const hasValuation = !held.length || held.some((entry) => finite(entry.row.marketValue) != null);
+  // A partial book still has a priced subtotal. No priced lots is different from a genuine zero.
+  const costs = held.map((entry) => finite(entry.row.costBasis)).filter((value) => value != null);
+  const knownCost = held.length && !costs.length ? null : costs.reduce((total, value) => total + value, 0);
   const seen = new Set<string>();
   const extendedSessions = extendedSessionsOf(held.map(({ extended }) => extended?.session));
   const lotCounts = new Map<string, number>();
@@ -461,6 +465,7 @@ async function portfolioHoldings(
         assetCategory: ticker.metadata.assetCategory ?? null,
         shares: finite(row.shares),
         avgCost: finite(row.avgCost),
+        costBasis: finite(row.costBasis),
         positionCurrency: row.positionCurrency ?? null,
         // Last and Chg are the regular session; market value and P&L are at `valuationPrice`.
         price: finite(row.quotePrice),
@@ -485,6 +490,8 @@ async function portfolioHoldings(
             const multiplier = positionContractMultiplier(ticker, position);
             return { contractMultiplier: multiplier, contractSize: multiplier && multiplier > 1 ? optionContractSizeLabel(multiplier) : null };
           })() : {}),
+        dateAcquired: position?.dateAcquired ?? null,
+        ...costFxColumns(entry, currency, fxMarks),
         ...(costFxMark ? { costFxMark } : {}),
       };
     });
@@ -561,6 +568,7 @@ async function portfolioHoldings(
   );
   // The TOTAL line under the rows: everything the book holds, cash included, as `portfolio show` totals it.
   const totalLine = held.length > 0 || allocation.cash ? {
+    symbol: allocation.unpriced.length || allocation.unpricedCash.length ? "SUBTOTAL" : "TOTAL",
     marketValue: allocation.total, unrealizedPnl: valuation.unavailablePnl.size > 0 ? null : valuation.totalPnl,
     weight: totalWeight(allocation), targetWeight: showTargets ? allocation.targetSum : null,
   } : null;
@@ -597,23 +605,26 @@ async function portfolioHoldings(
     // Each exported row is dated by the price its value uses, as the closing lines date the newest and oldest.
     rowAsOfKey: "valuationAsOf",
     ...(lotted ? { textColumns: lotted.columns, textRows: lotted.rows } : {}),
-    complete: errors.length === 0,
+    complete: errors.length === 0 && allocation.unpricedCash.length === 0,
     ...(errors.length ? { errors } : {}),
     metadata: {
       collection: { kind: "portfolio", id: target.id, name: target.name, broker },
       ...(target.portfolio.importedFrom ? { importedFrom: target.portfolio.importedFrom } : {}),
       currency,
-      ...(fxMarks.length ? { fxMarks } : {}),
+      ...(fxMarks.length ? { fxMarks: fxMarks.map((mark) => ({ ...mark, ...directFxFields(mark.rate) })) } : {}),
       valuationBasis: basis,
       positions: rows.length,
+      ...(valuation.unavailableMarketValue.size ? { unpricedSymbols: [...valuation.unavailableMarketValue] } : {}),
+      ...(valuation.unavailableCost.size ? { unavailableCostSymbols: [...valuation.unavailableCost] } : {}),
       totals: {
-        marketValue: sum("marketValue"),
-        grossMarketValue: gross,
+        marketValue: hasValuation ? valuation.exposure.net : null,
+        grossMarketValue: hasValuation ? valuation.exposure.gross : null,
         // The priced holdings on each side: longs, and shorts as a negative value.
-        longMarketValue: valuation.exposure.long,
-        shortMarketValue: valuation.exposure.short,
-        costBasis: sum("costBasis"),
-        unrealizedPnl: valuation.totalPnl,
+        longMarketValue: hasValuation ? valuation.exposure.long : null,
+        shortMarketValue: hasValuation ? valuation.exposure.short : null,
+        costBasis: valuation.unavailableCost.size ? null : knownCost,
+        ...(valuation.unavailableCost.size ? { knownCostBasis: knownCost } : {}),
+        unrealizedPnl: valuation.unavailablePnl.size ? null : valuation.totalPnl,
         cash: allocation.cash ? finite(allocation.cash.value) : null,
         total: allocation.total,
         // At the regular close, the holdings' move from the close before.
@@ -763,7 +774,7 @@ async function watchlistHoldings(
 ): Promise<HeadlessRowsResult> {
   const members = await ctx.resolveWatchlist?.(target.id);
   if (!members) throw new Error(`Watchlist ${target.id} is not available here.`);
-  const tickers = [...members].sort(bySymbol);
+  const tickers = members.map(portfolioDisplayTicker).sort(bySymbol);
   const visible = tickers.slice(0, limit);
   const quotes = await loadCollectionQuotes(visible, target, ctx.marketData);
   ctx.signal.throwIfAborted();

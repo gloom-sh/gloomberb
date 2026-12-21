@@ -6,6 +6,8 @@ import {
 } from "../core/connection-health";
 import { errorMessage } from "../utils/errors";
 
+/** Standard WebSocket readyState for an open socket, even when the global constructor is unavailable. */
+const WEBSOCKET_OPEN = 1;
 /** How long a connection may take to open before the attempt is dropped and tried again. */
 export const SOCKET_CONNECT_TIMEOUT_MS = 10_000;
 /**
@@ -97,7 +99,7 @@ export class SocketConnection {
 
   /** The current connection while it is open, null otherwise. */
   openSocket(): WebSocket | null {
-    return this.ws?.readyState === WebSocket.OPEN ? this.ws : null;
+    return this.ws?.readyState === WEBSOCKET_OPEN ? this.ws : null;
   }
 
   /** The next reconnect waits the shortest delay again. */
@@ -107,9 +109,10 @@ export class SocketConnection {
 
   /** Sends one frame on the open connection; false when there is none or the send fails. */
   sendFrame(payload: Record<string, unknown>): boolean {
-    if (this.ws?.readyState !== WebSocket.OPEN) return false;
+    const ws = this.openSocket();
+    if (!ws) return false;
     try {
-      this.ws.send(JSON.stringify(payload));
+      ws.send(JSON.stringify(payload));
       return true;
     } catch (error) {
       logFailure("cloud-socket", "WebSocket frame send failed")(error);
@@ -119,11 +122,12 @@ export class SocketConnection {
 
   /** Sends one frame on the open connection; nothing happens when there is none. */
   send(payload: Record<string, unknown>): void {
-    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    const ws = this.openSocket();
+    if (!ws) return;
     if (LOGGED_FRAME_TYPES.has(payload.type)) {
       cloudApiLog.info("send websocket message", previewLongLists(payload));
     }
-    this.ws.send(JSON.stringify(payload));
+    ws.send(JSON.stringify(payload));
   }
 
   /** Opens a connection when the owner wants one and none is open, opening, or waiting to reconnect. */
@@ -311,8 +315,8 @@ export class SocketConnection {
    * opened again. Anything it sends answers the ping.
    */
   private checkSilence(): void {
-    const ws = this.ws;
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const ws = this.openSocket();
+    if (!ws) return;
     const now = Date.now();
     if (this.pingedAt != null) {
       if (now - this.pingedAt >= SOCKET_PING_ANSWER_MS) this.dropUnanswered(ws, "No answer from the stream");

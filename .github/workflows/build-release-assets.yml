@@ -375,6 +375,11 @@ jobs:
         shell: pwsh
         run: bun scripts/windows-signing.ts check artifacts
 
+      - name: Verify installed Windows URL handling and uninstall
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./scripts/verify-windows-url.ps1
+
       - name: Verify Windows desktop artifacts
         shell: pwsh
         run: ./scripts/verify-windows-desktop.ps1

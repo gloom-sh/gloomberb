@@ -171,9 +171,6 @@ function normalizeDisabledDefaultFeedIds(values: unknown[]): string[] {
     if (typeof value !== "string") continue;
     const trimmed = value.trim();
     if (DEFAULT_FEED_IDS.has(trimmed)) ids.add(trimmed);
-    // Retired bundled feeds now flow through the managed news feed. Keep a
-    // previous opt-out without retaining obsolete default identifiers.
-    else if (trimmed.startsWith("default-")) ids.add(MANAGED_NEWS_FEED.id);
   }
   return [...ids];
 }

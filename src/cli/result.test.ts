@@ -9,13 +9,13 @@ import { cliPlainLabel, cliStyles, renderTable, setCliColorEnabledOverride, setC
 import { withoutControlCharacters } from "../utils/untrusted-text";
 import { buildDomPaneReportFromRender, headingRows } from "./pane-functions/dom";
 import type { CliGlobalOptions } from "./options";
-import { captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
+import { venueMarketLine, captureStatusLine, footerDateText, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { inferCadence, trailingPayments } from "../utils/trailing-dividend";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness, valuationFreshness } from "./freshness";
 import { atLivePriceEarnings, liveDividendYield } from "../market-data/quotes/live-valuation";
 import { quoteHeadlineTime, quoteSessionLabel } from "../market-data/market/status";
-import { formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
+import { formatCompact, formatCurrency, formatFixed, formatPercentileRank, formatTradeSize, formatWithDivisor } from "../utils/format";
 import { formatCarryPercent } from "../plugins/builtin/derivatives/options/carry";
 import { formatScreenValue } from "../plugins/builtin/markets/equity-screener/model";
 import { formatFractionPercentCell, roundedPercent } from "./helpers";
@@ -29,7 +29,7 @@ import { STATS } from "../plugins/builtin/macro/econ-statistics/stats";
 import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
+import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment, totalHintsWidth } from "../components/layout/pane/footer/model";
 import { formatReaderSpan, formatReaderTime, parseInstant, pictureClockZone, readerClockZone, readerColumnZoneLabel, resetReaderClockHostZoneForTests, setReaderClockZone, subscribeReaderClockZone, withCellZoneLabel } from "../utils/utc-time";
 import { formatClockTime, formatDetailDate, formatShortDate } from "../utils/datetime-format";
 import { formatDayTime } from "../utils/day-format";
@@ -59,6 +59,34 @@ test("mixed quotes name the venue for each calendar reopen, including the first 
   expect(formatFreshnessLine(mixed)).toContain("NYM reopens 23:00 UTC");
   const cash = quotesFreshness(quotes.slice(2), { datesEachVenue: true }, now)!;
   expect(formatFreshnessLine(cash)).toContain("HKEX opens Mon 01:30 UTC");
+});
+
+test("Shanghai, Shenzhen and Hong Kong reports resume at 13:00 without dating lunch as a close", () => {
+  const at = (time: string) => Date.parse(`2026-07-06T${time}+08:00`);
+  const listings = [["600519", "SSE"], ["000001", "SZSE"], ["0700", "HKEX"]] as const;
+  const quotes = listings.map(([symbol, listingExchangeName]) => createTestQuote({
+    symbol, listingExchangeName, marketState: "REGULAR", lastUpdated: at("11:30:00"),
+  }));
+  for (const quote of quotes) {
+    const venue = quote.listingExchangeName!;
+    const hk = venue === "HKEX";
+    expect(venueMarketLine(venue, at(hk ? "11:59:59" : "11:29:59"))?.state).toBe("open");
+    for (const now of [at(hk ? "12:00:00" : "11:30:00"), at("12:59:59")]) {
+      const report = quotesFreshness([quote], undefined, now)!;
+      expect(report.market).toEqual({ state: "lunch", reopensAt: "2026-07-06T05:00:00.000Z",
+        reopensOn: "2026-07-06", reopensTimeZone: hk ? "Asia/Hong_Kong" : "Asia/Shanghai" });
+      expect(report.asOfClose).toBeUndefined();
+      expect(formatFreshnessLine(report)).toContain("lunch · reopens 05:00 UTC, 13:00");
+    }
+    expect(venueMarketLine(venue, at("13:00:00"))?.state).toBe("open");
+  }
+  const mixed = quotesFreshness(quotes, { datesEachVenue: true }, at("11:45:00"))!;
+  expect(mixed.markets?.map(m => m.state)).toEqual(["lunch", "lunch", "open"]);
+  expect(formatFreshnessLine(mixed)).toContain("HKEX open");
+  expect(formatFreshnessLine(mixed)).toContain("SSE lunch · reopens");
+  expect(venueMarketLine("HKEX", Date.parse("2026-12-24T12:09:59+08:00"))?.state).toBe("open");
+  expect(venueMarketLine("HKEX", Date.parse("2026-12-24T12:10:00+08:00"))?.state).toBe("closed");
+  expect(venueMarketLine("SSE", Date.parse("2026-10-01T12:00:00+08:00"))?.state).toBe("closed");
 });
 
 test("Shanghai and Shenzhen quote reports keep the regular close during eligible fixed-price trading", () => {
@@ -121,16 +149,31 @@ import { forwardDividendBasis } from "../utils/forward-dividend";
 import { dividendYearAmounts } from "../plugins/builtin/equities/research/event-charts";
 import { atRegularSessionPrice, withBridgeAtMarketCap } from "../market-data/quotes/regular-session-valuation";
 import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
-import { buildDividendMetrics, toDividendPayment } from "../plugins/builtin/equities/dividend-yield/client";
+import { buildDividendMetrics, fetchDividendData, toDividendPayment } from "../plugins/builtin/equities/dividend-yield/client";
 import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/equities/dividend-yield/headless";
 import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
-import { exportRowsTable } from "./report-tables";
+import { exportRowsTable, exportTextTable, renderReportCsv, renderReportNdjson } from "./report-tables";
+import { getLanguage, setLanguage } from "../i18n";
 import { chartHeadless } from "../plugins/builtin/equities/chart-composer/headless";
 import { serializeHeadlessPaneResult } from "./pane-functions/headless";
 import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
+
+test("a localized reopen keeps each clock on its own day and leaves report labels intact", () => {
+  const now = Date.parse("2026-12-19T12:00:00Z");
+  const labels = new Map([["Mon", "周一"], ["Tue", "周二"], ["ET", "美东时间"]]);
+  setReaderClockZone("Pacific/Auckland");
+  try {
+    const line = venueMarketLine("NYSE", now, (label) => labels.get(label) ?? label);
+    expect(line?.reopens).toBe("周二 03:30 NZT, 周一 09:30 美东时间");
+    expect(line?.reopensShort).toBe("周二 03:30 NZT");
+    expect(venueMarketLine("NYSE", now)?.reopens).toBe("Tue 03:30 NZT, Mon 09:30 ET");
+  } finally {
+    setReaderClockZone("UTC");
+  }
+});
 
 test("a computed EV moves only by the change in its displayed equity value", () => {
   const quote = createTestQuote({ currency: "USD", price: 99, regularClose: 100, regularChange: 1, listingExchangeName: "NASDAQ",
@@ -164,6 +207,37 @@ test("yen distributions keep fractional split adjustments without giving every r
   const dollars = dividendYearAmounts([{ total: 1.94 }, { total: 2.0425 }, { total: 1234.5 }], "USD");
   expect([dollars.total(1.94), dollars.total(2.0425), dollars.total(1234.5), dollars.amount(1.94)])
     .toEqual(["1.9400", "2.0425", "1234.5000", "$1.9400"]);
+});
+
+test("DVD keeps the issuer notice with its own cash or special payment on a shared ex-date", async () => {
+  const regular = "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0310/2026031000049.pdf";
+  const special = "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0310/2026031000051.pdf";
+  const source = { publisher: "HKEXnews", url: regular, scheduleUrl: "https://www1.hkexnews.hk/schedule.pdf" };
+  const part = (amount: number, special: boolean, url: string) => ({
+    amount, special, type: special ? "Other Special Dividend" : "Final", form: { url, publishedOn: "2026-03-10" },
+  });
+  const cash = part(2.468, false, regular);
+  const extra = part(5.415, true, special);
+  const history = async (parts: typeof cash[], amount = 7.883, withSource = false) => fetchDividendData("3750", null, "HKEX", undefined, {
+    history: Promise.resolve({ status: "success", data: { summary: null, quote: null, actions: {
+      providerId: "gloomberb-cloud", symbol: "3750", currency: "HKD", splits: [], earnings: [],
+      dividends: [{ exDate: "2026-04-10", amount, parts, ...(withSource ? { source } : {}) }],
+    } } }),
+  });
+  const data = await history([extra, cash]);
+  for (const [type, amount, url] of [["cash", 2.468, regular], ["special", 5.415, special]] as const) {
+    const report = projectDividendYieldHeadless(data, { rawArgument: "3750", argument: "3750", symbols: ["3750"], options: { type } });
+    expect(report.sections[1]?.rows).toMatchObject([{ type, amount, source: "HKEXnews", sourceUrl: url }]);
+  }
+  const reversed = await history([cash, extra], 7.883, true);
+  expect(reversed.payments.map(row => row.source)).toEqual([source, { publisher: "HKEXnews", url: special }]);
+
+  for (const url of ["javascript:alert(1)", "https://www1.hkexnews.hk.example.com/a", "invalid", ""]) {
+    const partial = await history([cash, part(5.415, true, url)], 7.883, true);
+    expect(partial.payments.map(row => row.source)).toEqual([source, undefined]);
+  }
+  expect((await history([part(2.468, false, "")], 2.468, true)).payments[0]?.source).toEqual(source);
+  expect((await history([extra, cash], 8, true)).payments).toMatchObject([{ amount: 8, source }]);
 });
 
 test("dividend exports date each observation and keep cash at its stored precision", () => {
@@ -299,6 +373,79 @@ const baseOptions: CliGlobalOptions = {
 };
 
 describe("serializeCliResult", () => {
+  test("localized report cells export raw numeric values and ignore display language", () => {
+    const previous = getLanguage();
+    try {
+      const rows = [{ value: 4_780_000_000_000, shares: 14_532_000_000, money: 4_780_000_000_000, tiny: 0.000123456789 }];
+      const columns = [
+        { key: "value", header: "Value", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "shares", header: "Shares", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "money", header: "Money", format: (value: unknown) => `${formatCompact(Number(value), { locale: getLanguage() })} USD` },
+        { key: "tiny", header: "Tiny" },
+      ];
+      const encoded: Record<string, { csv: string; ndjson: string }> = {};
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        expect(columns[0]!.format(rows[0]!.value)).toBe(language === "en" ? "4.78T" : language === "zh-CN" ? "4.78万亿" : "4.78萬億");
+        const table = exportRowsTable("Localized", columns, rows);
+        expect(table.rows).toEqual([[4_780_000_000_000, 14_532_000_000, 4_780_000_000_000, 0.000123456789]]);
+        encoded[language] = {
+          csv: renderReportCsv({ tables: [table], footer: [] }),
+          ndjson: renderReportNdjson({ tables: [table], footer: [] }),
+        };
+      }
+      expect(encoded["zh-CN"]).toEqual(encoded.en);
+      expect(encoded["zh-TW"]).toEqual(encoded.en);
+      expect(encoded.en!.csv).toContain("4780000000000,14532000000,4780000000000,0.000123456789");
+      expect(encoded.en!.ndjson).toContain('"Value":4780000000000');
+      expect(encoded.en!.ndjson).toContain('"Shares":14532000000');
+
+      setLanguage("zh-CN");
+      const rendered = exportTextTable("Rendered", ["Value", "Other"], [[
+        { text: "4.78万亿", value: 4_780_000_000_000 },
+        { text: "1.01萬億", value: 1_010_000_000_000 },
+      ]]);
+      expect(rendered.rows).toEqual([[4_780_000_000_000, 1_010_000_000_000]]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("machine envelopes, report parameters and precision stay identical across display languages", () => {
+    const previous = getLanguage();
+    try {
+      const data = [{ symbol: "AAPL", amount: 4_780_000_000_000, precision: 123456.789123, ratio: 0.000123456789 }];
+      const metadata = { report: "valuation", range: "1Y", interval: "1d", limit: 50, sort: "amount", adjusted: true, filters: ["US", "USD"] };
+      const columns = [
+        { key: "symbol", header: "Symbol" },
+        { key: "amount", header: "Amount", format: (value: unknown) => formatCompact(Number(value), { locale: getLanguage() }) },
+        { key: "precision", header: "Precision" },
+        { key: "ratio", header: "Ratio" },
+      ];
+      const outputs: Record<string, { json: string; csv: string; ndjson: string }> = {};
+      for (const language of ["en", "zh-CN", "zh-TW"] as const) {
+        setLanguage(language);
+        const result = { data, metadata };
+        const options = { ...baseOptions, format: "json" as const };
+        outputs[language] = {
+          json: serializeCliResult(result, options, { columns }),
+          csv: serializeCliResult(result, { ...baseOptions, format: "csv" }, { columns }),
+          ndjson: serializeCliResult(result, { ...baseOptions, format: "ndjson" }, { columns }),
+        };
+      }
+      expect(outputs["zh-CN"]).toEqual(outputs.en);
+      expect(outputs["zh-TW"]).toEqual(outputs.en);
+      const envelope = JSON.parse(outputs.en!.json);
+      expect(envelope.metadata).toEqual(metadata);
+      expect(envelope.data[0]).toEqual(data[0]);
+      expect(envelope.columns.map((column: { key: string }) => column.key)).toEqual(["symbol", "amount", "precision", "ratio"]);
+      expect(outputs.en!.csv).toContain("123456.789123,0.000123456789");
+      expect(outputs.en!.ndjson).toContain('"precision":123456.789123,"ratio":0.000123456789');
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("printable text drops control characters without changing structured data", () => {
     const headline = "Sample\u0000\u0007\u0084 story";
     const heading = "Daily\u000b report";
@@ -818,6 +965,8 @@ describe("serializeCliResult", () => {
     expect(captured).toBe("30 Nov 2026…");
     expect(drawn.at(-2)).toBe("30 Nov 2026 · 15 min delayed");
 
+    // A two-cell character needs both cells or the terminal wraps the action below the one-line footer.
+    expect(totalHintsWidth([{ key: "e", label: " 盈利预估" }])).toBe(12);
     // A footer status cut beside the hints keeps its date and gives up the words before it, never the date.
     const text = (segments: PaneFooterSegment[]) => segments.map((segment) => segment.parts.map((part) => part.text).join(" ")).join(" ");
     const footer = fitPaneFooterInfo([{ id: "count", parts: [{ text: "429 names" }] }, { id: "source", parts: [{ text: "IMF PortWatch · Sun 22 Nov" }] }], 30);
@@ -2092,4 +2241,19 @@ test("shared formatters never emit minus zero across carry percents, ratios, mon
   expect(formatScreenValue("netDebtToEbitda", -0.004)).toBe("0.0x");
   expect(formatFractionPercentCell(-0.00001)).toBe("0.00%");
   expect(Object.is(roundedPercent(-0.001), 0)).toBe(true);
+});
+
+test("unpublished mainland weekdays require a current feed state and never project another open", () => {
+  const now = Date.parse("2099-01-05T10:00:00+08:00");
+  for (const exchange of ["SSE", "SZSE"]) {
+    expect(venueMarketLine(exchange, now)).toBeNull();
+    const quote = createTestQuote({ symbol: "000001", listingExchangeName: exchange, currency: "CNY",
+      marketState: "REGULAR", lastUpdated: now });
+    expect(quotesFreshness([quote], undefined, now)?.market).toEqual({ state: "open" });
+    expect(quotesFreshness([{ ...quote, stale: true }], undefined, now)?.market).toBeUndefined();
+    expect(quotesFreshness([{ ...quote, lastUpdated: now - 86400000 }], undefined, now)?.market).toBeUndefined();
+    const closed = quotesFreshness([{ ...quote, marketState: "CLOSED" }], undefined, now);
+    expect(closed?.market).toEqual({ state: "closed" });
+    expect(closed?.asOfClose).toBeUndefined();
+  }
 });

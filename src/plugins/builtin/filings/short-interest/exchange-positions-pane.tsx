@@ -1,3 +1,4 @@
+import { tf } from "../../../../i18n";
 import { sgxVolumeColumns, sgxVolumeEmpty } from "../short-volume/sgx";
 import { jpxColumns, jpxEmpty } from "./jpx";
 import { useCallback, useMemo, useState } from "react";
@@ -58,7 +59,7 @@ export function ExchangePositionsPane({ symbol, venue, focused, width, height }:
   usePaneStatusLinkFooter({ registrationId: "exchange-short-positions", focused, loading: resource.loading, error: resource.error,
     label: hk ? "weekly report" : "daily report", source: data?.source, url: current?.sourceUrl ?? data?.page, showOpenHint: !!(current || data?.page) });
   if (!data && resource.error && /\bsign-in\b/i.test(resource.error)) {
-    return <SignInWall placement="exchange-short-signin" action={`view ${venue} short sale reports`} needsVerification={session.needsVerification} />;
+    return <SignInWall placement="exchange-short-signin" action={tf("view {venue} short sale reports", { venue })} needsVerification={session.needsVerification} />;
   }
   return <PaneStatusBody loading={resource.loading && !data} error={data ? null : resource.error} subject={venue === "SGX" ? "SGX executed short sales" : hk ? "SFC reportable short positions" : venue === "JPX" ? "JPX short seller disclosures" : "Short sale balances"}
     empty={!!data && !rows.length} emptyTitle={data?.empty}>

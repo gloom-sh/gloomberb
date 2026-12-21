@@ -152,6 +152,7 @@ export async function loadVolatilitySurface(
   let curvePending = true;
   let cataloguePending = true;
   let catalogueError: string | null = null;
+  let spotError: string | null = null;
   let catalogueReason: string | undefined;
   let requiredFailures: SurfaceFailure[] = [];
   let catalogueExpiration: number | null = null;
@@ -166,6 +167,7 @@ export async function loadVolatilitySurface(
   const snapshot = (): SurfaceSnapshot => {
     const failures: SurfaceFailure[] = [];
     if (catalogueError) failures.push({ expiration: null, message: catalogueError, ...catalogueReason ? { reasonCode: catalogueReason } : {} });
+    if (spotError) failures.push({ expiration: null, message: spotError });
     failures.push(...requiredFailures);
     if (treasuryError) failures.push({ expiration: null, message: treasuryError });
     const savedAts = catalogueSavedAt != null ? [catalogueSavedAt] : [];
@@ -238,12 +240,22 @@ export async function loadVolatilitySurface(
     checkAbort();
     const chain = resolveEntryValue(initial);
     // Every expiry is valued at one spot, read against the catalogue chain's time before any expiry is fitted.
-    const modelSpot = request.quote ? optionModelSpot(request.quote, chain, now, request.instrument.exchange) : null;
+    const sessionInstrument = request.quote ? {
+      symbol: request.instrument.symbol,
+      exchange: request.instrument.exchange ?? request.quote.listingExchangeName ?? request.quote.exchangeName,
+      instrumentType: request.quote.instrumentType,
+    } : undefined;
+    const modelSpot = request.quote ? optionModelSpot(request.quote, chain, now, request.instrument.exchange, sessionInstrument) : null;
     if (modelSpot) {
       spot = modelSpot.price;
       spotAsOf = modelSpot.observedAt;
       spotBasis = { basis: modelSpot.basis === "close" ? "close" : "last", session: modelSpot.session,
-        sessionDate: modelSpot.basis === "close" ? request.quote!.regularCloseSessionDate ?? null : null };
+        sessionDate: modelSpot.basis === "close" ? modelSpot.sessionDate ?? request.quote!.regularCloseSessionDate ?? null : null };
+    } else if (request.quote) {
+      // Outside the US options session, optionModelSpot returns null rather than applying an extended-hours print.
+      spot = Number.NaN;
+      spotBasis = null;
+      spotError = "US options are closed and no matching session close is available; extended-hours print not substituted";
     }
     const initialContracts = chain ? [...chain.calls, ...chain.puts] : [];
     const representedExpiry = initialContracts[0]?.expiration;

@@ -1,6 +1,7 @@
 import { createValuationCurrencyContext, type ValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
 import type { CompanyProfile, FinancialStatement, PricePoint, TickerFinancials } from "../../../../../types/financials";
-import { MISSING_VALUE, formatNumber, pickUnit } from "../../../../../utils/format";
+import { MISSING_VALUE, chineseFinancialLocale, chineseFinancialUnit, formatChineseFinancialNumber, formatNumber, pickUnit } from "../../../../../utils/format";
+import { getLanguage } from "../../../../../i18n";
 import { pricePointIntegrity } from "../../../../../utils/price-history-integrity";
 import { viewMarketCapitalization } from "../../../../../utils/market-capitalization";
 import { resolveCurrencyUnit } from "../../../../../utils/currency-units";
@@ -177,6 +178,15 @@ const average = (...lines: BalanceLine[]) => {
 const closing = (read: BalanceLine) => ({ statement }: RatioPeriod): RatioAmount => reported(read(statement));
 
 const equity = line("totalEquity", "commonStockEquity");
+/**
+ * Book value as P/B reads it: the common shareholders' equity, without the preferred stock (and a bank's
+ * perpetual bonds) that total equity holds, where it is positive; else total equity, as P/B read it before.
+ * Return on equity keeps total equity, as the net income it divides still includes what is due to those holders.
+ */
+const commonEquity: BalanceLine = (statement) => {
+  const common = finite(statement.commonStockEquity);
+  return common !== undefined && common > 0 ? common : line("totalEquity", "commonStockEquity")(statement);
+};
 /** Total equity at both ends, or common equity at both, never one of each. */
 const equityLines = [line("totalEquity"), line("commonStockEquity")];
 const equityEnds = balanceEnds(...equityLines);
@@ -626,7 +636,7 @@ export const RATIO_TABS: RatioTabDef[] = [
         format: "multiple",
         inputs: [
           { label: "Market Cap", format: "money", value: marketCap },
-          { label: "Equity", operator: "÷", format: "money", value: closing(equity) },
+          { label: "Common Equity", operator: "÷", format: "money", value: closing(commonEquity) },
         ],
         compute: ([cap, book]) => over(cap!, book!),
       },
@@ -690,18 +700,18 @@ export function ratioCellEstimated(cell: RatioCell | undefined, input?: number):
 }
 
 /** A ratio table cell's text, the ratio or one of its inputs, led by ≈ when it is an estimate: the pane, its report and its capture check read this. */
-export function ratioCellText(row: RatioTableRow, cell: RatioCell): string {
+export function ratioCellText(row: RatioTableRow, cell: RatioCell, locale: string | null = "en"): string {
   return row.kind === "ratio"
     ? withEstimateMark(formatRatioValue(row.def.format, cell.value), ratioCellEstimated(cell))
-    : withEstimateMark(formatRatioInput(row.def.inputs[row.index]!.format, cell.inputs[row.index]!, row.divisor, row.def.format),
+    : withEstimateMark(formatRatioInput(row.def.inputs[row.index]!.format, cell.inputs[row.index]!, row.divisor, row.def.format, locale),
       ratioCellEstimated(cell, row.index));
 }
 
 /** The label an input row shows: the operator that joins it and a quarterly column's basis, ×4 or TTM. */
-function ratioInputLabel(input: RatioInputDef, quarterly: boolean): string {
-  const label = !quarterly ? input.label
-    : input.annualized ? `${input.label} × ${QUARTERS_PER_YEAR}`
-      : input.trailing ? `${input.trailingLabel ?? input.label} TTM` : input.label;
+export function ratioInputLabel(input: RatioInputDef, quarterly: boolean, translate: (label: string) => string = (label) => label): string {
+  const trailing = quarterly && input.trailing && !input.annualized;
+  const name = translate(trailing ? input.trailingLabel ?? input.label : input.label);
+  const label = quarterly && input.annualized ? `${name} × ${QUARTERS_PER_YEAR}` : trailing ? `${name} TTM` : name;
   return input.operator ? `${input.operator} ${label}` : label;
 }
 
@@ -717,10 +727,17 @@ export function formatRatioValue(format: RatioFormat, amount: RatioAmount): stri
   return `${formatNumber(amount, Math.abs(amount) < 10 ? 2 : 1)}x`;
 }
 
-export function formatRatioInput(format: RatioInputFormat, amount: RatioAmount, divisor: number, ratioFormat?: RatioFormat): string {
+export function formatRatioInput(
+  format: RatioInputFormat,
+  amount: RatioAmount,
+  divisor: number,
+  ratioFormat?: RatioFormat,
+  locale: string | null = "en",
+): string {
   if (isGap(amount)) return ratioGapText(amount, ratioFormat);
   if (format === "perShare") return formatPerShareNumber(amount);
   if (format === "days") return formatNumber(amount, 1);
+  if (format === "money" && chineseFinancialLocale(locale)) return formatChineseFinancialNumber(amount, divisor);
   const scaled = amount / divisor;
   return scaled.toFixed(Math.abs(scaled) >= 100 ? 1 : 2);
 }
@@ -856,6 +873,7 @@ export type RatioTableRow =
     def: RatioDef;
     index: number;
     label: string;
+    quarterly: boolean;
     unitLabel: string;
     divisor: number;
   };
@@ -917,6 +935,8 @@ export function buildRatioTableModel(
   expandedRatioIds: ReadonlySet<string> | "all",
   profile?: CompanyProfile,
   proceeds?: { periodEnd: string; filings: readonly OfferingFiling[] },
+  locale: string | null = getLanguage(),
+  currency?: string,
 ): RatioTableModel {
   const quarterly = allPeriods.some((period) => period.quarterly);
   const totalOnFile = allPeriods.some((period) => period.shortTermTotalOnFile);
@@ -939,17 +959,24 @@ export function buildRatioTableModel(
   const firstShown = shown.indexOf(true);
   const blank = firstShown > 0 ? allPeriods.slice(0, firstShown).map(({ statement }) => statement) : [];
   const inputs = ratios.flatMap((def) => def.inputs.map((input, index) => {
-    const values = cells.get(def.id)!.map((cell) => cell.inputs[index]).filter((value) => typeof value === "number");
-    const { suffix, divisor } = input.format === "money" ? pickUnit(values) : { suffix: "", divisor: 1 };
+    const values = cells.get(def.id)!.map((cell) => cell.inputs[index]).filter((value): value is number => (
+      typeof value === "number" && Number.isFinite(value)
+    ));
+    const zhLocale = chineseFinancialLocale(locale);
+    const { suffix, divisor } = input.format === "money"
+      ? zhLocale ? chineseFinancialUnit(values, zhLocale) : pickUnit(values)
+      : { suffix: "", divisor: 1 };
     const unit = UNIT_WORDS[suffix] ?? suffix;
     const label = ratioInputLabel(input, quarterly);
+    const chineseUnit = input.format === "money" && zhLocale ? [currency, suffix].filter(Boolean).join(" ") : "";
     return {
       kind: "input" as const,
       id: `${def.id}:${index}`,
       def,
       index,
       label,
-      unitLabel: unit ? `${label} (${unit})` : label,
+      quarterly,
+      unitLabel: chineseUnit ? `${label} (${chineseUnit})` : unit ? `${label} (${unit})` : label,
       divisor,
     };
   }));
@@ -972,9 +999,11 @@ export function blankRatioPeriodsNote(
   table: Pick<RatioTableModel, "tab" | "blank">,
   kind: FinancialPeriod,
   yearEndMonth: number | null,
+  format?: (periods: string[], tab: string) => string,
 ): string | null {
   if (!table.blank?.length) return null;
   const periods = table.blank.map((statement) => financialColumnLabel(statement, kind, yearEndMonth)).reverse();
+  if (format) return format(periods, table.tab.name);
   const names = periods.length === 1 ? periods[0]! : `${periods.slice(0, -1).join(", ")} and ${periods.at(-1)}`;
   return `${names} ${periods.length === 1 ? "is" : "are"} not in ${table.tab.name} yet: none of the lines these ratios read are on file for ${periods.length === 1 ? "it" : "them"}.`;
 }
@@ -1061,6 +1090,7 @@ export function ratioTableForFinancials(
   history?: readonly PricePoint[] | null,
   proceeds?: { periodEnd: string; filings: readonly OfferingFiling[] },
   currencies: ValuationCurrencyContext = createValuationCurrencyContext(financials),
+  locale: string | null = "en",
 ): RatioTableModel & { sourceStatements: FinancialTableStatement[] } {
   const annual = byDate(financials.annualStatements);
   const quarterly = byDate(financials.quarterlyStatements);
@@ -1071,9 +1101,11 @@ export function ratioTableForFinancials(
     return (close === undefined ? null : currencies.priceInStatementUnits(statement, close, date)) ?? "no-price";
   };
   const openings = ratioOpenings(period, annual, quarterly, statements.find((statement) => statement.date === "TTM"));
+  const currenciesSeen = [...new Set(statements.map((statement) => statement.currency ?? financials.financialCurrency).filter((code): code is string => !!code))];
+  const currency = currenciesSeen.length === 1 ? currenciesSeen[0] : undefined;
   return {
     ...buildRatioTableModel(tab, ratioPeriods(statements, openings, period, price, { annual, quarterly },
-      (statement) => todaysRatioPricing(financials, currencies, statement)), "all", financials.profile, proceeds),
+      (statement) => todaysRatioPricing(financials, currencies, statement)), "all", financials.profile, proceeds, locale, currency),
     sourceStatements: statements,
     notInYet,
     trailingNotInYet,

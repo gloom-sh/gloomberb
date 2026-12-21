@@ -1,3 +1,4 @@
+import { tf } from "../../../../i18n";
 import { readWallSummary, type WallSummary } from "../../../../api-client/wall-summary";
 import type { PaneLock } from "../../../../types/plugin";
 import { filesForm } from "../../shared/free-routes";
@@ -25,7 +26,7 @@ const riskPage = (ticker: string) => `gloom.sh/stocks/${pageTicker(ticker)}/risk
 function webRoute(readSummary: ReadSummary): FreeRoute {
   return {
     text: (ticker, company) => `${riskPage(ticker)} has ${company}'s risk factors from each 10-K, with what was added, dropped or reworded since the year before.`,
-    wall: (ticker) => `${riskPage(ticker)} has each 10-K's risk factors`,
+    wall: (ticker) => tf("{page} has each 10-K's risk factors", { page: riskPage(ticker) }),
     answers: async (symbol, context) => {
       const { symbol: ticker, exchange } = await resolveHeadlessInstrument(context, symbol);
       // A summary that could not be read rejects, and the check fails with it: only one the service answered,

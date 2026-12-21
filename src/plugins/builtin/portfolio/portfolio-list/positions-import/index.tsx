@@ -126,6 +126,8 @@ export function usePositionsImport({
       tickers: stateRef.current.tickers,
       store: registry.tickerRepository,
       dataProvider: registry.marketData,
+      zeroSummaries: file.ibkrZeroSummaries,
+      skippedGroups: file.ibkrSkippedGroups,
     });
 
     // The listing of a position whose ISIN trades in several places: one of them, null to skip it, undefined to leave it.
@@ -168,7 +170,7 @@ export function usePositionsImport({
 
     // The portfolio this preview made. Import again after a save that failed part way finishes in it, rather than making "Fidelity 2".
     let made: Portfolio | null = null;
-    const commit = async (plan: PositionsImportPlan, lookup: PositionSymbolLookup, target: PositionsImportTarget) => {
+    const commit = async (plan: PositionsImportPlan, _lookup: PositionSymbolLookup, target: PositionsImportTarget) => {
       const current = stateRef.current;
       let nextConfig = current.config;
       let portfolio: Portfolio;
@@ -192,6 +194,10 @@ export function usePositionsImport({
         holdings,
         current: (key) => current.tickers.get(key),
       });
+      if (applied.tickers.length === 0 && !applied.config) {
+        notify({ type: "success", body: t("All positions already match the file.") });
+        return;
+      }
       const savedConfig = applied.config ?? (nextConfig === current.config ? null : nextConfig);
       if (savedConfig) {
         dispatch({ type: "SET_CONFIG", config: savedConfig });
@@ -200,13 +206,14 @@ export function usePositionsImport({
       for (const ticker of applied.tickers) {
         await registry.tickerRepository.saveTicker(ticker);
         dispatch({ type: "UPDATE_TICKER", ticker });
-        if (lookup.unsaved.has(ticker.metadata.ticker) && !current.tickers.has(ticker.metadata.ticker)) {
+        if (!current.tickers.has(ticker.metadata.ticker)) {
           registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
         }
       }
       onImportedRef.current(portfolio.id);
       const name = collectionDisplayName(portfolio, nextConfig);
-      const count = plan.rows.length === 1 ? t("1 position") : tf("{count} positions", { count: plan.rows.length });
+      const total = target === "replace" ? plan.rows.length : plan.rows.filter((row) => !row.unchanged).length;
+      const count = total === 1 ? t("1 position") : tf("{count} positions", { count: total });
       notify({
         type: "success",
         body: target === "replace"

@@ -107,6 +107,12 @@ export interface ASKGConversationDetail extends ASKGConversationSummary {
   capabilities?: ASKGCapabilities;
 }
 
+export interface ASKGConversationSearchResult {
+  items: ASKGConversationSummary[];
+  /** True when the server filtered by query across titles and message text. */
+  searched: boolean;
+}
+
 export interface ASKGTransport {
   isStreamingSupported(): boolean;
   startSession(
@@ -131,6 +137,10 @@ export interface ASKGTransport {
   listConversations(options?: {
     signal?: AbortSignal;
   }): Promise<ASKGConversationSummary[]>;
+  searchConversations?(
+    query: string,
+    options?: { signal?: AbortSignal },
+  ): Promise<ASKGConversationSearchResult>;
   /** Null when the conversation is gone, which a stale sidebar row can be. */
   loadConversation(
     id: string,
@@ -619,6 +629,30 @@ export class CloudASKGApi implements ASKGTransport {
         items?: ASKGConversationSummary[];
       }>("/askg/conversations", { signal: options.signal });
       return response?.items ?? [];
+    } catch (error) {
+      throw classifyASKGRequestError(error);
+    }
+  }
+
+  async searchConversations(
+    query: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ASKGConversationSearchResult> {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return { items: await this.listConversations(options), searched: true };
+    }
+    try {
+      const response = await this.options.request<{
+        items?: ASKGConversationSummary[];
+        searched?: boolean;
+      }>(`/askg/conversations?q=${encodeURIComponent(trimmed)}`, {
+        signal: options.signal,
+      });
+      return {
+        items: response?.items ?? [],
+        searched: response?.searched === true,
+      };
     } catch (error) {
       throw classifyASKGRequestError(error);
     }

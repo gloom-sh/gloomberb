@@ -5,7 +5,10 @@ import { createTestFinancials, createTestQuote } from "../../../../../test-suppo
 import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { cashRunway } from "../../../../../utils/cash-runway";
 import { createValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
-import { FINANCIAL_LABEL_W } from "./model";
+import { getLanguage, setLanguage } from "../../../../../i18n";
+import { displayWidth } from "../../../../../utils/format";
+import { ratioInputText, ratioValueCell } from "./ratio-display";
+import { FINANCIAL_COL_W, FINANCIAL_LABEL_W } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
   RATIO_TABS,
@@ -45,6 +48,29 @@ test("quarterly profitability drill-downs show the annualized operands used in t
     expect(ratioCellText(row, cell)).toBe("860.0");
     expect(cell.value as number).toBeCloseTo(value);
   }
+});
+
+test("Chinese ratio details scale each money input row independently and keep the ratio raw", () => {
+  const opening = { date: "2024-12-31", totalEquity: 500_000_000_000, totalAssets: 2_000_000_000_000 };
+  const closing = { date: "2025-12-31", netIncome: 1_500_000_000_000, totalEquity: 500_000_000_000, totalAssets: 2_000_000_000_000 };
+  const table = buildRatioTableModel(
+    RATIO_TABS.find((tab) => tab.key === "profitability")!,
+    [period(closing, opening)],
+    "all",
+    undefined,
+    undefined,
+    "zh-CN",
+    "CNY",
+  );
+  const cell = table.cells.get("roe")![0]!;
+  const income = table.rows.find((row) => row.id === "roe:0")!;
+  const equity = table.rows.find((row) => row.id === "roe:1")!;
+  expect(income).toMatchObject({ kind: "input", unitLabel: "Net Income (CNY 万亿)", divisor: 1_000_000_000_000 });
+  expect(equity).toMatchObject({ kind: "input", unitLabel: "÷ Avg Equity (CNY 亿)", divisor: 100_000_000 });
+  expect(ratioCellText(income, cell, "zh-CN")).toBe("1.50");
+  expect(ratioCellText(equity, cell, "zh-CN")).toBe("5,000.00");
+  expect(cell.value).toBe(3);
+  expect(ratioCellText(table.rows.find((row) => row.id === "roe")!, cell, "zh-CN")).toBe("300.0%");
 });
 
 /**
@@ -131,6 +157,11 @@ describe("financial ratios", () => {
     expect(evaluateRatio(ratio("pe"), priced).value).toBe(10);
     expect(evaluateRatio(ratio("ev-ebitda"), priced)).toEqual({ value: 220 / 12, inputs: [220, 12] });
     expect(evaluateRatio(ratio("pb"), priced).value).toBe(5);
+    // Book value is the common shareholders': 32 of the 40 once 8 of preferred stock is left out.
+    expect(evaluateRatio(ratio("pb"), period({ ...statement, commonStockEquity: 32 }, undefined, { price: 20 })))
+      .toEqual({ value: 6.25, inputs: [200, 32] });
+    // A common equity line at or below zero beside a positive total keeps P/B on total equity, as before.
+    expect(evaluateRatio(ratio("pb"), period({ ...statement, commonStockEquity: -3 }, undefined, { price: 20 })).value).toBe(5);
     expect(evaluateRatio(ratio("fcf-yield"), priced).value).toBe(0.025);
     // A quarterly column reads its trailing year, never the quarter's EPS times four.
     const quarter = { price: 20, quarterly: true };
@@ -457,15 +488,38 @@ describe("financial ratios", () => {
       const labels = (table: ReturnType<typeof ratioTableForFinancials>) => table.rows.filter((row) => row.kind === "input").map((row) => row.label);
       expect(labels(ratioTableForFinancials(build(), valuation, "quarterly", closes))).toEqual([
         "Price", "÷ Diluted EPS TTM", "Enterprise Value", "÷ EBITDA TTM", "Market Cap", "÷ Revenue TTM",
-        "Market Cap", "÷ Equity", "Free Cash Flow TTM", "÷ Market Cap",
+        "Market Cap", "÷ Common Equity", "Free Cash Flow TTM", "÷ Market Cap",
       ]);
       expect(labels(ratioTableForFinancials(build(), valuation, "annual", closes))).toEqual([
         "Price", "÷ Diluted EPS", "Enterprise Value", "÷ EBITDA", "Market Cap", "÷ Revenue",
-        "Market Cap", "÷ Equity", "Free Cash Flow", "÷ Market Cap",
+        "Market Cap", "÷ Common Equity", "Free Cash Flow", "÷ Market Cap",
       ]);
       // Each label leaves room for its indent and a unit (" (mn)") in the label column.
       for (const label of labels(ratioTableForFinancials(build(), valuation, "quarterly", closes))) {
         expect(label.length + "    ".length + " (mn)".length, label).toBeLessThanOrEqual(FINANCIAL_LABEL_W);
+      }
+    });
+
+    test("localized inputs keep their basis and units, and missing prices keep their export text", () => {
+      const language = getLanguage();
+      try {
+        setLanguage("zh-CN");
+        const table = ratioTableForFinancials(build(), valuation, "quarterly", []);
+        const inputs = table.rows.filter((row) => row.kind === "input");
+        expect(inputs.map(ratioInputText)).toContain("÷ 稀释每股收益 TTM");
+        for (const input of inputs) {
+          const label = ratioInputText(input);
+          expect(label.endsWith(input.unitLabel.slice(input.label.length))).toBe(true);
+          expect(displayWidth(label) + 4).toBeLessThanOrEqual(FINANCIAL_LABEL_W);
+        }
+        const price = inputs.find((row) => row.id === "pe:0")!;
+        const gap = ratioValueCell(price, table.cells.get("pe")![0]!, FINANCIAL_COL_W);
+        expect(gap.text.trim()).toBe("暂无股价");
+        expect(gap.value?.trim()).toBe("no price");
+        setLanguage("en");
+        expect(inputs.map(ratioInputText)).toEqual(inputs.map((row) => row.unitLabel));
+      } finally {
+        setLanguage(language);
       }
     });
 

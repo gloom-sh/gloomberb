@@ -7,6 +7,7 @@ import { withheldMarketCap } from "../../../../../utils/market-capitalization";
 import { appCrossRate, type AppFxRate } from "../../../../../utils/fundamentals";
 import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { priceColor } from "../../../../../theme/colors";
+import { getLanguage } from "../../../../../i18n";
 import { notMeaningfulColor } from "../../../../../components/ui/not-meaningful";
 import type { CryptoMarketAsset } from "../../../../../api-client/crypto-markets";
 import { NOT_MEANINGFUL_TEXT, revenueMargin } from "../../../../../utils/growth";
@@ -44,6 +45,7 @@ import { forwardDividendNote, lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../
 import { readDividendDeclarations, scheduledDividend, SCHEDULED_DIVIDEND } from "../../../../../utils/declared-dividends";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue, resolvePortfolioPositionPnl, portfolioPnlPercent, signedPositionDirection } from "../../../../../portfolio/position-metrics";
 import { withPurchaseDateCostFx, type PurchaseDateCostFx } from "../../../../../portfolio/cost-fx";
+import { listingCurrency, portfolioQuote } from "../../../../../portfolio/valuation-quote";
 import { resolvePortfolioTotalsCurrency } from "../../../../../portfolio/totals-currency";
 import { listingDividendYield, liveForwardPE, liveTrailingPE } from "../../../../../market-data/quotes/live-valuation";
 import { atRegularSessionPrice, regularSessionMarketCapitalization } from "../../../../../market-data/quotes/regular-session-valuation";
@@ -94,7 +96,7 @@ export function buildOverviewBeta(stats: Pick<RelationshipRegressionStats, "beta
     link: { ...RELATIONSHIP_GRAPH, benchmark },
   };
 }
-const HOLDERS: OverviewFunctionLink = { name: "Holders", tabId: "holders", templateId: "holders-pane" };
+export const HOLDERS: OverviewFunctionLink = { name: "Holders", tabId: "holders", templateId: "holders-pane" };
 const SHORT_INTEREST: OverviewFunctionLink = { name: "Short Interest", tabId: "short-interest", templateId: "short-interest-pane" };
 const EARNINGS: OverviewFunctionLink = { name: "Earnings", templateId: "earnings-calendar-pane" };
 const DIVIDENDS: OverviewFunctionLink = { name: "Dividends", tabId: "dividend-yield", templateId: "dividend-yield-pane" };
@@ -132,10 +134,10 @@ export function implausibleFloatNote(
   const shares = fundamentals?.sharesOutstanding;
   if (!finite(float) || float <= 0 || !finite(shares) || shares <= 0) return null;
   if (float <= shares * FLOAT_ABOVE_SHARES && float >= shares * FLOAT_BELOW_SHARES) return null;
-  const lead = `Float and Short Float not shown: the ${formatCompact(float)} float is`;
+  const lead = `Float and Short Float not shown: the ${formatCompact(float, { locale: getLanguage() })} float is`;
   return float > shares
-    ? `${lead} more than the ${formatCompact(shares)} shares outstanding, so the two counts are on different bases.`
-    : `${lead} under 1% of the ${formatCompact(shares)} shares outstanding and may count one share class only.`;
+    ? `${lead} more than the ${formatCompact(shares, { locale: getLanguage() })} shares outstanding, so the two counts are on different bases.`
+    : `${lead} under 1% of the ${formatCompact(shares, { locale: getLanguage() })} shares outstanding and may count one share class only.`;
 }
 
 /** Whole calendar days from `today` to `date`, both YYYY-MM-DD. */
@@ -314,7 +316,7 @@ export function buildOverviewStats({
     // and the composite's or one exchange's own day, said beside it as its range's is.
     const basis = quoteVolume == null ? "24h" : quoteStatsBasisText(quote, false);
     const currency = quoteVolume == null ? "USD" : quoteVolumeCurrency(quote);
-    const value = currency ? formatChartLegendValue(volume, currency, "volume") : formatCompact(volume, { fixedDecimals: true });
+    const value = currency ? formatChartLegendValue(volume, currency, "volume") : formatCompact(volume, { fixedDecimals: true, locale: getLanguage() });
     stats.push({ label: "Volume", value, ...(basis ? { detail: basis } : {}) });
   }
   // Price-derived statistics follow the quote; see live-valuation for when a stored figure is kept.
@@ -330,14 +332,14 @@ export function buildOverviewStats({
       fxTime: cross.asOf == null ? null : new Date(cross.asOf).toISOString() };
   };
   const convertedText = (conversion: StatField["conversion"]) => conversion
-    ? formatCompactCurrency(conversion.value, conversion.currency, { fixedDecimals: true }) : undefined;
+    ? formatCompactCurrency(conversion.value, conversion.currency, { fixedDecimals: true, locale: getLanguage() }) : undefined;
   const capitalization = regularSessionMarketCapitalization({ quote, fundamentals })
     ?? (coin?.marketCap == null ? null : { value: coin.marketCap, currency: "USD" });
   if (capitalization) {
     const conversion = inBase(capitalization.value, capitalization.currency);
     stats.push({
       label: "Market Cap",
-      value: formatCompactCurrency(capitalization.value, capitalization.currency, { fixedDecimals: true }),
+      value: formatCompactCurrency(capitalization.value, capitalization.currency, { fixedDecimals: true, locale: getLanguage() }),
       detail: convertedText(conversion),
       conversion,
     });
@@ -346,15 +348,15 @@ export function buildOverviewStats({
     const withheld = withheldMarketCap(fundamentals);
     if (withheld) stats.push({ label: "Market Cap", value: "—", detail: withheld.gap });
   }
-  if (coin?.circulatingSupply != null) stats.push({ label: "Circ Supply", value: formatCompact(coin.circulatingSupply) });
-  if (coin?.maxSupply != null) stats.push({ label: "Max Supply", value: formatCompact(coin.maxSupply) });
+  if (coin?.circulatingSupply != null) stats.push({ label: "Circ Supply", value: formatCompact(coin.circulatingSupply, { locale: getLanguage() }) });
+  if (coin?.maxSupply != null) stats.push({ label: "Max Supply", value: formatCompact(coin.maxSupply, { locale: getLanguage() }) });
   if (coin) stats.push({ label: "Rank", value: `#${coin.rank}`, detail: coin.kind === "stablecoin" ? "stablecoins" : ["by market cap", "mkt cap"] });
   // A count read off a 10-K or 10-Q cover says when it was counted; the source's own is undated.
   const counted = (asOf: string | undefined) => (asOf ? { detail: [`as of ${formatDay(asOf)}`, `as of ${formatDay(asOf, "no-year")}`] } : {});
   if (fundamentals?.sharesOutstanding) {
     stats.push({
       label: "Shares Out",
-      value: formatCompact(fundamentals.sharesOutstanding),
+      value: formatCompact(fundamentals.sharesOutstanding, { locale: getLanguage() }),
       // A receipt's count is in receipts, unless its cap was withheld for being on the company's ordinary shares.
       ...(depositaryReceipt
         ? { detail: fundamentals.marketCapUnavailable === "receipt-priced-as-ordinary" ? ["ordinary shares", "ordinaries"] : ["ADR equivalent", "in ADRs"] }
@@ -364,7 +366,7 @@ export function buildOverviewStats({
   // A float on another count than the shares outstanding is left out, and Short Float with it (implausibleFloatNote).
   const floatShown = !implausibleFloatNote(fundamentals);
   if (finite(fundamentals?.floatShares) && fundamentals.floatShares > 0 && floatShown) {
-    stats.push({ label: "Float", value: formatCompact(fundamentals.floatShares), ...counted(fundamentals.floatSharesAsOf) });
+    stats.push({ label: "Float", value: formatCompact(fundamentals.floatShares, { locale: getLanguage() }), ...counted(fundamentals.floatSharesAsOf) });
   }
   // The shares one lot trades in, which an order on the venue is sized by.
   if (boardLot != null && Number.isSafeInteger(boardLot) && boardLot > 0) {
@@ -585,7 +587,7 @@ export function buildOverviewStats({
       : converted ?? reached;
     stats.push({
       label: "EV",
-      value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency),
+      value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency, { locale: getLanguage() }),
       detail,
       conversion,
     });
@@ -647,8 +649,7 @@ const COMPACT_PRICE_WIDTH = 9;
 
 export function buildPositionRows({
   ticker,
-  quote,
-  quoteCurrency,
+  quote: candidate,
   baseCurrency,
   convert,
   purchaseDateFx,
@@ -656,7 +657,6 @@ export function buildPositionRows({
 }: {
   ticker: TickerRecord;
   quote: Quote | undefined;
-  quoteCurrency: string;
   baseCurrency: string;
   convert: (value: number, from: string, into: string) => number;
   purchaseDateFx?: ReadonlyMap<string, PurchaseDateCostFx>;
@@ -665,6 +665,8 @@ export function buildPositionRows({
   const portfolios = new Map(accountNames.portfolios?.map((portfolio) => [portfolio.id, portfolio]));
   return ticker.metadata.positions.filter((position) => position.shares !== 0).map((lot) => {
     const currency = resolvePortfolioTotalsCurrency(portfolios.get(lot.portfolio), baseCurrency);
+    const quote = portfolioQuote(ticker, candidate, lot.portfolio);
+    const quoteCurrency = listingCurrency(ticker, quote);
     const single = { ...ticker, metadata: { ...ticker.metadata, positions: [lot] } };
     const rates = purchaseDateFx?.get(currency);
     const valued = rates ? withPurchaseDateCostFx([single], rates, currency)[0]! : single;
@@ -697,13 +699,13 @@ export function buildPositionRows({
     // Avg and Mark sit side by side, so both keep the currency's minor unit ($118.40 beside $224.36), whole as the
     // header prints the price (NGN1,323.00) unless fitted to `maxWidth`.
     const prices = (maxWidth: number | undefined) => ({
-      avg: formatMarketCostWithCurrency(position.avgCost, positionCurrency, withCurrencyMinorDigits({
+      avg: positionCurrency ? formatMarketCostWithCurrency(position.avgCost, positionCurrency, withCurrencyMinorDigits({
         assetCategory: ticker.metadata.assetCategory,
         multiplier: position.multiplier,
         priceBasis: metrics.priceBasis,
         maxWidth,
-      }, positionCurrency)),
-      mark: fallbackMarkPrice != null && Number.isFinite(fallbackMarkPrice)
+      }, positionCurrency)) : MISSING_VALUE,
+      mark: fallbackMarkCurrency && fallbackMarkPrice != null && Number.isFinite(fallbackMarkPrice)
         ? formatMarketPriceWithCurrency(fallbackMarkPrice, fallbackMarkCurrency, withCurrencyMinorDigits({
             assetCategory: ticker.metadata.assetCategory,
             multiplier: position.multiplier,

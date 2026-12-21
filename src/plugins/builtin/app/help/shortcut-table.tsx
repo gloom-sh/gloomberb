@@ -12,10 +12,11 @@ import {
   type SectionedRow,
   type TableSection,
 } from "../../../../components";
+import { useAppLanguage } from "../../../../i18n/react";
 import { t } from "../../../../i18n";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, useUiCapabilities } from "../../../../ui";
-import { badgeCell, helpRowLines, helpTextWidth, type HelpRowLine } from "./table-cells";
+import { helpText, badgeCell, helpRowLines, helpTextWidth, type HelpRowLine } from "./table-cells";
 
 export interface ShortcutTableEntry {
   id: string;
@@ -52,9 +53,12 @@ export function ShortcutTable({
   descriptionLabel?: string;
 }) {
   const colors = useThemeColors();
+  const language = useAppLanguage();
   const { nativePaneChrome } = useUiCapabilities();
   const rows = useMemo<ShortcutRow[]>(() => {
-    const built = buildSectionedRows(sections, (entry) => entry.id);
+    const built = buildSectionedRows(sections.map((section) => ({
+      ...section, key: section.key ?? section.label, label: helpText(section.label),
+    })), (entry) => entry.id);
     // The desktop and the web lay a row out in CSS; the terminal goes on under it rather than cutting.
     if (nativePaneChrome) return built;
     const textWidth = helpTextWidth(width, keyWidth, fillHeight === undefined ? 0 : 1);
@@ -65,11 +69,11 @@ export function ShortcutTable({
         item: { ...row.item, line },
       }))
       : [row]));
-  }, [fillHeight, keyWidth, nativePaneChrome, sections, width]);
+  }, [fillHeight, keyWidth, language, nativePaneChrome, sections, width]);
   const columns = useMemo<ShortcutColumn[]>(() => [
-    { id: "key", label: keyLabel, width: keyWidth, align: "left" },
-    { id: "description", label: descriptionLabel, width: 20, align: "left", flexGrow: 1 },
-  ], [descriptionLabel, keyLabel, keyWidth]);
+    { id: "key", label: keyLabel, displayLabel: helpText(keyLabel), width: keyWidth, align: "left" },
+    { id: "description", label: descriptionLabel, displayLabel: helpText(descriptionLabel), width: 20, align: "left", flexGrow: 1 },
+  ], [descriptionLabel, keyLabel, keyWidth, language]);
 
   const renderCell = useCallback((row: ShortcutRow, column: ShortcutColumn): DataTableCell => {
     if (!isSectionedItemRow(row)) return EMPTY_TABLE_CELL;
@@ -87,7 +91,7 @@ export function ShortcutTable({
         run();
       },
     };
-  }, [colors]);
+  }, [colors, language]);
 
   if (fillHeight !== undefined) {
     return (
@@ -103,7 +107,7 @@ export function ShortcutTable({
         getItemKey={(row) => row.key}
         renderSectionHeader={renderSectionedRowHeader}
         renderCell={renderCell}
-        emptyStateTitle="Nothing to show"
+        emptyStateTitle={t("Nothing to show")}
       />
     );
   }
@@ -127,7 +131,7 @@ export function ShortcutTable({
         getItemKey={(row) => row.key}
         renderSectionHeader={renderSectionedRowHeader}
         renderCell={renderCell}
-        emptyStateTitle="Nothing to show"
+        emptyStateTitle={t("Nothing to show")}
       />
     </Box>
   );
