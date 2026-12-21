@@ -8,7 +8,7 @@ import { CHART_RESOLUTION_STEP_MS, type ChartBarSize, type ManualChartResolution
 import type { Quote, QuoteMetadata, TickerFinancials } from "../types/financials";
 import type { FredSeriesLoadResult } from "../sources/gloomberb-cloud/fred-series";
 import { fredSeriesAttribution } from "../sources/gloomberb-cloud/fred-attribution";
-import { extractFredSeries } from "./economic";
+import { economicFigureDecimals, extractFredSeries, hasAvailabilityDates } from "./economic";
 import { isIceSpreadSeries } from "./ice-credit";
 import { BASIS_POINT_UNIT, BP_PER_PERCENT } from "./studies/units";
 import { getTimeSeriesField, isMarketFieldId } from "./field-catalog";
@@ -362,18 +362,31 @@ export function baseSecuritySeries(
 
 const FRED_CATALOG_UNITS: Readonly<Record<string, string>> = {
   "percent": "%",
+  "percentage points": "pp",
   "millions of u.s. dollars": "million USD",
   "millions of dollars": "million USD",
   "billions of dollars": "billion USD",
   "billions of u.s. dollars": "billion USD",
   "billions of us dollars": "billion USD",
   "dollars per barrel": "USD/barrel",
+  "dollars per gallon": "USD/gallon",
+  "dollars per million btu": "USD/MMBtu",
+  "dollars per hour": "USD/hour",
+  "u.s. dollars per metric ton": "USD/ton",
   "thousands of persons": "thousand people",
+  "thousands of units": "thousand units",
+  "level in thousands": "thousand",
+  "billion cubic feet": "billion cubic feet",
+  "index": "index",
+  "hours": "hours",
 };
 
 function fredCatalogUnit(units: string): string {
   return FRED_CATALOG_UNITS[units.toLowerCase()] ?? units;
 }
+
+/** FRED's word for a plain count of things (jobless claims), which has no unit to state. */
+const BARE_COUNT_UNIT = /^(?:number|count)$/i;
 
 export function baseEconomicSeries(
   spec: ChartSeriesSpec,
@@ -382,13 +395,22 @@ export function baseEconomicSeries(
 ): ResolvedSeries | null {
   if (spec.source.kind !== "economic") return null;
   const { data } = loaded;
-  const units = data.info?.units?.trim() || "value";
+  const sourceUnits = data.info?.units?.trim();
+  const units = sourceUnits || "value";
   const catalogUnit = fredCatalogUnit(units);
-  // "Percent Change from Year Ago" and "Percent per Annum" are percent too.
-  const isPercent = units.toLowerCase().includes("percent");
+  // "Percent Change from Year Ago" and "Percent per Annum" are percent too; percentage points are not a percentage.
+  const isPercent = catalogUnit !== "pp" && units.toLowerCase().includes("percent");
   // An ICE option-adjusted spread reads in bp, as CRD and `fred` print it and CDX quotes, not FRED's percentage points.
   const basisPoints = isPercent && /^percent$/i.test(units) && isIceSpreadSeries(spec.source.seriesId);
-  const points = extractFredSeries(data.observations, { providerId: "fred", timestampMode: "period-end" });
+  const observed = extractFredSeries(data.observations, { providerId: "fred", timestampMode: "period-end" });
+  // Rounded off the float's last digits: 0.93 × 100 is 93, not 93.00000000000001.
+  const points = basisPoints
+    ? observed.map((point) => typeof point.value === "number" ? { ...point, value: Number((point.value * BP_PER_PERCENT).toPrecision(12)) } : point)
+    : observed;
+  // What the figures count, beside each value as `fn` prints it: 5,723.75 billion USD, never a bare 5.7K,
+  // and 77.73 USD/barrel as a futures price states what its currency buys. A percentage and a spread
+  // already say theirs, and a count has none.
+  const statedUnit = sourceUnits && !isPercent && !BARE_COUNT_UNIT.test(catalogUnit) ? catalogUnit : undefined;
   return {
     id: spec.id,
     label: spec.label?.trim() || data.info?.title?.trim() || spec.source.seriesId,
@@ -398,6 +420,8 @@ export function baseEconomicSeries(
       unit: isPercent ? "%" : catalogUnit,
       unitGroup: isPercent ? "percent" : `economic:${catalogUnit.toLowerCase()}`,
     }),
+    ...(statedUnit ? { statedUnit } : {}),
+    figureDecimals: economicFigureDecimals(points),
     nativeFrequency: "auto",
     timestampMode: "period-end",
     dataShape: "scalar",
@@ -406,11 +430,10 @@ export function baseEconomicSeries(
     axis: spec.axis === "right" ? "right" : "left",
     panelId: spec.panelId,
     interpolation: spec.interpolation,
-    // Rounded off the float's last digits: 0.93 × 100 is 93, not 93.00000000000001.
-    points: basisPoints
-      ? points.map((point) => typeof point.value === "number" ? { ...point, value: Number((point.value * BP_PER_PERCENT).toPrecision(12)) } : point)
-      : points,
-    warning: "FRED vintage dates are unavailable; observations use period dates.",
+    points,
+    // Said only of a series whose observations carry no date of their own for when they became available.
+    ...(points.length > 0 && !hasAvailabilityDates(points)
+      ? { warning: "FRED vintage dates are unavailable; observations use period dates." } : {}),
     // Its own publisher and publish date, as `fred` cites them (TurkStat via the CBRT), never Gloom Cloud's name.
     attribution: fredSeriesAttribution(spec.source.seriesId, data),
   };

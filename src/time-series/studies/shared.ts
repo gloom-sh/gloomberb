@@ -94,6 +94,8 @@ export function outputSeries(
     unitGroup: options.unitGroup ?? input.unitGroup,
     ...(statedUnit ? { statedUnit } : {}),
     ...(options.valueDecimals !== undefined ? { valueDecimals: options.valueDecimals } : {}),
+    // A study of a published figure in its unit (a moving average of deposits) prints at the figure's decimals.
+    ...(sameUnit && input.figureDecimals !== undefined ? { figureDecimals: input.figureDecimals } : {}),
     priceAssetCategory: options.priceAssetCategory === undefined
       ? sameUnit ? input.priceAssetCategory : undefined
       : options.priceAssetCategory ?? undefined,

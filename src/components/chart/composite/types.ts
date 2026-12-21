@@ -36,6 +36,11 @@ export interface CompositeAxisDomain {
   /** The tick table of the axis's first market series of each price category that names one (keyed as `priceReferences`). */
   priceListingTickTables?: Record<string, NonNullable<ResolvedSeries["priceListingTickTable"]>>;
   seriesIds: string[];
+  /**
+   * The most decimals its series' published figures print at (`ResolvedSeries.figureDecimals`). Set on an axis
+   * of such figures, whose labels read in full in the series' own scale: 12,000, never 12K.
+   */
+  figureDecimals?: number;
   /** Most labeled ticks the axis shows, sized to the panel height. */
   maxTicks?: number;
   /**

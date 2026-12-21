@@ -481,6 +481,55 @@ function formatDerivedValue(value: number, series: ResolvedSeries, decimals: num
   return symbol ? `${sign}${symbol}${number}` : `${sign}${number} ${currency}`;
 }
 
+/**
+ * A published figure in its own unit and scale, in full at its series' decimals: 5,723.75 of a series in
+ * billions of dollars (never 5.7K, which reads as thousands), 4.1%, 97 bp. A price per quantity leads
+ * with its currency's sign on an axis ($2.712 a gallon) and reads as the number alone where the legend
+ * states its unit beside it (2.712 USD/gallon).
+ */
+function formatFigureValue(value: number, unit: string, unitGroup: string, decimals: number, unitStated = false): string {
+  const trimmed = unit.trim();
+  const number = formatNumber(value, decimals);
+  if (trimmed === "bp") return `${number} bp`;
+  if (unitGroup.toLowerCase().includes("percent") || trimmed === "%") return `${number}%`;
+  const prefix = unitStated ? "" : currencyPrefix(trimmed);
+  return prefix ? `${value < 0 ? "-" : ""}${prefix}${formatNumber(Math.abs(value), decimals)}` : number;
+}
+
+/** Whether a value reads exactly at a number of decimals: 2.75 at two, not at one. */
+function readsExactlyAt(value: number, decimals: number): boolean {
+  const scaled = Math.abs(value) * 10 ** decimals;
+  return Math.abs(scaled - Math.round(scaled)) <= 1e-9 * Math.max(1, scaled);
+}
+
+/**
+ * The decimals every tick on an axis of published figures shares: those its round ticks read exactly at
+ * (4.4, 4.2, 4.0), else one past the step between them, where an axis too short for round ticks labels
+ * its edges (2.75 between 3.40 and 2.10, never a rounded 2.8).
+ */
+function figureAxisDecimals(domain: CompositeAxisDomain): number {
+  const gap = narrowestAxisTickGap(domain);
+  const stepDecimals = gap === null ? 0 : Math.max(0, Math.ceil(-Math.log10(gap) - 1e-9));
+  const values = axisTickValues(domain);
+  for (let decimals = 0; decimals <= Math.min(12, stepDecimals + 2); decimals += 1) {
+    if (values.every((value) => readsExactlyAt(value, decimals))) return decimals;
+  }
+  return Math.min(12, stepDecimals + 1);
+}
+
+/**
+ * A tick on an axis of published figures: in full in the figures' own scale (12,000 on an axis of billions,
+ * not 12K), at the decimals its ticks need.
+ */
+function figureAxisNumber(value: number, domain: CompositeAxisDomain): string {
+  if (value === 0) return "0";
+  // A log ladder's ticks each read as themselves: 0.1, 1, 10.
+  if (labelsLogLadder(domain)) {
+    return formatNumber(value, Math.min(12, Math.max(0, Math.ceil(-Math.log10(Math.abs(value)) - 1e-9))));
+  }
+  return formatNumber(value, figureAxisDecimals(domain));
+}
+
 /** `referencePrice` defaults to the series' own; a study on a price axis
  * passes the axis's reference so it shares the price's decimals. */
 export function formatCompositeSeriesValue(
@@ -492,6 +541,10 @@ export function formatCompositeSeriesValue(
   // (+34.02%, +0.76%, +15.80%) instead of one precision per magnitude.
   if (isChangeSeries(series)) return formatPercentRaw(value);
   if (series.valueDecimals !== undefined) return formatDerivedValue(value, series, series.valueDecimals);
+  // The number alone where the legend states the unit beside it: 5,723.75 billion USD.
+  if (series.figureDecimals !== undefined) {
+    return formatFigureValue(value, series.unit, series.unitGroup, series.figureDecimals, !!series.statedUnit);
+  }
   if (series.statedUnit) {
     // The number alone: the legend prints the unit beside it, as FUT prints
     // a price beside its unit (4.6242 USD / gallon, not $4.6242).
@@ -634,10 +687,12 @@ export function formatCompositeAxisValue(value: number, domain: CompositeAxisDom
     return `${formatSignificant(value, digits)}x`;
   }
   const locale = getLanguage();
+  // Published figures keep their source's scale in every language: 12,000 billion is not 12K, nor 1.2万.
+  const figures = domain.figureDecimals !== undefined;
   // A log axis spans several orders of magnitude: fixed-unit Chinese labels
   // would collapse low positive ticks to 0亿/0万. Use each tick's own unit.
-  const plan = domain.scale === "log" ? null : chineseAxisPlan(domain, locale);
-  const compact = compactAxisNumber(value, domain, locale, plan);
+  const plan = figures || domain.scale === "log" ? null : chineseAxisPlan(domain, locale);
+  const compact = figures ? figureAxisNumber(value, domain) : compactAxisNumber(value, domain, locale, plan);
   const group = domain.unitGroup.toLowerCase();
   if (domain.unit === "bp") return `${compact} bp`;
   if (group.includes("percent") || domain.unit === "%") return `${compact}%`;
@@ -653,7 +708,7 @@ export function formatCompositeAxisValue(value: number, domain: CompositeAxisDom
   // shared across every tick so the column reads as one scale.
   const gap = labelsLogLadder(domain) ? null : narrowestAxisTickGap(domain);
   const prefix = currencyPrefix(domain.unit);
-  if (gap !== null && gap < (plan?.resolution ?? compactResolution(value, locale))) {
+  if (!figures && gap !== null && gap < (plan?.resolution ?? compactResolution(value, locale))) {
     const resolved = formatAxisPriceValue(value, domain, {
       fixedFractionDigits: Math.max(0, Math.ceil(-Math.log10(gap))),
     });
@@ -674,6 +729,8 @@ export function formatCompositeCursorValue(value: number, domain: CompositeAxisD
   if (isCurrencyTotal(domain.unit, domain.unitGroup)) {
     return formatChartLegendValue(value, domain.unit, domain.unitGroup);
   }
+  // A published figure tags as its legend reads, at its series' decimals: 5,723.75 beside ticks of 6,000 and 8,000.
+  if (domain.figureDecimals !== undefined) return formatFigureValue(value, domain.unit, domain.unitGroup, domain.figureDecimals);
   const fullPrice = formatAxisPriceValue(value, domain, (category) => (
     stablePriceOptions(domain.unit, category, domain.priceReferences?.[category ?? ""], domain.priceListingTickTables?.[category ?? ""])
   ));
@@ -910,7 +967,8 @@ export function formatCompositePointDetails(point: TimeSeriesPoint | null | unde
   const details: string[] = [];
   const periodLabel = point.periodLabel?.trim();
   const observedAt = validUtcTimestamp(point.observedAt);
-  const availableAt = validUtcTimestamp(point.availableAt);
+  // When the figure could first be read: its filing or vintage time, else the day its served version came out.
+  const availableAt = validUtcTimestamp(point.availableAt) ?? point.availableOn ?? null;
 
   if (periodLabel) details.push(periodLabel);
   const labelIncludesObservedDate = ["Quarter", "Year", "TTM"].some((period) => periodLabel === `${period} ended ${observedAt}`);
