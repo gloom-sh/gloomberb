@@ -84,6 +84,8 @@ export interface FilePosition {
   ibkrEvidence?: IbkrScopeEvidence[];
   /** The currency the file says the listing trades in, where it says so apart from the cost's. */
   listingCurrency: string | null;
+  /** A shared Currency column may describe the account rather than the quote. */
+  sharedCurrency?: boolean;
   description: string | null;
   /** Signed: a negative count is a short. */
   shares: number;
@@ -161,15 +163,6 @@ export interface PositionsFile {
   ibkrZeroSummaries?: IbkrZeroSummary[];
   /** Skipped nonzero IBKR merge groups (e.g. netted to zero) kept only for post-lookup overlap checks. */
   ibkrSkippedGroups?: IbkrSkippedGroup[];
-}
-
-/** Whether a parsed file contains any IBKR section positions regardless of which section came first. */
-export function hasIbkrPositions(file: PositionsFile): boolean {
-  return file.layout === "ibkr"
-    || !!file.ibkrZeroSummaries?.length
-    || !!file.ibkrSkippedGroups?.length
-    || file.positions.some((position) =>
-      !!(position.ibkrEvidence?.length || position.ibkrLotVenues?.length || position.ibkrSymbolVenues?.length));
 }
 
 /** Why the file cannot be imported. */
@@ -903,6 +896,8 @@ interface ReadRow {
   wkn: string | null;
   exchange: string | null;
   listingCurrency: string | null;
+  /** A shared Currency column may describe the account rather than the quote. */
+  sharedCurrency?: boolean;
   description: string | null;
   shares: number;
   avgCost: number | null;
@@ -1116,6 +1111,8 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       wkn,
       exchange,
       listingCurrency,
+      sharedCurrency: header.listingCurrencyColumn === header.positionCurrencyColumn
+        && !["price currency", "trading currency", "instrument currency"].some((name) => header.names.has(name)),
       description,
       shares,
       avgCost,
@@ -1192,6 +1189,7 @@ function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { ski
       wkn: rows.find((row) => row.wkn)?.wkn ?? null,
       exchange: rows.find((row) => row.exchange)?.exchange ?? null,
       listingCurrency: rows.find((row) => row.listingCurrency)?.listingCurrency ?? null,
+      sharedCurrency: rows.every((row) => !row.listingCurrency || row.sharedCurrency),
       description: rows.find((row) => row.description)?.description ?? null,
       shares,
       avgCost,

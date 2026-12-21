@@ -2,7 +2,7 @@ import type { AppTickerRepositoryPort } from "../../../../../core/app-service-po
 import { ListingArgError } from "../../../../../cli/listing-arg";
 import { StagedTickerRepository, type TickerSource } from "../../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
-import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../../portfolio/positions-import/listing";
+import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail, listingMismatch, matchesIsinResult } from "../../../../../portfolio/positions-import/listing";
 import {
   ibkrZeroLookupKey,
   MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
@@ -174,8 +174,8 @@ async function resolveValidationListings(
         ticker: item.ticker,
       })
       : null;
-    if (choice?.kind === "listing") {
-      const { ticker } = await upsertTickerFromSearchResult(zeroStaging, choice.result);
+    if (choice?.kind === "listing" || (choice?.kind === "conflict" && choice.candidate)) {
+      const { ticker } = await upsertTickerFromSearchResult(zeroStaging, choice.kind === "listing" ? choice.result : choice.candidate!);
       setGroup(lookupSymbols, [ticker]);
     } else if (choice?.kind === "choose") {
       const candidates: TickerRecord[] = [];
@@ -219,7 +219,7 @@ export async function lookUpFilePositions(
 ): Promise<PositionSymbolLookup> {
   // Snapshot pre-lookup saved rows across all portfolios/watchlists before staging can mutate any copy.
   const savedBefore = (await store.loadAllTickers()).map((row) => structuredClone(row));
-  const staging = new StagedTickerRepository(store);
+  const staging = new StagedTickerRepository(readOnlyTickerSource(store));
   const resolutions = new Map<string, ImportSymbolResolution>();
   attachSavedTickers(resolutions, savedBefore);
   const unsaved = new Set<string>();
@@ -229,24 +229,27 @@ export async function lookUpFilePositions(
   /** Symbol lookups, each with the positions it answers for. */
   const queries = new Map<string, string[]>();
   const ask = (query: string, key: string) => pushQueryKey(queries, query, key);
-  const byIsin: FilePosition[] = [];
+  const byKey = new Map(positions.map((position) => [position.lookupSymbol, position]));
+  const byIsin = positions.filter((position) => position.isin);
   const targets = listings?.size ? listingTargets(positions, listings) : null;
   for (const position of positions) {
     const chosen = targets?.picked.get(position.lookupSymbol);
     if (chosen) ask(chosen, position.lookupSymbol);
-    else if (position.isin) byIsin.push(position);
+    else if (position.isin) continue;
     // The ticker as `portfolio add` reads it; the lookup key can carry the venue that tells two rows of it apart.
     else ask(withVenue(position.ticker ?? position.lookupSymbol, position.exchange), position.lookupSymbol);
   }
 
-  const isinAnswers = byIsin.length ? await searchIsins([...new Set(byIsin.map((position) => position.isin!))], dataProvider) : new Map();
+  const isinAnswers = await searchIsins([...new Set(byIsin.map((position) => position.isin!))], dataProvider);
   for (const position of byIsin) {
+    if (targets?.picked.has(position.lookupSymbol)) continue;
     const isin = position.isin!;
     const answer = isinAnswers.get(isin);
     const choice = Array.isArray(answer)
       ? chooseIsinListing(isin, answer, {
         exchange: position.exchange,
         listingCurrency: position.listingCurrency,
+        sharedCurrency: position.sharedCurrency,
         costCurrency: position.currency,
         ticker: position.ticker,
       })
@@ -267,6 +270,13 @@ export async function lookUpFilePositions(
         options.push({ ticker, detail: listingChoiceDetail(result) });
       }
       resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason });
+    } else if (choice?.kind === "conflict") {
+      // Keep a sole rejected hit as read-only Flex overlap evidence. Never retry a
+      // contradictory ISIN answer as an unconstrained symbol lookup.
+      const evidence = position.ibkrEvidence?.length && choice.candidate
+        ? (await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyTickerSource(store)), choice.candidate)).ticker
+        : undefined;
+      resolutions.set(position.lookupSymbol, { error: choice.reason, evidence });
     } else if (position.ticker) {
       // Search knows no listing of the ISIN (or could not answer): the ticker beside it is looked up instead.
       ask(withVenue(position.ticker, position.exchange), position.lookupSymbol);
@@ -312,8 +322,21 @@ export async function lookUpFilePositions(
       }
       const key = lookup.ticker.metadata.ticker;
       const ticker = await staging.loadTicker(key) ?? lookup.ticker;
-      noteUnsaved(ticker);
-      set({ ticker, notes: change ? [change] : [] });
+      for (const key of keys) {
+        const position = byKey.get(key)!;
+        const { ticker: symbol, exchange, currency, isin } = ticker.metadata;
+        const answer = position.isin && isinAnswers.get(position.isin);
+        const manual = targets?.picked.has(key) || answered.has(key);
+        if (manual && position.isin && (Array.isArray(answer) && answer.length
+          ? !answer.some((row) => matchesIsinResult(row, symbol, exchange)
+            && !listingMismatch(position, row.symbol, row.primaryExchange || row.exchange, row.currency))
+          : isin?.toUpperCase() !== position.isin)) {
+          resolutions.set(key, { error: `${lookup.input} does not match the file's listing for ISIN ${position.isin}.` });
+          continue;
+        }
+        noteUnsaved(ticker);
+        resolutions.set(key, { ticker, notes: change ? [change] : [] });
+      }
     }
   }
   const zeros = zeroSummaries ?? zeroSummariesForPositions(positions) ?? [];

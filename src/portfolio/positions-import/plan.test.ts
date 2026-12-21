@@ -2082,10 +2082,8 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     sameAcctPickPersistence.close();
   }
 
-  // 11. Legacy saved bare SAP with blank exchange (inside target OR in another portfolio only):
-  // distinct FWB2 and XETRA import groups cannot prove ownership of bare SAP, so both shared PF
-  // and disposable CLI SQLite refuse atomically before any writes or staged migrations without
-  // cloning other-portfolio lots/memberships/watchlists or writing two destinations to one key.
+  // A blank saved key in the target cannot be assigned to either venue. A key held
+  // only elsewhere stays untouched while the target gets two qualified keys.
   const ownershipGuidance = /has no listing exchange.*cannot tell which SAP listing \(FWB2, XETRA\) owns it/i;
   const otherPortfolioLot = {
     portfolio: "other",
@@ -2185,6 +2183,18 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
             baseCurrency: "CNY",
             picks: new Map([["DE0007164600", fwbTicker!]]),
           });
+          if (label === "outside-target") {
+            expect(plan.error).toBeUndefined();
+            expect(plan.rows.map((row) => row.ticker.metadata.ticker).sort()).toEqual(["SAP:XETR", "SAP:XFRA"]);
+            for (const row of plan.rows) expect(row.ticker.metadata).toMatchObject({ portfolios: [], positions: [], watchlists: [] });
+            const { context, printed } = createTestCliContext({ config, store, dataProvider: dualSapProvider }, { dryRun: true });
+            await importPositionsFileCommand(
+              { path: "-", name: hkPortfolio.name, mode, listings: new Map([["DE0007164600", "SAP:FWB2"]]) },
+              context, async () => new TextEncoder().encode(csv),
+            );
+            expect(printed[0]!.result.data.positions).toHaveLength(2);
+            continue;
+          }
           expect(plan.error, `${label} ${mode}`).toMatch(ownershipGuidance);
           expect(plan.rows).toEqual([]);
           expect(() => applyPositionsImportPlan(plan, {
@@ -2738,11 +2748,11 @@ describe("the listing of a position named by ISIN", () => {
     expect(picked(chooseIsinListing(WORLD, world, hints({ exchange: "London Stock Exchange", listingCurrency: "GBP" })))).toBe("SWDA:LSE");
   });
 
-  test("else the ticker, the listing's currency, the cost's currency, the home listing; else a choice, never a guess", () => {
+  test("the ticker and listing currency identify a listing, cost currency only orders choices", () => {
     expect(picked(chooseIsinListing(WORLD, world, hints({ ticker: "SWDA" })))).toBe("SWDA:LSE");
     expect(picked(chooseIsinListing(WORLD, world, hints({ listingCurrency: "EUR" })))).toBe("EUNL:XETRA");
-    // Pence are the pound's: a cost in GBP is the London line in GBp.
-    expect(picked(chooseIsinListing(WORLD, world, hints({ costCurrency: "GBP" })))).toBe("SWDA:LSE");
+    const cost = chooseIsinListing(WORLD, world, hints({ costCurrency: "GBP" }));
+    expect(cost.kind === "choose" && cost.results[0]!.symbol).toBe("SWDA");
     const usd = chooseIsinListing(WORLD, world, hints({ listingCurrency: "USD" }));
     expect(usd.kind === "choose" && [usd.reason, usd.results.map((row) => row.exchange)]).toEqual(["2 listings in USD: choose one", ["AMS", "LSE"]]);
     const none = chooseIsinListing(WORLD, world, hints({}));
@@ -2788,6 +2798,146 @@ describe("the listing of a position named by ISIN", () => {
     const skippedIt = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [held], mode: "replace", picks: new Map([[WORLD, null]]) });
     expect(skippedIt.skipped.map((row) => [row.kind, row.reason])).toEqual([["skipChoice", "no listing chosen"]]);
     expect(replaceRefusal(skippedIt)).toBe("Replace needs every position in the file, and 1 of the file's positions could not be imported (IE00B4L5Y983). Merge instead, or choose a listing for it rather than skip it.");
+  });
+
+  const tencent = "KYG875721634";
+  const apple = "US0378331005";
+  const header = "ISIN,Symbol,Exchange,Price,Price Currency,Avg Cost,Cost Currency,Shares";
+  const rmb = `${tencent},80700,HKEX,293,CNY,35,USD,8`;
+  const hkd = `${tencent},00700,HKEX,320,HKD,35,USD,8`;
+  const costOnly = `ISIN,Avg Cost,Cost Currency,Shares\n${tencent},35,CNY,8`;
+  const counters = [listing("0700", "HKEX", "HKD", { homeListing: true }), listing("80700", "HKEX", "CNY")];
+  const aapl = listing("AAPL", "NASDAQ", "USD");
+  const msft = listing("MSFT", "NASDAQ", "USD");
+  const provider = (offered = counters) => createTestDataProvider({
+    search: async (query) => query === tencent ? offered : query === apple ? [aapl]
+      : [...offered, aapl, msft].filter((row) => row.symbol === query.split(":")[0]),
+    getQuote: async (symbol, exchange) => createTestQuote({
+      symbol, listingExchangeName: exchange, currency: counters.find((row) => row.symbol === symbol)?.currency ?? "USD",
+    }),
+  });
+  const heldCounter = (symbol: string, exchange = "HKEX", owner = "main") => createTestTicker(symbol, "Tencent", {
+    exchange, currency: symbol === "80700" ? "CNY" : "HKD", isin: exchange ? tencent : undefined, portfolios: [owner],
+    positions: [3, 5].map((shares, i) => ({
+      ...lot(shares, 35), portfolio: owner, costFxCurrency: "CNY", costFxRate: i ? 7.1 : 7.2, costFxSource: "manual" as const,
+    })),
+  });
+  const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+  async function run(store: TickerRepository, csv: string, mode: "merge" | "replace", dryRun: boolean,
+    pick?: [string, string], dataProvider = provider()) {
+    const { context, printed } = createTestCliContext({ config, store, dataProvider }, { format: "json", dryRun });
+    await importPositionsFileCommand({ path: "-", name: portfolio.name, mode, listings: pick && new Map([pick]) },
+      context, async () => new TextEncoder().encode(csv));
+    return printed[0]!.result.data;
+  }
+
+  test("CLI refuses contradictory listings and ambiguous costs without touching holdings, FX or pending migrations", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTickers([heldCounter("80700"), heldCounter("0700"),
+        createTestTicker("SHOP.TO", "Shopify", { exchange: "TSX", portfolios: ["main"], positions: [lot(2, 50)] })]);
+      const before = await store.loadAllTickers();
+      const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+      const initial = writes();
+      const csv = `${header}\n${rmb}`;
+      for (const mode of ["merge", "replace"] as const) {
+        for (const dryRun of [true, false]) {
+          const refusal = /None of the positions/;
+          await expect(run(store, csv, mode, dryRun, undefined, provider(counters.slice(0, 1)))).rejects.toThrow(refusal);
+          await expect(run(store, csv, mode, dryRun, [tencent, "0700:HKEX"])).rejects.toThrow(refusal);
+          await expect(run(store, costOnly, mode, dryRun)).rejects.toThrow(refusal);
+          await expect(run(store, `ISIN,Shares\n${apple},2`, mode, dryRun, [apple, "MSFT:NASDAQ"])).rejects.toThrow(refusal);
+          await expect(run(store, "Symbol,Shares\nAAPL,2", mode, dryRun, ["AAPL", "MSFT:NASDAQ"])).rejects.toThrow(refusal);
+          await expect(run(store, "Symbol,Exchange,Shares\nAAPL,NYSE,2", mode, dryRun, ["AAPL", "AAPL:NASDAQ"])).rejects.toThrow(refusal);
+        }
+      }
+      expect(writes()).toEqual(initial);
+      expect(await store.loadAllTickers()).toEqual(before);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("app choices require a matching listing and preserve the cost unit after confirmation", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const holdings = [heldCounter("0700")];
+      await store.saveTickers(holdings);
+      const file = parsePositionsFile(costOnly, NOW);
+      const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider: provider() });
+      for (const mode of ["merge", "replace"] as const) {
+        const plan = (pick?: TickerRecord) => buildPositionsImportPlan({ file, portfolio, mode, holdings, resolutions,
+          picks: pick && new Map([[tencent, pick]]) });
+        const open = plan();
+        expect(open.rows).toHaveLength(0);
+        const options = open.choices[0]!.options;
+        expect(options.map(({ ticker }) => ticker.metadata.ticker).sort()).toEqual(["0700", "80700"]);
+        const wrong = plan(createTestTicker("MSFT", "Microsoft", { isin: "US5949181045" }));
+        expect(wrong.rows).toHaveLength(0);
+        if (mode === "replace") {
+          expect(wrong.kept).toEqual(holdings);
+          expect(() => applyPositionsImportPlan(wrong, { portfolioId: portfolio.id, config, holdings, current: () => null })).toThrow(/Replace needs/);
+        }
+        const chosen = plan(options.find(({ ticker }) => ticker.metadata.ticker === "0700")!.ticker);
+        expect(chosen.rows).toMatchObject([{ shares: 8, currency: "CNY", avgCost: 35, heldLots: 2, costFxAction: "reset" }]);
+        expect(chosen.removed).toEqual([]);
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("HK padding reuses verified target lots, preserves the fifth digit and isolates blank keys in other portfolios", async () => {
+    for (const mode of ["merge", "replace"] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(heldCounter("00700", ""));
+        const before = await store.loadAllTickers();
+        for (const dryRun of [true, false]) {
+          await expect(run(store, `${header}\n${hkd}`, mode, dryRun)).rejects.toThrow(/None of the positions/);
+        }
+        expect(await store.loadAllTickers()).toEqual(before);
+        await store.saveTickers([heldCounter("00700"), heldCounter("80700"), heldCounter("700", "", "other")]);
+        const original = await store.loadAllTickers();
+        const csv = [header, rmb, hkd].join("\n");
+        const preview = await run(store, csv, mode, true);
+        expect(preview.positions).toMatchObject(["80700", "00700"].map((symbol) => ({
+          symbol, shares: 8, heldLots: 2, unchanged: true, costFxAction: "keep", currency: "USD",
+        })));
+        expect((await run(store, csv, mode, false)).positions).toEqual(preview.positions);
+        expect(await store.loadAllTickers()).toEqual(original);
+        const picked = await run(store, costOnly, mode, false, [tencent, "0700:HKEX"]);
+        expect(picked.positions).toMatchObject([{ symbol: "00700", currency: "CNY", costFxAction: "reset" }]);
+        expect((await store.loadTicker("00700"))!.metadata.positions).toMatchObject([{ shares: 8, avgCost: 35, currency: "CNY" }]);
+        expect(await store.loadTicker("700")).toEqual(original.find((row) => row.metadata.ticker === "700"));
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("a conflicting price currency blocks Replace while Merge writes only the consistent rows", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(heldCounter("80700"));
+      const before = await store.loadAllTickers();
+      const csv = [header, rmb.replace("CNY", "HKD"), `${apple},AAPL,NASDAQ,200,USD,150,USD,3`].join("\n");
+      await expect(run(store, csv, "replace", false)).rejects.toThrow(/Replace needs/);
+      const preview = await run(store, csv, "merge", true);
+      expect(preview.skipped).toMatchObject([{ line: 2, kind: "lookup" }]);
+      expect(preview.positions).toMatchObject([{ symbol: "AAPL", shares: 3 }]);
+      expect(await store.loadAllTickers()).toEqual(before);
+      expect((await run(store, csv, "merge", false)).positions).toEqual(preview.positions);
+      expect(await store.loadTicker("80700")).toEqual(before[0]!);
+      expect(await store.loadTicker("0700")).toBeNull();
+      expect((await store.loadTicker("AAPL"))!.metadata.positions).toMatchObject([{ shares: 3, avgCost: 150 }]);
+    } finally {
+      persistence.close();
+    }
   });
 
   test("a broker's HK and SG holdings resolve on the named exchange and keep their cost currency in the preview", async () => {

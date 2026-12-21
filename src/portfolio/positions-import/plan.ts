@@ -2,6 +2,7 @@
  * What importing a broker's positions export into a manual portfolio does, worked out before anything
  * is saved, so the CLI and the app can show it first: each position the file holds with the listing its symbol resolved to, what is skipped and why, and in replace mode the holdings that go.
  */
+import { hongKongWorkingCode } from "../../sources/listing-symbols";
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
@@ -24,7 +25,7 @@ import {
   type IbkrRowScope,
   type IbkrScopeEvidence,
 } from "./ibkr-scope";
-import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, specificIbkrVenue } from "./listing";
+import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, listingMismatch, specificIbkrVenue } from "./listing";
 import {
   isUsBrokerLayout,
   normalizedIbkrFileSymbols,
@@ -108,7 +109,7 @@ export interface ListingOption {
 /** A file symbol's listing, the listings to choose from (an ISIN that trades in several places), or why it has none. */
 export type ImportSymbolResolution =
   | { ticker: TickerRecord; notes?: readonly string[] }
-  | { error: string }
+  | { error: string; evidence?: TickerRecord }
   | { choices: readonly ListingOption[]; reason: string };
 
 /** A position whose listing is the importer's to choose, as it stands. */
@@ -284,11 +285,7 @@ function sharedQuoteFallbackVenues(aVenues: readonly string[], bVenues: readonly
 }
 
 function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchange: string } {
-  const parsed = parsePublicTickerKey(ticker.metadata.ticker);
-  return {
-    symbol: parsed.symbol.toUpperCase(),
-    exchange: canonicalExchange(ticker.metadata.exchange || parsed.exchange),
-  };
+  return importListingIdentity(ticker.metadata.ticker, ticker.metadata.exchange);
 }
 
 function listingGroupKey(ticker: TickerRecord): string {
@@ -321,7 +318,7 @@ function matchSavedTicker(
   if (byKey && byKeyExchange && byKeyExchange === tickerExchange) return byKey;
   const byListing = savedByListing.get(listingGroupKey(ticker));
   if (byListing) return byListing;
-  if (byKey && sameResolvedListing(ticker, byKey)) return byKey;
+  if (byKey && !tickerExchange && !byKeyExchange) return byKey;
   return null;
 }
 
@@ -508,11 +505,17 @@ export function buildPositionsImportPlan({
 }): PositionsImportPlan {
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
+  holdings = holdings.filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id));
   const heldByKey = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const heldByListing = new Map<string, TickerRecord>();
+  const ambiguousHoldings = new Map<string, string>();
   for (const ticker of holdings) {
     const key = listingGroupKey(ticker);
-    if (!heldByListing.has(key)) heldByListing.set(key, ticker);
+    const { symbol, exchange } = resolvedListingIdentity(ticker);
+    const hkCode = !exchange && hongKongWorkingCode(symbol);
+    if (hkCode) ambiguousHoldings.set(`${hkCode}\0HKEX`, `Saved ticker ${ticker.metadata.ticker} has no listing exchange. Confirm its exchange before importing.`);
+    if (heldByListing.has(key)) ambiguousHoldings.set(key, `Multiple holdings match ${symbol} on ${exchange}. Resolve the duplicate listings before importing.`);
+    else heldByListing.set(key, ticker);
   }
   // Combine pre-lookup saved rows across all portfolios/watchlists with target holdings.
   const savedByKey = new Map<string, TickerRecord>();
@@ -523,16 +526,12 @@ export function buildPositionsImportPlan({
     if (!savedByKey.has(ticker.metadata.ticker)) savedByKey.set(ticker.metadata.ticker, ticker);
   }
   const savedByListing = new Map<string, TickerRecord>();
-  const savedBySymbol = new Map<string, TickerRecord[]>();
+  const blankHoldings = new Map<string, TickerRecord>();
   for (const ticker of savedByKey.values()) {
     const listKey = listingGroupKey(ticker);
     if (!savedByListing.has(listKey)) savedByListing.set(listKey, ticker);
-    const base = resolvedListingIdentity(ticker).symbol;
-    if (base) {
-      const list = savedBySymbol.get(base);
-      if (list) list.push(ticker);
-      else savedBySymbol.set(base, [ticker]);
-    }
+    const { symbol, exchange } = resolvedListingIdentity(ticker);
+    if (!exchange && heldByKey.has(ticker.metadata.ticker)) blankHoldings.set(symbol, ticker);
   }
   interface PlanGroup {
     ticker: TickerRecord;
@@ -543,6 +542,15 @@ export function buildPositionsImportPlan({
     matchedSaved: TickerRecord | null;
   }
   const groups = new Map<string, PlanGroup>();
+  // Keep rejected candidates in the Flex venue and scope checks without importing them.
+  const ibkrVenues = new Map<string, (string | null)[]>();
+  const recordVenues = (position: FilePosition, ticker: TickerRecord) => {
+    if (file.layout !== "ibkr" && !position.ibkrEvidence?.length && !position.ibkrLotVenues?.length && !position.ibkrSymbolVenues?.length) return;
+    const key = listingGroupKey(ticker);
+    const venues = ibkrVenues.get(key) ?? [];
+    venues.push(position.exchange, ...(position.ibkrLotVenues ?? []), ...(position.ibkrSymbolVenues ?? []));
+    ibkrVenues.set(key, venues);
+  };
   const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
@@ -551,14 +559,17 @@ export function buildPositionsImportPlan({
     const label = position.lookupSymbol.includes("@") ? position.lookupSymbol : position.symbol;
     if (!resolution || "error" in resolution) {
       skipped.push({ line, label, reason: resolution?.error ?? "not looked up", kind: "lookup", symbol: position.symbol });
-      if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: [] });
+      const evidence = resolution?.evidence;
+      if (evidence) recordVenues(position, evidence);
+      if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: evidence ? [evidence] : [] });
       continue;
     }
     let ticker: TickerRecord;
     let notes: readonly string[] = [];
     let fromChoice = false;
     if ("choices" in resolution) {
-      const picked = picks?.get(position.lookupSymbol);
+      const pick = picks?.get(position.lookupSymbol);
+      const picked = pick && !resolution.choices.some((option) => option.ticker === pick) ? undefined : pick;
       choices.push({
         key: position.lookupSymbol, label, description: position.description, shares: position.shares, line,
         reason: resolution.reason, options: resolution.choices, picked,
@@ -585,6 +596,18 @@ export function buildPositionsImportPlan({
     const groupKey = listingGroupKey(ticker);
     const matchedHolding = matchSavedTicker(ticker, heldByKey, heldByListing);
     const matchedSaved = matchedHolding ?? matchSavedTicker(ticker, savedByKey, savedByListing);
+    recordVenues(position, ticker);
+    const mismatch = (candidate: TickerRecord) => {
+      const { ticker: key, exchange, currency, isin } = candidate.metadata;
+      if (position.isin && isin && position.isin !== isin.toUpperCase()) return `expected ISIN ${position.isin}, found ${isin}`;
+      return listingMismatch(position, key, exchange, currency);
+    };
+    const conflict = ambiguousHoldings.get(groupKey) ?? mismatch(ticker) ?? (matchedSaved && mismatch(matchedSaved));
+    if (conflict) {
+      skipped.push({ line, label, reason: `${ticker.metadata.ticker}: ${conflict}`, kind: "lookup", symbol: position.symbol });
+      if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: [ticker] });
+      continue;
+    }
     let group = groups.get(groupKey);
     if (!group) {
       group = { ticker, positions: [], notes: [], choiceOnly: fromChoice, matchedHolding, matchedSaved };
@@ -604,7 +627,7 @@ export function buildPositionsImportPlan({
   const failPlan = (error: string): PositionsImportPlan => ({
     layout: file.layout, mode, error, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices,
   });
-  // Validate ownership against saved rows beyond target holdings and across all import groups:
+  // Validate ownership against target holdings across all import groups:
   // if a saved row for a symbol has a blank exchange while multiple distinct-venue groups import
   // that symbol, ownership of the legacy saved key cannot be proven and must be refused atomically.
   const groupsBySymbol = new Map<string, PlanGroup[]>();
@@ -620,7 +643,7 @@ export function buildPositionsImportPlan({
     const hasBlankGroup = symbolGroups.some((g) => !resolvedListingIdentity(g.ticker).exchange);
     const venues = [...new Set(symbolGroups.map((g) => resolvedListingIdentity(g.ticker).exchange).filter(Boolean))].sort();
     if (venues.length < 2 && !(venues.length >= 1 && hasBlankGroup)) continue;
-    const blankSaved = (savedBySymbol.get(base) ?? []).find((saved) => !resolvedListingIdentity(saved).exchange);
+    const blankSaved = blankHoldings.get(base);
     if (blankSaved) {
       const venueList = hasBlankGroup ? [...venues, "unspecified exchange"] : venues;
       return failPlan(
@@ -696,8 +719,8 @@ export function buildPositionsImportPlan({
   // regardless of whether another header section preceded the IBKR section in the file.
   const ibkrGroups = [...groups.values()].filter((group) => file.layout === "ibkr"
     || group.positions.some((p) => !!(p.ibkrEvidence?.length || p.ibkrLotVenues?.length || p.ibkrSymbolVenues?.length)));
-  for (const group of ibkrGroups) {
-    if (conflictingIbkrVenues(group.positions.flatMap((p) => [p.exchange, ...(p.ibkrLotVenues ?? []), ...(p.ibkrSymbolVenues ?? [])]))) {
+  for (const venues of ibkrVenues.values()) {
+    if (conflictingIbkrVenues(venues)) {
       return { layout: file.layout, mode, error: IBKR_VENUE_CONFLICT, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices };
     }
   }

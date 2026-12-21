@@ -6,14 +6,12 @@ import { StagedTickerRepository } from "../../../../../cli/staged-tickers";
 import type { MarketContext } from "../../../../../cli/types";
 import { mergeSavedSuffixedListings } from "../../../../../portfolio/suffixed-listings";
 import { withoutStaleWatchlistGroupSymbols } from "../../../../../portfolio/watchlist-groups";
-import { withCollectionMarketData } from "../../../../../cli/suffixed-listing-rows";
 import { listingFields, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
 import { lookUpFilePositions } from "../positions-import/lookup";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
 import {
-  hasIbkrPositions,
   MAX_IMPORT_POSITIONS,
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
@@ -54,7 +52,7 @@ export const POSITIONS_IMPORT_HELP = {
   title: "Importing a broker's positions",
   lines: [
     `portfolio import <file> reads holdings exports (CSV or Excel .xlsx) from ${POSITIONS_EXPORT_BROKERS.join(", ")}, and any table with a Symbol (or ISIN) and a Quantity (or Shares). Include a Cost Basis or Avg Cost, Purchase Date, Currency and Exchange when available. It reads French, German, Italian, Spanish and Dutch headers and numbers such as 1.234,56. A Hong Kong or Singapore listing uses its stated market (for example 700 with HKEX becomes 0700:HKG). The limit is ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions. Trade histories, including Robinhood's activity CSV, are not holdings.`,
-    "An ISIN is looked up to its listings and takes the one on the exchange the file names, else in the currency it names, else the company's home listing. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
+    "An ISIN lookup checks the symbol, exchange and price currency together. Cost currency alone cannot choose a listing. When several listings remain, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
     "Each symbol becomes a position of shares at its cost per share; rows of one symbol or ISIN on one listing (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
     "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (changed holdings become one position each; unchanged lots stay separate) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
     "Re-importing the same date and cost currency preserves purchase FX. Preview a new purchase date, a cost currency change or lots with incompatible rates before importing: these can reset recorded FX.",
@@ -137,9 +135,9 @@ function importHeadline(plan: PositionsImportPlan, portfolio: Portfolio, created
   return `${dryRun ? "Would import" : "Imported"} ${changed} position${changed === 1 ? "" : "s"} into "${portfolio.name}" ${source} (${summary.added} new, ${summary.updated} updated).`;
 }
 
-// A Flex conflict can surface during lookup. Stage the usual collection migrations
+// A listing conflict can surface during lookup. Stage the usual collection migrations
 // until the entire file passes validation, including changes to portfolio targets.
-async function stageFlexListings(market: MarketContext) {
+async function stageImportListings(market: MarketContext) {
   const store = new StagedTickerRepository(market.store);
   let config = market.config;
   let migrations: TickerRecord[] = [];
@@ -179,12 +177,10 @@ export async function importPositionsFileCommand(
     }
     return failPortfolioCommand(ctx, error, `Failed to read ${options.path}.`);
   }
-  const flex = hasIbkrPositions(file);
-  const withData = flex ? withMarketData : withCollectionMarketData;
-  await withData(ctx, async (market) => {
+  await withMarketData(ctx, async (market) => {
     try {
-      const staged = flex ? await stageFlexListings(market) : null;
-      const { config, store } = staged ?? market;
+      const staged = await stageImportListings(market);
+      const { config, store } = staged;
       const { dataProvider } = market;
       const name = options.name ?? defaultImportPortfolioName(file.layout, options.path);
       const existing = findNamedCollection(config.portfolios, name);
@@ -234,7 +230,7 @@ export async function importPositionsFileCommand(
       }
 
       const changes = plan.rows.some((row) => !row.unchanged) || plan.removed.length > 0;
-      if (!dryRun) await staged?.commit();
+      if (!dryRun) await staged.commit();
       if (!dryRun && changes) {
         const latest = new Map<string, TickerRecord>([...plan.rows.map((row) => row.ticker), ...holdings]
           .map((ticker) => [ticker.metadata.ticker, ticker] as const));
