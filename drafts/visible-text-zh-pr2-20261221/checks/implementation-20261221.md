@@ -27,3 +27,8 @@ Pending
 - Add focused tests for translated CompanyFigures and MembersMenu noun/template branches.
 - Run the deeper Web and OpenTUI entry-point checks from `acceptance.csv`, including stock versus ETF/fund and real overview/member-menu states at narrow widths.
 - Review remaining raw English strings in the specified PR-2 surfaces before finalizing the fix list.
+
+Acceptance follow-up
+
+- Added the missing `Fwd P/E {year}` Simplified Chinese template after independent acceptance found `Fwd P/E FY27` still visible in the isolated Overview Web capture.
+- Focused tests remain 82 pass / 0 fail and all five typecheck groups pass after this correction.
