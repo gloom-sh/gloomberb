@@ -13,28 +13,34 @@ import {
   formatWeekdayDay,
 } from "./datetime-format";
 import { formatDayTime } from "./day-format";
-import { formatReaderDayTime, type ReportTime } from "./utc-time";
+import { formatReaderDayTime, readerClockSetting, setReaderClockZone, type ReportTime } from "./utc-time";
 
-const date = "2026-12-18T04:05:00Z";
-const now = Date.parse("2026-12-18T05:05:00Z");
+const date = "2026-12-18T12:05:00Z";
+const now = Date.parse("2026-12-18T13:05:00Z");
 const previousLanguage = getLanguage();
+const previousReaderClockZone = readerClockSetting();
 
-afterEach(() => setLanguage(previousLanguage));
+afterEach(() => {
+  setLanguage(previousLanguage);
+  setReaderClockZone(previousReaderClockZone);
+});
 
 test("shared dates localize Simplified Chinese while filing dates remain ISO", () => {
+  setReaderClockZone("UTC");
   setLanguage("zh-CN");
   expect(formatShortDate(date)).toBe("2026年12月18日");
   expect(formatShortDate(date, { year: false })).toBe("12月18日");
   expect(formatWeekdayDay(date)).toBe("周五 12月18日");
   expect(formatMonthYear("2026-12")).toBe("2026年12月");
   expect(formatFilingDate("2026-12-18")).toBe("2026-12-18");
-  expect(formatDayTime(date, "UTC")).toBe("2026年12月18日 04:05");
-  expect(formatFeedTime(date, now, "", { utc: true })).toBe("04:05");
-  expect(formatDetailDate(date, "", "UTC")).toBe("2026年12月18日, 04:05 UTC");
-  expect(formatReaderDayTime({ time: Date.parse(date), dateOnly: false } satisfies ReportTime, now)).toBe("周五 12月18日 04:05");
+  expect(formatDayTime(date, "UTC")).toBe("2026年12月18日 12:05");
+  expect(formatFeedTime(date, now, "", { utc: true })).toBe("12:05");
+  expect(formatDetailDate(date, "", "UTC")).toBe("2026年12月18日, 12:05 UTC");
+  expect(formatReaderDayTime({ time: Date.parse(date), dateOnly: false } satisfies ReportTime, now)).toBe("周五 12月18日 12:05");
 });
 
 test("shared dates localize Traditional Chinese and invalidate formatter language cache", () => {
+  setReaderClockZone("UTC");
   setLanguage("zh-CN");
   expect(formatShortDate(date)).toBe("2026年12月18日");
   setLanguage("zh-TW");
