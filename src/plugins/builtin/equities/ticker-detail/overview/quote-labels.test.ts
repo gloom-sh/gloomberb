@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { getLanguage, setLanguage, t } from "../../../../../i18n";
+import { getLanguage, setLanguage, t, tf } from "../../../../../i18n";
 import { quoteText } from "./quote-labels";
 
 const initialLanguage = getLanguage();
@@ -67,6 +67,7 @@ describe("quote labels", () => {
     ]);
     expect(t("equity:Shares outstanding")).toBe("总股本");
     expect(t("fund:Shares outstanding")).toBe("流通份额");
+    expect(tf("Fwd P/E {year}", { year: "FY27" })).toBe("预期市盈率 FY27");
     expect(t("Float")).toBe("流通股");
     expect(t("fund:Float")).toBe("流通份额");
     expect(t("P&L")).toBe("盈亏");

@@ -6965,6 +6965,7 @@ export const zhCN: Record<string, string> = {
   "TTM div yield": "TTM 股息率",
   "Div yield": "股息率",
   "Fiscal year end": "财年结束日",
+  "Fwd P/E {year}": "预期市盈率 {year}",
   "equity:Shares outstanding": "总股本",
   "fund:Shares outstanding": "流通份额",
   "Full profile": "完整资料",
