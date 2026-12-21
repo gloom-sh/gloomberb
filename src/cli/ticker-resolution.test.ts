@@ -856,4 +856,20 @@ test("saved TWSE keys for TPEx stocks keep quoting while new adds resolve to TPE
   // TWSE control stays TWSE.
   const control = await resolveCliTicker("2330:TWSE", store, dataProvider);
   expect(control.ticker.metadata.exchange).toBe("TWSE");
+
+  // Non-TWSE->TPEX listings keep their listing exchange even when tradingExchangeName differs.
+  const nonTaiwanProvider = createTestDataProvider({
+    getQuote: async (symbol, exchange) => createTestQuote({
+      symbol,
+      name: "Example GDR",
+      price: 25,
+      currency: "USD",
+      listingExchangeName: exchange || "LSE",
+      exchangeName: exchange || "LSE",
+      tradingExchangeName: "IOB",
+      lastUpdated: Date.now(),
+    }),
+  });
+  const lse = await resolveCliTicker("EXMP:LSE", store, nonTaiwanProvider);
+  expect(lse.ticker.metadata.exchange).toBe("LSE");
 });

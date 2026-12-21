@@ -102,6 +102,7 @@ import { cloudSearchBatch, cloudSplitHistoryBatch, cloudTickerChangesBatch } fro
 import { cappedAnswerStart, firstBarDate, reachesWindowStart, withOlderBars } from "./dated-chunks";
 import { chunked, mapWithConcurrency } from "../../utils/concurrency";
 import { errorMessage } from "../../utils/errors";
+import { isKnownTpexCode } from "./tpex-codes";
 
 const providerId = GLOOMBERB_CLOUD_PROVIDER_ID;
 /** Listings in one quote batch request: the most the service reads in a signed-out batch. */
@@ -513,14 +514,14 @@ function retainRequestedQuoteSymbol(quote: Quote, ticker: string): Quote {
   return requestedExchange || tickerHasListingSuffix(ticker) ? { ...quote, symbol: ticker } : quote;
 }
 
-/** Taiwan security code (4-6 alphanumeric starting with a digit: equities, ETFs, convertibles, warrants). */
-function isTaiwanBoardCode(symbol: string): boolean {
-  return /^[0-9][0-9A-Z]{3,5}$/.test(symbol);
+/** Whether a request asked TWSE for a confirmed TPEx listing code. */
+function canFallbackTaiwanBoard(target: { symbol: string; exchange?: string }): boolean {
+  return canonicalExchange(target.exchange) === "TWSE" && isKnownTpexCode(target.symbol);
 }
 
-/** Whether a request asked TWSE for a Taiwan code that may trade on TPEX instead. */
-function canFallbackTaiwanBoard(target: { symbol: string; exchange?: string }): boolean {
-  return canonicalExchange(target.exchange) === "TWSE" && isTaiwanBoardCode(target.symbol);
+/** Requires positive TPEX venue and symbol identity before relabeling a TWSE fallback response. */
+function matchesTpexFallbackQuote(quote: Quote | null | undefined, symbol: string): quote is Quote {
+  return !!quote && quoteMetadataMatchesTarget(quoteMetadataFromQuote(quote), symbol, "TPEX");
 }
 
 /** Preserves the requested listing venue while marking the board the quote actually trades on. */
@@ -616,14 +617,13 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     if (perpetual) return perpetualFinancials(await getPerpetualQuote(perpetual));
     const target = classFinancialsTarget(cloudInstrumentTarget(ticker, exchange));
     return withCloudFallback(async () => {
-      let response = await apiClient.getCloudFinancials(target.symbol, target.exchange, context?.statementHistory);
-      let tradingBoard: string | null = null;
-      let payload;
+      const response = await apiClient.getCloudFinancials(target.symbol, target.exchange, context?.statementHistory);
       try {
         if (isStaleCloudResponse(response)) {
           throw createProviderMiss(`Cloud financials are stale for ${ticker}`);
         }
-        payload = unwrapRequiredCloudResponse(response, `Cloud financials are unavailable for ${ticker}`);
+        const payload = unwrapRequiredCloudResponse(response, `Cloud financials are unavailable for ${ticker}`);
+        return retainRequestedFinancialsSymbol(mapCloudFinancials(payload, response.providerMeta), ticker);
       } catch (error) {
         if (!isNotFoundProviderMiss(error) || !canFallbackTaiwanBoard(target)) throw error;
         try {
@@ -631,18 +631,19 @@ export class GloomberbCloudProvider implements AssetDataProvider {
           if (isStaleCloudResponse(fallbackResponse)) {
             throw createProviderMiss(`Cloud financials are stale for ${ticker}`);
           }
-          payload = unwrapRequiredCloudResponse(fallbackResponse, `Cloud financials are unavailable for ${ticker}`);
-          response = fallbackResponse;
-          tradingBoard = "TPEX";
+          const fallbackPayload = unwrapRequiredCloudResponse(fallbackResponse, `Cloud financials are unavailable for ${ticker}`);
+          const mapped = mapCloudFinancials(fallbackPayload, fallbackResponse.providerMeta);
+          if (!matchesTpexFallbackQuote(mapped.quote, target.symbol)) {
+            throw mapped.quote ? otherListingMiss(ticker, mapped.quote) : createProviderMiss(`Cloud financials did not identify ${target.symbol} on TPEX`);
+          }
+          return retainRequestedFinancialsSymbol({
+            ...mapped,
+            quote: onRequestedBoard(mapped.quote, "TWSE", "TPEX"),
+          }, ticker);
         } catch {
           throw error;
         }
       }
-      const mapped = mapCloudFinancials(payload, response.providerMeta);
-      const boarded = tradingBoard && mapped.quote
-        ? { ...mapped, quote: onRequestedBoard(mapped.quote, "TWSE", tradingBoard) }
-        : mapped;
-      return retainRequestedFinancialsSymbol(boarded, ticker);
     }, `Cloud financials are unavailable for ${ticker}`);
   }
 
@@ -724,6 +725,7 @@ export class GloomberbCloudProvider implements AssetDataProvider {
           if (!isNotFoundProviderMiss(error) || !canFallbackTaiwanBoard(target)) throw error;
           try {
             const fallback = await readQuote({ symbol: target.symbol, exchange: "TPEX" });
+            if (!matchesTpexFallbackQuote(fallback, target.symbol)) throw otherListingMiss(ticker, fallback);
             return retainRequestedQuoteSymbol(onRequestedBoard(fallback, "TWSE", "TPEX"), ticker);
           } catch {
             throw error;
@@ -840,21 +842,22 @@ export class GloomberbCloudProvider implements AssetDataProvider {
       });
       if (tpexFallbacks.length > 0) {
         try {
+          const uniqueRequests = [...new Map(tpexFallbacks.map((entry) => [entry.request.symbol, entry.request])).values()];
           const fallbackResponse = await apiClient.getCloudQuotesBatch(
-            tpexFallbacks.map((entry) => entry.request),
+            uniqueRequests,
             options.forceRefresh ? "refresh" : "cache-first",
           );
           if (!isStaleCloudResponse(fallbackResponse) && (fallbackResponse.status === "success" || fallbackResponse.status === "partial") && fallbackResponse.data) {
             const { matched: fallbackMatched } = matchCloudBatchItems(
-              tpexFallbacks.map((entry) => entry.request),
+              uniqueRequests,
               fallbackResponse.data.items,
             );
-            const byFallbackTarget = new Map(fallbackMatched.map(({ target, item }) => [target, item]));
+            const byFallbackSymbol = new Map(fallbackMatched.map(({ target, item }) => [target.symbol, item]));
             for (const entry of tpexFallbacks) {
-              const item = byFallbackTarget.get(entry.request);
+              const item = byFallbackSymbol.get(entry.request.symbol);
               if (!item || (item.status !== "success" && item.status !== "partial") || !item.data) continue;
               const answered = mapQuote(item.stale === true ? { ...item.data, stale: true } : item.data);
-              if (pricesOtherListing(answered, entry.request)) continue;
+              if (!matchesTpexFallbackQuote(answered, entry.request.symbol)) continue;
               results[entry.index] = {
                 target: entry.target,
                 quote: retainRequestedQuoteSymbol(onRequestedBoard(answered, "TWSE", "TPEX"), entry.target.symbol),

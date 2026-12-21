@@ -2692,9 +2692,21 @@ test("Taiwan explicit TWSE queries match TPEx listings without matching TWSE lis
   expect(matchesExplicitVenue(phison, tpexQuery)).toBe(true);
 
   const shipped = await majorListings();
-  for (const code of ["6690", "3067", "6146", "6758"]) {
+  const expectedTpexIssuers: ReadonlyArray<[string, string]> = [
+    ["3067", "PNC International Inc."],
+    ["7832", "Intelligene Inc."],
+    ["6690", "Acer Cyber Security Inc."],
+    ["6146", "Sporton International Inc."],
+    ["6758", "A-SPINE Asia Co., Ltd."],
+  ];
+  for (const [code, expectedName] of expectedTpexIssuers) {
     const rows = shipped.filter((row) => row[0] === code && (row[2] === "TWSE" || row[2] === "TPEX"));
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows.every((row) => row[2] === "TPEX")).toBe(true);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.[2]).toBe("TPEX");
+    expect(rows[0]?.[1]).toBe(expectedName);
   }
+  const tw3067 = shipped.find((row) => row[0] === "3067" && row[2] === "TPEX");
+  const tw7832 = shipped.find((row) => row[0] === "7832" && row[2] === "TPEX");
+  expect(tw3067?.[1]).not.toMatch(/Hang Seng|iShares/i);
+  expect(tw7832?.[1]).not.toMatch(/Bandai Namco/i);
 });

@@ -406,8 +406,9 @@ async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider
   if (!Number.isFinite(quote.price) || quote.price === 0 || !(quote.lastUpdated > 0)) return null;
   if (quote.delisting || noLongerTradingNote(listing.key, quote)) return null;
   if (UNLISTED_TYPES.has(quote.instrumentType?.trim().toUpperCase() ?? "")) return null;
-  // Save new listings under their actual trading board when a quote routed from a split-board alias (e.g. TWSE -> TPEX).
-  const resolvedExchange = !currentSnapshot ? (quoteTradingExchange(quote) || exchange) : exchange;
+  // Save new listings under TPEX only when a quote routed from the legacy TWSE alias to TPEX.
+  const tradingExchange = quoteTradingExchange(quote);
+  const resolvedExchange = !currentSnapshot && exchange === "TWSE" && tradingExchange === "TPEX" ? "TPEX" : exchange;
   const optionName = parseOptionTicker(listing.symbol) ? optionContractName(listing.symbol) : null;
   const quotedName = quote.name?.trim();
   return {
@@ -479,11 +480,12 @@ async function nameFromListingQuote(
     const quoteExchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
     const tradingExchange = quoteTradingExchange(quote);
     const ownExchange = canonicalExchange(metadata.exchange);
+    const isConfirmedTpexAlias = ownExchange === "TPEX" && quoteExchange === "TWSE" && tradingExchange === "TPEX";
     if (acceptsSnapshotIssuer) {
       const quoted = { symbol: quote.symbol ?? "", exchange: quoteExchange };
       if ((!snapshotListingKey(quoted)?.exchange && !quote.delisting) || !matchesSnapshotListing(savedListingName(ticker), quoted)
         || !acceptsSnapshotIssuer(name || null)) return { ticker, quote: null };
-    } else if ((quoteExchange !== ownExchange && tradingExchange !== ownExchange) || (!quoteExchange && !quote.delisting)) return { ticker, quote: null };
+    } else if ((quoteExchange !== ownExchange && !isConfirmedTpexAlias) || (!quoteExchange && !quote.delisting)) return { ticker, quote: null };
     if (!name || name === metadata.name || (isLowQualityTickerName(name, metadata.ticker) && !isLowQualityTickerName(metadata.name, metadata.ticker))) return { ticker, quote };
     const named: TickerRecord = { ...ticker, metadata: { ...metadata, name } };
     await store.saveTicker(named);
