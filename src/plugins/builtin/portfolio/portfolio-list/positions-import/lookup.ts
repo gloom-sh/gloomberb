@@ -1,6 +1,5 @@
 import type { AppTickerRepositoryPort } from "../../../../../core/app-service-ports";
 import { ListingArgError } from "../../../../../cli/listing-arg";
-import { StagedTickerRepository, type TickerSource } from "../../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
 import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail, matchesIsinResult } from "../../../../../portfolio/positions-import/listing";
 import {
@@ -98,27 +97,35 @@ type ValidationLookupItem = Pick<
   "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "currency"
 >;
 
-function readOnlyTickerSource(source: TickerSource): TickerSource {
+/**
+ * Every query sees the same saved listings. Upserts enrich individual records in place,
+ * so give them detached copies and keep their results local to the query that found them.
+ * Only the planner can assign final keys once every row has resolved independently.
+ */
+function tickerSnapshot(saved: readonly TickerRecord[]): AppTickerRepositoryPort {
+  const byKey = new Map(saved.map((row) => [row.metadata.ticker, row]));
   return {
     loadTicker: async (symbol) => {
-      const row = await source.loadTicker(symbol);
+      const row = byKey.get(symbol);
       return row ? structuredClone(row) : null;
     },
-    loadAllTickers: async () => (await source.loadAllTickers()).map((row) => structuredClone(row)),
+    // Local search only reads the listings. Avoid copying all saved lots for every query.
+    loadAllTickers: async () => [...saved],
+    createTicker: async (metadata) => ({ metadata }),
     saveTicker: async () => {},
+    deleteTicker: async () => { throw new Error("Cannot delete tickers during import lookup."); },
   };
 }
 
 /**
- * Resolves validation-only IBKR rows (zero-share summaries and skipped net-zero groups) through
- * the same ISIN/symbol listing resolution as nonzero rows, backed by a cloned read-only overlay
- * so validation-only rows never mutate staged or persisted state.
+ * Resolves validation-only IBKR rows (zero-share summaries and skipped net-zero groups)
+ * against the same snapshot as open positions.
  * Deduplicates identical lookup specs and enforces explicit lookup bounds before any network call.
  */
 async function resolveValidationListings(
   zeros: readonly IbkrZeroSummary[],
   skippedGroups: readonly IbkrSkippedGroup[],
-  staging: StagedTickerRepository,
+  snapshot: AppTickerRepositoryPort,
   dataProvider: DataProvider,
   existingIsinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
 ): Promise<Map<string, readonly TickerRecord[]>> {
@@ -146,8 +153,6 @@ async function resolveValidationListings(
       "too-many",
     );
   }
-  const readOnlyBase = readOnlyTickerSource(staging);
-  const zeroStaging = new StagedTickerRepository(readOnlyBase);
   const resolved = new Map<string, readonly TickerRecord[]>();
   const setGroup = (lookupSymbols: readonly string[], tickers: readonly TickerRecord[]) => {
     for (const key of lookupSymbols) resolved.set(key, tickers);
@@ -176,12 +181,12 @@ async function resolveValidationListings(
       : null;
     const single = choice?.kind === "listing" ? choice.result : choice?.kind === "conflict" ? choice.candidate : null;
     if (single) {
-      const { ticker } = await upsertTickerFromSearchResult(zeroStaging, single);
+      const { ticker } = await upsertTickerFromSearchResult(snapshot, single);
       setGroup(lookupSymbols, [ticker]);
     } else if (choice?.kind === "choose") {
       const candidates: TickerRecord[] = [];
       for (const result of choice.results) {
-        const { ticker } = await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyBase), result);
+        const { ticker } = await upsertTickerFromSearchResult(snapshot, result);
         candidates.push(ticker);
       }
       setGroup(lookupSymbols, candidates);
@@ -193,15 +198,13 @@ async function resolveValidationListings(
     }
   }
   if (queries.size > 0) {
-    for (const lookup of await resolveTickersForCli([...queries.keys()], zeroStaging, dataProvider, undefined, { currentSnapshot: true })) {
+    for (const lookup of await resolveTickersForCli([...queries.keys()], snapshot, dataProvider, undefined, { currentSnapshot: true })) {
       const keys = queries.get(lookup.input) ?? [];
       if (lookup.error || lookup.listingEnd || movedAwayChange(lookup.change)) {
         for (const key of keys) resolved.set(key, []);
         continue;
       }
-      const key = lookup.ticker.metadata.ticker;
-      const ticker = await zeroStaging.loadTicker(key) ?? lookup.ticker;
-      for (const zeroKey of keys) resolved.set(zeroKey, [ticker]);
+      setGroup(keys, [lookup.ticker]);
     }
   }
   return resolved;
@@ -218,9 +221,8 @@ export async function lookUpFilePositions(
     skippedGroups?: readonly IbkrSkippedGroup[];
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
-  // Snapshot pre-lookup saved rows across all portfolios/watchlists before staging can mutate any copy.
   const savedBefore = (await store.loadAllTickers()).map((row) => structuredClone(row));
-  const staging = new StagedTickerRepository(readOnlyTickerSource(store));
+  const snapshot = tickerSnapshot(savedBefore);
   const resolutions = new Map<string, ImportSymbolResolution>();
   attachSavedTickers(resolutions, savedBefore);
   const unsaved = new Set<string>();
@@ -254,17 +256,14 @@ export async function lookUpFilePositions(
       })
       : null;
     if (choice?.kind === "listing") {
-      const { ticker, created } = await upsertTickerFromSearchResult(staging, choice.result);
+      const { ticker, created } = await upsertTickerFromSearchResult(snapshot, choice.result);
       if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
       noteUnsaved(ticker);
       resolutions.set(position.lookupSymbol, { ticker, notes: choice.note ? [choice.note] : [] });
     } else if (choice?.kind === "choose") {
-      const readOnlyChoiceBase = readOnlyTickerSource(store);
       const options: ListingOption[] = [];
       for (const result of choice.results) {
-        // Each candidate runs in its own cloned read-only staging so unpicked or losing candidates
-        // never mutate live staging or persisted tickers.
-        const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyChoiceBase), result);
+        const { ticker, created } = await upsertTickerFromSearchResult(snapshot, result);
         if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
         options.push({ ticker, detail: listingChoiceDetail(result) });
       }
@@ -273,7 +272,7 @@ export async function lookUpFilePositions(
       // Keep a sole rejected hit as read-only Flex overlap evidence. Never retry a
       // contradictory ISIN answer as an unconstrained symbol lookup.
       const evidence = position.ibkrEvidence?.length && choice.candidate
-        ? (await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyTickerSource(store)), choice.candidate)).ticker
+        ? (await upsertTickerFromSearchResult(snapshot, choice.candidate)).ticker
         : undefined;
       resolutions.set(position.lookupSymbol, { error: choice.reason, evidence });
     } else if (position.ticker) {
@@ -306,7 +305,7 @@ export async function lookUpFilePositions(
   // A conflict refuses the import: the symbols are not looked up for nothing.
   if (conflicts.length > 0) return { resolutions, unsaved, conflicts };
   if (queries.size > 0) {
-    for (const lookup of await resolveTickersForCli([...queries.keys()], staging, dataProvider, undefined, { ...options, currentSnapshot: true })) {
+    for (const lookup of await resolveTickersForCli([...queries.keys()], snapshot, dataProvider, undefined, { ...options, currentSnapshot: true })) {
       const keys = queries.get(lookup.input) ?? [lookup.input];
       const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
       if (lookup.error) {
@@ -319,7 +318,7 @@ export async function lookUpFilePositions(
         set({ error: [lookup.listingEnd, change].filter(Boolean).join(" ") });
         continue;
       }
-      const ticker = await staging.loadTicker(lookup.ticker.metadata.ticker) ?? lookup.ticker;
+      const { ticker } = lookup;
       for (const key of keys) {
         const position = byKey.get(key)!;
         if (position.isin && (targets?.picked.has(key) || answered.has(key))) {
@@ -344,7 +343,7 @@ export async function lookUpFilePositions(
   const needZeros = zeros.length > 0 && (hasOpenIbkr || skipped.length > 0);
   const needSkipped = skipped.length > 0 && (hasOpenIbkr || zeros.length > 0 || skipped.length > 1);
   const zeroSummaryResolutions = needZeros || needSkipped
-    ? await resolveValidationListings(needZeros ? zeros : [], needSkipped ? skipped : [], staging, dataProvider, isinAnswers)
+    ? await resolveValidationListings(needZeros ? zeros : [], needSkipped ? skipped : [], snapshot, dataProvider, isinAnswers)
     : undefined;
   if (zeroSummaryResolutions?.size) {
     attachZeroSummaryResolutions(resolutions, zeroSummaryResolutions);

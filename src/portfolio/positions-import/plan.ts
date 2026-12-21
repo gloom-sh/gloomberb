@@ -337,9 +337,8 @@ function listingGroupKey(ticker: TickerRecord): string {
 }
 
 /**
- * Whether two resolved `TickerRecord`s represent the same listing venue regardless of whether
- * isolated choice staging vs shared symbol staging gave them different provisional keys (e.g.
- * `SAP` vs `SAP:XETR` both on `XETRA`), while keeping different venues on the same bare key separate.
+ * Match the same venue across provisional keys (e.g. `SAP` and `SAP:XETR` on `XETRA`),
+ * while keeping different venues on the same bare key separate.
  */
 function sameResolvedListing(ca: TickerRecord, cb: TickerRecord): boolean {
   if (ca.metadata.ticker === cb.metadata.ticker) {
@@ -625,9 +624,8 @@ export function buildPositionsImportPlan({
       ticker = resolution.ticker;
       notes = resolution.notes ?? [];
     }
-    // Group by canonical resolved listing (symbol + venue) so different venues never combine
-    // just because they provisionally claimed the same bare key, and identical venues combine even
-    // when isolated choice staging vs shared symbol staging assigned different provisional keys.
+    // Independent lookups can claim the same bare key for different venues.
+    // Group by resolved listing (symbol + venue) before assigning storage keys.
     const groupKey = listingGroupKey(ticker);
     const matchedHolding = heldByListing.get(groupKey) ?? null;
     // Other portfolios reserve their exact storage key, never a spelling alias in the target.
@@ -647,7 +645,7 @@ export function buildPositionsImportPlan({
       groups.set(groupKey, group);
     } else {
       if (group.choiceOnly && !fromChoice) {
-        // Prefer the shared-staging ticker key over an isolated choice candidate's provisional key.
+        // Prefer the directly resolved ticker over a choice candidate for the same listing.
         group.ticker = ticker;
         group.choiceOnly = false;
       }

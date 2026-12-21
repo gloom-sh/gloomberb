@@ -1755,9 +1755,8 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       provider: dualSapProvider,
       unpickedKey: "DE0007164600",
     },
-    // Fresh store: staging B's FWB2 2-share lot before A's XETRA 4-share lot gives A's lot provisional key SAP:XETR
-    // while isolated choice lookup gives XETRA bare key SAP; A's overlapping 7-share summary must still refuse when
-    // unpicked or explicitly skipped.
+    // Both venues provisionally use SAP on a fresh store. A's overlapping summary must
+    // still refuse when unpicked or explicitly skipped, regardless of B's separate lot.
     {
       rows: [
         "B,Core,SAP,,,2,EUR,FWB2,LOT",
@@ -1786,15 +1785,15 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
             store,
             dataProvider: provider,
           });
-          // Verify differing provisional keys on the fresh-store FWB2-before-XETRA case (B=SAP/FWB2, A=SAP:XETR/XETRA, choice=SAP/XETRA).
-          if (order[0] === "B,Core,SAP,,,2,EUR,FWB2,LOT") {
+          // Neither symbol query sees a bare key claimed by the other.
+          if (order.includes("B,Core,SAP,,,2,EUR,FWB2,LOT")) {
             const fwbPos = file.positions.find((p) => p.exchange === "FWB2")!;
             const xetraPos = file.positions.find((p) => p.exchange === "XETRA")!;
             const fwbRes = lookup.resolutions.get(fwbPos.lookupSymbol);
             const xetraRes = lookup.resolutions.get(xetraPos.lookupSymbol);
             const sumRes = lookup.resolutions.get("DE0007164600");
             expect(fwbRes && "ticker" in fwbRes ? [fwbRes.ticker.metadata.ticker, fwbRes.ticker.metadata.exchange] : null).toEqual(["SAP", "FWB2"]);
-            expect(xetraRes && "ticker" in xetraRes ? [xetraRes.ticker.metadata.ticker, xetraRes.ticker.metadata.exchange] : null).toEqual(["SAP:XETR", "XETRA"]);
+            expect(xetraRes && "ticker" in xetraRes ? [xetraRes.ticker.metadata.ticker, xetraRes.ticker.metadata.exchange] : null).toEqual(["SAP", "XETRA"]);
             const xetraChoice = sumRes && "choices" in sumRes ? sumRes.choices.find((o) => o.ticker.metadata.exchange === "XETRA")?.ticker : null;
             expect(xetraChoice ? [xetraChoice.metadata.ticker, xetraChoice.metadata.exchange] : null).toEqual(["SAP", "XETRA"]);
           }
@@ -1940,7 +1939,7 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
         const opts = choice && "choices" in choice ? choice.choices : [];
         const fwbTicker = opts.find((o) => o.ticker.metadata.exchange === "FWB2")!.ticker;
         const xetraChoiceTicker = opts.find((o) => o.ticker.metadata.exchange === "XETRA")!.ticker;
-        // Both isolated FWB2 choice and shared XETRA lot provisionally claim bare `SAP` on a fresh store.
+        // Both the FWB2 choice and XETRA lot provisionally claim bare `SAP` on a fresh store.
         expect(fwbTicker.metadata.ticker).toBe("SAP");
         expect(lotRes && "ticker" in lotRes ? lotRes.ticker.metadata.ticker : null).toBe("SAP");
         // Unpicked/losing choice candidates never mutate live store or leak into persisted tickers.
@@ -3143,11 +3142,15 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
-  test("a USD row without a venue waits for a choice and cannot replace the London lots", async () => {
+  test("a USD row without a venue cannot borrow Amsterdam or replace the London lots", async () => {
     const columns = "Symbol,ISIN,Listing Exchange,Position,Price Currency,Avg Cost,Cost Currency";
     const amsterdam = `IWDA,${WORLD},AMS,8,USD,35,USD`;
     const dataProvider = createTestDataProvider({ search: async (query) => query === WORLD ? world : [] });
-    for (const waiting of [`,${WORLD},,5,USD,35,USD`, `IWDA,${WORLD},,5,USD,35,USD`]) {
+    for (const [waiting, kind] of [
+      [`,${WORLD},,5,USD,35,USD`, "choose"],
+      [`IWDA,${WORLD},,5,USD,35,USD`, "choose"],
+      ["IWDA,,,5,USD,35,USD", "lookup"],
+    ] as const) {
       for (const rows of [[amsterdam, waiting], [waiting, amsterdam]]) {
         const csv = [columns, ...rows].join("\n");
         const persistence = new AppPersistence(":memory:");
@@ -3162,20 +3165,50 @@ describe("the listing of a position named by ISIN", () => {
           const initial = writes();
           const preview = await run(store, csv, "merge", true, undefined, dataProvider);
           expect(preview.positions).toMatchObject([{ symbol: "IWDA", exchange: "AMS", shares: 8 }]);
-          expect(preview.skipped).toMatchObject([{ kind: "choose", line: rows.indexOf(waiting) + 2 }]);
-          expect(preview.choices[0].listings).toMatchObject([{ exchange: "AMS" }, { exchange: "LSE" }]);
+          expect(preview.skipped).toMatchObject([{ kind, line: rows.indexOf(waiting) + 2 }]);
+          if (kind === "choose") {
+            expect(preview.choices[0].listings).toMatchObject([{ exchange: "AMS" }, { exchange: "LSE" }]);
+          }
           for (const dryRun of [true, false]) {
             await expect(run(store, csv, "replace", dryRun, undefined, dataProvider)).rejects.toThrow(/Replace needs/);
           }
           expect(writes()).toEqual(initial);
+          expect(await store.loadTicker("IWDA:LSE")).toEqual(before);
           const saved = await run(store, csv, "merge", false, undefined, dataProvider);
           expect(saved.positions).toEqual(preview.positions);
+          expect(saved.skipped).toEqual(preview.skipped);
           expect((await store.loadTicker("IWDA"))!.metadata.positions).toMatchObject([{ shares: 8, avgCost: 35 }]);
           expect(await store.loadTicker("IWDA:LSE")).toEqual(before);
         } finally {
           persistence.close();
         }
       }
+    }
+  });
+
+  test("Flex validation cannot take a bare symbol's venue from an open or zero-share row", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const dataProvider = createTestDataProvider({ search: async (query) => query === WORLD ? world : [] });
+      for (const shares of [8, 0]) {
+        const file = parsePositionsFile([
+          "ClientAccountID,Symbol,ISIN,Position,CurrencyPrimary,ListingExchange,LevelOfDetail",
+          "A,AAPL,,1,USD,NASDAQ,SUMMARY",
+          `B,IWDA,${WORLD},${shares},USD,AMS,SUMMARY`,
+          "C,IWDA,,0,USD,,SUMMARY",
+        ].join("\n"), NOW);
+        const { zeroSummaryResolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+        const bare = file.ibkrZeroSummaries!.find((row) => !row.isin)!;
+        expect(zeroSummaryResolutions?.get(bare.lookupSymbol)).toEqual([]);
+        if (!shares) {
+          const named = file.ibkrZeroSummaries!.find((row) => row.isin === WORLD)!;
+          expect(zeroSummaryResolutions?.get(named.lookupSymbol)).toMatchObject([{ metadata: { exchange: "AMS" } }]);
+        }
+      }
+      expect(await store.loadAllTickers()).toEqual([]);
+    } finally {
+      persistence.close();
     }
   });
 
