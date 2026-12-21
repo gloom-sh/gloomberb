@@ -164,26 +164,33 @@ function catalogOutput(value: unknown): ChartSeriesCatalogItem[] {
   return value.map(catalogItem);
 }
 
-type Parser<T> = (value: unknown, path: string) => T;
+type Parser<T> = ((value: unknown, path: string) => T) & { optional?: true };
 
 // One table both authorizes and decodes each field. Even optional members need a
 // parser, so extending the public type without its wire format fails typecheck.
 function fields<T extends object>(parsers: { [K in keyof T]-?: Parser<T[K]> }): Parser<T> {
-  const keys = Object.keys(parsers) as (keyof T & string)[];
+  type Key = keyof T & string;
+  const required = (Object.keys(parsers) as Key[]).filter((key) => !parsers[key].optional);
   return (value, path) => {
     const input = object(value, path);
-    onlyKeys(input, path, keys);
     const output = {} as T;
-    for (const key of keys) {
+    // Most points are just date, observedAt and value. Visit only the fields supplied.
+    for (const key of Object.keys(input) as Key[]) {
+      if (!Object.hasOwn(parsers, key)) fail(path, `unsupported field "${key}".`);
       const parsed = parsers[key](input[key], `${path} ${key}`);
       if (parsed !== undefined) output[key] = parsed;
+    }
+    for (const key of required) {
+      if (!Object.hasOwn(output, key)) fail(`${path} ${key}`, "required field missing.");
     }
     return output;
   };
 }
 
 function optional<T>(parse: Parser<T>): Parser<T | undefined> {
-  return (value, path) => value === undefined ? undefined : parse(value, path);
+  const field: Parser<T | undefined> = (value, path) => value === undefined ? undefined : parse(value, path);
+  field.optional = true;
+  return field;
 }
 
 function nullable<T>(parse: Parser<T>): Parser<T | null> {
@@ -196,7 +203,11 @@ function arrayOf<T>(parse: Parser<T>, itemName?: string): Parser<T[]> {
     if (value.length > MAX_CHART_SERIES_POINTS) {
       fail(path, `returned ${value.length} ${itemName ?? "item"}s; maximum is ${MAX_CHART_SERIES_POINTS}.`);
     }
-    return Array.from(value, (item, index) => parse(item, `${itemName ?? path} ${index}`));
+    const result = new Array<T>(value.length);
+    for (let index = 0; index < result.length; index++) {
+      result[index] = parse(value[index], `${itemName ?? path} ${index}`);
+    }
+    return result;
   };
 }
 

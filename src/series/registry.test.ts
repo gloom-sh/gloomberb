@@ -1,4 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { CapabilityRegistry } from "../capabilities/registry";
+import { registeredSeriesCapability, resolveRegisteredSeries } from "./capability";
 import { SeriesRegistry, seriesExpression, seriesNamedBy } from "./registry";
 import { normalizeSeriesPoints, resolveLoadedSeries, seriesLoadWindow } from "./resolve";
 import { chartSeriesResolveOutputSchema } from "../capabilities/chart-series";
@@ -144,6 +146,25 @@ describe("series registry", () => {
 });
 
 describe("loading a series", () => {
+  test("local and capability callers each validate registered output once", async () => {
+    const registry = new SeriesRegistry();
+    registry.register("garden", loaded({ load: () => [{ date: "2025-01-02", value: 42 }] }));
+    const capabilities = new CapabilityRegistry();
+    capabilities.register("garden", registeredSeriesCapability(registry, "garden"));
+    const request = { seriesId: "rain", viewport: { range: "1Y", resolution: "auto" } } as const;
+    const parse = spyOn(chartSeriesResolveOutputSchema, "parse");
+    try {
+      const local = await resolveRegisteredSeries(registry, "garden", request);
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(local?.points[0]?.value).toBe(42);
+      const registered = await capabilities.invoke<typeof local>("garden", "resolve", request, { renderer: true });
+      expect(registered).toEqual(local);
+      expect(parse).toHaveBeenCalledTimes(2);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   test("points become one per instant, oldest first, with bare dates read as UTC days and bad values as gaps", () => {
     const points = normalizeSeriesPoints([
       { date: "2024-03-02", value: 2 },

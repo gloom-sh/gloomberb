@@ -256,6 +256,24 @@ describe("CapabilityRegistry", () => {
     }
   });
 
+  test("a full chart accepts sparse fields and checks even the last point", () => {
+    const date = new Date("2025-01-02");
+    const scalar = { date, observedAt: date, value: 42 };
+    const bar = { ...scalar, open: 41, high: 43, low: 40, close: 42, volume: 100 };
+    const points = new Array<unknown>(MAX_CHART_SERIES_POINTS).fill(scalar);
+    const parse = () => chartSeriesResolveOutputSchema.parse({
+      id: "prices", label: "Prices", color: "#fff", unit: "USD", unitGroup: "price", nativeFrequency: "daily",
+      style: "line", dataShape: "scalar", transform: "raw", axis: "left", panelId: "main", interpolation: "none", points,
+    });
+    const last = points.length - 1;
+    points[last] = bar;
+    expect(parse().points[last]).toEqual(bar);
+    points[last] = { date, observedAt: date };
+    expect(parse).toThrow(`point ${last} value`);
+    points[last] = { ...scalar, constructor: true };
+    expect(parse).toThrow(`point ${last}: unsupported field "constructor"`);
+  });
+
   test("rejected prices survive local and JSON chart resolution without weakening plotted values", () => {
     const date = new Date("2025-01-02");
     const quote = valuationQuoteIssue(createTestQuote({ price: NaN, lastUpdated: date.getTime() }))!;
