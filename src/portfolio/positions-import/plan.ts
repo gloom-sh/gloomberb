@@ -559,12 +559,14 @@ export function buildPositionsImportPlan({
   }
   holdings = holdings.filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id));
   const blankHoldings = new Map<string, TickerRecord>();
+  const heldSymbols = new Set<string>();
   const heldByKey = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
   const heldByListing = new Map<string, TickerRecord>();
   const ambiguousHoldings = new Map<string, string>();
   for (const ticker of holdings) {
     const key = listingGroupKey(ticker);
     const { symbol, exchange } = resolvedListingIdentity(ticker);
+    heldSymbols.add(symbol);
     if (!exchange) {
       blankHoldings.set(symbol, ticker);
       const hkCode = hongKongWorkingCode(symbol);
@@ -671,7 +673,10 @@ export function buildPositionsImportPlan({
     const saved = savedByKey.get(ticker.metadata.ticker);
     const matchedSaved = matchedHolding ?? (saved && listingGroupKey(saved) === groupKey ? saved : null);
     recordVenues(position, ticker);
+    const identity = resolvedListingIdentity(ticker);
+    const unknownVenue = !identity.exchange && !matchedHolding && (saved || heldSymbols.has(identity.symbol));
     const conflict = positionMismatch(position, ticker)
+      ?? (unknownVenue ? "cannot identify the saved listing without an exchange" : null)
       ?? (matchedSaved && positionMismatch(position, matchedSaved));
     if (conflict) {
       skipped.push({ line, label, reason: `${ticker.metadata.ticker}: ${conflict}`, kind: "lookup", symbol: position.symbol });
@@ -734,7 +739,7 @@ export function buildPositionsImportPlan({
   const claimedKeys = new Set<string>(savedByKey.keys());
   const assignQualifiedKey = (group: PlanGroup): string | null => {
     const { symbol, exchange } = resolvedListingIdentity(group.ticker);
-    if (!symbol || !exchange) return null;
+    if (!symbol || !exchange) return `Cannot assign an occupied key to ${symbol} without a listing exchange.`;
     const qualified = publicTickerKey(symbol, exchange);
     const existingQualified = savedByKey.get(qualified);
     if (existingQualified) {

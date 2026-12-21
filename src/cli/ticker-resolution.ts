@@ -127,6 +127,14 @@ function searchListingIdentity(row: InstrumentSearchResult): ListingIdentity {
   return { symbol: getSearchResultSymbol(row), exchange: listingExchange(row), name: row.name };
 }
 
+/** A snapshot identifies the listing by its trading venue. Keep the route on
+ * the broker contract without letting it replace the ticker's primary venue.
+ */
+export function upsertSnapshotListing(store: AppTickerRepositoryPort, result: InstrumentSearchResult) {
+  const exchange = listingExchange(result);
+  return upsertTickerFromSearchResult(store, exchange === result.exchange ? result : { ...result, exchange });
+}
+
 function matchesIssuer(name: string | null, other: string | null): boolean {
   return name === other || sameCompanyName(name, other);
 }
@@ -187,6 +195,7 @@ export async function resolveCliTicker(
   }
   const notSymbol = notASymbolError(symbol);
   if (notSymbol) throw notSymbol;
+  const upsert = options.currentSnapshot ? upsertSnapshotListing : upsertTickerFromSearchResult;
   const deps: ListingDeps = { store, dataProvider };
   // A vendor's suffix is the venue it names (GARAN.IS is GARAN:BIST), so the listing is saved under one key. A word that
   // names a company is read below, once the lookup says no listing trades as it (`oneWordCompanyName`).
@@ -257,7 +266,7 @@ export async function resolveCliTicker(
   if (known) {
     const snapshot = options.currentSnapshot ? await snapshotListing(searchListingIdentity(known.result)) : undefined;
     const result = snapshot?.current && !snapshot.acceptsIssuer(known.result.name) ? snapshot.current : known.result;
-    const { ticker, created } = await upsertTickerFromSearchResult(store, result);
+    const { ticker, created } = await upsert(store, result);
     if (!created) requireCurrentIssuer(ticker, snapshot);
     const named = options.currentSnapshot || created
       ? await nameFromListingQuote(ticker, store, dataProvider, known.quote, snapshot?.acceptsIssuer)
@@ -336,7 +345,7 @@ export async function resolveCliTicker(
   const snapshot = options.currentSnapshot
     ? await snapshotListing(searchListingIdentity(resolved.result), resolved.quote ? undefined : resolved.result) : undefined;
   const result = snapshot?.current ?? resolved.result;
-  const { ticker, created } = await upsertTickerFromSearchResult(store, result);
+  const { ticker, created } = await upsert(store, result);
   if (!created) requireCurrentIssuer(ticker, snapshot);
   // A listing saved before (by an earlier look at a list) is read again too: its quote says whether it still trades.
   const named = options.currentSnapshot || created || !bareQuote

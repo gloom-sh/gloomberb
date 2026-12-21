@@ -1,6 +1,6 @@
 import type { AppTickerRepositoryPort } from "../../../../../core/app-service-ports";
 import { ListingArgError } from "../../../../../cli/listing-arg";
-import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
+import { resolveTickersForCli, upsertSnapshotListing } from "../../../../../cli/ticker-resolution";
 import { brokerVenueCodes, chooseIsinListing, isLiveIsinResult, listingChoiceDetail, matchesIsinResult } from "../../../../../portfolio/positions-import/listing";
 import {
   ibkrZeroLookupKey,
@@ -16,7 +16,6 @@ import {
 import { attachSavedTickers, attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
-import { upsertTickerFromSearchResult } from "../../../../../tickers/search/upsert";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import type { TickerRecord } from "../../../../../types/ticker";
@@ -181,12 +180,12 @@ async function resolveValidationListings(
       : null;
     const single = choice?.kind === "listing" ? choice.result : choice?.kind === "conflict" ? choice.candidate : null;
     if (single) {
-      const { ticker } = await upsertTickerFromSearchResult(snapshot, single);
+      const { ticker } = await upsertSnapshotListing(snapshot, single);
       setGroup(lookupSymbols, [ticker]);
     } else if (choice?.kind === "choose") {
       const candidates: TickerRecord[] = [];
       for (const result of choice.results) {
-        const { ticker } = await upsertTickerFromSearchResult(snapshot, result);
+        const { ticker } = await upsertSnapshotListing(snapshot, result);
         candidates.push(ticker);
       }
       setGroup(lookupSymbols, candidates);
@@ -256,14 +255,14 @@ export async function lookUpFilePositions(
       })
       : null;
     if (choice?.kind === "listing") {
-      const { ticker, created } = await upsertTickerFromSearchResult(snapshot, choice.result);
+      const { ticker, created } = await upsertSnapshotListing(snapshot, choice.result);
       if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
       noteUnsaved(ticker);
       resolutions.set(position.lookupSymbol, { ticker, notes: choice.note ? [choice.note] : [] });
     } else if (choice?.kind === "choose") {
       const options: ListingOption[] = [];
       for (const result of choice.results) {
-        const { ticker, created } = await upsertTickerFromSearchResult(snapshot, result);
+        const { ticker, created } = await upsertSnapshotListing(snapshot, result);
         if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
         options.push({ ticker, detail: listingChoiceDetail(result) });
       }
@@ -272,7 +271,7 @@ export async function lookUpFilePositions(
       // Keep a sole rejected hit as read-only Flex overlap evidence. Never retry a
       // contradictory ISIN answer as an unconstrained symbol lookup.
       const evidence = position.ibkrEvidence?.length && choice.candidate
-        ? (await upsertTickerFromSearchResult(snapshot, choice.candidate)).ticker
+        ? (await upsertSnapshotListing(snapshot, choice.candidate)).ticker
         : undefined;
       resolutions.set(position.lookupSymbol, { error: choice.reason, evidence });
     } else if (position.ticker) {

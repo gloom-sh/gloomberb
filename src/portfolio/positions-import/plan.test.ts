@@ -3301,6 +3301,80 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("routed search hits use the primary exchange and keep the original AAPL lots", async () => {
+    const routed = { ...aapl, exchange: "SMART", primaryExchange: "NASDAQ" };
+    const dataProvider = createTestDataProvider({ search: async (query) => query === apple ? [routed] : [] });
+    for (const mode of ["merge", "replace"] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(createTestTicker("AAPL", aapl.name, {
+          exchange: "NASDAQ", isin: apple, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)],
+        }));
+        const before = await store.loadTicker("AAPL");
+        for (const csv of [
+          `Symbol,ISIN,Exchange,Shares\nAAPL,${apple},NASDAQ,5`,
+          `Symbol,ISIN,Shares\nAAPL,${apple},5`,
+          `ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail\nA,AAPL,${apple},NASDAQ,5,SUMMARY`,
+        ]) {
+          for (const dryRun of [true, false]) {
+            const result = await run(store, csv, mode, dryRun, undefined, dataProvider);
+            expect(result.positions).toMatchObject([{ symbol: "AAPL", exchange: "NASDAQ", heldLots: 2, unchanged: true }]);
+            expect(result.skipped).toEqual([]);
+            expect(await store.loadTicker("AAPL")).toEqual(before);
+          }
+        }
+        expect(routed.exchange).toBe("SMART");
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("routed venues survive listing choices and Flex validation without changing the provider's hit", async () => {
+    const routed = { ...aapl, exchange: "SMART", primaryExchange: "NASDAQ" };
+    const dataProvider = createTestDataProvider({
+      search: async (query) => query === apple ? [routed, listing("APC", "XETRA", "EUR")] : query === WORLD ? world : [],
+    });
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const file = parsePositionsFile([
+        "ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+        `A,,${apple},,5,SUMMARY`,
+        `B,AAPL,${apple},NASDAQ,0,SUMMARY`,
+        `C,IWDA,${WORLD},AMS,1,SUMMARY`,
+      ].join("\n"), NOW);
+      const lookup = await lookUpFilePositions(file.positions, { store, dataProvider });
+      const open = buildPositionsImportPlan({ file, portfolio, mode: "merge", holdings: [], resolutions: lookup.resolutions });
+      expect(open.choices[0]!.options.map((option) => option.ticker.metadata.exchange)).toEqual(["NASDAQ", "XETRA"]);
+      expect(lookup.zeroSummaryResolutions?.get(file.ibkrZeroSummaries![0]!.lookupSymbol)).toMatchObject([
+        { metadata: { ticker: "AAPL", exchange: "NASDAQ" } },
+      ]);
+      expect(routed.exchange).toBe("SMART");
+      expect(await store.loadAllTickers()).toEqual([]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a result without a listing venue cannot take a saved key as a new position", () => {
+    const file = parsePositionsFile("Symbol,Shares\nAAPL,5\nMSFT,3", NOW);
+    for (const exchange of ["SMART", ""]) {
+      const resolutions = new Map([
+        ["AAPL", { ticker: createTestTicker("AAPL", aapl.name, { exchange }) }],
+        ["MSFT", { ticker: createTestTicker("MSFT", msft.name) }],
+      ]);
+      for (const key of ["AAPL", "AAPL:NASDAQ"]) {
+        const held = createTestTicker(key, aapl.name, { portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)] });
+        const plan = (mode: "merge" | "replace") => buildPositionsImportPlan({ file, portfolio, mode, holdings: [held], resolutions });
+        expect(plan("merge").rows.map((row) => row.ticker.metadata.ticker)).toEqual(["MSFT"]);
+        expect(plan("replace").replaceBlockers).toMatchObject([{ symbol: "AAPL", kind: "lookup" }]);
+        expect(plan("replace").removed).toEqual([]);
+      }
+    }
+  });
+
   test("rows skipped before lookup protect a holding named by the ISIN beside a different symbol", async () => {
     const persistence = new AppPersistence(":memory:");
     try {
