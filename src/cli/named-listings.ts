@@ -9,7 +9,6 @@ import type { TickerRecord } from "../types/ticker";
 import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { foldTypedText } from "../utils/typed-text";
 import { StagedTickerRepository, type TickerSource } from "./staged-tickers";
-import { settleTickerWrites } from "../data/ticker-writes";
 
 export function isListingName(input: string) {
   return /\p{Script=Han}|ETF/iu.test(foldTypedText(input));
@@ -48,7 +47,8 @@ export async function namedListings(input: string, tickers: Map<string, TickerRe
 
 /** Verification reads do not replace the live rows on which ordinary edits are based. */
 export async function listingSnapshot(store: TickerSource) {
-  await settleTickerWrites(store);
+  // Snapshot mode waits for both repository promises and queued commits.
+  // The cleanup wait alone accepts failed writes and has no deadline.
   const rows = await store.loadAllTickers("snapshot");
   return new Map(rows.map(ticker => [ticker.metadata.ticker, ticker]));
 }

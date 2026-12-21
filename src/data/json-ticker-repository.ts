@@ -8,6 +8,7 @@ import { isRecord } from "../utils/guards";
 import {
   createOnlyScope,
   createOnlyTickerConflict,
+  readTickerSnapshot,
   runTickerWrite,
   tickerAlreadyExists,
   isListingEdit,
@@ -41,17 +42,21 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
 
   async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
     // A cached document can support display but cannot verify a holding.
-    const rows = this.data.readLatest(mode === "snapshot" ? "strict" : "fallback");
+    const rows = mode === "snapshot"
+      ? await readTickerSnapshot(this, () => this.data.readLatest("strict"))
+      : this.data.readLatest();
     return Object.values(rows).flatMap((metadata) => {
       const ticker = hydrate(metadata);
+      if (!ticker && mode === "snapshot") throw new Error("Cannot verify stored ticker.");
       return ticker ? [ticker] : [];
     });
   }
 
   replaceAll(tickers: readonly TickerRecord[]): void | Promise<void> {
-    return this.withWriteLock(() => {
+    const write = this.withWriteLock(() => {
       this.data.setStrict(Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata])));
     });
+    if (write) return runTickerWrite(this, [], () => write);
   }
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
@@ -81,9 +86,10 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       const current = this.data.readLatest("strict");
       if (createOnly) {
         if (Object.hasOwn(current, symbol)) throw tickerAlreadyExists(symbol);
-        const saved = Object.values(current).flatMap((metadata) => {
+        const saved = Object.values(current).map((metadata) => {
           const row = hydrate(metadata);
-          return row ? [row] : [];
+          if (!row) throw new Error("Cannot verify stored ticker.");
+          return row;
         });
         if (createOnlyTickerConflict(ticker, saved, snapshot)) throw tickerAlreadyExists(symbol);
       }

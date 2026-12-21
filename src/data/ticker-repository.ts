@@ -7,6 +7,7 @@ import {
   createOnlyScope,
   createOnlyTickerConflict,
   hasPendingTickerWrite,
+  readTickerSnapshot,
   runTickerWrite,
   tickerAlreadyExists,
   isListingEdit,
@@ -39,7 +40,9 @@ export class TickerRepository {
 
   /** A verification snapshot is never adopted as the app's copy or as evidence of a deletion. */
   async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
-    const rows = this.tickers.getAll(mode);
+    const rows = mode === "snapshot"
+      ? await readTickerSnapshot(this, () => this.tickers.getAll(mode), () => this.tickers.pendingWrites())
+      : this.tickers.getAll();
     if (mode !== "snapshot") {
       // A row this program holds a copy of that is gone was deleted elsewhere, whoever wrote it last.
       const present = new Set(rows.map((row) => row.symbol));
@@ -53,6 +56,7 @@ export class TickerRepository {
         if (mode !== "snapshot") this.noteRead(row.symbol, row.metadata);
         return [record];
       } catch (error) {
+        if (mode === "snapshot") throw error;
         logFailure("data.ticker-repository", "Reading stored ticker metadata failed")(error);
         return [];
       }
@@ -89,11 +93,7 @@ export class TickerRepository {
           const saved: TickerRecord[] = [];
           for (const row of rows) {
             if (row.symbol.trim().toUpperCase() === normalizedSymbol) return true;
-            try {
-              saved.push({ metadata: parseTickerMetadata(row.metadata) });
-            } catch {
-              // Corrupt rows are omitted by loadAllTickers too, so they cannot own a listing.
-            }
+            saved.push({ metadata: parseTickerMetadata(row.metadata) });
           }
           return createOnlyTickerConflict(proposed, saved, snapshot);
         });

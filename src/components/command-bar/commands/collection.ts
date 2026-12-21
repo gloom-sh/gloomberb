@@ -108,9 +108,11 @@ export async function executeCollectionCommandAction(options: {
       try {
         rows = await listingSnapshot(deps.tickerRepository);
       } catch {
+        if (options.isCurrent && !options.isCurrent()) return;
         options.notify(t("Could not verify listing"), { type: "error" });
         return;
       }
+      if (options.isCurrent && !options.isCurrent()) return;
       const saved = rows.get(ticker.metadata.ticker);
       const live = options.getState().tickers.get(ticker.metadata.ticker);
       // A verified row may not have reached the terminal yet. Its exact
@@ -162,6 +164,9 @@ export async function executeCollectionCommandAction(options: {
     options.notify(t("Could not verify listing") + " · " + raw, { type: "error" });
     return;
   }
+  // A row that disappears during verification is not a storage-only opening.
+  const liveBeforeLookup = options.resolvedListing || (raw && isListingName(raw))
+    ? new Set(options.getState().tickers.keys()) : undefined;
   let verifiedListing: Awaited<ReturnType<typeof verifiedAddWithChoice>> | undefined;
   let listingKey = options.listingKey ?? options.resolvedListing?.key;
   if (action === "add" && options.resolvedListing && !counter && !options.selectedTicker && !list?.separated) {
@@ -212,6 +217,14 @@ export async function executeCollectionCommandAction(options: {
   const named = verifiedListing?.ticker;
   let openedListing = verifiedListing?.choice;
   if ((named || counter) && options.isCurrent && !options.isCurrent()) return;
+  if (named) {
+    const symbol = named.metadata.ticker;
+    const live = options.getState().tickers.has(symbol);
+    if ((liveBeforeLookup?.has(symbol) && !live) || (live && !openedListing?.savedSymbol)) {
+      options.notify(listingEditConflict(symbol).message, { type: "error" });
+      return;
+    }
+  }
   const selected = named ?? counter?.ticker ?? options.selectedTicker;
   // The ambiguity check can outlive a local holding. Do not let a
   // disappearance turn a saved edit into a provider upsert or staged add.
@@ -251,13 +264,19 @@ export async function executeCollectionCommandAction(options: {
     return;
   }
 
-  const stateForCommand = options.getState();
   let resolvedTicker = resolvedInput;
   // Verified choices already carry the row and saved key from the same snapshot.
-  if (action === "add" && !verifiedListing && !stateForCommand.tickers.has(resolvedInput.symbol)) {
-    const durable = (await listingSnapshot(deps.tickerRepository)).get(resolvedInput.symbol);
-    if (durable) resolvedTicker = { ...resolvedInput, ticker: durable };
+  if (action === "add" && !verifiedListing && !options.getState().tickers.has(resolvedInput.symbol)) {
+    try {
+      const durable = (await listingSnapshot(deps.tickerRepository)).get(resolvedInput.symbol);
+      if (durable) resolvedTicker = { ...resolvedInput, ticker: durable };
+    } catch {
+      if (!options.isCurrent || options.isCurrent()) options.notify(t("Could not verify listing"), { type: "error" });
+      return;
+    }
+    if (options.isCurrent && !options.isCurrent()) return;
   }
+  const stateForCommand = options.getState();
   if (positionForm && "source" in resolvedInput && resolvedInput.source === "local"
     && !stateForCommand.tickers.has(resolvedInput.symbol)) {
     options.notify(listingEditConflict(resolvedInput.symbol).message, { type: "error" });

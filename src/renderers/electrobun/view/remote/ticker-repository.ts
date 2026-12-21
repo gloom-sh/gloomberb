@@ -1,10 +1,14 @@
 import type { TickerMetadata, TickerRecord } from "../../../../types/ticker";
 import { backendRequest } from "../backend-rpc";
-import { isListingEdit, listingEditConflict, runTickerWrite, type TickerSaveExpectation } from "../../../../data/ticker-writes";
+import { isListingEdit, listingEditConflict, readTickerSnapshot, runTickerWrite, type TickerSaveExpectation } from "../../../../data/ticker-writes";
 
 export class RemoteTickerRepository {
   async loadAllTickers(mode?: "snapshot"): Promise<TickerRecord[]> {
-    return backendRequest("ticker.loadAll", mode ?? null);
+    // A view write can still be waiting to send its RPC. The backend waits
+    // separately for any acknowledged writes still queued in SQLite.
+    return mode === "snapshot"
+      ? readTickerSnapshot(this, () => backendRequest("ticker.loadAll", mode))
+      : backendRequest("ticker.loadAll", null);
   }
 
   /** Changes when another program (a `gloom` command, the terminal app) commits to the profile's database. */

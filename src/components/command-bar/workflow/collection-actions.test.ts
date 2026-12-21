@@ -2877,6 +2877,7 @@ describe("command-bar collection workflow actions", () => {
         await run({ commandId: "add-portfolio", rawInput: initial.metadata.ticker, selectedTicker });
         return picker;
       };
+      let current = true;
       const pick = async (portfolioId: string) => {
         if (!picker) throw new Error("Expected portfolio picker");
         let pending: Promise<void> | undefined;
@@ -2896,7 +2897,7 @@ describe("command-bar collection workflow actions", () => {
           ) => {
             pending = run({
               commandId, rawInput, explicitTargetId, selectedTicker, directMembership,
-              listingKey, resolvedListing, positionOrigin,
+              listingKey, resolvedListing, positionOrigin, isCurrent: () => current,
             });
             return pending;
           },
@@ -2911,7 +2912,7 @@ describe("command-bar collection workflow actions", () => {
         activeLayoutIndex: 0,
         dispatch,
         pluginRegistry,
-        collectionWorkflowActions: modal ? createFormCollectionActions(deps, notify, undefined, () => true) : actions,
+        collectionWorkflowActions: modal ? createFormCollectionActions(deps, notify, undefined, () => current) : actions,
         extractBrokerWorkflowValues: () => ({}),
         getFieldStringValue: (_field, value) => String(value ?? ""),
         notify,
@@ -2922,7 +2923,7 @@ describe("command-bar collection workflow actions", () => {
       };
       return {
         persistence, app, other, state, notices, effects, seed, openPicker, pick, submit, deps, run,
-        picker: () => picker, form: () => form, first, second, failReads: (fail: boolean) => { failReads = fail; },
+        picker: () => picker, form: () => form, first, second, cancel: () => { current = false; }, failReads: (fail: boolean) => { failReads = fail; },
       };
     }
 
@@ -2938,6 +2939,229 @@ describe("command-bar collection workflow actions", () => {
       }],
       tags: ["keep"],
     });
+
+    const moutaiChoice = {
+      key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY", companyId: "issuer:moutai" },
+    };
+    const moutaiRow = () => createTestTicker("600519", "贵州茅台", {
+      exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", portfolios: ["main"],
+    });
+
+    test.each(["pick", "cancel", "lost target", "lost row", "failed write", "timeout"])(
+      "ordinary AW followed by AP waits for this terminal's SQLite insert: %s", async scenario => {
+        const h = createPickerHarness(savedApple(), { dataProvider: appleProvider() });
+        const db = h.second!.database.connection;
+        try {
+          const target = h.state.config.watchlists[0]!.id;
+          if (scenario === "failed write") {
+            db.exec("CREATE TRIGGER refuse BEFORE INSERT ON tickers BEGIN SELECT RAISE(ABORT, 'disk error'); END");
+          }
+          db.exec("BEGIN IMMEDIATE");
+          await h.run({ commandId: "add-watchlist", rawInput: "AAPL", explicitTargetId: target });
+          expect(h.first!.tickers.isQueued("AAPL")).toBe(true);
+          expect(h.state.tickers.get("AAPL")?.metadata.watchlists).toContain(target);
+          await h.openPicker();
+          const revision = tickerWriteRevision(h.app, "AAPL");
+          const pending = h.pick("main");
+          await Bun.sleep(0);
+          expect(h.form()).toBeUndefined();
+          expect(h.notices).toEqual([]);
+          expect(await h.other.loadTicker("AAPL")).toBeNull();
+          if (scenario === "cancel") h.cancel();
+          if (scenario === "lost target") h.state.config.portfolios.shift();
+          if (scenario === "lost row") h.state.tickers.delete("AAPL");
+          const config = structuredClone(h.state.config);
+          if (scenario !== "timeout") {
+            db.exec("ROLLBACK");
+            expect(h.first!.database.access.flush()).toBe(true);
+          }
+          const form = await pending;
+          expect(h.effects).toEqual([]);
+          expect(h.state.config).toEqual(config);
+          expect(tickerWriteRevision(h.app, "AAPL")).toBe(revision);
+          if (scenario === "pick") {
+            expect(form?.values.ticker).toBe("AAPL");
+            expect(h.notices).toEqual([]);
+            await h.submit(form!, true);
+            expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
+            expect((await h.other.loadTicker("AAPL"))?.metadata).toMatchObject({ portfolios: ["main"], watchlists: [target] });
+          } else {
+            expect(form).toBeUndefined();
+            expect(h.notices).toEqual(scenario === "cancel" ? [] : [expect.stringMatching(/manual|changed|verify/i)]);
+            expect((await h.other.loadTicker("AAPL"))?.metadata.portfolios ?? []).toEqual([]);
+          }
+        } finally {
+          if (db.inTransaction) db.exec("ROLLBACK");
+          h.persistence.close();
+        }
+      },
+    );
+
+    test.each(["remove before open", "remove before submit", "cancel", "failed write", "timeout", "verified AW"])(
+      "verified commands await the terminal's queued SQLite changes: %s", async scenario => {
+        const initial = moutaiRow();
+        const { workflowDeps } = chineseCollectionHarness(() => "issuer:moutai");
+        const h = createPickerHarness(initial, { dataProvider: workflowDeps.dataProvider });
+        const db = h.second!.database.connection;
+        const open = () => h.run({ commandId: "add-portfolio", resolvedListing: moutaiChoice, explicitTargetId: "main" });
+        try {
+          const symbol = initial.metadata.ticker;
+          const watch = h.state.config.watchlists[0]!.id;
+          const aw = scenario === "verified AW";
+          if (!aw) await h.seed();
+          if (!aw && scenario !== "remove before open") await open();
+          if (scenario === "failed write") {
+            db.exec("CREATE TRIGGER refuse BEFORE INSERT ON tickers BEGIN SELECT RAISE(ABORT, 'disk error'); END");
+          }
+          db.exec("BEGIN IMMEDIATE");
+          if (aw || scenario === "cancel") await h.app.saveTicker(initial);
+          else await h.run({ commandId: "remove-portfolio", rawInput: symbol, explicitTargetId: "main" });
+          expect(h.first!.tickers.isQueued(symbol)).toBe(true);
+          const revision = tickerWriteRevision(h.app, symbol);
+          h.notices.length = h.effects.length = 0;
+          const config = structuredClone(h.state.config);
+          const pending = aw
+            ? h.run({ commandId: "add-watchlist", resolvedListing: moutaiChoice, explicitTargetId: watch })
+            : scenario === "remove before open" ? open() : h.submit(h.form()!, true);
+          await Bun.sleep(0);
+          expect(h.effects).toEqual([]);
+          expect(h.notices).toEqual([]);
+          expect(tickerWriteRevision(h.app, symbol)).toBe(revision);
+          if (scenario === "remove before open") expect(h.form()).toBeUndefined();
+          if (scenario === "cancel") h.cancel();
+          if (scenario !== "timeout") {
+            db.exec("ROLLBACK");
+            expect(h.first!.database.access.flush()).toBe(true);
+          }
+          if (aw || scenario === "remove before open" || scenario === "cancel") await pending;
+          else await expect(pending).rejects.toThrow(/verify|changed|write/i);
+          expect(h.state.config).toEqual(config);
+          if (aw) {
+            expect(tickerWriteRevision(h.app, symbol)).toBe(revision + 1);
+            expect((await h.other.loadTicker(symbol))?.metadata).toMatchObject({ portfolios: ["main"], watchlists: [watch] });
+          } else {
+            expect(h.effects).toEqual([]);
+            expect(h.notices).toEqual([]);
+            expect(tickerWriteRevision(h.app, symbol)).toBe(revision);
+            expect((await h.other.loadTicker(symbol))?.metadata.portfolios).toEqual(scenario.startsWith("remove") ? [] : ["main"]);
+            if (scenario === "remove before open") {
+              expect(h.form()?.values.shares).toBe("");
+              await h.submit(h.form()!, true);
+              expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
+              expect(h.notices[0]).toContain("Added");
+              expect((await h.other.loadTicker(symbol))?.metadata.portfolios).toEqual(["main"]);
+            }
+          }
+        } finally {
+          if (db.inTransaction) db.exec("ROLLBACK");
+          h.persistence.close();
+        }
+      },
+    );
+
+    test.each(["cancel", "lost target", "lost row", "unrelated"])(
+      "ordinary position edits recheck the live form after a queued save: %s", async scenario => {
+        const h = createPickerHarness(savedApple(), { dataProvider: appleProvider() });
+        const db = h.second!.database.connection;
+        try {
+          await h.seed();
+          await h.openPicker();
+          const form = await h.pick("main");
+          if (!form) throw new Error(h.notices.join(" | "));
+          form.values.shares = "6";
+          const pendingRow = savedApple();
+          pendingRow.metadata.tags = ["unrelated"];
+          db.exec("BEGIN IMMEDIATE");
+          await h.app.saveTicker(pendingRow);
+          const pending = h.submit(form, true);
+          await Bun.sleep(0);
+          expect(h.effects).toEqual([]);
+          expect(tickerWriteRevision(h.app, "AAPL")).toBe(1);
+          if (scenario === "cancel") h.cancel();
+          if (scenario === "lost target") h.state.config.portfolios.shift();
+          if (scenario === "lost row") h.state.tickers.delete("AAPL");
+          const config = structuredClone(h.state.config);
+          db.exec("ROLLBACK");
+          expect(h.first!.database.access.flush()).toBe(true);
+          if (scenario.startsWith("lost")) await expect(pending).rejects.toThrow(/changed|manual/i);
+          else await pending;
+          const changed = scenario === "unrelated";
+          expect(h.effects).toEqual(changed ? ["UPDATE_TICKER", "event", "notice"] : []);
+          expect(h.notices).toHaveLength(changed ? 1 : 0);
+          expect(h.state.config).toEqual(config);
+          expect(tickerWriteRevision(h.app, "AAPL")).toBe(changed ? 2 : 1);
+          expect((await h.other.loadTicker("AAPL"))?.metadata).toMatchObject({
+            tags: ["unrelated"], positions: [{ portfolio: "main", shares: changed ? 6 : 4 }],
+          });
+        } finally {
+          if (db.inTransaction) db.exec("ROLLBACK");
+          h.persistence.close();
+        }
+      },
+    );
+
+    test.each(["insert", "remove", "cancel", "failed write", "timeout"])(
+      "browser AP waits for this tab's outstanding Web Lock request: %s", async scenario => {
+        const insert = scenario === "insert";
+        const initial = insert ? savedApple() : moutaiRow();
+        const symbol = initial.metadata.ticker;
+        const h = createPickerHarness(initial, {
+          backend: "browser", dataProvider: insert ? appleProvider() : chineseCollectionHarness(() => "issuer:moutai").workflowDeps.dataProvider,
+        });
+        const gate = Promise.withResolvers<void>();
+        const previous = Object.getOwnPropertyDescriptor(navigator, "locks");
+        try {
+          if (insert) {
+            h.state.tickers.set(symbol, initial);
+            await h.openPicker();
+          } else {
+            await h.seed();
+            await h.run({ commandId: "add-portfolio", resolvedListing: moutaiChoice, explicitTargetId: "main" });
+          }
+          Object.defineProperty(navigator, "locks", { configurable: true, value: {
+            request: (_key: string, write: () => void) => gate.promise.then(write),
+          } });
+          const write = h.app.saveTicker(insert || scenario === "cancel" ? initial : { metadata: { ...initial.metadata, portfolios: [] } });
+          const config = structuredClone(h.state.config);
+          const pending = (insert ? h.pick("main") : h.submit(h.form()!, true)).then(
+            () => undefined, (error: Error) => error,
+          );
+          await Bun.sleep(0);
+          expect(h.effects).toEqual([]);
+          expect(h.notices).toEqual([]);
+          expect(await h.other.loadAllTickers()).toHaveLength(insert ? 0 : 1);
+          if (scenario === "cancel") h.cancel();
+          if (scenario === "failed write") {
+            gate.reject(new Error("Cannot write"));
+            await expect(write).rejects.toThrow("Cannot write");
+          } else if (scenario !== "timeout") {
+            gate.resolve();
+            await write;
+          }
+          const error = await pending;
+          if (insert || scenario === "cancel") expect(error).toBeUndefined();
+          else expect(error?.message).toMatch(/verify|changed|write/i);
+          if (insert) expect(h.form()?.values.ticker).toBe(symbol);
+          expect(h.effects).toEqual([]);
+          expect(h.notices).toEqual([]);
+          expect(h.state.config).toEqual(config);
+          expect(tickerWriteRevision(h.app, symbol)).toBe(1);
+          if (scenario === "timeout") {
+            expect((await h.other.loadTicker(symbol))?.metadata.portfolios).toEqual(["main"]);
+            gate.resolve();
+            await write;
+          }
+          expect((await h.other.loadTicker(symbol))?.metadata.portfolios).toEqual(
+            insert || scenario === "failed write" || scenario === "cancel" ? ["main"] : [],
+          );
+        } finally {
+          gate.resolve();
+          if (previous) Object.defineProperty(navigator, "locks", previous);
+          else Reflect.deleteProperty(navigator, "locks");
+          h.persistence.close();
+        }
+      },
+    );
 
     for (const backend of ["SQLite", "browser"] as const) {
       test.each(["picker", "blank shares"])(`${backend} AP refuses uncommitted or unreadable evidence at %s`, async step => {
@@ -2967,11 +3191,19 @@ describe("command-bar collection workflow actions", () => {
           // Ordinary reads retain the app's local preview or cached document.
           expect(await h.app.loadAllTickers()).toEqual(cached);
           const revision = tickerWriteRevision(h.app, "AAPL");
+          const pending = form ? h.submit(form, true) : h.pick("main");
+          if (first && second) {
+            await Bun.sleep(0);
+            expect(h.notices).toEqual([]);
+            expect(h.effects).toEqual([]);
+            second.database.connection.exec("ROLLBACK");
+            expect(first.database.access.flush()).toBe(true);
+          }
           if (form) {
-            await expect(h.submit(form, true)).rejects.toThrow(/changed|cannot read/i);
+            await expect(pending).rejects.toThrow(/changed|cannot read/i);
             expect(h.notices).toEqual([]);
           } else {
-            expect(await h.pick("main")).toBeUndefined();
+            expect(await pending).toBeUndefined();
             expect(h.notices).toEqual([expect.stringMatching(/changed|verify/i)]);
           }
           expect(h.effects).toEqual([]);
@@ -2980,8 +3212,6 @@ describe("command-bar collection workflow actions", () => {
           expect(h.state.config).toEqual(config);
           if (first && second) {
             expect(await h.app.loadAllTickers("snapshot")).toEqual(before);
-            second.database.connection.exec("ROLLBACK");
-            expect(first.database.access.flush()).toBe(true);
           } else {
             await expect(h.app.loadAllTickers("snapshot")).rejects.toThrow("Cannot read ticker storage");
             h.failReads(false);
@@ -3005,7 +3235,7 @@ describe("command-bar collection workflow actions", () => {
         }
       });
 
-      test.each(["deleted", "removed", "replaced", "new lot", "unrelated"])(
+      test.each(["deleted", "removed", "replaced", "new lot", "other owner", "unrelated"])(
         `${backend} AP verifies an already-held ticker before acknowledging blank shares: %s`, async change => {
           const initial = savedApple();
           initial.metadata.positions = [];
@@ -3021,6 +3251,11 @@ describe("command-bar collection workflow actions", () => {
             if (change === "removed") next.metadata.portfolios = [];
             if (change === "replaced") next.metadata.broker_contracts![0]!.conId = 987;
             if (change === "new lot") next.metadata.positions = savedApple().metadata.positions;
+            if (change === "other owner") {
+              await h.other.saveTicker(createTestTicker("AAPL:NASDAQ", "Apple", {
+                portfolios: ["main"], exchange: "NASDAQ", currency: "USD", assetCategory: "EQUITY",
+              }));
+            }
             if (change === "unrelated") next.metadata.watchlists.push("other");
             if (change === "deleted") await h.other.deleteTicker("AAPL");
             else await h.other.saveTicker(next);
@@ -3286,16 +3521,17 @@ describe("command-bar collection workflow actions", () => {
             await submit;
             expect((await h.other.loadTicker("AAPL"))?.metadata.positions).toMatchObject([{ portfolio: "main", shares: 6 }]);
             expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
+            expect(save).toHaveBeenCalledWith(expect.anything(), {
+              kind: "saved-position", collectionId: "main", base: expect.objectContaining({ metadata: expect.objectContaining({
+                ticker: "AAPL", positions: [expect.objectContaining({ shares: 4 })],
+              }) }),
+            });
           } else {
             await expect(submit).rejects.toThrow(/changed/i);
+            expect(save).not.toHaveBeenCalled();
             expect(h.effects).toEqual([]);
             expect(await h.other.loadAllTickers()).toEqual(before);
           }
-          expect(save).toHaveBeenCalledWith(expect.anything(), {
-            kind: "saved-position", collectionId: "main", base: expect.objectContaining({ metadata: expect.objectContaining({
-              ticker: "AAPL", positions: [expect.objectContaining({ shares: 4 })],
-            }) }),
-          });
           expect(h.state.config).toEqual(config);
         } finally {
           h.persistence.close();

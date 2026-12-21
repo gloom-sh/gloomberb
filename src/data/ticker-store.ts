@@ -27,6 +27,14 @@ export class TickerStore {
   /** Writes queued behind another program's lock, by symbol, read back until they land. */
   private readonly pending = new Map<string, PendingTicker>();
 
+  private settlement?: PromiseWithResolvers<boolean>;
+
+  /** Observe the existing queue without driving it or reading its previews. */
+  pendingWrites(): Promise<boolean> | undefined {
+    if (!this.pending.size) return undefined;
+    return (this.settlement ??= Promise.withResolvers<boolean>()).promise;
+  }
+
   constructor(
     private readonly db: Database,
     private readonly access: SqliteAccess = createSqliteAccess(db),
@@ -193,11 +201,23 @@ export class TickerStore {
   /** Runs `statement` through the write queue, reading `entries` back until it lands. */
   private write(operationName: string, entries: Array<[string, PendingTicker]>, statement: () => void): void {
     for (const [symbol, entry] of entries) this.pending.set(symbol, entry);
-    this.access.write(operationName, statement, {
+    let landed = false;
+    this.access.write(operationName, () => {
+      statement();
+      landed = true;
+    }, {
       ...(entries.length === 1 ? { key: `tickers\u0000${entries[0]![0]}` } : {}),
       settled: () => {
         for (const [symbol, entry] of entries) {
-          if (this.pending.get(symbol) === entry) this.pending.delete(symbol);
+          // A superseded entry also settles without executing. Its replacement
+          // is still pending and determines the outcome for this symbol.
+          if (this.pending.get(symbol) !== entry) continue;
+          this.pending.delete(symbol);
+          if (!landed) this.settlement?.resolve(false);
+        }
+        if (!this.pending.size) {
+          this.settlement?.resolve(true);
+          this.settlement = undefined;
         }
       },
     });

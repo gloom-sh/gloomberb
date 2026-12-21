@@ -152,6 +152,15 @@ function lotSignature(row: TickerRecord, portfolio: string): string {
   return JSON.stringify(positions.map(lot => JSON.stringify(lot)).sort());
 }
 
+/** No-op acknowledgements need the same ownership check as saved edits. */
+export function uniquePositionOwner(rows: Map<string, TickerRecord>, current: TickerRecord, collectionId: string): boolean {
+  const listing = savedPositionListing(current);
+  if (listing?.conflict) return false;
+  // Do not require an equity venue or group unrelated derivative contracts.
+  return !listing?.key || ![...rows.values()].some(row => row !== current && savedPositionListing(row)?.key === listing.key
+    && (row.metadata.portfolios.includes(collectionId) || targetLots(row, collectionId).length));
+}
+
 /** Resolve from durable rows under the writer lock. Copy only the confirmed target onto the latest row. */
 export function resolveListingEdit(
   stored: Record<string, TickerMetadata>, proposed: TickerRecord, expected: ListingEdit | SavedPositionEdit | TickerRecord,
@@ -175,12 +184,7 @@ export function resolveListingEdit(
         || !sameListingIdentity(base, proposed)) return null;
     } else {
       if (!sameSavedInstrument(base, current) || !sameSavedInstrument(base, proposed)) return null;
-      // Where a listing is known, a competing owner still blocks the save.
-      // Never require an equity venue or group unrelated derivative contracts.
-      const listing = savedPositionListing(current);
-      if (listing?.conflict) return null;
-      if (listing?.key && [...rows.values()].some(row => row !== current && savedPositionListing(row)?.key === listing.key
-        && (row.metadata.portfolios.includes(collectionId) || targetLots(row, collectionId).length))) return null;
+      if (!uniquePositionOwner(rows, current, collectionId)) return null;
     }
 
     const field = kind === "watchlist" ? "watchlists" : "portfolios";
