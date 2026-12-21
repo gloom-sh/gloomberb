@@ -8,6 +8,31 @@ $Manager = Join-Path (Split-Path -Parent $App) "uninstall.exe"
 $Relay = Join-Path $App "bin\gloom-url.exe"
 Set-Location -LiteralPath $env:TEMP
 [Environment]::CurrentDirectory = $env:TEMP
+
+# Quits a running app the way its window's close button does, and returns once
+# the launcher and Chromium's helpers have ended. Electrobun's uninstaller
+# ends them by force, and on Windows on Arm a process ended that way sometimes
+# stays behind for minutes or longer: a thread of it waits in the kernel,
+# Windows refuses to stop it again, and the files it runs from stay locked.
+# The uninstall then removed the shortcuts and failed on the app. One that
+# does not quit in time is left to Electrobun's uninstaller.
+function Close-App {
+  param([string]$Folder, [int]$Seconds = 60)
+
+  $Deadline = (Get-Date).AddSeconds($Seconds)
+  while ((Get-Date) -lt $Deadline) {
+    $Running = @(Get-Process | Where-Object {
+      try { $_.Path -and $_.Path.StartsWith("$Folder\", [StringComparison]::OrdinalIgnoreCase) } catch { $false }
+    })
+    if (-not ($Running | Where-Object { $_.ProcessName -in @("launcher", "bun Helper") })) { return }
+    foreach ($Process in $Running) {
+      if ($Process.MainWindowHandle -ne [IntPtr]::Zero) { $null = $Process.CloseMainWindow() }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+}
+Close-App $App
+
 $Arguments = @("--uninstall")
 if ($Quiet) { $Arguments += "--quiet" }
 $Process = Start-Process -FilePath $Manager -ArgumentList $Arguments -WorkingDirectory $env:TEMP -PassThru -Wait
