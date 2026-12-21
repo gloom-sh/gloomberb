@@ -7,7 +7,8 @@ import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/curre
 import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
 import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog, requestEmailConfirmation } from "./auth-dialog";
-import { heardFromDueAccount, takeHeardFromDue } from "./heard-from";
+import { HeardFromQuestionHost } from "./heard-from-question";
+import { heardFromDueAccount, markHeardFromDue, runHeardFromQuestion, takeHeardFromDue } from "./heard-from";
 import { accountSession, registerAccountSession } from "./session";
 import {
   advanceAccountField,
@@ -289,6 +290,70 @@ describe("the signup question after account dialogs", () => {
     }
   });
 
+  for (const timing of ["during eligibility", "with the question open"]) {
+    test(`switching accounts ${timing} discards the question without a skip`, async () => {
+      const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(verified);
+      const listeners = new Set<() => void>();
+      const subscription = spyOn(apiClient, "subscribeCurrentUser").mockImplementation((listener) => {
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      });
+      const response = Promise.withResolvers<{ ask: boolean; settled: boolean }>();
+      const read = spyOn(apiClient, "getHeardFrom").mockReturnValue(response.promise);
+      const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
+      const skip = spyOn(apiClient, "skipHeardFrom").mockResolvedValue(undefined);
+      const answer = spyOn(apiClient, "answerHeardFrom").mockResolvedValue(undefined);
+      const { root } = await tui.createRoot();
+      const eligible = () => act(async () => { response.resolve({ ask: true, settled: false }); });
+      const visible = timing === "with the question open";
+      try {
+        markHeardFromDue(verified.id);
+        await act(async () => { root.render(createElement(HeardFromQuestionHost)); });
+        expect(read).toHaveBeenCalledTimes(1);
+        if (visible) {
+          await eligible();
+          await tui.waitForFrameToContain("Where did you hear");
+        }
+        await act(async () => {
+          user.mockReturnValue({ ...verified, id: "different-account" });
+          for (const listener of [...listeners]) listener();
+        });
+        if (!visible) await eligible();
+        await tui.renderFrames();
+        expect(shown).toHaveBeenCalledTimes(visible ? 1 : 0);
+        expect(tui.frame()).not.toContain("Where did you hear");
+        await tui.emitKeypress({ name: "escape" });
+        expect(skip).not.toHaveBeenCalled();
+        expect(answer).not.toHaveBeenCalled();
+      } finally {
+        await tui.destroy();
+        takeHeardFromDue(verified.id);
+        for (const spy of [answer, skip, shown, read, subscription, user]) spy.mockRestore();
+      }
+    });
+  }
+
+  test("stale question callbacks cannot write ahead of the account change render", async () => {
+    const write = mock(async () => {});
+    for (const choice of [null, { answer: "search" }, { answer: "youtube", note: "channel" }] as const) {
+      let current = true;
+      await runHeardFromQuestion({
+        isCurrent: () => current,
+        getState: async () => ({ ask: true, settled: false }),
+        reportShown: write,
+        skip: write,
+        answer: write,
+        ask: async (shown, picked) => {
+          current = false;
+          shown();
+          picked("youtube");
+          return choice;
+        },
+      });
+    }
+    expect(write).not.toHaveBeenCalled();
+  });
+
   test("a standalone confirmation makes the verified account due only after the dialog", async () => {
     const pending = { ...verified, emailVerified: false };
     const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(pending);
@@ -300,6 +365,13 @@ describe("the signup question after account dialogs", () => {
       await act(async () => { expect(requestEmailConfirmation()).toBe(true); });
       await tui.waitForFrameToContain(`Confirm ${verified.email}`);
       expect(heardFromDueAccount()).not.toBe(verified.id);
+      const other = { ...verified, id: "different-account" };
+      user.mockReturnValue(other);
+      getSession.mockResolvedValue(other);
+      await tui.emitKeypress({ name: "enter" });
+      expect(heardFromDueAccount()).toBeNull();
+      expect(isAuthDialogOpen()).toBe(true);
+
       user.mockReturnValue(verified);
       getSession.mockResolvedValue(verified);
       await tui.emitKeypress({ name: "enter" });

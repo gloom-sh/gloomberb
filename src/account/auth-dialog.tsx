@@ -80,7 +80,12 @@ function AuthDialog({
 
   // The close button always closes it, so a mouse is never trapped in it.
   if (verifyingUser) return <DialogFrame title={`Confirm ${verifyingUser.email}`} onClose={dismiss}>
-    <CloudVerificationPanel onVerified={resolve} onContinueFree={() => offer ? dismiss() : resolve(verifyingUser)} sendOnOpen={!!confirm} />
+    <CloudVerificationPanel
+      accountId={verifyingUser.id}
+      onVerified={resolve}
+      onContinueFree={() => offer || apiClient.getCurrentUser()?.id !== verifyingUser.id ? dismiss() : resolve(verifyingUser)}
+      sendOnOpen={!!confirm}
+    />
   </DialogFrame>;
 
   const plan = offer?.plan === "plus" && pricing && !pricing.plus ? "pro" : offer?.plan;
