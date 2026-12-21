@@ -1134,29 +1134,6 @@ function listingPart(text: string | null, currency = false): string | null {
 }
 
 /**
- * Whether two rows of one ISIN or symbol can be one position: their ticker,
- * venue and listing currency agree where both name one. IWDA on Amsterdam and
- * EUNL on Xetra are one fund on two listings, held twice.
- */
-function sameListing(left: ReadRow, right: ReadRow): boolean {
-  // An ISIN with only a cost unit must reach lookup independently. Inheriting
-  // a neighbouring row's symbol or price currency would silently choose its counter.
-  const identifiesCounter = (row: ReadRow) => !!row.ticker || (!!row.listingCurrency && !row.sharedCurrency);
-  if (left.isin && identifiesCounter(left) !== identifiesCounter(right)) return false;
-  const agree = (a: string | null, b: string | null) => a === null || b === null || a === b;
-  if (left.ibkr && right.ibkr
-    && conflictingIbkrVenues([
-      ...ibkrRowVenueConstraints(left as IbkrReadRow),
-      ...ibkrRowVenueConstraints(right as IbkrReadRow),
-    ])) {
-    return false;
-  }
-  return agree(left.ticker, right.ticker)
-    && agree(listingPart(left.exchange), listingPart(right.exchange))
-    && agree(listingPart(left.listingCurrency, true), listingPart(right.listingCurrency, true));
-}
-
-/**
  * What tells one position apart from another of its ISIN or symbol: its
  * ticker, venue and listing currency as the file writes them, upper case and
  * without spaces (SWDA/LSE/GBP, EURONEXT-AMSTERDAM), so a shell can pass it.
@@ -1192,11 +1169,11 @@ function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { ski
     position: {
       symbol: first.symbol,
       lookupSymbol: first.lookupSymbol,
-      ticker: rows.find((row) => row.ticker)?.ticker ?? null,
+      ticker: first.ticker,
       isin: first.isin,
       wkn: rows.find((row) => row.wkn)?.wkn ?? null,
-      exchange: rows.find((row) => row.exchange)?.exchange ?? null,
-      listingCurrency: rows.find((row) => row.listingCurrency)?.listingCurrency ?? null,
+      exchange: first.exchange,
+      listingCurrency: first.listingCurrency,
       sharedCurrency: rows.every((row) => !row.listingCurrency || row.sharedCurrency),
       description: rows.find((row) => row.description)?.description ?? null,
       shares,
@@ -1890,11 +1867,13 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
     }
     const bySymbol = new Map<string, ReadRow[][]>();
     const splitVenue = (row: ReadRow) => lotVenues.get(row.line)?.splitVenue ?? row.exchange;
-    const listingRepKey = (row: ReadRow) => JSON.stringify([
+    // Only identical listing constraints can share a lookup. Missing fields must
+    // stay missing until the plan combines independently resolved listings.
+    const listingConstraints = (row: ReadRow) => JSON.stringify([
       row.ticker,
       listingPart(row.exchange),
       listingPart(row.listingCurrency, true),
-      row.sharedCurrency,
+      row.listingCurrency && row.sharedCurrency,
       row.ibkr ? ibkrVenueSignature(ibkrRowVenueConstraints(row as IbkrReadRow)) : null,
     ]);
     let totalGroups = 0;
@@ -1904,29 +1883,12 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
         && conflictingIbkrVenues(entries.map(splitVenue))) {
         for (const row of entries) row.exchange = splitVenue(row);
       }
-      const groups: { rows: ReadRow[]; reps: Map<string, ReadRow> }[] = [];
-      const byRepKey = new Map<string, { rows: ReadRow[]; reps: Map<string, ReadRow> }>();
-      for (const entry of entries) {
-        const repKey = listingRepKey(entry);
-        const group = byRepKey.get(repKey)
-          ?? groups.find(({ reps }) => [...reps.values()].every((rep) => sameListing(rep, entry)));
-        if (group) {
-          group.rows.push(entry);
-          if (!group.reps.has(repKey)) {
-            group.reps.set(repKey, entry);
-            byRepKey.set(repKey, group);
-          }
-        } else {
-          totalGroups += 1;
-          if (totalGroups > MAX_IMPORT_POSITIONS) {
-            throw new PositionsFileError(`The file lists more than ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`, "too-many");
-          }
-          const created = { rows: [entry], reps: new Map([[repKey, entry]]) };
-          groups.push(created);
-          byRepKey.set(repKey, created);
-        }
+      const groups = Map.groupBy(entries, listingConstraints);
+      totalGroups += groups.size;
+      if (totalGroups > MAX_IMPORT_POSITIONS) {
+        throw new PositionsFileError(`The file lists more than ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`, "too-many");
       }
-      bySymbol.set(key, groups.map(({ rows }) => rows));
+      bySymbol.set(key, [...groups.values()]);
     }
     const positions: FilePosition[] = [];
     const ibkrSkippedGroups: IbkrSkippedGroup[] = [];
@@ -1976,11 +1938,11 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
             ibkrSkippedGroups.push({
               lookupSymbol: `skipped:${first.line}:${key}`,
               symbol: first.symbol,
-              ticker: rows.find((row) => row.ticker)?.ticker ?? null,
+              ticker: first.ticker,
               isin: first.isin,
-              exchange: rows.find((row) => row.exchange)?.exchange ?? null,
+              exchange: first.exchange,
               currency: rows.find((row) => row.currency)?.currency ?? null,
-              listingCurrency: rows.find((row) => row.listingCurrency)?.listingCurrency ?? null,
+              listingCurrency: first.listingCurrency,
               evidence: ibkrEvidence,
               line: first.line,
             });

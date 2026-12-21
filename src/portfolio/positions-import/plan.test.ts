@@ -221,7 +221,7 @@ test("Flex preserves market and exchange constraints from suppressed lots, inclu
         expect(() => read(sections(bare, [header, row(3, first)]))).toThrow(/summary and lot overlap/i);
         for (const isin of ["", "US0378331005"]) {
           const outside = sections(bare, [header, row(3, "TRADEGATE", "LOT", isin)]);
-          expect(read(outside).positions).toHaveLength(isin ? 1 : 2);
+          expect(read(outside).positions.map((p) => p.exchange)).toEqual(flip ? ["TRADEGATE", null] : [null, "TRADEGATE"]);
           expect(plan(outside).error).toMatch(/conflicting listing venues/i);
         }
       }
@@ -3000,6 +3000,62 @@ describe("the listing of a position named by ISIN", () => {
       }
       const confirmed = await run(store, sharedUnit, "merge", false, [tencent, "0700:HKEX"]);
       expect(confirmed.positions).toMatchObject([{ symbol: "0700", shares: 5, currency: "CNY", avgCost: 35 }]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a USD row without a venue waits for a choice and cannot replace the London lots", async () => {
+    const columns = "Symbol,ISIN,Listing Exchange,Position,Price Currency,Avg Cost,Cost Currency";
+    const amsterdam = `IWDA,${WORLD},AMS,8,USD,35,USD`;
+    const dataProvider = createTestDataProvider({ search: async (query) => query === WORLD ? world : [] });
+    for (const waiting of [`,${WORLD},,5,USD,35,USD`, `IWDA,${WORLD},,5,USD,35,USD`]) {
+      for (const rows of [[amsterdam, waiting], [waiting, amsterdam]]) {
+        const csv = [columns, ...rows].join("\n");
+        const persistence = new AppPersistence(":memory:");
+        try {
+          const store = new TickerRepository(persistence.tickers);
+          await store.saveTicker(createTestTicker("IWDA:LSE", world[0]!.name, {
+            exchange: "LSE", currency: "USD", isin: WORLD, portfolios: ["main"],
+            positions: [lot(2, 30), lot(3, 40)],
+          }));
+          const before = await store.loadTicker("IWDA:LSE");
+          const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+          const initial = writes();
+          const preview = await run(store, csv, "merge", true, undefined, dataProvider);
+          expect(preview.positions).toMatchObject([{ symbol: "IWDA", exchange: "AMS", shares: 8 }]);
+          expect(preview.skipped).toMatchObject([{ kind: "choose", line: rows.indexOf(waiting) + 2 }]);
+          expect(preview.choices[0].listings).toMatchObject([{ exchange: "AMS" }, { exchange: "LSE" }]);
+          for (const dryRun of [true, false]) {
+            await expect(run(store, csv, "replace", dryRun, undefined, dataProvider)).rejects.toThrow(/Replace needs/);
+          }
+          expect(writes()).toEqual(initial);
+          const saved = await run(store, csv, "merge", false, undefined, dataProvider);
+          expect(saved.positions).toEqual(preview.positions);
+          expect((await store.loadTicker("IWDA"))!.metadata.positions).toMatchObject([{ shares: 8, avgCost: 35 }]);
+          expect(await store.loadTicker("IWDA:LSE")).toEqual(before);
+        } finally {
+          persistence.close();
+        }
+      }
+    }
+  });
+
+  test("different listing constraints combine only after independently resolving to the same listing", async () => {
+    const file = parsePositionsFile([
+      "Symbol,ISIN,Exchange,Shares,Price Currency,Avg Cost,Cost Currency",
+      `IWDA,${WORLD},AMS,8,USD,35,USD`,
+      `,${WORLD},AMS,5,USD,35,USD`,
+      `IWDA,${WORLD},AMS,2,,35,USD`,
+    ].join("\n"), NOW);
+    expect(file.positions.map((row) => row.shares)).toEqual([8, 5, 2]);
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const dataProvider = createTestDataProvider({ search: async () => world });
+      const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+      const plan = buildPositionsImportPlan({ file, portfolio, mode: "merge", holdings: [], resolutions });
+      expect(plan.rows).toMatchObject([{ ticker: { metadata: { exchange: "AMS" } }, shares: 15, lines: [2, 3, 4] }]);
     } finally {
       persistence.close();
     }
