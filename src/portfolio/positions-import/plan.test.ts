@@ -2271,7 +2271,7 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
         expect(plan.error).toBeUndefined();
         expect(Object.fromEntries(plan.rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ FWB2: 7, XETRA: 4 });
         const applied = applyPositionsImportPlan(plan, {
-          portfolioId: "main", config, holdings: targetHoldings, current: (k) => targetHoldings.find((h) => h.metadata.ticker === k),
+          portfolioId: "main", config, holdings: targetHoldings, current: (k) => allBefore.find((h) => h.metadata.ticker === k),
         });
         await store.saveTickers(applied.tickers);
         const savedXetra = await store.loadTicker("SAP");
@@ -2743,6 +2743,24 @@ describe("a plan applied after the holdings it was built on moved", () => {
   };
   const AAPL_8 = "Symbol,Shares,Exchange\nAAPL,8,NASDAQ\n";
 
+  test("apply rechecks a listing even when its lots and membership have not changed", () => {
+    for (const mode of ["merge", "replace"] as const) {
+      const aapl = held("AAPL", [lot(2, 30), lot(3, 40)], { isin: "US0378331005", currency: "USD" });
+      const msft = held("MSFT", [lot(4, 70)]);
+      const plan = planFor(AAPL_8, [aapl, msft], mode);
+      for (const edit of [{ exchange: "NYSE" }, { exchange: "" }, { isin: "US5949181045" }, { currency: "CAD" }]) {
+        const changed = { metadata: { ...aapl.metadata, ...edit } };
+        expect(staleTickers(() => applyNow(plan, [changed, msft]))).toEqual(["AAPL"]);
+        // A position already at the proposed size is only a retry on the same listing.
+        expect(staleTickers(() => applyNow(plan, [resized(changed, 8), msft]))).toEqual(["AAPL"]);
+      }
+      msft.metadata.exchange = "LSE";
+      expect(staleTickers(() => applyNow(plan, [aapl, msft]))).toEqual(mode === "replace" ? ["MSFT"] : null);
+      expect(aapl.metadata.positions).toEqual([lot(2, 30), lot(3, 40)]);
+      expect(msft.metadata.positions).toEqual([lot(4, 70)]);
+    }
+  });
+
   test("merge refuses a holding it sets that changed since the preview, and leaves others free to change", () => {
     const [aapl, msft] = [held("AAPL", [lot(5, 100)]), held("MSFT", [lot(2, 300)])];
     const plan = planFor(AAPL_8, [aapl, msft], "merge");
@@ -2765,6 +2783,7 @@ describe("a plan applied after the holdings it was built on moved", () => {
     expect(staleTickers(() => applyNow(plan, [aapl, msft]))).toEqual(["KO"]);
     // A holding the replace removes anyway, gone already: nothing the preview showed is lost.
     expect(staleTickers(() => applyNow(plan, [aapl, ko]))).toBeNull();
+    expect(applyNow(plan, [aapl, ko]).tickers.map((row) => row.metadata.ticker)).toEqual(["AAPL"]);
   });
 
   test("an unchanged plan applies on the holdings as they are now, keeping edits it does not touch, lots, purchase FX and targets", () => {
@@ -3225,6 +3244,60 @@ describe("the listing of a position named by ISIN", () => {
       expect(confirmed.positions).toMatchObject([{ symbol: "0700", shares: 5, currency: "CNY", avgCost: 35 }]);
     } finally {
       persistence.close();
+    }
+  });
+
+  test("a free destination claimed by another listing invalidates app and CLI imports before any write", async () => {
+    const csv = `Symbol,ISIN,Exchange,Shares\nIWDA,${WORLD},AMS,8\nAAPL,${apple},NASDAQ,4`;
+    const file = parsePositionsFile(csv, NOW);
+    const results = (query: string) => query === WORLD ? world : query === apple ? [aapl] : [];
+    for (const mode of ["merge", "replace"] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTickers([heldCounter("0700"), createTestTicker("SHOP.TO", "Shopify", {
+          exchange: "TSX", portfolios: ["main"], positions: [lot(2, 50)],
+        })]);
+        const before = await store.loadAllTickers();
+        const { resolutions } = await lookUpFilePositions(file.positions, {
+          store, dataProvider: createTestDataProvider({ search: async (query) => results(query) }),
+        });
+        const plan = buildPositionsImportPlan({ file, portfolio, mode, holdings: before, resolutions });
+        expect(plan.rows[0]!.ticker.metadata).toMatchObject({ ticker: "IWDA", exchange: "AMS" });
+        if (mode === "replace") expect(plan.removed).toHaveLength(2);
+        const london = createTestTicker("IWDA", world[0]!.name, {
+          exchange: "LSE", currency: "USD", isin: WORLD, portfolios: ["other"],
+          positions: [{ ...lot(2, 30), portfolio: "other" }],
+        });
+        const persisted = new Map([...before, london].map((row) => [row.metadata.ticker, row]));
+        for (const synced of [true, false]) {
+          expect(() => applyPositionsImportPlan(plan, {
+            portfolioId: portfolio.id, config, holdings: before,
+            current: (key) => synced ? persisted.get(key) : before.find((row) => row.metadata.ticker === key),
+            persisted: synced ? undefined : persisted,
+          })).toThrow(/changed since the preview \(IWDA\)/);
+        }
+
+        const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+        const other = new TickerRepository(persistence.tickers);
+        let afterEdit: unknown;
+        const dataProvider = createTestDataProvider({
+          search: async (query) => {
+            if (query === WORLD) {
+              await other.saveTicker(london);
+              afterEdit = writes();
+            }
+            return results(query);
+          },
+        });
+        await expect(run(store, csv, mode, false, undefined, dataProvider)).rejects.toThrow(/changed .*\(IWDA\)/);
+        expect(writes()).toEqual(afterEdit);
+        expect(await store.loadTicker("IWDA")).toMatchObject(london);
+        expect(await store.loadTicker("AAPL")).toBeNull();
+        for (const ticker of before) expect(await store.loadTicker(ticker.metadata.ticker)).toEqual(ticker);
+      } finally {
+        persistence.close();
+      }
     }
   });
 

@@ -32,7 +32,6 @@ import {
 import {
   applyPositionsImportPlan,
   buildPositionsImportPlan,
-  preserveSavedStateOnMatch,
   replaceRefusal,
   StalePositionsImportError,
   summarizePositionsImport,
@@ -236,18 +235,13 @@ export async function importPositionsFileCommand(
         // saved tickers as they are now, and written on them, so a change it does not touch is kept.
         const fresh = await stageImportListings(market);
         const saved = new Map((await fresh.store.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker] as const));
-        const resolved = new Map(plan.rows.map((row) => [row.ticker.metadata.ticker, row.ticker] as const));
         let applied: ReturnType<typeof applyPositionsImportPlan>;
         try {
           applied = applyPositionsImportPlan(plan, {
             portfolioId: portfolio.id,
             config: created?.config ?? fresh.config,
             holdings: [...saved.values()].filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id)),
-            current: (key) => {
-              const now = saved.get(key);
-              const row = resolved.get(key);
-              return now && row ? preserveSavedStateOnMatch(row, now) : now;
-            },
+            current: (key) => saved.get(key),
           });
         } catch (error) {
           if (!(error instanceof StalePositionsImportError)) throw error;

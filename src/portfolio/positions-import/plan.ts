@@ -178,6 +178,8 @@ export interface PositionsImportPlan {
    * `holdingState`): applying refuses a plan whose holdings moved since (`stalePositionsImportHoldings`).
    */
   reviewed: ReadonlyMap<string, string>;
+  /** Saved and proposed listing identities by destination key, including previously free keys. */
+  reviewedListings: ReadonlyMap<string, { saved: string | null; proposed: string }>;
 }
 
 /** Thrown before anything is written when holdings the plan touches changed after it was built. */
@@ -265,6 +267,17 @@ function holdingState(ticker: TickerRecord | null | undefined, portfolioId: stri
     lots: lots.map((position) => Object.entries(position).filter(([, value]) => value !== undefined)
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))),
   });
+}
+
+/**
+ * Capture by value so even an in-place metadata edit invalidates the preview.
+ * A qualified key can mask a change to the exchange field, so check both.
+ */
+function listingState({ metadata }: TickerRecord): string {
+  return JSON.stringify([
+    metadata.ticker, canonicalExchange(metadata.exchange), metadata.currency,
+    metadata.isin?.toUpperCase(), metadata.cusip?.toUpperCase(),
+  ]);
 }
 
 function heldShares(ticker: TickerRecord | undefined, portfolioId: string): number | null {
@@ -383,7 +396,7 @@ function freshTickerForQualifiedKey(ticker: TickerRecord, qualified: string): Ti
 }
 
 /** Preserves another portfolio's or watchlist's saved state when updating a proven owned saved row. */
-export function preserveSavedStateOnMatch(ticker: TickerRecord, saved: TickerRecord): TickerRecord {
+function preserveSavedStateOnMatch(ticker: TickerRecord, saved: TickerRecord): TickerRecord {
   if (ticker === saved) return ticker;
   const cloned = structuredClone(saved);
   if (ticker.metadata.exchange && !cloned.metadata.exchange) cloned.metadata.exchange = ticker.metadata.exchange;
@@ -539,6 +552,7 @@ export function buildPositionsImportPlan({
   const skipped: SkippedFileRow[] = [...file.skipped];
   const choices: PositionsImportChoice[] = [];
   const reviewed = new Map<string, string>();
+  const reviewedListings = new Map<string, { saved: string | null; proposed: string }>();
   for (const ticker of holdings) {
     const state = holdingState(ticker, portfolio.id);
     if (state) reviewed.set(ticker.metadata.ticker, state);
@@ -570,7 +584,7 @@ export function buildPositionsImportPlan({
   // An ISIN can trade on several venues. Without a live ISIN answer, only a
   // saved listing of that security can verify a symbol lookup automatically.
   const savedListingsByIsin = new Map<string, Set<string>>();
-  for (const ticker of savedByKey.values()) {
+  for (const ticker of [...savedByKey.values(), ...holdings]) {
     const isin = ticker.metadata.isin?.toUpperCase();
     if (!isin) continue;
     const listings = savedListingsByIsin.get(isin) ?? new Set<string>();
@@ -681,7 +695,7 @@ export function buildPositionsImportPlan({
     for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
   }
   const failPlan = (error: string): PositionsImportPlan => ({
-    layout: file.layout, mode, error, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices, reviewed,
+    layout: file.layout, mode, error, rows: [], skipped, removed: [], kept: [], replaceBlockers: [], choices, reviewed, reviewedListings,
   });
   // Validate ownership against target holdings across all import groups:
   // if a saved row for a symbol has a blank exchange while multiple distinct-venue groups import
@@ -982,6 +996,11 @@ export function buildPositionsImportPlan({
       }
     }
   }
+  for (const ticker of [...rows.map((row) => row.ticker), ...removed]) {
+    const key = ticker.metadata.ticker;
+    const saved = heldByKey.get(key) ?? savedByKey.get(key);
+    reviewedListings.set(key, { saved: saved ? listingState(saved) : null, proposed: listingState(ticker) });
+  }
   // A saved listing the portfolio holds lots of without listing it among its holdings.
   for (const row of rows) {
     const state = holdingState(row.ticker, portfolio.id);
@@ -997,6 +1016,7 @@ export function buildPositionsImportPlan({
     replaceBlockers,
     choices,
     reviewed,
+    reviewedListings,
   };
 }
 
@@ -1043,9 +1063,20 @@ function stalePositionsImportHoldings(
 ): string[] {
   const read = (key: string) => plan.reviewed.get(key) ?? null;
   const stale = new Set<string>();
+  const changedListing = (proposed: TickerRecord, ticker: TickerRecord | undefined) => {
+    const reviewed = plan.reviewedListings.get(proposed.metadata.ticker);
+    if (!reviewed || listingState(proposed) !== reviewed.proposed) return true;
+    const identity = ticker ? listingState(ticker) : null;
+    // Accept a retry after the import itself filled in missing listing metadata.
+    return identity !== reviewed.saved && identity !== reviewed.proposed;
+  };
   for (const row of plan.rows) {
     const key = row.ticker.metadata.ticker;
     const ticker = now(key);
+    if (changedListing(row.ticker, ticker)) {
+      stale.add(key);
+      continue;
+    }
     const state = holdingState(ticker, portfolioId);
     if (state === read(key)) continue;
     if (!row.unchanged && ticker && state === holdingState(setManualPortfolioPosition(ticker, portfolioId, rowPosition(row)).ticker, portfolioId)) continue;
@@ -1053,8 +1084,9 @@ function stalePositionsImportHoldings(
   }
   for (const holding of plan.removed) {
     const key = holding.metadata.ticker;
-    const state = holdingState(now(key), portfolioId);
-    if (state !== null && state !== read(key)) stale.add(key);
+    const ticker = now(key);
+    const state = holdingState(ticker, portfolioId);
+    if (state !== null && (changedListing(holding, ticker) || state !== read(key))) stale.add(key);
   }
   if (plan.mode === "replace") {
     const planned = new Set(plan.rows.map((row) => row.ticker.metadata.ticker));
@@ -1071,13 +1103,15 @@ function stalePositionsImportHoldings(
  */
 export function applyPositionsImportPlan(
   plan: PositionsImportPlan,
-  { portfolioId, config, holdings, current }: {
+  { portfolioId, config, holdings, current, persisted }: {
     portfolioId: string;
     config: AppConfig;
     /** The portfolio's holdings as they are now. */
     holdings: readonly TickerRecord[];
     /** A saved listing as it is now, by its key. */
     current: (key: string) => TickerRecord | null | undefined;
+    /** Fresh repository contents when the app also has an in-memory view. */
+    persisted?: ReadonlyMap<string, TickerRecord>;
   },
 ): { tickers: TickerRecord[]; config: AppConfig | null } {
   if (plan.error) throw new Error(plan.error);
@@ -1086,20 +1120,32 @@ export function applyPositionsImportPlan(
     if (refusal) throw new Error(refusal);
   }
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
-  const now = (key: string) => current(key) ?? held.get(key);
-  const stale = stalePositionsImportHoldings(plan, portfolioId, held, now);
+  // Apply to the same records we checked, including the absence of a free key.
+  const destinations = new Map([...plan.reviewedListings.keys()].map((key) => [key, current(key) ?? held.get(key)]));
+  const inMemory = (key: string) => destinations.get(key);
+  const stale = stalePositionsImportHoldings(plan, portfolioId, held, inMemory);
   if (stale.length > 0) throw new StalePositionsImportError(stale);
+  const now = persisted ? (key: string) => persisted.get(key) : inMemory;
+  if (persisted) {
+    const savedHoldings = new Map([...persisted].filter(([, ticker]) => ticker.metadata.portfolios.includes(portfolioId)));
+    const changed = stalePositionsImportHoldings(plan, portfolioId, savedHoldings, now);
+    if (changed.length > 0) throw new StalePositionsImportError(changed);
+  }
   const empty = !hasOpenPortfolioPositions(portfolioId, holdings);
   const tickers: TickerRecord[] = [];
   for (const row of plan.rows) {
-    const ticker = now(row.ticker.metadata.ticker) ?? row.ticker;
     if (row.unchanged) continue;
+    const saved = now(row.ticker.metadata.ticker);
+    const ticker = saved ? preserveSavedStateOnMatch(row.ticker, saved) : row.ticker;
     tickers.push(setManualPortfolioPosition(ticker, portfolioId, rowPosition(row)).ticker);
   }
   let next = config;
   for (const holding of plan.removed) {
-    const result = removeTickerFromPortfolio(now(holding.metadata.ticker) ?? holding, portfolioId);
-    if (result.changed) tickers.push(result.ticker);
+    const saved = now(holding.metadata.ticker);
+    if (saved) {
+      const result = removeTickerFromPortfolio(saved, portfolioId);
+      if (result.changed) tickers.push(result.ticker);
+    }
     next = clearPortfolioTargetWeights(next, portfolioId, holding.metadata.ticker).config;
   }
   const first = plan.rows[0];
