@@ -110,6 +110,7 @@ export interface EventRow extends FilingEpsDetails {
   annualRevenue?: number;
   /** A dividend row's: declared and not yet paid, kept apart from the paid history. */
   declared?: true;
+  shortEstimate?: string;
   scheduled?: true;
   recordDate?: string;
   /** A dividend row's: a one-off beside the regular payments (the issuer's own forms say so of a paid one). */
@@ -590,6 +591,7 @@ export function buildEventRows(
       // A one-off beside the regular payments says so: "Declared special, payable 2026-11-25".
       detail: `Declared${dividend.special ? " special" : ""}${cash.estimate ? `, ${cash.estimate}` : ""}${dividend.payDate ? `, payable ${dividend.payDate}` : ""}`,
       declared: true,
+      ...(cash.shortEstimate ? { shortEstimate: cash.shortEstimate } : {}),
       ...(dividend.special ? { special: true as const } : {}),
       ...(dividend.payDate ? { payDate: dividend.payDate } : {}),
       value: cash.amount,
@@ -814,7 +816,11 @@ export function buildNextUp(rows: readonly EventRow[], options: NextUpOptions): 
     if (scheduled.payDate) figures.push({ id: "next-pay", label: "Next pay", value: date(scheduled.payDate), detail: SCHEDULED_DIVIDEND });
   } else if (declared) {
     figures.push({ id: "next-ex", label: "Next ex", value: date(declared.date),
-      ...detailForms([declared.value, declared.special ? "special" : null, daysAhead(today, declared.date)], [declared.value, daysAhead(today, declared.date)], [declared.value]) });
+      ...detailForms(
+        [declared.value, declared.shortEstimate ?? null, declared.special ? "special" : null, daysAhead(today, declared.date)],
+        [declared.value, declared.shortEstimate ?? null, daysAhead(today, declared.date)],
+        [declared.value],
+      ) });
   } else if (stated && stated >= today && (!latestPaid || stated > latestPaid.date)) {
     figures.push({ id: "next-ex", label: "Next ex", value: date(stated),
       ...detailForms([daysAhead(today, stated), latestPaid ? `last paid ${paidValue(latestPaid)}` : null], [daysAhead(today, stated)]) });

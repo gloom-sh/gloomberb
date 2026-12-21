@@ -541,8 +541,8 @@ export interface ScheduledDividendAction {
 /** A distribution the issuer has declared and not yet paid, as the source states it. */
 export interface DeclaredDividendAction {
   exDate: string;
-  /** Per share, in the listing's dividend currency (`currency`). */
-  amount: number;
+  /** Per share, in the listing's dividend currency (`currency`), when known or estimated; omitted when withheld. */
+  amount?: number;
   cashEstimate?: DividendCashEstimate;
   declarationDate?: string;
   recordDate?: string;
@@ -556,6 +556,8 @@ export interface DeclaredDividendAction {
 export interface DividendCashEstimate {
   declaredCurrency: string;
   declaredAmount?: number;
+  /** Ordinary shares one depositary receipt represents when declaredAmount is per ordinary share. */
+  ordinarySharesPerReceipt?: number;
   fixingDate?: string;
   basis: string;
 }
