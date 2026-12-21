@@ -1,18 +1,23 @@
-import { describe, expect, spyOn, test } from "bun:test";
-import { act, createElement } from "react";
-import { apiClient } from "../api-client";
+import { describe, expect, mock, spyOn, test } from "bun:test";
+import { act, createElement, StrictMode, useEffect, useState } from "react";
+import { apiClient, type AuthUser } from "../api-client";
 import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
 import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
-import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog } from "./auth-dialog";
+import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog, requestEmailConfirmation } from "./auth-dialog";
+import { CloudVerificationPanel } from "./verification-panel";
+import { HeardFromQuestionHost } from "./heard-from-question";
+import { heardFromDueAccount, markHeardFromDue, runHeardFromQuestion, takeHeardFromDue } from "./heard-from";
+import { accountSession, registerAccountSession } from "./session";
 import {
   advanceAccountField,
   classifyAccountError,
   deriveUsernameFromEmail,
   isUsernameConflictError,
 } from "./auth-model";
+import { useEmailAuthAttempt } from "./email-auth-attempt";
 
 describe("deriveUsernameFromEmail", () => {
   test("builds a server-legal username from the email local part", () => {
@@ -166,6 +171,321 @@ describe("email auth dialog activity", () => {
         activity.mockRestore();
       }
     });
+  });
+});
+
+describe("the signup question after account dialogs", () => {
+  const tui = createOpenTuiTestHarness();
+  const verified: AuthUser = {
+    id: "signup-question", email: "fixture@example.invalid", emailVerified: true, username: "fixture",
+    name: "Fixture", image: null, plan: "free", createdAt: "", updatedAt: "",
+  };
+
+  function installAccountSession() {
+    const previous = accountSession;
+    const adoptSession = mock(() => {});
+    const refreshSession = mock(async () => {});
+    registerAccountSession({
+      adoptSession,
+      applyExternalSession: () => {},
+      refreshSession,
+      refreshExternalSession: async () => {},
+    });
+    return {
+      adoptSession,
+      refreshSession,
+      restore: () => registerAccountSession(previous),
+    };
+  }
+
+  test("an established session can be reported after the email form unmounts", async () => {
+    const response = Promise.withResolvers<AuthUser>();
+    const established = Promise.withResolvers<AuthUser>();
+    const session = installAccountSession();
+    const signup = spyOn(apiClient, "signUp").mockReturnValue(response.promise);
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(null);
+    const token = spyOn(apiClient, "getSessionToken").mockReturnValue(null);
+    const mounted = Promise.withResolvers<() => void>();
+    const onSessionEstablished = mock((next: AuthUser) => { established.resolve(next); });
+    const onSignedIn = mock(() => {});
+    function EmailAttempt() {
+      const { submit } = useEmailAuthAttempt({
+        mode: "signup", email: verified.email, password: "fixture-password",
+        onFocusField: () => {}, onSwitchToLogin: () => {}, onSessionEstablished, onSignedIn,
+      });
+      useEffect(() => { mounted.resolve(submit); }, [submit]);
+      return null;
+    }
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(EmailAttempt)); });
+      const submit = await mounted.promise;
+      await act(async () => { submit(); });
+      expect(signup).toHaveBeenCalledTimes(1);
+      user.mockReturnValue(verified);
+      token.mockReturnValue("fixture-session");
+      await tui.destroy();
+      response.resolve(verified);
+      expect(await established.promise).toEqual(verified);
+      expect(session.adoptSession).toHaveBeenCalledWith("fixture-session", verified);
+      expect(session.refreshSession).toHaveBeenCalledTimes(1);
+      expect(onSessionEstablished).toHaveBeenCalledWith(verified);
+      expect(onSignedIn).not.toHaveBeenCalled();
+    } finally {
+      response.resolve(verified);
+      token.mockRestore();
+      user.mockRestore();
+      signup.mockRestore();
+      session.restore();
+      await tui.destroy();
+    }
+  });
+
+  test("an upgrade continuation has priority, marks the same account due once, and never marks a different account", async () => {
+    const runUpgradeSignup = async (afterContinuationUser: AuthUser) => {
+      const session = installAccountSession();
+      const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(verified);
+      const token = spyOn(apiClient, "getSessionToken").mockReturnValue("fixture-session");
+      const signup = spyOn(apiClient, "signUp").mockResolvedValue(verified);
+      const flow = Promise.withResolvers<void>();
+      const continued = Promise.withResolvers<void>();
+      const { setup, root } = await tui.createRoot();
+      try {
+        await act(async () => { root.render(createElement(AuthDialogHost)); });
+        await act(async () => {
+          requestAuthDialog({ mode: "signup", placement: "upgrade", onSignedIn: () => {
+            continued.resolve();
+            return flow.promise;
+          } });
+        });
+        await tui.waitForFrameToContain("Create Account");
+        await act(async () => { await setup.mockInput.typeText(verified.email); });
+        await tui.emitKeypress({ name: "tab" });
+        await act(async () => { await setup.mockInput.typeText("fixture-password"); });
+        await tui.clickFrameText("Create Account");
+        expect(await Promise.race([continued.promise.then(() => true), Bun.sleep(1000).then(() => false)])).toBe(true);
+        expect(isAuthDialogOpen()).toBe(false);
+        expect(heardFromDueAccount()).not.toBe(verified.id);
+        user.mockReturnValue(afterContinuationUser);
+        await act(async () => { flow.resolve(); });
+      } finally {
+        flow.resolve();
+        token.mockRestore();
+        user.mockRestore();
+        signup.mockRestore();
+        session.restore();
+        await tui.destroy();
+      }
+    };
+
+    try {
+      await runUpgradeSignup(verified);
+      expect(heardFromDueAccount()).toBe(verified.id);
+      expect(takeHeardFromDue(verified.id)).toBe(true);
+      expect(takeHeardFromDue(verified.id)).toBe(false);
+
+      await runUpgradeSignup({ ...verified, id: "different-account" });
+      expect(heardFromDueAccount()).not.toBe(verified.id);
+    } finally {
+      takeHeardFromDue(verified.id);
+    }
+  });
+
+  const unverified = { ...verified, emailVerified: false };
+
+  function startUnverifiedSession() {
+    apiClient.setSessionToken("fixture-a");
+    apiClient.restoreCachedUser(unverified);
+    expect(apiClient.getConfirmedDisplayUser()).toMatchObject({ id: verified.id, emailVerified: false });
+  }
+
+  test("a pre-marked account survives Strict Mode replay and remount while eligibility is pending", async () => {
+    startUnverifiedSession();
+    const response = Promise.withResolvers<{ ask: boolean; settled: boolean }>();
+    const read = spyOn(apiClient, "getHeardFrom").mockReturnValue(response.promise);
+    const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
+    const skip = spyOn(apiClient, "skipHeardFrom").mockResolvedValue(undefined);
+    const { root } = await tui.createRoot();
+    // Mount under an existing StrictMode boundary so React replays the
+    // effects even though the renderer itself supplies a non-strict root.
+    let remount: (key: string) => void;
+    function Parent() {
+      const [key, setKey] = useState<string | null>(null);
+      remount = setKey;
+      return key ? createElement(HeardFromQuestionHost, { key }) : null;
+    }
+    const mount = (key: string) => act(async () => { remount(key); });
+    try {
+      markHeardFromDue(verified.id);
+      await act(async () => { root.render(createElement(StrictMode, null, createElement(Parent))); });
+      await mount("first");
+      expect(heardFromDueAccount()).toBe(verified.id);
+      expect(read.mock.calls[0]?.[0]?.aborted).toBe(true);
+      expect(read.mock.calls.at(-1)?.[0]?.aborted).toBe(false);
+      await mount("second");
+      expect(heardFromDueAccount()).toBe(verified.id);
+      await act(async () => { response.resolve({ ask: true, settled: false }); });
+      await tui.waitForFrameToContain("Where did you hear");
+      expect(heardFromDueAccount()).toBeNull();
+      await mount("third");
+      expect(shown).toHaveBeenCalledTimes(1);
+      expect(skip).not.toHaveBeenCalled();
+    } finally {
+      await tui.destroy();
+      takeHeardFromDue(verified.id);
+      apiClient.setSessionToken(null);
+      for (const spy of [skip, shown, read]) spy.mockRestore();
+    }
+  });
+
+  test("a replacement credential cannot receive the cached account's question or Skip", async () => {
+    startUnverifiedSession();
+    const read = spyOn(apiClient, "getHeardFrom").mockResolvedValue({ ask: true, settled: false });
+    const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
+    const skip = spyOn(apiClient, "skipHeardFrom").mockResolvedValue(undefined);
+    const { root } = await tui.createRoot();
+    try {
+      markHeardFromDue(verified.id);
+      await act(async () => { root.render(createElement(HeardFromQuestionHost)); });
+      await tui.waitForFrameToContain("Where did you hear");
+      expect(shown).toHaveBeenCalledTimes(1);
+      await act(async () => { apiClient.setSessionToken("fixture-b"); });
+      expect(apiClient.getCurrentUser()?.id).toBe(verified.id);
+      expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+      await tui.emitKeypress({ name: "escape" });
+      expect(skip).not.toHaveBeenCalled();
+      await act(async () => { markHeardFromDue(verified.id); });
+      await tui.renderFrames();
+      expect(shown).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(heardFromDueAccount()).toBe(verified.id);
+      read.mockResolvedValue({ ask: false, settled: true });
+      await act(async () => { apiClient.restoreCachedUser(unverified); });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(heardFromDueAccount()).toBeNull();
+      expect(shown).toHaveBeenCalledTimes(1);
+    } finally {
+      await tui.destroy();
+      takeHeardFromDue(verified.id);
+      apiClient.setSessionToken(null);
+      for (const spy of [skip, shown, read]) spy.mockRestore();
+    }
+  });
+
+  test("confirmation resend waits for the replacement credential's account", async () => {
+    startUnverifiedSession();
+    const getSession = spyOn(apiClient, "getSession").mockResolvedValue(unverified);
+    const send = spyOn(apiClient, "sendVerification").mockResolvedValue({ sent: true });
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(CloudVerificationPanel, {
+        accountId: verified.id, onVerified: () => {}, onContinueFree: () => {},
+      })); });
+      await act(async () => { apiClient.setSessionToken("fixture-b"); });
+      expect(apiClient.getCurrentUser()?.id).toBe(verified.id);
+      await tui.emitKeypress({ name: "r" });
+      expect(send).not.toHaveBeenCalled();
+      await act(async () => { apiClient.restoreCachedUser(unverified); });
+      await tui.emitKeypress({ name: "r" });
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      await tui.destroy();
+      apiClient.setSessionToken(null);
+      send.mockRestore();
+      getSession.mockRestore();
+    }
+  });
+
+  for (const timing of ["during eligibility", "with the question open"]) {
+    test(`switching accounts ${timing} discards the question without a skip`, async () => {
+      startUnverifiedSession();
+      const response = Promise.withResolvers<{ ask: boolean; settled: boolean }>();
+      const read = spyOn(apiClient, "getHeardFrom").mockReturnValue(response.promise);
+      const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
+      const skip = spyOn(apiClient, "skipHeardFrom").mockResolvedValue(undefined);
+      const answer = spyOn(apiClient, "answerHeardFrom").mockResolvedValue(undefined);
+      const { root } = await tui.createRoot();
+      const eligible = () => act(async () => { response.resolve({ ask: true, settled: false }); });
+      const visible = timing === "with the question open";
+      try {
+        markHeardFromDue(verified.id);
+        await act(async () => { root.render(createElement(HeardFromQuestionHost)); });
+        expect(read).toHaveBeenCalledTimes(1);
+        if (visible) {
+          await eligible();
+          await tui.waitForFrameToContain("Where did you hear");
+        }
+        await act(async () => {
+          apiClient.setSessionToken("fixture-b");
+          apiClient.restoreCachedUser({ ...verified, id: "different-account" });
+        });
+        if (!visible) await eligible();
+        await tui.renderFrames();
+        expect(shown).toHaveBeenCalledTimes(visible ? 1 : 0);
+        expect(tui.frame()).not.toContain("Where did you hear");
+        await tui.emitKeypress({ name: "escape" });
+        expect(skip).not.toHaveBeenCalled();
+        expect(answer).not.toHaveBeenCalled();
+      } finally {
+        await tui.destroy();
+        takeHeardFromDue(verified.id);
+        apiClient.setSessionToken(null);
+        for (const spy of [answer, skip, shown, read]) spy.mockRestore();
+      }
+    });
+  }
+
+  test("stale question callbacks cannot write ahead of the account change render", async () => {
+    const write = mock(async () => {});
+    for (const choice of [null, { answer: "search" }, { answer: "youtube", note: "channel" }] as const) {
+      let current = true;
+      await runHeardFromQuestion({
+        isCurrent: () => current,
+        getState: async () => ({ ask: true, settled: false }),
+        reportShown: write,
+        skip: write,
+        answer: write,
+        ask: async (shown, picked) => {
+          current = false;
+          shown();
+          picked("youtube");
+          return choice;
+        },
+      });
+    }
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  test("a standalone confirmation makes the verified account due only after the dialog", async () => {
+    const pending = { ...verified, emailVerified: false };
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(pending);
+    const getSession = spyOn(apiClient, "getSession").mockResolvedValue(pending);
+    const send = spyOn(apiClient, "sendVerification").mockResolvedValue({ sent: true });
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(AuthDialogHost)); });
+      await act(async () => { expect(requestEmailConfirmation()).toBe(true); });
+      await tui.waitForFrameToContain(`Confirm ${verified.email}`);
+      expect(heardFromDueAccount()).not.toBe(verified.id);
+      const other = { ...verified, id: "different-account" };
+      user.mockReturnValue(other);
+      getSession.mockResolvedValue(other);
+      await tui.emitKeypress({ name: "enter" });
+      expect(heardFromDueAccount()).toBeNull();
+      expect(isAuthDialogOpen()).toBe(true);
+
+      user.mockReturnValue(verified);
+      getSession.mockResolvedValue(verified);
+      await tui.emitKeypress({ name: "enter" });
+      expect(isAuthDialogOpen()).toBe(false);
+      expect(takeHeardFromDue(verified.id)).toBe(true);
+    } finally {
+      takeHeardFromDue(verified.id);
+      send.mockRestore();
+      getSession.mockRestore();
+      user.mockRestore();
+      await tui.destroy();
+    }
   });
 });
 
