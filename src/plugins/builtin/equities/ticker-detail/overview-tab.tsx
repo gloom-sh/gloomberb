@@ -17,6 +17,7 @@ import { useEuropePrice } from "./overview/use-europe-price";
 import { CompanyQuote } from "./overview/company-quote";
 import { quoteText } from "./overview/quote-labels";
 import { CompanyFigures } from "./overview/company-figures";
+import { figureLabel, figureShortLabel, overviewText } from "./overview/figure-labels";
 import { OverviewLink } from "./overview/links";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../../shared/research-trading";
 import { instrumentFromTicker } from "../../../../market-data/request-types";
@@ -1044,7 +1045,7 @@ function ResolvedOverviewTab({
           <CompanyInsight key={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}
             ticker={ticker} name={companyName} statements={financials?.annualStatements} onOpen={onOpenFunction}
             width={contentWidth} news={news} cards={cards} featured={featured} openSignals={(id) => setListRequest({ request: signalRequest, id })}>
-            {(driver) => <CompanyFigures driver={driver}
+            {(driver) => <CompanyFigures driver={driver} kind={instrumentKind}
               fields={companyHeader ? gridFields.filter((field) => field.label !== "Volume") : gridFields}
               ticker={ticker} name={companyName} width={contentWidth} trailingEnd={shownFundamentals?.trailingPeriodEnd}
               statements={hasStatementFinancials(financials)} onOpen={onOpenFunction} onOpenListing={onOpenListing}
@@ -1055,7 +1056,8 @@ function ResolvedOverviewTab({
             <SectionHeading title={t("Fundamentals")} />
             <PaneLinkMenu>
               {/* Beta is a cell of the grid, after the figures it joins once its history loads, never a row across the pane. */}
-              <FundamentalsGrid fields={gridFields} width={contentWidth} columns={fundamentalsColumns} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
+              <FundamentalsGrid fields={gridFields} width={contentWidth} columns={fundamentalsColumns} onOpenLink={onOpenFunction} onOpenListing={onOpenListing}
+                labelText={(label) => figureLabel(label, instrumentKind)} shortLabelText={figureShortLabel} />
               {rateNotes.map((note) => <Text key={note} fg={colors.textMuted} width={nativePaneChrome ? undefined : contentWidth} wrapMode="word" wrapText>{note}</Text>)}
               {/* The statements behind the figures, for a company that has them. */}
               {onOpenFunction && hasStatementFinancials(financials) ? <FunctionLinkRow link={FINANCIALS} onOpen={onOpenFunction} /> : null}
@@ -1127,7 +1129,7 @@ function ResolvedOverviewTab({
     return <SignalList cards={cards} request={signalRequest} width={contentWidth} focused={focused} onClose={closeSignals} />;
   }
   return <PageStackView focused={focused} detailOpen={listing} onBack={closeSignals}
-    detailTitle={t("Evidence")} rootContent={overview}
+    detailTitle={overviewText("Evidence")} rootContent={overview}
     detailContent={selectedSignal && <DetailScrollBody resetScrollKey={selectedSignal.id}>
       <SignalPanel detail surface="ticker" card={selectedSignal} width={contentWidth} />
     </DetailScrollBody>} />;

@@ -3,6 +3,7 @@ import { apiClient } from "../../../../api-client";
 import { cloudDisplayScope, useCloudDisplayScope, usePlanAccess } from "../../../../api-client/plan-access";
 import { recordResearchActivity } from "../../../../api-client/research-activity";
 import { Button, Icon, usePaneMenuItems } from "../../../../components";
+import { t } from "../../../../i18n";
 import { useShortcut } from "../../../../react/input";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { useAppSelector } from "../../../../state/app/context";
@@ -246,7 +247,7 @@ export function SignalPanel({ card, surface, width, onAsk, exhausted, onDismiss,
   const summary = featured && kind === "calls" ? signalSummary(card) : undefined;
   const call = summary && "quote" in summary ? summary : undefined;
   const callTitle = call?.topic.replace(/^(Q[1-4] FY\d{4}) · /, "$1 call · ");
-  const signalsLabel = featured && width < 50 ? "Signals" : "All signals";
+  const signalsLabel = t(featured && width < 50 ? "Signals" : "All signals");
   const headingWidth = !native && featured ? Math.max(1, width - (openAll ? displayWidth(signalsLabel) + 3 : 0) - 2) : undefined;
   const heading = native ? <SignalHeading card={card} call={callTitle} year={!openAll} />
     : <Text fg={colors.textDim} width={headingWidth} wrapText={featured} wrapMode="word">{callTitle ?? research.family + " · " + formatDay(card.day, openAll ? "no-year" : "full")}</Text>;

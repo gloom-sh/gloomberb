@@ -32,7 +32,9 @@ import {
 import {
   applyPositionsImportPlan,
   buildPositionsImportPlan,
+  preserveSavedStateOnMatch,
   replaceRefusal,
+  StalePositionsImportError,
   summarizePositionsImport,
   unmatchedListingKeys,
   type ListingConflict,
@@ -179,8 +181,7 @@ export async function importPositionsFileCommand(
   }
   await withMarketData(ctx, async (market) => {
     try {
-      const staged = await stageImportListings(market);
-      const { config, store } = staged;
+      const { config, store } = await stageImportListings(market);
       const { dataProvider } = market;
       const name = options.name ?? defaultImportPortfolioName(file.layout, options.path);
       const existing = findNamedCollection(config.portfolios, name);
@@ -230,19 +231,37 @@ export async function importPositionsFileCommand(
       }
 
       const changes = plan.rows.some((row) => !row.unchanged) || plan.removed.length > 0;
-      if (!dryRun) await staged.commit();
-      if (!dryRun && changes) {
-        const latest = new Map<string, TickerRecord>([...plan.rows.map((row) => row.ticker), ...holdings]
-          .map((ticker) => [ticker.metadata.ticker, ticker] as const));
-        const applied = applyPositionsImportPlan(plan, {
-          portfolioId: portfolio.id,
-          config: created?.config ?? config,
-          holdings,
-          current: (key) => latest.get(key),
-        });
-        await market.store.saveTickers(applied.tickers);
-        const nextConfig = applied.config ?? created?.config;
-        if (nextConfig) await saveConfig(nextConfig);
+      if (!dryRun) {
+        // The app can change the portfolio while the file is looked up: the import is checked against the
+        // saved tickers as they are now, and written on them, so a change it does not touch is kept.
+        const fresh = await stageImportListings(market);
+        const saved = new Map((await fresh.store.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker] as const));
+        const resolved = new Map(plan.rows.map((row) => [row.ticker.metadata.ticker, row.ticker] as const));
+        let applied: ReturnType<typeof applyPositionsImportPlan>;
+        try {
+          applied = applyPositionsImportPlan(plan, {
+            portfolioId: portfolio.id,
+            config: created?.config ?? fresh.config,
+            holdings: [...saved.values()].filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id)),
+            current: (key) => {
+              const now = saved.get(key);
+              const row = resolved.get(key);
+              return now && row ? preserveSavedStateOnMatch(row, now) : now;
+            },
+          });
+        } catch (error) {
+          if (!(error instanceof StalePositionsImportError)) throw error;
+          throw new PortfolioCliError(
+            `The holdings of "${portfolio.name}" changed while the import looked up its positions (${error.named}).`,
+            "Nothing was saved. Run the import again.",
+          );
+        }
+        await fresh.commit();
+        if (changes) {
+          await market.store.saveTickers(applied.tickers);
+          const nextConfig = applied.config ?? created?.config;
+          if (nextConfig) await saveConfig(nextConfig);
+        }
       }
 
       const positions = plan.rows.map((row) => ({

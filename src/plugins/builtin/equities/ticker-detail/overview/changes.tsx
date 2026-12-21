@@ -7,6 +7,7 @@ import { displayWidth, truncateToDisplayWidth } from "../../../../../utils/forma
 import type { NewsPreview } from "../../../markets/news/overview-headlines";
 import type { AskFeedCard } from "../../../shared/signals/signal-feed";
 import { signalPreviewLine } from "../../../shared/signals/signal-summary";
+import { overviewText } from "./figure-labels";
 import { OverviewLink } from "./links";
 import { quoteText } from "./quote-labels";
 
@@ -71,7 +72,7 @@ export function WhatChanged({ news, cards, openSignals, revenue, width, featured
   const direct = cards.filter((card) => !card.about && card.id !== featured?.id);
   const signals = direct.slice(0, 3).map((card): ChangeRow => ({
     id: card.id, when: formatDay(card.day, card.day.slice(0, 4) === String(new Date().getFullYear()) ? "no-year" : "full"), source: card.research?.family ?? t("Signal"),
-    text: signalPreviewLine(card), action: card.locked ? t("Preview") : t("Evidence"), open: () => openSignals(card.id),
+    text: signalPreviewLine(card), action: card.locked ? t("Preview") : overviewText("Evidence"), open: () => openSignals(card.id),
   }));
   // For the same reporting day, prefer a complete observation over a cut-off transcript.
   const lead = signals[0];
