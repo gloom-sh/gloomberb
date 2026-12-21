@@ -1,10 +1,11 @@
-import { isListingName, namedListings, verifiedAdd } from "../../../cli/named-listings";
+import { isListingName, listingSnapshot, namedListings, verifiedAddWithChoice } from "../../../cli/named-listings";
 import { isCounterName, equityListingKey } from "../../../tickers/search/mainland-names";
 import { matchesCounter, resolveCounterAdd } from "../../../cli/counter-add";
 import { getLanguage, t, tf } from "../../../i18n";
 import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { AppState } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
+import { listingEditConflict } from "../../../data/ticker-writes";
 import {
   addTickerToPortfolio,
   isManualPortfolio,
@@ -24,12 +25,23 @@ import {
   type CollectionCommandId,
 } from "../helpers";
 import type { CommandBarRoute } from "../workflow/types";
-import { AmbiguousCollectionTickerError, resolveCollectionTicker } from "../workflow/collection-ticker";
+import { AmbiguousCollectionTickerError, resolveCollectionTicker, resolveVerifiedTicker } from "../workflow/collection-ticker";
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
+import { tickerListing, tickerListingKey } from "../../../tickers/listing-identity";
+import { listingCreation, listingEdit, sameListingIdentity, samePortfolioHolding } from "../../../tickers/collection-ownership";
+import { matchesListingChoice, retainListingIsin, type QuickAddListing } from "../../../tickers/collection-listings";
 
 type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
+
+// Routes are mutable. Only the command that opened a picker knows whether
+// its verified saved row had already reached the terminal at that point.
+const portfolioOpenings = new WeakMap<object, {
+  ticker: TickerRecord;
+  openedListing: QuickAddListing;
+  liveAtOpen?: TickerRecord;
+}>();
 
 export async function executeCollectionCommandAction(options: {
   commandId: CollectionCommandId;
@@ -37,13 +49,21 @@ export async function executeCollectionCommandAction(options: {
   explicitTargetId?: string | null;
   selectedTicker?: TickerRecord;
   listingKey?: string;
+  /** A Chinese command-bar request already chose this verified listing; skip name lookup, keep the checks. */
+  resolvedListing?: QuickAddListing;
   isCurrent?: () => boolean;
   activeTickerSymbol: string | null;
   activeCollectionId: string | null;
   getState: () => AppState;
   buildWorkflowDeps: () => WorkflowDeps;
   openModeRoute: (screen: "ticker-search", initialQuery?: string, payload?: Record<string, unknown>) => void;
-  openAddToPortfolioWorkflow: (ticker: TickerRecord, preferredPortfolioId?: string | null) => void;
+  openAddToPortfolioWorkflow: (
+    ticker: TickerRecord,
+    preferredPortfolioId?: string | null,
+    openedListing?: QuickAddListing,
+  ) => void;
+  /** The portfolio picker's opening snapshot, preserved until the form opens. */
+  positionOrigin?: object;
   /** Join the named collection without the position form. */
   directMembership?: boolean;
   pushRoute: (route: CommandBarRoute) => void;
@@ -53,13 +73,44 @@ export async function executeCollectionCommandAction(options: {
   const kind = getCollectionCommandKind(options.commandId);
   const action = getCollectionCommandAction(options.commandId);
   const deps = options.buildWorkflowDeps();
+  if (options.positionOrigin) {
+    const opening = portfolioOpenings.get(options.positionOrigin);
+    const id = options.explicitTargetId;
+    if (!opening || !id || options.commandId !== "add-portfolio") {
+      options.notify(listingEditConflict(options.resolvedListing?.key ?? "").message, { type: "error" });
+      return;
+    }
+    const { ticker, openedListing, liveAtOpen } = opening;
+    const symbol = ticker.metadata.ticker;
+    try {
+      const rows = await listingSnapshot(deps.tickerRepository, symbol, openedListing.key);
+      if (options.isCurrent && !options.isCurrent()) return;
+      const live = options.getState().tickers.get(symbol);
+      const saved = rows.get(symbol);
+      const matches = (row: TickerRecord) => sameListingIdentity(ticker, row) && matchesListingChoice(row, openedListing);
+      if (!options.getState().config.portfolios.some(p => p.id === id && isManualPortfolio(p))
+        || (liveAtOpen && (!live || !samePortfolioHolding(liveAtOpen, live, id)))
+        || (live && !matches(live))
+        || (openedListing.savedSymbol ? !saved || !matches(saved) || !samePortfolioHolding(ticker, saved, id)
+          : saved || live)) {
+        throw listingEditConflict(symbol);
+      }
+    } catch {
+      if (!options.isCurrent || options.isCurrent()) options.notify(listingEditConflict(symbol).message, { type: "error" });
+      return;
+    }
+    options.openAddToPortfolioWorkflow(ticker, id, openedListing);
+    return;
+  }
   // Capture before the first lookup. A picker returning without a target
   // must not adopt a collection that became active while it was open.
   const listingTarget = options.explicitTargetId ?? (action === "add" && !options.listingKey
     ? resolvePreferredCollectionTarget(options.getState(), kind, options.activeCollectionId, action, null)
     : null);
   // AW takes a pasted list: every symbol that resolves joins the watchlist, and the others are named.
-  const list = options.commandId === "add-watchlist" && !options.selectedTicker ? pastedSymbolList(options.rawInput) : null;
+  const list = options.commandId === "add-watchlist" && !options.selectedTicker && !options.resolvedListing
+    ? pastedSymbolList(options.rawInput)
+    : null;
   const addList = (found: NonNullable<typeof list>) => addPastedListToWatchlist({
     commandId: options.commandId,
     rawInput: options.rawInput ?? "",
@@ -74,16 +125,32 @@ export async function executeCollectionCommandAction(options: {
   });
   if (list && (list.separated || list.symbols.some(isCounterName)) && await addList(list)) return;
   const raw = options.rawInput?.trim();
-  const counter = action === "add" && raw && isCounterName(raw)
+  const counter = action === "add" && raw && !options.resolvedListing && isCounterName(raw)
     ? await resolveCounterAdd(raw, deps.tickerRepository, deps.dataProvider)
     : null;
   if (counter?.error) {
     options.notify(t("Could not verify listing") + " · " + raw, { type: "error" });
     return;
   }
-  let named: TickerRecord | undefined;
-  let listingKey = options.listingKey;
-  if (action === "add" && raw && isListingName(raw) && !counter && !options.selectedTicker && !list?.separated) {
+  // A row that disappears during verification is not a storage-only opening.
+  const liveBeforeLookup = options.resolvedListing || (raw && isListingName(raw))
+    ? new Set(options.getState().tickers.keys()) : undefined;
+  let verifiedListing: Awaited<ReturnType<typeof verifiedAddWithChoice>> | undefined;
+  let listingKey = options.listingKey ?? options.resolvedListing?.key;
+  if (action === "add" && options.resolvedListing && !counter && !options.selectedTicker && !list?.separated) {
+    try {
+      if (options.isCurrent && !options.isCurrent()) return;
+      const choice = options.resolvedListing;
+      if (choice.disabled) throw new Error("Unavailable listing");
+      verifiedListing = await verifiedAddWithChoice(choice, deps.tickerRepository, deps.dataProvider, kind, listingTarget ?? "");
+      if (!verifiedListing) throw new Error("Unverified listing");
+    } catch {
+      if (!options.isCurrent || options.isCurrent()) {
+        options.notify(t("Could not verify listing") + " · " + (raw || options.resolvedListing.key), { type: "error" });
+      }
+      return;
+    }
+  } else if (action === "add" && raw && isListingName(raw) && !counter && !options.selectedTicker && !list?.separated) {
     try {
       const matches = await namedListings(raw, options.getState().tickers, deps.dataProvider);
       if (options.isCurrent && !options.isCurrent()) return;
@@ -104,10 +171,9 @@ export async function executeCollectionCommandAction(options: {
         const choice = listingKey ? matches.choices.find(row => row.key === listingKey) : matches.choices[0];
         if (!choice || choice.disabled) throw new Error("Unavailable listing");
         listingKey = choice.key;
-        const ticker = await verifiedAdd(choice, deps.tickerRepository, deps.dataProvider, kind,
+        verifiedListing = await verifiedAddWithChoice(choice, deps.tickerRepository, deps.dataProvider, kind,
           listingTarget ?? "");
-        if (!ticker) throw new Error("Unverified listing");
-        named = ticker;
+        if (!verifiedListing) throw new Error("Unverified listing");
       } else if (listingKey) {
         throw new Error("Listing no longer available");
       }
@@ -116,7 +182,17 @@ export async function executeCollectionCommandAction(options: {
       return;
     }
   }
+  const named = verifiedListing?.ticker;
+  let openedListing = verifiedListing?.choice;
   if ((named || counter) && options.isCurrent && !options.isCurrent()) return;
+  if (named) {
+    const symbol = named.metadata.ticker;
+    const live = options.getState().tickers.has(symbol);
+    if ((liveBeforeLookup?.has(symbol) && !live) || (live && !openedListing?.savedSymbol)) {
+      options.notify(listingEditConflict(symbol).message, { type: "error" });
+      return;
+    }
+  }
   const selected = named ?? counter?.ticker ?? options.selectedTicker;
   // One typed symbol is decided as a symbol of a pasted list is: a match the list would leave for a choice is not added.
   const typed = action === "add" && !selected && !list && options.rawInput?.trim()
@@ -157,9 +233,13 @@ export async function executeCollectionCommandAction(options: {
           return false;
         }
       }
-      const ticker = resolveCollectionTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId);
-      if (named && (equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange) !== listingKey
-        || ticker.metadata.currency !== named.metadata.currency)) {
+      const ticker = named
+        ? resolveVerifiedTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId, openedListing?.savedSymbol)
+        : resolveCollectionTicker(resolvedTicker.ticker, options.getState().tickers, kind, collectionId);
+      if (named && (tickerListing(ticker).conflict || tickerListingKey(ticker) !== listingKey
+        || ticker.metadata.currency !== named.metadata.currency
+        || (openedListing && ticker.metadata.ticker !== named.metadata.ticker)
+        || (openedListing && !matchesListingChoice(ticker, openedListing)))) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return false;
       }
@@ -171,7 +251,10 @@ export async function executeCollectionCommandAction(options: {
           return false;
         }
       }
-      resolvedTicker = { ...resolvedTicker, symbol: ticker.metadata.ticker, ticker };
+      if (openedListing) openedListing = retainListingIsin(openedListing, ticker);
+      // Check the live owner for drift, then edit the freshly verified snapshot.
+      const owner = openedListing && named ? named : ticker;
+      resolvedTicker = { ...resolvedTicker, symbol: owner.metadata.ticker, ticker: owner };
       return true;
     } catch (error) {
       if (!(error instanceof AmbiguousCollectionTickerError)) throw error;
@@ -200,6 +283,14 @@ export async function executeCollectionCommandAction(options: {
           : null);
 
     if (!preferredTargetId) {
+      const positionOrigin = openedListing ? {} : undefined;
+      if (positionOrigin && openedListing) {
+        portfolioOpenings.set(positionOrigin, {
+          ticker: structuredClone(resolvedTicker.ticker),
+          openedListing: structuredClone(openedListing),
+          liveAtOpen: structuredClone(stateForCommand.tickers.get(resolvedTicker.symbol)),
+        });
+      }
       options.pushRoute({
         kind: "picker",
         pickerId: "collection-target",
@@ -224,10 +315,11 @@ export async function executeCollectionCommandAction(options: {
           commandId: options.commandId,
           kind,
           action,
-          symbol: named ? raw : counter?.input ?? resolvedTicker.symbol,
+          symbol: named ? raw ?? listingKey ?? resolvedTicker.symbol : counter?.input ?? resolvedTicker.symbol,
           listingKey,
           // The listing itself: its key typed again could read as another (AAA saved for the ASX fund is the US one).
           ticker: named ? undefined : resolvedTicker.ticker,
+          ...(openedListing ? { resolvedListing: openedListing, positionOrigin } : {}),
         },
       });
       return;
@@ -235,14 +327,15 @@ export async function executeCollectionCommandAction(options: {
 
     if (!selectSavedOwner(preferredTargetId)) return;
     // AP submits against the saved key. Without its row the form would look the bare code up again.
-    if ((counter || named) && !options.getState().tickers.has(resolvedTicker.symbol)) {
+    if (counter && !options.getState().tickers.has(resolvedTicker.symbol)) {
       const { ticker, symbol } = resolvedTicker;
       await deps.tickerRepository.saveTicker(ticker);
       deps.dispatch({ type: "UPDATE_TICKER", ticker });
       deps.pluginRegistry.events.emit("ticker:added", { symbol, ticker });
       if ((options.isCurrent && !options.isCurrent()) || !selectSavedOwner(preferredTargetId)) return;
     }
-    options.openAddToPortfolioWorkflow(resolvedTicker.ticker, preferredTargetId);
+    if (openedListing) options.openAddToPortfolioWorkflow(resolvedTicker.ticker, preferredTargetId, openedListing);
+    else options.openAddToPortfolioWorkflow(resolvedTicker.ticker, preferredTargetId);
     return;
   }
 
@@ -270,8 +363,12 @@ export async function executeCollectionCommandAction(options: {
         )
     );
 
-  if (!targetId) {
+  // Choosing a Chinese AW result confirms only the listing. Even a single
+  // previewed watchlist needs a separate, cancellable target selection.
+  const confirmWatchlist = options.commandId === "add-watchlist" && verifiedListing && !options.explicitTargetId;
+  if (!targetId || confirmWatchlist) {
     const targetOptions = getCollectionTargetOptions(stateForCommand, kind, action, resolvedTicker.ticker)
+      .filter(option => !targetId || option.id === targetId)
       .map((option) => ({
         id: option.id,
         label: option.label,
@@ -302,8 +399,9 @@ export async function executeCollectionCommandAction(options: {
         commandId: options.commandId,
         kind,
         action,
-        symbol: named ? raw : counter?.input ?? resolvedTicker.symbol,
+        symbol: named ? raw ?? listingKey ?? resolvedTicker.symbol : counter?.input ?? resolvedTicker.symbol,
         listingKey,
+        ...(openedListing ? { resolvedListing: openedListing } : {}),
       },
     });
     return;
@@ -313,6 +411,9 @@ export async function executeCollectionCommandAction(options: {
   // A listing that joined a portfolio with no shares, from the add row's venue list.
   let addedToPortfolio: TickerRecord | null = null;
   if (!selectSavedOwner(targetId)) return;
+  const snapshot = verifiedListing && openedListing?.savedSymbol
+    ? listingEdit({ choice: openedListing, quote: verifiedListing.quote }, kind, targetId, resolvedTicker.ticker)
+    : verifiedListing ? listingCreation(verifiedListing, kind, targetId) : undefined;
   if (kind === "watchlist") {
     const applied = await applyCollectionMembershipChange(
       resolvedTicker.ticker,
@@ -320,6 +421,7 @@ export async function executeCollectionCommandAction(options: {
       action,
       targetId,
       deps,
+      snapshot,
     );
     changed = applied.changed;
     if ((counter || named) && changed && !stateForCommand.tickers.has(resolvedTicker.symbol)) {
@@ -338,9 +440,11 @@ export async function executeCollectionCommandAction(options: {
 
     changed = result.changed;
     if (result.changed) {
-      await deps.tickerRepository.saveTicker(result.ticker);
-      deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
-      if (action === "add") addedToPortfolio = result.ticker;
+      let saved = result.ticker;
+      if (snapshot) saved = await deps.tickerRepository.saveTicker(result.ticker, snapshot, options.getState) ?? result.ticker;
+      else await deps.tickerRepository.saveTicker(result.ticker);
+      deps.dispatch({ type: "UPDATE_TICKER", ticker: saved });
+      if (action === "add") addedToPortfolio = saved;
     }
   }
 

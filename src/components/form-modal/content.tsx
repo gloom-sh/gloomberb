@@ -297,7 +297,7 @@ export function FormModalContent({
     try {
       disposition = await submitCommandBarWorkflow({
         activeLayoutIndex: deps.getState().config.activeLayoutIndex,
-        collectionWorkflowActions: createFormCollectionActions(deps, notify, signInBroker),
+        collectionWorkflowActions: createFormCollectionActions(deps, notify, signInBroker, () => mountedRef.current),
         dispatch: deps.dispatch,
         extractBrokerWorkflowValues,
         getFieldStringValue: (_field, value) => coerceFieldString(value),

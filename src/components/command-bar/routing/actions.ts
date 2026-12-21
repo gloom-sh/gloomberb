@@ -14,6 +14,7 @@ import { buildPaneSettingResultItems } from "../pane-settings";
 import type { CommandBarEnvironment } from "../surface/environment";
 import type { CommandBarRoute } from "../workflow/types";
 import type { OpenInlineConfirm } from "./confirm";
+import type { QuickAddListing } from "../../../tickers/collection-listings";
 
 interface UseCommandBarRouteActionsOptions {
   env: CommandBarEnvironment;
@@ -22,7 +23,11 @@ interface UseCommandBarRouteActionsOptions {
   closeAll: (options?: { revertThemePreview?: boolean }) => void;
   duplicatePane: (paneId: string) => void;
   notify: (body: string, options?: { type?: "info" | "success" | "error"; duration?: number }) => void;
-  openAddToPortfolioWorkflow: (ticker: TickerRecord, preferredPortfolioId?: string | null) => void;
+  openAddToPortfolioWorkflow: (
+    ticker: TickerRecord,
+    preferredPortfolioId?: string | null,
+    openedListing?: QuickAddListing,
+  ) => void;
   openBuiltInWorkflow: (actionId: string) => void;
   openInlineConfirm: OpenInlineConfirm;
   openModeRoute: (screen: "ticker-search" | "layout", initialQuery?: string, payload?: Record<string, unknown>) => void;
@@ -102,6 +107,8 @@ export function useCommandBarRouteActions({
     selectedTicker?: TickerRecord,
     directMembership?: boolean,
     listingKey?: string,
+    resolvedListing?: QuickAddListing,
+    positionOrigin?: object,
   ) => {
     const request = ++collectionRequest.current;
     const visit = routeVisitRef.current;
@@ -125,6 +132,8 @@ export function useCommandBarRouteActions({
       pushRoute,
       rawInput,
       selectedTicker,
+      resolvedListing,
+      positionOrigin,
     });
   }, [
     currentRouteRef,

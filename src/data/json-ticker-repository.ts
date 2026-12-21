@@ -1,10 +1,18 @@
+import { verificationRows } from "./ticker-verification";
+import { checkListingTarget, resolveListingCreation, resolveListingEdit, type ListingState } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "./json-storage";
 import { isRecord } from "../utils/guards";
-import { runTickerWrite } from "./ticker-writes";
+import {
+  readTickerSnapshot,
+  runTickerWrite,
+  tickerAlreadyExists,
+  listingEditConflict,
+  type TickerSaveExpectation,
+} from "./ticker-writes";
 
 type StoredTickers = Record<string, TickerMetadata>;
 
@@ -24,48 +32,88 @@ function hydrate(metadata: TickerMetadata): TickerRecord | null {
 export class JsonTickerRepository implements AppTickerRepositoryPort {
   private readonly data: SafeJsonStorage<StoredTickers>;
 
-  constructor(storage?: StorageLike, tickers: readonly TickerRecord[] = []) {
-    this.data = new SafeJsonStorage(storage, BROWSER_STORAGE_KEYS.tickers, Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata])), (value): value is StoredTickers => isRecord(value));
+  constructor(private readonly storage?: StorageLike, tickers: readonly TickerRecord[] = []) {
+    const initial = Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata]));
+    this.data = new SafeJsonStorage(storage, BROWSER_STORAGE_KEYS.tickers, initial,
+      (value): value is StoredTickers => isRecord(value), "lazy");
   }
 
-  async loadAllTickers(): Promise<TickerRecord[]> {
-    return Object.values(this.data.get()).flatMap((metadata) => {
+  async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
+    if (mode === "snapshot") {
+      const stored = await readTickerSnapshot(this, () => this.data.readLatest("strict"));
+      return [...verificationRows(Object.entries(stored), keys).rows.values()];
+    }
+    const rows = this.data.readLatest();
+    return Object.values(rows).flatMap((metadata) => {
       const ticker = hydrate(metadata);
       return ticker ? [ticker] : [];
     });
   }
 
-  replaceAll(tickers: readonly TickerRecord[]): void {
-    this.data.setStrict(Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata])));
+  replaceAll(tickers: readonly TickerRecord[]): void | Promise<void> {
+    const write = this.withWriteLock(() => {
+      this.data.setStrict(Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata])));
+    });
+    if (write) return runTickerWrite(this, [], () => write);
   }
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
-    const metadata = this.data.get()[normalizeSymbol(symbol)];
+    const metadata = this.data.readLatest()[normalizeSymbol(symbol)];
     return metadata ? hydrate(metadata) : null;
   }
 
-  private writeTicker(ticker: TickerRecord): void {
+  // One JSON document holds every ticker, so all tabs and symbols share
+  // a lock from the fresh read through the synchronous storage write.
+  private withWriteLock<T>(write: () => T, requireLock = false): T | Promise<T> {
+    const locks = this.storage && globalThis.navigator?.locks;
+    if (locks) return locks.request(BROWSER_STORAGE_KEYS.tickers, write);
+    // Memory stores are synchronous. A browser without Web Locks cannot
+    // guarantee a conditional write across tabs.
+    if (requireLock && typeof Storage !== "undefined" && this.storage instanceof Storage) {
+      throw new Error("Saving a listing safely requires browser storage locks.");
+    }
+    return write();
+  }
+
+  saveTicker(ticker: TickerRecord): Promise<void>;
+  saveTicker(ticker: TickerRecord, snapshot: TickerSaveExpectation, getState: ListingState): Promise<TickerRecord | void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation, getState?: ListingState): Promise<TickerRecord | void> {
     const symbol = normalizeSymbol(ticker.metadata.ticker);
-    this.data.set({ ...this.data.get(), [symbol]: ticker.metadata });
+    return runTickerWrite(this, symbol, () => this.withWriteLock(() => {
+      if (!snapshot) {
+        // Ordinary writes retain the in-memory fallback on quota failure.
+        this.data.set({ ...this.data.readLatest(), [symbol]: ticker.metadata });
+        return;
+      }
+      const current = this.data.readLatest("strict");
+      const stored = verificationRows(Object.entries(current), [symbol, snapshot.choice.key]);
+      checkListingTarget(snapshot, getState!, stored.rows);
+      if ("createOnly" in snapshot) {
+        if (Object.hasOwn(current, symbol) || !resolveListingCreation(stored.rows, ticker, snapshot)) {
+          throw tickerAlreadyExists(symbol);
+        }
+        this.data.setStrict({ ...current, [symbol]: ticker.metadata });
+        return;
+      }
+      const metadata = resolveListingEdit(stored, ticker, snapshot);
+      if (!metadata) throw listingEditConflict(symbol);
+      const saved = { metadata: hydrateTickerMetadata(metadata as unknown as Record<string, unknown>) };
+      this.data.setStrict({ ...current, [symbol]: metadata });
+      return saved;
+    }, !!snapshot));
   }
 
-  saveTicker(ticker: TickerRecord): Promise<void> {
-    return runTickerWrite(this, ticker.metadata.ticker, () => this.writeTicker(ticker));
-  }
-
-  createTicker(metadata: TickerMetadata): Promise<TickerRecord> {
+  async createTicker(metadata: TickerMetadata): Promise<TickerRecord> {
     const ticker = { metadata };
-    return runTickerWrite(this, metadata.ticker, () => {
-      this.writeTicker(ticker);
-      return ticker;
-    });
+    await this.saveTicker(ticker);
+    return ticker;
   }
 
   deleteTicker(symbol: string): Promise<void> {
-    return runTickerWrite(this, symbol, () => {
-      const tickers = { ...this.data.get() };
+    return runTickerWrite(this, symbol, () => this.withWriteLock(() => {
+      const tickers = { ...this.data.readLatest() };
       delete tickers[normalizeSymbol(symbol)];
       this.data.set(tickers);
-    });
+    }));
   }
 }

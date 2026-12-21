@@ -8,14 +8,18 @@ export interface StorageLike {
 /** localStorage wrapper that keeps the app usable when JSON or quota is bad. */
 export class SafeJsonStorage<T> {
   private value: T;
+  private unsaved = false;
 
   constructor(
     private readonly storage: StorageLike | undefined,
     readonly key: string,
-    fallback: T,
-    validate: (value: unknown) => value is T = (_value): _value is T => true,
+    private readonly fallback: T,
+    private readonly validate: (value: unknown) => value is T = (_value): _value is T => true,
+    initialize: "eager" | "lazy" = "eager",
   ) {
     this.value = fallback;
+    // A shared store reads on demand and must not remove data outside its write lock.
+    if (initialize === "lazy") return;
     try {
       const raw = storage?.getItem(key) ?? null;
       if (raw !== null) {
@@ -32,9 +36,39 @@ export class SafeJsonStorage<T> {
     return this.value;
   }
 
+  /**
+   * Re-read shared browser storage before a write so another tab's changes are
+   * folded into the saved value. An unreadable value leaves the current copy intact.
+   */
+  readLatest(mode: "strict" | "fallback" = "fallback"): T {
+    if (!this.storage) return this.value;
+    if (this.unsaved) {
+      if (mode === "strict") throw new Error("A browser storage write failed.");
+      return this.value;
+    }
+    try {
+      const raw = this.storage.getItem(this.key);
+      if (raw === null) {
+        this.value = this.fallback;
+        return this.value;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (!this.validate(parsed)) throw new Error("Invalid stored value");
+      this.value = parsed;
+    } catch (error) {
+      if (mode === "strict") throw error;
+      logFailure("data.json-storage", "Refreshing browser JSON storage failed")(error);
+    }
+    return this.value;
+  }
+
   set(value: T): void {
     this.value = value;
-    try { this.storage?.setItem(this.key, JSON.stringify(value)); } catch (error) {
+    try {
+      this.storage?.setItem(this.key, JSON.stringify(value));
+      this.unsaved = false;
+    } catch (error) {
+      this.unsaved = true;
       logFailure("data.json-storage", "Saving browser JSON storage failed")(error);
     }
   }
@@ -42,10 +76,12 @@ export class SafeJsonStorage<T> {
   setStrict(value: T): void {
     this.storage?.setItem(this.key, JSON.stringify(value));
     this.value = value;
+    this.unsaved = false;
   }
 
   clear(fallback: T): void {
     this.value = fallback;
+    this.unsaved = false;
     try { this.storage?.removeItem(this.key); } catch { /* Intentional ignore: Optional browser storage may reject removal in private mode; the in-memory value is cleared. */ }
   }
 }

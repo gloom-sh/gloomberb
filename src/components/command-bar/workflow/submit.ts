@@ -14,7 +14,7 @@ import {
 } from "../helpers";
 import { resolveBrokerWorkflowSelection, type WorkflowStringValues } from "./broker";
 import { parseOwnerValue } from "./builtin";
-import { readOpenedListingKey } from "./portfolio-position";
+import { readOpenedListingChoice, readOpenedListingKey, readOpenedListingTicker } from "./portfolio-position";
 import { recordPluginCommandOpen } from "../commands/plugin/items";
 import type { PaneTemplateCreateOptions } from "../../../types/plugin";
 import type {
@@ -163,11 +163,15 @@ export async function submitCommandBarWorkflow(options: {
           // A purchase date or rate typed without a size is a position to set, whose missing size is then refused.
           const position = ["shares", "dateAcquired", "costFx"].some((id) => coerceFieldString(route.values[id]).trim());
           const listingKey = readOpenedListingKey(route.payloadMeta);
-          if (!position) {
-            await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey);
-          } else {
-            await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey);
+          const openedTicker = readOpenedListingTicker(route.payloadMeta);
+          const openedListing = readOpenedListingChoice(route.payloadMeta);
+          if ((route.payloadMeta?.openedListing || route.payloadMeta?.openedTicker) && (!openedTicker || !openedListing)) {
+            throw new Error("Could not verify listing");
           }
+          const result = position
+            ? await collectionWorkflowActions.setPortfolioPositionFromWorkflow(route.values, listingKey, openedTicker, openedListing)
+            : await collectionWorkflowActions.addTickerMembershipFromWorkflow(route.values, listingKey, openedTicker, openedListing);
+          if (result === "cancelled") return "stay";
           break;
         }
         case "set-portfolio-position":
