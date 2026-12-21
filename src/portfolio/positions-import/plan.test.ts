@@ -21,7 +21,7 @@ import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
 import { MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS, parsePositionsFile } from "./parse";
 import { positionsImportStatus } from "./describe";
 import { brokerVenueCodes, chooseIsinListing, conflictingIbkrVenues, type IsinListingHints } from "./listing";
-import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";
+import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, StalePositionsImportError, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";
 
 const NOW = new Date("2025-02-01T12:00:00Z");
 const portfolio: Portfolio = { id: "main", name: "Main", currency: "USD" };
@@ -2703,6 +2703,142 @@ test("a mixed import writes only the changed holding and preserves other purchas
     expect(applied.tickers.map((ticker) => ticker.metadata.ticker)).toEqual(["1810"]);
     expect(applied.tickers[0]!.metadata.positions).toEqual([{ ...first, shares: 9 }]);
   }
+});
+
+describe("a plan applied after the holdings it was built on moved", () => {
+  const held = (symbol: string, positions: TickerRecord["metadata"]["positions"], extra: Partial<TickerRecord["metadata"]> = {}) =>
+    createTestTicker(symbol, symbol, { exchange: "NASDAQ", portfolios: ["main"], positions, ...extra });
+  /** The holding with its lot in "main" resized, as an edit in the app makes it. */
+  const resized = (ticker: TickerRecord, shares: number): TickerRecord => ({
+    metadata: { ...ticker.metadata, positions: ticker.metadata.positions.map((position) => position.portfolio === "main" ? { ...position, shares } : position) },
+  });
+  const planFor = (csv: string, holdings: TickerRecord[], mode: "merge" | "replace") => {
+    const file = parsePositionsFile(csv, NOW);
+    const bySymbol = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
+    const resolutions = new Map(file.positions.map((position) => [position.lookupSymbol, { ticker: bySymbol.get(position.symbol)! }] as const));
+    return buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode });
+  };
+  /** Applied as the PF pane commits: on the saved tickers as they are now. */
+  const applyNow = (plan: ReturnType<typeof planFor>, saved: TickerRecord[], config = createDefaultConfig(":memory:")) => {
+    const byKey = new Map(saved.map((ticker) => [ticker.metadata.ticker, ticker] as const));
+    return applyPositionsImportPlan(plan, {
+      portfolioId: "main", config, holdings: saved.filter((ticker) => ticker.metadata.portfolios.includes("main")), current: (key) => byKey.get(key),
+    });
+  };
+  const staleTickers = (apply: () => unknown) => {
+    try {
+      apply();
+    } catch (error) {
+      if (error instanceof StalePositionsImportError) return error.tickers;
+      throw error;
+    }
+    return null;
+  };
+  const AAPL_8 = "Symbol,Shares,Exchange\nAAPL,8,NASDAQ\n";
+
+  test("merge refuses a holding it sets that changed since the preview, and leaves others free to change", () => {
+    const [aapl, msft] = [held("AAPL", [lot(5, 100)]), held("MSFT", [lot(2, 300)])];
+    const plan = planFor(AAPL_8, [aapl, msft], "merge");
+    expect(() => applyNow(plan, [resized(aapl, 6), resized(msft, 9)])).toThrow("Holdings changed since the preview (AAPL). Nothing was imported: run the import again.");
+    expect(staleTickers(() => applyNow(plan, [aapl, resized(msft, 9)]))).toBeNull();
+    // Removed from the portfolio since, or never saved again: the file's 8 would bring it back unseen.
+    expect(staleTickers(() => applyNow(plan, [{ metadata: { ...aapl.metadata, portfolios: [], positions: [] } }, msft]))).toEqual(["AAPL"]);
+    expect(staleTickers(() => applyNow(plan, [msft]))).toEqual(["AAPL"]);
+  });
+
+  test("replace refuses a changed holding, a changed removal and a holding added or removed since the preview", () => {
+    const [aapl, msft, ko] = [held("AAPL", [lot(5, 100)]), held("MSFT", [lot(2, 300)]), held("KO", [lot(4, 60)])];
+    const plan = planFor(`${AAPL_8}KO,4,NASDAQ\n`, [aapl, msft, ko], "replace");
+    expect(plan.removed.map((ticker) => ticker.metadata.ticker)).toEqual(["MSFT"]);
+    expect(staleTickers(() => applyNow(plan, [resized(aapl, 6), resized(msft, 9), ko]))).toEqual(["AAPL", "MSFT"]);
+    expect(staleTickers(() => applyNow(plan, [aapl, resized(msft, 9), ko]))).toEqual(["MSFT"]);
+    // KO is unchanged in the file: a replace that left it at 7 would not hold what the preview showed.
+    expect(staleTickers(() => applyNow(plan, [aapl, msft, resized(ko, 7)]))).toEqual(["KO"]);
+    expect(staleTickers(() => applyNow(plan, [aapl, msft, ko, held("NVDA", [lot(1, 500)])]))).toEqual(["NVDA"]);
+    expect(staleTickers(() => applyNow(plan, [aapl, msft]))).toEqual(["KO"]);
+    // A holding the replace removes anyway, gone already: nothing the preview showed is lost.
+    expect(staleTickers(() => applyNow(plan, [aapl, ko]))).toBeNull();
+  });
+
+  test("an unchanged plan applies on the holdings as they are now, keeping edits it does not touch, lots, purchase FX and targets", () => {
+    const fxLots = [{ shares: 3, costFxRate: 0.8 }, { shares: 2, costFxRate: 0.9 }].map((entry) => ({
+      ...entry, portfolio: "main", broker: "manual", avgCost: 100, currency: "USD", costFxCurrency: "EUR",
+    }));
+    const [aapl, msft, ko] = [held("AAPL", [lot(5, 100)]), held("MSFT", fxLots), held("KO", [lot(4, 60)])];
+    const withTargets = { ...portfolio, targetWeights: { AAPL: 40, MSFT: 40, KO: 20 } };
+    for (const mode of ["merge", "replace"] as const) {
+      const plan = planFor("Symbol,Shares\nAAPL,8\nMSFT,5\n", [aapl, msft, ko], mode);
+      expect(plan.rows.map((row) => [row.ticker.metadata.ticker, row.unchanged])).toEqual([["AAPL", false], ["MSFT", true]]);
+      // Since the preview: AAPL joined a watchlist and another portfolio, KO grew in a merge, and a target moved.
+      const elsewhere = { ...aapl.metadata, watchlists: ["tech"], portfolios: ["main", "other"], positions: [...aapl.metadata.positions, { ...lot(1, 90), portfolio: "other" }] };
+      const config = { ...createDefaultConfig(":memory:"), portfolios: [{ ...withTargets, targetWeights: { AAPL: 45, MSFT: 35, KO: 20 } }] };
+      const saved = [{ metadata: elsewhere }, msft, mode === "merge" ? resized(ko, 7) : ko];
+      const applied = applyNow(plan, saved, config);
+      expect(applied.tickers.map((ticker) => ticker.metadata.ticker)).toEqual(mode === "merge" ? ["AAPL"] : ["AAPL", "KO"]);
+      expect(applied.tickers[0]!.metadata).toMatchObject({
+        watchlists: ["tech"], portfolios: ["main", "other"],
+        positions: [{ ...lot(1, 90), portfolio: "other" }, { portfolio: "main", shares: 8, avgCost: 100, currency: "USD", broker: "manual" }],
+      });
+      // MSFT's two lots and their purchase FX are left as they are.
+      expect(msft.metadata.positions).toEqual(fxLots);
+      expect(applied.config?.portfolios[0]?.targetWeights ?? null).toEqual(mode === "merge" ? null : { AAPL: 45, MSFT: 35 });
+      // Applied again over its own result, as after a save that failed part way: nothing it would overwrite.
+      const written = new Map(applied.tickers.map((ticker) => [ticker.metadata.ticker, ticker] as const));
+      expect(staleTickers(() => applyNow(plan, saved.map((ticker) => written.get(ticker.metadata.ticker) ?? ticker), config))).toBeNull();
+    }
+  });
+
+  test("a no-op plan writes nothing, and still refuses once its holdings changed", () => {
+    const [aapl, msft] = [held("AAPL", [lot(5, 100)]), held("MSFT", [lot(2, 300)])];
+    for (const mode of ["merge", "replace"] as const) {
+      const plan = planFor("Symbol,Shares\nAAPL,5\nMSFT,2\n", [aapl, msft], mode);
+      expect(plan.rows.every((row) => row.unchanged) && plan.removed.length === 0).toBe(true);
+      expect(applyNow(plan, [aapl, msft])).toEqual({ tickers: [], config: null });
+      expect(applyNow(plan, [{ metadata: { ...aapl.metadata, watchlists: ["tech"] } }, msft])).toEqual({ tickers: [], config: null });
+      expect(staleTickers(() => applyNow(plan, [aapl, resized(msft, 9)]))).toEqual(["MSFT"]);
+    }
+  });
+
+  test("the CLI checks the holdings again after its lookup, refusing a changed one and keeping a change it does not touch", async () => {
+    const config = { ...createDefaultConfig(":memory:"), portfolios: [portfolio] };
+    for (const edit of ["touched", "untouched"] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTickers([held("AAPL", [lot(5, 100)]), held("MSFT", [lot(2, 300)])]);
+        // The app, sharing the database, edits the portfolio while the command looks the file's symbols up.
+        const app = new TickerRepository(persistence.tickers);
+        let edited = false;
+        const editInApp = async () => {
+          if (edited) return;
+          edited = true;
+          const [aapl, msft] = [(await app.loadTicker("AAPL"))!, (await app.loadTicker("MSFT"))!];
+          await app.saveTickers(edit === "touched"
+            ? [resized(aapl, 6)]
+            : [resized(msft, 9), { metadata: { ...aapl.metadata, watchlists: ["tech"] } }]);
+        };
+        const dataProvider = createTestDataProvider({
+          search: async () => { await editInApp(); return []; },
+          getQuote: async (symbol, exchange) => { await editInApp(); return createTestQuote({ symbol, exchangeName: exchange, currency: "USD" }); },
+        });
+        const { context } = createTestCliContext({ config, store, dataProvider }, { format: "json" });
+        const run = importPositionsFileCommand({ path: "-", name: portfolio.name, mode: "merge" }, context,
+          async () => new TextEncoder().encode(AAPL_8));
+        const shares = async () => Object.fromEntries((await app.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker.metadata.positions[0]?.shares]));
+        if (edit === "touched") {
+          await expect(run).rejects.toThrow("The holdings of \"Main\" changed while the import looked up its positions (AAPL).");
+          expect(await shares()).toEqual({ AAPL: 6, MSFT: 2 });
+        } else {
+          await run;
+          expect(await shares()).toEqual({ AAPL: 8, MSFT: 9 });
+          expect((await app.loadTicker("AAPL"))!.metadata.watchlists).toEqual(["tech"]);
+        }
+        expect(edited).toBe(true);
+      } finally {
+        persistence.close();
+      }
+    }
+  });
 });
 
 test("merge says what it does to a holding: lots made one, a new cost, or nothing", () => {

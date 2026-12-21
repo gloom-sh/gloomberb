@@ -32,7 +32,9 @@ import {
 import {
   applyPositionsImportPlan,
   buildPositionsImportPlan,
+  preserveSavedStateOnMatch,
   replaceRefusal,
+  StalePositionsImportError,
   summarizePositionsImport,
   unmatchedListingKeys,
   type ListingConflict,
@@ -238,21 +240,37 @@ export async function importPositionsFileCommand(
       }
 
       const changes = plan.rows.some((row) => !row.unchanged) || plan.removed.length > 0;
-      let applied: ReturnType<typeof applyPositionsImportPlan> | null = null;
-      if (!dryRun && changes) {
-        const latest = new Map<string, TickerRecord>([...plan.rows.map((row) => row.ticker), ...holdings]
-          .map((ticker) => [ticker.metadata.ticker, ticker] as const));
-        applied = applyPositionsImportPlan(plan, {
-          portfolioId: portfolio.id,
-          config: created?.config ?? config,
-          holdings,
-          current: (key) => latest.get(key),
-        });
-      }
       if (!dryRun) {
-        await staged.commit();
-        if (applied && applied.tickers.length > 0) await market.store.saveTickers(applied.tickers);
-        const nextConfig = applied?.config ?? created?.config ?? (config !== market.config ? config : null);
+        // The app can change the portfolio while the file is looked up: the import is checked against the
+        // saved tickers as they are now, and written on them, so a change it does not touch is kept.
+        const fresh = await stageCollectionMigrations(market);
+        const saved = new Map((await fresh.store.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker] as const));
+        const resolved = new Map(plan.rows.map((row) => [row.ticker.metadata.ticker, row.ticker] as const));
+        const commitConfig = created
+          ? { ...fresh.config, portfolios: [...fresh.config.portfolios, portfolio] }
+          : fresh.config;
+        let applied: ReturnType<typeof applyPositionsImportPlan>;
+        try {
+          applied = applyPositionsImportPlan(plan, {
+            portfolioId: portfolio.id,
+            config: commitConfig,
+            holdings: [...saved.values()].filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id)),
+            current: (key) => {
+              const now = saved.get(key);
+              const row = resolved.get(key);
+              return now && row ? preserveSavedStateOnMatch(row, now) : now;
+            },
+          });
+        } catch (error) {
+          if (!(error instanceof StalePositionsImportError)) throw error;
+          throw new PortfolioCliError(
+            `The holdings of "${portfolio.name}" changed while the import looked up its positions (${error.named}).`,
+            "Nothing was saved. Run the import again.",
+          );
+        }
+        await fresh.commit();
+        if (changes && applied.tickers.length > 0) await market.store.saveTickers(applied.tickers);
+        const nextConfig = applied.config ?? (created || fresh.config !== market.config ? commitConfig : null);
         if (nextConfig) await saveConfig(nextConfig);
       }
 
