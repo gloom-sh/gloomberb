@@ -1,6 +1,21 @@
+import { inferSeriesFrequency } from "../../../../series/csv";
 import type { UseChartResolutionResult } from "../../../../time-series/use-chart-resolution";
-import type { ChartSeriesSpec, ChartSpec, TimeSeriesPoint } from "../../../../time-series/types";
+import type { ChartSeriesSpec, ChartSpec, ResolvedSeries, TimeSeriesPoint } from "../../../../time-series/types";
 import { publicTickerKey } from "../../../../utils/exchanges";
+
+/**
+ * The bars a market series was served in (`1mo`), else how often the series
+ * observes (`quarterly`), else how far apart its points are (a FRED series
+ * charts at its own frequency: `daily` for DEXSFUS, `weekly` for bank deposits).
+ */
+export function servedSeriesInterval(
+  series: Pick<ResolvedSeries, "historyResolution" | "barSize" | "nativeFrequency"> & { points: ReadonlyArray<{ date: Date | string | number }> },
+): string | undefined {
+  if (series.historyResolution) return series.barSize ?? series.historyResolution;
+  if (series.nativeFrequency && series.nativeFrequency !== "auto") return series.nativeFrequency;
+  const spacing = inferSeriesFrequency(series.points.map((point) => ({ date: point.date, value: 0 })));
+  return spacing === "irregular" ? undefined : spacing;
+}
 
 function pointValue(point: TimeSeriesPoint | undefined): number | null {
   const value = point?.value ?? point?.close;
@@ -68,6 +83,8 @@ export function chartComposerSemanticMetadata(
       panelId: series.panelId,
       visible: series.visible !== false,
       pointCount: resolved?.points.length ?? 0,
+      // What the series was drawn in: a capture asked for weekly bars checks a weekly series against it.
+      interval: (resolved ? servedSeriesInterval(resolved) : undefined) ?? null,
       latestChangePercent: resolved?.latestChangePercent ?? null,
       ...(resolved?.latestChangeBasisPoints !== undefined ? { latestChangeBasisPoints: resolved.latestChangeBasisPoints } : {}),
       first: pointEvidence(resolved?.points[0]),
