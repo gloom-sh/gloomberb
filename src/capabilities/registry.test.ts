@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { chartSeriesResolveOutputSchema, MAX_CHART_SERIES_POINTS } from "./chart-series";
+import { createTestQuote } from "../test-support/data-provider";
+import { valuationPriceAtOrBefore, valuationQuoteIssue } from "../time-series/valuation-price";
+import type { ResolvedSeries } from "../time-series/types";
 import { chartSeriesProvider } from "./factories";
 import { CapabilityRegistry } from "./registry";
 import { ConnectionHealthRegistry } from "../core/connection-health";
@@ -228,6 +232,85 @@ describe("CapabilityRegistry", () => {
     enabled = true;
     dispose();
     await expect(registry.invoke("charts.test", "search", {})).rejects.toThrow("not available");
+  });
+
+  test("chart series round-trip display metadata, market dates and provenance across the wire", () => {
+    const date = new Date("2026-01-02");
+    const series: ResolvedSeries = {
+      id: "prices", label: "Prices", color: "#fff", unit: "USD", unitGroup: "price", nativeFrequency: "daily",
+      style: "band", dataShape: "band", transform: "raw", axis: "left", panelId: "main", interpolation: "none",
+      returnBasis: "price", convertedFrom: "HKD", priceAssetCategory: "fund", priceListingTickTable: "hkex-reduced",
+      statedUnit: "USD / share", valueDecimals: 3, tickGrid: 0.001, historyStart: date, historyResolution: "1d",
+      timeBasis: { kind: "market", exchange: "HKEX", timeZone: "Asia/Hong_Kong" },
+      points: [{ date, observedAt: date, barStart: date, value: 1.234, rawValue: null, provenance: { currency: "HKD" } }],
+    };
+    const parse = chartSeriesResolveOutputSchema.parse;
+    expect(parse(JSON.parse(JSON.stringify(series)))).toEqual(series);
+    for (const invalid of [
+      { wholeValues: false }, { valueDecimals: 1.5 }, { tickGrid: Infinity }, { returnBasis: "unknown" },
+      { historyStart: "invalid" }, { extra: true }, { timeBasis: { ...series.timeBasis, extra: true } },
+      { points: [{ ...series.points[0], provenance: { quality: "unknown" } }] },
+      { points: new Array(MAX_CHART_SERIES_POINTS + 1) },
+    ]) {
+      expect(() => parse({ ...series, ...invalid })).toThrow("Invalid chart series");
+    }
+  });
+
+  test("a full chart accepts sparse fields and checks even the last point", () => {
+    const date = new Date("2025-01-02");
+    const scalar = { date, observedAt: date, value: 42 };
+    const bar = { ...scalar, open: 41, high: 43, low: 40, close: 42, volume: 100 };
+    const points = new Array<unknown>(MAX_CHART_SERIES_POINTS).fill(scalar);
+    const parse = () => chartSeriesResolveOutputSchema.parse({
+      id: "prices", label: "Prices", color: "#fff", unit: "USD", unitGroup: "price", nativeFrequency: "daily",
+      style: "line", dataShape: "scalar", transform: "raw", axis: "left", panelId: "main", interpolation: "none", points,
+    });
+    const last = points.length - 1;
+    points[last] = bar;
+    expect(parse().points[last]).toEqual(bar);
+    points[last] = { date, observedAt: date };
+    expect(parse).toThrow(`point ${last} value`);
+    points[last] = { ...scalar, constructor: true };
+    expect(parse).toThrow(`point ${last}: unsupported field "constructor"`);
+  });
+
+  test("rejected prices survive local and JSON chart resolution without weakening plotted values", () => {
+    const date = new Date("2025-01-02");
+    const quote = valuationQuoteIssue(createTestQuote({ price: NaN, lastUpdated: date.getTime() }))!;
+    const untimed = valuationQuoteIssue(createTestQuote({ price: 37, lastUpdated: NaN }))!;
+    const history = valuationPriceAtOrBefore([{ date, close: Infinity }], date.toISOString())!.issue!;
+    const integrity = valuationPriceAtOrBefore([
+      { date, high: 10, low: 12, close: -Infinity, volume: NaN },
+    ], date.toISOString())!.integrity!;
+    const series: ResolvedSeries = {
+      id: "prices", label: "Prices", color: "#fff", unit: "USD", unitGroup: "price", nativeFrequency: "daily",
+      style: "line", dataShape: "scalar", transform: "raw", axis: "left", panelId: "main", interpolation: "none",
+      valuationPriceIssues: [quote, history, untimed],
+      points: [{ date, observedAt: date, value: 42, provenance: {
+        valuationPriceIssues: [history], priceHistoryIntegrity: integrity,
+      } }],
+    };
+    const parse = chartSeriesResolveOutputSchema.parse;
+    const parsed = parse(series);
+    expect(parsed.valuationPriceIssues).toMatchObject([
+      { kind: "quote", reason: "invalid-price", quote: { price: null, symbol: "AAPL" } },
+      { kind: "history", reason: "invalid-price", point: { close: null, date: date.toISOString() } },
+      { kind: "quote", reason: "invalid-timestamp", quote: { price: 37, lastUpdated: null } },
+    ]);
+    expect(parsed.points[0]).toMatchObject({
+      value: 42, provenance: {
+        valuationPriceIssues: [parsed.valuationPriceIssues![1]],
+        priceHistoryIntegrity: { reason: "inconsistent-ohlc", sourcePoints: [{ high: 10, low: 12, close: null, volume: null }] },
+      },
+    });
+    expect(parse(JSON.parse(JSON.stringify(series)))).toEqual(parsed);
+    expect(parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+    expect(() => parse({ ...series, valuationPriceIssues: [
+      { ...history, point: { ...history.point, close: "bad" } },
+    ] })).toThrow("expected a number or null");
+    for (const invalid of [{ value: NaN }, { close: Infinity }, { volume: -Infinity }]) {
+      expect(() => parse({ ...series, points: [{ ...series.points[0], ...invalid }] })).toThrow("expected a finite number");
+    }
   });
 
   test("rejects unsafe chart-series requests and provider output before rendering", async () => {
