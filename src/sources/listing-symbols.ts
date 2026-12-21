@@ -225,6 +225,23 @@ export function hongKongWorkingCode(ticker: string, exchange = "HKEX"): string |
   return String(Number(ticker)).padStart(4, "0");
 }
 
+/**
+ * Qualifies a bare numeric code (`3317`, `700`) onto an exchange-specific
+ * function's home market (`3317:HKEX`, `0700:HKEX`). Non-numeric symbols
+ * (`BABA`, `HSI`), already-qualified keys (`3317:JPX`, `3317.HK`), and zero
+ * codes return null.
+ */
+export function qualifyBareNumericForExchange(raw: string, defaultExchange?: string): string | null {
+  if (!defaultExchange) return null;
+  const trimmed = raw.trim();
+  if (!/^\d{1,5}$/.test(trimmed)) return null;
+  if (isHongKongExchange(defaultExchange)) {
+    const code = hongKongWorkingCode(trimmed, defaultExchange);
+    return code ? `${code}:HKEX` : null;
+  }
+  return null;
+}
+
 function normalizeListingTicker(ticker: string, exchange: string): string {
   return hongKongListingCode(ticker, exchange).replace(/ /g, "-");
 }

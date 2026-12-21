@@ -1485,3 +1485,189 @@ test("anonymous earnings retain estimate units and deserialize report dates acro
   apiClient.getCloudArticleSummary = async url => ({ summary: url === "https://example.com/story" ? "Story summary" : null });
   expect(await provider.getArticleSummary("https://example.com/story")).toBe("Story summary");
 });
+
+describe("Taiwan board alias fallback (saved TWSE keys for TPEx stocks)", () => {
+  test("getQuote falls back from TWSE NOT_FOUND to TPEX, preserves TWSE controls, and still rejects unknown codes", async () => {
+    const provider = new GloomberbCloudProvider();
+    const calls: Array<[string, string | undefined]> = [];
+    apiClient.getCloudQuote = async (symbol, exchange) => {
+      calls.push([symbol, exchange]);
+      if (symbol === "8299" && exchange === "TWSE") {
+        return { status: "empty", reasonCode: "NOT_FOUND", message: "Not found", data: null };
+      }
+      if (symbol === "8299" && exchange === "TPEX") {
+        return {
+          status: "success",
+          data: {
+            symbol: "8299",
+            name: "Phison Electronics Corporation",
+            price: 520,
+            currency: "TWD",
+            change: 10,
+            changePercent: 1.96,
+            lastUpdated: Date.now(),
+            listingExchangeName: "TPEX",
+            exchangeName: "TPEX",
+          },
+        };
+      }
+      if (symbol === "2330" && exchange === "TWSE") {
+        return {
+          status: "success",
+          data: {
+            symbol: "2330",
+            name: "Taiwan Semiconductor Manufacturing",
+            price: 1050,
+            currency: "TWD",
+            change: 15,
+            changePercent: 1.45,
+            lastUpdated: Date.now(),
+            listingExchangeName: "TWSE",
+            exchangeName: "TWSE",
+          },
+        };
+      }
+      return { status: "empty", reasonCode: "NOT_FOUND", message: "Not found", data: null };
+    };
+
+    const phison = await provider.getQuote("8299:TWSE", "TWSE");
+    expect(phison).toMatchObject({
+      symbol: "8299:TWSE",
+      price: 520,
+      listingExchangeName: "TWSE",
+      exchangeName: "TWSE",
+      tradingExchangeName: "TPEX",
+    });
+    expect(providerQuoteMatchesTarget(phison, "8299:TWSE", "TWSE")).toBe(true);
+
+    const tsmc = await provider.getQuote("2330:TWSE", "TWSE");
+    expect(tsmc).toMatchObject({
+      symbol: "2330:TWSE",
+      price: 1050,
+      listingExchangeName: "TWSE",
+    });
+    expect(tsmc.tradingExchangeName).toBeUndefined();
+
+    await expect(provider.getQuote("9999:TWSE", "TWSE")).rejects.toBeInstanceOf(ProviderMissError);
+    expect(calls).toEqual([
+      ["8299", "TWSE"],
+      ["8299", "TPEX"],
+      ["2330", "TWSE"],
+      ["9999", "TWSE"],
+      ["9999", "TPEX"],
+    ]);
+  });
+
+  test("getQuotesBatch and getTickerFinancials retry TWSE NOT_FOUND misses on TPEX", async () => {
+    const provider = new GloomberbCloudProvider();
+    const batchCalls: Array<Array<{ symbol: string; exchange?: string }>> = [];
+    apiClient.getCloudQuotesBatch = async (targets) => {
+      batchCalls.push(targets);
+      return {
+        status: "success",
+        data: {
+          items: targets.map((target) => {
+            if (target.symbol === "2330" && target.exchange === "TWSE") {
+              return {
+                symbol: "2330",
+                exchange: "TWSE",
+                status: "success" as const,
+                data: {
+                  symbol: "2330",
+                  name: "TSMC",
+                  price: 1050,
+                  currency: "TWD",
+                  change: 0,
+                  changePercent: 0,
+                  lastUpdated: Date.now(),
+                  listingExchangeName: "TWSE",
+                  exchangeName: "TWSE",
+                },
+              };
+            }
+            if (target.symbol === "8299" && target.exchange === "TPEX") {
+              return {
+                symbol: "8299",
+                exchange: "TPEX",
+                status: "success" as const,
+                data: {
+                  symbol: "8299",
+                  name: "Phison Electronics",
+                  price: 520,
+                  currency: "TWD",
+                  change: 0,
+                  changePercent: 0,
+                  lastUpdated: Date.now(),
+                  listingExchangeName: "TPEX",
+                  exchangeName: "TPEX",
+                },
+              };
+            }
+            return {
+              symbol: target.symbol,
+              exchange: target.exchange,
+              status: "empty" as const,
+              reasonCode: "NOT_FOUND",
+              data: null,
+            };
+          }),
+        },
+      };
+    };
+
+    const batch = await provider.getQuotesBatch([
+      { symbol: "8299:TWSE", exchange: "TWSE" },
+      { symbol: "2330:TWSE", exchange: "TWSE" },
+      { symbol: "9999:TWSE", exchange: "TWSE" },
+    ]);
+    expect(batchCalls).toEqual([
+      [{ symbol: "8299", exchange: "TWSE" }, { symbol: "2330", exchange: "TWSE" }, { symbol: "9999", exchange: "TWSE" }],
+      [{ symbol: "8299", exchange: "TPEX" }, { symbol: "9999", exchange: "TPEX" }],
+    ]);
+    expect(batch.find((entry) => entry.target.symbol === "8299:TWSE")?.quote).toMatchObject({
+      symbol: "8299:TWSE",
+      price: 520,
+      listingExchangeName: "TWSE",
+      tradingExchangeName: "TPEX",
+    });
+    expect(batch.find((entry) => entry.target.symbol === "2330:TWSE")?.quote).toMatchObject({
+      symbol: "2330:TWSE",
+      price: 1050,
+      listingExchangeName: "TWSE",
+    });
+    expect(batch.find((entry) => entry.target.symbol === "9999:TWSE")?.quote).toBeNull();
+
+    apiClient.getCloudFinancials = async (symbol, exchange) => {
+      if (symbol === "8299" && exchange === "TWSE") {
+        return { status: "empty", reasonCode: "NOT_FOUND", data: null };
+      }
+      return {
+        status: "success",
+        data: {
+          quote: {
+            symbol: "8299",
+            name: "Phison Electronics",
+            price: 520,
+            currency: "TWD",
+            change: 0,
+            changePercent: 0,
+            lastUpdated: Date.now(),
+            listingExchangeName: "TPEX",
+            exchangeName: "TPEX",
+          },
+          annualStatements: [],
+          quarterlyStatements: [],
+          priceHistory: [],
+        },
+      };
+    };
+
+    const financials = await provider.getTickerFinancials("8299:TWSE", "TWSE");
+    expect(financials.quote).toMatchObject({
+      symbol: "8299:TWSE",
+      price: 520,
+      listingExchangeName: "TWSE",
+      tradingExchangeName: "TPEX",
+    });
+  });
+});

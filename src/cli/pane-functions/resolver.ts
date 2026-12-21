@@ -20,6 +20,7 @@ import {
 import { uncoveredInstrumentKind, uncoveredInstrumentMessage, uncoveredInstrumentsMessage } from "../../tickers/instrument-coverage";
 import { uncoveredInstrumentCommand } from "../uncovered-instrument";
 import { listingAbroadVenue } from "../../utils/sec";
+import { qualifyBareNumericForExchange } from "../../sources/listing-symbols";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { movedListing, movedListingNote } from "../../tickers/listing-fate";
 import { splitSymbolArgs, stripStrayEdges } from "../symbol-args";
@@ -276,7 +277,13 @@ export async function applyListingArgument(
   if (entered.length === 0) return args;
   // A symbol the function reads as another (OPX's BTC is the coin, BTC-USD) is named in a note; --exchange keeps it as typed.
   const aliases = exchange ? [] : entered.map((raw) => headless?.symbolAlias?.(raw) ?? null);
-  const typed = entered.map((raw, index) => aliases[index]?.symbol ?? raw);
+  // Single-market functions (CCASS, CBBC, HDS --view ccass) qualify bare numeric codes to their home exchange.
+  const defaultNumericExchange = found.template?.shortcut?.defaultNumericExchange
+    ?? (found.template?.id === "holders-pane" && typeof args.options.view === "string" && args.options.view.trim().toLowerCase() === "ccass" ? "HKEX" : undefined);
+  const typed = entered.map((raw, index) => {
+    const value = aliases[index]?.symbol ?? raw;
+    return !exchange && defaultNumericExchange ? qualifyBareNumericForExchange(value, defaultNumericExchange) ?? value : value;
+  });
   // RY.TO is the listing its quote names, RY:TSX, as `quote` reads it: a function's data is read by venue.
   // A long list is a batch of tickers: its words cost no quote each to be read as companies' names, nor its codes
   // no source quotes to be read on their listings abroad.

@@ -98,6 +98,8 @@ import { capabilityPluginState } from "./capabilities";
 import { tickerNewsEmptyCopy } from "../../plugins/builtin/markets/news";
 import { newsWireModule } from "../../plugins/builtin/markets/news/wire";
 import { holdersHeadless } from "../../plugins/builtin/filings/holders/headless";
+import { holdersModule } from "../../plugins/builtin/filings/holders";
+import { optionsPositioningModule } from "../../plugins/builtin/derivatives/options-positioning";
 import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import { storyPageExtras } from "../../plugins/builtin/markets/news/wire/news/story-evidence";
@@ -1921,4 +1923,76 @@ test("NG and EG are recognized economic calendar countries, sparkline survives t
     getCorporateActions: async () => { throw createProviderMiss("Not a ticker: NOPE.", undefined, { notFound: true }); },
   });
   await expect(loadCorporateActions(missingActionsProvider, "NOPE", "NGX")).rejects.toThrow(/Not a ticker/);
+});
+
+test("HK-only functions qualify bare numeric codes to HKEX without breaking multi-market HDS or non-numeric symbols", async () => {
+  const registry: PaneFunctionCatalog = {
+    panes: new Map([
+      ...(holdersModule.panes ?? []).map((pane) => [pane.id, pane] as const),
+      ...(optionsPositioningModule.panes ?? []).map((pane) => [pane.id, pane] as const),
+    ]),
+    paneTemplates: new Map([
+      ...(holdersModule.paneTemplates ?? []).map((template) => [template.id, template] as const),
+      ...(optionsPositioningModule.paneTemplates ?? []).map((template) => [template.id, template] as const),
+    ]),
+  };
+  const shared3317 = [
+    { providerId: "test", symbol: "3317", name: "Powerlong Commercial Management", exchange: "HKEX", currency: "HKD", type: "Common Stock" },
+    { providerId: "test", symbol: "3317", name: "Niko Semiconductor Co., Ltd.", exchange: "TPEX", currency: "TWD", type: "Common Stock" },
+    { providerId: "test", symbol: "3317", name: "Flying Garden Co., Ltd.", exchange: "JPX", currency: "JPY", type: "Common Stock" },
+  ];
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      if (query.startsWith("3317")) return shared3317;
+      if (query.startsWith("0700") || query === "700") {
+        return [{ providerId: "test", symbol: "0700", name: "Tencent Holdings Limited", exchange: "HKEX", currency: "HKD", type: "Common Stock" }];
+      }
+      if (query.startsWith("BABA")) {
+        return [{ providerId: "test", symbol: "BABA", name: "Alibaba Group Holding Limited", exchange: "NYSE", currency: "USD", type: "ADR" }];
+      }
+      if (query === "HSI" || query === "^HSI") {
+        return [{ providerId: "test", symbol: "^HSI", name: "Hang Seng Index", exchange: "HKEX", currency: "HKD", type: "INDEX" }];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      if (symbol === "BABA" || symbol === "HSI") return createTestQuote({ symbol, listingExchangeName: exchange || "NYSE" });
+      if (exchange === "HKEX") return createTestQuote({ symbol, listingExchangeName: "HKEX", exchangeName: "HKEX", currency: "HKD" });
+      if (exchange === "JPX") return createTestQuote({ symbol, listingExchangeName: "JPX", exchangeName: "JPX", currency: "JPY" });
+      throw createProviderMiss(`Not a ticker: ${symbol}.`, undefined, { notFound: true });
+    },
+  });
+  const context: MarketContext = {
+    store: { loadTicker: async () => null, loadAllTickers: async () => [] },
+    dataProvider,
+    config: createDefaultConfig(":memory:"),
+  } as unknown as MarketContext;
+
+  const ccass3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "3317"]));
+  expect(ccass3317.arg).toBe("3317:HKEX");
+
+  const ccass0700 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "0700"]));
+  expect(ccass0700.arg).toBe("0700:HKEX");
+
+  const ccass700 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "700"]));
+  expect(ccass700.arg).toBe("0700:HKEX");
+
+  const ccassBaba = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "BABA"]));
+  expect(ccassBaba.arg).toBe("BABA");
+
+  const ccassExplicit = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "3317", "--exchange", "JPX"]));
+  expect(ccassExplicit.arg).toBe("3317:JPX");
+
+  const cbbc3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CBBC", "3317"]));
+  expect(cbbc3317.arg).toBe("3317:HKEX");
+
+  const cbbcHsi = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CBBC", "HSI"]));
+  expect(cbbcHsi.arg).toBe("HSI");
+
+  const hdsCcass3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["HDS", "3317", "--view", "ccass"]));
+  expect(hdsCcass3317.arg).toBe("3317:HKEX");
+
+  // Multi-market HDS without --view ccass leaves bare 3317 unqualified so the caller asks which venue.
+  const hds3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["HDS", "3317"]));
+  expect(hds3317.arg).toBe("3317");
 });

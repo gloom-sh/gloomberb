@@ -215,10 +215,11 @@ export function isOtherVenueItem(item: { otherVenue?: boolean; category?: string
   return item.otherVenue === true || item.category === OTHER_VENUES_CATEGORY;
 }
 
-/** Whether a canonical exchange code satisfies any venue in `venues` (including IOB on LSE and OTC tiers on OTC). */
+/** Whether a canonical exchange code satisfies any venue in `venues` (including IOB on LSE, TPEX on TWSE, and OTC tiers on OTC). */
 function exchangeMatchesVenues(canonical: string, venues: readonly string[]): boolean {
   return venues.includes(canonical)
     || (canonical === "IOB" && venues.includes("LSE"))
+    || (canonical === "TPEX" && venues.includes("TWSE"))
     || (venues.includes("OTC") && isUsOtcVenue(canonical));
 }
 

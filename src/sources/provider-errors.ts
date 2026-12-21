@@ -69,6 +69,11 @@ function isProviderMiss(error: unknown): error is ProviderMissError {
     || (!!error && typeof error === "object" && PROVIDER_MISS_BRAND in error);
 }
 
+/** Whether a provider miss explicitly answered that no listing carries the symbol (NOT_FOUND). */
+export function isNotFoundProviderMiss(error: unknown): boolean {
+  return isProviderMiss(error) && error.notFound === true;
+}
+
 /**
  * A source that could not answer just now (rate limited, overloaded, timed
  * out) and may if asked again shortly. Unlike a miss, it says nothing about

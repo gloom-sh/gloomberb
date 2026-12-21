@@ -28,6 +28,7 @@ import { createTestTicker } from "../../test-support/ticker";
 import { resolveManualPositionCurrency } from "../../portfolio/mutations";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { ProviderBusyError } from "../../sources/provider-errors";
+import { majorListings } from "./major-listings";
 
 function makeSearchResult(
   symbol: string,
@@ -2677,5 +2678,23 @@ test("mainland readings fold full-width input, disambiguate words and preserve h
   expect((await keys("ylgf")).length).toBeGreaterThan(5);
   for (const query of ["gz", "000001", "GZMT:SZSE", "GZMT:NYSE", "PAYH:HKEX", "AW GZMT", "BYD ETF"]) {
     expect(await keys(query)).toEqual([]);
+  }
+});
+
+test("Taiwan explicit TWSE queries match TPEx listings without matching TWSE listings on TPEX, and bundled major listings carry TPEX", async () => {
+  const phison = { label: "8299", symbol: "8299", exchangeLabel: "TPEX", primaryExchangeLabel: "TPEX", right: "TPEX" };
+  const tsmc = { label: "2330", symbol: "2330", exchangeLabel: "TWSE", primaryExchangeLabel: "TWSE", right: "TWSE" };
+  const twseQuery = parseExplicitVenueQuery("8299:TWSE")!;
+  const tpexQuery = parseExplicitVenueQuery("2330:TPEX")!;
+  expect(matchesExplicitVenue(phison, twseQuery)).toBe(true);
+  expect(matchesExplicitVenue(tsmc, twseQuery)).toBe(true);
+  expect(matchesExplicitVenue(tsmc, tpexQuery)).toBe(false);
+  expect(matchesExplicitVenue(phison, tpexQuery)).toBe(true);
+
+  const shipped = await majorListings();
+  for (const code of ["6690", "3067", "6146", "6758"]) {
+    const rows = shipped.filter((row) => row[0] === code && (row[2] === "TWSE" || row[2] === "TPEX"));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row[2] === "TPEX")).toBe(true);
   }
 });

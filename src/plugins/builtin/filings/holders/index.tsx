@@ -77,6 +77,7 @@ export const holdersModule: PluginModule = {
             "ccass", "hkex", "custody", "brokers", "southbound", "stock connect", "hong kong", "webb-site",
           ],
           shortcut: "CCASS",
+          defaultNumericExchange: "HKEX",
         }),
         "ccass",
       );
