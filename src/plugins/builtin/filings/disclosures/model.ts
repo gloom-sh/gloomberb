@@ -248,6 +248,14 @@ export function formatDisclosureLocalTime(
   }
 }
 
+/** A day-only release exports the exchange calendar day. A timed release keeps its source instant. */
+export function disclosureTimeCell(item: CloudDisclosureItem, language: string, now = new Date()) {
+  const text = formatDisclosureLocalTime(item, now, language);
+  const day = item.datePrecision === "day" ? new Date(item.publishedAt) : null;
+  const value = day && Number.isFinite(day.getTime()) ? localDayKey(day, item.marketTimezone || "UTC") : item.publishedAt;
+  return { text, value };
+}
+
 export function formatDisclosureFullLocalTime(
   item: Pick<
     CloudDisclosureItem,
