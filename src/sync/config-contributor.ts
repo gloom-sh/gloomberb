@@ -3,6 +3,7 @@ import { persistTickerCleanup } from "../state/ticker-cleanup";
 import { hasPendingTickerWrites } from "../data/ticker-writes";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
+import type { Portfolio } from "../types/ticker";
 import type { SyncContributor } from "./types";
 import { isRecord } from "../utils/guards";
 import { reportTelemetryConfig } from "../telemetry/live-config";
@@ -14,6 +15,22 @@ import { noteLayoutEdit, rememberCloudLayout, withLayoutProvenance } from "./lay
 export const log = debugLog.createLogger("sync");
 
 export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
+
+/** Keeps broker portfolios detached into stable manual portfolios when the user chose to keep their manual lots. */
+function withDetachedPortfolios(config: AppConfig, detached: ReadonlyMap<string, Portfolio>): AppConfig {
+  if (detached.size === 0) return config;
+  const seen = new Set<string>();
+  const portfolios = config.portfolios.map((portfolio) => {
+    const replacement = detached.get(portfolio.id);
+    if (!replacement) return portfolio;
+    seen.add(portfolio.id);
+    return replacement;
+  });
+  for (const [id, portfolio] of detached) {
+    if (!seen.has(id)) portfolios.push(portfolio);
+  }
+  return { ...config, portfolios };
+}
 
 export const coreConfigSyncContributor: SyncContributor = {
   id: CORE_CONFIG_CONTRIBUTOR_ID,
@@ -27,15 +44,23 @@ export const coreConfigSyncContributor: SyncContributor = {
     const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
     if (edit) memo.set(edit);
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, state, getState, isCurrent, dispatch, tickerRepository, memo }) => {
+  apply: async (payload, { snapshot, baselinePayload, baselineState, state, getState, isCurrent, dispatch, tickerRepository, memo, manualLotPlan }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
-    const merge = (config: AppConfig) => mergeConfigPayload(config, payload, baselineState.config, baselinePayload, {
-      memo: memo?.get(),
-      pushedAt,
-    }, localOnlyScope(config));
+    const detachedPortfolios = manualLotPlan?.detachedPortfolios;
+    const merge = (config: AppConfig) => {
+      const merged = mergeConfigPayload(config, payload, baselineState.config, baselinePayload, {
+        memo: memo?.get(),
+        pushedAt,
+      }, localOnlyScope(config));
+      return merged && detachedPortfolios?.size ? withDetachedPortfolios(merged, detachedPortfolios) : merged;
+    };
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
-    const removed = removedBrokerHoldings(state.config, nextConfig);
+    const detachedIds = detachedPortfolios?.size ? new Set(detachedPortfolios.keys()) : undefined;
+    const removed = removedBrokerHoldings(state.config, nextConfig, {
+      detachedPortfolioIds: detachedIds,
+      extraRemovedPortfolioIds: manualLotPlan?.removedPortfolioIds,
+    });
     if (removed) {
       // Keep the profile until row and config writes succeed, so a failed
       // cleanup remains visible to the next attempt.
@@ -71,6 +96,7 @@ export const coreConfigSyncContributor: SyncContributor = {
           brokerInstances: merged.brokerInstances.filter((instance) => !removed.instanceIds.has(instance.id)),
           portfolios: merged.portfolios.filter((portfolio) => !removed.portfolioIds.has(portfolio.id)),
         };
+        if (detachedPortfolios?.size) nextConfig = withDetachedPortfolios(nextConfig, detachedPortfolios);
         await saveConfigImmediately(nextConfig);
         savedRemoval = true;
         if (!isCurrent()) return;

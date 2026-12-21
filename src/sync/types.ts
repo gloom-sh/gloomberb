@@ -2,6 +2,7 @@ import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import type { LocalMarketDataLookup } from "./local-only";
+import type { ManualLotApplyPlan } from "./manual-lot-conflicts";
 
 export const SYNC_SNAPSHOT_SCHEMA_VERSION = 1;
 
@@ -57,6 +58,8 @@ interface SyncApplyContext {
   dispatch: Dispatch<AppAction>;
   tickerRepository: AppTickerRepositoryPort;
   memo?: SyncContributorMemo;
+  /** Scoped manual-lot merge/resolution plan computed by controller preflight before applying contributors. */
+  manualLotPlan?: ManualLotApplyPlan;
 }
 
 interface SyncCommitBaselineContext {

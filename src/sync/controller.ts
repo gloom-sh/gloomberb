@@ -22,8 +22,19 @@ import { errorMessage } from "../utils/errors";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
 import { settleTickerWrites } from "../data/ticker-writes";
 import { clearSyncedProfileAnalytics } from "./profile-analytics";
+import {
+  computeManualLotEvidenceDigest,
+  computeManualLotLocalInputDigest,
+  computeManualLotRemoteDigest,
+  evaluateManualLotPreflight,
+  normalizeManualLotChoices,
+  type ManualLotApplyPlan,
+  type ManualLotConflict,
+  type ManualLotConflictChoice,
+  type ManualLotResolutionResult,
+} from "./manual-lot-conflicts";
 
-type CloudSyncPhase = "idle" | "disabled" | "syncing" | "synced" | "error";
+type CloudSyncPhase = "idle" | "disabled" | "syncing" | "synced" | "conflict" | "error";
 
 export interface CloudSyncStatus {
   phase: CloudSyncPhase;
@@ -32,6 +43,7 @@ export interface CloudSyncStatus {
   lastPullAt: string | null;
   revision: number | null;
   error: string | null;
+  conflictCount?: number;
 }
 
 interface SyncRuntime {
@@ -97,6 +109,17 @@ interface EarlyPull {
 interface PullResult {
   revision: number | null;
   signature: string | null;
+  blockedByConflict?: boolean;
+}
+
+interface PendingManualLotResolution {
+  conflictId: string;
+  accountId: string | null;
+  remoteRevision: number | null;
+  remoteDigest: string;
+  localInputDigest: string;
+  evidenceDigest: string;
+  choices: Record<string, ManualLotConflictChoice>;
 }
 
 function nowIso(): string {
@@ -165,6 +188,10 @@ export class CloudSyncController {
   private pulledContributors: SyncSnapshot["contributors"] = {};
   private appliedRevision: number | null = null;
   private mergedPulls = 0;
+  private manualLotConflict: ManualLotConflict | null = null;
+  private manualLotConflictSeq = 0;
+  private pendingResolution: PendingManualLotResolution | null = null;
+  private lastResolutionOutcome: ManualLotResolutionResult | null = null;
   private status: CloudSyncStatus = {
     phase: "idle",
     transportId: null,
@@ -239,6 +266,9 @@ export class CloudSyncController {
     this.pushTimer = null;
     this.inFlight = null;
     this.syncQueued = false;
+    this.pendingResolution = null;
+    this.lastResolutionOutcome = null;
+    this.manualLotConflict = null;
     this.dropEarlyPull();
     this.updateAvailability();
   }
@@ -348,6 +378,102 @@ export class CloudSyncController {
 
   getStatus(): CloudSyncStatus {
     return this.status;
+  }
+
+  /** Active scoped manual-lot conflict awaiting user review, or null when sync is clear. */
+  getManualLotConflict(): ManualLotConflict | null {
+    return this.manualLotConflict;
+  }
+
+  /** Dismisses the review prompt without mutating holdings or cloud; conflict stays re-openable via sync status. */
+  dismissManualLotConflict(conflictId: string): void {
+    if (!this.manualLotConflict || this.manualLotConflict.id !== conflictId || this.manualLotConflict.dismissed) return;
+    this.manualLotConflict = { ...this.manualLotConflict, dismissed: true };
+    this.emit();
+  }
+
+  /** Re-opens a dismissed manual-lot conflict review prompt. */
+  reopenManualLotConflict(): void {
+    if (!this.manualLotConflict || !this.manualLotConflict.dismissed) return;
+    this.manualLotConflict = { ...this.manualLotConflict, dismissed: false };
+    this.emit();
+  }
+
+  /**
+   * Revalidates a user's conflict choice against live local inputs, account identity, and the remote revision
+   * before authorizing any config or collection writes.
+   */
+  async resolveManualLotConflict(
+    conflictId: string,
+    choice: ManualLotConflictChoice | Record<string, ManualLotConflictChoice>,
+  ): Promise<ManualLotResolutionResult> {
+    await this.whenIdle();
+    const runtime = this.runtime;
+    const conflict = this.manualLotConflict;
+    if (!conflict) return { ok: false, reason: "no-conflict", conflict: null };
+    if (conflict.id !== conflictId) return { ok: false, reason: "stale", conflict };
+    if (!runtime || !runtime.getTransport()?.transport.isAvailable()) {
+      return { ok: false, reason: "unavailable", conflict };
+    }
+    if (runtime.getAccountId) {
+      const runtimeAccountId = runtime.getAccountId();
+      if (runtimeAccountId === undefined) {
+        return { ok: false, reason: "unavailable", conflict };
+      }
+      if (runtimeAccountId !== conflict.accountId) {
+        this.manualLotConflict = null;
+        this.pendingResolution = null;
+        this.emit();
+        return { ok: false, reason: "account-changed", conflict: null };
+      }
+    } else if ((this.accountId ?? null) !== conflict.accountId) {
+      this.manualLotConflict = null;
+      this.pendingResolution = null;
+      this.emit();
+      return { ok: false, reason: "account-changed", conflict: null };
+    }
+    const normalizedChoices = normalizeManualLotChoices(conflict, choice);
+    if (!normalizedChoices) {
+      return { ok: false, reason: "invalid-choice", conflict };
+    }
+    const liveLocalDigest = computeManualLotLocalInputDigest(runtime.getState());
+    if (liveLocalDigest !== conflict.localInputDigest) {
+      await this.requestSync({ reason: "conflict-revalidate" });
+      return { ok: false, reason: "stale", conflict: this.manualLotConflict };
+    }
+    if (this.pushTimer) {
+      clearTimeout(this.pushTimer);
+      this.pushTimer = null;
+    }
+    this.appliedRevision = null;
+    this.lastSignature = null;
+    this.pendingResolution = {
+      conflictId: conflict.id,
+      accountId: conflict.accountId,
+      remoteRevision: conflict.remoteRevision,
+      remoteDigest: conflict.remoteDigest,
+      localInputDigest: conflict.localInputDigest,
+      evidenceDigest: conflict.evidenceDigest,
+      choices: normalizedChoices,
+    };
+    this.lastResolutionOutcome = null;
+    try {
+      await this.requestSync({ reason: "conflict-resolution" });
+    } finally {
+      this.pendingResolution = null;
+    }
+    if (this.lastResolutionOutcome) {
+      const outcome = this.lastResolutionOutcome;
+      this.lastResolutionOutcome = null;
+      return outcome;
+    }
+    if (this.manualLotConflict) {
+      return { ok: false, reason: "stale", conflict: this.manualLotConflict };
+    }
+    if (this.status.phase === "synced") {
+      return { ok: true, status: "applied" };
+    }
+    return { ok: false, reason: "sync-failed", conflict: this.manualLotConflict };
   }
 
   schedulePush(reason: string): void {
@@ -487,7 +613,7 @@ export class CloudSyncController {
       // written since this process last synced, and contributors already merge
       // so local-only edits survive the apply.
       const pulled = await this.runPull(runtime, transport, generation, sessionIdentity);
-      if (!pulled || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
+      if (!pulled || pulled.blockedByConflict || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
       let snapshot: SyncSnapshot | null;
       try {
@@ -544,6 +670,7 @@ export class CloudSyncController {
           // Pull whatever the other device wrote, even an older revision than
           // this process last saw, such as a restored snapshot.
           this.appliedRevision = null;
+          this.lastSignature = null;
           continue;
         }
         this.setStatus({
@@ -566,9 +693,101 @@ export class CloudSyncController {
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
       if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
-        this.assertSnapshotCompatible(response.snapshot, runtime.getContributors());
+        const contributors = runtime.getContributors();
+        this.assertSnapshotCompatible(response.snapshot, contributors);
+
+        // Preflight manual lots BEFORE either core.config or core.collections mutates state, disk, or config.
+        const hasConfigContributor = contributors.some((entry) => entry.contributor.id === "core.config" && !!entry.contributor.apply);
+        const hasCollectionsContributor = contributors.some((entry) => entry.contributor.id === "core.collections" && !!entry.contributor.apply);
+        let manualLotPlan: ManualLotApplyPlan | undefined;
+        if (hasConfigContributor || hasCollectionsContributor) {
+          const liveState = runtime.getState();
+          const runtimeAccountId = runtime.getAccountId?.();
+          const liveAccountId = runtimeAccountId !== undefined ? runtimeAccountId : this.accountId;
+          const savedBaseline = this.loadBaseline(runtime);
+          const savedMemos = this.loadMemos(runtime);
+          const baselineConfig = savedBaseline?.["core.config"] ?? null;
+          const baselineCollections = savedBaseline?.["core.collections"] ?? null;
+          const configMemo = savedMemos["core.config"] ?? null;
+          const collectionsMemo = savedMemos["core.collections"] ?? null;
+
+          let validatedResolution: Record<string, ManualLotConflictChoice> | undefined;
+          let rejectedStaleResolution = false;
+          const pending = this.pendingResolution;
+          if (pending) {
+            this.pendingResolution = null;
+            const liveRemoteDigest = computeManualLotRemoteDigest(response.snapshot);
+            const liveLocalDigest = computeManualLotLocalInputDigest(liveState);
+            const liveEvidenceDigest = computeManualLotEvidenceDigest(
+              liveAccountId,
+              baselineConfig,
+              baselineCollections,
+              collectionsMemo,
+            );
+            const exactMatch = pending.accountId === liveAccountId
+              && pending.remoteRevision === response.revision
+              && pending.remoteDigest === liveRemoteDigest
+              && pending.localInputDigest === liveLocalDigest
+              && pending.evidenceDigest === liveEvidenceDigest;
+            if (exactMatch) {
+              validatedResolution = pending.choices;
+            } else {
+              rejectedStaleResolution = true;
+            }
+          }
+
+          const preflight = evaluateManualLotPreflight({
+            snapshot: response.snapshot,
+            revision: response.revision,
+            state: liveState,
+            baselineState,
+            accountId: liveAccountId,
+            baselineConfig,
+            baselineCollections,
+            configMemo,
+            collectionsMemo,
+            hasConfigContributor,
+            hasCollectionsContributor,
+            resolution: validatedResolution,
+          });
+          if (preflight.status === "conflict") {
+            const existing = this.manualLotConflict;
+            const sameConflict = !!existing
+              && existing.accountId === preflight.conflict.accountId
+              && existing.remoteRevision === preflight.conflict.remoteRevision
+              && existing.remoteDigest === preflight.conflict.remoteDigest
+              && existing.localInputDigest === preflight.conflict.localInputDigest
+              && existing.evidenceDigest === preflight.conflict.evidenceDigest;
+            this.manualLotConflict = sameConflict
+              ? existing
+              : {
+                ...preflight.conflict,
+                id: `mlc_${++this.manualLotConflictSeq}`,
+                dismissed: false,
+                detectedAt: nowIso(),
+              };
+            if (rejectedStaleResolution) {
+              this.lastResolutionOutcome = { ok: false, reason: "stale", conflict: this.manualLotConflict };
+            }
+            this.setStatus({
+              phase: "conflict",
+              transportId: transport.id,
+              revision: this.newerRevision(response.revision),
+              lastPullAt: response.updatedAt ?? nowIso(),
+              error: null,
+              conflictCount: this.manualLotConflict.scopes.length,
+            });
+            return { revision: response.revision, signature: null, blockedByConflict: true };
+          }
+          if (rejectedStaleResolution) {
+            this.lastResolutionOutcome = { ok: false, reason: "stale", conflict: null };
+          }
+          this.manualLotConflict = null;
+          manualLotPlan = preflight.plan;
+        }
+
         this.pulledContributors = response.snapshot.contributors;
-        for (const entry of runtime.getContributors()) {
+        for (const entry of contributors) {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const contributorPayload = response.snapshot.contributors[entry.contributor.id];
           if (!contributorPayload || !entry.contributor.apply) continue;
@@ -582,10 +801,13 @@ export class CloudSyncController {
             dispatch: runtime.dispatch,
             tickerRepository: runtime.tickerRepository,
             memo: this.memoFor(runtime, entry.contributor.id),
+            manualLotPlan,
           });
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
         }
         if (response.revision != null) this.appliedRevision = response.revision;
+      } else if (!response.snapshot) {
+        this.manualLotConflict = null;
       }
 
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
@@ -945,6 +1167,9 @@ export class CloudSyncController {
     this.baseline = null;
     this.baselineLoaded = false;
     this.pulledContributors = {};
+    this.manualLotConflict = null;
+    this.pendingResolution = null;
+    this.lastResolutionOutcome = null;
   }
 
   private updateAvailability(): void {
@@ -972,7 +1197,9 @@ export class CloudSyncController {
   }
 
   private setStatus(patch: Partial<CloudSyncStatus>): void {
-    this.status = { ...this.status, ...patch };
+    const next: CloudSyncStatus = { ...this.status, ...patch };
+    if (next.phase !== "conflict") delete next.conflictCount;
+    this.status = next;
     this.emit();
   }
 

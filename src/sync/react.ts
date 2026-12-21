@@ -7,6 +7,7 @@ import { isAccountWorkspaceBlocked } from "./account-workspace";
 import { subscribeToCloudVerification } from "./auth-transition";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "./baseline";
 import { cloudSyncController } from "./controller";
+import type { ManualLotConflict } from "./manual-lot-conflicts";
 
 const CLOUD_SYNC_POLL_MS = 15_000;
 /** How long the launch's first draw waits for a synced workspace that has already arrived to be merged in. */
@@ -180,6 +181,14 @@ export function useCloudSyncStatus() {
     (listener) => cloudSyncController.subscribe(listener),
     () => cloudSyncController.getStatus(),
     () => cloudSyncController.getStatus(),
+  );
+}
+
+export function useManualLotConflict(): ManualLotConflict | null {
+  return useSyncExternalStore(
+    (listener) => cloudSyncController.subscribe(listener),
+    () => cloudSyncController.getManualLotConflict(),
+    () => cloudSyncController.getManualLotConflict(),
   );
 }
 

@@ -26,6 +26,7 @@ import {
 } from "./analytics-payload";
 import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
+import { buildManualLotAdoptionCheckpoint } from "./manual-lot-conflicts";
 import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
 import {
   applyPreservedReceipts,
@@ -93,7 +94,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       publicMarketData(state.financials, isLocalMarketData),
     );
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, memo }) => {
+  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, memo, manualLotPlan }) => {
     if (!isRecord(payload)) return;
     const scope = localOnlyScope(getState().config);
     hydrateProfileAnalytics(payload);
@@ -105,6 +106,9 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     // A copy without its ticker list says nothing of what any portfolio holds:
     // a later sync stamp there must not take this device's broker positions.
     const pulledTickers = Array.isArray(payload.tickers) ? payload.tickers : null;
+    const detachedPortfolioIds = manualLotPlan?.detachedPortfolios.size
+      ? new Set(manualLotPlan.detachedPortfolios.keys())
+      : undefined;
     const merge: PulledTickersMerge = {
       lastSyncedTickers: lastSyncedTickersById(baselinePayload),
       brokerPortfolios: pulledTickers
@@ -116,6 +120,8 @@ export const coreCollectionsSyncContributor: SyncContributor = {
         brokerInstances: idEntries(pulledConfig?.brokerInstances),
       }),
       localOnly: scope,
+      ...(manualLotPlan?.overrides.size ? { manualLotOverrides: manualLotPlan.overrides } : {}),
+      ...(detachedPortfolioIds ? { detachedPortfolioIds } : {}),
     };
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the
@@ -184,6 +190,10 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     }
     const suffixed = mergePulledSuffixedListings(nextTickers, changed, state.config);
     restorePreservedReceipts(nextTickers, changed, preservedReceipts);
+    // Capture the adoption checkpoint immutably from the exact post-merge rows handed to state,
+    // BEFORE dispatching or awaiting persistence, so a late edit during save or a rejected push
+    // can never be confused with the pulled state.
+    const nextAdoption = manualLotPlan ? buildManualLotAdoptionCheckpoint(manualLotPlan, nextTickers) : null;
     if (memo) {
       const nextMemo = serializeCollectionsMemo(
         priorNativeLots,
@@ -194,6 +204,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
         nextNativeLots,
         merge.lastSyncedTickers,
         currentBaselineDigest,
+        nextAdoption,
       );
       const hasNext = Object.keys(nextMemo).length > 0;
       const hadPrior = isRecord(rawMemo) && Object.keys(rawMemo).length > 0;
