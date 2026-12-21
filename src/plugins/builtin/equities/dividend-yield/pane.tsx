@@ -336,7 +336,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     const notices = new Map<string, Partial<DividendRow>>();
     const ahead: DividendRow[] = [];
     for (const dividend of data?.declared ?? []) {
-      if (!dividend.source || !currency) continue;
+      if (!dividend.source || !currency || dividend.amount == null) continue;
       const notice = { pending: true as const, ...(dividend.payDate ? { payDate: dividend.payDate } : {}), ...(dividend.special ? { special: true as const } : {}),
         source: dividend.source.publisher, sourceUrl: dividend.source.url, sourceScheduleUrl: dividend.source.scheduleUrl };
       // A declaration the history already holds (ex-dated, its cash not fixed yet) is that row: the row keeps the

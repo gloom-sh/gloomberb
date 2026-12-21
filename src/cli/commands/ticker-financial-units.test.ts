@@ -401,6 +401,43 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
     expect(eventsText).toContain("USD estimated $1.37/ADS");
     expect(eventsText).toContain("payable 2027-04-08");
 
+    // No-FX path: declared TWD amount is still shown while USD/ADS is withheld (never printing a stale USD amount).
+    const tsmNoFx: CorporateActionsData = {
+      ...tsmActions,
+      declaredDividends: [{
+        exDate: "2027-03-11",
+        recordDate: "2027-03-11",
+        payDate: "2027-04-08",
+        cashEstimate: {
+          declaredCurrency: "TWD",
+          declaredAmount: 9,
+          ordinarySharesPerReceipt: 5,
+          basis: "5 common shares per ADS; FX conversion unavailable",
+        },
+      }],
+    };
+    const noFxCash = declaredDividendCash(tsmNoFx.declaredDividends![0]!, "USD");
+    expect(noFxCash).toEqual({
+      amount: "NT$9.00 TWD/sh",
+      estimate: "NT$45.00 TWD/ADS; USD/ADS withheld; 5 common shares per ADS; FX conversion unavailable",
+    });
+    const noFxRows = buildEventRows(tsmNoFx, null, null, "USD");
+    const noFxNextEx = buildNextUp(noFxRows, { today: "2026-12-21", fund: false }).find((figure) => figure.id === "next-ex");
+    expect(noFxNextEx?.detail).toContain("NT$9.00 TWD/sh");
+    expect(noFxNextEx?.detail).not.toContain("est.");
+    expect(noFxNextEx?.detail).not.toContain("1.079");
+    const noFxCli = createTestCliContext({
+      dataProvider: createTestDataProvider({ getCorporateActions: async () => tsmNoFx }),
+    }, { format: "text" });
+    await marketDataCliCommands.find((entry) => entry.name === "events")!.execute(["TSM:NYSE"], noFxCli.context);
+    const noFxEventsText = plainText(
+      serializeCliResult(noFxCli.printed[0]!.result, noFxCli.context.cliOptions, noFxCli.printed[0]!.options),
+    ).replace(/\s+/g, " ");
+    expect(noFxEventsText).toContain("declared NT$9.00 TWD/sh");
+    expect(noFxEventsText).toContain("NT$45.00 TWD/ADS; USD/ADS withheld");
+    expect(noFxEventsText).toContain("payable 2027-04-08");
+    expect(noFxEventsText).not.toContain("1.079366");
+
     // Green path: plain USD-declared dividend stays formatted directly in USD with no estimate qualifier.
     expect(declaredDividendCash({ exDate: "2027-03-11", amount: 0.4992 }, "USD")).toEqual({ amount: "$0.4992" });
   } finally {

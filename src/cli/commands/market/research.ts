@@ -150,7 +150,7 @@ function corporateActionRows(data: CorporateActionsData) {
       return {
         type: "dividend",
         date: event.exDate,
-        detail: `declared ${event.special ? "special " : ""}${currency || event.cashEstimate ? cash.amount : cleanDecimal(event.amount)}${cash.estimate ? `, ${cash.estimate}` : ""}`
+        detail: `declared ${event.special ? "special " : ""}${currency || event.cashEstimate ? cash.amount : cleanDecimal(event.amount ?? 0)}${cash.estimate ? `, ${cash.estimate}` : ""}`
           + (event.payDate ? `, payable ${event.payDate}` : ""),
         ...(event.cashEstimate ? { cashEstimate: event.cashEstimate } : {}),
       };
