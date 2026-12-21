@@ -1,5 +1,5 @@
 import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../../../api-client";
@@ -484,7 +484,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
     () => [
       {
         id: "scope",
-        label: "Scope",
+        label: t("Scope"),
         value: scope,
         defaultValue: ALL_VALUE,
         options: scopeOptions,
@@ -496,7 +496,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
       },
       {
         id: "market",
-        label: "Market",
+        label: t("Market"),
         value: market,
         defaultValue: scope.startsWith("tickers:") ? ALL_VALUE : PAN_ASIA_VALUE,
         options: DISCLOSURE_MARKET_OPTIONS.map(({ value, label }) => ({ value, label: t(label) })),
@@ -508,10 +508,10 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
       },
       {
         id: "category",
-        label: "Category",
+        label: t("Category"),
         value: category,
         defaultValue: ALL_VALUE,
-        options: DISCLOSURE_CATEGORY_OPTIONS.map(({ value, label }) => ({ value, label: t(label) })),
+        options: DISCLOSURE_CATEGORY_OPTIONS.map(({ value, label }) => ({ value, label: label === "Results" ? tc("disclosure:", "Results") : t(label) })),
         onChange: (value: string) => {
           setCategory(value);
           setSelectedIdx(0, { immediate: true });
@@ -521,7 +521,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
       {
         id: "routine",
         kind: "toggle",
-        label: "Show routine",
+        label: t("Show routine"),
         short: t("Routine"),
         value: includeRoutine,
         defaultValue: false,
@@ -569,7 +569,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
 
   const timeColumn = useMemo<FeedDataTableTimeColumn>(
     () => ({
-      label: "Local Time",
+      label: t("Local Time"),
       width: language === "zh-TW" ? 14 : 13,
       instant: true,
       format: (ts) => String(ts).slice(5, 16).replace("T", " "),
@@ -580,7 +580,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const feedItems = useMemo<FeedDataTableItem[]>(() => {
     return rows.map((item) => {
       const catLabel =
-        t(DISCLOSURE_CATEGORY_LABELS[item.category] ?? "Corporate");
+        item.category === "results" ? tc("disclosure:", "Results") : t(DISCLOSURE_CATEGORY_LABELS[item.category] ?? "Corporate");
       const summaryState: CachedSummaryState =
         summaries[item.id] ?? {
           loading: false,
@@ -594,7 +594,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         documents[item.id] ?? null;
       const facts: DetailFact[] = [
         {
-          label: "Company",
+          label: t("Company"),
           value: `${item.companyName} (${item.listingKey})`,
           link: {
             label: tf("Open {ticker}", { ticker: item.listingKey }),
@@ -606,15 +606,15 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
           },
         },
         {
-          label: "Exchange",
+          label: t("Exchange"),
           value: `${item.exchange} · ${item.publisher}`,
         },
         {
-          label: "Released",
+          label: t("Released"),
           value: formatDisclosureFullLocalTime(item, language),
         },
         {
-          label: "Category",
+          label: t("Category"),
           value: item.rawCategory
             ? `${catLabel} · ${item.rawCategory}`
             : catLabel,
@@ -626,14 +626,14 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         ...(item.priceSensitive
           ? [
               {
-                label: "Flag",
+                label: t("Flag"),
                 value: t("Price Sensitive"),
                 color: toneColor("accent", colors),
               },
             ]
           : []),
         {
-          label: "Document",
+          label: t("Document"),
           value: item.fileSize
             ? `${item.publisher} (${item.fileSize})`
             : item.publisher,
@@ -679,14 +679,14 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
   }
 
   if (loading && rows.length === 0) {
-    return <Spinner label="Loading live disclosures..." />;
+    return <Spinner label={t("Loading live disclosures...")} />;
   }
 
   if (emptyScope) {
     return (
       <EmptyState
-        title="No tickers in selected watchlist or portfolio."
-        message="Add Asian or US stocks to this list, or switch Scope to All names."
+        title={t("No tickers in selected watchlist or portfolio.")}
+        message={t("Add Asian or US stocks to this list, or switch Scope to All names.")}
       />
     );
   }

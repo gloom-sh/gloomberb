@@ -1,0 +1,220 @@
+{
+  "schema": "visible-text-zh-pr3-v1",
+  "baseline": {
+    "ref": "origin/main",
+    "sha": "ed50fe9e1ab96835f60ee03669a8c46b54a2088c",
+    "checked_at": "2026-12-21 Asia/Shanghai"
+  },
+  "scope": "PR-3 Simplified Chinese financial statements, dividends, filings, SEC, disclosures",
+  "findings": [
+    {
+      "id": "FA-02",
+      "title": "Exchange financial statement visible text",
+      "scope": "financial statement table headers, periods, source rows and empty state",
+      "fix_ids": [
+        "P3-01",
+        "P3-02",
+        "P3-03",
+        "P3-04",
+        "P3-05",
+        "P3-06"
+      ],
+      "rationale": "Localize labels and templates while preserving source-derived periods, publisher names, dates in exports, and existing statement units.",
+      "source_files": [
+        "src/i18n/zh-cn.ts",
+        "src/plugins/builtin/equities/ticker-detail/financials/exchange-table.tsx"
+      ],
+      "language": "zh-CN",
+      "depends_on": [
+        "PR-1 for shared date formatting"
+      ],
+      "source_boundaries": [
+        "公告正文",
+        "来源标题",
+        "公司法定名称",
+        "证券原名",
+        "10-K/8-K/13F 表单代码",
+        "CIK/accession",
+        "原始日期",
+        "provider 错误文本"
+      ],
+      "priority": "P1"
+    },
+    {
+      "id": "DVD-01",
+      "title": "Dividend pane labels and states",
+      "scope": "dividend loading, empty, unavailable, section and schedule actions",
+      "fix_ids": [
+        "P3-07",
+        "P3-08",
+        "P3-09",
+        "P3-10",
+        "P3-11"
+      ],
+      "rationale": "Use stable dividend terminology in Simplified Chinese. Reuse ticker-selection, listing, and TTM keys where semantics match.",
+      "source_files": [
+        "src/i18n/zh-cn.ts",
+        "src/plugins/builtin/equities/dividend-yield/pane.tsx"
+      ],
+      "language": "zh-CN",
+      "depends_on": [],
+      "source_boundaries": [
+        "公告正文",
+        "来源标题",
+        "公司法定名称",
+        "证券原名",
+        "10-K/8-K/13F 表单代码",
+        "CIK/accession",
+        "原始日期",
+        "provider 错误文本"
+      ],
+      "priority": "P1"
+    },
+    {
+      "id": "DVD-02",
+      "title": "Dividend schedule dates",
+      "scope": "payable date and schedule rendering",
+      "fix_ids": [
+        "P3-12"
+      ],
+      "rationale": "Localize the label and consume PR-1 shared date formatting. Preserve provider dates in machine output.",
+      "source_files": [
+        "src/i18n/zh-cn.ts",
+        "src/plugins/builtin/equities/dividend-yield/pane.tsx"
+      ],
+      "language": "zh-CN",
+      "depends_on": [
+        "PR-1 for shared date formatting"
+      ],
+      "source_boundaries": [
+        "公告正文",
+        "来源标题",
+        "公司法定名称",
+        "证券原名",
+        "10-K/8-K/13F 表单代码",
+        "CIK/accession",
+        "原始日期",
+        "provider 错误文本"
+      ],
+      "priority": "P1"
+    },
+    {
+      "id": "FIL-01",
+      "title": "SEC filing list, filters, fields and actions",
+      "scope": "SEC list/detail visible labels",
+      "fix_ids": [
+        "P3-13",
+        "P3-14",
+        "P3-15",
+        "P3-16",
+        "P3-17",
+        "P3-18",
+        "P3-19",
+        "P3-20"
+      ],
+      "rationale": "Use 监管申报 for filing navigation and SEC filing actions. Keep form codes, CIK, accession, legal issuer names, source URLs, and source values intact.",
+      "source_files": [
+        "src/i18n/zh-cn.ts",
+        "src/plugins/builtin/filings/sec/index.tsx"
+      ],
+      "language": "zh-CN",
+      "depends_on": [
+        "PR-1 for shared date formatting"
+      ],
+      "source_boundaries": [
+        "公告正文",
+        "来源标题",
+        "公司法定名称",
+        "证券原名",
+        "10-K/8-K/13F 表单代码",
+        "CIK/accession",
+        "原始日期",
+        "provider 错误文本"
+      ],
+      "priority": "P1"
+    },
+    {
+      "id": "FIL-02",
+      "title": "SEC and filing empty/loading states",
+      "scope": "list, detail and demo empty states",
+      "fix_ids": [
+        "P3-21",
+        "P3-22"
+      ],
+      "rationale": "Complete visible Simplified Chinese states and avoid inventing provider-specific reasons. Reuse existing keys only when the state is identical.",
+      "source_files": [
+        "src/i18n/zh-cn.ts",
+        "src/plugins/builtin/filings/sec/index.tsx",
+        "src/plugins/builtin/equities/ticker-detail/research-groups.ts"
+      ],
+      "language": "zh-CN",
+      "depends_on": [],
+      "source_boundaries": [
+        "公告正文",
+        "来源标题",
+        "公司法定名称",
+        "证券原名",
+        "10-K/8-K/13F 表单代码",
+        "CIK/accession",
+        "原始日期",
+        "provider 错误文本"
+      ],
+      "priority": "P1"
+    },
+    {
+      "id": "FIL-03",
+      "title": "Filing and disclosure terminology boundary",
+      "scope": "filing versus disclosure wording",
+      "fix_ids": [
+        "P3-23"
+      ],
+      "rationale": "Make context explicit. Filing means regulatory filing, disclosure means announcement. Preserve ordinary disclosure Open filing wording.",
+      "source_files": [
+        "src/i18n/zh-cn.ts",
+        "src/plugins/builtin/filings/disclosures/model.ts",
+        "src/plugins/builtin/filings/disclosures/pane.tsx",
+        "src/plugins/builtin/filings/ownership-display.ts"
+      ],
+      "language": "zh-CN",
+      "depends_on": [],
+      "source_boundaries": [
+        "公告正文",
+        "来源标题",
+        "公司法定名称",
+        "证券原名",
+        "10-K/8-K/13F 表单代码",
+        "CIK/accession",
+        "原始日期",
+        "provider 错误文本"
+      ],
+      "priority": "P1"
+    },
+    {
+      "id": "FIL-04",
+      "title": "Disclosure Results category",
+      "scope": "disclosure filter and detail category",
+      "fix_ids": [
+        "P3-24"
+      ],
+      "rationale": "Add a disclosure-specific Results key so ordinary Results remains generic “结果” and disclosure category reads “业绩”.",
+      "source_files": [
+        "src/i18n/zh-cn.ts",
+        "src/plugins/builtin/filings/disclosures/pane.tsx",
+        "src/plugins/builtin/filings/disclosures/model.ts"
+      ],
+      "language": "zh-CN",
+      "depends_on": [],
+      "source_boundaries": [
+        "公告正文",
+        "来源标题",
+        "公司法定名称",
+        "证券原名",
+        "10-K/8-K/13F 表单代码",
+        "CIK/accession",
+        "原始日期",
+        "provider 错误文本"
+      ],
+      "priority": "P1"
+    }
+  ]
+}
