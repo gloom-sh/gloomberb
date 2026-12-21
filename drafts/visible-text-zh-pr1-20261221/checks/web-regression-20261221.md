@@ -25,7 +25,7 @@ Current Chromium replay completed the following routes in both requested Chinese
 
 Financial statement periods remain ISO, including `2026-09-30` and `2025-12-31`. Dividend price status uses `价格截至` and `價格截至` with localized dates. Disclosure list dates use forms such as `12月18日 17:16` and day-only dates use `2026年12月11日`. Disclosure detail uses `2026年12月18日 17:16 HKT` in both Chinese locales. Source titles, company legal names, listing keys, HKEXnews and provider-owned categories remain unchanged.
 
-The disclosure detail capture still contains source-owned English `Announcement` and `Results` labels. Those belong to the PR-3 terminology scope. The date and time rendering is covered by PR-1.
+The disclosure detail capture still contains source-owned English `Announcement` and `Results` labels. Those belong to the PR-3 terminology scope. The date and time rendering is covered by PR-1. The merged main convention uses ISO dates in zh-CN and Chinese prose dates in zh-TW.
 
 ## Evidence
 

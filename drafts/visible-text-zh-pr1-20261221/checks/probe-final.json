@@ -1,0 +1,334 @@
+{
+  "checks": 65,
+  "passed": 65,
+  "failed": [],
+  "results": [
+    {
+      "name": "zhcn.short-full",
+      "ok": true,
+      "actual": "2026年12月18日"
+    },
+    {
+      "name": "zhcn.short-no-year",
+      "ok": true,
+      "actual": "12月18日"
+    },
+    {
+      "name": "zhcn.weekday",
+      "ok": true,
+      "actual": "周五 12月18日"
+    },
+    {
+      "name": "zhcn.month-year-prose",
+      "ok": true,
+      "actual": "2026年3月"
+    },
+    {
+      "name": "zhcn.filing-iso",
+      "ok": true,
+      "actual": "2026-12-18"
+    },
+    {
+      "name": "zhcn.day-time",
+      "ok": true,
+      "actual": "2026年12月18日 04:05"
+    },
+    {
+      "name": "zhcn.reader-day-time",
+      "ok": true,
+      "actual": "周五 12月18日 04:05"
+    },
+    {
+      "name": "zhcn.relative-time",
+      "ok": true,
+      "actual": "1小时"
+    },
+    {
+      "name": "zhcn.relative-age",
+      "ok": true,
+      "actual": "3小时前"
+    },
+    {
+      "name": "zhcn.countdown",
+      "ok": true,
+      "actual": "25分钟后"
+    },
+    {
+      "name": "zhcn.never",
+      "ok": true,
+      "actual": "从未"
+    },
+    {
+      "name": "zhcn.time-ago-recent",
+      "ok": true,
+      "actual": "5分钟"
+    },
+    {
+      "name": "zhcn.machine-reader-time-iso",
+      "ok": true,
+      "actual": "2026-12-18 04:05 UTC"
+    },
+    {
+      "name": "zhcn.machine-reader-seconds-iso",
+      "ok": true,
+      "actual": "2026-12-18 04:05:00 UTC"
+    },
+    {
+      "name": "zhcn.machine-reader-span-iso",
+      "ok": true,
+      "actual": "2026-12-18 04:05–05:35 UTC"
+    },
+    {
+      "name": "zhtw.weekday",
+      "ok": true,
+      "actual": "週五 12月18日"
+    },
+    {
+      "name": "zhtw.relative-age",
+      "ok": true,
+      "actual": "5分鐘前"
+    },
+    {
+      "name": "zhtw.countdown",
+      "ok": true,
+      "actual": "25分鐘後"
+    },
+    {
+      "name": "zhtw.countdown-hours",
+      "ok": true,
+      "actual": "2小時5分鐘後"
+    },
+    {
+      "name": "zhtw.change-close",
+      "ok": true,
+      "actual": "較 週五 10月16日 收盤"
+    },
+    {
+      "name": "zhcn.change-close",
+      "ok": true,
+      "actual": "较 周五 10月16日 收盘"
+    },
+    {
+      "name": "zhcn.change-settle",
+      "ok": true,
+      "actual": "较 周四 10月15日 结算价"
+    },
+    {
+      "name": "zhcn.change-prev",
+      "ok": true,
+      "actual": "较前收盘"
+    },
+    {
+      "name": "zhcn.change-mixed",
+      "ok": true,
+      "actual": "较多个收盘价"
+    },
+    {
+      "name": "zhcn.change-session-ref",
+      "ok": true,
+      "actual": "较 周五 10月16日 参考价"
+    },
+    {
+      "name": "zhcn.change-exdiv-ref",
+      "ok": true,
+      "actual": "较 周五 10月16日 除息参考价"
+    },
+    {
+      "name": "zhcn.change-utc-day",
+      "ok": true,
+      "actual": "自 周二 10月20日 UTC 00:00 起"
+    },
+    {
+      "name": "zhcn.change-24h",
+      "ok": true,
+      "actual": "近24小时"
+    },
+    {
+      "name": "zhcn.daymove-post",
+      "ok": true,
+      "actual": "盘后 较 周五 10月16日 收盘"
+    },
+    {
+      "name": "zhcn.daymove-pre",
+      "ok": true,
+      "actual": "盘前 较 周五 10月16日 收盘"
+    },
+    {
+      "name": "zhcn.daymove-mixed",
+      "ok": true,
+      "actual": "多时段 较 周五 10月16日 收盘"
+    },
+    {
+      "name": "zhcn.split-note",
+      "ok": true,
+      "actual": "3 拆 1，10月19日，收盘价已调整"
+    },
+    {
+      "name": "zhcn.holiday-single-note",
+      "ok": true,
+      "actual": "HKEX 于 周一 10月19日 休市（节假日）"
+    },
+    {
+      "name": "zhcn.holiday-two-note",
+      "ok": true,
+      "actual": "HKEX 于 周一 10月19日至周二 10月20日 休市（节假日）"
+    },
+    {
+      "name": "zhcn.zone-utc",
+      "ok": true,
+      "actual": "2026年12月18日, 04:05 UTC"
+    },
+    {
+      "name": "zhcn.zone-hkt",
+      "ok": true,
+      "actual": "2026年12月18日, 12:05 HKT"
+    },
+    {
+      "name": "zhcn.zone-sgt",
+      "ok": true,
+      "actual": "2026年12月18日, 12:05 SGT"
+    },
+    {
+      "name": "zhcn.zone-et",
+      "ok": true,
+      "actual": "2026年12月17日, 23:05 ET"
+    },
+    {
+      "name": "zhcn.reader-zone-city",
+      "ok": true,
+      "actual": "上海"
+    },
+    {
+      "name": "zhcn.detail-zone-city",
+      "ok": true,
+      "actual": "2026年12月18日, 12:05 上海"
+    },
+    {
+      "name": "zhcn.reader-stamp-zone-city",
+      "ok": true,
+      "actual": "12:05 上海"
+    },
+    {
+      "name": "zhcn.disclosure-list-date",
+      "ok": true,
+      "actual": "11-27 15:30"
+    },
+    {
+      "name": "zhcn.disclosure-detail-date",
+      "ok": true,
+      "actual": "2026-11-27 15:30 JST"
+    },
+    {
+      "name": "zhtw.disclosure-detail-date",
+      "ok": true,
+      "actual": "2026年11月27日 15:30 JST"
+    },
+    {
+      "name": "zhcn.portfolio-cloud-status",
+      "ok": true,
+      "actual": "已同步 12月17日"
+    },
+    {
+      "name": "zhcn.portfolio-flex-status",
+      "ok": true,
+      "actual": "Flex 12月17日"
+    },
+    {
+      "name": "zhtw.portfolio-cloud-status",
+      "ok": true,
+      "actual": "已同步 12月17日"
+    },
+    {
+      "name": "zhtw.portfolio-flex-status",
+      "ok": true,
+      "actual": "Flex 12月17日"
+    },
+    {
+      "name": "zhcn.status-price-as-of",
+      "ok": true,
+      "actual": "价格截至"
+    },
+    {
+      "name": "zhcn.status-stale",
+      "ok": true,
+      "actual": "价格已过期"
+    },
+    {
+      "name": "zhcn.status-unknown-time",
+      "ok": true,
+      "actual": "参考价格时间不可用"
+    },
+    {
+      "name": "zhcn.status-synced",
+      "ok": true,
+      "actual": "已同步"
+    },
+    {
+      "name": "zhcn.status-synced-time",
+      "ok": true,
+      "actual": "已同步 09:30"
+    },
+    {
+      "name": "zhcn.status-synced-date",
+      "ok": true,
+      "actual": "已同步 12月18日"
+    },
+    {
+      "name": "zhcn.status-flex-date",
+      "ok": true,
+      "actual": "Flex 12月17日"
+    },
+    {
+      "name": "zhtw.status-price-as-of",
+      "ok": true,
+      "actual": "價格截至"
+    },
+    {
+      "name": "zhtw.status-stale",
+      "ok": true,
+      "actual": "價格已過期"
+    },
+    {
+      "name": "zhtw.status-unknown-time",
+      "ok": true,
+      "actual": "參考價格時間不可用"
+    },
+    {
+      "name": "zhcn.change-json-kind",
+      "ok": true,
+      "actual": "close"
+    },
+    {
+      "name": "zhcn.change-json-date-raw",
+      "ok": true,
+      "actual": "2026-10-16"
+    },
+    {
+      "name": "zhcn.change-json-closed-raw",
+      "ok": true,
+      "actual": [
+        "2026-10-19"
+      ]
+    },
+    {
+      "name": "en.short",
+      "ok": true,
+      "actual": "18 Dec 2026"
+    },
+    {
+      "name": "en.change-close",
+      "ok": true,
+      "actual": "vs Fri 16 Oct close"
+    },
+    {
+      "name": "en.relative-age",
+      "ok": true,
+      "actual": "3h ago"
+    },
+    {
+      "name": "en.countdown",
+      "ok": true,
+      "actual": "in 25m"
+    }
+  ]
+}

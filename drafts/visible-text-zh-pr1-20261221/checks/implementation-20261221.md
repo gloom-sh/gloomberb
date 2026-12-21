@@ -2,7 +2,7 @@
 
 Date: 2026-12-21 Asia/Shanghai
 Baseline reference: `ed50fe9e1ab96835f60ee03669a8c46b54a2088c`
-Implementation history: `adccbeabfd4bf32ba60ee08529b8837df5ad1a2b` followed by `93d34b36e0a52ac88bb4e0b84c1229baf27324bc`
+Implementation history: `adccbeabfd4bf32ba60ee08529b8837df5ad1a2b` followed by `93d34b36e0a52ac88bb4e0b84c1229baf27324bc`, then latest-main integration
 
 ## Implemented source files
 
@@ -46,3 +46,4 @@ T-01, T-02 and T-03 are implemented. Formatter cache keys include language. Simp
 - Electrobun native windows were not replayed.
 - The PR-1-only baseline cannot exercise PR-2 Chinese command parsing or a populated command-row change-basis flow.
 - PR-2 and PR-3 source ranges remain unchanged.
+- Latest-main merge proof is in `checks/merge-proof-final-20261221.txt`.

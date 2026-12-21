@@ -59,3 +59,9 @@ T-01、T-02、T-03 已实现并完成最终材料整理。当前 bundle 的真�
 当前根目录完整测试为 4,624 pass、8 skip、16 fail、14 errors。失败来自当前根目录 Git 忽略的外部 `plugins/` 目录和仓库扫描超时，干净父基线与当前 `src/` 对照均没有失败。因此 PR-1 源码没有在受控源码测试中引入失败，但完整根目录环境仍保留一个未清理的测试边界。最终交验时应将该环境边界一并复验。
 
 最终检查和摘要见 `checks/implementation-20261221.md`、`checks/full-test-final-comparison-20261221.md`、`checks/web-regression-20261221.md`、`checks/tui-regression-20261221.md`。本地归档校验见 `SHA256SUMS`。
+
+## Latest main integration
+
+Independent acceptance identified a conflict with the latest official main in the disclosure model API and seven locale-edge failures. The frozen `313d958` remains an ancestor. The working tree now integrates official `origin/main` `ed50fe9e...` in a new commit. The disclosure formatter accepts the explicit mainline `language` parameter, city fallback localizes `Shanghai` to `上海`, overview date bases and chart axes use shared formatters, and Traditional Chinese countdowns use `後`.
+
+The final probe is 65/65. The current Web bundle no longer shows English month/date countdown residuals in the bound zh-CN/zh-TW overview. The remaining English `Announcement`, `Results`, and source-owned titles are PR-3 or source boundaries.

@@ -1,6 +1,7 @@
 import { Box, Text, useUiCapabilities } from "../ui";
 import { colors, priceColor } from "../theme/colors";
 import { MISSING_VALUE, displayWidth, formatPercent } from "../utils/format";
+import { formatShortDate } from "../utils/datetime-format";
 import type { PriceReturnField } from "../market-data/performance";
 
 /** Cells between one horizon's pair and the next. */
@@ -25,14 +26,13 @@ interface ReturnPair {
   base: string;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-
 /** `from 17 Oct`, with the year when it is not this one's: `from 17 Nov 2025`. Empty without a base. */
 function priceReturnBaseText(day: string | undefined, now = Date.now()): string {
   const date = day ? new Date(`${day.slice(0, 10)}T00:00:00Z`) : null;
   if (!date || !Number.isFinite(date.getTime())) return "";
-  const year = date.getUTCFullYear() === new Date(now).getUTCFullYear() ? "" : ` ${date.getUTCFullYear()}`;
-  return `from ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}${year}`;
+  const year = date.getUTCFullYear() === new Date(now).getUTCFullYear() ? false : "numeric";
+  const dateText = formatShortDate(date, { year, utc: true });
+  return `from ${dateText}`;
 }
 
 function pairWidth(pair: ReturnPair): number {

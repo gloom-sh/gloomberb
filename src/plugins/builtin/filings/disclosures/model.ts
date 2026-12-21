@@ -210,7 +210,7 @@ export function formatDisclosureLocalTime(
     "publishedAt" | "marketTimezone" | "datePrecision" | "country"
   >,
   now = new Date(),
-  language = "en",
+  language = getLanguage(),
 ): string {
   const date = new Date(item.publishedAt);
   if (!Number.isFinite(date.getTime())) return "—";
@@ -218,7 +218,7 @@ export function formatDisclosureLocalTime(
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? "";
   const sameLocalDay = localDayKey(date, tz) === localDayKey(now, tz);
 
-  if (getLanguage() === "zh-CN" || getLanguage() === "zh-TW") {
+  if (language === "zh-TW") {
     if (item.datePrecision === "day") return formatShortDate(date, { day: "2-digit", year: "numeric", timeZone: tz });
     const hhmm = formatClockTime(date, "", tz);
     if (sameLocalDay) return abbr ? `${hhmm} ${abbr}` : hhmm;
@@ -261,13 +261,13 @@ export function formatDisclosureFullLocalTime(
     CloudDisclosureItem,
     "publishedAt" | "marketTimezone" | "datePrecision" | "country"
   >,
-  language = "en",
+  language = getLanguage(),
 ): string {
   const date = new Date(item.publishedAt);
   if (!Number.isFinite(date.getTime())) return "—";
   const tz = item.marketTimezone || "UTC";
   const abbr = TZ_ABBR_BY_COUNTRY[item.country] ?? tz;
-  if (getLanguage() === "zh-CN" || getLanguage() === "zh-TW") {
+  if (language === "zh-TW") {
     const datePart = formatShortDate(date, { day: "2-digit", year: "numeric", timeZone: tz });
     if (item.datePrecision === "day") return datePart;
     return `${datePart} ${formatClockTime(date, "", tz)} ${abbr}`;

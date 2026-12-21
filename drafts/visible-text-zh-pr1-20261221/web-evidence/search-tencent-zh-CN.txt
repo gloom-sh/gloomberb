@@ -1,10 +1,10 @@
-> 
+>
 帮助
 ?
 SSE 休市
-CSI 300 
+CSI 300
 3,991 -0.05%
-▞▀▖▜           
+▞▀▖▜
 ▌▄▖▐ ▞▀▖▞▀▖▛▚▀▖
 ▌ ▌▐ ▌ ▌▌ ▌▌▐ ▌
 ▝▀  ▘▝▀ ▝▀ ▘▝ ▘
@@ -18,8 +18,13 @@ CSI 300
 精确匹配
 EQ
 0700
-  Tencent Holdings Limited
+  騰訊控股 · Tencent Holdings Limited
 HKEX
+金融工具
+本地匹配 2 项 · 请选择证券
+CNY
+80700:HKEX
+  騰訊控股－Ｒ
 问 AI
 问 AI — 注册后可用
 ✦

@@ -41,6 +41,8 @@ test("shared dates localize Traditional Chinese and invalidate formatter languag
   expect(formatShortDate(date)).toBe("2026年12月18日");
   expect(formatWeekdayDay(date)).toBe("週五 12月18日");
   expect(formatRelativeAge(now - 5 * 60_000, now)).toBe("5分鐘前");
+  expect(formatCountdown(25 * 60_000)).toBe("25分鐘後");
+  expect(formatCountdown(2 * 60 * 60_000 + 5 * 60_000)).toBe("2小時5分鐘後");
 });
 
 test("relative labels localize and preserve the existing English ladder", () => {

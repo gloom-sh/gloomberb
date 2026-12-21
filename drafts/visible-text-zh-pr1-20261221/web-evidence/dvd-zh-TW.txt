@@ -1,12 +1,12 @@
-> 
+>
 搜尋或執行命令 · Ask Gloom
   ⌘K
 說明
 ?
 SSE 休市
-CSI 300 
+CSI 300
 3,991 -0.05%
-股利殖利率: 
+股利殖利率:
 80700:HKEX
 TTM yield
 1.58%
@@ -26,12 +26,12 @@ TTM diluted EPS
 Cadence
 —
 Next pay
-Unavailable
+無法使用
 EX-DATE
 AMOUNT
 2026-05-15
 CN¥4.591293
-價格截至 2026年12月18日, 14:46 Shanghai
+價格截至 2026年12月18日, 14:46 上海
 +
 登入
 15m

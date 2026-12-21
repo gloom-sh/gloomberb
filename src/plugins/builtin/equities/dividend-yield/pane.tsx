@@ -30,7 +30,6 @@ import { Box, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { MISSING_VALUE, displayWidth, formatCurrency, formatDistributionAmount, formatPercentRaw } from "../../../../utils/format";
 import { NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
-import { t } from "../../../../i18n";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { forwardDividendNote, lapseValue, lastPaidNote, UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
 import { nextHeaderSort } from "../../../../utils/sort-values";

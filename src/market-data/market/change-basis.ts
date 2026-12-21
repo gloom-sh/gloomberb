@@ -5,6 +5,7 @@ import type { Quote } from "../../types/financials";
 import { canonicalExchange } from "../../utils/exchanges";
 import { isFiniteNumber } from "../../utils/guards";
 import { formatUtcDayTime } from "../../utils/utc-time";
+import { formatShortDate } from "../../utils/datetime-format";
 import { getLanguage } from "../../i18n";
 import { fxPrintTradingDay } from "../../utils/fx-market-hours";
 import { zonedDateKey } from "../../utils/zoned-date-time";
@@ -478,12 +479,22 @@ export function changeBasisNote(basis: QuoteChangeBasis | null | undefined, now 
   if (!basis || basis.kind !== "close") return null;
   const notes: string[] = [];
   const ratio = basis.split ? splitRatioText(basis.split.priceFactor) : null;
-  if (basis.split && ratio) notes.push(chinese
-    ? `${ratio}，${sessionDay(basis.split.exDate, now)}，${language === "zh-TW" ? "收盤價已調整" : "收盘价已调整"}`
-    : `${ratio} split ${sessionDay(basis.split.exDate, now)}, close adjusted`);
+  if (basis.split && ratio) {
+    const split = language === "zh-CN" || language === "zh-TW"
+      ? ratio.replace(/^(\d+)-for-(\d+)(?: reverse split)?$/, (_, left: string, right: string) => `${left} 拆 ${right}`)
+      : ratio;
+    const splitDay = chinese
+      ? formatShortDate(`${basis.split.exDate}T00:00:00Z`, { year: false, utc: true })
+      : sessionDay(basis.split.exDate, now);
+    notes.push(chinese
+      ? `${split}，${splitDay}，${language === "zh-TW" ? "收盤價已調整" : "收盘价已调整"}`
+      : `${split} split ${sessionDay(basis.split.exDate, now)}, close adjusted`);
+  }
   if (basis.venue && basis.closed?.length) {
     const days = basis.closed.map((date) => sessionDay(date, now));
-    const span = days.length === 1 ? days[0] : days.length === 2 ? `${days[0]} and ${days[1]}` : `${days[0]} to ${days.at(-1)}`;
+    const span = days.length === 1 ? days[0] : chinese
+      ? days.length === 2 ? `${days[0]}至${days[1]}` : `${days[0]}至${days.at(-1)}`
+      : days.length === 2 ? `${days[0]} and ${days[1]}` : `${days[0]} to ${days.at(-1)}`;
     notes.push(chinese
       ? `${basis.venue} ${closedAt} ${span} 休市（${holiday}）`
       : `${basis.venue} closed ${span}, ${days.length === 1 ? "holiday" : "holidays"}`);

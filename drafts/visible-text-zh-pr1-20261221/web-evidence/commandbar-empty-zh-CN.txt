@@ -1,10 +1,10 @@
-> 
+>
 帮助
 ?
 SSE 休市
-CSI 300 
+CSI 300
 3,991 -0.05%
-▞▀▖▜           
+▞▀▖▜
 ▌▄▖▐ ▞▀▖▞▀▖▛▚▀▖
 ▌ ▌▐ ▌ ▌▌ ▌▌▐ ▌
 ▝▀  ▘▝▀ ▝▀ ▘▝ ▘
@@ -197,11 +197,11 @@ Layer 2 Metrics
 HN
 Hacker News
 MAP
-World Map
+世界地图
 POLL
-Polls
+民调
 POWER
-Power & Grid
+电力与电网
 EPWR
 EU Power, Carbon & Gas
 PM
@@ -258,18 +258,18 @@ Gloom 云
 DM
 私信
 TEAM
-Team
+团队
 Log In with QR Code
 登录
 注册
 升级
 UPGRADE
 MCP
-Connect an AI assistant (MCP)
+连接 AI 助手（MCP）
 填写投资偏好
 Application
 DESK
-Add a Desk
+添加工作台
 浮动面板
 返回布局
 GL
@@ -278,7 +278,7 @@ GL
 删除布局
 复制布局
 交换面板
-Download Desktop App
+下载桌面应用
 提醒
 SA
 添加提醒

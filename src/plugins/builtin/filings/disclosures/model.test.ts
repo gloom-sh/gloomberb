@@ -102,11 +102,9 @@ describe("disclosures pane model", () => {
   });
 
   test("localizes disclosure dates on Chinese surfaces while preserving the timezone abbreviation", () => {
-    setLanguage("zh-CN");
-    expect(formatDisclosureLocalTime(sampleItem(), new Date("2026-11-27T16:00:00.000Z"))).toBe("11月27日 15:30");
-    expect(formatDisclosureFullLocalTime(sampleItem())).toBe("2026年11月27日 15:30 JST");
     setLanguage("zh-TW");
-    expect(formatDisclosureFullLocalTime(sampleItem())).toBe("2026年11月27日 15:30 JST");
+    expect(formatDisclosureLocalTime(sampleItem(), new Date("2026-11-27T16:00:00.000Z"), "zh-TW")).toBe("11月27日 15:30");
+    expect(formatDisclosureFullLocalTime(sampleItem(), "zh-TW")).toBe("2026年11月27日 15:30 JST");
   });
 
   test("parses DISC command-bar arguments for markets, watchlists, portfolios, and explicit tickers", () => {

@@ -1,37 +1,37 @@
-> 
+>
 搜索或运行命令 · Ask Gloom
   ⌘K
 帮助
 ?
 SSE 休市
-CSI 300 
+CSI 300
 3,991 -0.05%
-股息率: 
+股息率:
 80700:HKEX
-TTM yield
+TTM股息率
 1.58%
-Fwd yield
+预期息率
 —
-TTM/share
+TTM每股
 CN¥4.591293
-Fwd/share
+预期每股
 —
-1Y growth
+1年增幅
 —
-3Y CAGR
+3年复合增速
 —
-Payout
+派息率
 —
-TTM diluted EPS
-Cadence
+TTM稀释EPS
+派息频率
 —
-Next pay
-Unavailable
-EX-DATE
-AMOUNT
+下次派息
+不可用
+除息日
+金额
 2026-05-15
 CN¥4.591293
-价格截至 2026年12月18日, 14:46 Shanghai
+价格截至 2026年12月18日, 14:46 上海
 +
 登录
 15m

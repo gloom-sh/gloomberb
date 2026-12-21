@@ -1,5 +1,6 @@
 /** Traditional Chinese dictionary, keyed by the original English UI text. */
 export const zhTW: Record<string, string> = {
+  "Shanghai": "上海",
   "NAV · as of {date}": "NAV · 截至{date}",
   // ── Common UI ────────────────────────────────────────────────
   "Back": "返回",

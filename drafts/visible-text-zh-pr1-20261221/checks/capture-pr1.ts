@@ -154,10 +154,10 @@ const twoPortfolios = {
 try {
   await routeDirectReads(cdp, replay);
 
-  await loadScenario({ language: "zh-CN", layout: researchLayout("600519:SSE"), focused: "research:audit", extraConfig: twoPortfolios });
+  await loadScenario({ language: "zh-CN", layout: researchLayout("600519"), focused: "research:audit", extraConfig: twoPortfolios });
   await capture("overview-zh-CN");
 
-  await loadScenario({ language: "zh-TW", layout: researchLayout("600519:SSE"), focused: "research:audit", extraConfig: twoPortfolios });
+  await loadScenario({ language: "zh-TW", layout: researchLayout("600519"), focused: "research:audit", extraConfig: twoPortfolios });
   await capture("overview-zh-TW");
 
   await loadScenario({ language: "zh-CN", layout: portfolioLayout(), focused: "portfolio:audit", extraConfig: twoPortfolios });

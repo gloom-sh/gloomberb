@@ -96,15 +96,16 @@ export function formatRelativeAge(timestamp: number | undefined, now = Date.now(
 /** Time until something scheduled, on the same ladder: "in <1m", "in 25m", "in 3h", "in 3h 20m". */
 export function formatCountdown(ms: number): string {
   const language = dateLanguage();
+  const after = language === "zh-TW" ? "後" : "后";
   if (ms <= 60_000) return language === "en" ? "in <1m" : language === "zh-CN" ? "不到1分钟后" : "不到1分鐘後";
   const totalMin = Math.floor(ms / 60_000);
-  if (totalMin < 60) return language === "en" ? `in ${totalMin}m` : `${totalMin}${language === "zh-CN" ? "分钟" : "分鐘"}后`;
+  if (totalMin < 60) return language === "en" ? `in ${totalMin}m` : `${totalMin}${language === "zh-CN" ? "分钟" : "分鐘"}${after}`;
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
   if (language === "en") return m > 0 ? `in ${h}h ${m}m` : `in ${h}h`;
   const hour = language === "zh-CN" ? "小时" : "小時";
   const minute = language === "zh-CN" ? "分钟" : "分鐘";
-  return m > 0 ? `${h}${hour}${m}${minute}后` : `${h}${hour}后`;
+  return m > 0 ? `${h}${hour}${m}${minute}${after}` : `${h}${hour}${after}`;
 }
 
 // Reuse the locale formatter when a feed contains older items. Constructing

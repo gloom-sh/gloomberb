@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 export interface ZonedDateTimeParts {
   year: number;
   month: number;
@@ -191,5 +193,7 @@ export function maxTimeZoneLabelLength(timeZone: string): number {
 
 /** A zone's short name at `at` (`knownTimeZoneLabel`), else its city: every chart, session line and time column names a zone so. */
 export function timeZoneLabel(timeZone: string, at: number = Date.now()): string {
-  return knownTimeZoneLabel(timeZone, at) ?? timeZone.split("/").at(-1)!.replaceAll("_", " ");
+  const known = knownTimeZoneLabel(timeZone, at);
+  if (known) return known;
+  return t(timeZone.split("/").at(-1)!.replaceAll("_", " "));
 }
