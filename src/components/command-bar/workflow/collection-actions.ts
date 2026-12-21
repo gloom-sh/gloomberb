@@ -499,6 +499,13 @@ export function createCommandBarCollectionWorkflowActions(options: {
           }
         }
         if (fromResearch) current = fromResearch(await listingSnapshot(tickerRepository));
+        if (openedTicker && openedTicker.metadata.portfolios.includes(portfolio.id)) {
+          const rows = await listingSnapshot(tickerRepository);
+          const durable = rows.get(openedTicker.metadata.ticker);
+          if (!durable || !durable.metadata.portfolios.includes(portfolio.id)) {
+            throw listingEditConflict(openedTicker.metadata.ticker);
+          }
+        }
         if (!canCommit(current)) return;
         result = setManualPortfolioPosition(current, portfolio.id, {
           shares,
@@ -533,7 +540,13 @@ export function createCommandBarCollectionWorkflowActions(options: {
     async addTickerMembershipFromWorkflow(values, listingKey, openedTicker, openedListing, source) {
       const { currentState, portfolio, ticker, canCommit, fromResearch, save } = await resolveManualPortfolioAndTicker(values, listingKey, openedTicker, openedListing, source);
 
-      const current = fromResearch ? fromResearch(await listingSnapshot(tickerRepository)) : ticker;
+      const rows = await listingSnapshot(tickerRepository);
+      const durable = rows.get(ticker.metadata.ticker);
+      if (openedTicker && openedTicker.metadata.portfolios.includes(portfolio.id)
+        && (!durable || !durable.metadata.portfolios.includes(portfolio.id))) {
+        throw listingEditConflict(ticker.metadata.ticker);
+      }
+      const current = fromResearch ? fromResearch(rows) : durable ?? ticker;
       if (!canCommit(current)) return;
       const result = addTickerToPortfolio(current, portfolio.id);
       if (result.changed) {

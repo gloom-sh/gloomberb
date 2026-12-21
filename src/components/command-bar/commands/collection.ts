@@ -238,12 +238,20 @@ export async function executeCollectionCommandAction(options: {
   }
 
   const stateForCommand = options.getState();
+  let resolvedTicker = resolvedInput;
+  // A Chinese add can resolve from durable storage before the row has reached
+  // the terminal state map. Keep the stored holding as the source of truth so
+  // membership and position checks do not treat it as a new listing.
+  const durableRows = action === "add" ? await listingSnapshot(deps.tickerRepository) : null;
+  const durableTicker = durableRows?.get(resolvedInput.symbol);
+  if (durableTicker && !stateForCommand.tickers.has(resolvedInput.symbol)) {
+    resolvedTicker = { ...resolvedInput, ticker: durableTicker };
+  }
   if (positionForm && "source" in resolvedInput && resolvedInput.source === "local"
     && !stateForCommand.tickers.has(resolvedInput.symbol)) {
     options.notify(listingEditConflict(resolvedInput.symbol).message, { type: "error" });
     return;
   }
-  let resolvedTicker = resolvedInput;
   const selectSavedOwner = (collectionId?: string | null): boolean => {
     try {
       if ((named || counter) && collectionId) {
