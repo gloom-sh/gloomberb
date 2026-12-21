@@ -45,6 +45,48 @@ import { returnTableColumns, returnTimeCell } from "../plugins/builtin/equities/
 import { checkDataTableUtcHeaders, reportedRows, resolveDataTableClockColumns, resolveDataTableReportedProps } from "../components/ui/data-table";
 import { createDataTableCsv } from "../components/data-table/export";
 import { renderHeadlessPaneText } from "./pane-functions/headless";
+import { getLanguage, setLanguage } from "../i18n";
+
+test("rendered string instants keep ISO exports under Chinese date localization", async () => {
+  const timestamp = "2027-01-01T07:59:00Z";
+  const rows = [{ key: timestamp, at: timestamp }];
+  const columns = [{ id: "at", label: "Time", clockLabel: "Time", width: 20, align: "left" as const }];
+  const renderCell = (row: (typeof rows)[number]) => ({ text: formatDayTime(row.at), value: row.at });
+  const previousZone = readerClockZone();
+  const previousLanguage = getLanguage();
+  setReaderClockZone("Asia/Hong_Kong");
+  try {
+    const languages = ["zh-CN", "zh-TW"] as const;
+    for (const language of languages) {
+      setLanguage(language);
+      const snapshotRows = reportedRows({
+        columns,
+        items: rows,
+        renderCell,
+        getItemKey: (row) => row.key,
+        isSelected: () => false,
+      } as never);
+      expect(snapshotRows[0]!.cells[0]!.instant).toBe("2027-01-01T07:59:00.000Z");
+      const report = await buildDomPaneReportFromRender(
+        { token: "TEST", label: "Test", capability: { id: "test" }, options: {}, pane: {}, instance: { settings: {} } } as never,
+        {
+          symbols: ["TEST"],
+          render: {
+            rows: snapshotRows.map((row) => ({ ...row, tableIndex: 0 })),
+            reportRows: snapshotRows.map((row) => ({ ...row, tableIndex: 0 })),
+            truncationReasons: [],
+            truncated: false,
+            visibleText: "",
+          },
+        } as never,
+      );
+      expect(report.tables!.tables[0]!.rows[0]![0]).toBe("2027-01-01T07:59:00.000Z");
+    }
+  } finally {
+    setReaderClockZone(previousZone);
+    setLanguage(previousLanguage);
+  }
+});
 
 test("mixed quotes name the venue for each calendar reopen, including the first to reopen", () => {
   const fixtures = [["CL=F", "NYM"], ["GC=F", "CMX"], ["LMT", "NYSE"], ["TLT", "NASDAQ"], ["0883", "HKEX"]] as const;

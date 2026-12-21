@@ -510,6 +510,12 @@ function resolveTableIndex<T, C extends DataTableColumn>(
 /** Every row as a report reads it: the key, whether it is selected and each column's text, the same text the cells draw. */
 export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps<T, C>) {
   const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
+  const instantValue = (value: unknown, text: string): string | undefined => {
+    const instant = value instanceof Date
+      ? value.getTime()
+      : typeof value === "string" ? parseCellInstant(value) : Number.NaN;
+    return Number.isFinite(instant) && hasClockText(text) ? new Date(instant).toISOString() : undefined;
+  };
   const drawColumns = props.columns.filter((column) => !column.displayOnly);
   const extraColumns = (props.reportColumns ?? []).filter((column) => !column.displayOnly);
   const first = drawColumns[0];
@@ -524,12 +530,13 @@ export function reportedRows<T, C extends DataTableColumn>(props: DataTableProps
       }]
       : [...drawColumns, ...extraColumns].map((column, columnIndex) => {
         const cell = props.renderCell(item, column, index, { selected });
+        const instant = instantValue(cell.value, cell.text);
         return {
           columnId: column.id,
           // A header padded to center it over its column (FA's periods) is read as its words.
           columnLabel: normalize(column.label),
           text: normalize(cell.reportText ?? cell.text),
-          ...(cell.value instanceof Date && Number.isFinite(cell.value.getTime()) ? { instant: cell.value.toISOString() } : {}),
+          ...(instant ? { instant } : {}),
           ...(typeof cell.value === "number" && Number.isFinite(cell.value) ? { value: cell.value } : {}),
           ...(cell.reportValueUnit ? { unit: cell.reportValueUnit, ...cell.value == null ? { value: null } : {} } : {}),
           // Read by the JSON and CSV, never drawn or printed as text.

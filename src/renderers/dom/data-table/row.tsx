@@ -16,6 +16,7 @@ import { useFrozenColumnInsets } from "./frozen-column";
 import { WEB_CELL_HEIGHT, WEB_CELL_WIDTH } from "../../../theme/font-scale";
 import { selectedRowCellColor } from "../../../theme/tone-contrast";
 import { useThemeColors } from "../../../theme/theme-context";
+import { hasClockText, parseCellInstant } from "../../../utils/utc-time";
 import {
   CSS_BG,
   CSS_PANEL,
@@ -429,7 +430,12 @@ function WebDataTableRowInner<
             key={column.id}
             data-gloom-role="data-table-cell"
             // The instant behind a shortened time ("Wed 11:27"), so a rendered-view report can print it whole.
-            data-gloom-cell-instant={cell.value instanceof Date && Number.isFinite(cell.value.getTime()) ? cell.value.toISOString() : undefined}
+            data-gloom-cell-instant={(() => {
+              const instant = cell.value instanceof Date
+                ? cell.value.getTime()
+                : typeof cell.value === "string" ? parseCellInstant(cell.value) : Number.NaN;
+              return Number.isFinite(instant) && hasClockText(cell.text) ? new Date(instant).toISOString() : undefined;
+            })()}
             // The full-precision number behind a rounded cell (a trade of -9.4596 for -9.45963753), for the same reports.
             data-gloom-cell-value={typeof cell.value === "number" && Number.isFinite(cell.value) ? String(cell.value) : undefined}
             // A row that owes no value here (DataTableCell.mayBeBlank): a strict capture leaves the cell out, dash or words.
