@@ -14,3 +14,6 @@ The merge also exposed the following semantic compatibility rules.
 - Earnings and dividend countdowns use `formatCountdown`, including the Traditional Chinese `後` suffix.
 
 The merge was not committed in this record until the new source tests and typechecks passed. The resulting commit is recorded in the final README after commit creation.
+
+Final fix commit: `8bcede6ae8243d74965220b2bc153cb0baf020d4`
+Main integration commit: `dc86d667326e428c6590f7362a7c4047beff2f9a`
