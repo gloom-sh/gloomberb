@@ -81,10 +81,12 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
   useRemoteUiNode(!fund && data?.period ? { role: "report-freshness", label: "13F holders",
     getMetadata: () => ({ source: SEC_FILINGS.source, status: SEC_FILINGS.status, basis: "13F filings", asOf: data.period }) } : null);
   const baseColumns: DataTableColumn[] = [
-    { id: "fund", label: "FUND", width: 20, align: "left", flexGrow: 1 },
-    { id: "value", label: "VALUE", width: 12, align: "right" },
-    { id: "shares", label: "SHARES", width: 12, align: "right" },
-    { id: "weight", label: "13F %", width: 9, align: "right" },
+    // A narrow pane lets a figure column go before the fund's name is cut short, as the holders table does.
+    { id: "fund", label: "FUND", width: 20, align: "left", flexGrow: 1, fitFloor: 24 },
+    // Figures take what they need ($110.52B, 387.21M, 12.34%), so the room goes to the name.
+    { id: "value", label: "VALUE", width: 9, align: "right" },
+    { id: "shares", label: "SHARES", width: 9, align: "right" },
+    { id: "weight", label: "13F %", width: 7, align: "right" },
     { id: "action", label: "ACTION", width: 8, align: "left" },
   ];
   const columns = useLocalizedColumns(baseColumns, "ownership");
