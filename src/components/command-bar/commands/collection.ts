@@ -29,7 +29,8 @@ import { AmbiguousCollectionTickerError, normalizedResearchAlias, resolveCollect
 import { describeFormerIssuer, describeTickerChange, startTickerChangeLookup, tickerChangeLine } from "../../../tickers/ticker-changes";
 import { addPastedListToWatchlist, pastedSymbolList, refuseTypedChoice } from "./collection-list";
 import { offerPortfolioPosition } from "../../form-modal/position-offer";
-import { listingCreation, listingEdit, sameListingIdentity } from "../../../tickers/collection-ownership";
+import { savedPositionListing } from "../../../tickers/listing-identity";
+import { listingCreation, listingEdit, sameListingIdentity, samePositionTarget } from "../../../tickers/collection-ownership";
 import { matchesListingChoice, retainListingIsin, type QuickAddListing } from "../../../tickers/collection-listings";
 import {
   createPositionFormOrigin,
@@ -71,15 +72,21 @@ export async function executeCollectionCommandAction(options: {
   const kind = getCollectionCommandKind(options.commandId);
   const action = getCollectionCommandAction(options.commandId);
   const deps = options.buildWorkflowDeps();
+  const positionForm = options.commandId === "add-portfolio" && !options.directMembership;
+  const explicitPortfolioId = options.explicitTargetId?.trim();
+  const validPortfolio = () => {
+    if (!explicitPortfolioId || options.getState().config.portfolios.some(
+      (portfolio) => portfolio.id === explicitPortfolioId && isManualPortfolio(portfolio),
+    )) return true;
+    options.notify(t("Choose a manual portfolio."), { type: "error" });
+    return false;
+  };
+  if (positionForm && !validPortfolio()) return;
   // The portfolio picker already verified this listing. Carry its opening
   // snapshot and source straight into the form so saving checks that saved
   // row and the chosen portfolio, without re-resolving or choosing a fallback.
   if (options.positionOrigin) {
-    const targetId = options.explicitTargetId?.trim() ?? "";
-    const targetExists = () => !!targetId && options.getState().config.portfolios.some(
-      (portfolio) => portfolio.id === targetId && isManualPortfolio(portfolio),
-    );
-    if (options.commandId !== "add-portfolio" || action !== "add" || !targetExists()) {
+    if (!positionForm || !explicitPortfolioId) {
       options.notify(t("Choose a manual portfolio."), { type: "error" });
       return;
     }
@@ -93,21 +100,22 @@ export async function executeCollectionCommandAction(options: {
         return;
       }
       const saved = rows.get(ticker.metadata.ticker);
-      if (!saved) {
+      const live = options.getState().tickers.get(ticker.metadata.ticker);
+      if (!saved || !live) {
         options.notify(listingEditConflict(ticker.metadata.ticker).message, { type: "error" });
         return;
       }
-      if (!sameListingIdentity(saved, ticker)) {
+      const matches = (row: TickerRecord) => openedListing
+        ? sameListingIdentity(ticker, row) && matchesListingChoice(row, openedListing)
+        : samePositionTarget(ticker, row, explicitPortfolioId) && !savedPositionListing(row)?.conflict;
+      if (!matches(saved) || !matches(live)) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return;
       }
     }
     if (options.isCurrent && !options.isCurrent()) return;
-    if (!targetExists()) {
-      options.notify(t("Choose a manual portfolio."), { type: "error" });
-      return;
-    }
-    options.openAddToPortfolioWorkflow(ticker, targetId, openedListing, source);
+    if (!validPortfolio()) return;
+    options.openAddToPortfolioWorkflow(ticker, explicitPortfolioId, openedListing, source);
     return;
   }
   // Capture before the first lookup. A picker returning without a target
@@ -191,6 +199,10 @@ export async function executeCollectionCommandAction(options: {
   let openedListing = verifiedListing?.choice;
   if ((named || counter) && options.isCurrent && !options.isCurrent()) return;
   const selected = named ?? counter?.ticker ?? options.selectedTicker;
+  // The ambiguity check can outlive a local holding. Do not let a
+  // disappearance turn a saved edit into a provider upsert or staged add.
+  const stored = !selected && raw && positionForm
+    ? options.getState().tickers.get(raw.toUpperCase()) : undefined;
   // One typed symbol is decided as a symbol of a pasted list is: a match the list would leave for a choice is not added.
   const typed = action === "add" && !selected && !list && options.rawInput?.trim()
     ? await refuseTypedChoice(options.rawInput, deps, options.notify)
@@ -199,8 +211,11 @@ export async function executeCollectionCommandAction(options: {
     options.closeAll({ revertThemePreview: false });
     return;
   }
-  const stored = !selected && raw && options.commandId === "add-portfolio" && !options.directMembership
-    ? options.getState().tickers.get(raw.toUpperCase()) : undefined;
+  if (positionForm && !validPortfolio()) return;
+  if (stored && !options.getState().tickers.has(stored.metadata.ticker)) {
+    options.notify(listingEditConflict(stored.metadata.ticker).message, { type: "error" });
+    return;
+  }
   const normalized = stored && normalizedResearchAlias(stored, options.getState().tickers);
   const input = selected ?? normalized;
   const resolvedInput = input
@@ -223,6 +238,11 @@ export async function executeCollectionCommandAction(options: {
   }
 
   const stateForCommand = options.getState();
+  if (positionForm && "source" in resolvedInput && resolvedInput.source === "local"
+    && !stateForCommand.tickers.has(resolvedInput.symbol)) {
+    options.notify(listingEditConflict(resolvedInput.symbol).message, { type: "error" });
+    return;
+  }
   let resolvedTicker = resolvedInput;
   const selectSavedOwner = (collectionId?: string | null): boolean => {
     try {
@@ -237,7 +257,14 @@ export async function executeCollectionCommandAction(options: {
       const ticker = resolveCollectionTicker(
         resolvedTicker.ticker, options.getState().tickers, kind, collectionId, openedListing?.savedSymbol,
       );
-      if (tickerListing(resolvedTicker.ticker).conflict || tickerListing(ticker).conflict) {
+      // Ordinary AP edits a stored instrument, including contracts whose
+      // underlying trades on a different venue. Keep listing verification
+      // for new rows, Chinese listings and direct collection commands.
+      const conflicts = (row: TickerRecord) =>
+        positionForm && !named && !counter && stateForCommand.tickers.has(row.metadata.ticker)
+          ? savedPositionListing(row)?.conflict
+          : tickerListing(row).conflict;
+      if (conflicts(resolvedTicker.ticker) || conflicts(ticker)) {
         options.notify(t("Could not verify listing"), { type: "error" });
         return false;
       }
@@ -273,7 +300,8 @@ export async function executeCollectionCommandAction(options: {
 
   // A venue picked from the add row joins that collection directly. The AP
   // command still asks for the position.
-  if (kind === "portfolio" && action === "add" && !options.directMembership) {
+  if (positionForm) {
+    if (!validPortfolio()) return;
     const manualPortfolios = stateForCommand.config.portfolios.filter(isManualPortfolio);
     if (manualPortfolios.length === 0) {
       options.notify("Create a manual portfolio first.", { type: "info" });

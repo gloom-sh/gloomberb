@@ -45,6 +45,8 @@ import type { CommandBarRoute, CommandBarWorkflowRoute } from "./types";
 import { submitCommandBarWorkflow } from "./submit";
 import { buildLayoutNameWorkflowRoute, buildSetPortfolioPositionRoute } from "./builtin";
 import { buildAddToPortfolioFormRoute } from "../../form-modal/routes";
+import { createFormCollectionActions, createLiveCollectionActions } from "../../form-modal/deps";
+import { resolveFormRequest } from "../../form-modal/host";
 import { applyFormValue } from "../../form-modal/model";
 import { sanitizeNumberInput } from "../../ui/fields";
 import { loadFuturesContractTermsCached } from "../../../market-data/futures-contract";
@@ -2778,10 +2780,31 @@ describe("command-bar collection workflow actions", () => {
   }
 
   describe("portfolio picker and tickerless saved position protection", () => {
-    function createPickerHarness(initial: TickerRecord, options: { baseCurrency?: string; dataProvider?: DataProvider } = {}) {
-      const persistence = new AppPersistence(":memory:");
-      const app = new TickerRepository(persistence.tickers);
-      const other = new TickerRepository(persistence.tickers);
+    afterEach(removeTempDbFiles);
+
+    const appleProvider = (symbol = "AAPL", onQuote?: () => void) => createTestDataProvider({
+      search: async () => [{ providerId: "test", symbol, name: "Apple", exchange: "NASDAQ", type: "EQUITY", currency: "USD" }],
+      getQuote: async () => {
+        onQuote?.();
+        return createTestQuote({ symbol, exchangeName: "NASDAQ", currency: "USD", instrumentType: "EQUITY" });
+      },
+    });
+
+    function createPickerHarness(initial: TickerRecord, options: {
+      baseCurrency?: string; dataProvider?: DataProvider; backend?: "SQLite" | "browser";
+    } = {}) {
+      const values = new Map<string, string>();
+      const storage: StorageLike = {
+        getItem: key => values.get(key) ?? null,
+        setItem: (key, value) => { values.set(key, value); },
+        removeItem: key => { values.delete(key); },
+      };
+      const path = options.backend === "browser" ? null : createTempDbPath("portfolio-picker");
+      const first = path ? new AppPersistence(path) : null;
+      const second = path ? new AppPersistence(path) : null;
+      const persistence = { close() { second?.close(); first?.close(); } };
+      const app = first ? new TickerRepository(first.tickers) : new JsonTickerRepository(storage);
+      const other = second ? new TickerRepository(second.tickers) : new JsonTickerRepository(storage);
       const config = createDefaultConfig(":memory:");
       config.baseCurrency = options.baseCurrency ?? "USD";
       config.portfolios = [
@@ -2790,7 +2813,7 @@ describe("command-bar collection workflow actions", () => {
       ];
       const state = createInitialState(config);
       const events = new EventBus();
-      const pluginRegistry = { events } as PluginRegistry;
+      const pluginRegistry = { events, brokers: new Map() } as PluginRegistry;
       const notices: string[] = [];
       const effects: string[] = [];
       const dispatch = (action: AppAction) => {
@@ -2800,20 +2823,13 @@ describe("command-bar collection workflow actions", () => {
       };
       const dataProvider = options.dataProvider ?? createTestDataProvider({ getExchangeRate: async () => 1 });
       const deps = { dataProvider, tickerRepository: app, pluginRegistry, dispatch, getState: () => state };
-      const actions = createCommandBarCollectionWorkflowActions({
-        ...deps,
-        activeCollectionId: "main",
-        activeTickerSymbol: null,
-        notify: (body) => {
-          effects.push(`notice:${body}`);
-          notices.push(body);
-        },
-        persistConfig: (next) => {
-          effects.push("persist");
-          state.config = next;
-        },
-        setActiveCollection: () => {},
-      });
+      events.on("host:portfolio-ticker-saved", () => effects.push("event"));
+      events.on("ticker:added", () => effects.push("added"));
+      const notify = (body: string) => {
+        effects.push("notice");
+        notices.push(body);
+      };
+      const actions = createLiveCollectionActions(() => deps, notify);
       let picker: Extract<CommandBarRoute, { kind: "picker" }> | undefined;
       let form: CommandBarWorkflowRoute | undefined;
       const openForm = (
@@ -2822,7 +2838,9 @@ describe("command-bar collection workflow actions", () => {
         openedListing?: QuickAddListing,
         positionSource?: "saved" | "staged",
       ) => {
-        const result = buildAddToPortfolioFormRoute(ticker, portfolioId, state, openedListing, positionSource);
+        const result = resolveFormRequest({
+          kind: "add-to-portfolio", ticker, portfolioId, openedListing, positionSource,
+        }, deps);
         if (result.kind === "route" && result.route.kind === "workflow") form = result.route;
         else if (result.kind === "notice") notices.push(result.message);
       };
@@ -2844,12 +2862,12 @@ describe("command-bar collection workflow actions", () => {
         notify: (body) => notices.push(body),
         closeAll: () => {},
       });
-      const openPicker = async () => {
+      const openPicker = async (selectedTicker?: TickerRecord) => {
         picker = undefined;
         form = undefined;
         notices.length = 0;
         effects.length = 0;
-        await run({ commandId: "add-portfolio", rawInput: initial.metadata.ticker });
+        await run({ commandId: "add-portfolio", rawInput: initial.metadata.ticker, selectedTicker });
         return picker;
       };
       const pick = async (portfolioId: string) => {
@@ -2880,22 +2898,22 @@ describe("command-bar collection workflow actions", () => {
         await pending;
         return form;
       };
-      const submit = (route: CommandBarWorkflowRoute) => submitCommandBarWorkflow({
+      const submit = (route: CommandBarWorkflowRoute, modal = false) => submitCommandBarWorkflow({
         route,
         visibleFields: route.fields,
         activeLayoutIndex: 0,
         dispatch,
         pluginRegistry,
-        collectionWorkflowActions: actions,
+        collectionWorkflowActions: modal ? createFormCollectionActions(deps, notify, undefined, () => true) : actions,
         extractBrokerWorkflowValues: () => ({}),
         getFieldStringValue: (_field, value) => String(value ?? ""),
-        notify: (body) => notices.push(body),
+        notify,
       });
       const seed = async () => {
         await other.saveTicker(initial);
         state.tickers.set(initial.metadata.ticker, (await app.loadTicker(initial.metadata.ticker))!);
       };
-      return { persistence, app, other, state, notices, effects, seed, openPicker, pick, submit };
+      return { persistence, app, other, state, notices, effects, seed, openPicker, pick, submit, deps, run, form: () => form };
     }
 
     const savedApple = () => createTestTicker("AAPL", "Apple", {
@@ -2910,6 +2928,171 @@ describe("command-bar collection workflow actions", () => {
       }],
       tags: ["keep"],
     });
+
+    for (const backend of ["SQLite", "browser"] as const) {
+      test.each(["missing portfolio", "broker portfolio", "disappeared holding"])(
+        `${backend} AP refuses a stale command before opening the form: %s`, async scenario => {
+          const h = createPickerHarness(savedApple(), { backend, dataProvider: appleProvider() });
+          try {
+            if (scenario === "disappeared holding") await h.seed();
+            if (scenario === "broker portfolio") h.state.config.portfolios[1]!.brokerId = "ibkr";
+            if (scenario === "missing portfolio") h.state.config.portfolios.pop();
+            const config = structuredClone(h.state.config);
+            const pending = h.run({ commandId: "add-portfolio", rawInput: "AAPL", explicitTargetId: "second" });
+            if (scenario === "disappeared holding") {
+              h.state.tickers.delete("AAPL");
+              await h.other.deleteTicker("AAPL");
+            }
+            await pending;
+            expect(h.notices).toHaveLength(1);
+            expect(h.form()).toBeUndefined();
+            expect(h.effects).toEqual([]);
+            expect(tickerWriteRevision(h.app, "AAPL")).toBe(0);
+            expect(await h.other.loadAllTickers()).toEqual([]);
+            expect(h.state.config).toEqual(config);
+          } finally {
+            h.persistence.close();
+          }
+        },
+      );
+
+      test.each(["broker primary", "option", "option replaced", "dropped", "deleted", "broker target", "membership deleted", "position deleted"])(
+        `${backend} ordinary AP picker and live form handle %s`, async scenario => {
+          const initial = savedApple();
+          const option = scenario.startsWith("option");
+          const symbol = option ? "AAPL261218C00300000" : "AAPL";
+          if (option) {
+            Object.assign(initial.metadata, { ticker: symbol, exchange: "OPR", assetCategory: "OPT" });
+            Object.assign(initial.metadata.broker_contracts![0]!, {
+              conId: 123, secType: "OPT", right: "C", strike: 300, lastTradeDateOrContractMonth: "20261218",
+            });
+          } else if (scenario === "broker primary") initial.metadata.exchange = "";
+          const h = createPickerHarness(initial, { backend, dataProvider: appleProvider(symbol) });
+          try {
+            await h.seed();
+            const picker = await h.openPicker();
+            expect(picker?.pickerId, h.notices.join(" | ")).toBe("collection-target");
+            expect(readPositionFormOrigin(picker?.payload?.positionOrigin)?.source).toBe("saved");
+            if (scenario === "option replaced") {
+              const replacement = structuredClone(initial);
+              replacement.metadata.broker_contracts![0]!.conId = 456;
+              await h.other.saveTicker(replacement);
+            }
+            if (scenario === "dropped") h.state.tickers.delete(symbol);
+            if (scenario === "deleted") await h.other.deleteTicker(symbol);
+            if (scenario === "broker target") h.state.config.portfolios[1]!.brokerId = "ibkr";
+            const before = await h.other.loadAllTickers();
+            const config = structuredClone(h.state.config);
+            const route = await h.pick("second");
+            expect(h.effects).toEqual([]);
+            expect(tickerWriteRevision(h.app, symbol)).toBe(0);
+            if (["option replaced", "dropped", "deleted", "broker target"].includes(scenario)) {
+              expect(route).toBeUndefined();
+              expect(h.notices).toHaveLength(1);
+              expect(await h.other.loadAllTickers()).toEqual(before);
+            } else {
+              if (!route) throw new Error(h.notices.join(" | "));
+              expect(readPositionSource(route.payloadMeta)).toBe("saved");
+              if (scenario !== "membership deleted") Object.assign(route.values, { shares: "6", avgCost: "100" });
+              if (scenario.endsWith("deleted")) {
+                h.state.tickers.delete(symbol);
+                await h.other.deleteTicker(symbol);
+                await expect(h.submit(route)).rejects.toThrow(/changed/i);
+                expect(await h.other.loadAllTickers()).toEqual([]);
+                expect(tickerWriteRevision(h.app, symbol)).toBe(0);
+                expect(h.effects).toEqual([]);
+              } else {
+                await h.submit(route);
+                const row = await h.other.loadTicker(symbol);
+                expect(row?.metadata.positions).toMatchObject([
+                  { portfolio: "main", shares: 4 }, { portfolio: "second", shares: 6 },
+                ]);
+                expect(row?.metadata.broker_contracts).toEqual(initial.metadata.broker_contracts);
+                expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
+                expect(tickerWriteRevision(h.app, symbol)).toBe(1);
+              }
+            }
+            expect(h.state.config).toEqual(config);
+          } finally {
+            h.persistence.close();
+          }
+        },
+      );
+
+      test.each(["membership", "position", "removed", "broker"])(
+        `${backend} staged AP rechecks its explicit target after quote lookup: %s`, async scenario => {
+          const initial = createTestTicker("AAPL", "Apple", { assetCategory: "EQUITY" });
+          const h = createPickerHarness(initial, { backend, dataProvider: appleProvider("AAPL", () => {
+            if (scenario === "removed") h.state.config.portfolios.pop();
+            if (scenario === "broker") h.state.config.portfolios[1]!.brokerInstanceId = "linked";
+          }) });
+          try {
+            await h.openPicker(initial);
+            const route = await h.pick("second");
+            if (!route) throw new Error(h.notices.join(" | "));
+            expect(readPositionSource(route.payloadMeta)).toBe("staged");
+            if (scenario === "position" || scenario === "broker") Object.assign(route.values, { shares: "6", avgCost: "100" });
+            expect(h.effects).toEqual([]);
+            const submit = h.submit(route);
+            if (scenario === "removed" || scenario === "broker") {
+              await expect(submit).rejects.toThrow("Choose a manual portfolio.");
+              expect(h.effects).toEqual([]);
+              expect(tickerWriteRevision(h.app, "AAPL")).toBe(0);
+              expect(await h.other.loadAllTickers()).toEqual([]);
+            } else {
+              await submit;
+              expect((await h.other.loadTicker("AAPL"))?.metadata).toMatchObject({
+                portfolios: ["second"], positions: scenario === "position" ? [{ portfolio: "second", shares: 6 }] : [],
+              });
+              expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
+              expect(tickerWriteRevision(h.app, "AAPL")).toBe(1);
+            }
+          } finally {
+            h.persistence.close();
+          }
+        },
+      );
+
+      test.each(["unchanged", "changed", "deleted"])(`${backend} blank position modal with typed local symbol: %s`, async scenario => {
+        const initial = savedApple();
+        const h = createPickerHarness(initial, { backend });
+        try {
+          await h.seed();
+          const result = resolveFormRequest({ kind: "builtin", actionId: "set-portfolio-position" }, h.deps);
+          if (result.kind !== "route" || result.route.kind !== "workflow") throw new Error("Missing position form");
+          expect(result.route.values.ticker).toBe("");
+          expect(result.route.payloadMeta?.listingKey).toBeUndefined();
+          const route = applyFormValue(result.route, "ticker", "AAPL");
+          Object.assign(route.values, { shares: "6", avgCost: "100", currency: "USD" });
+          if (scenario === "deleted") await h.other.deleteTicker("AAPL");
+          if (scenario === "changed") {
+            initial.metadata.positions[0]!.shares = 91;
+            await h.other.saveTicker(initial);
+          }
+          const before = await h.other.loadAllTickers();
+          const config = structuredClone(h.state.config);
+          const save = spyOn(h.app, "saveTicker");
+          const submit = h.submit(route, true);
+          if (scenario === "unchanged") {
+            await submit;
+            expect((await h.other.loadTicker("AAPL"))?.metadata.positions).toMatchObject([{ portfolio: "main", shares: 6 }]);
+            expect(h.effects).toEqual(["UPDATE_TICKER", "event", "notice"]);
+          } else {
+            await expect(submit).rejects.toThrow(/changed/i);
+            expect(h.effects).toEqual([]);
+            expect(await h.other.loadAllTickers()).toEqual(before);
+          }
+          expect(save).toHaveBeenCalledWith(expect.anything(), {
+            kind: "saved-position", collectionId: "main", base: expect.objectContaining({ metadata: expect.objectContaining({
+              ticker: "AAPL", positions: [expect.objectContaining({ shares: 4 })],
+            }) }),
+          });
+          expect(h.state.config).toEqual(config);
+        } finally {
+          h.persistence.close();
+        }
+      });
+    }
 
     test("portfolio picker keeps a saved holding and saves only the chosen portfolio", async () => {
       const original = savedApple();

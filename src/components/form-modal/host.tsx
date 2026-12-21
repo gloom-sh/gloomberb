@@ -147,7 +147,7 @@ export function FormModalHost({ dataProvider, pluginRegistry, tickerRepository }
   return null;
 }
 
-function resolveFormRequest(
+export function resolveFormRequest(
   request: Exclude<FormModalRequest, { kind: "confirm" }>,
   deps: FormModalDeps,
 ): FormRouteResult {

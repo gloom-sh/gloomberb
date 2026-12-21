@@ -283,7 +283,6 @@ export function createCommandBarCollectionWorkflowActions(options: {
       const live = getState();
       const saved = live.tickers.get(current.metadata.ticker);
       if (saved && tickerListing(saved).conflict) throw new Error(t("Could not verify listing"));
-      if (!commitListing && !fromResearch) return true;
       if (!live.config.portfolios.some((entry) => entry.id === portfolioId && isManualPortfolio(entry))) {
         throw new Error("Choose a manual portfolio.");
       }
