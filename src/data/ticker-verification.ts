@@ -3,6 +3,7 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import { normalizeSymbol, parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
 import { isRecord } from "../utils/guards";
+import { invalidListingContract } from "../tickers/listing-identity";
 
 // Only used to rule out ownership by an unreadable row. Neither the venue
 // nor the currency inside that row can be relied on to distinguish listings.
@@ -43,10 +44,17 @@ export function verificationRows<T>(
         throw new Error("Invalid stored ticker key.");
       }
       const metadata = hydrateTickerMetadata(data);
+      // Ordinary reads intentionally omit broker-specific lot IDs. Verification
+      // must distinguish replacement lots even if their terms are identical.
+      const lots = data.positions;
+      if (Array.isArray(lots)) metadata.positions.forEach((lot, index) => {
+        for (const key of ["id", "instanceId", "lotId"]) {
+          const value = lots[index][key];
+          if (typeof value === "number" || typeof value === "string") Object.assign(lot, { [key]: value });
+        }
+      });
       if (typeof metadata.exchange !== "string" || (metadata.assetCategory != null && typeof metadata.assetCategory !== "string")
-        || metadata.broker_contracts?.some(contract => !isRecord(contract)
-          || [contract.primaryExchange, contract.secType, contract.exchange, contract.currency]
-            .some(field => field != null && typeof field !== "string"))) {
+        || metadata.broker_contracts?.some(invalidListingContract)) {
         throw new Error("Invalid stored ticker identity.");
       }
       rows.set(key, { metadata });

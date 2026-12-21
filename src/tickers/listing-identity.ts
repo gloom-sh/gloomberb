@@ -1,3 +1,4 @@
+import { isRecord } from "../utils/guards";
 import type { TickerRecord } from "../types/ticker";
 import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
 import { resolveCurrencyUnit } from "../utils/currency-units";
@@ -5,6 +6,12 @@ import { listingSuffixExchange, listingSuffixMatchesExchange, tickerHasListingSu
 import { classifyInstrumentKind } from "./search/ranking";
 import { searchContractKey } from "./search/identity";
 import { equityListingKey } from "./search/mainland-names";
+
+export function invalidListingContract(contract: unknown): boolean {
+  return !isRecord(contract) || [contract.primaryExchange, contract.secType, contract.exchange, contract.currency,
+    contract.symbol, contract.localSymbol, contract.right, contract.lastTradeDateOrContractMonth, contract.tradingClass, contract.multiplier]
+    .some(field => field != null && typeof field !== "string");
+}
 
 /** A ticker row's canonical listing key, including the venue evidence on the row. */
 export function tickerListing(ticker: TickerRecord) {
@@ -21,7 +28,7 @@ export function tickerListing(ticker: TickerRecord) {
   // but no storage qualifier or suffix can override conflicting broker evidence.
   let primary = "";
   for (const contract of metadata.broker_contracts ?? []) {
-    if (!contract || (contract.primaryExchange != null && typeof contract.primaryExchange !== "string")) return unresolved(true);
+    if (invalidListingContract(contract)) return unresolved(true);
     const venue = canonicalExchange(contract.primaryExchange);
     if (!venue) continue;
     if (primary && primary !== venue) return unresolved(true);
@@ -57,8 +64,9 @@ function canJoinCollectionListing(ticker: TickerRecord): boolean {
 }
 
 /** A listing key that may group saved equity or fund rows independent of their storage spelling. */
-export function collectionListingKey(ticker: TickerRecord): string | null {
-  return canJoinCollectionListing(ticker) ? tickerListingKey(ticker) : null;
+function collectionListingKey(ticker: TickerRecord): string | null {
+  const key = tickerListingKey(ticker);
+  return key && canJoinCollectionListing(ticker) ? key : null;
 }
 
 export function listingIdentity(ticker: TickerRecord): string | null {

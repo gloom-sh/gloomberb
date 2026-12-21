@@ -94,7 +94,18 @@ describe("browser local persistence", () => {
     });
   });
 
-  test("ticker writes never fall back to a cached document or acknowledge a failed save", async () => {
+  test("ordinary quota failures keep local edits but cannot verify a listing", async () => {
+    const storage = new MemoryStorage();
+    const app = new JsonTickerRepository(storage);
+    storage.failWrites = true;
+    const ticker = createTestTicker("AAPL");
+    await app.saveTicker(ticker);
+    expect(await app.loadTicker("AAPL")).toMatchObject(ticker);
+    await expect(app.loadAllTickers("snapshot", ["AAPL"])).rejects.toThrow("write failed");
+    expect(await app.loadTicker("AAPL")).toMatchObject(ticker);
+  });
+
+  test("guarded ticker writes never fall back to a cached document or acknowledge a failed save", async () => {
     const storage = new MemoryStorage();
     const first = new JsonTickerRepository(storage);
     const second = new JsonTickerRepository(storage);

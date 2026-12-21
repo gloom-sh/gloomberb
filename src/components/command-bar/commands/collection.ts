@@ -40,7 +40,7 @@ type WorkflowDeps = Parameters<typeof resolveTickerInput>[3];
 const portfolioOpenings = new WeakMap<object, {
   ticker: TickerRecord;
   openedListing: QuickAddListing;
-  storageOnly: boolean;
+  liveAtOpen?: TickerRecord;
 }>();
 
 export async function executeCollectionCommandAction(options: {
@@ -80,17 +80,18 @@ export async function executeCollectionCommandAction(options: {
       options.notify(listingEditConflict(options.resolvedListing?.key ?? "").message, { type: "error" });
       return;
     }
-    const { ticker, openedListing, storageOnly } = opening;
+    const { ticker, openedListing, liveAtOpen } = opening;
     const symbol = ticker.metadata.ticker;
     try {
       const rows = await listingSnapshot(deps.tickerRepository, symbol, openedListing.key);
       if (options.isCurrent && !options.isCurrent()) return;
       const live = options.getState().tickers.get(symbol);
       const saved = rows.get(symbol);
-      const matches = (row: TickerRecord) => sameListingIdentity(ticker, row)
-        && matchesListingChoice(row, openedListing) && samePortfolioHolding(ticker, row, id);
+      const matches = (row: TickerRecord) => sameListingIdentity(ticker, row) && matchesListingChoice(row, openedListing);
       if (!options.getState().config.portfolios.some(p => p.id === id && isManualPortfolio(p))
-        || (openedListing.savedSymbol ? !saved || !matches(saved) || (!live && !storageOnly) || (live && !matches(live))
+        || (liveAtOpen && (!live || !samePortfolioHolding(liveAtOpen, live, id)))
+        || (live && !matches(live))
+        || (openedListing.savedSymbol ? !saved || !matches(saved) || !samePortfolioHolding(ticker, saved, id)
           : saved || live)) {
         throw listingEditConflict(symbol);
       }
@@ -287,7 +288,7 @@ export async function executeCollectionCommandAction(options: {
         portfolioOpenings.set(positionOrigin, {
           ticker: structuredClone(resolvedTicker.ticker),
           openedListing: structuredClone(openedListing),
-          storageOnly: !stateForCommand.tickers.has(resolvedTicker.symbol),
+          liveAtOpen: structuredClone(stateForCommand.tickers.get(resolvedTicker.symbol)),
         });
       }
       options.pushRoute({

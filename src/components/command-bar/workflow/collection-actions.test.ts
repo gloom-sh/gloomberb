@@ -1634,7 +1634,8 @@ describe("command-bar collection workflow actions", () => {
               portfolios: position ? ["main"] : [], positions: position && !firstPosition ? [lot] : [], watchlists: ["w1"],
             });
             await other.saveTicker(initial);
-            const opened = (await app.loadTicker(symbol))!;
+            const [opened] = await app.loadAllTickers("snapshot", [symbol]);
+            if (!opened) throw new Error("Missing verified row");
             state.tickers.set(symbol, opened);
             const config = structuredClone(state.config);
             const deps = { ...workflowDeps, tickerRepository: app, dispatch: (event: AppAction) => {
@@ -1742,7 +1743,6 @@ describe("command-bar collection workflow actions", () => {
         });
       }
     }
-
   });
 
   test("an indexed supplemental listing cannot open AP or AW under a different issuer", async () => {
@@ -2307,19 +2307,6 @@ describe("command-bar collection workflow actions", () => {
       };
     }
 
-    const savedApple = () => createTestTicker("AAPL", "Apple", {
-      exchange: "NASDAQ",
-      currency: "USD",
-      assetCategory: "EQUITY",
-      portfolios: ["main"],
-      positions: [{ portfolio: "main", shares: 4, avgCost: 100, currency: "USD", broker: "manual" }],
-      broker_contracts: [{
-        brokerId: "ibkr", symbol: "AAPL", exchange: "SMART", primaryExchange: "NASDAQ",
-        currency: "USD", secType: "STK",
-      }],
-      tags: ["keep"],
-    });
-
     const moutaiChoice = {
       key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY", companyId: "issuer:moutai" },
     };
@@ -2489,7 +2476,9 @@ describe("command-bar collection workflow actions", () => {
               if (args[0] === "snapshot" && ++reads === 2) {
                 const replacement = structuredClone(initial);
                 replacement.metadata.tags = ["refreshed"];
-                if (scenario === "changed lot") replacement.metadata.positions = savedApple().metadata.positions;
+                if (scenario === "changed lot") replacement.metadata.positions.push({
+                  portfolio: "main", shares: 4, avgCost: 100, currency: "CNY", broker: "manual",
+                });
                 if (scenario.includes("alias")) {
                   const alias = "600519.SS";
                   const broken = scenario === "bad alias" ? { ticker: alias, positions: [null] }
@@ -2547,6 +2536,7 @@ describe("command-bar collection workflow actions", () => {
             const bad = () => h.second ? h.second.tickers.getAll().filter(row => row.symbol !== symbol)
               : (({ MSFT, IBM }) => ({ MSFT, IBM }))(JSON.parse(h.storage.getItem(key)!));
             const before = bad();
+            h.state.tickers.set("IBM", (await h.app.loadTicker("IBM"))!);
             const watch = action === "verified AW" || action === "verified edit";
             const explicitTargetId = watch ? h.state.config.watchlists[0]!.id : "main";
             await h.run({

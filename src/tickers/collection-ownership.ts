@@ -119,8 +119,12 @@ function targetLots(row: TickerRecord, portfolio: string) {
 // A form, SQLite and desktop RPC can each supply the same lot in a different
 // field order. Hydrate both sides before comparing the complete set of lots.
 function lotSignature(row: TickerRecord, portfolio: string): string {
-  const { positions } = hydrateTickerMetadata({ positions: targetLots(row, portfolio) });
-  return JSON.stringify(positions.map(lot => JSON.stringify(lot)).sort());
+  const lots = targetLots(row, portfolio);
+  const { positions } = hydrateTickerMetadata({ positions: lots });
+  return JSON.stringify(positions.map((lot, index) => {
+    const ids = lots[index] as unknown as Record<string, unknown>;
+    return JSON.stringify([ids.id, ids.instanceId, ids.lotId, lot]);
+  }).sort());
 }
 
 /** Resolve from durable rows under the writer lock. Copy only the confirmed target onto the latest row. */
