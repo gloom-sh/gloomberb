@@ -1141,8 +1141,8 @@ function listingPart(text: string | null, currency = false): string | null {
 function sameListing(left: ReadRow, right: ReadRow): boolean {
   // An ISIN with only a cost unit must reach lookup independently. Inheriting
   // a neighbouring row's symbol or price currency would silently choose its counter.
-  if (left.isin && !left.ibkr && !right.ibkr
-    && !!(left.ticker || left.listingCurrency) !== !!(right.ticker || right.listingCurrency)) return false;
+  const identifiesCounter = (row: ReadRow) => !!row.ticker || (!!row.listingCurrency && !row.sharedCurrency);
+  if (left.isin && identifiesCounter(left) !== identifiesCounter(right)) return false;
   const agree = (a: string | null, b: string | null) => a === null || b === null || a === b;
   if (left.ibkr && right.ibkr
     && conflictingIbkrVenues([
@@ -1894,6 +1894,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       row.ticker,
       listingPart(row.exchange),
       listingPart(row.listingCurrency, true),
+      row.sharedCurrency,
       row.ibkr ? ibkrVenueSignature(ibkrRowVenueConstraints(row as IbkrReadRow)) : null,
     ]);
     let totalGroups = 0;

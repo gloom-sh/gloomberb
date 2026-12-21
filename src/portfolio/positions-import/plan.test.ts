@@ -2763,6 +2763,8 @@ describe("the listing of a position named by ISIN", () => {
       listing("AAPL", "NASDAQ", "USD", { homeListing: true }), listing("APC", "XETRA", "EUR"), listing("AAPL", "OTC", "USD"),
     ];
     expect(picked(chooseIsinListing("US0378331005", apple, hints({})))).toBe("AAPL:NASDAQ");
+    const shared = hints({ listingCurrency: "CNY", sharedCurrency: true, costCurrency: "CNY" });
+    expect(chooseIsinListing("US0378331005", apple, shared).kind).toBe("choose");
     expect(picked(chooseIsinListing("US0378331005", apple, hints({ exchange: "Tradegate", costCurrency: "EUR" })))).toBe("APC:XETRA");
     // The one listing search knows needs no note.
     expect(chooseIsinListing("FR0000120271", [listing("TTE", "EPA", "EUR")], hints({}))).toMatchObject({ kind: "listing", note: null });
@@ -2806,7 +2808,11 @@ describe("the listing of a position named by ISIN", () => {
   const rmb = `${tencent},80700,HKEX,293,CNY,35,USD,8`;
   const hkd = `${tencent},00700,HKEX,320,HKD,35,USD,8`;
   const costOnly = `ISIN,Avg Cost,Cost Currency,Shares\n${tencent},35,CNY,8`;
-  const counters = [listing("0700", "HKEX", "HKD", { homeListing: true }), listing("80700", "HKEX", "CNY")];
+  const sharedUnit = `ISIN,Shares,Currency,Avg Cost\n${tencent},5,CNY,35`;
+  const counters = [
+    listing("0700", "HKEX", "HKD", { name: "Tencent", homeListing: true }),
+    listing("80700", "HKEX", "CNY", { name: "Tencent" }),
+  ];
   const aapl = listing("AAPL", "NASDAQ", "USD");
   const msft = listing("MSFT", "NASDAQ", "USD");
   const provider = (offered = counters) => createTestDataProvider({
@@ -2847,6 +2853,7 @@ describe("the listing of a position named by ISIN", () => {
           await expect(run(store, csv, mode, dryRun, undefined, provider(counters.slice(0, 1)))).rejects.toThrow(refusal);
           await expect(run(store, csv, mode, dryRun, [tencent, "0700:HKEX"])).rejects.toThrow(refusal);
           await expect(run(store, costOnly, mode, dryRun)).rejects.toThrow(refusal);
+          await expect(run(store, sharedUnit, mode, dryRun)).rejects.toThrow(refusal);
           await expect(run(store, `ISIN,Shares\n${apple},2`, mode, dryRun, [apple, "MSFT:NASDAQ"])).rejects.toThrow(refusal);
           await expect(run(store, "Symbol,Shares\nAAPL,2", mode, dryRun, ["AAPL", "MSFT:NASDAQ"])).rejects.toThrow(refusal);
           await expect(run(store, "Symbol,Exchange,Shares\nAAPL,NYSE,2", mode, dryRun, ["AAPL", "AAPL:NASDAQ"])).rejects.toThrow(refusal);
@@ -2980,6 +2987,58 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("only the explicit price currency selects a counter when both sections say CNY", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const priced = `ISIN,Shares,Price Currency,Avg Cost\n${tencent},8,CNY,35`;
+      for (const csv of [[sharedUnit, priced], [priced, sharedUnit]]) {
+        const preview = await run(store, csv.join("\n"), "merge", true);
+        expect(preview.positions).toMatchObject([{ symbol: "80700", shares: 8 }]);
+        expect(preview.skipped).toMatchObject([{ kind: "choose" }]);
+        expect(preview.choices[0].listings.map((row: { symbol: string }) => row.symbol).sort()).toEqual(["0700", "80700"]);
+      }
+      const confirmed = await run(store, sharedUnit, "merge", false, [tencent, "0700:HKEX"]);
+      expect(confirmed.positions).toMatchObject([{ symbol: "0700", shares: 5, currency: "CNY", avgCost: 35 }]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("Flex and mixed sections keep a cost-only row waiting in either order", async () => {
+    const flex = "Symbol,ISIN,Listing Exchange,Position,Avg Cost,Cost Currency";
+    const generic = "Symbol,ISIN,Exchange,Shares,Avg Cost,Cost Currency";
+    const known = `80700,${tencent},HKEX,8,35,USD`;
+    const waiting = `,${tencent},HKEX,5,35,USD`;
+    for (const [first, second] of [[known, waiting], [waiting, known]]) {
+      for (const lines of [[flex, first, second], [generic, first, flex, second], [flex, first, generic, second]]) {
+        const csv = lines.join("\n");
+        const persistence = new AppPersistence(":memory:");
+        try {
+          const store = new TickerRepository(persistence.tickers);
+          await store.saveTicker(heldCounter("0700"));
+          const before = await store.loadTicker("0700");
+          const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+          const initial = writes();
+          const preview = await run(store, csv, "merge", true);
+          expect(preview.positions).toMatchObject([{ symbol: "80700", shares: 8 }]);
+          expect(preview.skipped).toMatchObject([{ kind: "choose" }]);
+          expect(preview.choices[0].listings.map((row: { symbol: string }) => row.symbol).sort()).toEqual(["0700", "80700"]);
+          await expect(run(store, csv, "replace", false)).rejects.toThrow(/Replace needs/);
+          expect(writes()).toEqual(initial);
+          expect((await run(store, csv, "merge", false)).positions).toEqual(preview.positions);
+          expect((await store.loadTicker("80700"))!.metadata.positions).toMatchObject([{ shares: 8, currency: "USD" }]);
+          expect(await store.loadTicker("0700")).toEqual(before);
+          const confirmed = await run(store, csv, "merge", false, [tencent, "0700:HKEX"]);
+          expect(confirmed.skipped, csv).toEqual([]);
+          expect((await store.loadTicker("0700"))!.metadata.positions).toMatchObject([{ shares: 5, currency: "USD" }]);
+        } finally {
+          persistence.close();
+        }
+      }
+    }
+  });
+
   test("a conflicting price currency blocks Replace while Merge writes only the consistent rows", async () => {
     const persistence = new AppPersistence(":memory:");
     try {
@@ -3063,10 +3122,10 @@ describe("the listing of a position named by ISIN", () => {
         }
       }
 
-      // Two lines waiting (euros and francs, which no listing trades in), or none (a symbol on two venues): refused, naming each one's key.
-      const twoWaiting = parsePositionsFile("ISIN,Quantity,Currency\nIE00B4L5Y983,10,GBP\nIE00B4L5Y983,5,EUR\nIE00B4L5Y983,1,CHF\n", NOW);
-      expect((await lookUp(twoWaiting, { [WORLD]: "EUNL:XETRA" })).conflicts)
-        .toEqual([{ key: WORLD, listing: "EUNL:XETRA", keys: [`${WORLD}@EUR`, `${WORLD}@CHF`], waiting: true }]);
+      // A shared account currency leaves all three lines waiting, even for the only GBP listing.
+      const threeWaiting = parsePositionsFile("ISIN,Quantity,Currency\nIE00B4L5Y983,10,GBP\nIE00B4L5Y983,5,EUR\nIE00B4L5Y983,1,CHF\n", NOW);
+      expect((await lookUp(threeWaiting, { [WORLD]: "EUNL:XETRA" })).conflicts)
+        .toEqual([{ key: WORLD, listing: "EUNL:XETRA", keys: [`${WORLD}@GBP`, `${WORLD}@EUR`, `${WORLD}@CHF`], waiting: true }]);
       const twoVenues = parsePositionsFile("Symbol,Quantity,Exchange\nSWDA,10,LSE\nSWDA,4,Xetra\n", NOW);
       expect((await lookUp(twoVenues, { SWDA: "SWDA:LSE" })).conflicts)
         .toEqual([{ key: "SWDA", listing: "SWDA:LSE", keys: ["SWDA@SWDA/LSE", "SWDA@SWDA/XETRA"], waiting: false }]);

@@ -232,32 +232,32 @@ export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchR
     return { kind: "conflict", reason: `No listing of ISIN ${isin} matches ${expected}.`,
       candidate: candidates.length === 1 ? candidates[0] : undefined };
   }
-  const listingCurrency = hints.listingCurrency ? majorCurrency(hints.listingCurrency) : null;
+  // listingMismatch already checked explicit price units. A shared currency can only order choices.
+  const listingCurrency = hints.sharedCurrency ? null : majorCurrency(hints.listingCurrency);
+  const choiceCurrency = majorCurrency(hints.listingCurrency ?? hints.costCurrency);
   const pick = (result: InstrumentSearchResult, why: string): IsinListing => ({
     kind: "listing", result, note: candidates.length > 1 ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null,
   });
   const choose = (results: InstrumentSearchResult[], scope: string): IsinListing => ({
-    kind: "choose", results: ordered(results, listingCurrency || majorCurrency(hints.costCurrency)), reason: `${results.length} listings ${scope}: choose one`,
+    kind: "choose", results: ordered(results, choiceCurrency), reason: `${results.length} listings ${scope}: choose one`,
   });
-  const inCurrency = matches.filter((row) => listingCurrency && majorCurrency(row.currency) === listingCurrency);
-  const pool = inCurrency.length ? inCurrency : matches;
   for (const [index, venue] of venues.entries()) {
-    const onVenue = pool.filter((row) => venueOf(row) === venue);
+    const onVenue = matches.filter((row) => venueOf(row) === venue);
     if (onVenue.length === 0) continue;
     const why = index === 0 && own ? `on ${exchangeName(venue)}, as the file says` : `on ${exchangeName(venue)} for the file's ${hints.exchange}`;
     return onVenue.length === 1 ? pick(onVenue[0]!, why) : choose(onVenue, `on ${exchangeName(venue)}`);
   }
-  if (pool.length === 1) {
-    const why = hints.ticker ? `the listing of ${hints.ticker}` : inCurrency.length
-      ? `its listing in ${listingCurrency}` : `on ${exchangeName(venueOf(pool[0]!))}`;
-    return pick(pool[0]!, why);
+  if (matches.length === 1) {
+    const why = hints.ticker ? `the listing of ${hints.ticker}` : listingCurrency
+      ? `its listing in ${listingCurrency}` : `on ${exchangeName(venueOf(matches[0]!))}`;
+    return pick(matches[0]!, why);
   }
-  const home = pool.filter((row) => row.homeListing === true);
-  if (home.length === 1 && (listingCurrency || !hints.costCurrency)
-    && !pool.some((row) => row !== home[0] && venueOf(row) === venueOf(home[0]!))) {
+  const home = matches.filter((row) => row.homeListing === true);
+  if (home.length === 1 && (listingCurrency || !choiceCurrency)
+    && !matches.some((row) => row !== home[0] && venueOf(row) === venueOf(home[0]!))) {
     return pick(home[0]!, `its home listing on ${exchangeName(venueOf(home[0]!))}`);
   }
-  return choose(pool, inCurrency.length ? `in ${listingCurrency}` : `for ISIN ${isin}`);
+  return choose(matches, listingCurrency ? `in ${listingCurrency}` : `for ISIN ${isin}`);
 }
 
 /** How a listing is told apart from the others of its security: its venue and currency. */

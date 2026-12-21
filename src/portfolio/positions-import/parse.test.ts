@@ -326,13 +326,14 @@ describe("broker exports", () => {
     expect(suppressedMarketLot.positions).toMatchObject([
       { symbol: "AAPL:NASDAQ", exchange: "US", ibkrLotVenues: ["US", "NASDAQ"], ibkrSymbolVenues: ["NASDAQ"], shares: 7 },
     ]);
-    // Aggregation of a market-wide row and an explicit symbol-venue row preserves both constraints in either order.
+    // Keep the explicit symbol and market constraints on their own row in either order.
     for (const rows of [
       ["A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY", "B,Core,,US0378331005,2,USD,,LOT"],
       ["B,Core,,US0378331005,2,USD,,LOT", "A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY"],
     ]) {
-      expect(read(header, ...rows).positions).toMatchObject([
-        { exchange: "US", ibkrSymbolVenues: ["NASDAQ"], shares: 9 },
+      expect(read(header, ...rows).positions.sort((a, b) => b.shares - a.shares)).toMatchObject([
+        { ticker: "AAPL:NASDAQ", exchange: "US", ibkrSymbolVenues: ["NASDAQ"], shares: 7 },
+        { ticker: null, exchange: null, shares: 2 },
       ]);
     }
     const cnQualified = read(
@@ -764,7 +765,7 @@ describe("European headers and numbers", () => {
     expect(named.positions[0]!.lookupSymbol).toBe("IE00B4L5Y983");
   });
 
-  test("rows of one ISIN on different listings stay apart, each with a key of its own; rows that agree or say nothing add up", () => {
+  test("rows of one ISIN on different or unspecified listings stay apart, while matching rows add up", () => {
     const file = parsePositionsFile([
       "Ticker;ISIN;Quantity;Exchange;Currency",
       "IWDA;IE00B4L5Y983;10;AMS;EUR",
@@ -774,9 +775,9 @@ describe("European headers and numbers", () => {
       "SAP;DE0007164600;4;XETRA;EUR",
     ].join("\n"), NOW);
     expect(file.positions.map((position) => [position.lookupSymbol, position.symbol, position.shares, position.exchange, position.lines])).toEqual([
-      // The third row names no ticker or venue: it is the first listing's.
-      ["IE00B4L5Y983@IWDA/AMS/EUR", "IWDA", 12, "AMS", [2, 4]],
+      ["IE00B4L5Y983@IWDA/AMS/EUR", "IWDA", 10, "AMS", [2]],
       ["IE00B4L5Y983@EUNL/XETRA/EUR", "EUNL", 5, "XETRA", [3]],
+      ["IE00B4L5Y983@EUR", "IE00B4L5Y983", 2, null, [4]],
       // Xetra and XETRA are one venue.
       ["DE0007164600", "SAP", 7, "Xetra", [5, 6]],
     ]);
