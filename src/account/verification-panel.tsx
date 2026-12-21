@@ -54,7 +54,7 @@ export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, 
     return () => clearTimeout(timer);
   }, [cooldown]);
   const resend = useCallback(() => {
-    if (sending || cooldown || apiClient.getCurrentUser()?.id !== accountId) return;
+    if (sending || cooldown || apiClient.getConfirmedDisplayUser()?.id !== accountId) return;
     setSending(true);
     void apiClient.sendVerification().then(() => {
       lastSentAt = Date.now();

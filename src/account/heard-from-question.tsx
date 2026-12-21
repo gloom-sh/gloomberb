@@ -205,7 +205,9 @@ function HeardFromCard({ onShown, onPicked, onDone }: {
 }
 
 function currentAccountId(): string | null {
-  return apiClient.getCurrentUser()?.id ?? null;
+  // The cached user can outlive its credential. Session confirmation is
+  // independent of email verification, so new sign-ups are still eligible.
+  return apiClient.getConfirmedDisplayUser()?.id ?? null;
 }
 
 /**
@@ -243,15 +245,18 @@ function AccountQuestion({ account, due, blocked }: {
 
   // The host keys this component by account. Retire both the pending read
   // and any callbacks from the old card, even if the account returns.
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => () => {
+    active.current?.abort();
+    active.current = null;
+  }, []);
 
   useEffect(() => {
     // Signed out, or another account since: the mark waits for its own account.
     if (due !== account || blocked || active.current || currentAccountId() !== account) return;
-    if (!takeHeardFromDue(due)) return;
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
+    const isCurrent = () => active.current === controller && !signal.aborted && currentAccountId() === account;
     const finished = () => {
       if (signal.aborted) return;
       active.current = null;
@@ -259,9 +264,17 @@ function AccountQuestion({ account, due, blocked }: {
       setDrawn(false);
     };
     runHeardFromQuestion({
-      isCurrent: () => active.current === controller && !signal.aborted && currentAccountId() === account,
-      getState: () => apiClient.getHeardFrom(signal),
-      reportShown: () => apiClient.reportHeardFromShown(),
+      isCurrent,
+      // Keep the mark through a cancelled read, remount or intervening dialog.
+      getState: async () => {
+        const state = await apiClient.getHeardFrom(signal);
+        if (!state.ask && isCurrent()) takeHeardFromDue(account);
+        return state;
+      },
+      reportShown: () => {
+        takeHeardFromDue(account);
+        return apiClient.reportHeardFromShown();
+      },
       answer: (answer, note) => apiClient.answerHeardFrom(answer, note),
       skip: () => apiClient.skipHeardFrom(),
       ask: (shown, picked) => new Promise<HeardFromChoice>((resolve) => {

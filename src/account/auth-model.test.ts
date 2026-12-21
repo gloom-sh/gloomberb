@@ -1,5 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { act, createElement, useEffect } from "react";
+import { act, createElement, StrictMode, useEffect, useState } from "react";
 import { apiClient, type AuthUser } from "../api-client";
 import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
@@ -7,6 +7,7 @@ import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/curre
 import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
 import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog, requestEmailConfirmation } from "./auth-dialog";
+import { CloudVerificationPanel } from "./verification-panel";
 import { HeardFromQuestionHost } from "./heard-from-question";
 import { heardFromDueAccount, markHeardFromDue, runHeardFromQuestion, takeHeardFromDue } from "./heard-from";
 import { accountSession, registerAccountSession } from "./session";
@@ -290,14 +291,114 @@ describe("the signup question after account dialogs", () => {
     }
   });
 
+  const unverified = { ...verified, emailVerified: false };
+
+  function startUnverifiedSession() {
+    apiClient.setSessionToken("fixture-a");
+    apiClient.restoreCachedUser(unverified);
+    expect(apiClient.getConfirmedDisplayUser()).toMatchObject({ id: verified.id, emailVerified: false });
+  }
+
+  test("a pre-marked account survives Strict Mode replay and remount while eligibility is pending", async () => {
+    startUnverifiedSession();
+    const response = Promise.withResolvers<{ ask: boolean; settled: boolean }>();
+    const read = spyOn(apiClient, "getHeardFrom").mockReturnValue(response.promise);
+    const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
+    const skip = spyOn(apiClient, "skipHeardFrom").mockResolvedValue(undefined);
+    const { root } = await tui.createRoot();
+    // Mount under an existing StrictMode boundary so React replays the
+    // effects even though the renderer itself supplies a non-strict root.
+    let remount: (key: string) => void;
+    function Parent() {
+      const [key, setKey] = useState<string | null>(null);
+      remount = setKey;
+      return key ? createElement(HeardFromQuestionHost, { key }) : null;
+    }
+    const mount = (key: string) => act(async () => { remount(key); });
+    try {
+      markHeardFromDue(verified.id);
+      await act(async () => { root.render(createElement(StrictMode, null, createElement(Parent))); });
+      await mount("first");
+      expect(heardFromDueAccount()).toBe(verified.id);
+      expect(read.mock.calls[0]?.[0]?.aborted).toBe(true);
+      expect(read.mock.calls.at(-1)?.[0]?.aborted).toBe(false);
+      await mount("second");
+      expect(heardFromDueAccount()).toBe(verified.id);
+      await act(async () => { response.resolve({ ask: true, settled: false }); });
+      await tui.waitForFrameToContain("Where did you hear");
+      expect(heardFromDueAccount()).toBeNull();
+      await mount("third");
+      expect(shown).toHaveBeenCalledTimes(1);
+      expect(skip).not.toHaveBeenCalled();
+    } finally {
+      await tui.destroy();
+      takeHeardFromDue(verified.id);
+      apiClient.setSessionToken(null);
+      for (const spy of [skip, shown, read]) spy.mockRestore();
+    }
+  });
+
+  test("a replacement credential cannot receive the cached account's question or Skip", async () => {
+    startUnverifiedSession();
+    const read = spyOn(apiClient, "getHeardFrom").mockResolvedValue({ ask: true, settled: false });
+    const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
+    const skip = spyOn(apiClient, "skipHeardFrom").mockResolvedValue(undefined);
+    const { root } = await tui.createRoot();
+    try {
+      markHeardFromDue(verified.id);
+      await act(async () => { root.render(createElement(HeardFromQuestionHost)); });
+      await tui.waitForFrameToContain("Where did you hear");
+      expect(shown).toHaveBeenCalledTimes(1);
+      await act(async () => { apiClient.setSessionToken("fixture-b"); });
+      expect(apiClient.getCurrentUser()?.id).toBe(verified.id);
+      expect(apiClient.getConfirmedDisplayUser()).toBeNull();
+      await tui.emitKeypress({ name: "escape" });
+      expect(skip).not.toHaveBeenCalled();
+      await act(async () => { markHeardFromDue(verified.id); });
+      await tui.renderFrames();
+      expect(shown).toHaveBeenCalledTimes(1);
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(heardFromDueAccount()).toBe(verified.id);
+      read.mockResolvedValue({ ask: false, settled: true });
+      await act(async () => { apiClient.restoreCachedUser(unverified); });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(heardFromDueAccount()).toBeNull();
+      expect(shown).toHaveBeenCalledTimes(1);
+    } finally {
+      await tui.destroy();
+      takeHeardFromDue(verified.id);
+      apiClient.setSessionToken(null);
+      for (const spy of [skip, shown, read]) spy.mockRestore();
+    }
+  });
+
+  test("confirmation resend waits for the replacement credential's account", async () => {
+    startUnverifiedSession();
+    const getSession = spyOn(apiClient, "getSession").mockResolvedValue(unverified);
+    const send = spyOn(apiClient, "sendVerification").mockResolvedValue({ sent: true });
+    const { root } = await tui.createRoot();
+    try {
+      await act(async () => { root.render(createElement(CloudVerificationPanel, {
+        accountId: verified.id, onVerified: () => {}, onContinueFree: () => {},
+      })); });
+      await act(async () => { apiClient.setSessionToken("fixture-b"); });
+      expect(apiClient.getCurrentUser()?.id).toBe(verified.id);
+      await tui.emitKeypress({ name: "r" });
+      expect(send).not.toHaveBeenCalled();
+      await act(async () => { apiClient.restoreCachedUser(unverified); });
+      await tui.emitKeypress({ name: "r" });
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      await tui.destroy();
+      apiClient.setSessionToken(null);
+      send.mockRestore();
+      getSession.mockRestore();
+    }
+  });
+
   for (const timing of ["during eligibility", "with the question open"]) {
     test(`switching accounts ${timing} discards the question without a skip`, async () => {
-      const user = spyOn(apiClient, "getCurrentUser").mockReturnValue(verified);
-      const listeners = new Set<() => void>();
-      const subscription = spyOn(apiClient, "subscribeCurrentUser").mockImplementation((listener) => {
-        listeners.add(listener);
-        return () => { listeners.delete(listener); };
-      });
+      startUnverifiedSession();
       const response = Promise.withResolvers<{ ask: boolean; settled: boolean }>();
       const read = spyOn(apiClient, "getHeardFrom").mockReturnValue(response.promise);
       const shown = spyOn(apiClient, "reportHeardFromShown").mockResolvedValue(undefined);
@@ -315,8 +416,8 @@ describe("the signup question after account dialogs", () => {
           await tui.waitForFrameToContain("Where did you hear");
         }
         await act(async () => {
-          user.mockReturnValue({ ...verified, id: "different-account" });
-          for (const listener of [...listeners]) listener();
+          apiClient.setSessionToken("fixture-b");
+          apiClient.restoreCachedUser({ ...verified, id: "different-account" });
         });
         if (!visible) await eligible();
         await tui.renderFrames();
@@ -328,7 +429,8 @@ describe("the signup question after account dialogs", () => {
       } finally {
         await tui.destroy();
         takeHeardFromDue(verified.id);
-        for (const spy of [answer, skip, shown, read, subscription, user]) spy.mockRestore();
+        apiClient.setSessionToken(null);
+        for (const spy of [answer, skip, shown, read]) spy.mockRestore();
       }
     });
   }
