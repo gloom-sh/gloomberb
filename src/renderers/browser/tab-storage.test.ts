@@ -665,6 +665,7 @@ describe("two tabs of one browser", () => {
     peer.dispatch({ type: "DELETE_LAYOUT", index: peer.layoutNames.indexOf("Shared") });
     await c.poll();
     await a.poll();
+    expect(second.openLayout).toBe("Shared");
     await b.poll();
     await c.poll();
     expect(cloud.config()?.layouts.find(row => row.name === "Shared")?.layout.instances[0]?.instanceId).toBe("editing");

@@ -215,7 +215,10 @@ function keepEditedTabs(base: ProfileJson, local: ProfileJson, incoming: Profile
       : tab.layout;
     if (trees.has(original.id) || before.name !== tab.name || !sameProfileJson(before.layout, layout)) layouts.push(other);
   }
-  return layouts.length === merged.layouts.length ? merged : { ...merged, layouts };
+  if (layouts.length === merged.layouts.length) return merged;
+  // A deletion normally selects a neighbour. The edited tab is still open.
+  const selected = layouts.some(entry => isObject(entry) && entry.id === local.activeLayoutIndex);
+  return { ...merged, layouts, ...(selected && { activeLayoutIndex: local.activeLayoutIndex! }) };
 }
 
 export interface SharedConfigDiffOptions {
