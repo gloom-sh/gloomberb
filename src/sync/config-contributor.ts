@@ -8,7 +8,7 @@ import type { SyncAttempt, SyncContributor } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
-import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
+import { collectCoreConfigPayload, mergeConfigPayload, receivedFields, valuesEqual } from "./config-merge";
 import {
   collectLayoutPayload,
   commitLayoutMemo,
@@ -78,7 +78,10 @@ export const coreConfigSyncContributor: SyncContributor = {
   commitBaseline: (_, { memo }) => commitLayoutMemo(memo),
   observe: ({ state, baselinePayload, memo, launch }) => {
     const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
-    if (edit) memo.set(edit);
+    if (edit) {
+      const previous = memo.get();
+      memo.set(isRecord(previous) && previous.received ? { ...edit, received: previous.received } : edit);
+    }
   },
   apply: async (payload, {
     attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, invalidateLastPush, dispatch, tickerRepository, memo,
@@ -145,16 +148,22 @@ export const coreConfigSyncContributor: SyncContributor = {
         // recovery requires an exact match against the reopened file.
         const previous = memo?.get();
         const pulled = layoutContext.merged?.pulled;
-        if (pulled && memo) memo.set({
+        const received = receivedFields(payload, baselinePayload, previous);
+        if ((pulled || received) && memo) memo.set({
           ...(isRecord(previous) ? previous : {}),
+          received,
           saving: {
             intent: layoutIntent(collectLayoutPayload(nextConfig)),
-            pulled, deletions: layoutContext.merged?.wire.layoutDeletions,
+            pulled, deletions: layoutContext.merged?.pendingDeletions,
           },
         });
         const saved = await saveForSync(nextConfig, attempt);
         if (!isCurrent()) return;
-        if (!saved && pulled) memo?.set(previous);
+        if (!saved && (pulled || received)) {
+          // A later user save can persist the live non-layout fields even
+          // while sync is blocked. Retain only conditional fingerprints.
+          memo?.set(received ? { ...(isRecord(previous) ? previous : {}), received } : previous);
+        }
         const live = getState().config;
         if (!saved) {
           const merged = live === source ? nextConfig : merge(live);

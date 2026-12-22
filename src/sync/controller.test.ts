@@ -2217,6 +2217,14 @@ async function exerciseLayoutSync(seed: number) {
   const editedBy = new Map<string, Set<number>>();
   const deletedWithoutConflict = new Set<string>();
   const oldWrites = new Set<string>();
+  const strippedPanes = new Set<string>();
+  const panes = new Map<string, Set<string>>();
+  const expectPane = (key: string, instance: string) => {
+    panes.set(key, new Set([...(panes.get(key) ?? []), instance]));
+  };
+  let collections = "Initial";
+  const removedIds = (config?: AppState["config"]) =>
+    (config as { layoutDeletions?: { id: string }[] })?.layoutDeletions?.map(record => record.id) ?? [];
   let failed = false;
   let crashOnSave = false;
   let running = first;
@@ -2232,7 +2240,14 @@ async function exerciseLayoutSync(seed: number) {
     if (fault === "reject") device.beforePush = async () => { throw new Error("rejected"); };
     if (fault === "lost") device.afterPush = () => { throw new Error("lost"); };
     const revision = cloud.revision();
-    const before = device === old ? cloud.config()?.layouts : undefined;
+    const before = device === old ? cloud.config() : undefined;
+    if (device === old && before) {
+      // This writer models the old workspace conflict only. As in the
+      // released app, unedited collections follow the incoming copy.
+      device.dispatch({ type: "SET_CONFIG", config: {
+        ...device.state.config, watchlists: before.watchlists, portfolios: before.portfolios,
+      } });
+    }
     const pending = device.sync("poll");
     if (fault === "crash") {
       const turn = pick(22);
@@ -2244,13 +2259,37 @@ async function exerciseLayoutSync(seed: number) {
     if (device === old && revision !== cloud.revision()) {
       // The old client can republish a deleted tab or strip the evidence
       // of its deletion. In either case the old-build exception applies.
-      for (const name of deleted) oldWrites.add(name);
+      const after = cloud.config()!;
+      // Exempt only the exact panes the legacy push removed, including
+      // omissions that can subsequently be repaired from a stale peer.
+      for (const tab of before?.layouts ?? []) {
+        const name = token(tab.name);
+        const replacement = after.layouts.find(entry => token(entry.name) === name);
+        if (!replacement) oldWrites.add(name);
+        for (const pane of tab.layout.instances) {
+          if (!replacement?.layout.instances.some(next => next.instanceId === pane.instanceId)) {
+            // A stale repair can reintroduce a different version of this
+            // very tab, which conflicts with a later deletion.
+            oldWrites.add(name);
+            strippedPanes.add(pane.instanceId);
+          }
+        }
+      }
+      for (const id of removedIds(before)) {
+        if (removedIds(after).includes(id)) continue;
+        for (const device of devices) {
+          const tab = device.state.config.layouts.find(tab => tab.id === id);
+          if (tab) oldWrites.add(token(tab.name));
+        }
+      }
       // A stale whole-workspace write can also roll back a previous edit,
       // which looks exactly like a concurrent edit by another device.
       for (const tab of cloud.config()!.layouts) {
         const name = token(tab.name);
-        const previous = before?.find(entry => token(entry.name) === name);
+        const previous = before?.layouts.find(entry => token(entry.name) === name);
+        if (!previous && deleted.has(name)) oldWrites.add(name);
         if (previous && (previous.name !== tab.name || previous.layout.instances.length !== tab.layout.instances.length)) {
+          deletedWithoutConflict.delete(name);
           editedBy.set(name, new Set([...(editedBy.get(name) ?? []), devices.length]));
         }
       }
@@ -2260,14 +2299,49 @@ async function exerciseLayoutSync(seed: number) {
   };
   try {
     setSystemTime(new Date(1_800_000_000_000));
+    const late = seed % 4 === 0;
+    const profile = freshProfiles[seed % freshProfiles.length]!;
+    steps.push(late ? "v0.21.4 upgrade" : profile);
     const layouts = ["A", "B", "C"].map(name => ({ name, id: name, layout: createBlankLayout(), nameIsDefault: false }));
     first.dispatch({ type: "SET_CONFIG", config: { ...first.state.config, layouts, layout: layouts[0]!.layout } });
+    setCollections(first, collections);
     for (const name of ["A", "B", "C"]) added.add(name);
+    if (late) {
+      for (const [i, tab] of layouts.entries()) {
+        first.dispatch({ type: "SWITCH_LAYOUT", index: i });
+        addPane(first, "help:legacy-" + tab.name);
+      }
+      removeTabIds(first, 0);
+      for (const device of devices) {
+        device.contributor = legacyConfigContributor();
+        setCollections(device, collections);
+        device.restart();
+        await poll(device, "legacy");
+        configSaves.push(device.state.config);
+      }
+      first.contributor = coreConfigSyncContributor;
+      first.restartFromDisk();
+      await poll(first, "upgrade");
+      first.dispatch({ type: "REPLACE_LAYOUT_CONTENT", index: 2, name: "C/new", layout: createBlankLayout(), paneState: {} });
+      addPane(first, "help:rebuilt");
+      expectPane("C", "help:rebuilt");
+      await poll(first, "rebuilt");
+    } else {
+      await poll(first, "startup");
+    }
+    for (const device of devices.slice(1)) {
+      device.contributor = coreConfigSyncContributor;
+      if (late) device.restartFromDisk();
+      else device.restart(await freshConfig(profile, device.state.config.dataDir));
+      await poll(device, "startup");
+      expect(labels(device)).toEqual(["A", "B", "C"]);
+      expect(arrangements(device.state.config)).toEqual(arrangements(cloud.config()!));
+    }
     if (old) {
       old.contributor = legacyConfigContributor();
       old.restart();
+      await poll(old, "startup");
     }
-    for (const device of [...devices, ...(old ? [old] : [])]) await poll(device, "startup");
     for (let i = 0; i < 36; i++) {
       setSystemTime(new Date(1_800_000_001_000 + i * 1000));
       const d = pick(devices.length + Number(!!old));
@@ -2276,7 +2350,8 @@ async function exerciseLayoutSync(seed: number) {
       const index = pick(count);
       const key = labels(device)[index]!;
       const action = ["add", "idless", "delete", "rename", "move", "pane", "poll", "poll",
-        "reject", "lost", "full", "save", "crash", "restart"][pick(device === old ? 7 : 14)]!;
+        "reject", "lost", "full", "save", "crash", "restart", "import", "undo", "collections", "unsaved",
+      ][pick(device === old ? 7 : 18)]!;
       steps.push(`${i}: device ${d} ${action} ${key}`);
       if (action === "rename" || action === "pane") {
         editedBy.set(key, new Set([...(editedBy.get(key) ?? []), d]));
@@ -2290,15 +2365,17 @@ async function exerciseLayoutSync(seed: number) {
           device.dispatch({ type: "NEW_LAYOUT", name });
           // A legacy rename needs a persistent pane to be distinguishable
           // from deleting one blank tab and adding another.
-          if (device === old) addPane(device, "help:legacy-" + i);
+          if (device === old) {
+            addPane(device, "help:legacy-" + i);
+            expectPane(name, "help:legacy-" + i);
+          }
           if (action === "idless" || device === old) removeTabIds(device, count);
           break;
         }
         case "delete":
           if (count > 1) {
             deleted.add(key);
-            if (device === old) oldWrites.add(key);
-            else if (![...editedBy.get(key) ?? []].some(editor => editor !== d)) deletedWithoutConflict.add(key);
+            if (device !== old && ![...editedBy.get(key) ?? []].some(editor => editor !== d)) deletedWithoutConflict.add(key);
             device.dispatch({ type: "DELETE_LAYOUT", index });
           }
           break;
@@ -2308,10 +2385,48 @@ async function exerciseLayoutSync(seed: number) {
         case "pane":
           device.dispatch({ type: "SWITCH_LAYOUT", index });
           addPane(device, "help:" + i);
+          expectPane(key, "help:" + i);
           break;
         case "move":
           device.dispatch({ type: "REORDER_LAYOUT", fromIndex: index, toIndex: pick(count) });
           break;
+        case "collections": {
+          // A single writer makes the latest names unambiguous. Another
+          // device fails only its config write, then reopens the old file.
+          collections = "Lists " + i;
+          setCollections(first, collections);
+          await poll(first, "edit");
+          const peer = devices[1 + pick(devices.length - 1)]!;
+          await poll(peer, "full");
+          peer.restartFromDisk();
+          continue;
+        }
+        case "unsaved":
+        case "import":
+        case "undo": {
+          const name = "R" + i;
+          added.add(name);
+          device.dispatch({ type: "NEW_LAYOUT", name });
+          addPane(device, "help:" + name);
+          expectPane(name, "help:" + name);
+          // No scheduler write yet. Sync must save what it publishes.
+          await poll(device, "edit");
+          device.restartFromDisk();
+          expect(labels(device)).toContain(name);
+          if (action === "unsaved" || device.layoutNames().length === 1) continue;
+          const exported = device.state.config;
+          device.dispatch({ type: "DELETE_LAYOUT", index: labels(device).indexOf(name) });
+          await poll(device, "delete");
+          expect(cloudLayoutNames(cloud)).not.toContain(name);
+          if (action === "import") device.restart(exported);
+          else {
+            device.dispatch({ type: "SET_CONFIG", config: exported });
+            device.dispatch({ type: "PUSH_LAYOUT_HISTORY" });
+            addPane(device, "help:temporary");
+            device.dispatch({ type: "UNDO_LAYOUT" });
+          }
+          break;
+        }
         case "restart":
           device.restartFromDisk();
           continue;
@@ -2330,11 +2445,21 @@ async function exerciseLayoutSync(seed: number) {
     expect(new Set(ids.filter(Boolean)).size).toBe(ids.length);
     expect(new Set(names).size).toBe(names.length);
     for (const name of added) {
-      if (!deleted.has(name)) expect(names).toContain(name);
+      if (!deleted.has(name)) {
+        expect(names).toContain(name);
+        if ((editedBy.get(name)?.size ?? 0) <= 1) {
+          const instances = remote.layouts[names.indexOf(name)]!.layout.instances.map(pane => pane.instanceId);
+          for (const instance of panes.get(name) ?? []) {
+            if (!strippedPanes.has(instance)) expect(instances).toContain(instance);
+          }
+        }
+      }
       else if (deletedWithoutConflict.has(name) && !oldWrites.has(name)) expect(names).not.toContain(name);
     }
     const revision = cloud.revision();
     const tabs = (config: AppState["config"]) => {
+      expect(config.watchlists[0]?.name).toBe(collections);
+      expect(config.portfolios[0]?.name).toBe(collections);
       expect(config.layout).toEqual(config.layouts[config.activeLayoutIndex]!.layout);
       return config.layouts.map(({ id, name, layout }) => ({ id, name, layout }));
     };
@@ -2356,7 +2481,7 @@ test("seeded layout edits and interrupted sync converge", async () => {
   const start = Number(process.env.LAYOUT_SYNC_SEED ?? 1);
   const seeds = process.env.LAYOUT_SYNC_RUNS
     ? Array.from({ length: Number(process.env.LAYOUT_SYNC_RUNS) }, (_, i) => start + i)
-    : [1, 2, 3, 6, 10, 66, 75, 94, 158, 329, 628, 806, 807, 1645, 2212, 4356, 5859];
+    : [1, 2, 3, 6, 10, 15, 66, 75, 94, 96, 109, 158, 329, 409, 497, 551, 628, 629, 806, 807, 1147, 1645, 2212, 3012, 4356, 5859, 7801, 9832];
   for (const seed of seeds) await exerciseLayoutSync(seed);
 }, 600_000);
 

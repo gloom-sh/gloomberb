@@ -1,5 +1,5 @@
 import { normalizeStoredBaseCurrency } from "../utils/base-currency";
-import { stableStringify } from "../utils/hash";
+import { fnv1aHex, stableStringify } from "../utils/hash";
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Portfolio, Watchlist } from "../types/ticker";
 import {
@@ -99,6 +99,23 @@ function asLoaded(key: string, value: unknown): unknown {
     : value;
 }
 
+// A pull may reach disk before a rejected push, or through an ordinary
+// user save while sync is blocked. Recognize those values on restart without
+// moving the baseline past the file. Drop the candidates on commit.
+function fingerprint(key: string, value: unknown) {
+  return fnv1aHex(stableStringify([key, asLoaded(key, value)]));
+}
+
+export function receivedFields(payload: unknown, baseline: unknown, memo: unknown) {
+  if (!isRecord(payload) || !isRecord(baseline)) return;
+  const received = new Set<string>(isRecord(memo) && Array.isArray(memo.received) ? memo.received : []);
+  for (const [key, value] of Object.entries(payload)) {
+    if (key.startsWith("layout") || key === "activeLayoutIndex" || valuesEqual(value, baseline[key])) continue;
+    received.add(fingerprint(key, value));
+  }
+  return received.size ? [...received] : undefined;
+}
+
 export function mergeConfigPayload(
   config: AppConfig,
   payload: unknown,
@@ -123,8 +140,10 @@ export function mergeConfigPayload(
   // Two guards, both needed. baselineConfig catches edits made while this pull was in flight.
   const lastSynced = isRecord(lastSyncedPayload) ? lastSyncedPayload : null;
   const localPayload = collectCoreConfigPayload(config) as Record<string, unknown>;
+  const received = isRecord(layoutContext.memo) && Array.isArray(layoutContext.memo.received) ? layoutContext.memo.received : null;
   const matchesLastSynced = (key: string) => (
     !lastSynced || valuesEqual(asLoaded(key, localPayload[key]), asLoaded(key, lastSynced[key]))
+    || (received !== null && received.includes(fingerprint(key, localPayload[key])))
   );
   const canApply = <K extends keyof AppConfig>(key: K) => (
     valuesEqual(config[key], baselineConfig[key]) && matchesLastSynced(key as string)
