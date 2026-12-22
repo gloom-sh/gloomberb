@@ -595,7 +595,6 @@ export class CloudSyncController {
           }
           return;
         }
-        if (this.retryAfterBrowserCommit(runtime, pushCommit.historyEpoch)) return start;
         this.lastSignature = retry ? null : signature;
         this.appliedRevision = retry ? null : result.revision;
         const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
@@ -637,7 +636,10 @@ export class CloudSyncController {
       const response = await (early ? early.catch(() => transport.pullSnapshot()) : transport.pullSnapshot());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
-      if (this.retryAfterBrowserCommit(runtime, historyEpoch)) return "retry";
+      if (this.browserCommitChanged(runtime, historyEpoch)) {
+        this.setStatus({ phase: "idle" });
+        return "retry";
+      }
 
       // Even if we just pushed this revision, a partial sync must carry
       // forward its exact payload, never the older pull that preceded it.
@@ -874,16 +876,13 @@ export class CloudSyncController {
     return next;
   }
 
-  /** A sibling can pull, edit and commit while this page waits for a
-   * response. Start from that commit instead of restoring an older one. */
-  private retryAfterBrowserCommit(runtime: SyncRuntime, epoch: number): boolean {
+  /** A sibling can commit layout changes while this page waits for a response. */
+  private browserCommitChanged(runtime: SyncRuntime, epoch: number): boolean {
     const store = runtime.baselineStore;
     if (!workspaceHost().isWorkspaceCurrent || !store || this.unsaved) return false;
     // Different unsaved tabs can rewrite the shared observation memo
     // indefinitely. Only a changed baseline invalidates a response.
-    if (epoch === this.historyEpoch && sameHistory(this.browserBaseline(runtime, store.load()), this.baseline)) return false;
-    this.setStatus({ phase: "idle" });
-    return true;
+    return epoch !== this.historyEpoch || !sameHistory(this.browserBaseline(runtime, store.load()), this.baseline);
   }
 
   /** Browser tabs share the file and its history, but each has its own live edits.
@@ -1031,6 +1030,7 @@ export class CloudSyncController {
     const nextMemos = memoUpdates
       ? { ...(updateMemory ? (this.memos ?? commit.memos) : commit.memos), ...memoUpdates }
       : null;
+    const siblingCommitted = updateMemory && this.browserCommitChanged(runtime, commit.historyEpoch);
     this.historyEpoch += 1;
     if (updateMemory) {
       this.baseline = payloads;
@@ -1039,6 +1039,12 @@ export class CloudSyncController {
         this.memos = nextMemos;
         this.memosLoaded = true;
       }
+    }
+    // The server accepted this page's values. Keep its comparison point,
+    // but leave the sibling's newer layout history and memo in storage.
+    if (siblingCommitted) {
+      this.refreshBrowserHistory(runtime);
+      return true;
     }
     return this.writeHistory(runtime, { baseline: payloads, ...(nextMemos ? { memos: nextMemos } : {}) });
   }
