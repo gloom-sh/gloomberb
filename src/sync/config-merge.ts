@@ -1,5 +1,5 @@
 import { normalizeStoredBaseCurrency } from "../utils/base-currency";
-import { fnv1aHex, stableStringify } from "../utils/hash";
+import { stableStringify } from "../utils/hash";
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { Portfolio, Watchlist } from "../types/ticker";
 import {
@@ -98,55 +98,6 @@ function asLoaded(key: string, value: unknown): unknown {
   return value.every((entry) => isRecord(entry) && typeof entry.id === "string")
     ? mergeDuplicateCollections(value as Array<{ id: string }>)
     : value;
-}
-
-// An ordinary user save can put a pulled or uploaded value on disk even
-// when sync's own save fails. Recognize it on restart without advancing
-// the baseline. A successful config commit clears these fingerprints.
-function fingerprint(key: string, value: unknown) {
-  return fnv1aHex(stableStringify([key, asLoaded(key, value)]));
-}
-
-// If an older value falls out, normal baseline comparison preserves it
-// as a potential local edit. Never infer that an unknown value was synced.
-const MAX_FIELD_FINGERPRINTS = 128;
-
-export function syncedFieldFingerprints(
-  payload: unknown, baseline: unknown, memo: unknown, pull?: { source: AppConfig; applied: AppConfig },
-) {
-  if (!isRecord(payload) || !isRecord(baseline)) return;
-  const received = new Set<string>(isRecord(memo) && Array.isArray(memo.received) ? memo.received : []);
-  for (const [key, value] of Object.entries(payload)) {
-    if (key.startsWith("layout") || key === "activeLayoutIndex" || valuesEqual(value, baseline[key])) continue;
-    const field = key as keyof AppConfig;
-    if (pull && valuesEqual(pull.source[field], pull.applied[field])) continue;
-    const hash = fingerprint(key, value);
-    received.delete(hash);
-    received.add(hash);
-  }
-  return received.size ? [...received].slice(-MAX_FIELD_FINGERPRINTS) : undefined;
-}
-
-// At launch only the reopened values that match history are known to be
-// synced. After a pull only fields actually changed by apply advance here,
-// even if an unrelated outgoing change is later rejected.
-export function liveConfigBaseline(
-  config: AppConfig, baseline: unknown,
-  evidence: { received: string[] } | { before: AppConfig } | { previousLiveBaseline: Record<string, unknown> },
-) {
-  if (!isRecord(baseline)) return;
-  const live = { ...baseline };
-  const payload = collectCoreConfigPayload(publicConfig(config, localOnlyScope(config))) as Record<string, unknown>;
-  for (const [key, value] of Object.entries(payload)) {
-    if (key.startsWith("layout") || key === "activeLayoutIndex") continue;
-    const field = key as keyof AppConfig;
-    const synced = "before" in evidence
-      ? !valuesEqual(evidence.before[field], config[field])
-      : "received" in evidence ? evidence.received.includes(fingerprint(key, value))
-      : valuesEqual(evidence.previousLiveBaseline[key], value);
-    if (synced) live[key] = value;
-  }
-  return live;
 }
 
 export function mergeConfigPayload(

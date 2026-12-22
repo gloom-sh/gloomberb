@@ -35,6 +35,6 @@ export function scheduleConfigSave(config: ConfigSource, options: { delayMs?: nu
   configSaveScheduler.schedule({ source: config }, options.delayMs);
 }
 
-export async function saveConfigImmediately(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void> {
-  await configSaveScheduler.saveImmediately({ source: config, options: { ...options, requirePersistence: true } });
+export async function saveConfigImmediately(config: AppConfig, options?: Parameters<typeof saveConfig>[1]): Promise<void> {
+  await configSaveScheduler.saveImmediately({ source: config, options });
 }

@@ -8,9 +8,7 @@ import type { SyncAttempt, SyncContributor } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
-import {
-  collectCoreConfigPayload, liveConfigBaseline, mergeConfigPayload, syncedFieldFingerprints, valuesEqual,
-} from "./config-merge";
+import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
 import {
   collectLayoutPayload,
   commitLayoutMemo,
@@ -28,7 +26,7 @@ export const log = debugLog.createLogger("sync");
 export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
 
 // A partial sync carries the cloud's tabs through unchanged and leaves the
-// entire config baseline on disk at its last successful save.
+// layout baseline at its last successful save. Other fields sync as usual.
 function withWorkspaceFrom(payload: Record<string, unknown>, source: unknown) {
   const next = { ...payload };
   for (const key of ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"]) {
@@ -40,7 +38,7 @@ function withWorkspaceFrom(payload: Record<string, unknown>, source: unknown) {
 
 async function saveForSync(config: AppConfig, attempt?: SyncAttempt): Promise<boolean> {
   try {
-    await saveConfigImmediately(config);
+    await saveConfigImmediately(config, { requirePersistence: true });
     return true;
   } catch (error) {
     if (!attempt) throw error;
@@ -73,30 +71,15 @@ export const coreConfigSyncContributor: SyncContributor = {
       if (saved && needsSave) rememberOutgoingLayout(payload, config, memo);
     }
     if (attempt?.retry) {
-      attempt.retry.liveBaseline = withWorkspaceFrom(payload, baselinePayload);
-      // Only a push acknowledgement or a matching pull confirms these
-      // values. A rejected upload must still count as a local edit.
-      attempt.retry.memoOnCommit = previous => {
-        const received = syncedFieldFingerprints(payload, baselinePayload, previous);
-        if (received) return { ...(isRecord(previous) ? previous : {}), received };
-      };
+      attempt.retry.baselinePayload = withWorkspaceFrom(payload, baselinePayload);
       return withWorkspaceFrom(payload, attempt.pulledPayload);
     }
     return payload;
   },
   commitBaseline: (_, { memo }) => commitLayoutMemo(memo),
-  observe: ({ state, baselinePayload, memo, launch, previousLiveBaseline }) => {
-    const previous = memo.get();
-    if (launch && isRecord(previous) && Array.isArray(previous.received)) {
-      memo.setLiveBaseline?.(liveConfigBaseline(state.config, baselinePayload, { received: previous.received }));
-    }
-    if (isRecord(previousLiveBaseline)) {
-      memo.setLiveBaseline?.(liveConfigBaseline(state.config, baselinePayload, { previousLiveBaseline }));
-    }
-    const edit = noteLayoutEdit(state.config, baselinePayload, previous, launch);
-    if (edit) {
-      memo.set(isRecord(previous) && previous.received ? { ...edit, received: previous.received } : edit);
-    }
+  observe: ({ state, baselinePayload, memo, launch }) => {
+    const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
+    if (edit) memo.set(edit);
   },
   apply: async (payload, {
     attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, invalidateLastPush, dispatch, tickerRepository, memo,
@@ -163,10 +146,8 @@ export const coreConfigSyncContributor: SyncContributor = {
         // recovery requires an exact match against the reopened file.
         const previous = memo?.get();
         const pulled = layoutContext.merged?.pulled;
-        const received = syncedFieldFingerprints(payload, baselinePayload, previous, { source, applied: nextConfig });
-        if ((pulled || received) && memo) memo.set({
+        if (pulled && memo) memo.set({
           ...(isRecord(previous) ? previous : {}),
-          received,
           saving: {
             intent: layoutIntent(collectLayoutPayload(nextConfig)),
             pulled, deletions: layoutContext.merged?.pendingDeletions,
@@ -174,11 +155,7 @@ export const coreConfigSyncContributor: SyncContributor = {
         });
         const saved = await saveForSync(nextConfig, attempt);
         if (!isCurrent()) return;
-        if (!saved && (pulled || received)) {
-          // A later user save can persist the live non-layout fields even
-          // while sync is blocked. Retain only conditional fingerprints.
-          memo?.set(received ? { ...(isRecord(previous) ? previous : {}), received } : previous);
-        }
+        if (!saved && pulled) memo?.set(previous);
         const live = getState().config;
         if (!saved) {
           const merged = live === source ? nextConfig : merge(live);
@@ -195,9 +172,7 @@ export const coreConfigSyncContributor: SyncContributor = {
         if (!nextConfig) return;
       }
     }
-    const before = getState().config;
-    if (!valuesEqual(nextConfig, before)) {
-      memo?.setLiveBaseline?.(liveConfigBaseline(nextConfig, baselinePayload, { before }));
+    if (!valuesEqual(nextConfig, getState().config)) {
       // Adopting another device's workspace rearranges the screen under the
       // user, so it is worth a line in the log when a report says "my panes
       // moved on their own".

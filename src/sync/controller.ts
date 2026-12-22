@@ -146,9 +146,6 @@ export class CloudSyncController {
   private observedSinceStart = false;
   private memos: Record<string, unknown> | null = null;
   private memosLoaded = false;
-  // A partial sync can advance live fields while the config file is
-  // unwritable. Only this process may merge against those unsaved values.
-  private liveBaselines = new Map<string, unknown>();
   private inFlight: Promise<void> | null = null;
   private workspaceChange: Promise<void> | null = null;
   private syncQueued = false;
@@ -276,7 +273,6 @@ export class CloudSyncController {
     this.memoEpoch += 1;
     this.accountId = accountId;
     this.accountRead = true;
-    this.liveBaselines.clear();
     this.baseline = history.baseline;
     this.baselineLoaded = true;
     this.memos = history.memos;
@@ -645,7 +641,7 @@ export class CloudSyncController {
             attempt,
             snapshot: response.snapshot,
             baselineState,
-            baselinePayload: this.liveBaselines.get(entry.contributor.id) ?? this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
+            baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
             state: runtime.getState(),
             getState: runtime.getState,
             isCurrent: () => this.isCurrent(runtime, transport, generation, sessionIdentity),
@@ -860,8 +856,8 @@ export class CloudSyncController {
 
   /** Browser tabs share the file and its history, but each has its own live edits.
    * Take the file changes before their comparison point, even when the storage
-   * event is still queued. Never replay launch recovery against a running tab. */
-  private refreshBrowserHistory(runtime: SyncRuntime): Map<string, unknown> | undefined {
+   * event is still queued. */
+  private refreshBrowserHistory(runtime: SyncRuntime): void {
     const store = runtime.baselineStore;
     if (!store || this.unsaved) return;
     const current = runtime.getState().config;
@@ -874,9 +870,6 @@ export class CloudSyncController {
       this.baseline = baseline;
       this.appliedRevision = null;
       this.lastSignature = null;
-      const previous = this.liveBaselines;
-      this.liveBaselines = new Map();
-      return previous;
     }
   }
 
@@ -893,17 +886,13 @@ export class CloudSyncController {
     // Edits are dated against the history this device last pushed; while it cannot be read, they wait.
     if (!this.readMergeHistory(runtime)) return;
     const current = workspaceHost().isWorkspaceCurrent;
-    let previous: Map<string, unknown> | undefined;
-    if (current && (!current(runtime.getState().config) || !this.historyReadable(() => {
-      previous = this.refreshBrowserHistory(runtime);
-    }))) return;
+    if (current && (!current(runtime.getState().config) || !this.historyReadable(() => this.refreshBrowserHistory(runtime)))) return;
     const launch = !this.observedSinceStart;
     this.observedSinceStart = true;
     for (const entry of runtime.getContributors()) {
       if (!entry.contributor.observe) continue;
       try {
         entry.contributor.observe({
-          previousLiveBaseline: previous?.get(entry.contributor.id),
           state: runtime.getState(),
           baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
           memo: this.memoFor(runtime, entry.contributor.id),
@@ -922,10 +911,6 @@ export class CloudSyncController {
     const sessionIdentity = runtime.getSessionIdentity?.();
     return {
       get: () => this.loadMemos(runtime)[contributorId] ?? null,
-      setLiveBaseline: (payload: unknown) => {
-        if (this.runtime !== runtime || this.generation !== generation || runtime.getSessionIdentity?.() !== sessionIdentity) return;
-        this.liveBaselines.set(contributorId, payload);
-      },
       set: (value: unknown) => {
         if (this.runtime !== runtime || this.generation !== generation || runtime.getSessionIdentity?.() !== sessionIdentity) return;
         const memos = { ...this.loadMemos(runtime), [contributorId]: value };
@@ -996,9 +981,7 @@ export class CloudSyncController {
       const id = entry.contributor.id;
       const retry = commit.attempts.get(id)?.retry;
       if (retry) {
-        payloads[id] = commit.prevBaseline?.[id];
-        const memo = retry.memoOnCommit?.((updateMemory ? this.memos : commit.memos)?.[id]);
-        if (memo !== undefined) (memoUpdates ??= {})[id] = memo;
+        payloads[id] = retry.baselinePayload;
         continue;
       }
       if (!entry.contributor.commitBaseline || !(id in payloads)) continue;
@@ -1018,10 +1001,6 @@ export class CloudSyncController {
       : null;
     this.historyEpoch += 1;
     if (updateMemory) {
-      this.liveBaselines.clear();
-      for (const [id, attempt] of commit.attempts) {
-        if (attempt.retry) this.liveBaselines.set(id, attempt.retry.liveBaseline);
-      }
       this.baseline = payloads;
       this.baselineLoaded = true;
       if (nextMemos) {
@@ -1078,7 +1057,6 @@ export class CloudSyncController {
     this.lastSignature = null;
     this.cloudSignature = null;
     this.appliedRevision = null;
-    this.liveBaselines.clear();
     this.baseline = null;
     this.baselineLoaded = false;
     this.pulledContributors = {};

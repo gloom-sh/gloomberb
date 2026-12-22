@@ -27,8 +27,6 @@ export interface SyncSnapshot {
 interface SyncContributorMemo {
   get(): unknown;
   set(value: unknown): void;
-  /** Comparison point for this session only, cleared on baseline commit. */
-  setLiveBaseline?(payload: unknown): void;
 }
 
 /** Shared by apply and collect for one contributor on one pass only. */
@@ -37,9 +35,8 @@ export interface SyncAttempt {
   /** A part of this contributor could not be saved. Retry even at the same revision. */
   retry?: {
     message: string;
-    liveBaseline?: unknown;
-    /** Update evidence for confirmed fields while retaining the previous durable baseline. */
-    memoOnCommit?: (memo: unknown) => unknown;
+    /** Confirmed fields with the unsaved workspace held at its prior baseline. */
+    baselinePayload?: unknown;
   };
   savedConfig?: AppState["config"];
 }
@@ -56,8 +53,6 @@ interface SyncCollectContext {
 }
 
 interface SyncObserveContext {
-  /** A sibling tab committed a new baseline while this tab held unsaved synced values. */
-  previousLiveBaseline?: unknown;
   state: AppState;
   baselinePayload: unknown;
   memo: SyncContributorMemo;

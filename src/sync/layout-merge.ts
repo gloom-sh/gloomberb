@@ -571,9 +571,7 @@ export function rememberCloudLayout(
   const intent = layoutIntent(local);
   if (!local || !intent) return;
   const { wire, pulled } = merged;
-  const previous = memo.get();
   memo.set({
-    ...(isRecord(previous) && previous.received ? { received: previous.received } : {}),
     intent, editedAt: wire.layoutEditedAt ?? null, synced: wire, pulled,
     pending: [...fingerprints(wire), ...(merged.pendingDeletions ?? [])],
     tabs: local.layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: editedAt(wire, i) })),

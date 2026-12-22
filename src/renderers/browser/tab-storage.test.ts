@@ -446,7 +446,7 @@ describe("two tabs of one browser", () => {
   }
   const symbols = async (tab: Tab) => (await tab.tickers.loadAllTickers()).map(({ metadata }) => metadata.ticker).sort();
 
-  test("a refused scheduled save is best effort and an immediate save reports the failure", async () => {
+  test("only a sync save requests confirmation when browser storage is full", async () => {
     const browser = new Browser();
     const { storage } = browser.page();
     const store = createBrowserConfigStore(storage);
@@ -456,7 +456,8 @@ describe("two tabs of one browser", () => {
       browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
       scheduleConfigSave(config);
       await flushPendingPersistence();
-      await expect(saveConfigImmediately(config)).rejects.toThrow("full");
+      await saveConfigImmediately(config);
+      await expect(saveConfigImmediately(config, { requirePersistence: true })).rejects.toThrow("full");
       browser.refuses = () => false;
       await saveConfigImmediately(config);
       expect(browser.values.has(BROWSER_STORAGE_KEYS.config)).toBe(true);
@@ -611,49 +612,6 @@ describe("two tabs of one browser", () => {
     expect(browser.writes).toBe(writes);
   });
 
-  test("a neighbour's partial sync keeps received evidence through a failed save and restart", async () => {
-    const { browser, cloud, first, second, peer, a, b, c } = await connected();
-    const rename = (tab: Tab, name: string) => tab.edit(() => ({ watchlists: [{ id: "list", name }] }));
-    rename(first, "B");
-    await first.save();
-    first.dispatch({ type: "NEW_LAYOUT", name: "Unsaved" });
-    browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
-    await a.poll();
-    expect(cloud.config()?.watchlists[0]?.name).toBe("B");
-    rename(second, "Later");
-    second.dispatch({ type: "NEW_LAYOUT", name: "Another" });
-    await b.poll();
-    await c.poll();
-    rename(peer, "C");
-    await c.poll();
-    browser.refuses = () => false;
-    const reopened = await browser.open();
-    expect(reopened.config.watchlists[0]?.name).toBe("B");
-    await reopened.connect(cloud).poll();
-    expect(reopened.config.watchlists[0]?.name).toBe("C");
-    expect(cloud.config()?.watchlists[0]?.name).toBe("C");
-  });
-
-  test("a neighbour's commit supersedes the live baseline of a failed save", async () => {
-    const { browser, cloud, first, second, peer, a, b, c } = await connected();
-    const rename = (tab: Tab, name: string) => tab.edit(() => ({ watchlists: [{ id: "list", name }] }));
-    rename(peer, "B");
-    await c.poll();
-    browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
-    await a.poll();
-    expect(first.config.watchlists[0]?.name).toBe("B");
-    browser.refuses = () => false;
-    rename(peer, "C");
-    await c.poll();
-    await b.poll();
-    expect(second.config.watchlists[0]?.name).toBe("C");
-    rename(peer, "D");
-    await c.poll();
-    await a.poll();
-    expect(first.config.watchlists[0]?.name).toBe("D");
-    expect(cloud.config()?.watchlists[0]?.name).toBe("D");
-  });
-
   test("an edit to a layout synced by another tab survives a concurrent deletion", async () => {
     const { cloud, first, second, peer, a, b, c } = await connected();
     first.dispatch({ type: "NEW_LAYOUT", name: "Shared" });
@@ -685,24 +643,6 @@ describe("two tabs of one browser", () => {
     for (const tab of [first, second, await browser.open()]) expect(tab.layoutNames).not.toContain("Transient");
     const baseline = a.baselineStore.load()?.["core.config"] as { layoutDeletions: unknown[] };
     expect(baseline.layoutDeletions).toHaveLength(1);
-  });
-
-  test("a live rename back to an earlier value uploaded by a neighbour is a new edit", async () => {
-    const { browser, cloud, first, second, a, b } = await connected();
-    const rename = (tab: Tab, name: string) => tab.edit(() => ({ watchlists: [{ id: "list", name }] }));
-    browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
-    rename(first, "B");
-    await a.poll();
-    await b.poll();
-    rename(first, "C");
-    await a.poll();
-    await b.poll();
-    expect(second.config.watchlists[0]?.name).toBe("C");
-    browser.refuses = () => false;
-    rename(second, "B");
-    await second.save();
-    await b.poll();
-    expect(cloud.config()?.watchlists[0]?.name).toBe("B");
   });
 
   test.each(["switch", "reset"])("a %s while a neighbour pulls retires its sync", async action => {
@@ -853,7 +793,7 @@ describe("two tabs of one browser", () => {
         return first.config;
       });
       void flushPendingPersistence();
-      void saveConfigImmediately(old).catch(error => { refused = error; });
+      void saveConfigImmediately(old, { requirePersistence: true }).catch(error => { refused = error; });
     };
     await first.switchTo("b");
     browser.onWrite = () => {};

@@ -2125,145 +2125,54 @@ function setCollections(device: Device, name: string) {
   } });
 }
 
-test.each([true, false])("a failed config write cannot roll back collections after restart (tab edit %s)", async tab => {
-  const { cloud, web, desktop } = await syncedDevices();
-  setCollections(desktop, "A");
-  await desktop.sync("state-change");
-  await web.sync("poll");
-  await flushPendingPersistence();
-  configSaves.push(web.state.config);
-  const before = web.history().baseline;
-  setCollections(desktop, "B");
-  if (tab) desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
-  await desktop.sync("state-change");
-  await flushPendingPersistence();
-  spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("quota"));
-  await web.sync("poll");
-  await flushPendingPersistence();
-  const failed = web.history().baseline;
-  web.restartFromDisk();
-  expect(web.state.config.watchlists[0]?.name).toBe("A");
-  await web.sync("startup");
-  expect(cloud.config()!.watchlists[0]?.name).toBe("B");
-  expect(cloud.config()!.portfolios[0]?.name).toBe("B");
-  expect(failed).toEqual(before);
-});
-
-for (const field of ["watchlists", "portfolios"] as const) {
-  const rename = (device: Device, name: string) => {
-    const config = device.state.config;
-    device.dispatch({ type: "SET_CONFIG", config: { ...config, [field]: [{ ...config[field][0]!, name }] } });
-  };
-  const label = field === "watchlists" ? "watchlist" : "portfolio";
-  test.each(["live", "reopened C"])(`renaming a ${label} back to B after two failed saves keeps the new edit (%s)`, async mode => {
+// These outcomes also run against the pre-tab-merge controller (d9d80f10e).
+// A failed config save can leave the file older than the accepted collections.
+test.each(["disk A", "disk B", "live", "reopen C", "reopen B"])(
+  "failed saves follow main for watchlist and portfolio renames (%s)", async scenario => {
     const { cloud, web, desktop } = await syncedDevices();
-    rename(web, "A");
+    setCollections(web, "A");
+    configSaves.push(web.state.config);
     await web.sync("state-change");
-    const baseline = web.history().baseline;
-    for (const name of ["B", "C"]) {
-      rename(web, name);
-      spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("quota"));
-      await web.sync("state-change");
-      expect(cloud.config()![field][0]!.name).toBe(name);
-      expect(web.history().baseline).toEqual(baseline);
-    }
-    if (mode === "reopened C") {
-      await configStore.saveConfig(web.state.config);
+    await desktop.sync("poll");
+    await flushPendingPersistence();
+    const browser = fullBrowserStore();
+    spyOn(configStore, "saveConfig").mockImplementation(async (config, options) => {
+      if (config.dataDir === web.state.config.dataDir) return browser.saveConfig(config, options);
+      configSaves.push(config);
+    });
+    const check = (config: AppState["config"], name: string) => {
+      expect([config.watchlists[0]?.name, config.portfolios[0]?.name]).toEqual([name, name]);
+    };
+    setCollections(web, "B");
+    if (scenario === "disk B") configSaves.push(web.state.config);
+    await web.sync("state-change");
+    check(cloud.config()!, "B");
+    check(web.history().baseline as AppState["config"], "B");
+    if (scenario.startsWith("disk")) {
+      await desktop.sync("poll");
+      setCollections(desktop, "C");
+      await desktop.sync("state-change");
+      check(cloud.config()!, "C");
       web.restartFromDisk();
-      expect(web.state.config[field][0]!.name).toBe("C");
+    } else {
+      setCollections(web, "C");
+      await web.sync("state-change");
+      check(web.history().baseline as AppState["config"], "C");
+      if (scenario === "reopen C") {
+        configSaves.push(web.state.config);
+        web.restartFromDisk();
+      }
+      setCollections(web, "B");
+      configSaves.push(web.state.config);
+      if (scenario === "reopen B") web.restartFromDisk();
     }
-    rename(web, "B");
-    await configStore.saveConfig(web.state.config);
+    spyOn(configStore, "saveConfig").mockImplementation(async config => { configSaves.push(config); });
     await web.sync("poll");
     await desktop.sync("poll");
-    expect([web.state.config, desktop.state.config, cloud.config()!].map(c => c[field][0]!.name)).toEqual(["B", "B", "B"]);
-  });
-
-  test.each(["saved", "unsaved", "edited again", "rejected", "confirmed on retry"])(
-    `a failed outgoing config save respects later ${label} edits after restart (%s)`, async scenario => {
-      const { cloud, web, desktop } = await syncedDevices();
-      const cloudName = () => cloud.config()![field][0]!.name;
-      rename(web, "A");
-      await web.sync("state-change");
-      await desktop.sync("poll");
-      const baseline = web.history().baseline;
-      rename(web, "B");
-      if (scenario !== "unsaved") await configStore.saveConfig(web.state.config);
-      if (scenario === "rejected") web.beforePush = async () => { throw new Error("rejected"); };
-      if (scenario === "confirmed on retry") web.afterPush = () => { throw new Error("lost"); };
-      const failWrite = () => spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("quota"));
-      failWrite();
-      await web.sync("state-change");
-      expect(web.phase()).toBe("error");
-      expect(cloudName()).toBe(scenario === "rejected" ? "A" : "B");
-      web.beforePush = web.afterPush = undefined;
-      if (scenario === "confirmed on retry") {
-        failWrite();
-        await web.sync("poll");
-      }
-      expect(web.history().baseline).toEqual(baseline);
-      await desktop.sync("poll");
-      expect(desktop.state.config[field][0]!.name).toBe(cloudName());
-      rename(desktop, "C");
-      await desktop.sync("state-change");
-      expect(cloudName()).toBe("C");
-      if (scenario === "edited again") {
-        rename(web, "D");
-        await configStore.saveConfig(web.state.config);
-      }
-      web.restartFromDisk();
-      expect(web.state.config[field][0]!.name).toBe(scenario === "unsaved" ? "A" : scenario === "edited again" ? "D" : "B");
-      await web.sync("startup");
-      const expected = scenario === "edited again" ? "D" : scenario === "rejected" ? "B" : "C";
-      expect([web.state.config[field][0]!.name, cloudName()]).toEqual([expected, expected]);
-    },
-  );
-}
-
-test("a rejected push keeps the pulled collection values as the live baseline", async () => {
-  const { cloud, web, desktop } = await syncedDevices();
-  setCollections(desktop, "B");
-  await desktop.sync("state-change");
-  web.dispatch({ type: "NEW_LAYOUT", name: "Pending" });
-  web.beforePush = async () => { throw new Error("rejected"); };
-  await web.sync("poll");
-  expect(web.state.config.watchlists[0]?.name).toBe("B");
-  expect(web.phase()).toBe("error");
-  web.beforePush = undefined;
-  setCollections(desktop, "C");
-  await desktop.sync("state-change");
-  await web.sync("poll");
-  expect(cloud.config()!.watchlists[0]?.name).toBe("C");
-  expect(cloud.config()!.portfolios[0]?.name).toBe("C");
-});
-
-test("bounded recovery history deduplicates retries and treats an evicted disk value as a local edit", async () => {
-  const { cloud, web } = await syncedDevices();
-  setCollections(web, "A");
-  await web.sync("state-change");
-  setCollections(web, "B");
-  await configStore.saveConfig(web.state.config);
-  const write = spyOn(configStore, "saveConfig");
-  const blocked = async () => {
-    write.mockRejectedValueOnce(new Error("quota"));
-    await web.sync("state-change");
-  };
-  const history = () => (web.history().memo as { received: string[] }).received;
-  await blocked();
-  const first = history();
-  await blocked();
-  expect(history()).toEqual(first);
-  for (let i = 0; i < 70; i++) {
-    setCollections(web, "later " + i);
-    await blocked();
-  }
-  expect(history().length).toBeLessThanOrEqual(128);
-  expect(history()).not.toContain(first[0]!);
-  web.restartFromDisk();
-  await web.sync("startup");
-  expect(cloud.config()!.watchlists[0]?.name).toBe("B");
-  expect(cloud.config()!.portfolios[0]?.name).toBe("B");
-});
+    const expected = scenario === "disk A" ? "A" : scenario === "disk B" ? "C" : "B";
+    for (const config of [web.state.config, desktop.state.config, cloud.config()!]) check(config, expected);
+  },
+);
 
 test("deleting the same tab a second time after restoring it keeps it deleted", async () => {
   const { cloud, web, desktop } = await syncedDevices();
@@ -2369,15 +2278,28 @@ async function exerciseLayoutSync(seed: number) {
     panes.set(key, new Set([...(panes.get(key) ?? []), instance]));
   };
   let collections = "Initial";
+  // Main can republish the names actually reopened from a stale file.
+  // Allow just that device's replay after a refused write, and still
+  // require every copy to agree. No layout assertion uses this exception.
+  const refused = new Set<Device>();
+  const reopened = new Map<Device, string>();
+  const restart = (device: Device) => {
+    device.restartFromDisk();
+    if (refused.delete(device)) reopened.set(device, device.state.config.watchlists[0]!.name);
+  };
   const removedIds = (config?: AppState["config"]) =>
     (config as { layoutDeletions?: { id: string }[] })?.layoutDeletions?.map(record => record.id) ?? [];
   let failed = false;
   let crashOnSave = false;
   let running = first;
   const save = spyOn(configStore, "saveConfig").mockImplementation(async config => {
-    if (failed) throw new Error("storage full");
+    if (failed) {
+      refused.add(running);
+      throw new Error("storage full");
+    }
+    refused.delete(running);
     configSaves.push(config);
-    if (crashOnSave) running.restartFromDisk();
+    if (crashOnSave) restart(running);
   });
   const poll = async (device: Device, fault: string) => {
     running = device;
@@ -2399,9 +2321,12 @@ async function exerciseLayoutSync(seed: number) {
       const turn = pick(22);
       steps.push("await " + turn);
       for (let i = 0; i < turn; i++) await Promise.resolve();
-      device.restartFromDisk();
+      restart(device);
     }
     await pending;
+    if (revision !== cloud.revision() && reopened.has(device)
+      && cloud.config()!.watchlists[0]?.name === reopened.get(device)) collections = reopened.get(device)!;
+    if (device.phase() === "synced") reopened.delete(device);
     if (device === old && revision !== cloud.revision()) {
       // The old client can republish a deleted tab or strip the evidence
       // of its deletion. In either case the old-build exception applies.
@@ -2477,7 +2402,7 @@ async function exerciseLayoutSync(seed: number) {
     }
     for (const device of devices.slice(1)) {
       device.contributor = coreConfigSyncContributor;
-      if (late) device.restartFromDisk();
+      if (late) restart(device);
       else device.restart(await freshConfig(profile, device.state.config.dataDir));
       await poll(device, "startup");
       expect(labels(device)).toEqual(["A", "B", "C"]);
@@ -2541,6 +2466,7 @@ async function exerciseLayoutSync(seed: number) {
           const outgoing = (seed + i) % 2 === 0;
           if (outgoing) {
             steps.push("outgoing from " + devices.indexOf(peer));
+            reopened.delete(peer);
             setCollections(peer, "Before " + i);
             configSaves.push(peer.state.config);
             await poll(peer, "full");
@@ -2551,7 +2477,7 @@ async function exerciseLayoutSync(seed: number) {
               await poll(peer, "full");
               if (i % 3 === 1) {
                 configSaves.push(peer.state.config);
-                peer.restartFromDisk();
+                restart(peer);
               }
               setCollections(peer, "Before " + i);
               configSaves.push(peer.state.config);
@@ -2559,15 +2485,16 @@ async function exerciseLayoutSync(seed: number) {
               expect(cloud.config()!.watchlists[0]?.name).toBe("Before " + i);
               expect(cloud.config()!.portfolios[0]?.name).toBe("Before " + i);
             }
-            peer.restartFromDisk();
+            restart(peer);
             await poll(first, "poll");
           }
           collections = "Lists " + i;
+          reopened.delete(first);
           setCollections(first, collections);
           await poll(first, "edit");
           if (!outgoing) {
             await poll(peer, "full");
-            peer.restartFromDisk();
+            restart(peer);
           }
           continue;
         }
@@ -2581,7 +2508,7 @@ async function exerciseLayoutSync(seed: number) {
           expectPane(name, "help:" + name);
           // No scheduler write yet. Sync must save what it publishes.
           await poll(device, "edit");
-          device.restartFromDisk();
+          restart(device);
           expect(labels(device)).toContain(name);
           if (action === "unsaved" || device.layoutNames().length === 1) continue;
           const exported = device.state.config;
@@ -2598,7 +2525,7 @@ async function exerciseLayoutSync(seed: number) {
           break;
         }
         case "restart":
-          device.restartFromDisk();
+          restart(device);
           continue;
         default:
           await poll(device, action);
