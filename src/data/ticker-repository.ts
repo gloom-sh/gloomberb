@@ -11,6 +11,32 @@ function parseTickerMetadata(json: string): TickerMetadata {
 }
 
 /**
+ * What a save of `metadata` writes, given the copy it was built on (`base`, none for a row this program has
+ * not read) and the row as it is stored now, both as JSON. Null when another program deleted the row since.
+ */
+export function mergeTickerRow(metadata: TickerMetadata, base: string | undefined, stored: string | null): TickerMetadata | null {
+  if (base === undefined) return metadata;
+  if (stored === null) return null;
+  const mine = serializeJson(metadata);
+  if (stored === base || stored === mine) return metadata;
+  try {
+    const rows = [base, stored, mine].map((row) => JSON.parse(row) as TickerMetadata);
+    const portfolios = [...new Set(rows.flatMap((row) => row.positions.map((lot) => lot.portfolio)))];
+    // Lots carry no id, so a list of them merges whole: one list per portfolio keeps an edit to another's.
+    const [before, after, target] = rows.map((row) => ({
+      ...row, positions: portfolios.map((id) => ({ id, lots: row.positions.filter((lot) => lot.portfolio === id) })),
+    }) as unknown as ProfileJson) as [ProfileJson, ProfileJson, ProfileJson];
+    const merged = applyProfileEdits(target, diffProfile(before, after)) as unknown as Omit<TickerMetadata, "positions"> & {
+      positions: Array<{ lots: TickerMetadata["positions"] }>;
+    };
+    return { ...merged, positions: merged.positions.flatMap(({ lots }) => lots) };
+  } catch (error) {
+    logFailure("data.ticker-repository", "Reading a ticker row another program changed failed")(error);
+    return metadata;
+  }
+}
+
+/**
  * Ticker rows are shared like config.json: a `gloom watchlist add` or `portfolio position set` run
  * beside the app writes the row the app holds a copy of, and another copy of the app (the desktop app beside the terminal one) can delete a row in its cleanup.
  */
@@ -130,19 +156,7 @@ export class TickerRepository {
     return {
       symbol,
       preview: metadata,
-      resolve: (stored) => {
-        const base = this.copies.get(symbol);
-        if (base === undefined) return metadata;
-        if (stored === null) return null;
-        if (stored === base || stored === mine) return metadata;
-        try {
-          const edits = diffProfile(JSON.parse(base) as ProfileJson, JSON.parse(stored) as ProfileJson);
-          return applyProfileEdits(JSON.parse(mine) as ProfileJson, edits);
-        } catch (error) {
-          logFailure("data.ticker-repository", "Reading a ticker row another program changed failed")(error);
-          return metadata;
-        }
-      },
+      resolve: (stored) => mergeTickerRow(metadata, this.copies.get(symbol), stored),
       landed: (written) => {
         if (written === null) return;
         this.copies.set(symbol, mine);

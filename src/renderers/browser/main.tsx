@@ -22,6 +22,7 @@ import {
 import { loadWebBundledPlugins } from "./bundled-plugins";
 import { BROWSER_DATA_DIR, hasSavedBrowserConfig, installBrowserConfigStore } from "./config-host";
 import { browserRendererHost, browserUiHost } from "./ui-host";
+import { tabStorage } from "./tab-storage";
 import { installBrowserAppBadgeHost } from "./app-badge-host";
 import { isBrowserAppActive } from "./activity";
 import { setAppActive } from "../../state/app/activity";
@@ -145,9 +146,9 @@ async function boot(): Promise<void> {
     root: appRootElement,
     save: (frame) => {
       try {
-        localStorage.setItem(BROWSER_STORAGE_KEYS.bootFrame, JSON.stringify(frame));
+        tabStorage().setItem(BROWSER_STORAGE_KEYS.bootFrame, JSON.stringify(frame));
       } catch {
-        // Intentional ignore: storage full or blocked; the next launch draws the bare shell.
+        // Intentional ignore: storage full, blocked or replaced by another tab; the next launch draws the bare shell.
       }
     },
   });
