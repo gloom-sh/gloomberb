@@ -212,7 +212,7 @@ export function noteLayoutEdit(config: AppConfig, baseline: unknown, value: unkn
   // Two browser pages can show different tabs forever. Don't make them
   // rewrite a shared memo on every poll just to record their selection.
   if (!recovered && memo?.tabs?.length === tabs.length && tabs.every((tab, i) => tab.intent === memo.tabs![i]!.intent)) return null;
-  const pending = recovered ? [...fingerprints(local), ...versions(saving?.deletions)] : memo?.pending;
+  const pending = recovered ? [...fingerprints(local, memo?.pending, recovered), ...versions(saving?.deletions)] : memo?.pending;
   return { intent, editedAt, tabs, pulled: recovered ?? memo?.pulled, pending };
 }
 
@@ -557,8 +557,13 @@ export function mergeLayouts(
   return { layouts: applied, activeLayoutIndex, layout: applied[activeLayoutIndex]!.layout };
 }
 
-function fingerprints(copy: Workspace) {
-  return copy.layouts.flatMap((tab, i) => tab.id ? [{ id: tab.id, intent: tabIntent(tab), editedAt: editedAt(copy, i) }] : []);
+function fingerprints(copy: Workspace, pending?: TabVersion[], pulled?: Workspace) {
+  // Until a pull sees the tab or a push succeeds, the first upload is
+  // our only comparison point. A rejected retry isn't a newer baseline.
+  const prior = new Map(pending?.filter(tab => !tab.deletionId).map(tab => [tab.id, tab]));
+  for (const tab of pulled?.layouts ?? []) if (tab.id) prior.delete(tab.id);
+  return copy.layouts.flatMap((tab, i) => tab.id
+    ? [prior.get(tab.id) ?? { id: tab.id, intent: tabIntent(tab), editedAt: editedAt(copy, i) }] : []);
 }
 
 export function rememberCloudLayout(
@@ -573,7 +578,7 @@ export function rememberCloudLayout(
   const { wire, pulled } = merged;
   memo.set({
     intent, editedAt: wire.layoutEditedAt ?? null, synced: wire, pulled,
-    pending: [...fingerprints(wire), ...(merged.pendingDeletions ?? [])],
+    pending: [...fingerprints(wire, readMemo(memo.get())?.pending, pulled), ...(merged.pendingDeletions ?? [])],
     tabs: local.layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: editedAt(wire, i) })),
   } satisfies LayoutMemo);
 }

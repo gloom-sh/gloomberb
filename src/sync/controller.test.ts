@@ -1834,6 +1834,32 @@ test.each([false, true])("a lost push response keeps two identical tabs exactly 
   expect(saved).toEqual(uploaded);
 });
 
+test("retrying a pane edit keeps the original unacknowledged tab as its comparison point", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const before = cloud.config()!;
+  web.dispatch({ type: "NEW_LAYOUT", name: "Notes" });
+  web.afterPush = () => { throw new Error("response lost"); };
+  await web.sync("state-change");
+  web.afterPush = undefined;
+  const original = cloud.config()!;
+  // A legacy writer omits Notes. A later whole-workspace save includes
+  // the original blank Notes again, with a newer workspace date.
+  cloud.updateConfig(() => before);
+  addPane(web, "help:notes");
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("state-change");
+  web.beforePush = undefined;
+  cloud.updateConfig(() => ({
+    ...__syncContributorInternalsForTests.collectCoreConfigPayload(original) as AppState["config"],
+    layoutEditedAt: Date.now() + 1000,
+  }));
+  await web.sync("poll");
+  await desktop.sync("poll");
+  for (const config of [web.state.config, desktop.state.config, cloud.config()!]) {
+    expect(config.layouts.at(-1)?.layout.instances.map(pane => pane.instanceId)).toEqual(["help:notes"]);
+  }
+});
+
 test("a pull interrupted after saving idless twins but before recording history matches each once", async () => {
   const { cloud, web, desktop } = await syncedDevices();
   desktop.dispatch({ type: "NEW_LAYOUT", name: "Twin" });
@@ -2578,7 +2604,7 @@ test("seeded layout edits and interrupted sync converge", async () => {
   const start = Number(process.env.LAYOUT_SYNC_SEED ?? 1);
   const seeds = process.env.LAYOUT_SYNC_RUNS
     ? Array.from({ length: Number(process.env.LAYOUT_SYNC_RUNS) }, (_, i) => start + i)
-    : [1, 2, 3, 6, 10, 15, 66, 75, 94, 96, 109, 158, 329, 409, 497, 551, 628, 629, 806, 807, 1147, 1645, 2212, 3012, 4356, 5859, 7801, 9832];
+    : [1, 2, 3, 6, 10, 15, 66, 75, 94, 96, 109, 158, 329, 409, 497, 551, 628, 629, 806, 807, 1147, 1645, 2212, 3012, 4356, 5859, 7801, 9832, 2500771];
   for (const seed of seeds) await exerciseLayoutSync(seed);
 }, 600_000);
 
