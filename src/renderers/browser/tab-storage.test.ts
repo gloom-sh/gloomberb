@@ -3,7 +3,7 @@ import { appReducer, createInitialState, type AppAction, type AppState } from ".
 import { JsonPersistence } from "../../data/json-persistence";
 import { BROWSER_SAVED_DATA_KEY, BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
 import { JsonTickerRepository } from "../../data/json-ticker-repository";
-import { coreConfigSyncContributor } from "../../sync/core-contributors";
+import { coreConfigSyncContributor, createCoreSyncContributors } from "../../sync/core-contributors";
 import { createSharedCloud } from "../../test-support/sync-cloud";
 import { untouchedStarter } from "../../sync/starter-layouts";
 import { createTestTicker } from "../../test-support/ticker";
@@ -151,7 +151,7 @@ class Tab {
   reset() { return this.store.resetAllData(BROWSER_DATA_DIR); }
 
   /** Each page has a long-lived controller. The config host is process-wide in the test runner. */
-  connect(cloud: ReturnType<typeof createSharedCloud>) {
+  connect(cloud: ReturnType<typeof createSharedCloud>, collections = false) {
     const controller = new CloudSyncController();
     const hooks = { online: true, pause: undefined as (() => Promise<void>) | undefined };
     const transport = cloud.transport(hooks);
@@ -173,7 +173,8 @@ class Tab {
         baselineStore,
         workspaceStore: this.workspaceStore,
         getAccountId: () => account,
-        getContributors: () => [{ pluginId: "core", contributor: coreConfigSyncContributor }],
+        getContributors: () => (collections ? createCoreSyncContributors() : [coreConfigSyncContributor])
+          .map(contributor => ({ pluginId: "core", contributor })),
         getTransport: () => ({ pluginId: "core", transport }),
       });
     } finally {
@@ -549,6 +550,54 @@ describe("two tabs of one browser", () => {
     return { browser, cloud, first, second, peer, a, b, c };
   }
 
+  async function overlappingFirstPolls(write: "saved" | "refused", holdings = false) {
+    const { browser, first, second } = await signedIn("a");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    const lists = (name: string) => ({
+      watchlists: [{ id: "watchlist", name }],
+      portfolios: [{ id: "main", name, currency: "USD" }],
+    });
+    first.edit(() => lists("A"));
+    await first.save();
+    peer.edit(() => lists("B"));
+    if (holdings) {
+      for (const page of [first, second, peer]) {
+        const ticker = createTestTicker("AAPL", "Apple", { portfolios: ["main"], positions: [lot("main", page === peer ? 2 : 1)] });
+        page.dispatch({ type: "UPDATE_TICKER", ticker });
+        if (page !== second) await page.tickers.saveTicker(ticker);
+      }
+    }
+    const c = peer.connect(cloud, holdings);
+    await c.poll();
+    const a = first.connect(cloud, holdings);
+    const b = second.connect(cloud, holdings);
+    expect(b.baselineStore.load()?.["core.config"]).toBeUndefined();
+    // B has read the cloud but has yet to apply it when A commits.
+    b.hooks.pause = async () => {
+      b.hooks.pause = undefined;
+      browser.refuses = key => write === "refused" && key === BROWSER_STORAGE_KEYS.config;
+      await a.poll();
+      await flushPendingPersistence();
+      browser.refuses = () => false;
+    };
+    await b.poll();
+    return { browser, first, second, peer, cloud, a, b, c };
+  }
+
+  test.each(["refused", "saved"] as const)("overlapping first polls keep the account's lists and portfolios (write %s)", async write => {
+    const { second, cloud } = await overlappingFirstPolls(write);
+    for (const config of [cloud.config()!, second.config]) {
+      expect([config.watchlists[0]?.name, config.portfolios[0]?.name]).toEqual(["B", "B"]);
+    }
+  });
+
+  test.each(["refused", "saved"] as const)("overlapping first polls keep the account's holding (write %s)", async write => {
+    const { second, peer, c } = await overlappingFirstPolls(write, true);
+    await c.poll();
+    for (const page of [peer, second]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(2);
+  });
+
   const renameList = (name: string) => (config: AppConfig) => ({
     watchlists: config.watchlists.map(list => ({ ...list, name })),
   });
@@ -739,13 +788,19 @@ describe("two tabs of one browser", () => {
         n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
         return Math.floor(n / 2 ** 32 * limit);
       };
-      const { browser, first, second, peer, a, b, c, cloud } = await connected();
+      const fresh = seed % 3 === 1;
+      const { browser, first, second, peer, a, b, c, cloud } = await (fresh ? overlappingFirstPolls("refused") : connected());
       const pages = [first, second, peer];
       const polls = [a.poll, b.poll, c.poll];
       const expected = new Map<string, string>();
       let list = peer.config.watchlists[0]!.name;
       const steps: string[] = [];
       try {
+        if (fresh) {
+          steps.push("overlapping first polls, first config write refused");
+          expect(cloud.config()!.watchlists[0]?.name).toBe(list);
+          expect(cloud.config()!.portfolios[0]?.name).toBe("B");
+        }
         // Each added layout is edited or deleted at most once, so every
         // change is uncontested regardless of the order the copies travel.
         for (let i = 0; i < 18; i++) {
