@@ -1258,57 +1258,47 @@ function listingTag(position: FilePosition): string {
     .join("/");
 }
 
-/** Drop floating-point noise from calculated costs. */
+/** Keep calculated quantities and costs at 15 significant digits. */
 function tidy(value: number): number {
   return Number(value.toPrecision(15));
 }
 
 type PositionAmounts = Pick<ReadRow, "setId" | "line" | "shareText" | "shares" | "avgCost" | "currency" | "dateAcquired">;
 
-type Amount = { shares: number; shareText?: string; avgCost?: number | null };
-
-/**
- * File cells still have their original decimal digits. Saved lots have only
- * a number, whose shortest decimal spelling may use an exponent. Align both
- * on a common scale before adding, then convert the final balance once.
- */
-function decimalSum(rows: readonly Amount[], value: (row: Amount) => number | string, absolute = false): number {
+// Use the original decimal cells only to detect cancellation. The cell
+// length limit bounds the scale, even for the smallest accepted fraction.
+function cancels(rows: readonly PositionAmounts[]): boolean {
+  if (!rows.some((row) => row.shares < 0) || !rows.some((row) => row.shares > 0)) return false;
   let total = 0n;
-  let scale = 0;
-  for (const row of rows) {
-    const term = value(row);
-    if (typeof term === "number" && !Number.isFinite(term)) return NaN;
-    const [digits, exponent = "0"] = String(term).split("e");
-    const [whole, fraction = ""] = digits!.split(".");
-    const places = fraction.length - Number(exponent);
-    if (places > scale) {
-      total *= 10n ** BigInt(places - scale);
-      scale = places;
-    }
-    const units = BigInt(whole + fraction) * 10n ** BigInt(scale - places);
-    total += absolute && units < 0n ? -units : units;
+  for (const { shareText } of rows) {
+    const [whole, fraction = ""] = shareText.split(".");
+    total += BigInt(whole + fraction.padEnd(MAX_NUMBER_CELL, "0"));
   }
-  return Number(`${total}e-${scale}`);
+  return total === 0n;
 }
 
-export function sumShares(rows: readonly Amount[], absolute = false): number {
-  return decimalSum(rows, (row) => row.shareText ?? row.shares, absolute);
+function setShares(rows: readonly PositionAmounts[]): number {
+  return cancels(rows) ? 0 : tidy(rows.reduce((sum, row) => sum + row.shares, 0));
 }
 
-/** File rows and saved lots use the same original, absolute cost weights. */
-export function averageCost(rows: readonly Amount[]): number | null {
-  if (!rows.length || !rows.every((row) => Number.isFinite(row.avgCost))) return null;
-  if (rows.length === 1) return rows[0]!.avgCost!;
-  const held = sumShares(rows, true);
-  const cost = decimalSum(rows, (row) => row.avgCost! * Math.abs(row.shares));
-  return tidy(cost / held);
+// Round once per compatible set, then again when independent identifiers
+// resolve to one listing. Lookup subdivisions must never introduce rounding.
+function sumShares(rows: readonly PositionAmounts[]): number {
+  if (rows.every((row) => row.setId === rows[0]!.setId)) return setShares(rows);
+  if (cancels(rows)) return 0;
+  let total = 0;
+  for (const set of Map.groupBy(rows, (row) => row.setId).values()) total += setShares(set);
+  return tidy(total);
 }
 
 /** Sum original rows in file order so lookup groups never change rounding or absolute cost weights. */
 export function positionTotals(rows: readonly PositionAmounts[]) {
   const first = rows[0]!;
   const shares = sumShares(rows);
-  const avgCost = averageCost(rows);
+  const held = rows.reduce((sum, row) => sum + Math.abs(row.shares), 0);
+  const costed = rows.every((row) => row.avgCost !== null);
+  const avgCost = rows.length === 1 ? first.avgCost
+    : costed ? tidy(rows.reduce((sum, row) => sum + row.avgCost! * Math.abs(row.shares), 0) / held) : null;
   const dates = rows.map((row) => row.dateAcquired).filter((date): date is string => !!date).sort();
   return { shares, avgCost, currency: first.currency, dateAcquired: dates[0] ?? null, lines: rows.map((row) => row.line) };
 }
@@ -2046,7 +2036,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
     }
     // Each group has uniform identifiers. Only its first row is needed to check for possible matches.
     const openGroups = [...bySymbol.values()].flat()
-      .filter((rows) => sumShares(rows) !== 0)
+      .filter((rows) => setShares(rows) !== 0)
       .map((rows) => rows[0]!);
     const positions: FilePosition[] = [];
     const ibkrSkippedGroups: IbkrSkippedGroup[] = [];
