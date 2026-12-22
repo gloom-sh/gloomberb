@@ -2187,13 +2187,38 @@ test.each([true, false])("a failed config write cannot roll back collections aft
 });
 
 for (const field of ["watchlists", "portfolios"] as const) {
+  const rename = (device: Device, name: string) => {
+    const config = device.state.config;
+    device.dispatch({ type: "SET_CONFIG", config: { ...config, [field]: [{ ...config[field][0]!, name }] } });
+  };
+  const label = field === "watchlists" ? "watchlist" : "portfolio";
+  test.each(["live", "reopened C"])(`renaming a ${label} back to B after two failed saves keeps the new edit (%s)`, async mode => {
+    const { cloud, web, desktop } = await syncedDevices();
+    rename(web, "A");
+    await web.sync("state-change");
+    const baseline = web.history().baseline;
+    for (const name of ["B", "C"]) {
+      rename(web, name);
+      spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("quota"));
+      await web.sync("state-change");
+      expect(cloud.config()![field][0]!.name).toBe(name);
+      expect(web.history().baseline).toEqual(baseline);
+    }
+    if (mode === "reopened C") {
+      await configStore.saveConfig(web.state.config);
+      web.restartFromDisk();
+      expect(web.state.config[field][0]!.name).toBe("C");
+    }
+    rename(web, "B");
+    await configStore.saveConfig(web.state.config);
+    await web.sync("poll");
+    await desktop.sync("poll");
+    expect([web.state.config, desktop.state.config, cloud.config()!].map(c => c[field][0]!.name)).toEqual(["B", "B", "B"]);
+  });
+
   test.each(["saved", "unsaved", "edited again", "rejected", "confirmed on retry"])(
-    `a failed outgoing config save respects later ${field === "watchlists" ? "watchlist" : "portfolio"} edits after restart (%s)`, async scenario => {
+    `a failed outgoing config save respects later ${label} edits after restart (%s)`, async scenario => {
       const { cloud, web, desktop } = await syncedDevices();
-      const rename = (device: Device, name: string) => {
-        const config = device.state.config;
-        device.dispatch({ type: "SET_CONFIG", config: { ...config, [field]: [{ ...config[field][0]!, name }] } });
-      };
       const cloudName = () => cloud.config()![field][0]!.name;
       rename(web, "A");
       await web.sync("state-change");
@@ -2231,6 +2256,34 @@ for (const field of ["watchlists", "portfolios"] as const) {
     },
   );
 }
+
+test("bounded recovery history deduplicates retries and treats an evicted disk value as a local edit", async () => {
+  const { cloud, web } = await syncedDevices();
+  setCollections(web, "A");
+  await web.sync("state-change");
+  setCollections(web, "B");
+  await configStore.saveConfig(web.state.config);
+  const write = spyOn(configStore, "saveConfig");
+  const blocked = async () => {
+    write.mockRejectedValueOnce(new Error("quota"));
+    await web.sync("state-change");
+  };
+  const history = () => (web.history().memo as { received: string[] }).received;
+  await blocked();
+  const first = history();
+  await blocked();
+  expect(history()).toEqual(first);
+  for (let i = 0; i < 70; i++) {
+    setCollections(web, "later " + i);
+    await blocked();
+  }
+  expect(history().length).toBeLessThanOrEqual(128);
+  expect(history()).not.toContain(first[0]!);
+  web.restartFromDisk();
+  await web.sync("startup");
+  expect(cloud.config()!.watchlists[0]?.name).toBe("B");
+  expect(cloud.config()!.portfolios[0]?.name).toBe("B");
+});
 
 test("deleting the same tab a second time after restoring it keeps it deleted", async () => {
   const { cloud, web, desktop } = await syncedDevices();
@@ -2512,6 +2565,20 @@ async function exerciseLayoutSync(seed: number) {
             configSaves.push(peer.state.config);
             await poll(peer, "full");
             expect(cloud.config()!.watchlists[0]?.name).toBe("Before " + i);
+            if (i % 3 !== 0) {
+              steps.push("rename back" + (i % 3 === 1 ? " after restart" : ""));
+              setCollections(peer, "Interim " + i);
+              await poll(peer, "full");
+              if (i % 3 === 1) {
+                configSaves.push(peer.state.config);
+                peer.restartFromDisk();
+              }
+              setCollections(peer, "Before " + i);
+              configSaves.push(peer.state.config);
+              await poll(peer, "edit");
+              expect(cloud.config()!.watchlists[0]?.name).toBe("Before " + i);
+              expect(cloud.config()!.portfolios[0]?.name).toBe("Before " + i);
+            }
             peer.restartFromDisk();
             await poll(first, "poll");
           }
