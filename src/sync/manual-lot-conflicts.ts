@@ -304,6 +304,7 @@ export function computeManualLotLocalInputDigest(state: Pick<AppState, "config" 
       brokerId: portfolio.brokerId ?? null,
       brokerInstanceId: portfolio.brokerInstanceId ?? null,
       brokerAccountId: portfolio.brokerAccountId ?? null,
+      lastSyncedAt: portfolio.lastSyncedAt ?? null,
     }))
     .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   const brokerInstances = state.config.brokerInstances
@@ -317,6 +318,7 @@ export function computeManualLotLocalInputDigest(state: Pick<AppState, "config" 
     cusip: string | null;
     assetCategory: string | null;
     lots: Record<string, string[]>;
+    receipts: Record<string, string[]>;
   }> = {};
   for (const ticker of [...state.tickers.keys()].sort()) {
     const metadata = state.tickers.get(ticker)!.metadata;
@@ -329,7 +331,8 @@ export function computeManualLotLocalInputDigest(state: Pick<AppState, "config" 
       list.push(position);
       byPortfolio.set(position.portfolio, list);
     }
-    if (byPortfolio.size === 0) continue;
+    const receipts = readMergedLots(metadata.mergedLots);
+    if (!byPortfolio.size && !Object.keys(receipts).length) continue;
     const lots: Record<string, string[]> = {};
     for (const portfolioId of [...byPortfolio.keys()].sort()) {
       lots[portfolioId] = sortedBagSignature(byPortfolio.get(portfolioId)!);
@@ -340,7 +343,7 @@ export function computeManualLotLocalInputDigest(state: Pick<AppState, "config" 
       isin: typeof metadata.isin === "string" ? metadata.isin : null,
       cusip: typeof metadata.cusip === "string" ? metadata.cusip : null,
       assetCategory: typeof metadata.assetCategory === "string" ? metadata.assetCategory : null,
-      lots,
+      receipts, lots,
     };
   }
   return digestValue({ portfolios, brokerInstances, holdings });
@@ -759,16 +762,17 @@ export function evaluateManualLotPreflight({
       const priced = sameBasis ? restorePriceBasis(source, target) : target;
       return provenListing ? restoreLotSources(source, priced, []) : priced;
     };
-    const localPositions = restore(rawBaselinePositions, rawLocalPositions);
-    const pulledPositions = restore(rawBaselinePositions, rawPulledPositions);
+    const baselineListing = baselineRow ? hydrateTickerMetadata(baselineRow) : undefined;
+    const compatibleBase = provenSameListing(localMeta, baselineRow, ticker)
+      && provenSameListing(baselineListing, pulledRow, ticker);
 
     const localMergedLots = readMergedLots(localMeta?.mergedLots);
     const baselineMergedLots = readMergedLots(baselineRow?.mergedLots);
     const pulledMergedLots = readMergedLots(pulledRow?.mergedLots);
 
     const portfolioIds = new Set<string>();
-    for (const lot of localPositions) if (lot.broker === "manual") portfolioIds.add(lot.portfolio);
-    for (const lot of pulledPositions) if (lot.broker === "manual") portfolioIds.add(lot.portfolio);
+    for (const lot of rawLocalPositions) if (lot.broker === "manual") portfolioIds.add(lot.portfolio);
+    for (const lot of rawPulledPositions) if (lot.broker === "manual") portfolioIds.add(lot.portfolio);
     for (const lot of rawBaselinePositions) if (lot.broker === "manual") portfolioIds.add(lot.portfolio);
     if (adoptionForTicker) {
       for (const portfolioId of Object.keys(adoptionForTicker)) portfolioIds.add(portfolioId);
@@ -779,13 +783,15 @@ export function evaluateManualLotPreflight({
       const id = manualLotScopeId(portfolioId, ticker);
       const hasAlias = canonicalWithIncomingAlias.has(id);
       const hasRemoteInfo = pulledHasPositions || (pulledTickersById !== null && !pulledHasRow && !hasAlias);
-      const here = manualLotsOf(localPositions, portfolioId);
-      const there = hasRemoteInfo ? manualLotsOf(pulledPositions, portfolioId) : null;
       const baselineLots = baselineTickers !== null ? manualLotsOf(rawBaselinePositions, portfolioId) : null;
       const adoptedScope = adoptionForTicker?.[portfolioId] ?? null;
       const removingPortfolio = removingPortfolios.get(portfolioId);
       const localBase = adoptedScope?.local ?? baselineLots;
       const cloudBase = adoptedScope?.remote ?? baselineLots;
+      const local = manualLotsOf(rawLocalPositions, portfolioId);
+      const remote = manualLotsOf(rawPulledPositions, portfolioId);
+      const here = localBase && compatibleBase ? restore(localBase, local) : local;
+      const there = !hasRemoteInfo ? null : cloudBase && compatibleBase ? restore(cloudBase, remote) : remote;
       const localChanged = !localBase || !sameLots(here, localBase);
       const localLots = restore(there ?? [], here);
       const cloudLots = restore(here, there ?? []);
@@ -844,7 +850,7 @@ export function evaluateManualLotPreflight({
         kind = "untracked-diverged";
       }
 
-      const combinedLots = provenListing && kind !== "removed-portfolio"
+      const combinedLots = provenListing && compatibleBase && kind !== "removed-portfolio"
         && (!adoptedScope || sameLots(adoptedScope.local, adoptedScope.remote))
         ? computeCombinedLots(localLots, cloudLots, cloudBase) : undefined;
       const resultLots = {

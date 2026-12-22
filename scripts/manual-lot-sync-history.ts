@@ -126,9 +126,13 @@ class Cloud {
     return {
       id: "synthetic-cloud",
       isAvailable: () => device.online,
-      pullSnapshot: async () => ({
-        snapshot: stored(this.snapshot), revision: this.snapshot ? this.revision : null, updatedAt: null,
-      }),
+      pullSnapshot: async () => {
+        if (device.failNextPull) {
+          device.failNextPull = false;
+          throw new Error("offline");
+        }
+        return { snapshot: stored(this.snapshot), revision: this.snapshot ? this.revision : null, updatedAt: null };
+      },
       pushSnapshot: async (snapshot, options) => {
         const hook = device.beforePush;
         device.beforePush = undefined;
@@ -161,6 +165,7 @@ class Device {
   state = createInitialState(createDefaultConfig(":memory:"));
   controller = new CloudSyncController();
   online = true;
+  failNextPull = false;
   afterSave?: (row: TickerRecord) => Promise<void>;
   beforePush?: () => Promise<void>;
   onRejected?: () => void;
@@ -341,7 +346,7 @@ class History {
   resolvedReviews = 0;
 
   constructor(readonly dir: string, readonly seed: number) {
-    // Reproducible values and device assignment. The schedule itself is explicit.
+    // Reproducible terms and device assignment independent of the schedule.
     const n = Math.imul(seed, 0x9e3779b1) >>> 0;
     this.shared = { initial: trade(20 + (n & 31)) };
     this.added = trade(1 + ((n >>> 6) & 7));
@@ -436,7 +441,7 @@ async function exerciseReviewBranches(
 ): Promise<string[]> {
   const errors: string[] = [];
   for (const branch of branches) {
-    console.log(`seed=${parent.seed} choice=${branch.choice}`);
+    console.log(`seed=${parent.seed} history=${activeHistory} choice=${branch.choice}`);
     const subDir = mkdtempSync(join(parent.dir, `branch-${branch.choice}-`));
     const h = new History(subDir, parent.seed);
     try {
@@ -1229,6 +1234,7 @@ async function resolveLedger(h: History, device: Device, expected: Ledger): Prom
   return [];
 }
 
+const originalNames = Object.keys(histories);
 const boundaries = [
   "cleanup", "config", "pending memo", "ack 0", "save FIRST", "ack 1", "save SECOND", "ack 2",
   "applied memo", "push", "baseline", "clear memo",
@@ -1456,6 +1462,79 @@ histories["revert an acknowledged row before a later save fails"] = async (h, se
   return h.settle(expected);
 };
 
+histories["deferred review survives unrelated snapshots and a failed resolution pull"] = async (h, seed) => {
+  await h.agree(h.shared);
+  const local = { ...h.shared, local: h.added };
+  const remote = { ...h.shared, remote: h.peer };
+  await h.a.write(local);
+  await h.b.write(remote);
+  await h.b.sync();
+  await h.a.sync();
+  const first = h.a.controller.getManualLotConflict();
+  if (!first) return ["concurrent purchases did not pause for review"];
+  h.a.controller.dismissManualLotConflict(first.id);
+  h.cloud.legacyWrite((snapshot) => {
+    const config = snapshot.contributors[CFG]!.payload as AppConfig;
+    config.layout = { dockRoot: null, floating: [], detached: [], instances: [] };
+    const collections = snapshot.contributors[COL]!.payload as Collections;
+    collections.portfolios![0]!.lastSyncedAt = seed + 100;
+    Object.assign(cloudRows(snapshot)[0]!, { quote: { price: seed + 20 } });
+  });
+  const unrelated = { ...h.added, symbol: "OTHER" };
+  await h.a.write({ ...local, unrelated });
+  await h.a.sync();
+  const held = h.a.controller.getManualLotConflict();
+  if (!held?.dismissed || held.id === first.id) return ["unrelated edits reopened review or left a choice valid"];
+  const stale = await h.a.controller.resolveManualLotConflict(first.id, "use-cloud");
+  if (stale.ok || stale.reason !== "stale") return ["stale choice accepted"];
+  h.a.controller.reopenManualLotConflict();
+  h.a.failNextPull = true;
+  const failed = await h.a.controller.resolveManualLotConflict(held.id, "keep-both");
+  if (failed.ok || failed.reason !== "sync-failed") return ["failed pull was mistaken for a choice"];
+  await h.a.sync();
+  const closed = h.a.controller.getManualLotConflict();
+  h.a.controller.reopenManualLotConflict();
+  const retry = h.a.controller.getManualLotConflict();
+  if (!retry || retry.dismissed || retry === closed) return ["closed prompt could not reopen"];
+  const expected = { ...local, remote: h.peer, unrelated };
+  const errors = await resolveLedger(h, h.a, expected);
+  if (errors.length) return errors;
+  return h.settle(expected);
+};
+
+histories["alias in another portfolio does not mask a sale"] = async (h) => {
+  const listing = { exchange: "HKEX", currency: "HKD" };
+  const symbol = "0700:XHKG";
+  const purchased = { ...h.added, symbol, currency: "HKD", listing, portfolio: "asia" };
+  h.a.configure((config) => ({
+    ...config, portfolios: [...config.portfolios, { id: "asia", name: "Asia", currency: "HKD" }],
+  }));
+  await h.agree({ sold: { ...h.peer, symbol, listing } });
+  h.cloud.legacyWrite((snapshot) => {
+    (snapshot.contributors[COL]!.payload as Collections).tickers = [
+      rows({ purchased: { ...purchased, symbol: "0700.HK" } })[0]!.metadata,
+    ];
+  });
+  return h.settle({ purchased });
+};
+
+histories["both sides correct identical bond copies differently"] = async (h) => {
+  const unit = trade(1000, { symbol: "NOTE", priceBasis: "per-unit", listing: { assetCategory: "BOND" } });
+  const par: Trade = { ...unit, priceBasis: "percent-of-par" };
+  const points: Trade = { ...unit, priceBasis: "points" };
+  await h.agree({ first: unit, second: par });
+  await h.a.write({ first: points, second: par });
+  await h.b.write({ second: points, first: unit });
+  await h.b.sync();
+  await h.a.sync();
+  const review = h.a.controller.getManualLotConflict();
+  if (!review || review.scopes[0]?.choices.includes("keep-both")) return ["cannot pair the two corrected copies"];
+  const picked = await h.a.controller.resolveManualLotConflict(review.id, "use-cloud");
+  if (!picked.ok) return [picked.reason];
+  h.resolvedReviews++;
+  return h.settle({ first: unit, second: points });
+};
+
 const requested = Bun.argv.slice(2);
 const range = /^([1-9]\d{0,8})(?:\.\.([1-9]\d{0,8}))?$/.exec(requested[0] ?? `1..${DEFAULT_SEEDS}`);
 assert(requested.length <= 1 && range, "usage: bun --no-env-file scripts/manual-lot-sync-history.ts [seed | first..last]");
@@ -1470,10 +1549,12 @@ process.env.DO_NOT_TRACK = "1";
 const blockNetwork = () => { throw new Error("Network is disabled in this synthetic diagnostic"); };
 globalThis.fetch = Object.assign(blockNetwork, { preconnect: blockNetwork });
 
+let activeHistory = "";
 let failures = 0;
 let resolvedReviews = 0;
 try {
   for (const [name, replay] of Object.entries(histories)) {
+    activeHistory = name;
     const failingSeeds: number[] = [];
     let example: string[] = [];
     for (const seed of seeds) {
@@ -1495,6 +1576,9 @@ try {
       }
     }
     failures += failingSeeds.length;
+    if (name === originalNames.at(-1)) {
+      console.log(`Original histories: ${failures}/${originalNames.length * seeds.length} failed`);
+    }
     console.log(`${name}  ${failingSeeds.length}/${seeds.length} failed${failingSeeds.length ? `  seeds ${failingSeeds.join(",")}` : ""}`);
     for (const detail of example) console.log(`  ${detail}`);
   }
