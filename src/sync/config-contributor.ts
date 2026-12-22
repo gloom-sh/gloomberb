@@ -8,7 +8,7 @@ import type { SyncAttempt, SyncContributor } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
-import { collectCoreConfigPayload, mergeConfigPayload, receivedFields, valuesEqual } from "./config-merge";
+import { collectCoreConfigPayload, mergeConfigPayload, syncedFieldFingerprints, valuesEqual } from "./config-merge";
 import {
   collectLayoutPayload,
   commitLayoutMemo,
@@ -72,6 +72,12 @@ export const coreConfigSyncContributor: SyncContributor = {
     }
     if (attempt?.retry) {
       attempt.retry.liveBaseline = withWorkspaceFrom(payload, baselinePayload);
+      // Only a push acknowledgement or a matching pull confirms these
+      // values. A rejected upload must still count as a local edit.
+      attempt.retry.memoOnCommit = previous => {
+        const received = syncedFieldFingerprints(payload, baselinePayload, previous);
+        if (received) return { ...(isRecord(previous) ? previous : {}), received };
+      };
       return withWorkspaceFrom(payload, attempt.pulledPayload);
     }
     return payload;
@@ -149,7 +155,7 @@ export const coreConfigSyncContributor: SyncContributor = {
         // recovery requires an exact match against the reopened file.
         const previous = memo?.get();
         const pulled = layoutContext.merged?.pulled;
-        const received = receivedFields(payload, baselinePayload, previous, source, nextConfig);
+        const received = syncedFieldFingerprints(payload, baselinePayload, previous, { source, applied: nextConfig });
         if ((pulled || received) && memo) memo.set({
           ...(isRecord(previous) ? previous : {}),
           received,

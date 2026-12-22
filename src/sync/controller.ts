@@ -910,6 +910,8 @@ export class CloudSyncController {
       const retry = commit.attempts.get(id)?.retry;
       if (retry) {
         payloads[id] = commit.prevBaseline?.[id];
+        const memo = retry.memoOnCommit?.((updateMemory ? this.memos : commit.memos)?.[id]);
+        if (memo !== undefined) (memoUpdates ??= {})[id] = memo;
         continue;
       }
       if (!entry.contributor.commitBaseline || !(id in payloads)) continue;

@@ -99,20 +99,22 @@ function asLoaded(key: string, value: unknown): unknown {
     : value;
 }
 
-// A pull may reach disk before a rejected push, or through an ordinary
-// user save while sync is blocked. Recognize those values on restart without
-// moving the baseline past the file. Drop the candidates on commit.
+// An ordinary user save can put a pulled or uploaded value on disk even
+// when sync's own save fails. Recognize it on restart without advancing
+// the baseline. A successful config commit clears these fingerprints.
 function fingerprint(key: string, value: unknown) {
   return fnv1aHex(stableStringify([key, asLoaded(key, value)]));
 }
 
-export function receivedFields(payload: unknown, baseline: unknown, memo: unknown, source: AppConfig, applied: AppConfig) {
+export function syncedFieldFingerprints(
+  payload: unknown, baseline: unknown, memo: unknown, pull?: { source: AppConfig; applied: AppConfig },
+) {
   if (!isRecord(payload) || !isRecord(baseline)) return;
   const received = new Set<string>(isRecord(memo) && Array.isArray(memo.received) ? memo.received : []);
   for (const [key, value] of Object.entries(payload)) {
     if (key.startsWith("layout") || key === "activeLayoutIndex" || valuesEqual(value, baseline[key])) continue;
     const field = key as keyof AppConfig;
-    if (!valuesEqual(source[field], applied[field])) received.add(fingerprint(key, value));
+    if (!pull || !valuesEqual(pull.source[field], pull.applied[field])) received.add(fingerprint(key, value));
   }
   return received.size ? [...received] : undefined;
 }
