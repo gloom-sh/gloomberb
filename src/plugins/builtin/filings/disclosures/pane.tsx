@@ -1,5 +1,5 @@
 import { translatedHintLabel } from "../../../../components/ui/key-hint-words";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../../../api-client";
@@ -511,7 +511,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         label: "Category",
         value: category,
         defaultValue: ALL_VALUE,
-        options: DISCLOSURE_CATEGORY_OPTIONS.map(({ value, label }) => ({ value, label: t(label) })),
+        options: DISCLOSURE_CATEGORY_OPTIONS.map(({ value, label }) => ({ value, label: label === "Results" ? tc("disclosure:", "Results") : t(label) })),
         onChange: (value: string) => {
           setCategory(value);
           setSelectedIdx(0, { immediate: true });
@@ -580,7 +580,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const feedItems = useMemo<FeedDataTableItem[]>(() => {
     return rows.map((item) => {
       const catLabel =
-        t(DISCLOSURE_CATEGORY_LABELS[item.category] ?? "Corporate");
+        item.category === "results" ? tc("disclosure:", "Results") : t(DISCLOSURE_CATEGORY_LABELS[item.category] ?? "Corporate");
       const summaryState: CachedSummaryState =
         summaries[item.id] ?? {
           loading: false,

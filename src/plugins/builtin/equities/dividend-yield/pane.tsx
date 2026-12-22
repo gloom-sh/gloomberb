@@ -371,9 +371,9 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const selectedId = sortedRows.some((row) => row.key === selectedKey) ? selectedKey : sortedRows[0]?.key ?? null;
   const selectedSchedule = sortedRows.find((row) => row.key === selectedId)?.sourceScheduleUrl;
   usePaneMenuItems("dividend-notice-schedule", () => selectedSchedule ? [{
-    id: "dividend-notice-schedule", label: "Open dividend schedule",
+    id: "dividend-notice-schedule", label: t("Open dividend schedule"),
     onSelect: () => openNotice(selectedSchedule),
-  }] : [], [openNotice, selectedSchedule]);
+  }] : [], [language, openNotice, selectedSchedule]);
   const link = useChartTableSelection({
     rows: sortedRows, getId: rowKey, getDate: rowDate, selectedId, onSelect: setSelectedKey, focused,
   });
@@ -431,7 +431,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
       selection={{ kind: "id", selectedId, getId: rowKey, onChange: (id) => setSelectedKey(id) }}
       onActivate={(row) => { if (row.sourceUrl) openNotice(row.sourceUrl); }}
       rowNote={(row) => row.pending && row.payDate && row.payDate !== nextPayDate
-        ? { text: `Payable ${formatDay(row.payDate)}`, tone: "muted" } : null}
+        ? { text: tf("Payable {date}", { date: formatDay(row.payDate) }), tone: "muted" } : null}
       onRootKeyDown={handleKeyDown}
       resetScrollKey={symbol}
       rootWidth={width}
