@@ -25,6 +25,9 @@ import { TickerRepository } from "../../../data/ticker-repository";
 import { PluginRegistry } from "../../../plugins/registry";
 import { PluginOffError } from "../../../plugins/plugin-off";
 import { holdersModule } from "../../../plugins/builtin/filings/holders";
+import { optionsPositioningModule } from "../../../plugins/builtin/derivatives/options-positioning";
+import { buildRootShortcutFeedback } from "../routes/root/shortcut-feedback";
+import { parseRootShortcutIntent } from "../routes/root/shortcuts";
 import { CCASS_MARKET_PANE_ID, CCASS_MARKET_TEMPLATE_ID } from "../../../plugins/builtin/filings/holders/ccass-market-pane";
 import { insiderModule } from "../../../plugins/builtin/filings/insider";
 import { openTypedDescription } from "../commands/direct/runtime";
@@ -1411,4 +1414,51 @@ test("form ticker resolution preserves competing listing identities instead of c
   expect(error.listings).toEqual(["COST:XNAS", "COST:XLON"]);
   expect(error.listingNames).toEqual({ "COST:XNAS": "Costco Wholesale", "COST:XLON": "Costain Group" });
   expect(writes).toBe(0);
+});
+
+test("HK-only pane templates resolve bare numeric codes to HKEX in command-bar open and feedback", async () => {
+  const ccassTemplate = holdersModule.paneTemplates!.find((template) => template.id === "ccass-pane")!;
+  const holdersPane = holdersModule.panes!.find((pane) => pane.id === "holders")!;
+  const cbbcTemplate = optionsPositioningModule.paneTemplates!.find((template) => template.id === "options-positioning-cbbc")!;
+  const optionsPane = optionsPositioningModule.panes!.find((pane) => pane.id === "options-positioning")!;
+
+  const shared3317 = [
+    { providerId: "cloud", symbol: "3317", exchange: "HKEX", name: "Powerlong Commercial Management", currency: "HKD", type: "Common Stock" },
+    { providerId: "cloud", symbol: "3317", exchange: "TPEX", name: "Niko Semiconductor Co., Ltd.", currency: "TWD", type: "Common Stock" },
+    { providerId: "cloud", symbol: "3317", exchange: "JPX", name: "Flying Garden Co., Ltd.", currency: "JPY", type: "Common Stock" },
+  ];
+
+  for (const [template, pane, prefix] of [
+    [ccassTemplate, holdersPane, "CCASS"],
+    [cbbcTemplate, optionsPane, "CBBC"],
+  ] as const) {
+    const state = createInitialState(createDefaultConfig(":memory:"));
+    const placed: Array<{ binding?: unknown; title?: string }> = [];
+    await createPaneTemplateOrThrow(template.id, { arg: "3317" }, templateDeps(state, {
+      template,
+      pane,
+      dataProvider: createTestDataProvider({
+        search: async () => shared3317,
+      }),
+      buildPaneInstance: (paneType, opts) => createPaneInstance(paneType, opts),
+      placePaneInstance: (instance) => { placed.push({ binding: instance.binding, title: instance.title }); },
+    }));
+    expect(placed).toHaveLength(1);
+    expect(placed[0]?.binding).toMatchObject({ kind: "fixed", symbol: "3317:XHKG" });
+
+    const intent = parseRootShortcutIntent({
+      query: `${prefix} 3317`,
+      commands: [],
+      paneTemplates: [template],
+      activeTicker: null,
+    });
+    const feedback = buildRootShortcutFeedback({
+      activeCollectionId: null,
+      activeTickerSymbol: null,
+      currentRoute: null,
+      rootShortcutIntent: intent,
+      state,
+    });
+    expect(feedback).toContain("3317:HKEX");
+  }
 });

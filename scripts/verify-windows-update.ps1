@@ -25,7 +25,8 @@ $env:DO_NOT_TRACK = "1"
 #    folder.
 # 2. From this build to a newer one, in Electrobun's folder, with Electrobun
 #    2's own update manager.
-# 3. Electrobun's uninstall entry removes the app, its shortcuts and its entry.
+# 3. Electrobun's uninstall entry removes the running app, its shortcuts and
+#    its entry.
 #
 # It installs and uninstalls, and writes the user's shortcuts, uninstall
 # entries and PATH, so it runs only on a CI machine.
@@ -71,16 +72,56 @@ function Get-ProcessesUnder {
   })
 }
 
-function Stop-ProcessesUnder {
-  param([string[]]$Folders)
+# One line for each process: its id, program, Chromium's type for a helper,
+# when it started and what its threads do.
+function Format-Processes {
+  param([object[]]$Processes)
 
-  foreach ($Folder in $Folders) {
-    Get-ProcessesUnder $Folder | Stop-Process -Force -ErrorAction SilentlyContinue
+  @($Processes | Where-Object { $_ } | ForEach-Object {
+    $Process = $_
+    $CommandLine = [string](Get-CimInstance Win32_Process -Filter "ProcessId = $($Process.Id)" -ErrorAction SilentlyContinue).CommandLine
+    $Type = if ($CommandLine -match '--type=([\w-]+)') { " ($($Matches[1]))" } else { "" }
+    $Started = try { "{0:HH:mm:ss}" -f $Process.StartTime } catch { "unknown" }
+    $Threads = try { @($Process.Threads | ForEach-Object { if ($_.ThreadState -eq "Wait") { "waiting on $($_.WaitReason)" } else { [string]$_.ThreadState } } | Group-Object | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ", " } catch { "unknown" }
+    "$($Process.Id) $($Process.ProcessName)$Type, started $Started, threads: $Threads"
+  })
+}
+
+# Quits the app in $Folder the way its window's close button does, and returns
+# once all of it has ended. Not by force: on Windows on Arm about one forced
+# stop in a hundred leaves a process of the app behind for minutes or longer,
+# with a thread waiting in the kernel and the app's files locked, and what the
+# check does next fails on it.
+function Close-App {
+  param([string]$Folder, [int]$Seconds = 90)
+
+  $Closed = Wait-Until $Seconds {
+    $Running = @(Get-ProcessesUnder $Folder)
+    foreach ($Process in $Running) {
+      if ($Process.MainWindowHandle -ne [IntPtr]::Zero) { $null = $Process.CloseMainWindow() }
+    }
+    $Running.Count -eq 0
   }
-  for ($Attempt = 0; $Attempt -lt 20; $Attempt += 1) {
-    if (@($Folders | ForEach-Object { Get-ProcessesUnder $_ }).Count -eq 0) { return }
-    Start-Sleep -Milliseconds 500
+  if (-not $Closed) { throw "The app in $Folder still runs $Seconds s after its window was closed:`n$((Format-Processes (Get-ProcessesUnder $Folder)) -join "`n")" }
+}
+
+# Ends by force what runs from $Folders, for an app that did not open its
+# window and for the cleanup, and returns once it has ended.
+function Stop-ProcessesUnder {
+  param([string[]]$Folders, [int]$Seconds = 30)
+
+  $Refused = @{}
+  $Stopped = Wait-Until $Seconds {
+    $Running = @($Folders | ForEach-Object { Get-ProcessesUnder $_ })
+    foreach ($Process in $Running) {
+      try { Stop-Process -Id $Process.Id -Force -ErrorAction Stop } catch { $Refused[$Process.Id] = $_.Exception.Message }
+    }
+    $Running.Count -eq 0
   }
+  if ($Stopped) { return }
+  $Left = @($Folders | ForEach-Object { Get-ProcessesUnder $_ })
+  $Answers = @($Left | Where-Object { $Refused.ContainsKey($_.Id) } | ForEach-Object { "$($_.Id): $($Refused[$_.Id])" })
+  throw "These processes still run from $($Folders -join ', ') $Seconds s after they were stopped:`n$((Format-Processes $Left) -join "`n")`n$($Answers -join "`n")"
 }
 
 function Get-BuildInfo {
@@ -164,6 +205,7 @@ function Save-InstallState {
     runningFrom = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
       try { $_.Path -and (($_.Path -like "$env:LOCALAPPDATA\*")) -and ($_.ProcessName -match '^(launcher|bun|bun Helper.*)$') } catch { $false }
     } | ForEach-Object { $_.Path } | Sort-Object -Unique)
+    processes = @(Format-Processes @(@($AppDir, $EarlierDir) | ForEach-Object { Get-ProcessesUnder $_ }))
     electrobunFolder = [ordered]@{ path = $AppDir; build = (Get-BuildHash $AppDir); electrobun = $(try { (Get-Content -LiteralPath (Join-Path $AppDir "Resources\build.json") -Raw | ConvertFrom-Json).electrobunVersion } catch { $null }) }
     installerFolder = [ordered]@{ path = $EarlierDir; exists = (Test-Path -LiteralPath $EarlierDir); build = (Get-BuildHash $EarlierDir) }
     installerEntry = (Test-Path $InstallerKey)
@@ -540,7 +582,7 @@ try {
   # 2. This build updates to a newer one in place, with Electrobun 2's own
   #    update manager. The release changes under the running app, which
   #    checks again when it opens.
-  Stop-ProcessesUnder @($AppDir)
+  Close-App $AppDir
   $UpdateVersion = Get-NewerVersion (Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json).version
   $null = Write-Release -ReleaseDir $ReleaseDir -Hash $UpdateHash -Version $UpdateVersion
   Open-App $StartMenuShortcut $AppDir "update-start"
@@ -561,8 +603,9 @@ try {
       ((Get-ItemProperty $ElectrobunKey).QuietUninstallString -like "*uninstall-url.ps1*")
   })) { throw "The updated app did not register the URL handler and uninstall command" }
 
-  # 3. Electrobun's uninstall entry removes the app, its shortcuts and its entry.
-  Stop-ProcessesUnder @($AppDir)
+  # 3. Electrobun's uninstall entry removes the app, its shortcuts and its
+  #    entry, from the app still running: the entry's script quits it.
+  if ((Get-ProcessesUnder $AppDir).Count -eq 0) { throw "The updated app should still run when it is uninstalled" }
   $Quiet = [string](Get-ItemProperty -Path $ElectrobunKey).QuietUninstallString
   if ($Quiet -notmatch '^"([^"]+)"\s*(.*)$') { throw "Electrobun's entry uninstalls with '$Quiet'" }
   $Uninstall = Start-Process -FilePath $Matches[1] -ArgumentList $Matches[2] -Wait -PassThru
@@ -571,10 +614,11 @@ try {
       (-not (Test-Path -LiteralPath $StartMenuShortcut)) -and (-not (Test-Path -LiteralPath $DesktopShortcut))
   }
   $State = Save-InstallState "uninstalled"
-  if (-not $Gone) { throw "Uninstalling (exit $($Uninstall.ExitCode)) should remove $AppDir, its entry, its URL handler and its shortcuts" }
+  if (-not $Gone) { throw "Uninstalling (exit $($Uninstall.ExitCode)) should remove $AppDir, its entry, its URL handler and its shortcuts. Still running from it: $($State.processes -join '; ')" }
   Write-Host "Electrobun's uninstaller removed the app."
 } finally {
-  Stop-ProcessesUnder @($AppDir, $EarlierDir)
+  # What went wrong above, if anything did, is the failure to report.
+  try { Stop-ProcessesUnder @($AppDir, $EarlierDir) } catch { Write-Host "The cleanup could not stop the app: $($_.Exception.Message)" }
   if ($Server) { Stop-Process -Id $Server.Id -Force -ErrorAction SilentlyContinue }
   Get-ChildItem -Path $ChannelRoot -Filter "*.log" -File -ErrorAction SilentlyContinue | Copy-Item -Destination $EvidenceDir -ErrorAction SilentlyContinue
   foreach ($Key in @($InstallerKey, $ElectrobunKey)) { Remove-Item -Path $Key -Recurse -Force -ErrorAction SilentlyContinue }

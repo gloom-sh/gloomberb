@@ -27,12 +27,20 @@ export class TickerStore {
   /** Writes queued behind another program's lock, by symbol, read back until they land. */
   private readonly pending = new Map<string, PendingTicker>();
 
+  private settlement?: PromiseWithResolvers<boolean>;
+
+  /** Observe the existing queue without driving it or reading its previews. */
+  pendingWrites(): Promise<boolean> | undefined {
+    if (!this.pending.size) return undefined;
+    return (this.settlement ??= Promise.withResolvers<boolean>()).promise;
+  }
+
   constructor(
     private readonly db: Database,
     private readonly access: SqliteAccess = createSqliteAccess(db),
   ) {}
 
-  getAll(): StoredTickerRecord[] {
+  getAll(mode?: "snapshot"): StoredTickerRecord[] {
     const rows = this.access.run("load tickers", () => (
       this.db
         .query<StoredTickerRecord, []>(
@@ -40,7 +48,8 @@ export class TickerStore {
         )
         .all()
     ));
-    if (this.pending.size === 0) return rows;
+    // A queued preview can still be merged, dropped or fail when the lock clears.
+    if (mode === "snapshot" || this.pending.size === 0) return rows;
     const bySymbol = new Map(rows.map((row) => [row.symbol, row]));
     for (const [symbol, { metadata }] of this.pending) {
       if (metadata == null) bySymbol.delete(symbol);
@@ -85,6 +94,59 @@ export class TickerStore {
 
   save(symbol: string, metadata: unknown): void {
     this.saveMany([{ symbol, metadata }]);
+  }
+
+  /**
+   * Claim the symbol in SQLite when the write lands. A conditional insert cannot
+   * replace a queued edit or be read back as a successful save while waiting.
+   * `conflicts` sees every row inside the same immediate transaction, so an
+   * equivalent listing committed by another writer cannot slip in before us.
+   */
+  async insertIfAbsent(
+    row: StoredTickerRecord,
+    conflicts?: (rows: readonly StoredTickerRecord[]) => boolean,
+  ): Promise<boolean> {
+    return this.guardedWrite("add ticker", rows => {
+      if (conflicts?.(rows)) return false;
+      const result = this.db.query(
+        `INSERT INTO tickers (symbol, metadata, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(symbol) DO NOTHING`,
+      ).run(row.symbol, row.metadata, Date.now());
+      return result.changes === 1;
+    });
+  }
+
+  updateIfCurrent(symbol: string, resolve: (rows: readonly StoredTickerRecord[]) => string | null): Promise<string | null> {
+    return this.guardedWrite("edit ticker", rows => {
+      const metadata = resolve(rows);
+      if (metadata === null) return null;
+      const result = this.db.query("UPDATE tickers SET metadata = ?, updated_at = ? WHERE symbol = ?")
+        .run(metadata, Date.now(), symbol);
+      return result.changes === 1 ? metadata : null;
+    });
+  }
+
+  // Guarded writes have no speculative preview or coalescing key. Acknowledge
+  // only the transaction's result, even if another connection delayed it.
+  private async guardedWrite<T>(operation: string, write: (rows: readonly StoredTickerRecord[]) => T): Promise<T> {
+    const settled = Promise.withResolvers<void>();
+    let result: T | undefined;
+    let failure: unknown;
+    const immediate = this.access.write(operation, () => {
+      try {
+        result = this.db.transaction(() => write(
+          this.db.query<StoredTickerRecord, []>("SELECT symbol, metadata FROM tickers ORDER BY symbol").all(),
+        )).immediate();
+      } catch (error) {
+        // Deferred writes report completion separately. Retain the reason
+        // a confirmation was rejected so the form can ask for a new quote.
+        failure = error;
+        throw error;
+      }
+    }, { settled: settled.resolve });
+    if (!immediate) await settled.promise;
+    if (result === undefined) throw failure ?? new Error(`Could not ${operation}.`);
+    return result;
   }
 
   /** Saves every record in one transaction: one write for a whole import, not one per ticker. */
@@ -147,11 +209,23 @@ export class TickerStore {
   /** Runs `statement` through the write queue, reading `entries` back until it lands. */
   private write(operationName: string, entries: Array<[string, PendingTicker]>, statement: () => void): void {
     for (const [symbol, entry] of entries) this.pending.set(symbol, entry);
-    this.access.write(operationName, statement, {
+    let landed = false;
+    this.access.write(operationName, () => {
+      statement();
+      landed = true;
+    }, {
       ...(entries.length === 1 ? { key: `tickers\u0000${entries[0]![0]}` } : {}),
       settled: () => {
         for (const [symbol, entry] of entries) {
-          if (this.pending.get(symbol) === entry) this.pending.delete(symbol);
+          // A superseded entry also settles without executing. Its replacement
+          // is still pending and determines the outcome for this symbol.
+          if (this.pending.get(symbol) !== entry) continue;
+          this.pending.delete(symbol);
+          if (!landed) this.settlement?.resolve(false);
+        }
+        if (!this.pending.size) {
+          this.settlement?.resolve(true);
+          this.settlement = undefined;
         }
       },
     });

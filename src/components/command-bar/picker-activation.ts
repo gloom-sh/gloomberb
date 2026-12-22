@@ -8,6 +8,7 @@ import type { OpenInlineConfirm } from "./routing/confirm";
 import { isCollectionCommand, type CollectionCommandId } from "./helpers";
 import type { CommandBarPickerRoute } from "./workflow/types";
 import type { TickerRecord } from "../../types/ticker";
+import type { QuickAddListing } from "../../tickers/collection-listings";
 
 const log = debugLog.createLogger("command-bar");
 
@@ -36,6 +37,8 @@ export function activatePickerSelectionAction({
     selectedTicker?: TickerRecord,
     directMembership?: boolean,
     listingKey?: string,
+    resolvedListing?: QuickAddListing,
+    positionOrigin?: object,
   ) => Promise<void>;
   layout: LayoutConfig;
   openInlineConfirm: OpenInlineConfirm;
@@ -109,7 +112,19 @@ export function activatePickerSelectionAction({
       // AP's portfolio picker keeps the listing it was asked for, which its symbol typed again may not read as.
       const ticker = commandId === "add-portfolio" ? route.payload?.ticker as TickerRecord | undefined : undefined;
       const key = route.payload?.listingKey;
-      executeCollectionCommand(commandId, symbol, option.id, ticker, false, typeof key === "string" ? key : undefined)
+      const resolvedListing = route.payload?.resolvedListing as QuickAddListing | undefined;
+      const positionOrigin = route.payload?.positionOrigin;
+      if (resolvedListing && commandId === "add-portfolio" && !positionOrigin) return;
+      executeCollectionCommand(
+        commandId,
+        symbol,
+        option.id,
+        ticker,
+        false,
+        typeof key === "string" ? key : undefined,
+        resolvedListing,
+        positionOrigin as object | undefined,
+      )
         .catch(reportCollectionError);
       return;
     }

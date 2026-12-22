@@ -205,7 +205,9 @@ function HeardFromCard({ onShown, onPicked, onDone }: {
 }
 
 function currentAccountId(): string | null {
-  return apiClient.getCurrentUser()?.id ?? null;
+  // The cached user can outlive its credential. Session confirmation is
+  // independent of email verification, so new sign-ups are still eligible.
+  return apiClient.getConfirmedDisplayUser()?.id ?? null;
 }
 
 /**
@@ -222,6 +224,16 @@ export function HeardFromQuestionHost() {
     currentAccountId,
     currentAccountId,
   );
+  if (!account) return null;
+  const blocked = dialogOpen || cardOpen || commandBarOpen;
+  return <AccountQuestion key={account} account={account} due={due} blocked={blocked} />;
+}
+
+function AccountQuestion({ account, due, blocked }: {
+  account: string;
+  due: string | null;
+  blocked: boolean;
+}) {
   const [asking, setAsking] = useState<{
     shown: () => void;
     picked: (answer: HeardFromAnswer) => void;
@@ -229,32 +241,54 @@ export function HeardFromQuestionHost() {
   } | null>(null);
   // Drawn once nothing else is up, and kept up from then on (it is a setup card itself).
   const [drawn, setDrawn] = useState(false);
-  const busy = useRef(false);
+  const active = useRef<AbortController | null>(null);
+
+  // The host keys this component by account. Retire both the pending read
+  // and any callbacks from the old card, even if the account returns.
+  useEffect(() => () => {
+    active.current?.abort();
+    active.current = null;
+  }, []);
 
   useEffect(() => {
     // Signed out, or another account since: the mark waits for its own account.
-    if (!due || due !== account || dialogOpen || cardOpen || commandBarOpen || busy.current) return;
-    if (!takeHeardFromDue(due)) return;
-    busy.current = true;
+    if (due !== account || blocked || active.current || currentAccountId() !== account) return;
+    const controller = new AbortController();
+    active.current = controller;
+    const { signal } = controller;
+    const isCurrent = () => active.current === controller && !signal.aborted && currentAccountId() === account;
     const finished = () => {
-      busy.current = false;
+      if (signal.aborted) return;
+      active.current = null;
       setAsking(null);
       setDrawn(false);
     };
     runHeardFromQuestion({
-      getState: () => apiClient.getHeardFrom(),
-      reportShown: () => apiClient.reportHeardFromShown(),
+      isCurrent,
+      // Keep the mark through a cancelled read, remount or intervening dialog.
+      getState: async () => {
+        const state = await apiClient.getHeardFrom(signal);
+        if (!state.ask && isCurrent()) takeHeardFromDue(account);
+        return state;
+      },
+      reportShown: () => {
+        takeHeardFromDue(account);
+        return apiClient.reportHeardFromShown();
+      },
       answer: (answer, note) => apiClient.answerHeardFrom(answer, note),
       skip: () => apiClient.skipHeardFrom(),
-      ask: (shown, picked) => new Promise<HeardFromChoice>((resolve) => setAsking({ shown, picked, resolve })),
+      ask: (shown, picked) => new Promise<HeardFromChoice>((resolve) => {
+        signal.addEventListener("abort", () => resolve(null), { once: true });
+        setAsking({ shown, picked, resolve });
+      }),
     }).then(finished, finished);
-  }, [account, cardOpen, commandBarOpen, dialogOpen, due]);
+  }, [account, blocked, due]);
 
   // The read takes a moment: a card, dialog or command bar that opened
   // meanwhile (the companies to follow, after a sign-up) goes first.
   useEffect(() => {
-    if (asking && !drawn && !dialogOpen && !cardOpen && !commandBarOpen) setDrawn(true);
-  }, [asking, cardOpen, commandBarOpen, dialogOpen, drawn]);
+    if (asking && !drawn && !blocked) setDrawn(true);
+  }, [asking, blocked, drawn]);
 
   if (!asking || !drawn) return null;
   return <HeardFromCard onShown={asking.shown} onPicked={asking.picked} onDone={asking.resolve} />;

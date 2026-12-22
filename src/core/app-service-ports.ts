@@ -30,7 +30,12 @@ export interface AppPersistencePort {
 export type AppTickerRepositoryPort = Pick<
   TickerRepository,
   "loadAllTickers" | "loadTicker" | "saveTicker" | "createTicker" | "deleteTicker"
-> & { replaceAll?(tickers: readonly TickerRecord[]): void | Promise<void> };
+> & {
+  /** Every row at once, saved together with the config `saveConfig` writes. */
+  replaceAll?(tickers: readonly TickerRecord[], saveConfig?: () => Promise<void>): void | Promise<void>;
+  /** Every saved row, with the edits in `held`, the app's own, that are not saved. */
+  loadAllWithEdits?(held: Iterable<TickerRecord>): Promise<TickerRecord[]>;
+};
 
 export interface AppRuntimeServices {
   persistence: AppPersistencePort;

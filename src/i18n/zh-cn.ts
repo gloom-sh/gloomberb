@@ -227,6 +227,7 @@ export const zhCN: Record<string, string> = {
   "{symbol}: several listings, add it on its own to choose one.": "{symbol} 有多个上市标的，请单独添加并选择。",
   "Add to Watchlist": "添加到自选列表",
   "Add to Portfolio": "添加到投资组合",
+  "Already on watchlist": "已在自选列表",
   "Remove from Watchlist": "从自选列表移除",
   "Remove from Portfolio": "从投资组合移除",
   // Manual position editor
@@ -5007,7 +5008,6 @@ export const zhCN: Record<string, string> = {
   "Resend Verification Email": "重新发送验证邮件",
   "Sign in to {action}.": "登录后即可{action}。",
   "Verify your email to {action}.": "验证邮箱后即可{action}。",
-  "Gloom Cloud Pro: Sign in to {action}.": "Gloom Cloud Pro 用户登录后即可{action}。",
   "Review Pro": "查看 Pro 方案",
   "Enable the Gloom Cloud plugin to access this dataset.": "请启用 Gloom Cloud 插件后查看此数据集。",
   "chat": "聊天",

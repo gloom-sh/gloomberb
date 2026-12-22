@@ -32,7 +32,6 @@ import {
 import {
   applyPositionsImportPlan,
   buildPositionsImportPlan,
-  preserveSavedStateOnMatch,
   replaceRefusal,
   StalePositionsImportError,
   summarizePositionsImport,
@@ -46,7 +45,6 @@ import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import { progressNotice, retryNotice } from "./bulk-symbols";
 import { failPortfolioCommand, PortfolioCliError } from "./shared";
 import { errorMessage } from "../../../../../utils/errors";
-import { logFailure } from "../../../../../utils/log-failure";
 
 export const POSITIONS_IMPORT_USAGE = "Usage: gloom portfolio import <file> [--name <portfolio>] [--merge | --replace] [--listing <ISIN>=<listing>] [--dry-run]";
 
@@ -55,7 +53,7 @@ export const POSITIONS_IMPORT_HELP = {
   title: "Importing a broker's positions",
   lines: [
     `portfolio import <file> reads holdings exports (CSV or Excel .xlsx) from ${POSITIONS_EXPORT_BROKERS.join(", ")}, and any table with a Symbol (or ISIN) and a Quantity (or Shares). Include a Cost Basis or Avg Cost, Purchase Date, Currency and Exchange when available. It reads French, German, Italian, Spanish and Dutch headers and numbers such as 1.234,56. A Hong Kong or Singapore listing uses its stated market (for example 700 with HKEX becomes 0700:HKG). The limit is ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions. Trade histories, including Robinhood's activity CSV, are not holdings.`,
-    "An ISIN is looked up to its listings and takes the one on the exchange the file names, else in the currency it names, else the company's home listing. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
+    "An ISIN lookup checks the symbol, exchange and price currency together. Cost currency alone cannot choose a listing. When several listings remain, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
     "Each symbol becomes a position of shares at its cost per share; rows of one symbol or ISIN on one listing (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
     "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (changed holdings become one position each; unchanged lots stay separate) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
     "Re-importing the same date and cost currency preserves purchase FX. Preview a new purchase date, a cost currency change or lots with incompatible rates before importing: these can reset recorded FX.",
@@ -138,28 +136,21 @@ function importHeadline(plan: PositionsImportPlan, portfolio: Portfolio, created
   return `${dryRun ? "Would import" : "Imported"} ${changed} position${changed === 1 ? "" : "s"} into "${portfolio.name}" ${source} (${summary.added} new, ${summary.updated} updated).`;
 }
 
-// Validation or lookup can refuse an import. Stage the usual collection migrations
+// A listing conflict can surface during lookup. Stage the usual collection migrations
 // until the entire file passes validation, including changes to portfolio targets.
-async function stageCollectionMigrations(market: MarketContext) {
+async function stageImportListings(market: MarketContext) {
   const store = new StagedTickerRepository(market.store);
   let config = market.config;
   let migrations: TickerRecord[] = [];
-  try {
-    await mergeSavedSuffixedListings(await store.loadAllTickers(), config, {
-      config: async (next) => { config = next; },
-      tickers: async (rows) => { migrations = rows; },
-    });
-    // Lookup can enrich a ticker in place. Keep those edits out of the migration.
-    for (const row of migrations) await store.saveTicker(structuredClone(row));
-  } catch (error) {
-    logFailure("cli.suffixed-listings", "Merging suffixed listing rows failed")(error);
-  }
-  try {
-    config = withoutStaleWatchlistGroupSymbols(config, await store.loadAllTickers());
-  } catch (error) {
-    logFailure("cli.suffixed-listings", "Dropping stale watchlist group symbols failed")(error);
-  }
+  await mergeSavedSuffixedListings(await store.loadAllTickers(), config, {
+    config: async (next) => { config = next; },
+    tickers: async (rows) => { migrations = rows; },
+  });
+  // Lookup can enrich a ticker in place. Keep those edits out of the migration.
+  for (const row of migrations) await store.saveTicker(structuredClone(row));
+  config = withoutStaleWatchlistGroupSymbols(config, await store.loadAllTickers());
   const commit = async () => {
+    if (config !== market.config) await saveConfig(config);
     if (migrations.length) await market.store.saveTickers(migrations);
   };
   return { config, store, commit };
@@ -189,8 +180,7 @@ export async function importPositionsFileCommand(
   }
   await withMarketData(ctx, async (market) => {
     try {
-      const staged = await stageCollectionMigrations(market);
-      const { config, store } = staged;
+      const { config, store } = await stageImportListings(market);
       const { dataProvider } = market;
       const name = options.name ?? defaultImportPortfolioName(file.layout, options.path);
       const existing = findNamedCollection(config.portfolios, name);
@@ -243,23 +233,15 @@ export async function importPositionsFileCommand(
       if (!dryRun) {
         // The app can change the portfolio while the file is looked up: the import is checked against the
         // saved tickers as they are now, and written on them, so a change it does not touch is kept.
-        const fresh = await stageCollectionMigrations(market);
+        const fresh = await stageImportListings(market);
         const saved = new Map((await fresh.store.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker] as const));
-        const resolved = new Map(plan.rows.map((row) => [row.ticker.metadata.ticker, row.ticker] as const));
-        const commitConfig = created
-          ? { ...fresh.config, portfolios: [...fresh.config.portfolios, portfolio] }
-          : fresh.config;
         let applied: ReturnType<typeof applyPositionsImportPlan>;
         try {
           applied = applyPositionsImportPlan(plan, {
             portfolioId: portfolio.id,
-            config: commitConfig,
+            config: created?.config ?? fresh.config,
             holdings: [...saved.values()].filter((ticker) => ticker.metadata.portfolios.includes(portfolio.id)),
-            current: (key) => {
-              const now = saved.get(key);
-              const row = resolved.get(key);
-              return now && row ? preserveSavedStateOnMatch(row, now) : now;
-            },
+            current: (key) => saved.get(key),
           });
         } catch (error) {
           if (!(error instanceof StalePositionsImportError)) throw error;
@@ -269,9 +251,11 @@ export async function importPositionsFileCommand(
           );
         }
         await fresh.commit();
-        if (changes && applied.tickers.length > 0) await market.store.saveTickers(applied.tickers);
-        const nextConfig = applied.config ?? (created || fresh.config !== market.config ? commitConfig : null);
-        if (nextConfig) await saveConfig(nextConfig);
+        if (changes) {
+          await market.store.saveTickers(applied.tickers);
+          const nextConfig = applied.config ?? created?.config;
+          if (nextConfig) await saveConfig(nextConfig);
+        }
       }
 
       const positions = plan.rows.map((row) => ({

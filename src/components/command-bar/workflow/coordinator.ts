@@ -4,6 +4,7 @@ import type { AppTickerRepositoryPort } from "../../../core/app-service-ports";
 import type { PluginRegistry } from "../../../plugins/registry";
 import { useAppGetState, type AppAction } from "../../../state/app/context";
 import type { TickerRecord } from "../../../types/ticker";
+import type { QuickAddListing } from "../../../tickers/collection-listings";
 import { openFormModal, type FormModalRequest } from "../../form-modal";
 import { createLiveCollectionActions, type FormModalDeps } from "../../form-modal/deps";
 import type { CommandBarNotifyFn } from "./collection-actions";
@@ -46,8 +47,14 @@ export function useCommandBarWorkflowCoordinator({
   const openAddToPortfolioWorkflow = useCallback((
     ticker: TickerRecord,
     preferredPortfolioId?: string | null,
+    openedListing?: QuickAddListing,
   ) => {
-    openForm({ kind: "add-to-portfolio", ticker, portfolioId: preferredPortfolioId });
+    openForm({
+      kind: "add-to-portfolio",
+      ticker,
+      portfolioId: preferredPortfolioId,
+      ...(openedListing ? { openedListing } : {}),
+    });
   }, [openForm]);
 
   const openBuiltInWorkflow = useCallback((actionId: string) => {

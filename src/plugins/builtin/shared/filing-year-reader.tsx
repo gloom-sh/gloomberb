@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { matchesNavigationKey, useKeybindings } from "../../../app/keybindings";
 import {
-  Tabs,
   usePaneHeaderTabs,
   type PaneHint,
   type QueryBarFilter,
 } from "../../../components";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
+import { PaneViewTabs } from "../../../components/layout/pane/pane-tabs";
 import { usePaneViewNavigation } from "../../../components/layout/pane/view-keys";
 import { useShortcut } from "../../../react/input";
 import { Box, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
@@ -83,7 +83,8 @@ export function useFilingYearReader({
     value: String(entry),
   })), [tabForm, years]);
   const selectYear = useCallback((value: string) => onSelectYear(Number(value)), [onSelectYear]);
-  usePaneViewNavigation(nested && focused ? { options: tabs, value: activeValue, onChange: selectYear, label: filterLabel } : null, "tabs", true);
+  const claim = usePaneViewNavigation(nested ? { options: tabs, value: activeValue, onChange: selectYear, label: filterLabel } : null,
+    "tabs", { focused, picker: true });
   const tabsInHeader = usePaneHeaderTabs(years.length > 1 ? {
     tabs,
     activeValue,
@@ -105,7 +106,8 @@ export function useFilingYearReader({
   }] : [], [activeValue, filterLabel, nativePaneChrome, selectYear, years, yearsInBody]);
   const yearStrip = yearsInBody && !nativePaneChrome ? (
     <Box height={1} flexShrink={0} paddingX={1} overflow="hidden">
-      <Tabs
+      <PaneViewTabs
+        claim={claim}
         tabs={tabs}
         activeValue={activeValue}
         onSelect={selectYear}

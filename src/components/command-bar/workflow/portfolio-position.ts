@@ -2,6 +2,7 @@ import { collectionDisplayName } from "../../../i18n/workspace-names";
 import type { CommandBarFieldValue, CommandBarWorkflowField } from "./types";
 import type { AppConfig } from "../../../types/config";
 import type { TickerRecord, TickerPosition } from "../../../types/ticker";
+import type { QuickAddListing } from "../../../tickers/collection-listings";
 import { t, tf } from "../../../i18n";
 import { getManualPortfolioPositionPrefill, type ManualPortfolioPositionPrefill } from "../../../portfolio/manual-lots";
 import { isManualPortfolio, positionQuantityLabel, resolveManualPositionCurrency } from "../../../portfolio/mutations";
@@ -30,6 +31,26 @@ export function openedListingMeta(listingKey: string | null): { listingKey: stri
 /** The row a submitted position form opened on, from its route meta. */
 export function readOpenedListingKey(meta: Record<string, unknown> | undefined): string | undefined {
   return typeof meta?.listingKey === "string" && meta.listingKey ? meta.listingKey : undefined;
+}
+
+/** A verified listing carried in memory while its form is open, so cancelling writes nothing. */
+export function readOpenedListingTicker(meta: Record<string, unknown> | undefined): TickerRecord | undefined {
+  const ticker = meta?.openedTicker as TickerRecord | undefined;
+  return ticker && typeof ticker === "object" && ticker.metadata && typeof ticker.metadata.ticker === "string"
+    ? ticker
+    : undefined;
+}
+
+/** The verified choice a Chinese portfolio form opened on, kept in memory for its submit-time identity check. */
+export function readOpenedListingChoice(meta: Record<string, unknown> | undefined): QuickAddListing | undefined {
+  const choice = meta?.openedListing as QuickAddListing | undefined;
+  return choice
+    && typeof choice === "object"
+    && typeof choice.key === "string"
+    && choice.key
+    && (choice.verify === undefined || (choice.verify && typeof choice.verify === "object"))
+    ? choice
+    : undefined;
 }
 
 interface ManualPortfolioPositionWorkflowOptions {

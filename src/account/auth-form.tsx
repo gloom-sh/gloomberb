@@ -33,8 +33,10 @@ const BROWSER_SIGN_IN_CHORD = parseKeyChord(BROWSER_SIGN_IN_KEY)!;
 
 export interface AuthFormProps {
   initialMode: AccountMode;
-  /** Called once the session exists. */
-  onSignedIn: (user: AuthUser) => void;
+  /** Continues the form once the session exists and the form is still mounted. */
+  onSignedIn?: (user: AuthUser) => void;
+  /** Reports success even when the new session unmounts the form. */
+  onSessionEstablished?: (user: AuthUser) => void;
   /** Omitted where the form cannot be abandoned, e.g. the sign-in gate. */
   onEscape?: () => void;
   /** Groups this form's keys with the surface that owns it. */
@@ -60,6 +62,7 @@ export interface AuthFormProps {
 export function AuthForm({
   initialMode,
   onSignedIn,
+  onSessionEstablished,
   onEscape,
   shortcutScope,
   onModeChange,
@@ -103,7 +106,8 @@ export function AuthForm({
     onSwitchToLogin: () => switchMode("login"),
     onAttemptStart: () => onSubmit?.(mode),
     onFailed: (_failure, attemptedMode, cause) => onRefused?.(attemptedMode, cause),
-    onSignedIn,
+    onSessionEstablished,
+    onSignedIn: (user) => onSignedIn?.(user),
   });
 
   /** Moves the keyboard to a field. */

@@ -20,6 +20,7 @@ import { ProviderSignIn, offersProviderSignIn, takeLogInDue } from "./provider-s
 import { markHeardFromDue } from "./heard-from";
 import { promptDeviceSignIn } from "./device-signin-dialog";
 import { getCurrentPluginTarget } from "../plugins/current-target";
+import { logFailure } from "../utils/log-failure";
 
 interface PlanPreview {
   plan: PaidCloudPlan;
@@ -79,7 +80,12 @@ function AuthDialog({
 
   // The close button always closes it, so a mouse is never trapped in it.
   if (verifyingUser) return <DialogFrame title={`Confirm ${verifyingUser.email}`} onClose={dismiss}>
-    <CloudVerificationPanel onVerified={resolve} onContinueFree={() => offer ? dismiss() : resolve(verifyingUser)} sendOnOpen={!!confirm} />
+    <CloudVerificationPanel
+      accountId={verifyingUser.id}
+      onVerified={resolve}
+      onContinueFree={() => offer || apiClient.getCurrentUser()?.id !== verifyingUser.id ? dismiss() : resolve(verifyingUser)}
+      sendOnOpen={!!confirm}
+    />
   </DialogFrame>;
 
   const plan = offer?.plan === "plus" && pricing && !pricing.plus ? "pro" : offer?.plan;
@@ -142,9 +148,8 @@ export interface AuthDialogRequest {
   /** What asked for it, under the title: the delayed mark says what is delayed and by how much. */
   reason?: string;
   offer?: PlanPreview;
-  onSignedIn?: (user: AuthUser) => void;
-  /** The sign-in goes on to a checkout: nothing else is asked before it. */
-  checkout?: boolean;
+  /** Return any follow-up work that should finish before the optional signup question. */
+  onSignedIn?: (user: AuthUser) => void | Promise<void>;
   /** Set by `requestEmailConfirmation`: the dialog opens on this account's confirmation step. */
   confirm?: AuthUser;
 }
@@ -241,17 +246,24 @@ export function AuthDialogHost() {
         .then(async (formUser) => {
           const user = formUser || !throughBrowser ? formUser : await promptDeviceSignIn(dialog);
           signedIn = !!user;
-          if (user) request.onSignedIn?.(user);
-          // Where it heard about Gloom, once the dialog and what follows it have closed.
-          // An account that only came back to confirm its email was asked when it signed up.
-          const entered = user ?? account;
-          if (entered && !request.checkout && !request.confirm) markHeardFromDue(entered.id);
+          return user;
         })
         .finally(() => {
           openRef.current = false;
           openAuthDialogs -= 1;
           if (opened && !submitted && !signedIn) record?.("auth_dialog_closed_without_submit", mode);
-        });
+        })
+        .then(async (user) => {
+          try {
+            if (user) await request.onSignedIn?.(user);
+          } finally {
+            // The follow-up can open a plan picker or start a browser handoff.
+            // The question host also waits for any remaining dialog to close.
+            const entered = user ?? account;
+            if (entered && apiClient.getCurrentUser()?.id === entered.id) markHeardFromDue(entered.id);
+          }
+        })
+        .catch(logFailure("auth-dialog", "Account dialog failed"));
     };
     authDialogListeners.add(listener);
     // Back from Google or GitHub with nobody signed in: the form the press was made in, on Log in.

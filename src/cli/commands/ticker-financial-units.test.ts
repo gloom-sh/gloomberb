@@ -2,7 +2,7 @@ import { expect, setSystemTime, spyOn, test } from "bun:test";
 import { runPaneFunction } from "../pane-functions";
 import { reverseDcfModule } from "../../plugins/builtin/equities/reverse-dcf";
 import { createDefaultConfig } from "../../types/config";
-import type { CorporateActionsData, TickerFinancials } from "../../types/financials";
+import type { DeclaredDividendAction, CorporateActionsData, TickerFinancials } from "../../types/financials";
 import { fundamentalsReportTables, renderFundamentalsReport, selectRecentTickerNews } from "./ticker";
 import { marketDataCliCommands } from "./market";
 import { createTestCliContext } from "../../test-support/cli-context";
@@ -10,6 +10,12 @@ import { createTestDataProvider } from "../../test-support/data-provider";
 import { renderReportCsv } from "../report-tables";
 import { serializeCliResult } from "../result";
 import { DEFAULT_CLI_OPTIONS } from "../options";
+import { buildEventRows, buildNextUp } from "../../plugins/builtin/equities/research/event-model";
+import { buildDividendColumns } from "../../plugins/builtin/equities/dividend-yield/model";
+import { declaredDividendRow, formatDeclaredAmount, formatDividendRowAmount } from "../../plugins/builtin/equities/dividend-yield/view";
+import { declaredDividendCash } from "../../utils/declared-dividends";
+import { withheldMarketCap } from "../../utils/market-capitalization";
+import { sharesOutstandingInReceipts } from "../../utils/depositary-receipt";
 import { getLanguage, setLanguage } from "../../i18n";
 
 const quote = { symbol: "UNITTEST", price: 100, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.parse("2026-09-11"),
@@ -288,6 +294,196 @@ test("fn RDCF localizes only text, including the filed-quarter and fiscal-year n
   } finally {
     clock.mockRestore();
     setLanguage(language);
+    setSystemTime();
+  }
+});
+
+test("depositary receipt market-cap gap, ordinary share basis, and issuer-declared foreign dividend estimates render accurately alongside green paths", async () => {
+  setSystemTime(new Date("2026-12-21T20:00:00Z"));
+  try {
+    // 1. Receipt with known adrRatio and ordinary-priced cap never prints "receipt, no ratio" or multiplies ordinary shares.
+    const smsnFundamentals: NonNullable<TickerFinancials["fundamentals"]> = {
+      isDepositaryReceipt: true,
+      adrRatio: 25,
+      sharesOutstanding: 6_520_979_017,
+      unavailableFields: ["enterpriseValue", "enterpriseToRevenue", "marketCap"],
+      marketCapUnavailable: "receipt-priced-as-ordinary",
+      financialCurrency: "USD",
+      revenue: 445_758_433_466,
+      netIncome: 141_911_779_245,
+      netIncomeBasis: "common",
+      operatingCashFlow: 204_515_414_735,
+      freeCashFlow: 149_486_070_805,
+      eps: 544.059,
+      trailingPE: 6.23,
+      trailingPeriodEnd: "2026-09-30",
+      ttmConversion: { from: "KRW", rate: 0.00074985, asOf: "2026-12-21" },
+    };
+    const smsnQuote = {
+      ...quote,
+      symbol: "SMSN",
+      name: "Samsung Electronics Co., Ltd.",
+      price: 3390,
+      currency: "USD",
+      listingExchangeName: "LSE",
+      exchangeName: "LSE",
+      isDepositaryReceipt: true,
+      adrRatio: 25,
+    };
+    const withRatio = withheldMarketCap(smsnFundamentals);
+    expect(withRatio).toEqual({
+      gap: "cap on ordinaries",
+      note: "No market cap: the source's cap is the receipt price x the company's ordinary shares.",
+    });
+    expect(withheldMarketCap({ unavailableFields: ["marketCap"], marketCapUnavailable: "receipt-priced-as-ordinary" })).toEqual({
+      gap: "receipt, no ratio",
+      note: "No market cap: a depositary receipt with no known ratio, whose source's cap is the receipt price x the company's ordinary shares.",
+    });
+    expect(sharesOutstandingInReceipts(smsnQuote, smsnFundamentals)).toBe(false);
+    const smsnReport = plainText(renderFundamentalsReport({
+      symbol: "SMSN",
+      exchange: "LSE",
+      quote: smsnQuote,
+      fundamentals: smsnFundamentals,
+      quarterlyStatements: [],
+      annualStatements: [],
+      priceHistory: [],
+    }, "fundamentals")).replace(/\s+/g, " ");
+    expect(smsnReport).toContain("6.52B (ordinary shares)");
+    expect(smsnReport).toContain("No market cap: the source's cap is the receipt price x the company's ordinary shares.");
+    expect(smsnReport).not.toContain("receipt, no ratio");
+    expect(smsnReport).not.toContain("ADR equivalent");
+    expect(smsnReport).not.toContain("163");
+
+    // 2. Foreign-declared ADR dividend (TSM: NT$9.00 per common share, 5 common/ADS, ~$1.37/ADS estimate).
+    const tsmActions: CorporateActionsData = {
+      symbol: "TSM",
+      exchange: "NYSE",
+      currency: "USD",
+      dividends: [{ exDate: "2026-12-10", amount: 1.06, payDate: "2027-01-07", recordDate: "2026-12-10" }],
+      declaredDividends: [{
+        exDate: "2027-03-11",
+        amount: 1.37,
+        recordDate: "2027-03-11",
+        payDate: "2027-04-08",
+        cashEstimate: {
+          declaredCurrency: "TWD",
+          declaredAmount: 9,
+          ordinarySharesPerReceipt: 5,
+          basis: "5 common shares per ADS; delayed FX as of 2026-12-21, not final",
+        },
+      }],
+      splits: [],
+      earnings: [],
+    };
+    const cash = declaredDividendCash(tsmActions.declaredDividends![0]!, "USD");
+    expect(cash.amount).toBe("NT$9.00 TWD/sh");
+    expect(cash.estimate).toContain("NT$45.00 TWD/ADS");
+    expect(cash.estimate).toContain("USD estimated $1.37/ADS");
+    expect(cash.estimate).toContain("not final");
+
+    const eventRows = buildEventRows(tsmActions, null, null, "USD");
+    const figures = buildNextUp(eventRows, { today: "2026-12-21", fund: false });
+    const nextEx = figures.find((figure) => figure.id === "next-ex");
+    expect(nextEx?.detail).toContain("NT$9.00 TWD/sh");
+    expect(nextEx?.detail).toContain("est. $1.37/ADS");
+    const declaredRow = eventRows.find((row) => row.id === "div-declared:2027-03-11");
+    expect(declaredRow?.value).toBe("NT$9.00 TWD/sh");
+    expect(declaredRow?.detail).toContain("USD estimated $1.37/ADS");
+    expect(declaredRow?.detail).toContain("payable 2027-04-08");
+
+    const cli = createTestCliContext({
+      dataProvider: createTestDataProvider({ getCorporateActions: async () => tsmActions }),
+    }, { format: "text" });
+    await marketDataCliCommands.find((entry) => entry.name === "events")!.execute(["TSM:NYSE"], cli.context);
+    const eventsText = plainText(
+      serializeCliResult(cli.printed[0]!.result, cli.context.cliOptions, cli.printed[0]!.options),
+    ).replace(/\s+/g, " ");
+    expect(eventsText).toContain("declared NT$9.00 TWD/sh");
+    expect(eventsText).toContain("USD estimated $1.37/ADS");
+    expect(eventsText).toContain("payable 2027-04-08");
+
+    // No-FX path: declared TWD amount is still shown while USD/ADS is withheld (never printing a stale USD amount).
+    const tsmNoFx: CorporateActionsData = {
+      ...tsmActions,
+      declaredDividends: [{
+        exDate: "2027-03-11",
+        recordDate: "2027-03-11",
+        payDate: "2027-04-08",
+        cashEstimate: {
+          declaredCurrency: "TWD",
+          declaredAmount: 9,
+          ordinarySharesPerReceipt: 5,
+          basis: "5 common shares per ADS; FX conversion unavailable",
+        },
+      }],
+    };
+    const noFxCash = declaredDividendCash(tsmNoFx.declaredDividends![0]!, "USD");
+    expect(noFxCash).toEqual({
+      amount: "NT$9.00 TWD/sh",
+      estimate: "NT$45.00 TWD/ADS; USD/ADS withheld; 5 common shares per ADS; FX conversion unavailable",
+    });
+    const noFxRows = buildEventRows(tsmNoFx, null, null, "USD");
+    const noFxNextEx = buildNextUp(noFxRows, { today: "2026-12-21", fund: false }).find((figure) => figure.id === "next-ex");
+    expect(noFxNextEx?.detail).toContain("NT$9.00 TWD/sh");
+    expect(noFxNextEx?.detail).not.toContain("est.");
+    expect(noFxNextEx?.detail).not.toContain("1.079");
+    const noFxCli = createTestCliContext({
+      dataProvider: createTestDataProvider({ getCorporateActions: async () => tsmNoFx }),
+    }, { format: "text" });
+    await marketDataCliCommands.find((entry) => entry.name === "events")!.execute(["TSM:NYSE"], noFxCli.context);
+    const noFxEventsText = plainText(
+      serializeCliResult(noFxCli.printed[0]!.result, noFxCli.context.cliOptions, noFxCli.printed[0]!.options),
+    ).replace(/\s+/g, " ");
+    expect(noFxEventsText).toContain("declared NT$9.00 TWD/sh");
+    expect(noFxEventsText).toContain("NT$45.00 TWD/ADS; USD/ADS withheld");
+    expect(noFxEventsText).toContain("payable 2027-04-08");
+    expect(noFxEventsText).not.toContain("1.079366");
+
+    // Green path: plain USD-declared dividend stays formatted directly in USD with no estimate qualifier.
+    expect(declaredDividendCash({ exDate: "2027-03-11", amount: 0.4992 }, "USD")).toEqual({ amount: "$0.4992" });
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a sourced dividend row keeps the issuer's amount beside an estimated or withheld conversion, and an estimate with no issuer amount says so", () => {
+  const row = {
+    exDate: "2027-03-11", amount: 1.37,
+    cashEstimate: { declaredCurrency: "TWD", declaredAmount: 9, ordinarySharesPerReceipt: 5, basis: "5 common shares per ADS; not final" },
+  };
+  const shown = (dividend: DeclaredDividendAction) => {
+    const built = declaredDividendRow(dividend, "USD");
+    return { amount: formatDividendRowAmount(built), declared: built.declared ? formatDeclaredAmount(built.declared) : null,
+      columns: buildDividendColumns([built]).map((column) => column.id) };
+  };
+  expect(shown(row)).toEqual({ amount: "estimated $1.37", declared: "NT$9.00/sh", columns: ["exDate", "amount", "declared"] });
+  expect(shown({ ...row, amount: undefined })).toEqual({ amount: "withheld", declared: "NT$9.00/sh", columns: ["exDate", "amount", "declared"] });
+  expect(shown({ exDate: "2027-03-11", amount: 0.5 })).toEqual({ amount: "$0.50", declared: null, columns: ["exDate", "amount"] });
+  // A row from before the issuer's amount was served is still an estimate, never a declared $1.37.
+  expect(declaredDividendCash({ ...row, cashEstimate: { declaredCurrency: "TWD", basis: "FX not fixed" } }, "USD"))
+    .toEqual({ amount: "est. $1.37", estimate: "TWD amount unavailable; FX not fixed" });
+});
+
+test("history prints an intraday bar's missing volume as missing and a reported zero as 0", async () => {
+  setSystemTime(new Date("2026-12-21T08:00:00Z"));
+  try {
+    const bar = { open: 185_600, high: 185_600, low: 185_600, close: 185_600 };
+    const cli = createTestCliContext({
+      dataProvider: createTestDataProvider({
+        getQuote: async () => ({ ...quote, symbol: "005930", currency: "KRW", price: 185_600, listingExchangeName: "KRX", exchangeName: "KRX", marketState: "CLOSED" as const }),
+        getPriceHistory: async () => [
+          { ...bar, date: new Date("2026-12-21T05:30:00Z"), volume: 775_997 },
+          { ...bar, date: new Date("2026-12-21T05:45:00Z"), volume: 0 },
+          { ...bar, date: new Date("2026-12-21T06:00:00Z") },
+        ],
+      }),
+    }, { format: "csv" });
+    await marketDataCliCommands.find((entry) => entry.name === "history")!.execute(["005930:KRX", "--range", "1D"], cli.context);
+    const printed = serializeCliResult(cli.printed[0]!.result, cli.context.cliOptions, cli.printed[0]!.options).trim().split(/\r?\n/);
+    const volume = printed[0]!.split(",").findIndex((name) => /volume/i.test(name));
+    expect(printed.slice(1).map((line) => line.split(",")[volume])).toEqual(["775997", "0", ""]);
+  } finally {
     setSystemTime();
   }
 });

@@ -437,7 +437,7 @@ async function compareExDividendDate(quote: Quote | null, provider: MarketContex
   const actions = await settleWithin(provider.getCorporateActions(quote.symbol, "TWSE"), 600);
   if (!actions || canonicalExchange(actions.exchange) !== "TWSE" ||
     sameListingKey(actions.symbol, actions.exchange) !== sameListingKey(quote.symbol, "TWSE")) return undefined;
-  return [...actions.dividends, ...actions.declaredDividends ?? []].some(row => row.exDate === date && row.amount > 0) ? date : undefined;
+  return [...actions.dividends, ...actions.declaredDividends ?? []].some(row => row.exDate === date && typeof row.amount === "number" && row.amount > 0) ? date : undefined;
 }
 
 /** An explicit missing comparison wins over any leftover numeric move in a CLI quote. */

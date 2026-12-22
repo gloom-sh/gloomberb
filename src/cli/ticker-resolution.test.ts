@@ -7,7 +7,7 @@ import { createTestTicker } from "../test-support/ticker";
 import type { DataProvider, InstrumentSearchResult } from "../types/data-provider";
 import type { Quote } from "../types/financials";
 import type { TickerChanges } from "../types/ticker-changes";
-import { ListingArgError, savedListingName } from "./listing-arg";
+import { ListingArgError, savedListingName, tradingBoardNote } from "./listing-arg";
 import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connection-health";
 import { ApiRequestError, markAskedTwice } from "../api-client/errors";
 import { createProviderMiss, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../sources/provider-errors";
@@ -787,4 +787,89 @@ test("setting a position by RMB name preserves the HKD lot and its acquisition r
   await expect(resolveListTicker("腾讯控股-R", { ...options, dataProvider: createTestDataProvider() })).rejects.toThrow();
   expect((await store.loadTicker("0700"))?.metadata.positions).toEqual(holding.metadata.positions);
   expect((await store.loadTicker("80700"))?.metadata.positions).toMatchObject([{ shares: 8, avgCost: 265, currency: "CNY" }]);
+});
+
+test("saved TWSE keys for TPEx stocks keep quoting while new adds resolve to TPEX and TWSE controls stay TWSE", async () => {
+  const store = tickerStore();
+  const saved = createTestTicker("8299:TWSE", "Phison Electronics", {
+    exchange: "TWSE",
+    currency: "TWD",
+    watchlists: ["tw"],
+  });
+  await store.saveTicker(saved);
+
+  const phisonQuote = createTestQuote({
+    symbol: "8299:TWSE",
+    name: "Phison Electronics Corporation",
+    price: 520,
+    currency: "TWD",
+    listingExchangeName: "TWSE",
+    exchangeName: "TWSE",
+    tradingExchangeName: "TPEX",
+    lastUpdated: Date.now(),
+  });
+  const tsmcQuote = createTestQuote({
+    symbol: "2330:TWSE",
+    name: "Taiwan Semiconductor Manufacturing",
+    price: 1050,
+    currency: "TWD",
+    listingExchangeName: "TWSE",
+    exchangeName: "TWSE",
+    lastUpdated: Date.now(),
+  });
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      if (query.startsWith("8299") || query.toLowerCase().includes("phison")) {
+        return [{ providerId: "test", symbol: "8299", name: "Phison Electronics Corporation", exchange: "TPEX", currency: "TWD", type: "Common Stock" }];
+      }
+      if (query.startsWith("6488")) {
+        return [{ providerId: "test", symbol: "6488", name: "GlobalWafers Co., Ltd.", exchange: "TPEX", currency: "TWD", type: "Common Stock" }];
+      }
+      if (query.startsWith("2330")) {
+        return [{ providerId: "test", symbol: "2330", name: "Taiwan Semiconductor Manufacturing", exchange: "TWSE", currency: "TWD", type: "Common Stock" }];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      const code = symbol.split(":")[0];
+      if (code === "8299" && exchange === "TWSE") return phisonQuote;
+      if (code === "8299" && exchange === "TPEX") return createTestQuote({ ...phisonQuote, symbol: "8299:TPEX", listingExchangeName: "TPEX", exchangeName: "TPEX", tradingExchangeName: undefined });
+      if (code === "6488" && exchange === "TWSE") return createTestQuote({ symbol: "6488:TWSE", name: "GlobalWafers Co., Ltd.", price: 410, currency: "TWD", listingExchangeName: "TWSE", exchangeName: "TWSE", tradingExchangeName: "TPEX", lastUpdated: Date.now() });
+      if (code === "6488" && exchange === "TPEX") return createTestQuote({ symbol: "6488:TPEX", name: "GlobalWafers Co., Ltd.", price: 410, currency: "TWD", listingExchangeName: "TPEX", exchangeName: "TPEX", lastUpdated: Date.now() });
+      if (code === "2330" && exchange === "TWSE") return tsmcQuote;
+      throw new Error(`Not a ticker: ${symbol}.`);
+    },
+  });
+
+  // Saved 8299:TWSE watchlist row stays intact and resolves with its board note.
+  const kept = await resolveCliTicker("8299:TWSE", store, dataProvider);
+  expect(kept.ticker.metadata.ticker).toBe("8299:TWSE");
+  expect(kept.ticker.metadata.exchange).toBe("TWSE");
+  expect(kept.ticker.metadata.watchlists).toEqual(["tw"]);
+  expect(tradingBoardNote({ symbol: "8299", request: { symbol: "8299:TWSE", exchange: "TWSE" } }, phisonQuote))
+    .toBe("Read 8299:TWSE on TPEX, where 8299 trades.");
+
+  // New add of a TPEx stock (even typed with legacy :TWSE) saves on TPEX.
+  const added = await resolveCliTicker("6488:TWSE", store, dataProvider);
+  expect(added.ticker.metadata.exchange).toBe("TPEX");
+
+  // TWSE control stays TWSE.
+  const control = await resolveCliTicker("2330:TWSE", store, dataProvider);
+  expect(control.ticker.metadata.exchange).toBe("TWSE");
+
+  // Non-TWSE->TPEX listings keep their listing exchange even when tradingExchangeName differs.
+  const nonTaiwanProvider = createTestDataProvider({
+    getQuote: async (symbol, exchange) => createTestQuote({
+      symbol,
+      name: "Example GDR",
+      price: 25,
+      currency: "USD",
+      listingExchangeName: exchange || "LSE",
+      exchangeName: exchange || "LSE",
+      tradingExchangeName: "IOB",
+      lastUpdated: Date.now(),
+    }),
+  });
+  const lse = await resolveCliTicker("EXMP:LSE", store, nonTaiwanProvider);
+  expect(lse.ticker.metadata.exchange).toBe("LSE");
 });

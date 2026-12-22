@@ -46,6 +46,8 @@ import { ratePathModule } from "../../plugins/builtin/macro/rate-path";
 import { ratePathHeadless } from "../../plugins/builtin/macro/rate-path/headless";
 import { ratePathDateRange, ratePathMixedDatesNotice } from "../../plugins/builtin/macro/rate-path/model";
 import { assessPaneScreenshot, chartNodePlottedCount, shotExitCode } from "./screenshot-assessment";
+import { chartEvidenceMismatchesFor } from "./screenshot-chart-evidence";
+import { servedSeriesInterval } from "../../plugins/builtin/equities/chart-composer/semantic";
 import { buildDesktopShotPayload } from "./screenshot-payload";
 import { tickerNewsQuery } from "../../plugins/builtin/markets/news/ticker-news";
 import { getLanguage, setLanguage } from "../../i18n";
@@ -98,6 +100,8 @@ import { capabilityPluginState } from "./capabilities";
 import { tickerNewsEmptyCopy } from "../../plugins/builtin/markets/news";
 import { newsWireModule } from "../../plugins/builtin/markets/news/wire";
 import { holdersHeadless } from "../../plugins/builtin/filings/holders/headless";
+import { holdersModule } from "../../plugins/builtin/filings/holders";
+import { optionsPositioningModule } from "../../plugins/builtin/derivatives/options-positioning";
 import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import { storyPageExtras } from "../../plugins/builtin/markets/news/wire/news/story-evidence";
@@ -1386,6 +1390,43 @@ test("empty charts exit non-zero via shot and fn paths while populated standalon
   expect(reportFailure(mixedReport.data, "fn VIX", { tables: mixedReport.tables })).toBeNull();
 });
 
+test("a strict capture asked for the bars a published series already observes at accepts the chart left on Auto", () => {
+  // A chart of FRED series alone has no bars to size, so the pane keeps Auto and draws each series as it observes.
+  const points = (stepDays: number) => Array.from({ length: 12 }, (_, index) => (
+    { date: new Date(Date.UTC(2026, 8, 2 + index * stepDays)) }
+  ));
+  const weekly = servedSeriesInterval({ nativeFrequency: "auto", points: points(7) });
+  expect(weekly).toBe("weekly");
+  expect(servedSeriesInterval({ nativeFrequency: "auto", points: points(30) })).toBe("monthly");
+  // A market series says the bars it was served in, whatever its points are spaced at.
+  expect(servedSeriesInterval({ nativeFrequency: "auto", historyResolution: "1d", points: points(7) })).toBe("1d");
+
+  const series = (id: string, interval: string | undefined) => ({
+    id, sourceKind: "economic" as const, economicSeriesId: id, style: "step", transform: "raw", panelId: "main", visible: true,
+    pointCount: 12, interval: interval ?? null,
+  });
+  const mismatches = (asked: string, drawn: string, intervals: Array<string | undefined>) => {
+    const baseSeries = intervals.map((interval, index) => series(`S${index}`, interval));
+    return chartEvidenceMismatchesFor(
+      [{ role: "chart-data", label: "Chart", metadata: {
+        kind: "chart-composer", symbols: [], rangePreset: "5Y", resolution: drawn, projectedPointCount: 24, baseSeries,
+      } }] as never,
+      { kind: "chart-composer", symbols: [], rangePreset: "5Y", resolution: asked,
+        baseSeries: baseSeries.map(({ pointCount: _count, interval: _interval, ...expected }) => expected) },
+    );
+  };
+  expect(mismatches("1wk", "auto", [weekly, weekly])).toEqual([]);
+  expect(mismatches("1mo", "auto", ["monthly"])).toEqual([]);
+  expect(mismatches("auto", "auto", [weekly])).toEqual([]);
+  // Weekly points are not the monthly or daily bars a capture asked for, and one weekly series does not speak for a monthly one.
+  expect(mismatches("1mo", "auto", [weekly])).toEqual(["rendered chart resolution does not match"]);
+  expect(mismatches("1d", "auto", [weekly])).toEqual(["rendered chart resolution does not match"]);
+  expect(mismatches("1wk", "auto", [weekly, "monthly"])).toEqual(["rendered chart resolution does not match"]);
+  expect(mismatches("1wk", "auto", [undefined])).toEqual(["rendered chart resolution does not match"]);
+  // A chart that took another bar size is still caught, whatever its series observe at.
+  expect(mismatches("1wk", "1d", [weekly])).toEqual(["rendered chart resolution does not match"]);
+});
+
 test("ERN history suppresses BMO/AMC on weekend releases and respects --limit", async () => {
   const weekendRows = historyRows({
     symbol: "BRK.B",
@@ -1921,4 +1962,76 @@ test("NG and EG are recognized economic calendar countries, sparkline survives t
     getCorporateActions: async () => { throw createProviderMiss("Not a ticker: NOPE.", undefined, { notFound: true }); },
   });
   await expect(loadCorporateActions(missingActionsProvider, "NOPE", "NGX")).rejects.toThrow(/Not a ticker/);
+});
+
+test("HK-only functions qualify bare numeric codes to HKEX without breaking multi-market HDS or non-numeric symbols", async () => {
+  const registry: PaneFunctionCatalog = {
+    panes: new Map([
+      ...(holdersModule.panes ?? []).map((pane) => [pane.id, pane] as const),
+      ...(optionsPositioningModule.panes ?? []).map((pane) => [pane.id, pane] as const),
+    ]),
+    paneTemplates: new Map([
+      ...(holdersModule.paneTemplates ?? []).map((template) => [template.id, template] as const),
+      ...(optionsPositioningModule.paneTemplates ?? []).map((template) => [template.id, template] as const),
+    ]),
+  };
+  const shared3317 = [
+    { providerId: "test", symbol: "3317", name: "Powerlong Commercial Management", exchange: "HKEX", currency: "HKD", type: "Common Stock" },
+    { providerId: "test", symbol: "3317", name: "Niko Semiconductor Co., Ltd.", exchange: "TPEX", currency: "TWD", type: "Common Stock" },
+    { providerId: "test", symbol: "3317", name: "Flying Garden Co., Ltd.", exchange: "JPX", currency: "JPY", type: "Common Stock" },
+  ];
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      if (query.startsWith("3317")) return shared3317;
+      if (query.startsWith("0700") || query === "700") {
+        return [{ providerId: "test", symbol: "0700", name: "Tencent Holdings Limited", exchange: "HKEX", currency: "HKD", type: "Common Stock" }];
+      }
+      if (query.startsWith("BABA")) {
+        return [{ providerId: "test", symbol: "BABA", name: "Alibaba Group Holding Limited", exchange: "NYSE", currency: "USD", type: "ADR" }];
+      }
+      if (query === "HSI" || query === "^HSI") {
+        return [{ providerId: "test", symbol: "^HSI", name: "Hang Seng Index", exchange: "HKEX", currency: "HKD", type: "INDEX" }];
+      }
+      return [];
+    },
+    getQuote: async (symbol, exchange) => {
+      if (symbol === "BABA" || symbol === "HSI") return createTestQuote({ symbol, listingExchangeName: exchange || "NYSE" });
+      if (exchange === "HKEX") return createTestQuote({ symbol, listingExchangeName: "HKEX", exchangeName: "HKEX", currency: "HKD" });
+      if (exchange === "JPX") return createTestQuote({ symbol, listingExchangeName: "JPX", exchangeName: "JPX", currency: "JPY" });
+      throw createProviderMiss(`Not a ticker: ${symbol}.`, undefined, { notFound: true });
+    },
+  });
+  const context: MarketContext = {
+    store: { loadTicker: async () => null, loadAllTickers: async () => [] },
+    dataProvider,
+    config: createDefaultConfig(":memory:"),
+  } as unknown as MarketContext;
+
+  const ccass3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "3317"]));
+  expect(ccass3317.arg).toBe("3317:HKEX");
+
+  const ccass0700 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "0700"]));
+  expect(ccass0700.arg).toBe("0700:HKEX");
+
+  const ccass700 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "700"]));
+  expect(ccass700.arg).toBe("0700:HKEX");
+
+  const ccassBaba = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "BABA"]));
+  expect(ccassBaba.arg).toBe("BABA");
+
+  const ccassExplicit = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CCASS", "3317", "--exchange", "JPX"]));
+  expect(ccassExplicit.arg).toBe("3317:JPX");
+
+  const cbbc3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CBBC", "3317"]));
+  expect(cbbc3317.arg).toBe("3317:HKEX");
+
+  const cbbcHsi = await applyListingArgument(registry, context, parsePaneFunctionArgs(["CBBC", "HSI"]));
+  expect(cbbcHsi.arg).toBe("HSI");
+
+  const hdsCcass3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["HDS", "3317", "--view", "ccass"]));
+  expect(hdsCcass3317.arg).toBe("3317:HKEX");
+
+  // Multi-market HDS without --view ccass leaves bare 3317 unqualified so the caller asks which venue.
+  const hds3317 = await applyListingArgument(registry, context, parsePaneFunctionArgs(["HDS", "3317"]));
+  expect(hds3317.arg).toBe("3317");
 });
