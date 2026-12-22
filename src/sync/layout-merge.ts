@@ -426,11 +426,11 @@ export function commitLayoutMemo(value: unknown) {
 /** Push the merged copy, never the device's choice of active tab or its rendering of detached panes. */
 export function withLayoutProvenance(
   payload: Record<string, unknown>, lastSynced: unknown, value: unknown,
-): Record<string, unknown> {
+): { payload: Record<string, unknown>; needsSave: boolean } {
   const local = workspace(payload);
-  if (!local) return payload;
+  if (!local) return { payload, needsSave: false };
   const memo = readMemo(value);
-  if (memo?.synced && memo.intent === layoutIntent(local)) return { ...payload, ...memo.synced };
+  if (memo?.synced && memo.intent === layoutIntent(local)) return { payload: { ...payload, ...memo.synced }, needsSave: false };
   const baseline = workspace(lastSynced);
   const time = memo?.editedAt ?? Date.now();
   const dates = stamps(local, memo, time).map(stamp => stamp.editedAt);
@@ -444,10 +444,13 @@ export function withLayoutProvenance(
     return original;
   });
   if (baseline && baseline.layouts.length === layouts.length && layouts.every((tab, i) => tab === baseline.layouts[i])) {
-    return { ...payload, ...baseline };
+    return { payload: { ...payload, ...baseline }, needsSave: false };
   }
   return {
-    ...payload, layouts, layout: layouts[local.activeLayoutIndex]!.layout,
-    layoutEditedAt: time, layoutEditTimes: layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: dates[i]! })),
+    needsSave: true,
+    payload: {
+      ...payload, layouts, layout: layouts[local.activeLayoutIndex]!.layout,
+      layoutEditedAt: time, layoutEditTimes: layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: dates[i]! })),
+    },
   };
 }

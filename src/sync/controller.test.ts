@@ -1796,11 +1796,14 @@ test("a later v0.21.4 whole-workspace push cannot delete an unseen tab and alter
 
 test("a missing tab without valid edit metadata is restored even if the last push already had it", async () => {
   const { cloud, desktop } = await syncedDevices();
+  // All three edits have the same timestamp, so a repair can be byte-for-byte identical to our last push.
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "First" });
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Second" });
   desktop.dispatch({ type: "RENAME_LAYOUT", index: 2, name: "Keep" });
   await desktop.sync("state-change");
   cloud.updateConfig(config => ({ ...config, layouts: config.layouts.slice(0, 2) }));
   await desktop.sync("poll");
-  expect(cloudLayoutNames(cloud)).toEqual(["Home", "Monitor", "Keep"]);
+  expect(cloudLayoutNames(cloud)).toEqual(["First", "Second", "Keep"]);
 });
 
 test.each([false, true])("upgrading a v0.21.4 baseline and memo keeps edits and deletions (offline edit %s)", async (edit) => {
@@ -1860,6 +1863,20 @@ test("a failed layout save leaves the pull retryable without advancing the memo 
   web.restartFromDisk();
   await web.sync("startup");
   await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "B"]);
+});
+
+test("a local edit during the layout save survives the pull and a crash", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+  await desktop.sync("state-change");
+  await flushPendingPersistence();
+  spyOn(configStore, "saveConfig").mockImplementationOnce(async config => {
+    web.dispatch({ type: "NEW_LAYOUT", name: "During save" });
+    configSaves.push(config);
+  });
+  await web.sync("poll");
+  web.restartFromDisk();
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Desktop", "During save"]);
 });
 
 test("an unsaved local tab cannot reach the baseline ahead of the config", async () => {

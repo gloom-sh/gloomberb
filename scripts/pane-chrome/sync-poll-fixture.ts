@@ -10,6 +10,7 @@ import { appReducer, createInitialState, type AppState } from "../../src/core/st
 import { createDefaultConfig, createPaneInstance, type AppConfig } from "../../src/types/config";
 import type { PricePoint, TickerFinancials } from "../../src/types/financials";
 import type { TickerRecord } from "../../src/types/ticker";
+import { setConfigStoreHost, type ConfigStoreHost } from "../../src/data/config/store";
 import { createCoreSyncContributors } from "../../src/sync/core-contributors";
 import { cloudSyncController } from "../../src/sync/controller";
 import type { SyncBaselineStore, SyncSnapshot } from "../../src/sync/types";
@@ -196,6 +197,10 @@ async function boot(): Promise<void> {
     if (attempt > 200) throw new Error("the preload did not set up its codec");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+  // A workspace edit now waits for the desktop config write before the sync commits.
+  setConfigStoreHost({
+    saveConfig: (config, options) => send("config.save", { config, ...options }),
+  } as ConfigStoreHost);
   let state = workspace();
   const contributors = createCoreSyncContributors().map((contributor) => ({ pluginId: "core", contributor }));
   const transport = {

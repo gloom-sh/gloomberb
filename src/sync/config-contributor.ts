@@ -8,7 +8,14 @@ import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
-import { commitLayoutMemo, type LayoutMergeContext, noteLayoutEdit, rememberCloudLayout, withLayoutProvenance } from "./layout-merge";
+import {
+  commitLayoutMemo,
+  layoutIntent,
+  type LayoutMergeContext,
+  noteLayoutEdit,
+  rememberCloudLayout,
+  withLayoutProvenance,
+} from "./layout-merge";
 
 export const log = debugLog.createLogger("sync");
 
@@ -17,11 +24,17 @@ export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
 export const coreConfigSyncContributor: SyncContributor = {
   id: CORE_CONFIG_CONTRIBUTOR_ID,
   schemaVersion: 1,
-  collect: ({ state, baselinePayload, memo }) => withLayoutProvenance(
-    collectCoreConfigPayload(publicConfig(state.config, localOnlyScope(state.config))) as Record<string, unknown>,
-    baselinePayload,
-    memo?.get(),
-  ),
+  collect: async ({ state, baselinePayload, memo }) => {
+    const { payload, needsSave } = withLayoutProvenance(
+      collectCoreConfigPayload(publicConfig(state.config, localOnlyScope(state.config))) as Record<string, unknown>,
+      baselinePayload,
+      memo?.get(),
+    );
+    // No apply runs on an empty cloud or an unchanged revision. An outgoing edit
+    // must reach disk before an accepted push makes it the next merge baseline.
+    if (needsSave && memo) await saveConfigImmediately(state.config);
+    return payload;
+  },
   commitBaseline: (_, { memo }) => commitLayoutMemo(memo),
   observe: ({ state, baselinePayload, memo, launch }) => {
     const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
@@ -36,6 +49,8 @@ export const coreConfigSyncContributor: SyncContributor = {
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
     const removed = removedBrokerHoldings(state.config, nextConfig);
+    const saveLayout = layoutContext.merged && (nextConfig.layouts !== state.config.layouts
+      || layoutIntent(layoutContext.merged.wire) !== layoutIntent(baselinePayload));
     if (removed) {
       // Keep the profile until row and config writes succeed, so a failed
       // cleanup remains visible to the next attempt.
@@ -78,6 +93,20 @@ export const coreConfigSyncContributor: SyncContributor = {
           || hasPendingTickerWrites(tickerRepository)) continue;
         break;
       }
+    } else if (saveLayout) {
+      // A crash between recording the merge and saving the tabs would turn a
+      // newly pulled tab into a deletion at launch. A failed write aborts the pull.
+      let source = state.config;
+      for (;;) {
+        await saveConfigImmediately(nextConfig);
+        if (!isCurrent()) return;
+        const live = getState().config;
+        if (source === live || valuesEqual(source, live)) break;
+        // An edit landed during the save. Merge it before publishing either copy.
+        source = live;
+        nextConfig = merge(source);
+        if (!nextConfig) return;
+      }
     }
     const configChanged = !valuesEqual(nextConfig, getState().config);
     if (configChanged) {
@@ -92,7 +121,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       }
       if (nextConfig.telemetry !== getState().config.telemetry) reportTelemetryConfig(nextConfig.telemetry);
       dispatch({ type: "SET_CONFIG", config: nextConfig });
-      if (!removed) scheduleConfigSave(nextConfig);
+      if (!removed && !saveLayout) scheduleConfigSave(nextConfig);
     }
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);
   },
