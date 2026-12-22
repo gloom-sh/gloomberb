@@ -1,7 +1,7 @@
 import { verificationRows } from "./ticker-verification";
 import { checkListingTarget, resolveListingCreation, resolveListingEdit, type ListingState } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
-import type { TickerRecord, TickerMetadata } from "../types/ticker";
+import type { TickerRecord, TickerMetadata, TickerPosition } from "../types/ticker";
 import type { ResolvedTickerRow, StoredTickerRecord, TickerStore } from "./ticker-store";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import {
@@ -13,7 +13,7 @@ import {
   type TickerSaveExpectation,
 } from "./ticker-writes";
 import { serializeJson } from "./sqlite/json";
-import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merge";
+import { applyProfileEdits, diffProfile, sameProfileJson, type ProfileJson } from "./profile-merge";
 
 function parseTickerMetadata(json: string): TickerMetadata {
   return hydrateTickerMetadata(JSON.parse(json) as Record<string, unknown>);
@@ -21,6 +21,20 @@ function parseTickerMetadata(json: string): TickerMetadata {
 
 function verifiedRows(rows: readonly StoredTickerRecord[], keys?: readonly string[]) {
   return verificationRows(rows.map(row => [row.symbol, row.metadata] as const), keys, JSON.parse);
+}
+
+/**
+ * Lots carry no id, so a list of them merges whole: one list per portfolio keeps an edit to another's. They stand in
+ * the order of the side that changed it.
+ */
+function mergeLots(base: TickerPosition[], stored: TickerPosition[], mine: TickerPosition[]): TickerPosition[] {
+  const merged = new Map([...new Set([...stored, ...mine].map((lot) => lot.portfolio))].map((portfolio) => {
+    const lotsIn = (lots: TickerPosition[]) => lots.filter((lot) => lot.portfolio === portfolio);
+    return [portfolio, lotsIn(sameProfileJson(lotsIn(mine), lotsIn(base)) ? stored : mine)];
+  }));
+  const inOrderOfBase = mine.length === base.length && mine.every((lot, index) => lot.portfolio === base[index]!.portfolio);
+  const placed = (inOrderOfBase ? stored : mine).flatMap((lot) => merged.get(lot.portfolio)!.splice(0, 1));
+  return [...placed, ...[...stored, ...mine].filter((lot) => merged.get(lot.portfolio)!.includes(lot))];
 }
 
 /**
@@ -33,16 +47,10 @@ export function mergeTickerRow(metadata: TickerMetadata, base: string | undefine
   const mine = serializeJson(metadata);
   if (stored === base || stored === mine) return metadata;
   try {
-    const rows = [base, stored, mine].map((row) => JSON.parse(row) as TickerMetadata);
-    const portfolios = [...new Set(rows.flatMap((row) => (row.positions ?? []).map((lot) => lot.portfolio)))];
-    // Lots carry no id, so a list of them merges whole: one list per portfolio keeps an edit to another's.
-    const [before, after, target] = rows.map((row) => ({
-      ...row, positions: portfolios.map((id) => ({ id, lots: (row.positions ?? []).filter((lot) => lot.portfolio === id) })),
-    }) as unknown as ProfileJson) as [ProfileJson, ProfileJson, ProfileJson];
-    const merged = applyProfileEdits(target, diffProfile(before, after)) as unknown as Omit<TickerMetadata, "positions"> & {
-      positions: Array<{ lots: TickerMetadata["positions"] }>;
-    };
-    return { ...merged, positions: merged.positions.flatMap(({ lots }) => lots) };
+    const lots = (row: string) => parseTickerMetadata(row).positions;
+    const rest = (row: string) => ({ ...JSON.parse(row) as Record<string, ProfileJson>, positions: [] });
+    const merged = applyProfileEdits<ProfileJson>(rest(mine), diffProfile(rest(base), rest(stored))) as unknown as TickerMetadata;
+    return { ...merged, positions: mergeLots(lots(base), lots(stored), lots(mine)) };
   } catch (error) {
     logFailure("data.ticker-repository", "Reading a ticker row another program changed failed")(error);
     return metadata;

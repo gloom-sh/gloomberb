@@ -39,20 +39,23 @@ function withShownTabs(tree: ProfileJson, shown: ProfileJson): ProfileJson {
   return show(tree);
 }
 
+type RestoreOptions = ApplyProfileEditsOptions & SharedConfigDiffOptions;
+
 /** A closed sibling changes every path in the promoted subtree. Compare all three trees in the surviving dock. */
-function mergeTree(tree: ProfileJson, change: TreeChange, members: Set<string>, options?: ApplyProfileEditsOptions): ProfileJson {
+function mergeTree(tree: ProfileJson, change: TreeChange, members: Set<string>, options: RestoreOptions): ProfileJson {
   if (sameProfileJson(tree, change.before)) return change.after;
   if (sameProfileJson(tree, change.after)) return tree;
-  // The same splits, with another tab of a stack shown: the change lands whole.
-  if (sameProfileJson(withShownTabs(tree, change.before), change.before)) {
-    return options?.conflicts === "take" ? change.after : withShownTabs(change.after, tree);
+  // Copies open side by side show each stack as they like: over the same splits, the change lands whole.
+  const take = options.conflicts === "take";
+  if ((options.ownView || take) && sameProfileJson(withShownTabs(tree, change.before), change.before)) {
+    return take ? change.after : withShownTabs(change.after, tree);
   }
   const surviving = (root: ProfileJson) => normalizeDockNode(root as unknown as DockLayoutNode | null, members, new Set()) as unknown as ProfileJson;
   return applyProfileEdits(surviving(tree), diffProfile(surviving(change.before), surviving(change.after)), options);
 }
 
 /** Keep explicit window placements and surviving splits. Only a dock member lost from the tree needs a new split. */
-function restoreLayout(layout: ProfileJson, change: TreeChange | undefined, options?: ApplyProfileEditsOptions): ProfileJson {
+function restoreLayout(layout: ProfileJson, change: TreeChange | undefined, options: RestoreOptions): ProfileJson {
   if (!isObject(layout) || !Array.isArray(layout.instances) || !isObject(layout.dockRoot) || !Array.isArray(layout.dockRoot.members)) return layout;
   const available = new Set(layout.instances.flatMap((entry) => isObject(entry) ? [entry.instanceId] : []));
   const restored = { ...layout };
@@ -112,7 +115,7 @@ function projectConfig(config: ProfileJson, baseTabs: LegacyTab[], side: "base" 
   return result;
 }
 
-function restoreConfig(config: ProfileJson, trees: Map<WorkspaceKey, TreeChange>, mirror: boolean, options?: ApplyProfileEditsOptions): ProfileJson {
+function restoreConfig(config: ProfileJson, trees: Map<WorkspaceKey, TreeChange>, mirror: boolean, options: RestoreOptions): ProfileJson {
   if (!isObject(config)) return config;
   const result = { ...config };
   if (Array.isArray(config.layouts)) {
@@ -222,7 +225,7 @@ export function diffSharedConfig(before: ProfileJson, after: ProfileJson, { ownV
       const projected = projectConfig(config, baseTabs, "local");
       const merged = applyProfileEdits(projected, edits, options);
       if (merged === projected && !trees.size) return config;
-      const restored = restoreConfig(merged, trees, mirror && mirrorsSelectedTab(config), options);
+      const restored = restoreConfig(merged, trees, mirror && mirrorsSelectedTab(config), { ...options, ownView });
       return merged === projected && sameProfileJson(restored, config) ? config : restored as T;
     },
   };
