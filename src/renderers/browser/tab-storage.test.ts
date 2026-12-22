@@ -569,6 +569,40 @@ describe("two tabs of one browser", () => {
     type: "UPDATE_TICKER", ticker: createTestTicker("AAPL", "Apple", { portfolios: ["Manual"], positions: [lot("Manual", shares)] }),
   });
 
+  test.each(["unchanged", "edited"])("a late acknowledgement preserves the accepted baseline (%s locally)", async change => {
+    const { first, second } = await signedIn("a");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    peer.edit(portfolio("Manual"));
+    position(peer, 1);
+    const c = peer.connect(cloud, true);
+    await c.poll();
+    const a = first.connect(cloud, true);
+    const b = second.connect(cloud, true);
+    a.hooks.pause = async () => {
+      a.hooks.pause = undefined;
+      first.edit(() => ({ refreshIntervalMinutes: 17 }));
+    };
+    const edit = change === "edited";
+    a.hooks.acknowledge = async () => {
+      a.hooks.acknowledge = undefined;
+      if (edit) second.dispatch({ type: "NEW_LAYOUT", name: "Sibling" });
+      await b.poll();
+      position(peer, 2);
+      await c.poll();
+      if (edit) position(first, 3);
+    };
+    await a.poll();
+    expect(a.hooks.acknowledge).toBeUndefined();
+    if (edit) {
+      const saved = b.baselineStore.load()?.["core.config"] as AppConfig;
+      expect(saved.layouts.map(tab => tab.name)).toContain("Sibling");
+    }
+    await a.poll();
+    await c.poll();
+    for (const page of [first, peer]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(edit ? 3 : 2);
+  });
+
   async function delayedFirstPush(when: "pull" | "retry", holdings = false) {
     const { browser, first, second } = await signedIn("a");
     const cloud = createSharedCloud();
