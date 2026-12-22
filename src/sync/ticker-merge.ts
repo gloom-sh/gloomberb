@@ -1318,8 +1318,6 @@ function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPo
 }
 
 export interface PulledTickersMerge {
-  atPullStart?: ReadonlyMap<string, TickerRecord>;
-  previousPull?: ReadonlyMap<string, Record<string, unknown>> | null;
   lastSyncedTickers: Map<string, Record<string, unknown>> | null;
   /** This device's live broker portfolios, each with the side holding its latest broker sync. */
   brokerPortfolios: ReadonlyMap<string, "local" | "pulled">;
@@ -1378,7 +1376,6 @@ export function mergePulledTicker(
   merge: PulledTickersMerge,
 ): TickerRecord {
   const local = current?.metadata;
-  const start = merge.atPullStart?.get(String(pulled.ticker))?.metadata;
   const baseline = merge.lastSyncedTickers?.get(String(pulled.ticker));
   // Nothing to compare with (no copy here, or this device never synced): the pull is taken.
   const comparable = !!local && !!merge.lastSyncedTickers;
@@ -1414,11 +1411,6 @@ export function mergePulledTicker(
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
   const baselineLinks = Array.isArray(baseline?.portfolios) ? baseline.portfolios : [];
-  // A conflicting push did not undo the holdings we just took from the
-  // cloud. Compare against that pull without committing a rejected upload.
-  const prior = merge.previousPull?.get(String(pulled.ticker));
-  const priorPositions = Array.isArray(prior?.positions) ? prior.positions as TickerPosition[] : baselinePositions;
-  const priorLinks = Array.isArray(prior?.portfolios) ? prior.portfolios : baselineLinks;
   const localMergedLots = readMergedLots(local?.mergedLots);
   const baselineMergedLots = readMergedLots(baseline?.mergedLots);
   const pulledMergedLots = readMergedLots(pulled.mergedLots);
@@ -1436,17 +1428,12 @@ export function mergePulledTicker(
   for (const portfolioId of portfolioIds) {
     const isLocalOnly = merge.localOnly ? isLocalOnlyPortfolio({ id: portfolioId }, merge.localOnly) : false;
     const brokerSide = merge.brokerPortfolios.get(portfolioId);
-    // Even on the first pull, we can tell which holdings changed while waiting.
-    const editedDuringPull = merge.atPullStart && local !== start && !sameAsStored(
-      holdingIn(original, localLinks, portfolioId),
-      holdingIn(start?.positions ?? [], start?.portfolios ?? [], portfolioId),
-    );
     const takePulled = isLocalOnly ? false : brokerSide
       ? brokerSide === "pulled"
-      : !editedDuringPull && (!comparable || sameAsStored(
+      : !comparable || sameAsStored(
         holdingIn(localPositions, localLinks, portfolioId),
-        holdingIn(priorPositions, priorLinks, portfolioId),
-      ));
+        holdingIn(baselinePositions, baselineLinks, portfolioId),
+      );
     const [sidePositions, sideLinks] = takePulled ? [pulledPositions, pulledLinks] : [localPositions, localLinks];
     if (brokerSide && !isLocalOnly) {
       // A broker's timestamp governs imported holdings, never hand-entered

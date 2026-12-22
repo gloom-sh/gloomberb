@@ -156,7 +156,6 @@ class Tab {
     const hooks: {
       online: boolean;
       pause?: () => Promise<void>;
-      beforePush?: () => Promise<void>;
       acknowledge?: () => Promise<void>;
     } = { online: true };
     const transport = cloud.transport(hooks);
@@ -603,7 +602,7 @@ describe("two tabs of one browser", () => {
     for (const page of [first, peer]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(edit ? 3 : 2);
   });
 
-  async function delayedFirstPush(when: "pull" | "retry", holdings = false) {
+  async function delayedFirstPush(when: "pull" | "retry") {
     const { browser, first, second } = await signedIn("a");
     const cloud = createSharedCloud();
     const peer = await new Browser().open();
@@ -611,10 +610,9 @@ describe("two tabs of one browser", () => {
     first.edit(portfolio("Empty"));
     first.edit(portfolio("Manual"));
     await first.save();
-    if (holdings) for (const page of [first, second]) position(page, 1);
-    const a = first.connect(cloud, holdings);
-    const b = second.connect(cloud, holdings);
-    const c = peer.connect(cloud, holdings);
+    const a = first.connect(cloud);
+    const b = second.connect(cloud);
+    const c = peer.connect(cloud);
     const stored = Promise.withResolvers<void>();
     const acknowledge = Promise.withResolvers<void>();
     a.hooks.acknowledge = () => { stored.resolve(); return acknowledge.promise; };
@@ -625,7 +623,6 @@ describe("two tabs of one browser", () => {
         watchlists: config.watchlists.filter(list => list.id !== "W"),
         portfolios: config.portfolios.filter(portfolio => portfolio.id !== "Empty"),
       }));
-      if (holdings) position(second, 2);
     };
     b.hooks.pause = async () => {
       b.hooks.pause = undefined;
@@ -651,43 +648,6 @@ describe("two tabs of one browser", () => {
       expect(ids(config.watchlists)).not.toContain("W");
       expect(ids(config.portfolios)).not.toContain("Empty");
     }
-  });
-
-  test("a holding edited while a first pull is pending survives a sibling acknowledgement", async () => {
-    const { second, peer } = await delayedFirstPush("pull", true);
-    for (const page of [peer, second]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(2);
-  });
-
-  test("a revision conflict cannot turn a just-pulled holding into a local edit", async () => {
-    const { first, second, peer, a, b, c } = await delayedFirstPush("pull", true);
-    first.edit(watchlist("New"));
-    a.hooks.pause = async () => {
-      a.hooks.pause = undefined;
-      position(second, 3);
-      await b.poll();
-    };
-    await a.poll();
-    await c.poll();
-    for (const page of [first, peer]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(3);
-  });
-
-  test("a rejected first push cannot establish a holding baseline", async () => {
-    const { first, a, cloud } = await delayedFirstPush("pull", true);
-    await a.poll();
-    const fresh = await new Browser().open();
-    const page = fresh.connect(cloud, true);
-    page.hooks.pause = async () => {
-      page.hooks.pause = undefined;
-      fresh.edit(watchlist("New"));
-    };
-    page.hooks.beforePush = async () => {
-      page.hooks.beforePush = undefined;
-      position(fresh, 4);
-      position(first, 5);
-      await a.poll();
-    };
-    await page.poll();
-    expect(fresh.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(5);
   });
 
   async function overlappingFirstPolls(write: "saved" | "refused", holdings = false) {
