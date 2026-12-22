@@ -2739,6 +2739,23 @@ describe("a plan applied after the holdings it was built on moved", () => {
   };
   const AAPL_8 = "Symbol,Shares,Exchange\nAAPL,8,NASDAQ\n";
 
+  test("a fractional edit hidden by the exported total still invalidates a preview", () => {
+    const aapl = held("AAPL", [lot(1_000_000, 100), lot(0.123456789, 100)]);
+    const csv = "Symbol,Shares,Avg Cost,Cost Currency\nAAPL,1000000.12345679,100,USD";
+    for (const mode of ["merge", "replace"] as const) {
+      const plan = planFor(csv, [aapl], mode);
+      expect(plan.rows[0]!.unchanged).toBe(true);
+      expect(applyNow(plan, [aapl]).tickers).toEqual([]);
+      const edited = structuredClone(aapl);
+      edited.metadata.positions[1]!.shares = 0.123456788;
+      expect(staleTickers(() => applyNow(plan, [edited]))).toEqual(["AAPL"]);
+      expect(staleTickers(() => applyPositionsImportPlan(plan, {
+        portfolioId: portfolio.id, config: createDefaultConfig(":memory:"), holdings: [aapl],
+        current: () => aapl, persisted: new Map([["AAPL", edited]]),
+      }))).toEqual(["AAPL"]);
+    }
+  });
+
   test("apply rechecks a listing even when its lots and membership have not changed", () => {
     for (const mode of ["merge", "replace"] as const) {
       const aapl = held("AAPL", [lot(2, 30), lot(3, 40)], { isin: "US0378331005", currency: "USD" });
@@ -3302,6 +3319,64 @@ describe("the listing of a position named by ISIN", () => {
   const costHeader = "Symbol,ISIN,Exchange,Shares,Avg Cost,Cost Currency";
   const appleLots = () => createTestTicker("AAPL", aapl.name, {
     exchange: "NASDAQ", isin: apple, portfolios: ["main"], positions: [lot(5, 100), lot(5, 150)],
+  });
+
+  test("reimporting large and fractional lots preserves purchase FX until the quantity really changes", async () => {
+    const exact = 1_000_000.123456789;
+    const exported = 1_000_000.12345679;
+    const changed = 1_000_000.123456788;
+    const csv = (shares: number[], cost = "100") => [
+      "Symbol,Exchange,Shares,Avg Cost,Cost Currency",
+      ...shares.map((amount) => `AAPL,NASDAQ,${amount},${cost},USD`),
+    ].join("\n");
+    for (const mode of ["merge", "replace"] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        const ticker = heldListing(apple, aapl);
+        const quantities = [1_000_000, 0.123456789];
+        ticker.metadata.positions.forEach((position, i) => {
+          position.shares = quantities[i]!;
+          position.avgCost = 100;
+        });
+        await store.saveTicker(ticker);
+        const original = await store.loadTicker("AAPL");
+        for (const amounts of [quantities, [exact], [exported]]) {
+          const result = await run(store, csv(amounts), mode, false);
+          expect(result.positions).toMatchObject([{
+            unchanged: true, heldShares: exact, heldLots: 2, avgCost: 100, costFxAction: "keep",
+          }]);
+          expect(await store.loadTicker("AAPL")).toEqual(original);
+        }
+
+        // Even a change inside the same 15-significant-digit rounding interval is real.
+        expect(changed.toPrecision(15)).toBe(exact.toPrecision(15));
+        const result = await run(store, csv([changed]), mode, false);
+        expect(result.positions).toMatchObject([{ unchanged: false, shares: changed, costFxAction: "blend" }]);
+        const saved = (await store.loadTicker("AAPL"))!.metadata.positions;
+        expect(saved).toHaveLength(1);
+        expect(saved[0]).toMatchObject({
+          shares: changed, avgCost: 100, currency: "USD", costFxCurrency: "EUR", costFxSource: "blended",
+          costFxRate: result.positions[0].costFxRate,
+        });
+        expect(saved[0]!.costFxRate).toBeCloseTo((1_000_000 * 1.2 + 0.123456789 * 1.1) / exact, 12);
+
+        delete ticker.metadata.positions[1]!.avgCost;
+        await store.saveTicker(ticker);
+        const partial = await store.loadTicker("AAPL");
+        for (const amount of [exact, exported]) {
+          const same = await run(store, csv([amount], ""), mode, false);
+          expect(same.positions).toMatchObject([{ unchanged: true, costKept: true }]);
+          expect(await store.loadTicker("AAPL")).toEqual(partial);
+        }
+        await expect(run(store, csv([changed], ""), mode, false)).rejects.toMatchObject({
+          details: expect.stringContaining("cannot share one cost"),
+        });
+        expect(await store.loadTicker("AAPL")).toEqual(partial);
+      } finally {
+        persistence.close();
+      }
+    }
   });
 
   test("fractional shares cancel exactly across lookups in every order without changing lots or FX", async () => {

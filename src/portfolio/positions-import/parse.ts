@@ -1265,29 +1265,50 @@ function tidy(value: number): number {
 
 type PositionAmounts = Pick<ReadRow, "setId" | "line" | "shareText" | "shares" | "avgCost" | "currency" | "dateAcquired">;
 
+type Amount = { shares: number; shareText?: string; avgCost?: number | null };
+
 /**
- * The number-cell limit bounds the fractional digits in every input. Sum
- * signed integers at that scale and convert only the final balance, so
- * cancellation is exact even when the remaining balance is very small.
+ * File cells still have their original decimal digits. Saved lots have only
+ * a number, whose shortest decimal spelling may use an exponent. Align both
+ * on a common scale before adding, then convert the final balance once.
  */
-function sumShares(rows: readonly PositionAmounts[]): number {
-  if (rows.length === 1) return rows[0]!.shares;
+function decimalSum(rows: readonly Amount[], value: (row: Amount) => number | string, absolute = false): number {
   let total = 0n;
-  for (const { shareText } of rows) {
-    const [whole, fraction = ""] = shareText.split(".");
-    total += BigInt(whole + fraction.padEnd(MAX_NUMBER_CELL, "0"));
+  let scale = 0;
+  for (const row of rows) {
+    const term = value(row);
+    if (typeof term === "number" && !Number.isFinite(term)) return NaN;
+    const [digits, exponent = "0"] = String(term).split("e");
+    const [whole, fraction = ""] = digits!.split(".");
+    const places = fraction.length - Number(exponent);
+    if (places > scale) {
+      total *= 10n ** BigInt(places - scale);
+      scale = places;
+    }
+    const units = BigInt(whole + fraction) * 10n ** BigInt(scale - places);
+    total += absolute && units < 0n ? -units : units;
   }
-  return Number(`${total}e-${MAX_NUMBER_CELL}`);
+  return Number(`${total}e-${scale}`);
+}
+
+export function sumShares(rows: readonly Amount[], absolute = false): number {
+  return decimalSum(rows, (row) => row.shareText ?? row.shares, absolute);
+}
+
+/** File rows and saved lots use the same original, absolute cost weights. */
+export function averageCost(rows: readonly Amount[]): number | null {
+  if (!rows.length || !rows.every((row) => Number.isFinite(row.avgCost))) return null;
+  if (rows.length === 1) return rows[0]!.avgCost!;
+  const held = sumShares(rows, true);
+  const cost = decimalSum(rows, (row) => row.avgCost! * Math.abs(row.shares));
+  return tidy(cost / held);
 }
 
 /** Sum original rows in file order so lookup groups never change rounding or absolute cost weights. */
 export function positionTotals(rows: readonly PositionAmounts[]) {
   const first = rows[0]!;
   const shares = sumShares(rows);
-  const held = rows.reduce((sum, row) => sum + Math.abs(row.shares), 0);
-  const costed = rows.every((row) => row.avgCost !== null);
-  const avgCost = rows.length === 1 ? first.avgCost
-    : costed ? tidy(rows.reduce((sum, row) => sum + row.avgCost! * Math.abs(row.shares), 0) / held) : null;
+  const avgCost = averageCost(rows);
   const dates = rows.map((row) => row.dateAcquired).filter((date): date is string => !!date).sort();
   return { shares, avgCost, currency: first.currency, dateAcquired: dates[0] ?? null, lines: rows.map((row) => row.line) };
 }

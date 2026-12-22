@@ -28,12 +28,14 @@ import {
 } from "./ibkr-scope";
 import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, importListingKey, listingChoiceDetail, listingMismatch, specificIbkrVenue } from "./listing";
 import {
+  averageCost,
   isUsBrokerLayout,
   normalizedIbkrFileSymbols,
   positionTotals,
   readIsin,
   SKIP_REASONS,
   skippedFileRow,
+  sumShares,
   type FilePosition,
   type IbkrZeroSummary,
   type PositionsFile,
@@ -429,7 +431,9 @@ function holdingState(ticker: TickerRecord | null | undefined, portfolioId: stri
   const member = ticker.metadata.portfolios.includes(portfolioId);
   const lots = ticker.metadata.positions.filter((position) => position.portfolio === portfolioId);
   if (!member && lots.length === 0) return null;
-  // Lot fields are plain values; sorted so two copies of one lot read alike whatever their key order.
+  // Snapshot each lot at full precision. A matching decimal total or a
+  // 15-digit export cannot rule out a concurrent quantity or FX edit.
+  // Sort fields so two copies of one lot read alike whatever their key order.
   return JSON.stringify({
     member,
     lots: lots.map((position) => Object.entries(position).filter(([, value]) => value !== undefined)
@@ -450,9 +454,9 @@ function listingState({ metadata }: TickerRecord): string {
 
 function heldShares(ticker: TickerRecord | undefined, portfolioId: string): number | null {
   if (!ticker?.metadata.portfolios.includes(portfolioId)) return null;
-  return ticker.metadata.positions
+  return sumShares(ticker.metadata.positions
     .filter((position) => position.portfolio === portfolioId)
-    .reduce((sum, position) => sum + (position.side === "short" && position.shares > 0 ? -position.shares : position.shares), 0);
+    .map((lot) => ({ shares: lot.side === "short" ? -Math.abs(lot.shares) : lot.shares })));
 }
 
 const zeroSummaryResolutionsByMap = new WeakMap<
@@ -1164,12 +1168,19 @@ export function buildPositionsImportPlan({
     const holding = group.matchedHolding ?? undefined;
     const prefill = holding ? getManualPortfolioPositionPrefill(holding, portfolio.id) : null;
     const before = prefill?.position ?? null;
-    const heldCost = before && typeof before.avgCost === "number" && Number.isFinite(before.avgCost) ? before.avgCost : null;
     const lots = holding ? manualPortfolioLots(holding, portfolio.id) : [];
+    // The prefill validates compatible currencies, directions and multipliers.
+    // Its display total is rounded. Recompute the amount from the saved lots.
+    const quantity = before && lots.length > 1 ? Math.sign(before.shares) * sumShares(lots, true) : before?.shares;
+    const heldCost = before ? averageCost(lots) : null;
+    // A single total can be the exact value exported by main. Never round
+    // the incoming quantity, which could hide a genuine fractional edit.
+    const sameQuantity = combined.shares === quantity
+      || (!!before && combined.lines.length === 1 && combined.shares === Number(before.shares.toPrecision(15)));
     const newDate = !!combined.dateAcquired && combined.dateAcquired !== before?.dateAcquired;
     const partialCost = heldCost === null && lots.some((lot) => Number.isFinite(lot.avgCost));
     if (lots.length > 1 && combined.avgCost === null
-      && (!before || (partialCost && (combined.shares !== before.shares || newDate)))) {
+      && (!before || (partialCost && (!sameQuantity || newDate)))) {
       for (const position of contributing) {
         skipped.push(skippedFileRow(position, position.lines[0]!, position.symbol, "lookup",
           "the file gives no cost and the existing lots cannot share one cost"));
@@ -1185,7 +1196,7 @@ export function buildPositionsImportPlan({
       ? heldCurrency
       : resolveManualPositionCurrency(combined.currency ?? undefined, group.ticker, portfolio, baseCurrency);
     const sameUnit = heldCurrency === currency;
-    const unchanged = !!before && (sameUnit || !!keptCost) && !newDate && combined.shares === before.shares
+    const unchanged = !!before && (sameUnit || !!keptCost) && !newDate && sameQuantity
       && (avgCost === heldCost || (avgCost !== null && heldCost !== null && sameCost(avgCost, heldCost)));
     const costFx = !unchanged && before && sameUnit && !newDate && !prefill?.costFxConflict
       ? lotCostFx(before) : null;
