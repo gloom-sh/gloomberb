@@ -301,8 +301,15 @@ async function reconcileListings(
       if (created && !candidate.metadata.isin) candidate.metadata.isin = row.isin!;
       offer(candidate);
     }
-    if (!options.size) continue;
     const protectedKeys = new Set(peers.flatMap((other) => other.ticker ? [keyOf(other.ticker)] : []));
+    if (!options.size) {
+      // The ISIN can link a symbol to this security through a different venue
+      // without verifying the venue in the file. Keep that link on failure.
+      if ("error" in answer && protectedKeys.size) {
+        resolutions.set(row.lookupSymbol, { ...answer, unavailable: [...protectedKeys] });
+      }
+      continue;
+    }
     for (const item of saved) {
       if (agrees(row, item) && peers.some((peer) => agrees(peer.row, item))) protectedKeys.add(keyOf(item));
     }

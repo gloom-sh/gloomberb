@@ -107,7 +107,7 @@ async function baseline(root: string): Promise<typeof current> {
   return { ...parse, ...plan, ...lookup };
 }
 
-test("generated listing groups cannot change held lots from a partial file", async () => {
+test("generated listing groups cannot write partial totals for new or held listings", async () => {
   let temp: string | undefined;
   try {
     let root = process.env.POSITIONS_IMPORT_BASE;
@@ -129,10 +129,16 @@ test("generated listing groups cannot change held lots from a partial file", asy
       if (sample.bare && reference && !Bun.deepEquals(actual, reference)) {
         failures.push({ sample, actual, reference, listing: "bare" });
       }
-      for (const [listing, original] of Object.entries(before)) {
+      // Every successful import must still include the independent MSFT row.
+      if (!actual.blocked && actual.lots["MSFT:NASDAQ"]?.[0]?.shares !== 2) {
+        failures.push({ sample, actual, reference, listing: "MSFT" });
+      }
+      for (const listing of new Set([...Object.keys(before), ...Object.keys(actual.lots)])) {
+        if (listing === "MSFT:NASDAQ") continue;
+        const original = before[listing];
         const after = actual.lots[listing];
         if (Bun.deepEquals(original, after) || actual.complete === listing) continue;
-        if (reference ? !Bun.deepEquals(reference.lots[listing], after) : after !== undefined) {
+        if (reference ? !Bun.deepEquals(reference.lots[listing], after) : original && after) {
           failures.push({ sample, actual, reference, listing });
         }
       }

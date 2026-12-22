@@ -113,7 +113,7 @@ export interface ListingOption {
 /** A file symbol's listing, the listings to choose from (an ISIN that trades in several places), or why it has none. */
 export type ImportSymbolResolution =
   | { ticker: TickerRecord; notes?: readonly string[]; isinFallback?: "symbol" | "confirmed" }
-  | { error: string; evidence?: TickerRecord }
+  | { error: string; evidence?: TickerRecord; unavailable?: readonly string[] }
   | { choices: readonly ListingOption[]; reason: string; unavailable?: readonly string[] };
 
 /** A position whose listing is the importer's to choose, as it stands. */
@@ -482,14 +482,18 @@ function positionMismatch(
   return listingMismatch(position, ticker, exchange, currency || resolvedCurrency);
 }
 
-/** Missing saved metadata cannot rule out a position whose lookup failed. */
-function couldReferToHolding(position: FilePosition, holding: TickerRecord, isins: ReadonlySet<string>): boolean {
-  const { ticker, exchange, currency, isin, cusip } = holding.metadata;
+/** An unverified ISIN alone does not identify an unrelated symbol-only row. */
+function couldReferToListing(
+  position: FilePosition, listing: TickerRecord, isins: ReadonlySet<string>, held: boolean,
+): boolean {
+  const { ticker, exchange, currency, isin, cusip } = listing.metadata;
+  // Missing saved identifiers still cannot rule out a holding.
+  if (!held && !position.ticker && !isin && !isins.size && !(position.cusip && cusip)) return false;
   if (position.isin && ((isin && position.isin !== isin.toUpperCase()) || (isins.size && !isins.has(position.isin)))) return false;
   if (position.cusip && cusip && position.cusip !== cusip.toUpperCase()) return false;
   return !listingMismatch({
     ticker: position.ticker,
-    exchange: resolvedListingIdentity(holding).exchange ? position.exchange : null,
+    exchange: resolvedListingIdentity(listing).exchange ? position.exchange : null,
     listingCurrency: currency ? position.listingCurrency : null,
     sharedCurrency: position.sharedCurrency,
   }, ticker, exchange, currency);
@@ -740,15 +744,17 @@ export function buildPositionsImportPlan({
   };
   const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
   const rejectedListings = new Map<string, SkippedFileRow>();
-  const pendingListings = new Map<string, FilePosition>();
-  const failedLookups: FilePosition[] = [];
-  const reject = (position: FilePosition, row: SkippedFileRow, resolvedTickers: readonly TickerRecord[]) => {
+  const unresolved: { position: FilePosition; listings?: Set<string>; unavailable?: readonly string[] }[] = [];
+  const reject = (
+    position: FilePosition, row: SkippedFileRow, resolvedTickers: readonly TickerRecord[], unavailable?: readonly string[],
+  ) => {
     skipped.push(...(position.conflict ?? [row]));
     if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers });
-    // Offered choices narrow the possible listings. A failed or contradictory hit
-    // is only Flex evidence, so match the file's own constraints in that case.
-    if (row.kind === "lookup" || !resolvedTickers.length) failedLookups.push(position);
-    else for (const ticker of resolvedTickers) pendingListings.set(listingGroupKey(ticker), position);
+    // Offered choices narrow the possible listings. A contradictory hit is
+    // only Flex evidence, so match the file's own constraints in that case.
+    const listings = row.kind === "lookup" || !resolvedTickers.length ? undefined
+      : new Set(resolvedTickers.map(listingGroupKey));
+    unresolved.push({ position, listings, unavailable });
   };
   // Offsetting rows can contribute to an open listing, but never claim their own storage key.
   const openFirst = file.positions.toSorted((a, b) => Number(a.shares === 0) - Number(b.shares === 0));
@@ -780,7 +786,7 @@ export function buildPositionsImportPlan({
           skipped.push(skippedFileRow(position, line, position.symbol, "netZero", SKIP_REASONS.netZero));
         }
         if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: candidates });
-        if (!resolution || "error" in resolution) failedLookups.push(position);
+        if (!resolution || "error" in resolution) unresolved.push({ position });
         continue;
       }
     }
@@ -791,7 +797,7 @@ export function buildPositionsImportPlan({
       const evidence = resolution?.evidence;
       if (evidence) recordVenues(position, evidence);
       reject(position, skippedFileRow(position, line, label, "lookup", resolution?.error ?? "not looked up"),
-        evidence ? [evidence] : []);
+        evidence ? [evidence] : [], resolution?.unavailable);
       continue;
     }
     let ticker: TickerRecord;
@@ -805,12 +811,10 @@ export function buildPositionsImportPlan({
         reason: resolution.reason, options: resolution.choices, picked,
       });
       if (!picked) {
-        // A listing missing from the live choices can still own the other rows in this file.
-        for (const key of resolution.unavailable ?? []) pendingListings.set(key, position);
         // Skipped until a listing is chosen, and when one is skipped: either way the portfolio would not hold what the file does.
         reject(position, skippedFileRow(position, line, label,
           picked === null ? "skipChoice" : "choose", picked === null ? "no listing chosen" : resolution.reason),
-          resolution.choices.map((option) => option.ticker));
+          resolution.choices.map((option) => option.ticker), resolution.unavailable);
         continue;
       }
       ticker = picked;
@@ -1071,12 +1075,19 @@ export function buildPositionsImportPlan({
       }
       continue;
     }
-    // A confirmed conflict invalidates the entire listing, including a new one.
-    // Pending rows can only withhold an update to an existing holding.
-    const pending = mode === "merge" && group.matchedHolding && (pendingListings.get(key)
-      ?? failedLookups.find((position) => couldReferToHolding(position, group.ticker, isins)));
+    // A partial total is unsafe for a new position as well as an existing holding.
+    const pending = mode === "merge" && unresolved.find(({ position, listings, unavailable }) => {
+      const matches = listings?.has(key) ?? couldReferToListing(position, group.ticker, isins, !!group.matchedHolding);
+      if (!matches && !unavailable?.includes(key)) return false;
+      // Flex can identify distinct contracts even when a choice includes the same quote.
+      const evidence = position.ibkrEvidence;
+      if (!evidence?.length || evidence.some((row) => !row.conid)) return true;
+      const contracts = new Set(evidence.map((row) => row.conid));
+      return group.positions.some((part) => !part.ibkrEvidence?.length
+        || part.ibkrEvidence.some((row) => !row.conid || contracts.has(row.conid)));
+    })?.position;
     const combined = rejectedListings.get(key) ?? (pending
-      ? { kind: "lookup" as const, reason: `left ${group.ticker.metadata.ticker} unchanged because line ${pending.lines[0]} could affect its total` }
+      ? { kind: "lookup" as const, reason: `skipped ${group.ticker.metadata.ticker} because line ${pending.lines[0]} could affect its total` }
       : combine(group.positions));
     if ("reason" in combined) {
       for (const position of group.positions) {
