@@ -4515,6 +4515,16 @@ describe("the listing of a position named by ISIN", () => {
     expect(merged.held).toEqual([...lotsOf("AAPL", "US"), "MSFT NASDAQ 3  USD"]);
     // The market still identifies its own row, and still rules out a listing abroad.
     expect((await heldAfter("Symbol,Shares,Avg Cost\nAAPL,8,50", "replace", [twoLots("AAPL", "US")], "saved")).held).toEqual(["AAPL US 8 50 USD"]);
+    // A share class has several spellings, and IBKR's own is BRK B.
+    const berkshire = "Symbol,Exchange,Shares\nBRK.B,NYSE,8\nMSFT,NASDAQ,3";
+    const hit = { ...aapl, symbol: "BRK.B", name: "Berkshire Hathaway", exchange: "NYSE", primaryExchange: "NYSE" };
+    const search = createTestDataProvider({ search: async (query) => query.startsWith("BRK") ? [hit] : query.startsWith("MSFT") ? [msft] : [] });
+    const named = (ticker: string, exchange: string) => [{ ...twoLots(ticker, exchange), metadata: { ...twoLots(ticker, exchange).metadata, name: hit.name } }];
+    for (const spelling of ["BRK.B", "BRK-B", "BRK/B", "BRK B"]) {
+      await heldAfter(berkshire, "replace", named(spelling, ""), /Replace needs/, search);
+      expect((await heldAfter(berkshire, "merge", named(spelling, ""), "saved", search)).held).toEqual([...lotsOf(spelling, ""), "MSFT NASDAQ 3  USD"]);
+      expect((await heldAfter(berkshire, "replace", named(spelling, "NYSE"), "saved", search)).held).toEqual([`${spelling} NYSE 8 36 USD`, "MSFT NASDAQ 3  USD"]);
+    }
   });
 
   test("a zero in what may be the account's currency keeps every counter of its ISIN, and only those", async () => {

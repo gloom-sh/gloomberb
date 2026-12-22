@@ -476,10 +476,10 @@ const BOND_UNIT = /^(?:nominale?|nom\.?|%|prozent)$/i;
 /** A CUSIP where a ticker should be: a security with no ticker, which a broker's export means a bond or CD. */
 const CUSIP = /^[0-9]{3}[0-9A-Z]{5}[0-9]$/;
 const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^:]{0,19}$/;
-/** A symbol cell with nothing else on its row, read as a ticker only when written as one: upper case or a number, and short. */
-const LONE_TICKER = /^(?:[A-Z][A-Z0-9.\-/]{0,9}|\d[A-Z0-9]{2,5}|\d[A-Z0-9]{0,5}(?=[.:]))(?:\.[A-Z]{1,3})?(?::[A-Z0-9]{2,8})?$/;
-/** A lower case one, which a footer could be too: a ticker only where the row marks its share count as missing (--). */
-const LONE_LOWER_CASE_TICKER = /^[a-z0-9][a-z0-9.\-/:]{0,14}$/;
+/** A symbol cell with nothing else on its row, read as a ticker only when written as one: upper case or a number (never 401K), and short. */
+const LONE_TICKER = /^(?:[A-Z][A-Z0-9.\-/]{0,9}|\d{3,6}|\d[A-Z0-9]{0,5}(?=[.:]))(?:\.[A-Z]{1,3})?(?::[A-Z0-9]{2,8})?$/;
+/** Any other spelling could be a heading or a footer: a ticker only where the row marks its share count as missing (--). */
+const LONE_UNCOUNTED_TICKER = /^(?=.{1,15}$)(?:[a-z0-9][a-z0-9.\-/:]*|[A-Z0-9][A-Z0-9.\-/:]*)$/;
 /** An ISIN with a character wrong, missing or added: it names a security, though not which. */
 const ISIN_LIKE = /^[A-Z]{2}[A-Z0-9]{8,10}\d$/;
 
@@ -1056,7 +1056,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     const lone = filled[0]?.trim();
     const uncounted = /^-+$/.test(cell("quantity"));
     const named = lone && (isin || cusipCell || (lone === rawSymbol || wkn
-      ? LONE_TICKER.test(lone) || (uncounted && LONE_LOWER_CASE_TICKER.test(lone))
+      ? LONE_TICKER.test(lone) || (uncounted && LONE_UNCOUNTED_TICKER.test(lone))
       : rawSymbol));
     if (!named) return { kind: "ignored" };
   }

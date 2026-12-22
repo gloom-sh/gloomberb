@@ -160,9 +160,9 @@ function majorCurrency(code: string | null | undefined): string {
   return resolveCurrencyUnit(code ?? "").currency;
 }
 
-/** Normalize vendor suffixes, class spellings and HK padding without losing a counter digit. */
+/** Normalize vendor suffixes, class spellings (IBKR's BRK B too) and HK padding without losing a counter digit. */
 export function importListingIdentity(ticker: string, exchange?: string) {
-  const parsed = parsePublicTickerKey(resolvedListingKey(ticker, portfolioVenue(exchange)));
+  const parsed = parsePublicTickerKey(resolvedListingKey(ticker.replace(/^([A-Z]{1,6}) ([A-Z])$/, "$1-$2"), portfolioVenue(exchange)));
   const venue = parsed.exchange ?? "";
   return { symbol: hongKongWorkingCode(parsed.symbol, venue) ?? parsed.symbol, exchange: venue };
 }

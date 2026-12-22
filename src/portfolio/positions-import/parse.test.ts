@@ -870,12 +870,12 @@ describe("European headers and numbers", () => {
     const lone = (header: string, ...rows: string[]) => skipped([header, ...rows].join("\n"));
     expect(lone("ISIN,Shares", "US0378331005,--", "US03783310 05,")).toEqual([[2, "noShares", "US0378331005"], [3, "noShares", "US0378331005"]]);
     expect(lone("Name,Symbol/ISIN,Amount", ",US0378331005,-")).toEqual([[2, "noShares", "US0378331005"]]);
-    expect(lone("Symbol,Shares", "0700,", "7203.T,--", "5:HKG,", "SAP:XETRA,", "brk.b,--").map(([, kind, symbol]) => [kind, symbol]))
-      .toEqual(["0700", "7203.T", "0005:HKG", "SAP:XETRA", "BRK.B"].map((symbol) => ["noShares", symbol]));
+    expect(lone("Symbol,Shares", "0700,", "7203.T,--", "5:HKG,", "SAP:XETRA,", "brk.b,--", "285A,--").map(([, kind, symbol]) => [kind, symbol]))
+      .toEqual(["0700", "7203.T", "0005:HKG", "SAP:XETRA", "BRK.B", "285A"].map((symbol) => ["noShares", symbol]));
     expect(lone("Name,CUSIP,WKN,Shares", ",037833100,,--", ",,865985,")).toEqual([[2, "noShares", "037833100"], [3, "noShares", "865985"]]);
     // A security named Total has a CUSIP. A total line has none.
     expect(lone("Name,CUSIP,WKN,Shares", "TOTAL SE ADR,89151E109,,4", "Total,,,4")).toEqual([[2, "noTicker", "89151E109"]]);
-    expect(lone("Symbol,ISIN,Shares", "MSFT,,--", "Total,,", "Summe,--,--", "Positions Total,,", "Figures are delayed.,,", "brk.b,,", "Notes,--,--", "12,,", "2025-01-31,,"))
+    expect(lone("Symbol,ISIN,Shares", "MSFT,,--", "Total,,", "Summe,--,--", "Positions Total,,", "Figures are delayed.,,", "brk.b,,", "401K,,", "Notes,--,--", "12,,", "2025-01-31,,"))
       .toEqual([[2, "noShares", "MSFT"]]);
     // A character off, it cannot be looked up, but it was a security.
     expect(lone("Name,ISIN,Shares", "Apple,US0378331006,5", "Fund,N/A,5", "Fund,PLAN 12,5").map(([, kind]) => kind)).toEqual(["badIsin", "noTicker", "noTicker"]);

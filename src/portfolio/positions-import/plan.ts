@@ -213,13 +213,16 @@ function namedList(names: readonly string[]): string {
  */
 const REPLACE_SAFE_SKIPS: ReadonlySet<SkipKind> = new Set(["cash", "pending", "option", "bond", "noTicker", "zero", "netZero"]);
 
+function squash(text: string): string {
+  return text.replace(/[^A-Z0-9]/g, "");
+}
+
 /**
  * The spellings a symbol could match a holding by: BRK.B, BRK/B, BRK B and BRK-B are one, and a
  * listing suffix (ASML.AS) or venue (ASML:AMS) may be left off.
  */
 function symbolKeys(symbol: string): string[] {
   const bare = symbol.trim().toUpperCase().split(":")[0] ?? "";
-  const squash = (text: string) => text.replace(/[^A-Z0-9]/g, "");
   const keys = new Set([squash(bare)]);
   const hkCode = hongKongWorkingCode(bare);
   if (hkCode) keys.add(hkCode);
@@ -817,6 +820,9 @@ export function buildPositionsImportPlan({
       blankHoldings.set(symbol, ticker);
       const hkCode = hongKongWorkingCode(symbol);
       if (hkCode) blankHoldings.set(hkCode, ticker);
+      // Only a venue settles a class spelling, so BRK-B is kept apart from BRK.B until one is known.
+      const spelling = `spelling:${squash(symbol.toUpperCase())}`;
+      if (!blankHoldings.has(spelling)) blankHoldings.set(spelling, ticker);
     }
     if (heldByListing.has(key)) ambiguousHoldings.set(key, `Multiple holdings match ${symbol} on ${exchange}. Resolve the duplicate listings before importing.`);
     else heldByListing.set(key, ticker);
@@ -1010,7 +1016,10 @@ export function buildPositionsImportPlan({
     else groupsBySymbol.set(base, [group]);
   }
   for (const [base, allGroups] of groupsBySymbol) {
-    const blankSaved = blankHoldings.get(base);
+    const namesBase = (saved: TickerRecord, exchange: string) => !!exchange && importListingIdentity(saved.metadata.ticker, exchange).symbol === base;
+    const spelled = blankHoldings.get(`spelling:${squash(base.toUpperCase())}`);
+    const blankSaved = blankHoldings.get(base)
+      ?? (spelled && allGroups.some((group) => namesBase(spelled, resolvedListingIdentity(group.ticker).exchange)) ? spelled : undefined);
     if (!blankSaved) continue;
     // A saved market (US) rules out a listing elsewhere, and names its own row when that is what was resolved.
     const market = portfolioVenue(blankSaved.metadata.exchange);
@@ -1021,7 +1030,7 @@ export function buildPositionsImportPlan({
       const group = symbolGroups[0]!;
       const { exchange } = resolvedListingIdentity(group.ticker);
       // Treat different padding as a possible match only for a Hong Kong code.
-      if (exchange && (exchange === "HKEX" || resolvedListingIdentity(blankSaved).symbol === base)) {
+      if (namesBase(blankSaved, exchange)) {
         ambiguousHoldings.set(listingGroupKey(group.ticker),
           `Saved ticker ${blankSaved.metadata.ticker} has no listing exchange. Confirm its exchange before importing.`);
       }
