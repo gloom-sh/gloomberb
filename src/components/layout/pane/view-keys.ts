@@ -2,11 +2,12 @@ import { useId, useRef } from "react";
 import { navigationKeyLabel, useKeybindings, type NavigationAction } from "../../../app/keybindings";
 import { t } from "../../../i18n";
 import type { ContextMenuItem } from "../../../types/context-menu";
+import { useUiCapabilities } from "../../../ui";
 import { useOptionalDialog } from "../../../ui/dialog";
 import { choiceDialog } from "../../ui/choice-dialog";
-import { usePaneFooter, usePaneViewKeys } from "./footer/registration";
+import { usePaneFooter, usePaneViewKeys, usePaneViewMarker } from "./footer/registration";
 import { useNestedTabsDepth } from "./header-tabs";
-import { adjacentPaneView, type ViewKeyClaim } from "./view-navigation";
+import { adjacentPaneView, type ViewKeyClaim, type ViewMarkerClaim } from "./view-navigation";
 
 export const PANE_NAVIGATION_MENU_PREFIX = "pane-navigation:";
 
@@ -27,13 +28,22 @@ export function usePaneTabActions(enabled: boolean, step: (direction: -1 | 1) =>
   useNavigationActions(enabled ? "tab" : null, "Tab", step);
 }
 
-export function usePaneViewNavigation(choices: ViewChoices | null, kind: ViewKeyClaim["kind"], picker = false): void {
+/**
+ * Registers a strip with the pane's view keys, which it has only while `focused`. Returns its claim for
+ * `useStripMarker`, null for a strip with nothing to step through.
+ */
+export function usePaneViewNavigation(
+  choices: ViewChoices | null,
+  kind: ViewKeyClaim["kind"],
+  { focused = true, picker = false }: { focused?: boolean; picker?: boolean } = {},
+): ViewKeyClaim | null {
   const latest = useRef(choices);
   latest.current = choices;
   const depth = useNestedTabsDepth();
   const dialog = useOptionalDialog();
-  const available = !!choices && choices.options.filter((option) => !option.disabled).length > 1;
-  const slot = usePaneViewKeys(available, depth, kind);
+  const steps = !!choices && choices.options.filter((option) => !option.disabled).length > 1;
+  const available = steps && focused;
+  const { slot, claim } = usePaneViewKeys(available, depth, kind);
   const level = slot === 0 ? "view" : slot === 1 ? "subview" : null;
   const label = choices?.label ?? (level === "subview" ? "Sub-view" : "View");
   useNavigationActions(level, label, (direction) => {
@@ -62,6 +72,25 @@ export function usePaneViewNavigation(choices: ViewChoices | null, kind: ViewKey
       },
     }],
   }, [available, dialog, label, level, picker]);
+  return steps ? claim : null;
+}
+
+/** What the terminal draws either side of a strip's open option. */
+export type StripMarker = "[]" | "{}" | "()" | "<>";
+
+/**
+ * The marker for a strip's open option: the pair that moves it, as the user has it bound, so the strip shows
+ * its key. Square brackets for a strip no pair moves, and for keys that are not a matching pair of brackets.
+ */
+export function useStripMarker(claim: ViewMarkerClaim | null): StripMarker {
+  // Only the terminal draws a marker.
+  const { nativePaneChrome } = useUiCapabilities();
+  const level = usePaneViewMarker(nativePaneChrome ? null : claim);
+  const bindings = useKeybindings();
+  if (!level) return "[]";
+  const [previous, next] = navigationPairs[level].map((action) => navigationKeyLabel(bindings, action) ?? "");
+  const pair = `${previous}${next}`;
+  return pair === "{}" || pair === "()" || pair === "<>" ? pair : "[]";
 }
 
 function useNavigationActions(

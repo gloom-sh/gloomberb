@@ -1,7 +1,7 @@
 import { matchesNavigationKey, useKeybindings } from "../../app/keybindings";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePaneMenuItems, usePaneTabStripKeys } from "../layout/pane/footer/registration";
-import { usePaneTabActions, usePaneViewNavigation } from "../layout/pane/view-keys";
+import { usePaneTabActions, usePaneViewNavigation, useStripMarker, type StripMarker } from "../layout/pane/view-keys";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useShortcut } from "../../react/input";
 import { Box, ScrollBox, Text, useNativeRenderer, useUiHost, TextAttributes, type BoxRenderable, type ScrollBoxRenderable } from "../../ui";
@@ -61,6 +61,8 @@ export interface TabsProps {
   keyboardNavigation?: boolean;
   /** Registers this strip with the pane's nested-view shortcuts. */
   viewNavigation?: string;
+  /** @internal The open tab's marker, from the shared control that registered this strip's keys. */
+  marker?: StripMarker;
   /** Lists New/Close/Move Tab in the pane menu while focused. */
   paneMenu?: boolean;
   scrollable?: boolean;
@@ -92,6 +94,7 @@ function TabsView({
   focused: paneFocused = false,
   keyboardNavigation = true,
   viewNavigation,
+  marker,
   paneMenu = true,
   scrollable = true,
   scrollId,
@@ -133,9 +136,10 @@ function TabsView({
     navigationValueRef.current = value;
     onSelect(value);
   }, [onSelect]);
-  usePaneViewNavigation(paneFocused && viewNavigation ? {
+  const viewClaim = usePaneViewNavigation(viewNavigation ? {
     options: rawTabs, value: activeValue, onChange: handleSelect, label: viewNavigation,
-  } : null, "tabs", true);
+  } : null, "tabs", { focused: paneFocused, picker: true });
+  const ownMarker = useStripMarker(viewClaim);
   useRemoteUiNode({
     role: "tabs",
     label: t("Tabs"),
@@ -283,6 +287,7 @@ function TabsView({
       focused={focused}
       scrollable={scrollable}
       scrollId={scrollId}
+      marker={marker ?? ownMarker}
       palette={palette}
     />
   );
@@ -303,16 +308,17 @@ function resolveTabValue(input: unknown, tabs: TabItem[]): string | null {
 }
 
 /**
- * A terminal tab's text: its label between blanks, the active one between
- * brackets, so the strip says which tab is open in its words as well as its
- * weight and colour (a screen reader or a plain copy of the screen has only
- * the words). The brackets take the blanks' cells, so a tab is as wide open as
- * not and a switch moves no label. A dense strip draws the same: a bracket
- * needs a cell either side of its label, so a narrower dense tab could only
- * make room for one by pushing the tabs after it along.
+ * A terminal option's text: its label between blanks, the open one between
+ * its strip's marker, so the strip says which is open in its words as well as
+ * its weight and colour (a screen reader or a plain copy of the screen has only
+ * the words). The marker is the bracket pair that moves the strip, or square
+ * brackets (`useStripMarker`). It takes the blanks' cells, so an option is as
+ * wide open as not and a switch moves no label. A dense strip draws the same: a
+ * marker needs a cell either side of its label, so a narrower dense tab could
+ * only make room for one by pushing the tabs after it along.
  */
-function terminalTabText(label: string, active: boolean): string {
-  return active ? `[${label}]` : ` ${label} `;
+export function terminalOptionText(label: string, marker: StripMarker | null): string {
+  return marker ? `${marker[0]}${label}${marker[1]}` : ` ${label} `;
 }
 
 function tabWidth(
@@ -321,7 +327,7 @@ function tabWidth(
   closeMode: TabsProps["closeMode"],
 ): number {
   const showClose = !!tab.onClose && (closeMode === "always" || active);
-  return displayWidth(terminalTabText(tab.label, active)) + (showClose ? 2 : 0);
+  return displayWidth(terminalOptionText(tab.label, null)) + (showClose ? 2 : 0);
 }
 
 function OpenTuiTabs({
@@ -338,6 +344,7 @@ function OpenTuiTabs({
   focused = false,
   scrollable = true,
   scrollId,
+  marker = "[]",
   palette,
 }: TabsProps & {
   palette: {
@@ -495,7 +502,7 @@ function OpenTuiTabs({
     }
     revealedRef.current = { geometry, pendingLeft: null };
 
-    // A strip scrolled to a tab starts on the blank (or bracket) before its label, which the edge marker covers.
+    // A strip scrolled to a tab starts on the blank (or marker) before its label, which the edge marker covers.
     const activeLeft = widths.slice(0, activeIndex).reduce((sum, width) => sum + width, 0);
     const activeRight = widths.slice(0, activeIndex + 1).reduce((sum, width) => sum + width, 0);
     const currentLeft = scrollBox.scrollLeft ?? 0;
@@ -603,7 +610,7 @@ function OpenTuiTabs({
         const active = tab.value === activeValue;
         const hovered = (hoveredValue === tab.value || dragTargetValue === tab.value) && !tab.disabled;
         const focusedActive = focused && active;
-        const tabWidth = tabWidths[index] ?? displayWidth(terminalTabText(tab.label, active));
+        const tabWidth = tabWidths[index] ?? displayWidth(terminalOptionText(tab.label, null));
         const showClose = !!tab.onClose && (closeMode === "always" || active);
         const attributes = (active ? TextAttributes.BOLD : 0)
           | (
@@ -665,7 +672,7 @@ function OpenTuiTabs({
               onMouseDown={selectTab}
               selectable={onReorder ? false : undefined}
             >
-              {terminalTabText(tab.label, active)}
+              {terminalOptionText(tab.label, active ? marker : null)}
             </Text>
             {showClose && (
               <Text

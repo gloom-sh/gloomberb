@@ -2,6 +2,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { Window } from "happy-dom";
 import { createRoot } from "react-dom/client";
 import { act, useCallback, useState, type ComponentType, type ReactNode } from "react";
+import { KeybindingsProvider, resolveKeybindings } from "../../../app/keybindings";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { MarketDataCoordinator, setSharedMarketDataCoordinator } from "../../../market-data/coordinator";
@@ -29,6 +30,7 @@ import type { DataTableColumn } from "../../ui/data-table";
 import { InputSearchBar } from "../../input-search-bar";
 import { MultiSelectDialogContent } from "../../ui/multi-select/dialog";
 import { QueryBar, useQueryBarSearch } from "../../ui/query-bar";
+import { SegmentedControl } from "../../ui/toggle";
 import { Header } from "../header";
 import { Shell } from "../shell";
 import { getPaneFooter } from "./footer";
@@ -81,7 +83,8 @@ function OrderTicket({ focused, numeric }: { focused: boolean; numeric: boolean 
     onAction={noop} onAccountChange={noop} />;
 }
 
-async function renderWorkspace(editor?: "pane search" | "query bar" | "order ticket" | "order quantity", nestedArrows?: boolean, chain?: OptionsChain, navPane?: ComponentType<{ focused: boolean; width: number }>) {
+async function renderWorkspace(editor?: "pane search" | "query bar" | "order ticket" | "order quantity", nestedArrows?: boolean, chain?: OptionsChain, navPane?: ComponentType<{ focused: boolean; width: number }>,
+  { actions, sideBySide }: { actions?: Record<string, string>; sideBySide?: boolean } = {}) {
   const switches: string[] = [];
   const record = (value: string) => switches.push(value);
   function Pane({ focused }: { focused: boolean }) {
@@ -111,7 +114,7 @@ async function renderWorkspace(editor?: "pane search" | "query bar" | "order tic
   }
   const config = createDefaultConfig(":memory:");
   config.layout = {
-    dockRoot: { kind: "split", axis: "horizontal", ratio: 0.5, tabs: { active: "nav" },
+    dockRoot: { kind: "split", axis: "horizontal", ratio: 0.5, ...(sideBySide ? {} : { tabs: { active: "nav" } }),
       first: { kind: "pane", instanceId: "nav" }, second: { kind: "pane", instanceId: "second" } },
     instances: [chain ? { instanceId: "nav", paneId: "options-chain",
       binding: { kind: "fixed", symbol: chain.underlyingSymbol }, settings: { expiration: chain.expirationDates[0] } }
@@ -158,7 +161,10 @@ async function renderWorkspace(editor?: "pane search" | "query bar" | "order tic
         pluginRegistry={pluginRegistry} quitApp={noop} />}
     </Box>;
   }
-  await tui.render(<AppContext value={store}><TestDialogProvider><Workspace /></TestDialogProvider></AppContext>);
+  const bindings = resolveKeybindings(actions ? { actions } : undefined, { host: "terminal" });
+  await tui.render(<AppContext value={store}><KeybindingsProvider value={bindings}>
+    <TestDialogProvider><Workspace /></TestDialogProvider>
+  </KeybindingsProvider></AppContext>);
   await tui.renderFrames();
   return { store, switches };
 }
@@ -175,6 +181,62 @@ test("h/l switch primary tabs, braces switch the outer nested strip, and Ctrl+Pa
   await press("\x1b[5;5~");
   expect(store.getState().focusedPaneId).toBe("nav");
   expect(switches).toHaveLength(6);
+});
+
+describe("the marker on a strip's open option", () => {
+  const sourceChoices = [{ value: "live", label: "Live" }, { value: "delayed", label: "Delayed" }];
+  /** The main tabs, two nested strips, and two the pairs do not reach: a third nested one and a form field. */
+  function MarkedPane({ focused }: { focused: boolean }) {
+    return <Box flexDirection="column">
+      <ViewStrip choices={tabChoices} focused={focused} onSelect={noop} />
+      <NestedPaneTabs>
+        <ViewStrip choices={nestedChoices} focused={focused} onSelect={noop}>
+          <NestedPaneTabs>
+            <ViewStrip choices={maturityChoices} focused={focused} onSelect={noop} />
+            <QueryBar width={50} view={{ value: "live", options: sourceChoices, onChange: noop }} />
+          </NestedPaneTabs>
+        </ViewStrip>
+      </NestedPaneTabs>
+      <SegmentedControl options={[{ value: "buy", label: "Buy" }, { value: "sell", label: "Sell" }]} value="buy" onChange={noop} />
+    </Box>;
+  }
+  const open = () => tui.frame().match(/[[{(<](?:Overview|History|Results|Calendar|All|Bills|Live|Delayed|Buy|Sell)[\]})>]/g);
+
+  test("names the pair that moves each strip, and holds still as the focus leaves and returns", async () => {
+    const { store } = await renderWorkspace(undefined, undefined, undefined, MarkedPane, { sideBySide: true });
+    const focus = async (paneId: string) => {
+      act(() => store.dispatch({ type: "FOCUS_PANE", paneId }));
+      await tui.renderFrames();
+    };
+    expect(open()).toEqual(["[Overview]", "{Results}", "(All)", "[Live]", "[Buy]"]);
+    const cells = tui.frame().split("\n").find((line) => line.includes("Results"))!.indexOf("Calendar");
+    await press("}");
+    expect(open()).toEqual(["[Overview]", "{Calendar}", "(All)", "[Live]", "[Buy]"]);
+    expect(tui.frame().split("\n").find((line) => line.includes("Results"))!.indexOf("Calendar")).toBe(cells);
+    await press(")");
+    const moved = ["[Overview]", "{Calendar}", "(Bills)", "[Live]", "[Buy]"];
+    expect(open()).toEqual(moved);
+    await focus("second");
+    expect(open()).toEqual(moved);
+    // The marker stays; the keys went with the focus.
+    await press("}", ")");
+    expect(open()).toEqual(moved);
+    await focus("nav");
+    expect(open()).toEqual(moved);
+    await press("}");
+    expect(open()).toEqual(["[Overview]", "{Results}", "(Bills)", "[Live]", "[Buy]"]);
+  });
+
+  test.each([
+    ["swapped pairs", { "navigate-prev-view": "(", "navigate-next-view": ")", "navigate-prev-subview": "{", "navigate-next-subview": "}" }, ")", "(Calendar)", "{All}"],
+    ["another bracket pair", { "navigate-prev-view": "<", "navigate-next-view": ">" }, ">", "<Calendar>", "(All)"],
+    ["keys that are no brackets", { "navigate-prev-view": "Alt+B", "navigate-next-view": "Alt+N" }, "\x1bn", "[Calendar]", "(All)"],
+    ["a broken pair", { "navigate-next-subview": "]" }, "}", "{Calendar}", "[All]"],
+  ])("follows %s", async (_name, actions, key, nested, third) => {
+    await renderWorkspace(undefined, undefined, undefined, MarkedPane, { actions });
+    await press(key);
+    expect(open()).toEqual(["[Overview]", nested, third, "[Live]", "[Buy]"]);
+  });
 });
 
 test.each([true, false])("a nested tab strip respects keyboardNavigation=%s", async (keyboardNavigation) => {
