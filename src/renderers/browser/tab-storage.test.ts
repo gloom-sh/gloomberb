@@ -1301,6 +1301,27 @@ describe("two tabs of one browser", () => {
   const ann = { blocked: false, owner: "a", lists: ["ann"], symbols: ["AAPL", "MSFT"], saved: 200_000 };
   const bob = { blocked: false, owner: "b", lists: ["b0"], symbols: ["BOB"], saved: 200_000 };
 
+  test("an in-place switch cannot reuse the key that still holds another account's sync history", async () => {
+    spyOn(Date, "now").mockReturnValue(Date.now());
+    const { browser, documents } = await wellFilled();
+    const tab = await reopened(browser, "a");
+    browser.quota = browser.used + documents;
+    browser.closesAfter = 7;
+    await tab.switchTo("b");
+    browser.closesAfter = Infinity;
+    const [current, plugins] = browser.values.get(BROWSER_SAVED_DATA_KEY)!.split(" ");
+    expect(current).not.toBe(plugins);
+    // Reopening first completes the interrupted switch, then signs out.
+    // Two replacements in the same millisecond can draw the same four characters.
+    const uuid = crypto.randomUUID();
+    const random = spyOn(crypto, "randomUUID").mockReturnValue((plugins!.slice(-4) + uuid.slice(4)) as typeof uuid);
+    const signedOut = await reopened(browser, null);
+    random.mockRestore();
+    expect(signedOut.owner).toBeNull();
+    expect(await seen(await reopened(browser, "a"))).toEqual(ann);
+    expect(await seen(await reopened(browser, "b"))).toEqual(bob);
+  });
+
   test("an account switch or reset has room where the same documents rewritten in place have", async () => {
     const { browser, documents } = await wellFilled();
     // The old account's archive beside its own documents, and not a second copy of plugin state.
