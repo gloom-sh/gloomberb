@@ -148,7 +148,7 @@ export const coreConfigSyncContributor: SyncContributor = {
     } else if (saveLayout || !valuesEqual(nextConfig, state.config)) {
       // A pull can reach disk before a separate outgoing layout edit is
       // acknowledged. Only advance fields actually taken from this pull.
-      if (saveLayout && commitApplied && isRecord(payload) && isRecord(baselinePayload)) {
+      if (commitApplied && isRecord(payload) && isRecord(baselinePayload)) {
         const applied = withWorkspaceFrom(payload, null);
         const updated = { ...baselinePayload };
         for (const [key, value] of Object.entries(applied)) {

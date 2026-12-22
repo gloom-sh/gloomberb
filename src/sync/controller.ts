@@ -536,6 +536,10 @@ export class CloudSyncController {
       return;
     }
 
+    // Saving a pull records what a restart would reopen. A revision
+    // conflict still compares against the last completed sync, as before.
+    const comparison = this.baseline;
+    const epoch = this.historyEpoch;
     for (let conflicts = 0; ; conflicts += 1) {
       // Always pull before push. Another device (TUI, browser, phone) may have
       // written since this process last synced, and contributors already merge
@@ -545,7 +549,8 @@ export class CloudSyncController {
       // comparison point for edits made while this page was waiting.
       const start = conflicts === 0 && retryStart?.generation === generation
         ? retryStart : { generation, state: runtime.getState() };
-      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts, start);
+      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts, start,
+        epoch === this.historyEpoch ? comparison : this.baseline);
       if (pulled === "retry") return start;
       if (!pulled || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
@@ -627,6 +632,7 @@ export class CloudSyncController {
   private async runPull(
     runtime: SyncRuntime, transport: SyncTransport, generation: number,
     sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>, start: PullStart,
+    comparison: Record<string, unknown> | null,
   ): Promise<PullResult | "retry" | null> {
     const historyEpoch = this.historyEpoch;
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
@@ -656,7 +662,7 @@ export class CloudSyncController {
             attempt,
             snapshot: response.snapshot,
             baselineState: start.state,
-            baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
+            baselinePayload: comparison?.[entry.contributor.id] ?? null,
             state: runtime.getState(),
             getState: runtime.getState,
             isCurrent: () => this.isCurrent(runtime, transport, generation, sessionIdentity),
