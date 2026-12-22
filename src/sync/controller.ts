@@ -86,6 +86,11 @@ interface CapturedBaselineCommit {
   contributors: RegisteredSyncContributor[];
 }
 
+interface PullStart {
+  generation: number;
+  state: AppState;
+}
+
 /** The launch's read of the cloud's copy, started before the app had the state to merge it with. */
 interface EarlyPull {
   runtime: SyncRuntime;
@@ -468,7 +473,7 @@ export class CloudSyncController {
     // Give a sibling commit one immediate retry. A busy sibling must
     // still let this request finish and the next regular poll take over.
     const run = this.syncOnce(options).then(async retry => {
-      if (retry && this.inFlight === run) await this.syncOnce(options);
+      if (retry && this.inFlight === run) await this.syncOnce(options, retry);
     }).finally(async () => {
       if (this.inFlight !== run) return;
       this.inFlight = null;
@@ -480,7 +485,7 @@ export class CloudSyncController {
     return run;
   }
 
-  private async syncOnce(options: { reason?: string; force?: boolean }): Promise<"retry" | void> {
+  private async syncOnce(options: { reason?: string; force?: boolean }, retryStart?: PullStart): Promise<PullStart | void> {
     const runtime = this.runtime;
     if (!runtime || workspaceHost().isWorkspaceCurrent?.(runtime.getState().config) === false) return;
     this.syncEpoch += 1;
@@ -536,8 +541,12 @@ export class CloudSyncController {
       // written since this process last synced, and contributors already merge
       // so local-only edits survive the apply.
       const attempts = new Map<string, SyncAttempt>();
-      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts);
-      if (pulled === "retry") return pulled;
+      // Retrying after a sibling commit replaces the response, not the
+      // comparison point for edits made while this page was waiting.
+      const start = conflicts === 0 && retryStart?.generation === generation
+        ? retryStart : { generation, state: runtime.getState() };
+      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts, start.state);
+      if (pulled === "retry") return start;
       if (!pulled || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
       let snapshot: SyncSnapshot | null;
@@ -586,7 +595,7 @@ export class CloudSyncController {
           }
           return;
         }
-        if (this.retryAfterBrowserCommit(runtime, pushCommit.historyEpoch)) return "retry";
+        if (this.retryAfterBrowserCommit(runtime, pushCommit.historyEpoch)) return start;
         this.lastSignature = retry ? null : signature;
         this.appliedRevision = retry ? null : result.revision;
         const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
@@ -618,9 +627,8 @@ export class CloudSyncController {
 
   private async runPull(
     runtime: SyncRuntime, transport: SyncTransport, generation: number,
-    sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>,
+    sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>, baselineState: AppState,
   ): Promise<PullResult | "retry" | null> {
-    const baselineState = runtime.getState();
     const historyEpoch = this.historyEpoch;
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
     const early = this.takeEarlyPull(runtime, transport, generation, sessionIdentity);

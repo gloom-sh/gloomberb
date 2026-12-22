@@ -1,3 +1,4 @@
+import { workspaceHost } from "../data/config/store";
 import { saveConfigImmediately } from "../state/config-save-scheduler";
 import { persistTickerCleanup } from "../state/ticker-cleanup";
 import { hasPendingTickerWrites } from "../data/ticker-writes";
@@ -68,8 +69,10 @@ export const coreConfigSyncContributor: SyncContributor = {
     );
     // No apply runs on an empty cloud or an unchanged revision. An outgoing edit
     // must reach disk before an accepted push makes it the next merge baseline.
+    // In a browser leave unrelated edits on the normal save schedule. An
+    // early write would make them pending edits on every other page too.
     if (memo && !attempt?.retry && attempt?.savedConfig !== config
-      && (needsSave || !valuesEqual(payload, baselinePayload))) {
+      && (needsSave || (!workspaceHost().isWorkspaceCurrent && !valuesEqual(payload, baselinePayload)))) {
       const saved = await saveForSync(config, attempt);
       if (saved && needsSave) rememberOutgoingLayout(payload, config, memo);
     }

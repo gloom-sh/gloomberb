@@ -557,6 +557,10 @@ describe("two tabs of one browser", () => {
     return { browser, cloud, first, second, peer, a, b, c };
   }
 
+  const position = (page: Tab, shares: number) => page.dispatch({
+    type: "UPDATE_TICKER", ticker: createTestTicker("AAPL", "Apple", { portfolios: ["Manual"], positions: [lot("Manual", shares)] }),
+  });
+
   async function delayedFirstPush(when: "pull" | "retry", holdings = false) {
     const { browser, first, second } = await signedIn("a");
     const cloud = createSharedCloud();
@@ -565,9 +569,6 @@ describe("two tabs of one browser", () => {
     first.edit(portfolio("Empty"));
     first.edit(portfolio("Manual"));
     await first.save();
-    const position = (page: Tab, shares: number) => page.dispatch({
-      type: "UPDATE_TICKER", ticker: createTestTicker("AAPL", "Apple", { portfolios: ["Manual"], positions: [lot("Manual", shares)] }),
-    });
     if (holdings) for (const page of [first, second]) position(page, 1);
     const a = first.connect(cloud, holdings);
     const b = second.connect(cloud, holdings);
@@ -613,6 +614,19 @@ describe("two tabs of one browser", () => {
   test("a holding edited while a first pull is pending survives a sibling acknowledgement", async () => {
     const { second, peer } = await delayedFirstPush("pull", true);
     for (const page of [peer, second]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(2);
+  });
+
+  test("a revision conflict cannot turn a just-pulled holding into a local edit", async () => {
+    const { first, second, peer, a, b, c } = await delayedFirstPush("pull", true);
+    first.edit(watchlist("New"));
+    a.hooks.pause = async () => {
+      a.hooks.pause = undefined;
+      position(second, 3);
+      await b.poll();
+    };
+    await a.poll();
+    await c.poll();
+    for (const page of [first, peer]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(3);
   });
 
   async function overlappingFirstPolls(write: "saved" | "refused", holdings = false) {
@@ -665,6 +679,16 @@ describe("two tabs of one browser", () => {
 
   const renameList = (name: string) => (config: AppConfig) => ({
     watchlists: config.watchlists.map(list => ({ ...list, name })),
+  });
+
+  test("uploading a pending deletion cannot make the other page undo a later peer rename", async () => {
+    const { peer, cloud, a, b, c } = await delayedFirstPush("pull");
+    peer.edit(renameList("Later"));
+    await c.poll();
+    await a.poll();
+    await b.poll();
+    expect(cloud.config()!.watchlists[0]?.name).toBe("Later");
+    expect(ids(cloud.config()!.watchlists)).not.toContain("W");
   });
 
   test.each(["refused", "saved"])("a sibling's pull cannot turn a stale list into a local rename (write %s)", async result => {

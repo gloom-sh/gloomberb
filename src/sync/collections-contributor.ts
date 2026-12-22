@@ -106,6 +106,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     // a later sync stamp there must not take this device's broker positions.
     const pulledTickers = Array.isArray(payload.tickers) ? payload.tickers : null;
     const merge: PulledTickersMerge = {
+      atPullStart: baselineState.tickers,
       lastSyncedTickers: lastSyncedTickersById(baselinePayload),
       brokerPortfolios: pulledTickers
         ? latestBrokerPortfolioSyncs(baselineState.config, state.config, pulledPortfolios)
