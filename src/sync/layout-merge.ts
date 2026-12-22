@@ -226,7 +226,9 @@ type TabKey = number | string;
 function tabKeys(
   base: SavedLayout[], copy: SavedLayout[], side: "local" | "remote", peerKeys?: Map<string, TabKey>,
 ): TabKey[] {
-  const byId = new Map(base.flatMap((tab, i) => tab.id ? [[tab.id, i] as const] : []));
+  // An earlier upgrader may already have renamed and rebuilt the tab.
+  // Its migration id still identifies our original idless row.
+  const byId = new Map(legacyIds(base).map((id, i) => [id, i]));
   const matched = copy.map(tab => tab.id ? byId.get(tab.id) ?? peerKeys?.get(tab.id) : undefined);
   const taken = new Set(matched);
   // A new team revision can replace both the tab name and every pane instance.
@@ -385,7 +387,17 @@ function chooseTab(
   return id && winner.tab.id !== id ? { ...winner, tab: { ...winner.tab, id } } : winner;
 }
 
-export function identifiedTab(tab: SavedLayout): SavedLayout {
+export function identifyLocalTabs(tabs: SavedLayout[], lastSynced: unknown) {
+  const base = workspace(lastSynced)?.layouts ?? [];
+  const ids = legacyIds(base);
+  const keys = tabKeys(base, tabs, "local");
+  return tabs.map((tab, index) => {
+    const key = keys[index]!;
+    return !tab.id && typeof key === "number" ? { ...tab, id: ids[key] } : identifiedTab(tab);
+  });
+}
+
+function identifiedTab(tab: SavedLayout): SavedLayout {
   return tab.id ? tab : { ...tab, id: createSavedLayoutId() };
 }
 
@@ -447,6 +459,11 @@ export function mergeLayouts(
   const pending = new Map(memo?.pending?.map(entry => [entry.id, entry]));
   const removed = new Map(remote.layoutEditTimes?.length === remote.layouts.length
     ? remote.layoutDeletions?.map(entry => [entry.id, entry]) : []);
+  // Only a deletion newer than our baseline can remove a local tab.
+  // Reintroducing the same copy after seeing its deletion is a restore.
+  for (const prior of baseline?.layoutDeletions ?? []) {
+    if (removed.get(prior.id)?.intent === prior.intent) removed.delete(prior.id);
+  }
   const winners = new Map<TabKey, Row>();
   for (const key of order) {
     const original = typeof key === "number" ? base.layouts[key] : undefined;
@@ -471,7 +488,7 @@ export function mergeLayouts(
   });
   const layoutDeletions = deletions(baseline, remote, layouts, localKeys, memo?.pending);
   const changed = layouts.length !== remote.layouts.length || layouts.some((tab, i) => tab !== remote.layouts[i])
-    || layoutDeletions.some(entry => !removed.has(entry.id));
+    || layoutDeletions.some(entry => !remote.layoutDeletions?.some(prior => prior.id === entry.id));
   const fromCloud = Math.max(0, keys.indexOf(remoteKeys[remote.activeLayoutIndex]!));
   const shown = keys.indexOf(selected);
   // A fresh install opens on the cloud selection. Otherwise follow the displayed tab through reorders.

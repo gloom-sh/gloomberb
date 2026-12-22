@@ -137,6 +137,9 @@ export class CloudSyncController {
   private observedSinceStart = false;
   private memos: Record<string, unknown> | null = null;
   private memosLoaded = false;
+  // A partial sync can advance live fields while the config file is
+  // unwritable. Only this process may merge against those unsaved values.
+  private liveBaselines = new Map<string, unknown>();
   private inFlight: Promise<void> | null = null;
   private workspaceChange: Promise<void> | null = null;
   private syncQueued = false;
@@ -264,6 +267,7 @@ export class CloudSyncController {
     this.memoEpoch += 1;
     this.accountId = accountId;
     this.accountRead = true;
+    this.liveBaselines.clear();
     this.baseline = history.baseline;
     this.baselineLoaded = true;
     this.memos = history.memos;
@@ -597,7 +601,7 @@ export class CloudSyncController {
             attempt,
             snapshot: response.snapshot,
             baselineState,
-            baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
+            baselinePayload: this.liveBaselines.get(entry.contributor.id) ?? this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
             state: runtime.getState(),
             getState: runtime.getState,
             isCurrent: () => this.isCurrent(runtime, transport, generation, sessionIdentity),
@@ -905,7 +909,7 @@ export class CloudSyncController {
       const id = entry.contributor.id;
       const retry = commit.attempts.get(id)?.retry;
       if (retry) {
-        payloads[id] = retry.baselinePayload ?? commit.prevBaseline?.[id];
+        payloads[id] = commit.prevBaseline?.[id];
         continue;
       }
       if (!entry.contributor.commitBaseline || !(id in payloads)) continue;
@@ -925,6 +929,10 @@ export class CloudSyncController {
       : null;
     this.historyEpoch += 1;
     if (updateMemory) {
+      this.liveBaselines.clear();
+      for (const [id, attempt] of commit.attempts) {
+        if (attempt.retry) this.liveBaselines.set(id, attempt.retry.liveBaseline);
+      }
       this.baseline = payloads;
       this.baselineLoaded = true;
       if (nextMemos) {
@@ -980,6 +988,7 @@ export class CloudSyncController {
     this.lastSignature = null;
     this.cloudSignature = null;
     this.appliedRevision = null;
+    this.liveBaselines.clear();
     this.baseline = null;
     this.baselineLoaded = false;
     this.pulledContributors = {};

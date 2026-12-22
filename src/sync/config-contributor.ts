@@ -1,4 +1,4 @@
-import { saveConfigImmediately, scheduleConfigSave } from "../state/config-save-scheduler";
+import { saveConfigImmediately } from "../state/config-save-scheduler";
 import { persistTickerCleanup } from "../state/ticker-cleanup";
 import { hasPendingTickerWrites } from "../data/ticker-writes";
 import { debugLog } from "../utils/debug-log";
@@ -12,7 +12,7 @@ import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./con
 import {
   collectLayoutPayload,
   commitLayoutMemo,
-  identifiedTab,
+  identifyLocalTabs,
   layoutIntent,
   type LayoutMergeContext,
   noteLayoutEdit,
@@ -25,8 +25,8 @@ export const log = debugLog.createLogger("sync");
 
 export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
 
-// A partial sync carries the cloud's tabs through unchanged and commits only
-// the other fields locally. Neither copy can vouch for a failed layout save.
+// A partial sync carries the cloud's tabs through unchanged and leaves the
+// entire config baseline on disk at its last successful save.
 function withWorkspaceFrom(payload: Record<string, unknown>, source: unknown) {
   const next = { ...payload };
   for (const key of ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"]) {
@@ -42,7 +42,7 @@ async function saveForSync(config: AppConfig, attempt?: SyncAttempt): Promise<bo
     return true;
   } catch (error) {
     if (!attempt) throw error;
-    attempt.retry = { message: "Layout changes could not be saved. Sync will retry." };
+    attempt.retry = { message: "Config changes could not be saved. Sync will retry." };
     return false;
   }
 }
@@ -55,7 +55,7 @@ export const coreConfigSyncContributor: SyncContributor = {
     // A first upload or unchanged revision has no apply step. Migrate old
     // idless tabs here too, before saving and sending the same identities.
     if (dispatch && !attempt?.retry && config.layouts.some(tab => !tab.id)) {
-      config = { ...config, layouts: config.layouts.map(identifiedTab) };
+      config = { ...config, layouts: identifyLocalTabs(config.layouts, baselinePayload) };
       dispatch({ type: "SET_CONFIG", config });
     }
     const { payload, needsSave } = withLayoutProvenance(
@@ -65,11 +65,12 @@ export const coreConfigSyncContributor: SyncContributor = {
     );
     // No apply runs on an empty cloud or an unchanged revision. An outgoing edit
     // must reach disk before an accepted push makes it the next merge baseline.
-    if (needsSave && memo && !attempt?.retry && await saveForSync(config, attempt)) {
+    if (memo && !attempt?.retry && attempt?.savedConfig !== config
+      && (needsSave || !valuesEqual(payload, baselinePayload)) && await saveForSync(config, attempt) && needsSave) {
       rememberOutgoingLayout(payload, config, memo);
     }
     if (attempt?.retry) {
-      attempt.retry.baselinePayload = withWorkspaceFrom(payload, baselinePayload);
+      attempt.retry.liveBaseline = withWorkspaceFrom(payload, baselinePayload);
       return withWorkspaceFrom(payload, attempt.pulledPayload);
     }
     return payload;
@@ -134,7 +135,7 @@ export const coreConfigSyncContributor: SyncContributor = {
           || hasPendingTickerWrites(tickerRepository)) continue;
         break;
       }
-    } else if (saveLayout) {
+    } else if (saveLayout || !valuesEqual(nextConfig, state.config)) {
       // A crash between recording the merge and saving the tabs would turn a
       // newly pulled tab into a deletion at launch. Defer only the tabs on failure.
       let source = state.config;
@@ -183,7 +184,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       }
       if (nextConfig.telemetry !== getState().config.telemetry) reportTelemetryConfig(nextConfig.telemetry);
       dispatch({ type: "SET_CONFIG", config: nextConfig });
-      if (!removed && !saveLayout) scheduleConfigSave(nextConfig);
+      if (attempt && !attempt.retry) attempt.savedConfig = nextConfig;
     }
     if (layoutContext.merged?.changed) invalidateLastPush?.();
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);

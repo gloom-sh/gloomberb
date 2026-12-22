@@ -33,7 +33,8 @@ interface SyncContributorMemo {
 export interface SyncAttempt {
   pulledPayload: unknown;
   /** A part of this contributor could not be saved. Retry even at the same revision. */
-  retry?: { message: string; baselinePayload?: unknown };
+  retry?: { message: string; liveBaseline?: unknown };
+  savedConfig?: AppState["config"];
 }
 
 interface SyncCollectContext {
