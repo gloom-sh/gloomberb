@@ -2186,6 +2186,71 @@ test.each([true, false])("a failed config write cannot roll back collections aft
   expect(failed).toEqual(before);
 });
 
+for (const field of ["watchlists", "portfolios"] as const) {
+  test.each(["saved", "unsaved", "edited again", "rejected", "confirmed on retry"])(
+    `a failed outgoing config save respects later ${field === "watchlists" ? "watchlist" : "portfolio"} edits after restart (%s)`, async scenario => {
+      const { cloud, web, desktop } = await syncedDevices();
+      const rename = (device: Device, name: string) => {
+        const config = device.state.config;
+        device.dispatch({ type: "SET_CONFIG", config: { ...config, [field]: [{ ...config[field][0]!, name }] } });
+      };
+      const cloudName = () => cloud.config()![field][0]!.name;
+      rename(web, "A");
+      await web.sync("state-change");
+      await desktop.sync("poll");
+      const baseline = web.history().baseline;
+      rename(web, "B");
+      if (scenario !== "unsaved") await configStore.saveConfig(web.state.config);
+      if (scenario === "rejected") web.beforePush = async () => { throw new Error("rejected"); };
+      if (scenario === "confirmed on retry") web.afterPush = () => { throw new Error("lost"); };
+      const failWrite = () => spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("quota"));
+      failWrite();
+      await web.sync("state-change");
+      expect(web.phase()).toBe("error");
+      expect(cloudName()).toBe(scenario === "rejected" ? "A" : "B");
+      web.beforePush = web.afterPush = undefined;
+      if (scenario === "confirmed on retry") {
+        failWrite();
+        await web.sync("poll");
+      }
+      expect(web.history().baseline).toEqual(baseline);
+      await desktop.sync("poll");
+      expect(desktop.state.config[field][0]!.name).toBe(cloudName());
+      rename(desktop, "C");
+      await desktop.sync("state-change");
+      expect(cloudName()).toBe("C");
+      if (scenario === "edited again") {
+        rename(web, "D");
+        await configStore.saveConfig(web.state.config);
+      }
+      web.restartFromDisk();
+      expect(web.state.config[field][0]!.name).toBe(scenario === "unsaved" ? "A" : scenario === "edited again" ? "D" : "B");
+      await web.sync("startup");
+      const expected = scenario === "edited again" ? "D" : scenario === "rejected" ? "B" : "C";
+      expect([web.state.config[field][0]!.name, cloudName()]).toEqual([expected, expected]);
+    },
+  );
+}
+
+test("deleting the same tab a second time after restoring it keeps it deleted", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const saved = web.state.config;
+  web.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  await web.sync("state-change");
+  await desktop.sync("poll");
+  web.restart(saved);
+  // The restoring device still remembers the first deletion when the second arrives.
+  web.afterPush = () => { throw new Error("lost"); };
+  await web.sync("startup");
+  web.afterPush = undefined;
+  await desktop.sync("poll");
+  expect(desktop.layoutNames()).toEqual(DEFAULT_LAYOUT_NAMES);
+  desktop.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  await desktop.sync("state-change");
+  web.restartFromDisk();
+  await expectConvergence(cloud, [web, desktop], DEFAULT_LAYOUT_NAMES.slice(0, 2));
+});
+
 test.each(["import", "undo", "team"] as const)("restoring a synced deletion by %s survives a stale peer", async method => {
   const { cloud, web, desktop } = await syncedDevices();
   const origin = { kind: "team" as const, teamId: "team", layoutId: "shared", revision: 1, contentHash: "v1", syncedAt: "2026-10-14" };
@@ -2439,14 +2504,24 @@ async function exerciseLayoutSync(seed: number) {
           device.dispatch({ type: "REORDER_LAYOUT", fromIndex: index, toIndex: pick(count) });
           break;
         case "collections": {
-          // A single writer makes the latest names unambiguous. Another
-          // device fails only its config write, then reopens the old file.
+          const peer = devices[1 + pick(devices.length - 1)]!;
+          const outgoing = (seed + i) % 2 === 0;
+          if (outgoing) {
+            steps.push("outgoing from " + devices.indexOf(peer));
+            setCollections(peer, "Before " + i);
+            configSaves.push(peer.state.config);
+            await poll(peer, "full");
+            expect(cloud.config()!.watchlists[0]?.name).toBe("Before " + i);
+            peer.restartFromDisk();
+            await poll(first, "poll");
+          }
           collections = "Lists " + i;
           setCollections(first, collections);
           await poll(first, "edit");
-          const peer = devices[1 + pick(devices.length - 1)]!;
-          await poll(peer, "full");
-          peer.restartFromDisk();
+          if (!outgoing) {
+            await poll(peer, "full");
+            peer.restartFromDisk();
+          }
           continue;
         }
         case "unsaved":
