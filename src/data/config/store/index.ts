@@ -19,6 +19,8 @@ export interface ConfigStoreHost {
   getDataDir(): Promise<string | null>;
   loadConfig(dataDir: string): Promise<AppConfig>;
   saveConfig(config: AppConfig, options?: ConfigSaveOptions): Promise<void>;
+  /** A shared browser workspace may have been replaced while a sync was in flight. */
+  isWorkspaceCurrent?(config: AppConfig): boolean;
   /** Resolves when this copy of the app may replace the workspace, where another open one may do it instead. */
   turnToReplaceWorkspace?(): Promise<void> | undefined;
   /** `config` is what the app goes on with since the workspace was replaced: a save made from an older one is refused. */
@@ -69,7 +71,7 @@ export async function saveConfig(config: AppConfig, options?: ConfigSaveOptions)
 }
 
 /** What the configured host has to say about replacing the workspace. */
-export function workspaceHost(): Pick<ConfigStoreHost, "turnToReplaceWorkspace" | "workspaceReplaced" | "keepWorkspaceInMemory"> {
+export function workspaceHost(): Pick<ConfigStoreHost, "isWorkspaceCurrent" | "turnToReplaceWorkspace" | "workspaceReplaced" | "keepWorkspaceInMemory"> {
   return configuredHost ?? {};
 }
 

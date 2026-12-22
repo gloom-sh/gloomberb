@@ -85,10 +85,13 @@ export const coreConfigSyncContributor: SyncContributor = {
     return payload;
   },
   commitBaseline: (_, { memo }) => commitLayoutMemo(memo),
-  observe: ({ state, baselinePayload, memo, launch }) => {
+  observe: ({ state, baselinePayload, memo, launch, previousLiveBaseline }) => {
     const previous = memo.get();
     if (launch && isRecord(previous) && Array.isArray(previous.received)) {
       memo.setLiveBaseline?.(liveConfigBaseline(state.config, baselinePayload, { received: previous.received }));
+    }
+    if (isRecord(previousLiveBaseline)) {
+      memo.setLiveBaseline?.(liveConfigBaseline(state.config, baselinePayload, { previousLiveBaseline }));
     }
     const edit = noteLayoutEdit(state.config, baselinePayload, previous, launch);
     if (edit) {

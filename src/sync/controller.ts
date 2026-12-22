@@ -130,6 +130,12 @@ function snapshotContentSignature(snapshot: SyncSnapshot): string {
   ))));
 }
 
+// Shared JSON storage keeps object identity until another page saves.
+// Unrelated plugin writes may then return new copies of the same records.
+function sameHistory(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
 export class CloudSyncController {
   private runtime: SyncRuntime | null = null;
   private contributors = new Map<string, RegisteredSyncContributor>();
@@ -476,7 +482,7 @@ export class CloudSyncController {
 
   private async syncOnce(options: { reason?: string; force?: boolean }): Promise<void> {
     const runtime = this.runtime;
-    if (!runtime) return;
+    if (!runtime || workspaceHost().isWorkspaceCurrent?.(runtime.getState().config) === false) return;
     this.syncEpoch += 1;
     const startingSession = runtime.getSessionIdentity?.();
     if (runtime.workspaceStore) {
@@ -579,6 +585,7 @@ export class CloudSyncController {
           }
           return;
         }
+        if (this.retryAfterBrowserCommit(runtime, pushCommit.historyEpoch)) return;
         this.lastSignature = retry ? null : signature;
         this.appliedRevision = retry ? null : result.revision;
         const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
@@ -613,12 +620,15 @@ export class CloudSyncController {
     sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>,
   ): Promise<PullResult | null> {
     const baselineState = runtime.getState();
+    const historyEpoch = this.historyEpoch;
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
     const early = this.takeEarlyPull(runtime, transport, generation, sessionIdentity);
     try {
       // An early read that failed is read again, and that answer is the one reported.
       const response = await (early ? early.catch(() => transport.pullSnapshot()) : transport.pullSnapshot());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+
+      if (this.retryAfterBrowserCommit(runtime, historyEpoch)) return null;
 
       // Even if we just pushed this revision, a partial sync must carry
       // forward its exact payload, never the older pull that preceded it.
@@ -837,6 +847,39 @@ export class CloudSyncController {
     }, OBSERVE_DEBOUNCE_MS);
   }
 
+  /** A sibling can pull, edit and commit while this page waits for a
+   * response. Start from that commit instead of restoring an older one. */
+  private retryAfterBrowserCommit(runtime: SyncRuntime, epoch: number): boolean {
+    const store = runtime.baselineStore;
+    if (!workspaceHost().isWorkspaceCurrent || !store || this.unsaved) return false;
+    if (epoch === this.historyEpoch && sameHistory(store.load(), this.baseline)
+      && sameHistory(store.loadMemos?.() ?? null, this.memos)) return false;
+    this.syncQueued = true;
+    return true;
+  }
+
+  /** Browser tabs share the file and its history, but each has its own live edits.
+   * Take the file changes before their comparison point, even when the storage
+   * event is still queued. Never replay launch recovery against a running tab. */
+  private refreshBrowserHistory(runtime: SyncRuntime): Map<string, unknown> | undefined {
+    const store = runtime.baselineStore;
+    if (!store || this.unsaved) return;
+    const current = runtime.getState().config;
+    const latest = withExternalConfigChanges(current);
+    if (latest !== current && runtime.getState().config === current) runtime.dispatch({ type: "SET_CONFIG", config: latest });
+    const baseline = store.load();
+    this.memos = store.loadMemos?.() ?? null;
+    if (!sameHistory(baseline, this.baseline)) {
+      this.historyEpoch += 1;
+      this.baseline = baseline;
+      this.appliedRevision = null;
+      this.lastSignature = null;
+      const previous = this.liveBaselines;
+      this.liveBaselines = new Map();
+      return previous;
+    }
+  }
+
   /** Lets contributors date local edits as they happen, whether or not the cloud is reachable. */
   private observe(runtime: SyncRuntime): void {
     if (runtime.workspaceStore) {
@@ -849,12 +892,18 @@ export class CloudSyncController {
     }
     // Edits are dated against the history this device last pushed; while it cannot be read, they wait.
     if (!this.readMergeHistory(runtime)) return;
+    const current = workspaceHost().isWorkspaceCurrent;
+    let previous: Map<string, unknown> | undefined;
+    if (current && (!current(runtime.getState().config) || !this.historyReadable(() => {
+      previous = this.refreshBrowserHistory(runtime);
+    }))) return;
     const launch = !this.observedSinceStart;
     this.observedSinceStart = true;
     for (const entry of runtime.getContributors()) {
       if (!entry.contributor.observe) continue;
       try {
         entry.contributor.observe({
+          previousLiveBaseline: previous?.get(entry.contributor.id),
           state: runtime.getState(),
           baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
           memo: this.memoFor(runtime, entry.contributor.id),
@@ -985,7 +1034,8 @@ export class CloudSyncController {
 
   private isCurrent(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): boolean {
     return this.generation === generation && this.runtime === runtime && runtime.getTransport()?.transport === transport
-      && runtime.getSessionIdentity?.() === sessionIdentity;
+      && runtime.getSessionIdentity?.() === sessionIdentity
+      && workspaceHost().isWorkspaceCurrent?.(runtime.getState().config) !== false;
   }
 
   private pulledSignature(transport: SyncTransport, revision: number | null, snapshot: SyncSnapshot): string {

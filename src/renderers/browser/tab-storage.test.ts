@@ -3,6 +3,9 @@ import { appReducer, createInitialState, type AppAction, type AppState } from ".
 import { JsonPersistence } from "../../data/json-persistence";
 import { BROWSER_SAVED_DATA_KEY, BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
 import { JsonTickerRepository } from "../../data/json-ticker-repository";
+import { coreConfigSyncContributor } from "../../sync/core-contributors";
+import { createSharedCloud } from "../../test-support/sync-cloud";
+import { untouchedStarter } from "../../sync/starter-layouts";
 import { createTestTicker } from "../../test-support/ticker";
 import { createPaneInstance, type AppConfig, type LayoutConfig } from "../../types/config";
 import type { TickerMetadata, TickerPosition } from "../../types/ticker";
@@ -94,8 +97,8 @@ class Browser {
   close(index: number) { this.tabs.splice(index, 1); }
   get used() { return [...this.values].reduce((sum, [key, value]) => sum + key.length + value.length, 0); }
 
-  async open(search = "") {
-    const tab = new Tab(this, search);
+  async open(search = "", width?: number) {
+    const tab = new Tab(this, search, width);
     await tab.load();
     return tab;
   }
@@ -113,10 +116,10 @@ class Tab {
   readonly persistence: JsonPersistence;
   private readonly store;
 
-  constructor(browser: Browser, search: string) {
+  constructor(browser: Browser, search: string, width?: number) {
     const { storage, events, channel } = browser.page();
     this.storage = new TabStorage(storage, events, () => { this.reloads += 1; }, channel);
-    this.store = createBrowserConfigStore(this.storage, search);
+    this.store = createBrowserConfigStore(this.storage, search, width ? () => ({ width, height: 40 }) : undefined);
     this.tickers = new JsonTickerRepository(this.storage);
     this.persistence = new JsonPersistence(this.storage);
     this.storage.onChange(BROWSER_STORAGE_KEYS.pluginState, () => this.persistence.pluginStateChanged());
@@ -146,6 +149,48 @@ class Tab {
   }
   async save(config = this.config, options?: { replaceWorkspace?: boolean }) { await this.store.saveConfig(config, options); }
   reset() { return this.store.resetAllData(BROWSER_DATA_DIR); }
+
+  /** Each page has a long-lived controller. The config host is process-wide in the test runner. */
+  connect(cloud: ReturnType<typeof createSharedCloud>) {
+    const controller = new CloudSyncController();
+    const hooks = { online: true, pause: undefined as (() => Promise<void>) | undefined };
+    const transport = cloud.transport(hooks);
+    const pull = transport.pullSnapshot;
+    transport.pullSnapshot = async () => {
+      const result = await pull();
+      await hooks.pause?.();
+      setConfigStoreHost(this.store);
+      return result;
+    };
+    const baselineStore = createSyncBaselineStore(this.persistence.pluginState);
+    const account = this.owner;
+    setConfigStoreHost(this.store);
+    try {
+      controller.setRuntime({
+        getState: () => this.state,
+        dispatch: action => this.dispatch(action),
+        tickerRepository: this.tickers,
+        baselineStore,
+        workspaceStore: this.workspaceStore,
+        getAccountId: () => account,
+        getContributors: () => [{ pluginId: "core", contributor: coreConfigSyncContributor }],
+        getTransport: () => ({ pluginId: "core", transport }),
+      });
+    } finally {
+      setConfigStoreHost(null);
+    }
+    return {
+      hooks, baselineStore,
+      poll: async () => {
+        setConfigStoreHost(this.store);
+        try {
+          await controller.requestSync();
+        } finally {
+          setConfigStoreHost(null);
+        }
+      },
+    };
+  }
 
   /** Signs in as `account`, or out: the sync controller swaps the saved workspace, as it does in the app. */
   async switchTo(account: string | null) {
@@ -401,6 +446,353 @@ describe("two tabs of one browser", () => {
   }
   const symbols = async (tab: Tab) => (await tab.tickers.loadAllTickers()).map(({ metadata }) => metadata.ticker).sort();
 
+  test("a refused scheduled save is best effort and an immediate save reports the failure", async () => {
+    const browser = new Browser();
+    const { storage } = browser.page();
+    const store = createBrowserConfigStore(storage);
+    const config = await store.loadConfig(BROWSER_DATA_DIR);
+    setConfigStoreHost(store);
+    try {
+      browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
+      scheduleConfigSave(config);
+      await flushPendingPersistence();
+      await expect(saveConfigImmediately(config)).rejects.toThrow("full");
+      browser.refuses = () => false;
+      await saveConfigImmediately(config);
+      expect(browser.values.has(BROWSER_STORAGE_KEYS.config)).toBe(true);
+    } finally {
+      setConfigStoreHost(null);
+    }
+  });
+
+  test("memory-only saves let the account upload its only copy of a layout", async () => {
+    const { browser, first } = await signedIn("a");
+    const cloud = createSharedCloud();
+    const sync = first.connect(cloud);
+    expect(first.storage.keepInMemory()).toBe(true);
+    first.dispatch({ type: "NEW_LAYOUT", name: "Only copy" });
+    await sync.poll();
+    expect(cloud.config()?.layouts.map(tab => tab.name)).toContain("Only copy");
+    expect((await browser.open()).layoutNames).not.toContain("Only copy");
+  });
+
+  test.each(["before", "after"])("two first visits keep starter fingerprints and adopt the account's exact tabs (first save %s sign-in)", async timing => {
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open("?ticker=IBM");
+    peer.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+    peer.dispatch({ type: "NEW_LAYOUT", name: "Account" });
+    await peer.connect(cloud).poll();
+    const original = cloud.config()!.layouts;
+    const browser = new Browser();
+    const first = await browser.open("?ticker=AAPL");
+    const second = await browser.open("?ticker=MSFT", 40);
+    if (timing === "before") {
+      first.edit(watchlist("first"));
+      await first.save();
+      second.edit(watchlist("second"));
+      await second.save();
+    }
+    for (const tab of [first, second, await browser.open()]) {
+      expect(tab.config.layout.starterFingerprint).toBeTruthy();
+      expect(tab.config.layouts.every(entry => untouchedStarter(entry))).toBe(true);
+    }
+    const a = first.connect(cloud);
+    await a.poll();
+    // The second page joins the account after its neighbour has committed.
+    const b = second.connect(cloud);
+    await b.poll();
+    await a.poll();
+    expect(cloud.config()!.layouts).toEqual(original);
+    for (const tab of [first, second, await browser.open()]) expect(tab.layoutNames).toEqual(peer.layoutNames);
+  });
+
+  test("a second first visit keeps real edits to its starter during the first account save", async () => {
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open("?ticker=IBM");
+    peer.dispatch({ type: "NEW_LAYOUT", name: "Account" });
+    await peer.connect(cloud).poll();
+    const browser = new Browser();
+    const first = await browser.open("?ticker=AAPL");
+    const second = await browser.open("?ticker=MSFT");
+    second.dispatch({ type: "UPDATE_LAYOUT", layout: floated(second.config.layout, "my-edit") });
+    await first.connect(cloud).poll();
+    await second.connect(cloud).poll();
+    expect(cloud.config()?.layouts.flatMap(tab => tab.layout.instances.map(pane => pane.instanceId))).toContain("my-edit");
+    expect(second.layoutNames).toContain("Account");
+  });
+
+  test("a second first visit sees user tabs saved beside the starter before either page syncs", async () => {
+    const cloud = createSharedCloud();
+    const browser = new Browser();
+    const first = await browser.open("?ticker=AAPL");
+    const second = await browser.open("?ticker=MSFT");
+    first.dispatch({ type: "NEW_LAYOUT", name: "Before sign-in" });
+    await first.save();
+    expect(second.layoutNames).toContain("Before sign-in");
+    expect(JSON.stringify(second.config.layout)).toContain("MSFT");
+    await first.connect(cloud).poll();
+    await second.connect(cloud).poll();
+    expect(cloud.config()?.layouts.map(tab => tab.name)).toEqual(["Research", "Monitor", "Macro", "Before sign-in"]);
+  });
+
+  async function connected() {
+    const { browser, first, second } = await signedIn("a");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    const a = first.connect(cloud);
+    await a.poll();
+    const b = second.connect(cloud);
+    const c = peer.connect(cloud);
+    await b.poll();
+    await c.poll();
+    return { browser, cloud, first, second, peer, a, b, c };
+  }
+
+  test("a tab can delete a layout synced by its neighbour before its own poll", async () => {
+    const { browser, cloud, first, second, peer, a, b, c } = await connected();
+    first.dispatch({ type: "NEW_LAYOUT", name: "From first" });
+    await first.save();
+    await a.poll();
+    expect(second.layoutNames).toContain("From first");
+    second.dispatch({ type: "DELETE_LAYOUT", index: second.layoutNames.indexOf("From first") });
+    await b.poll();
+    await c.poll();
+    expect(peer.layoutNames).not.toContain("From first");
+    await a.poll();
+    const revision = cloud.revision();
+    await b.poll();
+    await a.poll();
+    expect(cloud.revision()).toBe(revision);
+    for (const tab of [first, second, await browser.open()]) expect(tab.layoutNames).toEqual(peer.layoutNames);
+  });
+
+  test("unsaved edits in both tabs survive another device's changes and deletion records", async () => {
+    const { browser, cloud, first, second, peer, a, b, c } = await connected();
+    second.dispatch({ type: "NEW_LAYOUT", name: "Second" });
+    first.dispatch({ type: "NEW_LAYOUT", name: "First" });
+    await a.poll();
+    await b.poll();
+    await c.poll();
+    peer.dispatch({ type: "NEW_LAYOUT", name: "Other device" });
+    peer.dispatch({ type: "DELETE_LAYOUT", index: peer.layoutNames.indexOf("Monitor") });
+    await c.poll();
+    first.dispatch({ type: "UPDATE_LAYOUT", layout: floated(first.config.layout, "first-edit") });
+    second.dispatch({ type: "UPDATE_LAYOUT", layout: floated(second.config.layout, "second-edit") });
+    await b.poll();
+    await a.poll();
+    await c.poll();
+    peer.dispatch({ type: "UPDATE_LAYOUT", layout: floated(peer.config.layout, "peer-edit") });
+    await c.poll();
+    await a.poll();
+    await b.poll();
+    const revision = cloud.revision();
+    await a.poll();
+    await b.poll();
+    await c.poll();
+    for (const tab of [first, second, peer, await browser.open()]) {
+      expect(tab.layoutNames.sort()).toEqual(["First", "Macro", "Other device", "Research", "Second"]);
+      expect(tab.config.layouts.flatMap(row => row.layout.instances.map(pane => pane.instanceId)))
+        .toEqual(expect.arrayContaining(["first-edit", "second-edit", "peer-edit"]));
+      expect(tab.config.layout).toEqual(tab.config.layouts[tab.config.activeLayoutIndex]!.layout);
+    }
+    expect(cloud.revision()).toBe(revision);
+  });
+
+  test("different selections settle without rewriting shared history at each poll", async () => {
+    const { browser, first, second, a, b } = await connected();
+    first.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
+    second.dispatch({ type: "SWITCH_LAYOUT", index: 2 });
+    await a.poll();
+    await b.poll();
+    const writes = browser.writes;
+    await a.poll();
+    await b.poll();
+    expect([first.openLayout, second.openLayout]).toEqual(["Monitor", "Macro"]);
+    expect(browser.writes).toBe(writes);
+  });
+
+  test("a neighbour's partial sync keeps received evidence through a failed save and restart", async () => {
+    const { browser, cloud, first, second, peer, a, b, c } = await connected();
+    const rename = (tab: Tab, name: string) => tab.edit(() => ({ watchlists: [{ id: "list", name }] }));
+    rename(first, "B");
+    await first.save();
+    first.dispatch({ type: "NEW_LAYOUT", name: "Unsaved" });
+    browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
+    await a.poll();
+    expect(cloud.config()?.watchlists[0]?.name).toBe("B");
+    rename(second, "Later");
+    second.dispatch({ type: "NEW_LAYOUT", name: "Another" });
+    await b.poll();
+    await c.poll();
+    rename(peer, "C");
+    await c.poll();
+    browser.refuses = () => false;
+    const reopened = await browser.open();
+    expect(reopened.config.watchlists[0]?.name).toBe("B");
+    await reopened.connect(cloud).poll();
+    expect(reopened.config.watchlists[0]?.name).toBe("C");
+    expect(cloud.config()?.watchlists[0]?.name).toBe("C");
+  });
+
+  test("a neighbour's commit supersedes the live baseline of a failed save", async () => {
+    const { browser, cloud, first, second, peer, a, b, c } = await connected();
+    const rename = (tab: Tab, name: string) => tab.edit(() => ({ watchlists: [{ id: "list", name }] }));
+    rename(peer, "B");
+    await c.poll();
+    browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
+    await a.poll();
+    expect(first.config.watchlists[0]?.name).toBe("B");
+    browser.refuses = () => false;
+    rename(peer, "C");
+    await c.poll();
+    await b.poll();
+    expect(second.config.watchlists[0]?.name).toBe("C");
+    rename(peer, "D");
+    await c.poll();
+    await a.poll();
+    expect(first.config.watchlists[0]?.name).toBe("D");
+    expect(cloud.config()?.watchlists[0]?.name).toBe("D");
+  });
+
+  test("an edit to a layout synced by another tab survives a concurrent deletion", async () => {
+    const { cloud, first, second, peer, a, b, c } = await connected();
+    first.dispatch({ type: "NEW_LAYOUT", name: "Shared" });
+    await first.save();
+    await a.poll();
+    await c.poll();
+    second.dispatch({ type: "SWITCH_LAYOUT", index: second.layoutNames.indexOf("Shared") });
+    second.dispatch({ type: "UPDATE_LAYOUT", layout: floated(second.config.layout, "editing") });
+    peer.dispatch({ type: "DELETE_LAYOUT", index: peer.layoutNames.indexOf("Shared") });
+    await c.poll();
+    await a.poll();
+    await b.poll();
+    await c.poll();
+    expect(cloud.config()?.layouts.find(row => row.name === "Shared")?.layout.instances[0]?.instanceId).toBe("editing");
+  });
+
+  test("a late pull cannot overwrite the deletion another page just committed", async () => {
+    const { browser, first, second, peer, a, b, c } = await connected();
+    peer.dispatch({ type: "NEW_LAYOUT", name: "Transient" });
+    await c.poll();
+    a.hooks.pause = async () => {
+      a.hooks.pause = undefined;
+      await b.poll();
+      second.dispatch({ type: "DELETE_LAYOUT", index: second.layoutNames.indexOf("Transient") });
+      await b.poll();
+    };
+    await a.poll();
+    for (const tab of [first, second, await browser.open()]) expect(tab.layoutNames).not.toContain("Transient");
+    const baseline = a.baselineStore.load()?.["core.config"] as { layoutDeletions: unknown[] };
+    expect(baseline.layoutDeletions).toHaveLength(1);
+  });
+
+  test("a live rename back to an earlier value uploaded by a neighbour is a new edit", async () => {
+    const { browser, cloud, first, second, a, b } = await connected();
+    const rename = (tab: Tab, name: string) => tab.edit(() => ({ watchlists: [{ id: "list", name }] }));
+    browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
+    rename(first, "B");
+    await a.poll();
+    await b.poll();
+    rename(first, "C");
+    await a.poll();
+    await b.poll();
+    expect(second.config.watchlists[0]?.name).toBe("C");
+    browser.refuses = () => false;
+    rename(second, "B");
+    await second.save();
+    await b.poll();
+    expect(cloud.config()?.watchlists[0]?.name).toBe("B");
+  });
+
+  test.each(["switch", "reset"])("a %s while a neighbour pulls retires its sync", async action => {
+    const { browser, cloud, first, second, b } = await connected();
+    const revision = cloud.revision();
+    second.dispatch({ type: "NEW_LAYOUT", name: "Old account" });
+    second.edit(watchlist("old"));
+    const pulled = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    b.hooks.pause = () => { pulled.resolve(); return resume.promise; };
+    const poll = b.poll();
+    await pulled.promise;
+    if (action === "switch") await first.switchTo("b");
+    else await first.reset();
+    resume.resolve();
+    await poll;
+    const fresh = await browser.open();
+    expect(fresh.owner).toBe(action === "switch" ? "b" : undefined);
+    expect(fresh.layoutNames).not.toContain("Old account");
+    expect(ids(fresh.config.watchlists)).not.toContain("old");
+    const nextCloud = createSharedCloud();
+    await fresh.connect(nextCloud).poll();
+    expect(nextCloud.config()!.layouts.map(tab => tab.name)).not.toContain("Old account");
+    expect(ids(nextCloud.config()!.watchlists)).not.toContain("old");
+    expect(cloud.revision()).toBe(revision);
+  });
+
+  test("seeded shared browser saves and cloud polls converge", async () => {
+    const start = Number(process.env.BROWSER_SYNC_SEED ?? 1);
+    const runs = Number(process.env.BROWSER_SYNC_RUNS ?? 6);
+    for (let seed = start; seed < start + runs; seed++) {
+      let n = seed;
+      const pick = (limit: number) => {
+        n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+        return Math.floor(n / 2 ** 32 * limit);
+      };
+      const { browser, first, second, peer, a, b, c, cloud } = await connected();
+      const pages = [first, second, peer];
+      const polls = [a.poll, b.poll, c.poll];
+      const expected = new Map<string, string>();
+      const steps: string[] = [];
+      try {
+        // Each added layout is edited or deleted at most once, so every
+        // change is uncontested regardless of the order the copies travel.
+        for (let i = 0; i < 18; i++) {
+          const index = pick(3);
+          const tab = pages[index]!;
+          const candidates = tab.layoutNames.filter(name => expected.get(name) === "");
+          const name = candidates[pick(candidates.length)];
+          const action = pick(6);
+          steps.push(index + ":" + action + ":" + (name ?? "-"));
+          if (action < 2 || !name) {
+            tab.dispatch({ type: "NEW_LAYOUT", name: "Tab" + i });
+            expected.set("Tab" + i, "");
+          } else if (action === 2) {
+            tab.dispatch({ type: "DELETE_LAYOUT", index: tab.layoutNames.indexOf(name) });
+            expected.delete(name);
+          } else if (action === 3) {
+            tab.dispatch({ type: "SWITCH_LAYOUT", index: tab.layoutNames.indexOf(name) });
+            tab.dispatch({ type: "UPDATE_LAYOUT", layout: floated(tab.config.layout, "pane" + i) });
+            expected.set(name, "pane" + i);
+          } else if (action === 4) {
+            await tab.save();
+          } else {
+            browser.refuses = key => key === BROWSER_STORAGE_KEYS.config && i % 2 === 0;
+            await polls[index]!();
+            browser.refuses = () => false;
+          }
+          if (pick(2)) await tab.save();
+          const other = pick(3);
+          steps.push("poll" + other);
+          await polls[other]!();
+        }
+        for (let round = 0; round < 3; round++) for (const poll of polls) await poll();
+        const revision = cloud.revision();
+        for (const poll of polls) await poll();
+        expect(cloud.revision()).toBe(revision);
+        for (const config of [cloud.config()!, first.config, second.config, peer.config, (await browser.open()).config]) {
+          expect(config.layouts.map(row => row.name).sort()).toEqual(["Research", "Monitor", "Macro", ...expected.keys()].sort());
+          expect(config.layouts.map(row => row.id)).toEqual(cloud.config()!.layouts.map(row => row.id));
+          expect(config.layout).toEqual(config.layouts[config.activeLayoutIndex]!.layout);
+          for (const [name, pane] of expected) {
+            if (pane) expect(config.layouts.find(row => row.name === name)?.layout.instances[0]?.instanceId).toBe(pane);
+          }
+        }
+      } catch (error) {
+        throw new Error(`browser seed ${seed}: ${steps.join(", ")}\n${error}`, { cause: error });
+      }
+    }
+  }, 600_000);
+
   test("an account switch takes nothing from a tab still on the old account, whenever its writes and events land", async () => {
     for (const when of ["during", "unseen"] as const) {
       const { browser, first, second } = await signedIn("a");
@@ -452,6 +844,7 @@ describe("two tabs of one browser", () => {
     const old = first.config;
     // Asked for as the workspace changes, so made after it: one of what the app shows by then, one of the old config.
     const queued: string[] = [];
+    let refused: unknown;
     browser.onWrite = (key) => {
       if (key !== BROWSER_SAVED_DATA_KEY) return;
       scheduleConfigSave(() => {
@@ -459,11 +852,12 @@ describe("two tabs of one browser", () => {
         return first.config;
       });
       void flushPendingPersistence();
-      void saveConfigImmediately(old);
+      void saveConfigImmediately(old).catch(error => { refused = error; });
     };
     await first.switchTo("b");
     browser.onWrite = () => {};
     expect(queued).toContain("theirs");
+    expect(refused).toEqual(new Error("The workspace was replaced."));
     expect(ids((await browser.open()).config.watchlists)).toEqual([]);
     await first.save(old);
     await first.save({ ...old, theme: "nord" });

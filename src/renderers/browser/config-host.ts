@@ -12,6 +12,8 @@ import { sameProfileJson, type ProfileJson } from "../../data/profile-merge";
 import { createDefaultConfig, type AppConfig } from "../../types/config";
 import { withResearchWorkspace, type WorkspaceScreen as BrowserScreen } from "../../layout/research-workspace";
 export type { WorkspaceScreen as BrowserScreen } from "../../layout/research-workspace";
+import { markStarter, starterFingerprint } from "../../layout/starter-layout";
+import { isLayoutConfig } from "../../data/config/layout";
 import { researchEntryFromSearch } from "../../app/runtime/research-entry";
 import { resetBrowserResources } from "./resource-db";
 import { BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
@@ -30,7 +32,10 @@ function browserReady(config: AppConfig): AppConfig {
 function createBrowserDefaultConfig(dataDir: string, search = "", screen?: BrowserScreen): AppConfig {
   const config = createDefaultConfig(dataDir);
   const entry = researchEntryFromSearch(search) ?? { symbol: "NVDA", tab: "overview" };
-  return browserReady(withResearchWorkspace(config, screen, entry));
+  const starter = withResearchWorkspace(config, screen, entry);
+  // Two first visits may have different screen widths as well as tickers.
+  starter.layouts = starter.layouts.map(tab => tab.layout.starterFingerprint ? tab : { ...tab, layout: markStarter(tab.layout) });
+  return browserReady(starter);
 }
 
 /** `screen` is read when the starter workspace is made (a first visit, or a reset), so it fits the window then. */
@@ -67,9 +72,14 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
       // Two first visits, each on a starter workspace made for its own link and window: this tab keeps its own.
       const starter = parseSharedConfig(mine);
       const first = parseSharedConfig(saved);
-      if (isRecord(starter) && isRecord(first)) {
-        const { layout, layouts, activeLayoutIndex } = first;
-        shared.known = JSON.stringify({ ...starter, layout, layouts, activeLayoutIndex });
+      if (isRecord(starter) && isRecord(first) && Array.isArray(starter.layouts) && Array.isArray(first.layouts)) {
+        // Ignore only differences between factory tabs. The first save
+        // can already contain user additions or a whole cloud workspace.
+        const defaults = first.layouts.filter(tab => isRecord(tab) && !tab.id && tab.nameIsDefault
+          && isLayoutConfig(tab.layout) && tab.layout.starterFingerprint === starterFingerprint(tab.layout));
+        const layouts = starter.layouts.map(tab =>
+          defaults.find(other => isRecord(other) && isRecord(tab) && other.name === tab.name) ?? tab);
+        if (isRecord(layouts[0])) shared.known = JSON.stringify({ ...starter, layouts, layout: layouts[0].layout });
       }
     }
     shared.note(saved);
@@ -110,6 +120,7 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
       mine = contents !== null && loadable ? contents : JSON.stringify(normalizeConfigForSave(config));
       return shared.mark(config);
     },
+    isWorkspaceCurrent: config => !storage.leaveIfReplaced() && !shared.isReplaced(config),
     turnToReplaceWorkspace() {
       if (storage.isInMemory) {
         // Another account starts from what is saved, which may be its own.
@@ -182,7 +193,7 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
       check();
       if (shared.last) report(shared.last);
       shared.listeners.add(report);
-      const stop = storage.onChange(BROWSER_STORAGE_KEYS.config, check);
+      const stop = storage.onChange(BROWSER_STORAGE_KEYS.config, () => { check(); });
       return () => {
         stop();
         shared.listeners.delete(report);

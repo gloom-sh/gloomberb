@@ -208,8 +208,12 @@ export function noteLayoutEdit(config: AppConfig, baseline: unknown, value: unkn
   const recovered = saving?.intent === intent ? workspace(saving.pulled) : null;
   if (!recovered && (memo?.intent === intent || (!memo && layoutIntent(baseline) === intent))) return null;
   const editedAt = launch ? null : Date.now();
+  const tabs = stamps(local, memo, editedAt);
+  // Two browser pages can show different tabs forever. Don't make them
+  // rewrite a shared memo on every poll just to record their selection.
+  if (!recovered && memo?.tabs?.length === tabs.length && tabs.every((tab, i) => tab.intent === memo.tabs![i]!.intent)) return null;
   const pending = recovered ? [...fingerprints(local), ...versions(saving?.deletions)] : memo?.pending;
-  return { intent, editedAt, tabs: stamps(local, memo, editedAt), pulled: recovered ?? memo?.pulled, pending };
+  return { intent, editedAt, tabs, pulled: recovered ?? memo?.pulled, pending };
 }
 
 function tabStamp(copy: Workspace, index: number) {

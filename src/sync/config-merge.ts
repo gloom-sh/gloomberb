@@ -131,7 +131,8 @@ export function syncedFieldFingerprints(
 // synced. After a pull only fields actually changed by apply advance here,
 // even if an unrelated outgoing change is later rejected.
 export function liveConfigBaseline(
-  config: AppConfig, baseline: unknown, evidence: { received: string[] } | { before: AppConfig },
+  config: AppConfig, baseline: unknown,
+  evidence: { received: string[] } | { before: AppConfig } | { previousLiveBaseline: Record<string, unknown> },
 ) {
   if (!isRecord(baseline)) return;
   const live = { ...baseline };
@@ -141,7 +142,8 @@ export function liveConfigBaseline(
     const field = key as keyof AppConfig;
     const synced = "before" in evidence
       ? !valuesEqual(evidence.before[field], config[field])
-      : evidence.received.includes(fingerprint(key, value));
+      : "received" in evidence ? evidence.received.includes(fingerprint(key, value))
+      : valuesEqual(evidence.previousLiveBaseline[key], value);
     if (synced) live[key] = value;
   }
   return live;

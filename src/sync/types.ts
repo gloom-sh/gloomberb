@@ -56,6 +56,8 @@ interface SyncCollectContext {
 }
 
 interface SyncObserveContext {
+  /** A sibling tab committed a new baseline while this tab held unsaved synced values. */
+  previousLiveBaseline?: unknown;
   state: AppState;
   baselinePayload: unknown;
   memo: SyncContributorMemo;
