@@ -4,7 +4,8 @@ import { QueryBar } from "../../ui/query-bar";
 import { Tabs, type TabsProps } from "../../ui/tabs";
 import { useNestedTabsDepth, usePaneHeaderTabs } from "./header-tabs";
 import { chromeBarRows } from "./sizing";
-import { usePaneViewNavigation } from "./view-keys";
+import { usePaneViewNavigation, useStripMarker } from "./view-keys";
+import type { ViewKeyClaim } from "./view-navigation";
 
 export interface PaneTabsOptions extends TabsProps {
   /**
@@ -22,18 +23,23 @@ export interface PaneTabs {
   rows: number;
 }
 
+/** A tab strip whose owner registered its view keys (`usePaneViewNavigation`). */
+export function PaneViewTabs({ claim, ...tabs }: TabsProps & { claim: ViewKeyClaim | null }) {
+  return <Tabs {...tabs} marker={useStripMarker(claim)} />;
+}
+
 /** A pane's primary tab strip in one call. */
 export function usePaneTabs(options: PaneTabsOptions | null): PaneTabs {
   const inHeader = usePaneHeaderTabs(options);
   const { nativePaneChrome } = useUiCapabilities();
   const depth = useNestedTabsDepth();
   const nested = !inHeader && (depth > 0 || (nativePaneChrome && options?.queryBarWidth !== undefined));
-  usePaneViewNavigation(options?.focused && (nested || options.viewNavigation) ? {
+  const claim = usePaneViewNavigation(options && (nested || options.viewNavigation) ? {
     value: options.activeValue,
     options: options.tabs,
     onChange: options.onSelect,
     label: options.navigationLabel ?? options.viewNavigation,
-  } : null, "tabs", true);
+  } : null, "tabs", { focused: options?.focused === true, picker: true });
   if (!options || inHeader) return { strip: null, rows: 0 };
   const { queryBarWidth, navigationLabel, viewNavigation, ...tabs } = options;
   if (queryBarWidth !== undefined && nativePaneChrome) {
@@ -43,5 +49,5 @@ export function usePaneTabs(options: PaneTabsOptions | null): PaneTabs {
       rows: chromeBarRows(true),
     };
   }
-  return { strip: <Tabs {...tabs} />, rows: 1 };
+  return { strip: <PaneViewTabs {...tabs} claim={claim} />, rows: 1 };
 }

@@ -1492,8 +1492,8 @@ function ChartComposerSurface({
       <QueryBar
         width={width}
         filters={[
-          // The chart's own keys step the range and the bars (CHART_STEP_KEYS), so the bar registers neither.
-          { id: "range", label: t("Range"), inline: true, chartRange: rangeReselects, navigation: false,
+          // The chart's own keys step the range and the bars (CHART_STEP_KEYS), so the bar only names each one's pair.
+          { id: "range", label: t("Range"), inline: true, chartRange: rangeReselects, navigation: "subview",
             value: spec.viewport.dateWindow ? "" : shownRange,
             options: rangeOptions(rangeChoices),
             onChange: (value: string) => setRange(value as ChartRangeChoice) },
@@ -1503,7 +1503,7 @@ function ChartComposerSurface({
         ]}
         view={resolutionOptions.length > 1 ? {
           label: t("Interval"),
-          navigation: false,
+          navigation: stepSizes.length > 0 ? "view" : false,
           value: spec.viewport.resolution,
           options: resolutionOptions,
           onChange: (value: string) => setResolution(value as ChartResolution),
