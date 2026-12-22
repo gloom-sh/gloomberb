@@ -839,6 +839,10 @@ export class CloudSyncController {
     const sessionIdentity = runtime.getSessionIdentity?.();
     return {
       get: () => this.loadMemos(runtime)[contributorId] ?? null,
+      setLiveBaseline: (payload: unknown) => {
+        if (this.runtime !== runtime || this.generation !== generation || runtime.getSessionIdentity?.() !== sessionIdentity) return;
+        this.liveBaselines.set(contributorId, payload);
+      },
       set: (value: unknown) => {
         if (this.runtime !== runtime || this.generation !== generation || runtime.getSessionIdentity?.() !== sessionIdentity) return;
         const memos = { ...this.loadMemos(runtime), [contributorId]: value };

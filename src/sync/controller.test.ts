@@ -2257,6 +2257,23 @@ for (const field of ["watchlists", "portfolios"] as const) {
   );
 }
 
+test("a rejected push keeps the pulled collection values as the live baseline", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  setCollections(desktop, "B");
+  await desktop.sync("state-change");
+  web.dispatch({ type: "NEW_LAYOUT", name: "Pending" });
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("poll");
+  expect(web.state.config.watchlists[0]?.name).toBe("B");
+  expect(web.phase()).toBe("error");
+  web.beforePush = undefined;
+  setCollections(desktop, "C");
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  expect(cloud.config()!.watchlists[0]?.name).toBe("C");
+  expect(cloud.config()!.portfolios[0]?.name).toBe("C");
+});
+
 test("bounded recovery history deduplicates retries and treats an evicted disk value as a local edit", async () => {
   const { cloud, web } = await syncedDevices();
   setCollections(web, "A");

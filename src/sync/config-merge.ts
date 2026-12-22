@@ -13,6 +13,7 @@ import { isRecord } from "../utils/guards";
 import {
   isLocalOnlyInstance,
   isLocalOnlyPortfolio,
+  localOnlyScope,
   publicConfig,
   withLocalOnlyEntries,
   type LocalOnlyScope,
@@ -106,6 +107,10 @@ function fingerprint(key: string, value: unknown) {
   return fnv1aHex(stableStringify([key, asLoaded(key, value)]));
 }
 
+// If an older value falls out, normal baseline comparison preserves it
+// as a potential local edit. Never infer that an unknown value was synced.
+const MAX_FIELD_FINGERPRINTS = 128;
+
 export function syncedFieldFingerprints(
   payload: unknown, baseline: unknown, memo: unknown, pull?: { source: AppConfig; applied: AppConfig },
 ) {
@@ -114,9 +119,32 @@ export function syncedFieldFingerprints(
   for (const [key, value] of Object.entries(payload)) {
     if (key.startsWith("layout") || key === "activeLayoutIndex" || valuesEqual(value, baseline[key])) continue;
     const field = key as keyof AppConfig;
-    if (!pull || !valuesEqual(pull.source[field], pull.applied[field])) received.add(fingerprint(key, value));
+    if (pull && valuesEqual(pull.source[field], pull.applied[field])) continue;
+    const hash = fingerprint(key, value);
+    received.delete(hash);
+    received.add(hash);
   }
-  return received.size ? [...received] : undefined;
+  return received.size ? [...received].slice(-MAX_FIELD_FINGERPRINTS) : undefined;
+}
+
+// At launch only the reopened values that match history are known to be
+// synced. After a pull only fields actually changed by apply advance here,
+// even if an unrelated outgoing change is later rejected.
+export function liveConfigBaseline(
+  config: AppConfig, baseline: unknown, evidence: { received: string[] } | { before: AppConfig },
+) {
+  if (!isRecord(baseline)) return;
+  const live = { ...baseline };
+  const payload = collectCoreConfigPayload(publicConfig(config, localOnlyScope(config))) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(payload)) {
+    if (key.startsWith("layout") || key === "activeLayoutIndex") continue;
+    const field = key as keyof AppConfig;
+    const synced = "before" in evidence
+      ? !valuesEqual(evidence.before[field], config[field])
+      : evidence.received.includes(fingerprint(key, value));
+    if (synced) live[key] = value;
+  }
+  return live;
 }
 
 export function mergeConfigPayload(
@@ -143,10 +171,8 @@ export function mergeConfigPayload(
   // Two guards, both needed. baselineConfig catches edits made while this pull was in flight.
   const lastSynced = isRecord(lastSyncedPayload) ? lastSyncedPayload : null;
   const localPayload = collectCoreConfigPayload(config) as Record<string, unknown>;
-  const received = isRecord(layoutContext.memo) && Array.isArray(layoutContext.memo.received) ? layoutContext.memo.received : null;
   const matchesLastSynced = (key: string) => (
     !lastSynced || valuesEqual(asLoaded(key, localPayload[key]), asLoaded(key, lastSynced[key]))
-    || (received !== null && received.includes(fingerprint(key, localPayload[key])))
   );
   const canApply = <K extends keyof AppConfig>(key: K) => (
     valuesEqual(config[key], baselineConfig[key]) && matchesLastSynced(key as string)

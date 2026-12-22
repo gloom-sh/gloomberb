@@ -27,6 +27,8 @@ export interface SyncSnapshot {
 interface SyncContributorMemo {
   get(): unknown;
   set(value: unknown): void;
+  /** Comparison point for this session only, cleared on baseline commit. */
+  setLiveBaseline?(payload: unknown): void;
 }
 
 /** Shared by apply and collect for one contributor on one pass only. */

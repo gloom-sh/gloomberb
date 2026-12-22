@@ -8,7 +8,9 @@ import type { SyncAttempt, SyncContributor } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
-import { collectCoreConfigPayload, mergeConfigPayload, syncedFieldFingerprints, valuesEqual } from "./config-merge";
+import {
+  collectCoreConfigPayload, liveConfigBaseline, mergeConfigPayload, syncedFieldFingerprints, valuesEqual,
+} from "./config-merge";
 import {
   collectLayoutPayload,
   commitLayoutMemo,
@@ -84,9 +86,12 @@ export const coreConfigSyncContributor: SyncContributor = {
   },
   commitBaseline: (_, { memo }) => commitLayoutMemo(memo),
   observe: ({ state, baselinePayload, memo, launch }) => {
-    const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
+    const previous = memo.get();
+    if (launch && isRecord(previous) && Array.isArray(previous.received)) {
+      memo.setLiveBaseline?.(liveConfigBaseline(state.config, baselinePayload, { received: previous.received }));
+    }
+    const edit = noteLayoutEdit(state.config, baselinePayload, previous, launch);
     if (edit) {
-      const previous = memo.get();
       memo.set(isRecord(previous) && previous.received ? { ...edit, received: previous.received } : edit);
     }
   },
@@ -187,8 +192,9 @@ export const coreConfigSyncContributor: SyncContributor = {
         if (!nextConfig) return;
       }
     }
-    const configChanged = !valuesEqual(nextConfig, getState().config);
-    if (configChanged) {
+    const before = getState().config;
+    if (!valuesEqual(nextConfig, before)) {
+      memo?.setLiveBaseline?.(liveConfigBaseline(nextConfig, baselinePayload, { before }));
       // Adopting another device's workspace rearranges the screen under the
       // user, so it is worth a line in the log when a report says "my panes
       // moved on their own".
