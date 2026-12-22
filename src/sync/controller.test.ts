@@ -2734,7 +2734,7 @@ test("seeded layout edits and interrupted sync converge", async () => {
   const start = Number(process.env.LAYOUT_SYNC_SEED ?? 1);
   const seeds = process.env.LAYOUT_SYNC_RUNS
     ? Array.from({ length: Number(process.env.LAYOUT_SYNC_RUNS) }, (_, i) => start + i)
-    : [1, 2, 3, 6, 10, 15, 66, 75, 94, 96, 109, 158, 329, 409, 497, 551, 628, 629, 806, 807, 1147, 1645, 2212, 3012, 4356, 5859, 7801, 9832, 2500771];
+    : [1, 2, 3, 6, 10, 15, 66, 75, 94, 96, 109, 158, 329, 409, 497, 551, 628, 629, 806, 807, 1147, 1645, 2212, 3012, 4356, 5859, 7801, 9832, 2500771, 8001025, 8005087];
   for (const seed of seeds) await exerciseLayoutSync(seed);
 }, 600_000);
 

@@ -553,7 +553,8 @@ describe("two tabs of one browser", () => {
     watchlists: config.watchlists.map(list => ({ ...list, name })),
   });
 
-  test.each([true, false])("a sibling's pull cannot turn a stale list into a local rename (refused %s)", async refused => {
+  test.each(["refused", "saved"])("a sibling's pull cannot turn a stale list into a local rename (write %s)", async result => {
+    const refused = result === "refused";
     for (const edit of [false, true]) {
       const { browser, first, second, peer, cloud, a, b, c } = await connected();
       first.edit(renameList("A"));
