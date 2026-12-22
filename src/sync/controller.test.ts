@@ -1860,6 +1860,41 @@ test("retrying a pane edit keeps the original unacknowledged tab as its comparis
   }
 });
 
+test.each(["first", "latest"])("a newer peer edit matching the %s attempted upload wins", async version => {
+  try {
+    const { cloud, web, desktop } = await syncedDevices();
+    web.dispatch({ type: "NEW_LAYOUT", name: "A" });
+    await web.sync("state-change");
+    await desktop.sync("poll");
+    setSystemTime(new Date(1_800_000_001_000));
+    web.dispatch({ type: "RENAME_LAYOUT", index: 3, name: "B" });
+    web.beforePush = async () => { throw new Error("rejected"); };
+    await web.sync("state-change");
+    web.beforePush = undefined;
+    setSystemTime(new Date(1_800_000_002_000));
+    addPane(web, "help:later");
+    if (version === "first") {
+      web.afterPush = () => { throw new Error("response lost"); };
+      await web.sync("state-change");
+      web.afterPush = undefined;
+      await desktop.sync("poll");
+      desktop.dispatch({ type: "SWITCH_LAYOUT", index: 3 });
+      expect(desktop.state.config.layout.instances[0]?.instanceId).toBe("help:later");
+    }
+    setSystemTime(new Date(1_800_000_003_000));
+    if (version === "first") desktop.dispatch({ type: "UPDATE_LAYOUT", layout: createBlankLayout() });
+    else desktop.dispatch({ type: "RENAME_LAYOUT", index: 3, name: "B" });
+    await desktop.sync("state-change");
+    await web.sync("poll");
+    for (const config of [web.state.config, cloud.config()!]) {
+      expect(config.layouts[3]?.name).toBe("B");
+      expect(config.layouts[3]?.layout.instances).toEqual([]);
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("deleting an edited retry after a lost response recognizes the latest upload", async () => {
   const { cloud, web, desktop } = await syncedDevices();
   web.dispatch({ type: "NEW_LAYOUT", name: "Notes" });
@@ -2648,6 +2683,44 @@ async function exerciseLayoutSync(seed: number) {
       expect(tabs(device.state.config)).toEqual(tabs(remote));
     }
     expect(cloud.revision()).toBe(revision);
+
+    // Return a synced tab to the exact content of a previous attempt.
+    // Every current device sees the intermediate version before the undo.
+    const writer = devices[pick(devices.length)]!;
+    const peers = devices.filter(device => device !== writer);
+    const closer = peers[pick(peers.length)]!;
+    const index = pick(names.length);
+    const pane = pick(2) === 0;
+    const name = "Previous " + seed;
+    steps.push(`retry ${devices.indexOf(writer)} tab ${index}, ${pane ? "close" : "rename back"} on ${devices.indexOf(closer)}`);
+    setSystemTime(new Date(1_800_000_040_000));
+    writer.dispatch({ type: "SWITCH_LAYOUT", index });
+    writer.dispatch({ type: "RENAME_LAYOUT", index, name });
+    await poll(writer, "reject");
+    const previous = writer.state.config.layout;
+    setSystemTime(new Date(1_800_000_041_000));
+    if (pane) addPane(writer, "help:close");
+    else writer.dispatch({ type: "RENAME_LAYOUT", index, name: "Temporary" });
+    await poll(writer, "lost");
+    for (const peer of peers) {
+      await poll(peer, "poll");
+      const received = peer.state.config.layouts[index]!;
+      if (pane) expect(received.layout.instances.some(row => row.instanceId === "help:close")).toBe(true);
+      else expect(received.name).toBe("Temporary");
+    }
+    setSystemTime(new Date(1_800_000_042_000));
+    closer.dispatch({ type: "SWITCH_LAYOUT", index });
+    if (pane) closer.dispatch({ type: "UPDATE_LAYOUT", layout: previous });
+    else closer.dispatch({ type: "RENAME_LAYOUT", index, name });
+    await poll(closer, "edit");
+    const closed = cloud.revision();
+    for (const device of devices) {
+      await poll(device, "poll");
+      const tab = device.state.config.layouts[index]!;
+      expect(tab.name).toBe(name);
+      expect(tab.layout.instances.some(row => row.instanceId === "help:close")).toBe(false);
+    }
+    expect(cloud.revision()).toBe(closed);
   } catch (error) {
     throw new Error(`seed ${seed}\n${steps.join(", ")}\ncloud: ${cloudLayoutNames(cloud).join(", ")}\n${error}`, { cause: error });
   } finally {

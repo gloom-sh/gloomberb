@@ -549,6 +549,32 @@ describe("two tabs of one browser", () => {
     return { browser, cloud, first, second, peer, a, b, c };
   }
 
+  const renameList = (name: string) => (config: AppConfig) => ({
+    watchlists: config.watchlists.map(list => ({ ...list, name })),
+  });
+
+  test.each([true, false])("a sibling's pull cannot turn a stale list into a local rename (refused %s)", async refused => {
+    for (const edit of [false, true]) {
+      const { browser, first, second, peer, cloud, a, b, c } = await connected();
+      first.edit(renameList("A"));
+      await first.save();
+      await a.poll();
+      await b.poll();
+      await c.poll();
+      expect(second.config.watchlists[0]?.name).toBe("A");
+      peer.edit(renameList("B"));
+      await c.poll();
+      browser.refuses = key => refused && key === BROWSER_STORAGE_KEYS.config;
+      await a.poll();
+      browser.refuses = () => false;
+      expect(second.config.watchlists[0]?.name).toBe(refused ? "A" : "B");
+      if (edit) second.edit(renameList("C"));
+      await b.poll();
+      expect(second.config.watchlists[0]?.name).toBe(edit ? "C" : "B");
+      expect(cloud.config()!.watchlists[0]?.name).toBe(edit ? "C" : "B");
+    }
+  });
+
   test("a tab can delete a layout synced by its neighbour before its own poll", async () => {
     const { browser, cloud, first, second, peer, a, b, c } = await connected();
     first.dispatch({ type: "NEW_LAYOUT", name: "From first" });
@@ -716,6 +742,7 @@ describe("two tabs of one browser", () => {
       const pages = [first, second, peer];
       const polls = [a.poll, b.poll, c.poll];
       const expected = new Map<string, string>();
+      let list = peer.config.watchlists[0]!.name;
       const steps: string[] = [];
       try {
         // Each added layout is edited or deleted at most once, so every
@@ -745,6 +772,18 @@ describe("two tabs of one browser", () => {
             browser.refuses = () => false;
           }
           if (pick(2)) await tab.save();
+          if (i % 9 === seed % 9) {
+            list = "Peer " + i;
+            const page = pick(2);
+            steps.push("rename " + list + ", block page " + page);
+            peer.edit(renameList(list));
+            await c.poll();
+            browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
+            await polls[page]!();
+            browser.refuses = () => false;
+            await polls[1 - page]!();
+            expect(cloud.config()!.watchlists[0]?.name).toBe(list);
+          }
           const other = pick(3);
           steps.push("poll" + other);
           await polls[other]!();
@@ -754,6 +793,7 @@ describe("two tabs of one browser", () => {
         for (const poll of polls) await poll();
         expect(cloud.revision()).toBe(revision);
         for (const config of [cloud.config()!, first.config, second.config, peer.config, (await browser.open()).config]) {
+          expect(config.watchlists[0]?.name).toBe(list);
           expect(config.layouts.map(row => row.name).sort()).toEqual(["Research", "Monitor", "Macro", ...expected.keys()].sort());
           expect(config.layouts.map(row => row.id)).toEqual(cloud.config()!.layouts.map(row => row.id));
           expect(config.layout).toEqual(config.layouts[config.activeLayoutIndex]!.layout);
