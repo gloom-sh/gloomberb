@@ -6,6 +6,8 @@ import {
   type AppState,
 } from "../core/state/app/state";
 import { BROWSER_STORAGE_KEYS } from "../data/json-storage";
+import { resolveInitialAppConfig } from "../app/app-bootstrap-state";
+import { applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
 import * as configStore from "../data/config/store";
 import { createBrowserConfigStore } from "../renderers/browser/config-host";
 import { captureConfigSaves } from "../test-support/config-store";
@@ -2029,6 +2031,167 @@ test("a stale stamp leaves the dates of other tabs intact", async () => {
   } finally {
     setSystemTime();
   }
+});
+
+const freshProfiles = ["browser", "desktop", "phone", "reinstall", "terminal", "onboarding", "compact setup", "localized", "legacy Research"] as const;
+type FreshProfile = typeof freshProfiles[number];
+
+async function freshConfig(kind: FreshProfile, dataDir: string) {
+  const config = createDefaultConfig(dataDir);
+  const narrow = { width: 42, height: 24 };
+  switch (kind) {
+    case "browser":
+    case "phone":
+    case "legacy Research": {
+      const host = createBrowserConfigStore({ getItem: () => null, setItem() {}, removeItem() {} }, "",
+        () => kind === "browser" ? { width: 150, height: 45 } : narrow);
+      const built = await host.initDataDir(dataDir);
+      // Releases before localized display names stored no name marker.
+      if (kind === "legacy Research") for (const tab of built.layouts) delete tab.nameIsDefault;
+      return built;
+    }
+    case "desktop":
+    case "terminal":
+      return resolveInitialAppConfig({
+        initialConfig: config, hasDesktopWindowBridge: kind === "desktop",
+        screen: kind === "terminal" ? narrow : { width: 160, height: 40 },
+      });
+    case "onboarding":
+    case "compact setup":
+      return applyFirstRunLayout(config, buildFirstRunLayout({
+        symbol: "TSLA", portfolioId: "main", watchlistId: "watchlist",
+        hasPane: () => true, compact: kind === "compact setup", holdings: true,
+      }));
+    case "localized":
+      config.layouts.forEach((tab, i) => { tab.name = ["首页", "监控", "宏观"][i]!; });
+      return config;
+    case "reinstall":
+      // A desktop host can give untouched tabs window IDs before sign-in.
+      config.layouts.forEach((tab, i) => { tab.id = "window-" + i; });
+      return config;
+  }
+}
+
+function arrangements(config: AppState["config"]) {
+  return config.layouts.map(({ id, name, layout }) => ({ id, name, layout }));
+}
+
+test.each(freshProfiles)("fresh %s sign-in preserves the account's exact tabs and panes", async kind => {
+  const { cloud, desktop } = await syncedDevices();
+  if (kind === "phone" || kind === "terminal") {
+    desktop.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+    await desktop.sync("state-change");
+  }
+  const expected = arrangements(cloud.config()!);
+  const fresh = createDevice(cloud, "fresh", { terminal: kind === "terminal" });
+  fresh.restart(await freshConfig(kind, fresh.state.config.dataDir));
+  await fresh.sync("startup");
+  await desktop.sync("poll");
+  expect(arrangements(cloud.config()!)).toEqual(expected);
+  expect(arrangements(fresh.state.config)).toEqual(expected);
+  expect(arrangements(desktop.state.config)).toEqual(expected);
+});
+
+test("customizing Research before sign-in keeps the edit alongside the account's Home", async () => {
+  const { cloud, web } = await syncedDevices();
+  const home = cloud.config()!.layouts[0]!;
+  const phone = createDevice(cloud, "phone");
+  phone.restart(await freshConfig("phone", phone.state.config.dataDir));
+  addPane(phone, "help:phone");
+  await phone.sync("startup");
+  expect(cloud.config()!.layouts[0]).toEqual(home);
+  expect(phone.state.config.layout.instances.some(pane => pane.instanceId === "help:phone")).toBe(true);
+  await expectConvergence(cloud, [web, phone], [...DEFAULT_LAYOUT_NAMES, "Research"]);
+});
+
+function setCollections(device: Device, name: string) {
+  device.dispatch({ type: "SET_CONFIG", config: {
+    ...device.state.config, watchlists: [{ id: "watchlist", name }],
+    portfolios: [{ id: "main", name, currency: "USD" }],
+  } });
+}
+
+test.each([true, false])("a failed config write cannot roll back collections after restart (tab edit %s)", async tab => {
+  const { cloud, web, desktop } = await syncedDevices();
+  setCollections(desktop, "A");
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  await flushPendingPersistence();
+  configSaves.push(web.state.config);
+  const before = web.history().baseline;
+  setCollections(desktop, "B");
+  if (tab) desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+  await desktop.sync("state-change");
+  await flushPendingPersistence();
+  spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("quota"));
+  await web.sync("poll");
+  await flushPendingPersistence();
+  const failed = web.history().baseline;
+  web.restartFromDisk();
+  expect(web.state.config.watchlists[0]?.name).toBe("A");
+  await web.sync("startup");
+  expect(cloud.config()!.watchlists[0]?.name).toBe("B");
+  expect(cloud.config()!.portfolios[0]?.name).toBe("B");
+  expect(failed).toEqual(before);
+});
+
+test.each(["import", "undo", "team"] as const)("restoring a synced deletion by %s survives a stale peer", async method => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const origin = { kind: "team" as const, teamId: "team", layoutId: "shared", revision: 1, contentHash: "v1", syncedAt: "2026-10-14" };
+  web.dispatch({ type: "NEW_LAYOUT", name: "X" });
+  addPane(web, "help:restored");
+  if (method === "team") web.dispatch({ type: "SET_LAYOUT_ORIGIN", index: 3, origin });
+  await web.sync("state-change");
+  await desktop.sync("poll");
+  const exported = structuredClone(web.state.config);
+  const tab = exported.layouts[3]!;
+  web.dispatch({ type: "DELETE_LAYOUT", index: 3 });
+  await web.sync("state-change");
+  desktop.restart();
+  await desktop.sync("startup");
+  expect(cloudLayoutNames(cloud)).toEqual(DEFAULT_LAYOUT_NAMES);
+  if (method === "team") {
+    web.dispatch({ type: "INSTALL_LAYOUT_COPY", name: "X", layout: tab.layout, paneState: {}, origin });
+  } else if (method === "undo") {
+    web.dispatch({ type: "SET_CONFIG", config: exported });
+    web.dispatch({ type: "PUSH_LAYOUT_HISTORY" });
+    addPane(web, "help:undo");
+    web.dispatch({ type: "UNDO_LAYOUT" });
+  } else {
+    web.restart(exported);
+  }
+  web.restart();
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "X"]);
+  expect(desktop.state.config.layouts[3]!.layout).toEqual(tab.layout);
+  if (method === "team") expect(desktop.state.config.layouts[3]!.origin).toEqual(origin);
+});
+
+test("a late upgrade recognizes a completely rebuilt idless v0.21.4 tab", async () => {
+  const cloud = createSharedCloud();
+  const early = createDevice(cloud, "early");
+  const late = createDevice(cloud, "late");
+  for (const device of [early, late]) {
+    device.contributor = legacyConfigContributor();
+    device.restart();
+  }
+  early.dispatch({ type: "NEW_LAYOUT", name: "X" });
+  addPane(early, "help:original");
+  removeTabIds(early, 0);
+  await early.sync("startup");
+  await late.sync("startup");
+  expect(cloud.config()!.layouts[3]!.id).toBeUndefined();
+  early.contributor = coreConfigSyncContributor;
+  early.restart();
+  await early.sync("startup");
+  early.dispatch({ type: "REPLACE_LAYOUT_CONTENT", index: 3, name: "Rebuilt", layout: createBlankLayout(), paneState: {} });
+  addPane(early, "help:replacement");
+  await early.sync("state-change");
+  late.contributor = coreConfigSyncContributor;
+  late.restart();
+  await late.sync("startup");
+  await expectConvergence(cloud, [early, late], [...DEFAULT_LAYOUT_NAMES, "Rebuilt"]);
+  expect(late.state.config.layouts[3]!.layout.instances.map(pane => pane.instanceId)).toEqual(["help:replacement"]);
 });
 
 // Names retain a unique token even across renames. This oracle is independent of
