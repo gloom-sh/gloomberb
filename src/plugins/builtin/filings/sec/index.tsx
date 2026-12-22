@@ -19,7 +19,7 @@ import { useDebouncedPluginPaneState, usePluginAppActions, usePluginPaneState } 
 import { usePaneSettingValue } from "../../../../state/app/context";
 import { Box, Text, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import { FILL_REST } from "../../../../components/ui/fill";
-import { t, tf } from "../../../../i18n";
+import { t, tc, tf } from "../../../../i18n";
 import { EmptyState, ExternalLinkText, FeedDataTableStackView, PaneLinkMenu, QueryBar, Spinner, TickerBadgeList, usePaneNoticeFooter, useTableLoadMore, type FeedDataTableItem, type FeedDataTableTimeColumn, type PaneHint, type QueryBarFilter } from "../../../../components";
 import { useCompanyDataFooter, usePaneStatusLinkFooter } from "../../../../components/layout/pane/status-footer";
 import { displayWidth } from "../../../../utils/format";
@@ -88,7 +88,7 @@ import { createSecFilingSearchProvider, resetSecFilingFocusRequests, useSecFilin
 
 const SEC_FILING_PAGE_SIZE = 50;
 /** Each row is dated by the day EDGAR filed it, as every filing list reads. */
-const FILED_COLUMN: FeedDataTableTimeColumn = { label: t("Filed"), width: 12, format: formatFilingDate };
+const FILED_COLUMN: FeedDataTableTimeColumn = { label: "Filed", width: 12, format: formatFilingDate };
 const NO_FILINGS: SecFilingItem[] = [];
 const OWNERSHIP_FORMS = new Set(["3", "4", "5"]);
 /** At most this many rows on screen have their insider forms and fund flow notices read for their row text. */
@@ -946,7 +946,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, timestampDisplay: { text: releaseLabel, value: row.releasedAt }, eyebrow: row.source,
         detailTitle: displayTitle,
         detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Released", value: releaseLabel },
-          { label: t("Document"), value: row.source, link: { label: t("sec:Open filing"), onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
+          { label: t("Document"), value: row.source, link: { label: tc("sec:", "Open filing"), onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
         detailMeta: [row.form, releaseLabel],
         detailBody,
         detailBodyFormat: "markdown",
@@ -1030,7 +1030,7 @@ export const secModule: PluginModule = {
       ...createTickerSurfacePaneTemplate({
         id: "sec-etf-pane",
         paneId: "sec",
-        label: t("Fund Facts"),
+        label: "Fund Facts",
         description: "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT. Hong Kong's spot bitcoin and ether ETFs get their issuers' figures; another fund listed abroad, its issuer's page.",
         keywords: ["etf", "fund", "expense ratio", "fee", "nav", "premium", "discount", "aum", "net assets", "n-1a", "485bpos", "497", "n-csr", "n-cen", "n-port", "prospectus",
           "leveraged", "inverse", "daily objective", "daily-reset", "decay", "bond fund", "duration", "dv01", "hedge ratio", "steepener",

@@ -1,4 +1,4 @@
-import { t, tf } from "../../../../i18n";
+import { formatTemplate, t, tc, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { SCHEDULED_DIVIDEND } from "../../../../utils/declared-dividends";
 import { dayCell, formatDay } from "../../../../components/ui/day-cell";
@@ -105,9 +105,9 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
   const converted = convertedFrom ? { detail: convertedFromText(convertedFrom) } : {};
   const scheduledPay = !!metrics.scheduled && metrics.nextPayDate?.toISOString().slice(0, 10) === metrics.scheduled.payDate;
   const exDate: StatItem[] = metrics.nextExDividendDate
-    ? [{ id: "next-ex", label: t("dividend:Next ex"), value: formatDate(metrics.nextExDividendDate), essential: true,
+    ? [{ id: "next-ex", label: tc("dividend:", "Next ex"), value: formatDate(metrics.nextExDividendDate), essential: true,
       ...metrics.scheduled ? { detail: SCHEDULED_DIVIDEND } : metrics.nextExDividendDateListing ? { detail: `from ${metrics.nextExDividendDateListing}` } : {} }]
-    : hasHistory ? [] : [{ id: "last-ex", label: t("dividend:Last ex"), value: formatDate(metrics.lastExDividendDate) }];
+    : hasHistory ? [] : [{ id: "last-ex", label: tc("dividend:", "Last ex"), value: formatDate(metrics.lastExDividendDate) }];
   const basis = metrics.lapse ? lastPaidNote(metrics.lapse)
     : metrics.forwardYield == null ? null
     : forwardEstimateText(metrics) ?? (metrics.forwardBasis === "uneven" ? UNEVEN_REGULAR_PAYMENTS : forwardDividendNote(metrics.forwardRateAsOf, { declared, currency }));
@@ -371,7 +371,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const selectedId = sortedRows.some((row) => row.key === selectedKey) ? selectedKey : sortedRows[0]?.key ?? null;
   const selectedSchedule = sortedRows.find((row) => row.key === selectedId)?.sourceScheduleUrl;
   usePaneMenuItems("dividend-notice-schedule", () => selectedSchedule ? [{
-    id: "dividend-notice-schedule", label: t("dividend:Open schedule"),
+    id: "dividend-notice-schedule", label: tc("dividend:", "Open schedule"),
     onSelect: () => openNotice(selectedSchedule),
   }] : [], [openNotice, selectedSchedule]);
   const link = useChartTableSelection({
@@ -416,12 +416,12 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const emptyTitle = !symbol
     ? "Select a ticker."
     : loading
-      ? t("dividend:Loading")
-      : error ?? (data?.historyAvailable ? t("dividend:No cash distributions") : t("dividend:History unavailable"));
+      ? tc("dividend:", "Loading")
+      : error ?? (data?.historyAvailable ? tc("dividend:", "No cash distributions") : tc("dividend:", "History unavailable"));
   // The cash history read and holding no distribution: the empty table is the answer, which a report of the view gives
   // and succeeds on, not a view with no data.
   const noDistributions = !!symbol && !authWall && !loading && !error && data?.historyAvailable === true && rows.length === 0;
-  useRemoteUiNode(noDistributions ? { role: "report-empty-answer", label: t("dividend:Cash distributions"), getMetadata: () => ({ text: emptyTitle }) } : null);
+  useRemoteUiNode(noDistributions ? { role: "report-empty-answer", label: tc("dividend:", "Cash distributions"), getMetadata: () => ({ text: emptyTitle }) } : null);
 
   if (authWall) return <SignInWall placement="dividend-yield-signin" action="view dividend history" needsVerification={cloudSession.needsVerification} />;
 
@@ -431,7 +431,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
       selection={{ kind: "id", selectedId, getId: rowKey, onChange: (id) => setSelectedKey(id) }}
       onActivate={(row) => { if (row.sourceUrl) openNotice(row.sourceUrl); }}
       rowNote={(row) => row.pending && row.payDate && row.payDate !== nextPayDate
-        ? { text: tf("dividend:Payable {date}", { date: formatDay(row.payDate) }), tone: "muted" } : null}
+        ? { text: formatTemplate(tc("dividend:", "Payable {date}"), { date: formatDay(row.payDate) }), tone: "muted" } : null}
       onRootKeyDown={handleKeyDown}
       resetScrollKey={symbol}
       rootWidth={width}
