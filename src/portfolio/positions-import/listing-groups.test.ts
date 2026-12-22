@@ -109,21 +109,44 @@ async function run(api: typeof current, sample: Sample) {
   });
   const plan = api.buildPositionsImportPlan({ file, portfolio, mode, holdings, resolutions });
   const blocked = !!plan.error || (mode === "replace" && !!api.replaceRefusal(plan));
+  const writes: string[] = [];
   if (!blocked) {
     const result = api.applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: (key) => byKey.get(key) });
-    for (const item of result.tickers) byKey.set(item.metadata.ticker, item);
+    for (const item of result.tickers) {
+      writes.push(key(item));
+      byKey.set(item.metadata.ticker, item);
+    }
   }
   const reason = plan.error || (blocked && api.replaceRefusal(plan))
     || plan.skipped.find((row) => row.line < csv.split("\n").length)?.reason;
   const destinations = plan.rows.filter((row) => key(row.ticker) !== independent).map((row) => ({
     listing: key(row.ticker), currency: row.ticker.metadata.currency, lines: row.lines, shares: row.shares, unchanged: row.unchanged,
   }));
-  return { lots: lots([...byKey.values()]), blocked, reason, destinations,
+  const resolved = new Set(file.positions.filter((row) => row.symbol !== "MSFT").map((row) => {
+    const result = resolutions.get(row.lookupSymbol);
+    if (!result || !("ticker" in result)) return null;
+    const listing = key(result.ticker);
+    if (result.isinFallback && !sample.saved.some((item) => item.metadata.isin === row.isin && key(item) === listing)) return null;
+    const currency = result.ticker.metadata.currency;
+    return contradiction(csv, { listing, currency, lines: row.lines }) ? null : listing;
+  }));
+  return { lots: lots([...byKey.values()]), blocked, reason, destinations, writes: writes.sort(),
+    allLookedUp: !file.skipped.length, oneListing: resolved.size === 1 && !resolved.has(null),
     pending: plan.choices.length, skips: plan.skipped.map((r) => r.kind) };
 }
 
 const independent = "MSFT:NASDAQ";
 type Outcome = Awaited<ReturnType<typeof run>>;
+
+// A preserved holding alone cannot distinguish an unchanged plan from a
+// refusal. Compare the preview decision and the writes returned by apply.
+function sameImport(a: Outcome, b: Outcome) {
+  const decisions = (result: Outcome) => result.destinations.map(({ listing, shares, unchanged }) =>
+    ({ listing, shares, unchanged }));
+  return a.blocked === b.blocked && (a.blocked || Bun.deepEquals(decisions(a), decisions(b)))
+    && Bun.deepEquals(a.writes, b.writes) && Bun.deepEquals(a.lots, b.lots);
+}
+
 function security(state: Outcome["lots"]) {
   const { [independent]: msft, ...positions } = state;
   return positions;
@@ -131,7 +154,7 @@ function security(state: Outcome["lots"]) {
 
 // The generated fixtures use plain symbols, canonical exchange codes and major
 // currencies. Check the original CSV directly, independently of both parsers.
-function contradiction(csv: string, destination: Outcome["destinations"][number]) {
+function contradiction(csv: string, destination: Pick<Outcome["destinations"][number], "listing" | "currency" | "lines">) {
   const [symbol, venue] = destination.listing.split(":");
   const lines = csv.split("\n");
   for (const line of destination.lines) {
@@ -166,7 +189,8 @@ async function checkCancellation(base: typeof current, sample: Sample, actual: O
     return cells.join(",");
   });
   const result = await run(base, { ...sample, csv: fileOf(scaled) });
-  return Bun.deepEquals(result, actual);
+  return sameImport(result, actual) && result.reason === actual.reason && result.pending === actual.pending
+    && Bun.deepEquals(result.skips, actual.skips);
 }
 
 // Count a file in every category it affects, including differences hidden by
@@ -241,6 +265,7 @@ async function checkCost(base: typeof current, sample: Sample, actual: Outcome, 
   const [destination] = actual.destinations;
   if (!destination || actual.destinations.length !== 1 || actual.skips.length || reference.blocked
     || reference.destinations.length !== 1 || reference.destinations[0]!.listing !== destination.listing
+    || reference.destinations[0]!.shares !== destination.shares
     || contradiction(sample.csv, destination)) return null;
   const lines = sample.csv.split("\n").slice(1, -1).map((line) => line.split(","));
   if (!Bun.deepEquals(destination.lines, lines.map((_, i) => i + 2)) || !lines.every((line) => line[6])) return null;
@@ -251,7 +276,9 @@ async function checkCost(base: typeof current, sample: Sample, actual: Outcome, 
   const key = destination.listing;
   const corrected = onePass.lots[key];
   if (onePass.blocked || onePass.skips.length || onePass.destinations[0]?.listing !== key
-    || !corrected || !Bun.deepEquals(actual.lots[key], corrected)) return null;
+    || !corrected || Bun.deepEquals(reference.lots[key], corrected) || !Bun.deepEquals(actual.lots[key], corrected)
+    || onePass.destinations[0]?.unchanged !== destination.unchanged
+    || actual.writes.includes(key) !== onePass.writes.includes(key)) return null;
   const pair = [...Map.groupBy(lines, (line) => line[1]).values()].find((group) => group.length === 2);
   if (!pair) return null;
   const [a, b] = pair.map((line) => Number(line[3]));
@@ -271,9 +298,10 @@ function* roundTrips(groups: number) {
   const [isin, , hit] = securities[2];
   const decimal = (units: bigint) => `${units / 1_000_000_000n}.${String(units % 1_000_000_000n).padStart(9, "0")}`;
   for (let i = 0; i < groups; i++) {
-    const whole = [1_000_000, 1, 100_000, 9_000_000][i % 4]!;
-    const parts = [BigInt(whole) * 1_000_000_000n, BigInt(1 + (123456788 + i * 7919) % 500_000_000)];
-    if (i % 3 === 1) parts.push(1n);
+    const whole = [1_000_000, 1, 9_000_000, 100_000][i % 4]!;
+    const parts = i === 1 ? [9_000_000_000_000_001n, 500_000_001n]
+      : [BigInt(whole) * 1_000_000_000n, BigInt(1 + (123456788 + i * 7919) % 500_000_000)];
+    if (i > 1 && i % 3 === 1) parts.push(1n);
     if (i % 3 === 2) parts.reverse();
     const sign = i % 5 === 1 ? "-" : "";
     const positions = parts.map((part, j) => ({
@@ -281,19 +309,37 @@ function* roundTrips(groups: number) {
       avgCost: 100 + (i % 2 ? 25 * j : 0), currency: "USD",
       costFxSource: "manual" as const, costFxRate: 0.8 + j / 10, costFxCurrency: "EUR",
     }));
-    const saved = [createTestTicker(hit.symbol, hit.name, {
-      isin, exchange: hit.exchange, currency: hit.currency, portfolios: ["main"], positions,
-    })];
     const total = positions.reduce((sum, lot) => sum + lot.shares, 0);
     const average = positions.reduce((sum, lot) => sum + lot.shares * lot.avgCost, 0) / total;
-    const line = (shares: string, cost: number) => `AAPL,,NASDAQ,${shares},USD,USD,${cost}`;
+    const units = parts.reduce((a, b) => a + b);
+    const edit = [1n, -1n, 10n, -10n, 100n, -100n][i % 6]!;
+    const single = BigInt(whole) * 1_000_000_000n + BigInt(1 + i * 7919);
+    // Include 17-digit inputs at the limit of binary double precision.
+    const singleText = (value: bigint) => sign + decimal(value) + (i % 3 === 2 ? "7" : "");
+    const line = (shares: string, cost?: number, id = "", venue = "NASDAQ") =>
+      `AAPL,${id},${venue},${shares},USD,USD,${cost ?? ""}`;
     const forms = {
       lots: parts.map((part, j) => line(sign + decimal(part), positions[j]!.avgCost)),
-      total: [line(sign + decimal(parts.reduce((a, b) => a + b)), average)],
+      total: [line(sign + decimal(units), average)],
       exported: [line(total.toPrecision(15), Number(average.toPrecision(15)))],
+      edited: [line(sign + decimal(units + edit), average)],
+      // Splitting by venue must preserve the set's sum. Splitting by
+      // identifier rounds each set before adding the two totals.
+      venue: parts.map((part, j) => line(sign + decimal(part), positions[j]!.avgCost, isin, j ? "" : "NASDAQ")),
+      identifiers: parts.map((part, j) => line(sign + decimal(part), undefined, j ? isin : "")),
+      partial: parts.map((part) => line(sign + decimal(part))),
+      partialEdit: [line(sign + decimal(units + edit))],
+      single: [line(singleText(single), 100)],
+      singleEdit: [line(singleText(single - edit), 100)],
     };
-    for (const mode of ["merge", "replace"] as const) {
-      for (const [form, rows] of Object.entries(forms)) {
+    for (const [form, rows] of Object.entries(forms)) {
+      const held = form.startsWith("single") ? [{ ...positions[0]!, shares: Number(singleText(single)) }]
+        : form.startsWith("partial") ? [positions[0]!, { ...positions[1]!, avgCost: undefined }, ...positions.slice(2)]
+        : positions;
+      const saved = [createTestTicker(hit.symbol, hit.name, {
+        isin, exchange: hit.exchange, currency: hit.currency, portfolios: ["main"], positions: held,
+      })];
+      for (const mode of ["merge", "replace"] as const) {
         yield { sample: { csv: fileOf(rows), isin, saved, found: [hit], quotes: [hit], bare: false, mode }, form };
       }
     }
@@ -309,7 +355,7 @@ async function baseline(root: string): Promise<typeof current> {
   return { ...parse, ...plan, ...lookup };
 }
 
-test("generated listing groups cannot write partial totals for new or held listings", async () => {
+test("generated listing groups protect partial totals and match main on resolved quantities and lot edits", async () => {
   let temp: string | undefined;
   try {
     let root = process.env.POSITIONS_IMPORT_BASE;
@@ -326,6 +372,8 @@ test("generated listing groups cannot write partial totals for new or held listi
     let fractional = 0;
     let pairs = 0;
     let triples = 0;
+    let strict = 0;
+    let strictCosts = 0;
     for (const sample of files(count)) {
       if (sample.bare) bareFiles++;
       const units = sample.csv.split("\n").slice(1, -1).map(thousandths);
@@ -367,15 +415,21 @@ test("generated listing groups cannot write partial totals for new or held listi
         || actual.blocked !== reference.blocked || !Bun.deepEquals(new Set(actual.skips), new Set(reference.skips)))) {
         failures.push({ sample, actual, reference, listing: "bare" });
       }
-      if (!valid && !cancellation) {
+      const nonzero = units.reduce((a, b) => a + b) !== 0 && !units.some((value) => units.includes(-value));
+      // A set rejected at parse time for incompatible cost currencies
+      // never reaches listing resolution on main.
+      const resolved = actual.allLookedUp && reference.allLookedUp && actual.oneListing && nonzero;
+      if (resolved) strict++;
+      if ((resolved && !sameImport(actual, reference)) || (!valid && !cancellation)) {
         const protectedLots = { ...reference.lots };
         const causes = await checkCost(base, sample, actual, reference);
         if (causes) {
+          if (resolved) strictCosts++;
           for (const cause of causes) kinds.add(cause);
-        } else if (protectOffsetIsin(sample, reference, protectedLots) && Bun.deepEquals(actual.lots, protectedLots)) {
+        } else if (!resolved && protectOffsetIsin(sample, reference, protectedLots) && Bun.deepEquals(actual.lots, protectedLots)) {
           kinds.add("removed holding of offset ISIN");
         } else {
-          failures.push({ sample, actual, reference, kinds: [...kinds] });
+          failures.push({ sample, actual, reference, resolved, kinds: [...kinds] });
         }
       }
       for (const kind of kinds) differences.set(kind, (differences.get(kind) ?? 0) + 1);
@@ -385,20 +439,22 @@ test("generated listing groups cannot write partial totals for new or held listi
       const original = lots(sample.saved);
       const actual = await run(current, sample);
       const reference = base && await run(base, sample);
-      // A refused import would also preserve the lots. Require a successful
-      // plan for the holding and the unrelated MSFT write in both modes.
-      const preserved = (outcome: Outcome) => !outcome.blocked && !outcome.skips.length
-        && outcome.destinations.length === 1 && outcome.destinations[0]!.unchanged
-        && outcome.lots[independent]?.[0]?.shares === 2
-        && Bun.deepEquals(security(outcome.lots), original);
-      if (!preserved(actual) || (reference && !Bun.deepEquals(actual.lots[independent], reference.lots[independent]))) {
+      const [row] = actual.destinations;
+      const skipped = form === "partialEdit" && actual.skips.includes("lookup");
+      const preserved = Bun.deepEquals(security(actual.lots), original);
+      const consistent = skipped ? !row && preserved && !!actual.reason
+        : !actual.blocked && !actual.skips.length && row && row.unchanged === preserved;
+      if (!actual.allLookedUp || !actual.oneListing || !consistent || (reference && !sameImport(actual, reference))
+        || (!actual.blocked && actual.lots[independent]?.[0]?.shares !== 2)) {
         failures.push({ form, sample, actual, reference });
       }
-      const outcome = reference && !preserved(reference) ? "main changed" : "kept";
+      const outcome = skipped ? "skipped" : row?.unchanged ? "kept" : "written";
       const key = `${form}: ${outcome}`;
       reimports.set(key, (reimports.get(key) ?? 0) + 1);
     }
-    if (count > 96) console.log({ count, bareFiles, fractional, pairs, triples, differences, reimports, failures: failures.length });
+    if (count > 96) console.log({
+      count, bareFiles, fractional, pairs, triples, strict, strictCosts, differences, reimports, failures: failures.length,
+    });
 
     expect(failures.slice(0, 2)).toEqual([]);
   } finally {
