@@ -35,13 +35,13 @@ export function declaredDividendCash(row: DeclaredDividendAction, currency?: str
     if (!cash) {
       return {
         amount: `${perShare} ${estimate.declaredCurrency}/sh`,
-        estimate: `${perReceipt} ${estimate.declaredCurrency}/ADS; ${currency || "Cash"}/ADS withheld${estimate.basis ? `; ${estimate.basis}` : ""}`,
+        estimate: `${perReceipt} ${estimate.declaredCurrency}/receipt; ${currency || "Cash"}/receipt withheld${estimate.basis ? `; ${estimate.basis}` : ""}`,
       };
     }
     return {
       amount: `${perShare} ${estimate.declaredCurrency}/sh`,
-      estimate: `${perReceipt} ${estimate.declaredCurrency}/ADS; ${currency || "Cash"} estimated ${cash}/ADS${estimate.fixingDate ? `; FX fixing ${estimate.fixingDate}` : ""}${estimate.basis ? `; ${estimate.basis}` : ""}`,
-      shortEstimate: `est. ${cash}/ADS`,
+      estimate: `${perReceipt} ${estimate.declaredCurrency}/receipt; ${currency || "Cash"} estimated ${cash}/receipt${estimate.fixingDate ? `; FX fixing ${estimate.fixingDate}` : ""}${estimate.basis ? `; ${estimate.basis}` : ""}`,
+      shortEstimate: `est. ${cash}/receipt`,
     };
   }
   const declared = `${formatDistributionAmount(estimate.declaredAmount, estimate.declaredCurrency)} ${estimate.declaredCurrency}`;
