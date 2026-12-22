@@ -1,5 +1,8 @@
 import { fnv1aHex, stableStringify } from "../utils/hash";
 import { createBlankLayout, createDefaultConfig, type AppConfig, type SavedLayout } from "../types/config";
+import { withResearchWorkspace } from "../layout/research-workspace";
+import { starterFingerprint } from "../layout/starter-layout";
+import { buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
 import { matchLegacyTabs } from "../data/config/store/legacy-tabs";
 import { isLayoutConfig } from "../data/config/layout";
 import { createSavedLayoutId } from "../layout/pane-layout-move";
@@ -14,11 +17,17 @@ const SESSION_SAVED_LAYOUT_KEYS = ["paneState", "focusedPaneId", "activePanel"] 
 const LAYOUT_SYNC_KEYS = ["layout", "layouts", "activeLayoutIndex"] as const;
 
 export function collectLayoutPayload(config: Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]>) {
-  const layout = withoutTransientPanes(config.layout);
+  const clean = (layout: AppConfig["layout"]) => {
+    if (!layout?.starterFingerprint) return layout;
+    const { starterFingerprint: _, ...rest } = layout;
+    return rest;
+  };
+  const layout = clean(withoutTransientPanes(config.layout));
   return sanitizeUnknown({
     layout,
     layouts: config.layouts.map((entry, index) => withoutSessionLayoutState(
-      index === config.activeLayoutIndex ? { ...entry, layout } : entry,
+      index === config.activeLayoutIndex ? { ...entry, layout }
+        : entry?.layout?.starterFingerprint ? { ...entry, layout: clean(entry.layout) } : entry,
     )),
     activeLayoutIndex: config.activeLayoutIndex,
   }) as Record<string, unknown>;
@@ -214,7 +223,31 @@ function editedAt(copy: Workspace, index: number, pushedAt?: string): number | n
   return copy.layoutEditedAt ?? (Number.isFinite(pushed) ? pushed : null);
 }
 
-const starter = workspace(collectLayoutPayload(createDefaultConfig("")))!;
+// Pre-marker releases shipped these exact layouts. Never infer that a tab
+// is untouched from a shared pane (Research and Home both use ticker-detail).
+const defaults = createDefaultConfig("");
+const stock = [defaults, withResearchWorkspace(defaults), withResearchWorkspace(defaults, { width: 40, height: 24 })]
+  .flatMap(config => workspace(collectLayoutPayload(config))!.layouts);
+
+function untouched(tab: SavedLayout, layout = tab.layout): boolean {
+  if (tab.origin || tab.nameIsDefault === false) return false;
+  if (layout.starterFingerprint) return starterFingerprint(layout) === layout.starterFingerprint;
+  const matches = (entry: SavedLayout) => (tab.nameIsDefault || entry.name === tab.name
+    || (tab.name === "Default" && entry.name === "Home"))
+    && sameTab(tab, { name: tab.name, layout: entry.layout });
+  if (stock.some(matches)) return true;
+
+  // Setup before fingerprints. Replay the factory with the original inputs.
+  const [heatmap, list, chart] = layout.instances;
+  if (heatmap?.instanceId !== "portfolio-list:home-heatmap" || chart?.binding?.kind !== "fixed") return false;
+  const options = {
+    symbol: chart.binding.symbol, portfolioId: String(heatmap.params?.collectionId),
+    watchlistId: String(list?.params?.collectionId),
+    hasPane: (id: string) => layout.instances.some(instance => instance.paneId === id),
+  };
+  return [false, true].some(compact => [false, true].some(holdings =>
+    matches(buildFirstRunLayout({ ...options, compact, holdings }))));
+}
 
 function legacyTab(tab: SavedLayout, index: number) {
   return { index, name: tab.name, panes: new Set(tab.layout.instances.map(pane => pane.instanceId)) };
@@ -271,34 +304,26 @@ function sameTab(a: SavedLayout, b: SavedLayout): boolean {
   return content(a) === content(b);
 }
 
-/**
- * With no shared history, the factory tabs tell us only what this device hasn't edited.
- * Two independently customized copies of a starter are separate tabs. An identical
- * legacy copy already present in the cloud (e.g. after losing local history) counts once.
- */
+/** Pair additions one to one after an interrupted push or pull. With no
+ * history, prefer an exact copy over a separately customized namesake. */
 function reconcileKeys(local: SavedLayout[], remote: SavedLayout[], keys: TabKey[], remoteKeys: TabKey[], firstSync: boolean) {
   const used = new Set(keys);
   return keys.map((key, index) => {
+    if (typeof key === "number") return key;
     const tab = local[index]!;
-    const other = remote[remoteKeys.indexOf(key)];
-    if (other && ((tab.id && tab.id === other.id) || sameTab(tab, other))) return key;
-
-    // A crash can leave a pulled addition on disk without a baseline, or an
-    // accepted addition in the cloud without a receipt. Pair each copy once.
-    if (!firstSync && typeof key === "number") return key;
-    const match = remote.findIndex((entry, i) => !used.has(remoteKeys[i]!)
-      && (firstSync || typeof remoteKeys[i] !== "number")
-      && (!tab.id || !entry.id) && sameTab(tab, entry));
-    if (match >= 0) {
-      const shared = remoteKeys[match]!;
-      used.add(shared);
-      return shared;
+    const available = (entry: SavedLayout, i: number) => !used.has(remoteKeys[i]!)
+      && (firstSync || typeof remoteKeys[i] !== "number") && (!tab.id || !entry.id);
+    let match = remote.findIndex((entry, i) => available(entry, i) && sameTab(tab, entry));
+    // A customized starter can replace its untouched counterpart. Two
+    // different customizations are independent additions on first sign-in.
+    if (match < 0 && firstSync) {
+      match = remote.findIndex((entry, i) => available(entry, i) && entry.name === tab.name
+        && (untouched(tab) || (tab.nameIsDefault !== false && untouched(entry))));
     }
-    if (typeof key === "number" && other) {
-      const original = starter.layouts[key]!;
-      if (!sameTab(original, tab) && !sameTab(original, other)) return `local:${index}`;
-    }
-    return key;
+    if (match < 0) return key;
+    const shared = remoteKeys[match]!;
+    used.add(shared);
+    return shared;
   });
 }
 
@@ -434,14 +459,14 @@ export function mergeLayouts(
   const local = memo?.synced && memo.intent === layoutIntent(rendered)
     ? { ...rendered, layouts: memo.synced.layouts } : rendered;
   const baseline = memo?.pulled ?? workspace(lastSynced);
-  const base = baseline ?? starter;
+  const base = baseline ?? remote;
   const before = config === start ? local : workspace(collectLayoutPayload(start)) ?? local;
-  const remoteKeys = tabKeys(base.layouts, remote.layouts, "remote");
+  const remoteKeys = baseline ? tabKeys(base.layouts, remote.layouts, "remote") : remote.layouts.map((_, i) => i);
   // Shared ids take precedence over a resemblance to a starter, even without history.
   const remoteIds = legacyIds(remote.layouts);
   const peerKeys = new Map(remoteIds.map((id, i) => [id, remoteKeys[i]!]));
   const keysFor = (copy: Workspace) => {
-    const keys = tabKeys(base.layouts, copy.layouts, "local", peerKeys);
+    const keys = tabKeys(baseline?.layouts ?? [], copy.layouts, "local", peerKeys);
     return reconcileKeys(copy.layouts, remote.layouts, keys, remoteKeys, !baseline);
   };
   const localKeys = keysFor(local);
@@ -453,7 +478,9 @@ export function mergeLayouts(
   const prior = before === local ? here : rows(before, startKeys, () => null);
   const selected = localKeys[local.activeLayoutIndex]!;
   const switched = selected !== startKeys[before.activeLayoutIndex];
-  const order = reordered(localKeys) && !reordered(remoteKeys)
+  const starters = local.layouts.map((tab, i) => !baseline && untouched(tab,
+    i === config.activeLayoutIndex ? withoutTransientPanes(config.layout) : config.layouts[i]?.layout));
+  const order = baseline && reordered(localKeys) && !reordered(remoteKeys)
     ? new Set([...localKeys, ...remoteKeys]) : new Set([...remoteKeys, ...localKeys]);
   const baseIds = legacyIds(base.layouts);
   const pending = new Map(memo?.pending?.map(entry => [entry.id, entry]));
@@ -470,7 +497,7 @@ export function mergeLayouts(
     const row = here.get(key);
     const cloud = there.get(key);
     const id = row?.tab.id ?? (cloud ? remoteIds[cloud.index] : typeof key === "number" ? baseIds[key] : undefined);
-    const winner = chooseTab(original, row, cloud, prior.get(key), !baseline,
+    const winner = row && starters[row.index] ? cloud : chooseTab(original, row, cloud, prior.get(key), !baseline,
       id ? removed.get(id) : undefined, id ? pending.get(id) : undefined);
     if (winner) winners.set(key, winner);
   }
@@ -492,8 +519,7 @@ export function mergeLayouts(
   const fromCloud = Math.max(0, keys.indexOf(remoteKeys[remote.activeLayoutIndex]!));
   const shown = keys.indexOf(selected);
   // A fresh install opens on the cloud selection. Otherwise follow the displayed tab through reorders.
-  const pristine = !baseline && !switched && local.activeLayoutIndex === 0 && local.layouts.length === starter.layouts.length
-    && local.layouts.every((tab, index) => sameTab(tab, starter.layouts[index]!));
+  const pristine = !baseline && !switched && local.activeLayoutIndex === 0 && starters.every(Boolean);
   const activeLayoutIndex = shown < 0 || pristine ? fromCloud : shown;
   const wire: Workspace = changed || (!baseline && switched) ? {
     layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,

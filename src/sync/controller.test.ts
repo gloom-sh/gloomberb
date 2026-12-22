@@ -2047,7 +2047,10 @@ async function freshConfig(kind: FreshProfile, dataDir: string) {
         () => kind === "browser" ? { width: 150, height: 45 } : narrow);
       const built = await host.initDataDir(dataDir);
       // Releases before localized display names stored no name marker.
-      if (kind === "legacy Research") for (const tab of built.layouts) delete tab.nameIsDefault;
+      if (kind === "legacy Research") for (const tab of built.layouts) {
+        delete tab.nameIsDefault;
+        delete tab.layout.starterFingerprint;
+      }
       return built;
     }
     case "desktop":

@@ -322,6 +322,7 @@ export function sanitizeLayout(
   const detached = sanitizeDetachedEntries((value as { detached?: unknown }).detached, validInstanceIds);
 
   const layout: LayoutConfig = {
+    ...(typeof value.starterFingerprint === "string" && { starterFingerprint: value.starterFingerprint }),
     dockRoot,
     instances,
     floating,
