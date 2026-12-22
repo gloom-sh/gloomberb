@@ -99,7 +99,7 @@ async function run(api: typeof current, sample: Sample) {
   });
   const file = api.parsePositionsFile(csv, new Date("2025-02-01"));
   const { resolutions } = await api.lookUpFilePositions(file.positions, {
-    dataProvider, store: {
+    dataProvider, skippedRows: file.skipped, store: {
       loadTicker: async (key) => byKey.get(key) ?? null,
       loadAllTickers: async () => saved,
       createTicker: async (metadata) => ({ metadata }),
@@ -395,8 +395,9 @@ function* namedHoldings(rounds: number): Generator<NamedSample> {
       exchange, currency, ...extra, portfolios: ["main"],
       positions: [5, 3].map((shares, i) => ({ portfolio: "main", broker: "manual", shares, avgCost: 90 + i * 20, currency })),
     });
-  const apple = { isin: "US0378331005", cusip: "037833100", row: hit("AAPL", "NASDAQ", "USD") };
-  const nvidia = { isin: "US67066G1040", cusip: "67066G104", row: hit("NVDA", "NASDAQ", "USD") };
+  const apple = { isin: "US0378331005", cusip: "037833100", wkn: "865985", row: hit("AAPL", "NASDAQ", "USD") };
+  const nvidia = { isin: "US67066G1040", cusip: "67066G104", wkn: "918422", row: hit("NVDA", "NASDAQ", "USD") };
+  const sap = { isin: "DE0007164600", cusip: undefined, wkn: "716460", row: hit("SAP", "XETRA", "EUR") };
   const tencent = { isin: "KYG875721634", rows: [hit("0700", "HKEX", "HKD"), hit("80700", "HKEX", "CNY")] };
   const coke = "US1912161007";
   const finish = (sample: Pick<NamedSample, "pattern" | "csv" | "isin" | "found" | "quotes" | "refused" | "fix"> & {
@@ -465,12 +466,13 @@ function* namedHoldings(rounds: number): Generator<NamedSample> {
         const text = draw(["isin", "isin", "symbol", "listing", "footer"] as const);
         const count = draw(["--", "-", "", "4"]);
         const cell = text === "isin" ? isin : text === "symbol" ? row.symbol : text === "listing" ? `${row.symbol}:${row.exchange}`
-          : draw(["Total", "Positions Total", "Grand total:", "Summe", "Figures are delayed.", "End of report", "2025-01-31", "Notes"]);
+          : draw(["Total", "Positions Total", "Grand total:", "Summe", "Figures are delayed.", "End of report", "2025-01-31", "Notes", "2025", "004512"]);
         const inSymbol = text !== "isin" || draw([true, false]);
         const line = text === "footer" ? `${cell},,` : inSymbol ? `${cell},,${count}` : `,${cell},${count}`;
         const csv = ["Symbol,ISIN,Shares", ...draw([[line, "MSFT,,2"], ["MSFT,,2", line]])].join("\n");
         const read = text !== "footer" && count === "4";
-        const unreadable = text !== "footer" && !read;
+        // 0700 alone on a line reads like a year or a page.
+        const unreadable = text !== "footer" && !read && !(cell === "0700" && !count);
         const known = `${row.symbol}:${row.exchange}`;
         yield finish({
           pattern: "one filled cell", csv, isin, found: [row], quotes: [row], refused: unreadable && mode === "replace",
@@ -490,17 +492,85 @@ function* namedHoldings(rounds: number): Generator<NamedSample> {
         ];
         const code = (agrees ? nvidia : apple).cusip;
         const split = draw([false, true]);
+        const other = draw([false, true]);
         const refused = !agrees && ids !== "none";
         const csv = ["Symbol,CUSIP,Exchange,Shares,Avg Cost,Cost Currency",
           ...split ? [`NVDA,${draw(["", nvidia.cusip])},NASDAQ,3,100,USD`, `NVDA,${code},NASDAQ,5,100,USD`] : [`NVDA,${code},NASDAQ,8,100,USD`],
+          // A row of the other security has a total the refused one could belong to.
+          ...other ? [`AAPL,${draw(["", apple.cusip])},NASDAQ,4,100,USD`] : [],
           "MSFT,,NASDAQ,2,50,USD"].join("\n");
         yield {
           ...finish({
             pattern: "symbol beside a CUSIP", csv, isin: apple.isin, found: [apple.row], quotes: [apple.row, nvidia.row],
             refused: refused && mode === "replace", held, named: [], fix: refused ? "refused conflicting CUSIP" : undefined,
           }, mode),
-          ...refused ? {} : { untouched: mode === "merge" ? ["AAPL:NASDAQ", "KO:NYSE"] : [] },
+          ...refused ? {} : { untouched: mode === "merge" ? [...other ? [] : ["AAPL:NASDAQ"], "KO:NYSE"] : [] },
         };
+      }
+      // 5. An ordinary row beside one of the same security that cannot be counted.
+      {
+        const { row, ...codes } = draw([apple, nvidia, sap]);
+        const columns = ["symbol", "isin", "cusip", "wkn"] as const;
+        const write = (ids: readonly string[], shares: string) =>
+          [...columns.map((id) => !ids.includes(id) ? "" : id === "symbol" ? row.symbol : codes[id] ?? ""), shares].join(",");
+        const counted = draw([["symbol"], ["isin"], ["symbol", "isin"], ["symbol", "cusip"], ["isin", "wkn"], columns]);
+        const uncounted = draw([["symbol"], ["isin"], ["cusip"], ["wkn"], ["symbol", "isin"], columns]
+          .filter((ids) => codes.cusip || ids[0] !== "cusip"));
+        const count = draw(["--", "", "n/a", "4"]);
+        const saved = draw([undefined, codes.isin]);
+        const code = uncounted.length === 1 && (uncounted[0] === "cusip" || uncounted[0] === "wkn") ? uncounted[0] : undefined;
+        // Two rows with a symbol or an ISIN and a count are a sum, and a WKN alone is as likely a year as a holding.
+        const read = count === "4" && !code;
+        const footer = code === "wkn" && !count;
+        const lone = count === "--" || !count;
+        const proven = !code || counted.includes(code) || (saved || counted.includes("isin")) && (code === "cusip" || row === sap.row);
+        const withheld = !read && !footer && (proven || lone);
+        // Even when the code names no known holding, KO could be it.
+        const refused = mode === "replace" && !read && !footer;
+        const lines = [write(counted, "4"), write(uncounted, count)];
+        const csv = ["Symbol,ISIN,CUSIP,WKN,Shares", ...draw([lines, lines.toReversed()]), "MSFT,,594918104,870747,2"].join("\n");
+        yield {
+          ...finish({
+            pattern: "a counted row beside an uncounted one", csv, isin: codes.isin, found: [row], quotes: [row], refused,
+            held: [holding(row.symbol, row.exchange, row.currency, { isin: saved })], named: [],
+            fix: withheld || refused ? "withheld partial total" : undefined,
+          }, mode),
+          ...withheld || refused ? {} : { untouched: mode === "merge" ? ["KO:NYSE"] : [] },
+        };
+      }
+      // 6. An ordinary row of another account beside a zero.
+      {
+        const { isin, row } = draw([apple, nvidia]);
+        const exchange = draw(["", "US", row.exchange, row.exchange]);
+        const open = exchange !== row.exchange;
+        const zero = `A,${draw(["", row.symbol])},${isin},${draw(["", row.exchange])},0,SUMMARY`;
+        const counted = `B,${draw([`${row.symbol},`, `,${isin}`, `${row.symbol},${isin}`])},${row.exchange},4,SUMMARY`;
+        const csv = ["ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+          ...draw([[zero, counted], [counted, zero]]), "C,MSFT,,NASDAQ,2,SUMMARY"].join("\n");
+        yield {
+          ...finish({
+            pattern: "a counted row beside a zero", csv, isin, found: [row], quotes: [row], refused: open && mode === "replace",
+            held: [holding(row.symbol, exchange, "USD", { isin: draw([undefined, isin]) })], named: [],
+            fix: exchange === "US" ? "refused a listing saved under its market" : undefined,
+          }, mode),
+          ...open ? {} : { untouched: mode === "merge" ? ["KO:NYSE"] : [] },
+        };
+      }
+      // 7. An ordinary row of one counter beside a zero whose currency may be the account's.
+      {
+        const { isin, rows } = tencent;
+        const saved = draw([undefined, isin]);
+        const currency = draw(["CNY", "HKD"]);
+        const counters = draw([[rows[1]!], rows]);
+        const lines = [`A,,${isin},HKEX,0,${currency},SUMMARY`, "B,0700,,HKEX,4,HKD,SUMMARY"];
+        const csv = ["ClientAccountID,Symbol,ISIN,ListingExchange,Position,Currency,LevelOfDetail",
+          ...draw([lines, lines.toReversed()]), "C,MSFT,,NASDAQ,2,USD,SUMMARY"].join("\n");
+        const other = finish({
+          pattern: "a counted counter beside a zero", csv, isin, found: rows, quotes: rows, refused: false,
+          held: counters.map((row) => holding(row.symbol, row.exchange, row.currency, { isin: saved })), named: ["80700:HKEX"],
+          fix: mode === "replace" && !saved && currency === "HKD" ? "kept other counter" : undefined,
+        }, mode);
+        yield { ...other, untouched: other.untouched.filter((listing) => listing !== "0700:HKEX") };
       }
     }
   }
