@@ -105,6 +105,7 @@ type Workspace = Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]> & {
 
 interface TabVersion {
   firstIntent?: string;
+  firstEditedAt?: number | null;
   deletionId?: string;
   editedAt?: number | null;
   id: string;
@@ -158,6 +159,8 @@ function tabIntent(tab: SavedLayout): string {
 }
 
 interface Stamp {
+  /** A legacy workspace date must stay distinguishable when another client relays it. */
+  workspaceTime?: boolean;
   repair?: boolean;
   intent: string;
   editedAt: number | null;
@@ -308,6 +311,7 @@ function reconcileKeys(local: SavedLayout[], remote: SavedLayout[], keys: TabKey
 }
 
 interface Row {
+  workspaceTime?: boolean;
   repair?: boolean;
   tab: SavedLayout;
   index: number;
@@ -376,7 +380,10 @@ function chooseTab(
   // here (including closing the tab) is relative to it.
   if (remote && pending && !pending.deletionId) {
     const intent = tabIntent({ ...remote.tab, id: pending.id });
-    if (pending.intent === intent || pending.firstIntent === intent) original = remote.tab;
+    // A peer can deliberately return to the same content. Legacy
+    // writers strip tab times, leaving only the content to compare.
+    const matches = (key?: string, time?: number | null) => key === intent && (remote.workspaceTime || time === remote.time);
+    if (matches(pending.intent, pending.editedAt) || matches(pending.firstIntent, pending.firstEditedAt)) original = remote.tab;
   }
   // Another device could only edit our new ID after receiving it.
   if (!original && local && remote && !remote.repair && pending?.intent === tabIntent(local.tab)) original = local.tab;
@@ -474,7 +481,11 @@ export function mergeLayouts(
   const dates = stamps(rendered, memo, memo?.intent === layoutIntent(rendered) ? memo.editedAt : now);
   const here = rows(local, localKeys, i => dates[i]!.editedAt);
   const there = rows(remote, remoteKeys, i => editedAt(remote, i, context.pushedAt));
-  for (const row of there.values()) row.repair = tabStamp(remote, row.index)?.repair === true;
+  for (const row of there.values()) {
+    const stamp = tabStamp(remote, row.index);
+    row.workspaceTime = !stamp || stamp.workspaceTime === true;
+    row.repair = stamp?.repair === true;
+  }
   const prior = before === local ? here : rows(before, startKeys, () => null);
   const selected = localKeys[local.activeLayoutIndex]!;
   const switched = selected !== startKeys[before.activeLayoutIndex];
@@ -535,7 +546,8 @@ export function mergeLayouts(
     layoutDeletions,
     layoutEditTimes: layouts.map((tab, i) => {
       const row = winners.get(keys[i]!)!;
-      return { intent: tabIntent(tab), editedAt: row.time, ...(row.repair && { repair: true }) };
+      return { intent: tabIntent(tab), editedAt: row.time,
+        ...(row.workspaceTime && { workspaceTime: true }), ...(row.repair && { repair: true }) };
     }),
   } : remote;
   // A concurrent push can reject even a settings-only write. The next pull must know
@@ -568,8 +580,11 @@ function fingerprints(copy: Workspace, pending?: TabVersion[], pulled?: Workspac
     if (!tab.id) return [];
     const previous = prior.get(tab.id);
     const firstIntent = previous?.firstIntent ?? previous?.intent;
+    const firstEditedAt = previous?.firstIntent ? previous.firstEditedAt : previous?.editedAt;
     const intent = tabIntent(tab);
-    return [{ id: tab.id, intent, editedAt: editedAt(copy, i), ...(firstIntent !== intent && { firstIntent }) }];
+    const time = editedAt(copy, i);
+    return [{ id: tab.id, intent, editedAt: time,
+      ...(firstIntent && (firstIntent !== intent || firstEditedAt !== time) && { firstIntent, firstEditedAt }) }];
   });
 }
 
@@ -623,7 +638,7 @@ export function withLayoutProvenance(
     if (!baseline || typeof key !== "number") return tab;
     const original = baseline.layouts[key]!;
     if (tab.id !== original.id || !sameTab(tab, original)) return tab;
-    dates[index] = tabStamp(baseline, key) ?? { intent: tabIntent(tab), editedAt: editedAt(baseline, key) };
+    dates[index] = tabStamp(baseline, key) ?? { intent: tabIntent(tab), editedAt: editedAt(baseline, key), workspaceTime: true };
     return original;
   });
   if (baseline && baseline.layouts.length === layouts.length && layouts.every((tab, i) => tab === baseline.layouts[i])) {
