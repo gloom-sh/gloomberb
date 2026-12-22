@@ -11,6 +11,7 @@ import { buildDesk, DESKS } from "../layout/desks";
 import { applyFirstRunLayout, buildFirstRunLayout, onboardingDeskLayoutId } from "../components/onboarding/first-run-workspace";
 import * as configStore from "../data/config/store";
 import { createBrowserConfigStore } from "../renderers/browser/config-host";
+import { createSharedCloud } from "../test-support/sync-cloud";
 import { captureConfigSaves } from "../test-support/config-store";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
@@ -1411,44 +1412,6 @@ test("a broker profile removed on one device stays removed after another device 
 });
 
 /**
- * One account's synced copy, replaced whole by each push. Like the Cloud with
- * If-Match, it refuses a push merged with an older revision than it holds.
- */
-function createSharedCloud() {
-  let snapshot: SyncSnapshot | null = null;
-  let revision = 0;
-  return {
-    revision: () => revision,
-    config: () => snapshot?.contributors["core.config"]?.payload as AppState["config"] | undefined,
-    updateConfig: (update: (config: AppState["config"]) => AppState["config"]) => {
-      const contributor = snapshot!.contributors["core.config"]!;
-      snapshot = { ...snapshot!, contributors: { ...snapshot!.contributors, "core.config": {
-        ...contributor, payload: update(contributor.payload as AppState["config"]),
-      } } };
-      revision += 1;
-    },
-    transport: (device: { online: boolean; duringPull?: () => void; afterPush?: () => void; beforePush?: () => Promise<void> }): SyncTransport => ({
-      id: "shared-cloud",
-      isAvailable: () => true,
-      pullSnapshot: async () => {
-        if (!device.online) throw new Error("offline");
-        const response = { snapshot, revision: snapshot ? revision : null, updatedAt: snapshot?.createdAt ?? null };
-        device.duringPull?.();
-        return response;
-      },
-      pushSnapshot: async (next, options) => {
-        await device.beforePush?.();
-        if (options?.baseRevision != null && options.baseRevision !== revision) throw new SyncRevisionConflictError();
-        snapshot = next;
-        revision += 1;
-        device.afterPush?.();
-        return { revision, updatedAt: next.createdAt };
-      },
-    }),
-  };
-}
-
-/**
  * A signed-in app on its own machine. Its config, sync baseline and memos
  * survive a restart. A terminal has no desktop windows, so like the terminal
  * app it draws a pane in one as a floating pane.
@@ -1953,8 +1916,8 @@ test("blocked browser config writes defer only layouts while both contributors s
     await web.sync("startup");
     const baseline = web.history().baseline as AppState["config"];
     const browser = fullBrowserStore();
-    spyOn(configStore, "saveConfig").mockImplementation(async config => {
-      if (config.dataDir === "/devices/web") return browser.saveConfig(config);
+    spyOn(configStore, "saveConfig").mockImplementation(async (config, options) => {
+      if (config.dataDir === "/devices/web") return browser.saveConfig(config, options);
       configSaves.push(config);
     });
     // Same revision: the failed save happens in collect, without apply.

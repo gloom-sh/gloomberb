@@ -1,4 +1,3 @@
-import { verifyConfigWrite } from "../data/json-storage";
 import { saveConfig } from "../data/config/store";
 import { withoutEmbeddedPanes } from "../layout/embedded-pane-id";
 import type { AppConfig } from "../types/config";
@@ -19,10 +18,10 @@ function resolveConfig(source: ConfigSource): AppConfig {
   return withoutEmbeddedPanes(typeof source === "function" ? source() : source);
 }
 
-const configSaveScheduler = createPersistScheduler<{ source: ConfigSource; replaceWorkspace?: boolean }>({
+const configSaveScheduler = createPersistScheduler<{ source: ConfigSource; options?: Parameters<typeof saveConfig>[1] }>({
   delayMs: CONFIG_SAVE_DEBOUNCE_MS,
-  save: ({ source, replaceWorkspace }) => measurePerfAsync("persist.config.save", () =>
-    verifyConfigWrite(() => saveConfig(resolveConfig(source), { replaceWorkspace }))),
+  save: ({ source, options }) => measurePerfAsync("persist.config.save", () =>
+    saveConfig(resolveConfig(source), options)),
   onError: (error) => {
     log.warn("config.save.failed", { error: errorMessage(error) });
   },
@@ -37,5 +36,5 @@ export function scheduleConfigSave(config: ConfigSource, options: { delayMs?: nu
 }
 
 export async function saveConfigImmediately(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void> {
-  await configSaveScheduler.saveImmediately({ source: config, ...options });
+  await configSaveScheduler.saveImmediately({ source: config, options: { ...options, requirePersistence: true } });
 }

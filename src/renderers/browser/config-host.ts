@@ -140,14 +140,24 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
       }
       // A save asked for before the workspace was replaced, or made from what the app showed then.
       if (shared.isReplaced(next)) {
+        if (options?.requirePersistence) throw new Error("The workspace was replaced.");
         logFailure("web-config", "Did not save a config of the workspace that was replaced")(null);
         return;
       }
-      try { save(next); } catch (error) { logFailure("web-config", "Could not save the workspace")(error); }
+      try {
+        // In memory-only mode this is the account's working copy. Cloud sync
+        // needs to publish it even though it cannot outlive this page.
+        save(next);
+      } catch (error) {
+        if (options?.requirePersistence) throw error;
+        logFailure("web-config", "Could not save the workspace")(error);
+      }
     },
     async initDataDir(dataDir) {
       const config = createBrowserDefaultConfig(dataDir, search, screen?.());
-      write(JSON.stringify(config));
+      try { write(JSON.stringify(config)); } catch (error) {
+        logFailure("web-config", "Could not save the starter workspace")(error);
+      }
       return shared.mark(config);
     },
     async resetAllData(dataDir) {

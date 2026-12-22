@@ -11,15 +11,6 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-// The browser host uses the same best-effort setter for boot, reset and
-// scheduled saves. Only a caller waiting for persistence needs a rejection.
-let configWriteFailures = 0;
-export async function verifyConfigWrite(save: () => Promise<void>): Promise<void> {
-  const before = configWriteFailures;
-  await save();
-  if (configWriteFailures !== before) throw new Error("Browser config could not be saved.");
-}
-
 /** localStorage wrapper that keeps the app usable when JSON or quota is bad. */
 export class SafeJsonStorage<T> {
   private value: T;
@@ -94,7 +85,6 @@ export class SafeJsonStorage<T> {
       this.write(value);
     } catch (error) {
       this.unsaved = true;
-      if (this.key === BROWSER_STORAGE_KEYS.config) configWriteFailures++;
       logFailure("data.json-storage", "Saving browser JSON storage failed")(error);
     }
   }
