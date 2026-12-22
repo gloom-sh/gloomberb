@@ -6,7 +6,7 @@ import { listingSuffixVenue, tickerHasListingSuffix } from "../sources/listing-s
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 import { fnv1aHashString, stableStringify } from "../utils/hash";
 import { isRecord, recordOrNull } from "../utils/guards";
-import { brokerOwnedInstanceId, detachPortfolioFromBroker } from "./broker-instances";
+import { detachPortfolioFromBroker } from "./broker-instances";
 import { mergeConfigPayload } from "./config-merge";
 import { isLocalOnlyPortfolio, localOnlyScope } from "./local-only";
 import { sanitizePosition } from "./sanitize";
@@ -617,6 +617,7 @@ export function evaluateManualLotPreflight({
 
   // 1. Simulate config merge purely to identify portfolios removed by this pull (broker profile or manual portfolio removal).
   const removingPortfolios = new Map<string, Portfolio>();
+  const detachedPortfolios = new Map<string, Portfolio>();
   if (rawConfigPayload !== undefined) {
     const pushedAt = snapshot.contributors[CORE_CONFIG_ID]?.updatedAt;
     const simulated = mergeConfigPayload(
@@ -628,15 +629,12 @@ export function evaluateManualLotPreflight({
       scope,
     );
     if (simulated) {
-      const remainingPortfolioIds = new Set(simulated.portfolios.map((portfolio) => portfolio.id));
-      const remainingBrokerIds = new Set(simulated.brokerInstances.map((instance) => instance.id));
+      const remaining = new Map(simulated.portfolios.map((portfolio) => [portfolio.id, portfolio]));
       for (const portfolio of state.config.portfolios) {
         if (scope && isLocalOnlyPortfolio(portfolio, scope)) continue;
-        const ownerId = brokerOwnedInstanceId(portfolio);
-        const brokerRemoved = !!ownerId && !remainingBrokerIds.has(ownerId);
-        if (!remainingPortfolioIds.has(portfolio.id) || brokerRemoved) {
-          removingPortfolios.set(portfolio.id, portfolio);
-        }
+        const kept = remaining.get(portfolio.id);
+        if (!kept) removingPortfolios.set(portfolio.id, portfolio);
+        else if (portfolio.brokerId && !kept.brokerId) detachedPortfolios.set(portfolio.id, kept);
       }
     }
   }
@@ -699,11 +697,9 @@ export function evaluateManualLotPreflight({
     overrides.set(ticker, map);
   };
   const conflicts: ManualLotConflictScope[] = [];
-  const detachedPortfolios = new Map<string, Portfolio>();
-  const keptRemovedPortfolios = new Set<string>();
+
 
   for (const ticker of [...allTickers].sort()) {
-    if (aliasKeysToSkip.has(ticker)) continue;
     const localRecord = state.tickers.get(ticker);
     const localMeta = localRecord?.metadata;
     const pulledRow = pulledTickersById?.get(ticker);
@@ -792,7 +788,6 @@ export function evaluateManualLotPreflight({
         }
         const picked = resolution[id];
         if (picked === "keep-local") {
-          keptRemovedPortfolios.add(portfolioId);
           detachedPortfolios.set(portfolioId, conflictScope.detachedPortfolio!);
           setOverride(ticker, portfolioId, {
             mode: "local",
@@ -813,7 +808,8 @@ export function evaluateManualLotPreflight({
       }
 
       // Case 1: Incomplete collections payload (no tickers list, missing positions, or alias-only legacy replay).
-      if (remoteLots === null) continue;
+      // A listing migration cannot protect an alias from an earlier config deletion.
+      if (remoteLots === null || aliasKeysToSkip.has(ticker)) continue;
 
       // Case 2: Valid adoption checkpoint exists for this scope (from an unpushed pull / CAS rejection).
       if (adoptedScope) {
@@ -1031,7 +1027,7 @@ export function evaluateManualLotPreflight({
 
   const removedPortfolioIds = new Set<string>();
   for (const portfolioId of removingPortfolios.keys()) {
-    if (!keptRemovedPortfolios.has(portfolioId)) removedPortfolioIds.add(portfolioId);
+    if (!detachedPortfolios.has(portfolioId)) removedPortfolioIds.add(portfolioId);
   }
 
   return {

@@ -132,12 +132,22 @@ export function withoutRemovedBrokerPortfolios(
     syncedIds.has(instance.id) && !remaining.has(instance.id) ? [instance.id] : []
   )));
   if (removed.size === 0) return next.portfolios;
-  const pulledIds = Array.isArray(pulledPortfolios) ? idsOf(pulledPortfolios) : new Set<string>();
-  const portfolios = next.portfolios.filter((portfolio) => {
+  const pulled = new Map((Array.isArray(pulledPortfolios) ? pulledPortfolios : [])
+    .filter(isRecord).map((portfolio) => [portfolio.id, portfolio]));
+  return next.portfolios.flatMap((portfolio) => {
     const ownerId = brokerOwnedInstanceId(portfolio);
-    return !ownerId || !removed.has(ownerId) || pulledIds.has(portfolio.id);
+    if (!ownerId || !removed.has(ownerId)) return [portfolio];
+    const incoming = pulled.get(portfolio.id);
+    if (!incoming) return [];
+    // A linked receiver may have retained its newer broker stamp or local credentials.
+    // The stable id survived the removal, but the old connection did not.
+    const manual = detachPortfolioFromBroker(portfolio);
+    if (typeof incoming.brokerId !== "string") return [manual];
+    return [{
+      ...manual, brokerId: incoming.brokerId,
+      ...(typeof incoming.lastSyncedAt === "number" ? { lastSyncedAt: incoming.lastSyncedAt } : {}),
+    }];
   });
-  return portfolios.length === next.portfolios.length ? next.portfolios : portfolios;
 }
 
 export interface RemovedBrokerHoldings {
@@ -160,14 +170,19 @@ export function removedBrokerHoldings(
   const instanceIds = new Set(before.brokerInstances.flatMap((instance) => (
     remaining.has(instance.id) ? [] : [instance.id]
   )));
-  const keptPortfolios = new Set(after.portfolios.map((portfolio) => portfolio.id));
+  const keptPortfolios = new Map(after.portfolios.map((portfolio) => [portfolio.id, portfolio]));
   const detachedPortfolioIds = new Set<string>(
     [...(options?.detachedPortfolioIds ?? [])].filter((id) => keptPortfolios.has(id)),
   );
   const portfolioIds = new Set<string>();
   for (const portfolio of before.portfolios) {
     const ownerId = brokerOwnedInstanceId(portfolio);
-    if (ownerId && instanceIds.has(ownerId) && !keptPortfolios.has(portfolio.id)) {
+    const kept = keptPortfolios.get(portfolio.id);
+    // Sanitized positions have no instance id. Purge old imports by stable portfolio id
+    // even on devices that missed the removal and first see a detached or relinked book.
+    if (kept && ((ownerId && instanceIds.has(ownerId)) || (portfolio.brokerId && portfolio.brokerId !== kept.brokerId))) {
+      detachedPortfolioIds.add(portfolio.id);
+    } else if (ownerId && instanceIds.has(ownerId) && !kept) {
       portfolioIds.add(portfolio.id);
     }
   }
@@ -190,7 +205,7 @@ export function withoutRemovedBrokerHoldings(ticker: TickerRecord, removed: Remo
     if (removed.detachedPortfolioIds.has(position.portfolio)) {
       return isManual;
     }
-    if (position.brokerInstanceId && removed.instanceIds.has(position.brokerInstanceId)) return false;
+    if (!isManual && position.brokerInstanceId && removed.instanceIds.has(position.brokerInstanceId)) return false;
     if (removed.portfolioIds.has(position.portfolio)) return false;
     return true;
   });
