@@ -178,6 +178,13 @@ function matchesVenue(hint: string | null, venue: string): boolean {
   return brokerVenueCodes(hint).includes(venue);
 }
 
+/** The venue a cell names, or null for none and for one the app cannot place (BVME, Chi-X, --), which rules no listing out. */
+export function recognizedVenue(text: string | null | undefined): string | null {
+  const market = portfolioVenue(text);
+  if (!text || !market) return null;
+  return brokerVenueCodes(text).length || market === "US" || market === "CN" || isKnownExchangeCode(ibkrVenueIdentity(ibkrVenue(text))) ? text : null;
+}
+
 type ListingFields = Pick<IsinListingHints, "ticker" | "exchange" | "listingCurrency" | "sharedCurrency">;
 
 /** Check the same constraints on search hits, manual picks and the final saved listing. */

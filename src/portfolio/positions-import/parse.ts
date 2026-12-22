@@ -476,9 +476,9 @@ const BOND_UNIT = /^(?:nominale?|nom\.?|%|prozent)$/i;
 /** A CUSIP where a ticker should be: a security with no ticker, which a broker's export means a bond or CD. */
 const CUSIP = /^[0-9]{3}[0-9A-Z]{5}[0-9]$/;
 const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^:]{0,19}$/;
-/** A symbol cell with nothing else on its row, read as a ticker only when written as one: upper case or a number (never 401K), and short. */
-const LONE_TICKER = /^(?:[A-Z][A-Z0-9.\-/]{0,9}|\d{3,6}|\d[A-Z0-9]{0,5}(?=[.:]))(?:\.[A-Z]{1,3})?(?::[A-Z0-9]{2,8})?$/;
-/** Any other spelling could be a heading or a footer: a ticker only where the row marks its share count as missing (--). */
+/** A symbol cell with nothing else on its row, read as a ticker only when written as one: upper case and short, or a number with a suffix or venue (0700.HK, 5:HKG). */
+const LONE_TICKER = /^(?:[A-Z][A-Z0-9.\-/]{0,9}|\d[A-Z0-9]{0,5}(?=[.:]))(?:\.[A-Z]{1,3})?(?::[A-Z][A-Z0-9]{1,7})?$/;
+/** Any other spelling could be a heading, a year or a page number: a ticker only where the row marks its share count as missing (--). */
 const LONE_UNCOUNTED_TICKER = /^(?=.{1,15}$)(?:[a-z0-9][a-z0-9.\-/:]*|[A-Z0-9][A-Z0-9.\-/:]*)$/;
 /** An ISIN with a character wrong, missing or added: it names a security, though not which. */
 const ISIN_LIKE = /^[A-Z]{2}[A-Z0-9]{8,10}\d$/;
@@ -525,11 +525,27 @@ export function readCusip(text: string | null | undefined): string | null {
   if (/^[A-Z0-9*@#]{8}\d$/.test(code)) return /^0+$/.test(code) ? null : code;
   if (!/^\d{5,8}$/.test(code)) return null;
   const padded = code.padStart(9, "0");
-  const sum = [...padded.slice(0, 8)].reduce((total, char, index) => {
+  return checksAsCusip(padded) ? padded : null;
+}
+
+/** Whether nine digits end in the check digit of a CUSIP. */
+function checksAsCusip(code: string): boolean {
+  const sum = [...code.slice(0, 8)].reduce((total, char, index) => {
     const digit = Number(char) * (index % 2 ? 2 : 1);
     return total + Math.floor(digit / 10) + digit % 10;
   }, 0);
-  return (10 - (sum % 10)) % 10 === Number(padded[8]) ? padded : null;
+  return (10 - (sum % 10)) % 10 === Number(code[8]);
+}
+
+/** The ISINs a CUSIP is part of: a US security's, and a Canadian one's. */
+export function isinsOfCusip(cusip: string): string[] {
+  return ["US", "CA"].flatMap((country) => {
+    for (let check = 0; check < 10; check += 1) {
+      const isin = readIsin(`${country}${cusip}${check}`);
+      if (isin) return [isin];
+    }
+    return [];
+  });
 }
 
 /** A WKN: six letters and digits, at least one a digit. */
@@ -1048,6 +1064,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const rawSymbol = cell("symbol") || (header.layout === "saxo" ? qualifiedSaxoSymbol(cell("description")) : "");
   // DEGIRO's Symbol/ISIN, a WKN/ISIN column: a cell is the code it reads as.
   const isin = readIsin(cell("isin")) ?? readIsin(rawSymbol) ?? readIsin(cell("wkn"));
+  const isinCell = cell("isin").replace(/\s+/g, "").toUpperCase();
   const wkn = readWkn(cell("wkn")) ?? (isin ? null : readWkn(cell("isin")));
   const cusipCell = readCusip(cell("cusip"));
   // Blank rows, account titles ("Individual ...321") and footers fill one cell at most. An identifier
@@ -1055,7 +1072,9 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   if (filled.length < 2) {
     const lone = filled[0]?.trim();
     const uncounted = /^-+$/.test(cell("quantity"));
-    const named = lone && (isin || cusipCell || (lone === rawSymbol || wkn
+    // Nine digits are as likely an account number, unless they check.
+    const cusipNamed = cusipCell && (uncounted || /\D/.test(cusipCell) || checksAsCusip(cusipCell));
+    const named = lone && (isin || cusipNamed || (lone === rawSymbol || wkn
       ? LONE_TICKER.test(lone) || (uncounted && LONE_UNCOUNTED_TICKER.test(lone))
       : rawSymbol));
     if (!named) return { kind: "ignored" };
@@ -1080,7 +1099,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const cusip = CUSIP.test(ticker) ? ticker : cusipCell ?? undefined;
   const sharedCurrency = header.sharedCurrency && header.listingCurrencyColumn === header.positionCurrencyColumn;
   const skip = (kind: keyof typeof SKIP_REASONS): RowReading => {
-    const symbol = kind === "option" ? rawSymbol : identifier;
+    const symbol = kind === "option" ? rawSymbol : kind === "badIsin" ? isinCell : identifier;
     return {
       kind: "skipped",
       skipped: skippedFileRow({
@@ -1113,7 +1132,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     return skip("unsupported");
   }
   if (!ticker && !isin) {
-    return skip(filled.length < 2 ? "noShares" : wkn ? "wknOnly" : ISIN_LIKE.test(cell("isin").replace(/\s+/g, "").toUpperCase()) ? "badIsin" : "noTicker");
+    return skip(filled.length < 2 ? "noShares" : wkn ? "wknOnly" : ISIN_LIKE.test(isinCell) ? "badIsin" : "noTicker");
   }
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
