@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Box, Text, useUiHost } from "../ui";
+import { Box, ScrollBox, type ScrollBoxRenderable, Text, TextAttributes, useUiHost } from "../ui";
 import { useViewport } from "../react/input";
 import { type PromptContext, useDialog, useDialogKeyboard } from "../ui/dialog";
 import { useToastHost } from "../ui/toast";
@@ -13,12 +13,13 @@ import type {
   ManualLotConflictScope,
 } from "../sync/manual-lot-conflicts";
 import type { TickerPosition } from "../types/ticker";
+import { wrapTextLines } from "../utils/text-wrap";
 import { logFailure } from "../utils/log-failure";
 import { Button } from "./ui/button";
 import { DialogActions } from "./ui/dialog-actions";
 import { DialogFrame, fitDialogWidth } from "./ui/frame";
 
-const DIALOG_WIDTH = 64;
+const DIALOG_WIDTH = 74;
 const MAX_SHOWN_LOTS = 6;
 
 type DialogOutcome =
@@ -28,54 +29,33 @@ type DialogOutcome =
 
 function formatLotLine(lot: TickerPosition): string {
   const parts: string[] = [];
-  if (lot.side === "short") parts.push("short");
-  parts.push(`${lot.shares} sh`);
+  if (lot.side === "short") parts.push(t("short"));
+  parts.push(tf("{shares} sh", { shares: lot.shares }));
   if (lot.avgCost !== undefined) {
     parts.push(`@ ${lot.avgCost}${lot.currency ? ` ${lot.currency}` : ""}`);
   } else if (lot.currency) {
     parts.push(`(${lot.currency})`);
   }
-  if (lot.priceBasis) parts.push(`[${lot.priceBasis}]`);
+  if (lot.priceBasis) {
+    const basis = {
+      "per-unit": t("per unit"), "percent-of-par": t("% of par"),
+      points: t("points"), "thirty-seconds": t("32nds"),
+    };
+    parts.push(`[${basis[lot.priceBasis]}]`);
+  }
   if (lot.dateAcquired) parts.push(lot.dateAcquired);
   if (lot.costFxRate != null && lot.costFxCurrency) {
-    const origin = lot.costFxSource ? ` ${lot.costFxSource}` : "";
-    parts.push(`FX ${lot.costFxRate} ${lot.costFxCurrency}${origin}`);
+    parts.push(`FX ${lot.costFxRate} ${lot.costFxCurrency}`);
+    if (lot.costFxSource) parts.push(lot.costFxSource);
+    if (lot.costFxDate) parts.push(lot.costFxDate);
   }
   return parts.join(" ");
 }
 
-function summarizeLotList(lots: readonly TickerPosition[], emptyLabel: string): string[] {
-  if (lots.length === 0) return [emptyLabel];
-  const shown = lots.slice(0, MAX_SHOWN_LOTS).map((lot) => `• ${formatLotLine(lot)}`);
-  if (lots.length > MAX_SHOWN_LOTS) {
-    shown.push(tf("… and {count} more", { count: lots.length - MAX_SHOWN_LOTS }));
-  }
-  return shown;
-}
-
 function scopeExplanation(scope: ManualLotConflictScope): string {
-  if (scope.kind === "removed-portfolio") {
-    return t("Another device removed this broker profile, while this device holds unsynced manual lots in it.");
-  }
-  if (scope.kind === "untracked-diverged") {
-    return t("Both devices hold different manual lots for this listing with no shared sync history.");
-  }
-  return t("Both devices changed manual lots for this listing since the last synced copy.");
-}
-
-function choiceExplanation(scope: ManualLotConflictScope): string[] {
-  const lines: string[] = [];
-  if (scope.kind === "removed-portfolio") {
-    lines.push(t("Keep this device: keeps these manual lots in a standalone portfolio and removes the broker profile and imports."));
-    lines.push(t("Use cloud: removes the broker profile, its imports, and these manual lots."));
-  } else {
-    lines.push(tf("Keep this device: keeps this device's {count} lot(s) and replaces cloud.", { count: scope.localLots.length }));
-    lines.push(tf("Use cloud: adopts cloud's {count} lot(s) for this listing.", { count: scope.cloudLots.length }));
-    if (scope.choices.includes("keep-both") && scope.combinedLots) {
-      lines.push(tf("Keep both: combines both sides into {count} lot(s).", { count: scope.combinedLots.length }));
-    }
-  }
-  return lines;
+  if (scope.kind === "removed-portfolio") return t("This portfolio was removed on another device.");
+  if (scope.kind === "untracked-diverged") return t("These lots differ and have no shared sync history.");
+  return t("Both devices changed these lots since the last sync.");
 }
 
 interface ManualLotConflictDialogProps extends PromptContext<DialogOutcome> {
@@ -85,8 +65,10 @@ interface ManualLotConflictDialogProps extends PromptContext<DialogOutcome> {
 function ManualLotConflictDialog({ resolve, conflict }: ManualLotConflictDialogProps) {
   const colors = useThemeColors();
   const desktop = useUiHost().kind === "desktop-web";
-  const { width: viewportWidth } = useViewport();
-  const terminalWidth = Math.max(32, Math.min(DIALOG_WIDTH, viewportWidth - 8));
+  const viewport = useViewport();
+  const terminalWidth = Math.max(1, Math.min(DIALOG_WIDTH, viewport.width - 8));
+  const scroll = useRef<ScrollBoxRenderable>(null);
+  const [expanded, setExpanded] = useState(false);
   const liveConflict = useManualLotConflict();
   const [step, setStep] = useState(0);
   const [picked, setPicked] = useState<Record<string, ManualLotConflictChoice>>({});
@@ -99,12 +81,24 @@ function ManualLotConflictDialog({ resolve, conflict }: ManualLotConflictDialogP
   }, [conflict.id, liveConflict, resolve]);
 
   const scope = conflict.scopes[Math.min(step, conflict.scopes.length - 1)]!;
-  const hasKeepBoth = scope.choices.includes("keep-both") && !!scope.combinedLots;
+  const combined = scope.choices.includes("keep-both") ? scope.resultLots["keep-both"] : undefined;
+  const lists = [
+    { label: t("This device"), lots: scope.resultLots["keep-local"] },
+    { label: t("Cloud"), lots: scope.resultLots["use-cloud"] },
+    ...(combined ? [{ label: t("Keep both"), lots: combined }] : []),
+  ];
+  const expandable = lists.some(({ lots }) => lots.length > MAX_SHOWN_LOTS);
+  const toggle = () => {
+    setExpanded(value => !value);
+    scroll.current?.scrollTo(0);
+  };
 
   const choose = (choice: ManualLotConflictChoice) => {
     if (!scope.choices.includes(choice)) return;
     const next = { ...picked, [scope.id]: choice };
     if (step + 1 < conflict.scopes.length) {
+      setExpanded(false);
+      scroll.current?.scrollTo(0);
       setPicked(next);
       setStep(step + 1);
       return;
@@ -124,8 +118,15 @@ function ManualLotConflictDialog({ resolve, conflict }: ManualLotConflictDialogP
       choose("keep-local");
     } else if (key === "c") {
       choose("use-cloud");
-    } else if (key === "b" && hasKeepBoth) {
+    } else if (key === "b" && combined) {
       choose("keep-both");
+    } else if (key === "e" && expandable) {
+      toggle();
+    } else if (scroll.current) {
+      const box = scroll.current;
+      const page = Math.max(1, (box.viewport?.height ?? 2) - 1);
+      const delta = key === "up" ? -1 : key === "down" ? 1 : key === "pageup" ? -page : key === "pagedown" ? page : 0;
+      if (delta) box.scrollTo(Math.max(0, box.scrollTop + delta));
     }
   });
 
@@ -135,68 +136,77 @@ function ManualLotConflictDialog({ resolve, conflict }: ManualLotConflictDialogP
   const title = conflict.scopes.length > 1
     ? tf("Sync Conflict ({current}/{total})", { current: step + 1, total: conflict.scopes.length })
     : t("Sync Conflict");
-  const footer = hasKeepBoth
-    ? t("K keep this device · C use cloud · B keep both · Esc review later")
-    : t("K keep this device · C use cloud · Esc review later");
-
-  const localLines = summarizeLotList(scope.localLots, t("None (deleted)"));
-  const cloudLines = summarizeLotList(
-    scope.cloudLots,
-    scope.kind === "removed-portfolio" ? t("Removed with broker profile") : t("None (deleted)"),
-  );
-  const explanations = choiceExplanation(scope);
+  const heading = `${scope.ticker} · ${portfolioLabel}`;
+  const explanation = scopeExplanation(scope);
+  const note = scope.kind === "removed-portfolio"
+    ? t("Choose Keep this device to retain these lots in a standalone portfolio.") : null;
+  const sections = lists.map(({ label, lots }) => ({
+    label: tf("{label} ({count})", { label, count: lots.length }),
+    lines: lots.length ? (expanded ? lots : lots.slice(0, MAX_SHOWN_LOTS)).map(formatLotLine) : [t("No lots")],
+  }));
+  const rows = (line: string) => wrapTextLines(line, Math.max(1, terminalWidth - 2)).length;
+  const contentRows = desktop ? 0 : rows(heading) + rows(explanation) + (note ? rows(note) : 0)
+    + sections.reduce((total, section) => total + 2 + section.lines.reduce((n, line) => n + rows(line), 0), 0);
+  const availableRows = Math.max(1, viewport.height - 10 - (expandable ? 1 : 0) - (terminalWidth < 70 ? 2 : 0));
 
   return (
-    <DialogFrame title={title} footer={footer} desktopFooter={null} onClose={dismiss}>
-      <Box flexDirection="column" {...(desktop ? { style: { width: fitDialogWidth(DIALOG_WIDTH) } } : { width: terminalWidth })}>
-        <Text fg={colors.textBright} wrapText>{`${scope.ticker} · ${portfolioLabel}`}</Text>
-        <Box height={1} />
-        <Text fg={colors.text} wrapText>{scopeExplanation(scope)}</Text>
-        <Box height={1} />
-        <Text fg={colors.textDim}>{t("This device (held):")}</Text>
-        {localLines.map((line, index) => (
-          <Text key={`local-${index}`} fg={colors.text} wrapText>{`  ${line}`}</Text>
-        ))}
-        <Box height={1} />
-        <Text fg={colors.textDim}>{t("Cloud (incoming):")}</Text>
-        {cloudLines.map((line, index) => (
-          <Text key={`cloud-${index}`} fg={colors.text} wrapText>{`  ${line}`}</Text>
-        ))}
-        <Box height={1} />
-        {explanations.map((line, index) => (
-          <Text key={`explain-${index}`} fg={colors.textDim} wrapText>{line}</Text>
-        ))}
-        <Box height={1} />
+    <Box flexDirection="column" {...(desktop
+      ? { style: { width: fitDialogWidth(DIALOG_WIDTH), maxHeight: "calc(100vh - 64px)" } }
+      : { width: terminalWidth })}>
+      <DialogFrame title={title} onClose={dismiss} shrinkable>
+        <ScrollBox ref={scroll} scrollY focusable={false}
+          {...(desktop ? { style: { overflowX: "hidden" } } : { height: Math.min(contentRows, availableRows) })}>
+          <Box flexDirection="column" flexShrink={0}>
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD} wrapText>{heading}</Text>
+            <Text fg={colors.textMuted} wrapText>{explanation}</Text>
+            {note && <Text fg={colors.textMuted} wrapText>{note}</Text>}
+            {sections.map(({ label, lines }) => (
+              <Box key={label} flexDirection="column" marginTop={1} flexShrink={0}>
+                <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{label}</Text>
+                {lines.map((line, index) => (
+                  <Text key={index} fg={colors.text} wrapText>{line}</Text>
+                ))}
+              </Box>
+            ))}
+          </Box>
+        </ScrollBox>
+        <Box height={1} flexShrink={0} />
+        {expandable && (
+          <Box flexDirection="row" flexShrink={0}>
+            <Button label={expanded ? t("Show fewer lots") : t("Show all lots")} shortcut="E"
+              expanded={expanded} variant="plain" compact onPress={toggle} />
+          </Box>
+        )}
         <DialogActions wrap>
           <Button
             label={t("Keep this device")}
             variant="primary"
-            desktopShortcut="k"
+            shortcut="K"
             onPress={() => choose("keep-local")}
           />
           <Button
             label={t("Use cloud")}
             variant="secondary"
-            desktopShortcut="c"
+            shortcut="C"
             onPress={() => choose("use-cloud")}
           />
-          {hasKeepBoth && (
+          {combined && (
             <Button
               label={t("Keep both")}
               variant="secondary"
-              desktopShortcut="b"
+              shortcut="B"
               onPress={() => choose("keep-both")}
             />
           )}
           <Button
             label={t("Review later")}
             variant="secondary"
-            desktopShortcut="Esc"
+            shortcut="Esc"
             onPress={dismiss}
           />
         </DialogActions>
-      </Box>
-    </DialogFrame>
+      </DialogFrame>
+    </Box>
   );
 }
 
@@ -214,6 +224,7 @@ export function ManualLotConflictDialogHost() {
     const conflictId = conflict.id;
 
     void dialog.prompt<DialogOutcome>({
+      size: "large",
       closeOnClickOutside: false,
       closeOnEscape: true,
       content: (context) => <ManualLotConflictDialog {...context} conflict={conflict} />,
@@ -231,6 +242,10 @@ export function ManualLotConflictDialogHost() {
       }
       if (result.reason === "stale") {
         toast.info(t("Holdings changed before applying your choice. Review the updated state."));
+      } else if (result.reason === "unavailable") {
+        toast.error(t("Sync is unavailable. Reconnect and review the conflict again."));
+      } else if (result.reason === "invalid-choice") {
+        toast.error(t("That choice is unavailable. Review the conflict and choose again."));
       } else if (result.reason === "sync-failed") {
         toast.error(t("Could not finish syncing the conflict choice. Your holdings were kept."));
       }
