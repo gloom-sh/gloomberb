@@ -83,6 +83,7 @@ import {
   requirePortfolio,
   takeCollectionName,
 } from "./shared";
+import { splitSymbolWords } from "../../../../../cli/symbol-args";
 import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntries } from "../../../../../cli/name-entries";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
@@ -327,7 +328,18 @@ async function removeTickerFromPortfolioCommand(
 async function removeFromPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext) {
   await withCollectionConfigData(ctx, async (context) => {
     const { portfolio, rest } = requirePortfolioArgs(context.config, args, file, "remove", REMOVE_USAGE, ctx);
-    const list = await requireSymbolList(ctx, rest, file, REMOVE_USAGE);
+    const list = await requireSymbolList(ctx, rest, file, REMOVE_USAGE, async (entries) => {
+      const out: string[] = [];
+      for (const entry of entries) {
+        const trimmed = entry.trim();
+        if (/\s/.test(trimmed) && (await context.store.loadTicker(trimmed) || await context.store.loadTicker(trimmed.toUpperCase()))) {
+          out.push(trimmed);
+        } else {
+          out.push(...splitSymbolWords([entry]));
+        }
+      }
+      return out;
+    });
     if (list.single) {
       await removeTickerFromPortfolioCommand(portfolio, list.single, list.notes, exchange, ctx, context);
       return;

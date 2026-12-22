@@ -28,6 +28,7 @@ import type { TickerRecord } from "../../../../../types/ticker";
 import { chunked, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { errorMessage } from "../../../../../utils/errors";
 import { isKnownExchangeCode } from "../../../../../utils/exchanges";
+import { portfolioExchange } from "../../../../../portfolio/display-ticker";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
@@ -230,9 +231,11 @@ async function resolveCodeListings(
   dataProvider: DataProvider,
 ): Promise<Map<string, readonly TickerRecord[]>> {
   const known = saved.flatMap(({ metadata }) => {
+    const exchange = portfolioExchange(metadata);
+    if (exchange === null) return [];
     const cusip = savedCusip(metadata);
     return cusip || metadata.isin
-      ? [{ cusip, isin: metadata.isin?.toUpperCase(), symbol: importListingIdentity(metadata.ticker, metadata.exchange).symbol }] : [];
+      ? [{ cusip, isin: metadata.isin?.toUpperCase(), symbol: importListingIdentity(metadata.ticker, exchange).symbol }] : [];
   });
   const byCusip = Map.groupBy(known, (item) => item.cusip);
   const bySymbol = Map.groupBy(known, (item) => item.symbol);
@@ -286,11 +289,18 @@ async function reconcileListings(
   answers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
   snapshot: AppTickerRepositoryPort,
 ): Promise<void> {
-  const keyOf = ({ metadata: m }: TickerRecord) => importListingKey(m.ticker, m.exchange);
-  const agrees = (row: FilePosition, { metadata: m }: TickerRecord) =>
-    (!row.isin || !m.isin || m.isin.toUpperCase() === row.isin)
-    && !listingMismatch(row, m.ticker, m.exchange, m.currency);
-  const savedByIsin = Map.groupBy(saved, (ticker) => ticker.metadata.isin?.toUpperCase());
+  const keyOf = ({ metadata: m }: TickerRecord) => {
+    const exchange = portfolioExchange(m);
+    return exchange === null ? `malformed:${m.ticker}` : importListingKey(m.ticker, exchange);
+  };
+  const agrees = (row: FilePosition, { metadata: m }: TickerRecord) => {
+    const exchange = portfolioExchange(m);
+    return exchange !== null
+      && (!row.isin || !m.isin || m.isin.toUpperCase() === row.isin)
+      && !listingMismatch(row, m.ticker, exchange, m.currency);
+  };
+  const validSaved = saved.filter((ticker) => portfolioExchange(ticker.metadata) !== null);
+  const savedByIsin = Map.groupBy(validSaved, (ticker) => ticker.metadata.isin?.toUpperCase());
   // A symbol-only row can also name a line of an ISIN found elsewhere in the file.
   const symbols = new Map<string, Set<string>>();
   for (const [isin, hits] of answers) {
@@ -377,7 +387,7 @@ async function reconcileListings(
       }
       continue;
     }
-    for (const item of saved) {
+    for (const item of validSaved) {
       if (agrees(row, item) && peers.some((peer) => agrees(peer.row, item))) protectedKeys.add(keyOf(item));
     }
     resolutions.set(row.lookupSymbol, {
@@ -444,7 +454,12 @@ export async function lookUpFilePositions(
         const position = byKey.get(key)!;
         let isinFallback: "symbol" | "confirmed" | undefined;
         if (position.isin) {
-          const { ticker: symbol, exchange } = ticker.metadata;
+          const { ticker: symbol } = ticker.metadata;
+          const exchange = portfolioExchange(ticker.metadata);
+          if (exchange === null) {
+            resolutions.set(key, { error: `Saved ticker ${symbol} has a malformed listing exchange.` });
+            continue;
+          }
           const answer = isinAnswers.get(position.isin);
           if (!Array.isArray(answer) || !answer.some(isLiveIsinResult)) {
             // The plan also has the target holdings and can check saved ISIN evidence.

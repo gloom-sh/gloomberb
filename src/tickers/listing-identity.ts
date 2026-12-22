@@ -6,6 +6,7 @@ import { listingSuffixExchange, listingSuffixMatchesExchange, tickerHasListingSu
 import { classifyInstrumentKind } from "./search/ranking";
 import { searchContractKey } from "./search/identity";
 import { equityListingKey } from "./search/mainland-names";
+import { portfolioExchange } from "../portfolio/display-ticker";
 
 export function invalidListingContract(contract: unknown): boolean {
   return !isRecord(contract) || [contract.primaryExchange, contract.secType, contract.exchange, contract.currency,
@@ -20,7 +21,9 @@ export function tickerListing(ticker: TickerRecord) {
   const suffixed = tickerHasListingSuffix(parsed.symbol);
   const symbol = suffixed ? parsed.symbol.slice(0, parsed.symbol.lastIndexOf(".")) : parsed.symbol;
   const unresolved = (conflict: boolean) => ({ symbol, key: null, conflict });
-  const stored = canonicalExchange(metadata.exchange);
+  const rawExchange = portfolioExchange(metadata);
+  if (rawExchange === null) return unresolved(true);
+  const stored = canonicalExchange(rawExchange);
   const routed = stored === "SMART" || parsed.exchange === "SMART";
   let exchange = parsed.exchange || stored || listingSuffixExchange(parsed.symbol);
 
