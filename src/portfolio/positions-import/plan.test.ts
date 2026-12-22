@@ -5637,4 +5637,266 @@ describe("malformed saved exchange tolerance during portfolio CSV import", () =>
     expect(rawUnidentifiedPlan.removed).toEqual([]);
     expect(replaceRefusal(rawUnidentifiedPlan)).not.toBeNull();
   });
+
+  test("malformed holding matching recognizes share classes, preferreds, warrants, units, HK padding, exchange suffixes, case and stray spaces in both directions", async () => {
+    const twoLots = [
+      {
+        portfolio: "main", shares: 2, avgCost: 300, currency: "USD", broker: "manual",
+        dateAcquired: "2024-03-01", costFxRate: 0.90, costFxCurrency: "EUR", costFxSource: "manual" as const,
+      },
+      {
+        portfolio: "main", shares: 3, avgCost: 400, currency: "USD", broker: "manual",
+        dateAcquired: "2024-05-01", costFxRate: 0.92, costFxCurrency: "EUR", costFxSource: "manual" as const,
+      },
+    ];
+    const controlLot = { portfolio: "main", shares: 1, avgCost: 50, currency: "USD", broker: "manual" };
+    const absentLot = { portfolio: "main", shares: 4, avgCost: 25, currency: "USD", broker: "manual" };
+
+    // Valid ISINs for deterministic Flex lookup in both directions.
+    const BRK_ISIN = "US0846707026";
+    const AAPL_ISIN = "US0378331005";
+    const VOD_ISIN = "GB00BH4HKS39";
+    const HK700_ISIN = "KYG875721634";
+    const BAC_PR_ISIN = "US0605051046";
+    const PSA_PR_ISIN = "US74460D1090";
+    const NWAX_ISIN = "US6700024010";
+    const ABC_ISIN = "US03073E1055";
+    const RCI_ISIN = "CA7751092007";
+    const BT_ISIN = "GB0030913577";
+    const BP_ISIN = "GB0007980591";
+    const D05_ISIN = "SG1L01001701";
+
+    interface SpellingCase {
+      label: string;
+      left: string;
+      right: string;
+      exchange: string;
+      currency: string;
+      isin: string;
+      distinctKey: string;
+      /** Skip CLI reverse direction when search result uppercasing collapses mixed-case marker before staging (still tested directly via plan). */
+      cliBothDirections?: boolean;
+    }
+
+    const spellingTable: readonly SpellingCase[] = [
+      // US share classes (spaced, dotted, dashed, slashed, compact, lowercase, stray spaces)
+      { label: "spaced US share class (BRK B <-> BRK.B)", left: "BRK B", right: "BRK.B", exchange: "NYSE", currency: "USD", isin: BRK_ISIN, distinctKey: "BRK A" },
+      { label: "slashed vs hyphenated US share class (BRK/B <-> BRK-B)", left: "BRK/B", right: "BRK-B", exchange: "NYSE", currency: "USD", isin: BRK_ISIN, distinctKey: "BRK.A" },
+      { label: "compact US share class (BRKB <-> BRK.B)", left: "BRKB", right: "BRK.B", exchange: "NYSE", currency: "USD", isin: BRK_ISIN, distinctKey: "BRKA" },
+      { label: "lowercase & stray spaces US share class", left: "  brk   b  ", right: "BRK.B", exchange: "NYSE", currency: "USD", isin: BRK_ISIN, distinctKey: "  brk  a  " },
+      { label: "stray spaces around venue qualifier", left: " aapl : xnas ", right: "AAPL", exchange: "NASDAQ", currency: "USD", isin: AAPL_ISIN, distinctKey: "AAPL:XNYS" },
+      // Preferred stocks
+      { label: "preferred IBKR space vs Yahoo dash (BAC PR L <-> BAC-PL)", left: "BAC PR L", right: "BAC-PL", exchange: "NYSE", currency: "USD", isin: BAC_PR_ISIN, distinctKey: "BAC-PK" },
+      { label: "preferred dotted vs mixed-case (BAC.PR.L <-> BACpL)", left: "BAC.PR.L", right: "BACpL", exchange: "NYSE", currency: "USD", isin: BAC_PR_ISIN, distinctKey: "BAC", cliBothDirections: false },
+      { label: "preferred Series U vs unit control (PSA.PR.U <-> PSA-PU)", left: "PSA.PR.U", right: "PSA-PU", exchange: "NYSE", currency: "USD", isin: PSA_PR_ISIN, distinctKey: "PSA.U" },
+      // Warrants and units
+      { label: "warrant WS space vs WT dash (NWAX WS <-> NWAX-WT)", left: "NWAX WS", right: "NWAX-WT", exchange: "NYSE", currency: "USD", isin: NWAX_ISIN, distinctKey: "NWAX" },
+      { label: "warrant series dotted vs compact (NWAX.WS.A <-> NWAX-WTA)", left: "NWAX.WS.A", right: "NWAX-WTA", exchange: "NYSE", currency: "USD", isin: NWAX_ISIN, distinctKey: "NWAX.WS.B" },
+      { label: "unit spaced vs dotted (ABC U <-> ABC.U)", left: "ABC U", right: "ABC.U", exchange: "NYSE", currency: "USD", isin: ABC_ISIN, distinctKey: "ABC" },
+      { label: "TSX trust unit with suffix (U.UN.TO <-> U-UN)", left: "U.UN.TO", right: "U-UN", exchange: "TSX", currency: "CAD", isin: RCI_ISIN, distinctKey: "U.U.TO" },
+      // Non-US share classes with and without suffixes
+      { label: "LSE share class with suffix (BT-A.L <-> BT A)", left: "BT-A.L", right: "BT A", exchange: "LSE", currency: "GBP", isin: BT_ISIN, distinctKey: "BT-B.L" },
+      { label: "TSX share class with suffix (RCI-B.TO <-> RCI B)", left: "RCI-B.TO", right: "RCI B", exchange: "TSX", currency: "CAD", isin: RCI_ISIN, distinctKey: "RCI-A.TO" },
+      // Padded HK codes & Asian broker prefixes/suffixes
+      { label: "HK over-padded suffixed (00700.HK <-> 0700)", left: "00700.HK", right: "0700", exchange: "HKEX", currency: "HKD", isin: HK700_ISIN, distinctKey: "80700.HK" },
+      { label: "HK broker prefix (HK.700 <-> 0700)", left: "HK.700", right: "0700", exchange: "HKEX", currency: "HKD", isin: HK700_ISIN, distinctKey: "HK.80700" },
+      { label: "HK spaced broker suffix (700 HK <-> 0700)", left: "700 HK", right: "0700", exchange: "HKEX", currency: "HKD", isin: HK700_ISIN, distinctKey: "80700" },
+      // Exchange suffixes & London trailing dot
+      { label: "lowercase exchange suffix (vod.l <-> VOD)", left: "vod.l", right: "VOD", exchange: "LSE", currency: "GBP", isin: VOD_ISIN, distinctKey: "VOD:XNAS" },
+      { label: "London trailing dot (BP. <-> BP)", left: "BP.", right: "BP", exchange: "LSE", currency: "GBP", isin: BP_ISIN, distinctKey: "BP:XNYS" },
+      { label: "SG spaced broker suffix (D05 SG <-> D05)", left: "D05 SG", right: "D05", exchange: "SGX", currency: "SGD", isin: D05_ISIN, distinctKey: "D05:XNAS" },
+    ];
+
+    const msftTicker = createTestTicker("MSFT", "Microsoft Corp.", { exchange: "NASDAQ", currency: "USD" });
+
+    // 1. Direct plan check for EVERY pair in BOTH directions: zero Replace (kept + controls removed) and nonzero Merge/Replace (refused).
+    for (const entry of spellingTable) {
+      for (const [dirLabel, savedKey, resolvedKey] of [
+        ["left->right", entry.left, entry.right],
+        ["right->left", entry.right, entry.left],
+      ] as const) {
+        const tag = `${entry.label} [${dirLabel}]`;
+        const badHolding = malformedRecord(savedKey, 42, { currency: entry.currency, portfolios: ["main"], positions: twoLots });
+        const distinctControl = malformedRecord(entry.distinctKey, 42, { currency: entry.currency, portfolios: ["main"], positions: [controlLot] });
+        const absentOther = malformedRecord("OTHER", 42, { currency: "USD", portfolios: ["main"], positions: [absentLot] });
+        const resolvedTicker = createTestTicker(resolvedKey, "Resolved Security", { exchange: entry.exchange, currency: entry.currency, isin: entry.isin });
+        const holdings = [badHolding, distinctControl, absentOther];
+        const pf: Portfolio = { id: "main", name: "Main", currency: "USD", targetWeights: { [savedKey]: 40, [entry.distinctKey]: 30, OTHER: 30 } };
+
+        const zeroFile = parsePositionsFile([
+          "ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+          `A,,${entry.isin},${entry.exchange},0,SUMMARY`,
+          "B,MSFT,,NASDAQ,3,SUMMARY",
+        ].join("\n"), NOW);
+        const zeroPlan = buildPositionsImportPlan({
+          file: zeroFile,
+          resolutions: new Map([[zeroFile.positions[0]!.lookupSymbol, { ticker: msftTicker }]]),
+          zeroSummaryResolutions: new Map([[zeroFile.ibkrZeroSummaries![0]!.lookupSymbol, [resolvedTicker]]]),
+          portfolio: pf,
+          holdings,
+          mode: "replace",
+        });
+        expect(zeroPlan.error, `${tag} zero error`).toBeUndefined();
+        expect(zeroPlan.kept.map((t) => t.metadata.ticker), `${tag} zero kept`).toEqual([savedKey]);
+        expect(zeroPlan.removed.map((t) => t.metadata.ticker).sort(), `${tag} zero removed`).toEqual([entry.distinctKey, "OTHER"].sort());
+
+        const openFile = parsePositionsFile([
+          "ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+          `A,,${entry.isin},${entry.exchange},8,SUMMARY`,
+          "B,MSFT,,NASDAQ,3,SUMMARY",
+        ].join("\n"), NOW);
+        const openResolutions = new Map<string, ImportSymbolResolution>([
+          [openFile.positions.find((p) => p.isin === entry.isin)!.lookupSymbol, { ticker: resolvedTicker }],
+          [openFile.positions.find((p) => p.symbol === "MSFT")!.lookupSymbol, { ticker: msftTicker }],
+        ]);
+        for (const mode of ["merge", "replace"] as const) {
+          const openPlan = buildPositionsImportPlan({ file: openFile, resolutions: openResolutions, portfolio: pf, holdings, mode });
+          expect(openPlan.error, `${tag} open ${mode}`).toMatch(/malformed listing exchange/i);
+          expect(openPlan.rows, `${tag} open ${mode} rows`).toEqual([]);
+          expect(openPlan.removed, `${tag} open ${mode} removed`).toEqual([]);
+        }
+      }
+    }
+
+    // 2. End-to-end CLI SQLite + config verification across all spelling categories in both directions
+    // (nonzero Merge & Replace refuse with zero writes; zero Replace dry-run & real write keep lots/exchange/target and remove controls).
+    const cliCases = spellingTable.filter((entry) => entry.cliBothDirections !== false);
+    const cliEntries: Array<{
+      tag: string;
+      savedKey: string;
+      resolvedKey: string;
+      exchange: string;
+      currency: string;
+      isin: string;
+      distinctKey: string;
+    }> = [
+      ...cliCases.flatMap((entry) => [
+        { tag: `${entry.label} [saved->resolved]`, savedKey: entry.left, resolvedKey: entry.right, exchange: entry.exchange, currency: entry.currency, isin: entry.isin, distinctKey: entry.distinctKey },
+        { tag: `${entry.label} [resolved->saved]`, savedKey: entry.right, resolvedKey: entry.left, exchange: entry.exchange, currency: entry.currency, isin: entry.isin, distinctKey: entry.distinctKey },
+      ]),
+      // Also run mixed-case BACpL saved in SQLite against BAC.PR.L resolved from ISIN.
+      { tag: "preferred mixed-case BACpL saved vs BAC.PR.L resolved", savedKey: "BACpL", resolvedKey: "BAC.PR.L", exchange: "NYSE", currency: "USD", isin: BAC_PR_ISIN, distinctKey: "BAC" },
+    ];
+
+    for (const { tag, savedKey, resolvedKey, exchange, currency, isin, distinctKey } of cliEntries) {
+      const dir = mkdtempSync(join(tmpdir(), "gloom-malformed-spelling-"));
+      const persistence = new AppPersistence(join(dir, "gloom.db"));
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        const targetWeights: Record<string, number> = { [savedKey]: 40, [distinctKey]: 30, OTHER: 30 };
+        const mainPf: Portfolio = { id: "main", name: "Main", currency: "USD", targetWeights };
+        const config = { ...createDefaultConfig(dir), portfolios: [mainPf] };
+        await saveConfig(config);
+
+        const seededSaved = malformedRecord(savedKey, 42, { currency, portfolios: ["main"], positions: twoLots });
+        const seededDistinct = malformedRecord(distinctKey, 42, { currency, portfolios: ["main"], positions: [controlLot] });
+        const seededOther = malformedRecord("OTHER", 42, { currency: "USD", portfolios: ["main"], positions: [absentLot] });
+        await store.saveTickers([seededSaved, seededDistinct, seededOther]);
+        const allBefore = await store.loadAllTickers();
+        const changes = () => persistence.database.connection.query("SELECT total_changes()").get();
+
+        // Keep brokerContract.localSymbol so spaced/suffixed broker spellings stay verbatim through upsertSnapshotListing.
+        const needsBrokerSymbol = /[\s.]/.test(resolvedKey.trim()) || resolvedKey !== resolvedKey.trim().toUpperCase();
+        const resolvedSearchRow: InstrumentSearchResult = {
+          providerId: "fixture",
+          symbol: resolvedKey.trim().toUpperCase(),
+          name: "Target Security",
+          exchange,
+          type: "EQUITY",
+          currency,
+          homeListing: true,
+          ...(needsBrokerSymbol ? {
+            brokerContract: {
+              brokerId: "ibkr",
+              symbol: resolvedKey.trim().toUpperCase(),
+              localSymbol: resolvedKey.trim().toUpperCase(),
+              exchange,
+              primaryExchange: exchange,
+              currency,
+              secType: "STK",
+            },
+          } : {}),
+        };
+        const provider = createTestDataProvider({
+          search: async (query) => {
+            const upper = query.toUpperCase();
+            if (upper === "MSFT" || upper === "MSFT:NASDAQ") {
+              return [{ providerId: "fixture", symbol: "MSFT", name: "Microsoft Corp.", exchange: "NASDAQ", type: "EQUITY", currency: "USD", homeListing: true }];
+            }
+            if (upper === isin) return [resolvedSearchRow];
+            return [];
+          },
+          getQuote: async (symbol, ex) => createTestQuote({
+            symbol: symbol.split(":")[0]!,
+            name: symbol.startsWith("MSFT") ? "Microsoft Corp." : "Target Security",
+            listingExchangeName: ex || (symbol.startsWith("MSFT") ? "NASDAQ" : exchange),
+            currency: symbol.startsWith("MSFT") ? "USD" : currency,
+          }),
+        });
+
+        const openCsv = [
+          "ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+          `A,,${isin},${exchange},8,SUMMARY`,
+          "B,MSFT,,NASDAQ,3,SUMMARY",
+        ].join("\n");
+        const zeroCsv = [
+          "ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+          `A,,${isin},${exchange},0,SUMMARY`,
+          "B,MSFT,,NASDAQ,3,SUMMARY",
+        ].join("\n");
+
+        // Nonzero Merge and Replace (dry-run and real): refuse atomically with zero writes.
+        const beforeOpen = changes();
+        for (const mode of ["merge", "replace"] as const) {
+          for (const dryRun of [true, false]) {
+            const { context } = createTestCliContext({ config, store, dataProvider: provider }, { format: "json", dryRun });
+            await expect(
+              importPositionsFileCommand({ path: "-", name: "Main", mode }, context, async () => new TextEncoder().encode(openCsv)),
+              `${tag} nonzero ${mode} dryRun=${dryRun}`,
+            ).rejects.toThrow(/malformed listing exchange/i);
+          }
+        }
+        expect(changes(), `${tag} nonzero zero writes`).toEqual(beforeOpen);
+        expect(await store.loadAllTickers(), `${tag} nonzero store unchanged`).toEqual(allBefore);
+        expect((await loadConfig(dir)).portfolios.find((p) => p.id === "main")?.targetWeights, `${tag} nonzero targets unchanged`).toEqual(targetWeights);
+
+        // Zero Replace dry-run: keeps savedKey, removes distinctKey and OTHER, zero writes.
+        const beforeZeroDry = changes();
+        {
+          const { context, printed } = createTestCliContext({ config, store, dataProvider: provider }, { format: "json", dryRun: true });
+          await importPositionsFileCommand({ path: "-", name: "Main", mode: "replace" }, context, async () => new TextEncoder().encode(zeroCsv));
+          const { result } = printed[0]!;
+          expect(result.data.kept, `${tag} zero dry kept`).toHaveLength(1);
+          expect(result.data.removed, `${tag} zero dry removed`).toHaveLength(2);
+        }
+        expect(changes(), `${tag} zero dry zero writes`).toEqual(beforeZeroDry);
+        expect(await store.loadAllTickers(), `${tag} zero dry unchanged`).toEqual(allBefore);
+
+        // Zero Replace write: imports MSFT, keeps savedKey's lots/exchange/target intact, removes distinctKey and OTHER without rewriting exchange.
+        {
+          const { context, printed } = createTestCliContext({ config, store, dataProvider: provider }, { format: "json", dryRun: false });
+          await importPositionsFileCommand({ path: "-", name: "Main", mode: "replace" }, context, async () => new TextEncoder().encode(zeroCsv));
+          const { result } = printed[0]!;
+          expect(result.data.changed, `${tag} zero real changed`).toBe(true);
+          expect(result.data.kept, `${tag} zero real kept`).toHaveLength(1);
+          expect(result.data.removed, `${tag} zero real removed`).toHaveLength(2);
+        }
+        expect((await store.loadTicker("MSFT"))?.metadata.positions, `${tag} MSFT imported`).toMatchObject([{ portfolio: "main", shares: 3 }]);
+        const afterSaved = (await store.loadTicker(savedKey))!;
+        expect(afterSaved, `${tag} saved intact`).toEqual(seededSaved);
+        expect(afterSaved.metadata.exchange, `${tag} saved exchange`).toBe(42);
+        expect(afterSaved.metadata.positions, `${tag} saved lots`).toEqual(twoLots);
+        for (const goneKey of [distinctKey, "OTHER"]) {
+          const gone = (await store.loadTicker(goneKey))!;
+          expect(gone.metadata.exchange, `${tag} ${goneKey} exchange`).toBe(42);
+          expect(gone.metadata.portfolios, `${tag} ${goneKey} portfolios`).toEqual([]);
+          expect(gone.metadata.positions, `${tag} ${goneKey} positions`).toEqual([]);
+        }
+        expect((await loadConfig(dir)).portfolios.find((p) => p.id === "main")?.targetWeights, `${tag} targets after`).toEqual({ [savedKey]: 40 });
+      } finally {
+        persistence.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
 });

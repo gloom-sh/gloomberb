@@ -15,9 +15,10 @@ import {
   typedExchangeCode,
   usShareClassSpellings,
 } from "../../utils/exchanges";
-import { getListingSymbol, hongKongWorkingCode, listingSuffixCandidate, listingSuffixVenue } from "../../sources/listing-symbols";
+import { getListingSymbol, hongKongWorkingCode, listingSuffixCandidate, listingSuffixVenue, tickerHasListingSuffix } from "../../sources/listing-symbols";
 import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { portfolioExchange } from "../display-ticker";
+import { asiaVenue } from "./brokers";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
 import {
   adoptFirstPositionCurrency,
@@ -593,34 +594,117 @@ function keyRulesOutVenue(key: string, exchange: string): boolean {
   return venues.length === 1 && !compatibleVenues(venues[0]!, venue);
 }
 
-function suffixAliasForVenue(symbol: string, venue: string): { symbol: string; exchange: string } | null {
-  if (venue && venue !== "US" && venue !== "CN") {
-    const resolved = listingSuffixVenue(symbol, venue);
-    if (!resolved) return null;
-    return { symbol: resolved.symbol.toUpperCase(), exchange: portfolioVenue(resolved.exchange) || resolved.exchange };
-  }
-  const candidate = listingSuffixCandidate(symbol);
-  if (!candidate) return null;
-  const candidateVenue = portfolioVenue(candidate.exchange) || candidate.exchange;
-  return !venue || compatibleVenues(candidateVenue, venue)
-    ? { symbol: candidate.symbol.toUpperCase(), exchange: candidateVenue }
-    : null;
+const COMPACT_US_SHARE_CLASS = /^([A-Z]{2,5}) ([ABCDK])$/;
+const LONDON_TRAILING_DOT = /^([A-Z0-9]{1,5})\.$/;
+const MIXED_CASE_PREFERRED = /^([A-Z]{1,5})p([A-Z])$/;
+const BROKER_PREFIX = /^(HK|SG|US)\.(.+)$/;
+const BROKER_SUFFIX = /^(.+?)[. ](HK|SG|US)$/;
+
+function rawMixedCasePreferred(raw: string): string | null {
+  const trimmed = raw.trim();
+  const colon = trimmed.lastIndexOf(":");
+  const head = (colon > 0 && parsePublicTickerKey(trimmed).exchange ? trimmed.slice(0, colon) : trimmed).trim();
+  const match = MIXED_CASE_PREFERRED.exec(head);
+  return match ? `${match[1]} P ${match[2]}` : null;
 }
 
-function sameListingSymbol(left: string, right: string, venue: string): boolean {
+function cleanListingSymbol(raw: string): string {
+  return parsePublicTickerKey(raw).symbol.trim().replace(/\s+/g, " ").toUpperCase();
+}
+
+function stripVenueAlias(symbol: string, venue: string): { symbol: string; exchange: string } | null {
+  const specificVenue = venue && venue !== "US" && venue !== "CN";
+  if (specificVenue) {
+    const resolved = listingSuffixVenue(symbol, venue);
+    if (resolved) {
+      return {
+        symbol: resolved.symbol.trim().replace(/\s+/g, " ").toUpperCase(),
+        exchange: portfolioVenue(resolved.exchange) || resolved.exchange,
+      };
+    }
+    const probe = getListingSymbol("X", venue).toUpperCase();
+    const expectedSuffix = probe.startsWith("X") ? probe.slice(1) : "";
+    if (expectedSuffix && symbol.endsWith(expectedSuffix) && symbol.length > expectedSuffix.length) {
+      return { symbol: symbol.slice(0, -expectedSuffix.length).trim(), exchange: venue };
+    }
+  } else {
+    const candidate = listingSuffixCandidate(symbol);
+    if (candidate) {
+      const candidateVenue = portfolioVenue(candidate.exchange) || candidate.exchange;
+      if (!venue || compatibleVenues(candidateVenue, venue)) {
+        return {
+          symbol: candidate.symbol.trim().replace(/\s+/g, " ").toUpperCase(),
+          exchange: candidateVenue,
+        };
+      }
+    }
+  }
+  if ((!venue || venue === "LSE") && LONDON_TRAILING_DOT.test(symbol)) {
+    return { symbol: symbol.slice(0, -1), exchange: "LSE" };
+  }
+  const prefix = BROKER_PREFIX.exec(symbol);
+  if (prefix) {
+    const aliasVenue = prefix[1] === "US" ? "US" : portfolioVenue(asiaVenue(prefix[1]!) ?? "");
+    if (aliasVenue && (!venue || compatibleVenues(aliasVenue, venue))) {
+      return { symbol: prefix[2]!.trim().replace(/\s+/g, " "), exchange: aliasVenue };
+    }
+  }
+  const suffix = BROKER_SUFFIX.exec(symbol);
+  if (suffix) {
+    const aliasVenue = suffix[2] === "US" ? "US" : portfolioVenue(asiaVenue(suffix[2]!) ?? "");
+    if (aliasVenue && (!venue || compatibleVenues(aliasVenue, venue))) {
+      return { symbol: suffix[1]!.trim().replace(/\s+/g, " "), exchange: aliasVenue };
+    }
+  }
+  return null;
+}
+
+function isNorthAmericanOrOpenVenue(venue: string): boolean {
+  return !venue || venue === "US" || isUsEquityExchange(venue) || venue === "TSX" || venue === "TSXV";
+}
+
+function canonicalComparisonSymbol(symbol: string, venue: string, rawPref: string | null = null): string {
+  if (rawPref && isNorthAmericanOrOpenVenue(venue)) return rawPref;
+  if (!venue || venue === "HKEX") {
+    const hk = hongKongWorkingCode(symbol, "HKEX");
+    if (hk) return hk;
+  }
+  if (!/^[A-Z0-9]+(?:[.\-/\s]+[A-Z0-9]+)+$/.test(symbol)) return symbol;
+  const folded = symbol.replace(/[.\-/\s]+/g, " ");
+  if (isNorthAmericanOrOpenVenue(venue)) {
+    const pref = /^([A-Z]{1,5}) (?:PR ?|P )([A-Z]{1,2})$/.exec(folded) ?? /^([A-Z]{1,5}) P([A-Z])$/.exec(folded);
+    if (pref) return `${pref[1]} P ${pref[2]}`;
+    const warrant = /^([A-Z]{1,5}) W[ST](?: ?([A-Z]))?$/.exec(folded);
+    if (warrant) return warrant[2] ? `${warrant[1]} WT ${warrant[2]}` : `${warrant[1]} WT`;
+  }
+  return folded;
+}
+
+function joinedUsShareClass(canonical: string, rawSymbol: string, venue: string): string | null {
+  if (venue && venue !== "US" && !isUsEquityExchange(venue)) return null;
+  if (tickerHasListingSuffix(rawSymbol)) return null;
+  const match = COMPACT_US_SHARE_CLASS.exec(canonical);
+  return match ? `${match[1]}${match[2]}` : null;
+}
+
+function sameListingSymbol(
+  left: string,
+  right: string,
+  venue: string,
+  leftRawPref: string | null = null,
+  rightRawPref: string | null = null,
+): boolean {
   if (!left || !right) return false;
   if (left === right) return true;
-  if (venue === "LSE") {
-    const normalizeLse = (value: string) => value.replace(/^([A-Z0-9]{1,5})[.-]([A-Z])$/, "$1.$2");
-    if (normalizeLse(left) === normalizeLse(right)) return true;
-  }
+  const leftCanonical = canonicalComparisonSymbol(left, venue, leftRawPref);
+  const rightCanonical = canonicalComparisonSymbol(right, venue, rightRawPref);
+  if (leftCanonical === rightCanonical) return true;
   const usVenue = venue === "US" ? undefined : venue || undefined;
-  if (usShareClassSpellings(right, usVenue)?.includes(left)) return true;
-  if (!venue || venue === "HKEX") {
-    const hkLeft = hongKongWorkingCode(left, "HKEX");
-    const hkRight = hongKongWorkingCode(right, "HKEX");
-    if (hkLeft && hkRight && hkLeft === hkRight) return true;
-  }
+  const leftUs = usShareClassSpellings(leftCanonical.replace(/ /g, "."), usVenue);
+  const rightUs = usShareClassSpellings(rightCanonical.replace(/ /g, "."), usVenue);
+  if (leftUs && rightUs && leftUs[0] === rightUs[0]) return true;
+  if (joinedUsShareClass(leftCanonical, left, venue) === rightCanonical) return true;
+  if (joinedUsShareClass(rightCanonical, right, venue) === leftCanonical) return true;
   return false;
 }
 
@@ -629,29 +713,32 @@ function sameListingSymbol(left: string, right: string, venue: string): boolean 
  * as an imported `(symbol, exchange)` listing. Only a stored key that unambiguously
  * names a different single known venue rules it out.
  */
-function malformedSavedMayMatchVenue(saved: TickerRecord, symbol: string, exchange: string): boolean {
+function malformedSavedMayMatchVenue(
+  saved: TickerRecord,
+  symbol: string,
+  exchange: string,
+  rawWanted?: string,
+): boolean {
   if (!hasMalformedExchange(saved)) return false;
   const parsedSaved = parsePublicTickerKey(saved.metadata.ticker);
-  const savedSymbol = parsedSaved.symbol.toUpperCase();
-  const wantedSymbol = symbol.toUpperCase();
+  const savedSymbol = cleanListingSymbol(saved.metadata.ticker);
+  const wantedSymbol = cleanListingSymbol(symbol);
   if (!savedSymbol || !wantedSymbol) return false;
   const venue = portfolioVenue(exchange);
   if (keyRulesOutVenue(saved.metadata.ticker, venue)) return false;
 
+  const savedRawPref = rawMixedCasePreferred(saved.metadata.ticker);
+  const wantedRawPref = rawMixedCasePreferred(rawWanted ?? symbol);
   const savedKeyVenue = portfolioVenue(parsedSaved.exchange);
   const effectiveVenue = venue || savedKeyVenue;
-  if (sameListingSymbol(savedSymbol, wantedSymbol, effectiveVenue)) return true;
+  if (sameListingSymbol(savedSymbol, wantedSymbol, effectiveVenue, savedRawPref, wantedRawPref)) return true;
 
-  if (venue && venue !== "US" && venue !== "CN" && getListingSymbol(wantedSymbol, venue).toUpperCase() === savedSymbol) {
+  const savedSuffix = stripVenueAlias(savedSymbol, venue);
+  const wantedSuffix = stripVenueAlias(wantedSymbol, venue);
+  if (savedSuffix && sameListingSymbol(savedSuffix.symbol, wantedSymbol, venue || savedSuffix.exchange, null, wantedRawPref)) {
     return true;
   }
-
-  const savedSuffix = suffixAliasForVenue(savedSymbol, venue);
-  const wantedSuffix = suffixAliasForVenue(wantedSymbol, venue);
-  if (savedSuffix && sameListingSymbol(savedSuffix.symbol, wantedSymbol, venue || savedSuffix.exchange)) {
-    return true;
-  }
-  if (wantedSuffix && sameListingSymbol(savedSymbol, wantedSuffix.symbol, venue || wantedSuffix.exchange)) {
+  if (wantedSuffix && sameListingSymbol(savedSymbol, wantedSuffix.symbol, venue || wantedSuffix.exchange, savedRawPref, null)) {
     return true;
   }
   if (savedSuffix && wantedSuffix
@@ -669,7 +756,7 @@ function malformedHoldingMatchesNamedListings(
   if (!hasMalformedExchange(holding)) return false;
   return namedListings.some((entry) =>
     (entry.key !== undefined && entry.key === holding.metadata.ticker)
-    || malformedSavedMayMatchVenue(holding, entry.symbol, entry.exchange));
+    || malformedSavedMayMatchVenue(holding, entry.symbol, entry.exchange, entry.key));
 }
 
 function exchangeVenueHint(exchange: string | null | undefined): string {
@@ -694,7 +781,7 @@ function malformedSavedBlockerForPosition(
   const posExchange = positionVenueHint(position);
   const posIsin = position.isin?.trim().toUpperCase() ?? "";
   for (const saved of malformedSaved) {
-    if (posSymbol && malformedSavedMayMatchVenue(saved, posSymbol, posExchange)) return saved;
+    if (posSymbol && malformedSavedMayMatchVenue(saved, posSymbol, posExchange, rawSymbol)) return saved;
     if (posIsin && typeof saved.metadata.isin === "string" && saved.metadata.isin.trim().toUpperCase() === posIsin) {
       if (!posExchange || !keyRulesOutVenue(saved.metadata.ticker, posExchange)) return saved;
     }
@@ -1162,7 +1249,7 @@ export function buildPositionsImportPlan({
       const { symbol, exchange } = resolvedListingIdentity(group.ticker);
       const blocker = malformedSaved.find((saved) =>
         saved.metadata.ticker === group.ticker.metadata.ticker
-        || malformedSavedMayMatchVenue(saved, symbol, exchange));
+        || malformedSavedMayMatchVenue(saved, symbol, exchange, group.ticker.metadata.ticker));
       if (blocker) {
         return failPlan(malformedExchangeError(blocker.metadata.ticker));
       }
