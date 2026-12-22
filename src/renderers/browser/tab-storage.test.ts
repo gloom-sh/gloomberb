@@ -708,14 +708,23 @@ describe("two tabs of one browser", () => {
     watchlists: config.watchlists.map(list => ({ ...list, name })),
   });
 
-  test("uploading a pending deletion cannot make the other page undo a later peer rename", async () => {
-    const { peer, cloud, a, b, c } = await delayedFirstPush("pull");
-    peer.edit(renameList("Later"));
+  test.each(["pending", "saved with layout"])("a deletion %s cannot make the other page undo a later peer rename", async save => {
+    const { second, peer, cloud, a, b, c } = await delayedFirstPush("pull");
+    if (save === "saved with layout") {
+      second.dispatch({ type: "NEW_LAYOUT", name: "New" });
+      await b.poll();
+    }
+    peer.edit(config => ({
+      ...renameList("Later")(config),
+      portfolios: config.portfolios.map(row => ({ ...row, name: "Later" })),
+    }));
     await c.poll();
     await a.poll();
     await b.poll();
     expect(cloud.config()!.watchlists[0]?.name).toBe("Later");
+    expect(cloud.config()!.portfolios[0]?.name).toBe("Later");
     expect(ids(cloud.config()!.watchlists)).not.toContain("W");
+    expect(ids(cloud.config()!.portfolios)).not.toContain("Empty");
   });
 
   test.each(["refused", "saved"])("a sibling's pull cannot turn a stale list into a local rename (write %s)", async result => {

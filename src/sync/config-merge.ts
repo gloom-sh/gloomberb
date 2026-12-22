@@ -123,9 +123,19 @@ export function mergeConfigPayload(
   // Two guards, both needed. baselineConfig catches edits made while this pull was in flight.
   const lastSynced = isRecord(lastSyncedPayload) ? lastSyncedPayload : null;
   const localPayload = collectCoreConfigPayload(config) as Record<string, unknown>;
-  const matchesLastSynced = (key: string) => (
-    !lastSynced || !(key in lastSynced) || valuesEqual(asLoaded(key, localPayload[key]), asLoaded(key, lastSynced[key]))
-  );
+  const matchesLastSynced = (key: string) => {
+    if (!lastSynced || !(key in lastSynced)) return true;
+    const local = asLoaded(key, localPayload[key]);
+    const prior = asLoaded(key, lastSynced[key]);
+    if (valuesEqual(local, prior)) return true;
+    // A sibling's save can deliver a deletion before this page pulls it.
+    // Removals both copies agree on leave no pending edit to the other entries.
+    const incoming = payload[key];
+    if ((key !== "watchlists" && key !== "portfolios") || !Array.isArray(incoming)
+      || !Array.isArray(local) || !Array.isArray(prior) || local.length >= prior.length) return false;
+    const remaining = idsOf([...local, ...incoming]);
+    return valuesEqual(local, prior.filter(row => !isRecord(row) || typeof row.id !== "string" || remaining.has(row.id)));
+  };
   const canApply = <K extends keyof AppConfig>(key: K) => (
     valuesEqual(config[key], baselineConfig[key]) && matchesLastSynced(key as string)
   );
