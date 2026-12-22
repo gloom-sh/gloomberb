@@ -105,9 +105,9 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
   const converted = convertedFrom ? { detail: convertedFromText(convertedFrom) } : {};
   const scheduledPay = !!metrics.scheduled && metrics.nextPayDate?.toISOString().slice(0, 10) === metrics.scheduled.payDate;
   const exDate: StatItem[] = metrics.nextExDividendDate
-    ? [{ id: "next-ex", label: t("dividend:Next ex"), value: formatDate(metrics.nextExDividendDate), essential: true,
+    ? [{ id: "next-ex", label: "Next ex", value: formatDate(metrics.nextExDividendDate), essential: true,
       ...metrics.scheduled ? { detail: SCHEDULED_DIVIDEND } : metrics.nextExDividendDateListing ? { detail: `from ${metrics.nextExDividendDateListing}` } : {} }]
-    : hasHistory ? [] : [{ id: "last-ex", label: t("dividend:Last ex"), value: formatDate(metrics.lastExDividendDate) }];
+    : hasHistory ? [] : [{ id: "last-ex", label: "Last ex", value: formatDate(metrics.lastExDividendDate) }];
   const basis = metrics.lapse ? lastPaidNote(metrics.lapse)
     : metrics.forwardYield == null ? null
     : forwardEstimateText(metrics) ?? (metrics.forwardBasis === "uneven" ? UNEVEN_REGULAR_PAYMENTS : forwardDividendNote(metrics.forwardRateAsOf, { declared, currency }));
@@ -125,36 +125,36 @@ function buildMetricItems(metrics: DividendMetrics, currency: string, hasHistory
   const fwdLabel = bond ? (short ? "Fwd dist" : "Fwd dist yld") : short ? "Fwd yld" : "Fwd yield";
   const sec = bond ? bondFigures(bond).find((figure) => figure.key === "secYield") : undefined;
   return [
-    { id: "ttm-yield", essential: true, label: t(ttmLabel), value: `${formatDividendYield(metrics.trailingYield)}${metrics.trailingEstimates?.length ? " estimated" : ""}`, color: priceColor(metrics.trailingYield ?? 0),
+    { id: "ttm-yield", essential: true, label: ttmLabel, value: `${formatDividendYield(metrics.trailingYield)}${metrics.trailingEstimates?.length ? " estimated" : ""}`, color: priceColor(metrics.trailingYield ?? 0),
       ...(trailingNote ? { detail: trailingNote } : {}) },
     // Dated by the distribution it annualizes, or marked declared (with its stated amount) beside the next ex-date;
     // a dividend that stopped has none, dated by its last ex-date, and a monthly payer's history that ends says so.
     // docs/research-data.md says how it is built.
     metrics.lapse
-      ? { id: "forward-yield", essential: true, label: t(fwdLabel), value: lapseValue(metrics.lapse), ...(forwardNote ? { detail: forwardNote } : {}) }
-      : { id: "forward-yield", essential: true, label: t(fwdLabel), value: `${formatDividendYield(metrics.forwardYield)}${metrics.forwardEstimate ? " estimated" : ""}`, color: priceColor(metrics.forwardYield ?? 0),
+      ? { id: "forward-yield", essential: true, label: fwdLabel, value: lapseValue(metrics.lapse), ...(forwardNote ? { detail: forwardNote } : {}) }
+      : { id: "forward-yield", essential: true, label: fwdLabel, value: `${formatDividendYield(metrics.forwardYield)}${metrics.forwardEstimate ? " estimated" : ""}`, color: priceColor(metrics.forwardYield ?? 0),
         ...(forwardNote ? { detail: forwardNote } : {}) },
-    ...(metrics.forwardEstimate ? [{ id: "forward-fx", essential: true, label: t(metrics.forwardEstimate.fixingDate ? "FX fixing" : "FX basis"),
+    ...(metrics.forwardEstimate ? [{ id: "forward-fx", essential: true, label: metrics.forwardEstimate.fixingDate ? "FX fixing" : "FX basis",
       value: metrics.forwardEstimate.fixingDate ? formatDay(metrics.forwardEstimate.fixingDate) : `${metrics.forwardEstimate.declaredCurrency}, ${metrics.forwardEstimate.declaredAmount != null ? "not fixed" : "FX unknown"}` }] : []),
     // The 30-day SEC yield as the fund's sponsor publishes it, dated.
-    ...(sec ? [{ id: "sec-yield", label: t(short ? "SEC yld" : "SEC yield"), value: sec.text, ...(sec.date ? { detail: `as of ${formatDay(sec.date)}` } : {}) }] : []),
-    { id: "ttm-rate", essential: false, label: t(short ? "TTM/sh" : "TTM/share"), value: formatRate(metrics.trailingRate, currency, !!convertedFrom, convertedSubUnit),
+    ...(sec ? [{ id: "sec-yield", label: short ? "SEC yld" : "SEC yield", value: sec.text, ...(sec.date ? { detail: `as of ${formatDay(sec.date)}` } : {}) }] : []),
+    { id: "ttm-rate", essential: false, label: short ? "TTM/sh" : "TTM/share", value: formatRate(metrics.trailingRate, currency, !!convertedFrom, convertedSubUnit),
       ...metrics.trailingRate != null ? converted : {} },
     // The trailing year's total says so here too, as beside the forward yield.
-    { id: "forward-rate", essential: false, label: t(short ? "Fwd/sh" : "Fwd/share"), value: formatRate(metrics.forwardRate, currency, !!convertedFrom, convertedSubUnit),
+    { id: "forward-rate", essential: false, label: short ? "Fwd/sh" : "Fwd/share", value: formatRate(metrics.forwardRate, currency, !!convertedFrom, convertedSubUnit),
       ...metrics.forwardRate == null ? {} : metrics.forwardBasis === "uneven" ? { detail: [UNEVEN_REGULAR_PAYMENTS, converted.detail].filter(Boolean).join(", ") } : converted },
     { ...growthItem("growth-1y", short ? "1Y chg" : "1Y growth", metrics.growth1Y, metrics.growth1YPayments, metrics.growth1YNotMeaningful), essential: false },
-    { ...growthItem("cagr-3y", t("3Y CAGR"), metrics.growth3Y, metrics.growth3YPayments, metrics.growth3YNotMeaningful), essential: false },
-    { id: "payout", essential: false, label: t("Payout"), value: metrics.payoutNotMeaningful ? PAYOUT_NOT_MEANINGFUL : metrics.payoutRatio != null ? `${(metrics.payoutRatio * 100).toFixed(1)}%` : MISSING_VALUE,
+    { ...growthItem("cagr-3y", "3Y CAGR", metrics.growth3Y, metrics.growth3YPayments, metrics.growth3YNotMeaningful), essential: false },
+    { id: "payout", essential: false, label: "Payout", value: metrics.payoutNotMeaningful ? PAYOUT_NOT_MEANINGFUL : metrics.payoutRatio != null ? `${(metrics.payoutRatio * 100).toFixed(1)}%` : MISSING_VALUE,
       detail: t(PAYOUT_BASIS) },
-    { id: "cadence", essential: false, label: t("Cadence"), value: formatFrequency(metrics.paymentFrequency) },
+    { id: "cadence", essential: false, label: "Cadence", value: formatFrequency(metrics.paymentFrequency) },
     ...exDate,
-    ...(metrics.scheduled ? [{ id: "record", label: t("Record date"), value: formatDay(metrics.scheduled.recordDate),
+    ...(metrics.scheduled ? [{ id: "record", label: "Record date", value: formatDay(metrics.scheduled.recordDate),
       essential: true, detail: SCHEDULED_DIVIDEND }] : []),
-    ...(metrics.scheduled && !scheduledPay ? [{ id: "scheduled-pay", label: t("Scheduled pay"), value: formatDay(metrics.scheduled.payDate),
+    ...(metrics.scheduled && !scheduledPay ? [{ id: "scheduled-pay", label: "Scheduled pay", value: formatDay(metrics.scheduled.payDate),
       essential: true, detail: SCHEDULED_DIVIDEND }] : []),
     // A pay date only the company's other listing states names it (from HSBA:LSE).
-    { id: "next-pay", essential: true, label: t("Next pay"), value: metrics.nextPayDate ? formatDate(metrics.nextPayDate) : t("Unavailable"),
+    { id: "next-pay", essential: true, label: "Next pay", value: metrics.nextPayDate ? formatDate(metrics.nextPayDate) : t("Unavailable"),
       ...scheduledPay ? { detail: SCHEDULED_DIVIDEND } : metrics.nextPayDate && metrics.nextPayDateListing ? { detail: `from ${metrics.nextPayDateListing}` } : {} },
   ];
 }
@@ -371,9 +371,9 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const selectedId = sortedRows.some((row) => row.key === selectedKey) ? selectedKey : sortedRows[0]?.key ?? null;
   const selectedSchedule = sortedRows.find((row) => row.key === selectedId)?.sourceScheduleUrl;
   usePaneMenuItems("dividend-notice-schedule", () => selectedSchedule ? [{
-    id: "dividend-notice-schedule", label: t("dividend:Open schedule"),
+    id: "dividend-notice-schedule", label: t("Open dividend schedule"),
     onSelect: () => openNotice(selectedSchedule),
-  }] : [], [openNotice, selectedSchedule]);
+  }] : [], [language, openNotice, selectedSchedule]);
   const link = useChartTableSelection({
     rows: sortedRows, getId: rowKey, getDate: rowDate, selectedId, onSelect: setSelectedKey, focused,
   });
@@ -416,12 +416,12 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   const emptyTitle = !symbol
     ? "Select a ticker."
     : loading
-      ? t("dividend:Loading")
-      : error ?? (data?.historyAvailable ? t("dividend:No cash distributions") : t("dividend:History unavailable"));
+      ? "Loading dividends..."
+      : error ?? (data?.historyAvailable ? "No cash distributions reported." : "Dividend history unavailable.");
   // The cash history read and holding no distribution: the empty table is the answer, which a report of the view gives
   // and succeeds on, not a view with no data.
   const noDistributions = !!symbol && !authWall && !loading && !error && data?.historyAvailable === true && rows.length === 0;
-  useRemoteUiNode(noDistributions ? { role: "report-empty-answer", label: t("dividend:Cash distributions"), getMetadata: () => ({ text: emptyTitle }) } : null);
+  useRemoteUiNode(noDistributions ? { role: "report-empty-answer", label: "Cash distributions", getMetadata: () => ({ text: emptyTitle }) } : null);
 
   if (authWall) return <SignInWall placement="dividend-yield-signin" action="view dividend history" needsVerification={cloudSession.needsVerification} />;
 
@@ -431,7 +431,7 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
       selection={{ kind: "id", selectedId, getId: rowKey, onChange: (id) => setSelectedKey(id) }}
       onActivate={(row) => { if (row.sourceUrl) openNotice(row.sourceUrl); }}
       rowNote={(row) => row.pending && row.payDate && row.payDate !== nextPayDate
-        ? { text: tf("dividend:Payable {date}", { date: formatDay(row.payDate) }), tone: "muted" } : null}
+        ? { text: tf("Payable {date}", { date: formatDay(row.payDate) }), tone: "muted" } : null}
       onRootKeyDown={handleKeyDown}
       resetScrollKey={symbol}
       rootWidth={width}
