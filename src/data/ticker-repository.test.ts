@@ -4,7 +4,9 @@ import { mkdtemp, rm } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { createTestTicker } from "../test-support/ticker";
+import type { TickerPosition } from "../types/ticker";
 import { AppPersistence } from "./app-persistence";
+import { JsonTickerRepository } from "./json-ticker-repository";
 import { TickerRepository } from "./ticker-repository";
 import { TickerStore } from "./ticker-store";
 import { createSqliteAccess } from "./sqlite/access";
@@ -35,6 +37,49 @@ describe("ticker rows shared with another program", () => {
       expect((await command.loadTicker("Z74"))!.metadata).toMatchObject({ watchlists: ["watchlist", "cli"], portfolios: ["main"], tags: ["core"] });
     } finally {
       persistence.close();
+    }
+  });
+
+  test("lots keep their order, and an edit to one portfolio's keeps another's, beside lots in none", async () => {
+    const lot = (portfolio: string | undefined, shares: number) => ({ portfolio, shares, avgCost: 1, broker: "manual" }) as TickerPosition;
+    const start = [lot("p", 1), lot("q", 1), lot(undefined, 1), lot("p", 2)];
+    const swapped = [start[1]!, start[0]!, ...start.slice(2)];
+    // Each side's lots, and what is left of both.
+    const cases: Array<[mine: TickerPosition[], theirs: TickerPosition[], merged: TickerPosition[]]> = [
+      [start, start, start],
+      [start.with(0, lot("p", 9)), start.with(1, lot("q", 8)), start.with(0, lot("p", 9)).with(1, lot("q", 8))],
+      [start.with(1, lot("q", 8)), start.with(2, lot(undefined, 7)), start.with(1, lot("q", 8)).with(2, lot(undefined, 7))],
+      [start.with(0, lot("p", 9)), start.with(3, lot("p", 5)), start.with(0, lot("p", 9))],
+      [start.with(0, lot("p", 9)), start.toSpliced(2, 0, lot("q", 3)), start.with(0, lot("p", 9)).toSpliced(2, 0, lot("q", 3))],
+      [[...start, lot("r", 4)], start.toSpliced(1, 1), [...start.toSpliced(1, 1), lot("r", 4)]],
+      [swapped, start.with(3, lot("p", 5)), swapped.with(3, lot("p", 5))],
+    ];
+    for (const [index, [mine, theirs, merged]] of cases.entries()) {
+      const persistence = new AppPersistence(":memory:");
+      const values = new Map<string, string>();
+      const storage = {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => { values.set(key, value); },
+        removeItem: (key: string) => { values.delete(key); },
+      };
+      try {
+        for (const [backend, open] of Object.entries({
+          sqlite: () => new TickerRepository(persistence.tickers), browser: () => new JsonTickerRepository(storage),
+        })) {
+          const [app, other] = [open(), open()];
+          await app.saveTicker(createTestTicker("Z74", "Singtel", { positions: start }));
+          const { metadata } = (await app.loadTicker("Z74"))!;
+          await other.loadTicker("Z74");
+          await other.saveTicker({ metadata: { ...metadata, watchlists: ["theirs"], positions: theirs } });
+          await app.saveTicker({ metadata: { ...metadata, tags: ["mine"], positions: mine } });
+          const saved = (await open().loadTicker("Z74"))!.metadata;
+          const drawn = (lots: TickerPosition[]) => lots.map(({ portfolio, shares }) => `${portfolio || "none"} ${shares}`);
+          expect({ index, backend, lots: drawn(saved.positions) }).toEqual({ index, backend, lots: drawn(merged) });
+          expect(saved).toMatchObject({ watchlists: ["theirs"], tags: ["mine"] });
+        }
+      } finally {
+        persistence.close();
+      }
     }
   });
 
