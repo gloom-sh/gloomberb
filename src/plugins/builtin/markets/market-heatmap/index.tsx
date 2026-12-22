@@ -16,7 +16,6 @@ import {
   loadingText,
   PaneStatusBody,
   QueryBar,
-  Tabs,
   unavailableText,
   usePaneFooter,
   usePaneHeaderTabs,
@@ -26,6 +25,7 @@ import {
   type MetricTreemapItem,
   type PaneFooterSegment,
 } from "../../../../components";
+import { PaneViewTabs } from "../../../../components/layout/pane/pane-tabs";
 import { usePaneViewNavigation } from "../../../../components/layout/pane/view-keys";
 import { handleRefreshKey } from "../../../../components/data-table/table-pane";
 import { TICKER_RESEARCH_PANE_ID } from "../../../../types/config";
@@ -486,7 +486,8 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     focused,
     keyboardNavigation: false,
   });
-  usePaneViewNavigation(focused ? { options: universeTabs, value: activeUniverse, onChange: selectUniverse, label: "Universe" } : null, "tabs", true);
+  const viewClaim = usePaneViewNavigation({ options: universeTabs, value: activeUniverse, onChange: selectUniverse, label: "Universe" },
+    "tabs", { focused, picker: true });
 
   // The lists tab picks its list in a query bar above the map.
   const listBar = portfolioTab && listOptions.length > 0;
@@ -807,7 +808,8 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     <Box flexDirection="column" width={width} height={height}>
       {!tabsInHeader && (
         <Box height={1} paddingX={1}>
-          <Tabs
+          <PaneViewTabs
+            claim={viewClaim}
             tabs={universeTabs}
             activeValue={activeUniverse}
             onSelect={selectUniverse}
