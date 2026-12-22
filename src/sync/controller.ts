@@ -853,6 +853,17 @@ export class CloudSyncController {
     }, OBSERVE_DEBOUNCE_MS);
   }
 
+  private browserBaseline(runtime: SyncRuntime, shared: Record<string, unknown> | null) {
+    if (!shared || shared === this.baseline) return shared;
+    const next = { ...shared };
+    for (const { contributor } of runtime.getContributors()) {
+      if (contributor.browserBaseline) {
+        next[contributor.id] = contributor.browserBaseline(this.baseline?.[contributor.id], shared[contributor.id]);
+      }
+    }
+    return next;
+  }
+
   /** A sibling can pull, edit and commit while this page waits for a
    * response. Start from that commit instead of restoring an older one. */
   private retryAfterBrowserCommit(runtime: SyncRuntime, epoch: number): boolean {
@@ -860,7 +871,7 @@ export class CloudSyncController {
     if (!workspaceHost().isWorkspaceCurrent || !store || this.unsaved) return false;
     // Different unsaved tabs can rewrite the shared observation memo
     // indefinitely. Only a changed baseline invalidates a response.
-    if (epoch === this.historyEpoch && sameHistory(store.load(), this.baseline)) return false;
+    if (epoch === this.historyEpoch && sameHistory(this.browserBaseline(runtime, store.load()), this.baseline)) return false;
     this.setStatus({ phase: "idle" });
     return true;
   }
@@ -874,7 +885,7 @@ export class CloudSyncController {
     const current = runtime.getState().config;
     const latest = withExternalConfigChanges(current);
     if (latest !== current && runtime.getState().config === current) runtime.dispatch({ type: "SET_CONFIG", config: latest });
-    const baseline = store.load();
+    const baseline = this.browserBaseline(runtime, store.load());
     this.memos = store.loadMemos?.() ?? null;
     if (!sameHistory(baseline, this.baseline)) {
       this.historyEpoch += 1;

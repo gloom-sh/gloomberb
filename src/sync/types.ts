@@ -95,6 +95,8 @@ interface SyncCommitBaselineResult {
 export interface SyncContributor {
   id: string;
   schemaVersion: number;
+  /** Which parts of another browser page's baseline this page can adopt. */
+  browserBaseline?(local: unknown, shared: unknown): unknown;
   collect(context: SyncCollectContext): unknown | Promise<unknown>;
   apply?(payload: unknown, context: SyncApplyContext): void | Promise<void>;
   /**
