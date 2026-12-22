@@ -1,8 +1,10 @@
 import type { AppTickerRepositoryPort } from "../../../../../core/app-service-ports";
 import { ListingArgError } from "../../../../../cli/listing-arg";
-import { StagedTickerRepository, type TickerSource } from "../../../../../cli/staged-tickers";
-import { resolveTickersForCli } from "../../../../../cli/ticker-resolution";
-import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../../portfolio/positions-import/listing";
+import { resolveTickersForCli, upsertSnapshotListing } from "../../../../../cli/ticker-resolution";
+import {
+  brokerVenueCodes, chooseIsinListing, compatibleListingFields, importListingIdentity, importListingKey, isLiveIsinResult,
+  listingChoiceDetail, listingMismatch, matchesIsinResult, venueOf,
+} from "../../../../../portfolio/positions-import/listing";
 import {
   ibkrZeroLookupKey,
   MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
@@ -17,7 +19,6 @@ import {
 import { attachSavedTickers, attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
-import { upsertTickerFromSearchResult } from "../../../../../tickers/search/upsert";
 import type { DataProvider } from "../../../../../types/data-provider";
 import type { InstrumentSearchResult } from "../../../../../types/instrument";
 import type { TickerRecord } from "../../../../../types/ticker";
@@ -98,56 +99,61 @@ type ValidationLookupItem = Pick<
   "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "currency"
 >;
 
-function readOnlyTickerSource(source: TickerSource): TickerSource {
+/**
+ * Every query sees the same saved listings. Upserts enrich individual records in place,
+ * so give them detached copies and keep their results local to the query that found them.
+ * Only the planner can assign final keys once every row has resolved independently.
+ */
+function tickerSnapshot(saved: readonly TickerRecord[]): AppTickerRepositoryPort {
+  const byKey = new Map(saved.map((row) => [row.metadata.ticker, row]));
   return {
     loadTicker: async (symbol) => {
-      const row = await source.loadTicker(symbol);
+      const row = byKey.get(symbol);
       return row ? structuredClone(row) : null;
     },
-    loadAllTickers: async () => (await source.loadAllTickers()).map((row) => structuredClone(row)),
+    // Local search only reads the listings. Avoid copying all saved lots for every query.
+    loadAllTickers: async () => [...saved],
+    createTicker: async (metadata) => ({ metadata }),
     saveTicker: async () => {},
+    deleteTicker: async () => { throw new Error("Cannot delete tickers during import lookup."); },
   };
 }
 
 /**
- * Resolves validation-only IBKR rows (zero-share summaries and skipped net-zero groups) through
- * the same ISIN/symbol listing resolution as nonzero rows, backed by a cloned read-only overlay
- * so validation-only rows never mutate staged or persisted state.
+ * Resolves validation-only IBKR rows (zero-share summaries and skipped net-zero groups)
+ * against the same snapshot as open positions.
  * Deduplicates identical lookup specs and enforces explicit lookup bounds before any network call.
  */
 async function resolveValidationListings(
   zeros: readonly IbkrZeroSummary[],
   skippedGroups: readonly IbkrSkippedGroup[],
-  staging: StagedTickerRepository,
+  snapshot: AppTickerRepositoryPort,
   dataProvider: DataProvider,
   existingIsinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
 ): Promise<Map<string, readonly TickerRecord[]>> {
-  const zeroLookupKeys = new Set<string>();
-  const skippedLookupKeys = new Set<string>();
+  const skippedSets = new Set(skippedGroups.map((group) => group.setId));
   const byLookupKey = new Map<string, { sample: ValidationLookupItem; lookupSymbols: string[] }>();
-  const register = (item: ValidationLookupItem, bucket: Set<string>) => {
+  const register = (item: ValidationLookupItem) => {
     const key = ibkrZeroLookupKey(item);
-    bucket.add(key);
     const entry = byLookupKey.get(key);
     if (entry) entry.lookupSymbols.push(item.lookupSymbol);
     else byLookupKey.set(key, { sample: item, lookupSymbols: [item.lookupSymbol] });
   };
-  for (const zero of zeros) register(zero, zeroLookupKeys);
-  for (const group of skippedGroups) register(group, skippedLookupKeys);
-  if (zeroLookupKeys.size > MAX_IBKR_ZERO_SUMMARY_LOOKUPS) {
+  for (const zero of zeros) register(zero);
+  if (byLookupKey.size > MAX_IBKR_ZERO_SUMMARY_LOOKUPS) {
     throw new PositionsFileError(
-      `The IBKR file lists ${zeroLookupKeys.size.toLocaleString("en-US")} distinct zero-share summary listings alongside open positions, and validation takes at most ${MAX_IBKR_ZERO_SUMMARY_LOOKUPS.toLocaleString("en-US")}. Filter out closed zero positions or export one level of detail.`,
+      `The IBKR file lists ${byLookupKey.size.toLocaleString("en-US")} distinct zero-share summary listings alongside open positions, and validation takes at most ${MAX_IBKR_ZERO_SUMMARY_LOOKUPS.toLocaleString("en-US")}. Filter out closed zero positions or export one level of detail.`,
       "too-many",
     );
   }
-  if (skippedLookupKeys.size > MAX_IMPORT_POSITIONS) {
+  // A single closed position can have several validation lookups.
+  if (skippedSets.size > MAX_IMPORT_POSITIONS) {
     throw new PositionsFileError(
       `The file lists more than ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`,
       "too-many",
     );
   }
-  const readOnlyBase = readOnlyTickerSource(staging);
-  const zeroStaging = new StagedTickerRepository(readOnlyBase);
+  for (const group of skippedGroups) register(group);
   const resolved = new Map<string, readonly TickerRecord[]>();
   const setGroup = (lookupSymbols: readonly string[], tickers: readonly TickerRecord[]) => {
     for (const key of lookupSymbols) resolved.set(key, tickers);
@@ -174,13 +180,14 @@ async function resolveValidationListings(
         ticker: item.ticker,
       })
       : null;
-    if (choice?.kind === "listing") {
-      const { ticker } = await upsertTickerFromSearchResult(zeroStaging, choice.result);
+    const single = choice?.kind === "listing" ? choice.result : choice?.kind === "conflict" ? choice.candidate : null;
+    if (single) {
+      const { ticker } = await upsertSnapshotListing(snapshot, single);
       setGroup(lookupSymbols, [ticker]);
     } else if (choice?.kind === "choose") {
       const candidates: TickerRecord[] = [];
       for (const result of choice.results) {
-        const { ticker } = await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyBase), result);
+        const { ticker } = await upsertSnapshotListing(snapshot, result);
         candidates.push(ticker);
       }
       setGroup(lookupSymbols, candidates);
@@ -192,18 +199,131 @@ async function resolveValidationListings(
     }
   }
   if (queries.size > 0) {
-    for (const lookup of await resolveTickersForCli([...queries.keys()], zeroStaging, dataProvider, undefined, { currentSnapshot: true })) {
+    for (const lookup of await resolveTickersForCli([...queries.keys()], snapshot, dataProvider, undefined, { currentSnapshot: true })) {
       const keys = queries.get(lookup.input) ?? [];
       if (lookup.error || lookup.listingEnd || movedAwayChange(lookup.change)) {
         for (const key of keys) resolved.set(key, []);
         continue;
       }
-      const key = lookup.ticker.metadata.ticker;
-      const ticker = await zeroStaging.loadTicker(key) ?? lookup.ticker;
-      for (const zeroKey of keys) resolved.set(zeroKey, [ticker]);
+      setGroup(keys, [lookup.ticker]);
     }
   }
   return resolved;
+}
+
+/**
+ * A missing field used to let two rows share a lookup. Keep those rows
+ * independent, then check their answers against the whole file, including
+ * failed lookups. A name in the CSV is evidence, never a selectable result.
+ */
+async function reconcileListings(
+  positions: readonly FilePosition[],
+  resolutions: Map<string, ImportSymbolResolution>,
+  explicit: ReadonlyMap<string, string> | undefined,
+  saved: readonly TickerRecord[],
+  answers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
+  snapshot: AppTickerRepositoryPort,
+): Promise<void> {
+  const keyOf = ({ metadata: m }: TickerRecord) => importListingKey(m.ticker, m.exchange);
+  const agrees = (row: FilePosition, { metadata: m }: TickerRecord) =>
+    (!row.isin || !m.isin || m.isin.toUpperCase() === row.isin)
+    && !listingMismatch(row, m.ticker, m.exchange, m.currency);
+  const savedByIsin = Map.groupBy(saved, (ticker) => ticker.metadata.isin?.toUpperCase());
+  // A symbol-only row can also name a line of an ISIN found elsewhere in the file.
+  const symbols = new Map<string, Set<string>>();
+  for (const [isin, hits] of answers) {
+    const names = new Set<string>();
+    for (const { metadata: m } of savedByIsin.get(isin) ?? []) names.add(importListingIdentity(m.ticker, m.exchange).symbol);
+    if (Array.isArray(hits)) {
+      for (const hit of hits) if (hit.symbol) names.add(importListingIdentity(hit.symbol, venueOf(hit)).symbol);
+    }
+    symbols.set(isin, names);
+  }
+
+  // Read only the original answers while deciding which ones need confirmation.
+  const rows = positions.map((row) => {
+    const answer = resolutions.get(row.lookupSymbol);
+    const candidate = answer && "ticker" in answer ? answer.ticker : undefined;
+    const verified = !row.isin || !answer || !("isinFallback" in answer) || !answer.isinFallback
+      || savedByIsin.get(row.isin)?.some((item) => keyOf(item) === keyOf(answer.ticker));
+    const ticker = candidate && verified && agrees(row, candidate) ? candidate : undefined;
+    const identity = row.ticker ? importListingIdentity(row.ticker, row.exchange ?? undefined) : null;
+    const symbol = identity?.symbol ?? null;
+    if (symbol && row.isin) symbols.get(row.isin)?.add(symbol);
+    const isin = row.isin ?? ticker?.metadata.isin?.toUpperCase();
+    // A refused quote currency cannot justify an automatic preference
+    // between two venues for the same symbol.
+    const constraints = answer && "error" in answer ? { ...row, listingCurrency: null } : row;
+    return { row, symbol, isin, answer, ticker, constraints, venue: identity?.exchange };
+  });
+  const named = rows.filter(({ row }) => row.ticker || row.exchange || (row.listingCurrency && !row.sharedCurrency));
+  for (const current of rows) {
+    const { row, symbol, isin, answer, ticker } = current;
+    if (!answer) continue;
+    // The planner checks every set. Here only automatic defaults need
+    // alternatives, including a symbol fallback to a saved venue.
+    if (explicit?.has(row.lookupSymbol) || current.venue) continue;
+    if (("ticker" in answer && !ticker) || (!row.isin && "error" in answer)) continue;
+    const peers = named.filter((other) => {
+      if (current === other) return false;
+      if (row.setId === other.row.setId) return true;
+      if (symbol && other.symbol && symbol !== other.symbol) return false;
+      if (isin && other.isin) {
+        if (isin !== other.isin) return false;
+      } else if (symbol !== other.symbol) {
+        const security = isin ?? other.isin;
+        const name = symbol ?? other.symbol;
+        if (!security || !name || !symbols.get(security)?.has(name)) return false;
+      }
+      return compatibleListingFields(current.constraints, other.constraints);
+    });
+    if (!peers.length) continue;
+
+    // An automatic pick must satisfy every compatible declaration and agree
+    // with every verified answer, independent of which row was read first.
+    if (ticker && peers.every((other) => other.ticker && keyOf(other.ticker) === keyOf(ticker))) continue;
+
+    const hits = row.isin && answers.get(row.isin);
+    const live = Array.isArray(hits) ? hits.filter(isLiveIsinResult) : [];
+    const known = row.isin ? savedByIsin.get(row.isin) : undefined;
+    const options = new Map<string, ListingOption>();
+    const offer = (candidate: TickerRecord) => {
+      if (options.has(keyOf(candidate)) || !agrees(row, candidate)) return;
+      const m = candidate.metadata;
+      if (row.isin && !(live.length
+        ? live.some((hit) => matchesIsinResult(hit, row, m.ticker, m.exchange))
+        : known && known.some((item) => keyOf(item) === keyOf(candidate)))) return;
+      options.set(keyOf(candidate), { ticker: candidate, detail: listingChoiceDetail(m) });
+    };
+    if (ticker) offer(ticker);
+    if ("choices" in answer) for (const option of answer.choices) offer(option.ticker);
+    for (const other of peers) if (other.ticker) offer(other.ticker);
+    for (const hit of live) {
+      const venue = venueOf(hit);
+      if (listingMismatch(row, hit.symbol, venue, hit.currency) || options.has(importListingKey(hit.symbol, venue))) continue;
+      if (!peers.some((peer) => !listingMismatch(peer.row, hit.symbol, venue, hit.currency))) continue;
+      const { ticker: candidate, created } = await upsertSnapshotListing(snapshot, hit);
+      if (created && !candidate.metadata.isin) candidate.metadata.isin = row.isin!;
+      offer(candidate);
+    }
+    const protectedKeys = new Set(peers.flatMap((other) => other.ticker ? [keyOf(other.ticker)] : []));
+    if (!options.size) {
+      // The ISIN can link a symbol to this security through a different venue
+      // without verifying the venue in the file. Keep that link on failure.
+      if ("error" in answer && protectedKeys.size) {
+        resolutions.set(row.lookupSymbol, { ...answer, unavailable: [...protectedKeys] });
+      }
+      continue;
+    }
+    for (const item of saved) {
+      if (agrees(row, item) && peers.some((peer) => agrees(peer.row, item))) protectedKeys.add(keyOf(item));
+    }
+    resolutions.set(row.lookupSymbol, {
+      choices: [...options.values()],
+      reason: `Confirm the listing for ${row.symbol} before combining it with other rows in the file.`,
+      unavailable: [...protectedKeys].filter((key) => !options.has(key)),
+    });
+  }
 }
 
 export async function lookUpFilePositions(
@@ -217,9 +337,8 @@ export async function lookUpFilePositions(
     skippedGroups?: readonly IbkrSkippedGroup[];
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
-  // Snapshot pre-lookup saved rows across all portfolios/watchlists before staging can mutate any copy.
   const savedBefore = (await store.loadAllTickers()).map((row) => structuredClone(row));
-  const staging = new StagedTickerRepository(store);
+  const snapshot = tickerSnapshot(savedBefore);
   const resolutions = new Map<string, ImportSymbolResolution>();
   attachSavedTickers(resolutions, savedBefore);
   const unsaved = new Set<string>();
@@ -229,44 +348,87 @@ export async function lookUpFilePositions(
   /** Symbol lookups, each with the positions it answers for. */
   const queries = new Map<string, string[]>();
   const ask = (query: string, key: string) => pushQueryKey(queries, query, key);
-  const byIsin: FilePosition[] = [];
+  const byKey = new Map(positions.map((position) => [position.lookupSymbol, position]));
+  const byIsin = positions.filter((position) => position.isin);
   const targets = listings?.size ? listingTargets(positions, listings) : null;
   for (const position of positions) {
     const chosen = targets?.picked.get(position.lookupSymbol);
     if (chosen) ask(chosen, position.lookupSymbol);
-    else if (position.isin) byIsin.push(position);
-    // The ticker as `portfolio add` reads it; the lookup key can carry the venue that tells two rows of it apart.
-    else ask(withVenue(position.ticker ?? position.lookupSymbol, position.exchange), position.lookupSymbol);
+    else if (!position.isin) ask(withVenue(position.ticker ?? position.lookupSymbol, position.exchange), position.lookupSymbol);
   }
 
-  const isinAnswers = byIsin.length ? await searchIsins([...new Set(byIsin.map((position) => position.isin!))], dataProvider) : new Map();
+  const isinAnswers = await searchIsins([...new Set(byIsin.map((row) => row.isin!))], dataProvider);
+  const conflicts: ListingConflict[] = [];
+  const answered = new Set<string>();
+  const resolveQueries = async () => {
+    if (!queries.size) return;
+    for (const lookup of await resolveTickersForCli([...queries.keys()], snapshot, dataProvider, undefined, { ...options, currentSnapshot: true })) {
+      const keys = queries.get(lookup.input) ?? [lookup.input];
+      const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
+      if (lookup.error) {
+        const details = lookup.error instanceof ListingArgError ? lookup.error.details : null;
+        set({ error: [lookup.error.message, details].filter(Boolean).join(" ").replace(/\s*\n\s*/g, " ") });
+        continue;
+      }
+      const change = tickerChangeLine(lookup.change);
+      if (lookup.listingEnd || movedAwayChange(lookup.change)) {
+        set({ error: [lookup.listingEnd, change].filter(Boolean).join(" ") });
+        continue;
+      }
+      const { ticker } = lookup;
+      for (const key of keys) {
+        const position = byKey.get(key)!;
+        let isinFallback: "symbol" | "confirmed" | undefined;
+        if (position.isin) {
+          const { ticker: symbol, exchange } = ticker.metadata;
+          const answer = isinAnswers.get(position.isin);
+          if (!Array.isArray(answer) || !answer.some(isLiveIsinResult)) {
+            // The plan also has the target holdings and can check saved ISIN evidence.
+            isinFallback = targets?.picked.has(key) || answered.has(key) ? "confirmed" : "symbol";
+          } else if (!answer.some((row) => matchesIsinResult(row, position, symbol, exchange))) {
+            resolutions.set(key, { error: `${lookup.input} does not match the file's listing for ISIN ${position.isin}.`, evidence: ticker });
+            continue;
+          }
+        }
+        noteUnsaved(ticker);
+        resolutions.set(key, { ticker, notes: change ? [change] : [], ...(isinFallback ? { isinFallback } : {}) });
+      }
+    }
+    queries.clear();
+  };
   for (const position of byIsin) {
+    if (targets?.picked.has(position.lookupSymbol)) continue;
     const isin = position.isin!;
     const answer = isinAnswers.get(isin);
     const choice = Array.isArray(answer)
       ? chooseIsinListing(isin, answer, {
         exchange: position.exchange,
         listingCurrency: position.listingCurrency,
+        sharedCurrency: position.sharedCurrency,
         costCurrency: position.currency,
         ticker: position.ticker,
       })
       : null;
     if (choice?.kind === "listing") {
-      const { ticker, created } = await upsertTickerFromSearchResult(staging, choice.result);
+      const { ticker, created } = await upsertSnapshotListing(snapshot, choice.result);
       if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
       noteUnsaved(ticker);
       resolutions.set(position.lookupSymbol, { ticker, notes: choice.note ? [choice.note] : [] });
     } else if (choice?.kind === "choose") {
-      const readOnlyChoiceBase = readOnlyTickerSource(store);
       const options: ListingOption[] = [];
       for (const result of choice.results) {
-        // Each candidate runs in its own cloned read-only staging so unpicked or losing candidates
-        // never mutate live staging or persisted tickers.
-        const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(readOnlyChoiceBase), result);
+        const { ticker, created } = await upsertSnapshotListing(snapshot, result);
         if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
         options.push({ ticker, detail: listingChoiceDetail(result) });
       }
       resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason });
+    } else if (choice?.kind === "conflict") {
+      // Keep a sole rejected hit as read-only Flex overlap evidence. Never retry a
+      // contradictory ISIN answer as an unconstrained symbol lookup.
+      const evidence = position.ibkrEvidence?.length && choice.candidate
+        ? (await upsertSnapshotListing(snapshot, choice.candidate)).ticker
+        : undefined;
+      resolutions.set(position.lookupSymbol, { error: choice.reason, evidence });
     } else if (position.ticker) {
       // Search knows no listing of the ISIN (or could not answer): the ticker beside it is looked up instead.
       ask(withVenue(position.ticker, position.exchange), position.lookupSymbol);
@@ -277,8 +439,10 @@ export async function lookUpFilePositions(
     }
   }
 
-  const conflicts: ListingConflict[] = [];
-  const answered = new Set<string>();
+  await resolveQueries();
+  await reconcileListings(positions, resolutions, targets?.picked, savedBefore, isinAnswers, snapshot);
+
+  // A shared override can only be assigned once all automatic choices are known.
   for (const [key, { listing, positions: named }] of targets?.shared ?? []) {
     const waiting = named.filter((position) => {
       const resolution = resolutions.get(position.lookupSymbol);
@@ -294,35 +458,15 @@ export async function lookUpFilePositions(
     }
   }
 
-  // A conflict refuses the import: the symbols are not looked up for nothing.
   if (conflicts.length > 0) return { resolutions, unsaved, conflicts };
-  if (queries.size > 0) {
-    for (const lookup of await resolveTickersForCli([...queries.keys()], staging, dataProvider, undefined, { ...options, currentSnapshot: true })) {
-      const keys = queries.get(lookup.input) ?? [lookup.input];
-      const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
-      if (lookup.error) {
-        const details = lookup.error instanceof ListingArgError ? lookup.error.details : null;
-        set({ error: [lookup.error.message, details].filter(Boolean).join(" ").replace(/\s*\n\s*/g, " ") });
-        continue;
-      }
-      const change = tickerChangeLine(lookup.change);
-      if (lookup.listingEnd || movedAwayChange(lookup.change)) {
-        set({ error: [lookup.listingEnd, change].filter(Boolean).join(" ") });
-        continue;
-      }
-      const key = lookup.ticker.metadata.ticker;
-      const ticker = await staging.loadTicker(key) ?? lookup.ticker;
-      noteUnsaved(ticker);
-      set({ ticker, notes: change ? [change] : [] });
-    }
-  }
+  await resolveQueries();
   const zeros = zeroSummaries ?? zeroSummariesForPositions(positions) ?? [];
   const skipped = skippedGroups ?? skippedGroupsForPositions(positions) ?? [];
   const hasOpenIbkr = positions.some((p) => !!p.ibkrEvidence?.length);
   const needZeros = zeros.length > 0 && (hasOpenIbkr || skipped.length > 0);
   const needSkipped = skipped.length > 0 && (hasOpenIbkr || zeros.length > 0 || skipped.length > 1);
   const zeroSummaryResolutions = needZeros || needSkipped
-    ? await resolveValidationListings(needZeros ? zeros : [], needSkipped ? skipped : [], staging, dataProvider, isinAnswers)
+    ? await resolveValidationListings(needZeros ? zeros : [], needSkipped ? skipped : [], snapshot, dataProvider, isinAnswers)
     : undefined;
   if (zeroSummaryResolutions?.size) {
     attachZeroSummaryResolutions(resolutions, zeroSummaryResolutions);
