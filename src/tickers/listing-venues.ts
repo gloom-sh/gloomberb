@@ -17,6 +17,7 @@ import { parseListingWithdrawal, withdrawalLabel } from "../market-data/quotes/d
 import { hongKongWorkingCode } from "../sources/listing-symbols";
 import type { ListingWithdrawal } from "../types/financials";
 import { isRateLimited, isTransientServiceFailure } from "../sources/provider-errors";
+import { portfolioExchange } from "../portfolio/display-ticker";
 
 export interface ListingStore {
   loadTicker(symbol: string): Promise<TickerRecord | null>;
@@ -95,7 +96,7 @@ export async function listingVenues(
       query, activeTicker: null, tickers, dataProvider, searchContext: { limit: LISTING_SEARCH_LIMIT },
     });
     const only = !resolved ? null
-      : resolved.kind === "local" ? { exchange: resolved.ticker.metadata.exchange, name: resolved.ticker.metadata.name }
+      : resolved.kind === "local" ? { exchange: portfolioExchange(resolved.ticker.metadata) ?? "", name: resolved.ticker.metadata.name }
       : {
         exchange: resolved.result.exchange === "SMART" ? resolved.result.primaryExchange ?? "" : resolved.result.exchange || resolved.result.primaryExchange || "",
         ...withdrawnOf(resolved.result.name, resolved.result.withdrawal),
@@ -133,7 +134,7 @@ export async function bareListingExchange(symbol: string, { dataProvider }: Pick
     query: symbol, activeTicker: null, tickers: new Map(), dataProvider, searchContext: { limit: LISTING_SEARCH_LIMIT },
   });
   if (!resolved) return "";
-  return canonicalExchange(resolved.kind === "local" ? resolved.ticker.metadata.exchange : listingExchange(resolved.result));
+  return canonicalExchange(resolved.kind === "local" ? (portfolioExchange(resolved.ticker.metadata) ?? "") : listingExchange(resolved.result));
 }
 
 /**
@@ -167,7 +168,7 @@ export async function readAmbiguousCurrencyPair(typed: string, { store, dataProv
   try {
     const tickers = new Map((await store.loadAllTickers()).map((ticker) => [ticker.metadata.ticker.toUpperCase(), ticker] as const));
     const resolved = await resolveTickerSearch({ query: typed, activeTicker: null, tickers, dataProvider });
-    const exchange = !resolved ? undefined : resolved.kind === "local" ? resolved.ticker.metadata.exchange : resolved.result.exchange;
+    const exchange = !resolved ? undefined : resolved.kind === "local" ? (portfolioExchange(resolved.ticker.metadata) ?? undefined) : resolved.result.exchange;
     const listed = resolved ? currencyPairSpelling(resolved.symbol, exchange) : null;
     return listed && !listed.ambiguous && listed.symbol === pair.symbol ? pair.symbol : null;
   } catch (error) {
@@ -205,7 +206,7 @@ export async function savedRowOfBareSymbol(symbol: string, saved: TickerRecord |
     const resolved = await resolveTickerSearch({ query: symbol, activeTicker: null, tickers, dataProvider });
     if (!resolved || (resolved.kind === "local" && resolved.ticker === saved)) return { row: saved };
     const row = resolved.kind === "local" ? resolved.ticker : null;
-    const exchange = canonicalExchange(resolved.kind === "local" ? resolved.ticker.metadata.exchange : listingExchange(resolved.result));
+    const exchange = canonicalExchange(resolved.kind === "local" ? (portfolioExchange(resolved.ticker.metadata) ?? "") : listingExchange(resolved.result));
     return { row, ...isUsListingExchange(exchange) ? { usExchange: exchange } : {} };
   } catch (error) {
     // US listings no quote settles between: the lookup asks which, as with nothing saved.

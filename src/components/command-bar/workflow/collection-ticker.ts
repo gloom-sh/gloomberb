@@ -5,6 +5,7 @@ import { tickerHasListingSuffix, listingSuffixConflictsWithExchange, listingSuff
 import { classifyInstrumentKind } from "../../../tickers/search/ranking";
 import { searchContractKey } from "../../../tickers/search/identity";
 import { listingIdentity as verifiedIdentity } from "../../../tickers/listing-identity";
+import { portfolioExchange } from "../../../portfolio/display-ticker";
 import type { CollectionKind } from "./tickers";
 
 export class AmbiguousCollectionTickerError extends Error {
@@ -20,8 +21,10 @@ function listingIdentity(ticker: TickerRecord): string | null {
   const instrumentKind = classifyInstrumentKind(metadata.assetCategory);
   if ((metadata.assetCategory?.trim() && instrumentKind !== "equity" && instrumentKind !== "fund")
     || (metadata.broker_contracts ?? []).some((brokerContract) => searchContractKey({ brokerContract, type: metadata.assetCategory || "" }))) return null;
+  const rawExchange = portfolioExchange(metadata);
+  if (rawExchange === null) return null;
   const parsed = parsePublicTickerKey(metadata.ticker);
-  let exchange = parsed.exchange ?? canonicalExchange(metadata.exchange);
+  let exchange = parsed.exchange ?? canonicalExchange(rawExchange);
   if (exchange === "SMART") {
     const venues = new Set((metadata.broker_contracts ?? []).map((contract) => canonicalExchange(contract.primaryExchange)).filter(Boolean));
     if (venues.size !== 1) return null;
@@ -54,12 +57,17 @@ function listingRow(
   tickers: ReadonlyMap<string, TickerRecord>,
 ): TickerRecord | null {
   if ((ticker.metadata.broker_contracts ?? []).length > 0) return null;
+  const rawExchange = portfolioExchange(ticker.metadata);
+  if (rawExchange === null) return null;
   const parsed = parsePublicTickerKey(ticker.metadata.ticker);
-  const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? ticker.metadata.exchange);
+  const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? rawExchange);
   if (!venue) return null;
   const own = equivalent.find((candidate) => !tickerHasListingSuffix(parsePublicTickerKey(candidate.metadata.ticker).symbol));
   if (own) return own;
-  const onVenue = (row: TickerRecord | undefined) => !!row && canonicalExchange(row.metadata.exchange) === venue.exchange;
+  const onVenue = (row: TickerRecord | undefined) => {
+    const saved = row ? portfolioExchange(row.metadata) : null;
+    return !!row && saved !== null && canonicalExchange(saved) === venue.exchange;
+  };
   const bare = tickers.get(venue.symbol);
   const venueKey = publicTickerKey(venue.symbol, venue.exchange);
   if (onVenue(bare)) return bare!;

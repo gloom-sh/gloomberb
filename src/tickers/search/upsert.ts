@@ -12,6 +12,7 @@ import { canonicalExchange, parsePublicTickerKey, publicTickerKey, usShareClassS
 import { scopedBrokerContractIdentityKey } from "../../utils/instrument-identity";
 import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { coinPairQuoteCurrency, exchangeLineCoinListing, isCoinRowType } from "../../utils/crypto-pair";
+import { portfolioExchange } from "../../portfolio/display-ticker";
 
 /**
  * The key a result is saved under when its symbol is already saved for another listing (`SAP:XETR`
@@ -22,11 +23,18 @@ export function otherListingTickerKey(
   symbol: string,
   saved: TickerRecord | null | undefined,
 ): string | null {
+  if (!saved) return null;
   const selectedExchange = canonicalExchange(
     result.exchange === "SMART" ? result.primaryExchange : result.exchange || result.primaryExchange,
   );
-  const savedExchange = canonicalExchange(saved?.metadata.exchange);
-  if (!saved || !selectedExchange || !savedExchange || selectedExchange === savedExchange) return null;
+  if (!selectedExchange) return null;
+  const rawSavedExchange = portfolioExchange(saved.metadata);
+  if (rawSavedExchange === null) {
+    const qualified = publicTickerKey(parsePublicTickerKey(symbol).symbol, selectedExchange);
+    return qualified !== saved.metadata.ticker ? qualified : null;
+  }
+  const savedExchange = canonicalExchange(rawSavedExchange);
+  if (!savedExchange || selectedExchange === savedExchange) return null;
   return publicTickerKey(parsePublicTickerKey(symbol).symbol, selectedExchange);
 }
 
@@ -133,7 +141,7 @@ async function upsertTickerFromSearchResultInner(
       tags: [],
     };
     ticker = await tickerRepository.createTicker(metadata);
-  } else {
+  } else if (portfolioExchange(ticker.metadata) !== null) {
     const changed = mergeTickerMetadataFromSearchResult(ticker.metadata, result);
     const existingContracts = ticker.metadata.broker_contracts ?? [];
     if (result.brokerContract) {
@@ -159,7 +167,8 @@ async function venueKeyedRow(tickerRepository: AppTickerRepositoryPort, result: 
   const exchange = canonicalExchange(listingVenue(result));
   if (!exchange || parsePublicTickerKey(symbol).exchange) return null;
   const row = await tickerRepository.loadTicker(publicTickerKey(symbol, exchange));
-  return row && canonicalExchange(row.metadata.exchange) === exchange ? row : null;
+  const rowExchange = row ? portfolioExchange(row.metadata) : null;
+  return row && rowExchange !== null && canonicalExchange(rowExchange) === exchange ? row : null;
 }
 
 /** The first of a share class's spellings a row is saved under, or null. */
@@ -175,6 +184,8 @@ function listingVenue(result: InstrumentSearchResult): string | undefined {
 }
 
 function mergeTickerMetadataFromSearchResult(metadata: TickerMetadata, result: InstrumentSearchResult): boolean {
+  const currentExchange = portfolioExchange(metadata);
+  if (currentExchange === null) return false;
   let changed = false;
   const nextName = result.name?.trim();
   const nextExchange = result.exchange?.trim();
@@ -185,13 +196,13 @@ function mergeTickerMetadataFromSearchResult(metadata: TickerMetadata, result: I
     metadata.name = nextName;
     changed = true;
   }
-  if (nextExchange && !metadata.exchange) {
+  if (nextExchange && !currentExchange) {
     metadata.exchange = nextExchange;
     changed = true;
   } else if (
     nextExchange
-    && metadata.exchange
-    && canonicalExchange(nextExchange) !== canonicalExchange(metadata.exchange)
+    && currentExchange
+    && canonicalExchange(nextExchange) !== canonicalExchange(currentExchange)
   ) {
     metadata.exchange = nextExchange;
     if (nextName) metadata.name = nextName;

@@ -6,17 +6,22 @@
 import { hongKongWorkingCode } from "../../sources/listing-symbols";
 import { companyKey } from "../../tickers/company-name";
 import type { TickerMetadata, TickerRecord } from "../../types/ticker";
-import { isUsEquityExchange, isUsOtcVenue } from "../../utils/exchanges";
+import { isUsEquityExchange, isUsOtcVenue, parsePublicTickerKey } from "../../utils/exchanges";
 import { compatibleVenues } from "../../utils/portfolio-venue";
+import { portfolioExchange } from "../display-ticker";
 import { importListingIdentity, importListingKey, listingMismatch, recognizedVenue } from "./listing";
 import { readCusip, readIsin, type FilePosition, type SkipKind, type SkippedFileRow } from "./parse";
 
 export function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchange: string } {
-  return importListingIdentity(ticker.metadata.ticker, ticker.metadata.exchange);
+  const saved = portfolioExchange(ticker.metadata);
+  if (saved === null) return { symbol: parsePublicTickerKey(ticker.metadata.ticker).symbol.toUpperCase(), exchange: "" };
+  return importListingIdentity(ticker.metadata.ticker, saved);
 }
 
 export function listingGroupKey(ticker: TickerRecord): string {
-  return importListingKey(ticker.metadata.ticker, ticker.metadata.exchange);
+  const saved = portfolioExchange(ticker.metadata);
+  if (saved === null) return `malformed:${ticker.metadata.ticker}`;
+  return importListingKey(ticker.metadata.ticker, saved);
 }
 
 export function squash(text: string): string {
@@ -57,6 +62,7 @@ export function codeListingsKey(code: string): string {
  * BRK.B, and ASML.AS in Amsterdam. A listing saved without its venue takes the ticker's.
  */
 function sameSymbol(ticker: string, listing: TickerRecord): boolean {
+  if (portfolioExchange(listing.metadata) === null) return false;
   const { symbol, exchange } = resolvedListingIdentity(listing);
   const other = importListingIdentity(ticker, exchange);
   if (exchange) return other.exchange === exchange && squash(other.symbol) === squash(symbol);
@@ -64,13 +70,16 @@ function sameSymbol(ticker: string, listing: TickerRecord): boolean {
 }
 
 function sameVenueListing(left: TickerRecord, right: TickerRecord): boolean {
+  if (portfolioExchange(left.metadata) === null || portfolioExchange(right.metadata) === null) return false;
   return !!resolvedListingIdentity(left).exchange && listingGroupKey(left) === listingGroupKey(right);
 }
 
 /** Whether a listing is one of a security's, or could be when it is saved without its venue. */
 export function couldBeOneOf(listings: readonly TickerRecord[], ticker: TickerRecord): boolean {
+  if (portfolioExchange(ticker.metadata) === null) return false;
   const { exchange } = resolvedListingIdentity(ticker);
-  return listings.some((listing) => compatibleVenues(exchange, resolvedListingIdentity(listing).exchange)
+  return listings.some((listing) => portfolioExchange(listing.metadata) !== null
+    && compatibleVenues(exchange, resolvedListingIdentity(listing).exchange)
     && (sameSymbol(ticker.metadata.ticker, listing) || sameSymbol(listing.metadata.ticker, ticker)));
 }
 
@@ -79,6 +88,7 @@ export function couldBeOneOf(listings: readonly TickerRecord[], ticker: TickerRe
  * two securities (GOOG and GOOGL), and a listing saved without its venue could be on the same one.
  */
 export function sameSecurityLine(left: TickerRecord, right: TickerRecord): boolean {
+  if (portfolioExchange(left.metadata) === null || portfolioExchange(right.metadata) === null) return false;
   const a = resolvedListingIdentity(left);
   const b = resolvedListingIdentity(right);
   const inUs = (venue: string) => isUsEquityExchange(venue) || isUsOtcVenue(venue);
@@ -189,11 +199,13 @@ const LOOKED_UP: ReadonlySet<SkipKind> = new Set(["lookup", "choose", "skipChoic
 
 /** Whether a row's venue and price currency leave a listing open. An exchange the app cannot place rules nothing out. */
 function placeFits({ exchange, kind, listingCurrency, sharedCurrency }: SkippedFileRow, { metadata }: TickerRecord): boolean {
-  const venue = importListingIdentity(metadata.ticker, metadata.exchange).exchange;
+  const savedExchange = portfolioExchange(metadata);
+  if (savedExchange === null) return false;
+  const venue = importListingIdentity(metadata.ticker, savedExchange).exchange;
   return !listingMismatch({
     ticker: null, exchange: venue ? recognizedVenue(exchange) : null, sharedCurrency,
     listingCurrency: metadata.currency && !LOOKED_UP.has(kind) ? listingCurrency ?? null : null,
-  }, metadata.ticker, metadata.exchange, metadata.currency);
+  }, metadata.ticker, savedExchange, metadata.currency);
 }
 
 export interface RowMatch {

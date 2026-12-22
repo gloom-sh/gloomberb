@@ -62,6 +62,7 @@ import { optionContractName, parseOptionTicker } from "../utils/options";
 import { classifyInstrumentKind, normalizeSearchText, normalizeTickerSymbol } from "../tickers/search/ranking";
 import { companyNameQueries, findFormerIssuerOfName, isCompanyNameInput, settledTerminalCode } from "../tickers/company-name-listing";
 import { unreadBloombergCode } from "../tickers/terminal-codes";
+import { portfolioExchange } from "../portfolio/display-ticker";
 
 /** The saved ticker for a symbol (`SAN:EPA`, or `SAN` with `--exchange EPA`), saving it from search first if needed. */
 export async function resolveTickerForCli(
@@ -247,6 +248,9 @@ export async function resolveCliTicker(
     }
   };
   const resolveSaved = async (ticker: TickerRecord, quote: Quote | null, notes: string[], otherVenues?: string[]) => {
+    if (options.currentSnapshot && portfolioExchange(ticker.metadata) === null) {
+      throw new ListingArgError(`Saved ticker ${ticker.metadata.ticker} has a malformed listing exchange.`);
+    }
     const snapshot = options.currentSnapshot ? await snapshotListing(savedListingName(ticker)) : undefined;
     requireCurrentIssuer(ticker, snapshot);
     const named = options.refreshName === false ? { ticker, quote: null }
@@ -483,12 +487,14 @@ async function nameFromListingQuote(
   acceptsSnapshotIssuer?: (name: string | null) => boolean,
 ): Promise<{ ticker: TickerRecord; quote: Quote | null; failed?: true; missing?: true }> {
   const { metadata } = ticker;
+  const savedExchange = portfolioExchange(metadata);
+  if (savedExchange === null) return { ticker, quote: null };
   try {
-    const quote = known ?? await dataProvider.getQuote(metadata.ticker, metadata.exchange);
+    const quote = known ?? await dataProvider.getQuote(metadata.ticker, savedExchange);
     const name = quote.name?.trim();
     const quoteExchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
     const tradingExchange = quoteTradingExchange(quote);
-    const ownExchange = canonicalExchange(metadata.exchange);
+    const ownExchange = canonicalExchange(savedExchange);
     const isConfirmedTpexAlias = ownExchange === "TPEX" && quoteExchange === "TWSE" && tradingExchange === "TPEX";
     if (acceptsSnapshotIssuer) {
       const quoted = { symbol: quote.symbol ?? "", exchange: quoteExchange };
