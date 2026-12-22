@@ -255,6 +255,23 @@ function replacementHoldings(
     }
   };
 
+  // Joining a symbol-only lookup to an ISIN can make a closed group part of
+  // a nonzero total. Its identifiers still protect the other saved listings.
+  const byLine = new Map(file.positions.map((position) => [position.lines[0]!, position]));
+  for (const row of rows) {
+    const parts = row.lines.flatMap((line) => byLine.get(line) ?? []);
+    const original = Map.groupBy(parts, (part) => part.isin ?? part.ticker);
+    if (original.size < 2) continue;
+    for (const group of original.values()) {
+      const total = combine(group);
+      if (!("kind" in total) || total.kind !== "netZero") continue;
+      for (const part of group) {
+        if (part.isin) isins.add(part.isin);
+        if (part.ticker) for (const key of symbolKeys(part.ticker)) symbols.add(key);
+      }
+    }
+  }
+
   // Include all candidates of an unwritten position, even when it never
   // reached grouping or the group was rejected after resolving successfully.
   for (const position of file.positions) {

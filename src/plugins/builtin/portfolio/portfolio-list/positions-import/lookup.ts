@@ -2,9 +2,8 @@ import type { AppTickerRepositoryPort } from "../../../../../core/app-service-po
 import { ListingArgError } from "../../../../../cli/listing-arg";
 import { resolveTickersForCli, upsertSnapshotListing } from "../../../../../cli/ticker-resolution";
 import {
-  brokerVenueCodes, chooseIsinListing, importListingIdentity, importListingKey, isLiveIsinResult,
-  listingChoiceDetail, listingMismatch, matchesIsinResult, pointsToAlternative, venueOf,
-  type ListingEvidence, type ListingFields,
+  brokerVenueCodes, chooseIsinListing, compatibleListingFields, importListingIdentity, importListingKey, isLiveIsinResult,
+  listingChoiceDetail, listingMismatch, matchesIsinResult, venueOf,
 } from "../../../../../portfolio/positions-import/listing";
 import {
   ibkrZeroLookupKey,
@@ -95,13 +94,6 @@ function pushQueryKey(queries: Map<string, string[]>, query: string, key: string
   else queries.set(query, [key]);
 }
 
-type SavedListing = ListingEvidence & { isin?: string };
-
-interface SecurityListings {
-  rows: ListingFields[];
-  saved: ListingEvidence[];
-}
-
 type ValidationLookupItem = Pick<
   IbkrZeroSummary,
   "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "currency"
@@ -138,7 +130,6 @@ async function resolveValidationListings(
   snapshot: AppTickerRepositoryPort,
   dataProvider: DataProvider,
   existingIsinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
-  listingsByIsin: ReadonlyMap<string, SecurityListings>,
 ): Promise<Map<string, readonly TickerRecord[]>> {
   const zeroLookupKeys = new Set<string>();
   const skippedLookupKeys = new Set<string>();
@@ -188,7 +179,7 @@ async function resolveValidationListings(
         listingCurrency: item.listingCurrency,
         costCurrency: item.currency,
         ticker: item.ticker,
-      }, listingsByIsin.get(isin)?.rows, listingsByIsin.get(isin)?.saved)
+      })
       : null;
     const single = choice?.kind === "listing" ? choice.result : choice?.kind === "conflict" ? choice.candidate : null;
     if (single) {
@@ -222,79 +213,104 @@ async function resolveValidationListings(
 }
 
 /**
- * A bare query can return a saved ticker, a preferred quote or a ranked symbol
- * search result. Check all three against the file, including named listings
- * that failed lookup. Only successful independent lookups are selectable.
+ * A missing field used to let two rows share a lookup. Keep those rows
+ * independent, then check their answers against the whole file, including
+ * failed lookups. A name in the CSV is evidence, never a selectable result.
  */
-function checkSymbolDefaults(
+async function reconcileListings(
   positions: readonly FilePosition[],
   resolutions: Map<string, ImportSymbolResolution>,
   explicit: ReadonlyMap<string, string> | undefined,
-  savedBySymbol: ReadonlyMap<string, readonly SavedListing[]>,
-  listingsByIsin: ReadonlyMap<string, SecurityListings>,
-  isinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
-): void {
-  type Reference = {
-    position: FilePosition;
-    identity: ListingEvidence;
-    isin?: string;
-    result?: Extract<ImportSymbolResolution, { ticker: TickerRecord }>;
-  };
-  const references: Reference[] = [];
-  for (const position of positions) {
-    const result = resolutions.get(position.lookupSymbol);
-    if (result && "ticker" in result) {
-      const { ticker, exchange, currency, isin } = result.ticker.metadata;
-      if ((!position.isin || !isin || position.isin === isin.toUpperCase()) && !listingMismatch(position, ticker, exchange, currency)) {
-        const identity = { ...importListingIdentity(ticker, exchange), currency };
-        references.push({ position, result, identity, isin: position.isin ?? isin?.toUpperCase() });
-        continue;
-      }
-    }
-    const addEvidence = (ticker: string, exchange: string, currency?: string, isin?: string) => {
-      if (position.isin && isin && position.isin !== isin) return;
-      if (listingMismatch(position, ticker, exchange, currency)) return;
-      references.push({ position, identity: { ...importListingIdentity(ticker, exchange), currency }, isin: position.isin ?? isin });
-    };
-    if (position.isin) {
-      for (const row of listingsByIsin.get(position.isin)?.saved ?? []) addEvidence(row.symbol, row.exchange, row.currency);
-    } else if (position.ticker) {
-      const symbol = importListingIdentity(position.ticker, position.exchange ?? undefined).symbol;
-      for (const row of savedBySymbol.get(symbol) ?? []) addEvidence(row.symbol, row.exchange, row.currency, row.isin);
-    }
-    const hits = position.isin && isinAnswers.get(position.isin);
+  saved: readonly TickerRecord[],
+  answers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
+  snapshot: AppTickerRepositoryPort,
+): Promise<void> {
+  const keyOf = ({ metadata: m }: TickerRecord) => importListingKey(m.ticker, m.exchange);
+  const agrees = (row: FilePosition, { metadata: m }: TickerRecord) =>
+    (!row.isin || !m.isin || m.isin.toUpperCase() === row.isin)
+    && !listingMismatch(row, m.ticker, m.exchange, m.currency);
+  const savedByIsin = Map.groupBy(saved, (ticker) => ticker.metadata.isin?.toUpperCase());
+  // A symbol-only row can also name a line of an ISIN found elsewhere in the file.
+  const symbols = new Map<string, Set<string>>();
+  for (const [isin, hits] of answers) {
+    const names = new Set<string>();
+    for (const { metadata: m } of savedByIsin.get(isin) ?? []) names.add(importListingIdentity(m.ticker, m.exchange).symbol);
     if (Array.isArray(hits)) {
-      for (const hit of hits) if (hit.symbol) addEvidence(hit.symbol, venueOf(hit), hit.currency);
+      for (const hit of hits) if (hit.symbol) names.add(importListingIdentity(hit.symbol, venueOf(hit)).symbol);
     }
+    symbols.set(isin, names);
   }
-  for (const listings of Map.groupBy(references, (row) => row.identity.symbol).values()) {
-    if (listings.length < 2) continue;
-    for (const { position, result, identity, isin } of listings) {
-      if (!result || explicit?.has(position.lookupSymbol) || !identity.exchange) continue;
-      // The ISIN picker has already checked its own search. A symbol fallback
-      // still needs saved ISIN evidence before it can offer a verified choice.
-      if (position.isin && (result.isinFallback !== "symbol" || result.ticker.metadata.isin?.toUpperCase() !== position.isin)) continue;
-      const options = new Map([[identity.exchange, result.ticker]]);
-      const unavailable = new Set<string>();
-      for (const other of listings) {
-        const { symbol, exchange, currency } = other.identity;
-        if (!exchange || options.has(exchange) || (isin && other.isin && isin !== other.isin)) continue;
-        if (!pointsToAlternative(other.position, exchange, identity) && !explicit?.has(other.position.lookupSymbol)) continue;
-        if (listingMismatch(position, symbol, exchange, currency)) continue;
-        if (other.result && (!position.isin || other.result.ticker.metadata.isin?.toUpperCase() === position.isin)) {
-          options.set(exchange, other.result.ticker);
-        } else {
-          unavailable.add(exchange);
-        }
+
+  // Read only the original answers while deciding which ones need confirmation.
+  const rows = positions.map((row) => {
+    const answer = resolutions.get(row.lookupSymbol);
+    const candidate = answer && "ticker" in answer ? answer.ticker : undefined;
+    const verified = !row.isin || !answer || !("isinFallback" in answer) || !answer.isinFallback
+      || savedByIsin.get(row.isin)?.some((item) => keyOf(item) === keyOf(answer.ticker));
+    const ticker = candidate && verified && agrees(row, candidate) ? candidate : undefined;
+    const identity = row.ticker ? importListingIdentity(row.ticker, row.exchange ?? undefined) : null;
+    const symbol = identity?.symbol ?? null;
+    if (symbol && row.isin) symbols.get(row.isin)?.add(symbol);
+    const isin = row.isin ?? ticker?.metadata.isin?.toUpperCase();
+    return { row, symbol, isin, answer, ticker, venue: identity?.exchange };
+  });
+  const named = rows.filter(({ row }) => row.ticker || row.exchange || (row.listingCurrency && !row.sharedCurrency));
+  for (const current of rows) {
+    const { row, symbol, isin, answer, ticker } = current;
+    // A user pick and a symbol with its own venue need no default. Leave
+    // failed symbol and unverified fallback results to the planner as usual.
+    if (explicit?.has(row.lookupSymbol) || current.venue || !answer) continue;
+    if (("ticker" in answer && !ticker) || (!row.isin && "error" in answer)) continue;
+    const peers = named.filter((other) => {
+      if (current === other || (symbol && other.symbol && symbol !== other.symbol)) return false;
+      if (isin && other.isin) {
+        if (isin !== other.isin) return false;
+      } else if (symbol !== other.symbol) {
+        const security = isin ?? other.isin;
+        const name = symbol ?? other.symbol;
+        if (!security || !name || !symbols.get(security)?.has(name)) return false;
       }
-      const missing = [...unavailable].filter((venue) => !options.has(venue));
-      if (options.size > 1 || missing.length) resolutions.set(position.lookupSymbol, {
-        choices: [...options.values()].map((ticker) => ({ ticker, detail: listingChoiceDetail(ticker.metadata) })),
-        reason: missing.length ? `Another row names a different listing for ${position.symbol}. Confirm the listing before importing.`
-          : `${options.size} listings for ${position.symbol}: choose one`,
-        unavailable: missing.map((venue) => importListingKey(identity.symbol, venue)),
-      });
+      return compatibleListingFields(row, other.row);
+    });
+    if (!peers.length) continue;
+
+    // An automatic pick must satisfy every compatible declaration and agree
+    // with every verified answer, independent of which row was read first.
+    if (ticker && peers.every((other) => other.ticker && keyOf(other.ticker) === keyOf(ticker))) continue;
+
+    const hits = row.isin && answers.get(row.isin);
+    const live = Array.isArray(hits) ? hits.filter(isLiveIsinResult) : [];
+    const known = row.isin ? savedByIsin.get(row.isin) : undefined;
+    const options = new Map<string, ListingOption>();
+    const offer = (candidate: TickerRecord) => {
+      if (options.has(keyOf(candidate)) || !agrees(row, candidate)) return;
+      const m = candidate.metadata;
+      if (row.isin && !(live.length
+        ? live.some((hit) => matchesIsinResult(hit, row, m.ticker, m.exchange))
+        : known && known.some((item) => keyOf(item) === keyOf(candidate)))) return;
+      options.set(keyOf(candidate), { ticker: candidate, detail: listingChoiceDetail(m) });
+    };
+    if (ticker) offer(ticker);
+    if ("choices" in answer) for (const option of answer.choices) offer(option.ticker);
+    for (const other of peers) if (other.ticker) offer(other.ticker);
+    for (const hit of live) {
+      const venue = venueOf(hit);
+      if (listingMismatch(row, hit.symbol, venue, hit.currency) || options.has(importListingKey(hit.symbol, venue))) continue;
+      if (!peers.some((peer) => !listingMismatch(peer.row, hit.symbol, venue, hit.currency))) continue;
+      const { ticker: candidate, created } = await upsertSnapshotListing(snapshot, hit);
+      if (created && !candidate.metadata.isin) candidate.metadata.isin = row.isin!;
+      offer(candidate);
     }
+    if (!options.size) continue;
+    const protectedKeys = new Set(peers.flatMap((other) => other.ticker ? [keyOf(other.ticker)] : []));
+    for (const item of saved) {
+      if (agrees(row, item) && peers.some((peer) => agrees(peer.row, item))) protectedKeys.add(keyOf(item));
+    }
+    resolutions.set(row.lookupSymbol, {
+      choices: [...options.values()],
+      reason: `Confirm the listing for ${row.symbol} before combining it with other rows in the file.`,
+      unavailable: [...protectedKeys].filter((key) => !options.has(key)),
+    });
   }
 }
 
@@ -322,14 +338,6 @@ export async function lookUpFilePositions(
   const ask = (query: string, key: string) => pushQueryKey(queries, query, key);
   const byKey = new Map(positions.map((position) => [position.lookupSymbol, position]));
   const byIsin = positions.filter((position) => position.isin);
-  const rowsByIsin = Map.groupBy(byIsin, (position) => position.isin!);
-  const savedListings = savedBefore.map(({ metadata }) => ({
-    ...importListingIdentity(metadata.ticker, metadata.exchange),
-    currency: metadata.currency,
-    isin: metadata.isin?.toUpperCase(),
-  }));
-  const savedBySymbol = Map.groupBy(savedListings, (row) => row.symbol);
-  const savedByIsin = Map.groupBy(savedListings, (row) => row.isin);
   const targets = listings?.size ? listingTargets(positions, listings) : null;
   for (const position of positions) {
     const chosen = targets?.picked.get(position.lookupSymbol);
@@ -337,7 +345,7 @@ export async function lookUpFilePositions(
     else if (!position.isin) ask(withVenue(position.ticker ?? position.lookupSymbol, position.exchange), position.lookupSymbol);
   }
 
-  const isinAnswers = await searchIsins([...rowsByIsin.keys()], dataProvider);
+  const isinAnswers = await searchIsins([...new Set(byIsin.map((row) => row.isin!))], dataProvider);
   const conflicts: ListingConflict[] = [];
   const answered = new Set<string>();
   const resolveQueries = async () => {
@@ -376,51 +384,10 @@ export async function lookUpFilePositions(
     }
     queries.clear();
   };
-  await resolveQueries();
-
-  // Compare the file against the complete search and saved snapshot. Symbol
-  // queries and explicit picks can name a venue even when their CSV cells do not.
-  const symbolRows = Map.groupBy(positions.filter((row) => !row.isin && row.ticker),
-    (row) => importListingIdentity(row.ticker!, row.exchange ?? undefined).symbol);
-  const listingsByIsin = new Map<string, SecurityListings>();
-  for (const [isin, group] of rowsByIsin) {
-    const rows: ListingFields[] = [];
-    const saved = new Set(savedByIsin.get(isin));
-    // The CSV may supply an ISIN that an older saved listing lacks.
-    for (const position of group) {
-      if (!position.ticker) continue;
-      const symbol = importListingIdentity(position.ticker, position.exchange ?? undefined).symbol;
-      for (const row of savedBySymbol.get(symbol) ?? []) {
-        if (!row.isin && !listingMismatch(position, row.symbol, row.exchange, row.currency)) saved.add(row);
-      }
-    }
-    const hits = isinAnswers.get(isin);
-    const symbols = new Set([...saved].map((row) => row.symbol));
-    if (Array.isArray(hits)) {
-      for (const hit of hits) {
-        if (hit.symbol) symbols.add(importListingIdentity(hit.symbol, venueOf(hit)).symbol);
-      }
-    }
-    const peers = [...group];
-    for (const symbol of symbols) peers.push(...(symbolRows.get(symbol) ?? []));
-    for (const peer of peers) {
-      const result = resolutions.get(peer.lookupSymbol);
-      if (result && "ticker" in result) {
-        const { ticker, exchange, currency, isin: known } = result.ticker.metadata;
-        if (known && known.toUpperCase() !== isin) continue;
-        if (!listingMismatch(peer, ticker, exchange, currency)) {
-          rows.push({ ticker, exchange, listingCurrency: peer.listingCurrency, sharedCurrency: peer.sharedCurrency });
-        }
-      }
-      rows.push(peer);
-    }
-    listingsByIsin.set(isin, { rows, saved: [...saved] });
-  }
   for (const position of byIsin) {
     if (targets?.picked.has(position.lookupSymbol)) continue;
     const isin = position.isin!;
     const answer = isinAnswers.get(isin);
-    const { rows, saved } = listingsByIsin.get(isin)!;
     const choice = Array.isArray(answer)
       ? chooseIsinListing(isin, answer, {
         exchange: position.exchange,
@@ -428,7 +395,7 @@ export async function lookUpFilePositions(
         sharedCurrency: position.sharedCurrency,
         costCurrency: position.currency,
         ticker: position.ticker,
-      }, rows.filter((other) => other !== position), saved)
+      })
       : null;
     if (choice?.kind === "listing") {
       const { ticker, created } = await upsertSnapshotListing(snapshot, choice.result);
@@ -442,7 +409,7 @@ export async function lookUpFilePositions(
         if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
         options.push({ ticker, detail: listingChoiceDetail(result) });
       }
-      resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason, unavailable: choice.unavailable });
+      resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason });
     } else if (choice?.kind === "conflict") {
       // Keep a sole rejected hit as read-only Flex overlap evidence. Never retry a
       // contradictory ISIN answer as an unconstrained symbol lookup.
@@ -461,7 +428,7 @@ export async function lookUpFilePositions(
   }
 
   await resolveQueries();
-  checkSymbolDefaults(positions, resolutions, targets?.picked, savedBySymbol, listingsByIsin, isinAnswers);
+  await reconcileListings(positions, resolutions, targets?.picked, savedBefore, isinAnswers, snapshot);
 
   // A shared override can only be assigned once all automatic choices are known.
   for (const [key, { listing, positions: named }] of targets?.shared ?? []) {
@@ -487,7 +454,7 @@ export async function lookUpFilePositions(
   const needZeros = zeros.length > 0 && (hasOpenIbkr || skipped.length > 0);
   const needSkipped = skipped.length > 0 && (hasOpenIbkr || zeros.length > 0 || skipped.length > 1);
   const zeroSummaryResolutions = needZeros || needSkipped
-    ? await resolveValidationListings(needZeros ? zeros : [], needSkipped ? skipped : [], snapshot, dataProvider, isinAnswers, listingsByIsin)
+    ? await resolveValidationListings(needZeros ? zeros : [], needSkipped ? skipped : [], snapshot, dataProvider, isinAnswers)
     : undefined;
   if (zeroSummaryResolutions?.size) {
     attachZeroSummaryResolutions(resolutions, zeroSummaryResolutions);

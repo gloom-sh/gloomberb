@@ -2908,10 +2908,6 @@ describe("the listing of a position named by ISIN", () => {
     const germany = [listing("SAP", "XETRA", "EUR"), listing("SAP", "FWB2", "EUR")];
     const broker = hints({ exchange: "Tradegate" });
     expect(picked(chooseIsinListing("DE0007164600", germany, broker))).toBe("SAP:XETRA");
-    expect(chooseIsinListing("DE0007164600", germany, broker, [hints({ exchange: "FWB2" })]).kind).toBe("choose");
-    // Tradegate ranks Xetra first even when Frankfurt is also compatible and marked home.
-    const frankfurtHome = [germany[0]!, { ...germany[1]!, homeListing: true }];
-    expect(chooseIsinListing("DE0007164600", frankfurtHome, hints({}), [broker]).kind).toBe("choose");
     // Two lines on one venue: the listing currency tells them apart.
     expect(picked(chooseIsinListing(WORLD, world, hints({ exchange: "London Stock Exchange", listingCurrency: "GBP" })))).toBe("SWDA:LSE");
   });
@@ -3095,32 +3091,124 @@ describe("the listing of a position named by ISIN", () => {
     });
   }
 
-  test("a bare ISIN considers named listings before filtering or ranking search results", () => {
+  test("the lookup checks the file after every automatic selection", async () => {
     const xetra = appleListings[0]!;
     const home = appleListings[1]!;
     const frankfurt = listing("APC", "FWB2", "EUR");
     const withdrawn = { ...xetra, withdrawal: { on: "2025-01-01", reason: null } };
     const delisted = { ...xetra, delisting: { status: "delisted" as const, lastTradeDate: "2024-12-31", historyStart: "2000-01-01" } };
-    for (const [filter, hits, named, bare, expected] of [
-      ["OTC", [otc, tokyo], { exchange: "OTC" }, {}, ["JPX", "OTC"]],
-      ["only OTC", [otc], { ticker: "NTDOF" }, {}, ["OTC"]],
-      ["OTC alongside an existing choice", [otc, { ...tokyo, homeListing: false }, xetra], { ticker: "NTDOF" }, {}, ["JPX", "OTC", "XETRA"]],
-      ["home", appleListings, { ticker: "APC" }, {}, ["NASDAQ", "XETRA"]],
-      ["venue", appleListings, { exchange: "XETRA" }, {}, ["NASDAQ", "XETRA"]],
-      ["price currency", appleListings, { listingCurrency: "EUR" }, {}, ["NASDAQ", "XETRA"]],
-      ["cost currency order", appleListings, { ticker: "APC" }, { costCurrency: "USD" }, ["NASDAQ", "XETRA"]],
-      ["broker venue order", [xetra, frankfurt], { exchange: "FWB2" }, { exchange: "Tradegate" }, ["FWB2", "XETRA"]],
-      ["primary exchange", [{ ...xetra, exchange: "SMART", primaryExchange: "XETRA" }, home], { exchange: "XETRA" }, {}, ["NASDAQ", "XETRA"]],
-      ["duplicate hit", [home, home, xetra], { ticker: "APC" }, {}, ["NASDAQ", "XETRA"]],
-      ["withdrawal", [withdrawn, home], { ticker: "APC" }, {}, ["NASDAQ"]],
-      ["delisting", [delisted, home], { ticker: "APC" }, {}, ["NASDAQ"]],
-    ] as const) {
-      const result = chooseIsinListing(hits.some((hit) => hit === otc) ? nintendo : apple, hits, hints(bare), [hints(named)]);
-      const venues = result.kind === "choose" && result.results.map((hit) => hit.primaryExchange ?? hit.exchange).sort();
-      expect({ filter, venues }).toEqual({ filter, venues: expected });
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      for (const [filter, hits, named, bare, expected] of [
+        ["OTC", [otc, tokyo], { exchange: "OTC" }, {}, ["JPX", "OTC"]],
+        ["only OTC", [otc], { ticker: "NTDOF" }, {}, ["OTC"]],
+        ["OTC alongside an existing choice", [otc, { ...tokyo, homeListing: false }, xetra], { ticker: "NTDOF" }, {}, ["JPX", "OTC", "XETRA"]],
+        ["home", appleListings, { ticker: "APC" }, {}, ["NASDAQ", "XETRA"]],
+        ["venue", appleListings, { exchange: "XETRA" }, {}, ["NASDAQ", "XETRA"]],
+        ["price currency", appleListings, { listingCurrency: "EUR" }, {}, ["NASDAQ", "XETRA"]],
+        ["cost currency order", appleListings, { ticker: "APC" }, { costCurrency: "USD" }, ["NASDAQ", "XETRA"]],
+        ["broker venue order", [xetra, frankfurt], { exchange: "FWB2" }, { exchange: "Tradegate" }, ["FWB2", "XETRA"]],
+        ["broker fallback and home", [xetra, { ...frankfurt, homeListing: true }], { exchange: "Tradegate" }, {}, ["FWB2", "XETRA"]],
+        ["primary exchange", [{ ...xetra, exchange: "SMART", primaryExchange: "XETRA" }, home], { exchange: "XETRA" }, {}, ["NASDAQ", "XETRA"]],
+        ["duplicate hit", [home, home, xetra], { ticker: "APC" }, {}, ["NASDAQ", "XETRA"]],
+        ["withdrawal", [withdrawn, home], { ticker: "APC" }, {}, ["NASDAQ"]],
+        ["delisting", [delisted, home], { ticker: "APC" }, {}, ["NASDAQ"]],
+      ] as const) {
+        const isin = hits.some((hit) => hit === otc) ? nintendo : apple;
+        const line = ({ ticker, exchange, listingCurrency, costCurrency }: IsinListingHints, shares: number) =>
+          [ticker, isin, exchange, shares, listingCurrency, costCurrency].join(",");
+        const file = parsePositionsFile(["Symbol,ISIN,Exchange,Shares,Price Currency,Cost Currency",
+          line(hints(named), 5), line(hints(bare), 3)].join("\n"), NOW);
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider: listingProvider(isin, [...hits]) });
+        const result = resolutions.get(file.positions[1]!.lookupSymbol)!;
+        const venues = "choices" in result && result.choices.map(({ ticker }) => ticker.metadata.exchange).sort();
+        expect({ filter, venues }).toEqual({ filter, venues: expected });
+      }
+    } finally {
+      persistence.close();
     }
-    expect(picked(chooseIsinListing(nintendo, [otc, tokyo], hints({}), [hints({})]))).toBe("7974:JPX");
-    expect(chooseIsinListing(nintendo, [otc], hints({}), [hints({})]).kind).toBe("none");
+    expect(picked(chooseIsinListing(nintendo, [otc, tokyo], hints({})))).toBe("7974:JPX");
+    expect(chooseIsinListing(nintendo, [otc], hints({})).kind).toBe("none");
+  });
+
+  test("a named listing missing from both search and storage still constrains the other rows", async () => {
+    const london = world[3]!;
+    const fallback = createTestDataProvider({
+      search: async (query) => query === WORLD ? [] : query.startsWith("MSFT") ? [msft] : [london],
+    });
+    for (const [isin, held, named, partial, dataProvider] of [
+      [nintendo, tokyo, `NTDOF,${nintendo},OTC,5`, `,${nintendo},,`, listingProvider(nintendo, [tokyo])],
+      [WORLD, london, `,${WORLD},AMS,5`, `IWDA,${WORLD},,`, fallback],
+    ] as const) {
+      for (const shares of [3, -5]) {
+        const other = partial + shares;
+        for (const order of [[named, other], [other, named]]) {
+          const csv = ["Symbol,ISIN,Exchange,Shares", ...order, "MSFT,,NASDAQ,2"].join("\n");
+          for (const mode of ["merge", "replace"] as const) {
+            const persistence = new AppPersistence(":memory:");
+            try {
+              const store = new TickerRepository(persistence.tickers);
+              await store.saveTicker(heldListing(isin, held));
+              const original = await store.loadTicker(held.symbol);
+              const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+              const before = writes();
+              for (const dryRun of [true, false]) {
+                if (mode === "replace") {
+                  await expect(run(store, csv, mode, dryRun, undefined, dataProvider)).rejects.toThrow(/Replace needs/);
+                  expect(writes()).toEqual(before);
+                } else {
+                  const result = await run(store, csv, mode, dryRun, undefined, dataProvider);
+                  expect(result.choices).toHaveLength(1);
+                  expect(result.choices[0].listings).toMatchObject([{ symbol: held.symbol, exchange: held.exchange }]);
+                  expect(result.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+                  if (dryRun) expect(writes()).toEqual(before);
+                  else expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 2 }]);
+                }
+                expect(await store.loadTicker(held.symbol)).toEqual(original);
+              }
+            } finally {
+              persistence.close();
+            }
+          }
+        }
+      }
+    }
+  });
+
+  test("a failed symbol lookup cannot leave a new short from the bare half of an offsetting pair", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const dataProvider = createTestDataProvider({
+        search: async (query) => query === WORLD ? [world[0]!] : query.startsWith("MSFT") ? [msft] : [],
+      });
+      const csv = ["Symbol,ISIN,Exchange,Shares", "IWDA,,AMS,5", `,${WORLD},,-5`, "MSFT,,NASDAQ,2"].join("\n");
+      const result = await run(store, csv, "merge", false, undefined, dataProvider);
+      expect(result.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+      expect(result.choices).toHaveLength(1);
+      expect((await store.loadAllTickers()).map((ticker) => ticker.metadata.ticker)).toEqual(["MSFT"]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("a net-zero ISIN still protects a second holding when another lookup contributes shares", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTickers([heldListing(nintendo, otc), heldListing(nintendo, tokyo)]);
+      const original = await store.loadTicker("NTDOF");
+      const csv = [
+        "Symbol,ISIN,Exchange,Shares", `,${nintendo},JPX,-5`, "7974,,,4", `7974,${nintendo},,5`, "MSFT,,NASDAQ,2",
+      ].join("\n");
+      const result = await run(store, csv, "replace", false, undefined, listingProvider(nintendo, [tokyo, otc]));
+      expect(result.removed).toEqual([]);
+      expect(await store.loadTicker("NTDOF")).toEqual(original);
+      expect((await store.loadTicker("7974"))!.metadata.positions).toMatchObject([{ shares: 4 }]);
+    } finally {
+      persistence.close();
+    }
   });
 
   test("a saved listing outside the ISIN results can prevent a split without becoming a live option", async () => {
