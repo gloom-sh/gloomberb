@@ -91,9 +91,16 @@ type Workspace = Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]> & {
   layoutEditTimes?: (number | null)[];
 };
 
+function validDock(node: unknown): boolean {
+  if (!isRecord(node)) return false;
+  if (node.kind === "pane") return typeof node.instanceId === "string";
+  return node.kind === "split" && validDock(node.first) && validDock(node.second);
+}
+
 function validLayout(value: unknown): boolean {
   const validEntry = (entry: unknown) => isRecord(entry) && typeof entry.instanceId === "string";
-  return isLayoutConfig(value) && value.instances.every(entry => validEntry(entry) && typeof entry.paneId === "string")
+  return isLayoutConfig(value) && (value.dockRoot === null || validDock(value.dockRoot))
+    && value.instances.every(entry => validEntry(entry) && typeof entry.paneId === "string")
     && value.floating.every(validEntry)
     && (value.detached === undefined || (Array.isArray(value.detached) && value.detached.every(validEntry)));
 }
@@ -170,8 +177,8 @@ export function noteLayoutEdit(config: AppConfig, baseline: unknown, value: unkn
 
 function editedAt(copy: Workspace, index: number, pushedAt?: string): number | null {
   if (copy.layoutEditTimes) return copy.layoutEditTimes[index] ?? null;
-  const pushed = pushedAt && Date.parse(pushedAt);
-  return copy.layoutEditedAt ?? (typeof pushed === "number" && Number.isFinite(pushed) ? pushed : null);
+  const pushed = pushedAt ? Date.parse(pushedAt) : NaN;
+  return copy.layoutEditedAt ?? (Number.isFinite(pushed) ? pushed : null);
 }
 
 const starter = workspace(collectLayoutPayload(createDefaultConfig("")))!;
@@ -183,10 +190,23 @@ function legacyTab(tab: SavedLayout, index: number) {
 type TabKey = number | string;
 
 /** Baseline indices are shared keys. New tabs use their saved id or a key private to that side. */
-function tabKeys(base: SavedLayout[], copy: SavedLayout[], side: string): TabKey[] {
+function tabKeys(
+  base: SavedLayout[], copy: SavedLayout[], side: "local" | "remote", peerKeys?: Map<string, TabKey>,
+): TabKey[] {
   const byId = new Map(base.flatMap((tab, i) => tab.id ? [[tab.id, i] as const] : []));
-  const matched = copy.map(tab => tab.id ? byId.get(tab.id) : undefined);
+  const matched = copy.map(tab => tab.id ? byId.get(tab.id) ?? peerKeys?.get(tab.id) : undefined);
   const taken = new Set(matched);
+  // A new team revision can replace both the tab name and every pane instance.
+  for (const [i, tab] of copy.entries()) {
+    const origin = tab.origin;
+    if (!origin || matched[i] !== undefined) continue;
+    const index = base.findIndex((entry, j) => !taken.has(j) && (!entry.id || !tab.id)
+      && entry.origin?.teamId === origin.teamId && entry.origin?.layoutId === origin.layoutId);
+    if (index >= 0) {
+      matched[i] = index;
+      taken.add(index);
+    }
+  }
   // A desktop window may have given a previously idless tab an id since the last sync.
   const legacy = matchLegacyTabs(
     base.flatMap((tab, i) => taken.has(i) ? [] : [legacyTab(tab, i)]),
@@ -228,7 +248,7 @@ function firstSyncKeys(local: SavedLayout[], remote: SavedLayout[], keys: TabKey
       const original = starter.layouts[key]!;
       if (other && !sameTab(original, tab) && !sameTab(original, other)
         && !sameTab(tab, other) && !(tab.id && tab.id === other.id)) return `local:${index}`;
-    } else {
+    } else if (!remoteKeys.includes(key)) {
       const match = remote.findIndex((other, i) => !used.has(remoteKeys[i]!)
         && (!tab.id || !other.id) && sameTab(tab, other));
       if (match >= 0) {
@@ -303,21 +323,26 @@ export function mergeLayouts(
   context: LayoutMergeContext,
 ): Workspace | null {
   const remote = workspace(payload);
-  const local = workspace(localPayload);
-  if (!local || !remote) return null;
+  const rendered = workspace(localPayload);
+  if (!rendered || !remote) return null;
   const memo = readMemo(context.memo);
+  // Compare the copy we applied before device-specific normalization, keeping our selection.
+  const local = memo?.synced && memo.intent === layoutIntent(rendered)
+    ? { ...rendered, layouts: memo.synced.layouts } : rendered;
   const baseline = memo?.pulled ?? workspace(lastSynced);
   const base = baseline ?? starter;
   const before = config === start ? local : workspace(collectLayoutPayload(start)) ?? local;
   const remoteKeys = tabKeys(base.layouts, remote.layouts, "remote");
+  // Shared ids take precedence over a resemblance to a starter, even without history.
+  const peerKeys = new Map(remote.layouts.flatMap((tab, i) => tab.id ? [[tab.id, remoteKeys[i]!] as const] : []));
   const keysFor = (copy: Workspace) => {
-    const keys = tabKeys(base.layouts, copy.layouts, "local");
+    const keys = tabKeys(base.layouts, copy.layouts, "local", peerKeys);
     return baseline ? keys : firstSyncKeys(copy.layouts, remote.layouts, keys, remoteKeys);
   };
   const localKeys = keysFor(local);
   const startKeys = before === local ? localKeys : keysFor(before);
   const now = Date.now();
-  const dates = stamps(local, memo, memo?.intent === layoutIntent(local) ? memo.editedAt : now);
+  const dates = stamps(rendered, memo, memo?.intent === layoutIntent(rendered) ? memo.editedAt : now);
   const here = rows(local, localKeys, i => dates[i]!.editedAt);
   const there = rows(remote, remoteKeys, i => editedAt(remote, i, context.pushedAt));
   const prior = before === local ? here : rows(before, startKeys, () => null);
@@ -345,18 +370,23 @@ export function mergeLayouts(
   const changed = layouts.length !== remote.layouts.length || layouts.some((tab, i) => tab !== remote.layouts[i]);
   const fromCloud = Math.max(0, keys.indexOf(remoteKeys[remote.activeLayoutIndex]!));
   const shown = keys.indexOf(selected);
-  const activeLayoutIndex = shown < 0 || (!baseline && !changed && !switched && local.activeLayoutIndex === 0)
-    ? fromCloud : shown;
-  const wire: Workspace = changed || switched ? {
+  // A fresh install opens on the cloud selection. Otherwise follow the displayed tab through reorders.
+  const pristine = !baseline && !switched && local.activeLayoutIndex === 0 && local.layouts.length === starter.layouts.length
+    && local.layouts.every((tab, index) => sameTab(tab, starter.layouts[index]!));
+  const activeLayoutIndex = shown < 0 || pristine ? fromCloud : shown;
+  const wire: Workspace = changed || (!baseline && switched) ? {
     layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,
     layoutEditedAt: memo?.editedAt ?? now,
     layoutEditTimes: keys.map(key => winners.get(key)!.time),
   } : remote;
-  context.merged = { wire, pulled: wire === remote ? undefined : remote };
+  // A concurrent push can reject even a settings-only write. The next pull must know
+  // which tabs we just learned from the cloud, so it can honor a subsequent deletion.
+  context.merged = { wire, pulled: layoutIntent(remote) === layoutIntent(lastSynced) ? undefined : remote };
   const applied = layouts.map((tab, i) => {
     const source = here.get(keys[i]!);
     const saved = source && config.layouts[source.index];
-    if (source && saved && source.tab.id === tab.id && sameTab(source.tab, tab)) return saved;
+    if (source && saved && source.tab.id === tab.id && sameTab(source.tab, tab)
+      && (tab.nameIsDefault === undefined || tab.nameIsDefault === saved.nameIsDefault)) return saved;
     return withSession(tab, saved);
   });
   // Leave undo history, live focus and transient panes alone on an unrelated refresh.
@@ -396,15 +426,14 @@ export function withLayoutProvenance(
   if (memo?.synced && memo.intent === layoutIntent(local)) return { ...payload, ...memo.synced };
   const baseline = workspace(lastSynced);
   const time = memo?.editedAt ?? Date.now();
-  const dates = stamps(local, memo, time);
+  const dates = stamps(local, memo, time).map(stamp => stamp.editedAt);
   const keys = tabKeys(baseline?.layouts ?? [], local.layouts, "local");
   const layouts = local.layouts.map((tab, index) => {
     const key = keys[index]!;
     if (!baseline || typeof key !== "number") return tab;
-    const i = key;
-    const original = baseline.layouts[i]!;
+    const original = baseline.layouts[key]!;
     if (tab.id !== original.id || !sameTab(tab, original)) return tab;
-    dates[index] = { intent: dates[index]!.intent, editedAt: editedAt(baseline, i) };
+    dates[index] = editedAt(baseline, key);
     return original;
   });
   if (baseline && baseline.layouts.length === layouts.length && layouts.every((tab, i) => tab === baseline.layouts[i])) {
@@ -412,6 +441,6 @@ export function withLayoutProvenance(
   }
   return {
     ...payload, layouts, layout: layouts[local.activeLayoutIndex]!.layout,
-    layoutEditedAt: time, layoutEditTimes: dates.map(stamp => stamp.editedAt),
+    layoutEditedAt: time, layoutEditTimes: dates,
   };
 }

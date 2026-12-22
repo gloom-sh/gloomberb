@@ -1707,8 +1707,11 @@ async function expectConvergence(cloud: ReturnType<typeof createSharedCloud>, de
     expect(device.layoutNames()).toEqual(names);
     const { layout, layouts, activeLayoutIndex } = device.state.config;
     expect(layout).toEqual(layouts[activeLayoutIndex]!.layout);
+    expect(layouts.map(tab => tab.id)).toEqual(cloud.config()!.layouts.map(tab => tab.id));
   }
   expect(cloudLayoutNames(cloud)).toEqual(names);
+  const remote = cloud.config()!;
+  expect(remote.layout).toEqual(remote.layouts[remote.activeLayoutIndex]!.layout);
   expect(cloud.revision()).toBe(revision);
 }
 
@@ -1762,6 +1765,21 @@ test.each([true, false])("a deletion wins over an untouched tab but loses to an 
   desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Keep" });
   for (const device of first ? [web, desktop] : [desktop, web]) await device.sync("state-change");
   await expectConvergence(cloud, [desktop, web], ["Home", "Keep"]);
+});
+
+test("a saved id still identifies a completely rebuilt tab on first sync", async () => {
+  const { cloud, desktop } = await syncedDevices();
+  const laptop = createDevice(cloud, "laptop");
+  laptop.dispatch({ type: "NEW_LAYOUT", name: "Rebuilt" });
+  addPane(laptop, "help:rebuilt");
+  const config = laptop.state.config;
+  laptop.dispatch({ type: "SET_CONFIG", config: {
+    ...config, activeLayoutIndex: 0,
+    layouts: [{ ...config.layouts.at(-1)!, id: "tab-0" }, ...config.layouts.slice(1, 3)],
+  } });
+  await laptop.sync("startup");
+  await expectConvergence(cloud, [laptop, desktop], ["Rebuilt", "Monitor", "Macro"]);
+  expect(desktop.state.config.layout.instances.at(-1)?.instanceId).toBe("help:rebuilt");
 });
 
 test("an edited starter on first sync cannot overwrite a separately customized cloud tab", async () => {
@@ -1848,18 +1866,38 @@ test("a third device's later edit to another tab cannot decide a same-tab confli
   }
 });
 
-test("a rejected push retries without resurrecting a tab learned on the first pull", async () => {
+test.each(["tab", "theme"])("retrying a %s change cannot resurrect a tab learned on the first pull", async (edit) => {
   const { cloud, web, desktop } = await syncedDevices();
   desktop.dispatch({ type: "NEW_LAYOUT", name: "Temporary" });
   await desktop.sync("state-change");
-  web.dispatch({ type: "NEW_LAYOUT", name: "Keep" });
+  if (edit === "tab") web.dispatch({ type: "NEW_LAYOUT", name: "Keep" });
+  else web.dispatch({ type: "SET_THEME", theme: "green" });
   web.beforePush = async () => {
     web.beforePush = undefined;
     desktop.dispatch({ type: "DELETE_LAYOUT", index: 3 });
     await desktop.sync("state-change");
   };
   await web.sync("state-change");
-  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Keep"]);
+  await expectConvergence(cloud, [desktop, web], edit === "tab" ? [...DEFAULT_LAYOUT_NAMES, "Keep"] : DEFAULT_LAYOUT_NAMES);
+  if (edit === "theme") expect(cloud.config()!.theme).toBe("green");
+});
+
+test("selection alone never pushes and a remote rename keeps the selected tab's local view", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const revision = cloud.revision();
+  web.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
+  const paneId = web.state.focusedPaneId!;
+  web.dispatch({ type: "UPDATE_PANE_STATE", paneId, patch: { cursorSymbol: "AAPL" } });
+  await web.sync("state-change");
+  expect(cloud.revision()).toBe(revision);
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Macro" });
+  desktop.dispatch({ type: "REORDER_LAYOUT", fromIndex: 1, toIndex: 2 });
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  expect(web.state.config.activeLayoutIndex).toBe(2);
+  expect(web.state.focusedPaneId).toBe(paneId);
+  expect(web.state.paneState[paneId]?.cursorSymbol).toBe("AAPL");
+  await expectConvergence(cloud, [web, desktop], ["Home", "Macro", "Macro"]);
 });
 
 test("an older build's undated idless tabs merge with a team link and never import its session", async () => {
