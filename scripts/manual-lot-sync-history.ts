@@ -1,6 +1,6 @@
 /**
- * Seeded two-device manual-lot sync diagnostic.
- * Run with: bun --no-env-file scripts/manual-lot-sync-history.ts [seed]
+ * Seeded manual-lot sync diagnostic.
+ * Run with: bun --no-env-file scripts/manual-lot-sync-history.ts [seed | first..last]
  * Expected data-integrity findings exit 1. Fixture or runtime errors throw.
  */
 import assert from "node:assert/strict";
@@ -10,6 +10,9 @@ import { join } from "node:path";
 import { appReducer, createInitialState } from "../src/core/state/app/state";
 import { AppPersistence } from "../src/data/app-persistence";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../src/data/config/store/normalize";
+import { setConfigStoreHost } from "../src/data/config/store";
+import * as nodeConfig from "../src/data/config/store/node";
+import { runTickerWrite } from "../src/data/ticker-writes";
 import { TickerRepository } from "../src/data/ticker-repository";
 import { mergeSuffixedListings } from "../src/portfolio/suffixed-listings";
 import { flushPendingPersistence } from "../src/state/persist-scheduler";
@@ -18,7 +21,7 @@ import { CloudSyncController } from "../src/sync/controller";
 import { createCoreSyncContributors } from "../src/sync/core-contributors";
 import type { ManualLotConflictChoice } from "../src/sync/manual-lot-conflicts";
 import { clearSyncedProfileAnalytics } from "../src/sync/profile-analytics";
-import { SyncRevisionConflictError, type SyncSnapshot, type SyncTransport } from "../src/sync/types";
+import { SyncHistoryUnavailableError, SyncRevisionConflictError, type SyncSnapshot, type SyncTransport } from "../src/sync/types";
 import { createTestTicker } from "../src/test-support/ticker";
 import { createDefaultConfig, type AppConfig } from "../src/types/config";
 import type { Portfolio, TickerMetadata, TickerPosition, TickerRecord } from "../src/types/ticker";
@@ -135,8 +138,11 @@ class Cloud {
           device.onRejected?.();
           throw new SyncRevisionConflictError();
         }
+        device.boundary?.("push", "before");
         this.snapshot = stored({ ...snapshot, clientId: device.name });
-        return { revision: ++this.revision, updatedAt: snapshot.createdAt };
+        this.revision++;
+        device.boundary?.("push", "after");
+        return { revision: this.revision, updatedAt: snapshot.createdAt };
       },
     };
   }
@@ -158,6 +164,7 @@ class Device {
   afterSave?: (row: TickerRecord) => Promise<void>;
   beforePush?: () => Promise<void>;
   onRejected?: () => void;
+  boundary?: (point: string, phase: "before" | "after") => void;
 
   constructor(
     readonly name: string,
@@ -174,11 +181,29 @@ class Device {
     const repository = this.repository;
     const save = repository.saveTicker.bind(repository);
     repository.saveTicker = async (row) => {
+      const point = `save ${row.metadata.ticker}`;
+      try {
+        this.boundary?.(point, "before");
+      } catch (error) {
+        return runTickerWrite(repository, row.metadata.ticker, () => { throw error; });
+      }
       await save(row);
+      this.boundary?.(point, "after");
       const hook = this.afterSave;
       this.afterSave = undefined;
       await hook?.(row);
     };
+    const remove = repository.deleteTicker.bind(repository);
+    repository.deleteTicker = async (symbol) => {
+      try {
+        this.boundary?.("cleanup", "before");
+      } catch (error) {
+        return runTickerWrite(repository, symbol, () => { throw error; });
+      }
+      await remove(symbol);
+      this.boundary?.("cleanup", "after");
+    };
+    const storage = createSyncBaselineStore(this.persistence.pluginState);
     const transports = new WeakMap<Cloud, SyncTransport>();
     const transportFor = (target: Cloud) => {
       let existing = transports.get(target);
@@ -198,7 +223,21 @@ class Device {
         const activeCloud = this.options.cloudForAccount ? this.options.cloudForAccount() : this.cloud;
         return { pluginId: "fixture", transport: transportFor(activeCloud) };
       },
-      baselineStore: createSyncBaselineStore(this.persistence.pluginState),
+      baselineStore: {
+        ...storage,
+        saveMemos: (memos) => {
+          const memo = memos[COL] as Record<string, unknown> | undefined;
+          const point = memo?.pendingAdoption ? "pending memo" : memo?.adoption ? "applied memo" : "clear memo";
+          this.boundary?.(point, "before");
+          storage.saveMemos!(memos);
+          this.boundary?.(point, "after");
+        },
+        save: (payloads) => {
+          this.boundary?.("baseline", "before");
+          storage.save(payloads);
+          this.boundary?.("baseline", "after");
+        },
+      },
       ...(this.options.useWorkspaceStore ? { workspaceStore: createAccountWorkspaceStore(this.persistence.pluginState) } : {}),
       ...(this.options.accountId ? { getAccountId: this.options.accountId } : {}),
       ...(this.options.sessionIdentity ? { getSessionIdentity: this.options.sessionIdentity } : {}),
@@ -239,8 +278,18 @@ class Device {
     return this.controller.requestSync({ reason: "fixture" });
   }
 
-  async restart(): Promise<void> {
-    const config = stored({ ...normalizeConfigForSave(this.state.config) });
+  // Publish and request persistence in the same turn, even inside synchronous memo writes.
+  buy({ symbol, listing: _listing, ...terms }: Trade): Promise<void> {
+    const next = new Map(this.state.tickers);
+    const row = stored(next.get(symbol)!);
+    row.metadata.positions.push({ ...terms, broker: "manual" });
+    next.set(symbol, row);
+    this.state = appReducer(this.state, { type: "SET_TICKERS", tickers: next });
+    return this.repository.saveTicker(row);
+  }
+
+  async restart(saved = this.state.config): Promise<void> {
+    const config = stored({ ...normalizeConfigForSave(saved) });
     this.close();
     this.persistence = new AppPersistence(this.dbPath);
     this.repository = new TickerRepository(this.persistence.tickers);
@@ -375,6 +424,7 @@ async function exerciseReviewBranches(
 ): Promise<string[]> {
   const errors: string[] = [];
   for (const branch of branches) {
+    console.log(`seed=${parent.seed} choice=${branch.choice}`);
     const subDir = mkdtempSync(join(parent.dir, `branch-${branch.choice}-`));
     const h = new History(subDir, parent.seed);
     try {
@@ -1138,10 +1188,235 @@ async function rejectedPush(h: History, late: "none" | "save" | "restart"): Prom
   ]);
 }
 
+
+// The acquisition ledger defines every expected term, including all duplicates.
+// A restart after a successful push can require review: only an offered choice
+// naming exactly those acquisitions may be used, never a fallback to one side.
+async function resolveLedger(h: History, device: Device, expected: Ledger): Promise<string[]> {
+  const active = device.controller.getManualLotConflict();
+  if (!active) return [];
+  device.controller.dismissManualLotConflict(active.id);
+  device.controller.reopenManualLotConflict();
+  const review = device.controller.getManualLotConflict();
+  if (!review || review.dismissed || review === active) return ["review did not reopen"];
+  const choices: Record<string, ManualLotConflictChoice> = {};
+  for (const scope of review.scopes) {
+    const target = Object.values(expected)
+      .filter((lot) => lot.symbol === scope.ticker && lot.portfolio === scope.portfolioId)
+      .map(({ symbol, ...lot }) => lotKey(symbol, lot)).sort();
+    const picked = scope.choices.find((choice) => {
+      const result = scope.resultLots[choice];
+      return result && show(result.map((lot) => lotKey(scope.ticker, lot)).sort()) === show(target);
+    });
+    if (!picked) return [`no choice preserves ${scope.ticker} in ${scope.portfolioId}: ${show(target)}`];
+    choices[scope.id] = picked;
+  }
+  const result = await device.controller.resolveManualLotConflict(review.id, choices);
+  if (!result.ok) return [`could not resume review: ${result.reason}`];
+  h.resolvedReviews++;
+  return [];
+}
+
+const boundaries = [
+  "cleanup", "config", "pending memo", "save FIRST", "save SECOND", "applied memo", "push", "baseline", "clear memo",
+] as const;
+type Interruption = "purchase" | "throw" | "restart";
+
+function removeProfile(config: AppConfig): AppConfig {
+  return { ...config, brokerInstances: [], portfolios: config.portfolios.filter((p) => p.id !== BROKER_BOOK) };
+}
+
+async function interruptPull(h: History, point: string, action: Interruption): Promise<string[]> {
+  // Seed the order, terms, multiplicity, destination of the edit, and recovery path.
+  const bits = Math.imul(h.seed, 0x85ebca6b) >>> 0;
+  const first = { ...h.shared.initial!, symbol: "FIRST" };
+  const second = { ...h.shared.initial!, symbol: "SECOND", avgCost: 0 };
+  const agreed = bits & 1 ? { first, second } : { second, first };
+  const imported = { broker: "ibkr", brokerInstanceId: PROFILE, portfolio: BROKER_BOOK, shares: 103 };
+  h.a.configure((config) => brokerConfig(config, 100));
+  await h.agree(agreed, imported);
+  const local = { ...h.added, symbol: "LOCAL" };
+  await h.a.write({ ...agreed, local }, imported);
+  const peer1 = { ...h.peer, symbol: "FIRST" };
+  const peer2 = { ...h.peer, symbol: "SECOND" };
+  const peer = { ...agreed, peer1, peer2, ...(bits & 2 ? { twin: peer1 } : {}) };
+  h.b.configure(removeProfile);
+  await h.b.write(peer);
+  await h.b.sync();
+  await flushPendingPersistence();
+
+  const late = { ...h.added, symbol: bits & 4 ? "FIRST" : "SECOND", avgCost: 71 };
+  const expected = { ...peer, local, ...(action === "purchase" ? { late } : {}) };
+  let savedConfig = stored(h.a.state.config);
+  let fired = false;
+  let savedBaseline = false;
+  let edit: Promise<void> | undefined;
+  const stop = new Error("simulated interruption");
+  setConfigStoreHost({
+    ...nodeConfig,
+    saveConfig: async (config) => {
+      h.a.boundary?.("config", "before");
+      savedConfig = stored(config);
+      h.a.boundary?.("config", "after");
+    },
+  });
+  h.a.boundary = (name, phase) => {
+    if (name === "baseline" && phase === "after") savedBaseline = true;
+    if (name === "clear memo" && !savedBaseline) return;
+    if (fired || point !== name || phase !== (action === "throw" ? "before" : "after")) return;
+    fired = true;
+    if (action === "purchase") {
+      edit = h.a.buy(late);
+      return;
+    }
+    if (action === "restart") {
+      // Retire the runtime at the durable boundary and unwind immediately.
+      // Reopen only SQLite and the last config actually handed to storage.
+      h.a.controller.clearRuntime();
+    } else if (point.includes("memo") || point === "baseline") {
+      throw new SyncHistoryUnavailableError();
+    }
+    throw stop;
+  };
+  try {
+    await h.a.sync();
+    await edit;
+  } finally {
+    h.a.boundary = undefined;
+    setConfigStoreHost(null);
+  }
+  if (!fired) return [`did not reach ${point}`];
+  if (action === "throw" && h.a.controller.getStatus().phase !== "error") return ["write error was not surfaced"];
+  if (action === "restart" || (action === "throw" && (bits & 8))) await h.a.restart(savedConfig);
+  await h.a.sync();
+  const errors = await resolveLedger(h, h.a, expected);
+  if (errors.length) return errors;
+  return h.settle(expected);
+}
+
+for (const point of boundaries) {
+  for (const action of ["purchase", "throw", "restart"] as const) {
+    histories[`${action} at ${point}`] = (h) => interruptPull(h, point, action);
+  }
+}
+
+histories["third device skips the broker removal revision"] = async (h, seed) => {
+  const c = new Device("third", join(h.dir, "third.db"), h.cloud);
+  const imported = { portfolio: BROKER_BOOK, shares: 103, broker: "ibkr", brokerInstanceId: PROFILE };
+  const kept = { ...h.peer, symbol: "KEPT", portfolio: BROKER_BOOK };
+  const other = { ...h.added, symbol: "KEPT", portfolio: BROKER_BOOK };
+  const competing = seed % 2 === 0;
+  try {
+    h.b.configure((config) => brokerConfig(config, 100));
+    await h.b.write({}, imported);
+    await h.b.sync();
+    await h.a.sync();
+    await c.sync();
+    const { brokerInstanceId: _instance, ...wire } = imported;
+    if (competing) await c.write({ other }, wire);
+    await h.a.write({ kept }, wire);
+    h.b.configure(removeProfile);
+    await h.b.write({});
+    await h.b.sync();
+    await h.a.sync();
+    const errors = await resolveLedger(h, h.a, { kept });
+    if (errors.length) return errors;
+    await c.sync();
+    if (competing !== !!c.controller.getManualLotConflict()) return ["wrong review on detached receiver"];
+    // The competing device explicitly discards its named purchase only.
+    if (competing) {
+      const review = c.controller.getManualLotConflict()!;
+      const scope = review.scopes[0]!;
+      if (show(scope.localLots.map((lot) => lotKey(scope.ticker, lot))) !== show(ledgerBag({ other }))) {
+        return ["review omitted the purchase being discarded"];
+      }
+      const result = await c.controller.resolveManualLotConflict(review.id, "use-cloud");
+      if (!result.ok) return [result.reason];
+      h.resolvedReviews++;
+    }
+    errors.push(...await h.settle({ kept }));
+    await c.sync();
+    if (show(c.bag()) !== show(ledgerBag({ kept })) || show(await c.disk()) !== show(c.bag())
+      || c.controller.getStatus().phase !== "synced" || c.controller.getManualLotConflict()) errors.push("third device stalled");
+    for (const device of [h.a, h.b, c]) {
+      const book = device.state.config.portfolios.find((item) => item.id === BROKER_BOOK);
+      if (!book || book.brokerId || book.brokerInstanceId || device.state.config.brokerInstances.length
+        || [...device.state.tickers.values()].some((row) => row.metadata.positions.some((lot) => lot.broker !== "manual"))) {
+        errors.push(`${device.name} restored the old broker or its imports`);
+      }
+    }
+    return errors;
+  } finally {
+    c.close();
+  }
+};
+
+histories["unmigrated alias survives portfolio removal review"] = async (h, seed) => {
+  const book = { id: "asia", name: "Asia", currency: "HKD" };
+  h.a.configure((config) => ({ ...config, portfolios: [...config.portfolios, book] }));
+  const symbol = "0700:XHKG";
+  const listing = { exchange: "HKEX", currency: "HKD" };
+  const existing = { ...h.shared.initial!, symbol, listing };
+  const canonical = rows({ existing })[0]!;
+  canonical.metadata.watchlists = ["watchlist"];
+  await h.a.writeRows([canonical]);
+  await h.a.sync();
+  await h.b.sync();
+  const purchase = { ...h.added, symbol: "0700.HK", listing, portfolio: book.id, currency: "HKD" };
+  const alias = rows({ purchase, ...(seed % 2 ? { twin: purchase } : {}) })[0]!;
+  await h.a.writeRows([canonical, alias]);
+  h.b.configure((config) => ({ ...config, portfolios: config.portfolios.filter((p) => p.id !== book.id) }));
+  await h.b.sync();
+  await h.a.sync();
+  const review = h.a.controller.getManualLotConflict();
+  if (review?.scopes.length !== 1 || review.scopes[0]!.portfolioId !== book.id) return ["alias bypassed review"];
+  const result = await h.a.controller.resolveManualLotConflict(review.id, "keep-local");
+  if (!result.ok) return [result.reason];
+  h.resolvedReviews++;
+  const moved = { ...purchase, symbol };
+  const expected = { existing, moved, ...(seed % 2 ? { twin: moved } : {}) };
+  const errors = await h.settle(expected);
+  h.cloud.legacyWrite((snapshot) => { cloudRows(snapshot).push(stored(alias.metadata)); });
+  errors.push(...await h.settle(expected));
+  return errors;
+};
+
+for (const field of ["priceBasis", "FX origin", "FX date"] as const) {
+  histories[`peer corrects ${field} while both buy`] = async (h, seed) => {
+    const base = trade(1000, {
+      symbol: "NOTE", avgCost: 98, priceBasis: "per-unit", listing: { assetCategory: "BOND" },
+      costFxRate: 1.12, costFxCurrency: "EUR", costFxSource: "close", costFxDate: "2026-03-03",
+    });
+    const correction: Trade = field === "priceBasis" ? { ...base, priceBasis: "percent-of-par" }
+      : field === "FX origin" ? { ...base, costFxSource: "manual", costFxDate: undefined }
+        : { ...base, costFxDate: "2026-03-02" };
+    const twin = { ...base, priceBasis: "points" as const, costFxDate: "2026-03-01" };
+    const a = { ...h.added, symbol: base.symbol };
+    const b = { ...h.peer, symbol: base.symbol };
+    const shared = seed % 2 ? { base, twin } : { twin, base };
+    const peer = seed % 2 ? { twin, correction, b } : { correction, b, twin };
+    await h.agree(shared);
+    await h.a.write({ ...shared, a });
+    await h.b.write(peer);
+    await h.b.sync();
+    await h.a.sync();
+    const scope = h.a.controller.getManualLotConflict()?.scopes[0];
+    if (!scope) return ["expected scoped correction review"];
+    const expected = { correction, twin, a, b };
+    const errors = await resolveLedger(h, h.a, expected);
+    if (errors.length) return errors;
+    return h.settle(expected);
+  };
+}
+
+
 const requested = Bun.argv.slice(2);
-const seedArg = requested.length === 1 && /^[1-9]\d{0,8}$/.test(requested[0]!) ? Number(requested[0]) : null;
-assert(requested.length === 0 || seedArg, "usage: bun --no-env-file scripts/manual-lot-sync-history.ts [positive seed]");
-const seeds = seedArg ? [seedArg] : Array.from({ length: DEFAULT_SEEDS }, (_, index) => index + 1);
+const range = /^([1-9]\d{0,8})(?:\.\.([1-9]\d{0,8}))?$/.exec(requested[0] ?? `1..${DEFAULT_SEEDS}`);
+assert(requested.length <= 1 && range, "usage: bun --no-env-file scripts/manual-lot-sync-history.ts [seed | first..last]");
+const first = Number(range[1]);
+const last = Number(range[2] ?? range[1]);
+assert(last >= first && last - first < 1000, "use an ascending range of at most 1000 seeds");
+const seeds = Array.from({ length: last - first + 1 }, (_, index) => index + first);
 const home = mkdtempSync(join(tmpdir(), "gloom-manual-lot-history-"));
 process.env.GLOOMBERB_HOME = home;
 process.env.GLOOMBERB_NO_TELEMETRY = "1";
@@ -1156,6 +1431,7 @@ try {
     const failingSeeds: number[] = [];
     let example: string[] = [];
     for (const seed of seeds) {
+      console.log(`seed=${seed} history=${name}`);
       const dir = mkdtempSync(join(home, "history-"));
       const history = new History(dir, seed);
       try {

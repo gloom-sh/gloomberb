@@ -112,6 +112,7 @@ export interface ManualLotApplyPlan {
   detachedPortfolios: ReadonlyMap<string, Portfolio>;
   removedPortfolioIds: ReadonlySet<string>;
   priorAdoption: ManualLotAdoptionCheckpoint | null;
+  hasIncomingAliasLots: boolean;
 }
 
 export type ManualLotPreflightResult =
@@ -893,6 +894,7 @@ export function evaluateManualLotPreflight({
       detachedPortfolios,
       removedPortfolioIds,
       priorAdoption: adoption,
+      hasIncomingAliasLots: canonicalWithIncomingAlias.size > 0,
     },
   };
 }

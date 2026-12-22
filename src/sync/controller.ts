@@ -854,6 +854,9 @@ export class CloudSyncController {
           });
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
         }
+        // A legacy writer can reintroduce a receipted alias without changing
+        // this device's normalized holdings. Compare against that actual pull.
+        if (manualLotPlan?.hasIncomingAliasLots) this.lastSignature = null;
         if (response.revision != null) this.appliedRevision = response.revision;
       } else if (!response.snapshot) {
         this.manualLotConflict = null;
