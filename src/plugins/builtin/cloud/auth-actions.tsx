@@ -1,12 +1,13 @@
 /** The account gates panes share. */
-import { useEffect, useId, useSyncExternalStore, type ReactNode } from "react";
-import { Box, Text, TextAttributes, useUiCapabilities } from "../../../ui";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { Box, Text, TextAttributes, useUiCapabilities, type BoxRenderable } from "../../../ui";
 import { Button, ButtonActionScope, Icon, PaneStatusBody, usePaneMenuItems } from "../../../components";
 import { NATIVE_STATE_INSET } from "../../../components/ui/status";
 import { usePluginAppActions } from "../../runtime";
 import { colors } from "../../../theme/colors";
 import { blendHex } from "../../../theme/color-utils";
 import { useThemeColors } from "../../../theme/theme-context";
+import { wrapTextLines } from "../../../utils/text-wrap";
 import { t, tf } from "../../../i18n";
 import { useCloudPlanAction, useCloudUpgradeAction, type InlineAuthActionsProps, type ProWallProps, type SignInWallProps } from "../../cloud-ui";
 import { requestAuthDialog, requestEmailConfirmation } from "../../../account/auth-dialog";
@@ -119,6 +120,64 @@ const WALL_CARD_WIDTH = 60;
 const WALL_CENTRE_MIN_ROWS = 12;
 /** Rows the card is centred in: a tall pane (a phone's) keeps it near the top, where the pane was opened. */
 const WALL_STAGE_ROWS = 28;
+/** A tenth of a row: a card as tall as its room fits it. */
+const WALL_SAME_ROWS = 0.1;
+
+/**
+ * How much of the card a pane has room for. One too short for the whole card leaves out
+ * the free line (1), then what the pane holds (2): the title and the buttons always show.
+ */
+export type WallFit = 0 | 1 | 2;
+
+/** Terminal: the step a pane of `height` rows has room for, from the rows each part of the card takes. */
+export function wallFitForRows(rows: { plan: number; title: number; message: number; hint: number }, height: number | undefined): WallFit {
+  if (height === undefined) return 0;
+  // Around what always shows: a row above and below the card, a blank row above the buttons, the buttons.
+  const kept = rows.plan + rows.title + 4;
+  if (kept + rows.message + rows.hint <= height) return 0;
+  return kept + rows.message <= height ? 1 : 2;
+}
+
+/**
+ * Desktop: the step to draw next, from the height the card was just laid out at and the
+ * room it has. It gives a part up while the card is taller than its room, and takes the
+ * last one back once the room is what that step was seen to need (`roomier`).
+ */
+export function nextWallFit(fit: WallFit, cardHeight: number, roomHeight: number, roomier: number | undefined): WallFit {
+  if (cardHeight > roomHeight + WALL_SAME_ROWS && fit < 2) return (fit + 1) as WallFit;
+  if (fit > 0 && roomier !== undefined && roomier <= roomHeight + WALL_SAME_ROWS) return (fit - 1) as WallFit;
+  return fit;
+}
+
+/** Desktop: the step the browser's own layout has room for. The terminal counts rows instead (`wallFitForRows`). */
+function useMeasuredWallFit(native: boolean, room: RefObject<BoxRenderable | null>, card: RefObject<BoxRenderable | null>, content: string): WallFit {
+  const [fit, setFit] = useState<WallFit>(0);
+  const [, laidOutAgain] = useReducer((count: number) => count + 1, 0);
+  /** The height each step was last laid out at, for this text at this width. */
+  const seen = useRef<{ content: string; width: number; needs: Array<number | undefined> }>({ content, width: 0, needs: [] });
+  useLayoutEffect(() => (native ? room.current?.observeSize?.(() => laidOutAgain()) : undefined), [native, room]);
+  useLayoutEffect(() => {
+    if (!native) return;
+    const roomHeight = Number(room.current?.height);
+    const roomWidth = Number(room.current?.width);
+    const cardHeight = Number(card.current?.height);
+    // Not displayed (a tab kept mounted behind another) has no size to go by.
+    if (!(roomHeight > 0) || !(cardHeight > 0)) return;
+    if (seen.current.content !== content || Math.abs(seen.current.width - roomWidth) > WALL_SAME_ROWS) {
+      // Other text, or the same text wrapping at another width: the whole card gets its try again.
+      seen.current = { content, width: roomWidth, needs: [] };
+      if (fit !== 0) {
+        setFit(0);
+        return;
+      }
+    }
+    const needs = seen.current.needs;
+    needs[fit] = cardHeight;
+    const next = nextWallFit(fit, cardHeight, roomHeight, fit > 0 ? needs[fit - 1] : undefined);
+    if (next !== fit) setFit(next);
+  });
+  return native ? fit : 0;
+}
 
 /**
  * What a wall draws: one card in the middle of the pane with the plan it needs, what is
@@ -142,14 +201,23 @@ export function WallCard({ gate, plan, title, message, hint, actions, width, hei
   const planColor = blendHex(theme.positive, theme.textBright, 0.45);
   const reading = native ? { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.5 } : undefined;
   const centred = height === undefined || height >= WALL_CENTRE_MIN_ROWS;
+  const cardWidth = Math.max(1, Math.min(WALL_CARD_WIDTH, (width ?? WALL_CARD_WIDTH + 2) - 2));
+  // The browser wraps a paragraph itself. A terminal gets the lines it wraps to, a row each: its
+  // own wrap starts a line with the space it broke at when the line before fills the card.
+  const lines = (text: string | undefined) => (!text ? [] : native ? [text] : wrapTextLines(text, cardWidth));
+  const titleLines = lines(title);
+  const messageLines = lines(message);
+  const hintLines = lines(hint);
+  const roomRef = useRef<BoxRenderable | null>(null);
+  const cardRef = useRef<BoxRenderable | null>(null);
+  const measured = useMeasuredWallFit(native, roomRef, cardRef, `${plan ?? ""}\n${title}\n${message ?? ""}\n${hint ?? ""}`);
+  const fit = native ? measured : wallFitForRows({ plan: plan ? 1 : 0, title: titleLines.length, message: messageLines.length, hint: hintLines.length }, height);
   return (
     <Box
       width={width}
       height={height === undefined ? undefined : Math.min(height, WALL_STAGE_ROWS)}
       flexGrow={height === undefined ? 1 : undefined}
       flexDirection="column"
-      alignItems="center"
-      justifyContent={centred ? "center" : "flex-start"}
       paddingX={1}
       paddingY={1}
       data-gloom-ui={gate === "upgrade" ? "pane-status" : "sign-in-wall"}
@@ -157,37 +225,52 @@ export function WallCard({ gate, plan, title, message, hint, actions, width, hei
       data-gloom-sign-in={gate === "upgrade" ? undefined : gate}
       style={native ? NATIVE_STATE_INSET : undefined}
     >
-      <Box
-        flexDirection="column"
-        width={Math.max(1, Math.min(WALL_CARD_WIDTH, (width ?? WALL_CARD_WIDTH + 2) - 2))}
-        data-gloom-ui="empty-state"
-        data-gloom-status="empty"
-        data-gloom-role="wall-card"
-        style={native ? {
-          maxWidth: "100%",
-          gap: "var(--gloom-space-sm)",
-          padding: "var(--gloom-space-lg)",
-          background: "var(--gloom-surface-raised)",
-          border: "1px solid var(--gloom-control-border)",
-          borderRadius: "var(--gloom-radius-lg)",
-          boxSizing: "border-box",
-        } : undefined}
-      >
-        {plan && (
-          <Box flexDirection="row" gap={1} alignItems="center">
-            <Icon name="lock" size={11} color={planColor} />
-            <Text fg={planColor} attributes={TextAttributes.BOLD}>{`Gloom ${plan}`}</Text>
+      {/* The room the card has: what the pane gives the wall, inside its inset. */}
+      <Box ref={roomRef} flexGrow={1} minHeight={0} flexDirection="column" alignItems="center" justifyContent={centred ? "center" : "flex-start"}>
+        <Box
+          ref={cardRef}
+          flexDirection="column"
+          flexShrink={0}
+          width={cardWidth}
+          data-gloom-ui="empty-state"
+          data-gloom-status="empty"
+          data-gloom-role="wall-card"
+          style={native ? {
+            maxWidth: "100%",
+            gap: "var(--gloom-space-sm)",
+            padding: "var(--gloom-space-lg)",
+            background: "var(--gloom-surface-raised)",
+            border: "1px solid var(--gloom-control-border)",
+            borderRadius: "var(--gloom-radius-lg)",
+            boxSizing: "border-box",
+          } : undefined}
+        >
+          {plan && (
+            <Box flexDirection="row" gap={1} alignItems="center">
+              <Icon name="lock" size={11} color={planColor} />
+              <Text fg={planColor} attributes={TextAttributes.BOLD}>{`Gloom ${plan}`}</Text>
+            </Box>
+          )}
+          <Box flexDirection="column">
+            {titleLines.map((line, index) => (
+              <Text key={index} fg={theme.textBright} attributes={TextAttributes.BOLD} wrapText={native}
+                style={native ? { fontSize: "var(--gloom-type-title)", letterSpacing: "-0.05em", lineHeight: 1.2 } : undefined}>{line}</Text>
+            ))}
           </Box>
-        )}
-        <Box>
-          <Text fg={theme.textBright} attributes={TextAttributes.BOLD} wrapText
-            style={native ? { fontSize: "var(--gloom-type-title)", letterSpacing: "-0.05em", lineHeight: 1.2 } : undefined}>{title}</Text>
-        </Box>
-        {message && <Box><Text fg={theme.text} wrapText style={reading}>{message}</Text></Box>}
-        {hint && <Box><Text fg={theme.textDim} wrapText style={reading}>{hint}</Text></Box>}
-        {/* Wraps in a narrow pane rather than clipping the second action; a terminal wraps without a blank row. */}
-        <Box flexDirection="row" flexWrap="wrap" gap={1} rowGap={native ? undefined : 0} marginTop={1}>
-          <ButtonActionScope>{actions}</ButtonActionScope>
+          {fit < 2 && messageLines.length > 0 && (
+            <Box flexDirection="column">
+              {messageLines.map((line, index) => <Text key={index} fg={theme.text} wrapText={native} style={reading}>{line}</Text>)}
+            </Box>
+          )}
+          {fit < 1 && hintLines.length > 0 && (
+            <Box flexDirection="column">
+              {hintLines.map((line, index) => <Text key={index} fg={theme.textDim} wrapText={native} style={reading}>{line}</Text>)}
+            </Box>
+          )}
+          {/* Wraps in a narrow pane rather than clipping the second action; a terminal wraps without a blank row. */}
+          <Box flexDirection="row" flexWrap="wrap" gap={1} rowGap={native ? undefined : 0} marginTop={1}>
+            <ButtonActionScope>{actions}</ButtonActionScope>
+          </Box>
         </Box>
       </Box>
     </Box>
