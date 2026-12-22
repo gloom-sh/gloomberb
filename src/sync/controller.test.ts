@@ -6,6 +6,7 @@ import {
   type AppState,
 } from "../core/state/app/state";
 import * as configStore from "../data/config/store";
+import { createBrowserConfigStore } from "../renderers/browser/config-host";
 import { captureConfigSaves } from "../test-support/config-store";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
@@ -1850,13 +1851,22 @@ test("a crash immediately after a pull reopens the persisted tabs before sync hi
   expect({ reopened, cloud: cloudLayoutNames(cloud) }).toEqual({ reopened: expected, cloud: expected });
 });
 
-test("a failed layout save leaves the pull retryable without advancing the memo or baseline", async () => {
+test.each(["disk", "browser"])("a failed %s layout save leaves the pull retryable without advancing the memo or baseline", async (host) => {
   const { cloud, desktop, web } = await syncedDevices();
   desktop.dispatch({ type: "NEW_LAYOUT", name: "B" });
   await desktop.sync("state-change");
   await flushPendingPersistence();
   const history = web.history();
-  spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("disk full"));
+  if (host === "browser") {
+    const browser = createBrowserConfigStore({
+      getItem: () => null,
+      setItem: () => { throw new DOMException("full", "QuotaExceededError"); },
+      removeItem: () => {},
+    });
+    spyOn(configStore, "saveConfig").mockImplementationOnce(browser.saveConfig);
+  } else {
+    spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("disk full"));
+  }
   await web.sync("poll");
   expect(web.history()).toEqual(history);
   expect(web.phase()).toBe("error");

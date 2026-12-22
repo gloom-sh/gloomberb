@@ -69,6 +69,9 @@ export class SafeJsonStorage<T> {
       this.unsaved = false;
     } catch (error) {
       this.unsaved = true;
+      // Keep the live copy, but let the config scheduler report the failed write.
+      // Cloud sync must not commit a baseline for tabs a reload would lose.
+      if (this.key === BROWSER_STORAGE_KEYS.config) throw error;
       logFailure("data.json-storage", "Saving browser JSON storage failed")(error);
     }
   }
