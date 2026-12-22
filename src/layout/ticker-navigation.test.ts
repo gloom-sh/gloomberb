@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { findTitleTicker } from "../components/layout/pane/title";
 import {
   createPaneInstance,
+  isTickerPaneId,
   TICKER_RESEARCH_PANE_ID,
   type LayoutConfig,
   type PaneInstanceConfig,
@@ -13,6 +14,8 @@ import {
   resolveTickerNavigationReplacementPane,
   shouldFocusTickerNavigationTarget,
 } from "./ticker-navigation";
+import { getLoadablePlugins } from "../plugins/catalog";
+import { resolveTickerRetargetPane, retargetTickerPane } from "./ticker-retarget";
 
 function createLayout(instances: PaneInstanceConfig[]): LayoutConfig {
   return {
@@ -47,6 +50,32 @@ describe("ticker search from a pane title", () => {
   test("does not turn a partial ticker or a different listing into a control", () => {
     expect(findTitleTicker("OMON SPCX:NASDAQ", "SPCX")).toBeNull();
     expect(findTitleTicker("FA 0700:HKEX", "0700:XNAS")).toBeNull();
+  });
+});
+
+describe("ticker search from a pane with no ticker", () => {
+  const panes = new Map(getLoadablePlugins().flatMap((plugin) => plugin.panes ?? []).map((def) => [def.id, def]));
+  const tickerPanes = [...panes.keys()].filter(isTickerPaneId);
+  const unbound = (paneId: string) => createPaneInstance(paneId, { instanceId: `${paneId}:open`, title: "OMON", binding: { kind: "none" } });
+
+  // Quote Monitor takes its tickers from its own list (Edit Tickers), and INS alone is the market's insider buying.
+  test("fills every built-in ticker pane in place, except the two that take theirs elsewhere", () => {
+    expect(tickerPanes.length).toBeGreaterThan(10);
+    const elsewhere = tickerPanes.filter((paneId) => !resolveTickerRetargetPane(createLayout([unbound(paneId)]), `${paneId}:open`, panes));
+    expect(elsewhere.sort()).toEqual(["insider", "quote-monitor"]);
+  });
+
+  test("pins the picked ticker, also for the panes that follow it", () => {
+    const root = unbound("options");
+    const follower = createPaneInstance("ticker-news", { instanceId: "ticker-news:open", binding: { kind: "follow", sourceInstanceId: root.instanceId } });
+    const layout = createLayout([root, follower]);
+    const target = resolveTickerRetargetPane(layout, follower.instanceId, panes)!;
+    expect(target.instanceId).toBe(root.instanceId);
+    const next = retargetTickerPane(layout, target, "MSFT", { previous: null });
+    expect(next.instances).toEqual([
+      { ...root, title: "OMON MSFT", binding: { kind: "fixed", symbol: "MSFT" } },
+      follower,
+    ]);
   });
 });
 

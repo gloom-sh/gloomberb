@@ -89,7 +89,7 @@ export function tickerLinkActions({
     if (candidateId !== sourceInstanceId) {
       if (linkable) actions.push({ kind: "link", sourceInstanceId: candidateId, source, apply: () => link(candidateId) });
     } else {
-      // Unlink only once a symbol resolves: pinning a ticker pane to nothing can remove it.
+      // Unlink only once a symbol resolves: pinned to nothing, the pane would only be empty.
       const symbol = resolveTickerForPane(state, instance.instanceId);
       if (symbol) actions.push({ kind: "unlink", sourceInstanceId: candidateId, source, apply: () => unlink(symbol) });
     }

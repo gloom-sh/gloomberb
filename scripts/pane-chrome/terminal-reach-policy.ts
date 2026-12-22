@@ -1,15 +1,10 @@
-import { isTickerPaneId, normalizePaneLayout } from "../../src/types/config";
+import { awaitsTicker } from "../../src/layout/pane-follow";
 import type { LogEntry } from "../../src/utils/debug-log";
 import { fallbackInstance, type CatalogEntry } from "./web-app";
 
 export function terminalFallbackInstance(entry: CatalogEntry) {
   const instance = fallbackInstance(entry);
-  if (instance.binding.kind !== "none" || !isTickerPaneId(instance.paneId)) return instance;
-  const layout = normalizePaneLayout({
-    dockRoot: { kind: "pane", instanceId: instance.instanceId },
-    instances: [instance], floating: [], detached: [],
-  });
-  return layout.dockRoot ? instance : { ...instance, binding: { kind: "fixed", symbol: "AAPL" } as const };
+  return awaitsTicker(instance) ? { ...instance, binding: { kind: "fixed", symbol: "AAPL" } as const } : instance;
 }
 
 export function terminalRenderFailure(

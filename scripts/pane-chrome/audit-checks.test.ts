@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { normalizePaneLayout } from "../../src/types/config";
 import { testAppEnv } from "../test-app-env";
 import { needsAuditRegistry } from "./audit-scope";
 import { researchTabOwner } from "./research-tab-owner";
@@ -29,10 +28,7 @@ test("registry setup is only needed for a full sweep or nonlocal targets", () =>
 });
 
 test("terminal fallbacks pin ticker-required panes even if their shortcuts take no ticker", () => {
-  const instance = terminalFallbackInstance({ token: "IBKR", paneId: "ibkr-trading" });
-  const dockRoot = { kind: "pane" as const, instanceId: instance.instanceId };
-  expect(instance.binding).toEqual({ kind: "fixed", symbol: "AAPL" });
-  expect(normalizePaneLayout({ dockRoot, instances: [instance], floating: [], detached: [] }).dockRoot).toEqual(dockRoot);
+  expect(terminalFallbackInstance({ token: "IBKR", paneId: "ibkr-trading" }).binding).toEqual({ kind: "fixed", symbol: "AAPL" });
   expect(terminalFallbackInstance({ token: "INS", paneId: "insider" }).binding).toEqual({ kind: "none" });
 });
 
