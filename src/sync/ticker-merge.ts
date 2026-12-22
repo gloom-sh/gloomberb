@@ -1416,7 +1416,7 @@ export function mergePulledTicker(
   const baselineLinks = Array.isArray(baseline?.portfolios) ? baseline.portfolios : [];
   // A conflicting push did not undo the holdings we just took from the
   // cloud. Compare against that pull without committing a rejected upload.
-  const prior = local && merge.previousPull?.get(String(pulled.ticker));
+  const prior = merge.previousPull?.get(String(pulled.ticker));
   const priorPositions = Array.isArray(prior?.positions) ? prior.positions as TickerPosition[] : baselinePositions;
   const priorLinks = Array.isArray(prior?.portfolios) ? prior.portfolios : baselineLinks;
   const localMergedLots = readMergedLots(local?.mergedLots);
@@ -1443,7 +1443,7 @@ export function mergePulledTicker(
     );
     const takePulled = isLocalOnly ? false : brokerSide
       ? brokerSide === "pulled"
-      : !editedDuringPull && ((!comparable && !prior) || sameAsStored(
+      : !editedDuringPull && (!comparable || sameAsStored(
         holdingIn(localPositions, localLinks, portfolioId),
         holdingIn(priorPositions, priorLinks, portfolioId),
       ));

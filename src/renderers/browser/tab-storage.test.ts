@@ -153,7 +153,12 @@ class Tab {
   /** Each page has a long-lived controller. The config host is process-wide in the test runner. */
   connect(cloud: ReturnType<typeof createSharedCloud>, collections = false) {
     const controller = new CloudSyncController();
-    const hooks: { online: boolean; pause?: () => Promise<void>; acknowledge?: () => Promise<void> } = { online: true };
+    const hooks: {
+      online: boolean;
+      pause?: () => Promise<void>;
+      beforePush?: () => Promise<void>;
+      acknowledge?: () => Promise<void>;
+    } = { online: true };
     const transport = cloud.transport(hooks);
     const pull = transport.pullSnapshot;
     transport.pullSnapshot = async () => {
@@ -164,10 +169,13 @@ class Tab {
     };
     const push = transport.pushSnapshot;
     transport.pushSnapshot = async (...args) => {
-      const result = await push(...args);
-      await hooks.acknowledge?.();
-      setConfigStoreHost(this.store);
-      return result;
+      try {
+        const result = await push(...args);
+        await hooks.acknowledge?.();
+        return result;
+      } finally {
+        setConfigStoreHost(this.store);
+      }
     };
     const baselineStore = createSyncBaselineStore(this.persistence.pluginState);
     const account = this.owner;
@@ -627,6 +635,25 @@ describe("two tabs of one browser", () => {
     await a.poll();
     await c.poll();
     for (const page of [first, peer]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(3);
+  });
+
+  test("a rejected first push cannot establish a holding baseline", async () => {
+    const { first, a, cloud } = await delayedFirstPush("pull", true);
+    await a.poll();
+    const fresh = await new Browser().open();
+    const page = fresh.connect(cloud, true);
+    page.hooks.pause = async () => {
+      page.hooks.pause = undefined;
+      fresh.edit(watchlist("New"));
+    };
+    page.hooks.beforePush = async () => {
+      page.hooks.beforePush = undefined;
+      position(fresh, 4);
+      position(first, 5);
+      await a.poll();
+    };
+    await page.poll();
+    expect(fresh.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(5);
   });
 
   async function overlappingFirstPolls(write: "saved" | "refused", holdings = false) {
