@@ -3564,7 +3564,7 @@ describe("the listing of a position named by ISIN", () => {
         store: new TickerRepository(persistence.tickers), dataProvider, skippedGroups: file.ibkrSkippedGroups,
       });
       expect(queries).toEqual([apple]);
-      expect(zeroSummaryResolutions?.size).toBe(1002);
+      expect(zeroSummaryResolutions?.keys().filter((key) => !key.startsWith("code:")).toArray()).toHaveLength(1002);
     } finally {
       persistence.close();
     }
@@ -4490,7 +4490,7 @@ describe("the listing of a position named by ISIN", () => {
       persistence.close();
     }
   }
-  const twoLots = (ticker: string, exchange: string, extra: Partial<TickerRecord["metadata"]> = {}) => createTestTicker(ticker, aapl.name, {
+  const twoLots = (ticker: string, exchange: string, extra: Partial<TickerRecord["metadata"]> = {}) => createTestTicker(ticker, ticker === "AAPL" ? aapl.name : ticker, {
     exchange, portfolios: ["main"], ...extra, positions: [[2, 30, 0.8], [3, 40, 0.9]].map(([shares, cost, rate]) => ({
       ...lot(shares!, cost!, extra.currency ?? "USD"), costFxRate: rate, costFxCurrency: "GBP", costFxSource: "manual" as const,
     })),
@@ -4532,6 +4532,23 @@ describe("the listing of a position named by ISIN", () => {
     }
     // With no answer from search it could be any holding without an ISIN.
     await heldAfter(csv, "replace", [twoLots("ENEL", "BIT", { currency: "EUR" })], /Replace needs.*IT0003128367/, listingProvider(enel, []));
+    // Without a venue to go by, the zero is as likely the listing abroad as the home one.
+    for (const venue of ["BVME", "Chi-X", ""]) {
+      for (const [ticker, exchange] of [["ENEL", "BIT"], ["ENL", "XETRA"]] as const) {
+        const { held, result } = await heldAfter(csv.replace("BVME", venue), "replace",
+          [twoLots(ticker, exchange, { currency: "EUR" }), twoLots("NVDA", "NASDAQ")], "saved", listingProvider(enel, [milan, xetra]));
+        expect(held, `${ticker} for ${venue}`).toEqual([...lotsOf(ticker, exchange, "EUR"), "MSFT NASDAQ 3  USD"]);
+        expect(result.removed).toMatchObject([{ symbol: "NVDA" }]);
+      }
+    }
+    // An answer without the company's line abroad does not show it is another security. A venue or an ISIN does.
+    const abroad = (extra = {}) => [twoLots("ENL", "XETRA", { currency: "EUR", name: "Enel SpA", ...extra })];
+    for (const venue of ["BVME", "Chi-X", ""]) {
+      await heldAfter(csv.replace("BVME", venue), "replace", abroad(), /Replace needs.*IT0003128367/, listingProvider(enel, [milan]));
+    }
+    for (const [venue, extra] of [["BIT", {}], ["Chi-X", { isin: "US5949181045" }]] as const) {
+      expect((await heldAfter(csv.replace("BVME", venue), "replace", abroad(extra), "saved", listingProvider(enel, [milan]))).held).toEqual(["MSFT NASDAQ 3  USD"]);
+    }
   });
 
   test("a Flex zero of one share class keeps every spelling of it, and never the other class", async () => {
@@ -4659,6 +4676,14 @@ describe("the listing of a position named by ISIN", () => {
           .toEqual(["MSFT NASDAQ 3  USD", ...lotsOf("NVDA", "NASDAQ")]);
       }
     }
+    // A name beside the code changes nothing: the count is what cannot be read.
+    for (const count of ["--", "n/a", ""]) {
+      const csv = `Name,Symbol,CUSIP,Shares\nApple,AAPL,,2\nApple,,${appleCusip},${count}\nMicrosoft,MSFT,,3`;
+      const { held, result } = await heldAfter(csv, "merge", [twoLots("AAPL", "NASDAQ")], "saved", search());
+      expect(held, csv).toEqual([...lotsOf("AAPL", "NASDAQ"), "MSFT NASDAQ 3  USD"]);
+      expect(result.skipped.map((row: { reason: string }) => row.reason)).toEqual([expect.stringContaining("line 3 could affect"), "no share count"]);
+      await heldAfter(csv, "replace", [twoLots("AAPL", "NASDAQ")], /Replace needs/, search());
+    }
     // A German ISIN is made of the WKN.
     const german = await heldAfter(`ISIN,WKN,Shares\n${sap},,2\n,716460,--\n${microsoft},870747,3`, "merge", [twoLots("SAP", "XETRA", { currency: "EUR" })], "saved", search());
     expect(german.held).toEqual(["MSFT NASDAQ 3  USD", ...lotsOf("SAP", "XETRA", "EUR")]);
@@ -4671,6 +4696,13 @@ describe("the listing of a position named by ISIN", () => {
   });
 
   test("a row that cannot be counted leaves other listings, securities and instruments importable", async () => {
+    const search = createTestDataProvider({
+      search: async (query) => [aapl, msft].filter((hit) => query === (hit === aapl ? apple : "US5949181045") || hit.symbol === query.split(":")[0]),
+    });
+    // The file says whose WKN it is, so the row is no other holding's.
+    const tied = await heldAfter(`ISIN,WKN,Shares\n${apple},865985,2\n,865985,--\nUS5949181045,,3`, "merge",
+      [twoLots("AAPL", "NASDAQ"), twoLots("MSFT", "NASDAQ")], "saved", search);
+    expect(tied.held).toEqual([...lotsOf("AAPL", "NASDAQ"), `MSFT NASDAQ 3 36 USD ${blended}`]);
     const line = (exchange: string, count: number | string) => `IWDA,${WORLD},${exchange},${count}`;
     const amsterdam = await heldAfter(["Symbol,ISIN,Exchange,Shares", line("AMS", "--"), line("LSE", 8)].join("\n"), "merge",
       [twoLots("IWDA", "AMS", { isin: WORLD, name: world[0]!.name })], "saved", listingProvider(WORLD, world));

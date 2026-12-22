@@ -119,6 +119,8 @@ export interface SkippedFileRow {
   kind: SkipKind;
   /** The row's symbol (or ISIN), cleaned, when it has one: a holding of it is never removed by a replace. */
   symbol: string | null;
+  /** The security's name, as the file writes it. */
+  description?: string;
   ticker?: string;
   isin?: string;
   cusip?: string;
@@ -130,12 +132,13 @@ export interface SkippedFileRow {
 
 /** Preserve the same identity evidence at every exit from parsing and planning. */
 export function skippedFileRow(
-  row: Pick<FilePosition, "setId" | "ticker" | "isin" | "cusip" | "wkn" | "exchange" | "listingCurrency" | "sharedCurrency"> & { symbol: string | null },
+  row: Pick<FilePosition, "setId" | "ticker" | "isin" | "cusip" | "wkn" | "exchange" | "listingCurrency" | "sharedCurrency"> & { symbol: string | null; description?: string | null },
   line: number, label: string, kind: SkipKind, reason: string,
 ): SkippedFileRow {
-  const { symbol, ticker, isin, cusip, wkn, exchange, listingCurrency, sharedCurrency } = row;
+  const { symbol, description, ticker, isin, cusip, wkn, exchange, listingCurrency, sharedCurrency } = row;
   return {
     setId: row.setId, line, label, kind, reason, symbol,
+    ...(description ? { description } : {}),
     ...(ticker && ticker !== symbol ? { ticker } : {}),
     ...(isin ? { isin } : {}),
     ...(cusip ? { cusip } : {}),
@@ -1076,7 +1079,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     const cusipNamed = cusipCell && (uncounted || /\D/.test(cusipCell) || checksAsCusip(cusipCell));
     const named = lone && (isin || cusipNamed || (lone === rawSymbol || wkn
       ? LONE_TICKER.test(lone) || (uncounted && LONE_UNCOUNTED_TICKER.test(lone))
-      : rawSymbol));
+      : rawSymbol || (uncounted && lone === cell("description"))));
     if (!named) return { kind: "ignored" };
   }
   const description = cell("description") || null;
@@ -1106,7 +1109,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
         setId: line,
         symbol: symbol && symbol.length <= MAX_SYMBOL_CELL ? symbol : null,
         ticker: ticker && ticker.length <= MAX_SYMBOL_CELL ? ticker : null,
-        isin, wkn, cusip, exchange, listingCurrency, sharedCurrency,
+        isin, wkn, cusip, exchange, listingCurrency, sharedCurrency, description,
       }, line, label, kind, SKIP_REASONS[kind]),
     };
   };
@@ -1131,12 +1134,16 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     && /^(?:fut|futures?|cfd|contracts for difference|crypto(?:currency)?|event|war|warrants?|structured products?)$/i.test(type)) {
     return skip("unsupported");
   }
+  const quantityText = readDecimal(cell("quantity"), options.decimalComma(header.columns.quantity));
   if (!ticker && !isin) {
-    return skip(filled.length < 2 ? "noShares" : wkn ? "wknOnly" : ISIN_LIKE.test(isinCell) ? "badIsin" : "noTicker");
+    const badIsin = ISIN_LIKE.test(isinCell);
+    if (!badIsin && quantityText !== null && Number(quantityText) === 0) return skip("zero");
+    // A code with no count is a holding the file could not count, whatever else the line says.
+    if (quantityText === null && (wkn || cusipCell)) return skip("noShares");
+    return skip(wkn ? "wknOnly" : badIsin ? "badIsin" : "noTicker");
   }
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
-  const quantityText = readDecimal(cell("quantity"), options.decimalComma(header.columns.quantity));
   if (quantityText === null) return skip("noShares");
   const shareText = /^short$/i.test(at(header.sideColumn)) ? `-${quantityText.replace(/^-/, "")}` : quantityText;
   const shares = Number(shareText);
