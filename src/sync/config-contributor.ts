@@ -3,13 +3,15 @@ import { persistTickerCleanup } from "../state/ticker-cleanup";
 import { hasPendingTickerWrites } from "../data/ticker-writes";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
-import type { SyncContributor } from "./types";
+import { isRecord } from "../utils/guards";
+import type { SyncAttempt, SyncContributor } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
 import {
   commitLayoutMemo,
+  identifiedTab,
   layoutIntent,
   type LayoutMergeContext,
   noteLayoutEdit,
@@ -21,18 +23,51 @@ export const log = debugLog.createLogger("sync");
 
 export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
 
+// A partial sync carries the cloud's tabs through unchanged and commits only
+// the other fields locally. Neither copy can vouch for a failed layout save.
+function withWorkspaceFrom(payload: Record<string, unknown>, source: unknown) {
+  const next = { ...payload };
+  for (const key of ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes"]) {
+    if (isRecord(source) && key in source) next[key] = source[key];
+    else delete next[key];
+  }
+  return next;
+}
+
+async function saveForSync(config: AppConfig, attempt?: SyncAttempt): Promise<boolean> {
+  try {
+    await saveConfigImmediately(config);
+    return true;
+  } catch (error) {
+    if (!attempt) throw error;
+    attempt.retry = { message: "Layout changes could not be saved. Sync will retry." };
+    return false;
+  }
+}
+
 export const coreConfigSyncContributor: SyncContributor = {
   id: CORE_CONFIG_CONTRIBUTOR_ID,
   schemaVersion: 1,
-  collect: async ({ state, baselinePayload, memo }) => {
+  collect: async ({ state, baselinePayload, memo, dispatch, attempt }) => {
+    let config = state.config;
+    // A first upload or unchanged revision has no apply step. Migrate old
+    // idless tabs here too, before saving and sending the same identities.
+    if (dispatch && !attempt?.retry && config.layouts.some(tab => !tab.id)) {
+      config = { ...config, layouts: config.layouts.map(identifiedTab) };
+      dispatch({ type: "SET_CONFIG", config });
+    }
     const { payload, needsSave } = withLayoutProvenance(
-      collectCoreConfigPayload(publicConfig(state.config, localOnlyScope(state.config))) as Record<string, unknown>,
+      collectCoreConfigPayload(publicConfig(config, localOnlyScope(config))) as Record<string, unknown>,
       baselinePayload,
       memo?.get(),
     );
     // No apply runs on an empty cloud or an unchanged revision. An outgoing edit
     // must reach disk before an accepted push makes it the next merge baseline.
-    if (needsSave && memo) await saveConfigImmediately(state.config);
+    if (needsSave && memo && !attempt?.retry) await saveForSync(config, attempt);
+    if (attempt?.retry) {
+      attempt.retry.baselinePayload = withWorkspaceFrom(payload, baselinePayload);
+      return withWorkspaceFrom(payload, attempt.pulledPayload);
+    }
     return payload;
   },
   commitBaseline: (_, { memo }) => commitLayoutMemo(memo),
@@ -41,7 +76,7 @@ export const coreConfigSyncContributor: SyncContributor = {
     if (edit) memo.set(edit);
   },
   apply: async (payload, {
-    snapshot, baselinePayload, baselineState, state, getState, isCurrent, invalidateLastPush, dispatch, tickerRepository, memo,
+    attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, invalidateLastPush, dispatch, tickerRepository, memo,
   }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
@@ -97,12 +132,20 @@ export const coreConfigSyncContributor: SyncContributor = {
       }
     } else if (saveLayout) {
       // A crash between recording the merge and saving the tabs would turn a
-      // newly pulled tab into a deletion at launch. A failed write aborts the pull.
+      // newly pulled tab into a deletion at launch. Defer only the tabs on failure.
       let source = state.config;
       for (;;) {
-        await saveConfigImmediately(nextConfig);
+        const saved = await saveForSync(nextConfig, attempt);
         if (!isCurrent()) return;
         const live = getState().config;
+        if (!saved) {
+          const merged = live === source ? nextConfig : merge(live);
+          if (!merged) return;
+          const { layouts, layout, activeLayoutIndex } = live;
+          nextConfig = { ...merged, layouts, layout, activeLayoutIndex };
+          layoutContext.merged = undefined;
+          break;
+        }
         if (source === live || valuesEqual(source, live)) break;
         // An edit landed during the save. Merge it before publishing either copy.
         source = live;

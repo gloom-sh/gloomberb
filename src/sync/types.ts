@@ -29,7 +29,16 @@ interface SyncContributorMemo {
   set(value: unknown): void;
 }
 
+/** Shared by apply and collect for one contributor on one pass only. */
+export interface SyncAttempt {
+  pulledPayload: unknown;
+  /** A part of this contributor could not be saved. Retry even at the same revision. */
+  retry?: { message: string; baselinePayload?: unknown };
+}
+
 interface SyncCollectContext {
+  attempt?: SyncAttempt;
+  dispatch?: Dispatch<AppAction>;
   state: AppState;
   /** Sources whose quotes and bars never leave this device (`BrokerAdapter.localMarketData`); none when absent. */
   isLocalMarketData?: LocalMarketDataLookup;
@@ -47,6 +56,7 @@ interface SyncObserveContext {
 }
 
 interface SyncApplyContext {
+  attempt?: SyncAttempt;
   snapshot: SyncSnapshot;
   baselineState: AppState;
   /** The payload this device last pushed for this contributor, or null when it never synced. */

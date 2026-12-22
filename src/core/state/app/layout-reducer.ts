@@ -1,5 +1,5 @@
 import { cloneLayout, createBlankLayout, getPlacedPaneInstanceIds, type SavedLayout } from "../../../types/config";
-import { movePaneBack, movePaneToOwnLayout, paneMoveBackTarget } from "../../../layout/pane-layout-move";
+import { createSavedLayoutId, movePaneBack, movePaneToOwnLayout, paneMoveBackTarget } from "../../../layout/pane-layout-move";
 import { relinkPinnedResearchPanes } from "../../../layout/pane-follow";
 import {
   clonePaneStateMap,
@@ -151,6 +151,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
         state.focusedPaneId,
       );
       const newLayout: SavedLayout = {
+        id: createSavedLayoutId(),
         name: action.name,
         nameIsDefault: false,
         layout: createBlankLayout(),
@@ -178,6 +179,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
         state.focusedPaneId,
       );
       const installed: SavedLayout = {
+        id: createSavedLayoutId(),
         name: availableLayoutName(action.name, currentConfig.layouts),
         nameIsDefault: action.nameIsDefault ?? false,
         layout: cloneLayout(action.layout),

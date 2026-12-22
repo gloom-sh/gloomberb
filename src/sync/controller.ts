@@ -10,6 +10,7 @@ import {
   SyncRevisionConflictError,
   type RegisteredSyncContributor,
   type RegisteredSyncTransport,
+  type SyncAttempt,
   type SyncBaselineStore,
   type SyncContributor,
   type SyncSnapshot,
@@ -72,6 +73,7 @@ interface UnsavedHistory {
 
 /** Merge inputs captured for a snapshot right before committing or pushing it asynchronously. */
 interface CapturedBaselineCommit {
+  attempts: Map<string, SyncAttempt>;
   historyEpoch: number;
   syncEpoch: number;
   memoEpoch: number;
@@ -486,12 +488,13 @@ export class CloudSyncController {
       // Always pull before push. Another device (TUI, browser, phone) may have
       // written since this process last synced, and contributors already merge
       // so local-only edits survive the apply.
-      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity);
+      const attempts = new Map<string, SyncAttempt>();
+      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts);
       if (!pulled || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
       let snapshot: SyncSnapshot | null;
       try {
-        snapshot = await this.assembleSnapshot(runtime, generation, sessionIdentity);
+        snapshot = await this.assembleSnapshot(runtime, generation, sessionIdentity, attempts);
       } catch (error) {
         // Nothing is pushed: the pull's "synced" no longer holds for this device's changes.
         logFailure("sync.controller", "Collect sync contributor data failed")(error);
@@ -500,20 +503,25 @@ export class CloudSyncController {
         return;
       }
       if (!snapshot || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
+      const retry = [...attempts.values()].find(entry => entry.retry)?.retry;
+      if (retry) {
+        this.appliedRevision = null;
+        this.setStatus({ phase: "error", error: retry.message });
+      }
       const signature = snapshotContentSignature(snapshot);
       if (!options.force && signature === this.lastSignature) return;
       if (!options.force && signature === pulled.signature) {
         // The cloud already holds exactly this: pushing it back would only
         // bump the revision under another device's next push.
         this.lastSignature = signature;
-        if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime), true)) {
+        if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true)) {
           this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
         }
         return;
       }
 
       this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
-      const pushCommit = this.captureBaselineCommit(runtime);
+      const pushCommit = this.captureBaselineCommit(runtime, attempts);
       try {
         // The revision this snapshot was merged with. The cloud refuses the
         // write if another device wrote since, instead of losing that write.
@@ -528,14 +536,14 @@ export class CloudSyncController {
           return;
         }
         this.lastSignature = signature;
-        this.appliedRevision = result.revision;
+        this.appliedRevision = retry ? null : result.revision;
         const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
         this.setStatus({
-          phase: saved ? "synced" : "error",
+          phase: saved && !retry ? "synced" : "error",
           transportId: transport.id,
           revision: result.revision,
           lastSyncAt: result.updatedAt,
-          error: saved ? null : SYNC_HISTORY_UNSAVED,
+          error: saved ? retry?.message ?? null : SYNC_HISTORY_UNSAVED,
         });
         return;
       } catch (error) {
@@ -556,7 +564,7 @@ export class CloudSyncController {
     }
   }
 
-  private async runPull(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): Promise<PullResult | null> {
+  private async runPull(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>): Promise<PullResult | null> {
     const baselineState = runtime.getState();
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
     const early = this.takeEarlyPull(runtime, transport, generation, sessionIdentity);
@@ -572,7 +580,10 @@ export class CloudSyncController {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const contributorPayload = response.snapshot.contributors[entry.contributor.id];
           if (!contributorPayload || !entry.contributor.apply) continue;
+          const attempt: SyncAttempt = { pulledPayload: contributorPayload.payload };
+          attempts.set(entry.contributor.id, attempt);
           await entry.contributor.apply(contributorPayload.payload, {
+            attempt,
             snapshot: response.snapshot,
             baselineState,
             baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
@@ -588,7 +599,7 @@ export class CloudSyncController {
           });
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
         }
-        if (response.revision != null) this.appliedRevision = response.revision;
+        if (response.revision != null) this.appliedRevision = [...attempts.values()].some(entry => entry.retry) ? null : response.revision;
       }
 
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
@@ -664,7 +675,7 @@ export class CloudSyncController {
     }
   }
 
-  private async assembleSnapshot(runtime: SyncRuntime, generation: number, sessionIdentity: object | null | undefined): Promise<SyncSnapshot | null> {
+  private async assembleSnapshot(runtime: SyncRuntime, generation: number, sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>): Promise<SyncSnapshot | null> {
     const contributors = runtime.getContributors();
     const createdAt = nowIso();
     // The snapshot replaces the stored one wholesale, so data owned by a
@@ -675,7 +686,12 @@ export class CloudSyncController {
       if (this.runtime !== runtime || this.generation !== generation || runtime.getSessionIdentity?.() !== sessionIdentity) return null;
       let payload: unknown;
       try {
+        const id = entry.contributor.id;
+        const attempt = attempts.get(id) ?? { pulledPayload: this.pulledContributors[id]?.payload };
+        attempts.set(id, attempt);
         payload = await entry.contributor.collect({
+          attempt,
+          dispatch: runtime.dispatch,
           state: runtime.getState(),
           baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
           memo: this.memoFor(runtime, entry.contributor.id),
@@ -825,8 +841,9 @@ export class CloudSyncController {
     return this.memos ?? {};
   }
 
-  private captureBaselineCommit(runtime: SyncRuntime): CapturedBaselineCommit {
+  private captureBaselineCommit(runtime: SyncRuntime, attempts: Map<string, SyncAttempt>): CapturedBaselineCommit {
     return {
+      attempts,
       historyEpoch: this.historyEpoch,
       syncEpoch: this.syncEpoch,
       memoEpoch: this.memoEpoch,
@@ -873,6 +890,11 @@ export class CloudSyncController {
     let memoUpdates: Record<string, unknown> | null = null;
     for (const entry of commit.contributors) {
       const id = entry.contributor.id;
+      const retry = commit.attempts.get(id)?.retry;
+      if (retry) {
+        payloads[id] = retry.baselinePayload ?? commit.prevBaseline?.[id];
+        continue;
+      }
       if (!entry.contributor.commitBaseline || !(id in payloads)) continue;
       const committed = entry.contributor.commitBaseline(payloads[id], {
         previousBaselinePayload: commit.prevBaseline?.[id] ?? null,

@@ -770,6 +770,7 @@ test.each([
 
 test("history the cloud already holds is saved again first, and a new runtime merges against it without reading it back", async () => {
   const syncedConfig = createDefaultConfig("/tmp/gloomberb-sync-held-history-test");
+  syncedConfig.layouts.forEach((tab, i) => { tab.id = `tab-${i}`; });
   const portfolio = (id: string) => ({ id, name: id, currency: "USD" });
   const payloadWith = (ids: string[]) => __syncContributorInternalsForTests.collectCoreConfigPayload({
     ...syncedConfig, portfolios: ids.map(portfolio),

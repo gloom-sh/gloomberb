@@ -55,7 +55,11 @@ function arrangedLayout(layout: unknown): unknown {
     return rest;
   });
   const instanceId = (entry: unknown) => (isRecord(entry) ? String(entry.instanceId) : "");
-  windows.sort((left, right) => instanceId(left).localeCompare(instanceId(right)));
+  // These bytes cross devices. Locale collation (notably Czech "ch") varies.
+  windows.sort((left, right) => {
+    const a = instanceId(left), b = instanceId(right);
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
   return { ...layout, dockRoot: withoutShownTabs(layout.dockRoot), floating: windows, detached: [] };
 }
 
@@ -88,7 +92,7 @@ export function layoutIntent(payload: unknown): string | null {
 type Workspace = Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]> & {
   layoutEditedAt?: number;
   /** Each date is bound to the corresponding saved id and arranged content. */
-  layoutEditTimes?: Stamp[];
+  layoutEditTimes?: unknown[];
 };
 
 function validDock(node: unknown): boolean {
@@ -122,9 +126,7 @@ function workspace(value: unknown): Workspace | null {
   return {
     layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,
     ...(typeof value.layoutEditedAt === "number" && Number.isFinite(value.layoutEditedAt) && { layoutEditedAt: value.layoutEditedAt }),
-    ...(Array.isArray(value.layoutEditTimes) && value.layoutEditTimes.length === layouts.length
-      && value.layoutEditTimes.every((stamp, i) => validStamp(stamp) && stamp.intent === tabIntent(layouts[i]!))
-      && { layoutEditTimes: value.layoutEditTimes }),
+    ...(Array.isArray(value.layoutEditTimes) && { layoutEditTimes: value.layoutEditTimes }),
   };
 }
 
@@ -179,8 +181,14 @@ export function noteLayoutEdit(config: AppConfig, baseline: unknown, value: unkn
   return { intent, editedAt, tabs: stamps(local, memo, editedAt), pulled: memo?.pulled };
 }
 
+function tabStamp(copy: Workspace, index: number) {
+  const stamp = copy.layoutEditTimes?.[index];
+  return validStamp(stamp) && stamp.intent === tabIntent(copy.layouts[index]!) ? stamp : undefined;
+}
+
 function editedAt(copy: Workspace, index: number, pushedAt?: string): number | null {
-  if (copy.layoutEditTimes) return copy.layoutEditTimes[index]?.editedAt ?? null;
+  const stamp = tabStamp(copy, index);
+  if (stamp) return stamp.editedAt;
   const pushed = pushedAt ? Date.parse(pushedAt) : NaN;
   return copy.layoutEditedAt ?? (Number.isFinite(pushed) ? pushed : null);
 }
@@ -243,15 +251,18 @@ function sameTab(a: SavedLayout, b: SavedLayout): boolean {
  * Two independently customized copies of a starter are separate tabs. An identical
  * legacy copy already present in the cloud (e.g. after losing local history) counts once.
  */
-function firstSyncKeys(local: SavedLayout[], remote: SavedLayout[], keys: TabKey[], remoteKeys: TabKey[]) {
+function reconcileKeys(local: SavedLayout[], remote: SavedLayout[], keys: TabKey[], remoteKeys: TabKey[], firstSync: boolean) {
   const used = new Set(keys);
   return keys.map((key, index) => {
     const tab = local[index]!;
     const other = remote[remoteKeys.indexOf(key)];
     if (other && ((tab.id && tab.id === other.id) || sameTab(tab, other))) return key;
 
-    // A previous first sync may already have appended this customized starter with a new id.
+    // A crash can leave a pulled addition on disk without a baseline, or an
+    // accepted addition in the cloud without a receipt. Pair each copy once.
+    if (!firstSync && typeof key === "number") return key;
     const match = remote.findIndex((entry, i) => !used.has(remoteKeys[i]!)
+      && (firstSync || typeof remoteKeys[i] !== "number")
       && (!tab.id || !entry.id) && sameTab(tab, entry));
     if (match >= 0) {
       const shared = remoteKeys[match]!;
@@ -304,6 +315,10 @@ function chooseTab(
   return id && winner.tab.id !== id ? { ...winner, tab: { ...winner.tab, id } } : winner;
 }
 
+export function identifiedTab(tab: SavedLayout): SavedLayout {
+  return tab.id ? tab : { ...tab, id: createSavedLayoutId() };
+}
+
 function withSession(tab: SavedLayout, local?: SavedLayout): SavedLayout {
   if (!local) return tab;
   return {
@@ -344,7 +359,7 @@ export function mergeLayouts(
   const peerKeys = new Map(remote.layouts.flatMap((tab, i) => tab.id ? [[tab.id, remoteKeys[i]!] as const] : []));
   const keysFor = (copy: Workspace) => {
     const keys = tabKeys(base.layouts, copy.layouts, "local", peerKeys);
-    return baseline ? keys : firstSyncKeys(copy.layouts, remote.layouts, keys, remoteKeys);
+    return reconcileKeys(copy.layouts, remote.layouts, keys, remoteKeys, !baseline);
   };
   const localKeys = keysFor(local);
   const startKeys = before === local ? localKeys : keysFor(before);
@@ -357,10 +372,14 @@ export function mergeLayouts(
   const switched = selected !== startKeys[before.activeLayoutIndex];
   const order = reordered(localKeys) && !reordered(remoteKeys)
     ? new Set([...localKeys, ...remoteKeys]) : new Set([...remoteKeys, ...localKeys]);
+  // An invalid date affects only that tab's conflict. Inferring deletion from
+  // absence still requires evidence that a current writer saved the whole list.
+  const remoteCanDelete = remote.layoutEditTimes?.length === remote.layouts.length
+    && remote.layouts.every((_, i) => tabStamp(remote, i));
   const winners = new Map<TabKey, Row>();
   for (const key of order) {
     const original = typeof key === "number" ? base.layouts[key] : undefined;
-    const winner = chooseTab(original, here.get(key), there.get(key), prior.get(key), !baseline, !!remote.layoutEditTimes);
+    const winner = chooseTab(original, here.get(key), there.get(key), prior.get(key), !baseline, remoteCanDelete);
     if (winner) winners.set(key, winner);
   }
 
@@ -372,7 +391,7 @@ export function mergeLayouts(
   const keys = [...winners.keys()];
   const layouts = keys.map(key => {
     const tab = winners.get(key)!.tab;
-    return !tab.id && typeof key === "string" && key.startsWith("local:") ? { ...tab, id: createSavedLayoutId() } : tab;
+    return identifiedTab(tab);
   });
   const changed = layouts.length !== remote.layouts.length || layouts.some((tab, i) => tab !== remote.layouts[i]);
   const fromCloud = Math.max(0, keys.indexOf(remoteKeys[remote.activeLayoutIndex]!));
