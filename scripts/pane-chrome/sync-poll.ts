@@ -75,7 +75,7 @@ const server = Bun.serve({
 });
 
 const playwright = await import("playwright-core");
-const browser = await playwright[engine].launch({ headless: true, args: ["--mute-audio"], env: testAppEnv() });
+const browser = await playwright[engine].launch({ headless: true, env: testAppEnv() });
 const results: Record<string, Array<{ blockMs: number; totalMs: number; pushed: boolean }>> = { idle: [], quotes: [], switch: [], layout: [] };
 const codecSamples: Array<{ blockMs: number; totalMs: number }> = [];
 let workspace: Record<string, number> = {};
