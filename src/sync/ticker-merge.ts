@@ -1340,7 +1340,7 @@ export function restoreLotSources(
 ): TickerPosition[] {
   type Group = { originals: TickerPosition[]; previous: TickerPosition[]; incoming: TickerPosition[]; index: number };
   const groups = new Map<string, Group>();
-  const key = (lot: TickerPosition) => JSON.stringify(holdingTerms(lot));
+  const key = (lot: TickerPosition) => JSON.stringify([holdingTerms(lot), lot.priceBasis]);
   for (const lot of local) {
     if (lot.broker !== "manual" || !lot.costFxRate) continue;
     const id = key(lot);

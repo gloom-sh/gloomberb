@@ -5516,6 +5516,8 @@ test.each(["keep-local", "use-cloud", "keep-both"] as const)("concurrent manual-
     expect(a.controller.getStatus().phase).toBe("conflict");
     expect(conflict!.scopes).toHaveLength(1);
     expect(conflict!.scopes[0]).toMatchObject({ portfolioId: "main", ticker: "NOTE" });
+    const preview = conflict!.scopes[0]!.resultLots[choice]!;
+    expect(preview).toBeDefined();
     expect(env.revision).toBe(revBefore);
 
     // Dismiss and re-poll: inputs and cloud remain untouched; reopen restores prompt.
@@ -5539,6 +5541,7 @@ test.each(["keep-local", "use-cloud", "keep-both"] as const)("concurrent manual-
       const lots = dev.state.tickers.get("NOTE")!.metadata.positions;
       const mainLots = lots.filter((lot) => lot.portfolio === "main");
       expect(mainLots.map((lot) => lot.shares).sort((x, y) => x - y)).toEqual(expectedMain);
+      expect(mainLots).toEqual(preview);
       expect(lots.filter((lot) => lot.portfolio === "growth").map((lot) => lot.shares)).toEqual([15]);
       if (choice === "keep-local" || choice === "keep-both") {
         expect(mainLots.find((lot) => lot.shares === 4)).toMatchObject({ priceBasis: "percent-of-par", costFxSource: "manual" });

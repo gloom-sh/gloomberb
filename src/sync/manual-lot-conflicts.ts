@@ -14,7 +14,6 @@ import {
   asStoredJson,
   collectionsBaselineDigest,
   countManualLotBag,
-  explicitPriceBasisChanged,
   lastSyncedTickersById,
   manualLotHoldingKey,
   readCollectionsMemo,
@@ -23,7 +22,6 @@ import {
   restorePriceBasis,
   sameBasisListing,
   sameListingIdentity,
-  sameManualLotBag,
 } from "./ticker-merge";
 import type { SyncSnapshot } from "./types";
 
@@ -74,6 +72,12 @@ export interface ManualLotConflictScope {
   localLots: TickerPosition[];
   cloudLots: TickerPosition[];
   combinedLots?: TickerPosition[];
+  /** Exact replacement for this portfolio and listing, including units and FX origins. */
+  resultLots: {
+    "keep-local": TickerPosition[];
+    "use-cloud": TickerPosition[];
+    "keep-both"?: TickerPosition[];
+  };
   choices: readonly ManualLotConflictChoice[];
   /** Present for `removed-portfolio`: the detached manual portfolio kept when choosing `keep-local`. */
   detachedPortfolio?: Portfolio;
@@ -133,7 +137,10 @@ function sortedBagSignature(lots: readonly TickerPosition[]): string[] {
 
 /** Only the lot bags the user actually deferred can reopen that review. */
 export function reviewLots(scope: ManualLotConflictScope): string {
-  return JSON.stringify([sortedBagSignature(scope.localLots), sortedBagSignature(scope.cloudLots)]);
+  const terms = (lots: TickerPosition[]) => sortedBagSignature(lots.map((lot) => ({
+    ...lot, markPrice: undefined, marketValue: undefined, unrealizedPnl: undefined,
+  })));
+  return JSON.stringify([terms(scope.localLots), terms(scope.cloudLots)]);
 }
 
 function agreementsMatch(left: unknown, right: unknown): boolean {
@@ -353,7 +360,6 @@ export function computeManualLotEvidenceDigest(
   rawCollectionsMemo: unknown,
 ): string {
   const baselineDigest = collectionsBaselineDigest(baselineCollections);
-
   const baseCfg = recordOrNull(baselineConfig);
   return digestValue({
     accountId,
@@ -386,7 +392,12 @@ function findIncomingAliasTargets(
 ): { canonicalWithIncomingAlias: Set<string>; aliasKeysToSkip: Set<string> } {
   const canonicalWithIncomingAlias = new Set<string>();
   const aliasKeysToSkip = new Set<string>();
-  const pulledKeys = new Set(pulledTickers.map((row) => String(row.ticker)));
+  const pulledByKey = new Map(pulledTickers.map((row) => [String(row.ticker), row]));
+  const noteSupply = (target: string, alias: string) => {
+    for (const lot of normalizeStoredPositions(pulledByKey.get(alias)?.positions)) {
+      if (lot.broker === "manual") canonicalWithIncomingAlias.add(manualLotScopeId(lot.portfolio, target));
+    }
+  };
   const allRows = new Map<string, { exchange?: unknown; mergedLots?: unknown }>();
   for (const [key, row] of localTickers) allRows.set(key, row.metadata);
   if (baselineTickers) {
@@ -401,8 +412,8 @@ function findIncomingAliasTargets(
   for (const [canonicalKey, row] of allRows) {
     const mergedLots = readMergedLots(row.mergedLots);
     for (const aliasKey of Object.keys(mergedLots)) {
-      if (pulledKeys.has(aliasKey)) {
-        canonicalWithIncomingAlias.add(canonicalKey);
+      if (pulledByKey.has(aliasKey)) {
+        noteSupply(canonicalKey, aliasKey);
         aliasKeysToSkip.add(aliasKey);
       }
     }
@@ -434,7 +445,7 @@ function findIncomingAliasTargets(
     if (!venue) continue;
     aliasKeysToSkip.add(hydrated.ticker);
     const target = resolveCanonicalTarget(venue.symbol, venue.exchange);
-    if (target) canonicalWithIncomingAlias.add(target);
+    if (target) noteSupply(target, hydrated.ticker);
   }
   for (const [key, record] of localTickers) {
     if (!isMigratableSuffixedAlias(record.metadata)) continue;
@@ -442,7 +453,7 @@ function findIncomingAliasTargets(
     const venue = listingSuffixVenue(parsed.symbol, parsed.exchange ?? record.metadata.exchange);
     if (!venue) continue;
     const target = resolveCanonicalTarget(venue.symbol, venue.exchange);
-    if (target && (pulledKeys.has(target) || localTickers.has(target))) {
+    if (target && (pulledByKey.has(target) || localTickers.has(target))) {
       aliasKeysToSkip.add(key);
     }
   }
@@ -548,68 +559,46 @@ function isUntrackedAliasMigrationOnlyDifference(
   return true;
 }
 
+function sameLots(left: readonly TickerPosition[], right: readonly TickerPosition[]): boolean {
+  if (left.length !== right.length) return false;
+  const other = sortedBagSignature(right);
+  return sortedBagSignature(left).every((key, index) => key === other[index]);
+}
+
+function groupLots(lots: readonly TickerPosition[]): Map<string, TickerPosition[]> {
+  const groups = new Map<string, TickerPosition[]>();
+  for (const lot of lots) {
+    const key = manualLotHoldingKey(lot);
+    const group = groups.get(key) ?? [];
+    group.push(lot);
+    groups.set(key, group);
+  }
+  return groups;
+}
+
 /**
- * Computes a non-destructive combined multiset when deletions are provably disjoint (or unknown-history
- * lots are completely disjoint). Returns undefined when both sides edited/deleted the same baseline lot
- * or when combining would equal `localLots` or `cloudLots`.
+ * Holding terms locate the group, never the copy. Take a changed group intact if
+ * the other side retained the entire reference bag, including units and origins.
+ * With no shared copies, Keep both explicitly retains every purchase. An overlap
+ * without history or two edits to a shared group cannot be paired safely.
  */
 function computeCombinedLots(
-  localLots: readonly TickerPosition[],
-  cloudLots: readonly TickerPosition[],
-  referenceLots: readonly TickerPosition[] | null,
-  kind: ManualLotConflictKind,
+  localLots: TickerPosition[], cloudLots: TickerPosition[], reference: TickerPosition[] | null,
 ): TickerPosition[] | undefined {
-  if (kind === "removed-portfolio") return undefined;
-  let combined: TickerPosition[];
-  if (referenceLots === null) {
-    const localCounts = countManualLotBag(localLots);
-    const cloudCounts = countManualLotBag(cloudLots);
-    for (const key of localCounts.keys()) {
-      if (cloudCounts.has(key)) return undefined;
-    }
-    combined = [...localLots, ...cloudLots];
-  } else {
-    const baseCounts = countManualLotBag(referenceLots);
-    const localCounts = countManualLotBag(localLots);
-    const cloudCounts = countManualLotBag(cloudLots);
-    const allKeys = new Set([...baseCounts.keys(), ...localCounts.keys(), ...cloudCounts.keys()]);
-    const localByKey = new Map<string, TickerPosition[]>();
-    for (const lot of localLots) {
-      const key = manualLotHoldingKey(lot);
-      const list = localByKey.get(key) ?? [];
-      list.push(lot);
-      localByKey.set(key, list);
-    }
-    const cloudByKey = new Map<string, TickerPosition[]>();
-    for (const lot of cloudLots) {
-      const key = manualLotHoldingKey(lot);
-      const list = cloudByKey.get(key) ?? [];
-      list.push(lot);
-      cloudByKey.set(key, list);
-    }
-    combined = [];
-    for (const key of [...allKeys].sort()) {
-      const b = baseCounts.get(key) ?? 0;
-      const l = localCounts.get(key) ?? 0;
-      const r = cloudCounts.get(key) ?? 0;
-      const delL = Math.max(0, b - l);
-      const delR = Math.max(0, b - r);
-      if (delL > 0 && delR > 0) return undefined;
-      const addL = Math.max(0, l - b);
-      const addR = Math.max(0, r - b);
-      const keptBase = Math.max(0, b - delL - delR);
-      const takeFromLocal = Math.min(l, keptBase + addL);
-      const takeFromCloud = addR;
-      const localCopies = localByKey.get(key) ?? [];
-      const cloudCopies = cloudByKey.get(key) ?? [];
-      for (let i = 0; i < takeFromLocal; i += 1) combined.push(localCopies[i]!);
-      for (let i = Math.max(0, cloudCopies.length - takeFromCloud); i < cloudCopies.length; i += 1) {
-        combined.push(cloudCopies[i]!);
-      }
-    }
+  const base = groupLots(reference ?? []);
+  const local = groupLots(localLots);
+  const cloud = groupLots(cloudLots);
+  const combined: TickerPosition[] = [];
+  for (const key of new Set([...base.keys(), ...local.keys(), ...cloud.keys()])) {
+    const original = base.get(key) ?? [];
+    const here = local.get(key) ?? [];
+    const there = cloud.get(key) ?? [];
+    if (sameLots(original, here)) combined.push(...there);
+    else if (sameLots(original, there)) combined.push(...here);
+    else if (reference && !original.length) combined.push(...here, ...there);
+    else return undefined;
   }
-  if (sameManualLotBag(combined, localLots) || sameManualLotBag(combined, cloudLots)) return undefined;
-  return combined;
+  return sameLots(combined, localLots) || sameLots(combined, cloudLots) ? undefined : combined;
 }
 
 /**
@@ -737,7 +726,6 @@ export function evaluateManualLotPreflight({
   };
   const conflicts: ManualLotConflictScope[] = [];
 
-
   for (const ticker of [...allTickers].sort()) {
     const localRecord = state.tickers.get(ticker);
     const localMeta = localRecord?.metadata;
@@ -749,26 +737,18 @@ export function evaluateManualLotPreflight({
     const rawBaselinePositions = normalizeStoredPositions(baselineRow?.positions);
     const pulledHasRow = pulledRow !== undefined;
     const pulledHasPositions = pulledHasRow && Array.isArray(pulledRow.positions);
-    const isCompleteOmission = pulledTickersById !== null
-      && !pulledHasRow
-      && !canonicalWithIncomingAlias.has(ticker);
-    const hasRemoteInfo = pulledHasPositions || isCompleteOmission;
     const rawPulledPositions = pulledHasPositions ? normalizeStoredPositions(pulledRow.positions) : [];
 
-    // Restore omitted bond priceBasis / FX provenance identically to mergePulledTicker so
-    // conflict previews and resolved lots preserve provenance without cross-listing leakage.
-    const sameBasis = !!localMeta && !!pulledRow && sameBasisListing(localMeta, pulledRow);
-    const sameListing = !localMeta || !pulledRow || sameListingIdentity(localMeta, pulledRow, ticker);
+    // Fill only omissions. Passing an empty baseline keeps explicit peer origins
+    // intact here: the three-way comparison below decides which side edited them.
     const provenListing = provenSameListing(localMeta, pulledRow, ticker);
-    const localPositions = sameBasis && pulledHasPositions
-      ? restorePriceBasis(rawPulledPositions, rawLocalPositions)
-      : rawLocalPositions;
-    const withBasisPulled = sameBasis && pulledHasPositions
-      ? restorePriceBasis(rawLocalPositions, rawPulledPositions)
-      : rawPulledPositions;
-    const pulledPositions = sameListing && pulledHasPositions
-      ? restoreLotSources(localPositions, withBasisPulled, rawBaselinePositions)
-      : withBasisPulled;
+    const sameBasis = !!localMeta && !!pulledRow && sameBasisListing(localMeta, pulledRow);
+    const restore = (source: TickerPosition[], target: TickerPosition[]) => {
+      const priced = sameBasis ? restorePriceBasis(source, target) : target;
+      return provenListing ? restoreLotSources(source, priced, []) : priced;
+    };
+    const localPositions = restore(rawBaselinePositions, rawLocalPositions);
+    const pulledPositions = restore(rawBaselinePositions, rawPulledPositions);
 
     const localMergedLots = readMergedLots(localMeta?.mergedLots);
     const baselineMergedLots = readMergedLots(baselineRow?.mergedLots);
@@ -784,269 +764,102 @@ export function evaluateManualLotPreflight({
 
     for (const portfolioId of [...portfolioIds].sort()) {
       if (scope && isLocalOnlyPortfolio({ id: portfolioId }, scope)) continue;
-      const localLots = manualLotsOf(localPositions, portfolioId);
-      const remoteLots = hasRemoteInfo ? manualLotsOf(pulledPositions, portfolioId) : null;
+      const id = manualLotScopeId(portfolioId, ticker);
+      const hasAlias = canonicalWithIncomingAlias.has(id);
+      const hasRemoteInfo = pulledHasPositions || (pulledTickersById !== null && !pulledHasRow && !hasAlias);
+      const here = manualLotsOf(localPositions, portfolioId);
+      const there = hasRemoteInfo ? manualLotsOf(pulledPositions, portfolioId) : null;
       const baselineLots = baselineTickers !== null ? manualLotsOf(rawBaselinePositions, portfolioId) : null;
       const adoptedScope = adoptionForTicker?.[portfolioId] ?? null;
       const removingPortfolio = removingPortfolios.get(portfolioId);
-      const id = manualLotScopeId(portfolioId, ticker);
+      const localBase = adoptedScope?.local ?? baselineLots;
+      const cloudBase = adoptedScope?.remote ?? baselineLots;
+      const localChanged = !localBase || !sameLots(here, localBase);
+      const localLots = restore(there ?? [], here);
+      const cloudLots = restore(here, there ?? []);
+      const takeCloud = () => setOverride(ticker, portfolioId, {
+        mode: "pulled", lots: cloudLots, unlinkIfEmpty: !cloudLots.length,
+        recordAdoption: true, adoptionRemote: cloudLots,
+      });
 
-      // Case 0: Incoming config removes this portfolio (or its broker profile) while local holds manual lots in it.
-      if (removingPortfolio && localLots.length > 0) {
-        const localUnchangedSinceProof = adoptedScope
-          ? sameManualLotBag(localLots, adoptedScope.local) && !explicitPriceBasisChanged(localLots, adoptedScope.local)
-          : baselineLots !== null
-            && sameManualLotBag(localLots, baselineLots)
-            && !explicitPriceBasisChanged(localLots, baselineLots);
-        const remoteProvesEmpty = remoteLots !== null && remoteLots.length === 0;
-        if (localUnchangedSinceProof && remoteProvesEmpty) {
-          // One-sided remote deletion of both portfolio and its unchanged manual lots.
-          setOverride(ticker, portfolioId, {
-            mode: "pulled",
-            lots: [],
-            unlinkIfEmpty: true,
-            recordAdoption: true,
-            adoptionRemote: [],
-          });
+      let kind: ManualLotConflictKind;
+      if (removingPortfolio && localLots.length) {
+        // Check the actual rows, even aliases that will migrate after config cleanup.
+        if (!localChanged && there?.length === 0) {
+          takeCloud();
           continue;
         }
-        const conflictScope: ManualLotConflictScope = {
-          id,
-          kind: "removed-portfolio",
-          portfolioId,
-          portfolioName: portfolioNameOf(portfolioId),
-          ticker,
-          localLots,
-          cloudLots: remoteLots ?? [],
-          choices: ["keep-local", "use-cloud"],
-          detachedPortfolio: detachPortfolioFromBroker(removingPortfolio),
-        };
-        if (!resolution) {
-          conflicts.push(conflictScope);
-          continue;
-        }
-        const picked = resolution[id];
-        if (picked === "keep-local") {
-          detachedPortfolios.set(portfolioId, conflictScope.detachedPortfolio!);
-          setOverride(ticker, portfolioId, {
-            mode: "local",
-            recordAdoption: true,
-            adoptionLocal: remoteLots ?? [],
-            adoptionRemote: remoteLots ?? [],
-          });
-        } else {
-          setOverride(ticker, portfolioId, {
-            mode: "pulled",
-            lots: [],
-            unlinkIfEmpty: true,
-            recordAdoption: true,
-            adoptionRemote: [],
-          });
-        }
+        kind = "removed-portfolio";
+      } else if (there === null || (aliasKeysToSkip.has(ticker) && (!here.length || !there.length))) {
         continue;
-      }
-
-      // Case 1: Incomplete collections payload (no tickers list, missing positions, or alias-only legacy replay).
-      // A listing migration cannot protect an alias from an earlier config deletion.
-      if (remoteLots === null || aliasKeysToSkip.has(ticker)) continue;
-
-      // Case 2: Valid adoption checkpoint exists for this scope (from an unpushed pull / CAS rejection).
-      if (adoptedScope) {
-        const localChanged = !sameManualLotBag(localLots, adoptedScope.local)
-          || explicitPriceBasisChanged(localLots, adoptedScope.local);
-        const aliasSupplyChanged = canonicalWithIncomingAlias.has(ticker) && !incomingMatchesAdoptedSnapshot;
-        const remoteChanged = (
-          aliasSupplyChanged
-          || !sameManualLotBag(remoteLots, adoptedScope.remote)
-          || explicitPriceBasisChanged(remoteLots, adoptedScope.remote)
-        );
+      } else if (cloudBase) {
+        // Adopted rows and confirmed rows follow the same comparison. A rejected
+        // push can leave different local and incoming reference bags.
+        const newAlias = !!adoptedScope && !incomingMatchesAdoptedSnapshot && hasAlias;
+        const remoteChanged = newAlias || !sameLots(there, cloudBase);
         if (!localChanged && !remoteChanged) {
-          // Unchanged retry against the adopted snapshot: keep local state and carry adoption forward.
-          if (localLots.length === 0 && remoteLots.length === 0) continue;
+          if (adoptedScope && (localLots.length || cloudLots.length)) setOverride(ticker, portfolioId, { mode: "local" });
+          continue;
+        }
+        if (!localChanged || (!localLots.length && !cloudLots.length)) {
+          takeCloud();
+          continue;
+        }
+        if (!remoteChanged || isAliasMigrationOnlyRemoteChange(
+          cloudBase, cloudLots, baselineMergedLots, pulledMergedLots, portfolioId,
+        )) {
           setOverride(ticker, portfolioId, { mode: "local" });
           continue;
         }
-        if (!localChanged && remoteChanged) {
-          // Local never edited since adoption; peer moved on (e.g. rejected push without local edit).
-          setOverride(ticker, portfolioId, {
-            mode: "pulled",
-            ...(isCompleteOmission ? { lots: [] } : {}),
-            unlinkIfEmpty: isCompleteOmission || remoteLots.length === 0,
-            recordAdoption: true,
-            adoptionRemote: remoteLots,
-          });
+        kind = "concurrent-edit";
+      } else {
+        if (!localLots.length) {
+          if (cloudLots.length) takeCloud();
           continue;
         }
-        if (localChanged && !remoteChanged) {
-          // Local edited after adoption (including reverting back to mutual baseline); peer unchanged.
+        if (!cloudLots.length) {
           setOverride(ticker, portfolioId, { mode: "local" });
           continue;
         }
-        // Both local and remote changed since adoption.
-        if (localLots.length === 0 && remoteLots.length === 0) {
-          setOverride(ticker, portfolioId, {
-            mode: "pulled",
-            lots: [],
-            unlinkIfEmpty: true,
-            recordAdoption: true,
-            adoptionRemote: [],
-          });
+        // Identical untracked legacy copies count once. They carry no acquisition IDs.
+        if (provenListing && sameLots(localLots, cloudLots)) {
+          setOverride(ticker, portfolioId, { mode: "local", recordAdoption: true, adoptionRemote: cloudLots });
           continue;
         }
-        if (isAliasMigrationOnlyRemoteChange(adoptedScope.remote, remoteLots, baselineMergedLots, pulledMergedLots, portfolioId)) {
-          setOverride(ticker, portfolioId, { mode: "local" });
-          continue;
-        }
-        const combinedLots = provenListing
-          ? computeCombinedLots(localLots, remoteLots, adoptedScope.remote, "concurrent-edit")
-          : undefined;
-        const choices: ManualLotConflictChoice[] = combinedLots
-          ? ["keep-local", "use-cloud", "keep-both"]
-          : ["keep-local", "use-cloud"];
-        const conflictScope: ManualLotConflictScope = {
-          id,
-          kind: "concurrent-edit",
-          portfolioId,
-          portfolioName: portfolioNameOf(portfolioId),
-          ticker,
-          localLots,
-          cloudLots: remoteLots,
-          ...(combinedLots ? { combinedLots } : {}),
-          choices,
-        };
-        if (!resolution) {
-          conflicts.push(conflictScope);
-          continue;
-        }
-        applyResolvedConflictScope(resolution[id]!, conflictScope, isCompleteOmission, setOverride);
-        continue;
+        if (provenListing && isUntrackedAliasMigrationOnlyDifference(
+          localLots, cloudLots, localMergedLots, pulledMergedLots, portfolioId,
+        )) continue;
+        kind = "untracked-diverged";
       }
 
-      // Case 3: Confirmed mutual baseline exists for core.collections.
-      if (baselineLots !== null) {
-        const localChanged = !sameManualLotBag(localLots, baselineLots)
-          || explicitPriceBasisChanged(localLots, baselineLots);
-        const remoteChanged = !sameManualLotBag(remoteLots, baselineLots)
-          || explicitPriceBasisChanged(remoteLots, baselineLots);
-        if (!localChanged && !remoteChanged) {
-          if (localLots.length > 0 && sameListing && !provenListing) {
-            // Incompatible listing metadata on same ticker key; do not silently overwrite.
-          }
-          continue;
-        }
-        if (!localChanged && remoteChanged) {
-          // Provably one-sided remote change (including explicit sale or complete snapshot omitting sold row).
-          setOverride(ticker, portfolioId, {
-            mode: "pulled",
-            ...(isCompleteOmission ? { lots: [] } : {}),
-            unlinkIfEmpty: isCompleteOmission || remoteLots.length === 0,
-            recordAdoption: true,
-            adoptionRemote: remoteLots,
-          });
-          continue;
-        }
-        if (localChanged && !remoteChanged) {
-          // Provably one-sided local change.
-          setOverride(ticker, portfolioId, { mode: "local" });
-          continue;
-        }
-        // Both sides changed from mutual baseline.
-        if (localLots.length === 0 && remoteLots.length === 0) {
-          setOverride(ticker, portfolioId, {
-            mode: "pulled",
-            lots: [],
-            unlinkIfEmpty: true,
-            recordAdoption: true,
-            adoptionRemote: [],
-          });
-          continue;
-        }
-        if (isAliasMigrationOnlyRemoteChange(baselineLots, remoteLots, baselineMergedLots, pulledMergedLots, portfolioId)) {
-          setOverride(ticker, portfolioId, { mode: "local" });
-          continue;
-        }
-        const combinedLots = provenListing
-          ? computeCombinedLots(localLots, remoteLots, baselineLots, "concurrent-edit")
-          : undefined;
-        const choices: ManualLotConflictChoice[] = combinedLots
-          ? ["keep-local", "use-cloud", "keep-both"]
-          : ["keep-local", "use-cloud"];
-        const conflictScope: ManualLotConflictScope = {
-          id,
-          kind: "concurrent-edit",
-          portfolioId,
-          portfolioName: portfolioNameOf(portfolioId),
-          ticker,
-          localLots,
-          cloudLots: remoteLots,
-          ...(combinedLots ? { combinedLots } : {}),
-          choices,
-        };
-        if (!resolution) {
-          conflicts.push(conflictScope);
-          continue;
-        }
-        applyResolvedConflictScope(resolution[id]!, conflictScope, isCompleteOmission, setOverride);
-        continue;
-      }
-
-      // Case 4: Unknown history (no confirmed mutual baseline and no valid adoption checkpoint).
-      if (localLots.length === 0 && remoteLots.length === 0) continue;
-      if (localLots.length === 0) {
-        // Fresh receiver taking cloud holdings; record adoption so rejected-push retries know what was adopted.
-        setOverride(ticker, portfolioId, {
-          mode: "pulled",
-          recordAdoption: true,
-          adoptionRemote: remoteLots,
-        });
-        continue;
-      }
-      if (remoteLots.length === 0) {
-        // Unknown history against empty cloud (omitted row or explicit empty row): preserve local unsynced lots.
-        setOverride(ticker, portfolioId, { mode: "local" });
-        continue;
-      }
-      const equalUntrackedLegacyCopies = provenListing
-        && sameManualLotBag(localLots, remoteLots)
-        && !explicitPriceBasisChanged(localLots, remoteLots);
-      if (equalUntrackedLegacyCopies) {
-        // Compatibility policy for equal untracked legacy copies: keep single multiset without doubling.
-        setOverride(ticker, portfolioId, {
-          mode: "local",
-          recordAdoption: true,
-          adoptionRemote: remoteLots,
-        });
-        continue;
-      }
-      if (
-        provenListing
-        && isUntrackedAliasMigrationOnlyDifference(localLots, remoteLots, localMergedLots, pulledMergedLots, portfolioId)
-      ) {
-        // #3507 untracked alias consolidation (local native lots equal remote native lots).
-        continue;
-      }
-      const combinedLots = provenListing
-        ? computeCombinedLots(localLots, remoteLots, null, "untracked-diverged")
-        : undefined;
-      const choices: ManualLotConflictChoice[] = combinedLots
-        ? ["keep-local", "use-cloud", "keep-both"]
-        : ["keep-local", "use-cloud"];
-      const conflictScope: ManualLotConflictScope = {
-        id,
-        kind: "untracked-diverged",
-        portfolioId,
-        portfolioName: portfolioNameOf(portfolioId),
-        ticker,
-        localLots,
-        cloudLots: remoteLots,
-        ...(combinedLots ? { combinedLots } : {}),
-        choices,
+      const combinedLots = provenListing && kind !== "removed-portfolio"
+        && (!adoptedScope || sameLots(adoptedScope.local, adoptedScope.remote))
+        ? computeCombinedLots(localLots, cloudLots, cloudBase) : undefined;
+      const resultLots = {
+        "keep-local": localLots,
+        "use-cloud": cloudLots,
+        ...(combinedLots ? { "keep-both": combinedLots } : {}),
       };
-      if (!resolution) {
-        conflicts.push(conflictScope);
+      const picked = resolution?.[id];
+      const result = picked && resultLots[picked];
+      if (!picked || !result) {
+        conflicts.push({
+          id, kind, portfolioId, portfolioName: portfolioNameOf(portfolioId), ticker,
+          localLots, cloudLots, combinedLots, resultLots,
+          choices: combinedLots ? ["keep-local", "use-cloud", "keep-both"] : ["keep-local", "use-cloud"],
+          ...(removingPortfolio ? { detachedPortfolio: detachPortfolioFromBroker(removingPortfolio) } : {}),
+        });
         continue;
       }
-      applyResolvedConflictScope(resolution[id]!, conflictScope, isCompleteOmission, setOverride);
+      if (removingPortfolio && result.length) {
+        detachedPortfolios.set(portfolioId, detachPortfolioFromBroker(removingPortfolio));
+      }
+      setOverride(ticker, portfolioId, {
+        mode: "exact", lots: result, unlinkIfEmpty: !result.length,
+        receiptSide: picked === "keep-local" ? "local" : picked === "use-cloud" ? "pulled" : "both",
+        // Keeping local changes leaves them unconfirmed until the push succeeds.
+        recordAdoption: true, adoptionLocal: cloudLots, adoptionRemote: cloudLots,
+      });
     }
   }
 
@@ -1082,37 +895,4 @@ export function evaluateManualLotPreflight({
       priorAdoption: adoption,
     },
   };
-}
-
-function applyResolvedConflictScope(
-  picked: ManualLotConflictChoice,
-  scope: ManualLotConflictScope,
-  isCompleteOmission: boolean,
-  setOverride: (ticker: string, portfolioId: string, override: ManualLotPortfolioOverride) => void,
-): void {
-  if (picked === "keep-local") {
-    setOverride(scope.ticker, scope.portfolioId, {
-      mode: "local",
-      recordAdoption: true,
-      adoptionLocal: scope.cloudLots,
-      adoptionRemote: scope.cloudLots,
-    });
-  } else if (picked === "use-cloud") {
-    setOverride(scope.ticker, scope.portfolioId, {
-      mode: "pulled",
-      ...(isCompleteOmission ? { lots: [] } : {}),
-      unlinkIfEmpty: isCompleteOmission || scope.cloudLots.length === 0,
-      recordAdoption: true,
-      adoptionRemote: scope.cloudLots,
-    });
-  } else {
-    setOverride(scope.ticker, scope.portfolioId, {
-      mode: "exact",
-      lots: scope.combinedLots ?? [...scope.localLots, ...scope.cloudLots],
-      receiptSide: "both",
-      recordAdoption: true,
-      adoptionLocal: scope.cloudLots,
-      adoptionRemote: scope.cloudLots,
-    });
-  }
 }
