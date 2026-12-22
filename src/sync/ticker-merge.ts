@@ -1280,7 +1280,7 @@ export function countManualLotBag(lots: readonly TickerPosition[]): Map<string, 
 }
 
 /** Whether two manual lot lists represent the exact same multiset of holding terms, regardless of row order. */
-export function sameManualLotBag(left: readonly TickerPosition[], right: readonly TickerPosition[]): boolean {
+function sameManualLotBag(left: readonly TickerPosition[], right: readonly TickerPosition[]): boolean {
   if (left.length !== right.length) return false;
   if (left.length === 0) return true;
   const leftCounts = countManualLotBag(left);
@@ -1297,7 +1297,7 @@ export function sameManualLotBag(left: readonly TickerPosition[], right: readonl
  * (both sides explicitly carry a priceBasis on the group and the multiset of bases differs;
  * legacy omissions of `priceBasis` never count as an edit).
  */
-export function explicitPriceBasisChanged(left: readonly TickerPosition[], right: readonly TickerPosition[]): boolean {
+function explicitPriceBasisChanged(left: readonly TickerPosition[], right: readonly TickerPosition[]): boolean {
   if (left.length !== right.length || left.length === 0) return false;
   const groupBases = (lots: readonly TickerPosition[]) => {
     const groups = new Map<string, Map<string, number>>();
