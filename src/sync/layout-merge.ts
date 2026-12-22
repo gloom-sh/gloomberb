@@ -87,8 +87,8 @@ export function layoutIntent(payload: unknown): string | null {
 
 type Workspace = Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]> & {
   layoutEditedAt?: number;
-  /** Parallel to layouts. Older clients still read layoutEditedAt. */
-  layoutEditTimes?: (number | null)[];
+  /** Each date is bound to the corresponding saved id and arranged content. */
+  layoutEditTimes?: Stamp[];
 };
 
 function validDock(node: unknown): boolean {
@@ -123,7 +123,8 @@ function workspace(value: unknown): Workspace | null {
     layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,
     ...(typeof value.layoutEditedAt === "number" && Number.isFinite(value.layoutEditedAt) && { layoutEditedAt: value.layoutEditedAt }),
     ...(Array.isArray(value.layoutEditTimes) && value.layoutEditTimes.length === layouts.length
-      && value.layoutEditTimes.every(time => time === null || Number.isFinite(time)) && { layoutEditTimes: value.layoutEditTimes }),
+      && value.layoutEditTimes.every((stamp, i) => validStamp(stamp) && stamp.intent === tabIntent(layouts[i]!))
+      && { layoutEditTimes: value.layoutEditTimes }),
   };
 }
 
@@ -135,6 +136,10 @@ function tabIntent(tab: SavedLayout): string {
 interface Stamp {
   intent: string;
   editedAt: number | null;
+}
+
+function validStamp(value: unknown): value is Stamp {
+  return isRecord(value) && typeof value.intent === "string" && (value.editedAt === null || Number.isFinite(value.editedAt));
 }
 
 interface LayoutMemo extends Stamp {
@@ -150,8 +155,7 @@ function readMemo(value: unknown): LayoutMemo | null {
   return {
     intent: value.intent,
     editedAt: typeof value.editedAt === "number" && Number.isFinite(value.editedAt) ? value.editedAt : null,
-    tabs: Array.isArray(value.tabs) ? value.tabs.filter(tab => isRecord(tab) && typeof tab.intent === "string"
-      && (tab.editedAt === null || Number.isFinite(tab.editedAt))) : undefined,
+    tabs: Array.isArray(value.tabs) ? value.tabs.filter(validStamp) : undefined,
     synced: workspace(value.synced) ?? undefined,
     pulled: workspace(value.pulled) ?? undefined,
   };
@@ -176,7 +180,7 @@ export function noteLayoutEdit(config: AppConfig, baseline: unknown, value: unkn
 }
 
 function editedAt(copy: Workspace, index: number, pushedAt?: string): number | null {
-  if (copy.layoutEditTimes) return copy.layoutEditTimes[index] ?? null;
+  if (copy.layoutEditTimes) return copy.layoutEditTimes[index]?.editedAt ?? null;
   const pushed = pushedAt ? Date.parse(pushedAt) : NaN;
   return copy.layoutEditedAt ?? (Number.isFinite(pushed) ? pushed : null);
 }
@@ -243,19 +247,20 @@ function firstSyncKeys(local: SavedLayout[], remote: SavedLayout[], keys: TabKey
   const used = new Set(keys);
   return keys.map((key, index) => {
     const tab = local[index]!;
-    if (typeof key === "number") {
-      const other = remote[remoteKeys.indexOf(key)];
+    const other = remote[remoteKeys.indexOf(key)];
+    if (other && ((tab.id && tab.id === other.id) || sameTab(tab, other))) return key;
+
+    // A previous first sync may already have appended this customized starter with a new id.
+    const match = remote.findIndex((entry, i) => !used.has(remoteKeys[i]!)
+      && (!tab.id || !entry.id) && sameTab(tab, entry));
+    if (match >= 0) {
+      const shared = remoteKeys[match]!;
+      used.add(shared);
+      return shared;
+    }
+    if (typeof key === "number" && other) {
       const original = starter.layouts[key]!;
-      if (other && !sameTab(original, tab) && !sameTab(original, other)
-        && !sameTab(tab, other) && !(tab.id && tab.id === other.id)) return `local:${index}`;
-    } else if (!remoteKeys.includes(key)) {
-      const match = remote.findIndex((other, i) => !used.has(remoteKeys[i]!)
-        && (!tab.id || !other.id) && sameTab(tab, other));
-      if (match >= 0) {
-        const shared = remoteKeys[match]!;
-        used.add(shared);
-        return shared;
-      }
+      if (!sameTab(original, tab) && !sameTab(original, other)) return `local:${index}`;
     }
     return key;
   });
@@ -282,12 +287,14 @@ function chooseTab(
   remote: Row | undefined,
   atStart: Row | undefined,
   firstSync: boolean,
+  remoteCanDelete: boolean,
 ): Row | undefined {
   // A missing starter on this device isn't a deletion from the account.
   const changedHere = local && (!original || !sameTab(local.tab, original));
   const changedThere = remote && (!original || !sameTab(remote.tab, original));
   if (!local) return firstSync || changedThere ? remote : undefined;
-  if (!remote) return changedHere ? local : undefined;
+  // Older builds replace the entire list and may never have seen this tab.
+  if (!remote) return changedHere || (!firstSync && !remoteCanDelete) ? local : undefined;
 
   const duringPull = !atStart || !sameTab(local.tab, atStart.tab);
   const newer = local.time !== null && (remote.time === null || local.time > remote.time);
@@ -353,7 +360,7 @@ export function mergeLayouts(
   const winners = new Map<TabKey, Row>();
   for (const key of order) {
     const original = typeof key === "number" ? base.layouts[key] : undefined;
-    const winner = chooseTab(original, here.get(key), there.get(key), prior.get(key), !baseline);
+    const winner = chooseTab(original, here.get(key), there.get(key), prior.get(key), !baseline, !!remote.layoutEditTimes);
     if (winner) winners.set(key, winner);
   }
 
@@ -377,7 +384,7 @@ export function mergeLayouts(
   const wire: Workspace = changed || (!baseline && switched) ? {
     layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,
     layoutEditedAt: memo?.editedAt ?? now,
-    layoutEditTimes: keys.map(key => winners.get(key)!.time),
+    layoutEditTimes: layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: winners.get(keys[i]!)!.time })),
   } : remote;
   // A concurrent push can reject even a settings-only write. The next pull must know
   // which tabs we just learned from the cloud, so it can honor a subsequent deletion.
@@ -441,6 +448,6 @@ export function withLayoutProvenance(
   }
   return {
     ...payload, layouts, layout: layouts[local.activeLayoutIndex]!.layout,
-    layoutEditedAt: time, layoutEditTimes: dates,
+    layoutEditedAt: time, layoutEditTimes: layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: dates[i]! })),
   };
 }

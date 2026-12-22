@@ -1739,10 +1739,11 @@ function legacyConfigContributor(): SyncContributor {
         memo.set({ intent, editedAt: Date.now() });
       }
     },
-    apply(payload, { state, dispatch, memo }) {
+    apply(payload, { state, dispatch, memo, baselinePayload }) {
       const { layout, layouts, activeLayoutIndex, layoutEditedAt } = payload as AppState["config"] & { layoutEditedAt: number };
       const previous = memo!.get() as { editedAt: number; synced?: unknown } | null;
-      if (previous && !previous.synced && previous.editedAt > layoutEditedAt) return;
+      if (previous && !previous.synced && layoutIntent(state.config) !== layoutIntent(baselinePayload)
+        && previous.editedAt > layoutEditedAt) return;
       const config = { ...state.config, layout, layouts, activeLayoutIndex };
       dispatch({ type: "SET_CONFIG", config });
       memo!.set({ intent: layoutIntent(config), editedAt: layoutEditedAt, synced: { layout, layouts, activeLayoutIndex, layoutEditedAt } });
@@ -1795,9 +1796,11 @@ test("a later v0.21.4 whole-workspace push cannot delete an unseen tab and alter
 
 test("a missing tab without valid edit metadata is restored even if the last push already had it", async () => {
   const { cloud, desktop } = await syncedDevices();
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 2, name: "Keep" });
+  await desktop.sync("state-change");
   cloud.updateConfig(config => ({ ...config, layouts: config.layouts.slice(0, 2) }));
   await desktop.sync("poll");
-  expect(cloudLayoutNames(cloud)).toEqual(DEFAULT_LAYOUT_NAMES);
+  expect(cloudLayoutNames(cloud)).toEqual(["Home", "Monitor", "Keep"]);
 });
 
 test.each([false, true])("upgrading a v0.21.4 baseline and memo keeps edits and deletions (offline edit %s)", async (edit) => {
