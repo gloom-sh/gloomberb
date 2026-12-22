@@ -129,12 +129,12 @@ export function mergeConfigPayload(
     const prior = asLoaded(key, lastSynced[key]);
     if (valuesEqual(local, prior)) return true;
     // A sibling's save can deliver a deletion before this page pulls it.
-    // Removals both copies agree on leave no pending edit to the other entries.
+    // Compare the remaining entries only when both sides removed the same IDs.
     const incoming = payload[key];
     if ((key !== "watchlists" && key !== "portfolios") || !Array.isArray(incoming)
       || !Array.isArray(local) || !Array.isArray(prior) || local.length >= prior.length) return false;
-    const remaining = idsOf([...local, ...incoming]);
-    return valuesEqual(local, prior.filter(row => !isRecord(row) || typeof row.id !== "string" || remaining.has(row.id)));
+    const remaining = idsOf(incoming);
+    return remaining.size === local.length && valuesEqual(local, prior.filter(row => isRecord(row) && remaining.has(String(row.id))));
   };
   const canApply = <K extends keyof AppConfig>(key: K) => (
     valuesEqual(config[key], baselineConfig[key]) && matchesLastSynced(key as string)

@@ -727,6 +727,19 @@ describe("two tabs of one browser", () => {
     expect(ids(cloud.config()!.portfolios)).not.toContain("Empty");
   });
 
+  test("a shared deletion cannot discard a list the deleting page has not seen", async () => {
+    const { first, second, cloud, a, b } = await connected();
+    first.edit(watchlist("New"));
+    await a.poll();
+    expect(ids(second.config.watchlists)).not.toContain("New");
+    second.edit(config => ({ watchlists: config.watchlists.filter(row => row.id !== "theirs") }));
+    await second.save();
+    await b.poll();
+    await a.poll();
+    expect(ids(cloud.config()!.watchlists)).toContain("New");
+    expect(ids(cloud.config()!.watchlists)).not.toContain("theirs");
+  });
+
   test.each(["refused", "saved"])("a sibling's pull cannot turn a stale list into a local rename (write %s)", async result => {
     const refused = result === "refused";
     for (const edit of [false, true]) {
