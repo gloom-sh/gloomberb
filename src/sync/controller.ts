@@ -140,12 +140,17 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-function resolveClientId(): string {
+function savedClientId(store?: SyncBaselineStore): string | null | undefined {
   const storage = globalThis.localStorage;
-  const existing = storage?.getItem(SYNC_CLIENT_ID_STORAGE_KEY);
+  return storage ? storage.getItem(SYNC_CLIENT_ID_STORAGE_KEY) : store?.loadClientId?.();
+}
+
+function resolveClientId(store?: SyncBaselineStore): string {
+  const existing = savedClientId(store);
   if (existing) return existing;
   const id = `client_${crypto.randomUUID()}`;
-  storage?.setItem(SYNC_CLIENT_ID_STORAGE_KEY, id);
+  if (globalThis.localStorage) globalThis.localStorage.setItem(SYNC_CLIENT_ID_STORAGE_KEY, id);
+  else store?.saveClientId?.(id);
   return id;
 }
 
@@ -269,6 +274,7 @@ export class CloudSyncController {
       if (runtime.baselineStore !== this.historyStore) {
         // History another store refused to write is that store's device's, never this one's to write.
         this.historyStore = runtime.baselineStore;
+        this.clientId = null;
         this.historyEpoch += 1;
         this.unsaved = null;
       }
@@ -854,6 +860,7 @@ export class CloudSyncController {
 
           const preflight = evaluateManualLotPreflight({
             snapshot: response.snapshot,
+            ownWriter: hasCollectionsContributor && response.snapshot.clientId === (this.clientId ?? savedClientId(runtime.baselineStore)),
             revision: response.revision,
             state: liveState,
             baselineState: start.state,
@@ -877,8 +884,8 @@ export class CloudSyncController {
               && existing.evidenceDigest === preflight.conflict.evidenceDigest;
             // Rotate the write token on any input change, independently of Review later.
             const dismissed = existing?.dismissed === true && existing.accountId === preflight.conflict.accountId
-              && [...this.deferredLots].every(([id, lots]) =>
-                preflight.conflict.scopes.some((scope) => scope.id === id && reviewLots(scope) === lots));
+              && this.deferredLots.size > 0
+              && preflight.conflict.scopes.every(scope => this.deferredLots.get(scope.id) === reviewLots(scope));
             this.manualLotConflict = sameConflict
               ? existing
               : {
@@ -1085,7 +1092,7 @@ export class CloudSyncController {
     return {
       schemaVersion: SYNC_SNAPSHOT_SCHEMA_VERSION,
       appId: "gloomberb",
-      clientId: this.clientId ??= resolveClientId(),
+      clientId: this.clientId ??= resolveClientId(attempts.has("core.collections") ? runtime.baselineStore : undefined),
       createdAt,
       appVersion: VERSION,
       contributors: payloads,

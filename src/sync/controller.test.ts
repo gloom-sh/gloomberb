@@ -6723,6 +6723,7 @@ function createManualLotSyncHarness() {
     let afterSave: ((row: TickerRecord) => Promise<void>) | undefined;
     let beforeSave: ((row: TickerRecord) => Promise<void>) | undefined;
     let beforeDelete: ((symbol: string) => Promise<void>) | undefined;
+    let afterPush: (() => void) | undefined;
     let beforePush: (() => Promise<void>) | undefined;
     let beforePull: (() => Promise<void>) | undefined;
     let onRejected: (() => void) | undefined;
@@ -6777,8 +6778,12 @@ function createManualLotSyncHarness() {
             onRejected?.();
             throw new SyncRevisionConflictError();
           }
-          cloudSnapshot = structuredClone({ ...proposal, clientId: name });
-          return { revision: ++revision, updatedAt: proposal.createdAt };
+          cloudSnapshot = structuredClone(proposal);
+          revision++;
+          const stored = afterPush;
+          afterPush = undefined;
+          stored?.();
+          return { revision, updatedAt: proposal.createdAt };
         },
       };
       const contributors = [coreConfigSyncContributor, coreCollectionsSyncContributor].map((contributor) => ({
@@ -6805,6 +6810,7 @@ function createManualLotSyncHarness() {
       setAfterSave(fn: ((row: TickerRecord) => Promise<void>) | undefined) { afterSave = fn; },
       setBeforeSave(fn: ((row: TickerRecord) => Promise<void>) | undefined) { beforeSave = fn; },
       setBeforeDelete(fn: ((symbol: string) => Promise<void>) | undefined) { beforeDelete = fn; },
+      setAfterPush(fn: () => void) { afterPush = fn; },
       setBeforePush(fn: (() => Promise<void>) | undefined) { beforePush = fn; },
       setBeforePull(fn: (() => Promise<void>) | undefined) { beforePull = fn; },
       setOnRejected(fn: (() => void) | undefined) { onRejected = fn; },
@@ -7688,10 +7694,11 @@ test("Review later stays dismissed across unrelated remote revisions, layouts, q
     await a.sync();
     expect(a.controller.getManualLotConflict()?.dismissed).toBe(true);
 
-    // 2. Unrelated local edit on OTHER -> must stay dismissed!
+    // 2. A local purchase on a third listing does not conflict.
     await a.setTickers([
       createTestTicker("LOT", "LOT", { portfolios: ["main"], positions: [{ ...base, shares: 12 }] }),
-      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [{ ...other, shares: 9 }] }),
+      createTestTicker("OTHER", "OTHER", { portfolios: ["main"], positions: [other] }),
+      createTestTicker("NEW", "NEW", { portfolios: ["main"], positions: [{ ...other, shares: 9 }] }),
     ]);
     await a.sync();
     expect(a.controller.getManualLotConflict()?.dismissed).toBe(true);
@@ -7709,6 +7716,114 @@ test("Review later stays dismissed across unrelated remote revisions, layouts, q
     await b.sync();
     await a.sync();
     expect(a.controller.getManualLotConflict()?.dismissed).toBe(false);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+function manualRow(symbol: string, ...shares: number[]) {
+  return createTestTicker(symbol, symbol, {
+    portfolios: ["main"],
+    positions: shares.map(count => ({ portfolio: "main", broker: "manual", shares: count, avgCost: 19, currency: "USD" })),
+  });
+}
+
+for (const recovery of ["retry", "restart", "CAS retry"] as const) {
+  test.each(["add", "edit", "new listing"])(`an accepted push with a lost reply confirms one copy on ${recovery} (%s)`, async change => {
+    const env = createManualLotSyncHarness();
+    const a = env.makeDevice("a");
+    const b = env.makeDevice("b");
+    try {
+      await a.setTickers([manualRow("LOT", 4)]);
+      await a.sync();
+      const expected = change === "new listing" ? [manualRow("LOT", 4), manualRow("NEW", 9)]
+        : [change === "add" ? manualRow("LOT", 4, 9) : manualRow("LOT", 9)];
+      await a.setTickers(expected);
+      a.setAfterPush(() => {
+        if (recovery === "CAS retry") throw new SyncRevisionConflictError();
+        throw new Error("reply lost");
+      });
+      await a.sync();
+      if (recovery !== "CAS retry") {
+        expect(a.controller.getStatus().phase).toBe("error");
+        if (recovery === "restart") await a.restart();
+        await a.sync();
+      }
+      expect(a.controller.getManualLotConflict()).toBeNull();
+      expect(a.controller.getStatus().phase).toBe("synced");
+      await b.sync();
+      for (const device of [a, b]) {
+        for (const { metadata } of expected) {
+          expect(device.state.tickers.get(metadata.ticker)?.metadata.positions.map(lot => lot.shares))
+            .toEqual(metadata.positions.map(lot => lot.shares));
+        }
+      }
+      // A later peer correction must compare against the confirmed push.
+      await b.saveRow(manualRow("LOT", 12));
+      await b.sync();
+      await a.sync();
+      expect(a.controller.getStatus().phase).toBe("synced");
+      expect(a.state.tickers.get("LOT")?.metadata.positions.map(lot => lot.shares)).toEqual([12]);
+    } finally {
+      a.close();
+      b.close();
+    }
+  });
+}
+
+test.each(["edit", "addition"])("identical independent changes require review only for a distinct combined result (%s)", async kind => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    await a.setTickers([manualRow("LOT", 4)]);
+    await a.sync();
+    await b.sync();
+    const same = kind === "edit" ? manualRow("LOT", 9) : manualRow("LOT", 4, 9);
+    await a.saveRow(same);
+    await b.saveRow(same);
+    await b.sync();
+    await a.sync();
+    const review = a.controller.getManualLotConflict();
+    if (kind === "addition") {
+      expect(review?.scopes[0]?.resultLots["keep-both"]?.map(lot => lot.shares)).toEqual([4, 9, 9]);
+      expect((await a.controller.resolveManualLotConflict(review!.id, "keep-both")).ok).toBe(true);
+    } else {
+      expect(review).toBeNull();
+    }
+    expect(a.controller.getStatus().phase).toBe("synced");
+    expect(a.state.tickers.get("LOT")?.metadata.positions.map(lot => lot.shares))
+      .toEqual(kind === "edit" ? [9] : [4, 9, 9]);
+  } finally {
+    a.close();
+    b.close();
+  }
+});
+
+test("Review later reopens for a new conflicting listing and holds when a scope drops out", async () => {
+  const env = createManualLotSyncHarness();
+  const a = env.makeDevice("a");
+  const b = env.makeDevice("b");
+  try {
+    await a.setTickers([manualRow("FIRST", 1), manualRow("SECOND", 1)]);
+    await a.sync();
+    await b.sync();
+    await a.setTickers([manualRow("FIRST", 2), manualRow("SECOND", 2)]);
+    await b.saveRow(manualRow("FIRST", 3));
+    await b.sync();
+    await a.sync();
+    a.controller.dismissManualLotConflict(a.controller.getManualLotConflict()!.id);
+    await b.saveRow(manualRow("SECOND", 3));
+    await b.sync();
+    await a.sync();
+    const both = a.controller.getManualLotConflict()!;
+    expect(both.scopes).toHaveLength(2);
+    expect(both.dismissed).toBe(false);
+    a.controller.dismissManualLotConflict(both.id);
+    await a.saveRow(manualRow("FIRST", 1));
+    await a.sync();
+    expect(a.controller.getManualLotConflict()).toMatchObject({ dismissed: true, scopes: [{ ticker: "SECOND" }] });
   } finally {
     a.close();
     b.close();

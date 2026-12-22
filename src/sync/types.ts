@@ -162,6 +162,9 @@ export interface SyncSettings {
 
 /** Durable record of the payloads this device last pushed to the cloud. */
 export interface SyncBaselineStore {
+  /** Stable writer identity for hosts without browser storage. */
+  loadClientId?(): string | null;
+  saveClientId?(id: string): void;
   /** Account that owns this merge history; absent on stores written before account tracking. */
   loadAccountId?(): string | null;
   saveAccountId?(accountId: string): void;

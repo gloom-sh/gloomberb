@@ -143,7 +143,7 @@ class Cloud {
           throw new SyncRevisionConflictError();
         }
         device.boundary?.("push", "before");
-        this.snapshot = stored({ ...snapshot, clientId: device.name });
+        this.snapshot = stored(snapshot);
         this.revision++;
         device.boundary?.("push", "after");
         return { revision: this.revision, updatedAt: snapshot.createdAt };
@@ -1207,8 +1207,7 @@ async function rejectedPush(h: History, late: "none" | "save" | "restart"): Prom
 
 
 // The acquisition ledger defines every expected term, including all duplicates.
-// A restart after a successful push can require review: only an offered choice
-// naming exactly those acquisitions may be used, never a fallback to one side.
+// Use only for genuinely competing edits, never to accept our own push.
 async function resolveLedger(h: History, device: Device, expected: Ledger): Promise<string[]> {
   const active = device.controller.getManualLotConflict();
   if (!active) return [];
@@ -1308,6 +1307,9 @@ async function interruptPull(h: History, point: string, action: Interruption): P
   if (action === "throw" && h.a.controller.getStatus().phase !== "error") return ["write error was not surfaced"];
   if (action === "restart" || (action === "throw" && (bits & 8))) await h.a.restart(savedConfig);
   await h.a.sync();
+  if (action === "restart" && point === "push" && h.a.controller.getStatus().phase !== "synced") {
+    return ["the accepted push did not converge silently after restart"];
+  }
   const errors = await resolveLedger(h, h.a, expected);
   if (errors.length) return errors;
   return h.settle(expected);

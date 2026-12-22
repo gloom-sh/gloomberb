@@ -7,6 +7,7 @@ const BASELINE_PLUGIN_ID = "core.sync";
 const BASELINE_KEY = "last-synced-payloads";
 const MEMOS_KEY = "contributor-memos";
 const PROGRESS_KEY = "collections-adoption-progress";
+const CLIENT_KEY = "client";
 const ACCOUNT_KEY = "account";
 const WORKSPACE_TRANSITION_KEY = "workspace-transition";
 const archiveKey = (accountId: string) => `workspace:${accountId}`;
@@ -110,6 +111,11 @@ export function createSyncBaselineStore(pluginState: Pick<AppPluginStateStorePor
     }
   };
   return {
+    loadClientId: () => {
+      const id = load(CLIENT_KEY)?.id;
+      return typeof id === "string" && id ? id : null;
+    },
+    saveClientId: (id) => save(CLIENT_KEY, { id }),
     loadAccountId: () => {
       const id = load(ACCOUNT_KEY)?.id;
       return typeof id === "string" ? id : null;

@@ -623,6 +623,7 @@ function computeCombinedLots(
  */
 export function evaluateManualLotPreflight({
   snapshot,
+  ownWriter,
   revision,
   state,
   baselineState,
@@ -637,6 +638,7 @@ export function evaluateManualLotPreflight({
   resolution,
 }: {
   snapshot: SyncSnapshot;
+  ownWriter: boolean;
   revision: number | null;
   state: AppState;
   baselineState: AppState;
@@ -850,9 +852,22 @@ export function evaluateManualLotPreflight({
         kind = "untracked-diverged";
       }
 
+      // A lost acknowledgement makes our own purchase look like two
+      // independent additions. Require the exact multiset, including FX and units.
+      const identical = kind === "concurrent-edit" && provenListing && sameLots(localLots, cloudLots);
+      if (identical && ownWriter) {
+        takeCloud();
+        continue;
+      }
       const combinedLots = provenListing && compatibleBase && kind !== "removed-portfolio"
         && (!adoptedScope || sameLots(adoptedScope.local, adoptedScope.remote))
         ? computeCombinedLots(localLots, cloudLots, cloudBase) : undefined;
+      // A peer may independently buy an identical lot. Ask only if
+      // combining would produce a genuinely different holding.
+      if (identical && !combinedLots) {
+        takeCloud();
+        continue;
+      }
       const resultLots = {
         "keep-local": localLots,
         "use-cloud": cloudLots,
