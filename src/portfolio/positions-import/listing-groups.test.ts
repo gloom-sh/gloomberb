@@ -116,7 +116,7 @@ async function run(api: typeof current, sample: Sample) {
   const reason = plan.error || (blocked && api.replaceRefusal(plan))
     || plan.skipped.find((row) => row.line < csv.split("\n").length)?.reason;
   const destinations = plan.rows.filter((row) => key(row.ticker) !== independent).map((row) => ({
-    listing: key(row.ticker), currency: row.ticker.metadata.currency, lines: row.lines, shares: row.shares,
+    listing: key(row.ticker), currency: row.ticker.metadata.currency, lines: row.lines, shares: row.shares, unchanged: row.unchanged,
   }));
   return { lots: lots([...byKey.values()]), blocked, reason, destinations,
     pending: plan.choices.length, skips: plan.skipped.map((r) => r.kind) };
@@ -265,6 +265,41 @@ async function checkCost(base: typeof current, sample: Sample, actual: Outcome, 
   return Bun.deepEquals(actual.lots, expected) ? causes : null;
 }
 
+// Use integer nanoshare parts to write exact totals independently of either
+// importer. Also reproduce the 15 significant digits in a main table export.
+function* roundTrips(groups: number) {
+  const [isin, , hit] = securities[2];
+  const decimal = (units: bigint) => `${units / 1_000_000_000n}.${String(units % 1_000_000_000n).padStart(9, "0")}`;
+  for (let i = 0; i < groups; i++) {
+    const whole = [1_000_000, 1, 100_000, 9_000_000][i % 4]!;
+    const parts = [BigInt(whole) * 1_000_000_000n, BigInt(1 + (123456788 + i * 7919) % 500_000_000)];
+    if (i % 3 === 1) parts.push(1n);
+    if (i % 3 === 2) parts.reverse();
+    const sign = i % 5 === 1 ? "-" : "";
+    const positions = parts.map((part, j) => ({
+      portfolio: "main", broker: "manual", shares: Number(sign + decimal(part)),
+      avgCost: 100 + (i % 2 ? 25 * j : 0), currency: "USD",
+      costFxSource: "manual" as const, costFxRate: 0.8 + j / 10, costFxCurrency: "EUR",
+    }));
+    const saved = [createTestTicker(hit.symbol, hit.name, {
+      isin, exchange: hit.exchange, currency: hit.currency, portfolios: ["main"], positions,
+    })];
+    const total = positions.reduce((sum, lot) => sum + lot.shares, 0);
+    const average = positions.reduce((sum, lot) => sum + lot.shares * lot.avgCost, 0) / total;
+    const line = (shares: string, cost: number) => `AAPL,,NASDAQ,${shares},USD,USD,${cost}`;
+    const forms = {
+      lots: parts.map((part, j) => line(sign + decimal(part), positions[j]!.avgCost)),
+      total: [line(sign + decimal(parts.reduce((a, b) => a + b)), average)],
+      exported: [line(total.toPrecision(15), Number(average.toPrecision(15)))],
+    };
+    for (const mode of ["merge", "replace"] as const) {
+      for (const [form, rows] of Object.entries(forms)) {
+        yield { sample: { csv: fileOf(rows), isin, saved, found: [hit], quotes: [hit], bare: false, mode }, form };
+      }
+    }
+  }
+}
+
 // PR verification has fetched the base into FETCH_HEAD. Locally an exported
 // base tree with dependencies can be supplied for a larger differential run.
 async function baseline(root: string): Promise<typeof current> {
@@ -345,7 +380,25 @@ test("generated listing groups cannot write partial totals for new or held listi
       }
       for (const kind of kinds) differences.set(kind, (differences.get(kind) ?? 0) + 1);
     }
-    if (count > 96) console.log({ count, bareFiles, fractional, pairs, triples, differences, failures: failures.length });
+    const reimports = new Map<string, number>();
+    for (const { sample, form } of roundTrips(Math.ceil(count / 32))) {
+      const original = lots(sample.saved);
+      const actual = await run(current, sample);
+      const reference = base && await run(base, sample);
+      // A refused import would also preserve the lots. Require a successful
+      // plan for the holding and the unrelated MSFT write in both modes.
+      const preserved = (outcome: Outcome) => !outcome.blocked && !outcome.skips.length
+        && outcome.destinations.length === 1 && outcome.destinations[0]!.unchanged
+        && outcome.lots[independent]?.[0]?.shares === 2
+        && Bun.deepEquals(security(outcome.lots), original);
+      if (!preserved(actual) || (reference && !Bun.deepEquals(actual.lots[independent], reference.lots[independent]))) {
+        failures.push({ form, sample, actual, reference });
+      }
+      const outcome = reference && !preserved(reference) ? "main changed" : "kept";
+      const key = `${form}: ${outcome}`;
+      reimports.set(key, (reimports.get(key) ?? 0) + 1);
+    }
+    if (count > 96) console.log({ count, bareFiles, fractional, pairs, triples, differences, reimports, failures: failures.length });
 
     expect(failures.slice(0, 2)).toEqual([]);
   } finally {
