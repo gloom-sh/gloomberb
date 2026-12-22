@@ -6,9 +6,8 @@
  * native side injects it, from this checkout's patched node_modules), the
  * RPC value codec and the HTTP proxy response. Nothing leaves the page.
  */
-import { createInitialState } from "../../src/core/state/app/state";
+import { appReducer, createInitialState, type AppState } from "../../src/core/state/app/state";
 import { createDefaultConfig, createPaneInstance, type AppConfig } from "../../src/types/config";
-import type { AppState } from "../../src/core/state/app/state";
 import type { PricePoint, TickerFinancials } from "../../src/types/financials";
 import type { TickerRecord } from "../../src/types/ticker";
 import { createCoreSyncContributors } from "../../src/sync/core-contributors";
@@ -25,7 +24,7 @@ declare global {
     __syncPoll: {
       ready: boolean;
       sizes: Record<string, number>;
-      poll(kind: "idle" | "quotes" | "layout"): Promise<{ blockMs: number; totalMs: number; pushed: boolean }>;
+      poll(kind: "idle" | "quotes" | "switch" | "layout"): Promise<{ blockMs: number; totalMs: number; pushed: boolean }>;
       codec(bytes: number): Promise<{ blockMs: number; totalMs: number }>;
     };
   }
@@ -60,11 +59,15 @@ function workspace(): AppState {
   config.portfolios = Array.from({ length: PORTFOLIOS }, (_, index) => ({ id: `portfolio-${index}`, name: `Portfolio ${index}`, currency: "USD" }));
   const paneTypes = ["ticker-detail", "quote-monitor", "news", "portfolio-list", "chart", "heatmap"];
   config.layouts = Array.from({ length: LAYOUTS }, (_, layout) => {
-    const instances = Array.from({ length: PANES }, (_, pane) => ({
-      ...createPaneInstance(paneTypes[pane % paneTypes.length]!),
-      instanceId: `pane-${layout}-${pane}`,
-      settings: { columns: ["last", "change", "volume"], chartRange: "1Y", indicators: ["sma20", "rsi"] },
-    }));
+    const instances = Array.from({ length: PANES }, (_, pane) => {
+      const paneId = paneTypes[pane % paneTypes.length]!;
+      return createPaneInstance(paneId, {
+        instanceId: `pane-${layout}-${pane}`,
+        // Opening a tab removes unbound quote monitors, which would turn a switch into a workspace edit.
+        binding: paneId === "quote-monitor" ? { kind: "fixed", symbol: `T${pane % TICKERS}` } : { kind: "none" },
+        settings: { columns: ["last", "change", "volume"], chartRange: "1Y", indicators: ["sma20", "rsi"] },
+      });
+    });
     return {
       name: `Layout ${layout}`,
       layout: {
@@ -241,8 +244,11 @@ async function boot(): Promise<void> {
           financials.set(symbol, { ...entry, quote: { ...entry.quote, price: entry.quote.price * (1 + Math.sin(tick + symbol.length) * 0.001) } });
         }
         state = { ...state, financials };
+      } else if (kind === "switch") {
+        state = appReducer(state, { type: "SWITCH_LAYOUT", index: (state.config.activeLayoutIndex + 1) % LAYOUTS });
       } else if (kind === "layout") {
-        state = { ...state, config: { ...state.config, activeLayoutIndex: tick % LAYOUTS, layout: state.config.layouts[tick % LAYOUTS]!.layout } };
+        // A distinct edit even after warmup or when the fixture has only one tab.
+        state = appReducer(state, { type: "RENAME_LAYOUT", index: state.config.activeLayoutIndex, name: `Desk ${tick}` });
       }
       if (!pullPacket) await preparePull();
       const pushedBefore = pushes;
