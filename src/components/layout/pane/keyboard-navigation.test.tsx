@@ -186,13 +186,16 @@ test("h/l switch primary tabs, braces switch the outer nested strip, and Ctrl+Pa
 describe("the marker on a strip's open option", () => {
   const sourceChoices = [{ value: "live", label: "Live" }, { value: "delayed", label: "Delayed" }];
   /** The main tabs, two nested strips, and two the pairs do not reach: a third nested one and a form field. */
+  let openDetail = noop;
   function MarkedPane({ focused }: { focused: boolean }) {
+    const [detailOpen, setDetailOpen] = useState(false);
+    openDetail = () => setDetailOpen(true);
     return <Box flexDirection="column">
       <ViewStrip choices={tabChoices} focused={focused} onSelect={noop} />
       <NestedPaneTabs>
         <ViewStrip choices={nestedChoices} focused={focused} onSelect={noop}>
           <NestedPaneTabs>
-            <ViewStrip choices={maturityChoices} focused={focused} onSelect={noop} />
+            <ViewStrip choices={maturityChoices} focused={focused && !detailOpen} onSelect={noop} />
             <QueryBar width={50} view={{ value: "live", options: sourceChoices, onChange: noop }} />
           </NestedPaneTabs>
         </ViewStrip>
@@ -225,6 +228,13 @@ describe("the marker on a strip's open option", () => {
     expect(open()).toEqual(moved);
     await press("}");
     expect(open()).toEqual(["[Overview]", "{Results}", "(Bills)", "[Live]", "[Buy]"]);
+    // A detail the pane opens over a strip takes its pair, which goes to the next one, focused or not.
+    await act(async () => openDetail());
+    await tui.renderFrames();
+    const detail = ["[Overview]", "{Results}", "[Bills]", "(Live)", "[Buy]"];
+    expect(open()).toEqual(detail);
+    await focus("second");
+    expect(open()).toEqual(detail);
   });
 
   test.each([

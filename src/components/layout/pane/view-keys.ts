@@ -2,6 +2,8 @@ import { useId, useRef } from "react";
 import { navigationKeyLabel, useKeybindings, type NavigationAction } from "../../../app/keybindings";
 import { t } from "../../../i18n";
 import type { ContextMenuItem } from "../../../types/context-menu";
+import { usePaneFocused } from "../../../state/app/activity";
+import { useOptionalAppSelector } from "../../../state/app/context";
 import { useUiCapabilities } from "../../../ui";
 import { useOptionalDialog } from "../../../ui/dialog";
 import { choiceDialog } from "../../ui/choice-dialog";
@@ -29,8 +31,20 @@ export function usePaneTabActions(enabled: boolean, step: (direction: -1 | 1) =>
 }
 
 /**
+ * Whether its pane lets a strip have the keys, as last seen with the pane focused and no field taking the
+ * typing: a detail open over the strip's list holds them back, the focus being elsewhere does not.
+ */
+function useStripAnswers(focused: boolean): boolean {
+  const paneFocused = usePaneFocused();
+  const typing = useOptionalAppSelector((state) => state.inputCaptured, false);
+  const answers = useRef(true);
+  if (paneFocused && !typing) answers.current = focused;
+  return answers.current;
+}
+
+/**
  * Registers a strip with the pane's view keys, which it has only while `focused`. Returns its claim for
- * `useStripMarker`, null for a strip with nothing to step through.
+ * `useStripMarker`, null for a strip the keys would not move.
  */
 export function usePaneViewNavigation(
   choices: ViewChoices | null,
@@ -72,7 +86,7 @@ export function usePaneViewNavigation(
       },
     }],
   }, [available, dialog, label, level, picker]);
-  return steps ? claim : null;
+  return useStripAnswers(focused) && steps ? claim : null;
 }
 
 /** What the terminal draws either side of a strip's open option. */
