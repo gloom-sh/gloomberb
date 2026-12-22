@@ -3860,6 +3860,26 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  test("an independent net-zero skip leaves the usable total intact even if its lookup failed", () => {
+    const ticker = createTestTicker("AAPL", aapl.name, { exchange: "NASDAQ", isin: apple });
+    for (const isin of ["", apple]) {
+      const file = parsePositionsFile([
+        costHeader, `AAPL,${isin},NASDAQ,4,100,USD`, `AAPL,${apple},,5,120,USD`, `AAPL,${apple},,-5,120,USD`,
+      ].join("\n"), NOW);
+      const resolutions = new Map(file.positions.map((row) => [
+        row.lookupSymbol, row.exchange ? { ticker } : { error: "search unavailable" },
+      ] as const));
+      const plan = buildPositionsImportPlan({ file, portfolio, mode: "merge", holdings: [], resolutions });
+      if (isin) {
+        // With the same lookup identifier the pair contributes to average cost.
+        expect(plan.rows).toEqual([]);
+      } else {
+        expect(plan.rows).toMatchObject([{ shares: 4, avgCost: 100 }]);
+        expect(plan.skipped).toMatchObject([{ kind: "netZero" }, { kind: "netZero" }]);
+      }
+    }
+  });
+
   test("a failed ISIN lookup still protects a new symbol linked by another venue", async () => {
     const persistence = new AppPersistence(":memory:");
     try {

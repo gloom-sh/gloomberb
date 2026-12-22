@@ -1077,6 +1077,10 @@ export function buildPositionsImportPlan({
     }
     // A partial total is unsafe for a new position as well as an existing holding.
     const pending = mode === "merge" && unresolved.find(({ position, listings, unavailable }) => {
+      // A closed group under a separate lookup identifier can be skipped
+      // independently. Within one identifier it can still affect weighted cost.
+      if (!position.conflict && position.shares === 0 && !group.positions.some((part) =>
+        (part.isin ?? part.ticker) === (position.isin ?? position.ticker))) return false;
       const matches = listings?.has(key) ?? couldReferToListing(position, group.ticker, isins, !!group.matchedHolding);
       if (!matches && !unavailable?.includes(key)) return false;
       // Flex can identify distinct contracts even when a choice includes the same quote.
