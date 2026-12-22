@@ -1,7 +1,7 @@
 import { verificationRows } from "./ticker-verification";
 import { checkListingTarget, resolveListingCreation, resolveListingEdit, type ListingState } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
-import type { TickerRecord, TickerMetadata } from "../types/ticker";
+import type { TickerRecord, TickerMetadata, TickerPosition } from "../types/ticker";
 import type { ResolvedTickerRow, StoredTickerRecord, TickerStore } from "./ticker-store";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import {
@@ -13,7 +13,7 @@ import {
   type TickerSaveExpectation,
 } from "./ticker-writes";
 import { serializeJson } from "./sqlite/json";
-import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merge";
+import { applyProfileEdits, diffProfile, sameProfileJson, type ProfileJson } from "./profile-merge";
 
 function parseTickerMetadata(json: string): TickerMetadata {
   return hydrateTickerMetadata(JSON.parse(json) as Record<string, unknown>);
@@ -21,6 +21,40 @@ function parseTickerMetadata(json: string): TickerMetadata {
 
 function verifiedRows(rows: readonly StoredTickerRecord[], keys?: readonly string[]) {
   return verificationRows(rows.map(row => [row.symbol, row.metadata] as const), keys, JSON.parse);
+}
+
+/**
+ * Lots carry no id, so a list of them merges whole: one list per portfolio keeps an edit to another's. They stand in
+ * the order of the side that changed it.
+ */
+function mergeLots(base: TickerPosition[], stored: TickerPosition[], mine: TickerPosition[]): TickerPosition[] {
+  const merged = new Map([...new Set([...stored, ...mine].map((lot) => lot.portfolio))].map((portfolio) => {
+    const lotsIn = (lots: TickerPosition[]) => lots.filter((lot) => lot.portfolio === portfolio);
+    return [portfolio, lotsIn(sameProfileJson(lotsIn(mine), lotsIn(base)) ? stored : mine)];
+  }));
+  const inOrderOfBase = mine.length === base.length && mine.every((lot, index) => lot.portfolio === base[index]!.portfolio);
+  const placed = (inOrderOfBase ? stored : mine).flatMap((lot) => merged.get(lot.portfolio)!.splice(0, 1));
+  return [...placed, ...[...stored, ...mine].filter((lot) => merged.get(lot.portfolio)!.includes(lot))];
+}
+
+/**
+ * What a save of `metadata` writes, given the copy it was built on (`base`, none for a row this program has
+ * not read) and the row as it is stored now, both as JSON. Null when another program deleted the row since.
+ */
+export function mergeTickerRow(metadata: TickerMetadata, base: string | undefined, stored: string | null): TickerMetadata | null {
+  if (base === undefined) return metadata;
+  if (stored === null) return null;
+  const mine = serializeJson(metadata);
+  if (stored === base || stored === mine) return metadata;
+  try {
+    const lots = (row: string) => parseTickerMetadata(row).positions;
+    const rest = (row: string) => ({ ...JSON.parse(row) as Record<string, ProfileJson>, positions: [] });
+    const merged = applyProfileEdits<ProfileJson>(rest(mine), diffProfile(rest(base), rest(stored))) as unknown as TickerMetadata;
+    return { ...merged, positions: mergeLots(lots(base), lots(stored), lots(mine)) };
+  } catch (error) {
+    logFailure("data.ticker-repository", "Reading a ticker row another program changed failed")(error);
+    return metadata;
+  }
 }
 
 /**
@@ -182,19 +216,7 @@ export class TickerRepository {
     return {
       symbol,
       preview: metadata,
-      resolve: (stored) => {
-        const base = this.copies.get(symbol);
-        if (base === undefined) return metadata;
-        if (stored === null) return null;
-        if (stored === base || stored === mine) return metadata;
-        try {
-          const edits = diffProfile(JSON.parse(base) as ProfileJson, JSON.parse(stored) as ProfileJson);
-          return applyProfileEdits(JSON.parse(mine) as ProfileJson, edits);
-        } catch (error) {
-          logFailure("data.ticker-repository", "Reading a ticker row another program changed failed")(error);
-          return metadata;
-        }
-      },
+      resolve: (stored) => mergeTickerRow(metadata, this.copies.get(symbol), stored),
       landed: (written) => {
         if (written === null) return;
         this.copies.set(symbol, mine);

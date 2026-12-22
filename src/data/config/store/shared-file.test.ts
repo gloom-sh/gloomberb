@@ -157,6 +157,15 @@ for (const addFirst of [true, false]) {
       const subtree = { kind: "split", axis: "vertical", ratio: 0.35, first: leaf("world-indices"), second: right } as const;
       await verify(home(root), home({ ...root, second: subtree }), home(right), home(subtree));
     });
+
+    test("another tab shown in one stack keeps the one shown in the stack beside it", async () => {
+      const stack = (first: string, second: string, active: string): DockLayoutNode =>
+        ({ kind: "split", axis: "horizontal", ratio: 0.5, first: leaf(first), second: leaf(second), tabs: { active } });
+      const home = (left: string, right: string) => workspace([{ id: "home", name: "Home", layout: docked({
+        kind: "split", axis: "horizontal", ratio: 0.5, first: stack("help", "news", left), second: stack("econ-calendar", "world-indices", right),
+      }) }], 0);
+      await verify(home("help", "econ-calendar"), home("news", "econ-calendar"), home("help", "world-indices"), home("news", "world-indices"));
+    });
   });
 }
 

@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
 import { basename, dirname, extname, join, relative, resolve } from "path";
 import { fileURLToPath } from "node:url";
 import { buildViewBundle, es2023ArrayMethodsScript, pageBootFrameScript, pageBuildId, type PageBootFrame } from "../src/renderers/dom/build-assets";
-import { BROWSER_STORAGE_KEYS } from "../src/data/json-storage";
+import { BROWSER_SAVED_DATA_KEY, BROWSER_STORAGE_KEYS } from "../src/data/json-storage";
 import type { WebBundledPluginDescriptor } from "../src/plugins/web-bundled";
 import { isProxiedHost, PROXY_ALLOWED_HOSTS, WEB_DIRECT_HOSTS } from "../src/utils/plugin-proxy-hosts";
 import { takeOption } from "./tui-benchmark-harness";
@@ -172,7 +172,7 @@ await buildPage(
     title: "Gloom",
     // The app keeps its last frame in localStorage, which the page draws
     // while the script loads; a first visit gets the bare shell.
-    bootFrame: { source: `JSON.parse(localStorage.getItem(${JSON.stringify(BROWSER_STORAGE_KEYS.bootFrame)}) || "null")` },
+    bootFrame: { source: `JSON.parse(localStorage.getItem(${JSON.stringify(BROWSER_STORAGE_KEYS.bootFrame)} + (localStorage.getItem(${JSON.stringify(BROWSER_SAVED_DATA_KEY)}) || "").split(" ")[0]) || "null")` },
   },
   "index.html",
   { __GLOOM_WEB_PLUGINS__: JSON.stringify(bundledPlugins) },
