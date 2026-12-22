@@ -3304,6 +3304,100 @@ describe("the listing of a position named by ISIN", () => {
     exchange: "NASDAQ", isin: apple, portfolios: ["main"], positions: [lot(5, 100), lot(5, 150)],
   });
 
+  test("fractional shares cancel exactly across lookups in every order without changing lots or FX", async () => {
+    const rows = [
+      `AAPL,${apple},NASDAQ,0.1,100,USD`,
+      `AAPL,${apple},NASDAQ,0.2,100,USD`,
+      "AAPL,,NASDAQ,-0.3,100,USD",
+    ];
+    for (const mode of ["merge", "replace"] as const) {
+      const persistence = new AppPersistence(":memory:");
+      try {
+        const store = new TickerRepository(persistence.tickers);
+        await store.saveTicker(heldListing(apple, aapl));
+        const original = await store.loadTicker("AAPL");
+        for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+          const csv = [costHeader, ...order.map((i) => rows[i]), "MSFT,,NASDAQ,2,50,USD"].join("\n");
+          const result = await run(store, csv, mode, false);
+          expect(result.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+          expect(result.skipped.map((row: { kind: string }) => row.kind)).toEqual(["netZero", "netZero", "netZero"]);
+          expect(await store.loadTicker("AAPL")).toEqual(original);
+          expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 2 }]);
+        }
+      } finally {
+        persistence.close();
+      }
+    }
+  });
+
+  test("a real tiny balance keeps the original absolute cost weights", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const csv = [
+        costHeader, `AAPL,${apple},NASDAQ,0.100000000000000001,100,USD`,
+        "AAPL,,NASDAQ,-0.3,200,USD", `AAPL,${apple},NASDAQ,0.2,100,USD`,
+      ].join("\n");
+      const result = await run(store, csv, "merge", false);
+      expect(result.positions).toMatchObject([{ shares: 1e-18, avgCost: 150 }]);
+      expect((await store.loadTicker("AAPL"))!.metadata.positions).toMatchObject([{ shares: 1e-18, avgCost: 150 }]);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("the position limit counts compatible sets and identical symbol queries run once", async () => {
+    const header = "Symbol,Exchange,Shares,Price Currency,Cost Currency,Avg Cost";
+    const csv = (count: number) => [header, ...Array.from({ length: count }, (_, i) =>
+      `S${i + 1},NASDAQ,1,USD,USD,100\nS${i + 1},NASDAQ,2,,USD,100`)].join("\n");
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const dataProvider = createTestDataProvider({
+        search: async (query) => [listing(query.split(":")[0]!, "NASDAQ", "USD")],
+        getQuote: async (symbol, exchange) => createTestQuote({ symbol, listingExchangeName: exchange, currency: "USD" }),
+      });
+      for (const count of [501, 1000]) {
+        const file = parsePositionsFile(csv(count), NOW);
+        expect(file.positions).toHaveLength(count * 2);
+        let queries = 0;
+        const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider }, {
+          onProgress: (done, total) => { if (!done) queries += total; },
+        });
+        expect(queries).toBe(count);
+        const plan = buildPositionsImportPlan({ file, portfolio, mode: "merge", holdings: [], resolutions });
+        expect(plan.skipped.slice(0, 1)).toEqual([]);
+        expect(plan.rows).toHaveLength(count);
+        expect(plan.rows.every((row) => row.shares === 3 && row.avgCost === 100)).toBe(true);
+      }
+      expect(() => parsePositionsFile(csv(1001), NOW)).toThrow(/at most 1,000/);
+    } finally {
+      persistence.close();
+    }
+  });
+
+  test("closed IBKR sets share an ISIN search even with more than 1,000 validation variants", async () => {
+    const header = "ClientAccountID,Symbol,ISIN,ListingExchange,Position,Price Currency,Cost Currency,LevelOfDetail";
+    const lines = Array.from({ length: 501 }, (_, i) => ["USD", ""].flatMap((price, j) =>
+      [1, -1].map((shares) => `A${i}-${j}-${shares},S${i},${apple},NASDAQ,${shares},${price},USD,SUMMARY`)));
+    const file = parsePositionsFile([header, ...lines.flat()].join("\n"), NOW);
+    expect(file.ibkrSkippedGroups).toHaveLength(1002);
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const queries: string[] = [];
+      const dataProvider = createTestDataProvider({
+        search: async (query) => { queries.push(query); return [aapl]; },
+      });
+      const { zeroSummaryResolutions } = await lookUpFilePositions(file.positions, {
+        store: new TickerRepository(persistence.tickers), dataProvider, skippedGroups: file.ibkrSkippedGroups,
+      });
+      expect(queries).toEqual([apple]);
+      expect(zeroSummaryResolutions?.size).toBe(1002);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("a separate net-zero set with missing cost keeps the open position's known cost", async () => {
     const persistence = new AppPersistence(":memory:");
     try {

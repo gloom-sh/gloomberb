@@ -415,7 +415,7 @@ function combine(positions: readonly FilePosition[]): ReturnType<typeof position
   if (currencies.size > 1) {
     return { kind: "currencies", reason: `the same listing in different currencies (${[...currencies].map((code) => code || "none").join(", ")})` };
   }
-  const rows = positions.flatMap((position) => position.sourceRows ?? [{ ...position, line: position.lines[0]! }]);
+  const rows = positions.flatMap((position) => position.sourceRows);
   const totals = positionTotals(rows.sort((a, b) => a.line - b.line));
   return totals.shares === 0 ? { kind: "netZero", reason: SKIP_REASONS.netZero } : totals;
 }

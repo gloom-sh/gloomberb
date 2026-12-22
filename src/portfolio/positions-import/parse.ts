@@ -101,7 +101,7 @@ export interface FilePosition {
   /** The file's lines (from 1) the position was read from. */
   lines: number[];
   /** Original amounts for a second aggregation after lookup, before netting or rounding. */
-  sourceRows?: readonly PositionAmounts[];
+  sourceRows: readonly PositionAmounts[];
   /** A rejected group still needs a listing so another row cannot supply a partial total. */
   conflict?: SkippedFileRow[];
 }
@@ -834,7 +834,7 @@ function readRecords(text: string, delimiter: string): CsvRecord[] {
  * `1.234,56`, `1 234,56` and `1234,56 €`. Null for `--`, `n/a`, `Incomplete`
  * and anything else that is not a number.
  */
-function readNumber(text: string, decimalComma: boolean): number | null {
+function readDecimal(text: string, decimalComma: boolean): string | null {
   if (text.length > MAX_NUMBER_CELL) return null;
   let value = text.trim();
   if (!value) return null;
@@ -860,9 +860,12 @@ function readNumber(text: string, decimalComma: boolean): number | null {
     value = value.replace(/,/g, "");
   }
   if (!/\d/.test(value)) return null;
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
-  return negative ? -number : number;
+  return negative ? `-${value}` : value;
+}
+
+function readNumber(text: string, decimalComma: boolean): number | null {
+  const value = readDecimal(text, decimalComma);
+  return value === null ? null : Number(value);
 }
 
 /** No date is longer: a longer cell is not one, and is not searched. */
@@ -937,6 +940,8 @@ interface ReadRow {
   /** A shared Currency column may describe the account rather than the quote. */
   sharedCurrency?: boolean;
   description: string | null;
+  /** Signed decimal digits from the file, before conversion to a JS number. */
+  shareText: string;
   shares: number;
   avgCost: number | null;
   currency: string | null;
@@ -1078,8 +1083,10 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
-  const quantity = number("quantity");
-  if (quantity === null) return skip("noShares");
+  const quantityText = readDecimal(cell("quantity"), options.decimalComma(header.columns.quantity));
+  if (quantityText === null) return skip("noShares");
+  const shareText = /^short$/i.test(at(header.sideColumn)) ? `-${quantityText.replace(/^-/, "")}` : quantityText;
+  const shares = Number(shareText);
   const usableTicker = ticker && SYMBOL.test(ticker) ? ticker : null;
   const lookupTicker = usableTicker
     ? cleaned.replace(/^([A-Z0-9]+)\/([A-Z])(?=:|$)/, "$1-$2").replace(/\//g, ".")
@@ -1113,7 +1120,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       primaryCurrency,
     };
   }
-  if (quantity === 0) {
+  if (shares === 0) {
     const skippedRow = skip("zero");
     if (skippedRow.kind === "skipped" && ibkr?.scope.level === "summary") {
       return {
@@ -1128,6 +1135,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
           exchange,
           listingCurrency,
           description,
+          shareText,
           shares: 0,
           avgCost: null,
           currency,
@@ -1138,8 +1146,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     }
     return skippedRow;
   }
-  const magnitude = Math.abs(quantity);
-  const shares = /^short$/i.test(at(header.sideColumn)) ? -magnitude : quantity;
+  const magnitude = Math.abs(shares);
   const perShare = number("costPerShare");
   const total = number("costTotal");
   const value = number("value");
@@ -1163,6 +1170,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       sharedCurrency,
       ...(cusip.length === 9 ? { cusip } : {}),
       description,
+      shareText,
       shares,
       avgCost,
       currency,
@@ -1202,7 +1210,7 @@ function sameListing(left: ReadRow, right: ReadRow): boolean {
  * A blank can match either of two incompatible rows. Check all representatives
  * of a set and keep repeated declarations where they first appeared.
  */
-function groupForLookup(entries: ReadRow[], remaining: number): Map<string, ReadRow[]> {
+function groupForLookup(entries: ReadRow[], remaining: number) {
   const sets: ReadRow[][] = [];
   const byRepKey = new Map<string, number>();
   const groups = new Map<string, ReadRow[]>();
@@ -1221,6 +1229,9 @@ function groupForLookup(entries: ReadRow[], remaining: number): Map<string, Read
         entry.setId = set[0]!.setId;
         set.push(entry);
       } else {
+        if (sets.length >= remaining) {
+          throw new PositionsFileError(`The file lists more than ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`, "too-many");
+        }
         sets.push([entry]);
       }
       byRepKey.set(repKey, entry.setId);
@@ -1230,14 +1241,9 @@ function groupForLookup(entries: ReadRow[], remaining: number): Map<string, Read
     const lookup = JSON.stringify([repKey, entry.listingCurrency && entry.sharedCurrency]);
     const group = groups.get(lookup);
     if (group) group.push(entry);
-    else {
-      if (groups.size >= remaining) {
-        throw new PositionsFileError(`The file lists more than ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`, "too-many");
-      }
-      groups.set(lookup, [entry]);
-    }
+    else groups.set(lookup, [entry]);
   }
-  return groups;
+  return { setCount: sets.length, groups: [...groups.values()] };
 }
 
 /**
@@ -1252,17 +1258,32 @@ function listingTag(position: FilePosition): string {
     .join("/");
 }
 
-/** Drops the float noise of a sum (0.1 + 0.2) without losing a digit the file wrote. */
+/** Drop floating-point noise from calculated costs. */
 function tidy(value: number): number {
   return Number(value.toPrecision(15));
 }
 
-type PositionAmounts = Pick<ReadRow, "setId" | "line" | "shares" | "avgCost" | "currency" | "dateAcquired">;
+type PositionAmounts = Pick<ReadRow, "setId" | "line" | "shareText" | "shares" | "avgCost" | "currency" | "dateAcquired">;
+
+/**
+ * The number-cell limit bounds the fractional digits in every input. Sum
+ * signed integers at that scale and convert only the final balance, so
+ * cancellation is exact even when the remaining balance is very small.
+ */
+function sumShares(rows: readonly PositionAmounts[]): number {
+  if (rows.length === 1) return rows[0]!.shares;
+  let total = 0n;
+  for (const { shareText } of rows) {
+    const [whole, fraction = ""] = shareText.split(".");
+    total += BigInt(whole + fraction.padEnd(MAX_NUMBER_CELL, "0"));
+  }
+  return Number(`${total}e-${MAX_NUMBER_CELL}`);
+}
 
 /** Sum original rows in file order so lookup groups never change rounding or absolute cost weights. */
 export function positionTotals(rows: readonly PositionAmounts[]) {
   const first = rows[0]!;
-  const shares = tidy(rows.reduce((sum, row) => sum + row.shares, 0));
+  const shares = sumShares(rows);
   const held = rows.reduce((sum, row) => sum + Math.abs(row.shares), 0);
   const costed = rows.every((row) => row.avgCost !== null);
   const avgCost = rows.length === 1 ? first.avgCost
@@ -1288,9 +1309,6 @@ function mergeRows(rows: readonly ReadRow[], openGroups: readonly ReadRow[]): { 
     && (!first.ticker || !other.ticker || first.ticker === other.ticker))) {
     return { skipped: skipAll("netZero", SKIP_REASONS.netZero) };
   }
-  const sourceRows = !conflict && (rows.length > 1 || first.shares !== totals.shares)
-    ? rows.map(({ setId, line, shares, avgCost, currency, dateAcquired }) => ({ setId, line, shares, avgCost, currency, dateAcquired }))
-    : undefined;
   return {
     position: {
       setId: first.setId,
@@ -1306,7 +1324,8 @@ function mergeRows(rows: readonly ReadRow[], openGroups: readonly ReadRow[]): { 
       description: rows.find((row) => row.description)?.description ?? null,
       ...totals,
       ...(conflict ? { conflict, currency: null, avgCost: null } : {}),
-      ...(sourceRows ? { sourceRows } : {}),
+      sourceRows: rows.map(({ setId, line, shareText, shares, avgCost, currency, dateAcquired }) =>
+        ({ setId, line, shareText, shares, avgCost, currency, dateAcquired })),
     },
   };
 }
@@ -1993,20 +2012,20 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
     }
     const bySymbol = new Map<string, ReadRow[][]>();
     const splitVenue = (row: ReadRow) => lotVenues.get(row.line)?.splitVenue ?? row.exchange;
-    let totalGroups = 0;
+    let totalSets = 0;
     for (const [key, entries] of Map.groupBy(positionsRead, (row) => row.lookupSymbol)) {
       // Only use a concrete lot venue for lookup when it keeps conflicting listings apart.
       if (entries.length > 1 && entries.some((row) => lotVenues.get(row.line)?.splitVenue)
         && conflictingIbkrVenues(entries.map(splitVenue))) {
         for (const row of entries) row.exchange = splitVenue(row);
       }
-      const groups = groupForLookup(entries, MAX_IMPORT_POSITIONS - totalGroups);
-      totalGroups += groups.size;
-      bySymbol.set(key, [...groups.values()]);
+      const { groups, setCount } = groupForLookup(entries, MAX_IMPORT_POSITIONS - totalSets);
+      totalSets += setCount;
+      bySymbol.set(key, groups);
     }
     // Each group has uniform identifiers. Only its first row is needed to check for possible matches.
     const openGroups = [...bySymbol.values()].flat()
-      .filter((rows) => rows.reduce((sum, row) => sum + row.shares, 0) !== 0)
+      .filter((rows) => sumShares(rows) !== 0)
       .map((rows) => rows[0]!);
     const positions: FilePosition[] = [];
     const ibkrSkippedGroups: IbkrSkippedGroup[] = [];

@@ -131,30 +131,29 @@ async function resolveValidationListings(
   dataProvider: DataProvider,
   existingIsinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
 ): Promise<Map<string, readonly TickerRecord[]>> {
-  const zeroLookupKeys = new Set<string>();
-  const skippedLookupKeys = new Set<string>();
+  const skippedSets = new Set(skippedGroups.map((group) => group.setId));
   const byLookupKey = new Map<string, { sample: ValidationLookupItem; lookupSymbols: string[] }>();
-  const register = (item: ValidationLookupItem, bucket: Set<string>) => {
+  const register = (item: ValidationLookupItem) => {
     const key = ibkrZeroLookupKey(item);
-    bucket.add(key);
     const entry = byLookupKey.get(key);
     if (entry) entry.lookupSymbols.push(item.lookupSymbol);
     else byLookupKey.set(key, { sample: item, lookupSymbols: [item.lookupSymbol] });
   };
-  for (const zero of zeros) register(zero, zeroLookupKeys);
-  for (const group of skippedGroups) register(group, skippedLookupKeys);
-  if (zeroLookupKeys.size > MAX_IBKR_ZERO_SUMMARY_LOOKUPS) {
+  for (const zero of zeros) register(zero);
+  if (byLookupKey.size > MAX_IBKR_ZERO_SUMMARY_LOOKUPS) {
     throw new PositionsFileError(
-      `The IBKR file lists ${zeroLookupKeys.size.toLocaleString("en-US")} distinct zero-share summary listings alongside open positions, and validation takes at most ${MAX_IBKR_ZERO_SUMMARY_LOOKUPS.toLocaleString("en-US")}. Filter out closed zero positions or export one level of detail.`,
+      `The IBKR file lists ${byLookupKey.size.toLocaleString("en-US")} distinct zero-share summary listings alongside open positions, and validation takes at most ${MAX_IBKR_ZERO_SUMMARY_LOOKUPS.toLocaleString("en-US")}. Filter out closed zero positions or export one level of detail.`,
       "too-many",
     );
   }
-  if (skippedLookupKeys.size > MAX_IMPORT_POSITIONS) {
+  // A single closed position can have several validation lookups.
+  if (skippedSets.size > MAX_IMPORT_POSITIONS) {
     throw new PositionsFileError(
       `The file lists more than ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`,
       "too-many",
     );
   }
+  for (const group of skippedGroups) register(group);
   const resolved = new Map<string, readonly TickerRecord[]>();
   const setGroup = (lookupSymbols: readonly string[], tickers: readonly TickerRecord[]) => {
     for (const key of lookupSymbols) resolved.set(key, tickers);
