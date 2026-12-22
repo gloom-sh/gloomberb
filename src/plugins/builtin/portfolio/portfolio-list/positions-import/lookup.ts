@@ -252,17 +252,23 @@ async function reconcileListings(
     const symbol = identity?.symbol ?? null;
     if (symbol && row.isin) symbols.get(row.isin)?.add(symbol);
     const isin = row.isin ?? ticker?.metadata.isin?.toUpperCase();
-    return { row, symbol, isin, answer, ticker, venue: identity?.exchange };
+    // A refused quote currency cannot justify an automatic preference
+    // between two venues for the same symbol.
+    const constraints = answer && "error" in answer ? { ...row, listingCurrency: null } : row;
+    return { row, symbol, isin, answer, ticker, constraints, venue: identity?.exchange };
   });
   const named = rows.filter(({ row }) => row.ticker || row.exchange || (row.listingCurrency && !row.sharedCurrency));
   for (const current of rows) {
     const { row, symbol, isin, answer, ticker } = current;
-    // A user pick and a symbol with its own venue need no default. Leave
-    // failed symbol and unverified fallback results to the planner as usual.
-    if (explicit?.has(row.lookupSymbol) || current.venue || !answer) continue;
+    if (!answer) continue;
+    // The planner checks every set. Here only automatic defaults need
+    // alternatives, including a symbol fallback to a saved venue.
+    if (explicit?.has(row.lookupSymbol) || current.venue) continue;
     if (("ticker" in answer && !ticker) || (!row.isin && "error" in answer)) continue;
     const peers = named.filter((other) => {
-      if (current === other || (symbol && other.symbol && symbol !== other.symbol)) return false;
+      if (current === other) return false;
+      if (row.setId === other.row.setId) return true;
+      if (symbol && other.symbol && symbol !== other.symbol) return false;
       if (isin && other.isin) {
         if (isin !== other.isin) return false;
       } else if (symbol !== other.symbol) {
@@ -270,7 +276,7 @@ async function reconcileListings(
         const name = symbol ?? other.symbol;
         if (!security || !name || !symbols.get(security)?.has(name)) return false;
       }
-      return compatibleListingFields(row, other.row);
+      return compatibleListingFields(current.constraints, other.constraints);
     });
     if (!peers.length) continue;
 

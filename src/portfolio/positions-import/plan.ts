@@ -118,6 +118,7 @@ export type ImportSymbolResolution =
 
 /** A position whose listing is the importer's to choose, as it stands. */
 export interface PositionsImportChoice {
+  setId: number;
   /** The position's lookup key (`FilePosition.lookupSymbol`), which its pick is kept under. */
   key: string;
   /** How the file names it: its ISIN or symbol, or its own key where the file holds it on several listings (IE00B4L5Y983@EUR). */
@@ -260,7 +261,7 @@ function replacementHoldings(
   const byLine = new Map(file.positions.map((position) => [position.lines[0]!, position]));
   for (const row of rows) {
     const parts = row.lines.flatMap((line) => byLine.get(line) ?? []);
-    const original = Map.groupBy(parts, (part) => part.isin ?? part.ticker);
+    const original = Map.groupBy(parts, (part) => part.setId);
     if (original.size < 2) continue;
     for (const group of original.values()) {
       const total = combine(group);
@@ -349,6 +350,62 @@ function replacementHoldings(
 /** A cost the holding had, read again from a file: the same unless it moved past rounding. */
 export function sameCost(left: number, right: number): boolean {
   return Math.abs(left - right) <= 1e-9 * Math.max(1, Math.abs(left), Math.abs(right));
+}
+
+function withholdIncompleteSets(proposed: Map<PositionsImportRow, FilePosition[]>, skipped: SkippedFileRow[]) {
+  // One failure blocks the entire parsed set, even if a different subgroup
+  // has an unambiguous listing. An aggregate can span several sets, so carry
+  // the block across shared totals before emitting any row.
+  const blocked = new Map(skipped.filter((row) => !REPLACE_SAFE_SKIPS.has(row.kind)).map((row) => [row.setId, row]));
+  if (!blocked.size) return;
+  const bySet = new Map<number, PositionsImportRow[]>();
+  for (const [row, parts] of proposed) {
+    for (const part of parts) {
+      const entries = bySet.get(part.setId) ?? [];
+      entries.push(row);
+      bySet.set(part.setId, entries);
+    }
+  }
+  for (const [id, cause] of blocked) {
+    for (const row of bySet.get(id) ?? []) {
+      const parts = proposed.get(row);
+      if (!parts) continue;
+      proposed.delete(row);
+      for (const part of parts) {
+        if (!blocked.has(part.setId)) blocked.set(part.setId, cause);
+        for (const line of part.lines) {
+          skipped.push(skippedFileRow(part, line, part.symbol, "lookup",
+            `skipped ${row.ticker.metadata.ticker} because line ${cause.line} could affect its total`));
+        }
+      }
+    }
+  }
+}
+
+/**
+ * A whole, independently closed set with no cost basis cannot contribute
+ * weights. Keep it from erasing a known cost on another set. Never discard
+ * an offsetting subset, or a set split across listings or failed lookups.
+ */
+function contributingPositions(
+  positions: FilePosition[], sets: ReadonlyMap<number, FilePosition[]>, skipped: SkippedFileRow[],
+): FilePosition[] {
+  const parts = Map.groupBy(positions, (part) => part.setId);
+  if (parts.size === 1) return positions;
+  const closed = new Set<number>();
+  for (const [id, group] of parts) {
+    if (group.length !== sets.get(id)!.length || group.every((part) => part.avgCost !== null)) continue;
+    const total = combine(group);
+    if ("kind" in total && total.kind === "netZero") closed.add(id);
+  }
+  if (!closed.size || closed.size === parts.size) return positions;
+  return positions.filter((part) => {
+    if (!closed.has(part.setId)) return true;
+    for (const line of part.lines) {
+      skipped.push(skippedFileRow(part, line, part.symbol, "netZero", SKIP_REASONS.netZero));
+    }
+    return false;
+  });
 }
 
 /** Listing constraints, names and broker scopes belong to each lookup. Only combine the amounts. */
@@ -494,7 +551,8 @@ function couldReferToListing(
   return !listingMismatch({
     ticker: position.ticker,
     exchange: resolvedListingIdentity(listing).exchange ? position.exchange : null,
-    listingCurrency: currency ? position.listingCurrency : null,
+    // A bad price currency cannot exclude the very destination that rejected it.
+    listingCurrency: null,
     sharedCurrency: position.sharedCurrency,
   }, ticker, exchange, currency);
 }
@@ -748,7 +806,7 @@ export function buildPositionsImportPlan({
   const reject = (
     position: FilePosition, row: SkippedFileRow, resolvedTickers: readonly TickerRecord[], unavailable?: readonly string[],
   ) => {
-    skipped.push(...(position.conflict ?? [row]));
+    skipped.push(...(position.conflict ?? position.lines.map((line) => ({ ...row, line }))));
     if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers });
     // Offered choices narrow the possible listings. A contradictory hit is
     // only Flex evidence, so match the file's own constraints in that case.
@@ -757,6 +815,7 @@ export function buildPositionsImportPlan({
     unresolved.push({ position, listings, unavailable });
   };
   // Offsetting rows can contribute to an open listing, but never claim their own storage key.
+  const sets = Map.groupBy(file.positions, (position) => position.setId);
   const openFirst = file.positions.toSorted((a, b) => Number(a.shares === 0) - Number(b.shares === 0));
   for (const position of openFirst) {
     let resolution = resolutions.get(position.lookupSymbol);
@@ -775,7 +834,9 @@ export function buildPositionsImportPlan({
         };
       }
     }
-    if (!position.conflict && position.shares === 0) {
+    // Only a whole closed set can be skipped before validation. An offsetting
+    // subset still supplies absolute cost weights and can fail its own lookup.
+    if (!position.conflict && position.shares === 0 && sets.get(position.setId)!.length === 1) {
       const candidates = !resolution ? [] : "ticker" in resolution ? [resolution.ticker]
         : "choices" in resolution ? resolution.choices.map((option) => option.ticker)
         : resolution.evidence ? [resolution.evidence] : [];
@@ -786,7 +847,6 @@ export function buildPositionsImportPlan({
           skipped.push(skippedFileRow(position, line, position.symbol, "netZero", SKIP_REASONS.netZero));
         }
         if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers: candidates });
-        if (!resolution || "error" in resolution) unresolved.push({ position });
         continue;
       }
     }
@@ -807,7 +867,7 @@ export function buildPositionsImportPlan({
       const pick = picks?.get(position.lookupSymbol);
       const picked = pick && !resolution.choices.some((option) => option.ticker === pick) ? undefined : pick;
       choices.push({
-        key: position.lookupSymbol, label, description: position.description, shares: position.shares, line,
+        setId: position.setId, key: position.lookupSymbol, label, description: position.description, shares: position.shares, line,
         reason: resolution.reason, options: resolution.choices, picked,
       });
       if (!picked) {
@@ -1062,7 +1122,7 @@ export function buildPositionsImportPlan({
     }
     throw error;
   }
-  const rows: PositionsImportRow[] = [];
+  const proposed = new Map<PositionsImportRow, FilePosition[]>();
   for (const [key, group] of groups) {
     // A qualified key can have a different saved owner from the provisional bare key.
     const isins = new Set(group.positions.flatMap((position) => position.isin ?? []));
@@ -1075,12 +1135,11 @@ export function buildPositionsImportPlan({
       }
       continue;
     }
-    // A partial total is unsafe for a new position as well as an existing holding.
+    // Distinct file sets (e.g. symbol-only and ISIN-only) can still target
+    // the same destination. Never write a partial total there either.
     const pending = mode === "merge" && unresolved.find(({ position, listings, unavailable }) => {
-      // A closed group under a separate lookup identifier can be skipped
-      // independently. Within one identifier it can still affect weighted cost.
-      if (!position.conflict && position.shares === 0 && !group.positions.some((part) =>
-        (part.isin ?? part.ticker) === (position.isin ?? position.ticker))) return false;
+      if (group.positions.some((part) => part.setId === position.setId)) return false;
+      if (!position.conflict && position.shares === 0 && sets.get(position.setId)!.length === 1) return false;
       const matches = listings?.has(key) ?? couldReferToListing(position, group.ticker, isins, !!group.matchedHolding);
       if (!matches && !unavailable?.includes(key)) return false;
       // Flex can identify distinct contracts even when a choice includes the same quote.
@@ -1090,11 +1149,12 @@ export function buildPositionsImportPlan({
       return group.positions.some((part) => !part.ibkrEvidence?.length
         || part.ibkrEvidence.some((row) => !row.conid || contracts.has(row.conid)));
     })?.position;
+    const contributing = contributingPositions(group.positions, sets, skipped);
     const combined = rejectedListings.get(key) ?? (pending
       ? { kind: "lookup" as const, reason: `skipped ${group.ticker.metadata.ticker} because line ${pending.lines[0]} could affect its total` }
-      : combine(group.positions));
+      : combine(contributing));
     if ("reason" in combined) {
-      for (const position of group.positions) {
+      for (const position of contributing) {
         for (const line of position.lines) {
           skipped.push(skippedFileRow(position, line, position.symbol, combined.kind, combined.reason));
         }
@@ -1110,7 +1170,7 @@ export function buildPositionsImportPlan({
     const partialCost = heldCost === null && lots.some((lot) => Number.isFinite(lot.avgCost));
     if (lots.length > 1 && combined.avgCost === null
       && (!before || (partialCost && (combined.shares !== before.shares || newDate)))) {
-      for (const position of group.positions) {
+      for (const position of contributing) {
         skipped.push(skippedFileRow(position, position.lines[0]!, position.symbol, "lookup",
           "the file gives no cost and the existing lots cannot share one cost"));
       }
@@ -1141,8 +1201,8 @@ export function buildPositionsImportPlan({
     if (isUsBrokerLayout(file.layout) && exchange && !isUsEquityExchange(exchange)) {
       notes.push(`listed on ${exchange}, not in the US; check it is the one the account holds`);
     }
-    rows.push({
-      symbols: [...new Set(group.positions.map((position) => position.symbol))],
+    proposed.set({
+      symbols: [...new Set(contributing.map((position) => position.symbol))],
       ticker: holding ?? group.ticker,
       shares: combined.shares,
       avgCost,
@@ -1158,8 +1218,10 @@ export function buildPositionsImportPlan({
       keptCost: !!keptCost,
       notes,
       lines: combined.lines,
-    });
+    }, contributing);
   }
+  if (mode === "merge") withholdIncompleteSets(proposed, skipped);
+  const rows = [...proposed.keys()];
   skipped.sort((left, right) => left.line - right.line);
   const { kept, removed, replaceBlockers } = replacementHoldings(
     mode === "replace" ? holdings : [], rows, skipped, file, resolutions, resolvedZeros,

@@ -40,7 +40,7 @@ test("merge: the file sets its listings, keeps a holding's cost it gives none, a
     // 1,900 over 5 shares: BRK.B and BRK/B are the same listing.
     ["BRK-B", 5, 380, null, false],
   ]);
-  expect(plan.skipped).toEqual([{ line: 5, label: "NOPE", reason: "No ticker match found for \"NOPE\".", kind: "lookup", symbol: "NOPE" }]);
+  expect(plan.skipped).toEqual([{ setId: 5, line: 5, label: "NOPE", reason: "No ticker match found for \"NOPE\".", kind: "lookup", symbol: "NOPE" }]);
   expect(plan.removed).toEqual([]);
 
   const applied = applyPositionsImportPlan(plan, { portfolioId: "main", config: createDefaultConfig("/tmp/x"), holdings: [vti, xom], current: () => undefined });
@@ -3304,6 +3304,24 @@ describe("the listing of a position named by ISIN", () => {
     exchange: "NASDAQ", isin: apple, portfolios: ["main"], positions: [lot(5, 100), lot(5, 150)],
   });
 
+  test("a separate net-zero set with missing cost keeps the open position's known cost", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTicker(appleLots());
+      const csv = [
+        costHeader, `AAPL,${apple},NASDAQ,5,,USD`, "AAPL,,NASDAQ,4,100,USD", `AAPL,${apple},,-5,150,USD`,
+      ].join("\n");
+      for (const mode of ["merge", "replace"] as const) {
+        const result = await run(store, csv, mode, true);
+        expect(result.positions).toMatchObject([{ shares: 4, avgCost: 100, lines: [3] }]);
+        expect(result.skipped).toMatchObject([{ kind: "netZero" }, { kind: "netZero" }]);
+      }
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("a missing venue preserves the absolute cost weights and both unchanged lots", async () => {
     const full = [
       costHeader, `AAPL,${apple},NASDAQ,10,100,USD`, `AAPL,${apple},NASDAQ,-5,100,USD`, `AAPL,${apple},NASDAQ,5,200,USD`,
@@ -3779,6 +3797,62 @@ describe("the listing of a position named by ISIN", () => {
     }));
     return ticker;
   }
+
+  const pricedApple = `AAPL,${apple},NASDAQ`;
+  async function checkRefusedAppleSet(lines: string[]) {
+    const orders = lines.length === 2 ? [[0, 1], [1, 0]] : [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    for (const order of orders) {
+      const csv = [
+        "Symbol,ISIN,Exchange,Shares,Price Currency,Cost Currency,Avg Cost",
+        ...order.map((i) => lines[i]), "MSFT,,NASDAQ,2,USD,USD,50",
+      ].join("\n");
+      const file = parsePositionsFile(csv, NOW);
+      expect(file.positions.map((row) => row.setId)).toEqual([2, 2, lines.length + 2]);
+      for (const held of [false, true]) {
+        const persistence = new AppPersistence(":memory:");
+        try {
+          const store = new TickerRepository(persistence.tickers);
+          // Keep the portfolio nonempty so the CLI exercises Replace even for new AAPL.
+          await store.saveTicker(createTestTicker("MSFT", msft.name, {
+            exchange: "NASDAQ", portfolios: ["main"], positions: [lot(1, 40)],
+          }));
+          if (held) await store.saveTicker(heldListing(apple, aapl));
+          const before = await store.loadAllTickers();
+          const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+          const initial = writes();
+          for (const dryRun of [true, false]) {
+            await expect(run(store, csv, "replace", dryRun)).rejects.toThrow(/Replace needs/);
+            expect(writes()).toEqual(initial);
+            expect(await store.loadAllTickers()).toEqual(before);
+          }
+          for (const dryRun of [true, false]) {
+            const result = await run(store, csv, "merge", dryRun);
+            expect(result.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+            expect(result.skipped).toHaveLength(lines.length);
+            expect(result.skipped.every((row: { setId: number }) => row.setId === 2)).toBe(true);
+            expect(result.skipped.some((row: { reason: string }) => row.reason.includes("EUR"))).toBe(true);
+            expect(await store.loadTicker("AAPL")).toEqual(before.find((item) => item.metadata.ticker === "AAPL") ?? null);
+            if (dryRun) expect(writes()).toEqual(initial);
+          }
+          expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 2 }]);
+        } finally {
+          persistence.close();
+        }
+      }
+    }
+  }
+
+  test("a blank price currency cannot bypass a refused row on the same named listing", async () => {
+    for (const shares of [-5, 3]) {
+      await checkRefusedAppleSet([`${pricedApple},5,EUR,USD,`, `${pricedApple},${shares},,USD,`]);
+    }
+  });
+
+  test("a rejected net-zero subgroup cannot drop its cost weights from an open set", async () => {
+    for (const shares of [5, -5]) {
+      await checkRefusedAppleSet([`${pricedApple},5,EUR,USD,200`, `${pricedApple},-5,EUR,USD,200`, `${pricedApple},${shares},,USD,100`]);
+    }
+  });
 
   test("Merge rejects every row of a listing with conflicting cost currencies in either group order", async () => {
     const conflict = [`AAPL,${apple},NASDAQ,5,100,USD`, `AAPL,${apple},NASDAQ,3,90,EUR`];

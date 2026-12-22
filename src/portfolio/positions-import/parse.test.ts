@@ -37,6 +37,22 @@ function skipped(file: PositionsFile) {
 }
 
 describe("broker exports", () => {
+  test("blank fields join the first compatible set before independent lookups", () => {
+    for (const [first, second] of [["EUR", "USD"], ["USD", "EUR"]]) {
+      const file = parsePositionsFile([
+        "Symbol,ISIN,Exchange,Shares,Price Currency",
+        `AAPL,US0378331005,NASDAQ,1,${first}`,
+        `AAPL,US0378331005,NASDAQ,2,${second}`,
+        ",US0378331005,,3,",
+        `AAPL,US0378331005,NASDAQ,4,${second}`,
+        "AAPL,,NASDAQ,5,",
+      ].join("\n"), NOW);
+      expect(file.positions.map(({ setId, lines }) => [setId, lines])).toEqual([
+        [2, [2]], [3, [3, 5]], [2, [4]], [6, [6]],
+      ]);
+    }
+  });
+
   test("named Flex currencies override broker defaults for position values", () => {
     const file = parsePositionsFile([
       "CurrencyPrimary,Symbol,ListingExchange,Position,CostBasisPrice,Cost Currency,Trading Currency",
