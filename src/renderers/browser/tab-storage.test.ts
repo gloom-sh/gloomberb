@@ -1142,8 +1142,8 @@ describe("two tabs of one browser", () => {
     }
   });
 
-  test("a switch preserves an acknowledged lot edited back during an interrupted multi-row pull", async () => {
-    const { first } = await signedIn("a");
+  test.each(["saved", "rolled back"])("a switch preserves an acknowledged lot edited back during an interrupted multi-row pull (%s)", async outcome => {
+    const { browser, first } = await signedIn("a");
     const cloud = createSharedCloud();
     const peer = await new Browser().open();
     peer.edit(portfolio("Manual"));
@@ -1171,14 +1171,26 @@ describe("two tabs of one browser", () => {
     const edited = row("AAPL", 1);
     await first.tickers.saveTicker(edited);
     first.dispatch({ type: "UPDATE_TICKER", ticker: edited });
+    if (outcome === "rolled back") {
+      // Fail the ownership commit after replacement. The old account must
+      // return to disk before the incoming one continues in memory.
+      const { pluginState } = first.persistence;
+      const write = pluginState.setManyStrict;
+      spyOn(pluginState, "setManyStrict").mockImplementationOnce(write).mockImplementationOnce(() => {
+        throw new DOMException("full", "QuotaExceededError");
+      });
+    }
     await first.switchTo("b");
+    expect(first.owner).toBe("b");
+    expect(first.storage.isInMemory).toBe(outcome === "rolled back");
     await createSyncBaselineStore(first.persistence.pluginState).adoptionProgress!.save("another batch", 0);
-    await first.switchTo("a");
-    const resumed = first.connect(cloud, true);
+    const back = await reopened(browser, "a");
+    back.dispatch({ type: "SET_TICKERS", tickers: new Map((await back.tickers.loadAllTickers()).map(row => [row.metadata.ticker, row])) });
+    const resumed = back.connect(cloud, true);
     await resumed.poll();
     expect(resumed.controller.getStatus().phase).toBe("synced");
     await remote.poll();
-    for (const page of [first, peer]) {
+    for (const page of [back, peer]) {
       expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(1);
       expect(page.state.tickers.get("MSFT")?.metadata.positions[0]?.shares).toBe(2);
     }
