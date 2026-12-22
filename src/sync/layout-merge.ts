@@ -378,7 +378,10 @@ function chooseTab(
   const newer = local.time !== null && (remote.time === null || local.time > remote.time);
   const takeLocal = changedHere && !sameTab(local.tab, remote.tab) && (!changedThere || duringPull || newer);
   const winner = takeLocal ? local : remote;
-  const id = remote.tab.id ?? (firstSync && !changedHere ? undefined : local.tab.id);
+  // An old writer may have renamed a blank tab during migration. Until
+  // an ID is shared, derive it from the winning cloud copy on every device.
+  const provisional = !original?.id && winner === remote && local.tab.id?.startsWith("layout:legacy:");
+  const id = remote.tab.id ?? (provisional || (firstSync && !changedHere) ? undefined : local.tab.id);
   return id && winner.tab.id !== id ? { ...winner, tab: { ...winner.tab, id } } : winner;
 }
 

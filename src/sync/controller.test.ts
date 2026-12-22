@@ -1889,6 +1889,24 @@ test("a pull interrupted after saving idless twins but before recording history 
   expect(new Set(cloud.config()!.layouts.map(tab => tab.id).filter(Boolean)).size).toBe(5);
 });
 
+test("two devices migrating the same legacy rename agree on one tab after rejected pushes", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  const publish = (name: string) => cloud.updateConfig(config => ({
+    ...__syncContributorInternalsForTests.collectCoreConfigPayload(config) as AppState["config"],
+    layouts: [...config.layouts.slice(0, 3), { name, nameIsDefault: false, layout: createBlankLayout() }],
+  }));
+  publish("First");
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("poll");
+  publish("Renamed");
+  web.beforePush = undefined;
+  await web.sync("poll");
+  publish("Renamed");
+  await desktop.sync("poll");
+  await web.sync("poll");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Renamed"]);
+});
+
 function fullBrowserStore() {
   return createBrowserConfigStore({
     getItem: () => null,
