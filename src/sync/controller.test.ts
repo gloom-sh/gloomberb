@@ -1860,6 +1860,23 @@ test("retrying a pane edit keeps the original unacknowledged tab as its comparis
   }
 });
 
+test("deleting an edited retry after a lost response recognizes the latest upload", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  web.dispatch({ type: "NEW_LAYOUT", name: "Notes" });
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("state-change");
+  web.beforePush = undefined;
+  addPane(web, "help:notes");
+  web.afterPush = () => { throw new Error("response lost"); };
+  await web.sync("state-change");
+  web.afterPush = undefined;
+  await desktop.sync("poll");
+  expect(desktop.layoutNames()).toContain("Notes");
+  web.dispatch({ type: "DELETE_LAYOUT", index: 3 });
+  await web.sync("state-change");
+  await expectConvergence(cloud, [desktop, web], DEFAULT_LAYOUT_NAMES);
+});
+
 test("a pull interrupted after saving idless twins but before recording history matches each once", async () => {
   const { cloud, web, desktop } = await syncedDevices();
   desktop.dispatch({ type: "NEW_LAYOUT", name: "Twin" });

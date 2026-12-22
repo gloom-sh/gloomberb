@@ -104,6 +104,7 @@ type Workspace = Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]> & {
 };
 
 interface TabVersion {
+  firstIntent?: string;
   deletionId?: string;
   editedAt?: number | null;
   id: string;
@@ -373,8 +374,9 @@ function chooseTab(
   // A lost response can leave the acknowledged copy only in the pending
   // fingerprints. If the cloud has that exact copy, any subsequent change
   // here (including closing the tab) is relative to it.
-  if (remote && pending && !pending.deletionId && pending.intent === tabIntent({ ...remote.tab, id: pending.id })) {
-    original = remote.tab;
+  if (remote && pending && !pending.deletionId) {
+    const intent = tabIntent({ ...remote.tab, id: pending.id });
+    if (pending.intent === intent || pending.firstIntent === intent) original = remote.tab;
   }
   // Another device could only edit our new ID after receiving it.
   if (!original && local && remote && !remote.repair && pending?.intent === tabIntent(local.tab)) original = local.tab;
@@ -558,12 +560,17 @@ export function mergeLayouts(
 }
 
 function fingerprints(copy: Workspace, pending?: TabVersion[], pulled?: Workspace) {
-  // Until a pull sees the tab or a push succeeds, the first upload is
-  // our only comparison point. A rejected retry isn't a newer baseline.
+  // A retry can itself lose its acknowledgement. Recognize that upload
+  // as well as the first version until a pull sees the tab or a push succeeds.
   const prior = new Map(pending?.filter(tab => !tab.deletionId).map(tab => [tab.id, tab]));
   for (const tab of pulled?.layouts ?? []) if (tab.id) prior.delete(tab.id);
-  return copy.layouts.flatMap((tab, i) => tab.id
-    ? [prior.get(tab.id) ?? { id: tab.id, intent: tabIntent(tab), editedAt: editedAt(copy, i) }] : []);
+  return copy.layouts.flatMap((tab, i) => {
+    if (!tab.id) return [];
+    const previous = prior.get(tab.id);
+    const firstIntent = previous?.firstIntent ?? previous?.intent;
+    const intent = tabIntent(tab);
+    return [{ id: tab.id, intent, editedAt: editedAt(copy, i), ...(firstIntent !== intent && { firstIntent }) }];
+  });
 }
 
 export function rememberCloudLayout(
