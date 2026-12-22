@@ -629,6 +629,39 @@ describe("two tabs of one browser", () => {
     expect(cloud.config()?.layouts.find(row => row.name === "Shared")?.layout.instances[0]?.instanceId).toBe("editing");
   });
 
+  test("alternating pulls finish and upload a watchlist despite blocked layout saves", async () => {
+    const { browser, first, second, cloud, a, b } = await connected();
+    browser.refuses = key => key === BROWSER_STORAGE_KEYS.config;
+    first.dispatch({ type: "NEW_LAYOUT", name: "First" });
+    second.dispatch({ type: "NEW_LAYOUT", name: "Second" });
+    first.edit(watchlist("unrelated"));
+    // The other page rewrites its memo between each pull and response.
+    // Stop after five rounds so even an unbounded retry fails promptly.
+    let pulls = 0;
+    a.hooks.pause = async () => {
+      if (++pulls <= 5) await b.poll();
+    };
+    await a.poll();
+    expect(pulls).toBe(1);
+    expect(ids(cloud.config()!.watchlists)).toContain("unrelated");
+    expect(cloud.config()!.layouts.map(tab => tab.name)).toEqual(["Research", "Monitor", "Macro"]);
+  });
+
+  test("a stream of sibling commits defers further retries to the next poll", async () => {
+    const { first, second, a, b } = await connected();
+    let pulls = 0;
+    a.hooks.pause = async () => {
+      if (++pulls > 5) return;
+      second.dispatch({ type: "NEW_LAYOUT", name: "Other " + pulls });
+      await b.poll();
+    };
+    await a.poll();
+    expect(pulls).toBe(2);
+    a.hooks.pause = undefined;
+    await a.poll();
+    expect(first.layoutNames).toEqual(second.layoutNames);
+  });
+
   test("a late pull cannot overwrite the deletion another page just committed", async () => {
     const { browser, first, second, peer, a, b, c } = await connected();
     peer.dispatch({ type: "NEW_LAYOUT", name: "Transient" });

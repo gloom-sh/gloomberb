@@ -133,7 +133,7 @@ function snapshotContentSignature(snapshot: SyncSnapshot): string {
 // Shared JSON storage keeps object identity until another page saves.
 // Unrelated plugin writes may then return new copies of the same records.
 function sameHistory(a: unknown, b: unknown): boolean {
-  return a === b || JSON.stringify(a) === JSON.stringify(b);
+  return a === b || stableStringify(a) === stableStringify(b);
 }
 
 export class CloudSyncController {
@@ -465,7 +465,11 @@ export class CloudSyncController {
       this.syncQueued = true;
       return this.inFlight;
     }
-    const run = this.syncOnce(options).finally(async () => {
+    // Give a sibling commit one immediate retry. A busy sibling must
+    // still let this request finish and the next regular poll take over.
+    const run = this.syncOnce(options).then(async retry => {
+      if (retry && this.inFlight === run) await this.syncOnce(options);
+    }).finally(async () => {
       if (this.inFlight !== run) return;
       this.inFlight = null;
       if (!this.syncQueued) return;
@@ -476,7 +480,7 @@ export class CloudSyncController {
     return run;
   }
 
-  private async syncOnce(options: { reason?: string; force?: boolean }): Promise<void> {
+  private async syncOnce(options: { reason?: string; force?: boolean }): Promise<"retry" | void> {
     const runtime = this.runtime;
     if (!runtime || workspaceHost().isWorkspaceCurrent?.(runtime.getState().config) === false) return;
     this.syncEpoch += 1;
@@ -533,6 +537,7 @@ export class CloudSyncController {
       // so local-only edits survive the apply.
       const attempts = new Map<string, SyncAttempt>();
       const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts);
+      if (pulled === "retry") return pulled;
       if (!pulled || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
       let snapshot: SyncSnapshot | null;
@@ -581,7 +586,7 @@ export class CloudSyncController {
           }
           return;
         }
-        if (this.retryAfterBrowserCommit(runtime, pushCommit.historyEpoch)) return;
+        if (this.retryAfterBrowserCommit(runtime, pushCommit.historyEpoch)) return "retry";
         this.lastSignature = retry ? null : signature;
         this.appliedRevision = retry ? null : result.revision;
         const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
@@ -614,7 +619,7 @@ export class CloudSyncController {
   private async runPull(
     runtime: SyncRuntime, transport: SyncTransport, generation: number,
     sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>,
-  ): Promise<PullResult | null> {
+  ): Promise<PullResult | "retry" | null> {
     const baselineState = runtime.getState();
     const historyEpoch = this.historyEpoch;
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
@@ -624,7 +629,7 @@ export class CloudSyncController {
       const response = await (early ? early.catch(() => transport.pullSnapshot()) : transport.pullSnapshot());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
-      if (this.retryAfterBrowserCommit(runtime, historyEpoch)) return null;
+      if (this.retryAfterBrowserCommit(runtime, historyEpoch)) return "retry";
 
       // Even if we just pushed this revision, a partial sync must carry
       // forward its exact payload, never the older pull that preceded it.
@@ -853,9 +858,10 @@ export class CloudSyncController {
   private retryAfterBrowserCommit(runtime: SyncRuntime, epoch: number): boolean {
     const store = runtime.baselineStore;
     if (!workspaceHost().isWorkspaceCurrent || !store || this.unsaved) return false;
-    if (epoch === this.historyEpoch && sameHistory(store.load(), this.baseline)
-      && sameHistory(store.loadMemos?.() ?? null, this.memos)) return false;
-    this.syncQueued = true;
+    // Different unsaved tabs can rewrite the shared observation memo
+    // indefinitely. Only a changed baseline invalidates a response.
+    if (epoch === this.historyEpoch && sameHistory(store.load(), this.baseline)) return false;
+    this.setStatus({ phase: "idle" });
     return true;
   }
 
