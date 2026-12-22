@@ -1993,6 +1993,25 @@ test("blocked browser config writes defer only layouts while both contributors s
   }
 });
 
+test("a blocked browser save defers a layout pulled alongside a broker removal", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  const profile = { id: "flex", brokerType: "ibkr", label: "IBKR Flex", config: {} };
+  desktop.dispatch({ type: "SET_CONFIG", config: { ...desktop.state.config, brokerInstances: [profile] } });
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  expect(web.state.config.brokerInstances).toHaveLength(1);
+  desktop.dispatch({ type: "SET_CONFIG", config: { ...desktop.state.config, brokerInstances: [] } });
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+  await desktop.sync("state-change");
+  spyOn(configStore, "saveConfig").mockImplementationOnce(fullBrowserStore().saveConfig);
+  await web.sync("poll");
+  expect(web.state.config.brokerInstances).toHaveLength(0);
+  expect(web.layoutNames()).toEqual(DEFAULT_LAYOUT_NAMES);
+  web.restartFromDisk();
+  await web.sync("startup");
+  await expectConvergence(cloud, [web, desktop], [...DEFAULT_LAYOUT_NAMES, "Desktop"]);
+});
+
 test("a deletion survives different window collation in English and Czech", async () => {
   const { cloud, desktop, web } = await syncedDevices();
   const compare = spyOn(String.prototype, "localeCompare");

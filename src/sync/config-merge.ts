@@ -13,7 +13,6 @@ import { isRecord } from "../utils/guards";
 import {
   isLocalOnlyInstance,
   isLocalOnlyPortfolio,
-  localOnlyScope,
   publicConfig,
   withLocalOnlyEntries,
   type LocalOnlyScope,

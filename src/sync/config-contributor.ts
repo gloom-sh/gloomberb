@@ -129,16 +129,17 @@ export const coreConfigSyncContributor: SyncContributor = {
           brokerInstances: merged.brokerInstances.filter((instance) => !removed.instanceIds.has(instance.id)),
           portfolios: merged.portfolios.filter((portfolio) => !removed.portfolioIds.has(portfolio.id)),
         };
-        await saveConfigImmediately(nextConfig);
-        savedRemoval = true;
+        if (saveLayout) savedRemoval = await saveForSync(nextConfig, attempt);
+        else {
+          await saveConfigImmediately(nextConfig);
+          savedRemoval = true;
+        }
         if (!isCurrent()) return;
         if (getState().config !== source || getState().tickers !== cleaned
           || hasPendingTickerWrites(tickerRepository)) continue;
         break;
       }
     } else if (saveLayout || !valuesEqual(nextConfig, state.config)) {
-      // A crash between recording the merge and saving the tabs would turn a
-      // newly pulled tab into a deletion at launch. Defer only the tabs on failure.
       // A pull can reach disk before a separate outgoing layout edit is
       // acknowledged. Only advance fields actually taken from this pull.
       if (commitApplied && isRecord(payload) && isRecord(baselinePayload)) {
@@ -171,9 +172,7 @@ export const coreConfigSyncContributor: SyncContributor = {
         if (!saved) {
           const merged = live === source ? nextConfig : merge(live);
           if (!merged) return;
-          const { layouts, layout, activeLayoutIndex } = live;
-          nextConfig = { ...merged, layouts, layout, activeLayoutIndex };
-          layoutContext.merged = undefined;
+          nextConfig = merged;
           break;
         }
         if (source === live || valuesEqual(source, live)) break;
@@ -182,6 +181,12 @@ export const coreConfigSyncContributor: SyncContributor = {
         nextConfig = merge(source);
         if (!nextConfig) return;
       }
+    }
+    if (attempt?.retry) {
+      // A pulled tab missing from disk would look deleted at launch.
+      const { layouts, layout, activeLayoutIndex } = getState().config;
+      nextConfig = { ...nextConfig, layouts, layout, activeLayoutIndex };
+      layoutContext.merged = undefined;
     }
     if (!valuesEqual(nextConfig, getState().config)) {
       // Adopting another device's workspace rearranges the screen under the
