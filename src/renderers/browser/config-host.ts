@@ -111,28 +111,38 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
       return shared.mark(config);
     },
     turnToReplaceWorkspace() {
+      if (storage.isInMemory) {
+        // Another account starts from what is saved, which may be its own.
+        storage.leave();
+        return Promise.resolve();
+      }
       // Every open tab hears of a sign-in or a log-out: the one in view replaces the workspace, and the rest reload.
       return globalThis.document?.hidden ? new Promise<void>((resolve) => { setTimeout(resolve, HIDDEN_TAB_WAIT_MS); }) : undefined;
     },
+    workspaceReplaced(config) { shared.markReplacement(config); },
+    keepWorkspaceInMemory() { return storage.keepInMemory(); },
     async saveConfig(config, options) {
       const next = normalizeConfigForSave(browserReady({ ...config, dataDir: BROWSER_DATA_DIR }));
       if (options?.replaceWorkspace) {
         const contents = JSON.stringify(next);
         // All but the boot frame, which shows the workspace before, is this browser's, whoever is signed in.
         const kept = [BROWSER_STORAGE_KEYS.session, BROWSER_STORAGE_KEYS.resources].map((key) => [key, storage.getItem(key)] as const);
+        const tickers = storage.getItem(BROWSER_STORAGE_KEYS.tickers);
         storage.replace({
-          [BROWSER_STORAGE_KEYS.tickers]: storage.getItem(BROWSER_STORAGE_KEYS.tickers),
-          [BROWSER_STORAGE_KEYS.pluginState]: storage.getItem(BROWSER_STORAGE_KEYS.pluginState),
           [BROWSER_STORAGE_KEYS.config]: contents,
-        });
-        shared.replace(mine = contents, config);
+          ...(tickers !== null && { [BROWSER_STORAGE_KEYS.tickers]: tickers }),
+        }, { keepsPluginState: true });
+        shared.replace(mine = contents);
         for (const [key, text] of kept) {
           try { if (text !== null) storage.setItem(key, text); } catch (error) { logFailure("web-config", "Could not keep saved browser data")(error); }
         }
         return;
       }
       // A save asked for before the workspace was replaced, or made from what the app showed then.
-      if (shared.isReplaced(next)) return;
+      if (shared.isReplaced(next)) {
+        logFailure("web-config", "Did not save a config of the workspace that was replaced")(null);
+        return;
+      }
       try { save(next); } catch (error) { logFailure("web-config", "Could not save the workspace")(error); }
     },
     async initDataDir(dataDir) {
@@ -151,9 +161,8 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
       try {
         storage.replace({ [BROWSER_STORAGE_KEYS.config]: JSON.stringify(createBrowserDefaultConfig(dataDir, search, screen?.())) });
       } catch (error) {
-        logFailure("web-config", "Could not save the starter workspace on reset")(error);
         // The page makes it as it loads.
-        storage.replace({});
+        logFailure("web-config", "Could not save the starter workspace on reset")(error);
       }
       storage.leave();
     },

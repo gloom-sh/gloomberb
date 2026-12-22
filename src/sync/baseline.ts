@@ -36,6 +36,35 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
 }
 
 /**
+ * Plugin state as it is written beside a workspace, `set`, that an older release does not find: the sync history goes
+ * by a name it does not know either. Found alone, the history would have it delete that workspace from the cloud.
+ */
+export function withSyncHistoryNamed(pluginState: string, set: string): string {
+  return pluginState.replaceAll(`"${BASELINE_PLUGIN_ID}":`, `"${BASELINE_PLUGIN_ID}${set}":`);
+}
+
+export function withSyncHistoryFound(pluginState: string): string {
+  return pluginState.replace(/"core\.sync@\w+":/g, `"${BASELINE_PLUGIN_ID}":`);
+}
+
+/**
+ * Plugin state that was not written for `set`, the workspace saved beside it. An older release leaves the history it
+ * does not know. Any other is of an unknown owner. Unless a switch is under way it is now, to nobody: neither account's
+ * archive is made of what is saved, and the one signed in opens its own.
+ */
+export function withSyncHistoryOf(set: string, pluginState: string): string {
+  const state = JSON.parse(pluginState) as Record<string, Record<string, unknown>>;
+  const name = Object.keys(state).find((id) => id.startsWith(`${BASELINE_PLUGIN_ID}@`)) ?? BASELINE_PLUGIN_ID;
+  const { [name]: own, [BASELINE_PLUGIN_ID]: _older, ...others } = state;
+  if (!own) return pluginState;
+  const isKnown = name === BASELINE_PLUGIN_ID + set || (own[WORKSPACE_TRANSITION_KEY] as { value?: unknown } | undefined)?.value;
+  const transition = { value: { accountId: null }, schemaVersion: 1, updatedAt: Date.now() };
+  return withSyncHistoryFound(JSON.stringify({
+    ...others, [BASELINE_PLUGIN_ID]: { ...own, ...(!isKnown && { [WORKSPACE_TRANSITION_KEY]: transition }) },
+  }));
+}
+
+/**
  * Persists what this device last pushed so the next pull can tell "the cloud is newer" from "local
  * changed while the app was closed".
  */

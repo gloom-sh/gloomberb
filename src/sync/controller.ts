@@ -20,7 +20,7 @@ import type { LocalMarketDataLookup } from "./local-only";
 import { logFailure } from "../utils/log-failure";
 import { errorMessage } from "../utils/errors";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
-import { turnToReplaceWorkspace } from "../data/config/store";
+import { withExternalConfigChanges, workspaceHost } from "../data/config/store";
 import { settleTickerWrites } from "../data/ticker-writes";
 import { clearSyncedProfileAnalytics } from "./profile-analytics";
 
@@ -49,6 +49,8 @@ interface SyncRuntime {
   getAccountId?: () => string | null | undefined;
   /** Sources whose quotes and bars never leave this device (`BrokerAdapter.localMarketData`); none when absent. */
   isLocalMarketData?: LocalMarketDataLookup;
+  /** Storage has no room for this account's workspace: what is changed in it is gone when the app closes. */
+  onWorkspaceNotStored?: () => void;
 }
 
 /** Kept in the view's storage; the desktop app also keeps a copy on disk (electrobun/view/view-ids.ts). */
@@ -305,11 +307,20 @@ export class CloudSyncController {
       const incoming = pending ? pending.accountId : runtime.getAccountId?.();
       if (incoming === undefined || (!pending && (owner === incoming || (owner === undefined && incoming === null)))) return;
       // What is saved until its turn comes belongs to the outgoing account, so all of it is read after.
-      if (!turn && (turn = turnToReplaceWorkspace())) {
+      if (!turn && (turn = workspaceHost().turnToReplaceWorkspace?.())) {
         await turn;
         continue;
       }
       this.historyEpoch += 1;
+      const open = async (accountId: string | null) => {
+        const archive = accountId === null ? null : store.archive(accountId);
+        const workspace = await installAccountWorkspace(runtime.getState().config, archive, runtime.tickerRepository);
+        clearSyncedProfileAnalytics();
+        runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });
+        const nextHistory = archive ?? { baseline: {}, memos: {} };
+        await store.finish(accountId, nextHistory);
+        this.installAccountHistory(accountId, nextHistory, true);
+      };
       const change = (async () => {
         const history = pending ? null : { baseline: this.loadBaseline(runtime) ?? {}, memos: this.loadMemos(runtime) };
         if (owner === undefined && history) {
@@ -328,19 +339,31 @@ export class CloudSyncController {
           if (!edited) for (const [symbol, ticker] of state.tickers) tickers.set(symbol, ticker);
           await store.begin(incoming, {
             accountId: owner,
-            workspace: { ...history, config: workspaceConfig(state.config), tickers: [...tickers.values()] },
+            workspace: { ...history, config: workspaceConfig(withExternalConfigChanges(state.config)), tickers: [...tickers.values()] },
           });
         } else if (!pending) {
           await store.begin(incoming);
         }
-        const archive = incoming === null ? null : store.archive(incoming);
-        const workspace = await installAccountWorkspace(runtime.getState().config, archive, runtime.tickerRepository);
-        clearSyncedProfileAnalytics();
-        runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });
-        const nextHistory = archive ?? { baseline: {}, memos: {} };
-        await store.finish(incoming, nextHistory);
-        this.installAccountHistory(incoming, nextHistory, true);
-      })().finally(() => {
+        await open(incoming);
+      })().catch(async (error: unknown) => {
+        const { keepWorkspaceInMemory } = workspaceHost();
+        if (owner === undefined || !keepWorkspaceInMemory) throw error;
+        logFailure("sync.controller", "Saving an account's workspace failed")(error);
+        try {
+          // What is saved goes back to its owner. A signed-out workspace has no archive: it is still there.
+          if (store.pending() && owner !== null && store.archive(owner)) await open(owner);
+          else if (store.pending() && owner === null && incoming !== null) await store.finish(null, { baseline: {}, memos: {} });
+        } catch (refused) {
+          // The next load tries the switch again.
+          logFailure("sync.controller", "Undoing an account switch failed")(refused);
+        }
+        const account = runtime.getAccountId?.();
+        if (!store.pending() && (account === undefined || account === owner)) return;
+        // The switch is made over, for this copy of the app alone.
+        if (!keepWorkspaceInMemory()) throw error;
+        turn = Promise.resolve();
+        runtime.onWorkspaceNotStored?.();
+      }).finally(() => {
         this.workspaceChange = null;
         this.emit();
       });

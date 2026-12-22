@@ -15,6 +15,10 @@ export interface ConfigStoreHost {
   saveConfig(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void>;
   /** Resolves when this copy of the app may replace the workspace, where another open one may do it instead. */
   turnToReplaceWorkspace?(): Promise<void> | undefined;
+  /** `config` is what the app goes on with since the workspace was replaced: a save made from an older one is refused. */
+  workspaceReplaced?(config: AppConfig): void;
+  /** Keeps what this copy of the app saves from here on in memory, and leaves storage as it is; false when it cannot. */
+  keepWorkspaceInMemory?(): boolean;
   claimReleaseNotes?(dataDir: string, version: string): Promise<boolean>;
   initDataDir(dataDir: string): Promise<AppConfig>;
   resetAllData(dataDir: string): Promise<void>;
@@ -58,8 +62,16 @@ export async function saveConfig(config: AppConfig, options?: { replaceWorkspace
   return (await getHost()).saveConfig(config, options);
 }
 
-export function turnToReplaceWorkspace(): Promise<void> | undefined {
-  return configuredHost?.turnToReplaceWorkspace?.();
+/** What the configured host has to say about replacing the workspace. */
+export function workspaceHost(): Pick<ConfigStoreHost, "turnToReplaceWorkspace" | "workspaceReplaced" | "keepWorkspaceInMemory"> {
+  return configuredHost ?? {};
+}
+
+/** `config` with what another open copy of the app has saved since, whether or not this one watches for that now. */
+export function withExternalConfigChanges(config: AppConfig): AppConfig {
+  let latest = config;
+  configuredHost?.watchExternalChanges?.(config.dataDir, (change) => { latest = change.apply(latest); })();
+  return latest;
 }
 
 /** Only a known prior claim suppresses the automatic open. */

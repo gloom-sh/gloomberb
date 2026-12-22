@@ -7,6 +7,7 @@ import { createTestTicker } from "../../test-support/ticker";
 import { createPaneInstance, type AppConfig, type LayoutConfig } from "../../types/config";
 import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
+import { isAccountWorkspaceBlocked } from "../../sync/account-workspace";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "../../sync/baseline";
 import { CloudSyncController } from "../../sync/controller";
 import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
@@ -19,6 +20,8 @@ interface OpenTab {
   channel: EventTarget;
   /** What a tab too busy to hear of the others' writes still reads, and what it hears of once it is not. */
   busy: { seen: Map<string, string>; late: Array<() => void> } | null;
+  /** Its page is gone: nothing it still does reaches storage. */
+  closed?: boolean;
 }
 
 /** One browser profile: every tab's local storage, the `storage` events each write sends the other tabs, and their channel. */
@@ -26,6 +29,10 @@ class Browser {
   readonly values = new Map<string, string>();
   writes = 0;
   full = false;
+  /** How many characters storage holds, keys included. */
+  quota = Infinity;
+  /** The page that writes next closes after this many more writes. */
+  closesAfter = Infinity;
   /** Keys storage has no room for. */
   refuses: (key: string) => boolean = () => false;
   /** Runs once a tab has written a key. */
@@ -42,6 +49,7 @@ class Browser {
       for (const other of others) if (!other.busy) other[target].dispatchEvent(event());
     };
     const write = (key: string, newValue: string | null) => {
+      if (tab.closed) throw new Error("This page is closed.");
       const oldValue = this.values.get(key) ?? null;
       if (oldValue === newValue) return;
       for (const values of [this.values, tab.busy?.seen]) {
@@ -51,11 +59,19 @@ class Browser {
       this.writes += 1;
       tell("events", () => Object.assign(new Event("storage"), { key, oldValue, newValue }));
       this.onWrite(key);
+      this.closesAfter -= 1;
+      if (this.closesAfter > 0) return;
+      this.closesAfter = Infinity;
+      tab.closed = true;
+      this.tabs.splice(this.tabs.indexOf(tab), 1);
+      throw new Error("This page is closed.");
     };
-    const storage: StorageLike = {
+    const storage: StorageLike & { keys(): string[] } = {
+      keys: () => [...this.values.keys()],
       getItem: (key) => (tab.busy?.seen ?? this.values).get(key) ?? null,
       setItem: (key, value) => {
-        if (this.full || this.refuses(key)) throw new DOMException("full", "QuotaExceededError");
+        const more = key.length + value.length - (this.values.has(key) ? key.length + this.values.get(key)!.length : 0);
+        if (this.full || this.refuses(key) || (more > 0 && this.used + more > this.quota)) throw new DOMException("full", "QuotaExceededError");
         write(key, value);
       },
       removeItem: (key) => write(key, null),
@@ -75,6 +91,8 @@ class Browser {
   }
 
   closeAll() { this.tabs.length = 0; }
+  close(index: number) { this.tabs.splice(index, 1); }
+  get used() { return [...this.values].reduce((sum, [key, value]) => sum + key.length + value.length, 0); }
 
   async open(search = "") {
     const tab = new Tab(this, search);
@@ -87,6 +105,9 @@ class Browser {
 class Tab {
   state!: AppState;
   reloads = 0;
+  /** Who is signed in; what the app knows of it before it has looked is whose workspace is saved. */
+  account: string | null | undefined;
+  private stopWatching = () => {};
   readonly storage: TabStorage;
   readonly tickers: JsonTickerRepository;
   readonly persistence: JsonPersistence;
@@ -103,7 +124,12 @@ class Tab {
 
   async load() {
     this.state = createInitialState(await this.store.loadConfig(BROWSER_DATA_DIR));
-    this.store.watchExternalChanges!(BROWSER_DATA_DIR, (change) => {
+    this.watch();
+  }
+  /** The app takes other tabs' changes in while the workspace it holds is the account's (app.tsx). */
+  private watch() {
+    this.stopWatching();
+    this.stopWatching = this.blocked ? () => {} : this.store.watchExternalChanges!(BROWSER_DATA_DIR, (change) => {
       const next = change.apply(this.config);
       if (next !== this.config) this.dispatch({ type: "SET_CONFIG", config: next });
     });
@@ -126,6 +152,8 @@ class Tab {
     const controller = new CloudSyncController();
     const { pluginState } = this.persistence;
     setConfigStoreHost(this.store);
+    this.account = account;
+    this.watch();
     try {
       controller.setRuntime({
         getState: () => this.state,
@@ -143,9 +171,16 @@ class Tab {
     } finally {
       setConfigStoreHost(null);
       controller.clearRuntime();
+      this.watch();
     }
   }
-  get owner() { return createAccountWorkspaceStore(this.persistence.pluginState).owner(); }
+  private get workspaceStore() { return createAccountWorkspaceStore(this.persistence.pluginState); }
+  get owner() { return this.workspaceStore.owner(); }
+  /** Whether the app shows nothing but its header, because the saved workspace is not the signed-in account's. */
+  get blocked() {
+    const { workspaceStore } = this;
+    return isAccountWorkspaceBlocked(workspaceStore, this.account === undefined ? workspaceStore.owner() ?? null : this.account);
+  }
 }
 
 const watchlist = (id: string) => (config: AppConfig) => ({ watchlists: [...config.watchlists, { id, name: id }] });
@@ -516,17 +551,18 @@ describe("two tabs of one browser", () => {
     }
   });
 
-  test("a switch or reset storage has no room for leaves the old data or the new, never some of each", async () => {
+  test("a switch or reset storage takes none, or one part, of leaves the old data or the new, never some of each", async () => {
     const parts = { ...BROWSER_STORAGE_KEYS, generation: "gloomberb.web.generation" };
     for (const [part, name] of Object.entries(parts)) {
       const { browser, first, second } = await signedIn("a");
       browser.refuses = (key) => key.startsWith(name);
-      const switched = await first.switchTo("b").then(() => true, () => false);
+      await first.switchTo("b");
       browser.refuses = () => false;
-      const seen = await browser.open();
-      const [lists, rows] = [ids(seen.config.watchlists).includes("theirs"), (await symbols(seen)).includes("AAPL")];
-      expect({ part, switched, lists, rows }).toEqual({ part, switched, lists: rows, rows });
-      expect(second.reloads).toBe(rows ? 0 : 1);
+      expect({ part, ...await seen(first) }).toEqual({ part, blocked: false, owner: "b", lists: [], symbols: [], saved: 0 });
+      // The other tab still holds what is saved, or has left.
+      if (second.reloads === 0) await second.save();
+      const back = await seen(await reopened(browser, "a"));
+      expect({ part, ...back }).toEqual({ part, blocked: false, owner: "a", lists: ["watchlist", "theirs"], symbols: ["AAPL"], saved: 0 });
     }
     for (const [part, name] of Object.entries(parts)) {
       const { browser, first, second } = await signedIn("a");
@@ -535,10 +571,232 @@ describe("two tabs of one browser", () => {
       browser.refuses = () => false;
       await second.save();
       await second.tickers.saveTicker(createTestTicker("LATE"));
-      const seen = await browser.open();
-      const [lists, rows] = [ids(seen.config.watchlists).includes("theirs"), (await symbols(seen)).length > 0];
+      const after = await browser.open();
+      const [lists, rows] = [ids(after.config.watchlists).includes("theirs"), (await symbols(after)).length > 0];
       expect({ part, lists, rows }).toEqual({ part, lists: rows, rows });
     }
+  });
+
+  /** What is there to use: what the app shows and what it finds saved, for whoever is signed in. */
+  const seen = async (tab: Tab) => ({
+    blocked: tab.blocked, owner: tab.owner, lists: ids(tab.config.watchlists), symbols: await symbols(tab),
+    saved: tab.persistence.pluginState.get<string>("osa", "saved")?.value.length ?? 0,
+  });
+  /** The browser closed and opened again, signed in as `account`. */
+  const reopened = async (browser: Browser, account: string | null) => {
+    browser.closeAll();
+    const tab = await browser.open();
+    await tab.switchTo(account);
+    return tab;
+  };
+  /** An account with a list, listings and `plugins` characters of plugin state, and another it was signed in as before. */
+  async function wellFilled(plugins = 200_000, theirs = 1) {
+    const browser = new Browser();
+    const first = await browser.open();
+    await first.switchTo("b");
+    first.edit(() => ({ watchlists: Array.from({ length: theirs }, (_, at) => ({ id: `b${at}`, name: "b".repeat(100) })) }));
+    await first.save();
+    await first.tickers.saveTicker(createTestTicker("BOB"));
+    await first.switchTo("a");
+    first.edit(watchlist("ann"));
+    await first.save();
+    for (const symbol of ["AAPL", "MSFT"]) await first.tickers.saveTicker(createTestTicker(symbol, symbol.repeat(500)));
+    first.persistence.pluginState.set("osa", "saved", "x".repeat(plugins));
+    browser.closeAll();
+    const documents = [BROWSER_STORAGE_KEYS.config, BROWSER_STORAGE_KEYS.tickers].reduce((sum, name) => (
+      sum + [...browser.values].reduce((size, [key, text]) => size + (key.startsWith(name) ? text.length : 0), 0)
+    ), 0);
+    return { browser, documents };
+  }
+  const ann = { blocked: false, owner: "a", lists: ["ann"], symbols: ["AAPL", "MSFT"], saved: 200_000 };
+  const bob = { blocked: false, owner: "b", lists: ["b0"], symbols: ["BOB"], saved: 200_000 };
+
+  test("an account switch or reset has room where the same documents rewritten in place have", async () => {
+    const { browser, documents } = await wellFilled();
+    // The old account's archive beside its own documents, and not a second copy of plugin state.
+    browser.quota = browser.used + documents + 2_000;
+    let tab = await reopened(browser, "a");
+    expect(await seen(tab)).toEqual(ann);
+    await tab.switchTo(null);
+    expect(await seen(tab)).toEqual({ ...ann, owner: null, lists: [], symbols: [] });
+    await tab.switchTo("b");
+    expect(await seen(tab)).toEqual(bob);
+    tab.edit(watchlist("new"));
+    await tab.save();
+    await tab.tickers.saveTicker(createTestTicker("NEW"));
+    tab = await reopened(browser, "b");
+    expect(await seen(tab)).toEqual({ ...bob, lists: ["b0", "new"], symbols: ["BOB", "NEW"] });
+    await tab.switchTo("a");
+    expect(await seen(tab)).toEqual(ann);
+    expect(await seen(await reopened(browser, "a"))).toEqual(ann);
+    expect(await seen(await reopened(browser, "b"))).toEqual({ ...bob, lists: ["b0", "new"], symbols: ["BOB", "NEW"] });
+
+    tab = await browser.open();
+    await tab.reset();
+    expect(await seen(await browser.open())).toMatchObject({ blocked: false, owner: undefined, lists: ["watchlist"], symbols: [], saved: 0 });
+    expect(browser.used).toBeLessThan(documents + 2_000);
+  });
+
+  test("where storage has no room for a switch either way, the app carries on in memory and the saved account stays whole", async () => {
+    // No room for the old account's archive, or, with that saved, for the new one's own large documents.
+    for (const [lacks, theirs] of [["archive", 1], ["documents", 1_000]] as const) {
+      const { browser, documents } = await wellFilled(200_000, theirs);
+      browser.quota = browser.used + (lacks === "archive" ? 500 : documents + 2_000);
+      const theirLists = Array.from({ length: theirs }, (_, at) => `b${at}`);
+      for (const visit of ["first", "again"]) {
+        const tab = await reopened(browser, "b");
+        expect({ lacks, visit, ...await seen(tab) }).toEqual({ lacks, visit, ...bob, lists: theirLists });
+        tab.edit(watchlist("unsaved"));
+        await tab.save();
+        await tab.tickers.saveTicker(createTestTicker("UNSAVED"));
+        expect(await seen(tab)).toEqual({ ...bob, lists: [...theirLists, "unsaved"], symbols: ["BOB", "UNSAVED"] });
+        // Signing in as someone else starts over from what is saved.
+        await tab.switchTo("a");
+        expect(tab.reloads).toBe(1);
+      }
+      const back = await reopened(browser, "a");
+      expect({ lacks, stored: !back.storage.isInMemory, ...await seen(back) }).toEqual({ lacks, stored: true, ...ann });
+      const signedOut = await reopened(browser, null);
+      expect(await seen(signedOut)).toEqual({ ...ann, owner: null, lists: [], symbols: [] });
+      if (lacks === "documents") {
+        // A signed-out workspace has no archive to come back from.
+        signedOut.edit(watchlist("mine"));
+        await signedOut.save();
+        await signedOut.tickers.saveTicker(createTestTicker("MINE"));
+        expect(await seen(await reopened(browser, "b"))).toEqual({ ...bob, lists: theirLists });
+        expect(await seen(await reopened(browser, null))).toEqual({ ...ann, owner: null, lists: ["mine"], symbols: ["MINE"] });
+      }
+      const { quota } = browser;
+      browser.quota = Infinity;
+      expect(await seen(await reopened(browser, "b"))).toEqual({ ...bob, lists: theirLists });
+      const last = await reopened(browser, "a");
+      expect(await seen(last)).toEqual(ann);
+      // A reset wipes what is saved, not only what a tab holds in memory.
+      browser.quota = quota;
+      if (lacks === "archive") browser.quota = browser.used;
+      last.edit(() => ({ watchlists: Array.from({ length: 100 }, (_, at) => ({ id: `a${at}`, name: "a".repeat(100) })) }));
+      await last.switchTo("b");
+      expect([last.storage.isInMemory, last.blocked]).toEqual([true, false]);
+      await last.reset();
+      expect(await seen(await browser.open())).toMatchObject({ blocked: false, owner: undefined, lists: ["watchlist"], symbols: [], saved: 0 });
+    }
+  });
+
+  test("a tab that closes at any point of a switch leaves each account its own workspace", async () => {
+    // Room for everything twice; for both sets of documents; once their lists or listings go; only once both do; for
+    // the old account's archive and not for the new one's large documents.
+    const rooms = { all: Infinity, documents: 3, listings: 1.2, one: 1, archive: 1 };
+    const settingsLost = new Set<string>();
+    const now = Date.now();
+    const clock = spyOn(Date, "now");
+    for (const [room, times] of Object.entries(rooms)) {
+      const theirs = room === "archive" ? 1_000 : 1;
+      const theirBob = { ...bob, lists: Array.from({ length: theirs }, (_, at) => `b${at}`) };
+      let closed = true;
+      for (let writes = 1; closed; writes += 1) {
+        for (const next of ["a", "b", null]) {
+          clock.mockReturnValue(now);
+          const { browser, documents } = await wellFilled(200_000, theirs);
+          const tab = await reopened(browser, "a");
+          tab.edit(() => ({ timezone: "Asia/Tokyo" }));
+          await tab.save();
+          browser.quota = browser.used + documents * times;
+          browser.closesAfter = writes;
+          await tab.switchTo("b").catch(() => {});
+          closed = browser.closesAfter === Infinity;
+          browser.closesAfter = Infinity;
+          const when = { room, writes, next };
+          const after = await reopened(browser, next);
+          const expected = next === "a" ? ann : next === "b" ? theirBob : { ...ann, owner: null, lists: [], symbols: [] };
+          expect({ when, ...await seen(after) }).toEqual({ when, ...expected });
+          if (after.config.timezone !== "Asia/Tokyo") settingsLost.add(room);
+          expect({ when, ...await seen(await reopened(browser, "a")) }).toEqual({ when, ...ann });
+          expect({ when, ...await seen(await reopened(browser, "b")) }).toEqual({ when, ...theirBob });
+          // Nor does what it was writing stay in the way.
+          clock.mockReturnValue(now + 120_000);
+          await browser.open();
+          const names = [...browser.values.keys()].map((key) => key.replace(/@.*/, ""));
+          expect({ when, names }).toEqual({ when, names: [...new Set(names)] });
+        }
+      }
+    }
+    // The config holds this browser's own settings too: gone if it closes between the removal of one and the next one's write.
+    expect([...settingsLost]).toEqual(["one", "archive"]);
+  });
+
+  test("a tab still on the old account writes nothing into the new one that shares its plugin state either", async () => {
+    for (const heard of [true, false]) {
+      const { browser, documents } = await wellFilled();
+      const [first, second] = [await browser.open(), await browser.open()];
+      await first.switchTo("a");
+      await second.tickers.loadAllTickers();
+      second.persistence.pluginState.get("osa", "saved");
+      browser.quota = browser.used + documents + 2_000;
+      const release = browser.hold(1);
+      await first.switchTo("b");
+      // No tab that knows of the switch is left to see what the old one writes.
+      if (!heard) browser.close(0);
+      second.edit(watchlist("late"));
+      await second.save();
+      await second.tickers.saveTicker(createTestTicker("LATE"));
+      second.persistence.pluginState.set("osa", "late", 1);
+      createSyncBaselineStore(second.persistence.pluginState).save({ config: "theirs" });
+      if (heard) {
+        release();
+        expect(await seen(first)).toEqual(bob);
+        first.persistence.pluginState.set("osa", "later", 1);
+      }
+      const after = await reopened(browser, "b");
+      expect({ heard, ...await seen(after) }).toEqual({ heard, ...bob });
+      expect(createSyncBaselineStore(after.persistence.pluginState).load()).toEqual({});
+      if (heard) expect(after.persistence.pluginState.keys("osa").sort()).toEqual(["later", "saved"]);
+      const back = await seen(await reopened(browser, "a"));
+      // Unheard, the archive is gone with the plugin state written over: nothing of the other account takes its place.
+      expect({ heard, ...back }).toEqual({ heard, ...ann, ...(!heard && { lists: [], symbols: [] }) });
+    }
+  });
+
+  test("an older release opened after a switch takes the workspace it cannot find for one not synced yet, not for a deleted one", async () => {
+    for (const room of ["both sets", "one"]) {
+      const { browser, documents } = await wellFilled();
+      // As that release left it, everything is still under the first keys.
+      for (const [key, text] of [...browser.values]) {
+        browser.values.delete(key);
+        if (key !== BROWSER_SAVED_DATA_KEY) browser.values.set(key.replace(/@.*/, ""), text.trimEnd());
+      }
+      if (room === "one") browser.quota = browser.used + documents + 2_000;
+      const synced = { config: "theirs" };
+      await createSyncBaselineStore((await reopened(browser, "b")).persistence.pluginState).save(synced);
+      browser.closeAll();
+      const older = browser.page().storage;
+      const found = JSON.parse(older.getItem(BROWSER_STORAGE_KEYS.pluginState) ?? "{}");
+      expect([older.getItem(BROWSER_STORAGE_KEYS.config), "core.sync" in found]).toEqual([null, false]);
+      // It syncs a workspace of its own, and saves all it holds.
+      const row = (value: unknown) => ({ value, schemaVersion: 1, updatedAt: 1 });
+      const sync = { account: row({ id: "b" }), "last-synced-payloads": row({ config: "older" }) };
+      older.setItem(BROWSER_STORAGE_KEYS.pluginState, JSON.stringify({ ...found, "core.sync": sync }));
+      older.setItem(BROWSER_STORAGE_KEYS.config, "{}");
+      const after = await reopened(browser, "b");
+      expect({ room, ...await seen(after) }).toEqual({ room, ...bob });
+      expect(createSyncBaselineStore(after.persistence.pluginState).load()).toEqual(synced);
+      expect({ room, ...await seen(await reopened(browser, "a")) }).toEqual({ room, ...ann });
+    }
+  });
+
+  test("the workspace an account opens is saved, though a pane drawn inside another left its state in it", async () => {
+    const { browser, first } = await signedIn("a");
+    await first.switchTo("b");
+    // A save leaves such a pane out, so what it is given is not the config the app goes on with.
+    const { pluginState } = first.persistence;
+    const archive = createAccountWorkspaceStore(pluginState).archive("a")!;
+    archive.config.layouts[0]!.paneState = { "embed:x": { v: 1 } };
+    pluginState.set("core.sync", "workspace:a", archive);
+    await first.switchTo("a");
+    for (const id of ["one", "two"]) {
+      first.edit(watchlist(id));
+      await first.save();
+    }
+    expect(ids((await browser.open()).config.watchlists)).toEqual(expect.arrayContaining(["theirs", "one", "two"]));
   });
 
   test("the first entries two tabs save at once, and three tabs' in any order, all stay", async () => {

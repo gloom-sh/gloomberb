@@ -68,13 +68,17 @@ export class SharedConfigChanges {
     return value;
   }
 
-  /** `config` was saved, as `contents`, in place of the one every copy so far is of. */
-  replace(contents: string, config: object): void {
+  /** `contents` was saved in place of the config every copy so far is of. */
+  replace(contents: string): void {
     this.known = contents;
     // One more change, that alters nothing: only what is marked from here on holds it.
     this.changes.push({ index: this.changes.length, apply: (value) => value });
     this.replaced = this.changes.length;
-    this.mark(config);
+  }
+
+  /** Marks `value` as a copy of the config that took the last one's place. */
+  markReplacement(value: object): void {
+    this.mark(value, this.replaced);
   }
 
   /** Compares what is saved with what this program knows of it, and records what another changed. */

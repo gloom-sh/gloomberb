@@ -1,5 +1,6 @@
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
+import { workspaceHost } from "../data/config/store";
 import { settleTickerWrites } from "../data/ticker-writes";
 import { saveConfigImmediately } from "../state/config-save-scheduler";
 import { createDefaultConfig, type AppConfig } from "../types/config";
@@ -61,5 +62,7 @@ export async function installAccountWorkspace(
     for (const ticker of tickers.values()) await repository.saveTicker(ticker);
     await saveConfig();
   }
+  // What was saved may be a copy of it.
+  workspaceHost().workspaceReplaced?.(next);
   return { config: next, tickers };
 }
