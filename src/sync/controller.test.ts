@@ -5,6 +5,7 @@ import {
   type AppAction,
   type AppState,
 } from "../core/state/app/state";
+import { BROWSER_STORAGE_KEYS } from "../data/json-storage";
 import * as configStore from "../data/config/store";
 import { createBrowserConfigStore } from "../renderers/browser/config-host";
 import { captureConfigSaves } from "../test-support/config-store";
@@ -61,9 +62,11 @@ function syncRuntime({
   getState = () => ({} as AppState),
   dispatch = () => {},
   baselineStore,
+  tickerRepository,
   getSessionIdentity,
   getAccountId,
 }: {
+  tickerRepository?: TickerRepository;
   transport: SyncTransport;
   contributors?: SyncContributor[];
   getState?: () => AppState;
@@ -75,7 +78,7 @@ function syncRuntime({
   return {
     getState,
     dispatch,
-    tickerRepository: {} as TickerRepository,
+    tickerRepository: tickerRepository ?? {} as TickerRepository,
     ...(baselineStore ? { baselineStore } : {}),
     getSessionIdentity,
     getAccountId,
@@ -1420,7 +1423,7 @@ function createSharedCloud() {
       } } };
       revision += 1;
     },
-    transport: (device: { online: boolean; duringPull?: () => void; beforePush?: () => Promise<void> }): SyncTransport => ({
+    transport: (device: { online: boolean; duringPull?: () => void; afterPush?: () => void; beforePush?: () => Promise<void> }): SyncTransport => ({
       id: "shared-cloud",
       isAvailable: () => true,
       pullSnapshot: async () => {
@@ -1434,6 +1437,7 @@ function createSharedCloud() {
         if (options?.baseRevision != null && options.baseRevision !== revision) throw new SyncRevisionConflictError();
         snapshot = next;
         revision += 1;
+        device.afterPush?.();
         return { revision, updatedAt: next.createdAt };
       },
     }),
@@ -1445,7 +1449,7 @@ function createSharedCloud() {
  * survive a restart. A terminal has no desktop windows, so like the terminal
  * app it draws a pane in one as a floating pane.
  */
-function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string, { terminal = false } = {}) {
+function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string, { terminal = false, repository }: { terminal?: boolean; repository?: TickerRepository } = {}) {
   let config = createDefaultConfig(`/devices/${name}`);
   let baseline: Record<string, unknown> | null = null;
   let memos: Record<string, unknown> | null = null;
@@ -1460,6 +1464,7 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
       const saved = configSaves.findLast(entry => entry.dataDir === config.dataDir);
       device.restart(saved ?? createDefaultConfig(config.dataDir));
     },
+    afterPush: undefined as (() => void) | undefined,
     duringPull: undefined as (() => void) | undefined,
     beforePush: undefined as (() => Promise<void>) | undefined,
     /** Sees what sync is about to apply, as the app does before it applies it. */
@@ -1482,7 +1487,8 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
       state = createInitialState(terminal ? materializeDetachedLayouts(loaded) : loaded);
       controller = startController({
         transport: cloud.transport(device),
-        contributors: [device.contributor],
+        tickerRepository: repository,
+        contributors: repository ? [device.contributor, coreCollectionsSyncContributor] : [device.contributor],
         getState: () => state,
         dispatch: (action) => {
           device.onSyncDispatch?.(action);
@@ -1836,6 +1842,131 @@ test.each([false, true])("upgrading a v0.21.4 baseline and memo keeps edits and 
   upgrading.restart();
   await upgrading.sync("startup");
   await expectConvergence(cloud, [peer, upgrading], [edit ? "Offline" : "Home", "Existing", "New"]);
+});
+
+function removeTabIds(device: Device, start: number) {
+  const config = device.state.config;
+  device.dispatch({ type: "SET_CONFIG", config: {
+    ...config, layouts: config.layouts.map((tab, i) => i < start ? tab : { ...tab, id: undefined }),
+  } });
+}
+
+test.each([false, true])("a lost push response keeps two identical tabs exactly once each (legacy %s)", async legacy => {
+  const { cloud, web, desktop } = await syncedDevices();
+  for (let i = 0; i < 2; i++) web.dispatch({ type: "NEW_LAYOUT", name: "Twin" });
+  if (legacy) removeTabIds(web, 3);
+  web.afterPush = () => { throw new Error("response lost"); };
+  await web.sync("state-change");
+  web.afterPush = undefined;
+  const uploaded = cloud.config()!.layouts.slice(3).map(tab => tab.id);
+  web.restartFromDisk();
+  const saved = web.state.config.layouts.slice(3).map(tab => tab.id);
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
+  expect(new Set(uploaded.filter(Boolean)).size).toBe(2);
+  expect(saved).toEqual(uploaded);
+});
+
+test("a pull interrupted after saving idless twins but before recording history matches each once", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Twin" });
+  const twin = { ...desktop.state.config.layouts.at(-1)!, id: undefined };
+  cloud.updateConfig(config => ({ ...config, layouts: [...config.layouts, twin, twin] }));
+  const history = web.history();
+  spyOn(configStore, "saveConfig").mockImplementationOnce(async config => {
+    configSaves.push(config);
+    web.restartFromDisk();
+  });
+  await web.sync("poll");
+  expect(web.history()).toEqual(history);
+  expect(web.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
+  await web.sync("startup");
+  expect(web.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
+  expect(new Set(cloud.config()!.layouts.map(tab => tab.id).filter(Boolean)).size).toBe(5);
+});
+
+function fullBrowserStore() {
+  return createBrowserConfigStore({
+    getItem: () => null,
+    setItem: key => {
+      if (key === BROWSER_STORAGE_KEYS.config) throw new DOMException("full", "QuotaExceededError");
+    },
+    removeItem: () => {},
+  });
+}
+
+test.each(["initDataDir", "resetAllData"] as const)("browser %s keeps working when the config key rejects writes", async method => {
+  const browser = fullBrowserStore();
+  await browser[method]("browser://local");
+  expect((await browser.loadConfig("browser://local")).onboardingComplete).toBe(true);
+});
+
+test("blocked browser config writes defer only layouts while both contributors sync in both directions", async () => {
+  const cloud = createSharedCloud();
+  const db = new AppPersistence(":memory:");
+  const desktop = createDevice(cloud, "desktop", { repository: new TickerRepository(db.tickers) });
+  const web = createDevice(cloud, "web", { repository: new TickerRepository(db.tickers) });
+  const edit = (device: Device, symbol: string) => {
+    device.dispatch({ type: "SET_CONFIG", config: {
+      ...device.state.config, watchlists: [{ id: "list", name: symbol }],
+      portfolios: [{ id: "portfolio", name: symbol, currency: "USD" }],
+    } });
+    device.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker(symbol, symbol, { watchlists: ["list"] }) });
+  };
+  const check = (device: Device, symbol: string) => {
+    expect(device.state.config.watchlists[0]?.name).toBe(symbol);
+    expect(device.state.config.portfolios[0]?.name).toBe(symbol);
+    expect(device.state.tickers.has(symbol)).toBe(true);
+  };
+  try {
+    await desktop.sync("startup");
+    await web.sync("startup");
+    const baseline = web.history().baseline as AppState["config"];
+    desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+    edit(desktop, "AAPL");
+    await desktop.sync("state-change");
+    const browser = fullBrowserStore();
+    spyOn(configStore, "saveConfig").mockImplementation(async config => {
+      if (config.dataDir === "/devices/web") return browser.saveConfig(config);
+      configSaves.push(config);
+    });
+    web.dispatch({ type: "NEW_LAYOUT", name: "Web" });
+    await web.sync("poll");
+    check(web, "AAPL");
+    edit(web, "NVDA");
+    await web.sync("state-change");
+    await desktop.sync("poll");
+    check(desktop, "NVDA");
+    expect(web.layoutNames()).toContain("Web");
+    expect(cloudLayoutNames(cloud)).toEqual([...DEFAULT_LAYOUT_NAMES, "Desktop"]);
+    expect((web.history().baseline as AppState["config"]).layouts).toEqual(baseline.layouts);
+    expect(web.phase()).toBe("error");
+    spyOn(configStore, "saveConfig").mockImplementation(async config => { configSaves.push(config); });
+    await web.sync("poll");
+    await expectConvergence(cloud, [web, desktop], [...DEFAULT_LAYOUT_NAMES, "Desktop", "Web"]);
+  } finally {
+    db.close();
+  }
+});
+
+test("a deletion survives different window collation in English and Czech", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  const compare = spyOn(String.prototype, "localeCompare");
+  try {
+    for (const [locale, device] of [["en", desktop], ["cs", web]] as const) {
+      const collator = new Intl.Collator(locale);
+      compare.mockImplementation(function (this: string, other: string) { return collator.compare(this, other); });
+      if (device === desktop) {
+        addPane(device, "chart-composer");
+        addPane(device, "econ-calendar");
+        device.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+      }
+      await device.sync("poll");
+    }
+    expect(cloudLayoutNames(cloud)).toEqual(["Home", "Monitor"]);
+  } finally {
+    compare.mockRestore();
+  }
 });
 
 test("a crash immediately after a pull reopens the persisted tabs before sync history can delete them", async () => {
