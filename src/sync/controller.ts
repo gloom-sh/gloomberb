@@ -854,10 +854,12 @@ export class CloudSyncController {
   }
 
   private browserBaseline(runtime: SyncRuntime, shared: Record<string, unknown> | null) {
-    if (!shared || shared === this.baseline) return shared;
-    const next = { ...shared };
+    if (!shared || shared === this.baseline) return this.baseline;
+    // A sibling's commit says nothing about which values this page has
+    // seen. Keep even an absent baseline unless the contributor opts in.
+    const next = { ...this.baseline };
     for (const { contributor } of runtime.getContributors()) {
-      if (contributor.browserBaseline) {
+      if (contributor.browserBaseline && contributor.id in shared) {
         next[contributor.id] = contributor.browserBaseline(this.baseline?.[contributor.id], shared[contributor.id]);
       }
     }

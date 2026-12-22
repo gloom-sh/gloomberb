@@ -52,7 +52,7 @@ export const coreConfigSyncContributor: SyncContributor = {
   schemaVersion: 1,
   // Only layouts wait for a successful config save. Other fields may
   // have reached a sibling's baseline without ever reaching this page.
-  browserBaseline: (local, shared) => isRecord(local) ? withWorkspaceFrom(local, shared) : shared,
+  browserBaseline: (local, shared) => withWorkspaceFrom(isRecord(local) ? local : {}, shared),
   collect: async ({ state, baselinePayload, memo, dispatch, attempt }) => {
     let config = state.config;
     // A first upload or unchanged revision has no apply step. Migrate old
