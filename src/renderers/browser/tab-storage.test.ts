@@ -6,19 +6,39 @@ import { JsonTickerRepository } from "../../data/json-ticker-repository";
 import { createTestTicker } from "../../test-support/ticker";
 import { createPaneInstance, type AppConfig, type LayoutConfig } from "../../types/config";
 import type { TickerPosition } from "../../types/ticker";
+import { setConfigStoreHost } from "../../data/config/store";
+import { createAccountWorkspaceStore, createSyncBaselineStore } from "../../sync/baseline";
+import { CloudSyncController } from "../../sync/controller";
 import { createBrowserConfigStore, BROWSER_DATA_DIR } from "./config-host";
 import { TabStorage } from "./tab-storage";
 
-/** One browser profile: every tab's local storage, and the `storage` events each write sends the other tabs. */
+interface OpenTab {
+  events: EventTarget;
+  channel: EventTarget;
+  /** What a tab too busy to hear of the others' writes still reads, and what it hears of once it is not. */
+  busy: { seen: Map<string, string>; late: Array<() => void> } | null;
+}
+
+/** One browser profile: every tab's local storage, the `storage` events each write sends the other tabs, and their channel. */
 class Browser {
   readonly values = new Map<string, string>();
   writes = 0;
   full = false;
-  private readonly tabs: Array<{ events: EventTarget; busy: { seen: Map<string, string>; events: Event[] } | null }> = [];
+  /** Keys storage has no room for. */
+  refuses: (key: string) => boolean = () => false;
+  /** Runs once a tab has written a key. */
+  onWrite: (key: string) => void = () => {};
+  private readonly tabs: OpenTab[] = [];
 
-  storage(): { storage: StorageLike; events: EventTarget } {
-    const tab: (typeof this.tabs)[number] = { events: new EventTarget(), busy: null };
+  /** What a new tab's page gives it. */
+  page() {
+    const tab: OpenTab = { events: new EventTarget(), channel: new EventTarget(), busy: null };
     this.tabs.push(tab);
+    const tell = (target: "events" | "channel", event: () => Event) => {
+      const others = this.tabs.filter((other) => other !== tab);
+      for (const other of others) other.busy?.late.push(() => { other[target].dispatchEvent(event()); });
+      for (const other of others) if (!other.busy) other[target].dispatchEvent(event());
+    };
     const write = (key: string, newValue: string | null) => {
       const oldValue = this.values.get(key) ?? null;
       if (oldValue === newValue) return;
@@ -27,32 +47,32 @@ class Browser {
         else values?.set(key, newValue);
       }
       this.writes += 1;
-      for (const other of this.tabs) {
-        const event = Object.assign(new Event("storage"), { key, oldValue, newValue });
-        if (other !== tab) other.busy ? other.busy.events.push(event) : other.events.dispatchEvent(event);
-      }
+      tell("events", () => Object.assign(new Event("storage"), { key, oldValue, newValue }));
+      this.onWrite(key);
     };
-    return {
-      events: tab.events,
-      storage: {
-        getItem: (key) => (tab.busy?.seen ?? this.values).get(key) ?? null,
-        setItem: (key, value) => {
-          if (this.full) throw new DOMException("full", "QuotaExceededError");
-          write(key, value);
-        },
-        removeItem: (key) => write(key, null),
+    const storage: StorageLike = {
+      getItem: (key) => (tab.busy?.seen ?? this.values).get(key) ?? null,
+      setItem: (key, value) => {
+        if (this.full || this.refuses(key)) throw new DOMException("full", "QuotaExceededError");
+        write(key, value);
       },
+      removeItem: (key) => write(key, null),
+    };
+    const postMessage = (data: unknown) => tell("channel", () => new MessageEvent("message", { data }));
+    return { storage, events: tab.events as unknown as Window, channel: Object.assign(tab.channel, { postMessage }) as unknown as BroadcastChannel };
+  }
+
+  /** Makes a tab too busy to hear of the others' writes, until the returned call. */
+  hold(index: number): () => void {
+    const tab = this.tabs[index]!;
+    const { late } = tab.busy = { seen: new Map(this.values), late: [] as Array<() => void> };
+    return () => {
+      tab.busy = null;
+      for (const hear of late) hear();
     };
   }
 
-  /** Runs `task` in a tab too busy to hear of the others' writes: they reach it, and it hears of them, once it is done. */
-  async busy(index: number, task: () => Promise<void>) {
-    const tab = this.tabs[index]!;
-    const { events } = tab.busy = { seen: new Map(this.values), events: [] as Event[] };
-    await task();
-    tab.busy = null;
-    for (const event of events) tab.events.dispatchEvent(event);
-  }
+  closeAll() { this.tabs.length = 0; }
 
   async open(search = "") {
     const tab = new Tab(this, search);
@@ -71,8 +91,8 @@ class Tab {
   private readonly store;
 
   constructor(browser: Browser, search: string) {
-    const { storage, events } = browser.storage();
-    this.storage = new TabStorage(storage, events as unknown as Window, () => { this.reloads += 1; });
+    const { storage, events, channel } = browser.page();
+    this.storage = new TabStorage(storage, events, () => { this.reloads += 1; }, channel);
     this.store = createBrowserConfigStore(this.storage, search);
     this.tickers = new JsonTickerRepository(this.storage);
     this.persistence = new JsonPersistence(this.storage);
@@ -98,6 +118,31 @@ class Tab {
   }
   async save(config = this.config, options?: { replaceWorkspace?: boolean }) { await this.store.saveConfig(config, options); }
   reset() { return this.store.resetAllData(BROWSER_DATA_DIR); }
+
+  /** Signs in as `account`, or out: the sync controller swaps the saved workspace, as it does in the app. */
+  async switchTo(account: string | null) {
+    const controller = new CloudSyncController();
+    const { pluginState } = this.persistence;
+    setConfigStoreHost(this.store);
+    try {
+      controller.setRuntime({
+        getState: () => this.state,
+        dispatch: (action) => this.dispatch(action),
+        tickerRepository: this.tickers,
+        baselineStore: createSyncBaselineStore(pluginState),
+        workspaceStore: createAccountWorkspaceStore(pluginState),
+        getSessionIdentity: () => null,
+        getAccountId: () => account,
+        getContributors: () => [],
+        getTransport: () => null,
+      });
+      await controller.requestSync({ reason: "workspace" });
+    } finally {
+      setConfigStoreHost(null);
+      controller.clearRuntime();
+    }
+  }
+  get owner() { return createAccountWorkspaceStore(this.persistence.pluginState).owner(); }
 }
 
 const watchlist = (id: string) => (config: AppConfig) => ({ watchlists: [...config.watchlists, { id, name: id }] });
@@ -229,21 +274,29 @@ describe("two tabs of one browser", () => {
     await first.tickers.saveTicker(createTestTicker("AAPL"));
     first.persistence.pluginState.set("osa", "saved", 1);
     const second = await browser.open();
+    await second.tickers.loadAllTickers();
     second.edit(watchlist("second"));
-    await browser.busy(1, async () => {
-      for (const id of ["first", "again"]) {
-        first.edit(watchlist(id));
-        await first.save();
-      }
-      await first.tickers.saveTicker(createTestTicker("MSFT"));
-      first.persistence.pluginState.set("osa", "saved", 2);
-      await second.save();
-      await second.tickers.saveTicker(createTestTicker("ORCL"));
-      second.persistence.pluginState.set("alerts", "log", 1);
-    });
+    second.edit(() => ({ theme: "dracula" }));
+    const release = browser.hold(1);
+    first.edit(() => ({ theme: "nord" }));
+    await first.tickers.saveTicker(createTestTicker("AAPL", "First", { watchlists: ["first"] }));
+    for (const id of ["first", "again"]) {
+      first.edit(watchlist(id));
+      await first.save();
+    }
+    await first.tickers.saveTicker(createTestTicker("MSFT"));
+    first.persistence.pluginState.set("osa", "saved", 2);
+    await second.save();
+    await second.tickers.saveTicker(createTestTicker("ORCL"));
+    await second.tickers.saveTicker(createTestTicker("AAPL", "Second"));
+    second.persistence.pluginState.set("alerts", "log", 1);
+    release();
     for (const tab of [first, second, await browser.open()]) {
       expect(ids(tab.config.watchlists)).toEqual(expect.arrayContaining(["first", "again", "second"]));
       expect((await tab.tickers.loadAllTickers()).map(({ metadata }) => metadata.ticker).sort()).toEqual(["AAPL", "MSFT", "ORCL"]);
+      // Edited in both: the last save wins.
+      expect(tab.config.theme).toBe("dracula");
+      expect((await tab.tickers.loadTicker("AAPL"))!.metadata).toMatchObject({ name: "Second", watchlists: ["first"] });
       expect(tab.persistence.pluginState.get("osa", "saved")?.value).toBe(2);
       expect(tab.persistence.pluginState.get("alerts", "log")?.value).toBe(1);
     }
@@ -292,6 +345,131 @@ describe("two tabs of one browser", () => {
     await other.save();
     await fresh.save();
     expect(ids((await browser.open()).config.watchlists)).toEqual(["account"]);
+  });
+
+  /** A profile whose saved data belongs to `account`, open in two tabs. */
+  async function signedIn(account: string) {
+    const browser = new Browser();
+    const first = await browser.open();
+    first.edit(watchlist("theirs"));
+    await first.save();
+    await first.switchTo(account);
+    await first.tickers.saveTicker(createTestTicker("AAPL"));
+    const second = await browser.open();
+    await second.tickers.loadAllTickers();
+    return { browser, first, second };
+  }
+  const symbols = async (tab: Tab) => (await tab.tickers.loadAllTickers()).map(({ metadata }) => metadata.ticker).sort();
+
+  test("an account switch takes nothing from a tab still on the old account, whenever its writes and events land", async () => {
+    for (const when of ["during", "unseen"] as const) {
+      const { browser, first, second } = await signedIn("a");
+      const release = when === "unseen" ? browser.hold(1) : () => {};
+      let wrote = false;
+      const write = () => {
+        if (wrote) return;
+        wrote = true;
+        second.edit(watchlist("late"));
+        void second.save();
+        void second.tickers.saveTicker(createTestTicker("LATE"));
+        second.persistence.pluginState.set("osa", "late", 1);
+      };
+      if (when === "during") browser.onWrite = (key) => { if (key.startsWith(BROWSER_STORAGE_KEYS.tickers)) write(); };
+      await first.switchTo("b");
+      browser.onWrite = () => {};
+      write();
+      release();
+      await second.save();
+      await first.save();
+      const fresh = await browser.open();
+      for (const tab of [first, fresh]) {
+        expect({ when, lists: ids(tab.config.watchlists), symbols: await symbols(tab), owner: tab.owner })
+          .toEqual({ when, lists: [], symbols: [], owner: "b" });
+        expect(tab.persistence.pluginState.get("osa", "late")).toBeNull();
+      }
+      expect([first.reloads, second.reloads]).toEqual([0, 1]);
+      // And back: what the old account had is where it was left.
+      await fresh.switchTo("a");
+      expect(await symbols(fresh)).toEqual(["AAPL"]);
+    }
+  });
+
+  test("an old tab's save the switching tab hears of late stays with the old account", async () => {
+    const { browser, first, second } = await signedIn("a");
+    first.edit(watchlist("known"));
+    await first.save();
+    const release = browser.hold(0);
+    second.edit(watchlist("late"));
+    await second.save();
+    await first.switchTo("b");
+    release();
+    await first.save();
+    expect(ids((await browser.open()).config.watchlists)).toEqual([]);
+  });
+
+  test("a switch or reset storage has no room for leaves the old data or the new, never some of each", async () => {
+    const parts = { ...BROWSER_STORAGE_KEYS, generation: "gloomberb.web.generation" };
+    for (const [part, name] of Object.entries(parts)) {
+      const { browser, first, second } = await signedIn("a");
+      browser.refuses = (key) => key.startsWith(name);
+      const switched = await first.switchTo("b").then(() => true, () => false);
+      browser.refuses = () => false;
+      const seen = await browser.open();
+      const [lists, rows] = [ids(seen.config.watchlists).includes("theirs"), (await symbols(seen)).includes("AAPL")];
+      expect({ part, switched, lists, rows }).toEqual({ part, switched, lists: rows, rows });
+      expect(second.reloads).toBe(rows ? 0 : 1);
+    }
+    for (const [part, name] of Object.entries(parts)) {
+      const { browser, first, second } = await signedIn("a");
+      browser.refuses = (key) => key.startsWith(name);
+      await first.reset().catch(() => {});
+      browser.refuses = () => false;
+      await second.save();
+      await second.tickers.saveTicker(createTestTicker("LATE"));
+      const seen = await browser.open();
+      const [lists, rows] = [ids(seen.config.watchlists).includes("theirs"), (await symbols(seen)).length > 0];
+      expect({ part, lists, rows }).toEqual({ part, lists: rows, rows });
+    }
+  });
+
+  test("the first entries two tabs save at once, and three tabs' in any order, all stay", async () => {
+    const add = (tab: Tab, entry: string) => tab.persistence.pluginState.set("osa", entry, entry);
+    const entries = async (browser: Browser) => (await browser.open()).persistence.pluginState.keys("osa").sort();
+    const empty = new Browser();
+    const [one, two] = [await empty.open(), await empty.open()];
+    const first = empty.hold(1);
+    add(one, "a");
+    add(two, "b");
+    first();
+    expect(await entries(empty)).toEqual(["a", "b"]);
+
+    for (const [order, earlier] of [[[1, 2], 0], [[2, 1], 0], [[1, 2], 12]] as const) {
+      const browser = new Browser();
+      // A document names only the tabs that saved last.
+      for (let visit = 0; visit < earlier; visit += 1) {
+        const closed = await browser.open();
+        closed.edit(() => ({ theme: `t${visit}` }));
+        await closed.save();
+        await closed.tickers.saveTicker(createTestTicker("SEED", `Visit ${visit}`));
+        add(closed, "seed");
+      }
+      browser.closeAll();
+      await Bun.sleep(2);
+      const tabs = [await browser.open(), await browser.open(), await browser.open()];
+      add(tabs[0]!, "seed");
+      const releases = [() => {}, browser.hold(1), browser.hold(2)];
+      for (const [at, entry] of ["a", "b", "c"].entries()) {
+        tabs[at]!.edit(watchlist(entry));
+        await tabs[at]!.save();
+        await tabs[at]!.tickers.saveTicker(createTestTicker(entry.toUpperCase()));
+        add(tabs[at]!, entry);
+      }
+      for (const at of order) releases[at]!();
+      expect({ order, entries: await entries(browser) }).toEqual({ order, entries: ["a", "b", "c", "seed"] });
+      const fresh = await browser.open();
+      expect({ order, lists: ids(fresh.config.watchlists).slice(1).sort(), symbols: (await symbols(fresh)).slice(0, 3) })
+        .toEqual({ order, lists: ["a", "b", "c"], symbols: ["A", "B", "C"] });
+    }
   });
 
   test("a save storage refused is made whole by the next one, beside another tab's", async () => {

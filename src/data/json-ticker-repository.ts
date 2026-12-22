@@ -6,6 +6,7 @@ import { hydrateTickerMetadata } from "../tickers/metadata";
 import type { TickerMetadata, TickerRecord } from "../types/ticker";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "./json-storage";
 import { isRecord } from "../utils/guards";
+import { sameProfileJson } from "./profile-merge";
 import { serializeJson } from "./sqlite/json";
 import { mergeTickerRow } from "./ticker-repository";
 import {
@@ -21,6 +22,27 @@ type StoredTickers = Record<string, TickerMetadata>;
 
 /** What the user puts a listing in. */
 const NO_HOLDINGS = { portfolios: [], watchlists: [], positions: [], tags: [], broker_contracts: [], custom: {} } satisfies Partial<TickerMetadata>;
+
+/** The row to save for `metadata`, built on `base`, over the one stored now; null when that one was deleted since. */
+function mergeRow(metadata: TickerMetadata, base: string | undefined, stored: TickerMetadata | undefined): TickerMetadata | null {
+  // A listing another tab saved before this one read it is added to, not replaced.
+  const from = base ?? (stored && serializeJson({ ...stored, ...NO_HOLDINGS }));
+  return mergeTickerRow(metadata, from, stored ? serializeJson(stored) : null);
+}
+
+/** `current`, which was saved last, with the rows an earlier save changed. A row either deleted stays deleted. */
+export function mergeTickerRows(before: StoredTickers, after: StoredTickers, current: StoredTickers): StoredTickers {
+  const merged = { ...current };
+  for (const symbol of Object.keys({ ...before, ...after })) {
+    const [was, now] = [before[symbol], after[symbol]];
+    if (sameProfileJson(was, now)) continue;
+    const last = current[symbol];
+    const row = last && now ? mergeRow(last, was && serializeJson(was), now) : was ? null : now;
+    if (row) merged[symbol] = row;
+    else delete merged[symbol];
+  }
+  return merged;
+}
 
 function normalizeSymbol(symbol: string): string {
   return symbol.trim().toUpperCase();
@@ -40,6 +62,8 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   private readonly data: SafeJsonStorage<StoredTickers>;
   /** Each row as this tab last read or saved it, as JSON: what its next save of the row is compared with. */
   private readonly copies = new Map<string, string>();
+  /** How many times every row was replaced: a write asked for before one belongs to what is gone. */
+  private replacements = 0;
 
   constructor(private readonly storage?: StorageLike, tickers: readonly TickerRecord[] = []) {
     const initial = Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata]));
@@ -84,13 +108,21 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
     });
   }
 
-  replaceAll(tickers: readonly TickerRecord[]): void | Promise<void> {
-    const write = this.withWriteLock(() => {
-      const rows = Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata]));
-      this.data.setStrict(rows);
+  /** Replaces every row together with the config `saveConfig` writes: when either is refused, both stay as they were. */
+  replaceAll(tickers: readonly TickerRecord[], saveConfig: () => Promise<void> = async () => {}): Promise<void> {
+    const rows = Object.fromEntries(tickers.map((ticker) => [normalizeSymbol(ticker.metadata.ticker), ticker.metadata]));
+    return runTickerWrite(this, [], async () => {
+      const unstage = this.storage?.stage?.(BROWSER_STORAGE_KEYS.tickers, JSON.stringify(rows));
+      try {
+        if (!unstage) await this.withWriteLock(() => { this.data.setStrict(rows); });
+        await saveConfig();
+      } finally {
+        unstage?.();
+      }
+      this.replacements += 1;
+      if (unstage) this.data.replaced(rows);
       this.copyAll(rows);
     });
-    if (write) return runTickerWrite(this, [], () => write);
   }
 
   async loadTicker(symbol: string): Promise<TickerRecord | null> {
@@ -114,13 +146,19 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
     return write();
   }
 
+  /** A write of the rows there are now: one that only gets its turn after they were all replaced is refused. */
+  private writeRows<T>(symbol: string, write: () => T, requireLock?: boolean): Promise<T> {
+    const { replacements } = this;
+    return runTickerWrite(this, symbol, () => this.withWriteLock(() => {
+      if (replacements !== this.replacements) throw new Error(`The saved listings were replaced before ${symbol} was saved.`);
+      return write();
+    }, requireLock));
+  }
+
   /** Saves what this tab changed in the row over what another has saved in it since. */
   private writeTicker(symbol: string, metadata: TickerMetadata): void {
     const rows = this.data.readLatest();
-    const stored = Object.hasOwn(rows, symbol) ? serializeJson(rows[symbol]) : null;
-    // A listing another tab saved before this one read it is added to, not replaced.
-    const base = this.copies.get(symbol) ?? (stored === null ? undefined : serializeJson({ ...rows[symbol], ...NO_HOLDINGS }));
-    const row = mergeTickerRow(metadata, base, stored);
+    const row = mergeRow(metadata, this.copies.get(symbol), Object.hasOwn(rows, symbol) ? rows[symbol] : undefined);
     if (!row) return;
     this.data.set({ ...rows, [symbol]: row });
     this.copies.set(symbol, serializeJson(metadata));
@@ -130,7 +168,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   saveTicker(ticker: TickerRecord, snapshot: TickerSaveExpectation, getState: ListingState): Promise<TickerRecord | void>;
   saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation, getState?: ListingState): Promise<TickerRecord | void> {
     const symbol = normalizeSymbol(ticker.metadata.ticker);
-    return runTickerWrite(this, symbol, () => this.withWriteLock(() => {
+    return this.writeRows(symbol, () => {
       if (!snapshot) {
         // Ordinary writes retain the in-memory fallback on quota failure.
         this.writeTicker(symbol, ticker.metadata);
@@ -153,7 +191,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       this.data.setStrict({ ...current, [symbol]: metadata });
       this.copies.set(symbol, serializeJson(metadata));
       return saved;
-    }, !!snapshot));
+    }, !!snapshot);
   }
 
   async createTicker(metadata: TickerMetadata): Promise<TickerRecord> {
@@ -163,12 +201,12 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   }
 
   deleteTicker(symbol: string): Promise<void> {
-    return runTickerWrite(this, symbol, () => this.withWriteLock(() => {
+    return this.writeRows(symbol, () => {
       const key = normalizeSymbol(symbol);
       const tickers = { ...this.data.readLatest() };
       delete tickers[key];
       this.data.set(tickers);
       this.copies.delete(key);
-    }));
+    });
   }
 }

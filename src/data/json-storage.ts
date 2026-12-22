@@ -4,6 +4,8 @@ import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merg
 export interface StorageLike {
   /** Other tabs of the browser write to it too. */
   readonly shared?: boolean;
+  /** Holds a document back to be saved together with the config that replaces the workspace; the returned call drops it. */
+  stage?(key: string, value: string): () => void;
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
@@ -99,6 +101,13 @@ export class SafeJsonStorage<T> {
     this.unsaved = false;
   }
 
+  /** `value` was saved in place of everything before it, what storage had refused included. */
+  replaced(value: T): void {
+    this.value = value;
+    this.text = JSON.stringify(value);
+    this.unsaved = false;
+  }
+
   clear(fallback: T): void {
     this.value = fallback;
     this.text = null;
@@ -106,6 +115,9 @@ export class SafeJsonStorage<T> {
     try { this.storage?.removeItem(this.key); } catch { /* Intentional ignore: Optional browser storage may reject removal in private mode; the in-memory value is cleared. */ }
   }
 }
+
+/** Says which saved data is in use: what its keys end in, then the same for the data it replaced (renderers/browser/tab-storage.ts). */
+export const BROWSER_SAVED_DATA_KEY = "gloomberb.web.generation.v1";
 
 export const BROWSER_STORAGE_KEYS = {
   config: "gloomberb.web.config.v1",

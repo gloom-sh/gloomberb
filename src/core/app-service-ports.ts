@@ -30,7 +30,10 @@ export interface AppPersistencePort {
 export type AppTickerRepositoryPort = Pick<
   TickerRepository,
   "loadAllTickers" | "loadTicker" | "saveTicker" | "createTicker" | "deleteTicker"
-> & { replaceAll?(tickers: readonly TickerRecord[]): void | Promise<void> };
+> & {
+  /** Every row at once, saved together with the config `saveConfig` writes. */
+  replaceAll?(tickers: readonly TickerRecord[], saveConfig?: () => Promise<void>): void | Promise<void>;
+};
 
 export interface AppRuntimeServices {
   persistence: AppPersistencePort;

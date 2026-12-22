@@ -51,14 +51,15 @@ export async function installAccountWorkspace(
   });
   const tickers = new Map((workspace?.tickers ?? []).map((ticker) => [ticker.metadata.ticker, ticker]));
   await settleTickerWrites(repository);
+  const saveConfig = () => saveConfigImmediately(next, { replaceWorkspace: true });
   if (repository.replaceAll) {
-    await repository.replaceAll([...tickers.values()]);
+    await repository.replaceAll([...tickers.values()], saveConfig);
   } else {
     for (const ticker of await repository.loadAllTickers()) {
       if (!tickers.has(ticker.metadata.ticker)) await repository.deleteTicker(ticker.metadata.ticker);
     }
     for (const ticker of tickers.values()) await repository.saveTicker(ticker);
+    await saveConfig();
   }
-  await saveConfigImmediately(next, { replaceWorkspace: true });
   return { config: next, tickers };
 }

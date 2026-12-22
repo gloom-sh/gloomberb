@@ -21,6 +21,7 @@ import { isRecord } from "../../utils/guards";
 import { logFailure } from "../../utils/log-failure";
 
 export const BROWSER_DATA_DIR = "browser://local";
+const HIDDEN_TAB_WAIT_MS = 1_000;
 
 function browserReady(config: AppConfig): AppConfig {
   return { ...config, onboardingComplete: true, onboardingProgress: undefined };
@@ -56,7 +57,7 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
     }
   };
   const write = (contents: string) => {
-    storage.setItem(BROWSER_STORAGE_KEYS.config, contents);
+    storage.setItem(BROWSER_STORAGE_KEYS.config, contents, mine || undefined);
     shared.known = mine = contents;
   };
   /** Finds what another tab saved. */
@@ -112,11 +113,20 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
     async saveConfig(config, options) {
       const next = normalizeConfigForSave(browserReady({ ...config, dataDir: BROWSER_DATA_DIR }));
       if (options?.replaceWorkspace) {
-        storage.startGeneration();
-        try { storage.removeItem(BROWSER_STORAGE_KEYS.bootFrame); } catch (error) {
-          logFailure("web-config", "Could not remove saved boot frame on workspace replacement")(error);
+        // Every open tab hears of a sign-in or a log-out: the one in view replaces the workspace, and the rest reload.
+        if (globalThis.document?.hidden) await new Promise((resolve) => { setTimeout(resolve, HIDDEN_TAB_WAIT_MS); });
+        const contents = JSON.stringify(next);
+        // All but the boot frame, which shows the workspace before, is this browser's, whoever is signed in.
+        const kept = [BROWSER_STORAGE_KEYS.session, BROWSER_STORAGE_KEYS.resources].map((key) => [key, storage.getItem(key)] as const);
+        storage.replace({
+          [BROWSER_STORAGE_KEYS.tickers]: storage.getItem(BROWSER_STORAGE_KEYS.tickers),
+          [BROWSER_STORAGE_KEYS.pluginState]: storage.getItem(BROWSER_STORAGE_KEYS.pluginState),
+          [BROWSER_STORAGE_KEYS.config]: contents,
+        });
+        shared.replace(mine = contents);
+        for (const [key, text] of kept) {
+          try { if (text !== null) storage.setItem(key, text); } catch (error) { logFailure("web-config", "Could not keep saved browser data")(error); }
         }
-        write(JSON.stringify(next));
         return;
       }
       try { save(next); } catch (error) { logFailure("web-config", "Could not save the workspace")(error); }
@@ -130,15 +140,18 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
       // Before the keys go, or the frame saved as the page closes would bring the old layout back.
       stopBootFrameRecorders();
       await resetBrowserResources().catch(logFailure("web-config", "Could not remove cached resources on reset"));
-      for (const key of Object.values(BROWSER_STORAGE_KEYS)) {
+      // These are drawn or fetched again: in a full storage they make room for the starter workspace.
+      for (const key of [BROWSER_STORAGE_KEYS.bootFrame, BROWSER_STORAGE_KEYS.session, BROWSER_STORAGE_KEYS.resources]) {
         try { storage.removeItem(key); } catch (error) { logFailure("web-config", "Could not remove saved browser data on reset")(error); }
       }
       try {
-        storage.setItem(BROWSER_STORAGE_KEYS.config, JSON.stringify(createBrowserDefaultConfig(dataDir, search, screen?.())));
-        storage.startOver();
+        storage.replace({ [BROWSER_STORAGE_KEYS.config]: JSON.stringify(createBrowserDefaultConfig(dataDir, search, screen?.())) });
       } catch (error) {
         logFailure("web-config", "Could not save the starter workspace on reset")(error);
+        // The page makes it as it loads.
+        storage.replace({});
       }
+      storage.leave();
     },
     watchExternalChanges(_dataDir, listener) {
       const report = (change: SharedConfigChange) => listener({ apply: (config) => shared.foldConfig(config, change) });
@@ -162,7 +175,7 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
 }
 
 /** False on a first visit, which opens the starter workspace rather than a saved one. */
-export function hasSavedBrowserConfig(storage: StorageLike = localStorage): boolean {
+export function hasSavedBrowserConfig(storage: StorageLike = tabStorage()): boolean {
   try {
     return storage.getItem(BROWSER_STORAGE_KEYS.config) !== null;
   } catch {

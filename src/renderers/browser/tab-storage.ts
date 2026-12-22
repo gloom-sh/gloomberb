@@ -1,124 +1,270 @@
 import { diffSharedConfig } from "../../data/config/store/shared-layout";
-import { BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
+import { BROWSER_SAVED_DATA_KEY, BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
+import { mergeTickerRows } from "../../data/json-ticker-repository";
 import { sameProfileJson, type ProfileJson } from "../../data/profile-merge";
 import { logFailure } from "../../utils/log-failure";
 
-/** Which reset or account workspace the saved data belongs to; absent until the first one. */
-const GENERATION_KEY = "gloomberb.web.generation.v1";
-
-/** What the user makes: each a document every tab writes whole. */
-const SHARED_DOCUMENTS: readonly string[] = [BROWSER_STORAGE_KEYS.config, BROWSER_STORAGE_KEYS.tickers, BROWSER_STORAGE_KEYS.pluginState];
-
-/** How many of its own last texts a tab keeps, for a save that landed between two of them. */
-const KNOWN_TEXTS = 4;
-
-type StorageEvents = Pick<Window, "addEventListener" | "removeEventListener">;
+type StorageEvents = Pick<Window, "addEventListener">;
 
 type PluginEntries = Record<string, Record<string, ProfileJson>>;
 
-/** Plugin state with each entry one save changed that another left alone. A plugin's value is its own: it is never merged. */
-function withChangedEntries(before: PluginEntries, after: PluginEntries, current: PluginEntries): PluginEntries {
-  let restored = current;
+/** `current` with the entries one save changed, where no other did. A plugin's value is its own: it is never merged. */
+function mergePluginEntries(before: PluginEntries, after: PluginEntries, current: PluginEntries): PluginEntries {
+  let merged = current;
   for (const pluginId of Object.keys({ ...before, ...after })) {
     for (const key of Object.keys({ ...before[pluginId], ...after[pluginId] })) {
       const [was, now] = [before[pluginId]?.[key], after[pluginId]?.[key]];
       if (sameProfileJson(was, now) || !sameProfileJson(was, current[pluginId]?.[key])) continue;
-      const { [key]: _was, ...entries } = restored[pluginId] ?? {};
-      restored = { ...restored, [pluginId]: now === undefined ? entries : { ...entries, [key]: now } };
+      const { [key]: _was, ...entries } = merged[pluginId] ?? {};
+      merged = { ...merged, [pluginId]: now === undefined ? entries : { ...entries, [key]: now } };
     }
   }
-  return restored;
+  return merged;
+}
+
+/** The documents every tab writes whole, and how a save's change to one is made again on another copy of it. */
+const SHARED_DOCUMENTS: Record<string, (before: never, after: never, current: never) => unknown> = {
+  [BROWSER_STORAGE_KEYS.config]: (before: ProfileJson, after: ProfileJson, current: ProfileJson) => (
+    diffSharedConfig(before, after, { ownView: true }).apply(current)
+  ),
+  [BROWSER_STORAGE_KEYS.tickers]: mergeTickerRows,
+  [BROWSER_STORAGE_KEYS.pluginState]: mergePluginEntries,
+};
+
+/**
+ * The saves a stored document holds, by tab: how many, and when the last was made. It names the tabs that saved last;
+ * under no name is when the latest save of the ones it no longer names was made.
+ */
+type SavesHeld = Record<string, readonly [count: number, at: number]>;
+const NAMED_TABS = 10;
+
+/** The latest saves of a document each tab remembers, its own and the others': this many, in this many characters. */
+const REMEMBERED_SAVES = 32;
+const REMEMBERED_TEXT = 8_000_000;
+
+/**
+ * The counts are blank space after the JSON, two bits a character: one write saves both, and nothing that reads the
+ * document sees them. In a key of its own they stop an older release, open in another tab, from adding a listing.
+ */
+const BLANKS = " \t\n\r";
+
+function withCounts(text: string, held: SavesHeld): string {
+  const counts = JSON.stringify(held);
+  return text + Array.from(counts, (character) => [6, 4, 2, 0].map((bits) => BLANKS[(character.charCodeAt(0) >> bits) & 3]).join("")).join("");
+}
+
+function heldIn(raw: string | null): SavesHeld {
+  const blanks = raw?.slice(raw.trimEnd().length) ?? "";
+  const counts = blanks.match(/.{4}/gs)?.map((group) => String.fromCharCode([...group].reduce((code, blank) => code * 4 + BLANKS.indexOf(blank), 0)));
+  try {
+    return JSON.parse(counts?.join("") ?? "{}") as SavesHeld;
+  } catch {
+    // Intentional ignore: blank space this app did not write counts nothing.
+    return {};
+  }
+}
+
+/** One save of a shared document, as every open tab hears of it. */
+interface SharedSave {
+  /** The document's key in storage. */
+  key: string;
+  tab: string;
+  count: number;
+  at: number;
+  /** The saves held by the copy it was made from: it goes on nothing less. */
+  on: SavesHeld;
+  before: string;
+  after: string;
+}
+
+function holds(held: SavesHeld, tab: string, count: number, at: number): boolean {
+  return held[tab] ? held[tab][0] >= count : at <= (held[""]?.[1] ?? 0);
+}
+
+/** Whether a document that holds `held` is without `save`, and can take it. */
+function lacks(held: SavesHeld, { tab, count, at, on }: SharedSave): boolean {
+  return !holds(held, tab, count, at) && Object.entries(on).every(([other, last]) => !other || holds(held, other, ...last));
+}
+
+interface SharedDocument {
+  /** What is stored, as this tab last read or wrote it, then the document in it and the saves that holds. */
+  raw: string | null;
+  text: string | null;
+  held: SavesHeld;
+  /** This tab's saves so far. */
+  count: number;
+  saves: SharedSave[];
 }
 
 /**
- * Local storage as one browser tab uses it. Every open tab keeps a copy of the saved data and writes to the
- * same keys. A reset, or another account's workspace, replaces all of it: a tab still holding the data from
- * before writes nothing more, so it cannot bring that data back, and loads again from what replaced it.
+ * Local storage as one browser tab uses it.
+ *
+ * Every open tab writes the same documents whole, and sees another's write only between its own tasks: two writes can
+ * cross, even under a Web Lock outside Chrome. So each document says which saves it holds, every tab tells the others
+ * of each save it makes, and one that finds a document written without a save makes that change again on top.
+ *
+ * A reset, or another account's workspace, replaces the documents under new keys. One write says which keys are
+ * current, so the change is whole or not made, and a tab still on the old keys can write nothing into the new ones.
  */
 export class TabStorage implements StorageLike {
   readonly shared: boolean;
-  private generation: string | null;
+  private readonly tab = `t${crypto.randomUUID().slice(0, 8)}`;
+  /** What the current documents' keys end in: nothing until the first replacement. */
+  private suffix: string;
   private left = false;
-  /** Each shared document as this tab last wrote it, and the texts it knew were saved there when it did. */
-  private readonly written = new Map<string, { text: string; over: string[] }>();
+  private readonly documents = new Map<string, SharedDocument>();
+  private readonly staged = new Map<string, string>();
+  private readonly listeners = new Map<string, Set<() => void>>();
 
   constructor(
     private readonly storage: StorageLike,
-    private readonly events: StorageEvents | undefined = globalThis.window,
+    events: StorageEvents | undefined = globalThis.window,
     private readonly reload: () => void = () => {},
+    /** Where the tabs tell each other of their saves. */
+    private readonly channel?: Pick<BroadcastChannel, "postMessage" | "addEventListener">,
   ) {
     this.shared = typeof Storage !== "undefined" && storage instanceof Storage;
-    this.generation = this.savedGeneration();
-    this.events?.addEventListener("storage", (event) => {
-      if (!this.leaveIfReplaced()) this.restoreOverwritten(event);
+    const [suffix, replaced] = this.current();
+    this.suffix = suffix;
+    // What a tab closed before it heard of the replacement may have left behind.
+    if (replaced !== undefined) this.removeDocuments(replaced);
+    events?.addEventListener("storage", ({ key: stored }) => {
+      if (this.leaveIfReplaced()) return;
+      // No key: the browser's own "clear site data".
+      for (const key of Object.values(BROWSER_STORAGE_KEYS)) if (stored === null || stored === key + this.suffix) this.changed(key);
+    });
+    channel?.addEventListener("message", ({ data }: MessageEvent<SharedSave>) => {
+      const key = Object.keys(SHARED_DOCUMENTS).find((name) => name + this.suffix === data.key);
+      if (!key || this.leaveIfReplaced()) return;
+      this.remember(key, data);
+      // Heard of only now, it may be missing from what this tab wrote meanwhile.
+      if (lacks(this.document(key).held, data)) this.changed(key);
     });
   }
 
   getItem(key: string): string | null {
-    return this.storage.getItem(key);
+    this.requireCurrent();
+    return Object.hasOwn(SHARED_DOCUMENTS, key) ? this.readShared(key).text : this.storage.getItem(key + this.suffix);
   }
 
-  setItem(key: string, value: string): void {
+  /** `base` is what the first save of a shared document was made from: this tab's own starting copy. */
+  setItem(key: string, value: string, base = "{}"): void {
     this.requireCurrent();
-    const over = SHARED_DOCUMENTS.includes(key) ? this.storage.getItem(key) : null;
-    this.storage.setItem(key, value);
-    if (over === null) return;
-    const last = this.written.get(key);
-    this.written.set(key, { text: value, over: last?.text === over ? [...last.over, over].slice(-KNOWN_TEXTS) : [over] });
+    if (!Object.hasOwn(SHARED_DOCUMENTS, key)) {
+      this.storage.setItem(key + this.suffix, value);
+      return;
+    }
+    const document = this.documents.get(key) ?? this.readShared(key);
+    const { held: on, text } = document;
+    const [count, at] = [document.count + 1, Date.now()];
+    this.writeShared(key, value, { ...on, [this.tab]: [count, at] });
+    document.count = count;
+    const save: SharedSave = { key: key + this.suffix, tab: this.tab, count, at, on, before: text ?? base, after: value };
+    this.remember(key, save);
+    this.channel?.postMessage(save);
   }
 
   removeItem(key: string): void {
     this.requireCurrent();
-    this.storage.removeItem(key);
+    this.storage.removeItem(key + this.suffix);
   }
 
   /** Calls `listener` when another tab writes or removes `key`. */
   onChange(key: string, listener: () => void): () => void {
-    const onStorage = (event: StorageEvent) => {
-      // No key: the browser's own "clear site data".
-      if ((event.key === key || event.key === null) && !this.leaveIfReplaced()) listener();
-    };
-    this.events?.addEventListener("storage", onStorage);
-    return () => this.events?.removeEventListener("storage", onStorage);
+    const listeners = this.listeners.get(key) ?? new Set();
+    this.listeners.set(key, listeners.add(listener));
+    return () => { listeners.delete(listener); };
   }
 
-  /** This tab replaces the saved data and carries on; the others leave. */
-  startGeneration(): void {
-    this.requireCurrent();
-    const generation = crypto.randomUUID();
-    this.storage.setItem(GENERATION_KEY, generation);
-    this.generation = generation;
+  private changed(key: string): void {
+    if (Object.hasOwn(SHARED_DOCUMENTS, key)) this.readShared(key);
+    for (const listener of this.listeners.get(key) ?? []) listener();
   }
 
-  /** The saved data was replaced and no tab holds it: all of them leave, this one too. */
-  startOver(): void {
-    this.requireCurrent();
-    this.storage.setItem(GENERATION_KEY, crypto.randomUUID());
-    this.leaveIfReplaced();
+  /** Holds a document for the next `replace`, until the returned call. */
+  stage(key: string, value: string): () => void {
+    this.staged.set(key, value);
+    return () => { this.staged.delete(key); };
   }
 
   /**
-   * A tab hears of another's save only between its own tasks, so one that was busy, or saved in the same instant,
-   * can write over a save it never saw. The news of that save comes after: its change goes on top of what is saved.
+   * Puts `documents`, and the staged ones, in place of everything saved. This tab carries on with them; the others
+   * leave. When storage refuses any of it, everything stays as it was and this throws.
    */
-  private restoreOverwritten({ key, oldValue, newValue }: StorageEvent): void {
-    const last = key === null ? undefined : this.written.get(key);
-    if (!key || !last || !oldValue || !newValue) return;
-    // Saved by a tab that had this one's.
-    if (oldValue === last.text) this.written.delete(key);
-    if (!last.over.includes(oldValue)) return;
+  replace(documents: Record<string, string | null>): void {
+    this.requireCurrent();
+    const suffix = `@${crypto.randomUUID().slice(0, 8)}`;
+    const replaced = this.suffix;
     try {
-      const saved = this.getItem(key);
-      last.over.push(newValue);
-      if (!saved || saved === newValue) return;
-      const [before, after, current] = [oldValue, newValue, saved].map((text) => JSON.parse(text) as ProfileJson) as [ProfileJson, ProfileJson, ProfileJson];
-      const restored = key === BROWSER_STORAGE_KEYS.pluginState
-        ? withChangedEntries(before as PluginEntries, after as PluginEntries, current as PluginEntries)
-        : diffSharedConfig(before, after, { ownView: true }).apply(current);
-      if (restored !== current) this.storage.setItem(key, last.text = JSON.stringify(restored));
+      for (const [key, text] of Object.entries({ ...documents, ...Object.fromEntries(this.staged) })) {
+        if (text !== null) this.storage.setItem(key + suffix, text);
+      }
+      this.suffix = suffix;
+      this.storage.setItem(BROWSER_SAVED_DATA_KEY, `${suffix} ${replaced}`);
     } catch (error) {
-      logFailure("web-storage", "Could not restore a save another tab made at the same time")(error);
+      this.suffix = replaced;
+      this.removeDocuments(suffix);
+      throw error;
     }
+    this.documents.clear();
+    this.removeDocuments(replaced);
+  }
+
+  /** This tab holds nothing worth saving any more: it writes nothing, and loads again. */
+  leave(): void {
+    this.left = true;
+    this.reload();
+  }
+
+  private document(key: string): SharedDocument {
+    let document = this.documents.get(key);
+    if (!document) this.documents.set(key, document = { raw: null, text: null, held: {}, count: 0, saves: [] });
+    return document;
+  }
+
+  private remember(key: string, save: SharedSave): void {
+    const { saves } = this.document(key);
+    saves.push(save);
+    let size = saves.reduce((sum, { before, after }) => sum + before.length + after.length, 0);
+    while (saves.length > REMEMBERED_SAVES || (size > REMEMBERED_TEXT && saves.length > 1)) {
+      const { before, after } = saves.shift()!;
+      size -= before.length + after.length;
+    }
+  }
+
+  /** The document as it is stored, with the saves it was written without made again. */
+  private readShared(key: string): SharedDocument {
+    const document = this.document(key);
+    const raw = this.storage.getItem(key + this.suffix);
+    if (raw !== document.raw) Object.assign(document, { raw, text: raw?.trimEnd() ?? null, held: heldIn(raw) });
+    if (document.text === null || !document.saves.some((save) => lacks(document.held, save))) return document;
+    try {
+      const merge = SHARED_DOCUMENTS[key]! as (before: unknown, after: unknown, current: unknown) => unknown;
+      let value: unknown = JSON.parse(document.text);
+      let { held } = document;
+      for (let save; (save = document.saves.find((entry) => lacks(held, entry)));) {
+        value = merge(JSON.parse(save.before), JSON.parse(save.after), value);
+        held = { ...held, [save.tab]: [save.count, save.at] };
+      }
+      // When storage refuses it, this tab's next save starts from it.
+      Object.assign(document, { text: JSON.stringify(value), held });
+      this.writeShared(key, document.text, held);
+    } catch (error) {
+      logFailure("web-storage", "Could not make a save again that another tab wrote over")(error);
+      // What cannot be made again is not tried at every read.
+      document.saves = document.saves.filter((save) => !lacks(document.held, save));
+    }
+    return document;
+  }
+
+  private writeShared(key: string, text: string, saves: SavesHeld): void {
+    const { "": unnamed, ...named } = saves;
+    const tabs = Object.entries(named).sort(([, [, a]], [, [, b]]) => b - a);
+    const left = tabs.splice(NAMED_TABS)[0]?.[1] ?? unnamed;
+    const held: SavesHeld = { ...(left && { "": [0, Math.max(left[1], unnamed?.[1] ?? 0)] }), ...Object.fromEntries(tabs) };
+    const raw = withCounts(text, held);
+    this.storage.setItem(key + this.suffix, raw);
+    Object.assign(this.document(key), { raw, text, held });
   }
 
   private requireCurrent(): void {
@@ -127,25 +273,42 @@ export class TabStorage implements StorageLike {
 
   private leaveIfReplaced(): boolean {
     if (this.left) return true;
-    if (this.savedGeneration() === this.generation) return false;
-    this.left = true;
-    this.reload();
+    if (this.current()[0] === this.suffix) return false;
+    this.leave();
+    this.removeDocuments(this.suffix);
     return true;
   }
 
-  private savedGeneration(): string | null {
+  private removeDocuments(suffix: string): void {
+    for (const key of Object.values(BROWSER_STORAGE_KEYS)) {
+      try { this.storage.removeItem(key + suffix); } catch (error) { logFailure("web-storage", "Could not remove replaced data")(error); }
+    }
+  }
+
+  /** What the current documents' keys end in, then the same for the ones they replaced. */
+  private current(): [suffix: string, replaced?: string] {
     try {
-      return this.storage.getItem(GENERATION_KEY);
+      const [suffix = "", replaced] = this.storage.getItem(BROWSER_SAVED_DATA_KEY)?.split(" ") ?? [];
+      return [suffix, replaced];
     } catch {
       // Intentional ignore: storage the page cannot read holds no data another tab could replace.
-      return this.generation ?? null;
+      return [this.suffix ?? ""];
     }
   }
 }
 
 let shared: TabStorage | undefined;
 
+function savesChannel(): BroadcastChannel | undefined {
+  try {
+    return new BroadcastChannel("gloomberb.web.saves");
+  } catch {
+    // Intentional ignore: without one, a tab still makes its own saves again, only not those of one that closed.
+    return undefined;
+  }
+}
+
 /** This page's local storage. */
 export function tabStorage(): TabStorage {
-  return shared ??= new TabStorage(localStorage, window, () => window.location.reload());
+  return shared ??= new TabStorage(localStorage, window, () => window.location.reload(), savesChannel());
 }

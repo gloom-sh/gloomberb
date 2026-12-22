@@ -38,6 +38,8 @@ export class SharedConfigChanges {
   readonly listeners = new Set<(change: SharedConfigChange) => void>();
   /** In the order they were found. */
   private readonly changes: SharedConfigChange[] = [];
+  /** The changes made to a config that was replaced since. */
+  private replaced = 0;
 
   constructor(private readonly options: SharedConfigDiffOptions = {}) {}
 
@@ -52,13 +54,19 @@ export class SharedConfigChanges {
   /** How many of the changes `value` holds: those found before it was read or took them in. */
   held(value: object, unmarked = this.changes.length): number {
     const held = (value as Record<symbol, unknown>)[CHANGES_HELD];
-    return typeof held === "number" ? held : unmarked;
+    return typeof held === "number" ? Math.max(held, this.replaced) : unmarked;
   }
 
   /** Marks `value` as holding every change found so far, or the first `count`. */
   mark<T extends object>(value: T, count = this.changes.length): T {
     (value as Record<symbol, unknown>)[CHANGES_HELD] = count;
     return value;
+  }
+
+  /** `contents` was saved in place of the config the changes so far were made to: none is folded in any more. */
+  replace(contents: string): void {
+    this.known = contents;
+    this.replaced = this.changes.length;
   }
 
   /** Compares what is saved with what this program knows of it, and records what another changed. */
