@@ -35,12 +35,15 @@ function* files(count: number) {
   yield { ...apple, mode: "replace" as const, csv: fileOf([
     `${named},5,EUR,USD,200`, `${named},-5,EUR,USD,200`, `${named},5,,USD,100`,
   ]) };
+  yield { ...apple, mode: "merge" as const, csv: fileOf([
+    `${named},0.1,USD,USD,100`, `${named},0.2,USD,USD,100`, "AAPL,,NASDAQ,-0.3,USD,USD,100",
+  ]) };
   let seed = 0x7f4a7c15;
   const draw = (n: number) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return Math.floor(seed / 2 ** 32 * n);
   };
-  for (let i = 2; i < count; i++) {
+  for (let i = 3; i < count; i++) {
     const [isin, first, second] = securities[draw(securities.length)]!;
     const named = draw(2) ? first : second;
     const home = draw(3);
@@ -61,9 +64,12 @@ function* files(count: number) {
       }));
     }
     const masks = Array.from({ length: 1 + draw(3) }, () => i % 8 ? [1, 2, 3, 5, 6, 7][draw(6)]! : 2);
+    // Include exact pair and triple cancellations as well as open fractions.
+    const fractions = i % 5 === 0 ? (masks.length === 2 ? [0.1, -0.1] : [0.1, 0.2, -0.3])
+      : i % 5 === 1 ? [0.125, -0.125, 0.375] : i % 5 === 2 ? [0.1, 0.2, -0.15] : null;
     const lines = masks.map((mask, index) => [
       mask & 1 ? named.symbol : "", mask & 2 ? isin : "", mask & 4 ? named.exchange : "",
-      index ? [3, -5, -2, 4][draw(4)] : 5,
+      fractions ? fractions[index] : index ? [3, -5, -2, 4][draw(4)] : 5,
       i % 8 ? ["", "", named.currency, "USD", "EUR"][draw(5)] : "",
       ["", "USD", "EUR", named.currency][draw(4)], ["", 100, 150, 200][draw(4)],
     ].join(","));
@@ -110,7 +116,7 @@ async function run(api: typeof current, sample: Sample) {
   const reason = plan.error || (blocked && api.replaceRefusal(plan))
     || plan.skipped.find((row) => row.line < csv.split("\n").length)?.reason;
   const destinations = plan.rows.filter((row) => key(row.ticker) !== independent).map((row) => ({
-    listing: key(row.ticker), currency: row.ticker.metadata.currency, lines: row.lines,
+    listing: key(row.ticker), currency: row.ticker.metadata.currency, lines: row.lines, shares: row.shares,
   }));
   return { lots: lots([...byKey.values()]), blocked, reason, destinations,
     pending: plan.choices.length, skips: plan.skipped.map((r) => r.kind) };
@@ -135,6 +141,32 @@ function contradiction(csv: string, destination: Outcome["destinations"][number]
     if (price && price !== destination.currency) return "wrong quote currency";
   }
   return null;
+}
+
+// The generated quantities have at most three decimal places. Check every
+// planned total independently in integer thousandths, including zero.
+const thousandths = (line: string) => Math.round(Number(line.split(",")[3]) * 1000);
+
+function wrongTotal(csv: string, destination: Outcome["destinations"][number]) {
+  const lines = csv.split("\n");
+  const sum = destination.lines.reduce((total, line) => total + thousandths(lines[line - 1]!), 0);
+  return sum === 0 || destination.shares !== sum / 1000;
+}
+
+// Main can mistake 0.1 + 0.2 - 0.3 for a position. Replay a cancellation
+// with integer quantities to verify the skip, other holdings and MSFT write.
+async function checkCancellation(base: typeof current, sample: Sample, actual: Outcome, reference: Outcome) {
+  const lines = sample.csv.split("\n").slice(1, -1);
+  if (actual.skips.length !== lines.length || !actual.skips.every((kind) => kind === "netZero")
+    || reference.skips.includes("netZero") || lines.reduce((sum, line) => sum + thousandths(line), 0) !== 0
+    || lines.reduce((sum, line) => sum + Number(line.split(",")[3]), 0) === 0) return false;
+  const scaled = lines.map((line) => {
+    const cells = line.split(",");
+    cells[3] = String(thousandths(line));
+    return cells.join(",");
+  });
+  const result = await run(base, { ...sample, csv: fileOf(scaled) });
+  return Bun.deepEquals(result, actual);
 }
 
 // Count a file in every category it affects, including differences hidden by
@@ -190,6 +222,18 @@ function compare(sample: Sample, before: Outcome["lots"], actual: Outcome, refer
   return { kinds, valid: rejected };
 }
 
+// Main sometimes removes another held listing of a skipped ISIN. Only
+// restore that exact holding, and only for a separately closed ISIN pair.
+function protectOffsetIsin(sample: Sample, reference: Outcome, expected: Outcome["lots"]) {
+  if (sample.mode !== "replace" || !reference.skips.includes("netZero")) return false;
+  const pair = sample.csv.split("\n").slice(1, -1).filter((line) => line.split(",")[1] === sample.isin);
+  if (pair.length !== 2 || thousandths(pair[0]!) + thousandths(pair[1]!) !== 0) return false;
+  const matching = sample.saved.filter((item) => item.metadata.isin === sample.isin);
+  const missing = Object.entries(lots(matching)).filter(([listing]) => !expected[listing]);
+  for (const [listing, original] of missing) expected[listing] = original;
+  return missing.length > 0;
+}
+
 // A second independent baseline for costs. Main rounds and nets by identifier
 // before joining a symbol to an ISIN. Give main the very same amounts under a
 // single identifier and require an exact match of the entire resulting portfolio.
@@ -217,14 +261,7 @@ async function checkCost(base: typeof current, sample: Sample, actual: Outcome, 
   // Compare those with the original file. A skipped ISIN pair must protect
   // every matching holding even if main removed one of them.
   const expected = { ...reference.lots, [key]: corrected };
-  if (sample.mode === "replace" && offset && pair[0]![1] === sample.isin && reference.skips.includes("netZero")) {
-    const matching = sample.saved.filter((item) => item.metadata.isin === sample.isin);
-    for (const [listing, original] of Object.entries(lots(matching))) {
-      if (expected[listing]) continue;
-      expected[listing] = original;
-      causes.push("removed holding of offset ISIN");
-    }
-  }
+  if (protectOffsetIsin(sample, reference, expected)) causes.push("removed holding of offset ISIN");
   return Bun.deepEquals(actual.lots, expected) ? causes : null;
 }
 
@@ -251,8 +288,19 @@ test("generated listing groups cannot write partial totals for new or held listi
     const differences = new Map<string, number>();
     const failures = [];
     let bareFiles = 0;
+    let fractional = 0;
+    let pairs = 0;
+    let triples = 0;
     for (const sample of files(count)) {
       if (sample.bare) bareFiles++;
+      const units = sample.csv.split("\n").slice(1, -1).map(thousandths);
+      if (units.some((value) => value % 1000)) {
+        fractional++;
+        if (units.reduce((a, b) => a + b) === 0) {
+          if (units.length === 2) pairs++;
+          if (units.length === 3) triples++;
+        }
+      }
       const before = lots(sample.saved);
       const actual = await run(current, sample);
       const reference = base && await run(base, sample);
@@ -262,28 +310,42 @@ test("generated listing groups cannot write partial totals for new or held listi
       if (actual.destinations.some((row) => contradiction(sample.csv, row))) {
         failures.push({ sample, actual, reference, listing: "contradiction" });
       }
+      if (actual.destinations.some((row) => wrongTotal(sample.csv, row))) {
+        failures.push({ sample, actual, reference, listing: "share total" });
+      }
       if (!base || !reference) continue;
-      if (!actual.blocked && !Bun.deepEquals(actual.lots[independent], reference.lots[independent])) {
+      const { kinds, valid } = compare(sample, before, actual, reference);
+      const cancellation = await checkCancellation(base, sample, actual, reference);
+      if (cancellation) {
+        kinds.add("fractional residue");
+        if (sample.bare) kinds.add("bare residue");
+        if (reference.blocked) kinds.add("residue blocked Replace");
+        else if (reference.destinations.length) kinds.add("residue written");
+        else kinds.add("residue pending or failed");
+      }
+      if (!cancellation && !actual.blocked && !Bun.deepEquals(actual.lots[independent], reference.lots[independent])) {
         failures.push({ sample, actual, reference, listing: independent });
       }
       // A grouped failure is now reported on every source line. Require the
       // same bare-ISIN decision and skip reasons regardless of repetition.
-      if (sample.bare && (!Bun.deepEquals(actual.lots, reference.lots) || actual.pending !== reference.pending
+      if (!cancellation && sample.bare && (!Bun.deepEquals(actual.lots, reference.lots) || actual.pending !== reference.pending
         || actual.blocked !== reference.blocked || !Bun.deepEquals(new Set(actual.skips), new Set(reference.skips)))) {
         failures.push({ sample, actual, reference, listing: "bare" });
       }
-      const { kinds, valid } = compare(sample, before, actual, reference);
-      if (!valid) {
+      if (!valid && !cancellation) {
+        const protectedLots = { ...reference.lots };
         const causes = await checkCost(base, sample, actual, reference);
         if (causes) {
           for (const cause of causes) kinds.add(cause);
+        } else if (protectOffsetIsin(sample, reference, protectedLots) && Bun.deepEquals(actual.lots, protectedLots)) {
+          kinds.add("removed holding of offset ISIN");
         } else {
           failures.push({ sample, actual, reference, kinds: [...kinds] });
         }
       }
       for (const kind of kinds) differences.set(kind, (differences.get(kind) ?? 0) + 1);
     }
-    if (count > 96) console.log({ count, bareFiles, differences, failures: failures.length });
+    if (count > 96) console.log({ count, bareFiles, fractional, pairs, triples, differences, failures: failures.length });
 
     expect(failures.slice(0, 2)).toEqual([]);
   } finally {
