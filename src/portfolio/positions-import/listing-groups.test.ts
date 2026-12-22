@@ -152,7 +152,7 @@ function security(state: Outcome["lots"]) {
   return positions;
 }
 
-// The generated fixtures use plain symbols, canonical exchange codes and major
+// The generated fixtures use plain symbols, Nasdaq venue aliases and major
 // currencies. Check the original CSV directly, independently of both parsers.
 function contradiction(csv: string, destination: Pick<Outcome["destinations"][number], "listing" | "currency" | "lines">) {
   const [symbol, venue] = destination.listing.split(":");
@@ -160,7 +160,8 @@ function contradiction(csv: string, destination: Pick<Outcome["destinations"][nu
   for (const line of destination.lines) {
     const [ticker, , exchange, , price] = lines[line - 1]!.split(",");
     if (ticker && ticker !== symbol) return "wrong symbol";
-    if (exchange && exchange !== venue) return "wrong venue";
+    const requested = ["NDQ", "NAS", "NSQ"].includes(exchange!) ? "NASDAQ" : exchange;
+    if (requested && requested !== venue) return "wrong venue";
     if (price && price !== destination.currency) return "wrong quote currency";
   }
   return null;
@@ -318,7 +319,32 @@ function* roundTrips(groups: number) {
     const singleText = (value: bigint) => sign + decimal(value) + (i % 3 === 2 ? "7" : "");
     const line = (shares: string, cost?: number, id = "", venue = "NASDAQ") =>
       `AAPL,${id},${venue},${shares},USD,USD,${cost ?? ""}`;
+    // Venue aliases form distinct sets that all resolve to AAPL. Interleave
+    // the two identifiers and alternate which one the parser encounters first.
+    const first = i % 2 ? "" : isin;
+    const second = i % 2 ? isin : "";
+    const large = String(whole + i);
+    const small = i % 3 ? decimal(BigInt(1 + i * 7919)) : "0.1";
+    const tenths = 1 + (i + 5) % 8;
+    const interleaved = {
+      threeSets: [line(large, 100, first), line(small, 100, second), line("-" + large, 100, first, "NDQ")],
+      fourSets: [
+        line(large, 100, first), line(small, 100, second), line("-" + large, 100, first, "NAS"),
+        line("0.025", 100, second, "NSQ"), line("0.125", 100, first),
+      ],
+      // The first lookup nets to zero, so the planner visits it last.
+      // Its set also has a later row with a blank price currency.
+      splitSet: [
+        line(large, 100, first), line(small, 100, second), line("-" + large, 100, first, "NDQ"),
+        line("-" + large, 100, first), `AAPL,${first},NASDAQ,${large},,USD,100`,
+      ],
+      nearZero: [
+        line(`0.${tenths}`, 100, first), line(`-0.${tenths + 1}00000000000000001`, 100, second),
+        line("0.1", 100, first, "NDQ"),
+      ],
+    };
     const forms = {
+      ...interleaved,
       lots: parts.map((part, j) => line(sign + decimal(part), positions[j]!.avgCost)),
       total: [line(sign + decimal(units), average)],
       exported: [line(total.toPrecision(15), Number(average.toPrecision(15)))],
@@ -333,7 +359,8 @@ function* roundTrips(groups: number) {
       singleEdit: [line(singleText(single - edit), 100)],
     };
     for (const [form, rows] of Object.entries(forms)) {
-      const held = form.startsWith("single") ? [{ ...positions[0]!, shares: Number(singleText(single)) }]
+      const held = form in interleaved ? [0.04, 0.06].map((shares, j) => ({ ...positions[j]!, shares, avgCost: 100 }))
+        : form.startsWith("single") ? [{ ...positions[0]!, shares: Number(singleText(single)) }]
         : form.startsWith("partial") ? [positions[0]!, { ...positions[1]!, avgCost: undefined }, ...positions.slice(2)]
         : positions;
       const saved = [createTestTicker(hit.symbol, hit.name, {
@@ -441,14 +468,15 @@ test("generated listing groups protect partial totals and match main on resolved
       const reference = base && await run(base, sample);
       const [row] = actual.destinations;
       const skipped = form === "partialEdit" && actual.skips.includes("lookup");
+      const closed = form === "nearZero" && actual.skips.length === 3 && actual.skips.every((kind) => kind === "netZero");
       const preserved = Bun.deepEquals(security(actual.lots), original);
-      const consistent = skipped ? !row && preserved && !!actual.reason
+      const consistent = skipped || closed ? !row && preserved && !!actual.reason
         : !actual.blocked && !actual.skips.length && row && row.unchanged === preserved;
       if (!actual.allLookedUp || !actual.oneListing || !consistent || (reference && !sameImport(actual, reference))
         || (!actual.blocked && actual.lots[independent]?.[0]?.shares !== 2)) {
         failures.push({ form, sample, actual, reference });
       }
-      const outcome = skipped ? "skipped" : row?.unchanged ? "kept" : "written";
+      const outcome = skipped ? "skipped" : closed ? "closed" : row?.unchanged ? "kept" : "written";
       const key = `${form}: ${outcome}`;
       reimports.set(key, (reimports.get(key) ?? 0) + 1);
     }
