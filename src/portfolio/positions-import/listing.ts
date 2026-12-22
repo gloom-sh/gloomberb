@@ -147,12 +147,12 @@ export interface IsinListingHints {
 
 export type IsinListing =
   | { kind: "listing"; result: InstrumentSearchResult; note: string | null }
-  | { kind: "choose"; results: InstrumentSearchResult[]; reason: string }
+  | { kind: "choose"; results: InstrumentSearchResult[]; reason: string; unavailable?: string[] }
   | { kind: "conflict"; reason: string; candidate?: InstrumentSearchResult }
   | { kind: "none" };
 
 /** The venue a search row is a listing on: the primary exchange when a broker routes through SMART. */
-function venueOf(row: Pick<InstrumentSearchResult, "exchange" | "primaryExchange">): string {
+export function venueOf(row: Pick<InstrumentSearchResult, "exchange" | "primaryExchange">): string {
   return canonicalExchange(row.exchange === "SMART" ? row.primaryExchange || row.exchange : row.exchange || row.primaryExchange || "");
 }
 
@@ -178,7 +178,7 @@ function matchesVenue(hint: string | null, venue: string): boolean {
   return brokerVenueCodes(hint).includes(venue);
 }
 
-type ListingFields = Pick<IsinListingHints, "ticker" | "exchange" | "listingCurrency" | "sharedCurrency">;
+export type ListingFields = Pick<IsinListingHints, "ticker" | "exchange" | "listingCurrency" | "sharedCurrency">;
 
 /** Check the same constraints on search hits, manual picks and the final saved listing. */
 export function listingMismatch(hints: ListingFields, ticker: string, exchange: string, currency?: string): string | null {
@@ -215,20 +215,82 @@ function ordered(rows: readonly InstrumentSearchResult[], currency: string | nul
   return [...rows].sort((left, right) => rank(left) - rank(right) || venueOf(left).localeCompare(venueOf(right)));
 }
 
-/** A broker hint can point to one venue while still accepting another as a fallback. */
-export function prefersBrokerVenue(hint: string | null, alternative: string, preferred: string): boolean {
-  if (!hint || alternative === preferred) return false;
-  const venues = brokerVenueCodes(hint);
-  return venues.find((venue) => venue === alternative || venue === preferred) === alternative;
+export type ListingEvidence = Pick<InstrumentSearchResult, "symbol" | "exchange" | "primaryExchange" | "currency">;
+
+/** The other row names an alternative if it rules out the proposed listing
+ * or ranks the alternative ahead of it in the broker's venue order. */
+export function pointsToAlternative(other: ListingFields, alternativeVenue: string, proposed: ListingEvidence): boolean {
+  const venue = venueOf(proposed);
+  if (listingMismatch(other, proposed.symbol, venue, proposed.currency)) return true;
+  if (!other.exchange || alternativeVenue === venue) return false;
+  return brokerVenueCodes(other.exchange).find((code) => code === alternativeVenue || code === venue) === alternativeVenue;
 }
 
-/** Intersect the file's constraints before applying broker venue preferences or home-listing hints. */
+export function importListingKey(ticker: string, venue: string): string {
+  const { symbol, exchange } = importListingIdentity(ticker, venue);
+  return symbol && exchange ? `${symbol}\0${exchange}` : `raw:${ticker}`;
+}
+
+function listingKey(row: ListingEvidence): string {
+  return importListingKey(row.symbol, venueOf(row));
+}
+
+/**
+ * Collect evidence before narrowing the search. A saved or withdrawn listing can
+ * explain another row without being a valid destination for a new position.
+ */
 export function chooseIsinListing(
   isin: string,
   rows: readonly InstrumentSearchResult[],
   hints: IsinListingHints,
   otherRows: readonly ListingFields[] = [],
+  saved: readonly ListingEvidence[] = [],
 ): IsinListing {
+  const peers = otherRows.filter((other) => other.ticker || other.exchange || (other.listingCurrency && !other.sharedCurrency));
+  const alternatives = new Map<string, { venue: string; named: ListingFields[] }>();
+  if (peers.length) {
+    for (const row of [...rows, ...saved]) {
+      const venue = venueOf(row);
+      if (!row.symbol || !venue || listingMismatch(hints, row.symbol, venue, row.currency)) continue;
+      const named = peers.filter((other) => !listingMismatch(other, row.symbol, venue, row.currency));
+      if (!named.length) continue;
+      const key = listingKey(row);
+      const existing = alternatives.get(key);
+      if (existing) existing.named.push(...named);
+      else alternatives.set(key, { venue, named });
+    }
+  }
+
+  const preferred = preferredIsinListing(isin, rows, hints);
+  if (!alternatives.size) return preferred;
+  const offered = preferred.kind === "listing" ? [preferred.result] : preferred.kind === "choose" ? preferred.results : [];
+  const options = new Map(offered.map((row) => [listingKey(row), row]));
+  const missing = new Set<string>();
+  for (const [key, { venue, named }] of alternatives) {
+    if (options.has(key)) continue;
+    if (named.some((other) => offered.every((hit) => pointsToAlternative(other, venue, hit)))) missing.add(key);
+  }
+  if (!missing.size) return preferred;
+
+  // Restore compatible live alternatives as choices only. Never default to an
+  // OTC line or offer a delisted result just because the file mentions it.
+  for (const row of rows) {
+    if (!isLiveIsinResult(row) || listingMismatch(hints, row.symbol, venueOf(row), row.currency)) continue;
+    const key = listingKey(row);
+    if (options.has(key)) continue;
+    if (missing.has(key) || (!isUsOtcVenue(venueOf(row)) && preferred.kind === "listing")) options.set(key, row);
+  }
+  if (!options.size) return preferred;
+  const results = ordered([...options.values()], majorCurrency(hints.listingCurrency ?? hints.costCurrency));
+  const unavailable = [...missing].filter((key) => !options.has(key));
+  const reason = unavailable.length
+    ? `Another row names a listing outside the live results for ISIN ${isin}. Confirm the listing before importing.`
+    : `Choose a listing for ISIN ${isin} before importing.`;
+  return { kind: "choose", results, unavailable, reason };
+}
+
+/** Apply the usual defaults independently of other rows in the file. */
+function preferredIsinListing(isin: string, rows: readonly InstrumentSearchResult[], hints: IsinListingHints): IsinListing {
   const { codes: venues, own } = readBrokerVenue(hints.exchange);
   const candidates = rows.filter((row) => {
     const venue = venueOf(row);
@@ -239,8 +301,7 @@ export function chooseIsinListing(
   const seen = new Set<string>();
   const matches = candidates.filter((row) => {
     if (listingMismatch(hints, row.symbol, venueOf(row), row.currency)) return false;
-    const { symbol, exchange } = importListingIdentity(row.symbol, venueOf(row));
-    const key = `${symbol}:${exchange}`;
+    const key = listingKey(row);
     return !seen.has(key) && !!seen.add(key);
   });
   if (!matches.length) {
@@ -254,19 +315,9 @@ export function chooseIsinListing(
   const choose = (results: InstrumentSearchResult[], scope: string): IsinListing => ({
     kind: "choose", results: ordered(results, choiceCurrency), reason: `${results.length} listings ${scope}: choose one`,
   });
-  const pick = (result: InstrumentSearchResult, why: string): IsinListing => {
-    // A preference is not evidence that the file holds two different listings.
-    const venue = venueOf(result);
-    if (matches.length > 1 && otherRows.some((other) => {
-      const excluded = listingMismatch(other, result.symbol, venue, result.currency);
-      return matches.some((row) => row !== result
-        && (excluded || prefersBrokerVenue(other.exchange, venueOf(row), venue))
-        && !listingMismatch(other, row.symbol, venueOf(row), row.currency));
-    })) {
-      return choose(matches, `for ISIN ${isin}`);
-    }
-    return { kind: "listing", result, note: candidates.length > 1 ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null };
-  };
+  const pick = (result: InstrumentSearchResult, why: string): IsinListing => ({
+    kind: "listing", result, note: candidates.length > 1 ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null,
+  });
   for (const [index, venue] of venues.entries()) {
     const onVenue = matches.filter((row) => venueOf(row) === venue);
     if (onVenue.length === 0) continue;

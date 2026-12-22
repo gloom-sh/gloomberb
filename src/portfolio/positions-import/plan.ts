@@ -26,7 +26,7 @@ import {
   type IbkrRowScope,
   type IbkrScopeEvidence,
 } from "./ibkr-scope";
-import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, listingChoiceDetail, listingMismatch, specificIbkrVenue } from "./listing";
+import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, importListingKey, listingChoiceDetail, listingMismatch, specificIbkrVenue } from "./listing";
 import {
   isUsBrokerLayout,
   normalizedIbkrFileSymbols,
@@ -114,7 +114,7 @@ export interface ListingOption {
 export type ImportSymbolResolution =
   | { ticker: TickerRecord; notes?: readonly string[]; isinFallback?: "symbol" | "confirmed" }
   | { error: string; evidence?: TickerRecord }
-  | { choices: readonly ListingOption[]; reason: string };
+  | { choices: readonly ListingOption[]; reason: string; unavailable?: readonly string[] };
 
 /** A position whose listing is the importer's to choose, as it stands. */
 export interface PositionsImportChoice {
@@ -268,6 +268,7 @@ function replacementHoldings(
       }
     } else if ("choices" in result) {
       for (const option of result.choices) remember(option.ticker);
+      for (const key of result.unavailable ?? []) listings.add(key);
     } else if (result.evidence) {
       remember(result.evidence);
     }
@@ -438,8 +439,7 @@ function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchan
 }
 
 function listingGroupKey(ticker: TickerRecord): string {
-  const { symbol, exchange } = resolvedListingIdentity(ticker);
-  return symbol && exchange ? `${symbol}\0${exchange}` : `raw:${ticker.metadata.ticker}`;
+  return importListingKey(ticker.metadata.ticker, ticker.metadata.exchange);
 }
 
 /**
@@ -788,6 +788,8 @@ export function buildPositionsImportPlan({
         reason: resolution.reason, options: resolution.choices, picked,
       });
       if (!picked) {
+        // A listing missing from the live choices can still own the other rows in this file.
+        for (const key of resolution.unavailable ?? []) pendingListings.set(key, position);
         // Skipped until a listing is chosen, and when one is skipped: either way the portfolio would not hold what the file does.
         reject(position, skippedFileRow(position, line, label,
           picked === null ? "skipChoice" : "choose", picked === null ? "no listing chosen" : resolution.reason),
