@@ -5008,7 +5008,6 @@ export const zhCN: Record<string, string> = {
   "Resend Verification Email": "重新发送验证邮件",
   "Sign in to {action}.": "登录后即可{action}。",
   "Verify your email to {action}.": "验证邮箱后即可{action}。",
-  "Gloom Cloud Pro: Sign in to {action}.": "Gloom Cloud Pro 用户登录后即可{action}。",
   "Review Pro": "查看 Pro 方案",
   "Enable the Gloom Cloud plugin to access this dataset.": "请启用 Gloom Cloud 插件后查看此数据集。",
   "chat": "聊天",

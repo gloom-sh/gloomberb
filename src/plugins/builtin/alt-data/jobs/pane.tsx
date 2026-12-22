@@ -92,8 +92,11 @@ const MOVERS_PAGE = 200;
 
 type DetailTab = "signal" | "roles" | "locations" | "seniority" | "salary";
 
+/** What the hiring data holds, said on the wall with and without an account. */
+const HIRING_SUMMARY = "Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.";
+
 function HiringProWall({ symbol, exchange, width, height }: { symbol: string | null; exchange?: string; width: number; height: number }) {
-  const summary = t("Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.");
+  const summary = t(HIRING_SUMMARY);
   return (
     <ProWall
       placement="jobs-wall" lock={JOBS_LOCK}
@@ -593,7 +596,7 @@ function CompanyPanel({
 
   if (data?.kind === "denied") {
     if (data.status === 402) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
-    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification={data.status === 403} pro />;
+    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" message={HIRING_SUMMARY} lock={JOBS_LOCK} needsVerification={data.status === 403} pro />;
   }
   if ((status === "idle" || status === "loading") && !data) {
     return <PaneStatusBody loading align="center" loadingLabel={`Loading ${symbol} hiring...`} />;
@@ -800,7 +803,7 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   const access = usePlanAccess();
   const registrationId = JOBS_PANE_ID;
 
-  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} pro />;
+  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" message={HIRING_SUMMARY} lock={JOBS_LOCK} pro />;
   if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification />;
   if (!access.hasProAccess) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
 
