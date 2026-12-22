@@ -23,15 +23,24 @@ const securities = [
   ["US0378331005", hit("APC", "XETRA", "EUR"), hit("AAPL", "NASDAQ", "USD")],
 ] as const;
 
-// Every generated file describes one compatible group plus an independent position.
-// Each mask keeps a different subset of symbol, ISIN and exchange.
+const header = "Symbol,ISIN,Exchange,Shares,Price Currency,Cost Currency,Avg Cost";
+const fileOf = (lines: string[]) => [header, ...lines, "MSFT,,NASDAQ,2,USD,USD,50"].join("\n");
+
+// Keep both price-currency regressions in even the smallest comparison.
 function* files(count: number) {
+  const [isin, , aapl] = securities[2];
+  const apple = { isin, saved: [], found: [aapl], quotes: [aapl], bare: false };
+  const named = `AAPL,${isin},NASDAQ`;
+  yield { ...apple, mode: "merge" as const, csv: fileOf([`${named},5,EUR,USD,`, `${named},-5,,USD,`]) };
+  yield { ...apple, mode: "replace" as const, csv: fileOf([
+    `${named},5,EUR,USD,200`, `${named},-5,EUR,USD,200`, `${named},5,,USD,100`,
+  ]) };
   let seed = 0x7f4a7c15;
   const draw = (n: number) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return Math.floor(seed / 2 ** 32 * n);
   };
-  for (let i = 0; i < count; i++) {
+  for (let i = 2; i < count; i++) {
     const [isin, first, second] = securities[draw(securities.length)]!;
     const named = draw(2) ? first : second;
     const home = draw(3);
@@ -51,22 +60,27 @@ function* files(count: number) {
         })) : [],
       }));
     }
-    const masks = Array.from({ length: 2 + draw(2) }, () => i % 8 ? [1, 2, 3, 5, 6, 7][draw(6)]! : 2);
+    const masks = Array.from({ length: 1 + draw(3) }, () => i % 8 ? [1, 2, 3, 5, 6, 7][draw(6)]! : 2);
     const lines = masks.map((mask, index) => [
       mask & 1 ? named.symbol : "", mask & 2 ? isin : "", mask & 4 ? named.exchange : "",
       index ? [3, -5, -2, 4][draw(4)] : 5,
+      i % 8 ? ["", "", named.currency, "USD", "EUR"][draw(5)] : "",
+      ["", "USD", "EUR", named.currency][draw(4)], ["", 100, 150, 200][draw(4)],
     ].join(","));
     if (draw(2)) lines.reverse();
-    const csv = ["Symbol,ISIN,Exchange,Shares", ...lines, "MSFT,,NASDAQ,2"].join("\n");
-    yield { csv, isin, saved, found, quotes, bare: masks.every((mask) => mask === 2), mode: draw(2) ? "merge" as const : "replace" as const };
+    // A cost currency is a listing preference on main, even without a price.
+    const bare = lines.every((line) => line.startsWith(`,${isin},,`) && !line.split(",")[4] && !line.split(",")[5]);
+    yield { csv: fileOf(lines), isin, saved, found, quotes, bare, mode: draw(2) ? "merge" as const : "replace" as const };
   }
 }
 
 type Sample = ReturnType<typeof files> extends Generator<infer T> ? T : never;
 const key = (ticker: TickerRecord) => `${ticker.metadata.ticker.split(":")[0]}:${ticker.metadata.exchange}`;
 function lots(records: TickerRecord[]) {
-  return Object.fromEntries(records.filter((item) => item.metadata.portfolios.includes("main"))
-    .map((item) => [key(item), item.metadata.positions] as const));
+  const held = records.filter((item) => item.metadata.portfolios.includes("main"));
+  const result = Object.fromEntries(held.map((item) => [key(item), item.metadata.positions] as const));
+  if (Object.keys(result).length !== held.length) throw new Error("Duplicate listing in portfolio");
+  return result;
 }
 
 async function run(api: typeof current, sample: Sample) {
@@ -93,9 +107,125 @@ async function run(api: typeof current, sample: Sample) {
     const result = api.applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings, current: (key) => byKey.get(key) });
     for (const item of result.tickers) byKey.set(item.metadata.ticker, item);
   }
-  const group = plan.rows.find((row) => row.lines.length === csv.split("\n").length - 2);
-  const complete = group && key(group.ticker);
-  return { lots: lots([...byKey.values()]), blocked, complete, pending: plan.choices.length, skips: plan.skipped.map((r) => r.kind) };
+  const reason = plan.error || (blocked && api.replaceRefusal(plan))
+    || plan.skipped.find((row) => row.line < csv.split("\n").length)?.reason;
+  const destinations = plan.rows.filter((row) => key(row.ticker) !== independent).map((row) => ({
+    listing: key(row.ticker), currency: row.ticker.metadata.currency, lines: row.lines,
+  }));
+  return { lots: lots([...byKey.values()]), blocked, reason, destinations,
+    pending: plan.choices.length, skips: plan.skipped.map((r) => r.kind) };
+}
+
+const independent = "MSFT:NASDAQ";
+type Outcome = Awaited<ReturnType<typeof run>>;
+function security(state: Outcome["lots"]) {
+  const { [independent]: msft, ...positions } = state;
+  return positions;
+}
+
+// The generated fixtures use plain symbols, canonical exchange codes and major
+// currencies. Check the original CSV directly, independently of both parsers.
+function contradiction(csv: string, destination: Outcome["destinations"][number]) {
+  const [symbol, venue] = destination.listing.split(":");
+  const lines = csv.split("\n");
+  for (const line of destination.lines) {
+    const [ticker, , exchange, , price] = lines[line - 1]!.split(",");
+    if (ticker && ticker !== symbol) return "wrong symbol";
+    if (exchange && exchange !== venue) return "wrong venue";
+    if (price && price !== destination.currency) return "wrong quote currency";
+  }
+  return null;
+}
+
+// Count a file in every category it affects, including differences hidden by
+// a Replace refusal. Compare the entire security across all its destinations.
+function compare(sample: Sample, before: Outcome["lots"], actual: Outcome, reference: Outcome) {
+  const kinds = new Set<string>();
+  if (actual.blocked !== reference.blocked) kinds.add(actual.blocked ? "refused" : "accepted");
+  if (actual.pending !== reference.pending) kinds.add(actual.pending > reference.pending ? "more choices" : "fewer choices");
+  if (!Bun.deepEquals(actual.skips, reference.skips)) kinds.add("skips");
+  if (!Bun.deepEquals(actual.lots[independent], reference.lots[independent])) kinds.add("MSFT");
+  const after = security(actual.lots);
+  const expected = security(reference.lots);
+  for (const listing of new Set([...Object.keys(after), ...Object.keys(expected)])) {
+    const a = after[listing];
+    const b = expected[listing];
+    if (Bun.deepEquals(a, b)) continue;
+    if (before[listing]) kinds.add(Bun.deepEquals(before[listing], a) ? "kept holding" : "changed holding");
+    else kinds.add(!a ? "omitted new listing" : !b ? "added new listing" : "changed new listing");
+    if (!a || !b) {
+      kinds.add("destination");
+      continue;
+    }
+    kinds.add("lots");
+    const shares = (rows: typeof a) => rows.reduce((sum, lot) => sum + lot.shares, 0);
+    if (shares(a) !== shares(b)) kinds.add("shares");
+    const cost = (rows: typeof a) => rows.map((lot) => [lot.avgCost, lot.currency]);
+    if (!Bun.deepEquals(cost(a), cost(b))) kinds.add("cost");
+    const fx = (rows: typeof a) => rows.map((lot) => [lot.costFxRate, lot.costFxCurrency, lot.costFxSource]);
+    if (!Bun.deepEquals(fx(a), fx(b))) kinds.add("FX");
+  }
+  const matches = Bun.deepEquals(after, expected);
+  const untouched = Bun.deepEquals(after, before) && !!actual.reason;
+  if (!kinds.size) kinds.add("same");
+  if (matches) {
+    kinds.add("same security");
+    return { kinds, valid: true };
+  }
+  if (untouched) {
+    kinds.add("untouched with reason");
+    for (const skip of actual.skips) kinds.add(`withheld: ${skip}`);
+    return { kinds, valid: true };
+  }
+  // Main may have written a second listing in spite of a conflicting field.
+  // Every other destination must still match in full, including its lots and FX.
+  const changed = Object.keys({ ...after, ...expected }).filter((k) => !Bun.deepEquals(after[k], expected[k]));
+  const rejected = !!actual.reason && changed.every((k) => {
+    const destination = reference.destinations.find((row) => row.listing === k);
+    const conflict = destination && contradiction(sample.csv, destination);
+    if (!conflict || !Bun.deepEquals(after[k], before[k])) return false;
+    kinds.add(conflict);
+    return true;
+  });
+  return { kinds, valid: rejected };
+}
+
+// A second independent baseline for costs. Main rounds and nets by identifier
+// before joining a symbol to an ISIN. Give main the very same amounts under a
+// single identifier and require an exact match of the entire resulting portfolio.
+async function checkCost(base: typeof current, sample: Sample, actual: Outcome, reference: Outcome) {
+  const [destination] = actual.destinations;
+  if (!destination || actual.destinations.length !== 1 || actual.skips.length || reference.blocked
+    || reference.destinations.length !== 1 || reference.destinations[0]!.listing !== destination.listing
+    || contradiction(sample.csv, destination)) return null;
+  const lines = sample.csv.split("\n").slice(1, -1).map((line) => line.split(","));
+  if (!Bun.deepEquals(destination.lines, lines.map((_, i) => i + 2)) || !lines.every((line) => line[6])) return null;
+  const [ticker, venue] = destination.listing.split(":");
+  const normalized = lines.map(([, , , shares, , cost, avg]) =>
+    [ticker, sample.isin, venue, shares, destination.currency, cost, avg].join(","));
+  const onePass = await run(base, { ...sample, csv: fileOf(normalized) });
+  const key = destination.listing;
+  const corrected = onePass.lots[key];
+  if (onePass.blocked || onePass.skips.length || onePass.destinations[0]?.listing !== key
+    || !corrected || !Bun.deepEquals(actual.lots[key], corrected)) return null;
+  const pair = [...Map.groupBy(lines, (line) => line[1]).values()].find((group) => group.length === 2);
+  if (!pair) return null;
+  const [a, b] = pair.map((line) => Number(line[3]));
+  const offset = a! + b! === 0;
+  const causes = [offset ? "offset cost" : a! * b! < 0 ? "net cost" : "rounded cost"];
+  // Normalizing identifiers can change which other holdings Replace removes.
+  // Compare those with the original file. A skipped ISIN pair must protect
+  // every matching holding even if main removed one of them.
+  const expected = { ...reference.lots, [key]: corrected };
+  if (sample.mode === "replace" && offset && pair[0]![1] === sample.isin && reference.skips.includes("netZero")) {
+    const matching = sample.saved.filter((item) => item.metadata.isin === sample.isin);
+    for (const [listing, original] of Object.entries(lots(matching))) {
+      if (expected[listing]) continue;
+      expected[listing] = original;
+      causes.push("removed holding of offset ISIN");
+    }
+  }
+  return Bun.deepEquals(actual.lots, expected) ? causes : null;
 }
 
 // PR verification has fetched the base into FETCH_HEAD. Locally an exported
@@ -126,40 +256,36 @@ test("generated listing groups cannot write partial totals for new or held listi
       const before = lots(sample.saved);
       const actual = await run(current, sample);
       const reference = base && await run(base, sample);
-      if (sample.bare && reference && !Bun.deepEquals(actual, reference)) {
-        failures.push({ sample, actual, reference, listing: "bare" });
-      }
-      // Every successful import must still include the independent MSFT row.
-      if (!actual.blocked && actual.lots["MSFT:NASDAQ"]?.[0]?.shares !== 2) {
+      if (actual.blocked ? !actual.reason || !Bun.deepEquals(before, actual.lots) : actual.lots[independent]?.[0]?.shares !== 2) {
         failures.push({ sample, actual, reference, listing: "MSFT" });
       }
-      for (const listing of new Set([...Object.keys(before), ...Object.keys(actual.lots)])) {
-        if (listing === "MSFT:NASDAQ") continue;
-        const original = before[listing];
-        const after = actual.lots[listing];
-        if (Bun.deepEquals(original, after) || actual.complete === listing) continue;
-        if (reference ? !Bun.deepEquals(reference.lots[listing], after) : original && after) {
-          failures.push({ sample, actual, reference, listing });
+      if (actual.destinations.some((row) => contradiction(sample.csv, row))) {
+        failures.push({ sample, actual, reference, listing: "contradiction" });
+      }
+      if (!base || !reference) continue;
+      if (!actual.blocked && !Bun.deepEquals(actual.lots[independent], reference.lots[independent])) {
+        failures.push({ sample, actual, reference, listing: independent });
+      }
+      // A grouped failure is now reported on every source line. Require the
+      // same bare-ISIN decision and skip reasons regardless of repetition.
+      if (sample.bare && (!Bun.deepEquals(actual.lots, reference.lots) || actual.pending !== reference.pending
+        || actual.blocked !== reference.blocked || !Bun.deepEquals(new Set(actual.skips), new Set(reference.skips)))) {
+        failures.push({ sample, actual, reference, listing: "bare" });
+      }
+      const { kinds, valid } = compare(sample, before, actual, reference);
+      if (!valid) {
+        const causes = await checkCost(base, sample, actual, reference);
+        if (causes) {
+          for (const cause of causes) kinds.add(cause);
+        } else {
+          failures.push({ sample, actual, reference, kinds: [...kinds] });
         }
       }
-      if (reference && count > 96) {
-        const changed = Object.keys(before).filter((k) => !Bun.deepEquals(reference.lots[k], actual.lots[k]));
-        let kind = "same";
-        if (actual.blocked !== reference.blocked) kind = actual.blocked ? "replace refused" : "replace accepted";
-        else if (changed.length) kind = changed.every((k) => Bun.deepEquals(before[k], actual.lots[k]))
-          ? "kept holding" : "all rows resolved";
-        else if (!Bun.deepEquals(actual.lots, reference.lots)) {
-          const added = Object.keys(actual.lots).some((k) => !(k in reference.lots));
-          const omitted = Object.keys(reference.lots).some((k) => !(k in actual.lots));
-          kind = added && omitted ? "different new listing" : added ? "added new listing" : omitted ? "omitted new listing" : "different new total";
-        } else if (actual.pending !== reference.pending) kind = actual.pending > reference.pending ? "more choices" : "fewer choices";
-        else if (!Bun.deepEquals(actual.skips, reference.skips)) kind = "skips only";
-        differences.set(kind, (differences.get(kind) ?? 0) + 1);
-      }
+      for (const kind of kinds) differences.set(kind, (differences.get(kind) ?? 0) + 1);
     }
     if (count > 96) console.log({ count, bareFiles, differences, failures: failures.length });
 
-    expect(failures.slice(0, 1)).toEqual([]);
+    expect(failures.slice(0, 2)).toEqual([]);
   } finally {
     if (temp) await rm(temp, { recursive: true, force: true });
   }
