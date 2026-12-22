@@ -8,7 +8,7 @@ import {
 import type { BrokerContractRef, TickerListingRef } from "../types/instrument";
 import type { PaneDef } from "../types/plugin";
 import { tickerInstrumentLabel } from "../tickers/instrument-label";
-import { pinnedTitle, userUnlinkedFrom } from "./pane-follow";
+import { awaitsTicker, pinnedTitle, userUnlinkedFrom } from "./pane-follow";
 import { isPaneInLayout } from "./pane-manager";
 import { isTickerLinkPeer } from "./ticker-navigation";
 
@@ -33,10 +33,9 @@ export function resolveTickerRetargetPane(
     seen.add(source.instanceId);
     root = source;
   }
-  // Unbound, a pane other than Ticker Research shows no ticker (INS alone is the market's buying).
+  // Unbound, a pane that is not waiting for a ticker shows something else (INS alone is the market's buying).
   const unbound = !root.binding || root.binding.kind === "none";
-  if (unbound && root.paneId !== TICKER_RESEARCH_PANE_ID) return null;
-  return root;
+  return unbound && !awaitsTicker(root) ? null : root;
 }
 
 export interface TickerRetargetSelection {

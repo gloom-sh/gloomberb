@@ -22,6 +22,7 @@ import {
 } from "../../types/config";
 import { compactFloatingZ } from "../../layout/pane-manager/floating";
 import { withoutTransientPanes } from "../../layout/pane-manager/transient";
+import { pinOrphanedFollower } from "../../layout/pane-follow";
 import { alignFloatingStacks } from "../../layout/pane-manager/floating-stack";
 import {
   migrateChartPaneSettings,
@@ -330,6 +331,7 @@ export function sanitizeLayout(
   const normalized = normalizePaneLayout(layout, {
     defaultFollowSourceInstanceId: getDefaultFollowSourceInstanceId(layout),
     resolveOrphanSymbol: () => null,
+    pinOrphan: pinOrphanedFollower(layout),
     externalSourceIds,
   });
   // A layout saved with the Layouts window open over it, before such windows were left out, reopens without it.

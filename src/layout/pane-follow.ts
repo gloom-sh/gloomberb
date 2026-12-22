@@ -3,12 +3,14 @@
 import {
   findPaneInstance,
   getPlacedPaneInstanceIds,
+  isTickerPaneId,
   TICKER_RESEARCH_PANE_ID,
   type LayoutConfig,
   type PaneInstanceConfig,
   type PaneUnlinkedFrom,
 } from "../types/config";
 import type { BrokerContractRef } from "../types/instrument";
+import { TICKERLESS_VIEW_PANE_IDS } from "../types/tickerless-panes";
 
 const PANE_TITLE_MNEMONIC = /^([A-Z][A-Z0-9]{0,7})(?=\s|$)/;
 /** One ticker key as a template writes it after the command: "AAPL", "BRK.B", "BTC-USD:CCC", "^SPX". */
@@ -82,6 +84,13 @@ export function isUnlinkedFollower(instance: PaneInstanceConfig): boolean {
   return !!instance.unlinkedFrom && instance.binding?.kind !== "follow";
 }
 
+/** A ticker pane with neither a ticker nor a source: it is empty until the user gives it one. */
+export function awaitsTicker(instance: Pick<PaneInstanceConfig, "paneId" | "binding">): boolean {
+  return isTickerPaneId(instance.paneId)
+    && !TICKERLESS_VIEW_PANE_IDS.has(instance.paneId)
+    && (instance.binding?.kind ?? "none") === "none";
+}
+
 /** `instance` following `sourceInstanceId`, with no record of an older link. */
 export function linkFollower(instance: PaneInstanceConfig, sourceInstanceId: string): PaneInstanceConfig {
   const { unlinkedFrom: _unlinkedFrom, ...rest } = instance;
@@ -90,8 +99,8 @@ export function linkFollower(instance: PaneInstanceConfig, sourceInstanceId: str
 
 /**
  * Pins a follower on the symbol it shows (unlink, a closed source, a single-pane share), or
- * unbinds it when nothing resolved, retitled to name that symbol. Ticker Research computes its
- * own title and is never retitled. `unlink` records the link it cuts (`PaneUnlinkedFrom`); a
+ * unbinds it when nothing resolved, retitled to name that symbol or none. Ticker Research computes
+ * its own title and is never retitled. `unlink` records the link it cuts (`PaneUnlinkedFrom`); a
  * shared pane leaves without one.
  */
 export function pinFollowingPane(
@@ -102,9 +111,9 @@ export function pinFollowingPane(
 ): PaneInstanceConfig {
   const left = unlink ? unlinkedFrom(instance, unlink) : undefined;
   const cut = left ? { ...instance, unlinkedFrom: left } : instance;
-  const pinned = symbol?.trim();
-  if (!pinned) return { ...cut, binding: { kind: "none" } };
-  const title = pinnedTitle(instance, pinned);
+  const pinned = symbol?.trim() ?? "";
+  const title = pinnedTitle(instance, pinned)?.trim();
+  if (!pinned) return { ...cut, binding: { kind: "none" }, ...(title ? { title } : {}) };
   return {
     ...cut,
     // Only a broker contract is worth keeping: a derived public `null` would stop the pinned pane
