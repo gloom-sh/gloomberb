@@ -23,7 +23,7 @@ import {
   sameBasisListing,
   sameListingIdentity,
 } from "./ticker-merge";
-import type { SyncSnapshot } from "./types";
+import type { SyncBaselineStore, SyncSnapshot } from "./types";
 
 const CORE_CONFIG_ID = "core.config";
 const CORE_COLLECTIONS_ID = "core.collections";
@@ -112,6 +112,7 @@ export interface ManualLotApplyPlan {
   detachedPortfolios: ReadonlyMap<string, Portfolio>;
   removedPortfolioIds: ReadonlySet<string>;
   priorAdoption: ManualLotAdoptionCheckpoint | null;
+  progress: SyncBaselineStore["adoptionProgress"];
   hasIncomingAliasLots: boolean;
 }
 
@@ -215,12 +216,13 @@ export function pendingCollectionsMemo(
   next: Record<string, unknown>,
   plan: ManualLotApplyPlan,
   changed: readonly TickerRecord[],
+  batch: string,
 ): Record<string, unknown> {
   const { adoption, ...rest } = next;
-  const expected = Object.fromEntries(changed.map(({ metadata }) => [
+  const expected = changed.map(({ metadata }) => [
     metadata.ticker, manualRowSignature(metadata.positions),
-  ]));
-  return { ...rest, adoption: plan.priorAdoption, pendingAdoption: { adoption, expected } };
+  ]);
+  return { ...rest, adoption: plan.priorAdoption, pendingAdoption: { batch, adoption, expected } };
 }
 
 function manualRowSignature(positions: unknown): string {
@@ -229,13 +231,20 @@ function manualRowSignature(positions: unknown): string {
 
 function recoverAdoption(
   rawMemo: unknown, accountId: string | null, baselineDigest: string | null, tickers: ReadonlyMap<string, TickerRecord>,
+  progress: SyncBaselineStore["adoptionProgress"],
 ): ManualLotAdoptionCheckpoint | null {
   const prior = readManualLotAdoptionCheckpoint(rawMemo, accountId, baselineDigest);
   const pending = recordOrNull(recordOrNull(rawMemo)?.pendingAdoption);
-  if (!pending || !isRecord(pending.expected)) return prior;
+  if (!pending || !Array.isArray(pending.expected) || typeof pending.batch !== "string") return prior;
   const next = readManualLotAdoptionCheckpoint(pending, accountId, baselineDigest);
   if (!next) return prior;
-  for (const [ticker, expected] of Object.entries(pending.expected)) {
+  // An acknowledged row can have been edited back to its pre-pull terms.
+  // Compare only unacknowledged writes, including the row in flight at a crash.
+  const saved = progress?.load(pending.batch) ?? 0;
+  if (saved < 0 || saved > pending.expected.length) return prior;
+  for (const entry of pending.expected.slice(saved)) {
+    if (!Array.isArray(entry) || typeof entry[0] !== "string" || typeof entry[1] !== "string") return prior;
+    const [ticker, expected] = entry;
     if (manualRowSignature(tickers.get(ticker)?.metadata.positions) === expected) continue;
     const previous = prior?.scopes[ticker];
     if (previous) next.scopes[ticker] = previous;
@@ -619,6 +628,7 @@ export function evaluateManualLotPreflight({
   baselineCollections,
   configMemo,
   collectionsMemo,
+  progress,
   hasConfigContributor,
   hasCollectionsContributor,
   resolution,
@@ -632,6 +642,7 @@ export function evaluateManualLotPreflight({
   baselineCollections: unknown;
   configMemo: unknown;
   collectionsMemo: unknown;
+  progress?: SyncBaselineStore["adoptionProgress"];
   hasConfigContributor: boolean;
   hasCollectionsContributor: boolean;
   resolution?: Record<string, ManualLotConflictChoice>;
@@ -681,7 +692,7 @@ export function evaluateManualLotPreflight({
   const baselineTickers = lastSyncedTickersById(baselineCollections);
   const baselineDigest = collectionsBaselineDigest(baselineCollections);
   const pulledDigest = computeCollectionsPullDigest(collectionsPayload);
-  const adoption = recoverAdoption(collectionsMemo, accountId, baselineDigest, state.tickers);
+  const adoption = recoverAdoption(collectionsMemo, accountId, baselineDigest, state.tickers, progress);
   const incomingMatchesAdoptedSnapshot = !!adoption
     && adoption.pulledDigest === pulledDigest
     && (adoption.revision === null || revision === null || adoption.revision === revision);
@@ -894,6 +905,7 @@ export function evaluateManualLotPreflight({
       detachedPortfolios,
       removedPortfolioIds,
       priorAdoption: adoption,
+      progress,
       hasIncomingAliasLots: canonicalWithIncomingAlias.size > 0,
     },
   };

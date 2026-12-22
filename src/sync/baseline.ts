@@ -6,6 +6,7 @@ import type { AccountWorkspace, AccountWorkspaceStore } from "./account-workspac
 const BASELINE_PLUGIN_ID = "core.sync";
 const BASELINE_KEY = "last-synced-payloads";
 const MEMOS_KEY = "contributor-memos";
+const PROGRESS_KEY = "collections-adoption-progress";
 const ACCOUNT_KEY = "account";
 const WORKSPACE_TRANSITION_KEY = "workspace-transition";
 const archiveKey = (accountId: string) => `workspace:${accountId}`;
@@ -39,7 +40,7 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
  * Persists what this device last pushed so the next pull can tell "the cloud is newer" from "local
  * changed while the app was closed".
  */
-export function createSyncBaselineStore(pluginState: Pick<AppPluginStateStorePort, "get" | "set" | "getStrict">): SyncBaselineStore {
+export function createSyncBaselineStore(pluginState: Pick<AppPluginStateStorePort, "get" | "set" | "getStrict" | "setManyStrict">): SyncBaselineStore {
   const load = (key: string) => {
     try {
       // `get` drops a row it cannot read and answers null, which would read as never synced.
@@ -70,5 +71,22 @@ export function createSyncBaselineStore(pluginState: Pick<AppPluginStateStorePor
     save: (payloads) => save(BASELINE_KEY, payloads),
     loadMemos: () => load(MEMOS_KEY),
     saveMemos: (memos) => save(MEMOS_KEY, memos),
+    adoptionProgress: {
+      load: (batch) => {
+        const cursor = load(PROGRESS_KEY);
+        return cursor?.batch === batch && typeof cursor.count === "number" && Number.isSafeInteger(cursor.count)
+          ? cursor.count : 0;
+      },
+      save: (batch, count) => {
+        const value = { batch, count };
+        if (!pluginState.setManyStrict) return save(PROGRESS_KEY, value);
+        // The desktop store normally debounces set(). Require the pending memo
+        // and its initial cursor to reach SQLite together before any row save.
+        return pluginState.setManyStrict([
+          { pluginId: BASELINE_PLUGIN_ID, key: PROGRESS_KEY, value },
+          ...(count === 0 ? [{ pluginId: BASELINE_PLUGIN_ID, key: MEMOS_KEY, value: load(MEMOS_KEY) }] : []),
+        ]);
+      },
+    },
   };
 }

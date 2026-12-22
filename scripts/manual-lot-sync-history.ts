@@ -225,6 +225,14 @@ class Device {
       },
       baselineStore: {
         ...storage,
+        adoptionProgress: {
+          load: storage.adoptionProgress!.load,
+          save: async (batch, count) => {
+            this.boundary?.(`ack ${count}`, "before");
+            await storage.adoptionProgress!.save(batch, count);
+            this.boundary?.(`ack ${count}`, "after");
+          },
+        },
         saveMemos: (memos) => {
           const memo = memos[COL] as Record<string, unknown> | undefined;
           const point = memo?.pendingAdoption ? "pending memo" : memo?.adoption ? "applied memo" : "clear memo";
@@ -279,13 +287,17 @@ class Device {
   }
 
   // Publish and request persistence in the same turn, even inside synchronous memo writes.
-  buy({ symbol, listing: _listing, ...terms }: Trade): Promise<void> {
+  saveRow(row: TickerRecord): Promise<void> {
     const next = new Map(this.state.tickers);
-    const row = stored(next.get(symbol)!);
-    row.metadata.positions.push({ ...terms, broker: "manual" });
-    next.set(symbol, row);
+    next.set(row.metadata.ticker, row);
     this.state = appReducer(this.state, { type: "SET_TICKERS", tickers: next });
     return this.repository.saveTicker(row);
+  }
+
+  buy({ symbol, listing: _listing, ...terms }: Trade): Promise<void> {
+    const row = stored(this.state.tickers.get(symbol)!);
+    row.metadata.positions.push({ ...terms, broker: "manual" });
+    return this.saveRow(row);
   }
 
   async restart(saved = this.state.config): Promise<void> {
@@ -1218,7 +1230,8 @@ async function resolveLedger(h: History, device: Device, expected: Ledger): Prom
 }
 
 const boundaries = [
-  "cleanup", "config", "pending memo", "save FIRST", "save SECOND", "applied memo", "push", "baseline", "clear memo",
+  "cleanup", "config", "pending memo", "ack 0", "save FIRST", "ack 1", "save SECOND", "ack 2",
+  "applied memo", "push", "baseline", "clear memo",
 ] as const;
 type Interruption = "purchase" | "throw" | "restart";
 
@@ -1409,6 +1422,39 @@ for (const field of ["priceBasis", "FX origin", "FX date"] as const) {
   };
 }
 
+
+histories["revert an acknowledged row before a later save fails"] = async (h, seed) => {
+  const prior = { ...h.shared.initial!, symbol: "FIRST" };
+  const oldSecond = { ...h.shared.initial!, symbol: "SECOND" };
+  const first = { ...h.peer, symbol: "FIRST" };
+  const second = { ...h.peer, symbol: "SECOND" };
+  await h.agree({ prior, oldSecond });
+  await h.b.write({ first, second });
+  await h.b.sync();
+  let edited = false;
+  h.a.afterSave = async (row) => {
+    assert.equal(row.metadata.ticker, "FIRST");
+    // This is an edit to the acquisition, deliberately returning to its old terms.
+    await h.a.saveRow(rows({ prior })[0]!);
+    edited = true;
+  };
+  h.a.boundary = (name, phase) => {
+    if (edited && name === "save SECOND" && phase === "before") throw new Error("storage full");
+  };
+  await h.a.sync();
+  h.a.boundary = undefined;
+  assert(edited && h.a.controller.getStatus().phase === "error");
+  await h.a.restart();
+  if (seed % 2) {
+    await h.b.write({ first: { ...first, shares: first.shares + 1 }, second });
+    await h.b.sync();
+  }
+  await h.a.sync();
+  const expected = { prior, second };
+  const errors = await resolveLedger(h, h.a, expected);
+  if (errors.length) return errors;
+  return h.settle(expected);
+};
 
 const requested = Bun.argv.slice(2);
 const range = /^([1-9]\d{0,8})(?:\.\.([1-9]\d{0,8}))?$/.exec(requested[0] ?? `1..${DEFAULT_SEEDS}`);

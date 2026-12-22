@@ -195,6 +195,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     // BEFORE dispatching or awaiting persistence, so a late edit during save or a rejected push
     // can never be confused with the pulled state.
     const nextAdoption = manualLotPlan ? buildManualLotAdoptionCheckpoint(manualLotPlan, nextTickers) : null;
+    let batch: string | undefined;
     let committedMemo: Record<string, unknown> | undefined;
     if (memo) {
       const nextMemo = serializeCollectionsMemo(
@@ -212,7 +213,11 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       const hadPrior = isRecord(rawMemo) && Object.keys(rawMemo).length > 0;
       if (hasNext ? !sameAsStored(nextMemo, rawMemo) : hadPrior) {
         if (manualLotPlan && nextAdoption && changed.length) {
-          memo.set(pendingCollectionsMemo(nextMemo, manualLotPlan, changed));
+          batch = crypto.randomUUID();
+          memo.set(pendingCollectionsMemo(nextMemo, manualLotPlan, changed, batch));
+          if (!isCurrent()) return;
+          if (manualLotPlan.progress) await manualLotPlan.progress.save(batch, 0);
+          while (hasPendingTickerWrites(tickerRepository)) await settleTickerWrites(tickerRepository);
           committedMemo = nextMemo;
         } else {
           memo.set(nextMemo);
@@ -232,6 +237,9 @@ export const coreCollectionsSyncContributor: SyncContributor = {
         if (!isCurrent()) return;
         if (getState().tickers.get(record.metadata.ticker) === record) await tickerRepository.saveTicker(record);
         saved++;
+        if (batch && manualLotPlan?.progress && isCurrent()) {
+          await manualLotPlan.progress.save(batch, saved);
+        }
       }
       if (committedMemo && isCurrent()) memo?.set(committedMemo);
     } catch (error) {
@@ -267,12 +275,13 @@ function mergePulledSuffixedListings(
 ): { config: AppConfig | null } {
   const merged = mergeSuffixedListings([...tickers.values()]);
   if (!merged) return { config: null };
-  for (const row of merged.saves) {
-    tickers.set(row.metadata.ticker, row);
-    const at = changed.findIndex((record) => record.metadata.ticker === row.metadata.ticker);
-    if (at >= 0) changed[at] = row;
-    else changed.push(row);
-  }
+  // Keep the migration's listing-before-emptied-alias order even if the
+  // incoming snapshot put the alias first.
+  const moved = new Set(merged.saves.map((row) => row.metadata.ticker));
+  const others = changed.filter((row) => !moved.has(row.metadata.ticker));
+  changed.length = 0;
+  changed.push(...others, ...merged.saves);
+  for (const row of merged.saves) tickers.set(row.metadata.ticker, row);
   for (const kept of merged.keptCustom) log.info("sync.suffixed-listing.custom-kept", kept);
   const next = moveWatchlistGroupSymbols(moveTargetWeights(config, merged.moved), merged.moved);
   return { config: next === config ? null : next };

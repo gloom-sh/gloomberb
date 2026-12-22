@@ -149,6 +149,11 @@ export interface SyncBaselineStore {
   /** Contributor memos by contributor id; see `SyncContributorMemo`. */
   loadMemos?(): Record<string, unknown> | null;
   saveMemos?(memos: Record<string, unknown>): void;
+  /** A small cursor so acknowledging a row does not rewrite the entire collections memo. */
+  adoptionProgress?: {
+    load(batch: string): number;
+    save(batch: string, count: number): void | Promise<void>;
+  };
 }
 
 export interface RegisteredSyncContributor {

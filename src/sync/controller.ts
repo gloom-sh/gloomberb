@@ -767,6 +767,7 @@ export class CloudSyncController {
             baselineCollections,
             configMemo,
             collectionsMemo,
+            progress: runtime.baselineStore?.adoptionProgress,
             hasConfigContributor,
             hasCollectionsContributor,
             resolution: validatedResolution,
