@@ -94,8 +94,12 @@ async function run(api: typeof current, sample: Sample) {
   const saved = structuredClone(sample.saved);
   const holdings = saved.filter((item) => item.metadata.portfolios.includes("main"));
   const byKey = new Map(saved.map((item) => [item.metadata.ticker, item]));
+  let searches = 0;
   const dataProvider = createTestDataProvider({
-    search: async (query) => query === isin ? found : [...quotes, msft].filter((row) => row.symbol === query.split(":")[0]),
+    search: async (query) => {
+      searches += 1;
+      return query === isin ? found : [...quotes, msft].filter((row) => row.symbol === query.split(":")[0]);
+    },
   });
   const file = api.parsePositionsFile(csv, new Date("2025-02-01"));
   const { resolutions } = await api.lookUpFilePositions(file.positions, {
@@ -130,7 +134,7 @@ async function run(api: typeof current, sample: Sample) {
     const currency = result.ticker.metadata.currency;
     return contradiction(csv, { listing, currency, lines: row.lines }) ? null : listing;
   }));
-  return { lots: lots([...byKey.values()]), blocked, reason, destinations, writes: writes.sort(),
+  return { searches, lots: lots([...byKey.values()]), blocked, reason, destinations, writes: writes.sort(),
     allLookedUp: !file.skipped.length, oneListing: resolved.size === 1 && !resolved.has(null),
     pending: plan.choices.length, skips: plan.skipped.map((r) => r.kind) };
 }
@@ -431,11 +435,11 @@ function* namedHoldings(rounds: number): Generator<NamedSample> {
           "B,MSFT,,NASDAQ,2,SUMMARY"].join("\n");
         yield finish({
           pattern: "zero without a saved venue", csv, isin, found: [row], quotes: [row],
-          // Only the first line of a net-zero pair is verified. The other could be any holding, and main already refuses it.
-          refused: mode === "replace" && unproven && quantity.length > 1,
+          refused: false,
           held: [holding(row.symbol, exchange, draw(["", "USD"]), { isin: saved })], absentIsin: coke,
           named: named ? [`${row.symbol}:${exchange}`] : [],
-          fix: mode === "replace" && unproven && quantity.length === 1 ? "kept holding without a venue" : undefined,
+          // Main only knew whose the first line of a net-zero pair was, and stopped for the other.
+          fix: mode === "replace" && unproven ? quantity.length === 1 ? "kept holding without a venue" : "went ahead and kept the holding" : undefined,
         }, mode);
       }
       // 2. A zero whose only currency column may be the account's.
@@ -522,9 +526,8 @@ function* namedHoldings(rounds: number): Generator<NamedSample> {
         // Two rows with a symbol or an ISIN and a count are a sum, and a WKN alone is as likely a year as a holding.
         const read = count === "4" && !code;
         const footer = code === "wkn" && !count;
-        const lone = count === "--" || !count;
-        const proven = !code || counted.includes(code) || (saved || counted.includes("isin")) && (code === "cusip" || row === sap.row);
-        const withheld = !read && !footer && (proven || lone);
+        const proven = !code || code === "cusip" || counted.includes(code) || ((saved || counted.includes("isin")) && row === sap.row);
+        const withheld = !read && !footer && (proven || count !== "4");
         // Even when the code names no known holding, KO could be it.
         const refused = mode === "replace" && !read && !footer;
         const lines = [write(counted, "4"), write(uncounted, count)];
@@ -636,6 +639,7 @@ test("generated listing groups protect partial totals and match main on resolved
         failures.push({ sample, actual, reference, listing: "share total" });
       }
       if (!base || !reference) continue;
+      if (actual.searches !== reference.searches) failures.push({ sample, actual, reference, listing: "searches" });
       const { kinds, valid } = compare(sample, before, actual, reference);
       const cancellation = await checkCancellation(base, sample, actual, reference);
       if (cancellation) {
@@ -685,7 +689,7 @@ test("generated listing groups protect partial totals and match main on resolved
       const consistent = skipped || closed ? !row && preserved && !!actual.reason
         : !actual.blocked && !actual.skips.length && row && row.unchanged === preserved;
       if (!actual.allLookedUp || !actual.oneListing || !consistent || (reference && !sameImport(actual, reference))
-        || (!actual.blocked && actual.lots[independent]?.[0]?.shares !== 2)) {
+        || (reference && actual.searches !== reference.searches) || (!actual.blocked && actual.lots[independent]?.[0]?.shares !== 2)) {
         failures.push({ form, sample, actual, reference });
       }
       const outcome = skipped ? "skipped" : closed ? "closed" : row?.unchanged ? "kept" : "written";
@@ -729,3 +733,189 @@ test("a generated row that names a holding never deletes or misassigns it, and e
     expect(failures.slice(0, 2)).toEqual([]);
   });
 }, 300_000);
+
+// Every way one row can fail to say what it holds: the identifiers it carries, its count and its exchange, beside
+// what an ordinary row and the saved holding of the same security say, and what search answers: every listing, the
+// home one alone, nothing, or an error. Microsoft is
+// held and in every file. Coca-Cola is held and in none.
+const APPLE = { symbol: "AAPL", isin: "US0378331005", cusip: "037833100", wkn: "865985", name: "Apple Inc." };
+const MICROSOFT = { symbol: "MSFT", isin: "US5949181045", name: "Microsoft Corporation" };
+type AppleField = keyof typeof APPLE;
+const fields = Object.keys(APPLE) as AppleField[];
+const problemTable = {
+  flex: [false, true],
+  problem: [...fields.map((field) => [field]), ...fields.flatMap((a, i) => fields.slice(i + 1).map((b) => [a, b]))],
+  count: ["--", "n/a", "", "0", "4"],
+  venue: ["", "NASDAQ", "Chi-X"],
+  ordinary: [null, ["symbol"], ["isin"], ["symbol", "isin"], ["symbol", "cusip"], ["symbol", "name"], ["isin", "wkn"], fields] as (AppleField[] | null)[],
+  savedId: ["none", "isin", "cusip"] as const,
+  savedAt: ["", "SMART", "US", "NASDAQ", "XETRA", null],
+  search: ["answers", "home", "nothing", "fails"] as const,
+  other: ["symbol", "isin"] as const,
+  mode: ["merge", "replace"] as const,
+};
+type ProblemCase = { [K in keyof typeof problemTable]: (typeof problemTable)[K][number] };
+const problemCases = Object.values(problemTable).reduce((size, values) => size * values.length, 1);
+
+function problemCase(index: number): ProblemCase | null {
+  const picked = Object.fromEntries(Object.entries(problemTable).map(([dimension, values]) => {
+    const value = values[index % values.length];
+    index = Math.floor(index / values.length);
+    return [dimension, value];
+  })) as ProblemCase;
+  // A Flex report has no WKN, and a security that is not held has no saved identifier.
+  if (picked.flex && (picked.problem.includes("wkn") || (picked.ordinary?.includes("wkn") && picked.ordinary !== fields))) return null;
+  if (picked.savedAt === null && picked.savedId !== "none") return null;
+  // A name or six digits on a line of their own are a heading or a number.
+  const lone = picked.problem.length === 1 && !picked.count && !picked.venue && !picked.flex;
+  return lone && (picked.problem[0] === "name" || picked.problem[0] === "wkn") ? null : picked;
+}
+
+function problemFile({ flex, problem, count, venue, ordinary, other }: ProblemCase): string {
+  const line = (of: Partial<typeof APPLE>, named: readonly string[], shares: string, account: string, exchange = "") => {
+    const cell = (field: AppleField) => named.includes(field) ? of[field] ?? "" : "";
+    return flex ? [account, cell("name"), cell("symbol"), cell("isin"), cell("cusip"), exchange, shares, "SUMMARY"].join(",")
+      : [...(["name", "symbol", "isin", "cusip", "wkn"] as const).map(cell), exchange, shares].join(",");
+  };
+  return [
+    flex ? "ClientAccountID,Description,Symbol,ISIN,CUSIP,ListingExchange,Position,LevelOfDetail" : "Name,Symbol,ISIN,CUSIP,WKN,Exchange,Shares",
+    ...ordinary ? [line(APPLE, ordinary, "2", "A")] : [],
+    line(APPLE, problem, count, "B", venue),
+    line(MICROSOFT, [other], "3", "C"),
+  ].join("\n");
+}
+
+const appleHome = { ...hit("AAPL", "NASDAQ", "USD"), name: APPLE.name, homeListing: true };
+const appleAbroad = { ...hit("APC", "XETRA", "EUR"), name: APPLE.name };
+const microsoft = { ...hit("MSFT", "NASDAQ", "USD"), name: MICROSOFT.name };
+
+async function importProblem(api: typeof current, item: ProblemCase, csv: string, index: number) {
+  const held = (row: InstrumentSearchResult, exchange: string, extra: { isin?: string; cusip?: string } = {}) => createTestTicker(row.symbol, row.name, {
+    exchange, currency: row.currency, ...extra, portfolios: ["main"],
+    positions: [5, 3].map((shares, i) => ({
+      portfolio: "main", broker: "manual", shares, avgCost: 90 + i * 20, currency: row.currency,
+      costFxSource: "manual" as const, costFxRate: 0.8 + i / 10, costFxCurrency: "GBP",
+    })),
+  });
+  const coke = { ...hit("KO", "NYSE", "USD"), name: "Coca-Cola Company" };
+  const saved = [
+    ...item.savedAt === null ? [] : [held(item.savedAt === "XETRA" ? appleAbroad : appleHome, item.savedAt, item.savedId === "none" ? {} : { [item.savedId]: APPLE[item.savedId] })],
+    held(microsoft, "NASDAQ"), held(coke, "NYSE", (index >> 5) % 2 ? { isin: "US1912161007" } : {}),
+  ];
+  const searches: string[] = [];
+  const answer = (query: string) => {
+    searches.push(query);
+    if (query === APPLE.isin) {
+      if (item.search === "fails") throw new Error("search unavailable");
+      return item.search === "nothing" ? [] : item.search === "home" ? [appleHome] : [appleHome, appleAbroad];
+    }
+    if (query === MICROSOFT.isin) return [microsoft];
+    return [appleHome, appleAbroad, microsoft, coke].filter((row) => row.symbol === query.split(":")[0]);
+  };
+  const byKey = new Map(saved.map((row) => [row.metadata.ticker, row]));
+  const file = api.parsePositionsFile(csv, new Date("2025-02-01"));
+  const { resolutions } = await api.lookUpFilePositions(file.positions, {
+    dataProvider: createTestDataProvider({ search: async (query) => answer(query) }), skippedRows: file.skipped, store: {
+      loadTicker: async (ticker) => byKey.get(ticker) ?? null,
+      loadAllTickers: async () => saved,
+      createTicker: async (metadata) => ({ metadata }),
+      saveTicker: async () => { throw new Error("Lookup wrote a ticker"); },
+      deleteTicker: async () => { throw new Error("Lookup deleted a ticker"); },
+    },
+  });
+  const before = lots(structuredClone(saved));
+  const plan = api.buildPositionsImportPlan({ file, portfolio, mode: item.mode, holdings: saved, resolutions });
+  const refused = plan.error ?? (item.mode === "replace" ? api.replaceRefusal(plan) : null);
+  if (!refused) {
+    const result = api.applyPositionsImportPlan(plan, { portfolioId: "main", config, holdings: saved, current: (ticker) => byKey.get(ticker) });
+    for (const row of result.tickers) byKey.set(row.metadata.ticker, row);
+  }
+  return {
+    before, after: lots([...byKey.values()]), refused, searches, choosing: plan.choices.length > 0,
+    written: refused ? [] : plan.rows.flatMap((row) => row.lines), skipped: plan.skipped.map((row) => `${row.line} ${row.kind}: ${row.reason}`),
+  };
+}
+
+/** What is wrong with an import, from the file's own parameters. `unknowable` has a count but only a code that nothing ties to a security. */
+function problemFaults(item: ProblemCase, { before, after, refused, written }: Awaited<ReturnType<typeof importProblem>>) {
+  const { problem, count, venue, ordinary, savedAt, savedId, search } = item;
+  const has = (field: AppleField) => problem.includes(field);
+  const counted = count === "4";
+  const uncounted = !counted && count !== "0";
+  const line = ordinary ? 3 : 2;
+  // What leads to a listing: its own ticker, what is saved with it, and the codes search has an answer for.
+  const known = new Set<AppleField>(["symbol", ...search === "answers" || search === "home" ? ["isin" as const, "cusip" as const] : []]);
+  if (savedAt !== null) known.add("name");
+  if (savedAt !== null && savedId !== "none") known.add("isin").add("cusip");
+  // An ordinary row that leads to one ties the rest of its cells to it, and the CUSIP inside an ISIN.
+  if (ordinary?.some((field) => known.has(field))) for (const field of [...ordinary, "name" as const]) known.add(field);
+  if (known.has("isin") || known.has("cusip")) known.add("isin").add("cusip");
+  const tied = problem.some((field) => known.has(field));
+  const leadsNowhere = (row: readonly AppleField[]) => !row.some((field) => known.has(field)) && row.some((field) => field !== "name");
+  const lost = leadsNowhere(problem) || (!!ordinary && leadsNowhere(ordinary));
+  const total = (listing: string) => after[listing]?.reduce((sum, row) => sum + row.shares, 0) ?? 0;
+  const same = (listing: string) => Bun.deepEquals(after[listing], before[listing]);
+  const faults: string[] = [];
+  const full = (ordinary ? 2 : 0) + (counted ? 4 : 0);
+  const mine = savedAt === null ? null : savedAt === "XETRA" ? "APC:XETRA" : `AAPL:${savedAt}`;
+  for (const listing of Object.keys(after).filter((name) => /^(?:AAPL|APC):/.test(name))) {
+    if (!same(listing) && total(listing) && (uncounted || total(listing) !== full)) {
+      faults.push((!tied && counted) || (lost && listing !== mine) ? "unknowable" : "partial total");
+    }
+    if (listing !== mine && mine?.startsWith("AAPL:") && total(listing) && total(mine)) faults.push("held twice");
+  }
+  if (mine && !total(mine)) {
+    // Another listing's ticker or venue, or a row that was imported, says nothing of the one abroad.
+    const abroad = mine === "APC:XETRA" && (has("symbol") || venue === "NASDAQ" || written.includes(line));
+    if (!abroad) faults.push("deleted");
+  }
+  // A code that leads nowhere could be Microsoft's too, unless its own row has a code to compare.
+  const couldBeOther = [count === "0" ? [] : problem, ordinary ?? []].some((row) => leadsNowhere(row)
+    && !(item.other === "isin" && (row.includes("isin") || row.includes("cusip"))));
+  if (!refused && total("MSFT:NASDAQ") !== 3 && !couldBeOther) faults.push("other withheld");
+  if (item.mode === "merge" && refused) faults.push("merge refused");
+  if (item.mode === "merge" ? !same("KO:NYSE") : !refused && total("KO:NYSE")) faults.push("absent holding");
+  // Keeping the line abroad of a security the file still names is no fault, nor is it one to let it go where the file names another line.
+  const { "APC:XETRA": abroad, ...rest } = after;
+  return { faults, couldBeOther, decided: abroad && same("APC:XETRA") ? rest : after };
+}
+
+test("a row that does not say what it holds never costs a holding, whatever else the file and search say", async () => {
+  await withBaseline(async (base) => {
+    const all = count >= problemCases;
+    const [shard, shards] = (process.env.POSITIONS_IMPORT_SHARD ?? "0/1").split("/").map(Number) as [number, number];
+    const tally = new Map<string, number>();
+    const examples = new Map<string, unknown>();
+    const failures = [];
+    let ran = 0;
+    // A step prime to the size of the table visits every value of every dimension.
+    for (let i = shard; i < (all ? problemCases : count * 60); i += shards) {
+      const index = all ? i : i * 7919 % problemCases;
+      const item = problemCase(index);
+      if (!item) continue;
+      ran++;
+      const csv = problemFile(item);
+      const actual = await importProblem(current, item, csv, index);
+      const { faults, couldBeOther, decided } = problemFaults(item, actual);
+      const reference = base && await importProblem(base, item, csv, index);
+      // What main imports right, this does too. Main takes an exchange it cannot place for another one, so it is right there by luck.
+      const main = reference && !reference.refused && item.venue !== "Chi-X" && !couldBeOther ? problemFaults(item, reference) : null;
+      if (main && !main.faults.length) {
+        // Replace stops for a count it cannot read, even where main left the holding alone.
+        if (actual.refused) faults.push(...item.count === "0" || item.count === "4" ? ["refused, main right"] : []);
+        else if (!Bun.deepEquals(decided, main.decided) && !Bun.deepEquals(decided, reference!.after)) faults.push("differs, main right");
+      }
+      for (const fault of faults) {
+        const label = `${fault}, ${item.mode}`;
+        tally.set(label, (tally.get(label) ?? 0) + 1);
+        const example = `${label}: ${item.flex ? "flex " : ""}${item.problem.join("+")} count ${JSON.stringify(item.count)}`;
+        if (!examples.has(example)) examples.set(example, { item, csv, actual });
+      }
+      if (actual.refused && (item.count === "0" || item.count === "4")) tally.set(`(refused with a count, ${item.mode})`, (tally.get(`(refused with a count, ${item.mode})`) ?? 0) + 1);
+      if (faults.some((fault) => fault !== "unknowable")) failures.push({ faults, item, csv, actual, reference });
+    }
+    if (count > 96) console.log({ ran, failures: failures.length, tally: Object.fromEntries([...tally].sort()) });
+    if (process.env.POSITIONS_IMPORT_DUMP) await Bun.write(`${process.env.POSITIONS_IMPORT_DUMP}.${shard}`, failures.map((row) => JSON.stringify(row)).join("\n"));
+    expect(failures.slice(0, 2)).toEqual([]);
+  });
+}, 1_200_000);
