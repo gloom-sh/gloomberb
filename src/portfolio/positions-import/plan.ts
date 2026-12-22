@@ -7,6 +7,7 @@ import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerMetadata, TickerRecord } from "../../types/ticker";
 import { sameCompanyName } from "../../tickers/company-name";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { canonicalExchange, isUsEquityExchange, isUsOtcVenue, parsePublicTickerKey, publicTickerKey } from "../../utils/exchanges";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
 import {
@@ -251,22 +252,20 @@ function replacementHoldings(
   const symbols = new Set<string>();
   const isins = new Set<string>();
   const cusips = new Set<string>();
-  // A holding saved without a venue could be any listing of its symbol, unless its ISIN says otherwise.
-  const listedSymbols = new Map<string, Set<string>>();
+  // A holding saved without a venue could be any listing of its symbol, unless its ISIN or market says otherwise.
+  const listedSymbols = new Map<string, { isin: string | null; exchange: string }[]>();
   const remember = (ticker: TickerRecord, isin: string | null = null) => {
     listings.add(listingGroupKey(ticker));
-    const keys = symbolKeys(ticker.metadata.ticker);
-    if (!resolvedListingIdentity(ticker).exchange) {
-      for (const key of keys) symbols.add(key);
-      return;
+    const { exchange } = resolvedListingIdentity(ticker);
+    const listed = { isin: isin ?? ticker.metadata.isin?.toUpperCase() ?? null, exchange };
+    for (const key of symbolKeys(ticker.metadata.ticker)) {
+      if (exchange) listedSymbols.set(key, [...listedSymbols.get(key) ?? [], listed]);
+      else symbols.add(key);
     }
-    const security = isin ?? ticker.metadata.isin?.toUpperCase() ?? "";
-    for (const key of keys) listedSymbols.set(key, (listedSymbols.get(key) ?? new Set()).add(security));
   };
-  const couldBeListed = ({ ticker, isin }: TickerMetadata) => symbolKeys(ticker).some((key) => {
-    const securities = listedSymbols.get(key);
-    return !!securities && (!isin || securities.has("") || securities.has(isin.toUpperCase()));
-  });
+  const couldBeListed = ({ ticker, exchange, isin }: TickerMetadata) => symbolKeys(ticker).some((key) =>
+    listedSymbols.get(key)?.some((listed) => (!isin || !listed.isin || listed.isin === isin.toUpperCase())
+      && compatibleVenues(exchange, listed.exchange)));
 
   // Joining a symbol-only lookup to an ISIN can make a closed group part of
   // a nonzero total. Its identifiers still protect the other saved listings.
@@ -349,7 +348,7 @@ function replacementHoldings(
     });
     if (!possible) {
       const code = savedCusip(holding.metadata);
-      if ((!venue && couldBeListed(holding.metadata)) || (code && cusips.has(code))) kept.push(holding);
+      if ((hasOpenVenue(holding) && couldBeListed(holding.metadata)) || (code && cusips.has(code))) kept.push(holding);
       else removed.push(holding);
       continue;
     }
@@ -527,6 +526,11 @@ function sharedQuoteFallbackVenues(aVenues: readonly string[], bVenues: readonly
 
 function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchange: string } {
   return importListingIdentity(ticker.metadata.ticker, ticker.metadata.exchange);
+}
+
+/** Whether a ticker is saved without its listing venue: none, a broker's route (SMART), or only its market (US). */
+function hasOpenVenue(ticker: TickerRecord): boolean {
+  return !resolvedListingIdentity(ticker).exchange || ["US", "CN"].includes(portfolioVenue(ticker.metadata.exchange));
 }
 
 function listingGroupKey(ticker: TickerRecord): string {
@@ -809,7 +813,7 @@ export function buildPositionsImportPlan({
     const key = listingGroupKey(ticker);
     const { symbol, exchange } = resolvedListingIdentity(ticker);
     for (const key of symbolKeys(symbol)) heldSymbols.add(key);
-    if (!exchange) {
+    if (hasOpenVenue(ticker)) {
       blankHoldings.set(symbol, ticker);
       const hkCode = hongKongWorkingCode(symbol);
       if (hkCode) blankHoldings.set(hkCode, ticker);
@@ -1005,9 +1009,14 @@ export function buildPositionsImportPlan({
     if (list) list.push(group);
     else groupsBySymbol.set(base, [group]);
   }
-  for (const [base, symbolGroups] of groupsBySymbol) {
+  for (const [base, allGroups] of groupsBySymbol) {
     const blankSaved = blankHoldings.get(base);
     if (!blankSaved) continue;
+    // A saved market (US) rules out a listing elsewhere, and names its own row when that is what was resolved.
+    const market = portfolioVenue(blankSaved.metadata.exchange);
+    const symbolGroups = !market ? allGroups : allGroups.filter((group) => group.matchedHolding !== blankSaved
+      && compatibleVenues(market, resolvedListingIdentity(group.ticker).exchange));
+    if (!symbolGroups.length) continue;
     if (symbolGroups.length === 1) {
       const group = symbolGroups[0]!;
       const { exchange } = resolvedListingIdentity(group.ticker);

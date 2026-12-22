@@ -1113,7 +1113,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     return skip("unsupported");
   }
   if (!ticker && !isin) {
-    return skip(wkn ? "wknOnly" : ISIN_LIKE.test(cell("isin").replace(/\s+/g, "").toUpperCase()) ? "badIsin" : "noTicker");
+    return skip(filled.length < 2 ? "noShares" : wkn ? "wknOnly" : ISIN_LIKE.test(cell("isin").replace(/\s+/g, "").toUpperCase()) ? "badIsin" : "noTicker");
   }
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
@@ -1437,7 +1437,7 @@ type IbkrReadRow = ReadRow & { ibkr: IbkrRowInfo };
 function filterIbkrDetailRows(section: Section): Section {
   const { header, records } = section;
   if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
-  return { ...section, records: records.filter(({ cells }) => /^(?:summary|lot)?$/i.test(cells[header.detailColumn] ?? "")) };
+  return { ...section, records: records.filter(({ cells }) => /^(?:summary|lot|-+|n\/a)?$/i.test(cells[header.detailColumn] ?? "")) };
 }
 
 function ibkrInstrumentKey(row: IbkrReadRow): string {

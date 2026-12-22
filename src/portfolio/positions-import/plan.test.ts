@@ -4463,6 +4463,132 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  /** Imports a file for real, after a dry run and any refusal are seen to write nothing, and returns what is held after it. */
+  async function heldAfter(csv: string, mode: "merge" | "replace", saved: TickerRecord[], expected: "saved" | RegExp, dataProvider = provider()) {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTickers(saved);
+      const writes = () => persistence.database.connection.query("SELECT total_changes()").get();
+      const holdings = async () => (await store.loadAllTickers()).filter((ticker) => ticker.metadata.portfolios.includes("main"))
+        .flatMap(({ metadata: m }) => m.positions.map((lot) => [m.ticker, m.exchange, lot.shares, lot.avgCost, lot.currency].join(" "))).sort();
+      const initial = writes();
+      const before = await holdings();
+      const data = [];
+      for (const dryRun of [true, false]) {
+        if (expected === "saved") data.push(await run(store, csv, mode, dryRun, undefined, dataProvider));
+        else await expect(run(store, csv, mode, dryRun, undefined, dataProvider), csv).rejects.toThrow(expected);
+        if (dryRun || expected !== "saved") {
+          expect(writes(), csv).toEqual(initial);
+          expect(await holdings(), csv).toEqual(before);
+        }
+      }
+      return { held: await holdings(), result: data[1] };
+    } finally {
+      persistence.close();
+    }
+  }
+  const twoLots = (ticker: string, exchange: string, extra: Partial<TickerRecord["metadata"]> = {}) => createTestTicker(ticker, aapl.name, {
+    exchange, portfolios: ["main"], positions: [lot(2, 30, extra.currency ?? "USD"), lot(3, 40, extra.currency ?? "USD")], ...extra,
+  });
+  const lotsOf = (ticker: string, exchange: string, currency = "USD") => [`${ticker} ${exchange} 2 30 ${currency}`, `${ticker} ${exchange} 3 40 ${currency}`];
+
+  test("a Flex zero keeps a holding saved without a venue that could be the security it resolved to", async () => {
+    const csv = ["ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+      `A,,${apple},NASDAQ,0,SUMMARY`, "B,MSFT,,NASDAQ,3,SUMMARY"].join("\n");
+    for (const exchange of ["", "SMART", "US"]) {
+      const kept = await heldAfter(csv, "replace", [twoLots("AAPL", exchange), twoLots("NVDA", exchange)], "saved");
+      expect(kept.held).toEqual([...lotsOf("AAPL", exchange), "MSFT NASDAQ 3  USD"]);
+      expect(kept.result.kept).toMatchObject([{ symbol: "AAPL" }]);
+      expect(kept.result.removed).toMatchObject([{ symbol: "NVDA" }]);
+    }
+    // The saved ISIN, or a market the listing is not in, shows it is another security.
+    for (const other of [twoLots("AAPL", "", { isin: "US5949181045" }), twoLots("AAPL", "LSE")]) {
+      expect((await heldAfter(csv, "replace", [other], "saved")).held).toEqual(["MSFT NASDAQ 3  USD"]);
+    }
+  });
+
+  test("a row that names its exchange cannot leave behind the lots saved under only a market", async () => {
+    const csv = "Symbol,Exchange,Shares\nAAPL,NASDAQ,8\nMSFT,NASDAQ,3";
+    await heldAfter(csv, "replace", [twoLots("AAPL", "US")], /Replace needs/);
+    const merged = await heldAfter(csv, "merge", [twoLots("AAPL", "US")], "saved");
+    expect(merged.held).toEqual([...lotsOf("AAPL", "US"), "MSFT NASDAQ 3  USD"]);
+    // The market still identifies its own row, and still rules out a listing abroad.
+    expect((await heldAfter("Symbol,Shares,Avg Cost\nAAPL,8,50", "replace", [twoLots("AAPL", "US")], "saved")).held).toEqual(["AAPL US 8 50 USD"]);
+  });
+
+  test("a zero in what may be the account's currency keeps every counter of its ISIN, and only those", async () => {
+    const zero = (column: string, rows = [`A,,${tencent},HKEX,0,CNY,SUMMARY`]) =>
+      [`ClientAccountID,Symbol,ISIN,ListingExchange,Position,${column},LevelOfDetail`, ...rows, "B,MSFT,,NASDAQ,3,USD,SUMMARY"].join("\n");
+    const saved = () => [twoLots("0700", "HKEX", { currency: "HKD" }), twoLots("80700", "HKEX", { currency: "CNY" }), twoLots("0005", "HKEX", { currency: "HKD" })];
+    const shared = await heldAfter(zero("Currency"), "replace", saved(), "saved");
+    expect(shared.held).toEqual([...lotsOf("0700", "HKEX", "HKD"), ...lotsOf("80700", "HKEX", "CNY"), "MSFT NASDAQ 3  USD"]);
+    expect(shared.result.removed).toMatchObject([{ symbol: "0005" }]);
+    // A price currency still names one counter.
+    const priced = await heldAfter(zero("PriceCurrency"), "replace", saved(), "saved");
+    expect(priced.held).toEqual([...lotsOf("80700", "HKEX", "CNY"), "MSFT NASDAQ 3  USD"]);
+    // Lines of two accounts that cancel are validated the same way.
+    const pair = await heldAfter(zero("Currency", [`A,,${tencent},HKEX,5,CNY,SUMMARY`, `B,,${tencent},HKEX,-5,CNY,SUMMARY`]), "replace", saved().slice(0, 1), "saved");
+    expect(pair.held).toEqual([...lotsOf("0700", "HKEX", "HKD"), "MSFT NASDAQ 3  USD"]);
+  });
+
+  test("an identifier with no readable count blocks Replace, while footers and totals do not", async () => {
+    const dollars = lotsOf("AAPL", "NASDAQ");
+    for (const isin of [apple, undefined]) {
+      for (const row of [`${apple},--`, `${apple},`, `${apple},-`]) {
+        const csv = `ISIN,Shares\nUS5949181045,3\n${row}`;
+        const search = createTestDataProvider({ search: async (query) => query === apple ? [aapl] : query === "US5949181045" ? [msft] : [] });
+        await heldAfter(csv, "replace", [twoLots("AAPL", "NASDAQ", { isin })], /Replace needs.*US0378331005/, search);
+        const merged = await heldAfter(csv, "merge", [twoLots("AAPL", "NASDAQ", { isin })], "saved", search);
+        expect(merged.held).toEqual([...dollars, "MSFT NASDAQ 3  USD"]);
+        expect(merged.result.skipped).toMatchObject([{ line: 3, kind: "noShares", isin: apple }]);
+      }
+    }
+    // A mistyped ISIN names a holding too, though not which.
+    await heldAfter("ISIN,Symbol,Shares\n,MSFT,3\nUS0378331006,,5", "replace", [twoLots("AAPL", "NASDAQ")], /Replace needs/);
+    for (const footer of ["Total,,", "Positions Total,--,--", "Figures are delayed.,,", "Notes,--,--", "2025-01-31,,", "12,,"]) {
+      const csv = `Symbol,ISIN,Shares\nMSFT,,3\n${footer}`;
+      expect((await heldAfter(csv, "replace", [twoLots("AAPL", "NASDAQ", { isin: apple })], "saved")).held, footer).toEqual(["MSFT NASDAQ 3  USD"]);
+    }
+  });
+
+  test("a CUSIP saved for another security refuses its row before any total is written", async () => {
+    const codes = { AAPL: "037833100", MSFT: "594918104" };
+    const isins = { AAPL: apple, MSFT: "US5949181045" };
+    const row = (symbol: string, cusip: string, shares: number) => `${symbol},${cusip},NASDAQ,${shares},50,USD`;
+    const file = (...rows: string[]) => ["Symbol,CUSIP,Exchange,Shares,Avg Cost,Cost Currency", ...rows, "0700,,HKEX,8,35,HKD"].join("\n");
+    const kept = [...lotsOf("AAPL", "NASDAQ"), ...lotsOf("MSFT", "NASDAQ")];
+    const id = (symbol: "AAPL" | "MSFT", kind: string) => kind === "cusip" ? { cusip: codes[symbol] } : kind === "isin" ? { isin: isins[symbol] } : {};
+    // The app saves ISINs, and a US one is made of the CUSIP. Either security's own code is enough to tell.
+    for (const [a, m] of [["cusip", "cusip"], ["isin", "isin"], ["cusip", ""], ["", "isin"]] as const) {
+      const saved = () => [twoLots("AAPL", "NASDAQ", id("AAPL", a)), twoLots("MSFT", "NASDAQ", id("MSFT", m))];
+      for (const rows of [
+        [row("MSFT", codes.AAPL, 8)], [row("MSFT", "37833100", 8)], [row("MSFT", codes.MSFT, 5), row("MSFT", codes.AAPL, 3)],
+        [row("MSFT", "", 5), row("MSFT", "037833 10 0", 3)],
+        // A row of either security has a total the refused one could belong to.
+        [row("MSFT", codes.AAPL, 8), row("AAPL", codes.AAPL, 4)],
+      ]) {
+        await heldAfter(file(...rows), "replace", saved(), /Replace needs/);
+        const merged = await heldAfter(file(...rows), "merge", saved(), "saved");
+        expect(merged.held, rows.join()).toEqual(["0700 HKEX 8 35 HKD", ...kept].sort());
+        expect(merged.result.skipped[0].reason).toMatch(/CUSIP 037833100/);
+      }
+      // The right CUSIP, none, or an empty placeholder imports as before.
+      for (const cusip of [codes.MSFT, "", "--", "000000000"]) {
+        const replaced = await heldAfter(file(row("MSFT", cusip, 8)), "replace", saved(), "saved");
+        expect(replaced.held).toEqual(["0700 HKEX 8 35 HKD", "MSFT NASDAQ 8 50 USD"]);
+      }
+    }
+    // One company's line abroad has the same CUSIP, so a saved German one refuses another company but not its US listing.
+    const german = createTestTicker("APC", "Apple Inc.", { exchange: "XETRA", isin: apple, portfolios: ["main"], positions: [lot(2, 30, "EUR")] });
+    const search = createTestDataProvider({
+      search: async (query) => [{ ...aapl, name: "Apple Inc" }, { ...msft, name: "Microsoft Corp" }, ...counters].filter((hit) => hit.symbol === query.split(":")[0]),
+    });
+    const abroad = await heldAfter(file(row("AAPL", codes.AAPL, 4)), "merge", [german], "saved", search);
+    expect(abroad.held).toEqual(["0700 HKEX 8 35 HKD", "AAPL NASDAQ 4 50 USD", "APC XETRA 2 30 EUR"]);
+    await heldAfter(file(row("MSFT", codes.AAPL, 4)), "replace", [german], /Replace needs/, search);
+  });
+
   test("routed search hits use the primary exchange and keep the original AAPL lots", async () => {
     const routed = { ...aapl, exchange: "SMART", primaryExchange: "NASDAQ" };
     const dataProvider = createTestDataProvider({ search: async (query) => query === apple ? [routed] : [] });

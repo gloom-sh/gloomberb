@@ -415,14 +415,16 @@ function* namedHoldings(rounds: number): Generator<NamedSample> {
       // 1. A zero that resolves to a venue, beside a holding saved with or without one.
       {
         const { isin, row } = draw([apple, nvidia, { isin: "IE00B4L5Y983", row: hit("IWDA", "AMS", "USD") }]);
-        const exchange = draw(["", "", row.exchange]);
+        // Some brokers only give the market a holding trades in.
+        const exchange = draw(["", "", row.exchange === "NASDAQ" ? "US" : "", row.exchange]);
+        const open = exchange !== row.exchange;
         const saved = draw([undefined, undefined, isin, "US5949181045"]);
         const symbol = draw(["", "", row.symbol]);
         const venue = draw([row.exchange, ""]);
         const quantity = draw([["0"], ["0"], ["5", "-5"]]);
         // A saved ISIN of another security rules a holding out, unless the row also names its symbol or venue.
-        const named = !saved || saved === isin || !!symbol || !!exchange;
-        const unproven = !exchange && !saved && !symbol;
+        const named = !saved || saved === isin || !!symbol || !open;
+        const unproven = open && !saved && !symbol;
         const csv = ["ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
           ...quantity.map((shares, j) => `A${j},${symbol},${isin},${venue},${shares},SUMMARY`),
           "B,MSFT,,NASDAQ,2,SUMMARY"].join("\n");
