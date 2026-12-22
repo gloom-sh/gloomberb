@@ -103,7 +103,7 @@ async function renderWorkspace(editor?: "pane search" | "query bar" | "order tic
     return <Box flexDirection="column">
       {nestedArrows === undefined && <ViewStrip choices={tabChoices} focused={focused} onSelect={record} />}
       <NestedPaneTabs>
-        <ViewStrip choices={nestedChoices} focused={focused} onSelect={record} keyboardNavigation={nestedArrows}>
+        <ViewStrip choices={nestedChoices} focused={focused && !active} onSelect={record} keyboardNavigation={nestedArrows}>
           {nestedArrows === undefined && <NestedPaneTabs>
             <ViewStrip choices={maturityChoices} focused={focused} onSelect={record} />
           </NestedPaneTabs>}
@@ -270,6 +270,8 @@ test.each(["command bar", "pane search", "query bar", "order ticket"] as const)(
   for (const key of editorKeys) await press(key);
   expect(tui.setup().renderer.currentFocusedEditor?.editBuffer.getText()).toBe(editorKeys);
   expect(switches).toEqual([]);
+  // A strip's marker holds still while the field has the keys.
+  if (editor !== "command bar") expect(tui.frame()).toContain("{Results}");
 });
 
 test("the order quantity editor receives navigation keys without changing any view", async () => {

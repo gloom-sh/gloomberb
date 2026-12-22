@@ -31,14 +31,14 @@ export function usePaneTabActions(enabled: boolean, step: (direction: -1 | 1) =>
 }
 
 /**
- * Whether its pane lets a strip have the keys, as last seen with the pane focused and no field taking the
- * typing: a detail open over the strip's list holds them back, the focus being elsewhere does not.
+ * Whether its pane lets a strip have the keys, as last seen with the pane focused: a detail open over the
+ * strip's list holds them back, typing in a field or the focus being elsewhere does not.
  */
 function useStripAnswers(focused: boolean): boolean {
   const paneFocused = usePaneFocused();
   const typing = useOptionalAppSelector((state) => state.inputCaptured, false);
   const answers = useRef(true);
-  if (paneFocused && !typing) answers.current = focused;
+  if (paneFocused) answers.current = focused || typing;
   return answers.current;
 }
 
