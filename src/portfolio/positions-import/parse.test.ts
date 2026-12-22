@@ -10,6 +10,7 @@ import {
   parsePositionsBytes,
   parsePositionsFile,
   PositionsFileError,
+  readCusip,
   readIsin,
   SKIP_REASONS,
   type PositionsFile,
@@ -862,6 +863,31 @@ describe("European headers and numbers", () => {
     expect(file.skipped).toEqual([]);
     const wkn = parsePositionsFile("Bezeichnung;WKN;Stück\nTOTAL SE;850727;10\nSumme;;10\n", NOW);
     expect(skipped(wkn)).toEqual([["TOTAL SE", SKIP_REASONS.wknOnly]]);
+  });
+
+  test("one filled cell is a holding without a count when it reads as an identifier, whatever its column; footers and totals are not", () => {
+    const skipped = (text: string) => parsePositionsFile(text, NOW).skipped.map((row) => [row.line, row.kind, row.symbol ?? row.cusip ?? row.wkn]);
+    const lone = (header: string, ...rows: string[]) => skipped([header, ...rows].join("\n"));
+    expect(lone("ISIN,Shares", "US0378331005,--", "US03783310 05,")).toEqual([[2, "noShares", "US0378331005"], [3, "noShares", "US0378331005"]]);
+    expect(lone("Name,Symbol/ISIN,Amount", ",US0378331005,-")).toEqual([[2, "noShares", "US0378331005"]]);
+    expect(lone("Symbol,Shares", "0700,--", "7203.T,", "7203.T,--", "5:HKG,", "SAP:XETRA,", "brk.b,--", "285A,--").map(([, kind, symbol]) => [kind, symbol]))
+      .toEqual(["0700", "7203.T", "7203.T", "0005:HKG", "SAP:XETRA", "BRK.B", "285A"].map((symbol) => ["noShares", symbol]));
+    expect(lone("Name,CUSIP,WKN,Shares", ",037833100,,--", ",037833100,,", ",,865985,--", ",,A0RPWH,"))
+      .toEqual([[2, "noShares", "037833100"], [3, "noShares", "037833100"], [4, "noShares", "865985"], [5, "noShares", "A0RPWH"]]);
+    // A number alone is as likely a year, a page or an account.
+    expect(lone("Symbol,CUSIP,WKN,Shares", "2025,,,", "0700,,,", "10:30,,,", ",123456789,,", ",,865985,", "MSFT,,,3")).toEqual([]);
+    // A security named Total has a CUSIP. A total line has none.
+    expect(lone("Name,CUSIP,WKN,Shares", "TOTAL SE ADR,89151E109,,4", "Total,,,4")).toEqual([[2, "noTicker", "89151E109"]]);
+    expect(lone("Symbol,ISIN,Shares", "MSFT,,--", "Total,,", "Summe,--,--", "Positions Total,,", "Figures are delayed.,,", "brk.b,,", "401K,,", "Notes,--,--", "12,,", "2025-01-31,,"))
+      .toEqual([[2, "noShares", "MSFT"]]);
+    // A character off, it cannot be looked up, but it was a security.
+    expect(lone("Name,ISIN,Shares", "Apple,US0378331006,5", "Fund,N/A,5", "Fund,PLAN 12,5").map(([, kind]) => kind)).toEqual(["badIsin", "noTicker", "noTicker"]);
+  });
+
+  test("a CUSIP reads with spaces, and with the leading zeros a spreadsheet dropped only when its check digit holds", () => {
+    expect(["037833100", "037833 10 0", "37833100", "1055102", "02079K305"].map(readCusip))
+      .toEqual(["037833100", "037833100", "037833100", "001055102", "02079K305"]);
+    expect(["", "--", "N/A", "000000000", "37833101", "SEE NOTES", "US0378331005"].map(readCusip)).toEqual(Array(7).fill(null));
   });
 
   test("a bare Quote column is a price, never the share count; Italian fund units read by their own names", () => {

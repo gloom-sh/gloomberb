@@ -100,7 +100,7 @@ export interface FilePosition {
   dateAcquired: string | null;
   /** The file's lines (from 1) the position was read from. */
   lines: number[];
-  /** Original amounts for a second aggregation after lookup, before netting or rounding. */
+  /** Original amounts for a second aggregation after lookup, before netting or rounding, each with its own CUSIP. */
   sourceRows: readonly PositionAmounts[];
   /** A rejected group still needs a listing so another row cannot supply a partial total. */
   conflict?: SkippedFileRow[];
@@ -119,6 +119,8 @@ export interface SkippedFileRow {
   kind: SkipKind;
   /** The row's symbol (or ISIN), cleaned, when it has one: a holding of it is never removed by a replace. */
   symbol: string | null;
+  /** The security's name, as the file writes it. */
+  description?: string;
   ticker?: string;
   isin?: string;
   cusip?: string;
@@ -130,12 +132,13 @@ export interface SkippedFileRow {
 
 /** Preserve the same identity evidence at every exit from parsing and planning. */
 export function skippedFileRow(
-  row: Pick<FilePosition, "setId" | "ticker" | "isin" | "cusip" | "wkn" | "exchange" | "listingCurrency" | "sharedCurrency"> & { symbol: string | null },
+  row: Pick<FilePosition, "setId" | "ticker" | "isin" | "cusip" | "wkn" | "exchange" | "listingCurrency" | "sharedCurrency"> & { symbol: string | null; description?: string | null },
   line: number, label: string, kind: SkipKind, reason: string,
 ): SkippedFileRow {
-  const { symbol, ticker, isin, cusip, wkn, exchange, listingCurrency, sharedCurrency } = row;
+  const { symbol, description, ticker, isin, cusip, wkn, exchange, listingCurrency, sharedCurrency } = row;
   return {
     setId: row.setId, line, label, kind, reason, symbol,
+    ...(description ? { description } : {}),
     ...(ticker && ticker !== symbol ? { ticker } : {}),
     ...(isin ? { isin } : {}),
     ...(cusip ? { cusip } : {}),
@@ -158,6 +161,7 @@ export interface IbkrZeroSummary {
   currency: string | null;
   venues: string[];
   listingCurrency: string | null;
+  sharedCurrency?: boolean;
   scope: IbkrRowScope;
   line: number;
 }
@@ -172,6 +176,7 @@ export interface IbkrSkippedGroup {
   exchange: string | null;
   currency: string | null;
   listingCurrency: string | null;
+  sharedCurrency?: boolean;
   evidence: IbkrScopeEvidence[];
   line: number;
 }
@@ -223,10 +228,10 @@ export const MAX_IBKR_ZERO_SUMMARY_LOOKUPS = 1000;
 
 /** Deduplication key for read-only listing resolution of a validation-only IBKR zero summary. */
 export function ibkrZeroLookupKey(
-  zero: Pick<IbkrZeroSummary, "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "currency">,
+  zero: Pick<IbkrZeroSummary, "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "sharedCurrency" | "currency">,
 ): string {
   return zero.isin
-    ? JSON.stringify(["isin", zero.isin, zero.exchange, zero.listingCurrency, zero.currency, zero.ticker])
+    ? JSON.stringify(["isin", zero.isin, zero.exchange, zero.listingCurrency, !!zero.sharedCurrency, zero.currency, zero.ticker])
     : JSON.stringify(["sym", zero.ticker ?? zero.symbol, zero.exchange]);
 }
 
@@ -263,6 +268,7 @@ export const SKIP_REASONS = {
   noTicker: "no ticker in the file",
   wknOnly: "a WKN alone, no ISIN or ticker",
   notSymbol: "not a ticker symbol",
+  badIsin: "not a valid ISIN",
   noShares: "no share count",
   zero: "no shares held",
   netZero: "rows net to zero shares",
@@ -473,8 +479,12 @@ const BOND_UNIT = /^(?:nominale?|nom\.?|%|prozent)$/i;
 /** A CUSIP where a ticker should be: a security with no ticker, which a broker's export means a bond or CD. */
 const CUSIP = /^[0-9]{3}[0-9A-Z]{5}[0-9]$/;
 const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^:]{0,19}$/;
-/** A symbol cell with nothing else on its row, read as a ticker only when written as one: upper case and short. */
-const LONE_TICKER = /^[A-Z][A-Z0-9.\-/]{0,9}$/;
+/** A symbol cell with nothing else on its row, read as a ticker only when written as one: upper case and short, or a number with a suffix or venue (0700.HK, 5:HKG). */
+const LONE_TICKER = /^(?:[A-Z][A-Z0-9.\-/]{0,9}|\d[A-Z0-9]{0,5}(?=[.:]))(?:\.[A-Z]{1,3})?(?::[A-Z][A-Z0-9]{1,7})?$/;
+/** Any other spelling could be a heading, a year or a page number: a ticker only where the row marks its share count as missing (--). */
+const LONE_UNCOUNTED_TICKER = /^(?=.{1,15}$)(?:[a-z0-9][a-z0-9.\-/:]*|[A-Z0-9][A-Z0-9.\-/:]*)$/;
+/** An ISIN with a character wrong, missing or added: it names a security, though not which. */
+const ISIN_LIKE = /^[A-Z]{2}[A-Z0-9]{8,10}\d$/;
 
 /** The longest cell each reading looks at. */
 const MAX_HEADER_CELL = 80;
@@ -506,6 +516,39 @@ export function readIsin(text: string): string | null {
     sum += digit > 9 ? digit - 9 : digit;
   }
   return (10 - (sum % 10)) % 10 === Number(code.at(-1)) ? code : null;
+}
+
+/**
+ * A CUSIP as written in a cell (spaces and dashes allowed), with the leading zeros a spreadsheet takes
+ * off one in all digits put back when its check digit holds. Null for anything else.
+ */
+export function readCusip(text: string | null | undefined): string | null {
+  if (!text || text.length > 20) return null;
+  const code = text.toUpperCase().replace(/[^A-Z0-9*@#]/g, "");
+  if (/^[A-Z0-9*@#]{8}\d$/.test(code)) return /^0+$/.test(code) ? null : code;
+  if (!/^\d{5,8}$/.test(code)) return null;
+  const padded = code.padStart(9, "0");
+  return checksAsCusip(padded) ? padded : null;
+}
+
+/** Whether nine digits end in the check digit of a CUSIP. */
+function checksAsCusip(code: string): boolean {
+  const sum = [...code.slice(0, 8)].reduce((total, char, index) => {
+    const digit = Number(char) * (index % 2 ? 2 : 1);
+    return total + Math.floor(digit / 10) + digit % 10;
+  }, 0);
+  return (10 - (sum % 10)) % 10 === Number(code[8]);
+}
+
+/** The ISINs a CUSIP is part of: a US security's, and a Canadian one's. */
+export function isinsOfCusip(cusip: string): string[] {
+  return ["US", "CA"].flatMap((country) => {
+    for (let check = 0; check < 10; check += 1) {
+      const isin = readIsin(`${country}${cusip}${check}`);
+      if (isin) return [isin];
+    }
+    return [];
+  });
 }
 
 /** A WKN: six letters and digits, at least one a digit. */
@@ -1022,19 +1065,30 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const number = (role: Role) => readNumber(cell(role), options.decimalComma(header.columns[role]));
   const filled = cells.filter((value) => value.trim() && !/^-+$/.test(value.trim()));
   const rawSymbol = cell("symbol") || (header.layout === "saxo" ? qualifiedSaxoSymbol(cell("description")) : "");
-  // Blank rows, account titles ("Individual ...321") and footers fill one cell at most. A ticker
-  // alone (KO with -- for its shares) is a holding the file could not count, skipped as one.
-  if (filled.length < 2 && !(filled.length === 1 && filled[0] === rawSymbol && LONE_TICKER.test(rawSymbol))) return { kind: "ignored" };
-  const description = cell("description") || null;
-  const type = fold(cell("securityType") || (header.layout === "saxo" || header.layout === "bea" ? options.sectionTitle ?? "" : ""));
   // DEGIRO's Symbol/ISIN, a WKN/ISIN column: a cell is the code it reads as.
   const isin = readIsin(cell("isin")) ?? readIsin(rawSymbol) ?? readIsin(cell("wkn"));
+  const isinCell = cell("isin").replace(/\s+/g, "").toUpperCase();
   const wkn = readWkn(cell("wkn")) ?? (isin ? null : readWkn(cell("isin")));
+  const cusipCell = readCusip(cell("cusip"));
+  // Blank rows, account titles ("Individual ...321") and footers fill one cell at most. An identifier
+  // alone (KO with -- for its shares) is a holding the file could not count, skipped as one.
+  if (filled.length < 2) {
+    const lone = filled[0]?.trim();
+    const uncounted = /^-+$/.test(cell("quantity"));
+    // Nine digits are as likely an account number, unless they check.
+    const cusipNamed = cusipCell && (uncounted || /\D/.test(cusipCell) || checksAsCusip(cusipCell));
+    const named = lone && (isin || cusipNamed || (lone === rawSymbol || wkn
+      ? LONE_TICKER.test(lone) || (uncounted && LONE_UNCOUNTED_TICKER.test(lone))
+      : rawSymbol || (uncounted && lone === cell("description"))));
+    if (!named) return { kind: "ignored" };
+  }
+  const description = cell("description") || null;
+  const type = fold(cell("securityType") || (header.layout === "saxo" || header.layout === "bea" ? options.sectionTitle ?? "" : ""));
   const tickerCell = readIsin(rawSymbol) ? "" : rawSymbol;
   const lead = rawSymbol || filled[0]!.trim();
   if ((header.layout === "saxo" || header.layout === "bea") && !rawSymbol && /\bsubtotal\b/i.test(lead)) return { kind: "ignored" };
-  // A security named Total (TotalEnergies' old "TOTAL SE") is no total row when it has an ISIN or a WKN.
-  if (!isin && !wkn && (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description)))) return { kind: "ignored" };
+  // A security named Total (TotalEnergies' old "TOTAL SE") is no total row when it has an ISIN, a WKN or a CUSIP.
+  if (!isin && !wkn && !cusipCell && (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description)))) return { kind: "ignored" };
   const currency = header.costCurrency ?? readCurrency(at(header.positionCurrencyColumn)) ?? options.defaultCurrency;
   const listingCurrency = readCurrency(at(header.listingCurrencyColumn));
   const exchangeCell = cell("exchange");
@@ -1045,17 +1099,17 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const ticker = cleaned.replace(/\//g, ".");
   const label = clip((ticker ? tickerCell : isin ?? (wkn && !description ? wkn : description)) || lead);
   const identifier = ticker || isin;
-  const cusip = CUSIP.test(ticker) ? ticker : cell("cusip").toUpperCase();
+  const cusip = CUSIP.test(ticker) ? ticker : cusipCell ?? undefined;
   const sharedCurrency = header.sharedCurrency && header.listingCurrencyColumn === header.positionCurrencyColumn;
   const skip = (kind: keyof typeof SKIP_REASONS): RowReading => {
-    const symbol = kind === "option" ? rawSymbol : identifier;
+    const symbol = kind === "option" ? rawSymbol : kind === "badIsin" ? isinCell : identifier;
     return {
       kind: "skipped",
       skipped: skippedFileRow({
         setId: line,
         symbol: symbol && symbol.length <= MAX_SYMBOL_CELL ? symbol : null,
         ticker: ticker && ticker.length <= MAX_SYMBOL_CELL ? ticker : null,
-        isin, wkn, cusip: cusip.length === 9 ? cusip : undefined, exchange, listingCurrency, sharedCurrency,
+        isin, wkn, cusip, exchange, listingCurrency, sharedCurrency, description,
       }, line, label, kind, SKIP_REASONS[kind]),
     };
   };
@@ -1080,10 +1134,16 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
     && /^(?:fut|futures?|cfd|contracts for difference|crypto(?:currency)?|event|war|warrants?|structured products?)$/i.test(type)) {
     return skip("unsupported");
   }
-  if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
+  const quantityText = readDecimal(cell("quantity"), options.decimalComma(header.columns.quantity));
+  if (!ticker && !isin) {
+    const badIsin = ISIN_LIKE.test(isinCell);
+    if (!badIsin && quantityText !== null && Number(quantityText) === 0) return skip("zero");
+    // A code with no count is a holding the file could not count, whatever else the line says.
+    if (quantityText === null && (wkn || cusipCell)) return skip("noShares");
+    return skip(wkn ? "wknOnly" : badIsin ? "badIsin" : "noTicker");
+  }
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
-  const quantityText = readDecimal(cell("quantity"), options.decimalComma(header.columns.quantity));
   if (quantityText === null) return skip("noShares");
   const shareText = /^short$/i.test(at(header.sideColumn)) ? `-${quantityText.replace(/^-/, "")}` : quantityText;
   const shares = Number(shareText);
@@ -1134,6 +1194,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
           wkn,
           exchange,
           listingCurrency,
+          sharedCurrency,
           description,
           shareText,
           shares: 0,
@@ -1168,7 +1229,7 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       exchange,
       listingCurrency,
       sharedCurrency,
-      ...(cusip.length === 9 ? { cusip } : {}),
+      ...(cusip ? { cusip } : {}),
       description,
       shareText,
       shares,
@@ -1263,7 +1324,7 @@ function tidy(value: number): number {
   return Number(value.toPrecision(15));
 }
 
-type PositionAmounts = Pick<ReadRow, "setId" | "line" | "shareText" | "shares" | "avgCost" | "currency" | "dateAcquired">;
+type PositionAmounts = Pick<ReadRow, "setId" | "line" | "cusip" | "shareText" | "shares" | "avgCost" | "currency" | "dateAcquired">;
 
 // Use the original decimal cells only to detect cancellation. The cell
 // length limit bounds the scale, even for the smallest accepted fraction.
@@ -1311,6 +1372,7 @@ export function positionTotals(rows: readonly PositionAmounts[], setOrder?: Read
 /** Several accounts or lots with the same listing constraints share a lookup. */
 function mergeRows(rows: readonly ReadRow[], openGroups: readonly ReadRow[]): { position: FilePosition } | { skipped: SkippedFileRow[] } {
   const first = rows[0]!;
+  const cusip = rows.find((row) => row.cusip)?.cusip;
   const skipAll = (kind: SkipKind, reason: string) =>
     rows.map((row) => skippedFileRow(row, row.line, row.symbol, kind, reason));
   const currencies = new Set(rows.map((row) => row.currency ?? ""));
@@ -1333,15 +1395,15 @@ function mergeRows(rows: readonly ReadRow[], openGroups: readonly ReadRow[]): { 
       ticker: first.ticker,
       isin: first.isin,
       wkn: rows.find((row) => row.wkn)?.wkn ?? null,
-      ...(first.cusip ? { cusip: first.cusip } : {}),
+      ...(cusip ? { cusip } : {}),
       exchange: first.exchange,
       listingCurrency: first.listingCurrency,
       sharedCurrency: rows.every((row) => !row.listingCurrency || row.sharedCurrency),
       description: rows.find((row) => row.description)?.description ?? null,
       ...totals,
       ...(conflict ? { conflict, currency: null, avgCost: null } : {}),
-      sourceRows: rows.map(({ setId, line, shareText, shares, avgCost, currency, dateAcquired }) =>
-        ({ setId, line, shareText, shares, avgCost, currency, dateAcquired })),
+      sourceRows: rows.map(({ setId, line, cusip, shareText, shares, avgCost, currency, dateAcquired }) =>
+        ({ setId, line, ...(cusip ? { cusip } : {}), shareText, shares, avgCost, currency, dateAcquired })),
     },
   };
 }
@@ -1401,7 +1463,7 @@ type IbkrReadRow = ReadRow & { ibkr: IbkrRowInfo };
 function filterIbkrDetailRows(section: Section): Section {
   const { header, records } = section;
   if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
-  return { ...section, records: records.filter(({ cells }) => /^(?:summary|lot)?$/i.test(cells[header.detailColumn] ?? "")) };
+  return { ...section, records: records.filter(({ cells }) => /^(?:summary|lot|-+|n\/a)?$/i.test(cells[header.detailColumn] ?? "")) };
 }
 
 function ibkrInstrumentKey(row: IbkrReadRow): string {
@@ -2097,6 +2159,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
               exchange: first.exchange,
               currency: rows.find((row) => row.currency)?.currency ?? null,
               listingCurrency: first.listingCurrency,
+              sharedCurrency: first.sharedCurrency,
               evidence: ibkrEvidence,
               line: first.line,
             });
@@ -2135,7 +2198,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       const venues = [...new Set(ibkrRowVenueConstraints(row).map(ibkrVenueIdentity))].sort();
       const identity = JSON.stringify([
         row.symbol, row.ticker, row.ibkr.normSymbol, row.isin, row.ibkr.conid,
-        row.exchange, row.currency, row.listingCurrency, venues,
+        row.exchange, row.currency, row.listingCurrency, !!row.sharedCurrency, venues,
       ]);
       const baseKey = `${ibkrScopeKeyWithoutSection(row.ibkr.scope)}\0${identity}`;
       let sections = zeroSectionsByBase.get(baseKey);
@@ -2162,6 +2225,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
         currency: row.currency,
         venues,
         listingCurrency: row.listingCurrency,
+        sharedCurrency: row.sharedCurrency,
         scope: row.ibkr.scope,
         line: row.line,
       });

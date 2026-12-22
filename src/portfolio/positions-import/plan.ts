@@ -5,6 +5,8 @@
 import type { AppConfig } from "../../types/config";
 import type { Portfolio, PositionCostFx, TickerRecord } from "../../types/ticker";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
+import { hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
+import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import {
   canonicalExchange,
   exchangeCodeVenues,
@@ -14,8 +16,6 @@ import {
   publicTickerKey,
   typedExchangeCode,
 } from "../../utils/exchanges";
-import { hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
-import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { portfolioExchange } from "../display-ticker";
 import { getManualPortfolioPositionPrefill, lotCostCurrency, lotCostFx, manualPortfolioLots } from "../manual-lots";
 import {
@@ -36,12 +36,11 @@ import {
   type IbkrRowScope,
   type IbkrScopeEvidence,
 } from "./ibkr-scope";
-import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, importListingKey, listingChoiceDetail, listingMismatch, specificIbkrVenue } from "./listing";
+import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, listingChoiceDetail, listingMismatch, recognizedVenue, specificIbkrVenue } from "./listing";
 import {
   isUsBrokerLayout,
   normalizedIbkrFileSymbols,
   positionTotals,
-  readIsin,
   SKIP_REASONS,
   skippedFileRow,
   type FilePosition,
@@ -51,6 +50,10 @@ import {
   type SkipKind,
   type SkippedFileRow,
 } from "./parse";
+import {
+  codeListingsKey, couldBeOneOf, fileCusips, knownListing, listingGroupKey, matchLeftOutRows, resolvedListingIdentity,
+  sameSecurityLine, savedCusip, squash, symbolKeys, type KnownListing, type LeftOutRow,
+} from "./row-match";
 
 /**
  * What a position answers to when a listing is named for it (`--listing <key>=<listing>`), upper case,
@@ -221,22 +224,6 @@ function namedList(names: readonly string[]): string {
 const REPLACE_SAFE_SKIPS: ReadonlySet<SkipKind> = new Set(["cash", "pending", "option", "bond", "noTicker", "zero", "netZero"]);
 
 /**
- * The spellings a symbol could match a holding by: BRK.B, BRK/B, BRK B and BRK-B are one, and a
- * listing suffix (ASML.AS) or venue (ASML:AMS) may be left off.
- */
-function symbolKeys(symbol: string): string[] {
-  const bare = symbol.trim().toUpperCase().split(":")[0] ?? "";
-  const squash = (text: string) => text.replace(/[^A-Z0-9]/g, "");
-  const keys = new Set([squash(bare)]);
-  const hkCode = hongKongWorkingCode(bare);
-  if (hkCode) keys.add(hkCode);
-  const root = bare.search(/[.\s/-]/);
-  if (root > 0) keys.add(squash(bare.slice(0, root)));
-  keys.delete("");
-  return [...keys];
-}
-
-/**
  * Only remove holdings the file rules out. The reason a row was skipped decides
  * whether the import can proceed, never which security the row can name.
  */
@@ -247,6 +234,7 @@ function replacementHoldings(
   file: PositionsFile,
   resolutions: ReadonlyMap<string, ImportSymbolResolution>,
   validation: ReadonlyMap<string, readonly TickerRecord[]> | undefined,
+  known: readonly KnownListing[],
 ): Pick<PositionsImportPlan, "kept" | "removed" | "replaceBlockers"> {
   const replaceBlockers = skipped.filter((row) => !REPLACE_SAFE_SKIPS.has(row.kind));
   const kept: TickerRecord[] = [];
@@ -254,20 +242,11 @@ function replacementHoldings(
   if (!holdings.length) return { kept, removed, replaceBlockers };
   const imported = new Set(rows.map((row) => row.ticker.metadata.ticker));
   const writtenLines = new Set(rows.flatMap((row) => row.lines));
-  const identifiedLines = new Set<number>();
-  const listings = new Set<string>();
+  // The spellings the skipped rows name, whatever class or venue they leave off.
   const symbols = new Set<string>();
-  const isins = new Set<string>();
-  const cusips = new Set<string>();
-  const remember = (ticker: TickerRecord) => {
-    listings.add(listingGroupKey(ticker));
-    if (!resolvedListingIdentity(ticker).exchange) {
-      for (const key of symbolKeys(ticker.metadata.ticker)) symbols.add(key);
-    }
-  };
-
   // Joining a symbol-only lookup to an ISIN can make a closed group part of
   // a nonzero total. Its identifiers still protect the other saved listings.
+  const closed: SkippedFileRow[] = [];
   const byLine = new Map(file.positions.map((position) => [position.lines[0]!, position]));
   for (const row of rows) {
     const parts = row.lines.flatMap((line) => byLine.get(line) ?? []);
@@ -276,86 +255,54 @@ function replacementHoldings(
     for (const group of original.values()) {
       const total = combine(group);
       if (!("kind" in total) || total.kind !== "netZero") continue;
-      for (const part of group) {
-        if (part.isin) isins.add(part.isin);
-        if (part.ticker) for (const key of symbolKeys(part.ticker)) symbols.add(key);
-      }
+      for (const part of group) closed.push(skippedFileRow(part, part.lines[0]!, part.symbol, "netZero", SKIP_REASONS.netZero));
     }
   }
 
   // Include all candidates of an unwritten position, even when it never
   // reached grouping or the group was rejected after resolving successfully.
+  const lookups = new Map<number, Pick<LeftOutRow, "found" | "verified" | "keys">>();
   for (const position of file.positions) {
     if (writtenLines.has(position.lines[0]!)) continue;
     const result = resolutions.get(position.lookupSymbol);
     if (!result) continue;
-    if ("ticker" in result) {
-      remember(result.ticker);
-      if (resolvedListingIdentity(result.ticker).exchange && !positionMismatch(position, result.ticker)) {
-        identifiedLines.add(position.lines[0]!);
-      }
-    } else if ("choices" in result) {
-      for (const option of result.choices) remember(option.ticker);
-      for (const key of result.unavailable ?? []) listings.add(key);
-    } else if (result.evidence) {
-      remember(result.evidence);
-    }
+    const found = "ticker" in result ? [result.ticker] : "choices" in result ? result.choices.map((option) => option.ticker) : result.evidence ? [result.evidence] : [];
+    const lookup = {
+      found, keys: "unavailable" in result ? result.unavailable : undefined,
+      verified: "ticker" in result && !!resolvedListingIdentity(result.ticker).exchange && !positionMismatch(position, result.ticker),
+    };
+    for (const line of position.lines) lookups.set(line, lookup);
   }
   for (const item of [...file.ibkrZeroSummaries ?? [], ...file.ibkrSkippedGroups ?? []]) {
-    const candidates = validation?.get(item.lookupSymbol) ?? [];
-    for (const candidate of candidates) remember(candidate);
-    const match = candidates.length === 1 ? candidates[0] : undefined;
-    if (match && resolvedListingIdentity(match).exchange && !positionMismatch(item, match)) {
-      identifiedLines.add(item.line);
-    }
+    const found = validation?.get(item.lookupSymbol) ?? [];
+    const exchange = recognizedVenue(item.exchange);
+    lookups.set(item.line, {
+      found, verified: found.length === 1 && !!resolvedListingIdentity(found[0]!).exchange && !positionMismatch({ ...item, exchange }, found[0]!),
+    });
   }
-
-  // An unresolved security code can still name a holding without a saved
-  // identifier. Check each distinct set of venue and quote constraints once.
-  const uncertain = new Map<string, SkippedFileRow>();
-  for (const row of skipped) {
-    // A skip without a security identifier cannot name a holding.
-    if (!row.symbol && !row.ticker && !row.isin && !row.cusip && !row.wkn) continue;
-    for (const value of [row.symbol, row.ticker]) {
-      if (value) for (const key of symbolKeys(value)) symbols.add(key);
-    }
-    const isin = row.isin ?? readIsin(row.symbol ?? "");
-    if (isin) isins.add(isin);
-    if (row.cusip) cusips.add(row.cusip);
-    if (identifiedLines.has(row.line) || (row.symbol && !isin && !row.cusip)) continue;
-    const scope = [!!isin, !!row.cusip, row.exchange, row.sharedCurrency ? null : row.listingCurrency];
-    uncertain.set(JSON.stringify(scope), row);
-  }
+  const leftOut = [...skipped, ...closed].map((row): LeftOutRow => {
+    for (const value of [row.symbol, row.ticker]) if (value) for (const key of symbolKeys(value)) symbols.add(key);
+    return { row, couldBeAny: true, ...lookups.get(row.line) };
+  });
+  const matchOf = matchLeftOutRows(leftOut, known, file.positions, validation);
+  const byTicker = new Map(known.filter((listing) => listing.held).map((listing) => [listing.ticker.metadata.ticker, listing]));
   const blocked = new Set(replaceBlockers.map((row) => row.line));
   for (const holding of holdings) {
-    const { ticker, isin, cusip, exchange, currency } = holding.metadata;
+    const { ticker } = holding.metadata;
     if (imported.has(ticker)) continue;
     if (hasMalformedExchange(holding)) {
       kept.push(holding);
       continue;
     }
-    if (listings.has(listingGroupKey(holding)) || symbolKeys(ticker).some((key) => symbols.has(key))
-      || (isin && isins.has(isin.toUpperCase())) || (cusip && cusips.has(cusip.toUpperCase()))) {
-      kept.push(holding);
-      continue;
-    }
-    const venue = resolvedListingIdentity(holding).exchange;
-    const possible = uncertain.values().find((row) => {
-      if (isin && (row.isin || readIsin(row.symbol ?? ""))) return false;
-      if (cusip && row.cusip) return false;
-      return !listingMismatch({
-        ticker: null, exchange: venue ? row.exchange ?? null : null,
-        listingCurrency: currency ? row.listingCurrency ?? null : null, sharedCurrency: row.sharedCurrency,
-      }, ticker, exchange, currency);
-    });
-    if (!possible) {
+    const match = matchOf(byTicker.get(ticker)!);
+    if (!match && !symbolKeys(ticker).some((key) => symbols.has(key))) {
       removed.push(holding);
       continue;
     }
     kept.push(holding);
-    if (!blocked.has(possible.line)) {
-      blocked.add(possible.line);
-      replaceBlockers.push({ ...possible, reason: `this row could refer to ${ticker}. Check the saved identifiers before replacing holdings` });
+    if (match && !match.sure && !blocked.has(match.row.line)) {
+      blocked.add(match.row.line);
+      replaceBlockers.push({ ...match.row, reason: `this row could refer to ${ticker}. Check the saved identifiers before replacing holdings` });
     }
   }
   return { kept, removed, replaceBlockers };
@@ -629,16 +576,11 @@ function malformedSavedBlockerForPosition(
   return null;
 }
 
-function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchange: string } {
+/** Whether a ticker is saved without its listing venue: none, a broker's route (SMART), or only its market (US). */
+function hasOpenVenue(ticker: TickerRecord): boolean {
   const saved = portfolioExchange(ticker.metadata);
-  if (saved === null) return { symbol: parsePublicTickerKey(ticker.metadata.ticker).symbol.toUpperCase(), exchange: "" };
-  return importListingIdentity(ticker.metadata.ticker, saved);
-}
-
-function listingGroupKey(ticker: TickerRecord): string {
-  const saved = portfolioExchange(ticker.metadata);
-  if (saved === null) return `malformed:${ticker.metadata.ticker}`;
-  return importListingKey(ticker.metadata.ticker, saved);
+  if (saved === null) return false;
+  return !resolvedListingIdentity(ticker).exchange || ["US", "CN"].includes(portfolioVenue(saved));
 }
 
 /**
@@ -669,25 +611,30 @@ function positionMismatch(
   return listingMismatch(position, ticker, exchange, currency || resolvedCurrency);
 }
 
-/** An unverified ISIN alone does not identify an unrelated symbol-only row. */
-function couldReferToListing(
-  position: FilePosition, listing: TickerRecord, isins: ReadonlySet<string>, held: boolean,
-): boolean {
-  const { ticker, currency, isin, cusip } = listing.metadata;
-  const exchange = portfolioExchange(listing.metadata);
-  if (exchange === null) return false;
-  // Missing saved identifiers still cannot rule out a holding.
-  if (!held && !position.ticker && !isin && !isins.size && !(position.cusip && cusip)) return false;
-  if (position.isin && ((isin && position.isin !== isin.toUpperCase()) || (isins.size && !isins.has(position.isin)))) return false;
-  if (position.cusip && cusip && position.cusip !== cusip.toUpperCase()) return false;
-  return !listingMismatch({
-    ticker: position.ticker,
-    exchange: resolvedListingIdentity(listing).exchange ? position.exchange : null,
-    // A bad price currency cannot exclude the very destination that rejected it.
-    listingCurrency: null,
-    sharedCurrency: position.sharedCurrency,
-  }, ticker, exchange, currency);
+/**
+ * Why a row's CUSIP cannot be the listing its symbol went to: it is checked against the listing's own, else
+ * against the listings search has for a CUSIP saved under another symbol, else against that saved listing.
+ */
+function cusipMismatch(
+  position: FilePosition, ticker: TickerRecord, saved: TickerRecord | null, savedByCusip: ReadonlyMap<string, readonly TickerRecord[]>,
+  codeListings: ReadonlyMap<string, readonly TickerRecord[]> | undefined,
+): string | null {
+  for (const cusip of fileCusips(position)) {
+    const known = savedCusip(ticker.metadata) ?? (saved && savedCusip(saved.metadata)) ?? savedCusip({ isin: position.isin ?? undefined });
+    if (known === cusip) continue;
+    if (known) return `expected CUSIP ${cusip}, found ${known}`;
+    const owners = savedByCusip.get(cusip);
+    if (!owners) continue;
+    const listings = codeListings?.get(codeListingsKey(cusip));
+    if (listings ? !couldBeOneOf(listings, ticker) : !owners.some((owner) => sameSecurityLine(owner, ticker))) {
+      return `CUSIP ${cusip} is saved for ${owners[0]!.metadata.ticker}`;
+    }
+  }
+  return null;
 }
+
+/** Rows that are a holding the import cannot count or place. The rest are other instruments, or add nothing. */
+const UNCOUNTED_SKIPS: ReadonlySet<SkipKind> = new Set(["noShares", "noTicker", "wknOnly", "notSymbol", "badIsin", "bond"]);
 
 /**
  * Creates a brand-new clean TickerRecord when assigning a new venue-qualified key so no lots,
@@ -895,10 +842,13 @@ export function buildPositionsImportPlan({
     const key = listingGroupKey(ticker);
     const { symbol, exchange } = resolvedListingIdentity(ticker);
     for (const key of symbolKeys(symbol)) heldSymbols.add(key);
-    if (!exchange) {
+    if (hasOpenVenue(ticker)) {
       blankHoldings.set(symbol, ticker);
       const hkCode = hongKongWorkingCode(symbol);
       if (hkCode) blankHoldings.set(hkCode, ticker);
+      // Only a venue settles a class spelling, so BRK-B is kept apart from BRK.B until one is known.
+      const spelling = `spelling:${squash(symbol)}`;
+      if (!blankHoldings.has(spelling)) blankHoldings.set(spelling, ticker);
     }
     if (heldByListing.has(key)) ambiguousHoldings.set(key, `Multiple holdings match ${symbol} on ${exchange}. Resolve the duplicate listings before importing.`);
     else heldByListing.set(key, ticker);
@@ -914,12 +864,15 @@ export function buildPositionsImportPlan({
   // An ISIN can trade on several venues. Without a live ISIN answer, only a
   // saved listing of that security can verify a symbol lookup automatically.
   const savedListingsByIsin = new Map<string, Set<string>>();
+  const savedByCusip = new Map<string, TickerRecord[]>();
   const malformedSaved: TickerRecord[] = [];
   for (const ticker of savedByKey.values()) {
     if (hasMalformedExchange(ticker)) {
       malformedSaved.push(ticker);
       continue;
     }
+    const cusip = savedCusip(ticker.metadata);
+    if (cusip) savedByCusip.set(cusip, [...savedByCusip.get(cusip) ?? [], ticker]);
     const isin = ticker.metadata.isin?.toUpperCase();
     if (!isin) continue;
     const listings = savedListingsByIsin.get(isin) ?? new Set<string>();
@@ -947,20 +900,22 @@ export function buildPositionsImportPlan({
   };
   const unresolvedIbkrPositions: { position: FilePosition; resolvedTickers: readonly TickerRecord[] }[] = [];
   const rejectedListings = new Map<string, SkippedFileRow>();
-  const unresolved: { position: FilePosition; listings?: Set<string>; unavailable?: readonly string[] }[] = [];
+  const unresolved: { position: FilePosition; rows: SkippedFileRow[]; choices?: readonly TickerRecord[]; keys?: readonly string[] }[] = [];
   const reject = (
-    position: FilePosition, row: SkippedFileRow, resolvedTickers: readonly TickerRecord[], unavailable?: readonly string[],
+    position: FilePosition, row: SkippedFileRow, resolvedTickers: readonly TickerRecord[], keys?: readonly string[], twoSecurities?: boolean,
   ) => {
-    skipped.push(...(position.conflict ?? position.lines.map((line) => ({ ...row, line }))));
+    let rows = position.sourceRows.map(({ line, cusip }) => ({ ...row, line, ...(cusip ? { cusip } : {}) }));
+    skipped.push(...(position.conflict ?? rows));
     if (position.ibkrEvidence?.length) unresolvedIbkrPositions.push({ position, resolvedTickers });
+    // A row that names one security by symbol and another by CUSIP could belong to the total of either.
+    if (twoSecurities) rows = rows.flatMap((named) => [named, { ...named, symbol: null, ticker: undefined, isin: undefined, description: undefined }]);
     // Offered choices narrow the possible listings. A contradictory hit is
     // only Flex evidence, so match the file's own constraints in that case.
-    const listings = row.kind === "lookup" || !resolvedTickers.length ? undefined
-      : new Set(resolvedTickers.map(listingGroupKey));
-    unresolved.push({ position, listings, unavailable });
+    unresolved.push({ position, rows, keys, choices: row.kind === "lookup" || !resolvedTickers.length ? undefined : resolvedTickers });
   };
   // Offsetting rows can contribute to an open listing, but never claim their own storage key.
   const sets = Map.groupBy(file.positions, (position) => position.setId);
+  const resolvedZeros = zeroSummaryResolutions ?? zeroSummaryResolutionsByMap.get(resolutions);
   // Capture parser order (identifier, then first compatible set) before
   // processing open positions first. Only the final multi-set sum needs it.
   const setOrder = new Map([...sets.keys()].map((id, index) => [id, index]));
@@ -1051,6 +1006,12 @@ export function buildPositionsImportPlan({
       reject(position, skippedFileRow(position, line, label, "lookup", `${ticker.metadata.ticker}: ${conflict}`), [ticker]);
       continue;
     }
+    const cusipConflict = cusipMismatch(position, ticker, matchedSaved, savedByCusip, resolvedZeros);
+    if (cusipConflict) {
+      reject(position, skippedFileRow(position, line, label, "lookup", `${ticker.metadata.ticker}: ${cusipConflict}`),
+        [ticker], undefined, true);
+      continue;
+    }
     if (position.conflict) {
       // Keep the resolved venue, but do not reserve a storage key for rejected rows.
       rejectedListings.set(groupKey, position.conflict[0]!);
@@ -1115,14 +1076,22 @@ export function buildPositionsImportPlan({
     if (list) list.push(group);
     else groupsBySymbol.set(base, [group]);
   }
-  for (const [base, symbolGroups] of groupsBySymbol) {
-    const blankSaved = blankHoldings.get(base);
+  for (const [base, allGroups] of groupsBySymbol) {
+    const namesBase = (saved: TickerRecord, exchange: string) => !!exchange && importListingIdentity(saved.metadata.ticker, exchange).symbol === base;
+    const spelled = blankHoldings.get(`spelling:${squash(base)}`);
+    const blankSaved = blankHoldings.get(base)
+      ?? (spelled && allGroups.some((group) => namesBase(spelled, resolvedListingIdentity(group.ticker).exchange)) ? spelled : undefined);
     if (!blankSaved) continue;
+    // A saved market (US) rules out a listing elsewhere, and names its own row when that is what was resolved.
+    const market = portfolioVenue(blankSaved.metadata.exchange);
+    const symbolGroups = !market ? allGroups : allGroups.filter((group) => group.matchedHolding !== blankSaved
+      && compatibleVenues(market, resolvedListingIdentity(group.ticker).exchange));
+    if (!symbolGroups.length) continue;
     if (symbolGroups.length === 1) {
       const group = symbolGroups[0]!;
       const { exchange } = resolvedListingIdentity(group.ticker);
       // Treat different padding as a possible match only for a Hong Kong code.
-      if (exchange && (exchange === "HKEX" || resolvedListingIdentity(blankSaved).symbol === base)) {
+      if (namesBase(blankSaved, exchange)) {
         ambiguousHoldings.set(listingGroupKey(group.ticker),
           `Saved ticker ${blankSaved.metadata.ticker} has no listing exchange. Confirm its exchange before importing.`);
       }
@@ -1211,7 +1180,6 @@ export function buildPositionsImportPlan({
       return failPlan(IBKR_VENUE_CONFLICT);
     }
   }
-  const resolvedZeros = zeroSummaryResolutions ?? zeroSummaryResolutionsByMap.get(resolutions);
   const nonzeroEvidence: IbkrPlanEvidence[] = [];
   for (const group of ibkrGroups) {
     for (const position of group.positions) {
@@ -1301,36 +1269,58 @@ export function buildPositionsImportPlan({
     }
     throw error;
   }
+  const known = new Map<PlanGroup | TickerRecord, KnownListing>();
+  const written = new Set<TickerRecord>();
+  for (const group of groups.values()) {
+    const saved = group.matchedHolding ?? group.matchedSaved;
+    if (saved) written.add(saved);
+    known.set(group, knownListing(group.ticker, !!group.matchedHolding, saved, group.positions));
+  }
+  const held = new Set(holdings);
+  for (const ticker of new Set([...holdings, ...savedByKey.values()])) {
+    if (!written.has(ticker) && !hasMalformedExchange(ticker)) known.set(ticker, knownListing(ticker, held.has(ticker)));
+  }
+  // A listing still to be chosen already says whose the codes beside it are.
+  for (const { position, choices } of unresolved) for (const ticker of choices ?? []) known.set(ticker, knownListing(ticker, false, null, [position]));
+  // A row left out can be more of a listing about to be written, which would then get a partial total. Replace
+  // already stops for all but the kinds it can leave behind.
+  const groupOf = new Map([...groups.values()].map((group) => [known.get(group)!, group]));
+  const leftOut: LeftOutRow[] = file.skipped.filter((row) => UNCOUNTED_SKIPS.has(row.kind) && (mode === "merge" || REPLACE_SAFE_SKIPS.has(row.kind)))
+    .map((row) => ({ row, couldBeAny: row.kind === "noShares" }));
+  if (mode === "merge") {
+    for (const { position, rows, choices, keys } of unresolved) {
+      if (!position.conflict && position.shares === 0 && sets.get(position.setId)!.length === 1) continue;
+      // Flex can identify distinct contracts even when a choice includes the same quote.
+      const evidence = position.ibkrEvidence;
+      const contracts = evidence?.length && evidence.every((row) => row.conid) ? new Set(evidence.map((row) => row.conid)) : null;
+      const except = (listing: KnownListing) => {
+        const parts = groupOf.get(listing)?.positions;
+        // Different subgroups of one set are handled with the set.
+        return !!parts && (parts.some((part) => part.setId === position.setId) || (!!contracts && parts.every((part) => !!part.ibkrEvidence?.length
+          && part.ibkrEvidence.every((row) => row.conid && !contracts.has(row.conid)))));
+      };
+      for (const row of rows) leftOut.push({ row, couldBeAny: true, choices, keys, except });
+    }
+  }
+  const moreOf = matchLeftOutRows(leftOut, [...known.values()], file.positions, resolvedZeros);
   const proposed = new Map<PositionsImportRow, FilePosition[]>();
   for (const [key, group] of groups) {
     // A qualified key can have a different saved owner from the provisional bare key.
     const isins = new Set(group.positions.flatMap((position) => position.isin ?? []));
     const ambiguity = ambiguousHoldings.get(key)
       ?? (isins.size > 1 ? `Conflicting ISINs for ${group.ticker.metadata.ticker}.` : null)
-      ?? group.positions.map((position) => positionMismatch(position, group.ticker)).find(Boolean);
+      ?? group.positions.map((position) => positionMismatch(position, group.ticker)
+        ?? cusipMismatch(position, group.ticker, group.matchedSaved, savedByCusip, resolvedZeros)).find(Boolean);
     if (ambiguity) {
       for (const position of group.positions) {
         skipped.push(skippedFileRow(position, position.lines[0]!, position.symbol, "lookup", ambiguity));
       }
       continue;
     }
-    // Distinct file sets (e.g. symbol-only and ISIN-only) can still target
-    // the same destination. Never write a partial total there either.
-    const pending = mode === "merge" && unresolved.find(({ position, listings, unavailable }) => {
-      if (group.positions.some((part) => part.setId === position.setId)) return false;
-      if (!position.conflict && position.shares === 0 && sets.get(position.setId)!.length === 1) return false;
-      const matches = listings?.has(key) ?? couldReferToListing(position, group.ticker, isins, !!group.matchedHolding);
-      if (!matches && !unavailable?.includes(key)) return false;
-      // Flex can identify distinct contracts even when a choice includes the same quote.
-      const evidence = position.ibkrEvidence;
-      if (!evidence?.length || evidence.some((row) => !row.conid)) return true;
-      const contracts = new Set(evidence.map((row) => row.conid));
-      return group.positions.some((part) => !part.ibkrEvidence?.length
-        || part.ibkrEvidence.some((row) => !row.conid || contracts.has(row.conid)));
-    })?.position;
+    const partialLine = moreOf(known.get(group)!)?.row.line;
     const contributing = contributingPositions(group.positions, sets, skipped);
-    const combined = rejectedListings.get(key) ?? (pending
-      ? { kind: "lookup" as const, reason: `skipped ${group.ticker.metadata.ticker} because line ${pending.lines[0]} could affect its total` }
+    const combined = rejectedListings.get(key) ?? (partialLine
+      ? { kind: "lookup" as const, reason: `skipped ${group.ticker.metadata.ticker} because line ${partialLine} could affect its total` }
       : combine(contributing, setOrder));
     if ("reason" in combined) {
       for (const position of contributing) {
@@ -1404,7 +1394,7 @@ export function buildPositionsImportPlan({
   const rows = [...proposed.keys()];
   skipped.sort((left, right) => left.line - right.line);
   const { kept, removed, replaceBlockers } = replacementHoldings(
-    mode === "replace" ? holdings : [], rows, skipped, file, resolutions, resolvedZeros,
+    mode === "replace" ? holdings : [], rows, skipped, file, resolutions, resolvedZeros, [...known.values()],
   );
   for (const ticker of [...rows.map((row) => row.ticker), ...removed]) {
     const key = ticker.metadata.ticker;

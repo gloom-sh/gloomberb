@@ -160,9 +160,9 @@ function majorCurrency(code: string | null | undefined): string {
   return resolveCurrencyUnit(code ?? "").currency;
 }
 
-/** Normalize vendor suffixes, class spellings and HK padding without losing a counter digit. */
+/** Normalize vendor suffixes, class spellings (IBKR's BRK B too) and HK padding without losing a counter digit. */
 export function importListingIdentity(ticker: string, exchange?: string) {
-  const parsed = parsePublicTickerKey(resolvedListingKey(ticker, portfolioVenue(exchange)));
+  const parsed = parsePublicTickerKey(resolvedListingKey(ticker.replace(/^([A-Z]{1,6}) ([A-Z])$/, "$1-$2"), portfolioVenue(exchange)));
   const venue = parsed.exchange ?? "";
   return { symbol: hongKongWorkingCode(parsed.symbol, venue) ?? parsed.symbol, exchange: venue };
 }
@@ -176,6 +176,13 @@ function matchesVenue(hint: string | null, venue: string): boolean {
   // A full directory name wins over a first-word search hint (Nasdaq Stockholm).
   if (exchangeByName.get(brokerVenueName(hint))) return false;
   return brokerVenueCodes(hint).includes(venue);
+}
+
+/** The venue a cell names, or null for none and for one the app cannot place (BVME, Chi-X, --), which rules no listing out. */
+export function recognizedVenue(text: string | null | undefined): string | null {
+  const market = portfolioVenue(text);
+  if (!text || !market) return null;
+  return brokerVenueCodes(text).length || market === "US" || market === "CN" || isKnownExchangeCode(ibkrVenueIdentity(ibkrVenue(text))) ? text : null;
 }
 
 type ListingFields = Pick<IsinListingHints, "ticker" | "exchange" | "listingCurrency" | "sharedCurrency">;
