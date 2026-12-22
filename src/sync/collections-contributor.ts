@@ -26,7 +26,8 @@ import {
 } from "./analytics-payload";
 import { idEntries } from "./broker-instances";
 import { CORE_CONFIG_CONTRIBUTOR_ID, log } from "./config-contributor";
-import { buildManualLotAdoptionCheckpoint } from "./manual-lot-conflicts";
+import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
+import { buildManualLotAdoptionCheckpoint, pendingCollectionsMemo } from "./manual-lot-conflicts";
 import { PORTFOLIOS_CARRY_OTHER_CASH, sanitizePortfolio, sanitizeWatchlist, WATCHLISTS_CARRY_GROUPS } from "./sanitize";
 import {
   applyPreservedReceipts,
@@ -194,6 +195,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     // BEFORE dispatching or awaiting persistence, so a late edit during save or a rejected push
     // can never be confused with the pulled state.
     const nextAdoption = manualLotPlan ? buildManualLotAdoptionCheckpoint(manualLotPlan, nextTickers) : null;
+    let committedMemo: Record<string, unknown> | undefined;
     if (memo) {
       const nextMemo = serializeCollectionsMemo(
         priorNativeLots,
@@ -209,19 +211,44 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       const hasNext = Object.keys(nextMemo).length > 0;
       const hadPrior = isRecord(rawMemo) && Object.keys(rawMemo).length > 0;
       if (hasNext ? !sameAsStored(nextMemo, rawMemo) : hadPrior) {
-        memo.set(nextMemo);
+        if (manualLotPlan && nextAdoption && changed.length) {
+          memo.set(pendingCollectionsMemo(nextMemo, manualLotPlan, changed));
+          committedMemo = nextMemo;
+        } else {
+          memo.set(nextMemo);
+        }
       }
     }
-    if (changed.length === 0 && !suffixed.config) return;
+    if (!isCurrent()) return;
     if (suffixed.config) dispatch({ type: "SET_CONFIG", config: suffixed.config });
     if (changed.length > 0) dispatch({ type: "SET_TICKERS", tickers: nextTickers });
-    // The moved targets first, so a stop before the rows strands none on an emptied key.
-    if (suffixed.config) await saveConfigImmediately(suffixed.config);
-    // Written one at a time, so an edit or a broker sync can replace a row before its turn.
-    for (const record of changed) {
-      if (!isCurrent()) return;
-      if (getState().tickers.get(record.metadata.ticker) !== record) continue;
-      await tickerRepository.saveTicker(record);
+    let saved = 0;
+    try {
+      // The moved targets first, so a stop before the rows strands none on an emptied key.
+      if (suffixed.config) await saveConfigImmediately(suffixed.config);
+      for (const record of changed) {
+        // An edit may have started its save before publishing a replacement row.
+        while (hasPendingTickerWrites(tickerRepository)) await settleTickerWrites(tickerRepository);
+        if (!isCurrent()) return;
+        if (getState().tickers.get(record.metadata.ticker) === record) await tickerRepository.saveTicker(record);
+        saved++;
+      }
+      if (committedMemo && isCurrent()) memo?.set(committedMemo);
+    } catch (error) {
+      // Keep acknowledged rows and any intervening edits. Leaving unsaved rows in
+      // the view would let a retry skip their writes and confirm a false baseline.
+      if (saved < changed.length && isCurrent()) {
+        const restored = new Map(getState().tickers);
+        for (const record of changed.slice(saved)) {
+          const key = record.metadata.ticker;
+          if (restored.get(key) !== record) continue;
+          const previous = state.tickers.get(key);
+          if (previous) restored.set(key, previous);
+          else restored.delete(key);
+        }
+        dispatch({ type: "SET_TICKERS", tickers: restored });
+      }
+      throw error;
     }
   },
   commitBaseline: (payload, { previousBaselinePayload, memo }) => (

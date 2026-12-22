@@ -107,7 +107,7 @@ export interface ManualLotApplyPlan {
   overrides: ReadonlyMap<string, ReadonlyMap<string, ManualLotPortfolioOverride>>;
   detachedPortfolios: ReadonlyMap<string, Portfolio>;
   removedPortfolioIds: ReadonlySet<string>;
-  priorAdoptionScopes: Readonly<Record<string, Readonly<Record<string, AdoptedScopeRecord>>>>;
+  priorAdoption: ManualLotAdoptionCheckpoint | null;
 }
 
 export type ManualLotPreflightResult =
@@ -197,13 +197,52 @@ function readManualLotAdoptionCheckpoint(
   };
 }
 
+/**
+ * A process can stop between any two row acknowledgements. A pending checkpoint is
+ * evidence only for the rows whose intended manual lots actually reached storage.
+ * Leave the previous checkpoint in place for every other row, including a missing
+ * first purchase. The transient field lives only in the device memo.
+ */
+export function pendingCollectionsMemo(
+  next: Record<string, unknown>,
+  plan: ManualLotApplyPlan,
+  changed: readonly TickerRecord[],
+): Record<string, unknown> {
+  const { adoption, ...rest } = next;
+  const expected = Object.fromEntries(changed.map(({ metadata }) => [
+    metadata.ticker, manualRowSignature(metadata.positions),
+  ]));
+  return { ...rest, adoption: plan.priorAdoption, pendingAdoption: { adoption, expected } };
+}
+
+function manualRowSignature(positions: unknown): string {
+  return JSON.stringify(sortedBagSignature(normalizeStoredPositions(positions).filter((lot) => lot.broker === "manual")));
+}
+
+function recoverAdoption(
+  rawMemo: unknown, accountId: string | null, baselineDigest: string | null, tickers: ReadonlyMap<string, TickerRecord>,
+): ManualLotAdoptionCheckpoint | null {
+  const prior = readManualLotAdoptionCheckpoint(rawMemo, accountId, baselineDigest);
+  const pending = recordOrNull(recordOrNull(rawMemo)?.pendingAdoption);
+  if (!pending || !isRecord(pending.expected)) return prior;
+  const next = readManualLotAdoptionCheckpoint(pending, accountId, baselineDigest);
+  if (!next) return prior;
+  for (const [ticker, expected] of Object.entries(pending.expected)) {
+    if (manualRowSignature(tickers.get(ticker)?.metadata.positions) === expected) continue;
+    const previous = prior?.scopes[ticker];
+    if (previous) next.scopes[ticker] = previous;
+    else delete next.scopes[ticker];
+  }
+  return next;
+}
+
 /** Builds the immutable adoption checkpoint right before dispatching/persisting a pulled collections apply. */
 export function buildManualLotAdoptionCheckpoint(
   plan: ManualLotApplyPlan,
   afterTickers: ReadonlyMap<string, TickerRecord>,
 ): ManualLotAdoptionCheckpoint | null {
   const scopes: Record<string, Record<string, AdoptedScopeRecord>> = {};
-  for (const [ticker, byPortfolio] of Object.entries(plan.priorAdoptionScopes)) {
+  for (const [ticker, byPortfolio] of Object.entries(plan.priorAdoption?.scopes ?? {})) {
     const copy: Record<string, AdoptedScopeRecord> = {};
     for (const [portfolioId, entry] of Object.entries(byPortfolio)) {
       copy[portfolioId] = {
@@ -314,14 +353,14 @@ export function computeManualLotEvidenceDigest(
   rawCollectionsMemo: unknown,
 ): string {
   const baselineDigest = collectionsBaselineDigest(baselineCollections);
-  const adoption = readManualLotAdoptionCheckpoint(rawCollectionsMemo, accountId, baselineDigest);
+
   const baseCfg = recordOrNull(baselineConfig);
   return digestValue({
     accountId,
     baselineDigest,
     baselineConfigPortfolios: baseCfg?.portfolios ?? null,
     baselineConfigBrokers: baseCfg?.brokerInstances ?? null,
-    adoption,
+    collectionsMemo: rawCollectionsMemo,
   });
 }
 
@@ -652,7 +691,7 @@ export function evaluateManualLotPreflight({
   const baselineTickers = lastSyncedTickersById(baselineCollections);
   const baselineDigest = collectionsBaselineDigest(baselineCollections);
   const pulledDigest = computeCollectionsPullDigest(collectionsPayload);
-  const adoption = readManualLotAdoptionCheckpoint(collectionsMemo, accountId, baselineDigest);
+  const adoption = recoverAdoption(collectionsMemo, accountId, baselineDigest, state.tickers);
   const incomingMatchesAdoptedSnapshot = !!adoption
     && adoption.pulledDigest === pulledDigest
     && (adoption.revision === null || revision === null || adoption.revision === revision);
@@ -816,7 +855,7 @@ export function evaluateManualLotPreflight({
         const localChanged = !sameManualLotBag(localLots, adoptedScope.local)
           || explicitPriceBasisChanged(localLots, adoptedScope.local);
         const aliasSupplyChanged = canonicalWithIncomingAlias.has(ticker) && !incomingMatchesAdoptedSnapshot;
-        const remoteChanged = !incomingMatchesAdoptedSnapshot && (
+        const remoteChanged = (
           aliasSupplyChanged
           || !sameManualLotBag(remoteLots, adoptedScope.remote)
           || explicitPriceBasisChanged(remoteLots, adoptedScope.remote)
@@ -1040,7 +1079,7 @@ export function evaluateManualLotPreflight({
       overrides,
       detachedPortfolios,
       removedPortfolioIds,
-      priorAdoptionScopes: adoption?.scopes ?? {},
+      priorAdoption: adoption,
     },
   };
 }

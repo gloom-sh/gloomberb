@@ -20,7 +20,7 @@ import type { LocalMarketDataLookup } from "./local-only";
 import { logFailure } from "../utils/log-failure";
 import { errorMessage } from "../utils/errors";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
-import { settleTickerWrites } from "../data/ticker-writes";
+import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
 import { clearSyncedProfileAnalytics } from "./profile-analytics";
 import {
   computeManualLotEvidenceDigest,
@@ -111,7 +111,10 @@ interface PullResult {
   revision: number | null;
   signature: string | null;
   blockedByConflict?: boolean;
+  replan?: boolean;
 }
+
+class LotInputsChanged extends Error {}
 
 interface PendingManualLotResolution {
   conflictId: string;
@@ -621,6 +624,12 @@ export class CloudSyncController {
       const pulled = await this.runPull(runtime, transport, generation, sessionIdentity);
       if (!pulled || pulled.blockedByConflict || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
+      if (pulled.replan) {
+        if (attempt < MAX_CONFLICT_RETRIES) continue;
+        this.setStatus({ phase: "error", error: "Holdings changed during sync. The app will retry." });
+        return;
+      }
+
       let snapshot: SyncSnapshot | null;
       try {
         snapshot = await this.assembleSnapshot(runtime, generation, sessionIdentity);
@@ -706,8 +715,14 @@ export class CloudSyncController {
         const hasConfigContributor = contributors.some((entry) => entry.contributor.id === "core.config" && !!entry.contributor.apply);
         const hasCollectionsContributor = contributors.some((entry) => entry.contributor.id === "core.collections" && !!entry.contributor.apply);
         let manualLotPlan: ManualLotApplyPlan | undefined;
+        let expected = runtime.getState();
+        let publishedCollections = false;
         if (hasConfigContributor || hasCollectionsContributor) {
+          // A desktop edit can have reserved its row but still be waiting for RPC acknowledgement.
+          while (hasPendingTickerWrites(runtime.tickerRepository)) await settleTickerWrites(runtime.tickerRepository);
+          if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const liveState = runtime.getState();
+          expected = liveState;
           const runtimeAccountId = runtime.getAccountId?.();
           const liveAccountId = runtimeAccountId !== undefined ? runtimeAccountId : this.accountId;
           const savedBaseline = this.loadBaseline(runtime);
@@ -796,19 +811,43 @@ export class CloudSyncController {
           manualLotPlan = preflight.plan;
         }
 
+        // Advance the expected inputs only for this pull's own synchronous publications.
+        // Cleanup calls isCurrent after each wait, including before transforming a newly added row.
+        const checkPlan = () => {
+          if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return false;
+          if (!manualLotPlan) return true;
+          const live = runtime.getState();
+          if (runtime.getAccountId && runtime.getAccountId() !== manualLotPlan.accountId) throw new LotInputsChanged();
+          if (publishedCollections) return true;
+          if ((live.tickers !== expected.tickers || live.config !== expected.config)
+            && computeManualLotLocalInputDigest(live) !== computeManualLotLocalInputDigest(expected)) {
+            throw new LotInputsChanged();
+          }
+          return true;
+        };
         this.pulledContributors = response.snapshot.contributors;
         for (const entry of contributors) {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const contributorPayload = response.snapshot.contributors[entry.contributor.id];
           if (!contributorPayload || !entry.contributor.apply) continue;
+          const core = entry.contributor.id === "core.config" || entry.contributor.id === "core.collections";
+          if (core && manualLotPlan) {
+            if (!checkPlan()) return null;
+            if (hasPendingTickerWrites(runtime.tickerRepository)) throw new LotInputsChanged();
+          }
           await entry.contributor.apply(contributorPayload.payload, {
             snapshot: response.snapshot,
             baselineState,
             baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
             state: runtime.getState(),
             getState: runtime.getState,
-            isCurrent: () => this.isCurrent(runtime, transport, generation, sessionIdentity),
-            dispatch: runtime.dispatch,
+            isCurrent: core ? checkPlan
+              : () => this.isCurrent(runtime, transport, generation, sessionIdentity),
+            dispatch: (action) => {
+              if (entry.contributor.id === "core.collections") publishedCollections = true;
+              runtime.dispatch(action);
+              if (core) expected = runtime.getState();
+            },
             tickerRepository: runtime.tickerRepository,
             memo: this.memoFor(runtime, entry.contributor.id),
             manualLotPlan,
@@ -836,6 +875,9 @@ export class CloudSyncController {
       };
     } catch (error) {
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
+      if (error instanceof LotInputsChanged) {
+        return { revision: null, signature: null, replan: true };
+      }
       this.setStatus({
         phase: "error",
         transportId: transport.id,
@@ -1040,7 +1082,9 @@ export class CloudSyncController {
         const memos = { ...this.loadMemos(runtime), [contributorId]: value };
         this.memos = memos;
         this.memoEpoch += 1;
-        this.writeHistory(runtime, { memos });
+        if (!this.writeHistory(runtime, { memos }) && contributorId === "core.collections") {
+          throw new SyncHistoryUnavailableError();
+        }
       },
     };
   }

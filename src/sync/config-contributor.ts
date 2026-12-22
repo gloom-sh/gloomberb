@@ -99,9 +99,10 @@ export const coreConfigSyncContributor: SyncContributor = {
         if (detachedPortfolios?.size) nextConfig = withDetachedPortfolios(nextConfig, detachedPortfolios);
         await saveConfigImmediately(nextConfig);
         savedRemoval = true;
-        if (!isCurrent()) return;
+        // Re-enter cleanup through its guarded catch if an edit arrived during the config save.
         if (getState().config !== source || getState().tickers !== cleaned
           || hasPendingTickerWrites(tickerRepository)) continue;
+        if (!isCurrent()) return;
         break;
       }
     }
