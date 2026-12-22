@@ -89,7 +89,13 @@ export function withSyncHistoryOf(set: string, pluginState: string): string {
  * Persists what this device last pushed so the next pull can tell "the cloud is newer" from "local
  * changed while the app was closed".
  */
-export function createSyncBaselineStore(pluginState: Pick<AppPluginStateStorePort, "get" | "set" | "getStrict" | "setManyStrict">): SyncBaselineStore {
+export function createSyncBaselineStore(
+  pluginState: Pick<AppPluginStateStorePort, "get" | "set" | "getStrict" | "setManyStrict" | "shared">
+    & Partial<Pick<AppPluginStateStorePort, "delete">>,
+): SyncBaselineStore {
+  // TabStorage reconciles concurrent writes by plugin key. Batch IDs are
+  // unique across accounts and survive workspace replacement with plugin state.
+  const progressKey = (batch: string) => pluginState.shared ? `${PROGRESS_KEY}:${batch}` : PROGRESS_KEY;
   const load = (key: string) => {
     try {
       // `get` drops a row it cannot read and answers null, which would read as never synced.
@@ -127,19 +133,23 @@ export function createSyncBaselineStore(pluginState: Pick<AppPluginStateStorePor
     saveMemos: (memos) => save(MEMOS_KEY, memos),
     adoptionProgress: {
       load: (batch) => {
-        const cursor = load(PROGRESS_KEY);
+        const cursor = load(progressKey(batch)) ?? (pluginState.shared ? load(PROGRESS_KEY) : null);
         return cursor?.batch === batch && typeof cursor.count === "number" && Number.isSafeInteger(cursor.count)
           ? cursor.count : 0;
       },
       save: (batch, count) => {
         const value = { batch, count };
-        if (!pluginState.setManyStrict) return save(PROGRESS_KEY, value);
+        const key = progressKey(batch);
+        if (!pluginState.setManyStrict) return save(key, value);
         // The desktop store normally debounces set(). Require the pending memo
         // and its initial cursor to reach SQLite together before any row save.
         return pluginState.setManyStrict([
-          { pluginId: BASELINE_PLUGIN_ID, key: PROGRESS_KEY, value },
+          { pluginId: BASELINE_PLUGIN_ID, key, value },
           ...(count === 0 ? [{ pluginId: BASELINE_PLUGIN_ID, key: MEMOS_KEY, value: load(MEMOS_KEY) }] : []),
         ]);
+      },
+      discard: (batch) => {
+        if (pluginState.shared) pluginState.delete?.(BASELINE_PLUGIN_ID, progressKey(batch));
       },
     },
   };

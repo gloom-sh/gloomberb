@@ -177,6 +177,7 @@ export interface SyncBaselineStore {
   adoptionProgress?: {
     load(batch: string): number;
     save(batch: string, count: number): void | Promise<void>;
+    discard?(batch: string): void;
   };
 }
 

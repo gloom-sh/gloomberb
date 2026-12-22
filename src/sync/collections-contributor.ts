@@ -241,7 +241,12 @@ export const coreCollectionsSyncContributor: SyncContributor = {
           await manualLotPlan.progress.save(batch, saved);
         }
       }
-      if (committedMemo && isCurrent()) memo?.set(committedMemo);
+      if (committedMemo && isCurrent()) {
+        memo?.set(committedMemo);
+        if (batch) manualLotPlan?.progress?.discard?.(batch);
+      }
+      const previous = recordOrNull(recordOrNull(rawMemo)?.pendingAdoption);
+      if (typeof previous?.batch === "string" && isCurrent()) manualLotPlan?.progress?.discard?.(previous.batch);
     } catch (error) {
       // Keep acknowledged rows and any intervening edits. Leaving unsaved rows in
       // the view would let a retry skip their writes and confirm a false baseline.

@@ -14,6 +14,7 @@ export type AppPluginStateStorePort = Pick<
   PluginStateStore,
   "get" | "set" | "delete" | "keys" | "clear"
 > & Partial<Pick<PluginStateStore, "getStrict">> & {
+  readonly shared?: boolean;
   setManyStrict?(entries: PluginStateSetEntry[]): void | Promise<void>;
 };
 

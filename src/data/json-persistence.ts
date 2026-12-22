@@ -71,6 +71,8 @@ export class JsonPersistence implements AppPersistencePort {
   }
 
   readonly pluginState = {
+    // Concurrent browser tabs merge plugin state one key at a time.
+    shared: true,
     get: <T>(pluginId: string, key: string, schemaVersion = 1): PluginStateRecord<T> | null => {
       const record = this.readPluginState()[pluginId]?.[key];
       if (!isRecord(record) || record.schemaVersion !== schemaVersion || !("value" in record)) return null;

@@ -1142,6 +1142,23 @@ describe("two tabs of one browser", () => {
     }
   });
 
+  test("interleaved pulls preserve each tab's acknowledged rows across a reload", async () => {
+    const { browser, first, second } = await signedIn("a");
+    const cursor = (tab: Tab) => createSyncBaselineStore(tab.persistence.pluginState).adoptionProgress!;
+    const a = cursor(first);
+    const b = cursor(second);
+    await a.save("first", 0);
+    await b.save("second", 0);
+    const release = browser.hold(0);
+    await b.save("second", 1);
+    await a.save("first", 2);
+    release();
+    for (const tab of [first, second, await browser.open()]) {
+      expect(cursor(tab).load("first")).toBe(2);
+      expect(cursor(tab).load("second")).toBe(1);
+    }
+  });
+
   test.each(["saved", "rolled back"])("a switch preserves an acknowledged lot edited back during an interrupted multi-row pull (%s)", async outcome => {
     const { browser, first } = await signedIn("a");
     const cloud = createSharedCloud();
