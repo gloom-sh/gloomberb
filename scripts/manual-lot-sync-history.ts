@@ -1267,6 +1267,7 @@ async function interruptPull(h: History, point: string, action: Interruption): P
   const expected = { ...peer, local, ...(action === "purchase" ? { late } : {}) };
   let savedConfig = stored(h.a.state.config);
   let fired = false;
+  let pushAccepted = false;
   let savedBaseline = false;
   let edit: Promise<void> | undefined;
   const stop = new Error("simulated interruption");
@@ -1279,6 +1280,7 @@ async function interruptPull(h: History, point: string, action: Interruption): P
     },
   });
   h.a.boundary = (name, phase) => {
+    if (name === "push" && phase === "after") pushAccepted = true;
     if (name === "baseline" && phase === "after") savedBaseline = true;
     if (name === "clear memo" && !savedBaseline) return;
     if (fired || point !== name || phase !== (action === "throw" ? "before" : "after")) return;
@@ -1307,8 +1309,13 @@ async function interruptPull(h: History, point: string, action: Interruption): P
   if (action === "throw" && h.a.controller.getStatus().phase !== "error") return ["write error was not surfaced"];
   if (action === "restart" || (action === "throw" && (bits & 8))) await h.a.restart(savedConfig);
   await h.a.sync();
-  if (action === "restart" && point === "push" && h.a.controller.getStatus().phase !== "synced") {
-    return ["the accepted push did not converge silently after restart"];
+  // From server acceptance onward, recovery without another purchase must
+  // never rely on the ledger picking a side for the user.
+  if (pushAccepted && action !== "purchase") {
+    if (h.a.controller.getStatus().phase !== "synced" || h.a.controller.getManualLotConflict()) {
+      return ["the accepted push did not converge silently on recovery"];
+    }
+    return h.settle(expected);
   }
   const errors = await resolveLedger(h, h.a, expected);
   if (errors.length) return errors;
