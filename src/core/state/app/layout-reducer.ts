@@ -110,6 +110,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: target.paneState ? clonePaneStateMap(target.paneState) : {},
         focusedPaneId: target.focusedPaneId ?? null,
+        opensLayout: true,
       });
     }
 
@@ -198,6 +199,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: clonePaneStateMap(installed.paneState ?? {}),
         focusedPaneId: null,
+        opensLayout: true,
       });
     }
 
@@ -224,6 +226,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: nextLayout.paneState ? clonePaneStateMap(nextLayout.paneState) : {},
         focusedPaneId: nextLayout.focusedPaneId ?? null,
+        opensLayout: true,
       });
     }
 
@@ -281,6 +284,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: clonePaneStateMap(replaced.paneState ?? {}),
         focusedPaneId: null,
+        opensLayout: true,
       });
     }
 
@@ -328,6 +332,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
       }, {
         paneState: duplicate.paneState ? clonePaneStateMap(duplicate.paneState) : {},
         focusedPaneId: duplicate.focusedPaneId ?? state.focusedPaneId,
+        opensLayout: true,
       });
     }
 
@@ -412,6 +417,7 @@ export function reduceLayoutAction(state: AppState, action: AppAction): AppState
           ...(livePaneState ? { [action.paneId]: livePaneState } : {}),
         },
         focusedPaneId: action.paneId,
+        opensLayout: true,
       });
     }
 

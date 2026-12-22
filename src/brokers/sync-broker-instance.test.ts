@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDefaultConfig, createPaneInstance, type AppConfig, type BrokerInstanceConfig } from "../types/config";
+import { createDefaultConfig, createPaneInstance, findPaneInstance, type AppConfig, type BrokerInstanceConfig } from "../types/config";
+import { addPaneFloating } from "../layout/pane-manager";
 import type { BrokerAdapter } from "../types/broker";
 import type { Portfolio, TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
@@ -1169,10 +1170,15 @@ describe("removing one of an account's profiles", () => {
     tickers: TickerRecord[];
     brokerAccounts?: Record<string, BrokerAccount[]>;
     instanceId: string;
+    pinned?: string[];
   }) {
     // Removing a profile saves the config, so it gets a directory of its own.
     const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-remove-profile-"));
     const config: AppConfig = { ...createDefaultConfig(dataDir), portfolios: [options.portfolio], brokerInstances: options.instances };
+    for (const symbol of options.pinned ?? []) {
+      const pane = createPaneInstance("options", { instanceId: `options:${symbol}`, binding: { kind: "fixed", symbol } });
+      config.layout = addPaneFloating(config.layout, pane, 120, 40);
+    }
     const tickers = new Map(options.tickers.map((ticker) => [ticker.metadata.ticker, ticker]));
     const stateRef: { current: AppState } = {
       current: { ...createInitialState(config), tickers, brokerAccounts: options.brokerAccounts ?? {} },
@@ -1232,6 +1238,20 @@ describe("removing one of an account's profiles", () => {
       positions: [expect.objectContaining({ brokerInstanceId: "signed-in-ibkr" })],
     });
     expect(synced).toEqual(["signed-in-ibkr"]);
+  });
+
+  test("removing a profile keeps a pane open on a ticker only it held", async () => {
+    const { state } = await remove({
+      instances: [signedIn],
+      portfolio: heldBy("signed-in-ibkr"),
+      tickers: [position("AAPL", signedIn), position("MSFT", signedIn)],
+      instanceId: "signed-in-ibkr",
+      pinned: ["AAPL"],
+    });
+
+    expect(findPaneInstance(state.config.layout, "options:AAPL")?.binding).toEqual({ kind: "fixed", symbol: "AAPL" });
+    expect(state.tickers.get("AAPL")?.metadata).toMatchObject({ portfolios: [], positions: [] });
+    expect(state.tickers.has("MSFT")).toBe(false);
   });
 
   test("removing a profile clears positions it left without its id, from another device's pull", async () => {

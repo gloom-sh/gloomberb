@@ -604,12 +604,16 @@ export function withFocusedPane(
     focusedPaneId?: string | null;
     /** Follow sources in another window; `state`'s own by default. */
     externalSourceIds?: ReadonlySet<string>;
+    /** `config` opens another saved layout, whose panes can share ids with the one it replaces. */
+    opensLayout?: boolean;
   } = {},
 ): AppState {
+  // An orphan's last ticker comes from the layout it was in.
+  const lastShown = options.opensLayout ? { ...state, config, paneState: options.paneState ?? {} } : state;
   const normalizedLayout = normalizePaneLayout(config.layout, {
     // Keep a follower alive on its last symbol when its source pane is gone.
-    resolveOrphanSymbol: (instanceId) => resolveTickerForPane(state, instanceId),
-    pinOrphan: pinOrphanedFollower(state.config.layout),
+    resolveOrphanSymbol: (instanceId) => resolveTickerForPane(lastShown, instanceId),
+    pinOrphan: pinOrphanedFollower(lastShown.config.layout),
     externalSourceIds: options.externalSourceIds ?? linkedSourceIds(state),
   });
   const nextConfig = normalizedLayout === config.layout

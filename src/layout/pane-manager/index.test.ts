@@ -13,6 +13,7 @@ import {
   getDockedPaneIds,
   getLeafRect,
   moveFloatingPane,
+  removePane,
   resizeFloatingPaneFromCorner,
   simulateDrop,
 } from "./index";
@@ -328,6 +329,34 @@ describe("pane-manager split-tree drops", () => {
       width: 30,
       height: 10,
     }));
+  });
+
+  test("arranging the panes around ones that show no ticker closes none of them", () => {
+    const pane = (paneId: string) => createPaneInstance(paneId, { instanceId: paneId, binding: { kind: "none" } });
+    let layout: LayoutConfig = {
+      dockRoot: {
+        kind: "split", axis: "horizontal", ratio: 0.5,
+        first: { kind: "pane", instanceId: "chat" },
+        second: { kind: "split", axis: "vertical", ratio: 0.5, first: { kind: "pane", instanceId: "options" }, second: { kind: "pane", instanceId: "quote-monitor" } },
+      },
+      instances: ["chat", "options", "quote-monitor", "ticker-news"].map(pane),
+      floating: [{ instanceId: "ticker-news", x: 10, y: 5, width: 50, height: 14 }],
+      detached: [],
+    };
+    const ids = () => layout.instances.map((instance) => instance.instanceId).sort();
+    const steps: Array<(current: LayoutConfig) => LayoutConfig> = [
+      (current) => moveFloatingPane(current, "ticker-news", 4, 2, BOUNDS),
+      (current) => floatAtRect(current, "options", { x: 20, y: 8, width: 60, height: 16 }),
+      (current) => applyDrop(current, "options", { kind: "leaf", targetId: "chat", position: "left" }),
+      (current) => gridlockAllPanes(current, BOUNDS),
+    ];
+    for (const step of steps) {
+      layout = step(layout);
+      expect(ids()).toEqual(["chat", "options", "quote-monitor", "ticker-news"]);
+    }
+    layout = removePane(layout, "chat");
+    expect(ids()).toEqual(["options", "quote-monitor", "ticker-news"]);
+    expect(getDockedPaneIds(layout).sort()).toEqual(["options", "quote-monitor", "ticker-news"]);
   });
 
   test("resizes a floating pane from the focused corner", () => {
