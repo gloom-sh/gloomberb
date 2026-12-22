@@ -66,8 +66,9 @@ export const coreConfigSyncContributor: SyncContributor = {
     // No apply runs on an empty cloud or an unchanged revision. An outgoing edit
     // must reach disk before an accepted push makes it the next merge baseline.
     if (memo && !attempt?.retry && attempt?.savedConfig !== config
-      && (needsSave || !valuesEqual(payload, baselinePayload)) && await saveForSync(config, attempt) && needsSave) {
-      rememberOutgoingLayout(payload, config, memo);
+      && (needsSave || !valuesEqual(payload, baselinePayload))) {
+      const saved = await saveForSync(config, attempt);
+      if (saved && needsSave) rememberOutgoingLayout(payload, config, memo);
     }
     if (attempt?.retry) {
       attempt.retry.liveBaseline = withWorkspaceFrom(payload, baselinePayload);
@@ -148,7 +149,7 @@ export const coreConfigSyncContributor: SyncContributor = {
         // recovery requires an exact match against the reopened file.
         const previous = memo?.get();
         const pulled = layoutContext.merged?.pulled;
-        const received = receivedFields(payload, baselinePayload, previous);
+        const received = receivedFields(payload, baselinePayload, previous, source, nextConfig);
         if ((pulled || received) && memo) memo.set({
           ...(isRecord(previous) ? previous : {}),
           received,

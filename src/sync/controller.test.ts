@@ -7,7 +7,8 @@ import {
 } from "../core/state/app/state";
 import { BROWSER_STORAGE_KEYS } from "../data/json-storage";
 import { resolveInitialAppConfig } from "../app/app-bootstrap-state";
-import { applyFirstRunLayout, buildFirstRunLayout } from "../components/onboarding/first-run-workspace";
+import { buildDesk, DESKS } from "../layout/desks";
+import { applyFirstRunLayout, buildFirstRunLayout, onboardingDeskLayoutId } from "../components/onboarding/first-run-workspace";
 import * as configStore from "../data/config/store";
 import { createBrowserConfigStore } from "../renderers/browser/config-host";
 import { captureConfigSaves } from "../test-support/config-store";
@@ -2105,6 +2106,53 @@ test("customizing Research before sign-in keeps the edit alongside the account's
   expect(cloud.config()!.layouts[0]).toEqual(home);
   expect(phone.state.config.layout.instances.some(pane => pane.instanceId === "help:phone")).toBe(true);
   await expectConvergence(cloud, [web, phone], [...DEFAULT_LAYOUT_NAMES, "Research"]);
+});
+
+test.each([true, false])("setup desks stay local until customized (legacy %s)", async legacy => {
+  const { browserBuiltinPlugins } = await import("../plugins/catalog-browser");
+  const catalog = {
+    panes: new Map(browserBuiltinPlugins.flatMap(plugin => (plugin.panes ?? []).map(p => [p.id, p] as const))),
+    paneTemplates: new Map(browserBuiltinPlugins.flatMap(plugin => (plugin.paneTemplates ?? []).map(p => [p.id, p] as const))),
+  };
+  const { cloud } = await syncedDevices();
+  const expected = arrangements(cloud.config()!);
+  const fresh = createDevice(cloud, "setup");
+  const config = fresh.state.config;
+  const desks = await Promise.all(DESKS.map(async desk => ({
+    ...((await buildDesk(desk, { catalog, config, company: "TSLA", pro: true }))!),
+    id: onboardingDeskLayoutId(desk.key),
+  })));
+  const setup = applyFirstRunLayout(config, buildFirstRunLayout({
+    symbol: "TSLA", portfolioId: "main", watchlistId: "watchlist", hasPane: () => true,
+  }), desks);
+  if (legacy) for (const tab of setup.layouts) delete tab.layout.starterFingerprint;
+  fresh.restart(setup);
+  await fresh.sync("startup");
+  expect(arrangements(cloud.config()!)).toEqual(expected);
+  const edited = createDevice(cloud, "edited");
+  edited.restart(setup);
+  edited.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
+  addPane(edited, "help:equities");
+  await edited.sync("startup");
+  expect(cloudLayoutNames(cloud)).toEqual([...DEFAULT_LAYOUT_NAMES, "Equities"]);
+  expect(edited.state.config.layout.instances.at(-1)?.instanceId).toBe("help:equities");
+});
+
+test("a legacy setup Home with a floating market gauge does not replace the account Home", async () => {
+  const { cloud } = await syncedDevices();
+  const expected = arrangements(cloud.config()!);
+  const fresh = createDevice(cloud, "legacy-setup");
+  const config = fresh.state.config;
+  const home = buildFirstRunLayout({
+    symbol: "TSLA", portfolioId: "main", watchlistId: "watchlist", holdings: true,
+    hasPane: id => id === "news-top" || id === "attention-trending",
+  });
+  const instanceId = "fear-greed:home";
+  home.layout.instances.push({ instanceId, paneId: "fear-greed", binding: { kind: "none" } });
+  home.layout.floating.push({ instanceId, x: 9999, y: 9999, width: 46, height: 16 });
+  fresh.restart({ ...config, layout: home.layout, layouts: [home, ...config.layouts.slice(1)] });
+  await fresh.sync("startup");
+  expect(arrangements(cloud.config()!)).toEqual(expected);
 });
 
 function setCollections(device: Device, name: string) {

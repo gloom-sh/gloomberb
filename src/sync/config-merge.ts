@@ -106,12 +106,13 @@ function fingerprint(key: string, value: unknown) {
   return fnv1aHex(stableStringify([key, asLoaded(key, value)]));
 }
 
-export function receivedFields(payload: unknown, baseline: unknown, memo: unknown) {
+export function receivedFields(payload: unknown, baseline: unknown, memo: unknown, source: AppConfig, applied: AppConfig) {
   if (!isRecord(payload) || !isRecord(baseline)) return;
   const received = new Set<string>(isRecord(memo) && Array.isArray(memo.received) ? memo.received : []);
   for (const [key, value] of Object.entries(payload)) {
     if (key.startsWith("layout") || key === "activeLayoutIndex" || valuesEqual(value, baseline[key])) continue;
-    received.add(fingerprint(key, value));
+    const field = key as keyof AppConfig;
+    if (!valuesEqual(source[field], applied[field])) received.add(fingerprint(key, value));
   }
   return received.size ? [...received] : undefined;
 }
