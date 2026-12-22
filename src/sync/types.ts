@@ -69,6 +69,8 @@ interface SyncApplyContext {
   state: AppState;
   getState: () => AppState;
   isCurrent: () => boolean;
+  /** Advance the ordinary baseline for values taken from this pull, even if a subsequent push fails. */
+  commitApplied?(payload: unknown): void;
   /** A merge repaired missing cloud data. Compare the next snapshot with the pull even if we pushed it before. */
   invalidateLastPush?(): void;
   dispatch: Dispatch<AppAction>;

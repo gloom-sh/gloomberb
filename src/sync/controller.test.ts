@@ -2200,6 +2200,23 @@ test.each(["disk A", "disk B", "live", "reopen C", "reopen B"])(
   },
 );
 
+test("a rejected layout push leaves applied collection values in the baseline", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  setCollections(desktop, "B");
+  await desktop.sync("state-change");
+  web.dispatch({ type: "NEW_LAYOUT", name: "Pending" });
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("poll");
+  expect(web.state.config.watchlists[0]?.name).toBe("B");
+  expect(web.phase()).toBe("error");
+  web.beforePush = undefined;
+  setCollections(desktop, "C");
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  expect(cloud.config()!.watchlists[0]?.name).toBe("C");
+  expect(cloud.config()!.portfolios[0]?.name).toBe("C");
+});
+
 test("deleting the same tab a second time after restoring it keeps it deleted", async () => {
   const { cloud, web, desktop } = await syncedDevices();
   const saved = web.state.config;
@@ -2347,9 +2364,13 @@ async function exerciseLayoutSync(seed: number) {
       const turn = pick(22);
       steps.push("await " + turn);
       for (let i = 0; i < turn; i++) await Promise.resolve();
+      // A queued write that hasn't run when the process dies can't
+      // update the disk underneath the newly opened app.
+      failed = true;
       restart(device);
     }
     await pending;
+    if (fault === "crash" && refused.delete(device)) reopened.set(device, device.state.config.watchlists[0]!.name);
     if (revision !== cloud.revision() && reopened.has(device)
       && cloud.config()!.watchlists[0]?.name === reopened.get(device)) collections = reopened.get(device)!;
     if (device.phase() === "synced") reopened.delete(device);

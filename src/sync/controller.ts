@@ -645,6 +645,11 @@ export class CloudSyncController {
             state: runtime.getState(),
             getState: runtime.getState,
             isCurrent: () => this.isCurrent(runtime, transport, generation, sessionIdentity),
+            commitApplied: payload => {
+              if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
+              this.baseline = { ...this.baseline, [entry.contributor.id]: payload };
+              this.writeHistory(runtime, { baseline: this.baseline });
+            },
             invalidateLastPush: () => {
               if (this.isCurrent(runtime, transport, generation, sessionIdentity)) this.lastSignature = null;
             },

@@ -82,7 +82,7 @@ export const coreConfigSyncContributor: SyncContributor = {
     if (edit) memo.set(edit);
   },
   apply: async (payload, {
-    attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, invalidateLastPush, dispatch, tickerRepository, memo,
+    attempt, snapshot, baselinePayload, baselineState, state, getState, isCurrent, commitApplied, invalidateLastPush, dispatch, tickerRepository, memo,
   }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
@@ -139,6 +139,17 @@ export const coreConfigSyncContributor: SyncContributor = {
     } else if (saveLayout || !valuesEqual(nextConfig, state.config)) {
       // A crash between recording the merge and saving the tabs would turn a
       // newly pulled tab into a deletion at launch. Defer only the tabs on failure.
+      // A pull can reach disk before a separate outgoing layout edit is
+      // acknowledged. Only advance fields actually taken from this pull.
+      if (commitApplied && isRecord(payload) && isRecord(baselinePayload)) {
+        const applied = withWorkspaceFrom(payload, null);
+        const updated = { ...baselinePayload };
+        for (const [key, value] of Object.entries(applied)) {
+          const field = key as keyof AppConfig;
+          if (!valuesEqual(state.config[field], nextConfig[field]) && valuesEqual(nextConfig[field], value)) updated[key] = value;
+        }
+        if (!valuesEqual(updated, baselinePayload)) commitApplied(updated);
+      }
       let source = state.config;
       for (;;) {
         // A restart between the config write and the memo can otherwise
