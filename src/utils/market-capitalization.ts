@@ -33,9 +33,21 @@ const WITHHELD_MARKET_CAP: Record<NonNullable<Fundamentals["marketCapUnavailable
 };
 
 /** Why a listing has no market cap when Gloom Cloud withheld it: `gap` for a cell, `note` for a line under a report. */
-export function withheldMarketCap(fundamentals: Pick<Fundamentals, "unavailableFields" | "marketCapUnavailable"> | undefined):
-  { gap: string; note: string } | null {
+export function withheldMarketCap(
+  fundamentals: Pick<Fundamentals, "unavailableFields" | "marketCapUnavailable" | "adrRatio"> | undefined,
+): { gap: string; note: string } | null {
   if (!fundamentals?.unavailableFields?.includes("marketCap")) return null;
+  if (
+    fundamentals.marketCapUnavailable === "receipt-priced-as-ordinary" &&
+    fundamentals.adrRatio != null &&
+    Number.isFinite(fundamentals.adrRatio) &&
+    fundamentals.adrRatio > 0
+  ) {
+    return {
+      gap: "cap on ordinaries",
+      note: "No market cap: the source's cap is the receipt price x the company's ordinary shares.",
+    };
+  }
   const reason = fundamentals.marketCapUnavailable ? WITHHELD_MARKET_CAP[fundamentals.marketCapUnavailable] : undefined;
   return reason ?? { gap: "withheld", note: "No market cap: Gloom Cloud withheld it." };
 }

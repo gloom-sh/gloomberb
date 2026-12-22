@@ -1,13 +1,26 @@
+import { verificationRows } from "./ticker-verification";
+import { checkListingTarget, resolveListingCreation, resolveListingEdit, type ListingState } from "../tickers/collection-ownership";
 import { logFailure } from "../utils/log-failure";
 import type { TickerRecord, TickerMetadata } from "../types/ticker";
-import type { ResolvedTickerRow, TickerStore } from "./ticker-store";
+import type { ResolvedTickerRow, StoredTickerRecord, TickerStore } from "./ticker-store";
 import { hydrateTickerMetadata } from "../tickers/metadata";
-import { hasPendingTickerWrite, runTickerWrite } from "./ticker-writes";
+import {
+  hasPendingTickerWrite,
+  readTickerSnapshot,
+  runTickerWrite,
+  tickerAlreadyExists,
+  listingEditConflict,
+  type TickerSaveExpectation,
+} from "./ticker-writes";
 import { serializeJson } from "./sqlite/json";
 import { applyProfileEdits, diffProfile, type ProfileJson } from "./profile-merge";
 
 function parseTickerMetadata(json: string): TickerMetadata {
   return hydrateTickerMetadata(JSON.parse(json) as Record<string, unknown>);
+}
+
+function verifiedRows(rows: readonly StoredTickerRecord[], keys?: readonly string[]) {
+  return verificationRows(rows.map(row => [row.symbol, row.metadata] as const), keys, JSON.parse);
 }
 
 /**
@@ -21,10 +34,10 @@ export function mergeTickerRow(metadata: TickerMetadata, base: string | undefine
   if (stored === base || stored === mine) return metadata;
   try {
     const rows = [base, stored, mine].map((row) => JSON.parse(row) as TickerMetadata);
-    const portfolios = [...new Set(rows.flatMap((row) => row.positions.map((lot) => lot.portfolio)))];
+    const portfolios = [...new Set(rows.flatMap((row) => (row.positions ?? []).map((lot) => lot.portfolio)))];
     // Lots carry no id, so a list of them merges whole: one list per portfolio keeps an edit to another's.
     const [before, after, target] = rows.map((row) => ({
-      ...row, positions: portfolios.map((id) => ({ id, lots: row.positions.filter((lot) => lot.portfolio === id) })),
+      ...row, positions: portfolios.map((id) => ({ id, lots: (row.positions ?? []).filter((lot) => lot.portfolio === id) })),
     }) as unknown as ProfileJson) as [ProfileJson, ProfileJson, ProfileJson];
     const merged = applyProfileEdits(target, diffProfile(before, after)) as unknown as Omit<TickerMetadata, "positions"> & {
       positions: Array<{ lots: TickerMetadata["positions"] }>;
@@ -53,7 +66,12 @@ export class TickerRepository {
     return this.tickers.changesElsewhere();
   }
 
-  async loadAllTickers(): Promise<TickerRecord[]> {
+  /** A verification snapshot is never adopted as the app's copy or as evidence of a deletion. */
+  async loadAllTickers(mode?: "snapshot", keys?: readonly string[]): Promise<TickerRecord[]> {
+    if (mode === "snapshot") {
+      const stored = await readTickerSnapshot(this, () => this.tickers.getAll(mode), () => this.tickers.pendingWrites());
+      return [...verifiedRows(stored, keys).rows.values()];
+    }
     const rows = this.tickers.getAll();
     // A row this program holds a copy of that is gone was deleted elsewhere, whoever wrote it last.
     const present = new Set(rows.map((row) => row.symbol));
@@ -88,8 +106,42 @@ export class TickerRepository {
     }
   }
 
-  saveTicker(ticker: TickerRecord): Promise<void> {
-    return runTickerWrite(this, ticker.metadata.ticker, () => {
+  /** A change built from a verification snapshot must merge against that row, not the older UI copy. */
+  saveTicker(ticker: TickerRecord): Promise<void>;
+  saveTicker(ticker: TickerRecord, snapshot: TickerSaveExpectation, getState: ListingState): Promise<TickerRecord | void>;
+  saveTicker(ticker: TickerRecord, snapshot?: TickerSaveExpectation, getState?: ListingState): Promise<TickerRecord | void> {
+    const symbol = ticker.metadata.ticker;
+    if (snapshot && "createOnly" in snapshot) {
+      return runTickerWrite(this, symbol, async () => {
+        const metadata = serializeJson(ticker.metadata);
+        const proposed = { metadata: parseTickerMetadata(metadata) };
+        const normalizedSymbol = symbol.trim().toUpperCase();
+        const inserted = await this.tickers.insertIfAbsent({ symbol, metadata }, (rows) => {
+          if (rows.some(row => row.symbol.trim().toUpperCase() === normalizedSymbol)) return true;
+          const saved = verifiedRows(rows, [symbol, snapshot.choice.key]);
+          checkListingTarget(snapshot, getState!, saved.rows);
+          return !resolveListingCreation(saved.rows, proposed, snapshot);
+        });
+        if (!inserted) throw tickerAlreadyExists(symbol);
+        this.copies.set(symbol, metadata);
+        this.goneElsewhere.delete(symbol);
+      });
+    }
+    if (snapshot) {
+      return runTickerWrite(this, symbol, async () => {
+        const written = await this.tickers.updateIfCurrent(symbol, rows => {
+          const stored = verifiedRows(rows, [symbol, snapshot.choice.key]);
+          checkListingTarget(snapshot, getState!, stored.rows);
+          const metadata = resolveListingEdit(stored, ticker, snapshot);
+          return metadata ? serializeJson(metadata) : null;
+        });
+        if (written === null) throw listingEditConflict(symbol);
+        this.copies.set(symbol, written);
+        this.goneElsewhere.delete(symbol);
+        return { metadata: parseTickerMetadata(written) };
+      });
+    }
+    return runTickerWrite(this, symbol, () => {
       this.tickers.saveResolved([this.rowToSave(ticker.metadata)]);
     });
   }

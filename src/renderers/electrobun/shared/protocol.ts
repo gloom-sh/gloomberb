@@ -12,6 +12,7 @@ import type { DesktopApplicationMenuCommand } from "../../../types/desktop-menu"
 import type { AppConfig, UpdateChannel } from "../../../types/config";
 import type { WarmResourceRecord } from "../../../data/memory-resource-store";
 import type { ResourceSyncBatch } from "../../../data/durable-resources";
+import type { TickerSaveExpectation } from "../../../data/ticker-writes";
 import type { TickerRecord } from "../../../types/ticker";
 import type { ReleaseInfo, UpdateCheckResult, UpdateProgress } from "../../../updater";
 import type { CapabilityManifest } from "../../../capabilities";
@@ -273,13 +274,13 @@ interface DesktopBackendRequestMap {
   "update.start": { request: { release: ReleaseInfo }; response: null };
   /** Installs the staged update and relaunches. Sent only when the user presses Restart. */
   "update.apply": { request: null; response: null };
-  "ticker.loadAll": { request: null; response: TickerRecord[] };
+  "ticker.loadAll": { request: "snapshot" | { keys: readonly string[] } | null; response: TickerRecord[] };
   /** Changes when another program commits to the database (`TickerStore.changesElsewhere`). */
   "ticker.changesElsewhere": { request: null; response: number | null };
   /** The rows another program deleted that the backend held (`TickerRepository.takeRowsDeletedElsewhere`). */
   "ticker.takeDeletedElsewhere": { request: null; response: string[] };
   "ticker.load": { request: { symbol: string }; response: TickerRecord | null };
-  "ticker.save": { request: { ticker: TickerRecord }; response: null };
+  "ticker.save": { request: { ticker: TickerRecord; snapshot?: TickerSaveExpectation }; response: TickerRecord | null };
   "ticker.delete": { request: { symbol: string }; response: null };
   "config.save": { request: { config: AppConfig; replaceWorkspace?: boolean }; response: null };
   "config.claimReleaseNotes": { request: { version: string }; response: boolean };

@@ -227,6 +227,7 @@ export const zhCN: Record<string, string> = {
   "{symbol}: several listings, add it on its own to choose one.": "{symbol} 有多个上市标的，请单独添加并选择。",
   "Add to Watchlist": "添加到自选列表",
   "Add to Portfolio": "添加到投资组合",
+  "Already on watchlist": "已在自选列表",
   "Remove from Watchlist": "从自选列表移除",
   "Remove from Portfolio": "从投资组合移除",
   // Manual position editor

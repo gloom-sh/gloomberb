@@ -308,6 +308,14 @@ describe("two tabs of one browser", () => {
     await first.save();
     expect(ids((await browser.open()).config.watchlists)).toEqual(expect.arrayContaining(["first", "second"]));
 
+    browser.full = true;
+    await first.tickers.saveTicker(createTestTicker("AAPL"));
+    browser.full = false;
+    await second.tickers.saveTicker(createTestTicker("MSFT"));
+    expect(first.tickers.takeRowsDeletedElsewhere()).toEqual([]);
+    await first.tickers.saveTicker(createTestTicker("ORCL"));
+    expect((await second.tickers.loadAllTickers()).map(({ metadata }) => metadata.ticker).sort()).toEqual(["AAPL", "MSFT", "ORCL"]);
+
     browser.values.set(BROWSER_STORAGE_KEYS.config, "{");
     await first.save();
     expect(ids((await browser.open()).config.watchlists)).toEqual(expect.arrayContaining(["first", "second"]));

@@ -2,7 +2,7 @@ import type { PricePoint, Quote } from "../types/financials";
 import { pricePointIntegrity, pricePointOpenWithheld } from "../utils/price-history-integrity";
 import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
 import { getRegularSessionBarClose } from "../market-data/market/status";
-import { activeUsMarketSession, isAlwaysOpenExchange, isVenueTradingDay, latestRegularSessionClose, regularSessionCloseOn } from "../market-data/market/freshness";
+import { activeUsMarketSession, closingPriceTime, isAlwaysOpenExchange, isVenueTradingDay, latestRegularSessionClose, regularSessionCloseOn } from "../market-data/market/freshness";
 import { quoteTradingDay } from "../market-data/quotes/day-range";
 import { quoteFutureToleranceMs } from "../market-data/quotes/clock";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
@@ -262,7 +262,26 @@ export function intradayQuoteMembership(
   const time = quote.lastUpdated;
   // A future's settlement is set by the exchange, hours before its session's last trade: no intraday bar traded at it.
   if (quote.futuresPriceKind === "settlement") return null;
-  if (!isUsCashListing(exchange, quote.instrumentType) || quote.symbol.startsWith("^")) return { time };
+  if (!isUsCashListing(exchange, quote.instrumentType) || quote.symbol.startsWith("^")) {
+    // A closed non-US cash equity/fund quote stamped at or after the venue's official closing price time
+    // (such as a KRX quote at 15:30:26 KST after the 15:30 close) must not synthesize a post-close bar.
+    const kind = classifyInstrumentType(quote.instrumentType);
+    const nonUsCash =
+      !quote.symbol.startsWith("^") &&
+      !!exchange &&
+      !isUsListingExchange(exchange) &&
+      !isAlwaysOpenExchange(exchange) &&
+      (!quote.instrumentType?.trim() || kind === "equity" || kind === "fund");
+    if (nonUsCash && quote.marketState === "CLOSED") {
+      const timeZone = resolveExchangeTimeZone(exchange);
+      const localDate = timeZone ? zonedDateKey(time, timeZone) : null;
+      const sessionClose = localDate ? regularSessionCloseOn(exchange, localDate) : null;
+      if (sessionClose != null && time >= closingPriceTime(exchange, sessionClose)) {
+        return null;
+      }
+    }
+    return { time };
+  }
   if (quote.marketState === "PREPRE" || quote.marketState === "POSTPOST" || quote.overnightPrice != null) return null;
   const session = activeUsMarketSession(time, exchange);
   if (session === "REGULAR") {

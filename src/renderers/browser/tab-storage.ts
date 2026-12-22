@@ -36,6 +36,7 @@ function withChangedEntries(before: PluginEntries, after: PluginEntries, current
  * before writes nothing more, so it cannot bring that data back, and loads again from what replaced it.
  */
 export class TabStorage implements StorageLike {
+  readonly shared: boolean;
   private generation: string | null;
   private left = false;
   /** Each shared document as this tab last wrote it, and the texts it knew were saved there when it did. */
@@ -46,6 +47,7 @@ export class TabStorage implements StorageLike {
     private readonly events: StorageEvents | undefined = globalThis.window,
     private readonly reload: () => void = () => {},
   ) {
+    this.shared = typeof Storage !== "undefined" && storage instanceof Storage;
     this.generation = this.savedGeneration();
     this.events?.addEventListener("storage", (event) => {
       if (!this.leaveIfReplaced()) this.restoreOverwritten(event);

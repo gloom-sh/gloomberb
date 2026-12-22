@@ -6,6 +6,8 @@ import { join } from "path";
 import { createTestTicker } from "../test-support/ticker";
 import { AppPersistence } from "./app-persistence";
 import { TickerRepository } from "./ticker-repository";
+import { TickerStore } from "./ticker-store";
+import { createSqliteAccess } from "./sqlite/access";
 
 const tempDirs: string[] = [];
 
@@ -62,6 +64,32 @@ describe("ticker rows shared with another program", () => {
       await app.saveTicker(createTestTicker("Z74", "Singtel", { exchange: "SGX", portfolios: ["main"] }));
       expect((await other.loadTicker("Z74"))!.metadata).toMatchObject({ portfolios: ["main"], watchlists: [] });
     } finally {
+      persistence.close();
+    }
+  });
+
+  test("verification follows coalesced saves and deletes through a checkpoint hold", async () => {
+    const persistence = new AppPersistence(":memory:");
+    const db = persistence.database.connection;
+    let held = false;
+    const access = createSqliteAccess(db, { interactive: true, holdCommits: () => held });
+    const app = new TickerRepository(new TickerStore(db, access));
+    try {
+      const row = createTestTicker("AAPL", "Apple", { portfolios: ["main"] });
+      await app.saveTicker(row);
+      held = true;
+      await app.saveTicker({ metadata: { ...row.metadata, tags: ["preview"] } });
+      const snapshot = app.loadAllTickers("snapshot");
+      await app.deleteTicker("AAPL");
+      await app.saveTicker(createTestTicker("MSFT", "Microsoft"));
+      expect((await app.loadAllTickers()).map(item => item.metadata.ticker)).toEqual(["MSFT"]);
+      expect(persistence.tickers.getAll().map(item => item.symbol)).toEqual(["AAPL"]);
+      held = false;
+      access.resume();
+      expect((await snapshot).map(item => item.metadata.ticker)).toEqual(["MSFT"]);
+      expect(persistence.tickers.getAll().map(item => item.symbol)).toEqual(["MSFT"]);
+    } finally {
+      access.close();
       persistence.close();
     }
   });

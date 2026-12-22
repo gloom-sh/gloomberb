@@ -3,22 +3,36 @@ import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { getLanguage, setLanguage, t } from "../../../../i18n";
+import { createInitialState } from "../../../../state/app/context";
+import { createTestTicker } from "../../../../test-support/ticker";
+import { createDefaultConfig } from "../../../../types/config";
 import { createTestDataProvider } from "../../../../test-support/data-provider";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import { readListingNames, type ListingMatches } from "../../../../tickers/search/listing-names";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { ResultItem } from "../../list/model";
 import {
+  parseChineseRequest,
   parseChineseReadOnlyRequest,
+  parseChineseWriteRequest,
+  resolveChineseRequest,
   resolveChineseReadOnlyRequest,
-  useChineseReadOnlyRequest,
+  resolveChineseWriteRequest,
   type ChineseReadOnlyActionId,
-  type ChineseReadOnlyRequestState,
+  type ChineseWriteRequest,
+  useChineseRequest,
+  type ChineseRequestState,
 } from "./chinese-request";
 import {
   buildChineseReadOnlyActionItems,
   type ChineseReadOnlyActionTemplate,
 } from "./chinese-request-items";
+import {
+  buildChineseWriteActionItems,
+  chineseListingChoice,
+  chineseWriteTargetPreview,
+} from "./chinese-write-items";
+import type { QuickAddListing } from "../../../../tickers/collection-listings";
 
 const offlineSearch = async () => [];
 
@@ -74,6 +88,15 @@ async function resolved(query: string) {
   const resolution = await resolveChineseReadOnlyRequest(request!, { search: offlineSearch });
   expect(resolution.kind, query).toBe("resolved");
   if (resolution.kind !== "resolved") throw new Error(`Expected a resolved request for ${query}`);
+  return resolution;
+}
+
+async function resolvedWrite(query: string) {
+  const request = parseChineseWriteRequest(query);
+  expect(request, query).not.toBeNull();
+  const resolution = await resolveChineseWriteRequest(request!, { search: offlineSearch });
+  expect(resolution.kind, query).toBe("resolved");
+  if (resolution.kind !== "resolved") throw new Error(`Expected a resolved write request for ${query}`);
   return resolution;
 }
 
@@ -337,6 +360,227 @@ describe("Chinese read-only requests", () => {
     }
   });
 
+  test("parses bounded add-to-watchlist and add-to-portfolio sentences without claiming ordinary searches", () => {
+    expect(parseChineseWriteRequest("添加自选 贵州茅台")).toMatchObject({
+      action: "AW", commandId: "add-watchlist", targetKind: "watchlist", securityText: "贵州茅台",
+      phrase: "添加自选", unseparated: false,
+    });
+    expect(parseChineseWriteRequest("贵州茅台 添加到自选列表")).toMatchObject({
+      action: "AW", securityText: "贵州茅台", phrase: "添加到自选列表",
+    });
+    expect(parseChineseWriteRequest("贵州茅台的加入自选")).toMatchObject({
+      action: "AW", securityText: "贵州茅台", unseparated: false,
+    });
+    expect(parseChineseWriteRequest("加入自选贵州茅台")).toMatchObject({
+      action: "AW", securityText: "贵州茅台", unseparated: true,
+    });
+    expect(parseChineseWriteRequest("添加持仓，腾讯控股")).toMatchObject({
+      action: "AP", commandId: "add-portfolio", targetKind: "portfolio", securityText: "腾讯控股",
+    });
+    expect(parseChineseWriteRequest("添加到投资组合 腾讯控股")).toMatchObject({
+      action: "AP", phrase: "添加到投资组合", securityText: "腾讯控股",
+    });
+    expect(parseChineseRequest("添加自选 贵州茅台")).toMatchObject({ action: "AW" });
+    expect(parseChineseRequest("贵州茅台 财报")).toMatchObject({ action: "FA" });
+
+    for (const query of [
+      "添加自选", "添加持仓", "添加自选 贵州茅台 添加持仓",
+      "贵州茅台 财报", "财报",
+    ]) {
+      expect(parseChineseWriteRequest(query), query).toBeNull();
+    }
+    expect(parseChineseRequest("添加自选")).toBeNull();
+    expect(parseChineseRequest("添加持仓")).toBeNull();
+  });
+
+  test("resolves write listings with the same verified identities and rejects ambiguous extra names", async () => {
+    expect((await resolvedWrite("添加自选 贵州茅台")).listings.map((row) => `${row.key}/${row.currency}`))
+      .toEqual(["600519:SSE/CNY"]);
+    expect((await resolvedWrite("贵州茅台 添加自选")).listings.map((row) => row.key)).toEqual(["600519:SSE"]);
+    expect((await resolvedWrite("添加自选 腾讯控股")).listings.map((row) => `${row.key}/${row.currency}`))
+      .toEqual(["0700:HKEX/HKD", "80700:HKEX/CNY"]);
+    expect((await resolvedWrite("添加持仓 80700")).listings.map((row) => row.key)).toEqual(["80700:HKEX"]);
+    expect((await resolvedWrite("添加持仓 腾讯控股-R")).listings.map((row) => row.key)).toEqual(["80700:HKEX"]);
+
+    const extra = parseChineseWriteRequest("添加自选 贵州茅台 腾讯控股")!;
+    expect(await resolveChineseWriteRequest(extra, { search: offlineSearch })).toMatchObject({
+      kind: "error", error: { kind: "no-listing", security: "贵州茅台 腾讯控股" },
+    });
+    const unseparatedMiss = parseChineseWriteRequest("添加自选贵州毛台")!;
+    expect(await resolveChineseRequest(unseparatedMiss, { search: offlineSearch })).toMatchObject({ kind: "deferred" });
+  });
+
+  test("builds write rows with target preview, explicit disambiguation, and no write before action", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const config = createDefaultConfig(":memory:");
+      config.watchlists = [{ id: "mine", name: "我的自选" }, { id: "other", name: "观察列表" }];
+      config.portfolios = [{ id: "long", name: "长期组合", currency: "CNY" }];
+      const state = createInitialState(config);
+      expect(chineseWriteTargetPreview(state, "mine", "watchlist")).toBe("我的自选");
+      expect(chineseWriteTargetPreview(state, "long", "watchlist")).toBe(t("Choose a watchlist"));
+      expect(chineseWriteTargetPreview(state, "long", "portfolio")).toBe("长期组合");
+      expect(chineseWriteTargetPreview(createInitialState({ ...config, portfolios: [] }), null, "portfolio"))
+        .toBe(t("No portfolios found."));
+
+      const unique = await resolvedWrite("添加自选 贵州茅台");
+      const calls: Array<{
+        commandId: string; rawInput?: string; targetId?: string | null; ticker?: unknown;
+        direct?: boolean; listingKey?: string; resolvedListing?: QuickAddListing;
+      }> = [];
+      let current = true;
+      const executeCollectionCommand = (
+        commandId: "add-watchlist" | "add-portfolio",
+        rawInput?: string,
+        targetId?: string | null,
+        ticker?: unknown,
+        direct?: boolean,
+        listingKey?: string,
+        resolvedListing?: QuickAddListing,
+      ) => { calls.push({ commandId, rawInput, targetId, ticker, direct, listingKey, resolvedListing }); };
+      const items = buildChineseWriteActionItems({
+        request: unique.request,
+        listings: unique.listings,
+        targetPreview: () => "我的自选",
+        executeCollectionCommand,
+        isCurrent: () => current,
+      });
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        label: "添加到自选列表 · 贵州茅台",
+        detail: "添加到自选列表 · 贵州茅台 · 600519:SSE · CNY · 我的自选",
+        name: "600519:SSE",
+        lines: [{ segments: [{ text: "600519:SSE → 我的自选", emphasis: "muted" }] }],
+        badge: "AW",
+        right: "CNY",
+        defaultSelectable: true,
+      });
+      expect(calls).toEqual([]);
+      items[0]!.action();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({
+        commandId: "add-watchlist",
+        rawInput: "贵州茅台",
+        resolvedListing: { key: "600519:SSE", name: "贵州茅台", verify: { currency: "CNY", type: "EQUITY" } },
+      });
+
+      current = false;
+      items[0]!.action();
+      expect(calls).toHaveLength(1);
+
+      const ambiguous = await resolvedWrite("添加持仓 腾讯控股");
+      const dual = buildChineseWriteActionItems({
+        request: ambiguous.request,
+        listings: ambiguous.listings,
+        targetPreview: () => "长期组合",
+        executeCollectionCommand: (commandId, rawInput, targetId, ticker, direct, listingKey, resolvedListing) => {
+          calls.push({ commandId, rawInput, targetId, ticker, direct, listingKey, resolvedListing });
+        },
+        isCurrent: () => true,
+      });
+      expect(dual.map((item) => item.label)).toEqual(["添加到投资组合 · 腾讯控股", "添加到投资组合 · 腾讯控股-R"]);
+      expect(dual.map((item) => item.right)).toEqual(["HKD", "CNY"]);
+      expect(dual.map((item) => item.defaultSelectable)).toEqual([false, false]);
+      expect(dual[1]!.detail).toContain("80700:HKEX");
+      dual[1]!.action();
+      expect(calls.at(-1)).toMatchObject({
+        commandId: "add-portfolio",
+        rawInput: "腾讯控股",
+        resolvedListing: { key: "80700:HKEX", verify: { currency: "CNY", type: "EQUITY" } },
+      });
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("watchlist preview uses saved memberships so it matches the actual sole target or picker", async () => {
+    const previous = getLanguage();
+    try {
+      setLanguage("zh-CN");
+      const config = createDefaultConfig(":memory:");
+      config.watchlists = [{ id: "w1", name: "我的自选" }, { id: "w2", name: "另一个列表" }];
+      config.portfolios = [{ id: "main", name: "长期组合", currency: "CNY" }];
+      const state = createInitialState(config);
+      state.tickers.set("600519", createTestTicker("600519", "Kweichow Moutai", {
+        exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", watchlists: ["w1"],
+      }));
+      const resolution = await resolvedWrite("添加自选 贵州茅台");
+      const listing = resolution.listings[0]!;
+
+      expect(chineseWriteTargetPreview(state, "main", "watchlist", listing)).toBe("另一个列表");
+      expect(chineseWriteTargetPreview(state, "main", "portfolio", listing)).toBe("长期组合");
+      expect(chineseWriteTargetPreview(state, "w1", "watchlist", listing)).toBe("我的自选");
+
+      state.tickers.set("600519", createTestTicker("600519", "Kweichow Moutai", {
+        exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", watchlists: ["w1", "w2"],
+      }));
+      expect(chineseWriteTargetPreview(state, "main", "watchlist", listing)).toBe(t("Already on watchlist"));
+
+      const threeConfig = { ...config, watchlists: [...config.watchlists, { id: "w3", name: "第三个列表" }] };
+      const three = createInitialState(threeConfig);
+      three.tickers.set("600519", createTestTicker("600519", "Kweichow Moutai", {
+        exchange: "SSE", currency: "CNY", assetCategory: "EQUITY", watchlists: ["w1"],
+      }));
+      expect(chineseWriteTargetPreview(three, "main", "watchlist", listing)).toBe(t("Choose a watchlist"));
+
+      const dualState = createInitialState({ ...config, watchlists: [{ id: "w1", name: "我的自选" }, { id: "w2", name: "另一个列表" }] });
+      dualState.tickers.set("0700", createTestTicker("0700", "Tencent", {
+        exchange: "HKEX", currency: "HKD", assetCategory: "EQUITY", watchlists: ["w1"],
+      }));
+      const dual = await resolvedWrite("添加自选 腾讯控股");
+      const targetFor = (entry: (typeof dual.listings)[number]) =>
+        chineseWriteTargetPreview(dualState, "main", "watchlist", entry);
+      expect(dual.listings.map(targetFor)).toEqual(["另一个列表", t("Choose a watchlist")]);
+      const items = buildChineseWriteActionItems({
+        request: dual.request,
+        listings: dual.listings,
+        targetPreview: targetFor,
+        executeCollectionCommand: () => {},
+        isCurrent: () => true,
+      });
+      expect(items.map((item) => item.lines?.[0]?.segments[0]?.text)).toEqual([
+        `0700:HKEX → 另一个列表`,
+        `80700:HKEX → ${t("Choose a watchlist")}`,
+      ]);
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
+  test("write rows label their command in the current interface language and preserve listing evidence", async () => {
+    const previous = getLanguage();
+    try {
+      const resolution = await resolvedWrite("添加自选 贵州茅台");
+      const request: ChineseWriteRequest = resolution.request;
+      for (const language of ["zh-CN", "zh-TW", "en", "es", "ja", "ko"] as const) {
+        setLanguage(language);
+        const items = buildChineseWriteActionItems({
+          request,
+          listings: resolution.listings,
+          targetPreview: () => t("Choose a watchlist"),
+          executeCollectionCommand: () => {},
+          isCurrent: () => true,
+        });
+        expect(items[0]?.detail, language).toContain(t(request.actionLabelKey));
+        expect(items[0]?.detail, language).toContain(t("Choose a watchlist"));
+        expect(items[0]?.lines?.[0]?.segments[0]?.text, language).toContain(t("Choose a watchlist"));
+        expect(items[0]?.lines?.[0]?.segments[0]?.text, language).toContain(resolution.listings[0]!.key);
+        expect(items[0]?.badge).toBe("AW");
+      }
+      const choice = chineseListingChoice({
+        ...resolution.listings[0]!,
+        companyId: "issuer:600519",
+      });
+      expect(choice).toMatchObject({
+        key: "600519:SSE",
+        verify: { currency: "CNY", companyId: "issuer:600519", type: "EQUITY" },
+      });
+    } finally {
+      setLanguage(previous);
+    }
+  });
+
   test("returning to the same request after an edit or dismissal waits for a fresh lookup", async () => {
     const testWindow = new Window({ url: "https://gloom.test/" });
     const prev = {
@@ -368,9 +612,9 @@ describe("Chinese read-only requests", () => {
       }) as unknown as typeof readListingNames;
       const search = async () => [];
       const dataProvider = createTestDataProvider({ id: "test" });
-      const snapshots: ChineseReadOnlyRequestState[] = [];
+      const snapshots: ChineseRequestState[] = [];
       function Probe({ query, enabled }: { query: string; enabled: boolean }) {
-        snapshots.push(useChineseReadOnlyRequest({ query, enabled, dataProvider, search, readNames }));
+        snapshots.push(useChineseRequest({ query, enabled, dataProvider, search, readNames }));
         return null;
       }
       const tick = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
