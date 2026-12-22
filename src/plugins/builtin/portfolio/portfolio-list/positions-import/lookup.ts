@@ -3,10 +3,11 @@ import { ListingArgError } from "../../../../../cli/listing-arg";
 import { resolveTickersForCli, upsertSnapshotListing } from "../../../../../cli/ticker-resolution";
 import {
   brokerVenueCodes, chooseIsinListing, compatibleListingFields, importListingIdentity, importListingKey, isLiveIsinResult,
-  listingChoiceDetail, listingMismatch, matchesIsinResult, venueOf,
+  listingChoiceDetail, listingMismatch, matchesIsinResult, recognizedVenue, venueOf,
 } from "../../../../../portfolio/positions-import/listing";
 import {
   ibkrZeroLookupKey,
+  isinsOfCusip,
   MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
   MAX_IMPORT_POSITIONS,
   PositionsFileError,
@@ -15,8 +16,10 @@ import {
   type FilePosition,
   type IbkrSkippedGroup,
   type IbkrZeroSummary,
+  type SkippedFileRow,
 } from "../../../../../portfolio/positions-import/parse";
 import { attachSavedTickers, attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
+import { codeListingsKey, fileCusips, savedCusip } from "../../../../../portfolio/positions-import/row-match";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../../tickers/ticker-changes";
 import type { DataProvider } from "../../../../../types/data-provider";
@@ -28,7 +31,7 @@ import { isKnownExchangeCode } from "../../../../../utils/exchanges";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
-  /** Read-only listing identities resolved for skipped zero-share IBKR summaries (validation only, never imported). */
+  /** Read-only listing identities resolved for skipped zero-share IBKR summaries and bare security codes (validation only, never imported). */
   zeroSummaryResolutions?: Map<string, readonly TickerRecord[]>;
   /** Listings the lookup found that are not saved yet, by key: the import saves them, a cancel drops them. */
   unsaved: Set<string>;
@@ -96,7 +99,7 @@ function pushQueryKey(queries: Map<string, string[]>, query: string, key: string
 
 type ValidationLookupItem = Pick<
   IbkrZeroSummary,
-  "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "currency"
+  "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "sharedCurrency" | "currency"
 >;
 
 /**
@@ -129,7 +132,7 @@ async function resolveValidationListings(
   skippedGroups: readonly IbkrSkippedGroup[],
   snapshot: AppTickerRepositoryPort,
   dataProvider: DataProvider,
-  existingIsinAnswers: ReadonlyMap<string, InstrumentSearchResult[] | Error>,
+  isinAnswers: Map<string, InstrumentSearchResult[] | Error>,
 ): Promise<Map<string, readonly TickerRecord[]>> {
   const skippedSets = new Set(skippedGroups.map((group) => group.setId));
   const byLookupKey = new Map<string, { sample: ValidationLookupItem; lookupSymbols: string[] }>();
@@ -167,15 +170,16 @@ async function resolveValidationListings(
       for (const key of group.lookupSymbols) pushQueryKey(queries, query, key);
     }
   }
-  const missingIsins = [...new Set(byIsin.map(({ sample }) => sample.isin!).filter((isin) => !existingIsinAnswers.has(isin)))];
-  const fetchedIsins = missingIsins.length ? await searchIsins(missingIsins, dataProvider) : new Map<string, InstrumentSearchResult[] | Error>();
+  const missingIsins = [...new Set(byIsin.map(({ sample }) => sample.isin!).filter((isin) => !isinAnswers.has(isin)))];
+  for (const [isin, answer] of missingIsins.length ? await searchIsins(missingIsins, dataProvider) : []) isinAnswers.set(isin, answer);
   for (const { sample: item, lookupSymbols } of byIsin) {
     const isin = item.isin!;
-    const answer = existingIsinAnswers.get(isin) ?? fetchedIsins.get(isin);
+    const answer = isinAnswers.get(isin);
     const choice = Array.isArray(answer)
       ? chooseIsinListing(isin, answer, {
-        exchange: item.exchange,
+        exchange: recognizedVenue(item.exchange),
         listingCurrency: item.listingCurrency,
+        sharedCurrency: item.sharedCurrency,
         costCurrency: item.currency,
         ticker: item.ticker,
       })
@@ -207,6 +211,64 @@ async function resolveValidationListings(
       }
       setGroup(keys, [lookup.ticker]);
     }
+  }
+  return resolved;
+}
+
+/**
+ * Every live listing of the codes the left-out rows give, so the plan can tell whose they are. Any answer already
+ * here is used. A code is only searched when no other row or saved listing has it and a position has no code to
+ * compare it with, or when a saved listing puts a position's CUSIP under another symbol than the file does.
+ */
+async function resolveCodeListings(
+  positions: readonly FilePosition[],
+  skipped: readonly SkippedFileRow[],
+  unresolved: readonly { isin: string | null }[],
+  saved: readonly TickerRecord[],
+  answers: Map<string, InstrumentSearchResult[] | Error>,
+  snapshot: AppTickerRepositoryPort,
+  dataProvider: DataProvider,
+): Promise<Map<string, readonly TickerRecord[]>> {
+  const known = saved.flatMap(({ metadata }) => {
+    const cusip = savedCusip(metadata);
+    return cusip || metadata.isin
+      ? [{ cusip, isin: metadata.isin?.toUpperCase(), symbol: importListingIdentity(metadata.ticker, metadata.exchange).symbol }] : [];
+  });
+  const byCusip = Map.groupBy(known, (item) => item.cusip);
+  const bySymbol = Map.groupBy(known, (item) => item.symbol);
+  const wanted = new Set<string>();
+  for (const position of positions) {
+    if (position.isin) continue;
+    for (const cusip of fileCusips(position)) {
+      if (byCusip.get(cusip)?.some((item) => item.symbol !== position.ticker)
+        || (position.ticker && bySymbol.get(position.ticker)?.some((item) => item.cusip && item.cusip !== cusip))) wanted.add(cusip);
+    }
+  }
+  const given = new Set(unresolved.flatMap(({ isin }) => isin ?? []));
+  const uncompared = positions.some((position) => !position.isin && !fileCusips(position).size && !(position.ticker && bySymbol.has(position.ticker)));
+  const tied = new Set([...known, ...positions.map((position) => ({ isin: position.isin, cusip: savedCusip({ isin: position.isin ?? undefined }) }))]
+    .flatMap(({ isin, cusip }) => [isin, cusip]).concat(positions.flatMap((position) => [...fileCusips(position)])));
+  for (const { kind, symbol, ticker, isin, cusip } of skipped) {
+    const code = isin ?? cusip;
+    if (!code) continue;
+    given.add(code);
+    // A row with no shares, or of another instrument, is no part of a position's total.
+    const adds = kind === "noShares" || kind === "noTicker" || kind === "wknOnly";
+    if (adds && uncompared && !ticker && (!symbol || symbol === isin) && ![code, savedCusip({ isin })].some((known) => known && tied.has(known))) wanted.add(code);
+  }
+  // Without an answer the plan takes a code for any holding it could be.
+  if (wanted.size > MAX_IMPORT_POSITIONS) wanted.clear();
+  const isinsOf = (code: string) => code.length === 9 ? isinsOfCusip(code) : [code];
+  const missing = [...new Set([...wanted].flatMap(isinsOf))].filter((isin) => !answers.has(isin));
+  for (const [isin, answer] of missing.length ? await searchIsins(missing, dataProvider) : []) answers.set(isin, answer);
+  const resolved = new Map<string, readonly TickerRecord[]>();
+  for (const code of new Set([...wanted, ...given])) {
+    const listings: TickerRecord[] = [];
+    for (const isin of isinsOf(code)) {
+      const answer = answers.get(isin);
+      for (const hit of Array.isArray(answer) ? answer.filter(isLiveIsinResult) : []) listings.push((await upsertSnapshotListing(snapshot, hit)).ticker);
+    }
+    if (listings.length) resolved.set(codeListingsKey(code), listings);
   }
   return resolved;
 }
@@ -328,13 +390,15 @@ async function reconcileListings(
 
 export async function lookUpFilePositions(
   positions: readonly FilePosition[],
-  { tickers, store, dataProvider, listings, zeroSummaries, skippedGroups }: {
+  { tickers, store, dataProvider, listings, zeroSummaries, skippedGroups, skippedRows = [] }: {
     tickers?: ReadonlyMap<string, TickerRecord>;
     store: AppTickerRepositoryPort;
     dataProvider: DataProvider;
     listings?: ReadonlyMap<string, string>;
     zeroSummaries?: readonly IbkrZeroSummary[];
     skippedGroups?: readonly IbkrSkippedGroup[];
+    /** The rows the parser left out, which can still be more of a position. */
+    skippedRows?: readonly SkippedFileRow[];
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
   const savedBefore = (await store.loadAllTickers()).map((row) => structuredClone(row));
@@ -467,9 +531,14 @@ export async function lookUpFilePositions(
   const needSkipped = skipped.length > 0 && (hasOpenIbkr || zeros.length > 0 || skipped.length > 1);
   const zeroSummaryResolutions = needZeros || needSkipped
     ? await resolveValidationListings(needZeros ? zeros : [], needSkipped ? skipped : [], snapshot, dataProvider, isinAnswers)
-    : undefined;
-  if (zeroSummaryResolutions?.size) {
+    : new Map<string, readonly TickerRecord[]>();
+  for (const [code, listings] of await resolveCodeListings(
+    positions, skippedRows, [...skipped, ...positions.filter((position) => !("ticker" in (resolutions.get(position.lookupSymbol) ?? {})))], savedBefore, isinAnswers, snapshot, dataProvider,
+  )) {
+    zeroSummaryResolutions.set(code, listings);
+  }
+  if (zeroSummaryResolutions.size) {
     attachZeroSummaryResolutions(resolutions, zeroSummaryResolutions);
   }
-  return { resolutions, ...(zeroSummaryResolutions?.size ? { zeroSummaryResolutions } : {}), unsaved, conflicts };
+  return { resolutions, ...(zeroSummaryResolutions.size ? { zeroSummaryResolutions } : {}), unsaved, conflicts };
 }
