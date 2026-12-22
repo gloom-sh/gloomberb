@@ -5,7 +5,7 @@ import { ConfirmDialog } from "../../../../../components/ui/confirm-dialog";
 import { t, tf } from "../../../../../i18n";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
-import { defaultImportPortfolioName, positionsImportSource } from "../../../../../portfolio/positions-import/describe";
+import { defaultImportPortfolioName, partitionKeptHoldings, positionsImportSource } from "../../../../../portfolio/positions-import/describe";
 import {
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
@@ -197,8 +197,21 @@ export function usePositionsImport({
         current: (key) => current.tickers.get(key),
         persisted,
       });
+      const notifyMalformedKept = () => {
+        if (target !== "replace") return;
+        const { malformed } = partitionKeptHoldings(plan.kept);
+        if (malformed.length === 0) return;
+        const tickers = malformed.map((ticker) => ticker.metadata.ticker).join(", ");
+        notify({
+          type: "info",
+          body: malformed.length === 1
+            ? tf("Kept {ticker}: its saved exchange can't be read, so the import can't tell whether the file lists it. Remove it by hand if you no longer hold it.", { ticker: tickers })
+            : tf("Kept {tickers}: their saved exchanges can't be read, so the import can't tell whether the file lists them. Remove them by hand if you no longer hold them.", { tickers }),
+        });
+      };
       if (applied.tickers.length === 0 && !applied.config) {
         notify({ type: "success", body: t("All positions already match the file.") });
+        notifyMalformedKept();
         return;
       }
       const savedConfig = applied.config ?? (nextConfig === current.config ? null : nextConfig);
@@ -223,6 +236,7 @@ export function usePositionsImport({
           ? tf("Replaced the holdings of \"{name}\" with {count}.", { count, name })
           : tf("Imported {count} into \"{name}\".", { count, name }),
       });
+      notifyMalformedKept();
     };
 
     await dialog.prompt<boolean>({

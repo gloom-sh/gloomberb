@@ -26,7 +26,7 @@ import { listingSuffixVenue, hongKongWorkingCode } from "../../sources/listing-s
 import { fredSeriesArgument, fredSeriesNotListing } from "../../series/fred-argument";
 import { MAX_JOINED_NAME_LOOKUPS, MAX_JOINED_NAME_WORDS, NAME_WRITTEN_WORD, ONE_WORD_NAME, busyAsMiss, commodityFutureReadAs, companyListingArg, companyNameListingArg, findCompanyName, oneWordCompanyName, readDollarIndexCode, serviceNamedCompany } from "./names";
 import { bareListingVenues, chosenListingNote, coinListingNotes, describeOtherListings, ownedCodeNotes } from "./notes";
-import { type BareListingQuote, type BareQuote, type CliListing, type ListingArg, ListingArgError, type ListingDataRequest, MAX_OTHER_LISTINGS, type NotATicker, type ReadListing, bareQuoteOnce, builderDexMarket, checkListingExchange, isNoProviderError, loadListingQuoteAnswer, loadSavedListing, loadSavedListingOf, loadSuffixedRow, notTradedText, nothingTradesAs, parseListingArg, readHongKongShortCode, readVenueSuffix, savedListingCandidates, savedSuffixVenue, settleSharedCode } from "./parse";
+import { type BareListingQuote, type BareQuote, type CliListing, type ListingArg, ListingArgError, type ListingDataRequest, MAX_OTHER_LISTINGS, type NotATicker, type ReadListing, bareQuoteOnce, builderDexMarket, checkListingExchange, isNoProviderError, loadListingQuoteAnswer, loadMalformedSavedForRemoval, loadSavedListing, loadSavedListingOf, loadSuffixedRow, notTradedText, nothingTradesAs, parseListingArg, readHongKongShortCode, readVenueSuffix, savedListingCandidates, savedSuffixVenue, settleSharedCode } from "./parse";
 import { portfolioExchange } from "../../portfolio/display-ticker";
 
 /** The listing on one venue, as `SYM:EXCH` names it, under the venue's own symbol when search lists one. */
@@ -163,7 +163,8 @@ export async function requireSavedListing(
   } catch {
     // Intentional ignore: requireListingArg below fails with what is wrong with the text.
   }
-  const saved = await loadSavedListingOf(store, candidates, wanted);
+  const saved = await loadSavedListingOf(store, candidates, wanted)
+    ?? await loadMalformedSavedForRemoval(store, raw, candidates, wanted);
   if (saved) return saved;
   const listing = await requireListingArg(raw, exchangeOption, ctx, { listingSuffix: true });
   return { listing, ticker: (await loadSavedListingOf(store, [listing], wanted))?.ticker ?? null };

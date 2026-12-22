@@ -9,6 +9,7 @@ import { withoutStaleWatchlistGroupSymbols } from "../../../../../portfolio/watc
 import { listingFields, savedListingName } from "../../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../../utils/cli-output";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
+import { portfolioExchange } from "../../../../../portfolio/display-ticker";
 import { lookUpFilePositions } from "../positions-import/lookup";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
 import {
@@ -22,7 +23,10 @@ import {
 } from "../../../../../portfolio/positions-import/parse";
 import {
   defaultImportPortfolioName,
+  MALFORMED_EXCHANGE_KEPT_REASON,
+  malformedKeptLine,
   moreSkippedLine,
+  partitionKeptHoldings,
   positionsImportCost,
   positionsImportShares,
   positionsImportSource,
@@ -280,7 +284,11 @@ export async function importPositionsFileCommand(
           : row.notes.length > 0 ? { notes: row.notes } : {},
       }));
       const removed = plan.removed.map((ticker) => listingFields(savedListingName(ticker)));
-      const kept = plan.kept.map((ticker) => listingFields(savedListingName(ticker)));
+      const { skipped: keptSkipped, malformed: keptMalformed } = partitionKeptHoldings(plan.kept);
+      const kept = plan.kept.map((ticker) => ({
+        ...listingFields(savedListingName(ticker)),
+        ...(portfolioExchange(ticker.metadata) === null ? { reason: MALFORMED_EXCHANGE_KEPT_REASON } : {}),
+      }));
       const withoutCost = plan.rows.filter((row) => row.avgCost === null);
       const dated = plan.rows.some((row) => row.dateAcquired);
       ctx.printResult({
@@ -351,8 +359,11 @@ export async function importPositionsFileCommand(
           ...removed.length > 0
             ? ["", cliStyles.warning(`${dryRun ? "Would remove" : "Removed"} ${removed.map((entry) => entry.listing).join(", ")}: not in the file.`)]
             : [],
-          ...kept.length > 0
-            ? [cliStyles.muted(`${dryRun ? "Would keep" : "Kept"} ${kept.map((entry) => entry.listing).join(", ")}: the file lists ${kept.length === 1 ? "it" : "them"} on a skipped row.`)]
+          ...keptSkipped.length > 0
+            ? [cliStyles.muted(`${dryRun ? "Would keep" : "Kept"} ${keptSkipped.map((ticker) => savedListingName(ticker).key).join(", ")}: the file lists ${keptSkipped.length === 1 ? "it" : "them"} on a skipped row.`)]
+            : [],
+          ...keptMalformed.length > 0
+            ? [cliStyles.warning(malformedKeptLine(keptMalformed.map((ticker) => savedListingName(ticker).key), dryRun ? "Would keep" : "Kept"))]
             : [],
           dryRun ? cliStyles.muted("Dry run: nothing saved.") : renderStats([["ID", portfolio.id]]),
         ].join("\n"),

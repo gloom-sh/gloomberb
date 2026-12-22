@@ -4,7 +4,9 @@
  * makes, and each row's shares, cost and status.
  */
 import { formatMarketCost, formatMarketCostWithCurrency, formatMarketQuantity, withCurrencyMinorDigits } from "../../market-data/market/format";
+import type { TickerRecord } from "../../types/ticker";
 import { heldCurrencyUnit } from "../../utils/currency-units";
+import { portfolioExchange } from "../display-ticker";
 import { BROKER_LAYOUTS } from "./brokers";
 import { POSITIONS_LAYOUT_NAMES, type PositionsLayoutId } from "./parse";
 import { sameCost, type PositionsImportRow } from "./plan";
@@ -94,4 +96,33 @@ export function moreSkippedLine(total: number): string | null {
 export function morePositionsLine(total: number): string | null {
   const more = total - PREVIEW_ROWS_SHOWN;
   return more > 0 ? `and ${more.toLocaleString("en-US")} more position${more === 1 ? "" : "s"}, imported with these` : null;
+}
+
+/** Why Replace leaves a holding with a malformed exchange untouched rather than removing it. */
+export const MALFORMED_EXCHANGE_KEPT_REASON =
+  "its saved exchange can't be read, so the import can't tell whether the file lists it";
+
+/** Split kept Replace holdings by why they stayed: skipped file rows vs unreadable saved exchanges. */
+export function partitionKeptHoldings(kept: readonly TickerRecord[]): {
+  skipped: TickerRecord[];
+  malformed: TickerRecord[];
+} {
+  const skipped: TickerRecord[] = [];
+  const malformed: TickerRecord[] = [];
+  for (const ticker of kept) {
+    if (portfolioExchange(ticker.metadata) === null) malformed.push(ticker);
+    else skipped.push(ticker);
+  }
+  return { skipped, malformed };
+}
+
+/** Human-readable line explaining why Replace kept holdings with unreadable saved exchanges. */
+export function malformedKeptLine(
+  labels: readonly string[],
+  verb: "Keeps" | "Would keep" | "Kept",
+): string {
+  const list = labels.join(", ");
+  return labels.length === 1
+    ? `${verb} ${list}: its saved exchange can't be read, so the import can't tell whether the file lists it. Remove it by hand if you no longer hold it.`
+    : `${verb} ${list}: their saved exchanges can't be read, so the import can't tell whether the file lists them. Remove them by hand if you no longer hold them.`;
 }

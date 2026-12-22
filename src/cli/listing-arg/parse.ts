@@ -460,6 +460,35 @@ export async function loadSavedListingOf(
   return (wanted && found.find((entry) => wanted(entry.ticker))) || found[0] || null;
 }
 
+export async function loadMalformedSavedForRemoval(
+  store: ListingStore,
+  raw: string,
+  listings: readonly ListingArg[],
+  wanted?: (ticker: TickerRecord) => boolean,
+): Promise<{ listing: ListingArg; ticker: TickerRecord } | null> {
+  const keys = new Set<string>();
+  if (raw) keys.add(raw);
+  const trimmed = raw.trim();
+  if (trimmed) {
+    keys.add(trimmed);
+    keys.add(trimmed.toUpperCase());
+  }
+  for (const listing of listings) {
+    keys.add(listing.key);
+    if (listing.exchange) keys.add(publicTickerKey(listing.symbol, listing.exchange));
+  }
+  const found: Array<{ listing: ListingArg; ticker: TickerRecord }> = [];
+  for (const key of keys) {
+    const ticker = await store.loadTicker(key);
+    if (!ticker || portfolioExchange(ticker.metadata) !== null) continue;
+    const listing = listings[0] ?? { symbol: ticker.metadata.ticker, exchange: "", key: ticker.metadata.ticker };
+    if (!found.some((entry) => entry.ticker.metadata.ticker === ticker.metadata.ticker)) {
+      found.push({ listing, ticker });
+    }
+  }
+  return (wanted && found.find((entry) => wanted(entry.ticker))) || found[0] || null;
+}
+
 export async function loadSuffixedRow(store: ListingStore, key: string, exchange: string): Promise<TickerRecord | null> {
   const ticker = await store.loadTicker(key);
   const rawExchange = ticker ? portfolioExchange(ticker.metadata) : null;

@@ -19,6 +19,7 @@ import { formatMarketQuantity } from "../../../../../market-data/market/format";
 import {
   morePositionsLine,
   moreSkippedLine,
+  partitionKeptHoldings,
   PREVIEW_ROWS_SHOWN,
   positionsImportCost,
   positionsImportShares,
@@ -129,11 +130,21 @@ function removedLine(tickers: readonly TickerRecord[]): string {
   return tf("Removes {tickers}: not in the file.", { tickers: tickerList(tickers) });
 }
 
-/** A replace leaves these as they are: the file names them, on rows it could not import. */
-function keptLine(tickers: readonly TickerRecord[]): string {
-  return tickers.length === 1
-    ? tf("Keeps {ticker}: the file lists it on a skipped row.", { ticker: tickerList(tickers) })
-    : tf("Keeps {tickers}: the file lists them on a skipped row.", { tickers: tickerList(tickers) });
+/** A replace leaves these as they are: skipped rows or holdings whose saved exchange cannot be read. */
+function keptLines(tickers: readonly TickerRecord[]): string[] {
+  const { skipped, malformed } = partitionKeptHoldings(tickers);
+  const lines: string[] = [];
+  if (skipped.length > 0) {
+    lines.push(skipped.length === 1
+      ? tf("Keeps {ticker}: the file lists it on a skipped row.", { ticker: tickerList(skipped) })
+      : tf("Keeps {tickers}: the file lists them on a skipped row.", { tickers: tickerList(skipped) }));
+  }
+  if (malformed.length > 0) {
+    lines.push(malformed.length === 1
+      ? tf("Keeps {ticker}: its saved exchange can't be read, so the import can't tell whether the file lists it. Remove it by hand if you no longer hold it.", { ticker: tickerList(malformed) })
+      : tf("Keeps {tickers}: their saved exchanges can't be read, so the import can't tell whether the file lists them. Remove them by hand if you no longer hold them.", { tickers: tickerList(malformed) }));
+  }
+  return lines;
 }
 
 function lotWarnings(plan: PositionsImportPlan): string[] {
@@ -162,7 +173,7 @@ function replaceConfirmation(plan: PositionsImportPlan, portfolioName: string, h
       tf("\"{name}\" holds {held}. After the replace it holds the file's {count}.", { name: portfolioName, held, count: positionsCount(plan.rows.length) }),
       ...plan.removed.length > 0 ? [removedLine(plan.removed)] : [],
       ...warnings,
-      ...plan.kept.length > 0 ? [keptLine(plan.kept)] : [],
+      ...keptLines(plan.kept),
     ],
     confirmLabel: t("Replace"),
   };
@@ -392,7 +403,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     ...lotWarnings(plan),
     ...plan.rows.flatMap((row) => row.notes.map((note) => `${row.ticker.metadata.ticker}: ${note}`)),
     ...plan.removed.length > 0 && !refusal ? [removedLine(plan.removed)] : [],
-    ...plan.kept.length > 0 && !refusal ? [keptLine(plan.kept)] : [],
+    ...(!refusal ? keptLines(plan.kept) : []),
   ] : [];
   // A refused import says why instead of what it would do.
   const headline = plan && !refusal ? planHeadline(plan, target, portfolioName) : null;
