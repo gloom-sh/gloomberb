@@ -28,6 +28,7 @@ import {
   computeManualLotRemoteDigest,
   evaluateManualLotPreflight,
   normalizeManualLotChoices,
+  reviewLots,
   type ManualLotApplyPlan,
   type ManualLotConflict,
   type ManualLotConflictChoice,
@@ -190,6 +191,7 @@ export class CloudSyncController {
   private mergedPulls = 0;
   private manualLotConflict: ManualLotConflict | null = null;
   private manualLotConflictSeq = 0;
+  private deferredLots = new Map<string, string>();
   private pendingResolution: PendingManualLotResolution | null = null;
   private lastResolutionOutcome: ManualLotResolutionResult | null = null;
   private status: CloudSyncStatus = {
@@ -388,13 +390,14 @@ export class CloudSyncController {
   /** Dismisses the review prompt without mutating holdings or cloud; conflict stays re-openable via sync status. */
   dismissManualLotConflict(conflictId: string): void {
     if (!this.manualLotConflict || this.manualLotConflict.id !== conflictId || this.manualLotConflict.dismissed) return;
+    this.deferredLots = new Map(this.manualLotConflict.scopes.map((scope) => [scope.id, reviewLots(scope)]));
     this.manualLotConflict = { ...this.manualLotConflict, dismissed: true };
     this.emit();
   }
 
-  /** Re-opens a dismissed manual-lot conflict review prompt. */
+  /** The dialog may also have closed for a resolution whose pull failed. */
   reopenManualLotConflict(): void {
-    if (!this.manualLotConflict || !this.manualLotConflict.dismissed) return;
+    if (!this.manualLotConflict) return;
     this.manualLotConflict = { ...this.manualLotConflict, dismissed: false };
     this.emit();
   }
@@ -466,6 +469,9 @@ export class CloudSyncController {
       const outcome = this.lastResolutionOutcome;
       this.lastResolutionOutcome = null;
       return outcome;
+    }
+    if (this.status.phase === "error") {
+      return { ok: false, reason: "sync-failed", conflict: this.manualLotConflict };
     }
     if (this.manualLotConflict) {
       return { ok: false, reason: "stale", conflict: this.manualLotConflict };
@@ -758,12 +764,16 @@ export class CloudSyncController {
               && existing.remoteDigest === preflight.conflict.remoteDigest
               && existing.localInputDigest === preflight.conflict.localInputDigest
               && existing.evidenceDigest === preflight.conflict.evidenceDigest;
+            // Rotate the write token on any input change, independently of Review later.
+            const dismissed = existing?.dismissed === true && existing.accountId === preflight.conflict.accountId
+              && [...this.deferredLots].every(([id, lots]) =>
+                preflight.conflict.scopes.some((scope) => scope.id === id && reviewLots(scope) === lots));
             this.manualLotConflict = sameConflict
               ? existing
               : {
                 ...preflight.conflict,
                 id: `mlc_${++this.manualLotConflictSeq}`,
-                dismissed: false,
+                dismissed,
                 detectedAt: nowIso(),
               };
             if (rejectedStaleResolution) {

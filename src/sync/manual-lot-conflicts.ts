@@ -131,6 +131,11 @@ function sortedBagSignature(lots: readonly TickerPosition[]): string[] {
   return lots.map((lot) => stableStringify(asStoredJson(sanitizePosition(lot)))).sort();
 }
 
+/** Only the lot bags the user actually deferred can reopen that review. */
+export function reviewLots(scope: ManualLotConflictScope): string {
+  return JSON.stringify([sortedBagSignature(scope.localLots), sortedBagSignature(scope.cloudLots)]);
+}
+
 function agreementsMatch(left: unknown, right: unknown): boolean {
   if (typeof left !== "string" || typeof right !== "string") return true;
   const a = left.trim().toUpperCase();
