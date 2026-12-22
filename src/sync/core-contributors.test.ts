@@ -1935,6 +1935,7 @@ describe("core sync contributors", () => {
   // user can still keep one connection's data on the device.
   function ariesState(keepOnDevice?: boolean) {
     const config = createDefaultConfig("/tmp/gloomberb-sync-local-only-test");
+    config.layouts.forEach((tab, i) => { tab.id = `tab-${i}`; });
     const aries = { id: "aries-sim", brokerType: "aries", label: "Aries", config: { clientSecret: "secret" }, enabled: true, lastSyncedAt: 1, ...(keepOnDevice ? { localOnly: true } : {}) };
     config.brokerInstances = [aries, { id: "ibkr-main", brokerType: "ibkr", label: "IBKR", connectionMode: "gateway", config: {}, enabled: true, lastSyncedAt: 1 }];
     const ariesAccount = { id: "broker:aries-sim:SIM1", name: "SIM1", currency: "USD", brokerId: "aries", brokerInstanceId: "aries-sim", brokerAccountId: "SIM1" };

@@ -2,6 +2,8 @@ import { buildSplitAroundNode, getDockedInstanceIds } from "../../../layout/pane
 import { normalizeDockNode } from "../../../layout/pane-manager/dock-normalization";
 import type { DockLayoutNode } from "../../../types/config";
 import { applyProfileEdits, diffProfile, sameProfileJson, type ApplyProfileEditsOptions, type ProfileJson } from "../../profile-merge";
+import { starterFingerprint } from "../../../layout/starter-layout";
+import { isLayoutConfig } from "../layout";
 import { matchLegacyTabs, type LegacyTab } from "./legacy-tabs";
 
 type JsonObject = { [key: string]: ProfileJson };
@@ -185,6 +187,40 @@ function withoutViewEdits(base: ProfileJson, next: ProfileJson, trees: Map<Works
   };
 }
 
+/** A deletion can arrive while a pane edit is still waiting for its save.
+ * Retain the edited row in either direction, ignoring each page's view. */
+function keepEditedTabs(base: ProfileJson, local: ProfileJson, incoming: ProfileJson, merged: ProfileJson, trees: Map<WorkspaceKey, TreeChange>): ProfileJson {
+  if (!isObject(base) || !isObject(local) || !isObject(incoming) || !isObject(merged)
+    || !Array.isArray(base.layouts) || !Array.isArray(local.layouts) || !Array.isArray(incoming.layouts)
+    || !Array.isArray(merged.layouts)) return merged;
+  const kept = new Set(merged.layouts.map(entry => isObject(entry) && entry.id));
+  const layouts = [...merged.layouts];
+  for (const original of base.layouts) {
+    if (!isObject(original) || !isObject(original.tab) || typeof original.id !== "string" || kept.has(original.id)) continue;
+    const matches = (entry: ProfileJson) => isObject(entry) && entry.id === original.id;
+    const other = local.layouts.find(matches) ?? incoming.layouts.find(matches);
+    if (!isObject(other) || !isObject(other.tab)) continue;
+    const before = original.tab;
+    const tab = withPriorView(before, other.tab);
+    const dock = isObject(tab.layout) && tab.layout.dockRoot;
+    const prior = isObject(before.layout) && before.layout.dockRoot;
+    // Two first visits may have different starters (link, window size).
+    // Compare each to the one it opened, before the account assigned IDs.
+    if (!tab.id && tab.nameIsDefault && isObject(tab.layout) && isObject(dock)) {
+      const raw = { ...tab.layout, dockRoot: dock.tree };
+      if (isLayoutConfig(raw) && raw.starterFingerprint === starterFingerprint(raw)) continue;
+    }
+    const layout = isObject(tab.layout) && isObject(dock) && isObject(prior) && dock.tree && prior.tree
+      ? { ...tab.layout, dockRoot: { ...dock, tree: withShownTabs(dock.tree, prior.tree) } }
+      : tab.layout;
+    if (trees.has(original.id) || before.name !== tab.name || !sameProfileJson(before.layout, layout)) layouts.push(other);
+  }
+  if (layouts.length === merged.layouts.length) return merged;
+  // A deletion normally selects a neighbour. The edited tab is still open.
+  const selected = layouts.some(entry => isObject(entry) && entry.id === local.activeLayoutIndex);
+  return { ...merged, layouts, ...(selected && { activeLayoutIndex: local.activeLayoutIndex! }) };
+}
+
 export interface SharedConfigDiffOptions {
   /**
    * The copies are open side by side, each with a view of its own: which layout is open, its focus, window order
@@ -223,7 +259,8 @@ export function diffSharedConfig(before: ProfileJson, after: ProfileJson, { ownV
     apply<T extends ProfileJson>(config: T, options?: ApplyProfileEditsOptions): T {
       if (!workspaceEdit) return applyProfileEdits(config, edits, options);
       const projected = projectConfig(config, baseTabs, "local");
-      const merged = applyProfileEdits(projected, edits, options);
+      const changed = applyProfileEdits(projected, edits, options);
+      const merged = ownView ? keepEditedTabs(base, projected, incoming, changed, trees) : changed;
       if (merged === projected && !trees.size) return config;
       const restored = restoreConfig(merged, trees, mirror && mirrorsSelectedTab(config), { ...options, ownView });
       return merged === projected && sameProfileJson(restored, config) ? config : restored as T;

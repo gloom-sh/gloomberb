@@ -22,11 +22,7 @@ import { mergeDuplicateCollections } from "../portfolio/duplicate-collections";
 import { idsOf, mergeBrokerInstances, withoutRemovedBrokerPortfolios } from "./broker-instances";
 import {
   collectLayoutPayload,
-  layoutIntent,
-  pulledLayoutEditedAt,
-  readLayoutMemo,
-  shouldAdoptPulledLayout,
-  withLocalSessionLayoutState,
+  mergeLayouts,
   type LayoutMergeContext,
 } from "./layout-merge";
 import {
@@ -127,9 +123,19 @@ export function mergeConfigPayload(
   // Two guards, both needed. baselineConfig catches edits made while this pull was in flight.
   const lastSynced = isRecord(lastSyncedPayload) ? lastSyncedPayload : null;
   const localPayload = collectCoreConfigPayload(config) as Record<string, unknown>;
-  const matchesLastSynced = (key: string) => (
-    !lastSynced || valuesEqual(asLoaded(key, localPayload[key]), asLoaded(key, lastSynced[key]))
-  );
+  const matchesLastSynced = (key: string) => {
+    if (!lastSynced || !(key in lastSynced)) return true;
+    const local = asLoaded(key, localPayload[key]);
+    const prior = asLoaded(key, lastSynced[key]);
+    if (valuesEqual(local, prior)) return true;
+    // A sibling's save can deliver a deletion before this page pulls it.
+    // Compare the remaining entries only when both sides removed the same IDs.
+    const incoming = payload[key];
+    if ((key !== "watchlists" && key !== "portfolios") || !Array.isArray(incoming)
+      || !Array.isArray(local) || !Array.isArray(prior) || local.length >= prior.length) return false;
+    const remaining = idsOf(incoming);
+    return remaining.size === local.length && valuesEqual(local, prior.filter(row => isRecord(row) && remaining.has(String(row.id))));
+  };
   const canApply = <K extends keyof AppConfig>(key: K) => (
     valuesEqual(config[key], baselineConfig[key]) && matchesLastSynced(key as string)
   );
@@ -205,24 +211,8 @@ export function mergeConfigPayload(
     );
   }
 
-  // Compared by content, not identity: the active layout mirrors pane state,
-  // so a cursor settling at launch replaced it mid-pull, the pulled workspace
-  // was refused, and the push that followed wrote this device's older one
-  // over it on every other device.
-  const localIntent = layoutIntent(localPayload);
-  const adoptLayout = shouldAdoptPulledLayout({
-    local: localIntent,
-    atPullStart: baselineConfig === config ? localIntent : layoutIntent(collectLayoutPayload(baselineConfig)),
-    lastSynced: layoutIntent(lastSynced),
-    pulled: layoutIntent(payload),
-    memo: readLayoutMemo(layoutContext.memo),
-    pulledEditedAt: pulledLayoutEditedAt(payload, layoutContext.pushedAt),
-  });
-  if (adoptLayout) {
-    next.layout = payload.layout as unknown as AppConfig["layout"];
-    next.layouts = withLocalSessionLayoutState(payload.layouts as AppConfig["layouts"], config.layouts);
-    next.activeLayoutIndex = payload.activeLayoutIndex as number;
-  }
+  const workspace = mergeLayouts(config, localPayload, baselineConfig, lastSynced, payload, layoutContext);
+  if (workspace) Object.assign(next, workspace);
 
   if (Array.isArray(payload.brokerInstances) && syncedIds) {
     next.portfolios = withoutRemovedBrokerPortfolios(config, next, syncedIds, payload.portfolios);

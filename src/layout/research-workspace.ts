@@ -1,3 +1,4 @@
+import { markStarter } from "./starter-layout";
 import { CHART_COMPOSER_PANE_ID, TICKER_RESEARCH_PANE_ID, type AppConfig, type DockLayoutNode, type LayoutConfig, type SavedLayout } from "../types/config";
 import { buildDockStack } from "./pane-manager/dock-stack";
 import { getDockedPaneIds } from "./pane-manager/dock-tree";
@@ -101,7 +102,7 @@ export function withResearchWorkspace(config: AppConfig, screen?: WorkspaceScree
   const research: SavedLayout = {
     name: "Research",
     nameIsDefault: true,
-    layout: createResearchLayout(entry.symbol, screen),
+    layout: markStarter(createResearchLayout(entry.symbol, screen)),
     paneState: { [STARTER_RESEARCH_PANE_ID]: { activeTabId: entry.tab } },
     focusedPaneId: STARTER_RESEARCH_PANE_ID,
   };

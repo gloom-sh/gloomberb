@@ -420,7 +420,7 @@ export class TabStorage implements StorageLike {
     if (this.leaveIfReplaced()) throw new Error("The saved data was replaced in another tab.");
   }
 
-  private leaveIfReplaced(): boolean {
+  leaveIfReplaced(): boolean {
     if (this.left) return true;
     if (this.current()[0].rest === this.keys.rest) return false;
     this.leave();

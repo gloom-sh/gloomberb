@@ -168,6 +168,8 @@ interface DetachedPaneEntry {
 }
 
 export interface LayoutConfig {
+  /** Original arrangement supplied by setup, for first sign-in on this device. */
+  starterFingerprint?: string;
   dockRoot: DockLayoutNode | null;
   instances: PaneInstanceConfig[];
   floating: FloatingPaneEntry[];
@@ -855,6 +857,7 @@ export function normalizePaneLayout(
   const detachedPaneIds = new Set(detached.map((entry) => entry.instanceId));
 
   return {
+    ...(layout.starterFingerprint && { starterFingerprint: layout.starterFingerprint }),
     dockRoot,
     instances: instances.map((instance) => ({
       ...instance,
@@ -878,6 +881,7 @@ export function normalizePaneLayout(
 export function cloneLayout(layout: LayoutConfig): LayoutConfig {
   const detached = layout.detached ?? [];
   return {
+    ...(layout.starterFingerprint && { starterFingerprint: layout.starterFingerprint }),
     dockRoot: layout.dockRoot ? cloneDockNode(layout.dockRoot) : null,
     instances: layout.instances.map((instance) => ({
       ...instance,

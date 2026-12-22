@@ -29,7 +29,21 @@ interface SyncContributorMemo {
   set(value: unknown): void;
 }
 
+/** Shared by apply and collect for one contributor on one pass only. */
+export interface SyncAttempt {
+  pulledPayload: unknown;
+  /** A part of this contributor could not be saved. Retry even at the same revision. */
+  retry?: {
+    message: string;
+    /** Confirmed fields with the unsaved workspace held at its prior baseline. */
+    baselinePayload?: unknown;
+  };
+  savedConfig?: AppState["config"];
+}
+
 interface SyncCollectContext {
+  attempt?: SyncAttempt;
+  dispatch?: Dispatch<AppAction>;
   state: AppState;
   /** Sources whose quotes and bars never leave this device (`BrokerAdapter.localMarketData`); none when absent. */
   isLocalMarketData?: LocalMarketDataLookup;
@@ -47,6 +61,7 @@ interface SyncObserveContext {
 }
 
 interface SyncApplyContext {
+  attempt?: SyncAttempt;
   snapshot: SyncSnapshot;
   baselineState: AppState;
   /** The payload this device last pushed for this contributor, or null when it never synced. */
@@ -54,6 +69,10 @@ interface SyncApplyContext {
   state: AppState;
   getState: () => AppState;
   isCurrent: () => boolean;
+  /** Advance the ordinary baseline for values taken from this pull, even if a subsequent push fails. */
+  commitApplied?(payload: unknown): void;
+  /** A merge repaired missing cloud data. Compare the next snapshot with the pull even if we pushed it before. */
+  invalidateLastPush?(): void;
   dispatch: Dispatch<AppAction>;
   tickerRepository: AppTickerRepositoryPort;
   memo?: SyncContributorMemo;
@@ -76,6 +95,8 @@ interface SyncCommitBaselineResult {
 export interface SyncContributor {
   id: string;
   schemaVersion: number;
+  /** Which parts of another browser page's baseline this page can adopt. */
+  browserBaseline?(local: unknown, shared: unknown): unknown;
   collect(context: SyncCollectContext): unknown | Promise<unknown>;
   apply?(payload: unknown, context: SyncApplyContext): void | Promise<void>;
   /**

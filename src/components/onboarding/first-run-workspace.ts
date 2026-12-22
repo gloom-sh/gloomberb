@@ -1,3 +1,4 @@
+import { markStarter } from "../../layout/starter-layout";
 import {
   CHART_COMPOSER_PANE_ID,
   DEFAULT_COLUMNS,
@@ -393,16 +394,17 @@ export function applyFirstRunLayout(
   // Everything before the first layout onboarding made is the user's, so its index holds.
   const at = earlier >= 0 ? earlier : 0;
   const kept = earlier >= 0 || rerun ? users : users.slice(1);
+  const layout = markStarter(home.layout);
   const layouts = [
     ...kept.slice(0, at),
-    { ...home, id: ONBOARDING_HOME_LAYOUT_ID, nameIsDefault: true },
-    ...desks.map((desk) => ({ ...desk, nameIsDefault: true })),
+    { ...home, layout, id: ONBOARDING_HOME_LAYOUT_ID, nameIsDefault: true },
+    ...desks.map((desk) => ({ ...desk, layout: markStarter(desk.layout), nameIsDefault: true })),
     ...kept.slice(at),
   ];
   return {
     ...config,
     layouts,
-    layout: home.layout,
+    layout,
     activeLayoutIndex: at,
   };
 }
