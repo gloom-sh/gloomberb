@@ -40,7 +40,9 @@ export const coreConfigSyncContributor: SyncContributor = {
     const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
     if (edit) memo.set(edit);
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, state, getState, isCurrent, dispatch, tickerRepository, memo }) => {
+  apply: async (payload, {
+    snapshot, baselinePayload, baselineState, state, getState, isCurrent, invalidateLastPush, dispatch, tickerRepository, memo,
+  }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
     const merge = (config: AppConfig) => mergeConfigPayload(
@@ -123,6 +125,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       if (!removed && !saveLayout) scheduleConfigSave(nextConfig);
     }
+    if (layoutContext.merged?.changed) invalidateLastPush?.();
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);
   },
 };

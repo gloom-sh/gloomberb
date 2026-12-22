@@ -579,6 +579,9 @@ export class CloudSyncController {
             state: runtime.getState(),
             getState: runtime.getState,
             isCurrent: () => this.isCurrent(runtime, transport, generation, sessionIdentity),
+            invalidateLastPush: () => {
+              if (this.isCurrent(runtime, transport, generation, sessionIdentity)) this.lastSignature = null;
+            },
             dispatch: runtime.dispatch,
             tickerRepository: runtime.tickerRepository,
             memo: this.memoFor(runtime, entry.contributor.id),

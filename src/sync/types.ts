@@ -54,6 +54,8 @@ interface SyncApplyContext {
   state: AppState;
   getState: () => AppState;
   isCurrent: () => boolean;
+  /** A merge repaired missing cloud data. Compare the next snapshot with the pull even if we pushed it before. */
+  invalidateLastPush?(): void;
   dispatch: Dispatch<AppAction>;
   tickerRepository: AppTickerRepositoryPort;
   memo?: SyncContributorMemo;

@@ -318,7 +318,7 @@ export interface LayoutMergeContext {
   memo?: unknown;
   pushedAt?: string;
   /** The wire copy can have a different selected tab and window placements than the applied config. */
-  merged?: { wire: Workspace; pulled?: Workspace };
+  merged?: { wire: Workspace; pulled?: Workspace; changed: boolean };
 }
 
 export function mergeLayouts(
@@ -388,7 +388,7 @@ export function mergeLayouts(
   } : remote;
   // A concurrent push can reject even a settings-only write. The next pull must know
   // which tabs we just learned from the cloud, so it can honor a subsequent deletion.
-  context.merged = { wire, pulled: layoutIntent(remote) === layoutIntent(lastSynced) ? undefined : remote };
+  context.merged = { wire, changed, pulled: layoutIntent(remote) === layoutIntent(lastSynced) ? undefined : remote };
   const applied = layouts.map((tab, i) => {
     const source = here.get(keys[i]!);
     const saved = source && config.layouts[source.index];
