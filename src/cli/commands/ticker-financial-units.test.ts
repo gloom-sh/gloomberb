@@ -355,7 +355,7 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
     expect(smsnReport).not.toContain("ADR equivalent");
     expect(smsnReport).not.toContain("163");
 
-    // 2. Foreign-declared ADR dividend (TSM: NT$9.00 per common share, 5 common/ADS, ~$1.37/ADS estimate).
+    // 2. Foreign-declared depositary receipt dividend (TSM: NT$9.00 per share, 5 shares/receipt, ~$1.37/receipt estimate).
     const tsmActions: CorporateActionsData = {
       symbol: "TSM",
       exchange: "NYSE",
@@ -370,7 +370,7 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
           declaredCurrency: "TWD",
           declaredAmount: 9,
           ordinarySharesPerReceipt: 5,
-          basis: "5 common shares per ADS; delayed FX as of 2026-12-21, not final",
+          basis: "5 underlying shares per receipt; delayed FX as of 2026-12-21, not final",
         },
       }],
       splits: [],
@@ -378,18 +378,19 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
     };
     const cash = declaredDividendCash(tsmActions.declaredDividends![0]!, "USD");
     expect(cash.amount).toBe("NT$9.00 TWD/sh");
-    expect(cash.estimate).toContain("NT$45.00 TWD/ADS");
-    expect(cash.estimate).toContain("USD estimated $1.37/ADS");
+    expect(cash.estimate).toContain("NT$45.00 TWD/receipt");
+    expect(cash.estimate).toContain("USD estimated $1.37/receipt");
     expect(cash.estimate).toContain("not final");
+    expect(cash.shortEstimate).toBe("est. $1.37/receipt");
 
     const eventRows = buildEventRows(tsmActions, null, null, "USD");
     const figures = buildNextUp(eventRows, { today: "2026-12-21", fund: false });
     const nextEx = figures.find((figure) => figure.id === "next-ex");
     expect(nextEx?.detail).toContain("NT$9.00 TWD/sh");
-    expect(nextEx?.detail).toContain("est. $1.37/ADS");
+    expect(nextEx?.detail).toContain("est. $1.37/receipt");
     const declaredRow = eventRows.find((row) => row.id === "div-declared:2027-03-11");
     expect(declaredRow?.value).toBe("NT$9.00 TWD/sh");
-    expect(declaredRow?.detail).toContain("USD estimated $1.37/ADS");
+    expect(declaredRow?.detail).toContain("USD estimated $1.37/receipt");
     expect(declaredRow?.detail).toContain("payable 2027-04-08");
 
     const cli = createTestCliContext({
@@ -400,10 +401,10 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
       serializeCliResult(cli.printed[0]!.result, cli.context.cliOptions, cli.printed[0]!.options),
     ).replace(/\s+/g, " ");
     expect(eventsText).toContain("declared NT$9.00 TWD/sh");
-    expect(eventsText).toContain("USD estimated $1.37/ADS");
+    expect(eventsText).toContain("USD estimated $1.37/receipt");
     expect(eventsText).toContain("payable 2027-04-08");
 
-    // No-FX path: declared TWD amount is still shown while USD/ADS is withheld (never printing a stale USD amount).
+    // No-FX path: declared TWD amount is still shown while USD/receipt is withheld (never printing a stale USD amount).
     const tsmNoFx: CorporateActionsData = {
       ...tsmActions,
       declaredDividends: [{
@@ -414,14 +415,14 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
           declaredCurrency: "TWD",
           declaredAmount: 9,
           ordinarySharesPerReceipt: 5,
-          basis: "5 common shares per ADS; FX conversion unavailable",
+          basis: "5 underlying shares per receipt; FX conversion unavailable",
         },
       }],
     };
     const noFxCash = declaredDividendCash(tsmNoFx.declaredDividends![0]!, "USD");
     expect(noFxCash).toEqual({
       amount: "NT$9.00 TWD/sh",
-      estimate: "NT$45.00 TWD/ADS; USD/ADS withheld; 5 common shares per ADS; FX conversion unavailable",
+      estimate: "NT$45.00 TWD/receipt; USD/receipt withheld; 5 underlying shares per receipt; FX conversion unavailable",
     });
     const noFxRows = buildEventRows(tsmNoFx, null, null, "USD");
     const noFxNextEx = buildNextUp(noFxRows, { today: "2026-12-21", fund: false }).find((figure) => figure.id === "next-ex");
@@ -436,9 +437,25 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
       serializeCliResult(noFxCli.printed[0]!.result, noFxCli.context.cliOptions, noFxCli.printed[0]!.options),
     ).replace(/\s+/g, " ");
     expect(noFxEventsText).toContain("declared NT$9.00 TWD/sh");
-    expect(noFxEventsText).toContain("NT$45.00 TWD/ADS; USD/ADS withheld");
+    expect(noFxEventsText).toContain("NT$45.00 TWD/receipt; USD/receipt withheld");
     expect(noFxEventsText).toContain("payable 2027-04-08");
     expect(noFxEventsText).not.toContain("1.079366");
+
+    // GDR path: wording uses /receipt rather than /ADS for non-US depositary receipts.
+    const gdrCash = declaredDividendCash({
+      exDate: "2027-03-31",
+      amount: 7.01,
+      cashEstimate: {
+        declaredCurrency: "KRW",
+        declaredAmount: 374,
+        ordinarySharesPerReceipt: 25,
+        basis: "25 underlying shares per receipt; delayed FX, not final",
+      },
+    }, "USD");
+    expect(gdrCash.amount).toBe("₩374.00 KRW/sh");
+    expect(gdrCash.estimate).toContain("₩9,350.00 KRW/receipt; USD estimated $7.01/receipt");
+    expect(gdrCash.shortEstimate).toBe("est. $7.01/receipt");
+    expect(gdrCash.estimate).not.toContain("/ADS");
 
     // Green path: plain USD-declared dividend stays formatted directly in USD with no estimate qualifier.
     expect(declaredDividendCash({ exDate: "2027-03-11", amount: 0.4992 }, "USD")).toEqual({ amount: "$0.4992" });
@@ -450,7 +467,7 @@ test("depositary receipt market-cap gap, ordinary share basis, and issuer-declar
 test("a sourced dividend row keeps the issuer's amount beside an estimated or withheld conversion, and an estimate with no issuer amount says so", () => {
   const row = {
     exDate: "2027-03-11", amount: 1.37,
-    cashEstimate: { declaredCurrency: "TWD", declaredAmount: 9, ordinarySharesPerReceipt: 5, basis: "5 common shares per ADS; not final" },
+    cashEstimate: { declaredCurrency: "TWD", declaredAmount: 9, ordinarySharesPerReceipt: 5, basis: "5 underlying shares per receipt; not final" },
   };
   const shown = (dividend: DeclaredDividendAction) => {
     const built = declaredDividendRow(dividend, "USD");
