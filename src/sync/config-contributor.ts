@@ -4,12 +4,11 @@ import { hasPendingTickerWrites } from "../data/ticker-writes";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
 import type { SyncContributor } from "./types";
-import { isRecord } from "../utils/guards";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
-import { noteLayoutEdit, rememberCloudLayout, withLayoutProvenance } from "./layout-merge";
+import { commitLayoutMemo, type LayoutMergeContext, noteLayoutEdit, rememberCloudLayout, withLayoutProvenance } from "./layout-merge";
 
 export const log = debugLog.createLogger("sync");
 
@@ -23,16 +22,17 @@ export const coreConfigSyncContributor: SyncContributor = {
     baselinePayload,
     memo?.get(),
   ),
+  commitBaseline: (_, { memo }) => commitLayoutMemo(memo),
   observe: ({ state, baselinePayload, memo, launch }) => {
     const edit = noteLayoutEdit(state.config, baselinePayload, memo.get(), launch);
     if (edit) memo.set(edit);
   },
   apply: async (payload, { snapshot, baselinePayload, baselineState, state, getState, isCurrent, dispatch, tickerRepository, memo }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
-    const merge = (config: AppConfig) => mergeConfigPayload(config, payload, baselineState.config, baselinePayload, {
-      memo: memo?.get(),
-      pushedAt,
-    }, localOnlyScope(config));
+    const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
+    const merge = (config: AppConfig) => mergeConfigPayload(
+      config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config),
+    );
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
     const removed = removedBrokerHoldings(state.config, nextConfig);
@@ -94,6 +94,6 @@ export const coreConfigSyncContributor: SyncContributor = {
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       if (!removed) scheduleConfigSave(nextConfig);
     }
-    if (memo && isRecord(payload)) rememberCloudLayout(payload, pushedAt, getState().config, memo, nextConfig.layouts !== state.config.layouts);
+    if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);
   },
 };

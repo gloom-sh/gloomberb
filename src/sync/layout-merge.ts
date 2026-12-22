@@ -1,5 +1,9 @@
 import { fnv1aHex, stableStringify } from "../utils/hash";
-import type { AppConfig, SavedLayout } from "../types/config";
+import { createBlankLayout, createDefaultConfig, type AppConfig, type SavedLayout } from "../types/config";
+import { matchLegacyTabs } from "../data/config/store/legacy-tabs";
+import { isLayoutConfig } from "../data/config/layout";
+import { createSavedLayoutId } from "../layout/pane-layout-move";
+import { withoutTransientPanes } from "../layout/pane-manager/transient";
 import { isRecord } from "../utils/guards";
 import { sanitizeUnknown } from "./sanitize";
 
@@ -10,9 +14,12 @@ const SESSION_SAVED_LAYOUT_KEYS = ["paneState", "focusedPaneId", "activePanel"] 
 const LAYOUT_SYNC_KEYS = ["layout", "layouts", "activeLayoutIndex"] as const;
 
 export function collectLayoutPayload(config: Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]>) {
+  const layout = withoutTransientPanes(config.layout);
   return sanitizeUnknown({
-    layout: config.layout,
-    layouts: config.layouts.map(withoutSessionLayoutState),
+    layout,
+    layouts: config.layouts.map((entry, index) => withoutSessionLayoutState(
+      index === config.activeLayoutIndex ? { ...entry, layout } : entry,
+    )),
     activeLayoutIndex: config.activeLayoutIndex,
   }) as Record<string, unknown>;
 }
@@ -22,31 +29,6 @@ function withoutSessionLayoutState(savedLayout: SavedLayout): SavedLayout {
   if (!SESSION_SAVED_LAYOUT_KEYS.some((key) => key in savedLayout)) return savedLayout;
   const { paneState: _paneState, focusedPaneId: _focusedPaneId, activePanel: _activePanel, ...rest } = savedLayout;
   return rest;
-}
-
-/** A pulled layout list describes the workspace; the session state stays with this device. */
-export function withLocalSessionLayoutState(
-  pulled: SavedLayout[],
-  local: SavedLayout[],
-): SavedLayout[] {
-  const localById = new Map(local.filter((entry) => entry?.id).map((entry) => [entry.id, entry]));
-  const localByName = new Map(local.map((savedLayout) => [savedLayout?.name, savedLayout]));
-  return pulled.map((savedLayout, index) => {
-    if (!isRecord(savedLayout)) return savedLayout;
-    const stripped = withoutSessionLayoutState(savedLayout);
-    const matching = savedLayout.id ? localById.get(savedLayout.id)
-      : local[index]?.name === savedLayout.name ? local[index] : localByName.get(savedLayout.name);
-    const source = localByName.get(savedLayout.name) ?? local[index];
-    if (!source) return stripped;
-    return {
-      ...stripped,
-      // Session state can fall back to tab position. A name marker belongs only to the same name.
-      ...(stripped.nameIsDefault === undefined && matching?.name === stripped.name && matching.nameIsDefault !== undefined
-        ? { nameIsDefault: matching.nameIsDefault } : {}),
-      paneState: source.paneState,
-      focusedPaneId: source.focusedPaneId,
-    };
-  });
 }
 
 /** A dock tree with no stack's shown tab: like stacking order, it follows whichever pane was focused last. */
@@ -103,147 +85,333 @@ export function layoutIntent(payload: unknown): string | null {
   return key;
 }
 
-/** The workspace keys of a payload, with the time its layout was last edited when it says. */
-function pickLayoutPayload(payload: Record<string, unknown>): Record<string, unknown> {
-  const picked = Object.fromEntries([...LAYOUT_SYNC_KEYS, "layoutEditedAt"].flatMap((key) => (
-    key in payload ? [[key, payload[key]]] : []
-  )));
-  // An older build still sent the view it was looking at with each layout.
-  if (Array.isArray(picked.layouts)) {
-    picked.layouts = picked.layouts.map((entry) => (isRecord(entry) ? withoutSessionLayoutState(entry as unknown as SavedLayout) : entry));
-  }
-  return picked;
+type Workspace = Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]> & {
+  layoutEditedAt?: number;
+  /** Parallel to layouts. Older clients still read layoutEditedAt. */
+  layoutEditTimes?: (number | null)[];
+};
+
+function validLayout(value: unknown): boolean {
+  const validEntry = (entry: unknown) => isRecord(entry) && typeof entry.instanceId === "string";
+  return isLayoutConfig(value) && value.instances.every(entry => validEntry(entry) && typeof entry.paneId === "string")
+    && value.floating.every(validEntry)
+    && (value.detached === undefined || (Array.isArray(value.detached) && value.detached.every(validEntry)));
 }
 
-/**
- * What this device remembers about its workspace between syncs: when it last
- * edited it (null when that happened while the app was closed, so the time is
- * unknown), or, when it took the workspace from the cloud, that copy as synced.
- */
-interface LayoutMemo {
+/** A broken row is not evidence that the tabs around it were deleted. */
+function workspace(value: unknown): Workspace | null {
+  if (!isRecord(value) || !Array.isArray(value.layouts) || !validLayout(value.layout)
+    || typeof value.activeLayoutIndex !== "number" || !Number.isInteger(value.activeLayoutIndex)
+    || !value.layouts[value.activeLayoutIndex]) return null;
+  const ids = new Set<string>();
+  for (const entry of value.layouts) {
+    if (!isRecord(entry) || typeof entry.name !== "string" || !validLayout(entry.layout)) return null;
+    if (entry.id !== undefined && typeof entry.id !== "string") return null;
+    if (entry.id && ids.has(entry.id)) return null;
+    if (entry.id) ids.add(entry.id);
+  }
+  const layouts = (value.layouts as SavedLayout[]).map(withoutSessionLayoutState);
+  const activeLayoutIndex = value.activeLayoutIndex;
+  return {
+    layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,
+    ...(typeof value.layoutEditedAt === "number" && Number.isFinite(value.layoutEditedAt) && { layoutEditedAt: value.layoutEditedAt }),
+    ...(Array.isArray(value.layoutEditTimes) && value.layoutEditTimes.length === layouts.length
+      && value.layoutEditTimes.every(time => time === null || Number.isFinite(time)) && { layoutEditTimes: value.layoutEditTimes }),
+  };
+}
+
+function tabIntent(tab: SavedLayout): string {
+  const value = stableStringify({ ...tab, layout: arrangedLayout(tab.layout) });
+  return `${fnv1aHex(value)}:${value.length}`;
+}
+
+interface Stamp {
   intent: string;
   editedAt: number | null;
-  synced?: Record<string, unknown>;
 }
 
-export function readLayoutMemo(value: unknown): LayoutMemo | null {
+interface LayoutMemo extends Stamp {
+  tabs?: Stamp[];
+  /** Canonical copy before the device materialized windows and restored focus. */
+  synced?: Workspace;
+  /** Until a push succeeds, a retry must compare against the pull we already applied. */
+  pulled?: Workspace;
+}
+
+function readMemo(value: unknown): LayoutMemo | null {
   if (!isRecord(value) || typeof value.intent !== "string") return null;
   return {
     intent: value.intent,
     editedAt: typeof value.editedAt === "number" && Number.isFinite(value.editedAt) ? value.editedAt : null,
-    ...(isRecord(value.synced) ? { synced: value.synced } : {}),
+    tabs: Array.isArray(value.tabs) ? value.tabs.filter(tab => isRecord(tab) && typeof tab.intent === "string"
+      && (tab.editedAt === null || Number.isFinite(tab.editedAt))) : undefined,
+    synced: workspace(value.synced) ?? undefined,
+    pulled: workspace(value.pulled) ?? undefined,
   };
 }
 
-/**
- * When a pulled workspace was last edited. A copy from a build that did not
- * date edits counts as edited when it was pushed, which is never earlier.
- */
-export function pulledLayoutEditedAt(payload: Record<string, unknown>, pushedAt: string | undefined): number {
-  if (typeof payload.layoutEditedAt === "number" && Number.isFinite(payload.layoutEditedAt)) return payload.layoutEditedAt;
-  const pushed = pushedAt ? Date.parse(pushedAt) : Number.NaN;
-  return Number.isFinite(pushed) ? pushed : Number.POSITIVE_INFINITY;
+function stamps(copy: Workspace, previous: LayoutMemo | null, time: number | null): Stamp[] {
+  const prior = new Map(previous?.tabs?.map(stamp => [stamp.intent, stamp]));
+  return copy.layouts.map(tab => {
+    const intent = tabIntent(tab);
+    return prior.get(intent) ?? { intent, editedAt: time };
+  });
+}
+
+/** An edit first seen on launch has no known date. Only a competing edit to that same tab can beat it. */
+export function noteLayoutEdit(config: AppConfig, baseline: unknown, value: unknown, launch: boolean): LayoutMemo | null {
+  const local = workspace(collectLayoutPayload(config));
+  const intent = layoutIntent(local);
+  const memo = readMemo(value);
+  if (!local || !intent || memo?.intent === intent || (!memo && layoutIntent(baseline) === intent)) return null;
+  const editedAt = launch ? null : Date.now();
+  return { intent, editedAt, tabs: stamps(local, memo, editedAt), pulled: memo?.pulled };
+}
+
+function editedAt(copy: Workspace, index: number, pushedAt?: string): number | null {
+  if (copy.layoutEditTimes) return copy.layoutEditTimes[index] ?? null;
+  const pushed = pushedAt && Date.parse(pushedAt);
+  return copy.layoutEditedAt ?? (typeof pushed === "number" && Number.isFinite(pushed) ? pushed : null);
+}
+
+const starter = workspace(collectLayoutPayload(createDefaultConfig("")))!;
+
+function legacyTab(tab: SavedLayout, index: number) {
+  return { index, name: tab.name, panes: new Set(tab.layout.instances.map(pane => pane.instanceId)) };
+}
+
+type TabKey = number | string;
+
+/** Baseline indices are shared keys. New tabs use their saved id or a key private to that side. */
+function tabKeys(base: SavedLayout[], copy: SavedLayout[], side: string): TabKey[] {
+  const byId = new Map(base.flatMap((tab, i) => tab.id ? [[tab.id, i] as const] : []));
+  const matched = copy.map(tab => tab.id ? byId.get(tab.id) : undefined);
+  const taken = new Set(matched);
+  // A desktop window may have given a previously idless tab an id since the last sync.
+  const legacy = matchLegacyTabs(
+    base.flatMap((tab, i) => taken.has(i) ? [] : [legacyTab(tab, i)]),
+    copy.flatMap((tab, i) => matched[i] === undefined ? [legacyTab(tab, i)] : []),
+  );
+  return copy.map((tab, i) => {
+    if (matched[i] !== undefined) return matched[i];
+    const match = legacy.get(i)?.key;
+    if (match) {
+      const [kind, slot] = match.split(":");
+      const index = Number(slot);
+      const original = base[index];
+      if (original && (!tab.id || !original.id)
+        && (kind === "legacy" || (kind === "replacement" && tab.name === original.name))) return index;
+    }
+    return tab.id ? `id:${tab.id}` : `${side}:${i}`;
+  });
+}
+
+/** An assigned id and an older build omitting the name marker aren't content edits. */
+function sameTab(a: SavedLayout, b: SavedLayout): boolean {
+  if (a === b) return true;
+  if (a.nameIsDefault !== undefined && b.nameIsDefault !== undefined && a.nameIsDefault !== b.nameIsDefault) return false;
+  const content = (tab: SavedLayout) => stableStringify({ ...tab, id: undefined, nameIsDefault: undefined, layout: arrangedLayout(tab.layout) });
+  return content(a) === content(b);
 }
 
 /**
- * Whether a pulled workspace replaces this device's, three ways: against the
- * copy this device last synced, the one it had when the pull started, and the
- * pulled one. Only a real edit here keeps the local copy; the pane state,
- * focus and window stacking that change on every launch never do.
+ * With no shared history, the factory tabs tell us only what this device hasn't edited.
+ * Two independently customized copies of a starter are separate tabs. An identical
+ * legacy copy already present in the cloud (e.g. after losing local history) counts once.
  */
-export function shouldAdoptPulledLayout({
-  local,
-  atPullStart,
-  lastSynced,
-  pulled,
-  memo,
-  pulledEditedAt,
-}: {
-  local: string | null;
-  atPullStart: string | null;
-  lastSynced: string | null;
-  pulled: string | null;
-  memo: LayoutMemo | null;
-  pulledEditedAt: number;
-}): boolean {
-  if (pulled === null || pulled === local) return false;
-  // Edited while the pull was in flight: newer than anything it carries.
-  if (local !== atPullStart) return false;
-  const takenFromCloud = !!memo?.synced && memo.intent === local;
-  const editedHere = lastSynced !== null && local !== lastSynced && !takenFromCloud;
-  if (!editedHere) return true;
-  // The cloud still holds what this device last synced: only this side changed.
-  if (pulled === lastSynced) return false;
-  // Both sides changed since: the later edit wins, and an undated local one loses.
-  const localEditedAt = memo?.intent === local ? memo.editedAt : null;
-  return localEditedAt === null || localEditedAt <= pulledEditedAt;
+function firstSyncKeys(local: SavedLayout[], remote: SavedLayout[], keys: TabKey[], remoteKeys: TabKey[]) {
+  const used = new Set(keys);
+  return keys.map((key, index) => {
+    const tab = local[index]!;
+    if (typeof key === "number") {
+      const other = remote[remoteKeys.indexOf(key)];
+      const original = starter.layouts[key]!;
+      if (other && !sameTab(original, tab) && !sameTab(original, other)
+        && !sameTab(tab, other) && !(tab.id && tab.id === other.id)) return `local:${index}`;
+    } else {
+      const match = remote.findIndex((other, i) => !used.has(remoteKeys[i]!)
+        && (!tab.id || !other.id) && sameTab(tab, other));
+      if (match >= 0) {
+        const shared = remoteKeys[match]!;
+        used.add(shared);
+        return shared;
+      }
+    }
+    return key;
+  });
 }
 
-/**
- * The workspace as the cloud already has it unless this device really edited
- * it, so what only reflects this device never replaces another device's copy,
- * and a real edit goes out dated.
- */
-export function withLayoutProvenance(
-  payload: Record<string, unknown>,
-  lastSyncedPayload: unknown,
-  memoValue: unknown,
-): Record<string, unknown> {
-  const local = layoutIntent(payload);
-  if (local === null) return payload;
-  const memo = readLayoutMemo(memoValue);
-  if (memo?.synced && memo.intent === local) return { ...payload, ...memo.synced };
-  if (isRecord(lastSyncedPayload) && layoutIntent(lastSyncedPayload) === local) {
-    return { ...payload, ...pickLayoutPayload(lastSyncedPayload) };
-  }
+interface Row {
+  tab: SavedLayout;
+  index: number;
+  time: number | null;
+}
+
+function rows(copy: Workspace, keys: TabKey[], time: (index: number) => number | null) {
+  return new Map(copy.layouts.map((tab, index) => [keys[index]!, { tab, index, time: time(index) }]));
+}
+
+function reordered(keys: TabKey[]) {
+  const indexes = keys.filter((key): key is number => typeof key === "number");
+  return indexes.some((index, i) => i > 0 && index < indexes[i - 1]!);
+}
+
+function chooseTab(
+  original: SavedLayout | undefined,
+  local: Row | undefined,
+  remote: Row | undefined,
+  atStart: Row | undefined,
+  firstSync: boolean,
+): Row | undefined {
+  // A missing starter on this device isn't a deletion from the account.
+  const changedHere = local && (!original || !sameTab(local.tab, original));
+  const changedThere = remote && (!original || !sameTab(remote.tab, original));
+  if (!local) return firstSync || changedThere ? remote : undefined;
+  if (!remote) return changedHere ? local : undefined;
+
+  const duringPull = !atStart || !sameTab(local.tab, atStart.tab);
+  const newer = local.time !== null && (remote.time === null || local.time > remote.time);
+  const takeLocal = changedHere && !sameTab(local.tab, remote.tab) && (!changedThere || duringPull || newer);
+  const winner = takeLocal ? local : remote;
+  const id = remote.tab.id ?? (firstSync && !changedHere ? undefined : local.tab.id);
+  return id && winner.tab.id !== id ? { ...winner, tab: { ...winner.tab, id } } : winner;
+}
+
+function withSession(tab: SavedLayout, local?: SavedLayout): SavedLayout {
+  if (!local) return tab;
   return {
-    ...payload,
-    layoutEditedAt: memo?.intent === local && memo.editedAt !== null ? memo.editedAt : Date.now(),
+    ...tab,
+    ...(tab.nameIsDefault === undefined && local.name === tab.name && { nameIsDefault: local.nameIsDefault }),
+    paneState: local.paneState,
+    focusedPaneId: local.focusedPaneId,
   };
-}
-
-/**
- * Dates a workspace edit when it happens, online or not, so a later conflict
- * with another device's edit goes to the newer one.
- */
-export function noteLayoutEdit(config: AppConfig, lastSyncedPayload: unknown, memoValue: unknown, launch: boolean): LayoutMemo | null {
-  const lastSynced = layoutIntent(lastSyncedPayload);
-  if (lastSynced === null) return null;
-  const local = layoutIntent(collectLayoutPayload(config));
-  if (local === null || local === lastSynced) return null;
-  if (readLayoutMemo(memoValue)?.intent === local) return null;
-  // Seen at launch, it was made while the app was closed or just before it
-  // quit; when is unknown, so it gives way to a dated edit elsewhere.
-  return { intent: local, editedAt: launch ? null : Date.now() };
-}
-
-/**
- * Once this device holds the cloud's workspace, by taking it or because the
- * two already matched, it remembers that copy as synced, keyed by how it
- * looks here once applied. The next push then sends the cloud's own copy back
- * rather than this device's rendering of it.
- */
-export function rememberCloudLayout(
-  payload: Record<string, unknown>,
-  pushedAt: string | undefined,
-  applied: AppConfig,
-  memo: { get(): unknown; set(value: unknown): void },
-  adopted: boolean,
-): void {
-  const local = layoutIntent(collectLayoutPayload(applied));
-  if (local === null || (!adopted && local !== layoutIntent(payload))) return;
-  const current = readLayoutMemo(memo.get());
-  if (!adopted && current?.synced && current.intent === local) return;
-  const editedAt = pulledLayoutEditedAt(payload, pushedAt);
-  memo.set({
-    intent: local,
-    editedAt: Number.isFinite(editedAt) ? editedAt : null,
-    synced: pickLayoutPayload(payload),
-  } satisfies LayoutMemo);
 }
 
 export interface LayoutMergeContext {
   memo?: unknown;
-  /** When the pulled copy was pushed, for one from a build that did not date layout edits. */
   pushedAt?: string;
+  /** The wire copy can have a different selected tab and window placements than the applied config. */
+  merged?: { wire: Workspace; pulled?: Workspace };
+}
+
+export function mergeLayouts(
+  config: AppConfig,
+  localPayload: unknown,
+  start: AppConfig,
+  lastSynced: unknown,
+  payload: unknown,
+  context: LayoutMergeContext,
+): Workspace | null {
+  const remote = workspace(payload);
+  const local = workspace(localPayload);
+  if (!local || !remote) return null;
+  const memo = readMemo(context.memo);
+  const baseline = memo?.pulled ?? workspace(lastSynced);
+  const base = baseline ?? starter;
+  const before = config === start ? local : workspace(collectLayoutPayload(start)) ?? local;
+  const remoteKeys = tabKeys(base.layouts, remote.layouts, "remote");
+  const keysFor = (copy: Workspace) => {
+    const keys = tabKeys(base.layouts, copy.layouts, "local");
+    return baseline ? keys : firstSyncKeys(copy.layouts, remote.layouts, keys, remoteKeys);
+  };
+  const localKeys = keysFor(local);
+  const startKeys = before === local ? localKeys : keysFor(before);
+  const now = Date.now();
+  const dates = stamps(local, memo, memo?.intent === layoutIntent(local) ? memo.editedAt : now);
+  const here = rows(local, localKeys, i => dates[i]!.editedAt);
+  const there = rows(remote, remoteKeys, i => editedAt(remote, i, context.pushedAt));
+  const prior = before === local ? here : rows(before, startKeys, () => null);
+  const selected = localKeys[local.activeLayoutIndex]!;
+  const switched = selected !== startKeys[before.activeLayoutIndex];
+  const order = reordered(localKeys) && !reordered(remoteKeys)
+    ? new Set([...localKeys, ...remoteKeys]) : new Set([...remoteKeys, ...localKeys]);
+  const winners = new Map<TabKey, Row>();
+  for (const key of order) {
+    const original = typeof key === "number" ? base.layouts[key] : undefined;
+    const winner = chooseTab(original, here.get(key), there.get(key), prior.get(key), !baseline);
+    if (winner) winners.set(key, winner);
+  }
+
+  // The app always needs one tab, even if the two devices deleted complementary sets.
+  if (!winners.size) {
+    const tab = { id: createSavedLayoutId(), name: "Default", layout: createBlankLayout() };
+    winners.set("empty", { tab, index: 0, time: now });
+  }
+  const keys = [...winners.keys()];
+  const layouts = keys.map(key => {
+    const tab = winners.get(key)!.tab;
+    return !tab.id && typeof key === "string" && key.startsWith("local:") ? { ...tab, id: createSavedLayoutId() } : tab;
+  });
+  const changed = layouts.length !== remote.layouts.length || layouts.some((tab, i) => tab !== remote.layouts[i]);
+  const fromCloud = Math.max(0, keys.indexOf(remoteKeys[remote.activeLayoutIndex]!));
+  const shown = keys.indexOf(selected);
+  const activeLayoutIndex = shown < 0 || (!baseline && !changed && !switched && local.activeLayoutIndex === 0)
+    ? fromCloud : shown;
+  const wire: Workspace = changed || switched ? {
+    layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,
+    layoutEditedAt: memo?.editedAt ?? now,
+    layoutEditTimes: keys.map(key => winners.get(key)!.time),
+  } : remote;
+  context.merged = { wire, pulled: wire === remote ? undefined : remote };
+  const applied = layouts.map((tab, i) => {
+    const source = here.get(keys[i]!);
+    const saved = source && config.layouts[source.index];
+    if (source && saved && source.tab.id === tab.id && sameTab(source.tab, tab)) return saved;
+    return withSession(tab, saved);
+  });
+  // Leave undo history, live focus and transient panes alone on an unrelated refresh.
+  if (activeLayoutIndex === config.activeLayoutIndex && applied.length === config.layouts.length
+    && applied.every((tab, i) => tab === config.layouts[i])) return null;
+  return { layouts: applied, activeLayoutIndex, layout: applied[activeLayoutIndex]!.layout };
+}
+
+export function rememberCloudLayout(
+  merged: LayoutMergeContext["merged"],
+  applied: AppConfig,
+  memo: { set(value: unknown): void },
+): void {
+  if (!merged) return;
+  const local = workspace(collectLayoutPayload(applied));
+  const intent = layoutIntent(local);
+  if (!local || !intent) return;
+  const { wire, pulled } = merged;
+  memo.set({
+    intent, editedAt: wire.layoutEditedAt ?? null, synced: wire, pulled,
+    tabs: local.layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: editedAt(wire, i) })),
+  } satisfies LayoutMemo);
+}
+
+export function commitLayoutMemo(value: unknown) {
+  const memo = readMemo(value);
+  if (memo?.pulled) return { memo: { ...memo, pulled: undefined } };
+}
+
+/** Push the merged copy, never the device's choice of active tab or its rendering of detached panes. */
+export function withLayoutProvenance(
+  payload: Record<string, unknown>, lastSynced: unknown, value: unknown,
+): Record<string, unknown> {
+  const local = workspace(payload);
+  if (!local) return payload;
+  const memo = readMemo(value);
+  if (memo?.synced && memo.intent === layoutIntent(local)) return { ...payload, ...memo.synced };
+  const baseline = workspace(lastSynced);
+  const time = memo?.editedAt ?? Date.now();
+  const dates = stamps(local, memo, time);
+  const keys = tabKeys(baseline?.layouts ?? [], local.layouts, "local");
+  const layouts = local.layouts.map((tab, index) => {
+    const key = keys[index]!;
+    if (!baseline || typeof key !== "number") return tab;
+    const i = key;
+    const original = baseline.layouts[i]!;
+    if (tab.id !== original.id || !sameTab(tab, original)) return tab;
+    dates[index] = { intent: dates[index]!.intent, editedAt: editedAt(baseline, i) };
+    return original;
+  });
+  if (baseline && baseline.layouts.length === layouts.length && layouts.every((tab, i) => tab === baseline.layouts[i])) {
+    return { ...payload, ...baseline };
+  }
+  return {
+    ...payload, layouts, layout: layouts[local.activeLayoutIndex]!.layout,
+    layoutEditedAt: time, layoutEditTimes: dates.map(stamp => stamp.editedAt),
+  };
 }

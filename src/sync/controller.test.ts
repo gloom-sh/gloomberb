@@ -1751,7 +1751,8 @@ test("edits to different tabs survive a reorder and keep selection, pane state a
   await expectConvergence(cloud, [desktop, web], ["Home", "Macro", "Monitor"]);
   expect(desktop.state.config.activeLayoutIndex).toBe(0);
   expect(web.state.config.activeLayoutIndex).toBe(2);
-  expect(cloud.config()!.layouts.map(tab => tab.layout.instances.at(-1)?.instanceId)).toMatchObject(["help:desktop", expect.any(String), "help:web"]);
+  expect(cloud.config()!.layouts[0]!.layout.instances.at(-1)?.instanceId).toBe("help:desktop");
+  expect(cloud.config()!.layouts[2]!.layout.instances.at(-1)?.instanceId).toBe("help:web");
 });
 
 test.each([true, false])("a deletion wins over an untouched tab but loses to an edit (delete first %s)", async (first) => {
@@ -1761,6 +1762,66 @@ test.each([true, false])("a deletion wins over an untouched tab but loses to an 
   desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Keep" });
   for (const device of first ? [web, desktop] : [desktop, web]) await device.sync("state-change");
   await expectConvergence(cloud, [desktop, web], ["Home", "Keep"]);
+});
+
+test("an edited starter on first sync cannot overwrite a separately customized cloud tab", async () => {
+  const { cloud, desktop } = await syncedDevices();
+  addPane(desktop, "help:cloud");
+  await desktop.sync("state-change");
+  const laptop = createDevice(cloud, "laptop");
+  addPane(laptop, "help:local");
+  await laptop.sync("startup");
+  await expectConvergence(cloud, [laptop, desktop], [...DEFAULT_LAYOUT_NAMES, "Home"]);
+  expect(laptop.state.config.layout.instances.at(-1)?.instanceId).toBe("help:local");
+  expect(desktop.state.config.layout.instances.at(-1)?.instanceId).toBe("help:cloud");
+});
+
+test("two offline edits keep separate dates even when the cloud changed both tabs in between", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  try {
+    web.online = false;
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    web.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "First" });
+    await web.sync("state-change");
+    setSystemTime(new Date("2026-10-14T11:00:00Z"));
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Middle" });
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Also middle" });
+    await desktop.sync("state-change");
+    setSystemTime(new Date("2026-10-14T12:00:00Z"));
+    web.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Last" });
+    await web.sync("state-change");
+    web.restart();
+    web.online = true;
+    await web.sync("startup");
+    await expectConvergence(cloud, [desktop, web], ["Middle", "Last", "Macro"]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("an in-flight pane edit protects only the tab being edited", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Earlier" });
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Other" });
+  await desktop.sync("state-change");
+  web.duringPull = () => {
+    web.duringPull = undefined;
+    addPane(web, "help:latest");
+  };
+  await web.sync("poll");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Other"]);
+  expect(web.state.config.layout.instances.at(-1)?.instanceId).toBe("help:latest");
+});
+
+test("deleting disjoint sets of tabs leaves one blank tab instead of resurrecting a deletion", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  web.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  web.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+  desktop.dispatch({ type: "DELETE_LAYOUT", index: 0 });
+  await desktop.sync("state-change");
+  await web.sync("state-change");
+  await expectConvergence(cloud, [web, desktop], ["Default"]);
+  expect(web.state.config.layout.instances).toEqual([]);
 });
 
 test("a third device's later edit to another tab cannot decide a same-tab conflict", async () => {
@@ -1820,9 +1881,10 @@ test("an older build's undated idless tabs merge with a team link and never impo
 
 test("a malformed layout list cannot erase valid tabs or block the next pull", async () => {
   const { cloud, web, desktop } = await syncedDevices();
-  cloud.updateConfig(config => ({ ...config, layouts: [config.layouts[0]!, null!] }));
+  cloud.updateConfig(config => ({ ...config, theme: "green", layouts: [config.layouts[0]!, null!] }));
   await web.sync("poll");
   expect(web.layoutNames()).toEqual(DEFAULT_LAYOUT_NAMES);
+  expect(web.state.config.theme).toBe("green");
   desktop.dispatch({ type: "NEW_LAYOUT", name: "Valid" });
   await desktop.sync("state-change");
   await web.sync("poll");
@@ -1913,7 +1975,10 @@ test("a terminal that syncs leaves a desktop pane in its own window", async () =
   await desktop.sync("startup");
   const terminal = createDevice(cloud, "terminal", { terminal: true });
   await terminal.sync("startup");
+  terminal.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Terminal" });
+  await terminal.sync("state-change");
   await desktop.sync("poll");
+  expect(desktop.layoutNames()[1]).toBe("Terminal");
 
   expect(terminal.state.config.layout.floating.map((entry) => entry.instanceId)).toContain("help:window");
   expect({

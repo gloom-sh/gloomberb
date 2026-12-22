@@ -22,11 +22,7 @@ import { mergeDuplicateCollections } from "../portfolio/duplicate-collections";
 import { idsOf, mergeBrokerInstances, withoutRemovedBrokerPortfolios } from "./broker-instances";
 import {
   collectLayoutPayload,
-  layoutIntent,
-  pulledLayoutEditedAt,
-  readLayoutMemo,
-  shouldAdoptPulledLayout,
-  withLocalSessionLayoutState,
+  mergeLayouts,
   type LayoutMergeContext,
 } from "./layout-merge";
 import {
@@ -205,24 +201,8 @@ export function mergeConfigPayload(
     );
   }
 
-  // Compared by content, not identity: the active layout mirrors pane state,
-  // so a cursor settling at launch replaced it mid-pull, the pulled workspace
-  // was refused, and the push that followed wrote this device's older one
-  // over it on every other device.
-  const localIntent = layoutIntent(localPayload);
-  const adoptLayout = shouldAdoptPulledLayout({
-    local: localIntent,
-    atPullStart: baselineConfig === config ? localIntent : layoutIntent(collectLayoutPayload(baselineConfig)),
-    lastSynced: layoutIntent(lastSynced),
-    pulled: layoutIntent(payload),
-    memo: readLayoutMemo(layoutContext.memo),
-    pulledEditedAt: pulledLayoutEditedAt(payload, layoutContext.pushedAt),
-  });
-  if (adoptLayout) {
-    next.layout = payload.layout as unknown as AppConfig["layout"];
-    next.layouts = withLocalSessionLayoutState(payload.layouts as AppConfig["layouts"], config.layouts);
-    next.activeLayoutIndex = payload.activeLayoutIndex as number;
-  }
+  const workspace = mergeLayouts(config, localPayload, baselineConfig, lastSynced, payload, layoutContext);
+  if (workspace) Object.assign(next, workspace);
 
   if (Array.isArray(payload.brokerInstances) && syncedIds) {
     next.portfolios = withoutRemovedBrokerPortfolios(config, next, syncedIds, payload.portfolios);
