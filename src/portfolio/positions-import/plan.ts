@@ -257,15 +257,41 @@ function replacementHoldings(
   const writtenLines = new Set(rows.flatMap((row) => row.lines));
   const identifiedLines = new Set<number>();
   const listings = new Set<string>();
+  const hasMalformedHoldings = holdings.some(hasMalformedExchange);
+  const namedListings: { symbol: string; exchange: string; key?: string }[] = [];
+  const rememberListing = (symbol: string, exchange: string, key?: string) => {
+    if (hasMalformedHoldings && (symbol || key)) namedListings.push({ symbol, exchange, key });
+  };
+  const rememberListingKey = (key: string) => {
+    if (!hasMalformedHoldings) return;
+    const sep = key.indexOf("\0");
+    if (sep > 0) {
+      rememberListing(key.slice(0, sep), key.slice(sep + 1));
+      return;
+    }
+    const malformed = key.startsWith("malformed:");
+    const raw = key.startsWith("raw:") ? key.slice(4) : malformed ? key.slice(10) : key;
+    if (!raw) return;
+    const parsed = parsePublicTickerKey(raw);
+    rememberListing(parsed.symbol.toUpperCase(), malformed ? "" : parsed.exchange ?? "", raw);
+  };
   const symbols = new Set<string>();
   const isins = new Set<string>();
   const cusips = new Set<string>();
   const remember = (ticker: TickerRecord) => {
     listings.add(listingGroupKey(ticker));
-    if (!resolvedListingIdentity(ticker).exchange) {
+    const { symbol, exchange } = resolvedListingIdentity(ticker);
+    rememberListing(symbol, exchange, ticker.metadata.ticker);
+    if (!exchange) {
       for (const key of symbolKeys(ticker.metadata.ticker)) symbols.add(key);
     }
   };
+  if (hasMalformedHoldings) {
+    for (const row of rows) {
+      const { symbol, exchange } = resolvedListingIdentity(row.ticker);
+      rememberListing(symbol, exchange, row.ticker.metadata.ticker);
+    }
+  }
 
   // Joining a symbol-only lookup to an ISIN can make a closed group part of
   // a nonzero total. Its identifiers still protect the other saved listings.
@@ -279,7 +305,11 @@ function replacementHoldings(
       if (!("kind" in total) || total.kind !== "netZero") continue;
       for (const part of group) {
         if (part.isin) isins.add(part.isin);
-        if (part.ticker) for (const key of symbolKeys(part.ticker)) symbols.add(key);
+        if (part.ticker) {
+          for (const key of symbolKeys(part.ticker)) symbols.add(key);
+          const parsed = parsePublicTickerKey(part.ticker);
+          rememberListing(parsed.symbol.toUpperCase(), parsed.exchange ?? exchangeVenueHint(part.exchange));
+        }
       }
     }
   }
@@ -297,9 +327,13 @@ function replacementHoldings(
       }
     } else if ("choices" in result) {
       for (const option of result.choices) remember(option.ticker);
-      for (const key of result.unavailable ?? []) listings.add(key);
-    } else if (result.evidence) {
-      remember(result.evidence);
+      for (const key of result.unavailable ?? []) {
+        listings.add(key);
+        rememberListingKey(key);
+      }
+    } else {
+      if (result.evidence) remember(result.evidence);
+      for (const key of result.unavailable ?? []) rememberListingKey(key);
     }
   }
   for (const item of [...file.ibkrZeroSummaries ?? [], ...file.ibkrSkippedGroups ?? []]) {
@@ -318,7 +352,13 @@ function replacementHoldings(
     // A skip without a security identifier cannot name a holding.
     if (!row.symbol && !row.ticker && !row.isin && !row.cusip && !row.wkn) continue;
     for (const value of [row.symbol, row.ticker]) {
-      if (value) for (const key of symbolKeys(value)) symbols.add(key);
+      if (value) {
+        for (const key of symbolKeys(value)) symbols.add(key);
+        if (!readIsin(value)) {
+          const parsed = parsePublicTickerKey(value);
+          rememberListing(parsed.symbol.toUpperCase(), parsed.exchange ?? exchangeVenueHint(row.exchange));
+        }
+      }
     }
     const isin = row.isin ?? readIsin(row.symbol ?? "");
     if (isin) isins.add(isin);
@@ -332,7 +372,8 @@ function replacementHoldings(
     const { ticker, isin, cusip, currency } = holding.metadata;
     if (imported.has(ticker)) continue;
     if (listings.has(listingGroupKey(holding)) || symbolKeys(ticker).some((key) => symbols.has(key))
-      || (isin && isins.has(isin.toUpperCase())) || (cusip && cusips.has(cusip.toUpperCase()))) {
+      || (isin && isins.has(isin.toUpperCase())) || (cusip && cusips.has(cusip.toUpperCase()))
+      || (hasMalformedExchange(holding) && malformedHoldingMatchesNamedListings(holding, namedListings))) {
       kept.push(holding);
       continue;
     }
@@ -621,12 +662,26 @@ function malformedSavedMayMatchVenue(saved: TickerRecord, symbol: string, exchan
   return false;
 }
 
+function malformedHoldingMatchesNamedListings(
+  holding: TickerRecord,
+  namedListings: readonly { symbol: string; exchange: string; key?: string }[],
+): boolean {
+  if (!hasMalformedExchange(holding)) return false;
+  return namedListings.some((entry) =>
+    (entry.key !== undefined && entry.key === holding.metadata.ticker)
+    || malformedSavedMayMatchVenue(holding, entry.symbol, entry.exchange));
+}
+
+function exchangeVenueHint(exchange: string | null | undefined): string {
+  if (!exchange) return "";
+  const codes = brokerVenueCodes(exchange);
+  return codes.length === 1 ? codes[0]! : "";
+}
+
 function positionVenueHint(position: FilePosition): string {
   const parsed = parsePublicTickerKey(position.ticker ?? position.symbol);
   if (parsed.exchange) return parsed.exchange;
-  if (!position.exchange) return "";
-  const codes = brokerVenueCodes(position.exchange);
-  return codes.length === 1 ? codes[0]! : "";
+  return exchangeVenueHint(position.exchange);
 }
 
 function malformedSavedBlockerForPosition(
