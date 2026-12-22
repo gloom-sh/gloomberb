@@ -153,12 +153,19 @@ class Tab {
   /** Each page has a long-lived controller. The config host is process-wide in the test runner. */
   connect(cloud: ReturnType<typeof createSharedCloud>, collections = false) {
     const controller = new CloudSyncController();
-    const hooks = { online: true, pause: undefined as (() => Promise<void>) | undefined };
+    const hooks: { online: boolean; pause?: () => Promise<void>; acknowledge?: () => Promise<void> } = { online: true };
     const transport = cloud.transport(hooks);
     const pull = transport.pullSnapshot;
     transport.pullSnapshot = async () => {
       const result = await pull();
       await hooks.pause?.();
+      setConfigStoreHost(this.store);
+      return result;
+    };
+    const push = transport.pushSnapshot;
+    transport.pushSnapshot = async (...args) => {
+      const result = await push(...args);
+      await hooks.acknowledge?.();
       setConfigStoreHost(this.store);
       return result;
     };
@@ -181,7 +188,7 @@ class Tab {
       setConfigStoreHost(null);
     }
     return {
-      hooks, baselineStore,
+      hooks, baselineStore, controller,
       poll: async () => {
         setConfigStoreHost(this.store);
         try {
@@ -550,6 +557,64 @@ describe("two tabs of one browser", () => {
     return { browser, cloud, first, second, peer, a, b, c };
   }
 
+  async function delayedFirstPush(when: "pull" | "retry", holdings = false) {
+    const { browser, first, second } = await signedIn("a");
+    const cloud = createSharedCloud();
+    const peer = await new Browser().open();
+    first.edit(watchlist("W"));
+    first.edit(portfolio("Empty"));
+    first.edit(portfolio("Manual"));
+    await first.save();
+    const position = (page: Tab, shares: number) => page.dispatch({
+      type: "UPDATE_TICKER", ticker: createTestTicker("AAPL", "Apple", { portfolios: ["Manual"], positions: [lot("Manual", shares)] }),
+    });
+    if (holdings) for (const page of [first, second]) position(page, 1);
+    const a = first.connect(cloud, holdings);
+    const b = second.connect(cloud, holdings);
+    const c = peer.connect(cloud, holdings);
+    const stored = Promise.withResolvers<void>();
+    const acknowledge = Promise.withResolvers<void>();
+    a.hooks.acknowledge = () => { stored.resolve(); return acknowledge.promise; };
+    const pushing = a.poll();
+    await stored.promise;
+    const edit = () => {
+      second.edit(config => ({
+        watchlists: config.watchlists.filter(list => list.id !== "W"),
+        portfolios: config.portfolios.filter(portfolio => portfolio.id !== "Empty"),
+      }));
+      if (holdings) position(second, 2);
+    };
+    b.hooks.pause = async () => {
+      b.hooks.pause = undefined;
+      acknowledge.resolve();
+      await pushing;
+      if (when === "pull") edit();
+      else {
+        const unsubscribe = b.controller.subscribe(() => {
+          if (b.controller.getStatus().phase !== "idle") return;
+          unsubscribe();
+          edit();
+        });
+      }
+    };
+    await b.poll();
+    await c.poll();
+    return { browser, first, second, peer, cloud, a, b, c };
+  }
+
+  test.each(["pull", "retry"] as const)("a sibling acknowledgement preserves deletions during the first %s", async when => {
+    const { cloud, second } = await delayedFirstPush(when);
+    for (const config of [cloud.config()!, second.config]) {
+      expect(ids(config.watchlists)).not.toContain("W");
+      expect(ids(config.portfolios)).not.toContain("Empty");
+    }
+  });
+
+  test("a holding edited while a first pull is pending survives a sibling acknowledgement", async () => {
+    const { second, peer } = await delayedFirstPush("pull", true);
+    for (const page of [peer, second]) expect(page.state.tickers.get("AAPL")?.metadata.positions[0]?.shares).toBe(2);
+  });
+
   async function overlappingFirstPolls(write: "saved" | "refused", holdings = false) {
     const { browser, first, second } = await signedIn("a");
     const cloud = createSharedCloud();
@@ -789,7 +854,9 @@ describe("two tabs of one browser", () => {
         return Math.floor(n / 2 ** 32 * limit);
       };
       const fresh = seed % 3 === 1;
-      const { browser, first, second, peer, a, b, c, cloud } = await (fresh ? overlappingFirstPolls("refused") : connected());
+      const pending = seed % 3 === 2;
+      const { browser, first, second, peer, a, b, c, cloud } = await (fresh ? overlappingFirstPolls("refused")
+        : pending ? delayedFirstPush("pull") : connected());
       const pages = [first, second, peer];
       const polls = [a.poll, b.poll, c.poll];
       const expected = new Map<string, string>();
@@ -800,6 +867,11 @@ describe("two tabs of one browser", () => {
           steps.push("overlapping first polls, first config write refused");
           expect(cloud.config()!.watchlists[0]?.name).toBe(list);
           expect(cloud.config()!.portfolios[0]?.name).toBe("B");
+        }
+        if (pending) {
+          steps.push("delete list and portfolio during first pull");
+          expect(ids(cloud.config()!.watchlists)).not.toContain("W");
+          expect(ids(cloud.config()!.portfolios)).not.toContain("Empty");
         }
         // Each added layout is edited or deleted at most once, so every
         // change is uncontested regardless of the order the copies travel.
@@ -849,6 +921,10 @@ describe("two tabs of one browser", () => {
         for (const poll of polls) await poll();
         expect(cloud.revision()).toBe(revision);
         for (const config of [cloud.config()!, first.config, second.config, peer.config, (await browser.open()).config]) {
+          if (pending) {
+            expect(ids(config.watchlists)).not.toContain("W");
+            expect(ids(config.portfolios)).not.toContain("Empty");
+          }
           expect(config.watchlists[0]?.name).toBe(list);
           expect(config.layouts.map(row => row.name).sort()).toEqual(["Research", "Monitor", "Macro", ...expected.keys()].sort());
           expect(config.layouts.map(row => row.id)).toEqual(cloud.config()!.layouts.map(row => row.id));
