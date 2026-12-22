@@ -1,14 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../../core/state/app/state";
 import { JsonPersistence } from "../../data/json-persistence";
-import { BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
+import { BROWSER_SAVED_DATA_KEY, BROWSER_STORAGE_KEYS, type StorageLike } from "../../data/json-storage";
 import { JsonTickerRepository } from "../../data/json-ticker-repository";
 import { createTestTicker } from "../../test-support/ticker";
 import { createPaneInstance, type AppConfig, type LayoutConfig } from "../../types/config";
-import type { TickerPosition } from "../../types/ticker";
+import type { TickerMetadata, TickerPosition } from "../../types/ticker";
 import { setConfigStoreHost } from "../../data/config/store";
 import { createAccountWorkspaceStore, createSyncBaselineStore } from "../../sync/baseline";
 import { CloudSyncController } from "../../sync/controller";
+import { saveConfigImmediately, scheduleConfigSave } from "../../state/config-save-scheduler";
+import { flushPendingPersistence } from "../../state/persist-scheduler";
 import { createBrowserConfigStore, BROWSER_DATA_DIR } from "./config-host";
 import { TabStorage } from "./tab-storage";
 
@@ -137,6 +139,7 @@ class Tab {
         getTransport: () => null,
       });
       await controller.requestSync({ reason: "workspace" });
+      await flushPendingPersistence();
     } finally {
       setConfigStoreHost(null);
       controller.clearRuntime();
@@ -167,6 +170,8 @@ async function settle(browser: Browser, tabs: Tab[]): Promise<number> {
 }
 
 describe("two tabs of one browser", () => {
+  afterEach(() => { mock.restore(); });
+
   test("keep each other's portfolios, lists, settings and layouts across repeated saves and a reload", async () => {
     const browser = new Browser();
     const first = await browser.open();
@@ -407,6 +412,110 @@ describe("two tabs of one browser", () => {
     expect(ids((await browser.open()).config.watchlists)).toEqual([]);
   });
 
+  test("a config of the replaced workspace is saved no more, by the tab that replaced it either", async () => {
+    const { browser, first } = await signedIn("a");
+    const old = first.config;
+    // Asked for as the workspace changes, so made after it: one of what the app shows by then, one of the old config.
+    const queued: string[] = [];
+    browser.onWrite = (key) => {
+      if (key !== BROWSER_SAVED_DATA_KEY) return;
+      scheduleConfigSave(() => {
+        queued.push(...ids(first.config.watchlists));
+        return first.config;
+      });
+      void flushPendingPersistence();
+      void saveConfigImmediately(old);
+    };
+    await first.switchTo("b");
+    browser.onWrite = () => {};
+    expect(queued).toContain("theirs");
+    expect(ids((await browser.open()).config.watchlists)).toEqual([]);
+    await first.save(old);
+    await first.save({ ...old, theme: "nord" });
+    const second = await browser.open();
+    expect(ids(second.config.watchlists)).toEqual([]);
+    // The new one is saved as ever, with what another tab adds to it.
+    second.edit(watchlist("second"));
+    await second.save();
+    first.edit(watchlist("first"));
+    await first.save();
+    await first.save(old);
+    expect(ids((await browser.open()).config.watchlists).sort()).toEqual(["first", "second"]);
+  });
+
+  test("an account gets back what every tab saved before another took over, and this one's unsaved edits", async () => {
+    const { browser, first, second } = await signedIn("a");
+    const { tickers } = first;
+    for (const symbol of ["GONE", "BOTH"]) await tickers.saveTicker(createTestTicker(symbol));
+    first.dispatch({ type: "SET_TICKERS", tickers: new Map((await tickers.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker])) });
+    // The tab that switches has not taken these in: it looks at the listings every so often, and seldom while hidden.
+    const change = async (symbol: string, edit: Partial<TickerMetadata>) => {
+      await second.tickers.saveTicker({ metadata: { ...(await second.tickers.loadTicker(symbol))!.metadata, ...edit } });
+    };
+    await change("AAPL", { positions: [lot("p1", 5)] });
+    // Something else in it reads them all the same, as alerts do.
+    await tickers.loadAllTickers();
+    await change("BOTH", { tags: ["theirs"] });
+    await second.tickers.deleteTicker("GONE");
+    const edited = first.state.tickers.get("BOTH")!;
+    first.dispatch({ type: "UPDATE_TICKER", ticker: { metadata: { ...edited.metadata, watchlists: ["mine"] } } });
+    first.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker("NEW") });
+
+    await first.switchTo("b");
+    expect(await symbols(first)).toEqual([]);
+    await first.switchTo("a");
+    for (const tab of [first, await browser.open()]) {
+      expect(await symbols(tab)).toEqual(["AAPL", "BOTH", "NEW"]);
+      expect((await tab.tickers.loadTicker("AAPL"))!.metadata.positions).toMatchObject([{ portfolio: "p1", shares: 5 }]);
+      expect((await tab.tickers.loadTicker("BOTH"))!.metadata).toMatchObject({ tags: ["theirs"], watchlists: ["mine"] });
+    }
+  });
+
+  test("what is saved while a hidden tab waits for its turn to switch goes with the old account", async () => {
+    const { browser, first, second } = await signedIn("a");
+    const page = globalThis.document;
+    globalThis.document = { hidden: true } as Document;
+    try {
+      const switched = first.switchTo("b");
+      await Bun.sleep(50);
+      first.edit(watchlist("own"));
+      await saveConfigImmediately(first.config);
+      second.edit(watchlist("theirs too"));
+      await second.save();
+      await second.tickers.saveTicker(createTestTicker("MSFT"));
+      await switched;
+    } finally {
+      globalThis.document = page;
+    }
+    const fresh = await browser.open();
+    expect({ owner: fresh.owner, lists: ids(fresh.config.watchlists), symbols: await symbols(fresh) }).toEqual({ owner: "b", lists: [], symbols: [] });
+    await fresh.switchTo("a");
+    expect(ids(fresh.config.watchlists)).toEqual(expect.arrayContaining(["theirs", "own", "theirs too"]));
+    expect(await symbols(fresh)).toEqual(["AAPL", "MSFT"]);
+  });
+
+  test("what an older release deletes or resets stays gone", async () => {
+    // It writes each document whole, or removes it, and counts no saves.
+    for (const text of ["{}", null]) {
+      const browser = new Browser();
+      const [first, second] = [await browser.open(), await browser.open()];
+      const older = browser.page().storage;
+      await first.tickers.saveTicker(createTestTicker("AAPL"));
+      first.persistence.pluginState.set("alerts", "draft", 1);
+      for (const key of [BROWSER_STORAGE_KEYS.tickers, BROWSER_STORAGE_KEYS.pluginState]) {
+        if (text === null) older.removeItem(key);
+        else older.setItem(key, text);
+      }
+      expect([await symbols(first), await symbols(second)]).toEqual([[], []]);
+      await second.tickers.saveTicker(createTestTicker("MSFT"));
+      second.persistence.pluginState.set("alerts", "log", 1);
+      for (const tab of [first, second, await browser.open()]) {
+        expect(await symbols(tab)).toEqual(["MSFT"]);
+        expect(tab.persistence.pluginState.keys("alerts")).toEqual(["log"]);
+      }
+    }
+  });
+
   test("a switch or reset storage has no room for leaves the old data or the new, never some of each", async () => {
     const parts = { ...BROWSER_STORAGE_KEYS, generation: "gloomberb.web.generation" };
     for (const [part, name] of Object.entries(parts)) {
@@ -443,7 +552,10 @@ describe("two tabs of one browser", () => {
     first();
     expect(await entries(empty)).toEqual(["a", "b"]);
 
-    for (const [order, earlier] of [[[1, 2], 0], [[2, 1], 0], [[1, 2], 12]] as const) {
+    const clock = spyOn(Date, "now");
+    // The clock stands still, and in the last case is set back an hour after the visits before.
+    for (const [order, earlier, back] of [[[1, 2], 0, 0], [[2, 1], 0, 0], [[1, 2], 12, 0], [[1, 2], 12, 3_600_000]] as const) {
+      clock.mockReturnValue(1_800_000_000_000);
       const browser = new Browser();
       // A document names only the tabs that saved last.
       for (let visit = 0; visit < earlier; visit += 1) {
@@ -454,7 +566,7 @@ describe("two tabs of one browser", () => {
         add(closed, "seed");
       }
       browser.closeAll();
-      await Bun.sleep(2);
+      clock.mockReturnValue(1_800_000_000_000 - back);
       const tabs = [await browser.open(), await browser.open(), await browser.open()];
       add(tabs[0]!, "seed");
       const releases = [() => {}, browser.hold(1), browser.hold(2)];
@@ -465,7 +577,7 @@ describe("two tabs of one browser", () => {
         add(tabs[at]!, entry);
       }
       for (const at of order) releases[at]!();
-      expect({ order, entries: await entries(browser) }).toEqual({ order, entries: ["a", "b", "c", "seed"] });
+      expect({ order, earlier, back, entries: await entries(browser) }).toEqual({ order, earlier, back, entries: ["a", "b", "c", "seed"] });
       const fresh = await browser.open();
       expect({ order, lists: ids(fresh.config.watchlists).slice(1).sort(), symbols: (await symbols(fresh)).slice(0, 3) })
         .toEqual({ order, lists: ["a", "b", "c"], symbols: ["A", "B", "C"] });

@@ -38,7 +38,7 @@ export class SharedConfigChanges {
   readonly listeners = new Set<(change: SharedConfigChange) => void>();
   /** In the order they were found. */
   private readonly changes: SharedConfigChange[] = [];
-  /** The changes made to a config that was replaced since. */
+  /** How many a copy holds that is not of a config replaced since. */
   private replaced = 0;
 
   constructor(private readonly options: SharedConfigDiffOptions = {}) {}
@@ -54,7 +54,12 @@ export class SharedConfigChanges {
   /** How many of the changes `value` holds: those found before it was read or took them in. */
   held(value: object, unmarked = this.changes.length): number {
     const held = (value as Record<symbol, unknown>)[CHANGES_HELD];
-    return typeof held === "number" ? Math.max(held, this.replaced) : unmarked;
+    return typeof held === "number" ? held : unmarked;
+  }
+
+  /** Whether `value` is a copy of a config that was replaced since. */
+  isReplaced(value: object): boolean {
+    return this.held(value) < this.replaced;
   }
 
   /** Marks `value` as holding every change found so far, or the first `count`. */
@@ -63,10 +68,13 @@ export class SharedConfigChanges {
     return value;
   }
 
-  /** `contents` was saved in place of the config the changes so far were made to: none is folded in any more. */
-  replace(contents: string): void {
+  /** `config` was saved, as `contents`, in place of the one every copy so far is of. */
+  replace(contents: string, config: object): void {
     this.known = contents;
+    // One more change, that alters nothing: only what is marked from here on holds it.
+    this.changes.push({ index: this.changes.length, apply: (value) => value });
     this.replaced = this.changes.length;
+    this.mark(config);
   }
 
   /** Compares what is saved with what this program knows of it, and records what another changed. */
@@ -107,7 +115,7 @@ export class SharedConfigChanges {
     const upTo = change.index + 1;
     // A copy that does not say what it holds was built before this change was found.
     const held = this.held(config, change.index);
-    if (held >= upTo) return config;
+    if (held >= upTo || this.isReplaced(config)) return config;
     const saved = JSON.parse(JSON.stringify(normalizeConfigForSave(config))) as Record<string, ProfileJson>;
     const merged = this.fold(saved, held, upTo);
     if (merged === saved) return this.mark({ ...config }, upTo);

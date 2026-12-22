@@ -13,6 +13,8 @@ export interface ConfigStoreHost {
   getDataDir(): Promise<string | null>;
   loadConfig(dataDir: string): Promise<AppConfig>;
   saveConfig(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void>;
+  /** Resolves when this copy of the app may replace the workspace, where another open one may do it instead. */
+  turnToReplaceWorkspace?(): Promise<void> | undefined;
   claimReleaseNotes?(dataDir: string, version: string): Promise<boolean>;
   initDataDir(dataDir: string): Promise<AppConfig>;
   resetAllData(dataDir: string): Promise<void>;
@@ -54,6 +56,10 @@ export async function loadConfig(dataDir: string): Promise<AppConfig> {
 
 export async function saveConfig(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void> {
   return (await getHost()).saveConfig(config, options);
+}
+
+export function turnToReplaceWorkspace(): Promise<void> | undefined {
+  return configuredHost?.turnToReplaceWorkspace?.();
 }
 
 /** Only a known prior claim suppresses the automatic open. */

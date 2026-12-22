@@ -32,8 +32,8 @@ const SHARED_DOCUMENTS: Record<string, (before: never, after: never, current: ne
 };
 
 /**
- * The saves a stored document holds, by tab: how many, and when the last was made. It names the tabs that saved last;
- * under no name is when the latest save of the ones it no longer names was made.
+ * The saves a stored document holds, by tab: how many, and when the last was made, always later than the ones it was
+ * made on. It names the tabs that saved last; under no name is when the latest save of the ones it no longer names was made.
  */
 type SavesHeld = Record<string, readonly [count: number, at: number]>;
 const NAMED_TABS = 10;
@@ -156,7 +156,8 @@ export class TabStorage implements StorageLike {
     }
     const document = this.documents.get(key) ?? this.readShared(key);
     const { held: on, text } = document;
-    const [count, at] = [document.count + 1, Date.now()];
+    // The clock may have been set back since.
+    const [count, at] = [document.count + 1, Math.max(Date.now(), ...Object.values(on).map(([, made]) => made + 1))];
     this.writeShared(key, value, { ...on, [this.tab]: [count, at] });
     document.count = count;
     const save: SharedSave = { key: key + this.suffix, tab: this.tab, count, at, on, before: text ?? base, after: value };
@@ -236,7 +237,10 @@ export class TabStorage implements StorageLike {
   private readShared(key: string): SharedDocument {
     const document = this.document(key);
     const raw = this.storage.getItem(key + this.suffix);
-    if (raw !== document.raw) Object.assign(document, { raw, text: raw?.trimEnd() ?? null, held: heldIn(raw) });
+    const changed = raw !== document.raw;
+    if (changed) Object.assign(document, { raw, text: raw?.trimEnd() ?? null, held: heldIn(raw) });
+    // An older release counts no saves: what its document is without it may have deleted. So may a browser's "clear site data".
+    if (Object.keys(document.held).length === 0 && (changed || raw !== null)) document.saves = [];
     if (document.text === null || !document.saves.some((save) => lacks(document.held, save))) return document;
     try {
       const merge = SHARED_DOCUMENTS[key]! as (before: unknown, after: unknown, current: unknown) => unknown;

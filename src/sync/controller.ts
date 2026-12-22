@@ -20,6 +20,7 @@ import type { LocalMarketDataLookup } from "./local-only";
 import { logFailure } from "../utils/log-failure";
 import { errorMessage } from "../utils/errors";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
+import { turnToReplaceWorkspace } from "../data/config/store";
 import { settleTickerWrites } from "../data/ticker-writes";
 import { clearSyncedProfileAnalytics } from "./profile-analytics";
 
@@ -293,6 +294,7 @@ export class CloudSyncController {
 
   private async prepareWorkspace(runtime: SyncRuntime, store: AccountWorkspaceStore): Promise<void> {
     const identity = runtime.getSessionIdentity?.();
+    let turn: Promise<void> | undefined;
     while (this.runtime === runtime && runtime.getSessionIdentity?.() === identity) {
       if (this.workspaceChange) {
         await this.workspaceChange;
@@ -302,6 +304,11 @@ export class CloudSyncController {
       const pending = store.pending();
       const incoming = pending ? pending.accountId : runtime.getAccountId?.();
       if (incoming === undefined || (!pending && (owner === incoming || (owner === undefined && incoming === null)))) return;
+      // What is saved until its turn comes belongs to the outgoing account, so all of it is read after.
+      if (!turn && (turn = turnToReplaceWorkspace())) {
+        await turn;
+        continue;
+      }
       this.historyEpoch += 1;
       const change = (async () => {
         const history = pending ? null : { baseline: this.loadBaseline(runtime) ?? {}, memos: this.loadMemos(runtime) };
@@ -314,10 +321,11 @@ export class CloudSyncController {
         }
         if (history && owner) {
           await settleTickerWrites(runtime.tickerRepository);
-          const saved = await runtime.tickerRepository.loadAllTickers();
+          const edited = await runtime.tickerRepository.loadAllWithEdits?.(runtime.getState().tickers.values());
+          const saved = edited ?? await runtime.tickerRepository.loadAllTickers();
           const state = runtime.getState();
           const tickers = new Map(saved.map((ticker) => [ticker.metadata.ticker, ticker]));
-          for (const [symbol, ticker] of state.tickers) tickers.set(symbol, ticker);
+          if (!edited) for (const [symbol, ticker] of state.tickers) tickers.set(symbol, ticker);
           await store.begin(incoming, {
             accountId: owner,
             workspace: { ...history, config: workspaceConfig(state.config), tickers: [...tickers.values()] },

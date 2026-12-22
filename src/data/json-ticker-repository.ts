@@ -62,6 +62,8 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   private readonly data: SafeJsonStorage<StoredTickers>;
   /** Each row as this tab last read or saved it, as JSON: what its next save of the row is compared with. */
   private readonly copies = new Map<string, string>();
+  /** The rows this tab read or saved, as the app holds them: any other it holds has an edit not saved yet. */
+  private readonly saved = new WeakSet<TickerRecord>();
   /** How many times every row was replaced: a write asked for before one belongs to what is gone. */
   private replacements = 0;
 
@@ -93,6 +95,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
 
   private read(symbol: string, metadata: TickerMetadata): TickerRecord | null {
     const ticker = hydrate(metadata);
+    if (ticker) this.saved.add(ticker);
     if (ticker && !hasPendingTickerWrite(this, symbol)) this.copies.set(symbol, serializeJson(metadata));
     return ticker;
   }
@@ -106,6 +109,17 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       const ticker = this.read(symbol, metadata);
       return ticker ? [ticker] : [];
     });
+  }
+
+  async loadAllWithEdits(held: Iterable<TickerRecord>): Promise<TickerRecord[]> {
+    const rows = { ...this.data.readLatest() };
+    for (const ticker of held) {
+      if (this.saved.has(ticker)) continue;
+      const symbol = normalizeSymbol(ticker.metadata.ticker);
+      const row = mergeRow(ticker.metadata, this.copies.get(symbol), rows[symbol]);
+      if (row) rows[symbol] = row;
+    }
+    return Object.values(rows).flatMap((metadata) => hydrate(metadata) ?? []);
   }
 
   /** Replaces every row together with the config `saveConfig` writes: when either is refused, both stay as they were. */
@@ -122,6 +136,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       this.replacements += 1;
       if (unstage) this.data.replaced(rows);
       this.copyAll(rows);
+      for (const ticker of tickers) this.saved.add(ticker);
     });
   }
 
@@ -156,8 +171,10 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
   }
 
   /** Saves what this tab changed in the row over what another has saved in it since. */
-  private writeTicker(symbol: string, metadata: TickerMetadata): void {
+  private writeTicker(symbol: string, ticker: TickerRecord): void {
+    const { metadata } = ticker;
     const rows = this.data.readLatest();
+    this.saved.add(ticker);
     const row = mergeRow(metadata, this.copies.get(symbol), Object.hasOwn(rows, symbol) ? rows[symbol] : undefined);
     if (!row) return;
     this.data.set({ ...rows, [symbol]: row });
@@ -171,7 +188,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
     return this.writeRows(symbol, () => {
       if (!snapshot) {
         // Ordinary writes retain the in-memory fallback on quota failure.
-        this.writeTicker(symbol, ticker.metadata);
+        this.writeTicker(symbol, ticker);
         return;
       }
       const current = this.data.readLatest("strict");
@@ -183,6 +200,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
         }
         this.data.setStrict({ ...current, [symbol]: ticker.metadata });
         this.copies.set(symbol, serializeJson(ticker.metadata));
+        this.saved.add(ticker);
         return;
       }
       const metadata = resolveListingEdit(stored, ticker, snapshot);
@@ -190,6 +208,7 @@ export class JsonTickerRepository implements AppTickerRepositoryPort {
       const saved = { metadata: hydrateTickerMetadata(metadata as unknown as Record<string, unknown>) };
       this.data.setStrict({ ...current, [symbol]: metadata });
       this.copies.set(symbol, serializeJson(metadata));
+      this.saved.add(saved);
       return saved;
     }, !!snapshot);
   }

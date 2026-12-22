@@ -110,11 +110,13 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
       mine = contents !== null && loadable ? contents : JSON.stringify(normalizeConfigForSave(config));
       return shared.mark(config);
     },
+    turnToReplaceWorkspace() {
+      // Every open tab hears of a sign-in or a log-out: the one in view replaces the workspace, and the rest reload.
+      return globalThis.document?.hidden ? new Promise<void>((resolve) => { setTimeout(resolve, HIDDEN_TAB_WAIT_MS); }) : undefined;
+    },
     async saveConfig(config, options) {
       const next = normalizeConfigForSave(browserReady({ ...config, dataDir: BROWSER_DATA_DIR }));
       if (options?.replaceWorkspace) {
-        // Every open tab hears of a sign-in or a log-out: the one in view replaces the workspace, and the rest reload.
-        if (globalThis.document?.hidden) await new Promise((resolve) => { setTimeout(resolve, HIDDEN_TAB_WAIT_MS); });
         const contents = JSON.stringify(next);
         // All but the boot frame, which shows the workspace before, is this browser's, whoever is signed in.
         const kept = [BROWSER_STORAGE_KEYS.session, BROWSER_STORAGE_KEYS.resources].map((key) => [key, storage.getItem(key)] as const);
@@ -123,12 +125,14 @@ export function createBrowserConfigStore(browserStorage: StorageLike, search = "
           [BROWSER_STORAGE_KEYS.pluginState]: storage.getItem(BROWSER_STORAGE_KEYS.pluginState),
           [BROWSER_STORAGE_KEYS.config]: contents,
         });
-        shared.replace(mine = contents);
+        shared.replace(mine = contents, config);
         for (const [key, text] of kept) {
           try { if (text !== null) storage.setItem(key, text); } catch (error) { logFailure("web-config", "Could not keep saved browser data")(error); }
         }
         return;
       }
+      // A save asked for before the workspace was replaced, or made from what the app showed then.
+      if (shared.isReplaced(next)) return;
       try { save(next); } catch (error) { logFailure("web-config", "Could not save the workspace")(error); }
     },
     async initDataDir(dataDir) {
