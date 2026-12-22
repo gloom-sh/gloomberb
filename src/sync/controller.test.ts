@@ -1,10 +1,13 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import {
   appReducer,
   createInitialState,
   type AppAction,
   type AppState,
 } from "../core/state/app/state";
+import * as configStore from "../data/config/store";
+import { captureConfigSaves } from "../test-support/config-store";
+import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
 import { createDefaultConfig, createPaneInstance } from "../types/config";
@@ -39,6 +42,7 @@ import {
 } from "./types";
 
 afterEach(removeTempDbFiles);
+const configSaves = captureConfigSaves();
 
 type SyncRuntimeOptions = Parameters<typeof syncRuntime>[0];
 
@@ -1448,6 +1452,13 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
   let controller: CloudSyncController | null = null;
   const device = {
     online: true,
+    contributor: coreConfigSyncContributor,
+    phase: () => controller!.getStatus().phase,
+    history: () => ({ baseline: baseline?.["core.config"], memo: memos?.["core.config"] }),
+    restartFromDisk: () => {
+      const saved = configSaves.findLast(entry => entry.dataDir === config.dataDir);
+      device.restart(saved ?? createDefaultConfig(config.dataDir));
+    },
     duringPull: undefined as (() => void) | undefined,
     beforePush: undefined as (() => Promise<void>) | undefined,
     /** Sees what sync is about to apply, as the app does before it applies it. */
@@ -1462,15 +1473,15 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
     whenIdle: () => controller!.whenIdle(),
     mergedPulls: () => controller!.getMergedPullCount(),
     /** Quits, then launches again from config.json, read the way a launch reads it. */
-    restart: () => {
-      config = state?.config ?? config;
+    restart: (disk?: AppState["config"]) => {
+      config = disk ?? state?.config ?? config;
       controller?.clearRuntime();
       const saved = JSON.parse(JSON.stringify(normalizeConfigForSave(config))) as Record<string, unknown>;
       const loaded = normalizeLoadedConfig(saved, config.dataDir).config;
       state = createInitialState(terminal ? materializeDetachedLayouts(loaded) : loaded);
       controller = startController({
         transport: cloud.transport(device),
-        contributors: [coreConfigSyncContributor],
+        contributors: [device.contributor],
         getState: () => state,
         dispatch: (action) => {
           device.onSyncDispatch?.(action);
@@ -1715,6 +1726,177 @@ async function expectConvergence(cloud: ReturnType<typeof createSharedCloud>, de
   expect(cloud.revision()).toBe(revision);
 }
 
+/** The v0.21.4 wire format and memo. A later offline edit sends the entire local list.
+ * After adopting a workspace the old client echoes only the fields it understands. */
+function legacyConfigContributor(): SyncContributor {
+  const { collectCoreConfigPayload, layoutIntent } = __syncContributorInternalsForTests;
+  return {
+    id: "core.config",
+    schemaVersion: 1,
+    observe({ state, baselinePayload, memo }) {
+      const intent = layoutIntent(state.config);
+      if (baselinePayload && intent !== layoutIntent(baselinePayload) && intent !== (memo.get() as { intent?: string } | null)?.intent) {
+        memo.set({ intent, editedAt: Date.now() });
+      }
+    },
+    apply(payload, { state, dispatch, memo }) {
+      const { layout, layouts, activeLayoutIndex, layoutEditedAt } = payload as AppState["config"] & { layoutEditedAt: number };
+      const previous = memo!.get() as { editedAt: number; synced?: unknown } | null;
+      if (previous && !previous.synced && previous.editedAt > layoutEditedAt) return;
+      const config = { ...state.config, layout, layouts, activeLayoutIndex };
+      dispatch({ type: "SET_CONFIG", config });
+      memo!.set({ intent: layoutIntent(config), editedAt: layoutEditedAt, synced: { layout, layouts, activeLayoutIndex, layoutEditedAt } });
+    },
+    collect({ state, memo }) {
+      const saved = memo!.get() as { editedAt: number; synced?: object } | null;
+      return { ...collectCoreConfigPayload(state.config) as object, layoutEditedAt: saved?.editedAt ?? Date.now(), ...saved?.synced };
+    },
+  };
+}
+
+test("a later v0.21.4 whole-workspace push cannot delete an unseen tab and alternating polls settle", async () => {
+  const cloud = createSharedCloud();
+  const current = createDevice(cloud, "current");
+  const old = createDevice(cloud, "old");
+  old.contributor = legacyConfigContributor();
+  old.restart();
+  try {
+    setSystemTime(new Date("2026-10-14T09:00:00Z"));
+    current.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+    current.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+    await current.sync("startup");
+    await old.sync("startup");
+    old.online = false;
+    current.dispatch({ type: "NEW_LAYOUT", name: "B" });
+    await current.sync("state-change");
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    old.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "A edited" });
+    await old.sync("state-change");
+    old.online = true;
+    await old.sync("poll");
+    expect(cloudLayoutNames(cloud)).toEqual(["A edited"]);
+    expect(cloud.config()).not.toHaveProperty("layoutEditTimes");
+    await current.sync("poll");
+    expect(cloudLayoutNames(cloud)).toEqual(["A edited", "B"]);
+    await old.sync("poll");
+    await current.sync("poll");
+    const revision = cloud.revision();
+    for (let i = 0; i < 3; i++) {
+      await old.sync("poll");
+      await current.sync("poll");
+    }
+    expect(old.layoutNames()).toEqual(["A edited", "B"]);
+    expect(current.layoutNames()).toEqual(old.layoutNames());
+    expect(cloud.revision()).toBe(revision);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a missing tab without valid edit metadata is restored even if the last push already had it", async () => {
+  const { cloud, desktop } = await syncedDevices();
+  cloud.updateConfig(config => ({ ...config, layouts: config.layouts.slice(0, 2) }));
+  await desktop.sync("poll");
+  expect(cloudLayoutNames(cloud)).toEqual(DEFAULT_LAYOUT_NAMES);
+});
+
+test.each([false, true])("upgrading a v0.21.4 baseline and memo keeps edits and deletions (offline edit %s)", async (edit) => {
+  const cloud = createSharedCloud();
+  const peer = createDevice(cloud, "peer");
+  const upgrading = createDevice(cloud, "upgrading");
+  peer.contributor = legacyConfigContributor();
+  peer.restart();
+  upgrading.contributor = legacyConfigContributor();
+  upgrading.restart();
+  peer.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  peer.dispatch({ type: "NEW_LAYOUT", name: "Existing" });
+  await peer.sync("startup");
+  await upgrading.sync("startup");
+  if (edit) {
+    upgrading.online = false;
+    upgrading.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Offline" });
+    await upgrading.sync("state-change");
+  }
+  expect(upgrading.history().baseline).not.toHaveProperty("layoutEditTimes");
+  expect(upgrading.history().memo).not.toHaveProperty("tabs");
+  peer.contributor = coreConfigSyncContributor;
+  peer.restart();
+  peer.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+  peer.dispatch({ type: "NEW_LAYOUT", name: "New" });
+  await peer.sync("startup");
+  upgrading.contributor = coreConfigSyncContributor;
+  upgrading.online = true;
+  upgrading.restart();
+  await upgrading.sync("startup");
+  await expectConvergence(cloud, [peer, upgrading], [edit ? "Offline" : "Home", "Existing", "New"]);
+});
+
+test("a crash immediately after a pull reopens the persisted tabs before sync history can delete them", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  await flushPendingPersistence();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "B" });
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  web.restartFromDisk();
+  const reopened = web.layoutNames();
+  await web.sync("startup");
+  const expected = [...DEFAULT_LAYOUT_NAMES, "B"];
+  expect({ reopened, cloud: cloudLayoutNames(cloud) }).toEqual({ reopened: expected, cloud: expected });
+});
+
+test("a failed layout save leaves the pull retryable without advancing the memo or baseline", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "B" });
+  await desktop.sync("state-change");
+  await flushPendingPersistence();
+  const history = web.history();
+  spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("disk full"));
+  await web.sync("poll");
+  expect(web.history()).toEqual(history);
+  expect(web.phase()).toBe("error");
+  web.restartFromDisk();
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "B"]);
+});
+
+test("an unsaved local tab cannot reach the baseline ahead of the config", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  await flushPendingPersistence();
+  web.dispatch({ type: "NEW_LAYOUT", name: "Local" });
+  await web.sync("state-change");
+  web.restartFromDisk();
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Local"]);
+});
+
+test.each([false, true])("stale per-tab times cannot backdate a new edit (reordered %s)", async (reorder) => {
+  const { cloud, desktop, web } = await syncedDevices();
+  try {
+    setSystemTime(new Date("2026-10-14T09:00:00Z"));
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "First" });
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Second" });
+    await desktop.sync("state-change");
+    await web.sync("poll");
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    web.online = false;
+    web.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Offline" });
+    await web.sync("state-change");
+    setSystemTime(new Date("2026-10-14T11:00:00Z"));
+    cloud.updateConfig(config => {
+      const [a, b, c] = config.layouts;
+      const edited = { ...a!, name: "Latest" };
+      return { ...config, layoutEditedAt: Date.now(), activeLayoutIndex: reorder ? 1 : 0,
+        layouts: reorder ? [b!, edited, c!] : [edited, b!, c!] };
+    });
+    web.online = true;
+    await web.sync("poll");
+    expect(web.layoutNames()[reorder ? 1 : 0]).toBe("Latest");
+    await expectConvergence(cloud, [desktop, web], reorder ? ["Second", "Latest", "Macro"] : ["Latest", "Second", "Macro"]);
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("a new tab first noticed at launch survives another device's edit", async () => {
   const { cloud, web, desktop } = await syncedDevices();
   web.dispatch({ type: "NEW_LAYOUT", name: "Before quit" });
@@ -1792,6 +1974,15 @@ test("an edited starter on first sync cannot overwrite a separately customized c
   await expectConvergence(cloud, [laptop, desktop], [...DEFAULT_LAYOUT_NAMES, "Home"]);
   expect(laptop.state.config.layout.instances.at(-1)?.instanceId).toBe("help:local");
   expect(desktop.state.config.layout.instances.at(-1)?.instanceId).toBe("help:cloud");
+  const revision = cloud.revision();
+  for (let i = 0; i < 3; i++) {
+    const restored = createDevice(cloud, "restored");
+    addPane(restored, "help:local");
+    await restored.sync("startup");
+    expect(restored.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Home"]);
+    expect(restored.state.config.activeLayoutIndex).toBe(3);
+  }
+  expect(cloud.revision()).toBe(revision);
 });
 
 test("two offline edits keep separate dates even when the cloud changed both tabs in between", async () => {
