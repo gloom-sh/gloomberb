@@ -4294,6 +4294,7 @@ describe("the listing of a position named by ISIN", () => {
     noTicker: [",,NASDAQ,5,,,,037833100"],
     wknOnly: [",,NASDAQ,5,,,865985"],
     notSymbol: ["AA PL,,NASDAQ,5"],
+    badIsin: [",US0378331006,NASDAQ,5"],
     noShares: [`AAPL,${apple},NASDAQ,--`],
     zero: [`,${apple},NASDAQ,0`],
     netZero: [`,${apple},NASDAQ,5`, `,${apple},NASDAQ,-5`],

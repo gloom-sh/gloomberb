@@ -373,6 +373,138 @@ function* roundTrips(groups: number) {
   }
 }
 
+// Rows that name a holding without importing it: a zero, a net-zero pair, an unreadable count, or
+// identifiers that disagree. `expected` is worked out from each file's own parameters: the holdings
+// left untouched, or the whole portfolio when the import is refused.
+interface NamedSample extends Sample {
+  pattern: string;
+  /** Kinds of difference from main this file may show. None: it must match main. */
+  fix?: string;
+  refused: boolean;
+  untouched: string[];
+}
+
+function* namedHoldings(rounds: number): Generator<NamedSample> {
+  let seed = 0x2545f491;
+  const draw = <T>(values: readonly T[]): T => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return values[Math.floor(seed / 2 ** 32 * values.length)]!;
+  };
+  const holding = (ticker: string, exchange: string, currency: string, extra: { isin?: string; cusip?: string } = {}) =>
+    createTestTicker(ticker, ticker, {
+      exchange, currency, ...extra, portfolios: ["main"],
+      positions: [5, 3].map((shares, i) => ({ portfolio: "main", broker: "manual", shares, avgCost: 90 + i * 20, currency })),
+    });
+  const apple = { isin: "US0378331005", cusip: "037833100", row: hit("AAPL", "NASDAQ", "USD") };
+  const nvidia = { isin: "US67066G1040", cusip: "67066G104", row: hit("NVDA", "NASDAQ", "USD") };
+  const tencent = { isin: "KYG875721634", rows: [hit("0700", "HKEX", "HKD"), hit("80700", "HKEX", "CNY")] };
+  const coke = "US1912161007";
+  const finish = (sample: Pick<NamedSample, "pattern" | "csv" | "isin" | "found" | "quotes" | "refused" | "fix"> & {
+    held: TickerRecord[]; named: string[]; absentIsin?: string;
+  }, mode: "merge" | "replace"): NamedSample => {
+    const { held, named, absentIsin = draw([undefined, coke]), ...rest } = sample;
+    // KO is in no file, so Replace removes it.
+    const saved = [...held, holding("KO", "NYSE", "USD", { isin: absentIsin })];
+    return {
+      ...rest, saved, mode, bare: false,
+      untouched: rest.refused || mode === "merge" ? saved.map(key) : named,
+    };
+  };
+  for (let i = 0; i < rounds; i++) {
+    for (const mode of ["merge", "replace"] as const) {
+      // 1. A zero that resolves to a venue, beside a holding saved with or without one.
+      {
+        const { isin, row } = draw([apple, nvidia, { isin: "IE00B4L5Y983", row: hit("IWDA", "AMS", "USD") }]);
+        const exchange = draw(["", "", row.exchange]);
+        const saved = draw([undefined, undefined, isin, "US5949181045"]);
+        const symbol = draw(["", "", row.symbol]);
+        const venue = draw([row.exchange, ""]);
+        const quantity = draw([["0"], ["0"], ["5", "-5"]]);
+        // A saved ISIN of another security rules a holding out, unless the row also names its symbol or venue.
+        const named = !saved || saved === isin || !!symbol || !!exchange;
+        const unproven = !exchange && !saved && !symbol;
+        const csv = ["ClientAccountID,Symbol,ISIN,ListingExchange,Position,LevelOfDetail",
+          ...quantity.map((shares, j) => `A${j},${symbol},${isin},${venue},${shares},SUMMARY`),
+          "B,MSFT,,NASDAQ,2,SUMMARY"].join("\n");
+        yield finish({
+          pattern: "zero without a saved venue", csv, isin, found: [row], quotes: [row],
+          // Only the first line of a net-zero pair is verified. The other could be any holding, and main already refuses it.
+          refused: mode === "replace" && unproven && quantity.length > 1,
+          held: [holding(row.symbol, exchange, draw(["", "USD"]), { isin: saved })], absentIsin: coke,
+          named: named ? [`${row.symbol}:${exchange}`] : [],
+          fix: mode === "replace" && unproven && quantity.length === 1 ? "kept holding without a venue" : undefined,
+        }, mode);
+      }
+      // 2. A zero whose only currency column may be the account's.
+      {
+        const { isin, rows } = tencent;
+        const saved = draw([undefined, undefined, isin]);
+        const currency = draw(["CNY", "CNY", "HKD"]);
+        const priced = draw([false, false, true]);
+        const counters = draw([[rows[0]!], [rows[1]!], rows]);
+        const other = draw([true, false]);
+        const held = counters.map((row) => holding(row.symbol, row.exchange, row.currency, { isin: saved }));
+        // HSBC is in Hong Kong too, but is no counter of this ISIN.
+        if (other) held.push(holding("0005", "HKEX", "HKD"));
+        const column = priced ? "PriceCurrency" : "Currency";
+        const csv = [`ClientAccountID,Symbol,ISIN,ListingExchange,Position,${column},LevelOfDetail`,
+          `A,,${isin},HKEX,0,${currency},SUMMARY`, "B,MSFT,,NASDAQ,2,USD,SUMMARY"].join("\n");
+        const named = counters.filter((row) => saved || !priced || row.currency === currency);
+        yield finish({
+          pattern: "zero in the account's currency", csv, isin, found: rows, quotes: rows, refused: false,
+          held, named: named.map((row) => `${row.symbol}:${row.exchange}`),
+          fix: mode === "replace" && !saved && !priced && counters.some((row) => row.currency !== currency) ? "kept other counter" : undefined,
+        }, mode);
+      }
+      // 3. One filled cell: an identifier with no readable count, or a footer.
+      {
+        const { isin, row } = draw([apple, nvidia, { isin: "KYG875721634", row: rows0700 }]);
+        const saved = draw([undefined, isin]);
+        const text = draw(["isin", "isin", "symbol", "listing", "footer"] as const);
+        const count = draw(["--", "-", "", "4"]);
+        const cell = text === "isin" ? isin : text === "symbol" ? row.symbol : text === "listing" ? `${row.symbol}:${row.exchange}`
+          : draw(["Total", "Positions Total", "Grand total:", "Summe", "Figures are delayed.", "End of report", "2025-01-31", "Notes"]);
+        const inSymbol = text !== "isin" || draw([true, false]);
+        const line = text === "footer" ? `${cell},,` : inSymbol ? `${cell},,${count}` : `,${cell},${count}`;
+        const csv = ["Symbol,ISIN,Shares", ...draw([[line, "MSFT,,2"], ["MSFT,,2", line]])].join("\n");
+        const read = text !== "footer" && count === "4";
+        const unreadable = text !== "footer" && !read;
+        const known = `${row.symbol}:${row.exchange}`;
+        yield finish({
+          pattern: "one filled cell", csv, isin, found: [row], quotes: [row], refused: unreadable && mode === "replace",
+          held: read ? [] : [holding(row.symbol, row.exchange, row.currency, { isin: saved })], named: read ? [] : unreadable ? [known] : [],
+          fix: unreadable && (text !== "symbol" || row === rows0700) ? "refused unreadable count" : undefined,
+        }, mode);
+      }
+      // 4. A CUSIP beside a symbol, for the same security or the other one held.
+      {
+        const agrees = draw([true, false]);
+        const ids = draw(["cusip", "isin", "none"] as const);
+        const on = draw(["both", "named", "other"] as const);
+        const identity = (of: typeof apple, known: boolean) => !known || ids === "none" ? {} : { [ids]: of[ids] };
+        const held = [
+          holding("NVDA", "NASDAQ", "USD", identity(nvidia, on !== "other")),
+          holding("AAPL", "NASDAQ", "USD", identity(apple, on !== "named")),
+        ];
+        const code = (agrees ? nvidia : apple).cusip;
+        const split = draw([false, true]);
+        const refused = !agrees && ids !== "none";
+        const csv = ["Symbol,CUSIP,Exchange,Shares,Avg Cost,Cost Currency",
+          ...split ? [`NVDA,${draw(["", nvidia.cusip])},NASDAQ,3,100,USD`, `NVDA,${code},NASDAQ,5,100,USD`] : [`NVDA,${code},NASDAQ,8,100,USD`],
+          "MSFT,,NASDAQ,2,50,USD"].join("\n");
+        yield {
+          ...finish({
+            pattern: "symbol beside a CUSIP", csv, isin: apple.isin, found: [apple.row], quotes: [apple.row, nvidia.row],
+            refused: refused && mode === "replace", held, named: [], fix: refused ? "refused conflicting CUSIP" : undefined,
+          }, mode),
+          ...refused ? {} : { untouched: mode === "merge" ? ["AAPL:NASDAQ", "KO:NYSE"] : [] },
+        };
+      }
+    }
+  }
+}
+const rows0700 = hit("0700", "HKEX", "HKD");
+
 // PR verification has fetched the base into FETCH_HEAD. Locally an exported
 // base tree with dependencies can be supplied for a larger differential run.
 async function baseline(root: string): Promise<typeof current> {
@@ -382,7 +514,7 @@ async function baseline(root: string): Promise<typeof current> {
   return { ...parse, ...plan, ...lookup };
 }
 
-test("generated listing groups protect partial totals and match main on resolved quantities and lot edits", async () => {
+async function withBaseline(check: (base: typeof current | undefined) => Promise<void>) {
   let temp: string | undefined;
   try {
     let root = process.env.POSITIONS_IMPORT_BASE;
@@ -391,8 +523,16 @@ test("generated listing groups protect partial totals and match main on resolved
       await Bun.$`git archive FETCH_HEAD src package.json plugin-manifest.json | tar -xf - -C ${root}`.quiet();
       await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
     }
-    const base = root ? await baseline(root) : undefined;
-    const count = Number(process.env.POSITIONS_IMPORT_CASES ?? 96);
+    await check(root ? await baseline(root) : undefined);
+  } finally {
+    if (temp) await rm(temp, { recursive: true, force: true });
+  }
+}
+
+const count = Number(process.env.POSITIONS_IMPORT_CASES ?? 96);
+
+test("generated listing groups protect partial totals and match main on resolved quantities and lot edits", async () => {
+  await withBaseline(async (base) => {
     const differences = new Map<string, number>();
     const failures = [];
     let bareFiles = 0;
@@ -485,7 +625,35 @@ test("generated listing groups protect partial totals and match main on resolved
     });
 
     expect(failures.slice(0, 2)).toEqual([]);
-  } finally {
-    if (temp) await rm(temp, { recursive: true, force: true });
-  }
+  });
+}, 300_000);
+
+test("a generated row that names a holding never deletes or misassigns it, and every other file matches main", async () => {
+  await withBaseline(async (base) => {
+    const outcomes = new Map<string, number>();
+    const failures = [];
+    for (const sample of namedHoldings(Math.ceil(count / 8))) {
+      const before = lots(sample.saved);
+      const actual = await run(current, sample);
+      const reference = base && await run(base, sample);
+      const wrong = [
+        actual.blocked !== sample.refused && "decision",
+        sample.untouched.some((listing) => !Bun.deepEquals(actual.lots[listing], before[listing])) && "holding",
+        !sample.refused && actual.lots[independent]?.[0]?.shares !== 2 && "MSFT",
+        // Whatever the file neither names nor imports goes in Replace.
+        !sample.refused && sample.mode === "replace" && Object.keys(before).some((listing) => actual.lots[listing]
+          && !sample.untouched.includes(listing) && !actual.destinations.some((row) => row.listing === listing)) && "absent holding",
+        reference && !sample.fix && !(sameImport(actual, reference) && Bun.deepEquals(actual.skips, reference.skips)) && "main",
+      ].filter(Boolean);
+      if (wrong.length) failures.push({ wrong, sample, actual, reference });
+      const same = reference && sameImport(actual, reference);
+      const outcome = !reference ? "no base" : same ? Bun.deepEquals(actual.skips, reference.skips) ? "same" : "same lots, row reported"
+        : `${sample.fix} (main ${reference.blocked ? "refused" : Object.keys(before).every((listing) => reference.lots[listing]) ? "wrote" : "deleted"})`;
+      const label = `${sample.pattern}, ${sample.mode}: ${outcome}`;
+      outcomes.set(label, (outcomes.get(label) ?? 0) + 1);
+    }
+    if (count > 96) console.log({ outcomes, failures: failures.length, wrong: Object.fromEntries(Map.groupBy(failures,
+      (row) => `${row.sample.pattern}, ${row.sample.mode}: ${row.wrong.join()}`).entries().map(([k, v]) => [k, v.length])) });
+    expect(failures.slice(0, 2)).toEqual([]);
+  });
 }, 300_000);

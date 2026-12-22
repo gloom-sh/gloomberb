@@ -96,7 +96,7 @@ function pushQueryKey(queries: Map<string, string[]>, query: string, key: string
 
 type ValidationLookupItem = Pick<
   IbkrZeroSummary,
-  "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "currency"
+  "lookupSymbol" | "isin" | "ticker" | "symbol" | "exchange" | "listingCurrency" | "sharedCurrency" | "currency"
 >;
 
 /**
@@ -176,6 +176,7 @@ async function resolveValidationListings(
       ? chooseIsinListing(isin, answer, {
         exchange: item.exchange,
         listingCurrency: item.listingCurrency,
+        sharedCurrency: item.sharedCurrency,
         costCurrency: item.currency,
         ticker: item.ticker,
       })
