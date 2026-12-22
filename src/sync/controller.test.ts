@@ -12,7 +12,7 @@ import { captureConfigSaves } from "../test-support/config-store";
 import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
-import { createDefaultConfig, createPaneInstance } from "../types/config";
+import { createBlankLayout, createDefaultConfig, createPaneInstance } from "../types/config";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
 import {
   __syncContributorInternalsForTests,
@@ -1876,10 +1876,11 @@ test("a pull interrupted after saving idless twins but before recording history 
   const history = web.history();
   spyOn(configStore, "saveConfig").mockImplementationOnce(async config => {
     configSaves.push(config);
+    expect(web.history()).toEqual(history);
     web.restartFromDisk();
   });
   await web.sync("poll");
-  expect(web.history()).toEqual(history);
+  expect(web.history().baseline).toEqual(history.baseline);
   expect(web.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
   await web.sync("startup");
   expect(web.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
@@ -1969,6 +1970,170 @@ test("a deletion survives different window collation in English and Czech", asyn
     compare.mockRestore();
   }
 });
+
+// Names retain a unique token even across renames. This oracle is independent of
+// the IDs sync assigns, so a retry creating a second ID is visible too.
+async function exerciseLayoutSync(seed: number) {
+  let n = seed;
+  const pick = (limit: number) => {
+    n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+    return Math.floor(n / 2 ** 32 * limit);
+  };
+  const steps: string[] = [];
+  const cloud = createSharedCloud();
+  const devices = Array.from({ length: seed % 3 ? 2 : 3 }, (_, i) => createDevice(cloud, String(i)));
+  const old = seed % 3 === 1 ? createDevice(cloud, "legacy") : undefined;
+  const first = devices[0]!;
+  const token = (name: string) => name.split("/")[0]!;
+  const labels = (device: Device) => device.layoutNames().map(token);
+  const added = new Set<string>();
+  const deleted = new Set<string>();
+  const editedBy = new Map<string, Set<number>>();
+  const deletedWithoutConflict = new Set<string>();
+  const oldWrites = new Set<string>();
+  let failed = false;
+  let crashOnSave = false;
+  let running = first;
+  const save = spyOn(configStore, "saveConfig").mockImplementation(async config => {
+    if (failed) throw new Error("storage full");
+    configSaves.push(config);
+    if (crashOnSave) running.restartFromDisk();
+  });
+  const poll = async (device: Device, fault: string) => {
+    running = device;
+    failed = fault === "full";
+    crashOnSave = fault === "save";
+    if (fault === "reject") device.beforePush = async () => { throw new Error("rejected"); };
+    if (fault === "lost") device.afterPush = () => { throw new Error("lost"); };
+    const revision = cloud.revision();
+    const before = device === old ? cloud.config()?.layouts : undefined;
+    const pending = device.sync("poll");
+    if (fault === "crash") {
+      const turn = pick(22);
+      steps.push("await " + turn);
+      for (let i = 0; i < turn; i++) await Promise.resolve();
+      device.restartFromDisk();
+    }
+    await pending;
+    if (device === old && revision !== cloud.revision()) {
+      // The old client can republish a deleted tab or strip the evidence
+      // of its deletion. In either case the old-build exception applies.
+      for (const name of deleted) oldWrites.add(name);
+      // A stale whole-workspace write can also roll back a previous edit,
+      // which looks exactly like a concurrent edit by another device.
+      for (const tab of cloud.config()!.layouts) {
+        const name = token(tab.name);
+        const previous = before?.find(entry => token(entry.name) === name);
+        if (previous && (previous.name !== tab.name || previous.layout.instances.length !== tab.layout.instances.length)) {
+          editedBy.set(name, new Set([...(editedBy.get(name) ?? []), devices.length]));
+        }
+      }
+    }
+    if (process.env.LAYOUT_TRACE) console.log(steps.length, fault, device.state.config.dataDir, device.layoutNames().join(","), "cloud", cloud.config()?.layouts.map(t => [t.name,t.layout.instances.length].join(":")).join(","));
+    failed = crashOnSave = false;
+    device.afterPush = device.beforePush = undefined;
+  };
+  try {
+    setSystemTime(new Date(1_800_000_000_000));
+    const layouts = ["A", "B", "C"].map(name => ({ name, id: name, layout: createBlankLayout(), nameIsDefault: false }));
+    first.dispatch({ type: "SET_CONFIG", config: { ...first.state.config, layouts, layout: layouts[0]!.layout } });
+    for (const name of ["A", "B", "C"]) added.add(name);
+    if (old) {
+      old.contributor = legacyConfigContributor();
+      old.restart();
+    }
+    for (const device of [...devices, ...(old ? [old] : [])]) await poll(device, "startup");
+    for (let i = 0; i < 36; i++) {
+      setSystemTime(new Date(1_800_000_001_000 + i * 1000));
+      const d = pick(devices.length + Number(!!old));
+      const device = devices[d] ?? old!;
+      const count = device.layoutNames().length;
+      const index = pick(count);
+      const key = labels(device)[index]!;
+      const action = ["add", "idless", "delete", "rename", "move", "pane", "poll", "poll",
+        "reject", "lost", "full", "save", "crash", "restart"][pick(device === old ? 7 : 14)]!;
+      steps.push(`${i}: device ${d} ${action} ${key}`);
+      if (action === "rename" || action === "pane") {
+        editedBy.set(key, new Set([...(editedBy.get(key) ?? []), d]));
+        deletedWithoutConflict.delete(key);
+      }
+      switch (action) {
+        case "add":
+        case "idless": {
+          const name = "T" + i;
+          added.add(name);
+          device.dispatch({ type: "NEW_LAYOUT", name });
+          // A legacy rename needs a persistent pane to be distinguishable
+          // from deleting one blank tab and adding another.
+          if (device === old) addPane(device, "help:legacy-" + i);
+          if (action === "idless" || device === old) removeTabIds(device, count);
+          break;
+        }
+        case "delete":
+          if (count > 1) {
+            deleted.add(key);
+            if (device === old) oldWrites.add(key);
+            else if (![...editedBy.get(key) ?? []].some(editor => editor !== d)) deletedWithoutConflict.add(key);
+            device.dispatch({ type: "DELETE_LAYOUT", index });
+          }
+          break;
+        case "rename":
+          device.dispatch({ type: "RENAME_LAYOUT", index, name: key + "/" + i });
+          break;
+        case "pane":
+          device.dispatch({ type: "SWITCH_LAYOUT", index });
+          addPane(device, "help:" + i);
+          break;
+        case "move":
+          device.dispatch({ type: "REORDER_LAYOUT", fromIndex: index, toIndex: pick(count) });
+          break;
+        case "restart":
+          device.restartFromDisk();
+          continue;
+        default:
+          await poll(device, action);
+          continue;
+      }
+      // User edits have reached disk independently of the sync scheduler.
+      configSaves.push(device.state.config);
+      if (device === old) await poll(device, "legacy");
+    }
+    for (let i = 0; i < 4; i++) for (const device of devices) await poll(device, "settle");
+    const remote = cloud.config()!;
+    const names = remote.layouts.map(tab => token(tab.name));
+    const ids = remote.layouts.map(tab => tab.id);
+    expect(new Set(ids.filter(Boolean)).size).toBe(ids.length);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of added) {
+      if (!deleted.has(name)) expect(names).toContain(name);
+      else if (deletedWithoutConflict.has(name) && !oldWrites.has(name)) expect(names).not.toContain(name);
+    }
+    const revision = cloud.revision();
+    const tabs = (config: AppState["config"]) => {
+      expect(config.layout).toEqual(config.layouts[config.activeLayoutIndex]!.layout);
+      return config.layouts.map(({ id, name, layout }) => ({ id, name, layout }));
+    };
+    for (const device of devices) {
+      await poll(device, "idle");
+      expect(tabs(device.state.config)).toEqual(tabs(remote));
+    }
+    expect(cloud.revision()).toBe(revision);
+  } catch (error) {
+    throw new Error(`seed ${seed}\n${steps.join(", ")}\ncloud: ${cloudLayoutNames(cloud).join(", ")}\n${error}`, { cause: error });
+  } finally {
+    setSystemTime();
+    configSaves.length = 0;
+    save.mockClear();
+  }
+}
+
+test("seeded layout edits and interrupted sync converge", async () => {
+  const start = Number(process.env.LAYOUT_SYNC_SEED ?? 1);
+  const seeds = process.env.LAYOUT_SYNC_RUNS
+    ? Array.from({ length: Number(process.env.LAYOUT_SYNC_RUNS) }, (_, i) => start + i)
+    : [1, 2, 3, 6, 10, 66, 75, 94, 158, 329, 807, 1645, 5859];
+  for (const seed of seeds) await exerciseLayoutSync(seed);
+}, 600_000);
 
 test("a crash immediately after a pull reopens the persisted tabs before sync history can delete them", async () => {
   const { cloud, desktop, web } = await syncedDevices();

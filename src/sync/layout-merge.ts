@@ -93,7 +93,13 @@ type Workspace = Pick<AppConfig, typeof LAYOUT_SYNC_KEYS[number]> & {
   layoutEditedAt?: number;
   /** Each date is bound to the corresponding saved id and arranged content. */
   layoutEditTimes?: unknown[];
+  layoutDeletions?: Deletion[];
 };
+
+interface Deletion {
+  id: string;
+  intent: string;
+}
 
 function validDock(node: unknown): boolean {
   if (!isRecord(node)) return false;
@@ -126,6 +132,10 @@ function workspace(value: unknown): Workspace | null {
   return {
     layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,
     ...(typeof value.layoutEditedAt === "number" && Number.isFinite(value.layoutEditedAt) && { layoutEditedAt: value.layoutEditedAt }),
+    ...(Array.isArray(value.layoutDeletions) && {
+      layoutDeletions: value.layoutDeletions.filter((entry): entry is Deletion =>
+        isRecord(entry) && typeof entry.id === "string" && typeof entry.intent === "string"),
+    }),
     ...(Array.isArray(value.layoutEditTimes) && { layoutEditTimes: value.layoutEditTimes }),
   };
 }
@@ -146,6 +156,8 @@ function validStamp(value: unknown): value is Stamp {
 
 interface LayoutMemo extends Stamp {
   tabs?: Stamp[];
+  /** Durable tabs whose upload may have succeeded without a response. */
+  pending?: Deletion[];
   /** Canonical copy before the device materialized windows and restored focus. */
   synced?: Workspace;
   /** Until a push succeeds, a retry must compare against the pull we already applied. */
@@ -157,6 +169,8 @@ function readMemo(value: unknown): LayoutMemo | null {
   return {
     intent: value.intent,
     editedAt: typeof value.editedAt === "number" && Number.isFinite(value.editedAt) ? value.editedAt : null,
+    pending: Array.isArray(value.pending) ? value.pending.filter((entry): entry is Deletion =>
+      isRecord(entry) && typeof entry.id === "string" && typeof entry.intent === "string") : undefined,
     tabs: Array.isArray(value.tabs) ? value.tabs.filter(validStamp) : undefined,
     synced: workspace(value.synced) ?? undefined,
     pulled: workspace(value.pulled) ?? undefined,
@@ -178,7 +192,9 @@ export function noteLayoutEdit(config: AppConfig, baseline: unknown, value: unkn
   const memo = readMemo(value);
   if (!local || !intent || memo?.intent === intent || (!memo && layoutIntent(baseline) === intent)) return null;
   const editedAt = launch ? null : Date.now();
-  return { intent, editedAt, tabs: stamps(local, memo, editedAt), pulled: memo?.pulled };
+  // Reopened tabs can include a saved pull whose memo never landed.
+  const pending = launch ? [...memo?.pending ?? [], ...fingerprints(local)] : memo?.pending;
+  return { intent, editedAt, tabs: stamps(local, memo, editedAt), pulled: memo?.pulled, pending };
 }
 
 function tabStamp(copy: Workspace, index: number) {
@@ -232,7 +248,7 @@ function tabKeys(
       const index = Number(slot);
       const original = base[index];
       if (original && (!tab.id || !original.id)
-        && (kind === "legacy" || (kind === "replacement" && tab.name === original.name))) return index;
+        && (tab.name === original.name || (kind === "legacy" && (!original.id || tab.layout.instances.length)))) return index;
     }
     return tab.id ? `id:${tab.id}` : `${side}:${i}`;
   });
@@ -292,20 +308,55 @@ function reordered(keys: TabKey[]) {
   return indexes.some((index, i) => i > 0 && index < indexes[i - 1]!);
 }
 
+// Two devices upgrading the same idless cloud copy must agree on its IDs,
+// even if either is interrupted before it can republish them. Repeated copies
+// of one tab get distinct ordinals. New local tabs always get fresh IDs.
+function legacyIds(tabs: SavedLayout[]) {
+  const taken = new Set(tabs.map(tab => tab.id));
+  return tabs.map(tab => {
+    if (tab.id) return tab.id;
+    const key = tab.layout.instances[0]?.instanceId ?? tab.name;
+    const prefix = "layout:legacy:" + fnv1aHex(key) + ":";
+    let i = 0;
+    while (taken.has(prefix + i)) i++;
+    taken.add(prefix + i);
+    return prefix + i;
+  });
+}
+
+// Absence on its own is ambiguous, including after a current device merges
+// an old writer's incomplete list. Record only deletions we actually saw.
+function deletions(base: Workspace | null, remote: Workspace | null, layouts: SavedLayout[], localKeys: TabKey[], pending?: Deletion[]) {
+  const removed = new Map((remote?.layoutDeletions ?? []).map(entry => [entry.id, entry]));
+  if (base) {
+    const ids = legacyIds(base.layouts);
+    base.layouts.forEach((tab, i) => {
+      if (!localKeys.includes(i)) removed.set(ids[i]!, { id: ids[i]!, intent: tabIntent({ ...tab, id: ids[i] }) });
+    });
+  }
+  for (const entry of pending ?? []) removed.set(entry.id, entry);
+  for (const tab of layouts) if (tab.id) removed.delete(tab.id);
+  return [...removed.values()];
+}
+
 function chooseTab(
   original: SavedLayout | undefined,
   local: Row | undefined,
   remote: Row | undefined,
   atStart: Row | undefined,
   firstSync: boolean,
-  remoteCanDelete: boolean,
+  removed?: Deletion,
 ): Row | undefined {
   // A missing starter on this device isn't a deletion from the account.
   const changedHere = local && (!original || !sameTab(local.tab, original));
   const changedThere = remote && (!original || !sameTab(remote.tab, original));
   if (!local) return firstSync || changedThere ? remote : undefined;
   // Older builds replace the entire list and may never have seen this tab.
-  if (!remote) return changedHere || (!firstSync && !remoteCanDelete) ? local : undefined;
+  if (!remote) {
+    if (firstSync && !changedHere) return;
+    if (removed && (!changedHere || removed.intent === tabIntent(local.tab))) return;
+    return local;
+  }
 
   const duringPull = !atStart || !sameTab(local.tab, atStart.tab);
   const newer = local.time !== null && (remote.time === null || local.time > remote.time);
@@ -356,7 +407,8 @@ export function mergeLayouts(
   const before = config === start ? local : workspace(collectLayoutPayload(start)) ?? local;
   const remoteKeys = tabKeys(base.layouts, remote.layouts, "remote");
   // Shared ids take precedence over a resemblance to a starter, even without history.
-  const peerKeys = new Map(remote.layouts.flatMap((tab, i) => tab.id ? [[tab.id, remoteKeys[i]!] as const] : []));
+  const remoteIds = legacyIds(remote.layouts);
+  const peerKeys = new Map(remoteIds.map((id, i) => [id, remoteKeys[i]!]));
   const keysFor = (copy: Workspace) => {
     const keys = tabKeys(base.layouts, copy.layouts, "local", peerKeys);
     return reconcileKeys(copy.layouts, remote.layouts, keys, remoteKeys, !baseline);
@@ -372,14 +424,26 @@ export function mergeLayouts(
   const switched = selected !== startKeys[before.activeLayoutIndex];
   const order = reordered(localKeys) && !reordered(remoteKeys)
     ? new Set([...localKeys, ...remoteKeys]) : new Set([...remoteKeys, ...localKeys]);
-  // An invalid date affects only that tab's conflict. Inferring deletion from
-  // absence still requires evidence that a current writer saved the whole list.
-  const remoteCanDelete = remote.layoutEditTimes?.length === remote.layouts.length
-    && remote.layouts.every((_, i) => tabStamp(remote, i));
+  const baseIds = legacyIds(base.layouts);
+  const removed = new Map(remote.layoutEditTimes?.length === remote.layouts.length
+    ? remote.layoutDeletions?.map(entry => [entry.id, entry]) : []);
   const winners = new Map<TabKey, Row>();
   for (const key of order) {
     const original = typeof key === "number" ? base.layouts[key] : undefined;
-    const winner = chooseTab(original, here.get(key), there.get(key), prior.get(key), !baseline, remoteCanDelete);
+    const row = here.get(key);
+    const id = row?.tab.id ?? (typeof key === "number" ? baseIds[key] : undefined);
+    const deletion = id ? removed.get(id) : undefined;
+    const cloud = there.get(key);
+    // A deletion of a new ID proves the cloud already saw the addition,
+    // even if its creator lost the acknowledgement and a peer edited it
+    // again before deleting it.
+    if (!cloud && !original && deletion && row
+      && memo?.pending?.some(entry => entry.id === id && entry.intent === tabIntent(row.tab))) continue;
+    if (!row && cloud && memo?.pending) {
+      const id = remoteIds[cloud.index]!;
+      if (memo.pending.some(entry => entry.id === id && entry.intent === tabIntent({ ...cloud.tab, id }))) continue;
+    }
+    const winner = chooseTab(original, row, cloud, prior.get(key), !baseline, deletion);
     if (winner) winners.set(key, winner);
   }
 
@@ -391,7 +455,8 @@ export function mergeLayouts(
   const keys = [...winners.keys()];
   const layouts = keys.map(key => {
     const tab = winners.get(key)!.tab;
-    return identifiedTab(tab);
+    const cloud = there.get(key);
+    return !tab.id && cloud ? { ...tab, id: remoteIds[cloud.index] } : identifiedTab(tab);
   });
   const changed = layouts.length !== remote.layouts.length || layouts.some((tab, i) => tab !== remote.layouts[i]);
   const fromCloud = Math.max(0, keys.indexOf(remoteKeys[remote.activeLayoutIndex]!));
@@ -403,6 +468,7 @@ export function mergeLayouts(
   const wire: Workspace = changed || (!baseline && switched) ? {
     layouts, activeLayoutIndex, layout: layouts[activeLayoutIndex]!.layout,
     layoutEditedAt: memo?.editedAt ?? now,
+    layoutDeletions: deletions(baseline, remote, layouts, localKeys, memo?.pending),
     layoutEditTimes: layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: winners.get(keys[i]!)!.time })),
   } : remote;
   // A concurrent push can reject even a settings-only write. The next pull must know
@@ -421,6 +487,10 @@ export function mergeLayouts(
   return { layouts: applied, activeLayoutIndex, layout: applied[activeLayoutIndex]!.layout };
 }
 
+function fingerprints(copy: Workspace) {
+  return copy.layouts.flatMap(tab => tab.id ? [{ id: tab.id, intent: tabIntent(tab) }] : []);
+}
+
 export function rememberCloudLayout(
   merged: LayoutMergeContext["merged"],
   applied: AppConfig,
@@ -433,13 +503,19 @@ export function rememberCloudLayout(
   const { wire, pulled } = merged;
   memo.set({
     intent, editedAt: wire.layoutEditedAt ?? null, synced: wire, pulled,
+    pending: [...fingerprints(wire), ...wire.layoutDeletions ?? []],
     tabs: local.layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: editedAt(wire, i) })),
   } satisfies LayoutMemo);
 }
 
+export function rememberOutgoingLayout(payload: unknown, config: AppConfig, memo: { get(): unknown; set(value: unknown): void }) {
+  const wire = workspace(payload);
+  if (wire) rememberCloudLayout({ wire, changed: true, pulled: readMemo(memo.get())?.pulled }, config, memo);
+}
+
 export function commitLayoutMemo(value: unknown) {
   const memo = readMemo(value);
-  if (memo?.pulled) return { memo: { ...memo, pulled: undefined } };
+  if (memo?.pulled || memo?.pending) return { memo: { ...memo, pending: undefined, pulled: undefined } };
 }
 
 /** Push the merged copy, never the device's choice of active tab or its rendering of detached panes. */
@@ -450,7 +526,7 @@ export function withLayoutProvenance(
   if (!local) return { payload, needsSave: false };
   const memo = readMemo(value);
   if (memo?.synced && memo.intent === layoutIntent(local)) return { payload: { ...payload, ...memo.synced }, needsSave: false };
-  const baseline = workspace(lastSynced);
+  const baseline = memo?.pulled ?? workspace(lastSynced);
   const time = memo?.editedAt ?? Date.now();
   const dates = stamps(local, memo, time).map(stamp => stamp.editedAt);
   const keys = tabKeys(baseline?.layouts ?? [], local.layouts, "local");
@@ -469,6 +545,7 @@ export function withLayoutProvenance(
     needsSave: true,
     payload: {
       ...payload, layouts, layout: layouts[local.activeLayoutIndex]!.layout,
+      layoutDeletions: deletions(baseline, baseline, layouts, keys, memo?.pending),
       layoutEditedAt: time, layoutEditTimes: layouts.map((tab, i) => ({ intent: tabIntent(tab), editedAt: dates[i]! })),
     },
   };

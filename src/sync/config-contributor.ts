@@ -16,6 +16,7 @@ import {
   type LayoutMergeContext,
   noteLayoutEdit,
   rememberCloudLayout,
+  rememberOutgoingLayout,
   withLayoutProvenance,
 } from "./layout-merge";
 
@@ -27,7 +28,7 @@ export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
 // the other fields locally. Neither copy can vouch for a failed layout save.
 function withWorkspaceFrom(payload: Record<string, unknown>, source: unknown) {
   const next = { ...payload };
-  for (const key of ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes"]) {
+  for (const key of ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"]) {
     if (isRecord(source) && key in source) next[key] = source[key];
     else delete next[key];
   }
@@ -63,7 +64,9 @@ export const coreConfigSyncContributor: SyncContributor = {
     );
     // No apply runs on an empty cloud or an unchanged revision. An outgoing edit
     // must reach disk before an accepted push makes it the next merge baseline.
-    if (needsSave && memo && !attempt?.retry) await saveForSync(config, attempt);
+    if (needsSave && memo && !attempt?.retry && await saveForSync(config, attempt)) {
+      rememberOutgoingLayout(payload, config, memo);
+    }
     if (attempt?.retry) {
       attempt.retry.baselinePayload = withWorkspaceFrom(payload, baselinePayload);
       return withWorkspaceFrom(payload, attempt.pulledPayload);

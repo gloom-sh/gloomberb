@@ -222,6 +222,9 @@ export class CloudSyncController {
       this.accountRead = false;
       // An account storage refuses to read now is read again by the next sync, which waits for it.
       this.historyReadable(() => this.readAccount(runtime));
+      // Capture what was actually reopened before any user edit, including a
+      // pull whose config reached disk immediately before a crash.
+      if (runtime.getContributors().some(entry => entry.contributor.observe)) this.observe(runtime);
       this.updateAvailability();
     }
     return () => this.clearRuntime(runtime);
@@ -573,9 +576,11 @@ export class CloudSyncController {
       const response = await (early ? early.catch(() => transport.pullSnapshot()) : transport.pullSnapshot());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
+      // Even if we just pushed this revision, a partial sync must carry
+      // forward its exact payload, never the older pull that preceded it.
+      this.pulledContributors = response.snapshot?.contributors ?? {};
       if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
         this.assertSnapshotCompatible(response.snapshot, runtime.getContributors());
-        this.pulledContributors = response.snapshot.contributors;
         for (const entry of runtime.getContributors()) {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const contributorPayload = response.snapshot.contributors[entry.contributor.id];
