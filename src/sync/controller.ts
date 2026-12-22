@@ -88,6 +88,7 @@ interface CapturedBaselineCommit {
 
 interface PullStart {
   generation: number;
+  previousPull?: SyncSnapshot["contributors"];
   state: AppState;
 }
 
@@ -544,8 +545,8 @@ export class CloudSyncController {
       // Retrying after a sibling commit replaces the response, not the
       // comparison point for edits made while this page was waiting.
       const start = conflicts === 0 && retryStart?.generation === generation
-        ? retryStart : { generation, state: runtime.getState() };
-      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts, start.state);
+        ? retryStart : { generation, state: runtime.getState(), previousPull: conflicts ? this.pulledContributors : undefined };
+      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts, start);
       if (pulled === "retry") return start;
       if (!pulled || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
@@ -627,7 +628,7 @@ export class CloudSyncController {
 
   private async runPull(
     runtime: SyncRuntime, transport: SyncTransport, generation: number,
-    sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>, baselineState: AppState,
+    sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>, start: PullStart,
   ): Promise<PullResult | "retry" | null> {
     const historyEpoch = this.historyEpoch;
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
@@ -653,7 +654,8 @@ export class CloudSyncController {
           await entry.contributor.apply(contributorPayload.payload, {
             attempt,
             snapshot: response.snapshot,
-            baselineState,
+            baselineState: start.state,
+            previousPull: start.previousPull?.[entry.contributor.id]?.payload,
             baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
             state: runtime.getState(),
             getState: runtime.getState,

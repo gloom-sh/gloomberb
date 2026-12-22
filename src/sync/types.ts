@@ -64,6 +64,8 @@ interface SyncApplyContext {
   attempt?: SyncAttempt;
   snapshot: SyncSnapshot;
   baselineState: AppState;
+  /** The pull merged before a revision conflict in this same pass. */
+  previousPull?: unknown;
   /** The payload this device last pushed for this contributor, or null when it never synced. */
   baselinePayload: unknown;
   state: AppState;

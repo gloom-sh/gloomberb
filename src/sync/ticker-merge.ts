@@ -1319,6 +1319,7 @@ function mergeUntrackedManualPositions(local: TickerPosition[], pulled: TickerPo
 
 export interface PulledTickersMerge {
   atPullStart?: ReadonlyMap<string, TickerRecord>;
+  previousPull?: ReadonlyMap<string, Record<string, unknown>> | null;
   lastSyncedTickers: Map<string, Record<string, unknown>> | null;
   /** This device's live broker portfolios, each with the side holding its latest broker sync. */
   brokerPortfolios: ReadonlyMap<string, "local" | "pulled">;
@@ -1413,6 +1414,11 @@ export function mergePulledTicker(
     ? pulled.portfolios.filter((portfolioId): portfolioId is string => typeof portfolioId === "string")
     : localLinks;
   const baselineLinks = Array.isArray(baseline?.portfolios) ? baseline.portfolios : [];
+  // A conflicting push did not undo the holdings we just took from the
+  // cloud. Compare against that pull without committing a rejected upload.
+  const prior = local && merge.previousPull?.get(String(pulled.ticker));
+  const priorPositions = Array.isArray(prior?.positions) ? prior.positions as TickerPosition[] : baselinePositions;
+  const priorLinks = Array.isArray(prior?.portfolios) ? prior.portfolios : baselineLinks;
   const localMergedLots = readMergedLots(local?.mergedLots);
   const baselineMergedLots = readMergedLots(baseline?.mergedLots);
   const pulledMergedLots = readMergedLots(pulled.mergedLots);
@@ -1437,9 +1443,9 @@ export function mergePulledTicker(
     );
     const takePulled = isLocalOnly ? false : brokerSide
       ? brokerSide === "pulled"
-      : !editedDuringPull && (!comparable || sameAsStored(
+      : !editedDuringPull && ((!comparable && !prior) || sameAsStored(
         holdingIn(localPositions, localLinks, portfolioId),
-        holdingIn(baselinePositions, baselineLinks, portfolioId),
+        holdingIn(priorPositions, priorLinks, portfolioId),
       ));
     const [sidePositions, sideLinks] = takePulled ? [pulledPositions, pulledLinks] : [localPositions, localLinks];
     if (brokerSide && !isLocalOnly) {

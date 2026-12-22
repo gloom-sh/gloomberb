@@ -93,7 +93,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       publicMarketData(state.financials, isLocalMarketData),
     );
   },
-  apply: async (payload, { snapshot, baselinePayload, baselineState, getState, isCurrent, dispatch, tickerRepository, memo }) => {
+  apply: async (payload, { snapshot, baselinePayload, baselineState, previousPull, getState, isCurrent, dispatch, tickerRepository, memo }) => {
     if (!isRecord(payload)) return;
     const scope = localOnlyScope(getState().config);
     hydrateProfileAnalytics(payload);
@@ -107,6 +107,7 @@ export const coreCollectionsSyncContributor: SyncContributor = {
     const pulledTickers = Array.isArray(payload.tickers) ? payload.tickers : null;
     const merge: PulledTickersMerge = {
       atPullStart: baselineState.tickers,
+      previousPull: lastSyncedTickersById(previousPull),
       lastSyncedTickers: lastSyncedTickersById(baselinePayload),
       brokerPortfolios: pulledTickers
         ? latestBrokerPortfolioSyncs(baselineState.config, state.config, pulledPortfolios)
