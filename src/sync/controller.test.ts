@@ -2271,6 +2271,25 @@ test.each(["disk A", "disk B", "live", "reopen C", "reopen B"])(
   },
 );
 
+test("a settings push racing a stale deletion keeps a newly received portfolio", async () => {
+  const { cloud, web } = await syncedDevices();
+  const original = cloud.config()!.portfolios;
+  const replace = (id: string) => cloud.updateConfig(config => ({
+    ...config, portfolios: [...original, { id, name: id, currency: "USD" }],
+  }));
+  replace("Old");
+  await web.sync("poll");
+  replace("New");
+  web.dispatch({ type: "SET_CONFIG", config: { ...web.state.config, refreshIntervalMinutes: 17 } });
+  web.beforePush = async () => {
+    web.beforePush = undefined;
+    // A peer deletes Old before seeing New.
+    cloud.updateConfig(config => ({ ...config, portfolios: original }));
+  };
+  await web.sync("poll");
+  expect(cloud.config()!.portfolios.map(row => row.id)).toContain("New");
+});
+
 test("a rejected layout push leaves applied collection values in the baseline", async () => {
   const { cloud, web, desktop } = await syncedDevices();
   setCollections(desktop, "B");
