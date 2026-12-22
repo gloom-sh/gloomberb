@@ -262,6 +262,14 @@ export function bindPluginRegistryRuntimeAccess({
         }),
       });
 
+      // Dropping the record of a ticker a pane is pinned on would close that pane.
+      const isPinned = (symbol: string) => {
+        const { layout, layouts } = stateRef.current.config;
+        return [layout, ...layouts.map((entry) => entry.layout)].some(({ instances }) => instances.some(({ binding }) => (
+          binding?.kind === "fixed" && binding.symbol === symbol
+        )));
+      };
+
       const cleanTickers = () => persistTickerCleanup({
         tickerRepository,
         getTickers: () => stateRef.current.tickers,
@@ -295,7 +303,7 @@ export function bindPluginRegistryRuntimeAccess({
             && (nextTicker.metadata.broker_contracts ?? []).length === 0
             && nextTicker.metadata.tags.length === 0
             && Object.keys(nextTicker.metadata.custom).length === 0;
-          return empty ? null : nextTicker;
+          return empty && !isPinned(nextTicker.metadata.ticker) ? null : nextTicker;
         },
         publish: (symbol, ticker) => {
           if (ticker) dispatch({ type: "UPDATE_TICKER", ticker });

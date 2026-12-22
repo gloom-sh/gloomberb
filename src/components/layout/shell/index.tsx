@@ -558,12 +558,12 @@ export function Shell({
     (pane: ResolvedPane): string => getPaneDisplayTitle(titleState, pane.instance, pane.def, pluginRegistry.panes),
     [pluginRegistry.panes, titleState],
   );
-  // The ticker a single-ticker pane shows, which ticker search changes from it: a control in its
-  // title on the desktop and the web, a key in its footer in the terminal, and in its menu.
+  // The ticker a single-ticker pane shows ("" while it shows none), which ticker search changes from
+  // it: a control in its title on the desktop and the web, a key in its footer in the terminal, and in its menu.
   const getPaneTicker = useCallback(
     (pane: ResolvedPane): string | null => (
       resolveTickerRetargetPane(config.layout, pane.instance.instanceId, pluginRegistry.panes)
-        ? resolveTickerForPane(titleState, pane.instance.instanceId)
+        ? resolveTickerForPane(titleState, pane.instance.instanceId) ?? ""
         : null
     ),
     [config.layout, pluginRegistry.panes, titleState],
@@ -714,7 +714,7 @@ export function Shell({
       nativePaneChrome && rendererHost.copyPngImage ? copyPaneScreenshot : undefined,
       () => sharePane(paneId),
       [
-        ...(getPaneTicker(pane)
+        ...(getPaneTicker(pane) !== null
           ? [{ id: "change-ticker", label: "Change Ticker...", accelerator: paneAccelerators.tickerSearch, onSelect: () => openPaneTickerSearch(paneId) }]
           : []),
         ...tickerLinkMenuItems({
