@@ -36,6 +36,8 @@ export interface SignInWallProps {
   action: string;
   needsVerification?: boolean;
   pro?: boolean;
+  /** What a Pro feature holds, said to a signed-out reader as its Pro wall says it. */
+  message?: string;
   hint?: string;
   lock?: ProLock;
 }
@@ -442,7 +444,7 @@ export function useProFeatureWall(copy: ProFeatureWallCopy, size: { width: numbe
   const gated = !options.preview;
   let wall: ReactNode = null;
   if ((gated && !access.signedIn) || refused === 401) {
-    wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} lock={copy.lock} pro />;
+    wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} message={copy.message} lock={copy.lock} pro />;
   } else if ((gated && !access.emailVerified) || refused === 403) {
     wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} lock={copy.lock} needsVerification />;
   } else if ((gated && !access.hasProAccess) || refused === 402) {

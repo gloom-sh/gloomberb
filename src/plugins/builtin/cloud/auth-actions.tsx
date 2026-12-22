@@ -1,10 +1,12 @@
 /** The account gates panes share. */
-import { useEffect, useId, useSyncExternalStore } from "react";
-import { Box, Text, useUiCapabilities } from "../../../ui";
-import { Button, EmptyState, PaneStatusBody, usePaneMenuItems } from "../../../components";
+import { useEffect, useId, useSyncExternalStore, type ReactNode } from "react";
+import { Box, Text, TextAttributes, useUiCapabilities } from "../../../ui";
+import { Button, ButtonActionScope, Icon, PaneStatusBody, usePaneMenuItems } from "../../../components";
 import { NATIVE_STATE_INSET } from "../../../components/ui/status";
 import { usePluginAppActions } from "../../runtime";
 import { colors } from "../../../theme/colors";
+import { blendHex } from "../../../theme/color-utils";
+import { useThemeColors } from "../../../theme/theme-context";
 import { t, tf } from "../../../i18n";
 import { useCloudPlanAction, useCloudUpgradeAction, type InlineAuthActionsProps, type ProWallProps, type SignInWallProps } from "../../cloud-ui";
 import { requestAuthDialog, requestEmailConfirmation } from "../../../account/auth-dialog";
@@ -111,11 +113,91 @@ export function useWallView(placement: string, rendered: boolean): void {
   }, [placement, rendered, visible, userId]);
 }
 
+/** Cells the card's lines wrap at: a sentence reads as a block in the middle, not as one line across a wide pane. */
+const WALL_CARD_WIDTH = 60;
+/** Rows a pane needs before the card leaves its top for its middle. */
+const WALL_CENTRE_MIN_ROWS = 12;
+/** Rows the card is centred in: a tall pane (a phone's) keeps it near the top, where the pane was opened. */
+const WALL_STAGE_ROWS = 28;
+
+/**
+ * What a wall draws: one card in the middle of the pane with the plan it needs, what is
+ * behind it and the buttons, in the plan dialog's own look, so a locked pane reads as an
+ * offer and not as an empty result.
+ */
+export function WallCard({ gate, plan, title, message, hint, actions, width, height }: {
+  /** The markers the pane reports read: a sign-in wall names its kind, a Pro wall is a pane status. */
+  gate: "verify-email" | "pro" | "free" | "upgrade";
+  /** Names the paid plan above the title. */
+  plan?: "Pro";
+  title: string;
+  message?: string;
+  hint?: string;
+  actions: ReactNode;
+  width?: number;
+  height?: number;
+}) {
+  const theme = useThemeColors();
+  const native = useUiCapabilities().nativePaneChrome === true;
+  const planColor = blendHex(theme.positive, theme.textBright, 0.45);
+  const reading = native ? { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.5 } : undefined;
+  const centred = height === undefined || height >= WALL_CENTRE_MIN_ROWS;
+  return (
+    <Box
+      width={width}
+      height={height === undefined ? undefined : Math.min(height, WALL_STAGE_ROWS)}
+      flexGrow={height === undefined ? 1 : undefined}
+      flexDirection="column"
+      alignItems="center"
+      justifyContent={centred ? "center" : "flex-start"}
+      paddingX={1}
+      paddingY={1}
+      data-gloom-ui={gate === "upgrade" ? "pane-status" : "sign-in-wall"}
+      data-gloom-status={gate === "upgrade" ? "empty" : undefined}
+      data-gloom-sign-in={gate === "upgrade" ? undefined : gate}
+      style={native ? NATIVE_STATE_INSET : undefined}
+    >
+      <Box
+        flexDirection="column"
+        width={Math.max(1, Math.min(WALL_CARD_WIDTH, (width ?? WALL_CARD_WIDTH + 2) - 2))}
+        data-gloom-ui="empty-state"
+        data-gloom-status="empty"
+        data-gloom-role="wall-card"
+        style={native ? {
+          maxWidth: "100%",
+          gap: "var(--gloom-space-sm)",
+          padding: "var(--gloom-space-lg)",
+          background: "var(--gloom-surface-raised)",
+          border: "1px solid var(--gloom-control-border)",
+          borderRadius: "var(--gloom-radius-lg)",
+          boxSizing: "border-box",
+        } : undefined}
+      >
+        {plan && (
+          <Box flexDirection="row" gap={1} alignItems="center">
+            <Icon name="lock" size={11} color={planColor} />
+            <Text fg={planColor} attributes={TextAttributes.BOLD}>{`Gloom ${plan}`}</Text>
+          </Box>
+        )}
+        <Box>
+          <Text fg={theme.textBright} attributes={TextAttributes.BOLD} wrapText
+            style={native ? { fontSize: "var(--gloom-type-title)", letterSpacing: "-0.05em", lineHeight: 1.2 } : undefined}>{title}</Text>
+        </Box>
+        {message && <Box><Text fg={theme.text} wrapText style={reading}>{message}</Text></Box>}
+        {hint && <Box><Text fg={theme.textDim} wrapText style={reading}>{hint}</Text></Box>}
+        {/* Wraps in a narrow pane rather than clipping the second action; a terminal wraps without a blank row. */}
+        <Box flexDirection="row" flexWrap="wrap" gap={1} rowGap={native ? undefined : 0} marginTop={1}>
+          <ButtonActionScope>{actions}</ButtonActionScope>
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
 /** The account wall for a pane body that cannot render until the account is right. */
-export function CloudSignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, symbol, exchange }: SignInWallProps) {
+export function CloudSignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, message, lock, symbol, exchange, width, height }: SignInWallProps) {
   const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
-  const { nativePaneChrome } = useUiCapabilities();
   const review = useCloudUpgradeAction(placement);
   const reviewResearch = placement === "calls-signin" || placement === "calls-transcript-signin" || placement === "flow-signin";
   const offer = useLockWall(cloudPrompts ? lock : undefined, "sign-in", symbol, exchange);
@@ -131,44 +213,46 @@ export function CloudSignInWall({ placement, action, needsVerification = false, 
   }
   if (offer.pending || offer.none) return <LockState none={offer.none} />;
   const hint = [paneHint && t(paneHint), offer.free].filter(Boolean).join(" ") || undefined;
+  // The card names the plan above the title, so the sentence is the same with and without Pro.
   const title = needsVerification
     ? tf("Verify your email to {action}.", { action: t(action) })
-    : pro ? tf("Gloom Cloud Pro: Sign in to {action}.", { action: t(action) })
-      : tf("Sign in to {action}.", { action: t(action) });
+    : tf("Sign in to {action}.", { action: t(action) });
   const authenticate = (mode: AccountMode) => {
     recordWallCtaClicked(placement, mode);
     openAuth(openCommandBar, mode, placement);
   };
 
   return (
-    <Box flexDirection="column" paddingX={1} paddingY={1} data-gloom-ui="sign-in-wall"
-      data-gloom-sign-in={needsVerification ? "verify-email" : pro ? "pro" : "free"} style={nativePaneChrome ? NATIVE_STATE_INSET : undefined}>
-      <EmptyState
-        title={title}
-        hint={hint}
-        actions={reviewResearch && !needsVerification ? (
-          <>
-            <Button label={t("Review Pro")} variant="primary" onPress={() => {
-              recordWallCtaClicked(placement, "signup");
-              return review();
-            }} />
-            <Button label={t("Log in")} variant="secondary" onPress={() => authenticate("login")} />
-          </>
-        ) : (
-          <AuthButtons
-            showSignup
-            needsVerification={needsVerification}
-            onAuth={authenticate}
-            onResend={() => resendVerification(openCommandBar)}
-          />
-        )}
-      />
-    </Box>
+    <WallCard
+      gate={needsVerification ? "verify-email" : pro ? "pro" : "free"}
+      plan={pro ? "Pro" : undefined}
+      title={title}
+      message={pro && !needsVerification && message ? t(message) : undefined}
+      hint={hint}
+      width={width}
+      height={height}
+      actions={reviewResearch && !needsVerification ? (
+        <>
+          <Button label={t("Review Pro")} variant="primary" onPress={() => {
+            recordWallCtaClicked(placement, "signup");
+            return review();
+          }} />
+          <Button label={t("Log in")} variant="secondary" onPress={() => authenticate("login")} />
+        </>
+      ) : (
+        <AuthButtons
+          showSignup
+          needsVerification={needsVerification}
+          onAuth={authenticate}
+          onResend={() => resendVerification(openCommandBar)}
+        />
+      )}
+    />
   );
 }
 
 /** The upgrade wall for a pane body that needs Pro; Manage account covers a plan the account already has. */
-export function CloudProWall({ placement, title, message, lock, symbol, exchange }: ProWallProps) {
+export function CloudProWall({ placement, title, message, lock, symbol, exchange, width, height }: ProWallProps) {
   const cloudPrompts = useCloudPromptsActive();
   const openUpgrade = useCloudUpgradeAction(placement);
   const openPlan = useCloudPlanAction();
@@ -184,15 +268,17 @@ export function CloudProWall({ placement, title, message, lock, symbol, exchange
     );
   }
   if (offer.pending || offer.none) return <LockState none={offer.none} />;
-  // The status body carries the pane inset that a bare EmptyState lacks.
   return (
-    <PaneStatusBody
-      empty
-      emptyTitle={t(title)}
-      emptyMessage={t(message)}
-      emptyHint={offer.free}
+    <WallCard
+      gate="upgrade"
+      plan="Pro"
+      title={t(title)}
+      message={t(message)}
+      hint={offer.free}
+      width={width}
+      height={height}
       actions={<>
-        <Button label={t("Upgrade to Pro")} onPress={openUpgrade} />
+        <Button label={t("Upgrade to Pro")} variant="primary" onPress={openUpgrade} />
         <Button label={t("Manage account")} variant="secondary" onPress={openPlan} />
       </>}
     />
