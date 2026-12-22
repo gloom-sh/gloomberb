@@ -724,6 +724,73 @@ describe("two tabs of one browser", () => {
     expect([...settingsLost]).toEqual(["one", "archive"]);
   });
 
+  test("a switch that storage refuses any one write of shows nobody another's workspace, and loses no account's", async () => {
+    const lots = async (tab: Tab) => (await tab.tickers.loadAllTickers()).flatMap(({ metadata }) => metadata.positions.map(({ shares }) => shares));
+    const found = async (tab: Tab) => ({
+      ...await seen(tab), lots: await lots(tab), synced: createSyncBaselineStore(tab.persistence.pluginState).load()?.of,
+    });
+    const own = {
+      a: { ...ann, symbols: ["AAPL"], lots: [5], synced: "a".repeat(50_000) }, b: { ...bob, lots: [7], synced: "b".repeat(50_000) },
+      "": { blocked: false, owner: null, lists: ["mine"], symbols: ["MINE"], saved: 200_000, lots: [9], synced: undefined },
+    };
+    const signedOut = { ...own[""], lists: [], symbols: [], lots: [] };
+    // Room for both sets; for one, moved in place; and for one without the new account's sync history.
+    for (const [room, characters] of Object.entries({ both: Infinity, one: 60_000, "no history": 20_000 })) {
+      for (const [from, to] of [[null, "a"], ["a", null], ["a", "b"]] as const) {
+        const browser = new Browser();
+        const tab = await browser.open();
+        tab.persistence.pluginState.set("osa", "saved", "x".repeat(200_000));
+        for (const account of ["b", "a", ...(from === null ? [null] : [])] as const) {
+          await tab.switchTo(account);
+          const { lists, symbols: [symbol], lots: [shares], synced } = own[account ?? ""];
+          tab.edit(() => ({ watchlists: lists.map((id) => ({ id, name: id })) }));
+          await tab.save();
+          const ticker = createTestTicker(symbol!);
+          await tab.tickers.saveTicker({ metadata: { ...ticker.metadata, positions: [lot("main", shares!)] } });
+          if (synced) await createSyncBaselineStore(tab.persistence.pluginState).save({ of: synced });
+        }
+        const before = [...browser.values];
+        const quota = browser.used + characters;
+        const restore = (values: Array<[string, string]>) => {
+          browser.closeAll();
+          browser.values.clear();
+          for (const [key, text] of values) browser.values.set(key, text);
+          browser.quota = quota;
+        };
+        /** A tab that opens on `values` and switches to `account`, with one write refused, or null when it makes fewer. */
+        const refusing = async (values: Array<[string, string]>, account: string | null, refused: number) => {
+          restore(values);
+          const switching = await browser.open();
+          let writes = 0;
+          browser.refuses = () => (writes += 1) === refused;
+          await switching.switchTo(account);
+          browser.refuses = () => false;
+          return writes >= refused ? switching : null;
+        };
+        for (let refused = 1, switching; (switching = await refusing(before, to, refused)); refused += 1) {
+          const when = { room, from, to, refused };
+          expect({ when, ...await found(switching) }).toEqual({ when, ...(to === null ? signedOut : own[to]) });
+          const after = [...browser.values];
+          // The next load, which may have to finish the switch, can be refused a write as well.
+          for (let again = 1; await refusing(after, null, again); again += 1) {
+            const { lists } = await found(await reopened(browser, null));
+            expect({ when, again, lists }).toEqual({ when, again, lists: from === null && lists.length > 0 ? ["mine"] : [] });
+          }
+          for (const next of [null, "a", "b"] as const) {
+            restore(after);
+            const reloaded = await found(await reopened(browser, next));
+            const mine = next === null && from === null && reloaded.lists.length > 0;
+            expect({ when, next, ...reloaded }).toEqual({ when, next, ...(next !== null || mine ? own[next ?? ""] : signedOut) });
+            browser.quota = Infinity;
+            for (const account of ["b", "a"] as const) {
+              expect({ when, next, ...await found(await reopened(browser, account)) }).toEqual({ when, next, ...own[account] });
+            }
+          }
+        }
+      }
+    }
+  });
+
   test("a tab still on the old account writes nothing into the new one that shares its plugin state either", async () => {
     for (const heard of [true, false]) {
       const { browser, documents } = await wellFilled();
@@ -781,6 +848,23 @@ describe("two tabs of one browser", () => {
       expect(createSyncBaselineStore(after.persistence.pluginState).load()).toEqual(synced);
       expect({ room, ...await seen(await reopened(browser, "a")) }).toEqual({ room, ...ann });
     }
+  });
+
+  test("what a plugin saved comes back from a switch as it was, whatever its keys are called", async () => {
+    const { browser, documents } = await wellFilled();
+    const value = { "core.sync@v1": 1, "core.sync": 2, "core.sync@mxy870to1ab6": 3, list: [{ "core.sync": { "core.sync@v1": 4 } }], text: "\"core.sync\":" };
+    (await browser.open()).persistence.pluginState.set("osa", "names", value);
+    browser.quota = browser.used + documents + 2_000;
+    const kept = (tab: Tab) => JSON.stringify(tab.persistence.pluginState.get("osa", "names")?.value);
+    expect(kept(await reopened(browser, "b"))).toBe(JSON.stringify(value));
+    expect(kept(await browser.open())).toBe(JSON.stringify(value));
+    // An older release writes the document whole, without the saves it holds.
+    const key = [...browser.values.keys()].find((name) => name.startsWith(BROWSER_STORAGE_KEYS.pluginState))!;
+    browser.closeAll();
+    browser.values.set(key, browser.values.get(key)!.trimEnd());
+    const after = await reopened(browser, "a");
+    expect(kept(after)).toBe(JSON.stringify(value));
+    expect(await seen(after)).toEqual(ann);
   });
 
   test("the workspace an account opens is saved, though a pane drawn inside another left its state in it", async () => {

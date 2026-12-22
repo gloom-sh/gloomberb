@@ -312,9 +312,12 @@ export class CloudSyncController {
         continue;
       }
       this.historyEpoch += 1;
+      // Whether what is saved may not be the owner's any more: replaced here, or by a page that closed before it finished.
+      let replaced = pending !== null;
       const open = async (accountId: string | null) => {
         const archive = accountId === null ? null : store.archive(accountId);
         const workspace = await installAccountWorkspace(runtime.getState().config, archive, runtime.tickerRepository);
+        replaced = true;
         clearSyncedProfileAnalytics();
         runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });
         const nextHistory = archive ?? { baseline: {}, memos: {} };
@@ -350,9 +353,9 @@ export class CloudSyncController {
         if (owner === undefined || !keepWorkspaceInMemory) throw error;
         logFailure("sync.controller", "Saving an account's workspace failed")(error);
         try {
-          // What is saved goes back to its owner. A signed-out workspace has no archive: it is still there.
+          // What is saved goes back to its owner. A signed-out workspace has no archive: once replaced, it is gone.
           if (store.pending() && owner !== null && store.archive(owner)) await open(owner);
-          else if (store.pending() && owner === null && incoming !== null) await store.finish(null, { baseline: {}, memos: {} });
+          else if (store.pending() && owner === null && !replaced) await store.finish(null, { baseline: {}, memos: {} });
         } catch (refused) {
           // The next load tries the switch again.
           logFailure("sync.controller", "Undoing an account switch failed")(refused);
