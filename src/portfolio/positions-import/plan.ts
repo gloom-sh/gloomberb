@@ -409,14 +409,16 @@ function contributingPositions(
 }
 
 /** Listing constraints, names and broker scopes belong to each lookup. Only combine the amounts. */
-function combine(positions: readonly FilePosition[]): ReturnType<typeof positionTotals> | { kind: SkipKind; reason: string } {
+function combine(
+  positions: readonly FilePosition[], setOrder?: ReadonlyMap<number, number>,
+): ReturnType<typeof positionTotals> | { kind: SkipKind; reason: string } {
   if (positions.length === 1 && positions[0]!.shares !== 0) return positions[0]!;
   const currencies = new Set(positions.map((position) => position.currency ?? ""));
   if (currencies.size > 1) {
     return { kind: "currencies", reason: `the same listing in different currencies (${[...currencies].map((code) => code || "none").join(", ")})` };
   }
   const rows = positions.flatMap((position) => position.sourceRows);
-  const totals = positionTotals(rows.sort((a, b) => a.line - b.line));
+  const totals = positionTotals(rows.sort((a, b) => a.line - b.line), setOrder);
   return totals.shares === 0 ? { kind: "netZero", reason: SKIP_REASONS.netZero } : totals;
 }
 
@@ -816,6 +818,9 @@ export function buildPositionsImportPlan({
   };
   // Offsetting rows can contribute to an open listing, but never claim their own storage key.
   const sets = Map.groupBy(file.positions, (position) => position.setId);
+  // Capture parser order (identifier, then first compatible set) before
+  // processing open positions first. Only the final multi-set sum needs it.
+  const setOrder = new Map([...sets.keys()].map((id, index) => [id, index]));
   const openFirst = file.positions.toSorted((a, b) => Number(a.shares === 0) - Number(b.shares === 0));
   for (const position of openFirst) {
     let resolution = resolutions.get(position.lookupSymbol);
@@ -1152,7 +1157,7 @@ export function buildPositionsImportPlan({
     const contributing = contributingPositions(group.positions, sets, skipped);
     const combined = rejectedListings.get(key) ?? (pending
       ? { kind: "lookup" as const, reason: `skipped ${group.ticker.metadata.ticker} because line ${pending.lines[0]} could affect its total` }
-      : combine(contributing));
+      : combine(contributing, setOrder));
     if ("reason" in combined) {
       for (const position of contributing) {
         for (const line of position.lines) {

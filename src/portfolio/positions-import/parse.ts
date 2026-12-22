@@ -1283,18 +1283,23 @@ function setShares(rows: readonly PositionAmounts[]): number {
 
 // Round once per compatible set, then again when independent identifiers
 // resolve to one listing. Lookup subdivisions must never introduce rounding.
-function sumShares(rows: readonly PositionAmounts[]): number {
+function sumShares(rows: readonly PositionAmounts[], setOrder: ReadonlyMap<number, number>): number {
   if (rows.every((row) => row.setId === rows[0]!.setId)) return setShares(rows);
   if (cancels(rows)) return 0;
+  // Group the line-sorted rows before ordering the sets. Floating-point
+  // addition depends on both the order within a set and the order of sets.
+  const sets = Map.groupBy(rows, (row) => row.setId);
   let total = 0;
-  for (const set of Map.groupBy(rows, (row) => row.setId).values()) total += setShares(set);
+  for (const id of [...sets.keys()].sort((a, b) => setOrder.get(a)! - setOrder.get(b)!)) {
+    total += setShares(sets.get(id)!);
+  }
   return tidy(total);
 }
 
 /** Sum original rows in file order so lookup groups never change rounding or absolute cost weights. */
-export function positionTotals(rows: readonly PositionAmounts[]) {
+export function positionTotals(rows: readonly PositionAmounts[], setOrder?: ReadonlyMap<number, number>) {
   const first = rows[0]!;
-  const shares = sumShares(rows);
+  const shares = setOrder ? sumShares(rows, setOrder) : setShares(rows);
   const held = rows.reduce((sum, row) => sum + Math.abs(row.shares), 0);
   const costed = rows.every((row) => row.avgCost !== null);
   const avgCost = rows.length === 1 ? first.avgCost

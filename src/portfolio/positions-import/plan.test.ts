@@ -3429,6 +3429,44 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
+  for (const [first, middle, last, expected] of [
+    ["1000000", "0.1", "-1000000", 0.1],
+    ["0.6", "-0.700000000000000001", "0.1", 0],
+  ] as const) {
+    test(`interleaved symbol and ISIN sets total ${expected} shares in parser order`, async () => {
+      const csv = [
+        costHeader, `AAPL,${apple},NASDAQ,${first},100,USD`, `AAPL,,NASDAQ,${middle},100,USD`,
+        `AAPL,${apple},NDQ,${last},100,USD`, "MSFT,,NASDAQ,2,50,USD",
+      ].join("\n");
+      for (const mode of ["merge", "replace"] as const) {
+        const persistence = new AppPersistence(":memory:");
+        try {
+          const store = new TickerRepository(persistence.tickers);
+          const ticker = heldListing(apple, aapl);
+          ticker.metadata.positions.forEach((position, i) => {
+            position.shares = i ? 0.06 : 0.04;
+            position.avgCost = 100;
+          });
+          await store.saveTicker(ticker);
+          const original = await store.loadTicker("AAPL");
+          const result = await run(store, csv, mode, false);
+          if (expected === 0) {
+            expect(result.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+            expect(result.skipped.map((row: { kind: string }) => row.kind)).toEqual(["netZero", "netZero", "netZero"]);
+          } else {
+            expect(result.positions).toContainEqual(expect.objectContaining({
+              symbol: "AAPL", shares: expected, unchanged: true, heldLots: 2, costFxAction: "keep",
+            }));
+          }
+          expect(await store.loadTicker("AAPL")).toEqual(original);
+          expect((await store.loadTicker("MSFT"))!.metadata.positions).toMatchObject([{ shares: 2 }]);
+        } finally {
+          persistence.close();
+        }
+      }
+    });
+  }
+
   test("fractional shares cancel exactly across lookups in every order without changing lots or FX", async () => {
     const rows = [
       `AAPL,${apple},NASDAQ,0.1,100,USD`,
