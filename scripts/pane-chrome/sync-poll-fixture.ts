@@ -223,7 +223,8 @@ async function boot(): Promise<void> {
   };
   cloudSyncController.setRuntime({
     getState: () => state,
-    dispatch: () => {},
+    // Keep the IDs assigned on the first upload, as the app does.
+    dispatch: action => { state = appReducer(state, action); },
     tickerRepository: { saveTicker: async () => {}, deleteTicker: async () => {} } as never,
     getContributors: () => contributors as never,
     getTransport: () => ({ pluginId: "fixture", transport }) as never,

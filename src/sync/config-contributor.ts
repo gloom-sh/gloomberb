@@ -10,6 +10,7 @@ import { localOnlyScope, publicConfig } from "./local-only";
 import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
 import {
+  collectLayoutPayload,
   commitLayoutMemo,
   identifiedTab,
   layoutIntent,
@@ -138,8 +139,21 @@ export const coreConfigSyncContributor: SyncContributor = {
       // newly pulled tab into a deletion at launch. Defer only the tabs on failure.
       let source = state.config;
       for (;;) {
+        // A restart between the config write and the memo can otherwise
+        // mistake an incoming edit for a local one. This is only a candidate:
+        // recovery requires an exact match against the reopened file.
+        const previous = memo?.get();
+        const pulled = layoutContext.merged?.pulled;
+        if (pulled && memo) memo.set({
+          ...(isRecord(previous) ? previous : {}),
+          saving: {
+            intent: layoutIntent(collectLayoutPayload(nextConfig)),
+            pulled, deletions: layoutContext.merged?.wire.layoutDeletions,
+          },
+        });
         const saved = await saveForSync(nextConfig, attempt);
         if (!isCurrent()) return;
+        if (!saved && pulled) memo?.set(previous);
         const live = getState().config;
         if (!saved) {
           const merged = live === source ? nextConfig : merge(live);

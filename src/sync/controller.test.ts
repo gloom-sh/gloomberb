@@ -1874,12 +1874,14 @@ test("a pull interrupted after saving idless twins but before recording history 
   const twin = { ...desktop.state.config.layouts.at(-1)!, id: undefined };
   cloud.updateConfig(config => ({ ...config, layouts: [...config.layouts, twin, twin] }));
   const history = web.history();
+  let savedHistory: unknown;
   spyOn(configStore, "saveConfig").mockImplementationOnce(async config => {
     configSaves.push(config);
-    expect(web.history()).toEqual(history);
+    savedHistory = web.history();
     web.restartFromDisk();
   });
   await web.sync("poll");
+  expect(savedHistory).toMatchObject(history);
   expect(web.history().baseline).toEqual(history.baseline);
   expect(web.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
   await web.sync("startup");
@@ -1898,15 +1900,20 @@ function fullBrowserStore() {
 }
 
 test.each(["initDataDir", "resetAllData"] as const)("browser %s keeps working when the config key rejects writes", async method => {
-  const browser = fullBrowserStore();
-  await browser[method]("browser://local");
-  expect((await browser.loadConfig("browser://local")).onboardingComplete).toBe(true);
+  const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+  for (const browser of [fullBrowserStore(), createBrowserConfigStore({
+    getItem: blocked, setItem: blocked, removeItem: blocked,
+  })]) {
+    await browser[method]("browser://local");
+    expect((await browser.loadConfig("browser://local")).onboardingComplete).toBe(true);
+  }
 });
 
 test("blocked browser config writes defer only layouts while both contributors sync in both directions", async () => {
   const cloud = createSharedCloud();
   const db = new AppPersistence(":memory:");
-  const desktop = createDevice(cloud, "desktop", { repository: new TickerRepository(db.tickers) });
+  const peer = new AppPersistence(":memory:");
+  const desktop = createDevice(cloud, "desktop", { repository: new TickerRepository(peer.tickers) });
   const web = createDevice(cloud, "web", { repository: new TickerRepository(db.tickers) });
   const edit = (device: Device, symbol: string) => {
     device.dispatch({ type: "SET_CONFIG", config: {
@@ -1924,15 +1931,22 @@ test("blocked browser config writes defer only layouts while both contributors s
     await desktop.sync("startup");
     await web.sync("startup");
     const baseline = web.history().baseline as AppState["config"];
-    desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
-    edit(desktop, "AAPL");
-    await desktop.sync("state-change");
     const browser = fullBrowserStore();
     spyOn(configStore, "saveConfig").mockImplementation(async config => {
       if (config.dataDir === "/devices/web") return browser.saveConfig(config);
       configSaves.push(config);
     });
+    // Same revision: the failed save happens in collect, without apply.
     web.dispatch({ type: "NEW_LAYOUT", name: "Web" });
+    edit(web, "MSFT");
+    await web.sync("state-change");
+    await desktop.sync("poll");
+    check(desktop, "MSFT");
+    expect(cloudLayoutNames(cloud)).toEqual(DEFAULT_LAYOUT_NAMES);
+    // New revision: apply must let the other contributor run too.
+    desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+    edit(desktop, "AAPL");
+    await desktop.sync("state-change");
     await web.sync("poll");
     check(web, "AAPL");
     edit(web, "NVDA");
@@ -1948,12 +1962,14 @@ test("blocked browser config writes defer only layouts while both contributors s
     await expectConvergence(cloud, [web, desktop], [...DEFAULT_LAYOUT_NAMES, "Desktop", "Web"]);
   } finally {
     db.close();
+    peer.close();
   }
 });
 
 test("a deletion survives different window collation in English and Czech", async () => {
   const { cloud, desktop, web } = await syncedDevices();
   const compare = spyOn(String.prototype, "localeCompare");
+  const intents = new Set<string | null>();
   try {
     for (const [locale, device] of [["en", desktop], ["cs", web]] as const) {
       const collator = new Intl.Collator(locale);
@@ -1964,10 +1980,36 @@ test("a deletion survives different window collation in English and Czech", asyn
         device.dispatch({ type: "DELETE_LAYOUT", index: 2 });
       }
       await device.sync("poll");
+      // A fresh object bypasses the per-payload cache, as a second device does.
+      intents.add(__syncContributorInternalsForTests.layoutIntent(structuredClone(cloud.config())));
     }
+    expect(intents.size).toBe(1);
     expect(cloudLayoutNames(cloud)).toEqual(["Home", "Monitor"]);
   } finally {
     compare.mockRestore();
+  }
+});
+
+test("a stale stamp leaves the dates of other tabs intact", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  try {
+    setSystemTime(new Date("2026-10-14T09:00:00Z"));
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Earlier" });
+    await desktop.sync("state-change");
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    web.online = false;
+    web.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Later" });
+    await web.sync("state-change");
+    setSystemTime(new Date("2026-10-14T11:00:00Z"));
+    cloud.updateConfig(config => ({
+      ...config, layoutEditedAt: Date.now(),
+      layouts: config.layouts.map((tab, i) => i === 1 ? { ...tab, name: "Unstamped" } : tab),
+    }));
+    web.online = true;
+    await web.sync("poll");
+    await expectConvergence(cloud, [desktop, web], ["Later", "Unstamped", "Macro"]);
+  } finally {
+    setSystemTime();
   }
 });
 
@@ -2029,7 +2071,6 @@ async function exerciseLayoutSync(seed: number) {
         }
       }
     }
-    if (process.env.LAYOUT_TRACE) console.log(steps.length, fault, device.state.config.dataDir, device.layoutNames().join(","), "cloud", cloud.config()?.layouts.map(t => [t.name,t.layout.instances.length].join(":")).join(","));
     failed = crashOnSave = false;
     device.afterPush = device.beforePush = undefined;
   };
@@ -2131,7 +2172,7 @@ test("seeded layout edits and interrupted sync converge", async () => {
   const start = Number(process.env.LAYOUT_SYNC_SEED ?? 1);
   const seeds = process.env.LAYOUT_SYNC_RUNS
     ? Array.from({ length: Number(process.env.LAYOUT_SYNC_RUNS) }, (_, i) => start + i)
-    : [1, 2, 3, 6, 10, 66, 75, 94, 158, 329, 807, 1645, 5859];
+    : [1, 2, 3, 6, 10, 66, 75, 94, 158, 329, 628, 806, 807, 1645, 2212, 4356, 5859];
   for (const seed of seeds) await exerciseLayoutSync(seed);
 }, 600_000);
 
@@ -2170,6 +2211,20 @@ test.each(["disk", "browser"])("a failed %s layout save leaves the pull retryabl
   web.restartFromDisk();
   await web.sync("startup");
   await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "B"]);
+});
+
+test("retrying a blocked pull commits the layout baseline even without another cloud write", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+  await desktop.sync("state-change");
+  spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("disk full"));
+  const revision = cloud.revision();
+  await web.sync("poll");
+  expect(web.phase()).toBe("error");
+  await web.sync("poll");
+  expect(web.phase()).toBe("synced");
+  expect(cloud.revision()).toBe(revision);
+  expect((web.history().baseline as AppState["config"]).layouts.map(tab => tab.name)).toEqual(cloudLayoutNames(cloud));
 });
 
 test("a local edit during the layout save survives the pull and a crash", async () => {
@@ -2426,7 +2481,8 @@ test("an older build's undated idless tabs merge with a team link and never impo
   web.dispatch({ type: "SET_LAYOUT_ORIGIN", index: 1, origin });
   cloud.updateConfig(config => ({
     ...__syncContributorInternalsForTests.collectCoreConfigPayload(config) as AppState["config"],
-    layouts: config.layouts.map((tab, i) => i === 2 ? { ...tab, name: "Old build", focusedPaneId: "foreign", paneState: { foreign: {} } } : tab),
+    layouts: config.layouts.map(({ id: _id, ...tab }, i) => i === 2
+      ? { ...tab, name: "Old build", focusedPaneId: "foreign", paneState: { foreign: {} } } : tab),
   }));
   await web.sync("state-change");
   await expectConvergence(cloud, [web], ["Home", "Monitor", "Old build"]);

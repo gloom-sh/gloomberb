@@ -487,7 +487,7 @@ export class CloudSyncController {
       return;
     }
 
-    for (let attempt = 0; ; attempt += 1) {
+    for (let conflicts = 0; ; conflicts += 1) {
       // Always pull before push. Another device (TUI, browser, phone) may have
       // written since this process last synced, and contributors already merge
       // so local-only edits survive the apply.
@@ -508,7 +508,10 @@ export class CloudSyncController {
       if (!snapshot || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
       const retry = [...attempts.values()].find(entry => entry.retry)?.retry;
       if (retry) {
+        // A successful retry must commit its baseline even when the
+        // resulting wire copy is identical to this partial snapshot.
         this.appliedRevision = null;
+        this.lastSignature = null;
         this.setStatus({ phase: "error", error: retry.message });
       }
       const signature = snapshotContentSignature(snapshot);
@@ -516,7 +519,7 @@ export class CloudSyncController {
       if (!options.force && signature === pulled.signature) {
         // The cloud already holds exactly this: pushing it back would only
         // bump the revision under another device's next push.
-        this.lastSignature = signature;
+        this.lastSignature = retry ? null : signature;
         if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true)) {
           this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
         }
@@ -538,7 +541,7 @@ export class CloudSyncController {
           }
           return;
         }
-        this.lastSignature = signature;
+        this.lastSignature = retry ? null : signature;
         this.appliedRevision = retry ? null : result.revision;
         const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
         this.setStatus({
@@ -551,7 +554,7 @@ export class CloudSyncController {
         return;
       } catch (error) {
         if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
-        if (error instanceof SyncRevisionConflictError && attempt < MAX_CONFLICT_RETRIES) {
+        if (error instanceof SyncRevisionConflictError && conflicts < MAX_CONFLICT_RETRIES) {
           // Pull whatever the other device wrote, even an older revision than
           // this process last saw, such as a restored snapshot.
           this.appliedRevision = null;
@@ -567,7 +570,10 @@ export class CloudSyncController {
     }
   }
 
-  private async runPull(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>): Promise<PullResult | null> {
+  private async runPull(
+    runtime: SyncRuntime, transport: SyncTransport, generation: number,
+    sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>,
+  ): Promise<PullResult | null> {
     const baselineState = runtime.getState();
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
     const early = this.takeEarlyPull(runtime, transport, generation, sessionIdentity);
@@ -680,7 +686,9 @@ export class CloudSyncController {
     }
   }
 
-  private async assembleSnapshot(runtime: SyncRuntime, generation: number, sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>): Promise<SyncSnapshot | null> {
+  private async assembleSnapshot(
+    runtime: SyncRuntime, generation: number, sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>,
+  ): Promise<SyncSnapshot | null> {
     const contributors = runtime.getContributors();
     const createdAt = nowIso();
     // The snapshot replaces the stored one wholesale, so data owned by a
