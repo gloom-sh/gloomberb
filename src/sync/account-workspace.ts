@@ -1,5 +1,6 @@
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
+import { workspaceHost } from "../data/config/store";
 import { settleTickerWrites } from "../data/ticker-writes";
 import { saveConfigImmediately } from "../state/config-save-scheduler";
 import { createDefaultConfig, type AppConfig } from "../types/config";
@@ -14,6 +15,8 @@ const workspaceFields = [
 export interface WorkspaceHistory {
   baseline: Record<string, unknown>;
   memos: Record<string, unknown>;
+  /** Acknowledged ticker writes belonging to the pending collections memo, if any. */
+  adoptionProgress?: { batch: string; count: number };
 }
 
 export interface AccountWorkspace extends WorkspaceHistory {
@@ -51,14 +54,17 @@ export async function installAccountWorkspace(
   });
   const tickers = new Map((workspace?.tickers ?? []).map((ticker) => [ticker.metadata.ticker, ticker]));
   await settleTickerWrites(repository);
+  const saveConfig = () => saveConfigImmediately(next, { replaceWorkspace: true });
   if (repository.replaceAll) {
-    await repository.replaceAll([...tickers.values()]);
+    await repository.replaceAll([...tickers.values()], saveConfig);
   } else {
     for (const ticker of await repository.loadAllTickers()) {
       if (!tickers.has(ticker.metadata.ticker)) await repository.deleteTicker(ticker.metadata.ticker);
     }
     for (const ticker of tickers.values()) await repository.saveTicker(ticker);
+    await saveConfig();
   }
-  await saveConfigImmediately(next, { replaceWorkspace: true });
+  // What was saved may be a copy of it.
+  workspaceHost().workspaceReplaced?.(next);
   return { config: next, tickers };
 }

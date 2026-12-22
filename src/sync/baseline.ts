@@ -1,7 +1,7 @@
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
 import { SyncHistoryUnavailableError, type SyncBaselineStore } from "./types";
 import { logFailure } from "../utils/log-failure";
-import type { AccountWorkspace, AccountWorkspaceStore } from "./account-workspace";
+import type { AccountWorkspace, AccountWorkspaceStore, WorkspaceHistory } from "./account-workspace";
 
 const BASELINE_PLUGIN_ID = "core.sync";
 const BASELINE_KEY = "last-synced-payloads";
@@ -26,14 +26,62 @@ export function createAccountWorkspaceStore(pluginState: AppPluginStateStorePort
       return typeof target === "string" ? { accountId: target } : target;
     },
     archive: (accountId) => load<AccountWorkspace>(archiveKey(accountId)),
-    begin: (to, outgoing) => save({
-      ...(outgoing && { [archiveKey(outgoing.accountId)]: outgoing.workspace }),
-      [WORKSPACE_TRANSITION_KEY]: { accountId: to },
-    }),
-    finish: (id, { baseline, memos }) => save({
+    begin: (to, outgoing) => {
+      // The cursor is written separately after each row. Archive it with the
+      // memo before another account starts saving its own batch.
+      const adoptionProgress = outgoing && load<WorkspaceHistory["adoptionProgress"]>(PROGRESS_KEY);
+      return save({
+        ...(outgoing && { [archiveKey(outgoing.accountId)]: {
+          ...outgoing.workspace, ...(adoptionProgress && { adoptionProgress }),
+        } }),
+        [WORKSPACE_TRANSITION_KEY]: { accountId: to },
+      });
+    },
+    finish: (id, { baseline, memos, adoptionProgress }) => save({
       [ACCOUNT_KEY]: { id }, [BASELINE_KEY]: baseline, [MEMOS_KEY]: memos, [WORKSPACE_TRANSITION_KEY]: null,
+      // Claiming a legacy workspace in place keeps its existing progress.
+      ...(load(WORKSPACE_TRANSITION_KEY) && { [PROGRESS_KEY]: adoptionProgress ?? null }),
     }),
   };
+}
+
+type PluginStateDocument = Record<string, Record<string, unknown>>;
+
+/** What sync's own part of plugin state goes by beside a workspace whose keys end in `@`, a time and four characters. */
+const nameOfSyncHistory = (state: PluginStateDocument) => (
+  Object.keys(state).find((id) => /^core\.sync@\w{12}$/.test(id)) ?? BASELINE_PLUGIN_ID
+);
+
+/**
+ * Plugin state as it is written beside a workspace, `set`, that an older release does not find: the sync history goes
+ * by a name it does not know either. Found alone, the history would have it delete that workspace from the cloud.
+ */
+export function withSyncHistoryNamed(pluginState: string, set: string): string {
+  const { [BASELINE_PLUGIN_ID]: own, ...others } = JSON.parse(pluginState) as PluginStateDocument;
+  return own ? JSON.stringify({ ...others, [BASELINE_PLUGIN_ID + set]: own }) : pluginState;
+}
+
+export function withSyncHistoryFound(pluginState: string): string {
+  const state = JSON.parse(pluginState) as PluginStateDocument;
+  const { [nameOfSyncHistory(state)]: own, ...others } = state;
+  return own ? JSON.stringify({ ...others, [BASELINE_PLUGIN_ID]: own }) : pluginState;
+}
+
+/**
+ * Plugin state that was not written for `set`, the workspace saved beside it. An older release leaves the history it
+ * does not know. Any other is of an unknown owner. Unless a switch is under way it is now, to nobody: neither account's
+ * archive is made of what is saved, and the one signed in opens its own.
+ */
+export function withSyncHistoryOf(set: string, pluginState: string): string {
+  const state = JSON.parse(pluginState) as PluginStateDocument;
+  const name = nameOfSyncHistory(state);
+  const { [name]: own, [BASELINE_PLUGIN_ID]: _older, ...others } = state;
+  if (!own) return pluginState;
+  const isKnown = name === BASELINE_PLUGIN_ID + set || (own[WORKSPACE_TRANSITION_KEY] as { value?: unknown } | undefined)?.value;
+  const transition = { value: { accountId: null }, schemaVersion: 1, updatedAt: Date.now() };
+  return JSON.stringify({
+    ...others, [BASELINE_PLUGIN_ID]: { ...own, ...(!isKnown && { [WORKSPACE_TRANSITION_KEY]: transition }) },
+  });
 }
 
 /**

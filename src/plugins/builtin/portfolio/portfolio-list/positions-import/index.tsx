@@ -128,6 +128,7 @@ export function usePositionsImport({
       dataProvider: registry.marketData,
       zeroSummaries: file.ibkrZeroSummaries,
       skippedGroups: file.ibkrSkippedGroups,
+      skippedRows: file.skipped,
     });
 
     // The listing of a position whose ISIN trades in several places: one of them, null to skip it, undefined to leave it.
@@ -171,6 +172,8 @@ export function usePositionsImport({
     // The portfolio this preview made. Import again after a save that failed part way finishes in it, rather than making "Fidelity 2".
     let made: Portfolio | null = null;
     const commit = async (plan: PositionsImportPlan, _lookup: PositionSymbolLookup, target: PositionsImportTarget) => {
+      // Another app or CLI can have saved a listing before the pane sees the change.
+      const persisted = new Map((await registry.tickerRepository.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker]));
       const current = stateRef.current;
       let nextConfig = current.config;
       let portfolio: Portfolio;
@@ -193,6 +196,7 @@ export function usePositionsImport({
         config: nextConfig,
         holdings,
         current: (key) => current.tickers.get(key),
+        persisted,
       });
       if (applied.tickers.length === 0 && !applied.config) {
         notify({ type: "success", body: t("All positions already match the file.") });

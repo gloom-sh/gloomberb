@@ -10,6 +10,7 @@ import {
   parsePositionsBytes,
   parsePositionsFile,
   PositionsFileError,
+  readCusip,
   readIsin,
   SKIP_REASONS,
   type PositionsFile,
@@ -37,6 +38,22 @@ function skipped(file: PositionsFile) {
 }
 
 describe("broker exports", () => {
+  test("blank fields join the first compatible set before independent lookups", () => {
+    for (const [first, second] of [["EUR", "USD"], ["USD", "EUR"]]) {
+      const file = parsePositionsFile([
+        "Symbol,ISIN,Exchange,Shares,Price Currency",
+        `AAPL,US0378331005,NASDAQ,1,${first}`,
+        `AAPL,US0378331005,NASDAQ,2,${second}`,
+        ",US0378331005,,3,",
+        `AAPL,US0378331005,NASDAQ,4,${second}`,
+        "AAPL,,NASDAQ,5,",
+      ].join("\n"), NOW);
+      expect(file.positions.map(({ setId, lines }) => [setId, lines])).toEqual([
+        [2, [2]], [3, [3, 5]], [2, [4]], [6, [6]],
+      ]);
+    }
+  });
+
   test("named Flex currencies override broker defaults for position values", () => {
     const file = parsePositionsFile([
       "CurrencyPrimary,Symbol,ListingExchange,Position,CostBasisPrice,Cost Currency,Trading Currency",
@@ -326,13 +343,14 @@ describe("broker exports", () => {
     expect(suppressedMarketLot.positions).toMatchObject([
       { symbol: "AAPL:NASDAQ", exchange: "US", ibkrLotVenues: ["US", "NASDAQ"], ibkrSymbolVenues: ["NASDAQ"], shares: 7 },
     ]);
-    // Aggregation of a market-wide row and an explicit symbol-venue row preserves both constraints in either order.
+    // Keep the explicit symbol and market constraints on their own row in either order.
     for (const rows of [
       ["A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY", "B,Core,,US0378331005,2,USD,,LOT"],
       ["B,Core,,US0378331005,2,USD,,LOT", "A,Core,AAPL:NASDAQ,US0378331005,7,USD,US,SUMMARY"],
     ]) {
-      expect(read(header, ...rows).positions).toMatchObject([
-        { exchange: "US", ibkrSymbolVenues: ["NASDAQ"], shares: 9 },
+      expect(read(header, ...rows).positions.sort((a, b) => b.shares - a.shares)).toMatchObject([
+        { ticker: "AAPL:NASDAQ", exchange: "US", ibkrSymbolVenues: ["NASDAQ"], shares: 7 },
+        { ticker: null, exchange: null, shares: 2 },
       ]);
     }
     const cnQualified = read(
@@ -764,7 +782,7 @@ describe("European headers and numbers", () => {
     expect(named.positions[0]!.lookupSymbol).toBe("IE00B4L5Y983");
   });
 
-  test("rows of one ISIN on different listings stay apart, each with a key of its own; rows that agree or say nothing add up", () => {
+  test("rows of one ISIN on different or unspecified listings stay apart, while matching rows add up", () => {
     const file = parsePositionsFile([
       "Ticker;ISIN;Quantity;Exchange;Currency",
       "IWDA;IE00B4L5Y983;10;AMS;EUR",
@@ -774,9 +792,9 @@ describe("European headers and numbers", () => {
       "SAP;DE0007164600;4;XETRA;EUR",
     ].join("\n"), NOW);
     expect(file.positions.map((position) => [position.lookupSymbol, position.symbol, position.shares, position.exchange, position.lines])).toEqual([
-      // The third row names no ticker or venue: it is the first listing's.
-      ["IE00B4L5Y983@IWDA/AMS/EUR", "IWDA", 12, "AMS", [2, 4]],
+      ["IE00B4L5Y983@IWDA/AMS/EUR", "IWDA", 10, "AMS", [2]],
       ["IE00B4L5Y983@EUNL/XETRA/EUR", "EUNL", 5, "XETRA", [3]],
+      ["IE00B4L5Y983@EUR", "IE00B4L5Y983", 2, null, [4]],
       // Xetra and XETRA are one venue.
       ["DE0007164600", "SAP", 7, "Xetra", [5, 6]],
     ]);
@@ -845,6 +863,31 @@ describe("European headers and numbers", () => {
     expect(file.skipped).toEqual([]);
     const wkn = parsePositionsFile("Bezeichnung;WKN;Stück\nTOTAL SE;850727;10\nSumme;;10\n", NOW);
     expect(skipped(wkn)).toEqual([["TOTAL SE", SKIP_REASONS.wknOnly]]);
+  });
+
+  test("one filled cell is a holding without a count when it reads as an identifier, whatever its column; footers and totals are not", () => {
+    const skipped = (text: string) => parsePositionsFile(text, NOW).skipped.map((row) => [row.line, row.kind, row.symbol ?? row.cusip ?? row.wkn]);
+    const lone = (header: string, ...rows: string[]) => skipped([header, ...rows].join("\n"));
+    expect(lone("ISIN,Shares", "US0378331005,--", "US03783310 05,")).toEqual([[2, "noShares", "US0378331005"], [3, "noShares", "US0378331005"]]);
+    expect(lone("Name,Symbol/ISIN,Amount", ",US0378331005,-")).toEqual([[2, "noShares", "US0378331005"]]);
+    expect(lone("Symbol,Shares", "0700,--", "7203.T,", "7203.T,--", "5:HKG,", "SAP:XETRA,", "brk.b,--", "285A,--").map(([, kind, symbol]) => [kind, symbol]))
+      .toEqual(["0700", "7203.T", "7203.T", "0005:HKG", "SAP:XETRA", "BRK.B", "285A"].map((symbol) => ["noShares", symbol]));
+    expect(lone("Name,CUSIP,WKN,Shares", ",037833100,,--", ",037833100,,", ",,865985,--", ",,A0RPWH,"))
+      .toEqual([[2, "noShares", "037833100"], [3, "noShares", "037833100"], [4, "noShares", "865985"], [5, "noShares", "A0RPWH"]]);
+    // A number alone is as likely a year, a page or an account.
+    expect(lone("Symbol,CUSIP,WKN,Shares", "2025,,,", "0700,,,", "10:30,,,", ",123456789,,", ",,865985,", "MSFT,,,3")).toEqual([]);
+    // A security named Total has a CUSIP. A total line has none.
+    expect(lone("Name,CUSIP,WKN,Shares", "TOTAL SE ADR,89151E109,,4", "Total,,,4")).toEqual([[2, "noTicker", "89151E109"]]);
+    expect(lone("Symbol,ISIN,Shares", "MSFT,,--", "Total,,", "Summe,--,--", "Positions Total,,", "Figures are delayed.,,", "brk.b,,", "401K,,", "Notes,--,--", "12,,", "2025-01-31,,"))
+      .toEqual([[2, "noShares", "MSFT"]]);
+    // A character off, it cannot be looked up, but it was a security.
+    expect(lone("Name,ISIN,Shares", "Apple,US0378331006,5", "Fund,N/A,5", "Fund,PLAN 12,5").map(([, kind]) => kind)).toEqual(["badIsin", "noTicker", "noTicker"]);
+  });
+
+  test("a CUSIP reads with spaces, and with the leading zeros a spreadsheet dropped only when its check digit holds", () => {
+    expect(["037833100", "037833 10 0", "37833100", "1055102", "02079K305"].map(readCusip))
+      .toEqual(["037833100", "037833100", "037833100", "001055102", "02079K305"]);
+    expect(["", "--", "N/A", "000000000", "37833101", "SEE NOTES", "US0378331005"].map(readCusip)).toEqual(Array(7).fill(null));
   });
 
   test("a bare Quote column is a price, never the share count; Italian fund units read by their own names", () => {
@@ -985,14 +1028,12 @@ describe("files", () => {
     expect(() => parsePositionsFile(`Symbol,Quantity\n${rows.join("\n")}\n`, NOW)).toThrow(/at most 1,000/);
   });
 
-  test("a row whose symbol is not a ticker, one without shares, and rows of one symbol in two currencies are skipped", () => {
+  test("invalid rows are skipped and currency conflicts retain their listing for lookup", () => {
     const file = parsePositionsFile("Symbol,Shares,Avg Cost,Currency\nSee note 1,3,10,USD\nAMZN,,180,USD\nNESN,10,90,CHF\nNESN,5,95,EUR\n", NOW);
-    expect(file.positions).toEqual([]);
-    expect(skipped(file)).toEqual([
-      ["See note 1", SKIP_REASONS.notSymbol],
-      ["AMZN", SKIP_REASONS.noShares],
-      ["NESN", `${SKIP_REASONS.currencies} (CHF, EUR)`],
-      ["NESN", `${SKIP_REASONS.currencies} (CHF, EUR)`],
-    ]);
+    expect(skipped(file)).toEqual([["See note 1", SKIP_REASONS.notSymbol], ["AMZN", SKIP_REASONS.noShares]]);
+    expect(file.positions).toMatchObject([{
+      symbol: "NESN", currency: null, avgCost: null,
+      conflict: [4, 5].map((line) => ({ line, kind: "currencies", reason: `${SKIP_REASONS.currencies} (CHF, EUR)` })),
+    }]);
   });
 });

@@ -159,7 +159,7 @@ describe("cloud-prompts injection boundary", () => {
         getViewportWidth: () => 120,
         placement: "header",
         plan: "plus",
-        continueUpgrade: () => {},
+        continueUpgrade: async () => {},
       }, { recordIntent: false });
     } finally {
       disposePrompts();

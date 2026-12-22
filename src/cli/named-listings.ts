@@ -1,6 +1,6 @@
 import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
 import { resolveTickerSearch, upsertTickerFromSearchResult } from "../tickers/search";
-import { listingChoices, savedChoice, verifiedListing, type QuickAddListing } from "../tickers/collection-listings";
+import { listingChoices, retainListingIsin, savedChoice, verifiedListing, type QuickAddListing } from "../tickers/collection-listings";
 import { readListingNames } from "../tickers/search/listing-names";
 import { equityListingKey } from "../tickers/search/mainland-names";
 import { parseExplicitVenueQuery } from "../tickers/search/ranking";
@@ -45,8 +45,16 @@ export async function namedListings(input: string, tickers: Map<string, TickerRe
   return { choices, exact: scoped.exact && scoped.listings.length === 1 && choices.length === 1 };
 }
 
+/** Verification reads do not replace the live rows on which ordinary edits are based. */
+export async function listingSnapshot(store: TickerSource, symbol: string, source?: string) {
+  // Snapshot mode waits for both repository promises and queued commits.
+  // The cleanup wait alone accepts failed writes and has no deadline.
+  const rows = await store.loadAllTickers("snapshot", source ? [symbol, source] : [symbol]);
+  return new Map(rows.map(ticker => [ticker.metadata.ticker, ticker]));
+}
+
 /** Re-resolve the selected key without saved aliases. Never publish a tentative row. */
-export async function verifiedAdd(
+export async function verifiedAddWithChoice(
   choice: QuickAddListing, store: TickerSource, provider: DataProvider,
   kind: "watchlist" | "portfolio", collectionId: string,
 ) {
@@ -56,13 +64,26 @@ export async function verifiedAdd(
   if (found?.kind !== "provider") return null;
   const quote = await provider.getQuote(symbol, exchange, { cacheMode: "refresh", instrument: null });
   if (!quote || isQuoteStaleForCurrentSession(quote) || !verifiedListing(choice, found, quote)) return null;
-  const tickers = new Map((await store.loadAllTickers()).map(ticker => [ticker.metadata.ticker, ticker]));
+  const tickers = await listingSnapshot(store, choice.key, choice.savedSymbol);
   const saved = savedChoice(choice, tickers, kind, collectionId, quote, found.result.companyId);
-  if (saved) return saved;
-  const staged = new StagedTickerRepository(store);
+  // A local directory choice may only learn the issuer here. Retain it
+  // through the picker or position form for the confirmation lookup.
+  const companyId = found.result.companyId;
+  const verifiedChoice = companyId ? { ...choice, verify: { ...choice.verify, companyId } } : choice;
+  if (choice.savedSymbol && choice.savedSymbol !== saved?.metadata.ticker) return null;
+  if (saved) {
+    const confirmed = retainListingIsin(verifiedChoice, saved);
+    return { ticker: saved, quote, choice: { ...confirmed, savedSymbol: saved.metadata.ticker } };
+  }
+  // Staging also probes bare and venue-qualified keys. Keep those reads on the same snapshot.
+  const staged = new StagedTickerRepository(store, tickers);
   const { ticker, created } = await upsertTickerFromSearchResult(staged, {
     ...found.result, currency: quote.currency, exchange,
   });
   if (!created || equityListingKey(ticker.metadata.ticker, ticker.metadata.exchange) !== choice.key) return null;
-  return ticker;
+  return { ticker, quote, choice: verifiedChoice };
+}
+
+export async function verifiedAdd(...args: Parameters<typeof verifiedAddWithChoice>) {
+  return (await verifiedAddWithChoice(...args))?.ticker ?? null;
 }

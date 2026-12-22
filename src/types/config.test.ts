@@ -163,9 +163,9 @@ describe("materializeDetachedPanesAsFloating", () => {
 
 describe("normalizePaneLayout", () => {
   // INS alone is the market's insider buying: its unbound pane is a view, not
-  // a pane that lost its ticker, so loading a layout neither drops it nor
-  // links it to the portfolio list as it does an unbound quote monitor.
-  test("keeps an unbound INS pane unbound and links or drops other unbound ticker panes", () => {
+  // a pane that lost its ticker, so loading a layout does not link it to the
+  // portfolio list as it does an unbound quote monitor. Neither is ever dropped.
+  test("keeps an unbound INS pane unbound, and links another unbound ticker pane to the list or keeps it", () => {
     const layout: LayoutConfig = {
       dockRoot: { kind: "split", axis: "horizontal", ratio: 0.5, first: { kind: "pane", instanceId: "list" }, second: { kind: "split", axis: "vertical", ratio: 0.5, first: { kind: "pane", instanceId: "ins" }, second: { kind: "pane", instanceId: "quote" } } },
       instances: [
@@ -183,6 +183,11 @@ describe("normalizePaneLayout", () => {
       ins: { kind: "none" },
       quote: { kind: "follow", sourceInstanceId: "list" },
     });
-    expect(bindings(normalizePaneLayout(layout))).toEqual({ list: { kind: "none" }, ins: { kind: "none" } });
+    const kept = normalizePaneLayout(layout);
+    expect(bindings(kept)).toEqual({ list: { kind: "none" }, ins: { kind: "none" }, quote: { kind: "none" } });
+    expect(kept.dockRoot).toEqual(layout.dockRoot);
+
+    const blank = { ...layout, instances: layout.instances.map((instance) => ({ ...instance, binding: { kind: "fixed" as const, symbol: " " } })) };
+    expect(bindings(normalizePaneLayout(blank))).toEqual({ list: { kind: "none" }, ins: { kind: "none" }, quote: { kind: "none" } });
   });
 });

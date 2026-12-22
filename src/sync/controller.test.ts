@@ -1,4 +1,4 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import {
   appReducer,
   createInitialState,
@@ -6,9 +6,18 @@ import {
   type AppState,
 } from "../core/state/app/state";
 import { runTickerWrite } from "../data/ticker-writes";
+import { BROWSER_STORAGE_KEYS } from "../data/json-storage";
+import { resolveInitialAppConfig } from "../app/app-bootstrap-state";
+import { buildDesk, DESKS } from "../layout/desks";
+import { applyFirstRunLayout, buildFirstRunLayout, onboardingDeskLayoutId } from "../components/onboarding/first-run-workspace";
+import * as configStore from "../data/config/store";
+import { createBrowserConfigStore } from "../renderers/browser/config-host";
+import { createSharedCloud } from "../test-support/sync-cloud";
+import { captureConfigSaves } from "../test-support/config-store";
+import { flushPendingPersistence } from "../state/persist-scheduler";
 import { TickerRepository } from "../data/ticker-repository";
 import { normalizeConfigForSave, normalizeLoadedConfig } from "../data/config/store/normalize";
-import { createDefaultConfig, createPaneInstance } from "../types/config";
+import { createBlankLayout, createDefaultConfig, createPaneInstance } from "../types/config";
 import { materializeDetachedLayouts } from "../core/state/app/layout";
 import {
   __syncContributorInternalsForTests,
@@ -40,6 +49,7 @@ import {
 } from "./types";
 
 afterEach(removeTempDbFiles);
+const configSaves = captureConfigSaves();
 
 type SyncRuntimeOptions = Parameters<typeof syncRuntime>[0];
 
@@ -57,9 +67,11 @@ function syncRuntime({
   getState = () => ({} as AppState),
   dispatch = () => {},
   baselineStore,
+  tickerRepository,
   getSessionIdentity,
   getAccountId,
 }: {
+  tickerRepository?: TickerRepository;
   transport: SyncTransport;
   contributors?: SyncContributor[];
   getState?: () => AppState;
@@ -71,7 +83,7 @@ function syncRuntime({
   return {
     getState,
     dispatch,
-    tickerRepository: {} as TickerRepository,
+    tickerRepository: tickerRepository ?? {} as TickerRepository,
     ...(baselineStore ? { baselineStore } : {}),
     getSessionIdentity,
     getAccountId,
@@ -763,6 +775,7 @@ test.each([
 
 test("history the cloud already holds is saved again first, and a new runtime merges against it without reading it back", async () => {
   const syncedConfig = createDefaultConfig("/tmp/gloomberb-sync-held-history-test");
+  syncedConfig.layouts.forEach((tab, i) => { tab.id = `tab-${i}`; });
   const portfolio = (id: string) => ({ id, name: id, currency: "USD" });
   const payloadWith = (ids: string[]) => __syncContributorInternalsForTests.collectCoreConfigPayload({
     ...syncedConfig, portfolios: ids.map(portfolio),
@@ -1400,47 +1413,11 @@ test("a broker profile removed on one device stays removed after another device 
 });
 
 /**
- * One account's synced copy, replaced whole by each push. Like the Cloud with
- * If-Match, it refuses a push merged with an older revision than it holds.
- */
-function createSharedCloud() {
-  let snapshot: SyncSnapshot | null = null;
-  let revision = 0;
-  return {
-    config: () => snapshot?.contributors["core.config"]?.payload as AppState["config"] | undefined,
-    updateConfig: (update: (config: AppState["config"]) => AppState["config"]) => {
-      const contributor = snapshot!.contributors["core.config"]!;
-      snapshot = { ...snapshot!, contributors: { ...snapshot!.contributors, "core.config": {
-        ...contributor, payload: update(contributor.payload as AppState["config"]),
-      } } };
-      revision += 1;
-    },
-    transport: (device: { online: boolean; duringPull?: () => void; beforePush?: () => Promise<void> }): SyncTransport => ({
-      id: "shared-cloud",
-      isAvailable: () => true,
-      pullSnapshot: async () => {
-        if (!device.online) throw new Error("offline");
-        const response = { snapshot, revision: snapshot ? revision : null, updatedAt: snapshot?.createdAt ?? null };
-        device.duringPull?.();
-        return response;
-      },
-      pushSnapshot: async (next, options) => {
-        await device.beforePush?.();
-        if (options?.baseRevision != null && options.baseRevision !== revision) throw new SyncRevisionConflictError();
-        snapshot = next;
-        revision += 1;
-        return { revision, updatedAt: next.createdAt };
-      },
-    }),
-  };
-}
-
-/**
  * A signed-in app on its own machine. Its config, sync baseline and memos
  * survive a restart. A terminal has no desktop windows, so like the terminal
  * app it draws a pane in one as a floating pane.
  */
-function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string, { terminal = false } = {}) {
+function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string, { terminal = false, repository }: { terminal?: boolean; repository?: TickerRepository } = {}) {
   let config = createDefaultConfig(`/devices/${name}`);
   let baseline: Record<string, unknown> | null = null;
   let memos: Record<string, unknown> | null = null;
@@ -1448,6 +1425,14 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
   let controller: CloudSyncController | null = null;
   const device = {
     online: true,
+    contributor: coreConfigSyncContributor,
+    phase: () => controller!.getStatus().phase,
+    history: () => ({ baseline: baseline?.["core.config"], memo: memos?.["core.config"] }),
+    restartFromDisk: () => {
+      const saved = configSaves.findLast(entry => entry.dataDir === config.dataDir);
+      device.restart(saved ?? createDefaultConfig(config.dataDir));
+    },
+    afterPush: undefined as (() => void) | undefined,
     duringPull: undefined as (() => void) | undefined,
     beforePush: undefined as (() => Promise<void>) | undefined,
     /** Sees what sync is about to apply, as the app does before it applies it. */
@@ -1462,15 +1447,16 @@ function createDevice(cloud: ReturnType<typeof createSharedCloud>, name: string,
     whenIdle: () => controller!.whenIdle(),
     mergedPulls: () => controller!.getMergedPullCount(),
     /** Quits, then launches again from config.json, read the way a launch reads it. */
-    restart: () => {
-      config = state?.config ?? config;
+    restart: (disk?: AppState["config"]) => {
+      config = disk ?? state?.config ?? config;
       controller?.clearRuntime();
       const saved = JSON.parse(JSON.stringify(normalizeConfigForSave(config))) as Record<string, unknown>;
       const loaded = normalizeLoadedConfig(saved, config.dataDir).config;
       state = createInitialState(terminal ? materializeDetachedLayouts(loaded) : loaded);
       controller = startController({
         transport: cloud.transport(device),
-        contributors: [coreConfigSyncContributor],
+        tickerRepository: repository,
+        contributors: repository ? [device.contributor, coreCollectionsSyncContributor] : [device.contributor],
         getState: () => state,
         dispatch: (action) => {
           device.onSyncDispatch?.(action);
@@ -1674,7 +1660,1432 @@ test("a link's view is opened again on the layout a first sync takes, and reache
   }
 });
 
-test("a layout edited offline wins over an older cloud edit and gives way to a newer one", async () => {
+type Device = ReturnType<typeof createDevice>;
+
+function addPane(device: Device, instanceId: string) {
+  const { layout } = device.state.config;
+  device.dispatch({ type: "UPDATE_LAYOUT", layout: {
+    ...layout,
+    instances: [...layout.instances, createPaneInstance("help", { instanceId })],
+    floating: [...layout.floating, { instanceId, x: 4, y: 3, width: 55, height: 17 }],
+  } });
+}
+
+async function syncedDevices() {
+  const cloud = createSharedCloud();
+  const web = createDevice(cloud, "web");
+  const desktop = createDevice(cloud, "desktop");
+  const config = desktop.state.config;
+  desktop.dispatch({ type: "SET_CONFIG", config: {
+    ...config, layouts: config.layouts.map((tab, index) => ({ ...tab, id: `tab-${index}` })),
+  } });
+  await desktop.sync("startup");
+  await web.sync("startup");
+  return { cloud, web, desktop };
+}
+
+async function expectConvergence(cloud: ReturnType<typeof createSharedCloud>, devices: Device[], names: string[]) {
+  const revision = cloud.revision();
+  for (const device of devices) {
+    await device.sync("poll");
+    device.restart();
+    await device.sync("startup");
+    expect(device.layoutNames()).toEqual(names);
+    const { layout, layouts, activeLayoutIndex } = device.state.config;
+    expect(layout).toEqual(layouts[activeLayoutIndex]!.layout);
+    expect(layouts.map(tab => tab.id)).toEqual(cloud.config()!.layouts.map(tab => tab.id));
+  }
+  expect(cloudLayoutNames(cloud)).toEqual(names);
+  const remote = cloud.config()!;
+  expect(remote.layout).toEqual(remote.layouts[remote.activeLayoutIndex]!.layout);
+  expect(cloud.revision()).toBe(revision);
+}
+
+/** The v0.21.4 wire format and memo. A later offline edit sends the entire local list.
+ * After adopting a workspace the old client echoes only the fields it understands. */
+function legacyConfigContributor(): SyncContributor {
+  const { collectCoreConfigPayload, layoutIntent } = __syncContributorInternalsForTests;
+  return {
+    id: "core.config",
+    schemaVersion: 1,
+    observe({ state, baselinePayload, memo }) {
+      const intent = layoutIntent(state.config);
+      if (baselinePayload && intent !== layoutIntent(baselinePayload) && intent !== (memo.get() as { intent?: string } | null)?.intent) {
+        memo.set({ intent, editedAt: Date.now() });
+      }
+    },
+    apply(payload, { state, dispatch, memo, baselinePayload }) {
+      const { layout, layouts, activeLayoutIndex, layoutEditedAt } = payload as AppState["config"] & { layoutEditedAt: number };
+      const previous = memo!.get() as { editedAt: number; synced?: unknown } | null;
+      if (previous && !previous.synced && layoutIntent(state.config) !== layoutIntent(baselinePayload)
+        && previous.editedAt > layoutEditedAt) return;
+      const config = { ...state.config, layout, layouts, activeLayoutIndex };
+      dispatch({ type: "SET_CONFIG", config });
+      memo!.set({ intent: layoutIntent(config), editedAt: layoutEditedAt, synced: { layout, layouts, activeLayoutIndex, layoutEditedAt } });
+    },
+    collect({ state, memo }) {
+      const saved = memo!.get() as { editedAt: number; synced?: object } | null;
+      return { ...collectCoreConfigPayload(state.config) as object, layoutEditedAt: saved?.editedAt ?? Date.now(), ...saved?.synced };
+    },
+  };
+}
+
+test("a later v0.21.4 whole-workspace push cannot delete an unseen tab and alternating polls settle", async () => {
+  const cloud = createSharedCloud();
+  const current = createDevice(cloud, "current");
+  const old = createDevice(cloud, "old");
+  old.contributor = legacyConfigContributor();
+  old.restart();
+  try {
+    setSystemTime(new Date("2026-10-14T09:00:00Z"));
+    current.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+    current.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+    await current.sync("startup");
+    await old.sync("startup");
+    old.online = false;
+    current.dispatch({ type: "NEW_LAYOUT", name: "B" });
+    await current.sync("state-change");
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    old.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "A edited" });
+    await old.sync("state-change");
+    old.online = true;
+    await old.sync("poll");
+    expect(cloudLayoutNames(cloud)).toEqual(["A edited"]);
+    expect(cloud.config()).not.toHaveProperty("layoutEditTimes");
+    await current.sync("poll");
+    expect(cloudLayoutNames(cloud)).toEqual(["A edited", "B"]);
+    await old.sync("poll");
+    await current.sync("poll");
+    const revision = cloud.revision();
+    for (let i = 0; i < 3; i++) {
+      await old.sync("poll");
+      await current.sync("poll");
+    }
+    expect(old.layoutNames()).toEqual(["A edited", "B"]);
+    expect(current.layoutNames()).toEqual(old.layoutNames());
+    expect(cloud.revision()).toBe(revision);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a missing tab without valid edit metadata is restored even if the last push already had it", async () => {
+  const { cloud, desktop } = await syncedDevices();
+  // All three edits have the same timestamp, so a repair can be byte-for-byte identical to our last push.
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "First" });
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Second" });
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 2, name: "Keep" });
+  await desktop.sync("state-change");
+  cloud.updateConfig(config => ({ ...config, layouts: config.layouts.slice(0, 2) }));
+  await desktop.sync("poll");
+  expect(cloudLayoutNames(cloud)).toEqual(["First", "Second", "Keep"]);
+});
+
+test.each([false, true])("upgrading a v0.21.4 baseline and memo keeps edits and deletions (offline edit %s)", async (edit) => {
+  const cloud = createSharedCloud();
+  const peer = createDevice(cloud, "peer");
+  const upgrading = createDevice(cloud, "upgrading");
+  peer.contributor = legacyConfigContributor();
+  peer.restart();
+  upgrading.contributor = legacyConfigContributor();
+  upgrading.restart();
+  peer.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  peer.dispatch({ type: "NEW_LAYOUT", name: "Existing" });
+  await peer.sync("startup");
+  await upgrading.sync("startup");
+  if (edit) {
+    upgrading.online = false;
+    upgrading.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Offline" });
+    await upgrading.sync("state-change");
+  }
+  expect(upgrading.history().baseline).not.toHaveProperty("layoutEditTimes");
+  expect(upgrading.history().memo).not.toHaveProperty("tabs");
+  peer.contributor = coreConfigSyncContributor;
+  peer.restart();
+  peer.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+  peer.dispatch({ type: "NEW_LAYOUT", name: "New" });
+  await peer.sync("startup");
+  upgrading.contributor = coreConfigSyncContributor;
+  upgrading.online = true;
+  upgrading.restart();
+  await upgrading.sync("startup");
+  await expectConvergence(cloud, [peer, upgrading], [edit ? "Offline" : "Home", "Existing", "New"]);
+});
+
+function removeTabIds(device: Device, start: number) {
+  const config = device.state.config;
+  device.dispatch({ type: "SET_CONFIG", config: {
+    ...config, layouts: config.layouts.map((tab, i) => i < start ? tab : { ...tab, id: undefined }),
+  } });
+}
+
+test.each([false, true])("a lost push response keeps two identical tabs exactly once each (legacy %s)", async legacy => {
+  const { cloud, web, desktop } = await syncedDevices();
+  for (let i = 0; i < 2; i++) web.dispatch({ type: "NEW_LAYOUT", name: "Twin" });
+  if (legacy) removeTabIds(web, 3);
+  web.afterPush = () => { throw new Error("response lost"); };
+  await web.sync("state-change");
+  web.afterPush = undefined;
+  const uploaded = cloud.config()!.layouts.slice(3).map(tab => tab.id);
+  web.restartFromDisk();
+  const saved = web.state.config.layouts.slice(3).map(tab => tab.id);
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
+  expect(new Set(uploaded.filter(Boolean)).size).toBe(2);
+  expect(saved).toEqual(uploaded);
+});
+
+test("retrying a pane edit keeps the original unacknowledged tab as its comparison point", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const before = cloud.config()!;
+  web.dispatch({ type: "NEW_LAYOUT", name: "Notes" });
+  web.afterPush = () => { throw new Error("response lost"); };
+  await web.sync("state-change");
+  web.afterPush = undefined;
+  const original = cloud.config()!;
+  // A legacy writer omits Notes. A later whole-workspace save includes
+  // the original blank Notes again, with a newer workspace date.
+  cloud.updateConfig(() => before);
+  addPane(web, "help:notes");
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("state-change");
+  web.beforePush = undefined;
+  cloud.updateConfig(() => ({
+    ...__syncContributorInternalsForTests.collectCoreConfigPayload(original) as AppState["config"],
+    layoutEditedAt: Date.now() + 1000,
+  }));
+  await web.sync("poll");
+  await desktop.sync("poll");
+  for (const config of [web.state.config, desktop.state.config, cloud.config()!]) {
+    expect(config.layouts.at(-1)?.layout.instances.map(pane => pane.instanceId)).toEqual(["help:notes"]);
+  }
+});
+
+test.each(["first", "latest"])("a newer peer edit matching the %s attempted upload wins", async version => {
+  try {
+    const { cloud, web, desktop } = await syncedDevices();
+    web.dispatch({ type: "NEW_LAYOUT", name: "A" });
+    await web.sync("state-change");
+    await desktop.sync("poll");
+    setSystemTime(new Date(1_800_000_001_000));
+    web.dispatch({ type: "RENAME_LAYOUT", index: 3, name: "B" });
+    web.beforePush = async () => { throw new Error("rejected"); };
+    await web.sync("state-change");
+    web.beforePush = undefined;
+    setSystemTime(new Date(1_800_000_002_000));
+    addPane(web, "help:later");
+    if (version === "first") {
+      web.afterPush = () => { throw new Error("response lost"); };
+      await web.sync("state-change");
+      web.afterPush = undefined;
+      await desktop.sync("poll");
+      desktop.dispatch({ type: "SWITCH_LAYOUT", index: 3 });
+      expect(desktop.state.config.layout.instances[0]?.instanceId).toBe("help:later");
+    }
+    setSystemTime(new Date(1_800_000_003_000));
+    if (version === "first") desktop.dispatch({ type: "UPDATE_LAYOUT", layout: createBlankLayout() });
+    else desktop.dispatch({ type: "RENAME_LAYOUT", index: 3, name: "B" });
+    await desktop.sync("state-change");
+    await web.sync("poll");
+    for (const config of [web.state.config, cloud.config()!]) {
+      expect(config.layouts[3]?.name).toBe("B");
+      expect(config.layouts[3]?.layout.instances).toEqual([]);
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("deleting an edited retry after a lost response recognizes the latest upload", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  web.dispatch({ type: "NEW_LAYOUT", name: "Notes" });
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("state-change");
+  web.beforePush = undefined;
+  addPane(web, "help:notes");
+  web.afterPush = () => { throw new Error("response lost"); };
+  await web.sync("state-change");
+  web.afterPush = undefined;
+  await desktop.sync("poll");
+  expect(desktop.layoutNames()).toContain("Notes");
+  web.dispatch({ type: "DELETE_LAYOUT", index: 3 });
+  await web.sync("state-change");
+  await expectConvergence(cloud, [desktop, web], DEFAULT_LAYOUT_NAMES);
+});
+
+test("a pull interrupted after saving idless twins but before recording history matches each once", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Twin" });
+  const twin = { ...desktop.state.config.layouts.at(-1)!, id: undefined };
+  cloud.updateConfig(config => ({ ...config, layouts: [...config.layouts, twin, twin] }));
+  const history = web.history();
+  let savedHistory: unknown;
+  spyOn(configStore, "saveConfig").mockImplementationOnce(async config => {
+    configSaves.push(config);
+    savedHistory = web.history();
+    web.restartFromDisk();
+  });
+  await web.sync("poll");
+  expect(savedHistory).toMatchObject(history);
+  expect(web.history().baseline).toEqual(history.baseline);
+  expect(web.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
+  await web.sync("startup");
+  expect(web.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Twin", "Twin"]);
+  expect(new Set(cloud.config()!.layouts.map(tab => tab.id).filter(Boolean)).size).toBe(5);
+});
+
+test("two devices migrating the same legacy rename agree on one tab after rejected pushes", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  const publish = (name: string) => cloud.updateConfig(config => ({
+    ...__syncContributorInternalsForTests.collectCoreConfigPayload(config) as AppState["config"],
+    layouts: [...config.layouts.slice(0, 3), { name, nameIsDefault: false, layout: createBlankLayout() }],
+  }));
+  publish("First");
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("poll");
+  publish("Renamed");
+  web.beforePush = undefined;
+  await web.sync("poll");
+  publish("Renamed");
+  await desktop.sync("poll");
+  await web.sync("poll");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Renamed"]);
+});
+
+function fullBrowserStore() {
+  return createBrowserConfigStore({
+    getItem: () => null,
+    setItem: key => {
+      if (key === BROWSER_STORAGE_KEYS.config) throw new DOMException("full", "QuotaExceededError");
+    },
+    removeItem: () => {},
+  });
+}
+
+test.each(["initDataDir", "resetAllData"] as const)("browser %s keeps working when the config key rejects writes", async method => {
+  const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+  for (const browser of [fullBrowserStore(), createBrowserConfigStore({
+    getItem: blocked, setItem: blocked, removeItem: blocked,
+  })]) {
+    await browser[method]("browser://local");
+    expect((await browser.loadConfig("browser://local")).onboardingComplete).toBe(true);
+  }
+});
+
+test("blocked browser config writes defer only layouts while both contributors sync in both directions", async () => {
+  const cloud = createSharedCloud();
+  const db = new AppPersistence(":memory:");
+  const peer = new AppPersistence(":memory:");
+  const desktop = createDevice(cloud, "desktop", { repository: new TickerRepository(peer.tickers) });
+  const web = createDevice(cloud, "web", { repository: new TickerRepository(db.tickers) });
+  const edit = (device: Device, symbol: string) => {
+    device.dispatch({ type: "SET_CONFIG", config: {
+      ...device.state.config, watchlists: [{ id: "list", name: symbol }],
+      portfolios: [{ id: "portfolio", name: symbol, currency: "USD" }],
+    } });
+    device.dispatch({ type: "UPDATE_TICKER", ticker: createTestTicker(symbol, symbol, { watchlists: ["list"] }) });
+  };
+  const check = (device: Device, symbol: string) => {
+    expect(device.state.config.watchlists[0]?.name).toBe(symbol);
+    expect(device.state.config.portfolios[0]?.name).toBe(symbol);
+    expect(device.state.tickers.has(symbol)).toBe(true);
+  };
+  try {
+    await desktop.sync("startup");
+    await web.sync("startup");
+    const baseline = web.history().baseline as AppState["config"];
+    const browser = fullBrowserStore();
+    spyOn(configStore, "saveConfig").mockImplementation(async (config, options) => {
+      if (config.dataDir === "/devices/web") return browser.saveConfig(config, options);
+      configSaves.push(config);
+    });
+    // Same revision: the failed save happens in collect, without apply.
+    web.dispatch({ type: "NEW_LAYOUT", name: "Web" });
+    edit(web, "MSFT");
+    await web.sync("state-change");
+    await desktop.sync("poll");
+    check(desktop, "MSFT");
+    expect(cloudLayoutNames(cloud)).toEqual(DEFAULT_LAYOUT_NAMES);
+    // New revision: apply must let the other contributor run too.
+    desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+    edit(desktop, "AAPL");
+    await desktop.sync("state-change");
+    await web.sync("poll");
+    check(web, "AAPL");
+    edit(web, "NVDA");
+    await web.sync("state-change");
+    await desktop.sync("poll");
+    check(desktop, "NVDA");
+    expect(web.layoutNames()).toContain("Web");
+    expect(cloudLayoutNames(cloud)).toEqual([...DEFAULT_LAYOUT_NAMES, "Desktop"]);
+    expect((web.history().baseline as AppState["config"]).layouts).toEqual(baseline.layouts);
+    expect(web.phase()).toBe("error");
+    spyOn(configStore, "saveConfig").mockImplementation(async config => { configSaves.push(config); });
+    await web.sync("poll");
+    await expectConvergence(cloud, [web, desktop], [...DEFAULT_LAYOUT_NAMES, "Desktop", "Web"]);
+  } finally {
+    db.close();
+    peer.close();
+  }
+});
+
+test("a blocked browser save defers a layout pulled alongside a broker removal", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  const profile = { id: "flex", brokerType: "ibkr", label: "IBKR Flex", config: {} };
+  desktop.dispatch({ type: "SET_CONFIG", config: { ...desktop.state.config, brokerInstances: [profile] } });
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  expect(web.state.config.brokerInstances).toHaveLength(1);
+  desktop.dispatch({ type: "SET_CONFIG", config: { ...desktop.state.config, brokerInstances: [] } });
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+  await desktop.sync("state-change");
+  spyOn(configStore, "saveConfig").mockImplementationOnce(fullBrowserStore().saveConfig);
+  await web.sync("poll");
+  expect(web.state.config.brokerInstances).toHaveLength(0);
+  expect(web.layoutNames()).toEqual(DEFAULT_LAYOUT_NAMES);
+  web.restartFromDisk();
+  await web.sync("startup");
+  await expectConvergence(cloud, [web, desktop], [...DEFAULT_LAYOUT_NAMES, "Desktop"]);
+});
+
+test("a deletion survives different window collation in English and Czech", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  const compare = spyOn(String.prototype, "localeCompare");
+  const intents = new Set<string | null>();
+  try {
+    for (const [locale, device] of [["en", desktop], ["cs", web]] as const) {
+      const collator = new Intl.Collator(locale);
+      compare.mockImplementation(function (this: string, other: string) { return collator.compare(this, other); });
+      if (device === desktop) {
+        addPane(device, "chart-composer");
+        addPane(device, "econ-calendar");
+        device.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+      }
+      await device.sync("poll");
+      // A fresh object bypasses the per-payload cache, as a second device does.
+      intents.add(__syncContributorInternalsForTests.layoutIntent(structuredClone(cloud.config())));
+    }
+    expect(intents.size).toBe(1);
+    expect(cloudLayoutNames(cloud)).toEqual(["Home", "Monitor"]);
+  } finally {
+    compare.mockRestore();
+  }
+});
+
+test("a stale stamp leaves the dates of other tabs intact", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  try {
+    setSystemTime(new Date("2026-10-14T09:00:00Z"));
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Earlier" });
+    await desktop.sync("state-change");
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    web.online = false;
+    web.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Later" });
+    await web.sync("state-change");
+    setSystemTime(new Date("2026-10-14T11:00:00Z"));
+    cloud.updateConfig(config => ({
+      ...config, layoutEditedAt: Date.now(),
+      layouts: config.layouts.map((tab, i) => i === 1 ? { ...tab, name: "Unstamped" } : tab),
+    }));
+    web.online = true;
+    await web.sync("poll");
+    await expectConvergence(cloud, [desktop, web], ["Later", "Unstamped", "Macro"]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+const freshProfiles = ["browser", "desktop", "phone", "reinstall", "terminal", "onboarding", "compact setup", "localized", "legacy Research"] as const;
+type FreshProfile = typeof freshProfiles[number];
+
+async function freshConfig(kind: FreshProfile, dataDir: string) {
+  const config = createDefaultConfig(dataDir);
+  const narrow = { width: 42, height: 24 };
+  switch (kind) {
+    case "browser":
+    case "phone":
+    case "legacy Research": {
+      const host = createBrowserConfigStore({ getItem: () => null, setItem() {}, removeItem() {} }, "",
+        () => kind === "browser" ? { width: 150, height: 45 } : narrow);
+      const built = await host.initDataDir(dataDir);
+      // Releases before localized display names stored no name marker.
+      if (kind === "legacy Research") for (const tab of built.layouts) {
+        delete tab.nameIsDefault;
+        delete tab.layout.starterFingerprint;
+      }
+      return built;
+    }
+    case "desktop":
+    case "terminal":
+      return resolveInitialAppConfig({
+        initialConfig: config, hasDesktopWindowBridge: kind === "desktop",
+        screen: kind === "terminal" ? narrow : { width: 160, height: 40 },
+      });
+    case "onboarding":
+    case "compact setup":
+      return applyFirstRunLayout(config, buildFirstRunLayout({
+        symbol: "TSLA", portfolioId: "main", watchlistId: "watchlist",
+        hasPane: () => true, compact: kind === "compact setup", holdings: true,
+      }));
+    case "localized":
+      config.layouts.forEach((tab, i) => { tab.name = ["首页", "监控", "宏观"][i]!; });
+      return config;
+    case "reinstall":
+      // A desktop host can give untouched tabs window IDs before sign-in.
+      config.layouts.forEach((tab, i) => { tab.id = "window-" + i; });
+      return config;
+  }
+}
+
+function arrangements(config: AppState["config"]) {
+  return config.layouts.map(({ id, name, layout }) => ({ id, name, layout }));
+}
+
+test.each(freshProfiles)("fresh %s sign-in preserves the account's exact tabs and panes", async kind => {
+  const { cloud, desktop } = await syncedDevices();
+  if (kind === "phone" || kind === "terminal") {
+    desktop.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+    await desktop.sync("state-change");
+  }
+  const expected = arrangements(cloud.config()!);
+  const fresh = createDevice(cloud, "fresh", { terminal: kind === "terminal" });
+  fresh.restart(await freshConfig(kind, fresh.state.config.dataDir));
+  await fresh.sync("startup");
+  await desktop.sync("poll");
+  expect(arrangements(cloud.config()!)).toEqual(expected);
+  expect(arrangements(fresh.state.config)).toEqual(expected);
+  expect(arrangements(desktop.state.config)).toEqual(expected);
+});
+
+test("customizing Research before sign-in keeps the edit alongside the account's Home", async () => {
+  const { cloud, web } = await syncedDevices();
+  const home = cloud.config()!.layouts[0]!;
+  const phone = createDevice(cloud, "phone");
+  phone.restart(await freshConfig("phone", phone.state.config.dataDir));
+  addPane(phone, "help:phone");
+  await phone.sync("startup");
+  expect(cloud.config()!.layouts[0]).toEqual(home);
+  expect(phone.state.config.layout.instances.some(pane => pane.instanceId === "help:phone")).toBe(true);
+  await expectConvergence(cloud, [web, phone], [...DEFAULT_LAYOUT_NAMES, "Research"]);
+});
+
+test.each([true, false])("setup desks stay local until customized (legacy %s)", async legacy => {
+  const { browserBuiltinPlugins } = await import("../plugins/catalog-browser");
+  const catalog = {
+    panes: new Map(browserBuiltinPlugins.flatMap(plugin => (plugin.panes ?? []).map(p => [p.id, p] as const))),
+    paneTemplates: new Map(browserBuiltinPlugins.flatMap(plugin => (plugin.paneTemplates ?? []).map(p => [p.id, p] as const))),
+  };
+  const { cloud } = await syncedDevices();
+  const expected = arrangements(cloud.config()!);
+  const fresh = createDevice(cloud, "setup");
+  const config = fresh.state.config;
+  const desks = await Promise.all(DESKS.map(async desk => ({
+    ...((await buildDesk(desk, { catalog, config, company: "TSLA", pro: true }))!),
+    id: onboardingDeskLayoutId(desk.key),
+  })));
+  const setup = applyFirstRunLayout(config, buildFirstRunLayout({
+    symbol: "TSLA", portfolioId: "main", watchlistId: "watchlist", hasPane: () => true,
+  }), desks);
+  if (legacy) for (const tab of setup.layouts) delete tab.layout.starterFingerprint;
+  fresh.restart(setup);
+  await fresh.sync("startup");
+  expect(arrangements(cloud.config()!)).toEqual(expected);
+  const edited = createDevice(cloud, "edited");
+  edited.restart(setup);
+  edited.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
+  addPane(edited, "help:equities");
+  await edited.sync("startup");
+  expect(cloudLayoutNames(cloud)).toEqual([...DEFAULT_LAYOUT_NAMES, "Equities"]);
+  expect(edited.state.config.layout.instances.at(-1)?.instanceId).toBe("help:equities");
+});
+
+test("a legacy setup Home with a floating market gauge does not replace the account Home", async () => {
+  const { cloud } = await syncedDevices();
+  const expected = arrangements(cloud.config()!);
+  const fresh = createDevice(cloud, "legacy-setup");
+  const config = fresh.state.config;
+  const home = buildFirstRunLayout({
+    symbol: "TSLA", portfolioId: "main", watchlistId: "watchlist", holdings: true,
+    hasPane: id => id === "news-top" || id === "attention-trending",
+  });
+  const instanceId = "fear-greed:home";
+  home.layout.instances.push({ instanceId, paneId: "fear-greed", binding: { kind: "none" } });
+  home.layout.floating.push({ instanceId, x: 9999, y: 9999, width: 46, height: 16 });
+  fresh.restart({ ...config, layout: home.layout, layouts: [home, ...config.layouts.slice(1)] });
+  await fresh.sync("startup");
+  expect(arrangements(cloud.config()!)).toEqual(expected);
+});
+
+function setCollections(device: Device, name: string) {
+  device.dispatch({ type: "SET_CONFIG", config: {
+    ...device.state.config, watchlists: [{ id: "watchlist", name }],
+    portfolios: [{ id: "main", name, currency: "USD" }],
+  } });
+}
+
+// These outcomes also run against the pre-tab-merge controller (d9d80f10e).
+// A failed config save can leave the file older than the accepted collections.
+test.each(["disk A", "disk B", "live", "reopen C", "reopen B"])(
+  "failed saves follow main for watchlist and portfolio renames (%s)", async scenario => {
+    const { cloud, web, desktop } = await syncedDevices();
+    setCollections(web, "A");
+    configSaves.push(web.state.config);
+    await web.sync("state-change");
+    await desktop.sync("poll");
+    await flushPendingPersistence();
+    const browser = fullBrowserStore();
+    spyOn(configStore, "saveConfig").mockImplementation(async (config, options) => {
+      if (config.dataDir === web.state.config.dataDir) return browser.saveConfig(config, options);
+      configSaves.push(config);
+    });
+    const check = (config: AppState["config"], name: string) => {
+      expect([config.watchlists[0]?.name, config.portfolios[0]?.name]).toEqual([name, name]);
+    };
+    setCollections(web, "B");
+    if (scenario === "disk B") configSaves.push(web.state.config);
+    await web.sync("state-change");
+    check(cloud.config()!, "B");
+    check(web.history().baseline as AppState["config"], "B");
+    if (scenario.startsWith("disk")) {
+      await desktop.sync("poll");
+      setCollections(desktop, "C");
+      await desktop.sync("state-change");
+      check(cloud.config()!, "C");
+      web.restartFromDisk();
+    } else {
+      setCollections(web, "C");
+      await web.sync("state-change");
+      check(web.history().baseline as AppState["config"], "C");
+      if (scenario === "reopen C") {
+        configSaves.push(web.state.config);
+        web.restartFromDisk();
+      }
+      setCollections(web, "B");
+      configSaves.push(web.state.config);
+      if (scenario === "reopen B") web.restartFromDisk();
+    }
+    spyOn(configStore, "saveConfig").mockImplementation(async config => { configSaves.push(config); });
+    await web.sync("poll");
+    await desktop.sync("poll");
+    const expected = scenario === "disk A" ? "A" : scenario === "disk B" ? "C" : "B";
+    for (const config of [web.state.config, desktop.state.config, cloud.config()!]) check(config, expected);
+  },
+);
+
+test("a settings push racing a stale deletion keeps a newly received portfolio", async () => {
+  const { cloud, web } = await syncedDevices();
+  const original = cloud.config()!.portfolios;
+  const replace = (id: string) => cloud.updateConfig(config => ({
+    ...config, portfolios: [...original, { id, name: id, currency: "USD" }],
+  }));
+  replace("Old");
+  await web.sync("poll");
+  replace("New");
+  web.dispatch({ type: "SET_CONFIG", config: { ...web.state.config, refreshIntervalMinutes: 17 } });
+  web.beforePush = async () => {
+    web.beforePush = undefined;
+    // A peer deletes Old before seeing New.
+    cloud.updateConfig(config => ({ ...config, portfolios: original }));
+  };
+  await web.sync("poll");
+  expect(cloud.config()!.portfolios.map(row => row.id)).toContain("New");
+});
+
+test("a rejected layout push leaves applied collection values in the baseline", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  setCollections(desktop, "B");
+  await desktop.sync("state-change");
+  web.dispatch({ type: "NEW_LAYOUT", name: "Pending" });
+  web.beforePush = async () => { throw new Error("rejected"); };
+  await web.sync("poll");
+  expect(web.state.config.watchlists[0]?.name).toBe("B");
+  expect(web.phase()).toBe("error");
+  web.beforePush = undefined;
+  setCollections(desktop, "C");
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  expect(cloud.config()!.watchlists[0]?.name).toBe("C");
+  expect(cloud.config()!.portfolios[0]?.name).toBe("C");
+});
+
+test("deleting the same tab a second time after restoring it keeps it deleted", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const saved = web.state.config;
+  web.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  await web.sync("state-change");
+  await desktop.sync("poll");
+  web.restart(saved);
+  // The restoring device still remembers the first deletion when the second arrives.
+  web.afterPush = () => { throw new Error("lost"); };
+  await web.sync("startup");
+  web.afterPush = undefined;
+  await desktop.sync("poll");
+  expect(desktop.layoutNames()).toEqual(DEFAULT_LAYOUT_NAMES);
+  desktop.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  await desktop.sync("state-change");
+  web.restartFromDisk();
+  await expectConvergence(cloud, [web, desktop], DEFAULT_LAYOUT_NAMES.slice(0, 2));
+});
+
+test.each(["import", "undo", "team"] as const)("restoring a synced deletion by %s survives a stale peer", async method => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const origin = { kind: "team" as const, teamId: "team", layoutId: "shared", revision: 1, contentHash: "v1", syncedAt: "2026-10-14" };
+  web.dispatch({ type: "NEW_LAYOUT", name: "X" });
+  addPane(web, "help:restored");
+  if (method === "team") web.dispatch({ type: "SET_LAYOUT_ORIGIN", index: 3, origin });
+  await web.sync("state-change");
+  await desktop.sync("poll");
+  const exported = structuredClone(web.state.config);
+  const tab = exported.layouts[3]!;
+  web.dispatch({ type: "DELETE_LAYOUT", index: 3 });
+  await web.sync("state-change");
+  desktop.restart();
+  await desktop.sync("startup");
+  expect(cloudLayoutNames(cloud)).toEqual(DEFAULT_LAYOUT_NAMES);
+  if (method === "team") {
+    web.dispatch({ type: "INSTALL_LAYOUT_COPY", name: "X", layout: tab.layout, paneState: {}, origin });
+  } else if (method === "undo") {
+    web.dispatch({ type: "SET_CONFIG", config: exported });
+    web.dispatch({ type: "PUSH_LAYOUT_HISTORY" });
+    addPane(web, "help:undo");
+    web.dispatch({ type: "UNDO_LAYOUT" });
+  } else {
+    web.restart(exported);
+  }
+  web.restart();
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "X"]);
+  expect(desktop.state.config.layouts[3]!.layout).toEqual(tab.layout);
+  if (method === "team") expect(desktop.state.config.layouts[3]!.origin).toEqual(origin);
+});
+
+test("a late upgrade recognizes a completely rebuilt idless v0.21.4 tab", async () => {
+  const cloud = createSharedCloud();
+  const early = createDevice(cloud, "early");
+  const late = createDevice(cloud, "late");
+  for (const device of [early, late]) {
+    device.contributor = legacyConfigContributor();
+    device.restart();
+  }
+  early.dispatch({ type: "NEW_LAYOUT", name: "X" });
+  addPane(early, "help:original");
+  removeTabIds(early, 0);
+  await early.sync("startup");
+  await late.sync("startup");
+  expect(cloud.config()!.layouts[3]!.id).toBeUndefined();
+  early.contributor = coreConfigSyncContributor;
+  early.restart();
+  await early.sync("startup");
+  early.dispatch({ type: "REPLACE_LAYOUT_CONTENT", index: 3, name: "Rebuilt", layout: createBlankLayout(), paneState: {} });
+  addPane(early, "help:replacement");
+  await early.sync("state-change");
+  late.contributor = coreConfigSyncContributor;
+  late.restart();
+  await late.sync("startup");
+  await expectConvergence(cloud, [early, late], [...DEFAULT_LAYOUT_NAMES, "Rebuilt"]);
+  expect(late.state.config.layouts[3]!.layout.instances.map(pane => pane.instanceId)).toEqual(["help:replacement"]);
+});
+
+// Names retain a unique token even across renames. This oracle is independent of
+// the IDs sync assigns, so a retry creating a second ID is visible too.
+async function exerciseLayoutSync(seed: number) {
+  let n = seed;
+  const pick = (limit: number) => {
+    n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
+    return Math.floor(n / 2 ** 32 * limit);
+  };
+  const steps: string[] = [];
+  const cloud = createSharedCloud();
+  const devices = Array.from({ length: seed % 3 ? 2 : 3 }, (_, i) => createDevice(cloud, String(i)));
+  const old = seed % 3 === 1 ? createDevice(cloud, "legacy") : undefined;
+  const first = devices[0]!;
+  const token = (name: string) => name.split("/")[0]!;
+  const labels = (device: Device) => device.layoutNames().map(token);
+  const added = new Set<string>();
+  const deleted = new Set<string>();
+  const editedBy = new Map<string, Set<number>>();
+  const deletedWithoutConflict = new Set<string>();
+  const oldWrites = new Set<string>();
+  const strippedPanes = new Set<string>();
+  const panes = new Map<string, Set<string>>();
+  const expectPane = (key: string, instance: string) => {
+    panes.set(key, new Set([...(panes.get(key) ?? []), instance]));
+  };
+  let collections = "Initial";
+  // Main can republish the names actually reopened from a stale file.
+  // Allow just that device's replay after a refused write, and still
+  // require every copy to agree. No layout assertion uses this exception.
+  const refused = new Set<Device>();
+  const reopened = new Map<Device, string>();
+  const restart = (device: Device) => {
+    device.restartFromDisk();
+    if (refused.delete(device)) reopened.set(device, device.state.config.watchlists[0]!.name);
+  };
+  const removedIds = (config?: AppState["config"]) =>
+    (config as { layoutDeletions?: { id: string }[] })?.layoutDeletions?.map(record => record.id) ?? [];
+  let failed = false;
+  let crashOnSave = false;
+  let running = first;
+  const save = spyOn(configStore, "saveConfig").mockImplementation(async config => {
+    if (failed) {
+      refused.add(running);
+      throw new Error("storage full");
+    }
+    refused.delete(running);
+    configSaves.push(config);
+    if (crashOnSave) restart(running);
+  });
+  const poll = async (device: Device, fault: string) => {
+    running = device;
+    failed = fault === "full";
+    crashOnSave = fault === "save";
+    if (fault === "reject") device.beforePush = async () => { throw new Error("rejected"); };
+    if (fault === "lost") device.afterPush = () => { throw new Error("lost"); };
+    const revision = cloud.revision();
+    const before = device === old ? cloud.config() : undefined;
+    if (device === old && before) {
+      // This writer models the old workspace conflict only. As in the
+      // released app, unedited collections follow the incoming copy.
+      device.dispatch({ type: "SET_CONFIG", config: {
+        ...device.state.config, watchlists: before.watchlists, portfolios: before.portfolios,
+      } });
+    }
+    const pending = device.sync("poll");
+    if (fault === "crash") {
+      const turn = pick(22);
+      steps.push("await " + turn);
+      for (let i = 0; i < turn; i++) await Promise.resolve();
+      // A queued write that hasn't run when the process dies can't
+      // update the disk underneath the newly opened app.
+      failed = true;
+      restart(device);
+    }
+    await pending;
+    if (fault === "crash" && refused.delete(device)) reopened.set(device, device.state.config.watchlists[0]!.name);
+    if (revision !== cloud.revision() && reopened.has(device)
+      && cloud.config()!.watchlists[0]?.name === reopened.get(device)) collections = reopened.get(device)!;
+    if (device.phase() === "synced") reopened.delete(device);
+    if (device === old && revision !== cloud.revision()) {
+      // The old client can republish a deleted tab or strip the evidence
+      // of its deletion. In either case the old-build exception applies.
+      const after = cloud.config()!;
+      // Exempt only the exact panes the legacy push removed, including
+      // omissions that can subsequently be repaired from a stale peer.
+      for (const tab of before?.layouts ?? []) {
+        const name = token(tab.name);
+        const replacement = after.layouts.find(entry => token(entry.name) === name);
+        if (!replacement) oldWrites.add(name);
+        for (const pane of tab.layout.instances) {
+          if (!replacement?.layout.instances.some(next => next.instanceId === pane.instanceId)) {
+            // A stale repair can reintroduce a different version of this
+            // very tab, which conflicts with a later deletion.
+            oldWrites.add(name);
+            strippedPanes.add(pane.instanceId);
+          }
+        }
+      }
+      for (const id of removedIds(before)) {
+        if (removedIds(after).includes(id)) continue;
+        for (const device of devices) {
+          const tab = device.state.config.layouts.find(tab => tab.id === id);
+          if (tab) oldWrites.add(token(tab.name));
+        }
+      }
+      // A stale whole-workspace write can also roll back a previous edit,
+      // which looks exactly like a concurrent edit by another device.
+      for (const tab of cloud.config()!.layouts) {
+        const name = token(tab.name);
+        const previous = before?.layouts.find(entry => token(entry.name) === name);
+        if (!previous && deleted.has(name)) oldWrites.add(name);
+        if (previous && (previous.name !== tab.name || previous.layout.instances.length !== tab.layout.instances.length)) {
+          deletedWithoutConflict.delete(name);
+          editedBy.set(name, new Set([...(editedBy.get(name) ?? []), devices.length]));
+        }
+      }
+    }
+    failed = crashOnSave = false;
+    device.afterPush = device.beforePush = undefined;
+  };
+  try {
+    setSystemTime(new Date(1_800_000_000_000));
+    const late = seed % 4 === 0;
+    const profile = freshProfiles[seed % freshProfiles.length]!;
+    steps.push(late ? "v0.21.4 upgrade" : profile);
+    const layouts = ["A", "B", "C"].map(name => ({ name, id: name, layout: createBlankLayout(), nameIsDefault: false }));
+    first.dispatch({ type: "SET_CONFIG", config: { ...first.state.config, layouts, layout: layouts[0]!.layout } });
+    setCollections(first, collections);
+    for (const name of ["A", "B", "C"]) added.add(name);
+    if (late) {
+      for (const [i, tab] of layouts.entries()) {
+        first.dispatch({ type: "SWITCH_LAYOUT", index: i });
+        addPane(first, "help:legacy-" + tab.name);
+      }
+      removeTabIds(first, 0);
+      for (const device of devices) {
+        device.contributor = legacyConfigContributor();
+        setCollections(device, collections);
+        device.restart();
+        await poll(device, "legacy");
+        configSaves.push(device.state.config);
+      }
+      first.contributor = coreConfigSyncContributor;
+      first.restartFromDisk();
+      await poll(first, "upgrade");
+      first.dispatch({ type: "REPLACE_LAYOUT_CONTENT", index: 2, name: "C/new", layout: createBlankLayout(), paneState: {} });
+      addPane(first, "help:rebuilt");
+      expectPane("C", "help:rebuilt");
+      await poll(first, "rebuilt");
+    } else {
+      await poll(first, "startup");
+    }
+    for (const device of devices.slice(1)) {
+      device.contributor = coreConfigSyncContributor;
+      if (late) restart(device);
+      else device.restart(await freshConfig(profile, device.state.config.dataDir));
+      await poll(device, "startup");
+      expect(labels(device)).toEqual(["A", "B", "C"]);
+      expect(arrangements(device.state.config)).toEqual(arrangements(cloud.config()!));
+    }
+    if (old) {
+      old.contributor = legacyConfigContributor();
+      old.restart();
+      await poll(old, "startup");
+    }
+    for (let i = 0; i < 36; i++) {
+      setSystemTime(new Date(1_800_000_001_000 + i * 1000));
+      const d = pick(devices.length + Number(!!old));
+      const device = devices[d] ?? old!;
+      const count = device.layoutNames().length;
+      const index = pick(count);
+      const key = labels(device)[index]!;
+      const action = ["add", "idless", "delete", "rename", "move", "pane", "poll", "poll",
+        "reject", "lost", "full", "save", "crash", "restart", "import", "undo", "collections", "unsaved",
+      ][pick(device === old ? 7 : 18)]!;
+      steps.push(`${i}: device ${d} ${action} ${key}`);
+      if (action === "rename" || action === "pane") {
+        editedBy.set(key, new Set([...(editedBy.get(key) ?? []), d]));
+        deletedWithoutConflict.delete(key);
+      }
+      switch (action) {
+        case "add":
+        case "idless": {
+          const name = "T" + i;
+          added.add(name);
+          device.dispatch({ type: "NEW_LAYOUT", name });
+          // A legacy rename needs a persistent pane to be distinguishable
+          // from deleting one blank tab and adding another.
+          if (device === old) {
+            addPane(device, "help:legacy-" + i);
+            expectPane(name, "help:legacy-" + i);
+          }
+          if (action === "idless" || device === old) removeTabIds(device, count);
+          break;
+        }
+        case "delete":
+          if (count > 1) {
+            deleted.add(key);
+            if (device !== old && ![...editedBy.get(key) ?? []].some(editor => editor !== d)) deletedWithoutConflict.add(key);
+            device.dispatch({ type: "DELETE_LAYOUT", index });
+          }
+          break;
+        case "rename":
+          device.dispatch({ type: "RENAME_LAYOUT", index, name: key + "/" + i });
+          break;
+        case "pane":
+          device.dispatch({ type: "SWITCH_LAYOUT", index });
+          addPane(device, "help:" + i);
+          expectPane(key, "help:" + i);
+          break;
+        case "move":
+          device.dispatch({ type: "REORDER_LAYOUT", fromIndex: index, toIndex: pick(count) });
+          break;
+        case "collections": {
+          const peer = devices[1 + pick(devices.length - 1)]!;
+          const outgoing = (seed + i) % 2 === 0;
+          if (outgoing) {
+            steps.push("outgoing from " + devices.indexOf(peer));
+            reopened.delete(peer);
+            setCollections(peer, "Before " + i);
+            configSaves.push(peer.state.config);
+            await poll(peer, "full");
+            expect(cloud.config()!.watchlists[0]?.name).toBe("Before " + i);
+            if (i % 3 !== 0) {
+              steps.push("rename back" + (i % 3 === 1 ? " after restart" : ""));
+              setCollections(peer, "Interim " + i);
+              await poll(peer, "full");
+              if (i % 3 === 1) {
+                configSaves.push(peer.state.config);
+                restart(peer);
+              }
+              setCollections(peer, "Before " + i);
+              configSaves.push(peer.state.config);
+              await poll(peer, "edit");
+              expect(cloud.config()!.watchlists[0]?.name).toBe("Before " + i);
+              expect(cloud.config()!.portfolios[0]?.name).toBe("Before " + i);
+            }
+            restart(peer);
+            await poll(first, "poll");
+          }
+          collections = "Lists " + i;
+          reopened.delete(first);
+          setCollections(first, collections);
+          await poll(first, "edit");
+          if (!outgoing) {
+            await poll(peer, "full");
+            restart(peer);
+          }
+          continue;
+        }
+        case "unsaved":
+        case "import":
+        case "undo": {
+          const name = "R" + i;
+          added.add(name);
+          device.dispatch({ type: "NEW_LAYOUT", name });
+          addPane(device, "help:" + name);
+          expectPane(name, "help:" + name);
+          // No scheduler write yet. Sync must save what it publishes.
+          await poll(device, "edit");
+          restart(device);
+          expect(labels(device)).toContain(name);
+          if (action === "unsaved" || device.layoutNames().length === 1) continue;
+          const exported = device.state.config;
+          device.dispatch({ type: "DELETE_LAYOUT", index: labels(device).indexOf(name) });
+          await poll(device, "delete");
+          expect(cloudLayoutNames(cloud)).not.toContain(name);
+          if (action === "import") device.restart(exported);
+          else {
+            device.dispatch({ type: "SET_CONFIG", config: exported });
+            device.dispatch({ type: "PUSH_LAYOUT_HISTORY" });
+            addPane(device, "help:temporary");
+            device.dispatch({ type: "UNDO_LAYOUT" });
+          }
+          break;
+        }
+        case "restart":
+          restart(device);
+          continue;
+        default:
+          await poll(device, action);
+          continue;
+      }
+      // User edits have reached disk independently of the sync scheduler.
+      configSaves.push(device.state.config);
+      if (device === old) await poll(device, "legacy");
+    }
+    for (let i = 0; i < 4; i++) for (const device of devices) await poll(device, "settle");
+    const remote = cloud.config()!;
+    const names = remote.layouts.map(tab => token(tab.name));
+    const ids = remote.layouts.map(tab => tab.id);
+    expect(new Set(ids.filter(Boolean)).size).toBe(ids.length);
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of added) {
+      if (!deleted.has(name)) {
+        expect(names).toContain(name);
+        if ((editedBy.get(name)?.size ?? 0) <= 1) {
+          const instances = remote.layouts[names.indexOf(name)]!.layout.instances.map(pane => pane.instanceId);
+          for (const instance of panes.get(name) ?? []) {
+            if (!strippedPanes.has(instance)) expect(instances).toContain(instance);
+          }
+        }
+      }
+      else if (deletedWithoutConflict.has(name) && !oldWrites.has(name)) expect(names).not.toContain(name);
+    }
+    const revision = cloud.revision();
+    const tabs = (config: AppState["config"]) => {
+      expect(config.watchlists[0]?.name).toBe(collections);
+      expect(config.portfolios[0]?.name).toBe(collections);
+      expect(config.layout).toEqual(config.layouts[config.activeLayoutIndex]!.layout);
+      return config.layouts.map(({ id, name, layout }) => ({ id, name, layout }));
+    };
+    for (const device of devices) {
+      await poll(device, "idle");
+      expect(tabs(device.state.config)).toEqual(tabs(remote));
+    }
+    expect(cloud.revision()).toBe(revision);
+
+    // Return a synced tab to the exact content of a previous attempt.
+    // Every current device sees the intermediate version before the undo.
+    const writer = devices[pick(devices.length)]!;
+    const peers = devices.filter(device => device !== writer);
+    const closer = peers[pick(peers.length)]!;
+    const index = pick(names.length);
+    const pane = pick(2) === 0;
+    const name = "Previous " + seed;
+    steps.push(`retry ${devices.indexOf(writer)} tab ${index}, ${pane ? "close" : "rename back"} on ${devices.indexOf(closer)}`);
+    setSystemTime(new Date(1_800_000_040_000));
+    writer.dispatch({ type: "SWITCH_LAYOUT", index });
+    writer.dispatch({ type: "RENAME_LAYOUT", index, name });
+    await poll(writer, "reject");
+    const previous = writer.state.config.layout;
+    setSystemTime(new Date(1_800_000_041_000));
+    if (pane) addPane(writer, "help:close");
+    else writer.dispatch({ type: "RENAME_LAYOUT", index, name: "Temporary" });
+    await poll(writer, "lost");
+    for (const peer of peers) {
+      await poll(peer, "poll");
+      const received = peer.state.config.layouts[index]!;
+      if (pane) expect(received.layout.instances.some(row => row.instanceId === "help:close")).toBe(true);
+      else expect(received.name).toBe("Temporary");
+    }
+    setSystemTime(new Date(1_800_000_042_000));
+    closer.dispatch({ type: "SWITCH_LAYOUT", index });
+    if (pane) closer.dispatch({ type: "UPDATE_LAYOUT", layout: previous });
+    else closer.dispatch({ type: "RENAME_LAYOUT", index, name });
+    await poll(closer, "edit");
+    const closed = cloud.revision();
+    for (const device of devices) {
+      await poll(device, "poll");
+      const tab = device.state.config.layouts[index]!;
+      expect(tab.name).toBe(name);
+      expect(tab.layout.instances.some(row => row.instanceId === "help:close")).toBe(false);
+    }
+    expect(cloud.revision()).toBe(closed);
+  } catch (error) {
+    throw new Error(`seed ${seed}\n${steps.join(", ")}\ncloud: ${cloudLayoutNames(cloud).join(", ")}\n${error}`, { cause: error });
+  } finally {
+    setSystemTime();
+    configSaves.length = 0;
+    save.mockClear();
+  }
+}
+
+test("seeded layout edits and interrupted sync converge", async () => {
+  const start = Number(process.env.LAYOUT_SYNC_SEED ?? 1);
+  const seeds = process.env.LAYOUT_SYNC_RUNS
+    ? Array.from({ length: Number(process.env.LAYOUT_SYNC_RUNS) }, (_, i) => start + i)
+    : [1, 2, 3, 6, 10, 15, 66, 75, 94, 96, 109, 158, 329, 409, 497, 551, 628, 629, 806, 807, 1147, 1645, 2212, 3012, 4356, 5859, 7801, 9832, 2500771, 8001025, 8005087];
+  for (const seed of seeds) await exerciseLayoutSync(seed);
+}, 600_000);
+
+test("a crash immediately after a pull reopens the persisted tabs before sync history can delete them", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  await flushPendingPersistence();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "B" });
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  web.restartFromDisk();
+  const reopened = web.layoutNames();
+  await web.sync("startup");
+  const expected = [...DEFAULT_LAYOUT_NAMES, "B"];
+  expect({ reopened, cloud: cloudLayoutNames(cloud) }).toEqual({ reopened: expected, cloud: expected });
+});
+
+test.each(["disk", "browser"])("a failed %s layout save leaves the pull retryable without advancing the memo or baseline", async (host) => {
+  const { cloud, desktop, web } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "B" });
+  await desktop.sync("state-change");
+  await flushPendingPersistence();
+  const history = web.history();
+  if (host === "browser") {
+    const browser = createBrowserConfigStore({
+      getItem: () => null,
+      setItem: () => { throw new DOMException("full", "QuotaExceededError"); },
+      removeItem: () => {},
+    });
+    spyOn(configStore, "saveConfig").mockImplementationOnce(browser.saveConfig);
+  } else {
+    spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("disk full"));
+  }
+  await web.sync("poll");
+  expect(web.history()).toEqual(history);
+  expect(web.phase()).toBe("error");
+  web.restartFromDisk();
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "B"]);
+});
+
+test("retrying a blocked pull commits the layout baseline even without another cloud write", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+  await desktop.sync("state-change");
+  spyOn(configStore, "saveConfig").mockRejectedValueOnce(new Error("disk full"));
+  const revision = cloud.revision();
+  await web.sync("poll");
+  expect(web.phase()).toBe("error");
+  await web.sync("poll");
+  expect(web.phase()).toBe("synced");
+  expect(cloud.revision()).toBe(revision);
+  expect((web.history().baseline as AppState["config"]).layouts.map(tab => tab.name)).toEqual(cloudLayoutNames(cloud));
+});
+
+test("a local edit during the layout save survives the pull and a crash", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Desktop" });
+  await desktop.sync("state-change");
+  await flushPendingPersistence();
+  spyOn(configStore, "saveConfig").mockImplementationOnce(async config => {
+    web.dispatch({ type: "NEW_LAYOUT", name: "During save" });
+    configSaves.push(config);
+  });
+  await web.sync("poll");
+  web.restartFromDisk();
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Desktop", "During save"]);
+});
+
+test("an unsaved local tab cannot reach the baseline ahead of the config", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  await flushPendingPersistence();
+  web.dispatch({ type: "NEW_LAYOUT", name: "Local" });
+  await web.sync("state-change");
+  web.restartFromDisk();
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Local"]);
+});
+
+test.each([false, true])("stale per-tab times cannot backdate a new edit (reordered %s)", async (reorder) => {
+  const { cloud, desktop, web } = await syncedDevices();
+  try {
+    setSystemTime(new Date("2026-10-14T09:00:00Z"));
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "First" });
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Second" });
+    await desktop.sync("state-change");
+    await web.sync("poll");
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    web.online = false;
+    web.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Offline" });
+    await web.sync("state-change");
+    setSystemTime(new Date("2026-10-14T11:00:00Z"));
+    cloud.updateConfig(config => {
+      const [a, b, c] = config.layouts;
+      const edited = { ...a!, name: "Latest" };
+      return { ...config, layoutEditedAt: Date.now(), activeLayoutIndex: reorder ? 1 : 0,
+        layouts: reorder ? [b!, edited, c!] : [edited, b!, c!] };
+    });
+    web.online = true;
+    await web.sync("poll");
+    expect(web.layoutNames()[reorder ? 1 : 0]).toBe("Latest");
+    await expectConvergence(cloud, [desktop, web], reorder ? ["Second", "Latest", "Macro"] : ["Latest", "Second", "Macro"]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a new tab first noticed at launch survives another device's edit", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  web.dispatch({ type: "NEW_LAYOUT", name: "Before quit" });
+  web.restart();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Other" });
+  await desktop.sync("state-change");
+  await web.sync("startup");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Other", "Before quit"]);
+});
+
+test("first sync keeps built tabs and panes without restoring deleted or replaced starters", async () => {
+  const { cloud, desktop } = await syncedDevices();
+  desktop.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Cloud" });
+  await desktop.sync("state-change");
+  const laptop = createDevice(cloud, "laptop");
+  addPane(laptop, "help:offline");
+  laptop.dispatch({ type: "NEW_LAYOUT", name: "Before sign-in" });
+  await laptop.sync("startup");
+  await expectConvergence(cloud, [laptop, desktop], ["Home", "Cloud", "Before sign-in"]);
+  expect(cloud.config()!.layouts[0]!.layout.instances.map(pane => pane.instanceId)).toContain("help:offline");
+});
+
+test("edits to different tabs survive a reorder and keep selection, pane state and focus by id", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  web.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
+  addPane(web, "help:web");
+  web.dispatch({ type: "UPDATE_PANE_STATE", paneId: "help:web", patch: { cursorSymbol: "AAPL" } });
+  web.dispatch({ type: "FOCUS_PANE", paneId: "help:web" });
+  addPane(desktop, "help:desktop");
+  desktop.dispatch({ type: "REORDER_LAYOUT", fromIndex: 1, toIndex: 2 });
+  await desktop.sync("state-change");
+  await web.sync("state-change");
+  expect(web.state.config.activeLayoutIndex).toBe(2);
+  expect(web.state.focusedPaneId).toBe("help:web");
+  expect(web.state.paneState["help:web"]?.cursorSymbol).toBe("AAPL");
+  await expectConvergence(cloud, [desktop, web], ["Home", "Macro", "Monitor"]);
+  expect(desktop.state.config.activeLayoutIndex).toBe(0);
+  expect(web.state.config.activeLayoutIndex).toBe(2);
+  expect(cloud.config()!.layouts[0]!.layout.instances.at(-1)?.instanceId).toBe("help:desktop");
+  expect(cloud.config()!.layouts[2]!.layout.instances.at(-1)?.instanceId).toBe("help:web");
+});
+
+test.each([true, false])("a deletion wins over an untouched tab but loses to an edit (delete first %s)", async (first) => {
+  const { cloud, web, desktop } = await syncedDevices();
+  web.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  web.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Keep" });
+  for (const device of first ? [web, desktop] : [desktop, web]) await device.sync("state-change");
+  await expectConvergence(cloud, [desktop, web], ["Home", "Keep"]);
+});
+
+test("a saved id still identifies a completely rebuilt tab on first sync", async () => {
+  const { cloud, desktop } = await syncedDevices();
+  const laptop = createDevice(cloud, "laptop");
+  laptop.dispatch({ type: "NEW_LAYOUT", name: "Rebuilt" });
+  addPane(laptop, "help:rebuilt");
+  const config = laptop.state.config;
+  laptop.dispatch({ type: "SET_CONFIG", config: {
+    ...config, activeLayoutIndex: 0,
+    layouts: [{ ...config.layouts.at(-1)!, id: "tab-0" }, ...config.layouts.slice(1, 3)],
+  } });
+  await laptop.sync("startup");
+  await expectConvergence(cloud, [laptop, desktop], ["Rebuilt", "Monitor", "Macro"]);
+  expect(desktop.state.config.layout.instances.at(-1)?.instanceId).toBe("help:rebuilt");
+});
+
+test("an edited starter on first sync cannot overwrite a separately customized cloud tab", async () => {
+  const { cloud, desktop } = await syncedDevices();
+  addPane(desktop, "help:cloud");
+  await desktop.sync("state-change");
+  const laptop = createDevice(cloud, "laptop");
+  addPane(laptop, "help:local");
+  await laptop.sync("startup");
+  await expectConvergence(cloud, [laptop, desktop], [...DEFAULT_LAYOUT_NAMES, "Home"]);
+  expect(laptop.state.config.layout.instances.at(-1)?.instanceId).toBe("help:local");
+  expect(desktop.state.config.layout.instances.at(-1)?.instanceId).toBe("help:cloud");
+  const revision = cloud.revision();
+  for (let i = 0; i < 3; i++) {
+    const restored = createDevice(cloud, "restored");
+    addPane(restored, "help:local");
+    await restored.sync("startup");
+    expect(restored.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Home"]);
+    expect(restored.state.config.activeLayoutIndex).toBe(3);
+  }
+  expect(cloud.revision()).toBe(revision);
+});
+
+test("two offline edits keep separate dates even when the cloud changed both tabs in between", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  try {
+    web.online = false;
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    web.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "First" });
+    await web.sync("state-change");
+    setSystemTime(new Date("2026-10-14T11:00:00Z"));
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Middle" });
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Also middle" });
+    await desktop.sync("state-change");
+    setSystemTime(new Date("2026-10-14T12:00:00Z"));
+    web.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Last" });
+    await web.sync("state-change");
+    web.restart();
+    web.online = true;
+    await web.sync("startup");
+    await expectConvergence(cloud, [desktop, web], ["Middle", "Last", "Macro"]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("an in-flight pane edit protects only the tab being edited", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Earlier" });
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Other" });
+  await desktop.sync("state-change");
+  web.duringPull = () => {
+    web.duringPull = undefined;
+    addPane(web, "help:latest");
+  };
+  await web.sync("poll");
+  await expectConvergence(cloud, [desktop, web], [...DEFAULT_LAYOUT_NAMES, "Other"]);
+  expect(web.state.config.layout.instances.at(-1)?.instanceId).toBe("help:latest");
+});
+
+test("deleting disjoint sets of tabs leaves one blank tab instead of resurrecting a deletion", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  web.dispatch({ type: "DELETE_LAYOUT", index: 2 });
+  web.dispatch({ type: "DELETE_LAYOUT", index: 1 });
+  desktop.dispatch({ type: "DELETE_LAYOUT", index: 0 });
+  await desktop.sync("state-change");
+  await web.sync("state-change");
+  await expectConvergence(cloud, [web, desktop], ["Default"]);
+  expect(web.state.config.layout.instances).toEqual([]);
+});
+
+test("a third device's later edit to another tab cannot decide a same-tab conflict", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const laptop = createDevice(cloud, "laptop");
+  await laptop.sync("startup");
+  try {
+    setSystemTime(new Date("2026-10-14T10:00:00Z"));
+    desktop.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Older" });
+    await desktop.sync("state-change");
+    setSystemTime(new Date("2026-10-14T11:00:00Z"));
+    web.online = false;
+    web.dispatch({ type: "RENAME_LAYOUT", index: 0, name: "Newer" });
+    await web.sync("state-change");
+    setSystemTime(new Date("2026-10-14T12:00:00Z"));
+    laptop.dispatch({ type: "RENAME_LAYOUT", index: 2, name: "Third" });
+    await laptop.sync("state-change");
+    web.restart();
+    web.online = true;
+    await web.sync("startup");
+    await expectConvergence(cloud, [desktop, web, laptop], ["Newer", "Monitor", "Third"]);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test.each(["tab", "theme"])("retrying a %s change cannot resurrect a tab learned on the first pull", async (edit) => {
+  const { cloud, web, desktop } = await syncedDevices();
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Temporary" });
+  await desktop.sync("state-change");
+  if (edit === "tab") web.dispatch({ type: "NEW_LAYOUT", name: "Keep" });
+  else web.dispatch({ type: "SET_THEME", theme: "green" });
+  web.beforePush = async () => {
+    web.beforePush = undefined;
+    desktop.dispatch({ type: "DELETE_LAYOUT", index: 3 });
+    await desktop.sync("state-change");
+  };
+  await web.sync("state-change");
+  await expectConvergence(cloud, [desktop, web], edit === "tab" ? [...DEFAULT_LAYOUT_NAMES, "Keep"] : DEFAULT_LAYOUT_NAMES);
+  if (edit === "theme") expect(cloud.config()!.theme).toBe("green");
+});
+
+test("selection alone never pushes and a remote rename keeps the selected tab's local view", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  const revision = cloud.revision();
+  web.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
+  const paneId = web.state.focusedPaneId!;
+  web.dispatch({ type: "UPDATE_PANE_STATE", paneId, patch: { cursorSymbol: "AAPL" } });
+  await web.sync("state-change");
+  expect(cloud.revision()).toBe(revision);
+  desktop.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Macro" });
+  desktop.dispatch({ type: "REORDER_LAYOUT", fromIndex: 1, toIndex: 2 });
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  expect(web.state.config.activeLayoutIndex).toBe(2);
+  expect(web.state.focusedPaneId).toBe(paneId);
+  expect(web.state.paneState[paneId]?.cursorSymbol).toBe("AAPL");
+  await expectConvergence(cloud, [web, desktop], ["Home", "Macro", "Macro"]);
+});
+
+test("an older build's undated idless tabs merge with a team link and never import its session", async () => {
+  const cloud = createSharedCloud();
+  const web = createDevice(cloud, "web");
+  await web.sync("startup");
+  const origin = { kind: "team" as const, teamId: "team", layoutId: "shared", revision: 1, contentHash: "v1", syncedAt: "2026-10-14" };
+  web.dispatch({ type: "SET_LAYOUT_ORIGIN", index: 1, origin });
+  cloud.updateConfig(config => ({
+    ...__syncContributorInternalsForTests.collectCoreConfigPayload(config) as AppState["config"],
+    layouts: config.layouts.map(({ id: _id, ...tab }, i) => i === 2
+      ? { ...tab, name: "Old build", focusedPaneId: "foreign", paneState: { foreign: {} } } : tab),
+  }));
+  await web.sync("state-change");
+  await expectConvergence(cloud, [web], ["Home", "Monitor", "Old build"]);
+  expect(cloud.config()!.layouts[1]!.origin).toEqual(origin);
+  expect(cloud.config()!.layouts[2]).not.toHaveProperty("paneState");
+  expect(web.state.config.layouts[2]!.focusedPaneId).not.toBe("foreign");
+});
+
+test("a malformed layout list cannot erase valid tabs or block the next pull", async () => {
+  const { cloud, web, desktop } = await syncedDevices();
+  cloud.updateConfig(config => ({ ...config, theme: "green", layouts: [config.layouts[0]!, null!] }));
+  await web.sync("poll");
+  expect(web.layoutNames()).toEqual(DEFAULT_LAYOUT_NAMES);
+  expect(web.state.config.theme).toBe("green");
+  desktop.dispatch({ type: "NEW_LAYOUT", name: "Valid" });
+  await desktop.sync("state-change");
+  await web.sync("poll");
+  expect(web.layoutNames()).toEqual([...DEFAULT_LAYOUT_NAMES, "Valid"]);
+});
+
+test("tabs added offline and in the cloud both survive in either edit order", async () => {
   const at = (time: string) => setSystemTime(new Date(`2026-10-14T${time}:00.000Z`));
   const run = async (offlineEditAt: string, macEditAt: string) => {
     at("09:00");
@@ -1703,12 +3114,12 @@ test("a layout edited offline wins over an older cloud edit and gives way to a n
     linux.online = true;
     await linux.sync("startup");
     await mac.sync("poll");
-    return { linux: linux.layoutNames().at(-1), mac: mac.layoutNames().at(-1), cloud: cloudLayoutNames(cloud)?.at(-1) };
+    await expectConvergence(cloud, [linux, mac], [...DEFAULT_LAYOUT_NAMES, "Mac edit", "Linux offline"]);
   };
 
   try {
-    expect(await run("11:00", "10:00")).toEqual({ linux: "Linux offline", mac: "Linux offline", cloud: "Linux offline" });
-    expect(await run("10:00", "11:00")).toEqual({ linux: "Mac edit", mac: "Mac edit", cloud: "Mac edit" });
+    await run("11:00", "10:00");
+    await run("10:00", "11:00");
   } finally {
     setSystemTime();
   }
@@ -1758,7 +3169,10 @@ test("a terminal that syncs leaves a desktop pane in its own window", async () =
   await desktop.sync("startup");
   const terminal = createDevice(cloud, "terminal", { terminal: true });
   await terminal.sync("startup");
+  terminal.dispatch({ type: "RENAME_LAYOUT", index: 1, name: "Terminal" });
+  await terminal.sync("state-change");
   await desktop.sync("poll");
+  expect(desktop.layoutNames()[1]).toBe("Terminal");
 
   expect(terminal.state.config.layout.floating.map((entry) => entry.instanceId)).toContain("help:window");
   expect({
@@ -5756,11 +7170,13 @@ test("stale manual-lot conflict choices are rejected after local edits, newer cl
     expect(conflict3.remoteRevision).toBe(revBefore);
 
     // 3. Stale after account switch (even before resetAccount is called, live account mismatch blocks writes).
+    a.controller.dismissManualLotConflict(conflict3.id);
     currentAccount = "acct-2";
     session = { id: "s2" };
     const staleAccount = await a.controller.resolveManualLotConflict(conflict3.id, "keep-local");
     expect(staleAccount.ok).toBe(false);
     if (!staleAccount.ok) expect(staleAccount.reason).toBe("account-changed");
+    expect(a.controller.getStatus().phase).not.toBe("conflict");
     expect(a.controller.getManualLotConflict()).toBeNull();
     expect(env.revision).toBe(revBefore);
   } finally {

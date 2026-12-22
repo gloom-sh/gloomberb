@@ -5,6 +5,7 @@ import {
   listingSuffixConflictsWithExchange,
   listingSuffixExchange,
   listingSuffixVenue,
+  resolvedListingKey,
 } from "./listing-symbols";
 
 describe("Listing symbol aliases", () => {
@@ -86,5 +87,19 @@ describe("Listing symbol aliases", () => {
     expect(listingSuffixVenue("MKC.V")).toBeNull();
     expect(listingSuffixVenue("7203.T")).toBeNull();
     expect(listingSuffixVenue("BRK.B")).toBeNull();
+  });
+
+  test("resolves London IOB depositary suffixes (.IL / IOB) to LSE while preserving .L for ordinary LSE stocks", () => {
+    expect(listingSuffixExchange("SMSN.IL")).toBe("LSE");
+    expect(listingSuffixVenue("SMSN.IL")).toEqual({ symbol: "SMSN", exchange: "LSE" });
+    expect(listingSuffixVenue("SMSN.IL", "IOB")).toEqual({ symbol: "SMSN", exchange: "LSE" });
+    expect(listingSuffixVenue("SMSN.IL", "LSE")).toEqual({ symbol: "SMSN", exchange: "LSE" });
+    expect(listingSuffixConflictsWithExchange("SMSN.IL", "LSE")).toBe(false);
+    expect(resolvedListingKey("SMSN.IL")).toBe("SMSN:LSE");
+    expect(resolvedListingKey("SMSN.IL", "IOB")).toBe("SMSN:LSE");
+    expect(resolvedListingKey("SMSN.IL:IOB")).toBe("SMSN:LSE");
+    expect(resolvedListingKey("SMSN", "IOB")).toBe("SMSN:LSE");
+    expect(getListingSymbol("VOD", "LSE")).toBe("VOD.L");
+    expect(getListingSymbolsToTry("VOD", "LSE", { exactExchange: true })).toEqual(["VOD.L"]);
   });
 });

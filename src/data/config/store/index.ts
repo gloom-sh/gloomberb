@@ -9,10 +9,24 @@ export interface ExternalConfigChange {
   apply(config: AppConfig): AppConfig;
 }
 
+interface ConfigSaveOptions {
+  replaceWorkspace?: boolean;
+  /** A caller waiting for the write must know if the host skipped or refused it. */
+  requirePersistence?: boolean;
+}
+
 export interface ConfigStoreHost {
   getDataDir(): Promise<string | null>;
   loadConfig(dataDir: string): Promise<AppConfig>;
-  saveConfig(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void>;
+  saveConfig(config: AppConfig, options?: ConfigSaveOptions): Promise<void>;
+  /** A shared browser workspace may have been replaced while a sync was in flight. */
+  isWorkspaceCurrent?(config: AppConfig): boolean;
+  /** Resolves when this copy of the app may replace the workspace, where another open one may do it instead. */
+  turnToReplaceWorkspace?(): Promise<void> | undefined;
+  /** `config` is what the app goes on with since the workspace was replaced: a save made from an older one is refused. */
+  workspaceReplaced?(config: AppConfig): void;
+  /** Keeps what this copy of the app saves from here on in memory, and leaves storage as it is; false when it cannot. */
+  keepWorkspaceInMemory?(): boolean;
   claimReleaseNotes?(dataDir: string, version: string): Promise<boolean>;
   initDataDir(dataDir: string): Promise<AppConfig>;
   resetAllData(dataDir: string): Promise<void>;
@@ -52,8 +66,20 @@ export async function loadConfig(dataDir: string): Promise<AppConfig> {
   return (await getHost()).loadConfig(dataDir);
 }
 
-export async function saveConfig(config: AppConfig, options?: { replaceWorkspace?: boolean }): Promise<void> {
+export async function saveConfig(config: AppConfig, options?: ConfigSaveOptions): Promise<void> {
   return (await getHost()).saveConfig(config, options);
+}
+
+/** What the configured host has to say about replacing the workspace. */
+export function workspaceHost(): Pick<ConfigStoreHost, "isWorkspaceCurrent" | "turnToReplaceWorkspace" | "workspaceReplaced" | "keepWorkspaceInMemory"> {
+  return configuredHost ?? {};
+}
+
+/** `config` with what another open copy of the app has saved since, whether or not this one watches for that now. */
+export function withExternalConfigChanges(config: AppConfig): AppConfig {
+  let latest = config;
+  configuredHost?.watchExternalChanges?.(config.dataDir, (change) => { latest = change.apply(latest); })();
+  return latest;
 }
 
 /** Only a known prior claim suppresses the automatic open. */

@@ -21,7 +21,7 @@ import {
   type AppState,
 } from "../../state/app/context";
 import { scheduleConfigSave } from "../../state/config-save-scheduler";
-import { pinOrphanedFollower } from "../../layout/pane-follow";
+import { awaitsTicker, pinOrphanedFollower } from "../../layout/pane-follow";
 import {
   createPaneInstance,
   isTickerPaneId,
@@ -150,6 +150,8 @@ export function useAppPaneRuntime({
     }
     const binding = options?.binding ?? buildPaneBinding(normalizedPaneType);
     if (isTickerPaneId(normalizedPaneType) && !binding) return null;
+    // Only a pane already open stays without a ticker; Ticker Research alone also opens empty.
+    if (normalizedPaneType !== TICKER_RESEARCH_PANE_ID && awaitsTicker({ paneId: normalizedPaneType, binding: binding ?? undefined })) return null;
     return createPaneInstance(normalizedPaneType, {
       instanceId: options?.instanceId,
       title: options?.title,

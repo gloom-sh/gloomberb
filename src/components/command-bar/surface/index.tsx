@@ -26,7 +26,7 @@ import { useAppStateRef } from "../../../state/app/context";
 import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
-import { useChineseReadOnlyRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
+import { useChineseRequest, type ChineseReadOnlyActionId } from "../routes/root/chinese-request";
 import type { ChineseReadOnlyActionTemplate } from "../routes/root/chinese-request-items";
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
 import { useRootPluginTurnOnItem } from "../routes/root/plugin-turn-on";
@@ -205,7 +205,7 @@ export function CommandBar({
     activeTicker: activeTickerSymbol,
     promptTicker: promptTickerSymbol,
   }), [activeTickerSymbol, availableCommands, getAvailablePaneShortcutTemplates, getAvailablePluginCommands, promptTickerSymbol, rootQuery]);
-  const chineseRequest = useChineseReadOnlyRequest({
+  const chineseRequest = useChineseRequest({
     query: rootQuery,
     enabled: !currentRoute && rootShortcutIntent.kind === "none",
     dataProvider,

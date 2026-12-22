@@ -3,11 +3,12 @@
  * trades on several exchanges in several currencies (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in London).
  */
 import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
+import { hongKongWorkingCode, resolvedListingKey } from "../../sources/listing-symbols";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { compatibleVenues, portfolioVenue } from "../../utils/portfolio-venue";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
-import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, typedExchangeVenue } from "../../utils/exchanges";
+import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue, parsePublicTickerKey, typedExchangeVenue } from "../../utils/exchanges";
 import { asiaVenue } from "./brokers";
 
 /** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
@@ -136,7 +137,9 @@ export interface IsinListingHints {
   exchange: string | null;
   /** The currency the file says the listing trades in. */
   listingCurrency: string | null;
-  /** The currency the file's cost is in, which an account abroad keeps in its own currency: the weaker hint. */
+  /** A shared account currency can rank matches but cannot rule out a listing. */
+  sharedCurrency?: boolean;
+  /** Cost currency only orders choices. */
   costCurrency: string | null;
   /** The ticker the file writes beside the ISIN. */
   ticker: string | null;
@@ -145,10 +148,11 @@ export interface IsinListingHints {
 export type IsinListing =
   | { kind: "listing"; result: InstrumentSearchResult; note: string | null }
   | { kind: "choose"; results: InstrumentSearchResult[]; reason: string }
+  | { kind: "conflict"; reason: string; candidate?: InstrumentSearchResult }
   | { kind: "none" };
 
 /** The venue a search row is a listing on: the primary exchange when a broker routes through SMART. */
-function venueOf(row: Pick<InstrumentSearchResult, "exchange" | "primaryExchange">): string {
+export function venueOf(row: Pick<InstrumentSearchResult, "exchange" | "primaryExchange">): string {
   return canonicalExchange(row.exchange === "SMART" ? row.primaryExchange || row.exchange : row.exchange || row.primaryExchange || "");
 }
 
@@ -156,9 +160,60 @@ function majorCurrency(code: string | null | undefined): string {
   return resolveCurrencyUnit(code ?? "").currency;
 }
 
-/** A ticker without its venue's suffix or marks: ASML.AS is ASML, BRK/B is BRK. */
-function tickerRoot(symbol: string): string {
-  return symbol.toUpperCase().split(/[.:\s/-]/)[0] ?? "";
+/** Normalize vendor suffixes, class spellings (IBKR's BRK B too) and HK padding without losing a counter digit. */
+export function importListingIdentity(ticker: string, exchange?: string) {
+  const parsed = parsePublicTickerKey(resolvedListingKey(ticker.replace(/^([A-Z]{1,6}) ([A-Z])$/, "$1-$2"), portfolioVenue(exchange)));
+  const venue = parsed.exchange ?? "";
+  return { symbol: hongKongWorkingCode(parsed.symbol, venue) ?? parsed.symbol, exchange: venue };
+}
+
+function matchesVenue(hint: string | null, venue: string): boolean {
+  const expected = ibkrVenueIdentity(ibkrVenue(hint));
+  if (!expected) return true;
+  if (!venue) return false;
+  if (compatibleVenues(expected, venue)) return true;
+  if (GERMAN_VENUE_IDS.has(expected) && GERMAN.some((code) => code === venue)) return true;
+  // A full directory name wins over a first-word search hint (Nasdaq Stockholm).
+  if (exchangeByName.get(brokerVenueName(hint))) return false;
+  return brokerVenueCodes(hint).includes(venue);
+}
+
+/** The venue a cell names, or null for none and for one the app cannot place (BVME, Chi-X, --), which rules no listing out. */
+export function recognizedVenue(text: string | null | undefined): string | null {
+  const market = portfolioVenue(text);
+  if (!text || !market) return null;
+  return brokerVenueCodes(text).length || market === "US" || market === "CN" || isKnownExchangeCode(ibkrVenueIdentity(ibkrVenue(text))) ? text : null;
+}
+
+type ListingFields = Pick<IsinListingHints, "ticker" | "exchange" | "listingCurrency" | "sharedCurrency">;
+
+/** Check the same constraints on search hits, manual picks and the final saved listing. */
+export function listingMismatch(hints: ListingFields, ticker: string, exchange: string, currency?: string): string | null {
+  const candidate = importListingIdentity(ticker, exchange);
+  const venue = candidate.exchange;
+  if (!compatibleVenues(venue, exchange)) return `conflicting exchange ${exchange} for ${ticker}`;
+  if (!matchesVenue(hints.exchange, venue)) return `expected exchange ${hints.exchange}`;
+  if (hints.ticker) {
+    const expected = importListingIdentity(hints.ticker, venue);
+    if (expected.symbol !== candidate.symbol || expected.exchange !== venue) return `expected symbol ${hints.ticker}`;
+  }
+  if (!hints.sharedCurrency && hints.listingCurrency && majorCurrency(hints.listingCurrency) !== majorCurrency(currency)) {
+    return `expected price currency ${hints.listingCurrency}`;
+  }
+  return null;
+}
+
+export function isLiveIsinResult(row: InstrumentSearchResult): boolean {
+  return !!row.symbol && !!venueOf(row) && !row.delisting && !parseListingWithdrawal(row.withdrawal);
+}
+
+/** A symbol must match the row and a live listing when search has coverage for this ISIN. */
+export function matchesIsinResult(row: InstrumentSearchResult, hints: ListingFields, ticker: string, exchange: string): boolean {
+  const venue = venueOf(row);
+  if (!isLiveIsinResult(row) || listingMismatch(hints, row.symbol, venue, row.currency)) return false;
+  const candidate = importListingIdentity(ticker, exchange);
+  const result = importListingIdentity(row.symbol, venue);
+  return candidate.symbol === result.symbol && candidate.exchange === result.exchange;
 }
 
 /** The listings in the order they are offered: the home listing, then by venue. */
@@ -167,62 +222,64 @@ function ordered(rows: readonly InstrumentSearchResult[], currency: string | nul
   return [...rows].sort((left, right) => rank(left) - rank(right) || venueOf(left).localeCompare(venueOf(right)));
 }
 
-/**
- * The listing of `isin` the file means, from the rows a search for the ISIN found: the venue it names,
- * else the ticker it writes, else the currency it says the listing trades in, else the cost's currency, else the company's home listing.
- */
+/** Missing fields are compatible, explicit quote currencies and distinct venues are not. */
+export function compatibleListingFields(a: ListingFields, b: ListingFields): boolean {
+  if (!a.sharedCurrency && !b.sharedCurrency && a.listingCurrency && b.listingCurrency
+    && majorCurrency(a.listingCurrency) !== majorCurrency(b.listingCurrency)) return false;
+  return !a.exchange || !b.exchange || matchesVenue(a.exchange, ibkrVenue(b.exchange)) || matchesVenue(b.exchange, ibkrVenue(a.exchange));
+}
+
+export function importListingKey(ticker: string, venue: string): string {
+  const { symbol, exchange } = importListingIdentity(ticker, venue);
+  return symbol && exchange ? `${symbol}\0${exchange}` : `raw:${ticker}`;
+}
+
+/** Apply the usual defaults independently of other rows in the file. */
 export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchResult[], hints: IsinListingHints): IsinListing {
   const { codes: venues, own } = readBrokerVenue(hints.exchange);
-  const seen = new Set<string>();
   const candidates = rows.filter((row) => {
     const venue = venueOf(row);
-    if (!row.symbol || !venue || row.delisting || parseListingWithdrawal(row.withdrawal)) return false;
-    if (isUsOtcVenue(venue) && !venues.includes(venue)) return false;
-    const key = `${row.symbol.toUpperCase()}:${venue}`;
-    return !seen.has(key) && !!seen.add(key);
+    return isLiveIsinResult(row)
+      && (!isUsOtcVenue(venue) || venues.includes(venue));
   });
   if (candidates.length === 0) return { kind: "none" };
-  const several = candidates.length > 1;
-  const listingCurrency = hints.listingCurrency ? majorCurrency(hints.listingCurrency) : null;
-  const costCurrency = hints.costCurrency ? majorCurrency(hints.costCurrency) : null;
-  const pick = (result: InstrumentSearchResult, why: string): IsinListing => ({
-    kind: "listing", result, note: several ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null,
+  const seen = new Set<string>();
+  const matches = candidates.filter((row) => {
+    if (listingMismatch(hints, row.symbol, venueOf(row), row.currency)) return false;
+    const key = importListingKey(row.symbol, venueOf(row));
+    return !seen.has(key) && !!seen.add(key);
   });
+  if (!matches.length) {
+    const expected = [hints.ticker, hints.exchange, hints.listingCurrency].filter(Boolean).join(" ");
+    return { kind: "conflict", reason: `No listing of ISIN ${isin} matches ${expected}.`,
+      candidate: candidates.length === 1 ? candidates[0] : undefined };
+  }
+  // listingMismatch already checked explicit price units. A shared currency can only order choices.
+  const listingCurrency = hints.sharedCurrency ? null : majorCurrency(hints.listingCurrency);
+  const choiceCurrency = majorCurrency(hints.listingCurrency ?? hints.costCurrency);
   const choose = (results: InstrumentSearchResult[], scope: string): IsinListing => ({
-    kind: "choose", results: ordered(results, listingCurrency ?? costCurrency), reason: `${results.length} listings ${scope}: choose one`,
+    kind: "choose", results: ordered(results, choiceCurrency), reason: `${results.length} listings ${scope}: choose one`,
   });
-  const byTicker = (list: readonly InstrumentSearchResult[]) => hints.ticker
-    ? list.filter((row) => tickerRoot(row.symbol) === tickerRoot(hints.ticker!))
-    : [];
-  const inCurrency = (list: readonly InstrumentSearchResult[], code: string | null) => code
-    ? list.filter((row) => majorCurrency(row.currency) === code)
-    : [];
-
-  // The venue the file names; for one no listing is on (Tradegate), the next it stands for (Xetra).
+  const pick = (result: InstrumentSearchResult, why: string): IsinListing => ({
+    kind: "listing", result, note: candidates.length > 1 ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null,
+  });
   for (const [index, venue] of venues.entries()) {
-    const onVenue = candidates.filter((row) => venueOf(row) === venue);
+    const onVenue = matches.filter((row) => venueOf(row) === venue);
     if (onVenue.length === 0) continue;
     const why = index === 0 && own ? `on ${exchangeName(venue)}, as the file says` : `on ${exchangeName(venue)} for the file's ${hints.exchange}`;
-    if (onVenue.length === 1) return pick(onVenue[0]!, why);
-    const narrowed = [byTicker(onVenue), inCurrency(onVenue, listingCurrency)].find((list) => list.length === 1);
-    if (narrowed) return pick(narrowed[0]!, why);
-    return choose(onVenue, `on ${exchangeName(venue)}`);
+    return onVenue.length === 1 ? pick(onVenue[0]!, why) : choose(onVenue, `on ${exchangeName(venue)}`);
   }
-  const ticker = byTicker(candidates);
-  if (ticker.length === 1) return pick(ticker[0]!, `the listing of ${hints.ticker}`);
-  const pool = ticker.length > 1 ? ticker : candidates;
-  for (const code of [listingCurrency, costCurrency]) {
-    const listed = inCurrency(pool, code);
-    if (listed.length === 1) return pick(listed[0]!, `its listing in ${code}`);
-    if (listed.length === 0) continue;
-    const home = listed.filter((row) => row.homeListing === true);
-    if (home.length === 1) return pick(home[0]!, `its home listing, in ${code}`);
-    return choose(listed, `in ${code}`);
+  if (matches.length === 1) {
+    const why = hints.ticker ? `the listing of ${hints.ticker}` : listingCurrency
+      ? `its listing in ${listingCurrency}` : `on ${exchangeName(venueOf(matches[0]!))}`;
+    return pick(matches[0]!, why);
   }
-  const home = pool.filter((row) => row.homeListing === true);
-  if (home.length === 1) return pick(home[0]!, `its home listing on ${exchangeName(venueOf(home[0]!))}`);
-  if (pool.length === 1) return pick(pool[0]!, `the listing of ${hints.ticker}`);
-  return choose(pool, `for ISIN ${isin}`);
+  const home = matches.filter((row) => row.homeListing === true);
+  if (home.length === 1 && (listingCurrency || !choiceCurrency)
+    && !matches.some((row) => row !== home[0] && venueOf(row) === venueOf(home[0]!))) {
+    return pick(home[0]!, `its home listing on ${exchangeName(venueOf(home[0]!))}`);
+  }
+  return choose(matches, listingCurrency ? `in ${listingCurrency}` : `for ISIN ${isin}`);
 }
 
 /** How a listing is told apart from the others of its security: its venue and currency. */

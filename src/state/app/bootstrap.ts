@@ -288,9 +288,9 @@ export async function initializeAppState({
     });
   }
 
-  // Seed default watchlist tickers on first run
-  if (tickers.length === 0) {
-    const defaultWatchlistId = config.watchlists[0]?.id ?? "watchlist";
+  // Seed default watchlist tickers on first run. An account's workspace with nothing in it yet has no list for them.
+  const defaultWatchlistId = config.watchlists[0]?.id;
+  if (tickers.length === 0 && defaultWatchlistId) {
     await measurePerfAsync("startup.seed-default-tickers", async () => {
       for (const entry of DEFAULT_WATCHLIST_TICKERS) {
         await tickerRepository.createTicker({

@@ -141,6 +141,11 @@ export interface TimeSeriesPoint {
    * newest observation from Gloom Cloud.
    */
   releasedOn?: string;
+  /**
+   * The day the figure as shown became available (`2026-12-18`): its release, or its latest revision. It dates
+   * the value and never moves the point, as `availableAt` does: a series drawn by period keeps its period dates.
+   */
+  availableOn?: string;
   value: number | null;
   /** Original primary scalar before any presentation transform, including missing values. */
   rawValue?: number | null;
@@ -247,6 +252,12 @@ export interface ResolvedSeries {
    * over an FX rate) prints at: the most its legs print, from two to four.
    */
   valueDecimals?: number;
+  /**
+   * The decimals a published figure prints at in its own unit and scale (an economic series' billions of
+   * dollars): the legend, the axis and the cursor then read 5,723.75, never a rounded 5.7K
+   * (`economicFigureDecimals`).
+   */
+  figureDecimals?: number;
   /**
    * Every value counts whole things (vessels through a strait in a day): a count under a thousand prints
    * whole, 41 rather than 41.0.

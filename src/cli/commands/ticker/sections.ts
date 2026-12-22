@@ -234,7 +234,12 @@ export function datedCount(count: number, asOf: string | undefined): string {
 export function sharesOutstandingText(fundamentals: TickerFinancials["fundamentals"], inReceipts: boolean): string {
   const shares = fundamentals?.sharesOutstanding;
   if (shares == null) return formatCompact(shares, { locale: getLanguage() });
-  if (!inReceipts) return datedCount(shares, fundamentals?.sharesOutstandingAsOf);
+  if (!inReceipts) {
+    if (fundamentals?.isDepositaryReceipt && fundamentals.marketCapUnavailable === "receipt-priced-as-ordinary") {
+      return `${formatCompact(shares, { locale: getLanguage() })} (ordinary shares)`;
+    }
+    return datedCount(shares, fundamentals?.sharesOutstandingAsOf);
+  }
   const ordinary = fundamentals?.shareBasis === "depositary_receipt" ? fundamentals.underlyingOrdinaryShares : undefined;
   return ordinary != null && Number.isFinite(ordinary) && ordinary > 0
     ? `${formatCompact(shares, { locale: getLanguage() })} (ADR equivalent = ${formatCompact(ordinary, { locale: getLanguage() })} ordinary shares)`

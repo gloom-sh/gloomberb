@@ -19,7 +19,8 @@ function cooldownLeft(now = Date.now()): number {
  * Shared continuation after email signup in the terminal and browser, and
  * what a press of "verify your email" or a wall's resend opens later on.
  */
-export function CloudVerificationPanel({ onVerified, onContinueFree, sendOnOpen = false }: {
+export function CloudVerificationPanel({ accountId, onVerified, onContinueFree, sendOnOpen = false }: {
+  accountId: string;
   onVerified: (user: AuthUser) => void;
   onContinueFree: () => void;
   /** Opened by a press that asks for the link again: send it once, unless one just went out. */
@@ -36,12 +37,12 @@ export function CloudVerificationPanel({ onVerified, onContinueFree, sendOnOpen 
   const check = useCallback(async () => {
     try {
       const user = await apiClient.getSession();
-      if (user?.emailVerified && !completed.current) {
+      if (user?.emailVerified && user.id === accountId && apiClient.getCurrentUser()?.id === accountId && !completed.current) {
         completed.current = true;
         callback.current(user);
       }
     } catch { setStatus("Connection interrupted. Check again when you're online."); }
-  }, []);
+  }, [accountId]);
   useEffect(() => {
     void check();
     const timer = setInterval(() => { void check(); }, 5000);
@@ -53,14 +54,14 @@ export function CloudVerificationPanel({ onVerified, onContinueFree, sendOnOpen 
     return () => clearTimeout(timer);
   }, [cooldown]);
   const resend = useCallback(() => {
-    if (sending || cooldown) return;
+    if (sending || cooldown || apiClient.getConfirmedDisplayUser()?.id !== accountId) return;
     setSending(true);
     void apiClient.sendVerification().then(() => {
       lastSentAt = Date.now();
       setCooldown(true); setStatus(SENT);
     }).catch((error) => setStatus(error instanceof Error ? error.message : "Couldn't send email. Try again."))
       .finally(() => setSending(false));
-  }, [cooldown, sending]);
+  }, [accountId, cooldown, sending]);
   const sentOnOpen = useRef(false);
   useEffect(() => {
     if (!sendOnOpen || sentOnOpen.current) return;

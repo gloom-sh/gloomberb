@@ -14,7 +14,6 @@ import { useThemeColors } from "../theme/theme-context";
 import { Box, Text, useRendererHost, useUiCapabilities, type RendererHost } from "../ui";
 import { useOptionalDialog, type DialogApi } from "../ui/dialog";
 import { createListenerSet } from "../utils/listeners";
-import { fireAndForget } from "../utils/fire-and-forget";
 import { CLOUD_PLAN_KEY, isCloudPromptsActive, proUpgradeHints, useCloudPromptsActive } from "./cloud-prompts";
 import type { ProLock } from "./builtin/shared/pro-lock-note";
 import { useBoundTicker } from "./builtin/shared/ticker-request";
@@ -37,6 +36,8 @@ export interface SignInWallProps {
   action: string;
   needsVerification?: boolean;
   pro?: boolean;
+  /** What a Pro feature holds, said to a signed-out reader as its Pro wall says it. */
+  message?: string;
   hint?: string;
   lock?: ProLock;
 }
@@ -85,7 +86,7 @@ export interface CloudUpgradeActionContext {
   getViewportWidth: () => number;
   placement: string;
   plan: PaidCloudPlan;
-  continueUpgrade: (options: unknown) => void;
+  continueUpgrade: (options: unknown) => Promise<void>;
 }
 
 /** UI and checkout actions injected by the Gloom Cloud plugin during `setup()`. */
@@ -287,9 +288,7 @@ export function useCloudUpgradeAction(placement: string, plan: PaidCloudPlan = "
       getViewportWidth: () => viewportWidthRef.current,
       placement,
       plan,
-      continueUpgrade: (nextOptions) => {
-        fireAndForget(openUpgradeRef.current(nextOptions), "cloud-ui.upgrade");
-      },
+      continueUpgrade: (nextOptions) => openUpgradeRef.current(nextOptions),
     }, options);
   }, [dialog, placement, plan, provider, rendererHost]);
 
@@ -445,7 +444,7 @@ export function useProFeatureWall(copy: ProFeatureWallCopy, size: { width: numbe
   const gated = !options.preview;
   let wall: ReactNode = null;
   if ((gated && !access.signedIn) || refused === 401) {
-    wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} lock={copy.lock} pro />;
+    wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} message={copy.message} lock={copy.lock} pro />;
   } else if ((gated && !access.emailVerified) || refused === 403) {
     wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} lock={copy.lock} needsVerification />;
   } else if ((gated && !access.hasProAccess) || refused === 402) {

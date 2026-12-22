@@ -10,6 +10,7 @@ import {
   SyncRevisionConflictError,
   type RegisteredSyncContributor,
   type RegisteredSyncTransport,
+  type SyncAttempt,
   type SyncBaselineStore,
   type SyncContributor,
   type SyncSnapshot,
@@ -20,6 +21,7 @@ import type { LocalMarketDataLookup } from "./local-only";
 import { logFailure } from "../utils/log-failure";
 import { errorMessage } from "../utils/errors";
 import { installAccountWorkspace, workspaceConfig, type AccountWorkspaceStore, type WorkspaceHistory } from "./account-workspace";
+import { withExternalConfigChanges, workspaceHost } from "../data/config/store";
 import { hasPendingTickerWrites, settleTickerWrites } from "../data/ticker-writes";
 import { clearSyncedProfileAnalytics } from "./profile-analytics";
 import {
@@ -61,6 +63,8 @@ interface SyncRuntime {
   getAccountId?: () => string | null | undefined;
   /** Sources whose quotes and bars never leave this device (`BrokerAdapter.localMarketData`); none when absent. */
   isLocalMarketData?: LocalMarketDataLookup;
+  /** Storage has no room for this account's workspace: what is changed in it is gone when the app closes. */
+  onWorkspaceNotStored?: () => void;
 }
 
 /** Kept in the view's storage; the desktop app also keeps a copy on disk (electrobun/view/view-ids.ts). */
@@ -85,6 +89,7 @@ interface UnsavedHistory {
 
 /** Merge inputs captured for a snapshot right before committing or pushing it asynchronously. */
 interface CapturedBaselineCommit {
+  attempts: Map<string, SyncAttempt>;
   historyEpoch: number;
   syncEpoch: number;
   memoEpoch: number;
@@ -92,6 +97,11 @@ interface CapturedBaselineCommit {
   prevBaseline: Record<string, unknown> | null;
   memos: Record<string, unknown>;
   contributors: RegisteredSyncContributor[];
+}
+
+interface PullStart {
+  generation: number;
+  state: AppState;
 }
 
 /** The launch's read of the cloud's copy, started before the app had the state to merge it with. */
@@ -150,6 +160,20 @@ function snapshotContentSignature(snapshot: SyncSnapshot): string {
       { schemaVersion: contributor.schemaVersion, payload: contributor.payload },
     ]),
   ))));
+}
+
+// Shared JSON storage keeps object identity until another page saves.
+// Unrelated plugin writes may then return new copies of the same records.
+function sameHistory(a: unknown, b: unknown): boolean {
+  return a === b || stableStringify(a) === stableStringify(b);
+}
+
+/** Collections evidence belongs to the rows a page actually saw, just like its collections baseline. */
+function withCollectionsFrom(history: Record<string, unknown> | null, source: Record<string, unknown> | null | undefined) {
+  const next = { ...history };
+  if (source && "core.collections" in source) next["core.collections"] = source["core.collections"];
+  else delete next["core.collections"];
+  return next;
 }
 
 export class CloudSyncController {
@@ -252,6 +276,9 @@ export class CloudSyncController {
       this.accountRead = false;
       // An account storage refuses to read now is read again by the next sync, which waits for it.
       this.historyReadable(() => this.readAccount(runtime));
+      // Capture what was actually reopened before any user edit, including a
+      // pull whose config reached disk immediately before a crash.
+      if (runtime.getContributors().some(entry => entry.contributor.observe)) this.observe(runtime);
       this.updateAvailability();
     }
     return () => this.clearRuntime(runtime);
@@ -273,7 +300,7 @@ export class CloudSyncController {
     this.syncQueued = false;
     this.pendingResolution = null;
     this.lastResolutionOutcome = null;
-    this.manualLotConflict = null;
+    this.clearManualLotConflict();
     this.dropEarlyPull();
     this.updateAvailability();
   }
@@ -328,6 +355,7 @@ export class CloudSyncController {
 
   private async prepareWorkspace(runtime: SyncRuntime, store: AccountWorkspaceStore): Promise<void> {
     const identity = runtime.getSessionIdentity?.();
+    let turn: Promise<void> | undefined;
     while (this.runtime === runtime && runtime.getSessionIdentity?.() === identity) {
       if (this.workspaceChange) {
         await this.workspaceChange;
@@ -337,7 +365,24 @@ export class CloudSyncController {
       const pending = store.pending();
       const incoming = pending ? pending.accountId : runtime.getAccountId?.();
       if (incoming === undefined || (!pending && (owner === incoming || (owner === undefined && incoming === null)))) return;
+      // What is saved until its turn comes belongs to the outgoing account, so all of it is read after.
+      if (!turn && (turn = workspaceHost().turnToReplaceWorkspace?.())) {
+        await turn;
+        continue;
+      }
       this.historyEpoch += 1;
+      // Whether what is saved may not be the owner's any more: replaced here, or by a page that closed before it finished.
+      let replaced = pending !== null;
+      const open = async (accountId: string | null) => {
+        const archive = accountId === null ? null : store.archive(accountId);
+        const workspace = await installAccountWorkspace(runtime.getState().config, archive, runtime.tickerRepository);
+        replaced = true;
+        clearSyncedProfileAnalytics();
+        runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });
+        const nextHistory = archive ?? { baseline: {}, memos: {} };
+        await store.finish(accountId, nextHistory);
+        this.installAccountHistory(accountId, nextHistory, true);
+      };
       const change = (async () => {
         const history = pending ? null : { baseline: this.loadBaseline(runtime) ?? {}, memos: this.loadMemos(runtime) };
         if (owner === undefined && history) {
@@ -349,25 +394,44 @@ export class CloudSyncController {
         }
         if (history && owner) {
           await settleTickerWrites(runtime.tickerRepository);
-          const saved = await runtime.tickerRepository.loadAllTickers();
+          const edited = await runtime.tickerRepository.loadAllWithEdits?.(runtime.getState().tickers.values());
+          const saved = edited ?? await runtime.tickerRepository.loadAllTickers();
+          if (edited && runtime.baselineStore && !this.unsaved) {
+            // loadAllWithEdits includes rows saved by other pages. Archive the
+            // evidence saved with those rows, even before this page polls again.
+            history.baseline = withCollectionsFrom(history.baseline, runtime.baselineStore.load());
+            history.memos = withCollectionsFrom(history.memos, runtime.baselineStore.loadMemos?.());
+          }
           const state = runtime.getState();
           const tickers = new Map(saved.map((ticker) => [ticker.metadata.ticker, ticker]));
-          for (const [symbol, ticker] of state.tickers) tickers.set(symbol, ticker);
+          if (!edited) for (const [symbol, ticker] of state.tickers) tickers.set(symbol, ticker);
           await store.begin(incoming, {
             accountId: owner,
-            workspace: { ...history, config: workspaceConfig(state.config), tickers: [...tickers.values()] },
+            workspace: { ...history, config: workspaceConfig(withExternalConfigChanges(state.config)), tickers: [...tickers.values()] },
           });
         } else if (!pending) {
           await store.begin(incoming);
         }
-        const archive = incoming === null ? null : store.archive(incoming);
-        const workspace = await installAccountWorkspace(runtime.getState().config, archive, runtime.tickerRepository);
-        clearSyncedProfileAnalytics();
-        runtime.dispatch({ type: "REPLACE_ACCOUNT_WORKSPACE", ...workspace });
-        const nextHistory = archive ?? { baseline: {}, memos: {} };
-        await store.finish(incoming, nextHistory);
-        this.installAccountHistory(incoming, nextHistory, true);
-      })().finally(() => {
+        await open(incoming);
+      })().catch(async (error: unknown) => {
+        const { keepWorkspaceInMemory } = workspaceHost();
+        if (owner === undefined || !keepWorkspaceInMemory) throw error;
+        logFailure("sync.controller", "Saving an account's workspace failed")(error);
+        try {
+          // What is saved goes back to its owner. A signed-out workspace has no archive: once replaced, it is gone.
+          if (store.pending() && owner !== null && store.archive(owner)) await open(owner);
+          else if (store.pending() && owner === null && !replaced) await store.finish(null, { baseline: {}, memos: {} });
+        } catch (refused) {
+          // The next load tries the switch again.
+          logFailure("sync.controller", "Undoing an account switch failed")(refused);
+        }
+        const account = runtime.getAccountId?.();
+        if (!store.pending() && (account === undefined || account === owner)) return;
+        // The switch is made over, for this copy of the app alone.
+        if (!keepWorkspaceInMemory()) throw error;
+        turn = Promise.resolve();
+        runtime.onWorkspaceNotStored?.();
+      }).finally(() => {
         this.workspaceChange = null;
         this.emit();
       });
@@ -383,6 +447,12 @@ export class CloudSyncController {
 
   getStatus(): CloudSyncStatus {
     return this.status;
+  }
+
+  private clearManualLotConflict(): void {
+    this.manualLotConflict = null;
+    this.deferredLots.clear();
+    if (this.status.phase === "conflict") this.setStatus({ phase: "idle" });
   }
 
   /** Active scoped manual-lot conflict awaiting user review, or null when sync is clear. */
@@ -421,21 +491,11 @@ export class CloudSyncController {
     if (!runtime || !runtime.getTransport()?.transport.isAvailable()) {
       return { ok: false, reason: "unavailable", conflict };
     }
-    if (runtime.getAccountId) {
-      const runtimeAccountId = runtime.getAccountId();
-      if (runtimeAccountId === undefined) {
-        return { ok: false, reason: "unavailable", conflict };
-      }
-      if (runtimeAccountId !== conflict.accountId) {
-        this.manualLotConflict = null;
-        this.pendingResolution = null;
-        this.emit();
-        return { ok: false, reason: "account-changed", conflict: null };
-      }
-    } else if ((this.accountId ?? null) !== conflict.accountId) {
-      this.manualLotConflict = null;
+    const accountId = runtime.getAccountId ? runtime.getAccountId() : this.accountId;
+    if (accountId === undefined) return { ok: false, reason: "unavailable", conflict };
+    if (accountId !== conflict.accountId) {
       this.pendingResolution = null;
-      this.emit();
+      this.clearManualLotConflict();
       return { ok: false, reason: "account-changed", conflict: null };
     }
     const normalizedChoices = normalizeManualLotChoices(conflict, choice);
@@ -555,7 +615,11 @@ export class CloudSyncController {
       this.syncQueued = true;
       return this.inFlight;
     }
-    const run = this.syncOnce(options).finally(async () => {
+    // Give a sibling commit one immediate retry. A busy sibling must
+    // still let this request finish and the next regular poll take over.
+    const run = this.syncOnce(options).then(async retry => {
+      if (retry && this.inFlight === run) await this.syncOnce(options, retry);
+    }).finally(async () => {
       if (this.inFlight !== run) return;
       this.inFlight = null;
       if (!this.syncQueued) return;
@@ -566,9 +630,9 @@ export class CloudSyncController {
     return run;
   }
 
-  private async syncOnce(options: { reason?: string; force?: boolean }): Promise<void> {
+  private async syncOnce(options: { reason?: string; force?: boolean }, retryStart?: PullStart): Promise<PullStart | void> {
     const runtime = this.runtime;
-    if (!runtime) return;
+    if (!runtime || workspaceHost().isWorkspaceCurrent?.(runtime.getState().config) === false) return;
     this.syncEpoch += 1;
     const startingSession = runtime.getSessionIdentity?.();
     if (runtime.workspaceStore) {
@@ -617,22 +681,33 @@ export class CloudSyncController {
       return;
     }
 
-    for (let attempt = 0; ; attempt += 1) {
+    // Saving a pull records what a restart would reopen. A revision
+    // conflict still compares against the last completed sync, as before.
+    const comparison = this.baseline;
+    const epoch = this.historyEpoch;
+    for (let conflicts = 0; ; conflicts += 1) {
       // Always pull before push. Another device (TUI, browser, phone) may have
       // written since this process last synced, and contributors already merge
       // so local-only edits survive the apply.
-      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity);
+      const attempts = new Map<string, SyncAttempt>();
+      // Retrying after a sibling commit replaces the response, not the
+      // comparison point for edits made while this page was waiting.
+      const start = conflicts === 0 && retryStart?.generation === generation
+        ? retryStart : { generation, state: runtime.getState() };
+      const pulled = await this.runPull(runtime, transport, generation, sessionIdentity, attempts, start,
+        epoch === this.historyEpoch ? comparison : this.baseline);
+      if (pulled === "retry") return start;
       if (!pulled || pulled.blockedByConflict || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
 
       if (pulled.replan) {
-        if (attempt < MAX_CONFLICT_RETRIES) continue;
+        if (conflicts < MAX_CONFLICT_RETRIES) continue;
         this.setStatus({ phase: "error", error: "Holdings changed during sync. The app will retry." });
         return;
       }
 
       let snapshot: SyncSnapshot | null;
       try {
-        snapshot = await this.assembleSnapshot(runtime, generation, sessionIdentity);
+        snapshot = await this.assembleSnapshot(runtime, generation, sessionIdentity, attempts);
       } catch (error) {
         // Nothing is pushed: the pull's "synced" no longer holds for this device's changes.
         logFailure("sync.controller", "Collect sync contributor data failed")(error);
@@ -641,20 +716,28 @@ export class CloudSyncController {
         return;
       }
       if (!snapshot || !this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
+      const retry = [...attempts.values()].find(entry => entry.retry)?.retry;
+      if (retry) {
+        // A successful retry must commit its baseline even when the
+        // resulting wire copy is identical to this partial snapshot.
+        this.appliedRevision = null;
+        this.lastSignature = null;
+        this.setStatus({ phase: "error", error: retry.message });
+      }
       const signature = snapshotContentSignature(snapshot);
       if (!options.force && signature === this.lastSignature) return;
       if (!options.force && signature === pulled.signature) {
         // The cloud already holds exactly this: pushing it back would only
         // bump the revision under another device's next push.
-        this.lastSignature = signature;
-        if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime), true)) {
+        this.lastSignature = retry ? null : signature;
+        if (!this.saveBaseline(runtime, snapshot, this.captureBaselineCommit(runtime, attempts), true)) {
           this.setStatus({ phase: "error", transportId: transport.id, error: SYNC_HISTORY_UNSAVED });
         }
         return;
       }
 
       this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
-      const pushCommit = this.captureBaselineCommit(runtime);
+      const pushCommit = this.captureBaselineCommit(runtime, attempts);
       try {
         // The revision this snapshot was merged with. The cloud refuses the
         // write if another device wrote since, instead of losing that write.
@@ -668,20 +751,20 @@ export class CloudSyncController {
           }
           return;
         }
-        this.lastSignature = signature;
-        this.appliedRevision = result.revision;
+        this.lastSignature = retry ? null : signature;
+        this.appliedRevision = retry ? null : result.revision;
         const saved = this.saveBaseline(runtime, snapshot, pushCommit, true);
         this.setStatus({
-          phase: saved ? "synced" : "error",
+          phase: saved && !retry ? "synced" : "error",
           transportId: transport.id,
           revision: result.revision,
           lastSyncAt: result.updatedAt,
-          error: saved ? null : SYNC_HISTORY_UNSAVED,
+          error: saved ? retry?.message ?? null : SYNC_HISTORY_UNSAVED,
         });
         return;
       } catch (error) {
         if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
-        if (error instanceof SyncRevisionConflictError && attempt < MAX_CONFLICT_RETRIES) {
+        if (error instanceof SyncRevisionConflictError && conflicts < MAX_CONFLICT_RETRIES) {
           // Pull whatever the other device wrote, even an older revision than
           // this process last saw, such as a restored snapshot.
           this.appliedRevision = null;
@@ -698,8 +781,12 @@ export class CloudSyncController {
     }
   }
 
-  private async runPull(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): Promise<PullResult | null> {
-    const baselineState = runtime.getState();
+  private async runPull(
+    runtime: SyncRuntime, transport: SyncTransport, generation: number,
+    sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>, start: PullStart,
+    comparison: Record<string, unknown> | null,
+  ): Promise<PullResult | "retry" | null> {
+    const historyEpoch = this.historyEpoch;
     this.setStatus({ phase: "syncing", transportId: transport.id, error: null });
     const early = this.takeEarlyPull(runtime, transport, generation, sessionIdentity);
     try {
@@ -707,6 +794,14 @@ export class CloudSyncController {
       const response = await (early ? early.catch(() => transport.pullSnapshot()) : transport.pullSnapshot());
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
 
+      if (this.browserCommitChanged(runtime, historyEpoch)) {
+        this.setStatus({ phase: "idle" });
+        return "retry";
+      }
+
+      // Even if we just pushed this revision, a partial sync must carry
+      // forward its exact payload, never the older pull that preceded it.
+      this.pulledContributors = response.snapshot?.contributors ?? {};
       if (response.snapshot && this.shouldApplyPulledRevision(response.revision)) {
         const contributors = runtime.getContributors();
         this.assertSnapshotCompatible(response.snapshot, contributors);
@@ -717,18 +812,18 @@ export class CloudSyncController {
         let manualLotPlan: ManualLotApplyPlan | undefined;
         let expected = runtime.getState();
         let publishedCollections = false;
+        let runtimeAccountId: string | null | undefined;
         if (hasConfigContributor || hasCollectionsContributor) {
           // A desktop edit can have reserved its row but still be waiting for RPC acknowledgement.
           while (hasPendingTickerWrites(runtime.tickerRepository)) await settleTickerWrites(runtime.tickerRepository);
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const liveState = runtime.getState();
           expected = liveState;
-          const runtimeAccountId = runtime.getAccountId?.();
+          runtimeAccountId = runtime.getAccountId?.();
           const liveAccountId = runtimeAccountId !== undefined ? runtimeAccountId : this.accountId;
-          const savedBaseline = this.loadBaseline(runtime);
           const savedMemos = this.loadMemos(runtime);
-          const baselineConfig = savedBaseline?.["core.config"] ?? null;
-          const baselineCollections = savedBaseline?.["core.collections"] ?? null;
+          const baselineConfig = comparison?.["core.config"] ?? null;
+          const baselineCollections = comparison?.["core.collections"] ?? null;
           const configMemo = savedMemos["core.config"] ?? null;
           const collectionsMemo = savedMemos["core.collections"] ?? null;
 
@@ -761,7 +856,7 @@ export class CloudSyncController {
             snapshot: response.snapshot,
             revision: response.revision,
             state: liveState,
-            baselineState,
+            baselineState: start.state,
             accountId: liveAccountId,
             baselineConfig,
             baselineCollections,
@@ -808,7 +903,7 @@ export class CloudSyncController {
           if (rejectedStaleResolution) {
             this.lastResolutionOutcome = { ok: false, reason: "stale", conflict: null };
           }
-          this.manualLotConflict = null;
+          this.clearManualLotConflict();
           manualLotPlan = preflight.plan;
         }
 
@@ -818,7 +913,8 @@ export class CloudSyncController {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return false;
           if (!manualLotPlan) return true;
           const live = runtime.getState();
-          if (runtime.getAccountId && runtime.getAccountId() !== manualLotPlan.accountId) throw new LotInputsChanged();
+          // A tab can know the saved owner before its session has been checked.
+          if (runtime.getAccountId?.() !== runtimeAccountId) throw new LotInputsChanged();
           if (publishedCollections) return true;
           if ((live.tickers !== expected.tickers || live.config !== expected.config)
             && computeManualLotLocalInputDigest(live) !== computeManualLotLocalInputDigest(expected)) {
@@ -826,7 +922,6 @@ export class CloudSyncController {
           }
           return true;
         };
-        this.pulledContributors = response.snapshot.contributors;
         for (const entry of contributors) {
           if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
           const contributorPayload = response.snapshot.contributors[entry.contributor.id];
@@ -836,10 +931,13 @@ export class CloudSyncController {
             if (!checkPlan()) return null;
             if (hasPendingTickerWrites(runtime.tickerRepository)) throw new LotInputsChanged();
           }
+          const attempt: SyncAttempt = { pulledPayload: contributorPayload.payload };
+          attempts.set(entry.contributor.id, attempt);
           await entry.contributor.apply(contributorPayload.payload, {
+            attempt,
             snapshot: response.snapshot,
-            baselineState,
-            baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
+            baselineState: start.state,
+            baselinePayload: comparison?.[entry.contributor.id] ?? null,
             state: runtime.getState(),
             getState: runtime.getState,
             isCurrent: core ? checkPlan
@@ -848,6 +946,16 @@ export class CloudSyncController {
               if (entry.contributor.id === "core.collections") publishedCollections = true;
               runtime.dispatch(action);
               if (core) expected = runtime.getState();
+            },
+            commitApplied: payload => {
+              if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return;
+              this.baseline = { ...this.baseline, [entry.contributor.id]: payload };
+              const baseline = workspaceHost().isWorkspaceCurrent
+                ? withCollectionsFrom(this.baseline, runtime.baselineStore?.load()) : this.baseline;
+              this.writeHistory(runtime, { baseline });
+            },
+            invalidateLastPush: () => {
+              if (this.isCurrent(runtime, transport, generation, sessionIdentity)) this.lastSignature = null;
             },
             tickerRepository: runtime.tickerRepository,
             memo: this.memoFor(runtime, entry.contributor.id),
@@ -858,9 +966,9 @@ export class CloudSyncController {
         // A legacy writer can reintroduce a receipted alias without changing
         // this device's normalized holdings. Compare against that actual pull.
         if (manualLotPlan?.hasIncomingAliasLots) this.lastSignature = null;
-        if (response.revision != null) this.appliedRevision = response.revision;
+        if (response.revision != null) this.appliedRevision = [...attempts.values()].some(entry => entry.retry) ? null : response.revision;
       } else if (!response.snapshot) {
-        this.manualLotConflict = null;
+        this.clearManualLotConflict();
       }
 
       if (!this.isCurrent(runtime, transport, generation, sessionIdentity)) return null;
@@ -939,7 +1047,9 @@ export class CloudSyncController {
     }
   }
 
-  private async assembleSnapshot(runtime: SyncRuntime, generation: number, sessionIdentity: object | null | undefined): Promise<SyncSnapshot | null> {
+  private async assembleSnapshot(
+    runtime: SyncRuntime, generation: number, sessionIdentity: object | null | undefined, attempts: Map<string, SyncAttempt>,
+  ): Promise<SyncSnapshot | null> {
     const contributors = runtime.getContributors();
     const createdAt = nowIso();
     // The snapshot replaces the stored one wholesale, so data owned by a
@@ -950,7 +1060,12 @@ export class CloudSyncController {
       if (this.runtime !== runtime || this.generation !== generation || runtime.getSessionIdentity?.() !== sessionIdentity) return null;
       let payload: unknown;
       try {
+        const id = entry.contributor.id;
+        const attempt = attempts.get(id) ?? { pulledPayload: this.pulledContributors[id]?.payload };
+        attempts.set(id, attempt);
         payload = await entry.contributor.collect({
+          attempt,
+          dispatch: runtime.dispatch,
           state: runtime.getState(),
           baselinePayload: this.loadBaseline(runtime)?.[entry.contributor.id] ?? null,
           memo: this.memoFor(runtime, entry.contributor.id),
@@ -1045,6 +1160,49 @@ export class CloudSyncController {
     }, OBSERVE_DEBOUNCE_MS);
   }
 
+  private browserBaseline(runtime: SyncRuntime, shared: Record<string, unknown> | null) {
+    if (!shared || shared === this.baseline) return this.baseline;
+    // A sibling's commit says nothing about which values this page has
+    // seen. Keep even an absent baseline unless the contributor opts in.
+    const next = { ...this.baseline };
+    for (const { contributor } of runtime.getContributors()) {
+      if (contributor.browserBaseline && contributor.id in shared) {
+        next[contributor.id] = contributor.browserBaseline(this.baseline?.[contributor.id], shared[contributor.id]);
+      }
+    }
+    return next;
+  }
+
+  /** A sibling can commit layout changes while this page waits for a response. */
+  private browserCommitChanged(runtime: SyncRuntime, epoch: number): boolean {
+    const store = runtime.baselineStore;
+    if (!workspaceHost().isWorkspaceCurrent || !store || this.unsaved) return false;
+    // Different unsaved tabs can rewrite the shared observation memo
+    // indefinitely. Only a changed baseline invalidates a response.
+    return epoch !== this.historyEpoch || !sameHistory(this.browserBaseline(runtime, store.load()), this.baseline);
+  }
+
+  /** Browser tabs share the file and its history, but each has its own live edits.
+   * Take the file changes before their comparison point, even when the storage
+   * event is still queued. */
+  private refreshBrowserHistory(runtime: SyncRuntime): void {
+    const store = runtime.baselineStore;
+    if (!store || this.unsaved) return;
+    const current = runtime.getState().config;
+    const latest = withExternalConfigChanges(current);
+    if (latest !== current && runtime.getState().config === current) runtime.dispatch({ type: "SET_CONFIG", config: latest });
+    const baseline = this.browserBaseline(runtime, store.load());
+    // A sibling may have adopted a row this page has yet to see. Taking
+    // its memo here would make our missing row look like a local sale.
+    this.memos = withCollectionsFrom(store.loadMemos?.() ?? null, this.memos);
+    if (!sameHistory(baseline, this.baseline)) {
+      this.historyEpoch += 1;
+      this.baseline = baseline;
+      this.appliedRevision = null;
+      this.lastSignature = null;
+    }
+  }
+
   /** Lets contributors date local edits as they happen, whether or not the cloud is reachable. */
   private observe(runtime: SyncRuntime): void {
     if (runtime.workspaceStore) {
@@ -1057,6 +1215,8 @@ export class CloudSyncController {
     }
     // Edits are dated against the history this device last pushed; while it cannot be read, they wait.
     if (!this.readMergeHistory(runtime)) return;
+    const current = workspaceHost().isWorkspaceCurrent;
+    if (current && (!current(runtime.getState().config) || !this.historyReadable(() => this.refreshBrowserHistory(runtime)))) return;
     const launch = !this.observedSinceStart;
     this.observedSinceStart = true;
     for (const entry of runtime.getContributors()) {
@@ -1086,7 +1246,10 @@ export class CloudSyncController {
         const memos = { ...this.loadMemos(runtime), [contributorId]: value };
         this.memos = memos;
         this.memoEpoch += 1;
-        if (!this.writeHistory(runtime, { memos }) && contributorId === "core.collections") {
+        // A layout observation must leave a sibling's pending row saves intact on disk.
+        const stored = contributorId !== "core.collections" && workspaceHost().isWorkspaceCurrent
+          ? withCollectionsFrom(memos, runtime.baselineStore?.loadMemos?.()) : memos;
+        if (!this.writeHistory(runtime, { memos: stored }) && contributorId === "core.collections") {
           throw new SyncHistoryUnavailableError();
         }
       },
@@ -1102,8 +1265,9 @@ export class CloudSyncController {
     return this.memos ?? {};
   }
 
-  private captureBaselineCommit(runtime: SyncRuntime): CapturedBaselineCommit {
+  private captureBaselineCommit(runtime: SyncRuntime, attempts: Map<string, SyncAttempt>): CapturedBaselineCommit {
     return {
+      attempts,
       historyEpoch: this.historyEpoch,
       syncEpoch: this.syncEpoch,
       memoEpoch: this.memoEpoch,
@@ -1150,6 +1314,11 @@ export class CloudSyncController {
     let memoUpdates: Record<string, unknown> | null = null;
     for (const entry of commit.contributors) {
       const id = entry.contributor.id;
+      const retry = commit.attempts.get(id)?.retry;
+      if (retry) {
+        payloads[id] = retry.baselinePayload;
+        continue;
+      }
       if (!entry.contributor.commitBaseline || !(id in payloads)) continue;
       const committed = entry.contributor.commitBaseline(payloads[id], {
         previousBaselinePayload: commit.prevBaseline?.[id] ?? null,
@@ -1165,6 +1334,7 @@ export class CloudSyncController {
     const nextMemos = memoUpdates
       ? { ...(updateMemory ? (this.memos ?? commit.memos) : commit.memos), ...memoUpdates }
       : null;
+    const siblingCommitted = updateMemory && this.browserCommitChanged(runtime, commit.historyEpoch);
     this.historyEpoch += 1;
     if (updateMemory) {
       this.baseline = payloads;
@@ -1174,12 +1344,19 @@ export class CloudSyncController {
         this.memosLoaded = true;
       }
     }
+    // The server accepted this page's values. Keep its comparison point,
+    // but leave the sibling's newer layout history and memo in storage.
+    if (siblingCommitted) {
+      this.refreshBrowserHistory(runtime);
+      return true;
+    }
     return this.writeHistory(runtime, { baseline: payloads, ...(nextMemos ? { memos: nextMemos } : {}) });
   }
 
   private isCurrent(runtime: SyncRuntime, transport: SyncTransport, generation: number, sessionIdentity: object | null | undefined): boolean {
     return this.generation === generation && this.runtime === runtime && runtime.getTransport()?.transport === transport
-      && runtime.getSessionIdentity?.() === sessionIdentity;
+      && runtime.getSessionIdentity?.() === sessionIdentity
+      && workspaceHost().isWorkspaceCurrent?.(runtime.getState().config) !== false;
   }
 
   private pulledSignature(transport: SyncTransport, revision: number | null, snapshot: SyncSnapshot): string {
@@ -1225,7 +1402,7 @@ export class CloudSyncController {
     this.baseline = null;
     this.baselineLoaded = false;
     this.pulledContributors = {};
-    this.manualLotConflict = null;
+    this.clearManualLotConflict();
     this.pendingResolution = null;
     this.lastResolutionOutcome = null;
   }
