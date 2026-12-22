@@ -8,7 +8,7 @@ const tui = createOpenTuiTestHarness({ width: 80, height: 24 });
 
 const HIRING = "Open roles over time, hiring by function and location, new roles, and pay ranges.";
 
-function wall(width: number, height: number, message = HIRING) {
+function wall(width: number | undefined, height: number | undefined, message = HIRING) {
   return (
     <WallCard
       gate="pro" plan="Pro" width={width} height={height}
@@ -60,6 +60,26 @@ test("a tall pane keeps the card near where the pane was opened", async () => {
   expect(rows.at(-1)!.row).toBeLessThan(28);
 });
 
+test("a wall that is not told its pane's size puts the card where one that is told does", async () => {
+  const told = await draw(60, 70);
+  await act(async () => { await tui.render(wall(undefined, undefined), { width: 60, height: 70 }); });
+  await act(async () => { await settleFrame(tui.setup(), 4); });
+  const untold = tui.frame().split("\n").flatMap((line, row) => (line.trim() ? [{ row, column: line.search(/\S/), text: line.trim() }] : []));
+  expect(untold).toEqual(told);
+});
+
+test("a wall that is not told its pane's size stays inside a pane narrower and shorter than the card", async () => {
+  for (const [width, height] of [[40, 14], [40, 5], [20, 4]] as const) {
+    await act(async () => { await tui.render(wall(undefined, undefined), { width, height }); });
+    await act(async () => { await settleFrame(tui.setup(), 4); });
+    const lines = tui.frame().split("\n");
+    // Nothing runs to the pane's last column, as a card wider than its pane does on both sides.
+    expect(lines.every((line) => line.trimEnd().length < width)).toBe(true);
+    expect(lines.some((line) => line.includes("Sign in"))).toBe(true);
+    if (height >= 14) expect(lines.some((line) => /Sign up free.*Log in/.test(line))).toBe(true);
+  }
+});
+
 test("a pane too short for the whole card gives up the free line, then what the pane holds, and keeps the buttons", async () => {
   // At 34 by 10 the whole card fits: the plan, the title, three lines of what the pane holds, the free line, the buttons.
   expect((await draw(34, 10)).map((row) => row.text)).toContainEqual(expect.stringContaining("Free: EVT"));
@@ -78,14 +98,14 @@ test("a line that fills the card does not start the next one with the space it b
   expect(new Set(rows.slice(0, -1).map((row) => row.column))).toEqual(new Set([20]));
 });
 
-test("the rows a terminal pane has decide what the card leaves out", () => {
+test("the rows a terminal pane has for the card decide what it leaves out", () => {
   const rows = { plan: 1, title: 1, message: 3, hint: 2 };
   expect(wallFitForRows(rows, undefined)).toBe(0);
-  expect(wallFitForRows(rows, 11)).toBe(0);
-  expect(wallFitForRows(rows, 10)).toBe(1);
-  expect(wallFitForRows(rows, 9)).toBe(1);
-  expect(wallFitForRows(rows, 8)).toBe(2);
-  expect(wallFitForRows(rows, 3)).toBe(2);
+  expect(wallFitForRows(rows, 9)).toBe(0);
+  expect(wallFitForRows(rows, 8)).toBe(1);
+  expect(wallFitForRows(rows, 7)).toBe(1);
+  expect(wallFitForRows(rows, 6)).toBe(2);
+  expect(wallFitForRows(rows, 1)).toBe(2);
 });
 
 test("on the desktop the card gives a part up while it is taller than its room and takes it back once that part fits", () => {

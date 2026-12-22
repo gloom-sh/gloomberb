@@ -129,13 +129,13 @@ const WALL_SAME_ROWS = 0.1;
  */
 export type WallFit = 0 | 1 | 2;
 
-/** Terminal: the step a pane of `height` rows has room for, from the rows each part of the card takes. */
-export function wallFitForRows(rows: { plan: number; title: number; message: number; hint: number }, height: number | undefined): WallFit {
-  if (height === undefined) return 0;
-  // Around what always shows: a row above and below the card, a blank row above the buttons, the buttons.
-  const kept = rows.plan + rows.title + 4;
-  if (kept + rows.message + rows.hint <= height) return 0;
-  return kept + rows.message <= height ? 1 : 2;
+/** Terminal: the step a room of `roomRows` rows has room for, from the rows each part of the card takes. */
+export function wallFitForRows(rows: { plan: number; title: number; message: number; hint: number }, roomRows: number | undefined): WallFit {
+  if (roomRows === undefined) return 0;
+  // With what always shows: a blank row above the buttons, and the buttons.
+  const kept = rows.plan + rows.title + 2;
+  if (kept + rows.message + rows.hint <= roomRows) return 0;
+  return kept + rows.message <= roomRows ? 1 : 2;
 }
 
 /**
@@ -200,23 +200,47 @@ export function WallCard({ gate, plan, title, message, hint, actions, width, hei
   const native = useUiCapabilities().nativePaneChrome === true;
   const planColor = blendHex(theme.positive, theme.textBright, 0.45);
   const reading = native ? { fontFamily: "var(--gloom-font-reading)", fontSize: "var(--gloom-type-body)", lineHeight: 1.5 } : undefined;
-  const centred = height === undefined || height >= WALL_CENTRE_MIN_ROWS;
-  const cardWidth = Math.max(1, Math.min(WALL_CARD_WIDTH, (width ?? WALL_CARD_WIDTH + 2) - 2));
+  const roomRef = useRef<BoxRenderable | null>(null);
+  const cardRef = useRef<BoxRenderable | null>(null);
+  // Terminal: the cells the layout gives a wall that is not told its pane's size.
+  const [laidOut, setLaidOut] = useState<{ width: number; height: number } | null>(null);
+  const readRoom = () => {
+    const roomWidth = Number(roomRef.current?.width);
+    const roomHeight = Number(roomRef.current?.height);
+    if (!(roomWidth > 0) || !(roomHeight > 0)) return;
+    setLaidOut((current) => (current?.width === roomWidth && current.height === roomHeight ? current : { width: roomWidth, height: roomHeight }));
+  };
+  const told = width !== undefined && height !== undefined;
+  useLayoutEffect(() => {
+    if (!native && !told) readRoom();
+  });
+  // The room inside the wall's own row and column of padding on each side.
+  const roomWidth = native ? undefined : width !== undefined ? width - 2 : laidOut?.width;
+  const roomHeight = native ? undefined : height !== undefined ? Math.min(height, WALL_STAGE_ROWS) - 2 : laidOut?.height;
+  const centred = native
+    ? height === undefined || height >= WALL_CENTRE_MIN_ROWS
+    : roomHeight === undefined || roomHeight + 2 >= WALL_CENTRE_MIN_ROWS;
+  // Desktop: the card's cells, held to its room by CSS. Terminal: the cells of its room, once they are known.
+  const cardWidth = native
+    ? Math.max(1, Math.min(WALL_CARD_WIDTH, (width ?? WALL_CARD_WIDTH + 2) - 2))
+    : roomWidth === undefined ? undefined : Math.max(1, Math.min(WALL_CARD_WIDTH, roomWidth));
   // The browser wraps a paragraph itself. A terminal gets the lines it wraps to, a row each: its
   // own wrap starts a line with the space it broke at when the line before fills the card.
-  const lines = (text: string | undefined) => (!text ? [] : native ? [text] : wrapTextLines(text, cardWidth));
+  const wraps = native || cardWidth === undefined;
+  const lines = (text: string | undefined) => (!text ? [] : wraps ? [text] : wrapTextLines(text, cardWidth));
   const titleLines = lines(title);
   const messageLines = lines(message);
   const hintLines = lines(hint);
-  const roomRef = useRef<BoxRenderable | null>(null);
-  const cardRef = useRef<BoxRenderable | null>(null);
   const measured = useMeasuredWallFit(native, roomRef, cardRef, `${plan ?? ""}\n${title}\n${message ?? ""}\n${hint ?? ""}`);
-  const fit = native ? measured : wallFitForRows({ plan: plan ? 1 : 0, title: titleLines.length, message: messageLines.length, hint: hintLines.length }, height);
+  const fit = native ? measured : wraps ? 0
+    : wallFitForRows({ plan: plan ? 1 : 0, title: titleLines.length, message: messageLines.length, hint: hintLines.length }, roomHeight);
   return (
     <Box
       width={width}
       height={height === undefined ? undefined : Math.min(height, WALL_STAGE_ROWS)}
+      // A wall that is not told its pane's size fills it, up to the same rows: the card sits at one height in every pane.
       flexGrow={height === undefined ? 1 : undefined}
+      maxHeight={height === undefined ? WALL_STAGE_ROWS : undefined}
       flexDirection="column"
       paddingX={1}
       paddingY={1}
@@ -226,12 +250,15 @@ export function WallCard({ gate, plan, title, message, hint, actions, width, hei
       style={native ? NATIVE_STATE_INSET : undefined}
     >
       {/* The room the card has: what the pane gives the wall, inside its inset. */}
-      <Box ref={roomRef} flexGrow={1} minHeight={0} flexDirection="column" alignItems="center" justifyContent={centred ? "center" : "flex-start"}>
+      <Box ref={roomRef} onSizeChange={native || told ? undefined : readRoom} flexGrow={1} minHeight={0} flexDirection="column"
+        alignItems="center" justifyContent={centred ? "center" : "flex-start"}>
         <Box
           ref={cardRef}
           flexDirection="column"
           flexShrink={0}
-          width={cardWidth}
+          // Until a terminal knows its room, the card is as wide as the room lets it be.
+          width={cardWidth ?? "100%"}
+          maxWidth={native ? undefined : WALL_CARD_WIDTH}
           data-gloom-ui="empty-state"
           data-gloom-status="empty"
           data-gloom-role="wall-card"
@@ -253,18 +280,18 @@ export function WallCard({ gate, plan, title, message, hint, actions, width, hei
           )}
           <Box flexDirection="column">
             {titleLines.map((line, index) => (
-              <Text key={index} fg={theme.textBright} attributes={TextAttributes.BOLD} wrapText={native}
+              <Text key={index} fg={theme.textBright} attributes={TextAttributes.BOLD} wrapText={wraps}
                 style={native ? { fontSize: "var(--gloom-type-title)", letterSpacing: "-0.05em", lineHeight: 1.2 } : undefined}>{line}</Text>
             ))}
           </Box>
           {fit < 2 && messageLines.length > 0 && (
             <Box flexDirection="column">
-              {messageLines.map((line, index) => <Text key={index} fg={theme.text} wrapText={native} style={reading}>{line}</Text>)}
+              {messageLines.map((line, index) => <Text key={index} fg={theme.text} wrapText={wraps} style={reading}>{line}</Text>)}
             </Box>
           )}
           {fit < 1 && hintLines.length > 0 && (
             <Box flexDirection="column">
-              {hintLines.map((line, index) => <Text key={index} fg={theme.textDim} wrapText={native} style={reading}>{line}</Text>)}
+              {hintLines.map((line, index) => <Text key={index} fg={theme.textDim} wrapText={wraps} style={reading}>{line}</Text>)}
             </Box>
           )}
           {/* Wraps in a narrow pane rather than clipping the second action; a terminal wraps without a blank row. */}
