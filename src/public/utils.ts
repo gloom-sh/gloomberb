@@ -31,7 +31,7 @@ export {
   finiteOrNull,
   hasUniqueIds,
   isCalendarDay,
-  isCurrencyCode,
+  looksLikeCurrencyCode as isCurrencyCode,
   isFiniteNumber,
   isFraction,
   isHttpUrl,

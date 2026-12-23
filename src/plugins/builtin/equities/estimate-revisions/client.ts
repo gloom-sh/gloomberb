@@ -9,7 +9,7 @@ import {
   unavailableOnServer,
 } from "../../shared/cloud-resource";
 import { canonicalExchange, normalizeSymbol, parsePublicTickerKey } from "../../../../utils/exchanges";
-import { isCalendarDay, isCurrencyCode, isIsoInstant, isNonEmptyText, isNonNegativeInt, isNullableFinite, isNullableIsoInstant, isNullableString, isStringArray } from "../../../../utils/guards";
+import { isCalendarDay, looksLikeCurrencyCode, isIsoInstant, isNonEmptyText, isNonNegativeInt, isNullableFinite, isNullableIsoInstant, isNullableString, isStringArray } from "../../../../utils/guards";
 import { AmbiguousContractError, AmbiguousTickerError } from "../../../../tickers/search";
 import { bareListingExchange } from "../../../../tickers/listing-venues";
 import type { DataProvider } from "../../../../types/data-provider";
@@ -21,7 +21,7 @@ export const estimateRevisionsCache =
     schemaVersion: 2,
     policy: { staleMs: 5 * 60_000, expireMs: 7 * 86_400_000 },
   });
-const currency = (value: unknown) => value === null || isCurrencyCode(value);
+const currency = (value: unknown) => value === null || looksLikeCurrencyCode(value);
 function validateEstimates(
   data: EstimateRevisionsPayload,
   symbol: string,

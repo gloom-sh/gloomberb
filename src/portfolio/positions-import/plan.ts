@@ -37,23 +37,14 @@ import {
   type IbkrScopeEvidence,
 } from "./ibkr-scope";
 import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, listingChoiceDetail, listingMismatch, recognizedVenue, specificIbkrVenue } from "./listing";
-import {
-  isUsBrokerLayout,
-  normalizedIbkrFileSymbols,
-  positionTotals,
-  SKIP_REASONS,
-  skippedFileRow,
-  type FilePosition,
-  type IbkrZeroSummary,
-  type PositionsFile,
-  type PositionsLayoutId,
-  type SkipKind,
-  type SkippedFileRow,
-} from "./parse";
+import { isUsBrokerLayout, positionTotals, type PositionsFile } from "./parse";
 import {
   codeListingsKey, couldBeOneOf, fileCusips, knownListing, listingGroupKey, matchLeftOutRows, resolvedListingIdentity,
   sameSecurityLine, savedCusip, squash, symbolKeys, type KnownListing, type LeftOutRow,
 } from "./row-match";
+import { SKIP_REASONS, skippedFileRow, type FilePosition, type SkipKind, type SkippedFileRow } from "./rows";
+import type { PositionsLayoutId } from "./columns";
+import { normalizedIbkrFileSymbols, type IbkrZeroSummary } from "./ibkr-rows";
 
 /**
  * What a position answers to when a listing is named for it (`--listing <key>=<listing>`), upper case,

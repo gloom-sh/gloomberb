@@ -17,8 +17,6 @@ import {
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
   POSITIONS_EXPORT_BROKERS,
-  POSITIONS_LAYOUT_NAMES,
-  PositionsFileError,
   type PositionsFile,
 } from "../../../../../portfolio/positions-import/parse";
 import {
@@ -49,6 +47,8 @@ import type { Portfolio, TickerRecord } from "../../../../../types/ticker";
 import { progressNotice, retryNotice } from "./bulk-symbols";
 import { failPortfolioCommand, PortfolioCliError } from "./shared";
 import { errorMessage } from "../../../../../utils/errors";
+import { PositionsFileError } from "../../../../../portfolio/positions-import/cells";
+import { POSITIONS_LAYOUT_NAMES } from "../../../../../portfolio/positions-import/columns";
 
 export const POSITIONS_IMPORT_USAGE = "Usage: gloom portfolio import <file> [--name <portfolio>] [--merge | --replace] [--listing <ISIN>=<listing>] [--dry-run]";
 

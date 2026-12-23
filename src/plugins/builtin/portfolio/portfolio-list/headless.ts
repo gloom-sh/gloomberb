@@ -14,33 +14,7 @@ import { formatNumber, formatPercentRaw } from "../../../../utils/format";
 import { displayTickerKey } from "../../../../utils/exchanges";
 import { quoteExportFeed } from "../../../../market-data/quotes/export-identity";
 import { formatQuoteObservationClock } from "../../../../market-data/quotes/time";
-import {
-  collectionQuoteHeadline,
-  dayMoveLine,
-  exposureLine,
-  weightBasisLine,
-  extendedQuoteFields,
-  extendedSessionsOf,
-  findCollection,
-  listingLabel,
-  loadCollectionQuotes,
-  holdsFutures,
-  marketsStillTrading,
-  portfolioDayMove,
-  valuationBasisText,
-  valuationTimeText,
-  valuePortfolioAllocation,
-  valuePortfolioPositions,
-  costAtTodaysRateNotes,
-  costBasisFxLabel,
-  costFxColumns,
-  directFxFields,
-  costBasisFxNotes,
-  unpricedCashNote,
-  totalWeight,
-  type CollectionMatch,
-  type PortfolioValuation,
-} from "./cli/render";
+import { findCollection } from "./cli/render";
 import type { PortfolioValuationBasis } from "../../../../portfolio/valuation-basis";
 import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futures-positions";
 import { isOptionTicker, optionContractSizeLabel, positionContractMultiplier } from "../../../../portfolio/position-metrics";
@@ -71,6 +45,31 @@ import { currentListingName } from "../../../../tickers/listing-name";
 import { clampLimit, limitOption } from "../../shared/headless-options";
 import { readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
 import { loadPeriodPnl, periodBasisText, periodBoughtText, periodCurrencyParts, periodFxLabel, periodFxMarks, periodUnpricedText } from "./period-pnl";
+import { holdsFutures, marketsStillTrading, valuationBasisText, valuationTimeText } from "./cli/valuation-basis";
+import {
+  collectionQuoteHeadline,
+  extendedQuoteFields,
+  extendedSessionsOf,
+  listingLabel,
+  loadCollectionQuotes,
+  type CollectionMatch,
+} from "./cli/collection-quotes";
+import {
+  costAtTodaysRateNotes,
+  costBasisFxLabel,
+  costBasisFxNotes,
+  costFxColumns,
+  dayMoveLine,
+  directFxFields,
+  exposureLine,
+  portfolioDayMove,
+  totalWeight,
+  unpricedCashNote,
+  valuePortfolioAllocation,
+  valuePortfolioPositions,
+  weightBasisLine,
+  type PortfolioValuation,
+} from "./cli/valuation";
 
 /** The regular session's move (regularSessionMove), and its basis when there is one. */
 function regularChangeFields(quote: Quote | undefined, change: unknown) {

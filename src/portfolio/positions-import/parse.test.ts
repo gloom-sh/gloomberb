@@ -5,17 +5,14 @@ import { join } from "path";
 import { cpuMs } from "../../test-support/cpu-time";
 import {
   decodePositionsFile,
-  MAX_IBKR_SCOPE_ROWS,
-  MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
   MAX_IMPORT_POSITIONS,
   parsePositionsBytes,
   parsePositionsFile,
-  PositionsFileError,
-  readCusip,
-  readIsin,
-  SKIP_REASONS,
   type PositionsFile,
 } from "./parse";
+import { MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS } from "./ibkr-rows";
+import { SKIP_REASONS } from "./rows";
+import { PositionsFileError, readCusip, readIsin } from "./cells";
 
 const NOW = new Date("2025-02-01T12:00:00Z");
 

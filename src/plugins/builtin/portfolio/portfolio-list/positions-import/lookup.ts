@@ -5,19 +5,7 @@ import {
   brokerVenueCodes, chooseIsinListing, compatibleListingFields, importListingIdentity, importListingKey, isinAnswerLacksVenue, isLiveIsinResult,
   listingChoiceDetail, listingMismatch, matchesIsinResult, recognizedVenue, venueOf,
 } from "../../../../../portfolio/positions-import/listing";
-import {
-  ibkrZeroLookupKey,
-  isinsOfCusip,
-  MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
-  MAX_IMPORT_POSITIONS,
-  PositionsFileError,
-  skippedGroupsForPositions,
-  zeroSummariesForPositions,
-  type FilePosition,
-  type IbkrSkippedGroup,
-  type IbkrZeroSummary,
-  type SkippedFileRow,
-} from "../../../../../portfolio/positions-import/parse";
+import { MAX_IMPORT_POSITIONS } from "../../../../../portfolio/positions-import/parse";
 import { attachSavedTickers, attachZeroSummaryResolutions, listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../../portfolio/positions-import/plan";
 import { codeListingsKey, fileCusips, listingGroupKey, savedCusip } from "../../../../../portfolio/positions-import/row-match";
 import { tickerHasListingSuffix } from "../../../../../sources/listing-symbols";
@@ -29,6 +17,16 @@ import { chunked, mapWithConcurrency } from "../../../../../utils/concurrency";
 import { errorMessage } from "../../../../../utils/errors";
 import { isKnownExchangeCode } from "../../../../../utils/exchanges";
 import { portfolioExchange } from "../../../../../portfolio/display-ticker";
+import {
+  ibkrZeroLookupKey,
+  MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
+  skippedGroupsForPositions,
+  zeroSummariesForPositions,
+  type IbkrSkippedGroup,
+  type IbkrZeroSummary,
+} from "../../../../../portfolio/positions-import/ibkr-rows";
+import { isinsOfCusip, PositionsFileError } from "../../../../../portfolio/positions-import/cells";
+import type { FilePosition, SkippedFileRow } from "../../../../../portfolio/positions-import/rows";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;

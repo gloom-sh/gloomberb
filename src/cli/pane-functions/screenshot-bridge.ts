@@ -11,12 +11,13 @@ import {
 import { signalWithTimeout } from "../../utils/async-deadline";
 import { fetchCheckingRedirects, readBytesWithin } from "../../utils/http-proxy-upstream";
 import { isPublicAddress } from "../../utils/public-address";
-import type { DesktopPaneShotApiProxy, DesktopPaneShotBridge } from "../desktop-pane-shot";
+import type { DesktopPaneShotBridge } from "../desktop-pane-shot";
 import type { MarketContext } from "../types";
 import { resolvePersistedCloudSessionToken } from "./cloud-session";
 import { CLOUD_OFF_MESSAGE, isBlockedCloudUrl } from "../../api-client/cloud-switch";
 import { getCloudApiBaseUrl } from "../../api-client/request";
 import { fetchShotHttpAddress } from "./screenshot-http";
+import type { DesktopPaneShotApiProxy } from "../desktop-pane-shot-api";
 
 const CREDENTIAL_FIELD_NAMES = new Set([
   "accesstoken",

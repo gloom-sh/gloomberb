@@ -1,7 +1,7 @@
 import type { TickerFinancials } from "../../types/financials";
 import { apiClient } from "../../api-client";
 import { getLanguage } from "../../i18n";
-import type { DesktopPaneShotPayload, DesktopPaneShotRenderResult } from "../desktop-pane-shot";
+import type { DesktopPaneShotPayload } from "../desktop-pane-shot";
 import type { ResolvedPaneFunction } from "./resolver";
 import { createValuationCurrencyContext, loadValuationFx } from "../../time-series/valuation-currency";
 import {
@@ -21,6 +21,7 @@ import {
   type RatioTabDef,
   type RatioTableModel,
 } from "../../plugins/builtin/equities/ticker-detail/financials/ratios";
+import type { DesktopPaneShotRenderResult } from "../desktop-pane-shot-state";
 
 export interface PaneScreenshotFinancialRatioEvidence {
   kind: "financial-ratios";
