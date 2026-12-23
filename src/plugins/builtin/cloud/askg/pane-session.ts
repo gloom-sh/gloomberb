@@ -106,17 +106,20 @@ export interface ASKGPaneSession {
 function createDetachedToolGuard(isDetached: () => boolean): ASKGToolGuard {
   return {
     check(call, context?: ASKGToolGuardContext) {
-      if (!isDetached()) return null;
-      const guarded = call.writeTier !== "read"
-        || !context
-        || context.takesTurns
-        || context.manifestWriteTier !== "read"
-        || context.requiresConfirmation === true
-        || context.gate?.kind === "silent"
-        || context.gate?.kind === "ask";
-      return guarded ? DETACHED_TOOL_DENIED_NOTE : null;
+      return isDetached() && !isPlainRead(call, context) ? DETACHED_TOOL_DENIED_NOTE : null;
     },
   };
+}
+
+/** A read that touches nothing on screen, waits for no other call and asks nobody. */
+function isPlainRead(call: Parameters<ASKGToolGuard["check"]>[0], context: ASKGToolGuardContext | undefined): boolean {
+  return call.writeTier === "read"
+    && !!context
+    && !context.takesTurns
+    && context.manifestWriteTier === "read"
+    && context.requiresConfirmation !== true
+    && context.gate?.kind !== "silent"
+    && context.gate?.kind !== "ask";
 }
 
 function composeToolGuards(guards: readonly (ASKGToolGuard | undefined)[]): ASKGToolGuard | undefined {
@@ -141,9 +144,10 @@ function composeToolGuards(guards: readonly (ASKGToolGuard | undefined)[]): ASKG
 }
 
 /**
- * Gates delegated tool calls while the full-window Ask tab is hidden, while
- * allowing a turn that hid the tab itself (for example via `layout.switch`) to
- * finish its work on the layout it switched to.
+ * Keeps a hidden full-window Ask tab from changing the layout someone is
+ * looking at: only plain reads run, so an answer still finishes while its
+ * reader looks at something else. A turn that hid the tab itself (for example
+ * via `layout.switch`) may finish its work on the layout it switched to.
  */
 function createFullViewToolGuard(bindings: ASKGPaneBindings, isAttachedToFullView: () => boolean): ASKGToolGuard {
   let selfHiddenTurnId: string | null = null;
@@ -153,13 +157,13 @@ function createFullViewToolGuard(bindings: ASKGPaneBindings, isAttachedToFullVie
       && state.config.pluginConfig?.["gloomberb-cloud"]?.askFullView !== false;
   };
   return {
-    check(call) {
+    check(call, context) {
       if (!isAttachedToFullView()) return null;
       if (isVisible()) {
         selfHiddenTurnId = null;
         return null;
       }
-      if (selfHiddenTurnId === call.turnId) return null;
+      if (selfHiddenTurnId === call.turnId || isPlainRead(call, context)) return null;
       return "The Ask tab is hidden, so this tool call did not run.";
     },
     noteLayoutNavigation(call) {
@@ -251,11 +255,14 @@ export function createASKGPaneSession(
         });
         const profile = askProfile(state.config, cloudSession?.accountId);
         const panes = drawablePanes();
+        // The turn being asked is already the last one; the questions on screen are under the one before.
+        const suggested = controllerRef?.getState().turns.findLast((turn) => turn.status === "complete")?.followUps;
         // Who is asking, and what this app draws in an answer, go with every question, whatever it is about.
         const person = {
           ...(userData ? { userData } : {}),
           ...(profile ? { profile } : {}),
           ...(panes.length > 0 ? { panes } : {}),
+          ...(suggested && suggested.length > 0 ? { suggested } : {}),
         };
         const pane = attached.current;
         // An attached pane is what the question is about: its function, its
