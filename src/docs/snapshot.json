@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-16",
+ "updatedAt": "2026-12-22",
  "categories": [
   {
    "id": "research",
@@ -699,7 +699,7 @@
    "code": "SUB",
    "name": "Substack",
    "description": "Substack inbox",
-   "detail": "Your Substack subscriptions as a reader feed inside the terminal, signed in with your own account.",
+   "detail": "Your Substack subscriptions as a reader feed inside Gloom, signed in with your own account.",
    "category": "news",
    "plugin": {
     "id": "substack",
@@ -1681,7 +1681,7 @@
    "code": "IBKR",
    "name": "IBKR trading",
    "description": "Trading console",
-   "detail": "Live IBKR market data, a trading console and order entry through Gateway or TWS, in the terminal and desktop app only. Open Trading, Buy Selected and Sell Selected prefill a ticket. Orders hit your real account.",
+   "detail": "Live IBKR market data, a trading console and order entry through Gateway or TWS, in the desktop and terminal apps only. Open Trading, Buy Selected and Sell Selected prefill a ticket. Orders hit your real account.",
    "category": "cloud",
    "plugin": {
     "id": "ibkr-gateway",
@@ -2914,7 +2914,7 @@
     {
      "type": "list",
      "items": [
-      "In the terminal, run `TEAM invite link` and share the resulting link.",
+      "In the app, run `TEAM invite link` and share the resulting link.",
       "In your [Gloom account](/cloud/account?view=teams), open Teams, select your team, then choose **Invite links** → **New link** and share the resulting link."
      ]
     },
@@ -4661,7 +4661,7 @@
     {
      "type": "list",
      "items": [
-      "[Terminal REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets) use your Pro market data key.",
+      "[REST API](/docs/rest-api) and [Google Sheets](/docs/google-sheets) use your Pro market data key.",
       "[News API](/docs/news-api) serves ticker and topic feeds.",
       "[Gloom Data](/docs/datasets) has separate keys for datasets, bulk exports and its own MCP server."
      ]
@@ -4969,7 +4969,7 @@
     "cloud",
     "api",
     "automation",
-    "terminal",
+    "app control",
     "remote control"
    ],
    "updatedAt": "2026-12-16",
@@ -5041,7 +5041,7 @@
       "**Market data only** gives access to data tools on your plan. Pro keys with this scope also work for [REST](/docs/rest-api) and [Google Sheets](/docs/google-sheets).",
       "**Read** adds teams, notes, collections and [connected brokers](#brokers).",
       "**Read and write** allows note and list edits.",
-      "[Terminal control](#terminal-control) requires a separate grant."
+      "[App control](#app-control) requires a separate grant."
      ]
     },
     {
@@ -5211,11 +5211,11 @@
     {
      "type": "heading",
      "level": 2,
-     "text": "Terminal control"
+     "text": "App control"
     },
     {
      "type": "paragraph",
-     "text": "Terminal control drives your open, signed-in app through the [remote API](/docs/agents). Five read tools (`terminal.devices`, `terminal.call_result`, `terminal.snapshot`, `terminal.pane_content`, `terminal.pane.screenshot`) and four grouped action tools (`terminal.navigate`, `terminal.pane`, `terminal.layout`, `terminal.app`) cover every remote operation (individual `terminal.*` names also remain callable as aliases)."
+     "text": "App control drives your open, signed-in app through the [remote API](/docs/agents). Five read tools (`terminal.devices`, `terminal.call_result`, `terminal.snapshot`, `terminal.pane_content`, `terminal.pane.screenshot`) and four grouped action tools (`terminal.navigate`, `terminal.pane`, `terminal.layout`, `terminal.app`) cover every remote operation (individual `terminal.*` names also remain callable as aliases)."
     },
     {
      "type": "paragraph",
@@ -5278,7 +5278,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Pass `--app tui` or `--app desktop` when both run. For Claude Code or Codex, the [MCP server](/docs/mcp) with Terminal control gives the same operations."
+     "text": "Pass `--app tui` or `--app desktop` when both run. For Claude Code or Codex, the [MCP server](/docs/mcp) with App control gives the same operations."
     },
     {
      "type": "heading",
@@ -5483,18 +5483,23 @@
   {
    "slug": "news-api",
    "title": "News API",
-   "lead": "Read market news by ticker, topic or sector using a News API key.",
+   "lead": "Read and stream market news by ticker, topic or sector with one key.",
    "category": "APIs and data",
    "tags": [
     "news api",
     "developer api",
-    "market news"
+    "market news",
+    "websocket"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-22",
    "blocks": [
     {
      "type": "code",
-     "code": "curl -s 'https://api.gloom.sh/v1/news?feed=top&limit=25' \\\n  -H 'Authorization: Bearer gloom_news_...'"
+     "code": "curl -s 'https://api.gloom.sh/v1/stories?tickers=NVDA&limit=10' \\\n  -H 'Authorization: Bearer gds_...'"
+    },
+    {
+     "type": "paragraph",
+     "text": "Create a key in the [Gloom Data console](/datasets/console?plan=free). Send it as `Authorization: Bearer` or `x-api-key`. Try the filters without a key on the [live playground](/news)."
     },
     {
      "type": "heading",
@@ -5502,20 +5507,47 @@
      "text": "Access"
     },
     {
-     "type": "list",
-     "items": [
-      "**Free key:** news 12 hours delayed, with the full response. Create or rotate it in your [News API account](/news/account).",
-      "**Real-time:** available with the [News plan](/datasets/pricing#news). Existing Unlimited subscriptions keep real-time access."
+     "type": "table",
+     "headers": [
+      "Plan",
+      "A month",
+      "Reads"
+     ],
+     "rows": [
+      [
+       "Free",
+       "$0, no card",
+       "10 tickers in real time, 100 calls a day, 1 key, 1 stream"
+      ],
+      [
+       "Personal",
+       "$99",
+       "Every ticker, 1 key, 150,000 credits"
+      ],
+      [
+       "Company",
+       "$299",
+       "Internal company use, 20 keys, 1,000,000 credits"
+      ],
+      [
+       "Display",
+       "$499",
+       "Headlines, metadata and publisher links in your app or site, 20 keys, 1,000,000 credits"
+      ]
      ]
     },
     {
      "type": "paragraph",
-     "text": "Send the key as `Authorization: Bearer` or `x-api-key`. A [Gloom Data](/docs/datasets) key (`gds_`) with news access works too. `GET /v1/me` returns your plan and delay."
+     "text": "Free reads AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AMD, NFLX and JPM, at most 10 stories a call. A list call costs 2 credits, and stream messages cost none. Yearly plans charge ten months. [Compare plans](/datasets/pricing#news)."
+    },
+    {
+     "type": "paragraph",
+     "text": "With no subscription, [pay per call with x402](/datasets/docs/x402): $0.06 per `/v1/stories` call, with stories 12 hours behind."
     },
     {
      "type": "heading",
      "level": 2,
-     "text": "List news"
+     "text": "List stories"
     },
     {
      "type": "table",
@@ -5537,18 +5569,18 @@
       ],
       [
        "`limit`, `cursor`",
-       "`25`, `nextCursor`",
+       "`25`, `meta.page.nextCursor`",
        "1 to 100 a page"
       ],
       [
        "`topics`, `sectors`",
        "`earnings,mna`",
-       "Values from `/v1/news/facets`"
+       "Values from `/v1/stories/facets`"
       ],
       [
        "`sources`, `excludeSources`",
        "source keys",
-       "Values from `/v1/news/sources`"
+       "Values from `/v1/stories/sources`"
       ],
       [
        "`minImportance`, `sentiment`",
@@ -5568,12 +5600,8 @@
      ]
     },
     {
-     "type": "code",
-     "code": "curl -s 'https://api.gloom.sh/v1/news?feed=ticker&tickers=NVDA:XNAS&tickerTier=primary' \\\n  -H 'x-api-key: gloom_news_...'"
-    },
-    {
      "type": "paragraph",
-     "text": "`GET /v1/news/{storyId}` returns one story with its source items."
+     "text": "`GET /v1/stories/{id}` returns one story with its source items."
     },
     {
      "type": "heading",
@@ -5582,11 +5610,66 @@
     },
     {
      "type": "paragraph",
-     "text": "The full story also includes topics, sectors and flags."
+     "text": "The full story also includes topics, sectors, flags and breaking state."
     },
     {
      "type": "code",
-     "code": "{\n  \"items\": [\n    {\n      \"id\": \"story-id\",\n      \"headline\": \"Company reports earnings beat\",\n      \"summary\": \"...\",\n      \"sentiment\": \"positive\",\n      \"lastPublishedAt\": \"2026-05-07T12:00:00.000Z\",\n      \"scores\": { \"importance\": 82, \"urgency\": 76 },\n      \"tickerLinks\": [\n        { \"canonicalTicker\": \"AAPL:XNAS\", \"relationType\": \"direct\", \"displayTier\": \"primary\" }\n      ]\n    }\n  ],\n  \"nextCursor\": \"...\"\n}"
+     "code": "{\n  \"data\": [\n    {\n      \"id\": \"story-id\",\n      \"headline\": \"Company reports earnings beat\",\n      \"summary\": \"...\",\n      \"sentiment\": \"positive\",\n      \"lastPublishedAt\": \"2026-05-07T12:00:00.000Z\",\n      \"sourceCount\": 5,\n      \"scores\": { \"importance\": 82, \"urgency\": 76 },\n      \"tickerLinks\": [\n        { \"canonicalTicker\": \"AAPL:XNAS\", \"relationType\": \"direct\", \"displayTier\": \"primary\" }\n      ]\n    }\n  ],\n  \"meta\": { \"page\": { \"hasMore\": true, \"nextCursor\": \"...\" } }\n}"
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Stream stories"
+    },
+    {
+     "type": "paragraph",
+     "text": "Connect to `wss://api.gloom.sh/v1/datasets/stream` from your server with the same key, wait for `ready`, then subscribe."
+    },
+    {
+     "type": "code",
+     "code": "{\"type\": \"subscribe\", \"news\": {\"tickers\": [\"NVDA\", \"AAPL\"], \"breakingOnly\": true, \"minImportance\": 70}}"
+    },
+    {
+     "type": "paragraph",
+     "text": "Send `\"news\": true` for every story your plan reads. Each new or changed story arrives as one message:"
+    },
+    {
+     "type": "code",
+     "code": "{\"type\": \"news\", \"event\": \"created\", \"story\": {\"id\": \"story-id\", \"headline\": \"...\"}, \"at\": 1797949812000}"
+    },
+    {
+     "type": "paragraph",
+     "text": "[Streaming](/datasets/docs/streaming#news) covers updates, reconnects and errors."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "SDKs"
+    },
+    {
+     "type": "paragraph",
+     "text": "The [TypeScript and Python SDKs](https://github.com/gloom-sh/financial-news-api) read `GLOOM_API_KEY` and reconnect the stream for you."
+    },
+    {
+     "type": "code",
+     "code": "import { GloomClient } from \"@gloom/sdk\"\n\nconst gloom = new GloomClient()\nconst { data } = await gloom.news.list({ tickers: [\"NVDA\"], limit: 10 })\nfor (const story of data) console.log(story.sourceCount, story.headline)"
+    },
+    {
+     "type": "code",
+     "code": "from gloom import GloomClient\n\nclient = GloomClient()\npage = client.news.list(tickers=[\"NVDA\"], limit=10)\nfor story in page[\"data\"]:\n    print(story[\"sourceCount\"], story[\"headline\"])"
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "/v1/news and older keys"
+    },
+    {
+     "type": "paragraph",
+     "text": "`/v1/news` takes the same filters and also accepts `gds_` keys with a News plan. It returns `items` and `nextCursor` at the top level instead of `data` and `meta`."
+    },
+    {
+     "type": "paragraph",
+     "text": "Older `gloom_news_` keys keep working there, 12 hours behind unless you have an Unlimited subscription. Rotate or revoke yours in your [News API account](/news/account). `GET /v1/me` returns its plan and delay."
     },
     {
      "type": "heading",
@@ -5595,7 +5678,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Ticker problems return `400` with a `reasonCode`: `TICKERS_REQUIRED` when `feed=ticker` has no `tickers`, or `AMBIGUOUS_TICKER`, where `candidates` lists the exchange-qualified symbols to send instead."
+     "text": "On `/v1/news`, ticker problems return `400` with a `reasonCode`: `TICKERS_REQUIRED` when `feed=ticker` has no `tickers`, or `AMBIGUOUS_TICKER`, where `candidates` lists the exchange-qualified symbols to send instead."
     }
    ]
   },
@@ -5618,7 +5701,7 @@
     "cftc",
     "cot"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-22",
    "blocks": [
     {
      "type": "heading",
@@ -5637,6 +5720,7 @@
     {
      "type": "list",
      "items": [
+      "[Free](/datasets/console?plan=free) reads 10 tickers, 100 calls a day, with real-time news and one WebSocket stream. No card.",
       "[Financial APIs](/datasets/pricing) cover reference data, filings and research, or news. [Quote a request](/datasets/docs/credits) before using credits.",
       "For [fund research](/datasets/research), request a sample and confirm coverage and history with Gloom."
      ]
@@ -5658,11 +5742,11 @@
        "`gds_`"
       ],
       [
-       "[Terminal MCP](/docs/mcp)",
+       "[Gloom Cloud MCP](/docs/mcp)",
        "`gloom_mcp_` or browser sign-in"
       ],
       [
-       "[Terminal REST API](/docs/rest-api) and [Sheets](/docs/google-sheets)",
+       "[Gloom Cloud REST API](/docs/rest-api) and [Sheets](/docs/google-sheets)",
        "Pro `gloom_mcp_` key with Market data only access"
       ],
       [
@@ -5867,119 +5951,119 @@
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/first-ten-minutes",
    "title": "Your first 10 minutes",
    "summary": "Gloom is a grid of screens you open by typing a short code and a ticker; in ten minutes you can set up your holdings, open a company, see what moves today, set an alert and find help.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/command-bar",
    "title": "The command bar and function codes",
    "summary": "The command bar is the one place you type everything: a function code, then what it applies to (DES AAPL), or plain words to search; it answers \"how do I open X?\".",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/tickers-and-exchanges",
    "title": "Tickers, listings and asset classes",
    "summary": "The same company can trade under several tickers on several exchanges, so Gloom lets you pick the exact listing with a suffix or a search and filter by asset class.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/panes-and-linking",
    "title": "Panes, focus and linking (WIN, GL, PS, LMA)",
    "summary": "Every function opens in a pane, one pane at a time has the focus and receives your keys, and panes can be moved, stacked as tabs, tidied, given a new ticker and linked so they follow a list.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/layouts-and-desks",
    "title": "Layouts and desks (LAY, DESK)",
    "summary": "A layout is a saved screen of panes, DESK adds a ready-made one for a kind of market, and LAY switches, adds and shares layouts.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/help-cards",
    "title": "Getting help (HELP, F1, CHG, FB)",
    "summary": "HELP opens the guide and every function, and F1 opens the help card of the pane in front of you, including how fresh its data is on your plan.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/free-pro-and-freshness",
    "title": "Free, Pro and how fresh your data is (UPGRADE, CONN)",
    "summary": "Every number has an age (real-time, 15 minutes behind, daily or on release), and the help card's Data line and the clock mark on a quote tell you which.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/the-cli",
    "title": "Gloom from your shell (the CLI)",
    "summary": "The functions you open in panes also run from your computer's command line, printing a table or JSON and CSV for scripts and spreadsheets.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 4
   },
   {
    "url": "/academy/terminal-and-workspace/how-the-terminal-works/make-it-yours",
    "title": "Make it yours (VIEW, PL, TH, LANG, FONT, SB, VF, CR)",
    "summary": "VIEW builds your own table from any data function, PL manages plugins, and a few short commands change the theme, language, font size and visual effects.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 4
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/portfolios-and-watchlists",
    "title": "Portfolios and watchlists (PF, AP, AW, RP, RW)",
    "summary": "PF shows what you own (positions, cost, profit and loss) and what you follow (watchlists) with live prices, and AP, AW, RP and RW add or remove tickers from anywhere.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/portfolio-risk",
    "title": "Portfolio risk (PORT, MARS)",
    "summary": "PORT (also MARS) measures your portfolio's risk against a benchmark: how much it swings, its worst fall, a bad-day loss estimate, which holdings move together, and what a crash or a rate jump would do to it.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/position-sizing",
    "title": "How big a position? (KELLY)",
    "summary": "KELLY turns your own guesses (chance of being right, upside, downside) into a position size, caps it with your risk limits, and says how much to add or trim.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/alerts",
    "title": "Alerts (ALRT, SA)",
    "summary": "An alert watches the market for you, firing on a price level, a day's move, a valuation or technical level, or an event such as an earnings date, a filing or an insider trade, and ALRT lists them all.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/notes-and-theses",
    "title": "Notes and theses (NOTE, THESIS)",
    "summary": "Notes are your free-form memory (NOTE), and a thesis (THESIS) is a checkable reason for holding something, with pillars that must stay true and kill conditions that would make you sell.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 4
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/chat-and-teams",
    "title": "Chat and teams (CHAT, DM, TEAM)",
    "summary": "CHAT opens public channels by topic, DM @user starts a private conversation, and TEAM creates a private group that shares layouts, lists, notes and its own chat.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 4
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/account-and-brokers",
    "title": "Your account and your broker (ACM, BR, IBKR)",
    "summary": "ACM manages your Gloom account, and BR connects a brokerage account so your real positions appear in a portfolio and stay in sync.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
    "url": "/academy/terminal-and-workspace/your-workspace/ai-helpers",
    "title": "The AI helpers (ASKG, AI, AGENT)",
    "summary": "Gloom has three AI helpers: Ask Gloom (ASKG) answers with Gloom's own tools and cites its sources, the AI screener (AI) turns a sentence into a list of tickers, and the agent (AGENT) can operate the app for you.",
-   "chapter": "The terminal and your workspace",
+   "chapter": "The app and your workspace",
    "minutes": 5
   },
   {
