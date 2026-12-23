@@ -85,6 +85,11 @@ test("the update check reads a clone's GitHub repo, and none from a repository w
   expect(await readPluginRemoteAsync(dir)).toBeNull();
   git(dir, ["remote", "add", "origin", "git@github.com:gloom-sh/gloom-polls.git"]);
   expect(await readPluginRemoteAsync(dir)).toBe("gloom-sh/gloom-polls");
+  // Cloned before the repositories were renamed: the registry only knows the new name.
+  git(dir, ["remote", "set-url", "origin", "https://github.com/gloom-sh/gloomberb-polls.git"]);
+  expect(await readPluginRemoteAsync(dir)).toBe("gloom-sh/gloom-polls");
+  git(dir, ["remote", "set-url", "origin", "https://github.com/someone/gloomberb-polls.git"]);
+  expect(await readPluginRemoteAsync(dir)).toBe("someone/gloomberb-polls");
 });
 
 /**
