@@ -16,6 +16,7 @@ import type { AppSessionStorePort } from "../../../core/app-service-ports";
 import { ThemeProvider } from "../../../theme/theme-context";
 import { setCsvDecimal } from "../../../utils/csv";
 import { syncFontScale } from "../../../theme/font-scale";
+import { subscribeSystemAppearance, systemAppearance } from "../../../theme/system-appearance";
 import {
   findPaneInstance,
   materializeDetachedPanesAsFloating,
@@ -51,6 +52,7 @@ import { fireAndForget } from "../../../utils/fire-and-forget";
 export {
   appReducer,
   createInitialState,
+  getChosenThemeId,
   getEffectiveThemeId,
   getFocusedCollectionId,
   getFocusedTickerSymbol,
@@ -705,6 +707,13 @@ export function AppProvider({
       if (lastThemePreviewSyncRef.current === theme) lastThemePreviewSyncRef.current = undefined;
     });
   }, [desktopBridge, state.themePreview]);
+
+  // The system turning dark or light, for a theme that matches it.
+  useEffect(() => {
+    const sync = () => dispatch({ type: "SET_SYSTEM_APPEARANCE", appearance: systemAppearance() });
+    sync();
+    return subscribeSystemAppearance(sync);
+  }, [dispatch]);
 
   // Every window previews the theme Settings is trying out in another one.
   useEffect(() => {

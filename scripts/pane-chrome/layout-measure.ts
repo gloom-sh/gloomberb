@@ -196,7 +196,8 @@ export const LAYOUT_MEASURE = (paneId: string) => `(() => {
 
   // Right: the edge text may use.
   const probe = document.createElement("canvas").getContext("2d");
-  const widthOf = (str, el) => { probe.font = getComputedStyle(el).font; return probe.measureText(str).width; };
+  // From its parts: the computed shorthand is empty once ligatures are off.
+  const widthOf = (str, el) => { const s = getComputedStyle(el); probe.font = [s.fontStyle, s.fontWeight, s.fontSize, s.fontFamily].join(" "); return probe.measureText(str).width; };
   // Text cut short in code (an ellipsis in the string) with room left after it
   // on its line: cut at a count of columns rather than where its box ends.
   const cut = [];

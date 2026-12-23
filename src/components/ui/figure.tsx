@@ -23,7 +23,7 @@ function figureLinePx(part: FigurePart): number {
 }
 
 /**
- * Vertical metrics the desktop's monospace faces (SF Mono, Menlo, JetBrains Mono) share
+ * Vertical metrics the desktop's monospace faces (Geist Mono, SF Mono, Menlo) share
  * closely enough, as fractions of the size: ascent less descent, and cap height.
  */
 const MONO_ASCENT_LESS_DESCENT = 0.72;

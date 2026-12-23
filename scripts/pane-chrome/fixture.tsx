@@ -50,7 +50,7 @@ import { createTestTicker } from "../../src/test-support/ticker";
 import { createTestFinancials, createTestQuote } from "../../src/test-support/data-provider";
 import { useAppDispatch, useAppSelector, useAppStateRef } from "../../src/state/app/context";
 import { getThemeIds } from "../../src/theme/themes";
-import { matchThemeOptions } from "../../src/components/command-bar/theme-picker";
+import { matchThemeOptions, themeSteps } from "../../src/components/command-bar/theme-options";
 import { Surface3DChart } from "../../src/components/chart/surface3d/chart";
 import { DEFAULT_SURFACE3D_CAMERA, type Surface3DInput } from "../../src/components/chart/surface3d/model";
 import { getThemeColors } from "../../src/theme/colors";
@@ -958,6 +958,8 @@ function ThemeControls() {
       <input aria-label="Theme filter" value={filter} onChange={(event) => setFilter(event.target.value)} onKeyDown={(event) => {
         if (event.key === "ArrowDown") themePickerRef.current?.move(1);
         else if (event.key === "ArrowUp") themePickerRef.current?.move(-1);
+        else if (event.key === "ArrowRight") themePickerRef.current?.step(1);
+        else if (event.key === "ArrowLeft") themePickerRef.current?.step(-1);
         else if (event.key === "Home") themePickerRef.current?.jump("first");
         else if (event.key === "End") themePickerRef.current?.jump("last");
         else if (event.key === "Escape") clearThemePreview(committed);
@@ -1621,7 +1623,7 @@ function Ready() {
 window.__paneChrome = {
   ready: false,
   themes: Object.fromEntries(getThemeIds().map((id) => [id, getThemeColors(id)])),
-  themeOrder: matchThemeOptions("").map(({ id }) => id),
+  themeOrder: themeSteps(matchThemeOptions("")),
   resetTheme: ignore,
   cell: { width: WEB_CELL_WIDTH, height: WEB_CELL_HEIGHT },
   registry: paneRegistry,

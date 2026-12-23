@@ -56,6 +56,8 @@ export function CommandBarPanel({
   onNativeOccluderChange,
   onOverlayClose,
   onQueryChange,
+  matchSystem,
+  onMatchSystem,
   onThemeCommit,
   onThemePreview,
   panelBounds,
@@ -256,6 +258,8 @@ export function CommandBarPanel({
               nativePaneChrome={nativePaneChrome}
               onPreview={onThemePreview}
               onCommit={onThemeCommit}
+              matchSystem={matchSystem}
+              onMatchSystem={onMatchSystem}
             />
           )}
 

@@ -15,6 +15,10 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 - Run **Tidy Windows** from the command bar to tile floating panes cleanly, or `LAY` to save and switch named workspace layouts.
 - In tmux, or any terminal without the kitty keyboard protocol, `Ctrl+Shift` shortcuts arrive as plain `Ctrl`, so each also answers to `Alt` and the same letter (`Alt+G` tidies windows, `Alt+F` fills the window with the focused pane). The status bar and pane menus show that form there.
 
+## Themes
+
+`TH` in the command bar shows every theme in its own colours and previews the one you are on across the app; Enter keeps it, Esc goes back. **Phosphor** is one theme in seven colours: Left and Right (or a click on a dot) pick the colour, and `TH green` goes straight to one. **Match system**, the first row, shows a dark theme while your system is dark and a light one while it is light; a theme you pick after that takes its own look's place. It works in terminals that report their colours, too, and `gloom config set systemThemes on` turns it on from the shell. `gloom config themes` lists the ids.
+
 ## Core workflows
 
 - **Company research (`DES`, `FA`, `ANR`, `FIL`, `INS`, `HDS`, `ERN`, `RV`, `SPLC`):** overview, financial statements, analyst estimates, SEC/global filings, insider trades, institutional holders, earnings transcripts, peer comps, and supply chain.

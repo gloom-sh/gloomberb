@@ -15,6 +15,7 @@ import {
 } from "./routes/root/selection";
 import { activatePickerSelectionAction } from "./picker-activation";
 import { applyBaseCurrency } from "./routes/base-currency";
+import { getChosenThemeId } from "../../state/app/context";
 import type { RunRootRow } from "./routes/root/search-report";
 import type { ShortcutIntent } from "./routes/root/shortcuts";
 
@@ -81,7 +82,7 @@ export function useCommandBarSelectionRuntime({
   } = actions;
 
   const startThemePicker = useCallback((arg: string) => {
-    rootThemeBaseIdRef.current = stateRef.current.config.theme;
+    rootThemeBaseIdRef.current = getChosenThemeId(stateRef.current);
     setRootQuery(arg ? `TH ${arg}` : "TH ");
   }, [rootThemeBaseIdRef, setRootQuery, stateRef]);
 
@@ -194,7 +195,7 @@ export function useCommandBarSelectionRuntime({
     const route = currentRouteRef.current;
     if (!route) {
       if (rootModeKindRef.current === "themes" && resolveCommandBarMode(nextQuery, availableCommands).kind !== "themes") {
-        clearThemePreview(rootThemeBaseIdRef.current ?? stateRef.current.config.theme);
+        clearThemePreview(rootThemeBaseIdRef.current ?? getChosenThemeId(stateRef.current));
         rootThemeBaseIdRef.current = null;
       }
       setRootQuery(nextQuery);
