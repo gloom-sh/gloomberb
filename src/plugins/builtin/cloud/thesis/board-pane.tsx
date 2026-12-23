@@ -479,7 +479,7 @@ export function ThesisBoardPane({ focused, width, height }: PaneProps) {
       selectedTextOverridesCellColor
       isNavigable={(item) => item.kind !== "header"}
       renderSectionHeader={(item) => (item.kind === "header"
-        ? { text: item.group === "untracked" ? "Positions without a thesis" : groupLabel(item.group), color: colors.textDim, attributes: TextAttributes.BOLD }
+        ? { text: item.group === "untracked" ? "Positions without a thesis" : groupLabel(item.group) }
         : null)}
       emptyStateTitle={query ? "Nothing matches." : "No theses yet."}
       emptyStateHint={query ? undefined : "Start one here or from a ticker's Thesis tab."}

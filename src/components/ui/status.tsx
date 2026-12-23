@@ -9,6 +9,7 @@ import { ButtonActionScope } from "./action-scope";
 import { blendForContrast, higherContrast } from "../../theme/color-utils";
 import { Button } from "./button";
 import { formatDaysInText } from "../../utils/day-format";
+import { usePaneFooter } from "../layout/pane/footer/registration";
 
 /** Asking again from an empty or failed state. */
 export interface StatusRetry {
@@ -193,6 +194,11 @@ function EmptyStateBody({ title, message, hint, actions, example, retry, status 
 }) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  usePaneFooter(
+    `status-body:${useId()}`,
+    () => status === "error" ? { said: [title, ...(message ? [message] : [])] } : null,
+    [message, status, title],
+  );
   const retryButton = retry ? (
     <Button
       label={retry.label ?? "Retry"}
@@ -276,7 +282,8 @@ export function loadingText(thing?: string): string {
 
 /** The one failure phrasing: "<Thing> unavailable." */
 export function unavailableText(thing: string): string {
-  return tf("{thing} unavailable.", { thing: tc("pane-subject", thing) });
+  const text = tf("{thing} unavailable.", { thing: tc("pane-subject", thing) });
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export interface PaneStatusBodyProps {

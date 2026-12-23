@@ -136,10 +136,9 @@ function financialGroupNameCell(
     // A report reads the line's name; the marker is a control drawn beside it. A folded group says which line its
     // figures are (Per Share (Diluted EPS)), which the row drawn closed leaves to the eye.
     reportText: row.summaryLabel ? `${row.unitLabel} (${row.summaryLabel})` : row.unitLabel,
-    contentWidth: Math.max(1, displayWidth(indent)) + 1 + displayWidth(marker) + 1 + displayWidth(label),
+    contentWidth: displayWidth(indent) + displayWidth(marker) + 1 + displayWidth(label),
     content: (
-      <Box flexDirection="row" alignItems="center" gap={1}>
-        <Text fg={color}>{indent}</Text>
+      <Box flexDirection="row" alignItems="center" gap={1} paddingLeft={displayWidth(indent)}>
         {row.toggleable ? <DisclosureMarker expanded={!!row.expanded} color={color} /> : <Text> </Text>}
         <Text fg={color} attributes={attributes}>{label}</Text>
       </Box>

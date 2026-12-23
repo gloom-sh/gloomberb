@@ -8,9 +8,12 @@ import {
   quoteBoardStatus,
   type BoardQuoteMap,
 } from "../../shared/use-quote-board";
+import { WORLD_INDICES } from "./indices";
+
+const SHORT_NAMES = new Map(WORLD_INDICES.map((entry) => [entry.symbol, entry.shortName]));
 
 export function useWorldIndicesFooter(quotes: BoardQuoteMap, onRefresh: () => void, focused: boolean) {
-  const status = quoteBoardStatus(quotes);
+  const status = quoteBoardStatus(quotes, (symbol) => SHORT_NAMES.get(symbol));
   const errorMessage = boardErrorMessage(quotes);
 
   usePaneRefreshKey(onRefresh, { focused });

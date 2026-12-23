@@ -55,6 +55,10 @@ The pane footer is the pane's most valuable row. Show ONLY what the reader needs
 - **Chart over table:** use `ChartTableHeader` + `useChartTableSelection` so selecting a row highlights the chart point and vice versa.
 - **Tabs:** use `usePaneTabs` (`dense: true` when compact). Keep tab state in `usePluginPaneState`.
 - **Empty panes:** say what is missing in one line, offer the one action that fills it, and pass `example` (`TableExample`) where a new reader would not know what the pane is for: three made-up rows, dimmed, never in a capture or an export. A table that never had a row hides its header by itself.
+- **Failures:** said once. When the body says why nothing loaded (`PaneStatusBody`, `EmptyState` with `status="error"`), a footer status with the same words is dropped by itself.
+- **Trees:** a name's place is its leading blanks, two a level; a group's chevron stands at its own level, so its lines read under its name.
+- **Names in a status:** the name the row shows (`DXY stale`), never the feed's symbol (`DX-Y.NYB`); see `quoteBoardStatus`.
+- **Boards with a list of their own** open on it when no ticker is typed (`argOptional` without `openWithoutArg`), never on a form with nothing to fill.
 - **Tooltips:** give a control `title`; the desktop and the web draw it in the app's own style. Never use the browser's.
 - **Forms:** use `FieldRow`, `Input`, `Select`, `Button`, and `openFormModal` / `choiceDialog` / `textPromptDialog`. Never intercept printable keys while an input is focused (`useAppInputCapture`).
 

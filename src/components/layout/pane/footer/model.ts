@@ -19,6 +19,8 @@ export interface PaneFooterRegistration {
   menu?: ContextMenuItem[];
   /** Keys bound while focused but omitted from the footer (e.g. shown on an empty-state button). */
   keys?: PaneHint[];
+  /** What the pane's body already says of a failure: the footer does not say it again. */
+  said?: string[];
 }
 
 export interface PaneFooterSegment {
@@ -582,11 +584,13 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
       if (!hint.disabled && onPress) menu.push({ id: `pane-hint:${hint.id}`, label: paneHintTitle(hint), onSelect: () => onPress() });
     }
   }
+  const said = new Set(ordered.flatMap(([, registration]) => (registration.said ?? []).map(statusWords)));
+  const told = said.size > 0 ? info.filter((segment) => !said.has(statusWords(segment.parts.map((part) => part.text).join(" ")))) : info;
   const kept = yielded.length > 0 ? hints.filter((hint) => !yielded.includes(hint)) : hints;
   const shown = kept.some((hint) => !hint.besideOthers && !hint.disabled) ? kept : kept.filter((hint) => !hint.besideOthers);
 
-  if (info.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
-  return { info: distinctSegments(savedCopyFirst(info.map(readableFailure))), hints: shown, menu, keys };
+  if (told.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
+  return { info: distinctSegments(savedCopyFirst(told.map(readableFailure))), hints: shown, menu, keys };
 }
 
 /**
@@ -603,6 +607,9 @@ function distinctSegments(info: PaneFooterSegment[]): PaneFooterSegment[] {
   });
   return seen.size === info.length ? info : next;
 }
+
+/** A failure's words alone, so a body's sentence and a footer's clause of the same one read as equal. */
+const statusWords = (text: string) => readableStatus(text).trim().replace(/\.$/, "").toLowerCase();
 
 /** Skips `age` segments and blank text-only segments so empty separators are never drawn. */
 function drawn(segment: PaneFooterSegment): boolean {
@@ -678,6 +685,7 @@ export function samePaneFooterRegistration(
   const leftKeys = left.keys ?? [];
   const rightKeys = right.keys ?? [];
   return (left.order ?? 0) === (right.order ?? 0)
+    && (left.said ?? []).join("\n") === (right.said ?? []).join("\n")
     && sameMenuItems(left.menu ?? [], right.menu ?? [])
     && leftKeys.length === rightKeys.length
     && leftKeys.every((key, index) => key.id === rightKeys[index]!.id && key.key === rightKeys[index]!.key && key.disabled === rightKeys[index]!.disabled && key.navigationAction === rightKeys[index]!.navigationAction)

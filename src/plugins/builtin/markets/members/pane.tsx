@@ -82,7 +82,7 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
             : feed.kind === "close" ? feed.date === today ? [] : [{ id: "quote-close", title: `${feed.label} · ${holdingsText}`, quoteStatus: true, parts: [{ text: feed.label, tone: "muted" as const }] }]
             : [delayedFooterSegment({ id: "quote-delay", detail: "15m delayed", delay: "15m", quoteStatus: true })]),
           ...(date && !dateSaid && date !== today ? [{ id: "quote-date", title: `${date} · ${feedText} · ${holdingsText}`, quoteStatus: true,
-            parts: [{ text: width < 60 && dates.length === 1 ? date.slice(5) : date, tone: "muted" as const }] }] : []),
+            parts: [{ text: width < 60 && dates.length === 1 ? formatDay(date, "no-year") : date, tone: "muted" as const }] }] : []),
         ]),
       // A shot keeps an N-PORT fund's (capture): a picture of its rows cannot say they are a quarter's report.
       ...(nport ? [{ id: "holdings-date", capture: true, title: holdingsText,

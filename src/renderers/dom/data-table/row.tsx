@@ -578,6 +578,8 @@ function CellText({ cell, column, color, spilledInto = false }: {
   spilledInto?: boolean;
 }) {
   const style = clippedCellTextStyle(column, color, cell.attributes ?? TextAttributes.NONE);
+  // The blanks that lead a name are its place in a tree: a figure's are only padding.
+  if (column.align !== "right" && cell.text.startsWith(" ")) style.whiteSpace = "pre";
   if (spilledInto) return <CellLabel cell={cell} column={column} style={{ ...style, width: "fit-content", marginLeft: "auto" }} />;
   if (cell.note) {
     const text = (
