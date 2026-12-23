@@ -1,6 +1,7 @@
 import { CATALYST_TYPES } from "../../../../api-client/catalysts";
 import { isResearchAlertKind, normalizeResearchRule, type ResearchAlertKind } from "./research-rules";
 import { researchAlertDescription } from "./research-builder";
+import { nextArming } from "./arming";
 export const EVENT_ALERTS_KEY = "eventAlerts";
 /**
  * IV level rules, kept apart from `eventAlerts`: released versions read every rule there and refuse
@@ -54,6 +55,8 @@ export interface EventAlertRule {
   printedFor?: string;
   /** Calendar events: when the release on `eventDate` prints, ISO UTC, when the calendar gives its time. */
   eventTime?: string;
+  /** When a rule that went off was last armed again; its creation (or resumption) until then. */
+  armedAt?: number;
   /** IV level: when the level was reached. */
   triggeredAt?: number;
 }
@@ -199,6 +202,7 @@ export function readEventAlerts(json: string): EventAlertList {
         if (isDateKey(value.printedFor)) rule.printedFor = value.printedFor;
         if (rule.kind === "calendar_event" && releaseTimeOn(value.eventTime, rule.eventDate)) rule.eventTime = value.eventTime;
       }
+      if (Number.isFinite(value.armedAt) && value.armedAt > 0) rule.armedAt = value.armedAt;
       if (rule.kind === "iv_level" && Number.isFinite(value.triggeredAt) && value.triggeredAt > 0) rule.triggeredAt = value.triggeredAt;
       rules.push(rule);
       ids.add(value.id);
@@ -261,7 +265,7 @@ export function toggleEventAlert(rule: EventAlertRule, now = Date.now()): EventA
   return {
     ...rule,
     status: rule.status === "active" ? "paused" : "active",
-    createdAt: rule.status === "paused" ? now : rule.createdAt,
+    createdAt: rule.status === "paused" ? nextArming(rule, now) : rule.createdAt,
   };
 }
 

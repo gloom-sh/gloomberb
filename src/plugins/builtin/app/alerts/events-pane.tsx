@@ -1,4 +1,4 @@
-import { CATALYST_POLL_STATUS } from "./catalysts";
+import { CATALYST_POLL_STATUS_KEY } from "./constants";
 import { useTableSort } from "../../../../components/data-table/table-pane";
 import { getTableWidth } from "../../../../components/ui/table-layout";
 import { displayWidth } from "../../../../utils/format";
@@ -68,7 +68,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   // A release's print time is on the reader's clock too, as ECO shows it.
   // The reader's clock beside UTC: the timezone setting, else the system's, as news and footers read their times.
   const readerZone = readerTimeZone(useReaderClockZone());
-  const [catalystStatus] = usePluginConfigState<string>(CATALYST_POLL_STATUS, "Catalyst alerts check every five minutes while the app is open");
+  const [catalystStatus] = usePluginConfigState<string>(CATALYST_POLL_STATUS_KEY, "Catalyst alerts check every five minutes while the app is open");
   const [json, setJson] = usePluginConfigState<string>(EVENT_ALERTS_KEY, "[]");
   // IV levels, calendar events, IPOs and disclosures are kept in their own lists, which released versions never read.
   const [ivJson, setIvJson] = usePluginConfigState<string>(IV_LEVEL_ALERTS_KEY, "[]");

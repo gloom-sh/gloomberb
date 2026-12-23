@@ -535,15 +535,40 @@ describe("core sync contributors", () => {
     expect(pulled.watchlists).toEqual([mine, { ...teamList, teamId: "org-1" }, { id: "ideas", name: "Ideas" }]);
     expect(pulled.portfolios[0]).toEqual({ ...main, cash: { amount: 250, currency: "USD" } });
 
-    // A real edit here since that push still keeps the pull from overwriting it.
+    // A real edit here since that push stays, next to what the pull brings.
     const edited: AppConfig = {
       ...device,
       watchlists: [...device.watchlists, { id: "local", name: "Local" }],
       portfolios: [{ ...main, cash: { amount: 120, currency: "USD" } }, device.portfolios[1]!],
     };
     const kept = mergeConfigPayload(edited, newer, edited, older)!;
-    expect(kept.watchlists).toEqual(edited.watchlists);
+    expect(kept.watchlists).toEqual([...pulled.watchlists, { id: "local", name: "Local" }]);
     expect(kept.portfolios).toEqual(edited.portfolios);
+  });
+
+  test("lists merge one by one: a change beats a deletion, a deletion beats no change, and one changed on both keeps each part", () => {
+    const { collectCoreConfigPayload, mergeConfigPayload } = __syncContributorInternalsForTests;
+    const base = createDefaultConfig("/tmp/gloomberb-sync-lists");
+    const list = (id: string, more: Partial<AppConfig["watchlists"][number]> = {}) => ({ id, name: id, ...more });
+    const merged = (mine: AppConfig["watchlists"], pulled: AppConfig["watchlists"], synced: AppConfig["watchlists"]) => {
+      const local = { ...base, watchlists: mine };
+      return mergeConfigPayload(
+        local, collectCoreConfigPayload({ ...base, watchlists: pulled }), local, collectCoreConfigPayload({ ...base, watchlists: synced }),
+      )!.watchlists;
+    };
+    const [a, b, c] = [list("a"), list("b"), list("c")];
+    expect(merged([a, b], [b, c], [a, b, c])).toEqual([b]);
+    expect(merged([a, list("b", { name: "mine" })], [a], [a, b])).toEqual([a, list("b", { name: "mine" })]);
+    expect(merged([a], [a, list("b", { name: "theirs" })], [a, b])).toEqual([a, list("b", { name: "theirs" })]);
+    // Renamed on both: this device's name, which its push carries to the other. Parts only one side changed are its.
+    expect(merged(
+      [list("a", { name: "mine", groups: [{ name: "Big", symbols: ["AAPL", "MSFT"] }] })],
+      [list("a", { name: "theirs", groups: [{ name: "Small", symbols: ["TSLA"] }, { name: "Big", symbols: ["AAPL"] }] })],
+      [list("a", { groups: [{ name: "Big", symbols: ["AAPL"] }] })],
+    )).toEqual([list("a", { name: "mine", groups: [{ name: "Big", symbols: ["AAPL", "MSFT"] }, { name: "Small", symbols: ["TSLA"] }] })]);
+    // The order is the cloud's, unless only this device changed it.
+    expect(merged([b, a], [a, b, c], [a, b])).toEqual([b, a, c]);
+    expect(merged([a, b, c], [b, a], [a, b])).toEqual([b, a, c]);
   });
 
   test("a pulled portfolio listed twice keeps the cash of every currency and the target of every symbol, and copies that disagree stay apart", () => {

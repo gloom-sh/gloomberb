@@ -197,6 +197,8 @@ export interface ASKGSessionContext {
   profile?: string;
   /** The panes this client draws inside an answer, sent with the `panes` capability. Optional: a server that does not know it ignores it. */
   panes?: ASKGPlaceablePane[];
+  /** The questions shown under the last answer, in order, so "all three" can be read. Optional: a server that does not know it ignores it. */
+  suggested?: string[];
 }
 
 /** Request used to negotiate tools and limits for an ASKG session. */
