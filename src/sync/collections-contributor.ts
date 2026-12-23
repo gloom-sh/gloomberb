@@ -117,6 +117,11 @@ export const coreCollectionsSyncContributor: SyncContributor = {
       }),
       localOnly: scope,
     };
+    if (!merge.lastSyncedTickers && Array.isArray(pulledPortfolios)) {
+      const pulledIds = new Set(idEntries(pulledPortfolios).map(({ id }) => id));
+      const here = state.config.portfolios.flatMap(({ id }) => (pulledIds.has(id) ? [] : [id]));
+      merge.localOnly = { instanceIds: scope?.instanceIds ?? new Set(), portfolioIds: new Set([...scope?.portfolioIds ?? [], ...here]) };
+    }
     // Tickers here and pulled ones drop the ids of any watchlist that is gone
     // (removed elsewhere, or deleted by an older build that left its id on the
     // tickers), so this device never pushes them back.

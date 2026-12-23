@@ -4,12 +4,13 @@ import { persistTickerCleanup } from "../state/ticker-cleanup";
 import { hasPendingTickerWrites } from "../data/ticker-writes";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
-import { isRecord } from "../utils/guards";
+import { isRecord, recordOrNull } from "../utils/guards";
 import type { SyncAttempt, SyncContributor } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
-import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
+import { idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
+import { configPayloadEdits, holdsPluginEdits, withFieldsFrom, withPluginConfigFrom, withRuleLedger, withPulledPluginConfig } from "./plugin-config-merge";
 import {
   collectLayoutPayload,
   commitLayoutMemo,
@@ -28,14 +29,20 @@ export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
 
 // A partial sync carries the cloud's tabs through unchanged and leaves the
 // layout baseline at its last successful save. Other fields sync as usual.
-function withWorkspaceFrom(payload: Record<string, unknown>, source: unknown) {
-  const next = { ...payload };
-  for (const key of ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"]) {
-    if (isRecord(source) && key in source) next[key] = source[key];
-    else delete next[key];
-  }
-  return next;
-}
+const withWorkspaceFrom = (payload: Record<string, unknown>, source: unknown) => (
+  withFieldsFrom(payload, source, ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"])
+);
+
+// Merged one by one: a pull of them is merged for good once it is on disk, like the plugin settings.
+const LISTS = ["watchlists", "portfolios"];
+const listsOf = (payload: Record<string, unknown>) => withFieldsFrom({}, payload, LISTS.filter((key) => Array.isArray(payload[key])));
+const bringsEntry = (pulled: unknown, synced: unknown) => (
+  Array.isArray(pulled) && Array.isArray(synced) && [...idsOf(pulled)].some((id) => !idsOf(synced).has(id))
+);
+
+const collectedPayload = (config: AppConfig) => (
+  collectCoreConfigPayload(publicConfig(config, localOnlyScope(config))) as Record<string, unknown>
+);
 
 async function saveForSync(config: AppConfig, attempt?: SyncAttempt): Promise<boolean> {
   try {
@@ -54,6 +61,13 @@ export const coreConfigSyncContributor: SyncContributor = {
   // Only layouts wait for a successful config save. Other fields may
   // have reached a sibling's baseline without ever reaching this page.
   browserBaseline: (local, shared) => withWorkspaceFrom(isRecord(local) ? local : {}, shared),
+  // Each pull's plugin settings are merged for good (see the end of apply). The
+  // other fields still compare with the last completed sync, as they always have.
+  retryBaseline: (started, latest) => isRecord(started) && isRecord(latest) ? withPluginConfigFrom(started, latest) : started,
+  edits: configPayloadEdits,
+  flush: (payload, { state, baselinePayload }) => isRecord(payload)
+    ? withRuleLedger(withPluginConfigFrom(payload, collectedPayload(state.config)), baselinePayload, payload)
+    : payload,
   collect: async ({ state, baselinePayload, memo, dispatch, attempt }) => {
     let config = state.config;
     // A first upload or unchanged revision has no apply step. Migrate old
@@ -63,7 +77,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       dispatch({ type: "SET_CONFIG", config });
     }
     const { payload, needsSave } = withLayoutProvenance(
-      collectCoreConfigPayload(publicConfig(config, localOnlyScope(config))) as Record<string, unknown>,
+      withRuleLedger(collectedPayload(config), baselinePayload, attempt?.pulledPayload),
       baselinePayload,
       memo?.get(),
     );
@@ -71,13 +85,15 @@ export const coreConfigSyncContributor: SyncContributor = {
     // must reach disk before an accepted push makes it the next merge baseline.
     // In a browser leave unrelated edits on the normal save schedule. An
     // early write would make them pending edits on every other page too.
+    // When an alert was last checked is no edit: it is saved on its own schedule.
     if (memo && !attempt?.retry && attempt?.savedConfig !== config
-      && (needsSave || (!workspaceHost().isWorkspaceCurrent && !valuesEqual(payload, baselinePayload)))) {
+      && (needsSave || (!workspaceHost().isWorkspaceCurrent && !valuesEqual(configPayloadEdits(payload), configPayloadEdits(baselinePayload))))) {
       const saved = await saveForSync(config, attempt);
       if (saved && needsSave) rememberOutgoingLayout(payload, config, memo);
     }
     if (attempt?.retry) {
-      attempt.retry.baselinePayload = withWorkspaceFrom(payload, baselinePayload);
+      // Alert rules missing from disk would look deleted at launch, so they too wait for a save that succeeds.
+      attempt.retry.baselinePayload = withPluginConfigFrom(withWorkspaceFrom(payload, baselinePayload), baselinePayload);
       return withWorkspaceFrom(payload, attempt.pulledPayload);
     }
     return payload;
@@ -92,11 +108,16 @@ export const coreConfigSyncContributor: SyncContributor = {
   }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
+    // Only a device that never synced asks which of its lists hold something.
+    const filedIn = isRecord(baselinePayload) ? undefined : new Set([...state.tickers.values()].flatMap(({ metadata }) => (
+      [...metadata.watchlists, ...metadata.portfolios, ...metadata.positions.map(({ portfolio }) => portfolio)]
+    )));
     const merge = (config: AppConfig) => mergeConfigPayload(
-      config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config),
+      config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config), filedIn,
     );
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
+    let syncedPayload = recordOrNull(baselinePayload);
     const removed = removedBrokerHoldings(state.config, nextConfig);
     const saveLayout = layoutContext.merged && (nextConfig.layouts !== state.config.layouts
       || layoutIntent(layoutContext.merged.wire) !== layoutIntent(baselinePayload));
@@ -149,13 +170,15 @@ export const coreConfigSyncContributor: SyncContributor = {
       // A pull can reach disk before a separate outgoing layout edit is
       // acknowledged. Only advance fields actually taken from this pull.
       if (commitApplied && isRecord(payload) && isRecord(baselinePayload)) {
-        const applied = withWorkspaceFrom(payload, null);
+        const applied = withPluginConfigFrom(withWorkspaceFrom(payload, null), null);
         const updated = { ...baselinePayload };
         for (const [key, value] of Object.entries(applied)) {
           const field = key as keyof AppConfig;
+          // A list missing from disk would look deleted at launch, so a pull that brings one counts once it is saved.
+          if (LISTS.includes(key) && bringsEntry(value, baselinePayload[key])) continue;
           if (!valuesEqual(state.config[field], nextConfig[field]) && valuesEqual(nextConfig[field], value)) updated[key] = value;
         }
-        if (!valuesEqual(updated, baselinePayload)) commitApplied(updated);
+        if (!valuesEqual(updated, baselinePayload)) commitApplied(syncedPayload = updated);
       }
       let source = state.config;
       for (;;) {
@@ -209,6 +232,16 @@ export const coreConfigSyncContributor: SyncContributor = {
       if (attempt && !attempt.retry) attempt.savedConfig = nextConfig;
     }
     if (layoutContext.merged?.changed) invalidateLastPush?.();
+    if (isRecord(payload)) {
+      // What this pull brought is now on disk, so whatever still differs from it is this device's own edit. The
+      // next pull is compared with it, even if nothing is pushed until then.
+      if (syncedPayload && !attempt?.retry) {
+        const lists = listsOf(payload);
+        const merged = withPulledPluginConfig(syncedPayload, payload);
+        if (merged !== syncedPayload || !valuesEqual(lists, withFieldsFrom({}, syncedPayload, Object.keys(lists)))) commitApplied?.({ ...merged, ...lists });
+      }
+      if (!holdsPluginEdits(payload, nextConfig.pluginConfig) || !valuesEqual(listsOf(payload), listsOf(collectedPayload(nextConfig)))) invalidateLastPush?.();
+    }
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);
   },
 };

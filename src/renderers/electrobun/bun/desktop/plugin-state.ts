@@ -1,6 +1,9 @@
 import type { PluginRegistry } from "../../../../plugins/registry";
 import type { PersistedAuthUser } from "../../../../api-client";
 import { applyExternalAccountSession } from "../../../../account/session";
+import type { AppPluginStateStorePort } from "../../../../core/app-service-ports";
+import { isAccountWorkspaceBlocked } from "../../../../sync/account-workspace";
+import { createAccountWorkspaceStore } from "../../../../sync/baseline";
 import type {
   DesktopCloudSession,
   DesktopPluginStateMutationResult,
@@ -29,6 +32,16 @@ export interface DesktopCloudSessionState {
 interface HandleDesktopPluginStateOptions {
   cloudSessionState?: DesktopCloudSessionState;
   onCloudSessionChange?: (session: DesktopCloudSession | null, version: number) => void;
+}
+
+/** Whether `accountId`'s workspace is not open yet, so its windows and broker calls wait. One that cannot be read is not open. */
+export function isDesktopWorkspaceSwitching(pluginState: AppPluginStateStorePort | undefined, accountId: string | null): boolean {
+  if (!pluginState) return true;
+  try {
+    return isAccountWorkspaceBlocked(createAccountWorkspaceStore(pluginState), accountId);
+  } catch {
+    return true;
+  }
 }
 
 function isStaleCloudSessionVersion(
