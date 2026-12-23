@@ -51,6 +51,8 @@ export function mergePluginConfig(
   const removesKeys = payload[PLUGIN_CONFIG_MERGED_BY_KEY] === true;
   const raw = normalizeBuiltinPluginStateMap(local);
   const mine = onTheWire(local);
+  const theirLedger = ruleLedgerOf(pulled[ALERTS_PLUGIN_ID]);
+  const baseLedger = ruleLedgerOf(synced ? base[ALERTS_PLUGIN_ID] : undefined);
 
   const mergeKey = (pluginId: string, key: string): unknown => {
     const [ours, theirs, before] = [mine[pluginId]?.[key], pulled[pluginId]?.[key], base[pluginId]?.[key]];
@@ -59,11 +61,7 @@ export function mergePluginConfig(
     if (pluginId === ALERTS_PLUGIN_ID) {
       // What this device last did, not a setting.
       if (key === CATALYST_POLL_STATUS_KEY) return own ?? theirs;
-      const rules = mergeRuleList({
-        mine: ours, theirs, base: before, synced, mergesRules: removesKeys,
-        theirLedger: ruleLedgerOf(pulled[pluginId]),
-        baseLedger: ruleLedgerOf(synced ? base[pluginId] : undefined),
-      });
+      const rules = mergeRuleList({ mine: ours, theirs, base: before, synced, mergesRules: removesKeys, theirLedger, baseLedger });
       if (rules !== null) return rules;
     }
     if (theirs === undefined) return synced && removesKeys && same(ours, before) ? undefined : own;
@@ -95,11 +93,15 @@ export function withRuleLedger(payload: Record<string, unknown>, ...known: unkno
     : payload;
 }
 
-/** `synced` with the plugin settings of a copy that has since been merged here: what the next pull is compared with. */
+/**
+ * `synced` with the plugin settings of a copy that has since been merged here: what the next pull is compared
+ * with. The same object when that copy differs only in its checks.
+ */
 export function withPulledPluginConfig(synced: Record<string, unknown>, pulled: Record<string, unknown>): Record<string, unknown> {
-  return payloadPluginConfig(pulled)
-    ? { ...synced, pluginConfig: withRuleLedger(pulled, synced).pluginConfig }
-    : synced;
+  if (!payloadPluginConfig(pulled)) return synced;
+  const next = { ...synced, pluginConfig: withRuleLedger(pulled, synced).pluginConfig };
+  const known = (payload: Record<string, unknown>) => payloadPluginConfig(payload)?.[ALERTS_PLUGIN_ID]?.[RULE_LEDGER_KEY];
+  return known(next) === known(synced) && same(pluginEdits(next), pluginEdits(synced)) ? synced : next;
 }
 
 /** `payload` with the plugin settings `source` has, or none, and what it says of how they were merged. */
@@ -134,6 +136,7 @@ export function configPayloadEdits(payload: unknown): unknown {
 
 /** Whether a synced copy already holds this device's plugin settings, leaving aside what a check writes. */
 export function holdsPluginEdits(payload: Record<string, unknown>, local: PluginConfig): boolean {
-  const edits = (pluginConfig: PluginConfig | null) => configPayloadEdits({ pluginConfig });
-  return same(edits(payloadPluginConfig(payload)), edits(onTheWire(local)));
+  return same(pluginEdits(payload), pluginEdits({ pluginConfig: onTheWire(local) }));
 }
+
+const pluginEdits = (payload: Record<string, unknown>) => configPayloadEdits({ pluginConfig: payloadPluginConfig(payload) });

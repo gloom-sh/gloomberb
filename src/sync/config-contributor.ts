@@ -227,7 +227,8 @@ export const coreConfigSyncContributor: SyncContributor = {
     if (isRecord(payload)) {
       // What this pull brought is now on disk, so whatever still differs from it is this device's own edit. The
       // next pull is compared with it, even if nothing is pushed until then.
-      if (syncedPayload && !attempt?.retry) commitApplied?.(withPulledPluginConfig(syncedPayload, payload));
+      const merged = syncedPayload && !attempt?.retry ? withPulledPluginConfig(syncedPayload, payload) : null;
+      if (merged && merged !== syncedPayload) commitApplied?.(merged);
       if (!holdsPluginEdits(payload, nextConfig.pluginConfig)) invalidateLastPush?.();
     }
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);

@@ -46,11 +46,23 @@ const same = (a: unknown, b: unknown) => a === b || stableStringify(a) === stabl
 const later = (a: unknown, b: unknown) => (typeof a === "string" && (typeof b !== "string" || a > b) ? a : b);
 const time = (value: unknown) => (isFiniteNumber(value) ? value : 0);
 
-/** The copy whose reading is newer. A check that failed is dated by the price it still holds, not by the attempt. */
+/** How far past its own check a quote may be dated, for clocks apart. One dated later says nothing of its age. */
+const QUOTE_CLOCK_SKEW_MS = 5 * 60_000;
+
+/**
+ * The copy with the newer reading: the later quote, then the later check. A check that failed, or was
+ * answered with a quote older than the other device's, keeps an older price however late it ran.
+ */
 function newerCheck(mine: SavedRule, theirs: SavedRule): SavedRule {
-  const by = (key: string) => time(mine[key]) - time(theirs[key]);
-  const failed = mine.lastCheckError != null || theirs.lastCheckError != null;
-  return ((failed && by("lastQuoteUpdatedAt")) || by("lastCheckedAt") || by("lastQuoteUpdatedAt")) > 0 ? mine : theirs;
+  // A price shown while its session is closed is no reading: a crossing is never judged from it.
+  if ((mine.lastCheckedPrice == null) !== (theirs.lastCheckedPrice == null)) return mine.lastCheckedPrice == null ? theirs : mine;
+  const quotedAt = (rule: SavedRule) => {
+    const at = time(rule.lastQuoteUpdatedAt);
+    return at <= time(rule.lastCheckedAt) + QUOTE_CLOCK_SKEW_MS ? at : 0;
+  };
+  const [ours, other] = [quotedAt(mine), quotedAt(theirs)];
+  const order = (ours && other && ours - other) || time(mine.lastCheckedAt) - time(theirs.lastCheckedAt);
+  return order > 0 ? mine : theirs;
 }
 
 /**
