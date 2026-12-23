@@ -297,7 +297,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
             : column.id === "sampleSize" ? String(row.sampleSize)
               : column.id === "percentile" ? row.percentile == null ? MISSING_VALUE : `${row.percentile.toFixed(1)}%`
                 : percent(row[column.id as "current" | "min" | "max" | "mean" | "median"]),
-            color: column.id === "current" ? colors.warning : colors.text })} />
+            color: column.id === "current" ? colors.textBright : colors.text })} />
         {/* Desktop chrome runs a little taller than its rows; the spare row keeps the last window in view. */}
         <VolatilityConeChart evidence={evidence} rows={model.cone} width={width} selection={coneSelection}
           height={Math.max(3, contentHeight - coneTableHeight - (nativePaneChrome ? 1 : 0))} focused={focused} />

@@ -48,7 +48,7 @@ export function ExchangePositionsPane({ symbol, venue, focused, width, height }:
     id: column.key, label: column.header, width: column.width, align: "align" in column ? column.align : "left" as const,
   })), [hk, venue]);
   // The venue's reported position (SGX: the day's sales) over the rows behind it: one selection across both.
-  const series = useMemo(() => exchangeChartSeries(venue, rows, { warning: colors.warning, text: colors.text }), [colors.text, colors.warning, rows, venue]);
+  const series = useMemo(() => exchangeChartSeries(venue, rows, { accent: colors.borderFocused, text: colors.textDim }), [colors.textDim, colors.borderFocused, rows, venue]);
   const rowDate = useCallback((row: ExchangeReportRow) => exchangeRowDate(venue, row), [venue]);
   const link = useChartTableSelection({
     rows, getId: rowKey, getDate: rowDate, selectedId: current ? rowKey(current) : null, onSelect: setSelectedId, focused, enabled: series.length > 0,

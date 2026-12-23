@@ -182,7 +182,7 @@ function renderCell(
       return { text: facts(entry).codes.join(" "), color: selected ?? colors.text };
     case "pro": {
       const pro = facts(entry).pro;
-      return { text: pro > 0 ? String(pro) : "", color: selected ?? colors.warning };
+      return { text: pro > 0 ? String(pro) : "", color: selected ?? colors.textBright };
     }
     case "name":
       return {

@@ -191,7 +191,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const cell = (row: RichCheapRow, id: string): { text: string; color?: string } => {
     switch (id) {
       case "symbol": return { text: row.symbol, color: colors.textBright };
-      case "iv30": return { text: formatVol(row.iv30), color: row.stale ? colors.textDim : colors.warning };
+      case "iv30": return { text: formatVol(row.iv30), color: row.stale ? colors.textDim : colors.text };
       case "spot": return { text: formatSpot(row.spot), color: colors.textDim };
       case "date": return { text: row.date ? readingLabel(row.date, row.method, true, { basis: row.basis, stale: row.stale })
         : row.status === "queued" || row.status === "backfilling" ? row.status : row.warning ? "not collected" : MISSING_VALUE,

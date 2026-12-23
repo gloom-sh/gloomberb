@@ -525,7 +525,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
       staticSeries(historyChartPoints(bars), {
         id: "debt-history",
         label: `Principal total (${latest?.currency ?? ""})`,
-        color: colors.warning,
+        color: colors.borderFocused,
         style: "columns",
       }),
     ],
@@ -618,7 +618,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
     const values = bars.flatMap((row) => row.totalPrincipal === null ? [] : [row.totalPrincipal]);
     const last = values.at(-1);
     return last == null || values.length < 2 ? null : {
-      label: "Principal total", values, value: debtAmount(last), color: colors.warning,
+      label: "Principal total", values, value: debtAmount(last), color: colors.borderFocused,
     };
   }, [bars]);
   const utcDay = useUtcDay();
@@ -675,7 +675,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
       : row.value === null
         ? colors.textMuted
         : column.id === "value"
-          ? colors.warning
+          ? colors.textBright
           : colors.text,
   });
   const renderHistory = (

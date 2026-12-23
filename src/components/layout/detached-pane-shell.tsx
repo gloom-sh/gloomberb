@@ -7,9 +7,9 @@ import type { DesktopWindowBridge } from "../../types/desktop-window";
 import { findPaneInstance } from "../../types/config";
 import { isPaneLocked, PANE_LOCK_SETTING_KEY } from "../../pane-settings";
 import type { PluginRegistry } from "../../plugins/registry";
-import { floatingPaneBg } from "../../theme/colors";
+import { paneBg } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
-import { hasPaneFooterContent, PaneFooterBar, PaneFooterKeys, PaneFooterProvider, getPaneFooter } from "./pane/footer";
+import { hasPaneFooterContent, paneDelayClock, PaneFooterBar, PaneFooterKeys, PaneFooterProvider, getPaneFooter } from "./pane/footer";
 import { PaneBodyFrame, getPaneWindowAttributes } from "./pane/frame";
 import { PaneContent } from "./pane/content";
 import { PaneHeader } from "./pane/header";
@@ -368,11 +368,11 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
     <PaneFooterProvider>
       {(registeredFooter) => {
         const footer = captureStampFooter(registeredFooter, captureStamp);
-        const showFooter = hasPaneFooterContent(footer);
+        const showFooter = hasPaneFooterContent(footer, nativePaneChrome);
         const reserveFooter = shouldReservePaneFooter(nativePaneChrome, showFooter);
         const renderFooter = reserveFooter || showFooter;
         const headerHeightRows = titleBarOverlay ? TITLEBAR_OVERLAY_HEIGHT_PX / cellHeightPx : nativePaneHeaderRows();
-        const background = floatingPaneBg(focused, colors);
+        const background = paneBg(focused, colors);
         const bodyFrame = resolvePaneBodyFrame({
           width,
           height,
@@ -414,6 +414,7 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
                 onMouseDown: () => toggleQuickSetting(setting.key),
               }))}
               tabs={headerTabs}
+              delayClock={paneDelayClock(footer)}
               bodyBackground={background}
               titleBar={{
                 rows: headerHeightRows,

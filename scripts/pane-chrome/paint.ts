@@ -100,10 +100,6 @@ async function stopFrames(cdp: Cdp, name: string): Promise<Frame[]> {
 function rgb(hex: string): number[] {
   return [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
 }
-function blend(a: string, b: string, weight: number): string {
-  const to = rgb(b);
-  return `rgb(${rgb(a).map((v, i) => Math.round(v + (to[i]! - v) * weight)).join(", ")})`;
-}
 
 function checkFrames(samples: Frame[], palettes: Record<string, Record<string, string>>, checkTheme: boolean): void {
   for (const sample of samples) {
@@ -112,9 +108,8 @@ function checkFrames(samples: Frame[], palettes: Record<string, Record<string, s
     if (checkTheme && sample.paletteTransitions.length) throw new Error(`${at}: interpolating between palettes (${sample.paletteTransitions.join(", ")})`);
     for (const pane of sample.panes) {
       if (checkTheme) {
-        const expected = pane.focused
-          ? blend(palette.bg!, palette.borderFocused!, pane.floating ? .08 : .06)
-          : blend(palette.panel!, palette.border!, pane.floating ? .18 : .08);
+        // One background for every pane, focused or not, docked or floating (theme/colors.ts paneBg).
+        const expected = `rgb(${rgb(palette.bg!).join(", ")})`;
         if (pane.background !== expected) throw new Error(`${at}: ${pane.id} background ${pane.background}, expected ${expected}`);
       }
       for (const plot of pane.plots) {

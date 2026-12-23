@@ -265,7 +265,7 @@ function PaneLayerBody({
     <PaneFooterProvider>
       {(registeredFooter) => {
         const footer = captureStampFooter(withChangeTickerHint(registeredFooter, nativePaneChrome ? null : ticker, tickerSearchKey, () => actions.ticker(paneId)), captureStamp);
-        const showFooter = hasPaneFooterContent(footer);
+        const showFooter = hasPaneFooterContent(footer, nativePaneChrome);
         const reserveFooter = shouldReservePaneFooter(nativePaneChrome, showFooter);
         const bodyFrame = resolvePaneBodyFrame({
           width: rect.width,

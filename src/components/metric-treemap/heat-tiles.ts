@@ -148,7 +148,9 @@ function fitStackedMark(width: number, height: number, ticker: string, mark: str
  * - full: ticker over signed % move;
  * - ticker: ticker+mark inline when it fits (or bare ticker when flat);
  * - ticker-mark: ticker over a second-line direction arrow (`▲`/`▼`) when inline is too wide (e.g. 26x26 px);
- * - mark: standalone direction arrow when the tile is too small for both ticker and arrow.
+ * - mark: standalone direction arrow when the tile is too small for both ticker and arrow, where `loneMarks`
+ *   asks for one: a theme whose gain and loss are told apart by hue needs it (themeKeysDirection), and in any
+ *   other a board of tiny arrows only covers the colours that already say it.
  */
 export function domHeatTileLayout(
   width: number,
@@ -156,6 +158,7 @@ export function domHeatTileLayout(
   label: string,
   value: string | null,
   colorValue: number | null | undefined,
+  loneMarks: boolean,
 ): DomHeatTileLayout {
   const mark = heatTileDirectionMark(colorValue);
   const text = heatTileLabelPx(width, height, label, value);
@@ -210,7 +213,11 @@ export function domHeatTileLayout(
       }
     }
   }
-  if (width >= 9 && height >= 9) {
+  // A name too tight for its arrow still beats no name.
+  if (!loneMarks && text.tier === "ticker") {
+    return { tier: "ticker", ticker: label, tickerPx: text.tickerPx, valuePx: 0, mark: "", markPx: 0, vertical: text.vertical };
+  }
+  if (loneMarks && width >= 9 && height >= 9) {
     return {
       tier: "mark",
       ticker: "",
@@ -254,7 +261,7 @@ interface TerminalHeatTileLayout {
  * - Inline "TICKER +1.2% AH", then "TICKER +1.2%" on a single wide row;
  * - Ticker + direction arrow ("▲"/"▼") on a second line or beside the ticker;
  * - Bare ticker when no direction mark applies (flat or neutral/delayed);
- * - Single direction arrow on tiny unlabelled tiles.
+ * - Single direction arrow on tiny unlabelled tiles where `loneMarks` asks for one (as domHeatTileLayout).
  */
 export function terminalHeatTileLayout(
   width: number,
@@ -262,11 +269,13 @@ export function terminalHeatTileLayout(
   label: string,
   value: string | null,
   colorValue: number | null | undefined,
-  valueSuffix?: string | null,
+  valueSuffix: string | null | undefined,
+  loneMarks: boolean,
 ): TerminalHeatTileLayout {
   if (width < 1 || height < 1) return { lines: [], rank: 0 };
   const mark = heatTileDirectionMark(colorValue);
-  if (label.length === 0) return { lines: mark ? [mark] : [], rank: 0 };
+  const alone = loneMarks && mark ? [mark] : [];
+  if (label.length === 0) return { lines: alone, rank: 0 };
   const valueCandidates = value
     ? (valueSuffix ? [`${value} ${valueSuffix}`, value] : [value])
     : [];
@@ -286,12 +295,12 @@ export function terminalHeatTileLayout(
       if (height >= 2) return { lines: [label, mark], rank: 2 };
       if (width >= label.length + 2) return { lines: [`${label} ${mark}`], rank: 2 };
       if (width >= label.length + 1) return { lines: [`${label}${mark}`], rank: 2 };
-      // Never drop direction on a 1-row tile when the bare label fills the width.
-      return { lines: [mark], rank: 0 };
+      // A 1-row tile the bare label fills: the direction, where the theme needs it said, else the name.
+      return loneMarks ? { lines: alone, rank: 0 } : { lines: [label], rank: 1 };
     }
     return { lines: [label], rank: 1 };
   }
-  return { lines: mark ? [mark] : [], rank: 0 };
+  return { lines: alone, rank: 0 };
 }
 
 export function domHeatTileLabelFit(
@@ -300,12 +309,12 @@ export function domHeatTileLabelFit(
   label: string,
   value: string | null,
   colorValue: number | null | undefined,
+  loneMarks: boolean,
 ): HeatTileLabelFitRank {
-  const layout = domHeatTileLayout(width, height, label, value, colorValue);
+  const layout = domHeatTileLayout(width, height, label, value, colorValue, loneMarks);
   if (layout.tier === "full") return 3;
-  if (layout.tier === "ticker" || layout.tier === "ticker-mark") {
-    return heatTileDirectionMark(colorValue) ? 2 : 1;
-  }
+  if (layout.tier === "ticker-mark") return 2;
+  if (layout.tier === "ticker") return layout.ticker === label ? 1 : 2;
   return 0;
 }
 

@@ -468,11 +468,14 @@ export function NewsArticleStackView({
       }
       case "sentiment": {
         const sentiment = item.sentiment;
+        // Most stories are neither: only the ones that lean are marked, and an export keeps the word.
         const raw = sentiment ? sentiment.slice(0, 3) : MISSING_VALUE;
-        const text = sentiment && language === "zh-CN" ? newsLabel(sentiment) : raw;
+        const text = sentiment === "positive" ? "▲" : sentiment === "negative" ? "▼" : "";
         return {
           text,
-          ...(text !== raw ? { value: raw, reportText: raw } : {}),
+          ...(text ? {} : { mayBeBlank: true }),
+          value: raw,
+          reportText: raw,
           color: sentiment === "positive"
             ? colors.positive
             : sentiment === "negative"

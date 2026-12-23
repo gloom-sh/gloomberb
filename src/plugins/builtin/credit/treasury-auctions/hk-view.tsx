@@ -68,7 +68,7 @@ const writeHkSort = (sort: HkSortPreference) => `${hkSortName(sort.columnId)}:${
 
 function typeColor(tender: HkTender, selected: boolean): string {
   if (selected) return colors.selectedText;
-  return tender.paper === "efb" ? colors.positive : tender.paper === "efn" ? colors.textBright : colors.warning;
+  return tender.paper === "efb" ? colors.textDim : tender.paper === "efn" ? colors.text : colors.textBright;
 }
 
 function renderTenderCell(tender: HkTender, column: HkColumn, rowState: { selected: boolean }, showYear: boolean): DataTableCell {

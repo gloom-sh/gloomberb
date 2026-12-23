@@ -259,16 +259,17 @@ export function commandBarSelectedText(palette: ThemeColors = colors): string {
   return blendForContrast(preferred, base, fallback, 4.5);
 }
 
-/** Background for docked pane bodies */
-export function paneBg(focused: boolean, palette: ThemeColors = colors): string {
-  if (focused) return blendHex(palette.bg, palette.borderFocused, 0.06);
-  return blendHex(palette.panel, palette.border, 0.08);
+/**
+ * Background for every pane body, docked, floating or popped out: the page itself, the one floor tables,
+ * charts and text all sit on. Focus and elevation are the title bar's and the frame's to show, not the body's.
+ */
+export function paneBg(_focused: boolean, palette: ThemeColors = colors): string {
+  return palette.bg;
 }
 
-/** Background for floating pane bodies — elevated above docked panes */
+/** @deprecated A floating pane's body is any pane's: use `paneBg`. */
 export function floatingPaneBg(focused: boolean, palette: ThemeColors = colors): string {
-  if (focused) return blendHex(palette.bg, palette.borderFocused, 0.08);
-  return blendHex(palette.panel, palette.border, 0.18);
+  return paneBg(focused, palette);
 }
 
 /** Background for pane title bars */

@@ -16,7 +16,6 @@ import {
   commandBarSelectedText,
   commandBarSubtleText,
   commandBarText,
-  floatingPaneBg,
   floatingPaneTitleBg,
   getCurrentThemeId,
   getThemeColors,
@@ -62,10 +61,7 @@ describe("theme accessibility contrast across all derived surfaces", () => {
       const bodySurfaces: Array<[string, string]> = [
         ["bg", p.bg],
         ["panel", p.panel],
-        ["paneBg(focused)", paneBg(true, p)],
-        ["paneBg(unfocused)", paneBg(false, p)],
-        ["floatingPaneBg(focused)", floatingPaneBg(true, p)],
-        ["floatingPaneBg(unfocused)", floatingPaneBg(false, p)],
+        ["paneBg", paneBg(true, p)],
         ["surfaceRaised", surfaceRaisedColour(p)],
         ["hoverBg", hoverBg(p)],
       ];
@@ -183,6 +179,18 @@ describe("theme accessibility contrast across all derived surfaces", () => {
     expect(failures).toEqual([]);
   });
 
+  test("every theme keeps bright, body, dim and muted text as four levels", () => {
+    const level = (color: string, p: ReturnType<typeof getThemeColors>) => contrastRatio(color, p.bg);
+    // High contrast lifts every level toward white, so its steps are measured less strictly than the rest.
+    const flat = getThemeIds().filter((id) => {
+      const p = getThemeColors(id);
+      return level(p.textBright, p) < level(p.text, p)
+        || level(p.text, p) < level(p.textDim, p) * 1.1
+        || level(p.textDim, p) < level(p.textMuted, p) * 1.15;
+    });
+    expect(flat).toEqual([]);
+  });
+
   test("non-finite contrast ratios are caught rather than silently passing", () => {
     const fails = (ratio: number) => !Number.isFinite(ratio) || ratio < AA_MIN;
     expect(fails(Number.NaN)).toBe(true);
@@ -192,29 +200,39 @@ describe("theme accessibility contrast across all derived surfaces", () => {
   });
 
   test("heatmap tiles expose direction without relying on colour alone on both terminal and desktop", () => {
-    expect(terminalHeatTileLayout(10, 3, "NVDA", "+2.4%", 2.4).lines).toEqual(["NVDA", "+2.4%"]);
-    expect(terminalHeatTileLayout(11, 1, "NVDA", "+2.4%", 2.4).lines).toEqual(["NVDA +2.4%"]);
-    expect(terminalHeatTileLayout(4, 2, "NVDA", "+12.4%", 12.4).lines).toEqual(["NVDA", "\u25b2"]);
-    expect(terminalHeatTileLayout(5, 1, "OXY", "-1.8%", -1.8).lines).toEqual(["OXY \u25bc"]);
-    expect(terminalHeatTileLayout(4, 1, "OXY", "-1.8%", -1.8).lines).toEqual(["OXY\u25bc"]);
-    expect(terminalHeatTileLayout(4, 1, "NVDA", "+2.4%", 2.4).lines).toEqual(["\u25b2"]);
-    expect(terminalHeatTileLayout(2, 1, "NVDA", "-1.8%", -1.8).lines).toEqual(["\u25bc"]);
+    const terminal = (width: number, height: number, label: string, value: string, move: number, loneMarks = true) =>
+      terminalHeatTileLayout(width, height, label, value, move, null, loneMarks);
+    const dom = (width: number, height: number, label: string, value: string, move: number, loneMarks = true) =>
+      domHeatTileLayout(width, height, label, value, move, loneMarks);
+    expect(terminal(10, 3, "NVDA", "+2.4%", 2.4).lines).toEqual(["NVDA", "+2.4%"]);
+    expect(terminal(11, 1, "NVDA", "+2.4%", 2.4).lines).toEqual(["NVDA +2.4%"]);
+    expect(terminal(4, 2, "NVDA", "+12.4%", 12.4).lines).toEqual(["NVDA", "\u25b2"]);
+    expect(terminal(5, 1, "OXY", "-1.8%", -1.8).lines).toEqual(["OXY \u25bc"]);
+    expect(terminal(4, 1, "OXY", "-1.8%", -1.8).lines).toEqual(["OXY\u25bc"]);
+    expect(terminal(4, 1, "NVDA", "+2.4%", 2.4).lines).toEqual(["\u25b2"]);
+    expect(terminal(2, 1, "NVDA", "-1.8%", -1.8).lines).toEqual(["\u25bc"]);
 
     // Desktop 26x26 px (inner 25x25): NVDA fits horizontally, NVDA▲ does not, so stacked NVDA over ▲ renders.
-    const square26 = domHeatTileLayout(25, 25, "NVDA", "+2.4%", 2.4);
+    const square26 = dom(25, 25, "NVDA", "+2.4%", 2.4);
     expect(square26.tier).toBe("ticker-mark");
     expect(square26.ticker).toBe("NVDA");
     expect(square26.mark).toBe("\u25b2");
     // Wide short desktop tile fits inline NVDA▼.
-    const wideShort = domHeatTileLayout(44, 16, "NVDA", "-1.8%", -1.8);
+    const wideShort = dom(44, 16, "NVDA", "-1.8%", -1.8);
     expect(wideShort.tier).toBe("ticker");
     expect(wideShort.ticker).toBe("NVDA\u25bc");
     // Short narrow tile where neither inline NVDA▲ nor stacked NVDA+▲ fits falls back to standalone ▲.
-    const tight = domHeatTileLayout(25, 15, "NVDA", "+2.4%", 2.4);
+    const tight = dom(25, 15, "NVDA", "+2.4%", 2.4);
     expect(tight.tier).toBe("mark");
     expect(tight.mark).toBe("\u25b2");
+    // Only a theme that needs the arrow draws one alone: any other keeps the name, or the colour by itself.
+    expect(terminal(4, 1, "NVDA", "+2.4%", 2.4, false).lines).toEqual(["NVDA"]);
+    expect(terminal(2, 1, "NVDA", "-1.8%", -1.8, false).lines).toEqual([]);
+    expect(dom(25, 15, "NVDA", "+2.4%", 2.4, false)).toMatchObject({ tier: "ticker", ticker: "NVDA" });
+    expect(dom(12, 12, "NVDA", "+2.4%", 2.4, false).tier).toBe("none");
+    expect(dom(25, 25, "NVDA", "+2.4%", 2.4, false).tier).toBe("ticker-mark");
     // Flat tile keeps bare ticker without spurious arrow.
-    const flat = domHeatTileLayout(25, 25, "NVDA", "0.0%", 0);
+    const flat = dom(25, 25, "NVDA", "0.0%", 0);
     expect(flat.tier).toBe("ticker");
     expect(flat.ticker).toBe("NVDA");
     expect(flat.mark).toBe("");
@@ -306,7 +324,7 @@ describe("theme accessibility contrast across all derived surfaces", () => {
 
   test("grouped heat tiles keep direction in DOM order (including rotated full move on tall 28x55 px tile)", () => {
     const previousTheme = getCurrentThemeId();
-    const tallRotated = domHeatTileLayout(28, 55, "Tech", "+2.4%", 2.4);
+    const tallRotated = domHeatTileLayout(28, 55, "Tech", "+2.4%", 2.4, true);
     expect(tallRotated.tier).toBe("full");
     expect(tallRotated.vertical).toBe(true);
     expect(tallRotated.ticker).toBe("Tech");

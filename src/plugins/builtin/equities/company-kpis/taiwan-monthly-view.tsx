@@ -171,8 +171,8 @@ export function TaiwanMonthlyStockView({ code, width, height, focused }: { code:
     ];
   }, [data]);
   const series = useMemo(
-    () => (data ? buildMonthlyRevenueSeries(data.history, { revenue: colors.warning, yoy: colors.positive }) : []),
-    [data, colors.warning, colors.positive],
+    () => (data ? buildMonthlyRevenueSeries(data.history, { revenue: colors.borderFocused, yoy: colors.positive }) : []),
+    [data, colors.borderFocused, colors.positive],
   );
   const columns = useMemo(() => stockMonthlyColumns(width), [width]);
   const openFiling = useCallback((url: string) => {
@@ -239,7 +239,7 @@ export function TaiwanUsReadthroughView({ usTicker, width, height, focused }: { 
       { id: "agg-mom", label: "Weighted MoM", value: fmtSignedPct(data.aggregateMomPct), tone: signedTone(data.aggregateMomPct) },
     ];
   }, [data]);
-  const series = useMemo(() => (data ? buildBasketRevenueSeries(data.series, { revenue: colors.warning }) : []), [data, colors.warning]);
+  const series = useMemo(() => (data ? buildBasketRevenueSeries(data.series, { revenue: colors.borderFocused }) : []), [data, colors.borderFocused]);
   const columns = useMemo(() => supplierBoardColumns(width), [width]);
 
   return (
