@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-22",
+ "updatedAt": "2026-12-23",
  "categories": [
   {
    "id": "research",
@@ -2295,6 +2295,269 @@
       "`GP BDRY`: a dry-bulk freight futures fund",
       "`CMP SBLK, GNK, DSX`: shipowners side by side",
       "`CHOKE`: daily transits through Suez, Panama, Hormuz and other straits"
+     ]
+    }
+   ]
+  },
+  {
+   "slug": "how-do-i",
+   "title": "How do I...",
+   "lead": "The command or key for the things people ask about most, and what Gloom cannot do yet.",
+   "category": "Using Gloom",
+   "tags": [
+    "how to",
+    "faq",
+    "watchlist",
+    "position",
+    "average cost",
+    "currency",
+    "export",
+    "CSV",
+    "Excel",
+    "time zone",
+    "rename",
+    "undo",
+    "log out",
+    "real-time",
+    "API key",
+    "Python",
+    "backtest",
+    "feature request",
+    "moving average",
+    "indicator"
+   ],
+   "updatedAt": "2026-12-23",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "Open the command bar with `Ctrl+P` or `Cmd/Ctrl+K`, then type the command's name or code."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Watchlists and portfolios"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "To",
+      "Do"
+     ],
+     "rows": [
+      [
+       "Add a ticker to a watchlist",
+       "`AW NVDA`. With a list open in `PF`, press `a`. Name the exchange for a foreign listing: `AW WES:ASX`"
+      ],
+      [
+       "Remove one",
+       "`RW NVDA`"
+      ],
+      [
+       "Set or change shares and average cost",
+       "**Set Portfolio Position**. Positions synced from a broker change at the broker"
+      ],
+      [
+       "Create or delete a list",
+       "**New Watchlist**, **New Portfolio**, **Delete Watchlist**, **Delete Portfolio**"
+      ],
+      [
+       "Change the currency of totals",
+       "**Base Currency**, or `Base Currency EUR`"
+      ],
+      [
+       "Choose columns",
+       "`PS` on the list, then **Columns**"
+      ],
+      [
+       "Import holdings",
+       "Pane menu (`.`) in `PF`, then **Import Positions…**"
+      ],
+      [
+       "Disconnect a broker",
+       "**Disconnect Broker Account**"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Panes and layouts"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "To",
+      "Do"
+     ],
+     "rows": [
+      [
+       "Save a layout",
+       "Nothing: it saves as you go"
+      ],
+      [
+       "Undo a layout change",
+       "`Cmd/Ctrl+Z`, or **Undo Layout Change**"
+      ],
+      [
+       "Go back to the default panes",
+       "**Reset Current Layout**"
+      ],
+      [
+       "Name, copy or add a layout",
+       "**Rename Layout**, **Duplicate Layout**, **New Layout**"
+      ],
+      [
+       "Make a pane follow another",
+       "Pane menu (`.`), then **Link to**. **Unlink from** stops it"
+      ],
+      [
+       "Move or resize",
+       "Drag a title or an edge. `GL` tiles everything"
+      ],
+      [
+       "Build a table of your own",
+       "`VIEW`, or ask Ask Gloom for one. Its prices update on their own"
+      ],
+      [
+       "Chart several series together",
+       "`G`, such as prices, statement lines and FRED series"
+      ],
+      [
+       "Add a moving average or another indicator",
+       "`GP NVDA`, then `i` and pick **Simple moving average**. `p` on it sets the period, 100 for example"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Data and files"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "To",
+      "Do"
+     ],
+     "rows": [
+      [
+       "Export a table",
+       "`Cmd/Ctrl+Shift+E` saves the focused pane as CSV, which Excel opens. In a shell, add `--csv` or `--json` to a command"
+      ],
+      [
+       "Get real-time quotes",
+       "[Plus or Pro](/pricing). Free quotes are 15 minutes delayed"
+      ],
+      [
+       "Use your own data feed, broker or exchange",
+       "A [plugin](/docs/plugins) can add one. [Market data plugins](https://github.com/gloom-sh/gloomberb/blob/main/docs/market-data-plugins.md) has the steps"
+      ],
+      [
+       "Use your own AI key",
+       "The [BYOK AI](/plugins/byok-ai) plugin takes OpenAI, Anthropic, Gemini and others"
+      ],
+      [
+       "Read Gloom's data from Python",
+       "The [REST API](/docs/rest-api) (Pro), or a shell command with `--json`"
+      ],
+      [
+       "See a central bank's past rates",
+       "`CBR`, then open the bank"
+      ],
+      [
+       "See futures against spot",
+       "`CTM`"
+      ],
+      [
+       "Test a strategy",
+       "`BT` runs a rule against buy-and-hold"
+      ],
+      [
+       "Add a news feed",
+       "**Add News Feed** takes an RSS address"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Orders"
+    },
+    {
+     "type": "paragraph",
+     "text": "Gloom places orders through a broker you connect, in the desktop app and the terminal: `BUY AAPL 10`. See [Trading](/docs/trading)."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "The app"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "To",
+      "Do"
+     ],
+     "rows": [
+      [
+       "Use a light theme or other colors",
+       "`TH`, then pick one, such as **Paper**"
+      ],
+      [
+       "Change the text size",
+       "`FONT+` and `FONT-`"
+      ],
+      [
+       "Change the language",
+       "`LANG`"
+      ],
+      [
+       "Change the time zone",
+       "In a shell: `gloom config set timezone Europe/Paris`. Otherwise Gloom uses your computer's"
+      ],
+      [
+       "Find past Ask Gloom conversations",
+       "The list on the left of the Ask tab (`Cmd/Ctrl+0`). In an Ask Gloom pane, **← conversations**"
+      ],
+      [
+       "Copy an answer",
+       "**Copy Answer** in the pane menu (`.`)"
+      ],
+      [
+       "Log out",
+       "**Logout**"
+      ],
+      [
+       "Delete the account",
+       "`ACM`"
+      ],
+      [
+       "Send a bug or an idea",
+       "`FB`"
+      ],
+      [
+       "Fix `gloom: command not found`",
+       "Run the [install command](/docs/getting-started), then open a new shell. The desktop app does not need it"
+      ],
+      [
+       "Open Gloom on another computer",
+       "Sign in there, or use the [browser version](https://term.gloom.sh)"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Not possible yet"
+    },
+    {
+     "type": "list",
+     "items": [
+      "Rename a watchlist, a portfolio or a pane. Make a new list instead.",
+      "See swap curves, such as SONIA swaps. `GC` shows government bond curves, gilts included.",
+      "List newly launched ETFs. `IPO` covers companies, and `ETF` one fund.",
+      "Invert scrolling: that is your computer's setting.",
+      "Ask Gloom cannot see your clipboard, place orders or change your account."
      ]
     }
    ]
@@ -4972,7 +5235,7 @@
     "app control",
     "remote control"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-23",
    "blocks": [
     {
      "type": "heading",
@@ -5026,8 +5289,10 @@
      "type": "list",
      "items": [
       "`?groups=market,company,filings` lists only those groups (`market`, `company`, `filings`, `macro`, `credit`, `derivatives`, `alt`, `workspace`, `portfolio`, `brokers`, `terminal`, or `research`).",
-      "`?mode=compact` lists three discovery tools (`gloom.tools`, `gloom.describe`, `gloom.call`, ~3 KB total) that reach every tool on demand. Large multi-broker lists auto-switch to compact mode over 200 KB unless `?mode=full` is passed.",
-      "`?naming=underscore` lists tools with `_` instead of `.` (`market_quotes`, `company_transcripts`) for harnesses whose tool APIs reject dots. Both dotted and underscore names, as well as legacy tool names, work on `tools/call`."
+      "`?mode=compact` lists three discovery tools (`gloom.discover`, `gloom.describe`, `gloom.call`, ~2.6 KB total) that reach every tool on demand. Large multi-broker lists auto-switch to compact mode over 200 KB unless `?mode=full` is passed.",
+      "`?mode=code` lists `gloom.discover`, `gloom.run_script` (read-only QuickJS-in-WASM sandbox for multi-ticker fan-out, joins and filtering in one round trip) and `gloom.call` (~2.6 KB total). `gloom.discover` and `gloom.run_script` are also included in the default tool list.",
+      "`?naming=underscore` lists tools with `_` instead of `.` (`market_quotes`, `company_transcripts`) for harnesses whose tool APIs reject dots. Both dotted and underscore names, as well as legacy tool names, work on `tools/call`.",
+      "Supports both MCP 2026-07-28 (`server/discover`) and 2025-era (`initialize`) clients on the same URL."
      ]
     },
     {
@@ -5060,24 +5325,24 @@
       [
        "Free",
        "$0",
-       "Browser sign-in, tool discovery, ticker search, daily GPU settle and connected portfolio reads. No new bearer keys."
+       "Browser sign-in, tool discovery, ticker search, delayed quotes, price history, company financials, earnings calendar, SEC filings, macro basics and delayed news (100 calls a day, with a delayed-data notice), plus daily GPU settle and connected portfolio reads. No new bearer keys."
       ],
       [
        "Gloom Plus",
        "$29/mo or $249/yr, 7-day free trial",
-       "500 calls a day, bearer keys, market data, news, filings and workspace tools."
+       "500 calls a day, bearer keys, live US quotes, live news, options chains, market movers and fundamental screener, ownership, global disclosures and workspace tools."
       ],
       [
        "Gloom Pro",
        "$99/mo or $899/yr, 7-day free trial",
-       "5,000 calls a day, all research tools and REST access."
+       "5,000 calls a day, all research tools (transcripts, KPIs, Taiwan revenue, dilution, HK CCASS/CBBC, alt-data, credit, supply chain, options flow) and REST access."
       ]
      ]
     },
     {
      "type": "list",
      "items": [
-      "Paid tools need a verified email. On Plus, up to 150 of your daily calls can read news, X posts or filings. The allowance refills at 00:00 UTC.",
+      "Paid tools need a verified email. On Free, up to 30 of your 100 daily calls can read news or filings; on Plus, up to 150 of your 500 daily calls can read news, X posts or filings. The allowance refills at 00:00 UTC.",
       "Keys and OAuth allow up to 120 requests a minute. Request limits return `429` with `Retry-After`.",
       "Keys stay if a paid plan lapses, but calls follow the account's current plan.",
       "Results are capped at 256 KB. Pass optional `fields` or `sections` on heavy tools to trim payloads."
@@ -5095,6 +5360,15 @@
     {
      "type": "heading",
      "level": 3,
+     "text": "Discovery and scripting"
+    },
+    {
+     "type": "paragraph",
+     "text": "`gloom.discover`, `gloom.run_script`"
+    },
+    {
+     "type": "heading",
+     "level": 3,
      "text": "Market"
     },
     {
@@ -5108,7 +5382,7 @@
     },
     {
      "type": "paragraph",
-     "text": "`company.profile`, `company.statements`, `company.financials`, `company.holders`, `company.analyst_research`, `company.corporate_actions`, `equity.diagnostic`"
+     "text": "`company.profile`, `company.statements`, `company.financials`, `company.holders`, `company.analyst_research`, `company.corporate_actions`, `company.earnings`, `equity.diagnostic`"
     },
     {
      "type": "heading",
@@ -5117,7 +5391,7 @@
     },
     {
      "type": "paragraph",
-     "text": "`sec.filings`, `sec.filing_content`, `sec.insider_transactions`, `sec.thirteenf`, `congress.trades`, `company.transcripts`, `research.search`, `company.filings_intel`, `market.disclosures`, `company.disclosures`, `company.disclosure_read`"
+     "text": "`sec.filings`, `sec.filing_content`, `sec.insider_transactions`, `sec.thirteenf`, `congress.trades`, `company.transcripts`, `research.search`, `company.filings_intel`, `company.disclosures`"
     },
     {
      "type": "heading",
@@ -5126,7 +5400,7 @@
     },
     {
      "type": "paragraph",
-     "text": "`altdata.catalog`, `altdata.resolve_entity`, `altdata.query_series`, `altdata.store_footprints`, `altdata.ecommerce_velocity`, `altdata.utilization_pulse`, `altdata.asia_filings_search`, `altdata.consumer_reviews`, `altdata.buyback_champions`, `altdata.signal_radar`"
+     "text": "`altdata.explore`, `altdata.series`"
     },
     {
      "type": "heading",
@@ -5203,7 +5477,7 @@
     {
      "type": "list",
      "items": [
-      "**Prompts (`prompts/list`):** `company_brief`, `earnings_prep`, `insider_and_13f`, `options_flow_scan`, `credit_and_debt_check`, `macro_week_ahead`, `portfolio_risk_review`, and `supply_chain_exposure`.",
+      "**Prompts (`prompts/list`):** `company_brief`, `earnings_prep`, `insider_and_13f`, `options_flow_scan`, `credit_and_debt_check`, `macro_week_ahead`, `portfolio_risk_review`, `supply_chain_exposure`, `asia_company_check`, and `dilution_and_events`.",
       "**Resources (`resources/list`):** `gloom://catalog/tools`, `gloom://portfolio/summary`, `gloom://terminal/snapshot`, plus templates `gloom://notes/{id}` and `gloom://collections/{teamId}/{collectionId}`.",
       "**Interactive MCP Apps widgets:** `ui://gloom/quote-card`, `ui://gloom/yield-curve`, `ui://gloom/options-flow`, and `ui://gloom/portfolio-summary` attach to their corresponding tools in MCP Apps hosts."
      ]
@@ -5652,7 +5926,7 @@
     },
     {
      "type": "code",
-     "code": "import { GloomClient } from \"@gloom/sdk\"\n\nconst gloom = new GloomClient()\nconst { data } = await gloom.news.list({ tickers: [\"NVDA\"], limit: 10 })\nfor (const story of data) console.log(story.sourceCount, story.headline)"
+     "code": "import { GloomClient } from \"@gloom-sh/sdk\"\n\nconst gloom = new GloomClient()\nconst { data } = await gloom.news.list({ tickers: [\"NVDA\"], limit: 10 })\nfor (const story of data) console.log(story.sourceCount, story.headline)"
     },
     {
      "type": "code",
