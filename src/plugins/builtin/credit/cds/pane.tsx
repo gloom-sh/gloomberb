@@ -32,6 +32,7 @@ import { deriveHeadlessFreshness, paneFooterLineVariants } from "../../../../cli
 import {
   CDS_TRADE_DAYS,
   loadCdsActivity,
+  loadCdsEntityActivity,
   loadCdsSpreadHistory,
   loadCdsSpreadLevels,
   type CdsActivityLoader,
@@ -85,6 +86,7 @@ import {
   type TradeColumnId,
   type TradeSortPreference,
 } from "./model";
+import { usePaneInstance } from "../../../../state/app/context";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 
 function renderIssuerCell(
@@ -341,7 +343,9 @@ export function CdsPane({
   loadLevels = loadCdsSpreadLevels,
 }: CdsPaneProps) {
   const { symbol, ticker } = usePaneTickerIdentity();
-  const issuerQuery = useMemo(() => resolveIssuerQuery(symbol, ticker), [symbol, ticker]);
+  const params = usePaneInstance()?.params;
+  const entity = params?.cdsEntity && params.cdsEntityOf === symbol ? params.cdsEntity : null;
+  const issuerQuery = useMemo(() => entity ?? resolveIssuerQuery(symbol, ticker), [entity, symbol, ticker]);
   const scope = useCloudDisplayScope();
 
   // `CDS --sort 1m` (and its shot) opens the list on that order; the headers re-sort it from there, and a reload keeps theirs.
@@ -358,7 +362,10 @@ export function CdsPane({
   const loadActivityRef = useRef(loadActivity);
   loadActivityRef.current = loadActivity;
 
-  const request = useCallback(() => loadActivityRef.current(issuerQuery), [issuerQuery]);
+  const request = useCallback(
+    () => (entity ? loadCdsEntityActivity(entity) : loadActivityRef.current(issuerQuery)),
+    [entity, issuerQuery],
+  );
   const { data: activity, status, error, updatedAt: fetchedAt, load } = useAsyncResource(request, {
     savedCopy: scope !== null ? { key: ["cds-activity", scope, issuerQuery, symbol, ticker?.metadata.exchange] } : null,
   });

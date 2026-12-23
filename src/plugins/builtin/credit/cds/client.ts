@@ -176,7 +176,18 @@ export async function loadCdsActivity(
   coveredIssuers: CoveredIssuers = defaultCoveredIssuers,
 ): Promise<CdsActivity> {
   const query = issuer?.trim() || null;
-  const resolved = query ? await resolveCdsIssuer(query, searchInstruments, coveredIssuers) : null;
+  return readCdsActivity(query, query ? await resolveCdsIssuer(query, searchInstruments, coveredIssuers) : null, fetchCds);
+}
+
+/** The tape of an entity spelled as the tape spells it, which has nothing to look up. */
+export function loadCdsEntityActivity(
+  entity: string,
+  fetchCds: CdsFetch = (params) => apiClient.getCloudCds(params),
+): Promise<CdsActivity> {
+  return readCdsActivity(entity, { issuer: entity, unmatched: null }, fetchCds);
+}
+
+async function readCdsActivity(query: string | null, resolved: CdsIssuerResolution | null, fetchCds: CdsFetch): Promise<CdsActivity> {
   const response = await fetchCds({
     ...(resolved ? { issuer: resolved.issuer } : {}),
     days: CDS_TRADE_DAYS,

@@ -29,7 +29,8 @@ import {
 } from "./model";
 import { debtIssuingEntity } from "../../shared/debt-issuers";
 import { cdxDay, levelKinds } from "../credit-boards/model";
-import { loadCdsSpreadHistory } from "./client";
+import { cdsModule } from "./index";
+import { loadCdsEntityActivity, loadCdsSpreadHistory } from "./client";
 import { cloudCdsHistoryPath, cloudCdsLevelsPath } from "../../../../api-client/paths";
 import { fetchBondTape, issuerFallbackText } from "../trace-bonds/client";
 import { setHttpFetchTransport } from "../../../../utils/http-transport";
@@ -413,6 +414,24 @@ describe("resolveIssuerQuery", () => {
     const optimum = { metadata: { ticker: "OPTU", name: "Optimum Communications, Inc." } } as never;
     expect(resolveIssuerQuery("OPTU", optimum)).toBe("OPTU");
     expect(debtIssuingEntity("OPTU")).toBe("CSC Holdings, LLC");
+  });
+
+  test("a signal opens the pane on the entity it measured, sent as it is spelled", async () => {
+    const { createInstance } = cdsModule.paneTemplates![0]!;
+    const opened = (options: Parameters<NonNullable<typeof createInstance>>[1]) => createInstance!({ layout: { instances: [] } } as never, options);
+    // CHTR carries its venue here, which no list of tickers with another debt issuer has.
+    expect(opened({ symbol: "CHTR:NASDAQ", values: { issuer: "CCO Holdings, LLC", signalId: "f1" } })).toMatchObject({
+      binding: { kind: "fixed", symbol: "CHTR:NASDAQ" }, params: { cdsEntity: "CCO Holdings, LLC", cdsEntityOf: "CHTR:NASDAQ" },
+    });
+    expect(opened({ symbol: "CHTR" })).not.toHaveProperty("params.cdsEntity");
+    // One word in capitals would otherwise be looked up as a ticker.
+    const asked: unknown[] = [];
+    const activity = await loadCdsEntityActivity("SANOFI", async (params) => {
+      asked.push(params.issuer);
+      return { source: "", sources: [], asOf: null, trades: [] };
+    });
+    expect(asked).toEqual(["SANOFI"]);
+    expect(activity.issuer).toBe("SANOFI");
   });
 });
 
