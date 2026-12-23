@@ -7,7 +7,6 @@ import {
   addLegacyBuiltinPluginOwnerAliases,
   decodeBuiltinDisabledPluginIds,
   encodeBuiltinDisabledPluginIds,
-  normalizeBuiltinPluginStateMap,
 } from "../plugins/ownership";
 import { isRecord } from "../utils/guards";
 import {
@@ -25,6 +24,7 @@ import {
   mergeLayouts,
   type LayoutMergeContext,
 } from "./layout-merge";
+import { mergePluginConfig, PLUGIN_CONFIG_MERGED_BY_KEY } from "./plugin-config-merge";
 import {
   PORTFOLIOS_CARRY_OTHER_CASH,
   sanitizeBrokerInstance,
@@ -33,7 +33,6 @@ import {
   sanitizeWatchlist,
   WATCHLISTS_CARRY_GROUPS,
   withLocalOtherCash,
-  withLocalPluginSecrets,
   withLocalWatchlistFields,
 } from "./sanitize";
 
@@ -55,6 +54,7 @@ export function collectCoreConfigPayload(config: AppConfig) {
     disabledPlugins: addLegacyBuiltinDisabledPluginAliases(encodeBuiltinDisabledPluginIds(config.disabledPlugins)),
     disabledSources: config.disabledSources,
     pluginConfig: addLegacyBuiltinPluginOwnerAliases(config.pluginConfig),
+    [PLUGIN_CONFIG_MERGED_BY_KEY]: true,
     theme: config.theme,
     chartPreferences: config.chartPreferences,
     valueFlashingEnabled: config.valueFlashingEnabled,
@@ -68,10 +68,6 @@ export function collectCoreConfigPayload(config: AppConfig) {
 
 export function valuesEqual(left: unknown, right: unknown): boolean {
   return stableStringify(left) === stableStringify(right);
-}
-
-function isPluginStateMap(value: unknown): value is Record<string, Record<string, unknown>> {
-  return isRecord(value) && Object.values(value).every(isRecord);
 }
 
 /** A pulled config without profiles and portfolios that are local-only here (an older build may have pushed them). */
@@ -204,12 +200,7 @@ export function mergeConfigPayload(
   ) {
     next.disabledPlugins = decodeBuiltinDisabledPluginIds(payload.disabledPlugins);
   }
-  if (canApply("pluginConfig") && isPluginStateMap(payload.pluginConfig)) {
-    next.pluginConfig = withLocalPluginSecrets(
-      normalizeBuiltinPluginStateMap(payload.pluginConfig),
-      config.pluginConfig,
-    );
-  }
+  next.pluginConfig = mergePluginConfig(config.pluginConfig, baselineConfig.pluginConfig, payload, lastSynced);
 
   const workspace = mergeLayouts(config, localPayload, baselineConfig, lastSynced, payload, layoutContext);
   if (workspace) Object.assign(next, workspace);
