@@ -523,7 +523,7 @@ function CompanyView({
             ) : tab === "locations" ? (
               countryRows.length === 0
                 ? <Text fg={colors.textDim}>No locations in the postings collected so far.</Text>
-                : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.warning} showDelta flags />
+                : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.borderFocused} showDelta flags />
             ) : tab === "seniority" ? (
               <Box flexDirection="column">
                 <ShareBars rows={seniorityRows} width={Math.min(width - 2, 80)} color={colors.neutral} showDelta />

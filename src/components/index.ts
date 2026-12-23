@@ -123,7 +123,7 @@ export { cardSurfaceStyle } from "./ui/card";
 export { statGridWithin } from "./ui/stat-grid";
 export { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns, markHiddenTableColumns, unfittedTableColumns } from "./ui/table-layout";
 export type { PaneFooterPressEvent, PaneFooterSegment, PaneHint } from "./layout/pane/footer";
-// Data a source delivers late: the footer's yellow clock, its detail on hover.
+// Data a source delivers late: the pane's yellow clock, its detail on hover.
 export { DELAYED_SEGMENT, delayedFooterSegment, splitDelayedStatus } from "./layout/pane/footer";
 export {
   getPaneSidebarWidth,

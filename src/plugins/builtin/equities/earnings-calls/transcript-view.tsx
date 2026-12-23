@@ -83,7 +83,7 @@ export interface TranscriptFind {
 
 function speakerColor(turn: CloudTranscriptTurnPayload): string {
   if (turn.speaker === "Operator") return colors.textDim;
-  if (turn.role === "Analyst") return colors.warning;
+  if (turn.role === "Analyst") return colors.text;
   return colors.textBright;
 }
 

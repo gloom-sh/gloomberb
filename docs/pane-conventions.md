@@ -18,6 +18,10 @@ Desktop and web views adhere to a fixed token scale enforced by CI:
 - **Type scale & weights:** only `--gloom-type-*` sizes and the two allowed `--gloom-weight-*` weights (`regular`, `semibold`).
 - **Spacing, radii & inset:** use `--gloom-space-*`, `--gloom-radius-*`, `--gloom-inset`, and `--gloom-elevation` tokens.
 - **Kit page:** run `bun run kit:page` (`scripts/pane-chrome/kit-fixture.tsx`) to inspect every shared component family across themes and widths.
+- **One floor:** every pane body is the page colour (`paneBg()`), as tables and charts are. Focus shows in the title bar and frame, never in the body's tint.
+- **Text levels:** `textBright` for what a row is, `text` for figures and prose, `textDim` for labels and metadata, `textMuted` for hints. A theme keeps them four steps apart (`src/theme/themes.ts`), so pick by meaning, never to make something a little lighter.
+- **Tones mean one thing:** `warning` asks for attention (stale, delayed, a limit close by, a mixed-up figure), `positive` and `negative` say which way a figure went. A chart's only line takes the accent (`borderFocused`), a figure that matters `textBright`, and series told apart by name the palette (`SERIES_COLORS`).
+- **Selection:** the focused pane's chosen row is the selection at full strength; every other pane's is the quiet one. Tables get both from `--gloom-selected`; anything else drawing a selection uses `useSelectionFill`.
 - **Literals check:** `src/architecture/ui-literals.test.ts` catches raw type/weight/radius/shadow/colour literals outside `src/architecture/ui-literals-allowlist.json`.
 
 ## Anatomy
@@ -35,7 +39,7 @@ The pane footer is the pane's most valuable row. Show ONLY what the reader needs
 - **State:** loading/refreshing (mark progress-only segments with `progress: true` so desktop doesn't jump-insert a footer row during refreshes), errors, stale/cached indicator, or auth prompt.
 - **Source attribution:** only when the data is NOT from Gloom Cloud (e.g. a connected broker, exchange, or outside publisher). Never display `"Gloom Cloud"` or internal provider ids (`provider:*`, raw feed slugs).
 - **Data date:** only when the data is NOT from the reader's today (on their clock, see Times).
-- **Plan / delay:** delay clock (`◷15m delayed` in the terminal), Pro preview/lock note, limits, and the upgrade shortcut (`CLOUD_PLAN_KEY`) when relevant.
+- **Plan / delay:** Pro preview/lock note, limits, and the upgrade shortcut (`CLOUD_PLAN_KEY`) when relevant. Register the delay clock (`delayedFooterSegment`) here too: the terminal draws it in the footer (`◷15m delayed`), the desktop and the web beside the pane's title, where a press opens the upgrade.
 - **Pane actions:** preserve concise pane-specific shortcuts (`hints`) in the footer instead of body button bars.
 
 **Never put in a footer:** `"Gloom Cloud"`, `"updated 2m ago"` / load ages, `"live"` or `"real-time"`, market open/closed status, today's date, fixed pane titles, row counts, or generic keyboard hints (`Esc`, `Enter`, `j/k`).

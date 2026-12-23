@@ -1,7 +1,6 @@
 import { getLanguage, tf } from "../../../../../../i18n";
 import { formatReaderClock, hasClockText, readerDate } from "../../../../../../utils/utc-time";
 import { newsLabel } from "../news-labels";
-import { TextAttributes } from "../../../../../../ui";
 import type { MarketNewsItem } from "../../../../../../types/news-source";
 import { colors } from "../../../../../../theme/colors";
 import { formatFeedTime, parseDisplayDate, localTimeZoneShortName, readerClockZone } from "../../../../../../utils/datetime-format";
@@ -74,7 +73,7 @@ export function newsHeadlineCell(
   return {
     text,
     ...(text !== raw ? { value: raw, reportText: raw } : {}),
-    color: colors.text,
-    attributes: read ? TextAttributes.NONE : TextAttributes.BOLD,
+    // Read by its colour, as an inbox does: a wall of bold headlines says nothing about any of them.
+    color: read ? colors.textDim : colors.textBright,
   };
 }

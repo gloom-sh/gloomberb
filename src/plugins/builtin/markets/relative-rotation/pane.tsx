@@ -107,7 +107,7 @@ function RotationDetail({
           {
             id: metric,
             label: metric === "strength" ? "Strength" : "Momentum",
-            color: index ? colors.warning : colors.positive,
+            color: index ? colors.borderFocused : colors.positive,
             calendarSpaced: true,
           },
         ),

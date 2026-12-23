@@ -109,7 +109,7 @@ export function InlineQuickAddRow({
         flexDirection="row"
         flexShrink={0}
         overflow="hidden"
-        {...(band ? {} : { height: 1, gap: 1, paddingX: 1, backgroundColor: colors.panel })}
+        {...(band ? {} : { height: 1, gap: 1, paddingX: 1, ...(active ? { backgroundColor: colors.panel } : {}) })}
         onMouseDown={handleMouseDown}
         data-gloom-role="inline-quick-add"
         data-gloom-interactive="true"

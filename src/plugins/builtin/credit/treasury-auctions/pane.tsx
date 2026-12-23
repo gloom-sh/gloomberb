@@ -103,13 +103,13 @@ function secTypeColor(secType: string, selected: boolean): string {
   switch (secType.toLowerCase()) {
     case "bill":
     case "cmb":
-      return colors.positive;
+      return colors.textDim;
     case "note":
     case "frn":
-      return colors.textBright;
+      return colors.text;
     case "bond":
     case "tips":
-      return colors.warning;
+      return colors.textBright;
     default:
       return colors.text;
   }

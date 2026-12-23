@@ -102,7 +102,7 @@ function EmbeddedPaneFrame({
     <Box width={nativePaneChrome ? "100%" : width} height={height} flexShrink={0} data-gloom-role="embedded-pane">
       <PaneFooterProvider>
         {(footer) => {
-          const showFooter = hasPaneFooterContent(footer);
+          const showFooter = hasPaneFooterContent(footer, nativePaneChrome);
           const reserveFooter = shouldReservePaneFooter(nativePaneChrome, showFooter);
           const body = resolvePaneBodyFrame({ width, height, nativePaneChrome, footerVisible: reserveFooter || showFooter, reserveFooter });
           return (

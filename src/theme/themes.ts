@@ -57,7 +57,17 @@ const BODY_TEXT_MIN = 4.5;
 export const TONE_TEXT_MIN = 4.5;
 /** Minimum contrast ratio for muted text and placeholders across every theme. */
 export const SUBTLE_TEXT_MIN = 4.5;
+/**
+ * The four levels of text, each a clear step over the next in every theme: muted hints at the body floor
+ * (BODY_TEXT_MIN), dim labels halfway from there to the body text (and never past DIM_TEXT_MAX), the body
+ * text itself, and bright text for what a row is.
+ */
+const TEXT_LEVEL_MIN = { text: 7, bright: 9 } as const;
+const DIM_TEXT_MAX = 7;
+/** What the selected row's fill keeps against the page: a dark theme's is all that marks the row in the terminal. */
 const SELECTED_SURFACE_MIN = 1.75;
+/** A light theme's: a pale tint of its accent, as light interfaces mark a row, not the grey a darker step makes of it. */
+const LIGHT_SELECTED_SURFACE_MIN = 1.3;
 
 function highestMinimumContrast(surfaces: readonly string[], candidates: readonly string[]): string {
   return candidates.reduce((best, candidate) => {
@@ -87,11 +97,12 @@ interface ThemeNorms {
 function normalizeTheme(theme: Theme, { readableTones }: ThemeNorms): Theme {
   const baseSurfaces = [theme.bg, theme.panel] as const;
   const bodyExtreme = highestMinimumContrast(baseSurfaces, ["#ffffff", "#000000"]);
+  const light = relativeLuminance(theme.bg) > relativeLuminance(theme.text);
   const selected = blendForContrastOnSurfaces(
     theme.selected,
     baseSurfaces,
-    blendHex(theme.selected, bodyExtreme, 0.62),
-    SELECTED_SURFACE_MIN,
+    light ? blendHex(theme.selected, theme.borderFocused, 0.5) : blendHex(theme.selected, bodyExtreme, 0.62),
+    light ? LIGHT_SELECTED_SURFACE_MIN : SELECTED_SURFACE_MIN,
   );
   // Every derived surface body text sits on: base, panel, docked/floating pane bodies, raised surfaces, and row hover.
   const staticSurfaces = [
@@ -121,9 +132,11 @@ function normalizeTheme(theme: Theme, { readableTones }: ThemeNorms): Theme {
     blendHex(theme.bg, borderFocused, 0.08),
   ] as const;
   const readable = (tone: string) => tintForContrast(tone, paneSurfaces, bodyExtreme, BODY_TEXT_MIN);
-  const text = readable(theme.text);
-  const textBright = readable(theme.textBright);
-  const textDim = readable(theme.textDim);
+  const text = tintForContrast(theme.text, paneSurfaces, bodyExtreme, TEXT_LEVEL_MIN.text);
+  const textBright = tintForContrast(theme.textBright, paneSurfaces, bodyExtreme, TEXT_LEVEL_MIN.bright);
+  const lowestContrast = (tone: string) => Math.min(...paneSurfaces.map((surface) => contrastRatio(tone, surface)));
+  const dimTarget = Math.min(DIM_TEXT_MAX, BODY_TEXT_MIN + (lowestContrast(text) - BODY_TEXT_MIN) / 2);
+  const textDim = tintForContrast(readable(theme.textDim), paneSurfaces, bodyExtreme, dimTarget);
   const textMuted = readable(theme.textMuted);
   const positive = readable(theme.positive);
   const negative = readable(theme.negative);

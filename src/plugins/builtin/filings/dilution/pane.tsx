@@ -311,7 +311,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                   switch (col.id) {
                     case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
                     case "company": return { text: row.companyName, color: colors.text };
-                    case "form": return { text: row.form, color: row.isWksi ? colors.warning : colors.textBright };
+                    case "form": return { text: row.form, color: colors.textBright };
                     case "cap": return { text: row.registeredAmountUsd ? fmtUsd(row.registeredAmountUsd) : row.isWksi ? "WKSI" : MISSING_VALUE, color: colors.textBright };
                     case "atm": return { text: String(row.recentAtmCount), value: row.recentAtmCount, color: row.recentAtmCount > 0 ? colors.warning : colors.textDim };
                     case "drawn": return { text: fmtUsd(row.recentOfferingsUsd), value: row.recentOfferingsUsd, color: colors.text };
@@ -342,7 +342,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                   <StatGrid items={overviewStats} width={width} />
                   <Box flexDirection="row" paddingX={1} paddingY={0} gap={2}>
                     <Text fg={colors.textDim}>{shelfCapacitySummary(metrics, company)}</Text>
-                    {!unindexedShelves && capacityBar ? <Text fg={colors.warning}>{capacityBar}</Text> : null}
+                    {!unindexedShelves && capacityBar ? <Text fg={colors.borderFocused}>{capacityBar}</Text> : null}
                   </Box>
                   {metrics.signals.slice(0, 2).map((sig) => (
                     <Notice key={sig} tone={metrics.riskTier === "high" ? "warning" : "muted"}>{sig}</Notice>
@@ -382,7 +382,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                       case "filed": return dayCell(row.filingDate);
                       case "type": return {
                         text: offeringTypeShort(row.offeringType),
-                        color: row.offeringType === "atm" ? colors.warning : row.offeringType === "secondary" ? colors.textDim : colors.textBright,
+                        color: row.offeringType === "secondary" ? colors.textDim : colors.textBright,
                         attributes: row.offeringType === "atm" ? TextAttributes.BOLD : undefined,
                       };
                       case "form": return { text: row.form, color: colors.textDim };

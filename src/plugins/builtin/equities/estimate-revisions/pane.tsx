@@ -255,7 +255,7 @@ function EstimateDetail({
               : column.id === "analysts"
                 ? count(row.analysts)
                 : eps(row[column.id as "average" | "low" | "high"]),
-        color: state.selected ? colors.selectedText : row.source === "gloom" ? colors.text : colors.warning,
+        color: state.selected ? colors.selectedText : row.source === "gloom" ? colors.text : colors.textDim,
       })}
       emptyStateTitle="No stored observations."
     />

@@ -463,9 +463,9 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
         }))]}
       renderCell={(row, column) => {
         const atSpot = row.move != null && Math.abs(row.move) < 1e-9;
-        if (column.id === "spot") return { text: money(row.spot), color: row.landmark ? colors.warning : atSpot ? colors.textBright : colors.text };
+        if (column.id === "spot") return { text: money(row.spot), color: row.landmark ? colors.borderFocused : atSpot ? colors.textBright : colors.text };
         if (column.id === "move") return { text: row.move == null ? MISSING_VALUE : signedFixed(row.move * 100, 1), color: colors.textMuted };
-        if (column.id === "mark") return { text: row.landmark ?? (atSpot ? "spot" : ""), color: row.landmark ? colors.warning : colors.textMuted };
+        if (column.id === "mark") return { text: row.landmark ?? (atSpot ? "spot" : ""), color: row.landmark ? colors.borderFocused : colors.textMuted };
         const value = cents((row.values[Number(column.id)] ?? 0) * (displayTab === "base-grid" ? fx!.factor : 1));
         // Shade by size so the profit zone and the wings read at a glance.
         const peak = Math.max(1, ...scenario.grid.flatMap((entry) => entry.values.map(Math.abs)));

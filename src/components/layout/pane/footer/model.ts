@@ -52,7 +52,7 @@ export interface PaneFooterSegment {
 
 const DELAYED_FOOTER_GLYPH = "◷";
 
-/** Delayed-data footer segment: yellow clock + tooltip on desktop/web, `◷<delay> delayed` in terminal. */
+/** Delayed-data segment: a yellow clock with a tooltip beside the pane's title on desktop/web (paneDelayClock), `◷<delay> delayed` in the terminal's footer. */
 export function delayedFooterSegment({
   id,
   detail,
@@ -528,10 +528,25 @@ export function paneHintTitle(hint: Pick<PaneHint, "key" | "label" | "title" | "
   return keyHintTitle(hint);
 }
 
-/** True when the footer has an enabled hint or non-progress info segment (progress alone never adds a row). */
-export function hasPaneFooterContent(footer?: CombinedPaneFooter | null): boolean {
+/**
+ * The footer as its row draws it. On the desktop and the web the delay clock sits in the pane's title bar
+ * (`paneDelayClock`), so the row holds what is left; the terminal, whose title bar has no icons, keeps it.
+ */
+export function paneFooterRow<T extends CombinedPaneFooter>(footer: T, nativePaneChrome: boolean | undefined): T {
+  if (!nativePaneChrome || !footer.info.some((segment) => segment.icon === "clock")) return footer;
+  return { ...footer, info: footer.info.filter((segment) => segment.icon !== "clock") };
+}
+
+/** Desktop and web: the delay clock of a pane's title bar, the one a press upgrades where a pane has several. */
+export function paneDelayClock(footer: CombinedPaneFooter | null | undefined): PaneFooterSegment | null {
+  const clocks = footer?.info.filter((segment) => segment.icon === "clock") ?? [];
+  return clocks.find((segment) => segment.onPress && !segment.disabled) ?? clocks[0] ?? null;
+}
+
+/** True when the footer's row has an enabled hint or non-progress info segment (progress alone never adds a row). */
+export function hasPaneFooterContent(footer: CombinedPaneFooter | null | undefined, nativePaneChrome: boolean | undefined): boolean {
   if (!footer) return false;
-  return footer.info.some((segment) => !segment.progress) || footer.hints.some((hint) => !hint.disabled);
+  return paneFooterRow(footer, nativePaneChrome).info.some((segment) => !segment.progress) || footer.hints.some((hint) => !hint.disabled);
 }
 
 export function combinePaneFooterRegistrations(registrations: Map<string, PaneFooterRegistration>): CombinedPaneFooter {

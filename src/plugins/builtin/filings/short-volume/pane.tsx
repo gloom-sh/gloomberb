@@ -68,7 +68,7 @@ export function ShortVolumePane({ width, height, focused }: Pick<PaneProps, "wid
   useUtcDay();
   // The legend names the series, so it reads the same as the SHORT % column.
   const series = useMemo(() => [staticSeries(data ? volumeHistoryPoints(data) : [], {
-    id: "daily-short-ratio", label: scope === "otc" ? "OTC short %" : "Short %", color: colors.warning, calendarSpaced: true,
+    id: "daily-short-ratio", label: scope === "otc" ? "OTC short %" : "Short %", color: colors.borderFocused, calendarSpaced: true,
   })], [data, scope]);
   const latest = data?.latest;
   const stats = latest?.percentile;

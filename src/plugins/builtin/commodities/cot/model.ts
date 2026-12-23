@@ -373,10 +373,10 @@ export function cotNetPoints(history: readonly CotHistoryPoint[], traderClass: C
   return points;
 }
 /** `priceUnit` is the front price's (cotFrontPriceUnit), which its legend value is written in. */
-export function cotChartSeries(data: CotContractPayload, traderClass: CotClass, price: readonly PricePoint[], colors: { positive: string; warning: string },
+export function cotChartSeries(data: CotContractPayload, traderClass: CotClass, price: readonly PricePoint[], colors: { positive: string; borderFocused: string },
   priceUnit: string | null = null): ResolvedSeries[] {
   const series: ResolvedSeries[] = [{
-    ...staticSeries(cotNetPoints(data.history, traderClass), { id: "net", label: `${COT_CLASSES[data.reportFamily].find((row) => row.value === traderClass)?.label ?? traderClass} net`, color: colors.warning, calendarSpaced: true }),
+    ...staticSeries(cotNetPoints(data.history, traderClass), { id: "net", label: `${COT_CLASSES[data.reportFamily].find((row) => row.value === traderClass)?.label ?? traderClass} net`, color: colors.borderFocused, calendarSpaced: true }),
     panelId: "net", unit: "contracts", unitGroup: "positions",
   }];
   // Net positioning is the subject, so it leads the legend and the strip; the front price follows.

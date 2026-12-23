@@ -233,7 +233,7 @@ export const doeWeekDate = (week: number) => new Date(WEEK_ONE + (week - 1) * 7 
 export interface DoeChartColors {
   bg: string;
   positive: string;
-  warning: string;
+  borderFocused: string;
   textDim: string;
 }
 
@@ -260,7 +260,7 @@ export function doeSeasonalSeries(row: DoeSeriesRow, colors: DoeChartColors): Re
       if (min == null || average == null || max == null) return [];
       const date = doeWeekDate(week);
       return [{ date, observedAt: date, value: value(average), low: value(min), high: value(max) }];
-    }), { id: "five-year", label: bandLabel, color: colors.warning, style: "band", calendarSpaced: true }),
+    }), { id: "five-year", label: bandLabel, color: colors.borderFocused, style: "band", calendarSpaced: true }),
     unit: DOE_UNIT_LABEL[row.unit], unitGroup,
   };
   // The selected row's year leads, so the legend names the row and the cursor reads its level.
