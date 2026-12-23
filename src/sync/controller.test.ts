@@ -222,6 +222,34 @@ test.each(["same session", "restart during sign-out", "different account after r
 
 // One running app keeps its transport when its signed-in account changes.
 // Exercise the same auth subscription used by the terminal, desktop and web.
+test("the next launch goes on syncing the account the last one opened", async () => {
+  const path = createTempDbPath("sync-relaunch");
+  const cloud = createSharedCloud();
+  let config = createDefaultConfig(":memory:");
+  for (const theme of ["green", "amber"]) {
+    const persistence = new AppPersistence(path);
+    const workspaceStore = createAccountWorkspaceStore(persistence.pluginState);
+    let state = createInitialState(config);
+    const controller = new CloudSyncController();
+    controller.setRuntime({ ...syncRuntime({
+      transport: cloud.transport({ online: true }), contributors: [coreConfigSyncContributor], getState: () => state,
+      dispatch: (action) => { state = appReducer(state, action); },
+      baselineStore: createSyncBaselineStore(persistence.pluginState), getAccountId: () => "account-a",
+    }), tickerRepository: new TickerRepository(persistence.tickers), workspaceStore });
+    try {
+      await controller.requestSync({ reason: "startup" });
+      expect(isAccountWorkspaceBlocked(workspaceStore, "account-a")).toBe(false);
+      state = appReducer(state, { type: "SET_THEME", theme });
+      await controller.requestSync({ reason: "state-change" });
+      expect(cloud.config()?.theme).toBe(theme);
+    } finally {
+      controller.clearRuntime();
+      persistence.close();
+    }
+    config = state.config;
+  }
+});
+
 test.each([2, 20])("switching accounts keeps local and cloud holdings separate at revision %i", async (revision) => {
   let account: string | null = "account-a";
   let identity: object | null = {};
