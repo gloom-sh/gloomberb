@@ -23,6 +23,7 @@ import {
   isHeldByOtherSignedInProfile,
   keepsCloudPlace,
   knownBrokerHoldings,
+  placeChangeOnRemoval,
   removeStaleBrokerPortfolios,
   resolvePortfolioBrokerId,
 } from "./broker-portfolio-sync";
@@ -207,13 +208,21 @@ async function resolveSignedInHoldings({
     const read = await reading;
     // Not known yet: the next sync may tell.
     if (!read) continue;
+    /** For advice to remove the sign-in, where that alone would take the portfolio off the user's other devices, or upload it. */
+    const removeSafely = (advice: string) => (placeChangeOnRemoval(config, portfolio, holder, instance)
+      ? `${advice} ${t("If you remove it, first change Account data in this profile, so that the portfolio stays where it is kept now.")}`
+      : advice);
+    if (read === "unverified-email") {
+      keep(removeSafely(t("A broker sign-in still holds these positions, so Flex did not update them. Verify your email, or remove that sign-in in Brokers, then sync again.")));
+      continue;
+    }
     if (read === "signed-out") {
-      keep(t("A broker sign-in still holds these positions, so Flex did not update them. Sign in to Gloom, or remove that sign-in in Brokers, then sync again."));
+      keep(removeSafely(t("A broker sign-in still holds these positions, so Flex did not update them. Sign in to Gloom, or remove that sign-in in Brokers, then sync again.")));
       continue;
     }
     // It may be live for the Gloom account it belongs to, which this one cannot tell.
     if (!signInCovers(read, portfolio, accountId)) {
-      keep(t("The broker sign-in that holds these positions is not connected to this Gloom account, so Flex did not update them. Remove that sign-in in Brokers, or use the Gloom account it belongs to, then sync again."));
+      keep(removeSafely(t("The broker sign-in that holds these positions is not connected to this Gloom account, so Flex did not update them. Remove that sign-in in Brokers, or use the Gloom account it belongs to, then sync again.")));
       continue;
     }
     if (!read.ended) continue;

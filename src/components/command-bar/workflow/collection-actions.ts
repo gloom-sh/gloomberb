@@ -21,7 +21,9 @@ import {
   buildBrokerProfileConfig,
   validateBrokerProfileValues,
 } from "../../../brokers/profile-form";
+import type { BrokerInstanceConfig } from "../../../types/config";
 import type { SignedInBroker } from "../../../brokers/signed-in/client";
+import { brokerRemovalOutcome, type BrokerRemovalOutcome } from "../../../brokers/broker-portfolio-sync";
 import { removeBrokerProfile } from "../../../brokers/remove-profile";
 import { connectSignedInBrokerProfile } from "../../../brokers/signed-in/connect";
 import {
@@ -73,6 +75,8 @@ export interface CommandBarCollectionWorkflowActions {
   createWatchlist: (name: string, owner?: CollectionOwner) => Promise<void>;
   deletePortfolio: (portfolioId: string) => Promise<void>;
   deleteWatchlist: (watchlistId: string) => Promise<void>;
+  /** What `disconnectBrokerInstance` does to the portfolios, for its confirm. */
+  brokerRemovalOutcome: (instance: BrokerInstanceConfig) => BrokerRemovalOutcome;
   disconnectBrokerInstance: (instanceId: string) => Promise<void>;
   /** `listingKey` is the saved row the form opened on, kept while its Ticker field is unchanged. */
   setPortfolioPositionFromWorkflow: (
@@ -463,6 +467,8 @@ export function createCommandBarCollectionWorkflowActions(options: {
         { type: result.changed ? "success" : "info" },
       );
     },
+
+    brokerRemovalOutcome: (instance) => brokerRemovalOutcome(getState(), instance, pluginRegistry.brokers),
 
     async disconnectBrokerInstance(instanceId) {
       const instance = getState().config.brokerInstances.find((entry) => entry.id === instanceId);

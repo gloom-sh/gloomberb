@@ -160,26 +160,107 @@ export function withoutExcludedAccountPortfolios<T extends Pick<AppConfig, "port
 }
 
 /**
- * Who keeps a portfolio when the profile holding it is removed: another enabled profile of the same
- * broker that syncs the same account.
+ * Where a portfolio ends up if `holder` keeps it once `removed` is gone, when that is not where it is now:
+ * on this device only, which deletes it on the user's others, or in Gloom Cloud, which uploads it.
  */
-export function findPortfolioHeir(
-  config: AppConfig,
+export function placeChangeOnRemoval(
+  config: Pick<AppConfig, "brokerInstances">,
+  portfolio: Portfolio,
+  removed: BrokerInstanceConfig,
+  holder: BrokerInstanceConfig,
+): "device" | "cloud" | null {
+  const isLocalOnly = (brokerInstances: BrokerInstanceConfig[], entry: Portfolio) => (
+    localOnlyScope({ brokerInstances, portfolios: [entry] })?.portfolioIds.has(entry.id) ?? false
+  );
+  const before = isLocalOnly(config.brokerInstances, portfolio);
+  const after = isLocalOnly(config.brokerInstances.filter((entry) => entry.id !== removed.id), { ...portfolio, brokerInstanceId: holder.id });
+  return before === after ? null : after ? "device" : "cloud";
+}
+
+/**
+ * Who keeps a portfolio when the profile holding it is removed: another enabled profile of the same
+ * broker that syncs the same account, one that leaves it where it is kept before one that does not.
+ */
+function findPortfolioHeir(
+  { config, tickers, brokerAccounts }: BrokerRemovalState,
   removed: BrokerInstanceConfig,
   portfolio: Portfolio,
-  brokers: ReadonlyMap<string, BrokerAdapter>,
-  syncsAccount: (instance: BrokerInstanceConfig, accountId: string) => boolean,
+  accountId: string | undefined,
+  brokers: BrokerAdapters,
 ): BrokerInstanceConfig | null {
-  const accountId = portfolio.brokerAccountId;
   if (!accountId) return null;
   const brokerId = portfolio.brokerId ?? resolvePortfolioBrokerId(removed, brokers.get(removed.brokerType));
-  return config.brokerInstances.find((candidate) =>
+  const syncsAccount = (candidate: BrokerInstanceConfig) =>
+    (brokerAccounts[candidate.id] ?? []).some((account) => account.accountId === accountId)
+    || [...tickers.values()].some((ticker) => ticker.metadata.positions.some((position) =>
+      position.brokerInstanceId === candidate.id && position.brokerAccountId === accountId));
+  const candidates = config.brokerInstances.filter((candidate) =>
     candidate.id !== removed.id
     && candidate.enabled !== false
     && (isSignedInBrokerProfile(removed) || isSignedInBrokerProfile(candidate))
     && resolvePortfolioBrokerId(candidate, brokers.get(candidate.brokerType)) === brokerId
-    && syncsAccount(candidate, accountId)
-  ) ?? null;
+    && syncsAccount(candidate)
+  );
+  return candidates.find((candidate) => !placeChangeOnRemoval(config, portfolio, removed, candidate)) ?? candidates[0] ?? null;
+}
+
+/** A position its profile left behind, as another device's sync of it reads: no profile, account or contract of its own. */
+export function withoutBrokerIdentity(position: TickerPosition): TickerPosition {
+  const { brokerInstanceId: _profile, brokerAccountId: _account, brokerContractId: _contract, brokerContractIdentity: _identity, ...rest } = position;
+  return rest;
+}
+
+/** The adapters by broker type, from the registry or a pane's own lookup. */
+interface BrokerAdapters {
+  get(brokerType: string): BrokerAdapter | null | undefined;
+}
+
+interface BrokerRemovalState {
+  config: AppConfig;
+  tickers: ReadonlyMap<string, TickerRecord>;
+  brokerAccounts: Readonly<Record<string, readonly BrokerAccount[]>>;
+}
+
+/** A portfolio that outlasts a removed profile, as `holder` keeps it. */
+interface KeptBrokerPortfolio {
+  portfolio: Portfolio;
+  holder: BrokerInstanceConfig;
+  placeChange: ReturnType<typeof placeChangeOnRemoval>;
+}
+
+export interface BrokerRemovalOutcome {
+  kept: KeptBrokerPortfolio[];
+  gone: Portfolio[];
+}
+
+/**
+ * What removing a profile does to the portfolios it holds: which another profile keeps, and which go with it.
+ * One whose place in Gloom Cloud or on this device changes is kept too. Refusing would protect nothing: the
+ * other profile syncs the account into a portfolio of its own, in its own place, and this one would be lost.
+ */
+export function brokerRemovalOutcome(
+  state: BrokerRemovalState,
+  removed: BrokerInstanceConfig,
+  brokers: BrokerAdapters,
+): BrokerRemovalOutcome {
+  const { config, tickers } = state;
+  const kept: KeptBrokerPortfolio[] = [];
+  const gone: Portfolio[] = [];
+  for (const portfolio of config.portfolios) {
+    const own = portfolio.brokerInstanceId === removed.id;
+    const held = own || findSignedInHolder(config, tickers.values(), portfolio.id)?.id === removed.id;
+    const makerId = brokerInstanceIdOfPortfolio(portfolio.id);
+    const accountId = portfolio.brokerAccountId ?? (makerId ? accountIdInPortfolioId(portfolio.id, makerId) : undefined);
+    const holder = (own ? null : getBrokerInstance(config.brokerInstances, portfolio.brokerInstanceId))
+      ?? (held ? findPortfolioHeir(state, removed, portfolio, accountId, brokers) : null);
+    if (!holder) {
+      if (own) gone.push(portfolio);
+      continue;
+    }
+    const placeChange = placeChangeOnRemoval(config, portfolio, removed, holder);
+    if (held || placeChange) kept.push({ portfolio: { ...portfolio, brokerInstanceId: holder.id, brokerAccountId: accountId }, holder, placeChange });
+  }
+  return { kept, gone };
 }
 
 function updateBrokerPortfolioSource(

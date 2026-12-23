@@ -72,6 +72,7 @@ export function createLiveCollectionActions(
     createWatchlist: (name, owner) => current().createWatchlist(name, owner),
     deletePortfolio: (portfolioId) => current().deletePortfolio(portfolioId),
     deleteWatchlist: (watchlistId) => current().deleteWatchlist(watchlistId),
+    brokerRemovalOutcome: (instance) => current().brokerRemovalOutcome(instance),
     disconnectBrokerInstance: (instanceId) => current().disconnectBrokerInstance(instanceId),
     setPortfolioPositionFromWorkflow: (...args) => current().setPortfolioPositionFromWorkflow(...args),
     addTickerMembershipFromWorkflow: (...args) => current().addTickerMembershipFromWorkflow(...args),
