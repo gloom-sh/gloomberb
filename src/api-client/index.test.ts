@@ -1420,6 +1420,7 @@ describe("apiClient cloud news", () => {
       limit: 25,
       topics: ["earnings", "mna"],
       sectors: ["information_technology"],
+      regions: ["HK", "JP"],
       minImportance: 60,
       breaking: false,
       since: new Date("2026-04-01T00:00:00.000Z"),
@@ -1434,6 +1435,7 @@ describe("apiClient cloud news", () => {
     expect(url.searchParams.get("limit")).toBe("25");
     expect(url.searchParams.get("topics")).toBe("earnings,mna");
     expect(url.searchParams.get("sectors")).toBe("information_technology");
+    expect(url.searchParams.get("regions")).toBe("HK,JP");
     expect(url.searchParams.get("minImportance")).toBe("60");
     expect(url.searchParams.get("breaking")).toBe("false");
     expect(url.searchParams.get("since")).toBe("2026-04-01T00:00:00.000Z");

@@ -204,6 +204,7 @@ export function cloudNewsParams(query: NewsQuery): CloudNewsParams {
     topics: query.topics,
     categories: query.topics ? undefined : query.categories,
     sectors: query.sectors,
+    regions: query.regions,
     sources: query.sources,
     excludeSources: query.excludeSources,
     sentiment: query.sentiment,

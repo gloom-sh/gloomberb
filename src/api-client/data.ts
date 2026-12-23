@@ -1506,7 +1506,7 @@ export class CloudDataApi {
       feed: params.feed || undefined,
       tickers: params.ticker ? (params.exchange ? publicTickerKey(params.ticker, params.exchange) : normalizeSymbol(params.ticker)) : undefined,
       tickerTier: params.tickerTier || undefined, tickerRelations: params.tickerRelations, limit: params.limit,
-      topics: params.topics, categories: params.categories, sectors: params.sectors,
+      topics: params.topics, categories: params.categories, sectors: params.sectors, regions: params.regions,
       sources: params.sources, excludeSources: params.excludeSources, sentiment: params.sentiment || undefined,
       minImportance: params.minImportance, minUrgency: params.minUrgency, breaking: params.breaking,
       since: params.since?.toISOString(), until: params.until?.toISOString(), cursor: params.cursor || undefined,
