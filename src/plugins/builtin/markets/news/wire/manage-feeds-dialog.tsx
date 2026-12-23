@@ -8,7 +8,7 @@ import { TextField } from "../../../../../components/ui/fields";
 import { DialogFrame, FORM_DIALOG_WIDTH, fitDialogWidth } from "../../../../../components/ui/frame";
 import { ListView, listCursorMove, stepListCursor, type ListViewItem } from "../../../../../components/ui/list-view";
 import { SelectButton, type SelectControl } from "../../../../../components/ui/select-button";
-import { t, tf } from "../../../../../i18n";
+import { getLanguage, t, tf } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { getSharedNewsService } from "../../../../../news/hooks";
 import { useViewport } from "../../../../../react/input";
@@ -21,6 +21,7 @@ import { errorMessage } from "../../../../../utils/errors";
 import { clipToDisplayWidth, displayWidth } from "../../../../../utils/format";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { logFailure } from "../../../../../utils/log-failure";
+import { localizedUiError } from "../../../../../utils/ui-error-text";
 import {
   addUserNewsFeed,
   deleteUserNewsFeed,
@@ -266,7 +267,7 @@ function FeedEditorDialog({
               setActiveField("save");
             }}
           />
-          {error ? <Text fg={colors.negative} wrapText>{error}</Text> : null}
+          {error ? <Text fg={colors.negative} wrapText>{localizedUiError(error)}</Text> : null}
           <Box flexDirection="row" gap={1} alignItems="center">
             <Button
               label={submitLabel}
@@ -511,12 +512,17 @@ function ManageNewsFeedsDialog({
         title={t("Manage News Feeds")}
         subtitle={subtitle}
         footer={nativePaneChrome ? undefined : terminalFooter}
-        desktopFooter={feeds.length > 0 ? { keys: [{ key: "Space", label: "toggle" }, { key: "↑↓", label: "select" }] } : undefined}
+        desktopFooter={feeds.length > 0 ? {
+          keys: [
+            { key: "Space", label: getLanguage() === "zh-CN" ? t("toggle") : "toggle" },
+            { key: "↑↓", label: getLanguage() === "zh-CN" ? t("choose") : "select" },
+          ],
+        } : undefined}
         onClose={dismiss}
       >
         <Box flexDirection="column" gap={1}>
           {settings.error ? (
-            <Text fg={colors.negative} wrapText>{settings.error}</Text>
+            <Text fg={colors.negative} wrapText>{localizedUiError(settings.error)}</Text>
           ) : null}
           {userFeedCount === 0 && !settings.error ? (
             <Text fg={colors.textDim} wrapText>
@@ -629,7 +635,7 @@ function ManageNewsFeedsDialog({
             </Box>
           ) : null}
 
-          {statusError ? <Text fg={colors.negative} wrapText>{statusError}</Text> : null}
+          {statusError ? <Text fg={colors.negative} wrapText>{localizedUiError(statusError)}</Text> : null}
 
           {nativePaneChrome ? (
             <Box flexDirection="row" gap={1} alignItems="center">

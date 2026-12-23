@@ -1,4 +1,4 @@
-import { t, tf } from "../../../../i18n";
+import { getLanguage, t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { earningsHint, earningsText } from "./display";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -77,7 +77,14 @@ import {
 import { cachedEarningsCalendar, earningsCalendarKey, loadEarningsBoard } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
 import { EarningsHistoryView } from "./history";
-import { listAlertNames, listAlertsConfirm, nothingToAddText, planListAlerts, saveListAlerts } from "./list-alerts";
+import {
+  listAlertNames,
+  listAlertsConfirm,
+  localizedListAlertRefusal,
+  nothingToAddText,
+  planListAlerts,
+  saveListAlerts,
+} from "./list-alerts";
 import {
   ALL_SCOPE,
   COLLECTION_SETTING,
@@ -87,6 +94,7 @@ import {
   fundSymbols,
   type EarningsScope,
 } from "./scope";
+import { formatShortDate } from "../../../../utils/datetime-format";
 
 const NO_SYMBOLS: string[] = [];
 /** ALRT's Add Event Alert, whose form and checks every earnings alert set here goes through. */
@@ -384,11 +392,16 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
   const footerInfo = useMemo(() => [
     ...(highlightMissing ? [{ id: "highlight", capture: true, parts: [{
       text: highlightedReport.error ? tf("{symbol}: report date unavailable", { symbol: highlight })
-        : highlightedData ? tf("{symbol} reports on {date}; not in this range", { symbol: highlight, date: highlightedData.report.date })
+        : highlightedData ? tf("{symbol} reports on {date}; not in this range", {
+          symbol: highlight,
+          date: getLanguage() === "zh-CN"
+            ? formatShortDate(`${highlightedData.report.date}T00:00:00Z`, { utc: true })
+            : highlightedData.report.date,
+        })
           : tf("No report date for {symbol}.", { symbol: highlight }),
       tone: "warning" as const,
     }] }] : []),
-    ...(data ? reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }) : []),
+    ...(data ? reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }, { localizeDate: true }) : []),
   ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, language, utcDay]);
   usePaneStatusFooter({
     registrationId: "earnings-board",
@@ -419,7 +432,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
     const saved = eventAlertWriter(registry)?.read();
     if (!saved) return;
     if (saved.error) {
-      notify({ body: saved.error, type: "error" });
+      notify({ body: localizedListAlertRefusal(saved.error), type: "error" });
       return;
     }
     const plan = planListAlerts(listNames, saved.rules);

@@ -4,15 +4,20 @@ import { usePinnedTabMoment, usePinnedTabMomentReader, useUnpinTab, type PinnedM
 import { findPaneInstance } from "../types/config";
 import { formatDetailDate, formatZonedMoment } from "../utils/datetime-format";
 import { usePaneFooter, type PaneFooterSegment } from "./layout/pane/footer";
+import { getLanguage, t, tf } from "../i18n";
+import { useAppLanguage } from "../i18n/react";
 
 /** The footer's one form for a list that follows the tab's pinned crosshair: `pinned 20 Nov 14:30 HKT`. */
-function pinnedMomentFooterSegment(at: number, now = Date.now(), timeZone?: string): PaneFooterSegment {
+export function pinnedMomentFooterSegment(at: number, now = Date.now(), timeZone?: string): PaneFooterSegment {
+  const zhCN = getLanguage() === "zh-CN";
+  const date = formatDetailDate(at, "", timeZone);
+  const moment = formatZonedMoment(at, now, timeZone);
   return {
     id: "pinned-moment",
     capture: true,
-    title: `Crosshair pinned at ${formatDetailDate(at, "", timeZone)}`,
-    parts: [{ text: `pinned ${formatZonedMoment(at, now, timeZone)}`, tone: "muted" }],
-    variants: [[{ text: "pinned", tone: "muted" }]],
+    title: zhCN ? tf("Crosshair pinned at {date}", { date }) : `Crosshair pinned at ${date}`,
+    parts: [{ text: zhCN ? tf("pinned {time}", { time: moment }) : `pinned ${moment}`, tone: "muted" }],
+    variants: [[{ text: zhCN ? t("pinned") : "pinned", tone: "muted" }]],
   };
 }
 
@@ -33,17 +38,20 @@ function usePinnedMoment(
     follows?: boolean;
   } = {},
 ): PinnedMoment | null {
+  const language = useAppLanguage();
   const tabPin = usePinnedTabMoment();
   const pinned = follows ? tabPin : null;
   const unpin = useUnpinTab();
   const at = pinned?.at ?? null;
   const offered = enabled && at !== null;
+  const unpinLabel = getLanguage() === "zh-CN" ? t("unpin") : "unpin";
+  const unpinTitle = getLanguage() === "zh-CN" ? t("Unpin Crosshair") : "Unpin Crosshair";
   // After the pane's own status and keys.
   usePaneFooter(registrationId, () => at === null ? null : {
     order: 1,
     info: [pinnedMomentFooterSegment(at)],
-    hints: offered ? [{ id: "unpin", key: "Esc", label: "unpin", title: "Unpin Crosshair", onPress: unpin }] : [],
-  }, [at, offered, unpin]);
+    hints: offered ? [{ id: "unpin", key: "Esc", label: unpinLabel, title: unpinTitle, onPress: unpin }] : [],
+  }, [at, language, offered, unpin, unpinLabel, unpinTitle]);
   return pinned;
 }
 

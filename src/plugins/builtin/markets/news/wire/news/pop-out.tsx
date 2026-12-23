@@ -17,6 +17,7 @@ import { storyPageExtras } from "./story-evidence";
 export const NEWS_STORY_PANE_ID = "news-story";
 const NEWS_STORY_TEMPLATE_ID = "news-story-pane";
 const NO_STORY: NewsArticle[] = [];
+const STORY_DETAIL_UNAVAILABLE = "Story detail unavailable.";
 
 /** Stories on their way from a list to the pane just opened for them. */
 const MAX_HANDED_OFF_STORIES = 20;
@@ -71,8 +72,9 @@ export function createNewsStoryPaneTemplate(): PaneTemplateDef {
     createInstance: (_context, options) => {
       const articleId = options?.arg?.trim() ?? "";
       if (!articleId) return null;
+      const title = options?.values?.title?.trim();
       return {
-        title: options?.values?.title?.trim() || "Story",
+        ...(title ? { title } : {}),
         params: { articleId },
         placement: "floating",
       };
@@ -108,13 +110,13 @@ export function NewsStoryPane({ focused, width }: PaneProps) {
         if (story) {
           setLoaded((current) => (current?.id === story.id ? mergeNewsArticle(current, story) : story));
         } else {
-          setError(newsLabel("Story detail unavailable."));
+          setError(STORY_DETAIL_UNAVAILABLE);
         }
         setLoading(false);
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setError(cause instanceof Error ? cause.message : newsLabel("Story detail unavailable."));
+        setError(cause instanceof Error ? cause.message : STORY_DETAIL_UNAVAILABLE);
         setLoading(false);
       });
     return () => {

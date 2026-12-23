@@ -16,6 +16,7 @@ import {
   coerceFieldString,
   getWorkflowFieldDescription,
   summarizeWorkflowFieldValue,
+  translatedFieldOptionLabel,
 } from "../command-bar/workflow/fields";
 import type { CommandBarFieldValue, CommandBarWorkflowField } from "../command-bar/workflow/types";
 import { TERMINAL_MESSAGE_KEYS } from "../textarea-keys";
@@ -193,7 +194,7 @@ export function FormFieldRow({
       active,
       value: value ?? null,
       summary: summarizeWorkflowFieldValue(field, value),
-      ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: option.label })) } : {}),
+      ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: translatedFieldOptionLabel(option) })) } : {}),
     },
   });
 
@@ -264,7 +265,7 @@ export function FormFieldRow({
               value={coerceFieldString(value)}
               options={field.options.map((option) => ({
                 ...option,
-                label: t(option.label),
+                label: translatedFieldOptionLabel(option),
                 description: option.description ? t(option.description) : undefined,
               }))}
               width="100%"

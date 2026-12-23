@@ -8,6 +8,7 @@ export interface CommandBarFieldOption {
   label: string;
   value: string;
   description?: string;
+  translation?: "news";
 }
 
 interface CommandBarFieldDependency {

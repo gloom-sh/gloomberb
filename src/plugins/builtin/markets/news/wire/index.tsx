@@ -6,10 +6,10 @@ import {
   setupBreakingNewsNotifications,
 } from "./breaking/notifications";
 import {
-  BREAKING_MUTED_SECTOR_OPTIONS,
   BREAKING_NEWS_MUTED_SECTORS_KEY,
   BREAKING_NEWS_SCOPE_KEY,
-  BREAKING_SCOPE_OPTIONS,
+  breakingMutedSectorOptions,
+  breakingScopeOptions,
 } from "./breaking/filters";
 import {
   addUserNewsFeed,
@@ -28,6 +28,7 @@ import { createLoadedStorySearchProvider } from "./news/command-bar-search";
 import { NEWS_INDUSTRY_CODES, NEWS_QUERY_PRESETS, parseNewsIndustryCode } from "../../../../../news/query-presets";
 import { createRssNewsCapability } from "./rss/source";
 import { rssCliCommand } from "./rss/cli";
+import { getLanguage, t, tf } from "../../../../../i18n";
 import { newsFeedHeadless } from "../headless";
 import type { AppNotificationRequest, PaneDef } from "../../../../../types/plugin";
 import { logFailure } from "../../../../../utils/log-failure";
@@ -74,6 +75,10 @@ const NEWS_REPORT_FRESHNESS: PaneDef["reportFreshness"] = { status: "not-a-feed"
 let activeFeedConfigState: Parameters<typeof loadNewsFeedSettings>[0] | null = null;
 let activeFeedNotify: ((notification: AppNotificationRequest) => void) | null = null;
 
+function newsSettingsText(text: string): string {
+  return getLanguage() === "zh-CN" ? t(text) : text;
+}
+
 function createNewsWirePanes(includeFeedManagement: boolean): PluginModule["panes"] {
   return [
     { id: "news-top", reportFreshness: NEWS_REPORT_FRESHNESS, name: "Top News", icon: "T", shareItem: { open: true }, component: TopPane, defaultPosition: "right", defaultMode: "floating", defaultFloatingSize: { width: 90, height: 30 } },
@@ -97,11 +102,11 @@ function createNewsWirePanes(includeFeedManagement: boolean): PluginModule["pane
             {
               key: "rssSources",
               actionId: "rss-sources",
-              label: "RSS Sources",
-              description: "Add, edit, toggle, or remove custom RSS sources.",
+              label: newsSettingsText("RSS Sources"),
+              description: newsSettingsText("Add, edit, toggle, or remove custom RSS sources."),
               type: "action",
               storage: "plugin",
-              actionLabel: "Open",
+              actionLabel: newsSettingsText("Open"),
               action: ({ close }) => {
                 close();
                 queueMicrotask(() => {
@@ -148,33 +153,36 @@ function createNewsWirePanes(includeFeedManagement: boolean): PluginModule["pane
       defaultPosition: "right",
       defaultMode: "floating",
       defaultFloatingSize: { width: 85, height: 20 },
-      settings: {
-        title: "Breaking News Settings",
-        fields: [
-          {
-            key: BREAKING_NEWS_NOTIFICATIONS_ENABLED_KEY,
-            label: "Notifications",
-            description: "Notify when new breaking stories arrive, even while this pane is closed.",
-            type: "toggle",
-            storage: "plugin",
-          },
-          {
-            key: BREAKING_NEWS_SCOPE_KEY,
-            label: "Notify About",
-            description: "Which breaking stories are worth interrupting you for.",
-            type: "select",
-            storage: "plugin",
-            options: BREAKING_SCOPE_OPTIONS,
-          },
-          {
-            key: BREAKING_NEWS_MUTED_SECTORS_KEY,
-            label: "Muted Sectors",
-            description: "Never notify about stories confined to these sectors.",
-            type: "multi-select",
-            storage: "plugin",
-            options: BREAKING_MUTED_SECTOR_OPTIONS,
-          },
-        ],
+      settings: () => {
+        // The setting dialog draws TUI select labels without translating them, so zh-CN resolves them here.
+        return {
+          title: newsSettingsText("Breaking News Settings"),
+          fields: [
+            {
+              key: BREAKING_NEWS_NOTIFICATIONS_ENABLED_KEY,
+              label: newsSettingsText("Notifications"),
+              description: newsSettingsText("Notify when new breaking stories arrive, even while this pane is closed."),
+              type: "toggle",
+              storage: "plugin",
+            },
+            {
+              key: BREAKING_NEWS_SCOPE_KEY,
+              label: newsSettingsText("Notify About"),
+              description: newsSettingsText("Which breaking stories are worth interrupting you for."),
+              type: "select",
+              storage: "plugin",
+              options: breakingScopeOptions(),
+            },
+            {
+              key: BREAKING_NEWS_MUTED_SECTORS_KEY,
+              label: newsSettingsText("Muted Sectors"),
+              description: newsSettingsText("Never notify about stories confined to these sectors."),
+              type: "multi-select",
+              storage: "plugin",
+              options: breakingMutedSectorOptions(),
+            },
+          ],
+        };
       },
     },
   ];
@@ -256,6 +264,11 @@ export const newsWireModule: PluginModule = {
     );
     ctx.registerCapability(source);
 
+    const categoryOptions = NEWS_FEED_CATEGORIES.map((option) => ({
+      value: option.value,
+      label: option.label,
+      translation: "news" as const,
+    }));
     ctx.registerCommand({
       id: "add-news-feed",
       label: "Add News Feed",
@@ -266,7 +279,12 @@ export const newsWireModule: PluginModule = {
       wizard: [
         { key: "url", label: "Feed URL", type: "text", placeholder: "https://example.com/rss" },
         { key: "name", label: "Feed Name", type: "text", placeholder: "My Feed" },
-        { key: "category", label: "Category", type: "select", options: [...NEWS_FEED_CATEGORIES] },
+        {
+          key: "category",
+          label: "Category",
+          type: "select",
+          options: categoryOptions,
+        },
       ],
       async execute(values) {
         const url = values?.url?.trim();
@@ -276,7 +294,10 @@ export const newsWireModule: PluginModule = {
 
         const feed = await addUserNewsFeed(ctx.configState, { url, name, category });
         getSharedNewsService()?.reloadFeed("latest");
-        ctx.notify({ body: `Added news feed: ${feed.name}`, type: "success" });
+        ctx.notify({
+          body: tf("Added news feed: {name}", { name: feed.name }),
+          type: "success",
+        });
       },
     });
 
@@ -290,7 +311,12 @@ export const newsWireModule: PluginModule = {
       confirm: () => null,
       execute() {
         if (!requestManageNewsFeedsDialog({ configState: ctx.configState, notify: ctx.notify })) {
-          ctx.notify({ body: "News feed settings are not available right now.", type: "error" });
+          ctx.notify({
+            body: getLanguage() === "zh-CN"
+              ? t("News feed settings are not available right now.")
+              : "News feed settings are not available right now.",
+            type: "error",
+          });
         }
       },
     });

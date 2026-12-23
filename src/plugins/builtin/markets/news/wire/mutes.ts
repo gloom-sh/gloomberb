@@ -9,6 +9,7 @@ import type {
   PaneSettingsDef,
 } from "../../../../../types/plugin";
 import { NEWS_QUERY_PRESETS, parseNewsIndustryCode } from "../../../../../news/query-presets";
+import { getLanguage, t } from "../../../../../i18n";
 
 /** Plugin id that owns the news settings in `config.pluginConfig`. */
 const NEWS_PLUGIN_ID = "news";
@@ -220,22 +221,23 @@ function newsMuteSettingFields(
   articles: readonly { source?: string }[],
   mutedSources: readonly string[],
 ): PaneSettingField[] {
+  const settingsText = (text: string) => getLanguage() === "zh-CN" ? t(text) : text;
   return [
     {
       key: NEWS_MUTED_SOURCES_KEY,
-      label: "Muted Sources",
-      description: "Hide these publishers' stories in News Feed, Topic News and Ticker News. Top News and Breaking News still show them.",
+      label: settingsText("Muted Sources"),
+      description: settingsText("Hide these publishers' stories in News Feed, Topic News and Ticker News. Top News and Breaking News still show them."),
       type: "multi-select",
       storage: "plugin",
       options: collectNewsSourceOptions(articles, mutedSources),
     },
     {
       key: NEWS_MUTED_KEYWORDS_KEY,
-      label: "Muted Keywords",
-      description: "Hide stories whose headline contains any of these, separated by commas, in News Feed, Topic News and Ticker News.",
+      label: settingsText("Muted Keywords"),
+      description: settingsText("Hide stories whose headline contains any of these, separated by commas, in News Feed, Topic News and Ticker News."),
       type: "text",
       storage: "plugin",
-      placeholder: "crypto, earnings call",
+      placeholder: settingsText("crypto, earnings call"),
     },
   ];
 }
@@ -243,7 +245,7 @@ function newsMuteSettingFields(
 export function newsMuteSettingsDef(context: PaneSettingsContext, title: string): PaneSettingsDef {
   const mutes = readNewsMutesFromPluginConfig(context.config.pluginConfig[NEWS_PLUGIN_ID]);
   return {
-    title,
+    title: getLanguage() === "zh-CN" ? t(title) : title,
     fields: newsMuteSettingFields(articlesForMuteSettings(context), mutes.sources),
   };
 }

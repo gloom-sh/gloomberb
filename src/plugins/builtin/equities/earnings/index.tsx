@@ -1,5 +1,6 @@
 import { useAppLanguage } from "../../../../i18n/react";
-import { earningsHint } from "./display";
+import { getLanguage, t } from "../../../../i18n";
+import { earningsHint, earningsText } from "./display";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { useCallback, useMemo } from "react";
 import { PaneStatusBody, usePaneFooter } from "../../../../components";
@@ -60,13 +61,14 @@ function EarningsPane({ focused, width, height }: PaneProps) {
 /** The pane's tickers live in its settings, so they are editable there too. */
 function earningsSettings(context: PaneSettingsContext): PaneSettingsDef {
   const scope = scopedSymbolsFromSettings(context.settings);
+  const zhCN = getLanguage() === "zh-CN";
   return {
-    title: "Earnings Scope",
+    title: zhCN ? t("Earnings Scope") : "Earnings Scope",
     values: { symbolsText: scope.text },
     fields: [
       {
         key: "symbolsText",
-        label: "Tickers",
+        label: zhCN ? earningsText("Tickers") : "Tickers",
         description: "Leave empty for the market's report days.",
         type: "text",
         placeholder: "AAPL, MSFT",

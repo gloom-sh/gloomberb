@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { itemNavigationStep, navigationKeyLabel, useKeybindings } from "../../../app/keybindings";
+import { getLanguage, t } from "../../../i18n";
+import { useAppLanguage } from "../../../i18n/react";
 import { useShortcut } from "../../../react/input";
 import {
   usePaneArrowHold,
@@ -170,6 +172,7 @@ export function useCompositeChartKeyboard({
   pickDrawColor: (color: string) => void;
   layout: CompositeChartLayoutControls;
 }) {
+  const language = useAppLanguage();
   const [legendKeyboardIndex, setLegendKeyboardIndex] = useState<number | null>(null);
   const [armedTool, setArmedTool] = useState<ChartToolKind | null>(null);
   const [keyboardPlacement, setKeyboardPlacement] = useState<KeyboardToolPlacement | null>(null);
@@ -758,12 +761,13 @@ export function useCompositeChartKeyboard({
   } = layout;
   usePaneFooter(keyboardId, () => {
     if (!scene) return null;
+    const zhCN = getLanguage() === "zh-CN";
     const pinHint: PaneHint | null = pinState === null ? null : {
       id: "chart-pin",
       key: "p",
       // "[p]in", and "[p] unpin" for the word that does not start with its key.
-      label: pinState ? " unpin" : "in",
-      title: pinState ? "Unpin Crosshair" : "Pin Crosshair",
+      label: zhCN ? (pinState ? " 取消固定" : " 固定") : pinState ? " unpin" : "in",
+      title: zhCN ? (pinState ? t("Unpin Crosshair") : t("Pin Crosshair")) : pinState ? "Unpin Crosshair" : "Pin Crosshair",
       // A pane whose own `p` means something else keeps it.
       yieldsKey: true,
       onPress: () => chartActionsRef.current.togglePin(),
@@ -886,6 +890,7 @@ export function useCompositeChartKeyboard({
     levelActionHint,
     levelToolKeys,
     levelItems.length,
+    language,
     canDeleteLevel,
     levelsEditable,
     toolsActive,

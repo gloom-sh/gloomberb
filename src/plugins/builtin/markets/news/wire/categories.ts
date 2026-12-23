@@ -16,6 +16,7 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
  * words, so every id passes through here before it reaches a cell.
  */
 const CATEGORY_LABELS: Record<string, string> = {
+  "m&a": "M&A",
   mna: "M&A",
   ma: "M&A",
   ipo: "IPO",

@@ -9,6 +9,7 @@ import {
   parseMutedSectors,
   selectNotifiableArticles,
 } from "./filters";
+import { getLanguage, t, tf } from "../../../../../../i18n";
 
 export { BREAKING_NEWS_NOTIFICATIONS_ENABLED_KEY };
 
@@ -17,6 +18,10 @@ const MAX_SEEN_ARTICLE_IDS = 500;
 const BREAKING_TOAST_DURATION_MS = 20_000;
 const SNOOZE_DURATION_MS = 60 * 60_000;
 const SNOOZE_STATE_KEY = "breaking-news-snooze-until";
+
+function zhCnText(text: string): string {
+  return getLanguage() === "zh-CN" ? t(text) : text;
+}
 
 function isReadyState(state: NewsQueryState): boolean {
   return state.phase === "ready" || state.phase === "refreshing";
@@ -62,7 +67,7 @@ function breakingNewsSnoozed(ctx: BreakingNewsContext): boolean {
 function snoozeBreakingNews(ctx: BreakingNewsContext): void {
   ctx.persistence.setState(SNOOZE_STATE_KEY, Date.now() + SNOOZE_DURATION_MS);
   ctx.notify({
-    body: "Breaking news snoozed for 1 hour.",
+    body: zhCnText("Breaking news snoozed for 1 hour."),
     type: "info",
     desktop: "never",
   });
@@ -78,7 +83,9 @@ export function breakingNewsSnoozeCommand(ctx: BreakingNewsContext): CommandDef 
     label: "Snooze Breaking News for 1 Hour",
     keywords: ["breaking", "news", "snooze", "mute", "notifications", "first"],
     category: "config",
-    description: "Pause breaking news notifications for an hour",
+    get description() {
+      return zhCnText("Pause breaking news notifications for an hour");
+    },
     hidden: () => !breakingNewsEnabled(ctx) || breakingNewsSnoozed(ctx),
     execute: () => snoozeBreakingNews(ctx),
   };
@@ -121,18 +128,22 @@ export function setupBreakingNewsNotifications(ctx: GloomPluginContext): () => v
 
     const extraCount = articles.length - 1;
     ctx.notify({
-      title: "Breaking News",
+      title: zhCnText("Breaking News"),
       subtitle: notificationSubtitle(latest),
-      body: extraCount > 0 ? `${latest.title} (+${extraCount} more)` : latest.title,
+      body: extraCount > 0
+        ? getLanguage() === "zh-CN"
+          ? tf("{title} (+{count} more)", { title: latest.title, count: extraCount })
+          : `${latest.title} (+${extraCount} more)`
+        : latest.title,
       type: "info",
       desktop: "always",
       duration: BREAKING_TOAST_DURATION_MS,
       action: {
-        label: "Open",
+        label: zhCnText("Open"),
         onClick: () => ctx.showPane("news-breaking"),
       },
       secondaryAction: {
-        label: "Snooze 1h",
+        label: zhCnText("Snooze 1h"),
         onClick: snooze,
       },
     });

@@ -133,7 +133,7 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   const footerInfo = useMemo(() => abroad
     ? [{ id: "us-listings", parts: [{ text: earningsText("past reports: US, Hong Kong, Singapore and China A listings only"), tone: "muted" as const }] }]
     : payload ? [
-      ...reportFooterInfo(earningsCalendarHeadless, { rows: [], metadata: { asOf: payload.asOf } }),
+      ...reportFooterInfo(earningsCalendarHeadless, { rows: [], metadata: { asOf: payload.asOf } }, { localizeDate: true }),
     ] : [], [abroad, language, payload, utcDay]);
   useAutoRefresh(resource.updatedAt, resource.load);
   usePaneRefreshKey(() => { resource.reload(); upcoming.reload(); }, { focused });
