@@ -485,7 +485,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
     }
     switch (column.id) {
       case "symbol":
-        return { text: match.symbol, attributes: TextAttributes.BOLD };
+        return { text: match.symbol, listing: publicTickerKey(match.symbol, match.exchange ?? undefined), attributes: TextAttributes.BOLD };
       case "name":
         return withCompanyLogo({ text: match.name ?? MISSING_VALUE }, { symbol: match.symbol, exchange: match.exchange ?? undefined, name: match.name ?? undefined }, logos);
       case "price":

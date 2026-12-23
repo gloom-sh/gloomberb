@@ -229,6 +229,7 @@ export function PortfolioTickerTable({
   onRowActivate,
   addTickerShortcut,
   emptyActions,
+  emptyExample,
   onOpenPerpetual,
   rootHeight,
   width,
@@ -267,6 +268,7 @@ export function PortfolioTickerTable({
   addTickerShortcut?: string;
   /** Buttons under the empty table's title (`TickerListTableViewProps.emptyActions`). */
   emptyActions?: ReactNode;
+  emptyExample?: ReactNode;
   /** Opens PERP on a row's stock perpetual: its PERP% and FUND 8H cells link to it. */
   onOpenPerpetual?: (marketId: string) => void;
   rootHeight?: number;
@@ -446,6 +448,7 @@ export function PortfolioTickerTable({
       rowMenuAccelerators={PORTFOLIO_ROW_MENU_KEYS}
       addTickerShortcut={addTickerShortcut}
       emptyActions={emptyActions}
+      emptyExample={emptyExample}
       summaryRows={summaryRows}
       rootHeight={rootHeight}
       exportName={exportName}

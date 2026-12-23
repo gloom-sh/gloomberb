@@ -368,6 +368,8 @@ export interface AppConfig {
    * put the newest period. Absent is the left, newest first; `right` runs the periods oldest to newest.
    */
   newestPeriod?: NewestPeriodSide;
+  /** Taller rows at the same text size, on the desktop and the web. Absent is the compact height. */
+  rowHeight?: "roomy";
 }
 
 /** The side of a table with a column per period that its newest period is on (`AppConfig.newestPeriod`). */

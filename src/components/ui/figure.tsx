@@ -1,8 +1,10 @@
 import { useCallback, type ReactNode } from "react";
 import { priceColor } from "../../theme/colors";
+import { bodyFontPx } from "../../theme/font-scale";
 import { useThemeColors } from "../../theme/theme-context";
 import { TYPE, WEIGHT } from "../../theme/ui-tokens";
 import { Text, TextAttributes, useUiCapabilities } from "../../ui";
+import { tickTextProps, type PriceTick } from "./tick";
 import { displayWidth } from "../../utils/format";
 
 /** `value` is a pane's lead figure (a last price); `sub` is the change or detail that rides with it. */
@@ -28,8 +30,6 @@ function figureLinePx(part: FigurePart): number {
  */
 const MONO_ASCENT_LESS_DESCENT = 0.72;
 const MONO_CAP_HEIGHT = 0.73;
-/** Desktop body text is set two thirds of a cell tall (12px in an 18px row). */
-const BODY_FONT_PER_CELL = 2 / 3;
 
 /** Where the ink of a desktop text line sits, in px from the top of its line box. */
 interface LineInk {
@@ -50,7 +50,7 @@ export function figureLineInk(part: FigurePart = "value"): LineInk {
 
 /** Ink of a desktop body text row `cellHeightPx` tall. */
 export function bodyLineInk(cellHeightPx: number): LineInk {
-  return lineInk(cellHeightPx * BODY_FONT_PER_CELL, cellHeightPx);
+  return lineInk(bodyFontPx(), cellHeightPx);
 }
 
 /** Advance of the desktop's monospace face, as a fraction of its size. */
@@ -62,23 +62,22 @@ export interface FigureTextProps {
   change?: number | null;
   /** A colour of its own; wins over `change`. */
   fg?: string;
-  /** Dims the figure instead of weighting it, as a quote flash does. */
-  dim?: boolean;
+  /** The figure just moved this way: a brief wash behind it. */
+  tick?: PriceTick;
   /** Extra desktop style, such as a halo over a sparkline. */
   style?: Record<string, string | number | undefined>;
   children: ReactNode;
 }
 
-export function FigureText({ part = "value", change, fg, dim = false, style, children }: FigureTextProps) {
+export function FigureText({ part = "value", change, fg, tick, style, children }: FigureTextProps) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
   const color = fg ?? (change != null ? priceColor(change, colors) : part === "value" ? colors.textBright : colors.text);
-  const attributes = dim ? TextAttributes.DIM : part === "value" ? TextAttributes.BOLD : TextAttributes.NONE;
   return (
     <Text
       fg={color}
-      attributes={attributes}
-      style={nativePaneChrome ? { ...DESKTOP_FIGURE_STYLE[part], ...style } : undefined}
+      attributes={part === "value" ? TextAttributes.BOLD : TextAttributes.NONE}
+      {...tickTextProps(tick, nativePaneChrome === true, colors, { ...DESKTOP_FIGURE_STYLE[part], ...style })}
     >
       {children}
     </Text>

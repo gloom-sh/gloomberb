@@ -63,6 +63,7 @@ import {
   debtFilingUrl,
   debtMetricCaption,
   debtMetricValue,
+  debtMoney,
   debtFreeFiling,
   debtNotices,
   debtPercent,
@@ -251,7 +252,7 @@ function BandFilingDetail({
       <KeyValueRow
         labelWidth={20}
         label={basis.total}
-        value={`${debtAmount(bandTotal(bands))} ${latest.currency}`}
+        value={debtMoney(bandTotal(bands), latest.currency)}
       />
       {source ? (
         <>
@@ -277,7 +278,7 @@ function BandFilingDetail({
       <KeyValueRow
         labelWidth={20}
         label="Annual interest"
-        value={expense ? `${debtAmount(expense.value)} ${expense.unit}` : "Not reported"}
+        value={expense ? debtMoney(expense.value, expense.unit) : "Not reported"}
         detail={expense?.tag}
       />
       {expense?.start ? (
@@ -580,7 +581,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
   // Most important first: a short pane keeps the leading figures.
   const statItems = useMemo<StatItem[]>(() => {
     if (!latest && free) return [
-      { id: "principal", label: "Principal total", value: `${debtAmount(0)} ${free.currency}`, detail: "No debt reported" },
+      { id: "principal", label: "Principal total", value: debtMoney(0, free.currency), detail: "No debt reported" },
       { id: "as-of", label: "As of", value: formatDay(free.asOf) },
       { id: "filed", label: free.form, value: `filed ${formatDay(free.filed)}`, wide: true },
     ];
@@ -592,7 +593,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps | Ticke
         return share === null ? [] : [{ id, label, value: debtPercent(share) }];
       });
       return [
-        { id: "total", label: debtBasis(latest).total, value: `${debtAmount(bandTotal(bands))} ${latest.currency}`,
+        { id: "total", label: debtBasis(latest).total, value: debtMoney(bandTotal(bands), latest.currency),
           detail: debtStandard(latest.taxonomy) ?? undefined },
         ...shares,
         { id: "as-of", label: "As of", value: formatDay(latest.asOf) },

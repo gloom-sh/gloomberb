@@ -20,13 +20,13 @@ function selectable(item: HostMenuItem): boolean {
 const LEADING_STYLE: CSSProperties = { display: "inline-flex", flex: "none", alignItems: "center" };
 
 /** Desktop Menu: the one list every popover menu in the app renders. */
-export function WebMenu({ items, onSelect, selection = "none", title, label, onClose, highlightedId, onHighlight }: HostMenuProps) {
+export function WebMenu({ items, onSelect, selection = "none", title, label, onClose, highlightedId, onHighlight, initialHighlightedId }: HostMenuProps) {
   const navigation = useKeybindings();
   const enabled = useMemo(() => items.filter(selectable), [items]);
   const alignLeading = items.find((item) => item.leading !== undefined)?.leading;
   const controlled = highlightedId !== undefined;
   const [ownHighlighted, setOwnHighlighted] = useState<string | null>(
-    () => items.find((item) => item.selected && selectable(item))?.id ?? enabled[0]?.id ?? null,
+    () => enabled.find((item) => item.id === initialHighlightedId)?.id ?? enabled.find((item) => item.selected)?.id ?? enabled[0]?.id ?? null,
   );
   const highlighted = controlled ? highlightedId : ownHighlighted;
   const setHighlighted = useCallback((id: string | null) => {
@@ -48,6 +48,15 @@ export function WebMenu({ items, onSelect, selection = "none", title, label, onC
     if (controlled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isImeComposing(event)) return;
+      // Right opens a submenu's page, Left goes back from it.
+      const page = event.key === "ArrowRight" ? items.find((item) => item.id === highlighted && item.opens === "submenu")
+        : event.key === "ArrowLeft" ? items.find((item) => item.opens === "parent") : undefined;
+      if (page) {
+        event.preventDefault();
+        event.stopPropagation();
+        choose(page.id);
+        return;
+      }
       const key = toKeyEventLike(event);
       const down = matchesNavigationKey(navigation, "down", key, { defaultMatches: MENU_KEYS.down.has(event.key) });
       const up = matchesNavigationKey(navigation, "up", key, { defaultMatches: MENU_KEYS.up.has(event.key) });
@@ -63,7 +72,7 @@ export function WebMenu({ items, onSelect, selection = "none", title, label, onC
     };
     document.addEventListener("keydown", handleKeyDown, true);
     return () => document.removeEventListener("keydown", handleKeyDown, true);
-  }, [choose, controlled, enabled, highlighted, navigation, setHighlighted]);
+  }, [choose, controlled, enabled, highlighted, items, navigation, setHighlighted]);
 
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>("[data-highlighted=true]")?.scrollIntoView({ block: "nearest" });

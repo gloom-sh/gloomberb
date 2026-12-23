@@ -104,7 +104,7 @@ function callListColumns(width: number, showTicker: boolean): CallColumn[] {
 function callListCell(call: CloudEarningsCallPayload, column: CallColumn, now: number): DataTableCell {
   switch (column.id) {
     case "ticker":
-      return { text: call.ticker };
+      return { text: call.ticker, listing: call.ticker };
     case "company":
       return { text: call.companyName ?? call.ticker, color: colors.textDim };
     case "date":

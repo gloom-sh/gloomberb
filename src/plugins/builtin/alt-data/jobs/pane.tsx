@@ -724,7 +724,7 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
   const renderCell = useCallback((row: MoverRow, column: MoverColumn): DataTableCell => {
     switch (column.id) {
       case "ticker":
-        return { text: row.ticker, color: colors.textBright, attributes: TextAttributes.BOLD };
+        return { text: row.ticker, listing: row.ticker, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "company":
         return { text: row.company, color: colors.text };
       case "open":

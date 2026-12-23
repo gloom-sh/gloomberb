@@ -54,7 +54,7 @@ const UPDATE_TEXT_MIN_COLUMNS = 8;
 /** Left padding of the update status's slot, in cells; the desktop's title-bar layout also pads its right. */
 const UPDATE_SLOT_PADDING_COLUMNS = 2;
 /** The Help pill's own props, shared by its button and the width the update status leaves it. */
-const helpButtonProps = () => ({ label: "Open Help", displayLabel: t("Help"), shortcut: "?", compact: true });
+const helpButtonProps = () => ({ label: "Open Help", displayLabel: t("Help"), shortcut: "?", compact: true, variant: "quiet" as const });
 /** The terminal pads the pill's right edge by a cell; the desktop pads it in px. */
 const TERMINAL_HELP_PADDING_COLUMNS = 1;
 

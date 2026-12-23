@@ -101,6 +101,7 @@ export function useCommandBarEnvironment() {
   const availableCommands = useMemo(
     () => commands.filter((command) => {
       if (command.id === "cycle-chart-renderer") return !nativePaneChrome;
+      if (command.id === "toggle-row-height") return nativePaneChrome;
       if (command.id === "minimize-window" || command.id === "maximize-window") return drawsWindowControls;
       if (command.id === "new-window") return getDesktopWindows() !== null;
       return true;

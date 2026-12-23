@@ -13,6 +13,7 @@ import {
   isMouseBackNavigationEvent,
 } from "../../utils/back-navigation";
 import { useFocusOwningPane } from "../../state/app/context";
+import { formatDaysInText } from "../../utils/day-format";
 
 export interface PageStackViewProps {
   focused: boolean;
@@ -47,7 +48,8 @@ export function PageStackView({
     onBack,
     rootContent,
     detailContent,
-    detailTitle,
+    // An ISO day is written day first, as every date in a pane.
+    detailTitle: detailTitle && formatDaysInText(detailTitle),
     backLabel: backLabel ?? t("Back"),
     backHint,
   };

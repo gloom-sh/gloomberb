@@ -8,6 +8,7 @@ import { ClippedText } from "../../ui/display";
 import type { ListScreenState } from "../list/model";
 import { CommandBarListBody } from "../list/view";
 import { ThemePicker } from "../theme-picker";
+import { TickerPreview } from "../../ticker/preview";
 import type { CommandBarRoute } from "../workflow/types";
 import { HEADER_MARKET_TITLE, isHeaderMarketRoute } from "../routes/header-market";
 import { SECURITY_DESCRIPTION_TITLE } from "../routes/ticker-search/title";
@@ -72,6 +73,7 @@ export function CommandBarPanel({
   themePickerFilter,
   themePickerRef,
   trailingWidth,
+  previewWidth,
   tickerSearchTarget = null,
   onRunSecondary,
   selectionKeyHints = null,
@@ -128,6 +130,7 @@ export function CommandBarPanel({
     onNativeOccluderChange,
   ]);
 
+  const previewed = visibleListState?.results[visibleListState.selectedIdx];
   return (
     // The click-away overlay starts where the sheet does: the header above it
     // holds the bar's input, and a click there must reach it, not close the bar.
@@ -281,6 +284,17 @@ export function CommandBarPanel({
           )}
         </Box>
 
+        {previewWidth > 0 && previewed?.prefetchInstrument && (
+          <Box
+            position="absolute"
+            top={nativePaneChrome ? undefined : 1}
+            right={contentPadding}
+            width={previewWidth}
+            style={nativePaneChrome ? { top: `${NATIVE_COMMAND_SURFACE.paddingYPx}px`, right: `${NATIVE_COMMAND_SURFACE.paddingXPx + 8}px` } : undefined}
+          >
+            <TickerPreview instrument={previewed.prefetchInstrument} width={previewWidth} />
+          </Box>
+        )}
         {!nativePaneChrome && <Box height={1} />}
       </Box>
     </Box>

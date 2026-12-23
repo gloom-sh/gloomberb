@@ -219,6 +219,7 @@ export function useCommandBarPanelRuntime({
     themePickerFilter,
     themePickerRef,
     trailingWidth: panelLayout.trailingWidth,
+    previewWidth: panelLayout.previewWidth,
     visibleListState,
   };
 }

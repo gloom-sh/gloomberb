@@ -417,7 +417,7 @@ describe("periods with the newest on the right", () => {
       return <DataTableStackView focused={focused} detailOpen={false} onBack={noop} detailContent={null} rootWidth={width}
         columns={columns} openAtEnd={layout.openAtEnd} columnDropOrder={layout.columnDropOrder} columnReorder={false}
         items={funds} getItemKey={(row) => row.id} selection={{ kind: "index", selectedIndex: 0, onChange: noop }}
-        renderCell={(row, column) => ({ text: column.id === "fund" ? row.name : column.id.startsWith("return") ? "1.0%" : "x" })} />;
+        renderCell={(row, column) => ({ text: column.id === "fund" ? row.name : column.id.startsWith("return") ? "1.0%" : row.id })} />;
     }
     jest.useFakeTimers();
     try {

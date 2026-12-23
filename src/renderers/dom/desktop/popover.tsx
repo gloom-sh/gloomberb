@@ -107,7 +107,8 @@ export function WebPopover({
     const popover = popoverRef.current;
     if (!wrapper || !popover) return;
 
-    const popoverRect = popover.getBoundingClientRect();
+    // Its laid-out size: the rect is a little smaller while it grows open.
+    const popoverRect = { width: popover.offsetWidth, height: popover.offsetHeight };
     const triggerRect = wrapper.getBoundingClientRect();
     const elementEdges = anchor ? anchorEdges(anchor) : null;
     // Keyboard-driven popovers can intentionally omit a visible trigger. In
@@ -153,6 +154,7 @@ export function WebPopover({
     const top = below + popoverRect.height <= edges.bottom
       ? below
       : Math.max(edges.top, above);
+    popover.style.transformOrigin = `${placement === "bottom-end" ? "right" : "left"} ${top === below ? "top" : "bottom"}`;
     setPosition({ left, top, visible: true });
   }, [anchor, anchorPoint, boundary, placement, trigger]);
 

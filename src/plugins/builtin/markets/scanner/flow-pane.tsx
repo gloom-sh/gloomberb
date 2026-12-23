@@ -161,6 +161,7 @@ function renderCell(
     case "ticker":
       return {
         text: event.underlying,
+        listing: event.underlying,
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };

@@ -26,6 +26,7 @@ import { EmptyState, ExternalLinkText, PaneLinkMenu, PaneStatusBody, SectionHead
 import { CompositeChart, createPriceSeriesResolver } from "../../../../components/chart/composite";
 import { CompanyLogo, resolveCompanyLogoSrc } from "../../../../components/company-logo";
 import { bodyLineInk, FigureText, figureLineInk, useFigureCells } from "../../../../components/ui/figure";
+import { usePriceTick } from "../../../../components/quote-flash";
 import { PriceReturnStrip } from "../../../../components/price-performance";
 import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
@@ -483,6 +484,7 @@ function ResolvedOverviewTab({
   // A future's move that nothing confirms is measured from its last confirmed settlement, as `quote` reads it.
   const movedQuote = futuresQuoteFromSettle(headline, contractTerms);
   const sessionQuote = getRegularSessionDisplay(movedQuote);
+  const priceTick = usePriceTick(ticker.metadata.ticker, sessionQuote?.price);
   const extendedQuote = yieldIndex ? null : getExtendedSessionDisplay(quote);
   // A price in cents says what it is per (314.95¢/lb), and the move what it is measured from (vs Fri 16 Oct close).
   const quotePriceText = sessionQuote
@@ -897,7 +899,7 @@ function ResolvedOverviewTab({
                 gap={stackQuoteSummary ? 0 : 2}
                 alignItems={stackQuoteSummary ? undefined : "baseline"}
               >
-                <FigureText>{quotePriceText}</FigureText>
+                <FigureText tick={priceTick}>{quotePriceText}</FigureText>
                 {!delisted && (
                   <Box flexDirection={stackQuoteChange ? "column" : "row"} gap={stackQuoteChange ? 0 : 1}
                     alignItems={changeBasisInline ? "baseline" : undefined}>

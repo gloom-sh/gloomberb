@@ -94,6 +94,7 @@ export function useCommandBarPanelState({
     return indexByGlobalIndex;
   }, [nativeListRows]);
 
+  const hasInstruments = !themePickerActive && !!visibleListState?.results.some((item) => item.prefetchInstrument);
   const hasRootFeedback = visibleListState?.kind === "root" && rootShortcutFeedback !== null;
   // The desktop's cards, or one row per matching theme; one row for the empty message.
   const themePickerRowCount = useMemo(
@@ -106,6 +107,7 @@ export function useCommandBarPanelState({
     cellHeightPx,
     cellWidthPx,
     currentRoute,
+    hasInstruments,
     hasRootFeedback,
     hasVisibleListState,
     laidOutPromptWidth,
@@ -122,6 +124,7 @@ export function useCommandBarPanelState({
     cellHeightPx,
     cellWidthPx,
     currentRoute,
+    hasInstruments,
     hasRootFeedback,
     hasVisibleListState,
     laidOutPromptWidth,

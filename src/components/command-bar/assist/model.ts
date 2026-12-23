@@ -199,7 +199,7 @@ export function buildAssistResultItems({
     // The fallback sign-up offer never takes Enter from a local match.
     const signUp = assistRow({
       id: "assist:sign-up",
-      label: t("Ask AI — sign up to enable"),
+      label: t("Ask AI · sign up to enable"),
       kind: "action",
       action: onSignUp,
       defaultSelectable: false,

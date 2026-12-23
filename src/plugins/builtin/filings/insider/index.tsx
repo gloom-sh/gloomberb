@@ -86,6 +86,7 @@ import { InsiderTickersView } from "./tickers";
 import { formatTickerListInput } from "../../../../tickers/list";
 import { DEFAULT_INSIDER_SIGNAL_WINDOW, insiderSignalsCache } from "./signals-client";
 import { INSIDER_SIGNALS_TITLE, INSIDER_VIEW_OPTIONS, insiderSignalsQueryFrom, insiderViewMode, type InsiderViewMode } from "./signals-model";
+import { formatCompactMoney } from "../../../../market-data/market/format";
 
 
 const FORM4_PAGE_SIZE = 20;
@@ -156,7 +157,7 @@ function summaryItems(figures: InsiderSummaryFigures, typeFilter: InsiderTypeFil
         value: total.unreconciled ? "Unavailable" : `${formatCompact(total.shares)} shares`,
         detail: [
           total.unreconciled ? "amended" : !total.knownValue ? "value unavailable"
-            : currency ? `${formatCompact(total.value)} ${currency}` : `$${formatCompact(total.value)}`,
+            : formatCompactMoney(total.value, currency || "USD"),
           securities.size > 1 ? total.security : null,
           hidden ? "not in this view" : null,
         ].filter(Boolean).join(" · "),

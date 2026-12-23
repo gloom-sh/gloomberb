@@ -49,7 +49,7 @@ const CONE_COLUMNS: DataTableColumn[] = [
   { id: "window", label: "Bars", width: 10, align: "left" },
   ...["current", "min", "max", "mean", "median"].map((id) => ({ id, label: id[0]!.toUpperCase() + id.slice(1), width: 11, align: "right" as const })),
   { id: "percentile", label: "Percentile", width: 12, align: "right" },
-  { id: "sampleSize", label: "Samples", width: 10, align: "right" },
+  { id: "sampleSize", label: "Samples", width: 10, align: "right", omitWhenSame: true },
 ];
 
 export function RealizedVolPane({ width, height, focused }: PaneProps) {

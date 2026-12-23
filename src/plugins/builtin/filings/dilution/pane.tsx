@@ -71,11 +71,11 @@ function renderForm144Cell(
 ): DataTableCell {
   switch (col.id) {
     case "filed": return dayCell(row.filingDate);
-    case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+    case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
     case "seller": return { text: row.sellerName, color: brightSeller ? colors.textBright : colors.text };
     case "shares": return { text: fmtShares(row.shares), value: row.shares, color: colors.text };
     case "value": return { text: fmtUsd(row.marketValueUsd), value: row.marketValueUsd ?? undefined, color: colors.negative };
-    case "plan": return { text: row.plan10b51Date ?? "Discretionary", color: row.plan10b51Date ? colors.textDim : colors.warning };
+    case "plan": return { ...(row.plan10b51Date ? dayCell(row.plan10b51Date) : { text: "Discretionary" }), color: row.plan10b51Date ? colors.textDim : colors.warning };
     default: return { text: row.brokerName ?? MISSING_VALUE, color: colors.textDim };
   }
 }
@@ -309,7 +309,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                 onActivate={(row) => openTickerDilution(row.symbol)}
                 renderCell={(row, col): DataTableCell => {
                   switch (col.id) {
-                    case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+                    case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
                     case "company": return { text: row.companyName, color: colors.text };
                     case "form": return { text: row.form, color: colors.textBright };
                     case "cap": return { text: row.registeredAmountUsd ? fmtUsd(row.registeredAmountUsd) : row.isWksi ? "WKSI" : MISSING_VALUE, color: colors.textBright };
@@ -358,7 +358,8 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                         case "form": return { text: row.isWksi ? `${row.form}*` : row.form, color: colors.textBright, attributes: TextAttributes.BOLD };
                         case "filed": return dayCell(row.filingDate);
                         case "expiry": return {
-                          text: row.expiryDate ? `${row.expiryDate}${row.daysToExpiry != null && row.daysToExpiry >= 0 ? ` (${row.daysToExpiry}d)` : ""}` : MISSING_VALUE,
+                          ...dayCell(row.expiryDate),
+                          note: row.expiryDate && row.daysToExpiry != null && row.daysToExpiry >= 0 ? `${row.daysToExpiry}d` : undefined,
                           color: row.daysToExpiry != null && row.daysToExpiry < 90 ? colors.warning : colors.text,
                         };
                         case "cap": return { text: row.registeredAmountUsd ? fmtUsd(row.registeredAmountUsd) : row.isWksi ? "Uncapped" : MISSING_VALUE, color: colors.textBright };

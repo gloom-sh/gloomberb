@@ -427,11 +427,11 @@ test("DES Overview keeps undated summary income separate from dated filed cash f
     quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value,
   });
   const stat = (label: string) => stats.find((field) => field.label === label);
-  expect(stat("Revenue")?.value).toBe("361.81B USD");
+  expect(stat("Revenue")?.value).toBe("$361.81B");
   expect(stat("Revenue")?.detail).toBeUndefined();
-  expect(stat("Net Income")?.value).toBe("226.26B USD");
+  expect(stat("Net Income")?.value).toBe("$226.26B");
   expect(stat("Profit Marg")?.value).toBe("62.54%");
-  expect(stat("FCF")).toMatchObject({ value: "70B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
+  expect(stat("FCF")).toMatchObject({ value: "$70B", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
   // FA's annual cash flow measures a newer release from the newest quarter with cash flow on file, as its quarterly view
   // does, not from the FY2026 column: the Q3 FY27 release (EPS only, 2026-10-25) is newer than it.
   expect(newestFiledQuarter({ quarterlyStatements }, new Set(["freeCashFlow"]), "2026-01-25")).toBe("2026-07-26");
@@ -439,15 +439,15 @@ test("DES Overview keeps undated summary income separate from dated filed cash f
   expect(newestFiledQuarter({ quarterlyStatements: [] }, new Set(["freeCashFlow"]), "2026-01-25")).toBe("2026-01-25");
   const served = buildOverviewStats({ quote: undefined, fundamentals: { revenue: 361.81e9, freeCashFlow: 96.68e9, financialCurrency: "USD" },
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" }, quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value });
-  expect(served.find(({ label }) => label === "FCF")?.value).toBe("96.68B USD");
+  expect(served.find(({ label }) => label === "FCF")?.value).toBe("$96.68B");
   const converted = buildOverviewStats({
     quote: undefined, fundamentals: { revenue: 10, netIncome: 6, financialCurrency: "HKD", ttmConversion: { from: "USD", rate: 8 } },
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
     quoteCurrency: "HKD", baseCurrency: "HKD", toBase: (value) => value,
   });
-  expect(converted.find(({ label }) => label === "FCF")?.value).toBe("560B HKD");
-  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("10 HKD");
-  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("6 HKD");
+  expect(converted.find(({ label }) => label === "FCF")?.value).toBe("HK$560B");
+  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("HK$10");
+  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("HK$6");
 });
 
 test("positions use the portfolio's totals currency, not the app currency", () => {
@@ -468,15 +468,15 @@ test("positions use the portfolio's totals currency, not the app currency", () =
 });
 
 test("DES Overview's computed EV keeps the base currency's figure beside how it was reached", () => {
-  // GOOGL for a EUR reader read "EV 3.51T USD computed", with no EUR figure beside it as Market Cap has.
+  // GOOGL for a EUR reader read "EV $3.51T computed", with no EUR figure beside it as Market Cap has.
   const ev = (enterpriseValue: Parameters<typeof buildOverviewStats>[0]["enterpriseValue"], baseCurrency = "EUR") => buildOverviewStats({
     quote: undefined, fundamentals: {}, quoteCurrency: "USD", baseCurrency, toBase: (value) => value,
     valuationFxRates: new Map([["EUR", { rate: 1.09, asOf: null }]]), enterpriseValue,
   }).find((field) => field.label === "EV");
   expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" })).toMatchObject({
-    value: "3.51T USD", detail: ["3.22T EUR · cap + debt - cash", "3.22T EUR computed", "3.22T EUR calc.", "3.22T EUR"], conversion: { currency: "EUR" },
+    value: "$3.51T", detail: ["€3.22T · cap + debt - cash", "€3.22T computed", "€3.22T calc.", "€3.22T"], conversion: { currency: "EUR" },
   });
-  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "3.22T EUR", conversion: { currency: "EUR" } });
+  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "€3.22T", conversion: { currency: "EUR" } });
   // In the base currency already: how it was reached alone, nothing for the rate note to explain.
   const own = ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" }, "USD");
   expect(own).toMatchObject({ detail: ["cap + debt - cash", "computed"] });

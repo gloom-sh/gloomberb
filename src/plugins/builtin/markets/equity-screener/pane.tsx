@@ -133,6 +133,7 @@ import {
   parseEqsArg,
   type ScreenUpdateResult,
 } from "./screen-filters";
+import { publicTickerKey } from "../../../../utils/exchanges";
 
 /** How often a live sort re-reads the figures it orders by. */
 const LIVE_ORDER_SAMPLE_MS = 5_000;
@@ -261,7 +262,7 @@ export function resultCell(
   }
   if (column.id === "sector" && row.sector) return { text: screenText(row.sector), value: row.sector };
   if (column.id === "name") return withCompanyLogo({ text: row.name ?? MISSING_VALUE }, row.name ? row : null, logos);
-  return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE) };
+  return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE), ...(column.id === "symbol" ? { listing: publicTickerKey(row.symbol, row.exchange ?? undefined) } : {}) };
 }
 const loadFields = () => fetchScreenFields();
 const criterionRowId = (row: { id: string }) => row.id;

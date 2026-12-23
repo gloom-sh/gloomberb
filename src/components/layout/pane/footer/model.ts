@@ -9,6 +9,7 @@ import { readableStatus } from "../../../../utils/reason-codes";
 import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
+import { formatDaysInText } from "../../../../utils/day-format";
 
 export interface PaneFooterRegistration {
   order?: number;
@@ -610,13 +611,13 @@ function drawn(segment: PaneFooterSegment): boolean {
 
 const failureTone = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
 
-/** Expands raw error reason codes in warning/negative parts only (leaves data values untouched). */
+/** Expands raw error reason codes in warning/negative parts only, and writes any ISO day day first, as every date in a pane. */
 function readableFailure(segment: PaneFooterSegment): PaneFooterSegment {
   const read = (parts: PaneFooterPart[]) => {
     let changed = false;
     const next = parts.map((part) => {
       const readable = failureTone(part) ? readableStatus(part.text) : part.text;
-      const text = segment.id === "error" || segment.progress ? t(readable) : readable;
+      const text = formatDaysInText(segment.id === "error" || segment.progress ? t(readable) : readable);
       if (text === part.text) return part;
       changed = true;
       return { ...part, text };

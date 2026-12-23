@@ -9,9 +9,14 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import type { ScrollBoxRenderable } from "../../ui";
+import { useNativeRenderer, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../ui";
+import { tableRowText } from "../../ui/table-copy";
+import { t } from "../../i18n";
+import { getSharedRegistry } from "../../plugins/registry";
+import { figureColumnCells } from "../ui/data-table/render-cell";
 import { useBeforeShortcut, useShortcut } from "../../react/input";
 import { isPlainKey, isPlainKeyboardEvent } from "../../utils/keyboard";
+import { errorMessage } from "../../utils/errors";
 import { DataTable, PaneStatusBody, RowNote, type DataTableColumn, type DataTableColumnFit, type DataTableProps, type NoticeProps, type PaneStatusBodyProps } from "../ui";
 import { useDataTableSortMenu } from "./sort-menu";
 import { useDataTableColumnMenuItems } from "./column-menu";
@@ -46,6 +51,23 @@ function stopTableKey(event: DataTableKeyEvent) {
 }
 
 const DATA_TABLE_SELECTION_COMMIT_DELAY_MS = 150;
+
+const ROW_COPIED_MS = 1500;
+
+/**
+ * Cmd+C, or Ctrl+C where a page has it to itself. A terminal's own Ctrl+C stays with the terminal: there it is
+ * Ctrl+Shift+C, or Alt+C where a terminal cannot send that (`legacyTerminalSends`).
+ */
+function isRowCopyKey(event: DataTableKeyEvent, desktop: boolean): boolean {
+  if (event.name !== "c") return false;
+  if (event.alt || event.option) return !desktop && !event.ctrl && !event.shift;
+  return event.super === true || event.meta === true || (event.ctrl === true && (desktop ? !event.shift : event.shift === true));
+}
+
+/** Text the reader selected on the page is what a copy takes. */
+function pageTextSelected(): boolean {
+  return typeof window !== "undefined" && typeof window.getSelection === "function" && !!window.getSelection()?.toString();
+}
 
 /** The keys that step the cursor: a burst of them is what the commit delay collapses. */
 function isCursorStepKey(event: DataTableKeyEvent, bindings: ResolvedKeybindings): boolean {
@@ -252,6 +274,9 @@ export function DataTableView<
     syncHeaderScroll,
   });
   const navigation = useKeybindings();
+  const nativeRenderer = useNativeRenderer();
+  const rendererHost = useRendererHost();
+  const desktop = useUiCapabilities().nativePaneChrome === true;
   const [cursorIndex, setCursorIndex] = useState<number | null>(null);
   const pendingCommitRef = useRef(false);
   const pendingCommitTargetRef = useRef<SelectionCommitTarget | null>(null);
@@ -684,6 +709,22 @@ export function DataTableView<
     return true;
   }, [effectiveScrollRef, navigableIndices, selectByOffset, tableProps.items.length, updateCursorIndex]);
 
+  /** Copies the row as drawn, its cells split by tabs, so it pastes into a sheet as cells. */
+  const copyRow = (index: number): boolean => {
+    const item = tableProps.items[index];
+    if (item === undefined || tableProps.renderSectionHeader?.(item, index)) return false;
+    const cell = figureColumnCells(tableProps.renderCell);
+    const text = tableRowText(columns.map((column) => cell(item, column, index, { selected: false }).text));
+    if (!text) return false;
+    const notify = (body: string, type: "success" | "error") =>
+      getSharedRegistry()?.notify({ body, type, duration: type === "success" ? ROW_COPIED_MS : undefined, key: "row-copied" });
+    rendererHost.copyText(text).then(
+      () => notify(t("Row copied"), "success"),
+      (error: unknown) => notify(errorMessage(error, t("Could not copy this row.")), "error"),
+    );
+    return true;
+  };
+
   const activateSelection = useCallback(() => {
     if (!navigableIndices) {
       if (tableProps.items.length === 0) return;
@@ -753,7 +794,8 @@ export function DataTableView<
   const handleRowContextMenu = useCallback((item: T, index: number, event: any) => {
     const latest = rowHandlerStateRef.current;
     const owner = latest.ownerIndex(index);
-    latest.updateCursorIndex(owner, { commit: "immediate" });
+    // Already the chosen row, a second press on it would open it where a table opens its rows that way.
+    if (owner !== effectiveSelectedIndexRef.current) latest.updateCursorIndex(owner, { commit: "immediate" });
     latest.onRowContextMenu?.(latest.items[owner] ?? item, owner, event);
   }, []);
 
@@ -920,6 +962,12 @@ export function DataTableView<
     // Without a cursor there is nothing for these keys to move, so they stay
     // free for the pane scroll keys to scroll the rows.
     if (tableProps.items.length === 0 || selection.kind === "none") return;
+
+    if (isRowCopyKey(event, desktop) && !event.targetEditable && !nativeRenderer.getSelection?.()?.getSelectedText()
+      && !pageTextSelected() && copyRow(effectiveSelectedIndexRef.current)) {
+      stopTableKey(event);
+      return;
+    }
 
     if (matchesNavigationKey(navigation, "down", event)) {
       stopTableKey(event);

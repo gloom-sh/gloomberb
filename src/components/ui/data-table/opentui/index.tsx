@@ -6,6 +6,7 @@ import { selectedRowCellColor } from "../../../../theme/tone-contrast";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { usePaneInstance } from "../../../../state/app/context";
 import { useSelectionFill } from "../../selection-fill";
+import { tickBg } from "../../tick";
 import { useShortcut, useViewport } from "../../../../react/input";
 import { measurePerf } from "../../../../utils/perf-marks";
 import { displayWidth } from "../../../../utils/format";
@@ -364,7 +365,7 @@ function OpenTuiDataTableRowInner<
             position="relative"
             left={frozen ? frozenColumnOffset : undefined}
             zIndex={frozen ? 1 : undefined}
-            backgroundColor={cell.backgroundColor ?? rowBg}
+            backgroundColor={cell.tick ? tickBg(cell.tick, cell.backgroundColor ?? rowBg, colors) : cell.backgroundColor ?? rowBg}
             onMouseDown={(event: any) => handlePress(event, true, cell.onMouseDown)}
           >
             {cell.content !== undefined && !contentCut ? (frozenColumnOffset === undefined && !clip ? cell.content : (

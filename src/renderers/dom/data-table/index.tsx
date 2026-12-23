@@ -153,6 +153,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   emptyStateTitle,
   emptyStateHint,
   emptyStateActions,
+  emptyStateExample,
   virtualize = true,
   fitRows = false,
   overscan = 3,
@@ -199,6 +200,10 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     () => buildTableGridTemplateColumns(columns, fillAvailableWidth, columnGap),
     [columnGap, columns, fillAvailableWidth],
   );
+  // Column names over a table that never had a row head nothing. One a filter just emptied keeps them in place.
+  const everFilledRef = useRef(false);
+  if (items.length > 0) everFilledRef.current = true;
+  const showsHeader = everFilledRef.current;
   const selectRow = useCallback((item: T, index: number) => {
     onSelect(item, index);
   }, [onSelect]);
@@ -623,7 +628,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
             minHeight: WEB_CELL_HEIGHT,
           }}
         >
-          <WebDataTableHeader
+          {showsHeader && <WebDataTableHeader
             columns={columns}
             freezeFirstColumn={pinned}
             scrollLeft={frozenScrollLeft}
@@ -639,7 +644,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
             draggedColumn={columnDrag?.from ?? null}
             sortColumnId={sortColumnId}
             sortDirection={sortDirection}
-          />
+          />}
           {columnDrag?.dropLeft != null ? (
             <div
               data-gloom-role="data-table-drop-indicator"
@@ -650,7 +655,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
           {items.length === 0 ? (
             emptyContent ?? (
               <EmptyBody body={bodyElementRef}>
-                <EmptyState title={emptyStateTitle} hint={emptyStateHint} actions={emptyStateActions} />
+                <EmptyState title={emptyStateTitle} hint={emptyStateHint} actions={emptyStateActions} example={emptyStateExample} />
               </EmptyBody>
             )
           ) : measurePerf(

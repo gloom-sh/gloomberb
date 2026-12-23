@@ -16,6 +16,7 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import type { PaneProps } from "../../../../types/plugin";
 import { Box, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { withCountryFlag, withFlagRoom } from "../../../../components/ui/country-flag";
+import { unitInHeader } from "../../../../components/ui/table-layout";
 import { nextHeaderSort } from "../../../../utils/sort-values";
 import { usePluginPaneState } from "../../../runtime";
 import { fetchCommodityBalances } from "./client";
@@ -47,14 +48,14 @@ const BALANCE_COLUMNS: BalanceColumn[] = [
   { id: "attribute", label: "Attribute", width: 14, align: "left" },
   { id: "value", label: "Value", width: 12, align: "right" },
   { id: "unit", label: "Unit", width: 20, align: "left", flexGrow: 1 },
-  { id: "year", label: "Year", width: 8, align: "left" },
+  { id: "year", label: "Year", width: 8, align: "left", omitWhenSame: true },
 ];
 
 const PRICE_COLUMNS: PriceColumn[] = [
   { id: "crop", label: "Crop", width: 12, align: "left", flexGrow: 1 },
   { id: "forecast", label: "Forecast", width: 10, align: "right" },
   { id: "unit", label: "Unit", width: 8, align: "left" },
-  { id: "season", label: "Season", width: 8, align: "left" },
+  { id: "season", label: "Season", width: 8, align: "left", omitWhenSame: true },
 ];
 
 const TABS = [
@@ -155,9 +156,11 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
   // The desktop and the web lead each country with its flag.
   const flagged = useUiCapabilities().nativePaneChrome === true;
   const balanceColumns = useMemo(
-    () => BALANCE_COLUMNS.map((column) => (column.id === "country" ? withFlagRoom(column, flagged) : column)),
-    [flagged],
+    () => unitInHeader(BALANCE_COLUMNS, balanceRows.map((row) => row.unit), ["value"])
+      .map((column) => (column.id === "country" ? withFlagRoom(column, flagged) : column)),
+    [balanceRows, flagged],
   );
+  const priceColumns = useMemo(() => unitInHeader(PRICE_COLUMNS, priceRows.map((row) => row.unit), ["forecast"]), [priceRows]);
   const renderBalanceCell = useCallback((row: BalanceRow, column: BalanceColumn): DataTableCell => {
     switch (column.id) {
       case "crop":
@@ -214,7 +217,7 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
           focused={focused}
           rootWidth={width}
           rootHeight={tableHeight}
-          columns={PRICE_COLUMNS}
+          columns={priceColumns}
           items={priceRows}
           getItemKey={(row) => row.id}
           sortColumnId={priceSort.columnId}

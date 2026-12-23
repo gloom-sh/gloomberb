@@ -1,10 +1,11 @@
 import { formatDay } from "../../../../utils/day-format";
-import type { GuidancePayload, KpiGuidance, KpiObservation, KpiSeries, KpiUnit, KpisPayload } from "../../../../api-client/company-kpis";
+import type { GuidancePayload, KpiGuidance, KpiObservation, KpiSeries, KpisPayload } from "../../../../api-client/company-kpis";
 import type { DataTableColumn } from "../../../../components";
 import { scalarPoint, staticSeries } from "../../../../components/chart/static/series";
 import { getTableWidth, markHiddenTableColumns, tableColumnWidth } from "../../../../components/ui/table-layout";
 import type { CompositeChartXAxis } from "../../../../components/chart/composite/types";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../../utils/format";
+import { formatCompactMoney } from "../../../../market-data/market/format";
 import { getLanguage } from "../../../../i18n";
 import { growthRate, isNotMeaningful, NOT_MEANINGFUL_TEXT, NOT_MEANINGFUL_TONE } from "../../../../utils/growth";
 import { freePreviewNote } from "../../shared/free-preview";
@@ -112,22 +113,28 @@ export const unitLabel = (row: Pick<CompanyRow, "unit" | "currency" | "dimension
   currency: row.currency ?? "Currency", currency_per_share: `${row.currency ?? "Currency"}/share`, currency_per_unit: `${row.currency ?? "Currency"}/${row.dimensions.unit ?? "unit"}`,
   percent: "%", basis_points: "bp", count: "Count", ratio: "x", volume: row.dimensions.unit ?? "Volume",
 })[row.unit];
-function numberText(value: number | null | undefined, unit: KpiUnit, withUnit = true): string {
+/** How a money figure names its currency: a pane by its sign (`$115.84B`), a report by its code (`115.84B USD`). */
+export type MoneyStyle = "code" | "sign";
+function numberText(value: number | null | undefined, row: Pick<CompanyRow, "unit" | "currency">, withUnit = true, money: MoneyStyle = "code"): string {
   if (value == null) return MISSING_VALUE;
+  const unit = row.unit;
+  if (withUnit && money === "sign" && unit === "currency" && row.currency) {
+    return formatCompactMoney(value, row.currency, { fixedDecimals: true, locale: getLanguage() });
+  }
   const number = Math.abs(value) >= 10_000 ? formatCompact(value, { fixedDecimals: true, locale: getLanguage() }) : formatNumber(value, Number.isInteger(value) ? 0 : 2);
   return `${number}${!withUnit ? "" : unit === "percent" ? "%" : unit === "basis_points" ? "bp" : unit === "ratio" ? "x" : ""}`;
 }
 export const exactObservation = (row: KpiObservation) => !row.valueQualifier || row.valueQualifier === "exact";
-export const observationValue = (row: KpiObservation, withUnit = true) => `${({ exact: "", approximately: "≈ ", at_least: "≥ ", at_most: "≤ ", greater_than: "> ", less_than: "< " })[row.valueQualifier ?? "exact"]}${numberText(row.value, row.unit, withUnit)}`;
-export const valueText = (row: CompanyRow, value: number | null, withUnit = true) => numberText(value, row.unit, withUnit);
-export const rangeText = (row: KpiGuidance, withUnit = true) => row.status === "withdrawn" ? "Withdrawn" : row.hedge === "qualitative" ? row.rangeText
-  : row.point !== null ? `${({ approximately: "≈ ", at_least: "≥ ", at_most: "≤ ", greater_than: "> ", less_than: "< " } as Record<string, string>)[row.hedge] ?? ""}${valueText(row, row.point, withUnit)}`
-  : row.low !== null && row.high !== null ? `${row.hedge === "approximately" ? "≈ " : ""}${valueText(row, row.low, withUnit)} – ${valueText(row, row.high, withUnit)}`
-  : row.low !== null ? `${row.hedge === "greater_than" ? ">" : "≥"} ${valueText(row, row.low, withUnit)}`
-  : row.high !== null ? `${row.hedge === "less_than" ? "<" : "≤"} ${valueText(row, row.high, withUnit)}` : row.rangeText;
+export const observationValue = (row: KpiObservation, withUnit = true, money: MoneyStyle = "code") => `${({ exact: "", approximately: "≈ ", at_least: "≥ ", at_most: "≤ ", greater_than: "> ", less_than: "< " })[row.valueQualifier ?? "exact"]}${numberText(row.value, row, withUnit, money)}`;
+export const valueText = (row: CompanyRow, value: number | null, withUnit = true, money: MoneyStyle = "code") => numberText(value, row, withUnit, money);
+export const rangeText = (row: KpiGuidance, withUnit = true, money: MoneyStyle = "code") => row.status === "withdrawn" ? "Withdrawn" : row.hedge === "qualitative" ? row.rangeText
+  : row.point !== null ? `${({ approximately: "≈ ", at_least: "≥ ", at_most: "≤ ", greater_than: "> ", less_than: "< " } as Record<string, string>)[row.hedge] ?? ""}${valueText(row, row.point, withUnit, money)}`
+  : row.low !== null && row.high !== null ? `${row.hedge === "approximately" ? "≈ " : ""}${valueText(row, row.low, withUnit, money)} – ${valueText(row, row.high, withUnit, money)}`
+  : row.low !== null ? `${row.hedge === "greater_than" ? ">" : "≥"} ${valueText(row, row.low, withUnit, money)}`
+  : row.high !== null ? `${row.hedge === "less_than" ? "<" : "≤"} ${valueText(row, row.high, withUnit, money)}` : row.rangeText;
 /** The unit a value cell carries after its number; percent, bp and x are already in the number. */
-function unitSuffix(row: Pick<CompanyRow, "unit" | "currency" | "dimensions">): string {
-  if (row.unit === "currency") return row.currency ? ` ${row.currency}` : "";
+function unitSuffix(row: Pick<CompanyRow, "unit" | "currency" | "dimensions">, money: MoneyStyle): string {
+  if (row.unit === "currency") return row.currency && money === "code" ? ` ${row.currency}` : "";
   if (row.unit === "currency_per_share") return ` ${row.currency ?? ""}/sh`.replace(" /", " ");
   if (row.unit === "currency_per_unit" || row.unit === "volume") return ` ${unitLabel(row)}`;
   return "";
@@ -285,14 +292,14 @@ export function companyCellDay(row: CompanyRow, column: string): string | null {
   if (column === "issued") return isGuidance(row) ? row.issuedDate : null;
   return column === "published" ? row.evidence[0]?.publishedAt.slice(0, 10) ?? null : null;
 }
-/** The text of a table cell as the pane draws it; the report prints the same words. */
-export function companyCellText(row: CompanyRow, column: string, observations: KpiObservation[]): string {
+/** The text of a table cell. The report prints the same words, with money by its code. */
+export function companyCellText(row: CompanyRow, column: string, observations: KpiObservation[], money: MoneyStyle = "code"): string {
   const guide = isGuidance(row) ? row : null;
   if (column === "change") return guide ? directionLabel(guide) : changeText(observationChange(row as KpiObservation, observations));
-  return column === "metric" ? row.metric.name : column === "period" ? fiscalLabel(row) : column === "value" ? `${guide ? rangeText(guide) : observationValue(row as KpiObservation)}${guide?.status === "withdrawn" || guide?.hedge === "qualitative" ? "" : unitSuffix(row)}`
+  return column === "metric" ? row.metric.name : column === "period" ? fiscalLabel(row) : column === "value" ? `${guide ? rangeText(guide, true, money) : observationValue(row as KpiObservation, true, money)}${guide?.status === "withdrawn" || guide?.hedge === "qualitative" ? "" : unitSuffix(row, money)}`
     : column === "unit" ? unitLabel(row)
     : column === "basis" ? basisLabel(row.basis) : column === "scope" ? dimensionLabel(row.dimensions) || "Consolidated"
-    : column === "issued" ? formatDay(guide?.issuedDate) : column === "actual" ? guide?.actual ? `${valueText(row, guide.actual.value)}${unitSuffix(row)}` : MISSING_VALUE
+    : column === "issued" ? formatDay(guide?.issuedDate) : column === "actual" ? guide?.actual ? `${valueText(row, guide.actual.value, true, money)}${unitSuffix(row, money)}` : MISSING_VALUE
     : column === "outcome" ? guide ? outcomeLabel(guide) : MISSING_VALUE : column === "published" ? formatDay(row.evidence[0]!.publishedAt)
     : column === "confidence" ? `${Math.round(row.confidence * 100)}%` : column === "revision" ? `${row.revision} ${row.current ? "current" : "superseded"}` : row.evidence[0]!.quote;
 }

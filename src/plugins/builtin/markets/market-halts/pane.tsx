@@ -171,6 +171,7 @@ export function MarketHaltsPane({ focused, width, height }: PaneProps) {
       case "symbol":
         return {
           text: row.symbol,
+          listing: row.symbol,
           color: selectedColor ?? colors.textBright,
           attributes: TextAttributes.BOLD,
         };

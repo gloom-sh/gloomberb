@@ -408,6 +408,16 @@ export function runDirectCommandAction(options: {
       closeAll({ revertThemePreview: false });
       return;
     }
+    case "toggle-row-height": {
+      const { rowHeight, ...rest } = state.config;
+      const roomy = rowHeight !== "roomy";
+      const nextConfig: AppConfig = roomy ? { ...rest, rowHeight: "roomy" } : rest;
+      dispatch({ type: "SET_CONFIG", config: nextConfig });
+      persistConfig(nextConfig);
+      notify(`${t(command.label)}: ${t(roomy ? "Roomy" : "Compact")}`, { type: "success" });
+      closeAll({ revertThemePreview: false });
+      return;
+    }
     case "toggle-crash-reports":
     case "toggle-usage-counts": {
       const key = command.id === "toggle-crash-reports" ? "crashReports" : "usage";

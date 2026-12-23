@@ -1,5 +1,6 @@
 import { MISSING_VALUE } from "../../utils/format";
 import { useMemo, useState, type ReactNode } from "react";
+import { t } from "../../i18n";
 import { useThemeColors } from "../../theme/theme-context";
 import type { PricePoint } from "../../types/financials";
 import { Box, useUiCapabilities } from "../../ui";
@@ -10,6 +11,8 @@ import { PaneStatusBody, StatGrid, statGridRows, type DataTableColumn, type Data
 import { withCountryFlag, withFlagRoom } from "../ui/country-flag";
 import { formatDay } from "../ui/day-cell";
 import { getTableWidth } from "../ui/table-layout";
+import { usePaneFooter } from "../layout/pane/footer";
+import { timestampFooterSegment } from "../layout/pane/footer/freshness";
 
 export interface MarketBoardRow {
   id: string;
@@ -102,6 +105,14 @@ const SHORT_AS_OF_WIDTH = 6;
 /** The word a stale or partial row's date carries, with its space: "17 Sep 2026 stale", "19 Oct 2026 so far". */
 const STATUS_WORDS: Partial<Record<NonNullable<MarketBoardRow["status"]>, string>> = { stale: " stale", partial: " so far" };
 
+/** The one day every row's figures are of, or null when they differ or a row's date carries a word of its own. */
+function sharedAsOf(rows: readonly MarketBoardRow[]): string | null {
+  const first = rows[0];
+  if (!first?.asOf || rows.length < 2) return null;
+  return rows.every((row) => row.asOf === first.asOf && row.asOfText === undefined && !(row.status && STATUS_WORDS[row.status]))
+    ? first.asOf : null;
+}
+
 /** Fit the board to the pane rather than cut its right edge mid-value. */
 function fitBoardColumns(candidates: DataTableColumn[], width: number, wordWidth: number): { columns: DataTableColumn[]; shortAsOf: boolean } {
   const withAsOfWidth = (list: DataTableColumn[], asOfWidth: number | null) => asOfWidth === null
@@ -157,7 +168,13 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
   const open = rows.find((row) => row.id === openId);
   // A stale or partial row's date carries a word, so the column has room for both and the date is never cut.
   const wordWidth = Math.max(0, ...rows.map((row) => (row.status ? STATUS_WORDS[row.status]?.length : 0) ?? 0));
-  const { columns, shortAsOf } = fitBoardColumns([
+  const boardDay = sharedAsOf(rows);
+  usePaneFooter("market-board-day", () => {
+    const day = boardDay ? timestampFooterSegment("board-day", t("as of"), boardDay) : null;
+    return day ? { info: [day] } : null;
+  }, [boardDay]);
+  const asOfColumn: DataTableColumn = { id: "asOf", label: "AS OF", width: asOfWidth + wordWidth, align: "left" };
+  const fitted = fitBoardColumns([
     withFlagRoom({ id: "label", label: labelHeader, width: labelWidth, align: "left" }, flagged),
     ...(rows.some((row) => row.labelDetail !== undefined)
       ? [{ id: "labelDetail", label: labelDetailHeader, width: labelDetailWidth, align: "left" as const }] : []),
@@ -167,8 +184,11 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     ...(extraColumns?.map((item) => item.column) ?? []),
     { id: "percentile", label: percentileLabel, width: 8, align: "right" },
     { id: "history", label: "1Y", width: 14, align: "left" },
-    { id: "asOf", label: "AS OF", width: asOfWidth + wordWidth, align: "left" },
+    ...(boardDay ? [] : [asOfColumn]),
   ], width, wordWidth);
+  const { shortAsOf } = fitted;
+  // Left off the screen, an export still dates every row.
+  const columns = boardDay ? [...fitted.columns, { ...asOfColumn, omitWhenSame: true }] : fitted.columns;
   const renderCell = (row: T, column: DataTableColumn): DataTableCell => {
     const extra = extraColumns?.find((item) => item.column.id === column.id);
     if (extra) return extra.renderCell(row);
@@ -196,7 +216,7 @@ export function MarketBoardStack<T extends MarketBoardRow>({ rows, width, height
     sortable isColumnSortable={(column) => column.id !== "history"}
     sortColumnId={sort.columnId} sortDirection={sort.direction} onHeaderClick={(id) => {
       if (id !== "history") setSort((current) => nextHeaderSort(current, id));
-    }} rootWidth={width} rootHeight={Math.max(3, height)} rootBefore={typeof rootBefore === "function" ? rootBefore({ columns }) : rootBefore}
+    }} rootWidth={width} rootHeight={Math.max(3, height)} rootBefore={typeof rootBefore === "function" ? rootBefore({ columns: fitted.columns }) : rootBefore}
     freezeFirstColumn emptyStateTitle={emptyTitle} {...(rowNote ? { rowNote: (row: T) => rowNote(row) } : {})} />;
 }
 

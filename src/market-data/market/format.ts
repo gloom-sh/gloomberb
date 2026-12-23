@@ -2,9 +2,9 @@ import type { PriceBasis } from "../../types/instrument";
 import type { Quote } from "../../types/financials";
 import { resolvePriceBasis } from "./price-basis";
 import { isIndexLevel } from "./index-level";
-import { MISSING_VALUE, currencyPriceDigits, formatCompact, formatCurrency, formatCurrencyCode } from "../../utils/format";
+import { MISSING_VALUE, currencyPriceDigits, formatCompact, formatCurrency, formatCurrencyCode, type CompactFormatOptions } from "../../utils/format";
 import { getLanguage } from "../../i18n";
-import { BIDI_MARKS, isDrawableCurrencySign, minorUnitSign } from "../../utils/currency-units";
+import { BIDI_MARKS, isDrawableCurrencySign, minorUnitSign, resolveCurrencyUnit } from "../../utils/currency-units";
 import { fxRateDigits } from "../../utils/currency-pair";
 import { classifyInstrumentType, kindFromListingSyntax } from "../../tickers/instrument-kind";
 import { canonicalExchange, isUsEquityExchange } from "../../utils/exchanges";
@@ -885,6 +885,25 @@ export function formatMarketCostWithCurrency(
     maxWidth: numericWidth,
   });
   return `${sign}${prefix}${body}${suffix}`;
+}
+
+/**
+ * A large amount as every pane writes one: `$3.22T`, `HK$4.87B`, `-€77.30M`, the sign first as on the price
+ * beside it. A minor unit (pence, cents) keeps its code after it, and an amount no source names the currency of
+ * is bare. The CLI writes codes (`formatCompactCurrency`), as its text leaves the screen that says which dollar.
+ */
+export function formatCompactMoney(value: number | null | undefined, currency: string | null | undefined, options: CompactFormatOptions = {}): string {
+  if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
+  const code = currency?.trim();
+  if (!code) return formatCompact(value, options);
+  if (resolveCurrencyUnit(code).divisor !== 1) return `${formatCompact(value, options)} ${code}`;
+  return withCurrencySign(value, code, formatCompact(Math.abs(value), options));
+}
+
+/** `body`, the size of `value` as text, with its currency's sign before it and a minus before both. */
+export function withCurrencySign(value: number, currency: string, body: string): string {
+  const symbol = getCurrencySymbol(currency);
+  return `${value < 0 && /[1-9]/.test(body) ? "-" : ""}${symbol}${/[A-Za-z]$/.test(symbol) ? " " : ""}${body}`;
 }
 
 /** @deprecated Slated for removal. Use `formatMarketPriceWithCurrency` with `maxWidth` to fit a column. */

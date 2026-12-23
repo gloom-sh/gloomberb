@@ -149,8 +149,17 @@ import { withoutWatchlistGroupSymbols } from "../../../../../portfolio/watchlist
 import { scheduleConfigSave } from "../../../../../state/config-save-scheduler";
 import { buildWatchlistTableGroups, toggleCollapsedGroup, useWatchlistGroupActions, type CollapsedGroup } from "./groups";
 import { useCollectionEarningsMenu } from "./earnings-calendar";
+import { TableExample } from "../../../../../components/ui/table-example";
 
 /** Columns that need the portfolio's total. */
+/** A book as it looks with holdings, under the empty one. */
+const PORTFOLIO_EXAMPLE = {
+  columns: [
+    { label: "Ticker", width: 8 }, { label: "Shares", width: 8, align: "right" as const }, { label: "Last", width: 9, align: "right" as const },
+    { label: "Value", width: 10, align: "right" as const }, { label: "P&L", width: 9, align: "right" as const },
+  ],
+  rows: [["AAPL", "40", "$273.80", "$10,952", "+18.4%"], ["ASML", "12", "€902.10", "€10,825", "+6.1%"], ["7203", "300", "¥3,214", "¥964,200", "-2.7%"]],
+};
 const ALLOCATION_COLUMN_IDS = new Set(["weight", "drift", "trade", "trade_value"]);
 
 // Rows follow every tick. Totals walk the whole collection, so the footer
@@ -921,6 +930,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       {offersBroker ? <Button label="Import from Broker" onPress={startBrokerAdd} /> : null}
     </>
   ) : undefined;
+  const emptyExample = offersImport ? <TableExample {...PORTFOLIO_EXAMPLE} /> : undefined;
   // The empty state's buttons are in the pane menu already, so neither import is listed twice.
   usePaneMenuItems("portfolio-list-import", () => offersImport ? null : [
     { id: "import-positions", label: t("Import Positions…"), onSelect: positionsImport.start },
@@ -1160,6 +1170,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           onRowActivate={handleRowActivate}
           addTickerShortcut={showQuickAdd ? QUICK_ADD_KEY : undefined}
           emptyActions={emptyActions}
+          emptyExample={emptyExample}
           onOpenPerpetual={showsPerpetuals ? openPerpMarket : undefined}
           rootHeight={contentHeight}
           width={width}
@@ -1186,6 +1197,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
           width={width}
           height={contentHeight}
           emptyActions={emptyActions}
+          emptyExample={emptyExample}
         />
       )}
       <RowNote>{cursorNote}</RowNote>

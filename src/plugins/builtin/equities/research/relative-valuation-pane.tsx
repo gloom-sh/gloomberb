@@ -441,7 +441,7 @@ export function RelativeValuationPane({ focused, width, height }: PaneProps) {
     switch (column.id) {
       case "symbol":
         // The listing as the CLI names it (ASML:AMS), not the key it is stored under (ASML:XAMS).
-        return { text: canonicalTickerKey(row.symbol), color: row.error || row.quoteStale || row.fundamentalsProvenance?.stale ? colors.warning : colors.textBright, attributes: TextAttributes.BOLD };
+        return { text: canonicalTickerKey(row.symbol), listing: row.symbol, color: row.error || row.quoteStale || row.fundamentalsProvenance?.stale ? colors.warning : colors.textBright, attributes: TextAttributes.BOLD };
       case "name":
         return { text: row.name ?? MISSING_VALUE, color: row.name ? colors.text : colors.textDim };
       case "price":

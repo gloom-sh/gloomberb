@@ -102,7 +102,7 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
   const renderCell = useCallback((item: SectionedRow<FundMember>, column: DataTableColumn): DataTableCell => {
     if (!isSectionedItemRow(item)) return { text: "" };
     const row = item.item;
-    if (column.id === "symbol") return { text: row.symbol ?? MISSING_VALUE, color: colors.textBright };
+    if (column.id === "symbol") return { text: row.symbol ?? MISSING_VALUE, listing: row.symbol ?? undefined, color: colors.textBright };
     if (column.id === "name" || column.id === "sector") return { text: row[column.id] ?? MISSING_VALUE, color: colors.text };
     if (column.id === "weight") return { text: row.weight == null ? MISSING_VALUE : decimal(row.weight * 100), value: row.weight == null ? null : row.weight * 100 };
     if (column.id === "shares") return { text: decimal(row.shares, 0), value: row.shares };
@@ -229,7 +229,7 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
   const renderCell = useCallback((item: SectionedRow<StockFund>, column: DataTableColumn): DataTableCell => {
     if (!isSectionedItemRow(item)) return { text: "" };
     const row = item.item;
-    if (column.id === "ticker") return { text: row.ticker, color: colors.textBright };
+    if (column.id === "ticker") return { text: row.ticker, listing: row.ticker, color: colors.textBright };
     if (column.id === "name") return { text: row.name, color: colors.text };
     if (column.id === "weight") return { text: row.weight == null ? MISSING_VALUE : decimal(row.weight * 100), value: row.weight == null ? null : row.weight * 100 };
     return { text: stockFundAsOf(row, !stockFundAsOfFits(width)), color: colors.textMuted };

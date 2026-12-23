@@ -190,7 +190,7 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
     switch (column.id) {
       case "ticker":
         return deal.symbol
-          ? { text: deal.symbol, color: colors.textBright, attributes: TextAttributes.BOLD }
+          ? { text: deal.symbol, listing: ipoTickerKey(deal) ?? undefined, color: colors.textBright, attributes: TextAttributes.BOLD }
           : { text: MISSING, color: colors.textMuted };
       case "company":
         return { text: deal.company, color: colors.text };
