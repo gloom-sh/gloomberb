@@ -7,9 +7,10 @@ import { useCallback } from "react";
 import { useDebouncedPluginPaneState, usePluginPaneState } from "../../../runtime";
 import { EmptyState, PaneStatusBody, QueryBar, usePaneNoticeFooter } from "../../../../components";
 import { useCompanyDataFooter } from "../../../../components/layout/pane/status-footer";
-import { newsFallbackNotice } from "../../../../sources/gloomberb-cloud/news";
+import { NEWS_FALLBACK_NOTICE } from "../../../../sources/gloomberb-cloud/news";
 import { newsMuteSettingsDef, newsMutesApplyToFeed, useNewsMuteFilter } from "./wire/mutes";
 import { t, tf } from "../../../../i18n";
+import { useAppLanguage } from "../../../../i18n/react";
 import { newsListEmptyCopy } from "./wire/filter-articles";
 import { useNewsListSearch, useNewsListSearchHint } from "./wire/news/list-search";
 import { usePopOutNewsArticle } from "./wire/news/pop-out";
@@ -65,6 +66,7 @@ export function tickerNewsEmptyCopy(
 }
 
 function TickerNewsView({ width, height, focused }: { width: number; height: number; focused: boolean }) {
+  useAppLanguage();
   const { ticker } = usePaneTickerIdentity();
   const symbol = ticker?.metadata.ticker ?? "none";
   const stateKeys = tickerNewsStateKeys(symbol);
@@ -130,7 +132,7 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
   const searchedFor = loaded[0]?.searchedFor;
   usePaneNoticeFooter({
     registrationId: "ticker-news-notices",
-    notices: searchedFor && instrument ? [newsFallbackNotice(instrument.symbol, searchedFor)] : [],
+    notices: searchedFor && instrument ? [tf(NEWS_FALLBACK_NOTICE, { ticker: instrument.symbol, searchedFor })] : [],
     focused,
   });
   useNewsArticleFooter({
@@ -142,7 +144,7 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
     loading: detailLoading || (loading && loaded.length > 0),
     error: [error, detailError].filter(Boolean).join(" ") || null,
     info: loadingSummary
-      ? [{ id: "summary", parts: [{ text: "summary loading", tone: "muted" as const }] }]
+      ? [{ id: "summary", parts: [{ text: t("summary loading"), tone: "muted" as const }] }]
       : undefined,
     onPopOut: readableArticle ? popOutReadable : undefined,
     feedAccess: newsState.access,

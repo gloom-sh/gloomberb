@@ -12,6 +12,7 @@ import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../../components/layout/pane/status-footer";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { reportFooterInfo } from "../../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { hkTendersReport } from "./hk-headless";
@@ -206,6 +207,7 @@ export function HkTendersView({
   ), [showYear]);
 
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
   const board = resource.data;
   const info = useMemo(() => {
     const segments = loadingErrorFooterInfo(loading, error);
@@ -218,7 +220,7 @@ export function HkTendersView({
     if (savedAt != null) segments.push(...savedCopyFooterInfo([savedAt]));
     else if (stale) segments.push(STALE_SEGMENT);
     return segments;
-  }, [board, error, fetchedAt, filter, historyDays, loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
+  }, [board, error, fetchedAt, filter, historyDays, language, loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
   const toggleMarket = useCallback(() => marketFilter.onChange("us"), [marketFilter]);
   const hints = useMemo(() => shell.detailOpen || tenders.length === 0 ? [] : [
     { id: "search", key: "/", label: "search", onPress: shell.focusSearch },

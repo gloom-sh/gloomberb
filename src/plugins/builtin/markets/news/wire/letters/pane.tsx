@@ -16,16 +16,19 @@ import { usePluginPaneState } from "../../../../../../public/react";
 import { useRemoteUiNode } from "../../../../../../remote/semantic-tree";
 import { colors } from "../../../../../../theme/colors";
 import { Box, useRendererHost, type ScrollBoxRenderable } from "../../../../../../ui";
+import { useAppLanguage } from "../../../../../../i18n/react";
 import { letterPageLoader } from "./client";
 import {
   BASIS_COLUMN_MIN_WIDTH,
   DEFAULT_KIND_VIEW,
-  LETTER_KIND_OPTIONS,
   LETTER_KIND_VIEWS,
   letterColumns,
-  letterDateBasisLabel,
-  letterKindLabel,
+  letterDateBasisCell,
+  letterKindOptions,
+  letterKindCell,
   letterKindView,
+  lettersErrorText,
+  lettersText,
   type LetterColumn,
 } from "./model";
 
@@ -41,6 +44,7 @@ export function LettersBody({ focused, width, height, codeFilter }: {
   /** Topic News's own code picker, so the user can leave this code. */
   codeFilter: QueryBarFilter;
 }) {
+  const language = useAppLanguage();
   const rendererHost = useRendererHost();
   // Saved by name; an older build's "all" or anything unknown reads as the default view.
   const [savedView, setKind] = usePluginPaneState<string>("industry:letters:kind", DEFAULT_KIND_VIEW);
@@ -53,7 +57,8 @@ export function LettersBody({ focused, width, height, codeFilter }: {
   const loadMore = useTableLoadMore(scrollRef, letters.hasMore, letters.loadMore);
   const rows = letters.rows;
   const selected = rows.find((letter) => letter.id === selectedId) ?? rows[0] ?? null;
-  const columns = useMemo(() => letterColumns(width), [width]);
+  const columns = useMemo(() => letterColumns(width), [language, width]);
+  const kindOptions = useMemo(() => letterKindOptions(), [language]);
   const open = useCallback((letter: Letter) => { void rendererHost.openExternal(letter.url); }, [rendererHost]);
   usePaneRefreshKey(letters.reload, { focused });
   // A report or capture of this code lists letters, not news stories.
@@ -64,14 +69,15 @@ export function LettersBody({ focused, width, height, codeFilter }: {
   });
 
   const loading = letters.loading && rows.length === 0;
-  const error = letters.error?.message ?? null;
+  const error = letters.error ? lettersErrorText(letters.error.message) : null;
+  const moreError = letters.moreError ? lettersErrorText(letters.moreError.message) : null;
   // Too narrow for the Date basis column: the footer says what the selected row's date is.
-  const basisInFooter = width < BASIS_COLUMN_MIN_WIDTH && selected ? letterDateBasisLabel(selected).toLowerCase() : null;
+  const basisInFooter = width < BASIS_COLUMN_MIN_WIDTH && selected ? letterDateBasisCell(selected).text.toLowerCase() : null;
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(basisInFooter ? [{ id: "date-basis", parts: [{ text: basisInFooter, tone: "muted" as const }] }] : []),
-    ...(letters.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
-    ...(letters.moreError ? [{ id: "more-error", parts: [{ text: letters.moreError.message, tone: "warning" as const }] }] : []),
-  ], [basisInFooter, letters.loadingMore, letters.moreError]);
+    ...(letters.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: lettersText("loading more"), tone: "muted" as const }] }] : []),
+    ...(moreError ? [{ id: "more-error", parts: [{ text: moreError, tone: "warning" as const }] }] : []),
+  ], [basisInFooter, language, letters.loadingMore, moreError]);
   usePaneStatusLinkFooter({
     registrationId: LETTERS_FOOTER_ID,
     focused,
@@ -85,11 +91,11 @@ export function LettersBody({ focused, width, height, codeFilter }: {
 
   const kindFilter: QueryBarFilter = {
     id: "kind",
-    label: "Kind",
-    title: "Kind",
+    label: lettersText("Kind"),
+    title: lettersText("Kind"),
     value: view,
     defaultValue: DEFAULT_KIND_VIEW,
-    options: LETTER_KIND_OPTIONS,
+    options: kindOptions,
     onChange: (value) => {
       setKind(value);
       setSelectedId(null);
@@ -103,15 +109,15 @@ export function LettersBody({ focused, width, height, codeFilter }: {
         // A file's last change is the weaker date: muted, as Distress mutes a first-seen date.
         return { text: letter.date, value: letter.date, color: letter.date_basis === "file_modified" ? colors.textMuted : colors.text };
       case "basis":
-        return { text: letterDateBasisLabel(letter), color: colors.textMuted };
+        return { ...letterDateBasisCell(letter), color: colors.textMuted };
       case "entity":
         return { text: letter.entity, color: colors.text };
       case "title":
         return { text: letter.title, color: colors.textBright };
       case "kind":
-        return { text: letterKindLabel(letter), color: colors.textDim };
+        return { ...letterKindCell(letter), color: colors.textDim };
     }
-  }, []);
+  }, [language]);
 
   if (loading || (error && rows.length === 0)) {
     return (

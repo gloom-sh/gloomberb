@@ -104,8 +104,9 @@ export function getBasePaneDisplayTitle(
     return ticker ? `${mnemonic} ${titleTickerKey(ticker)}` : mnemonic;
   }
 
-  // ERN, EVTS and NI store the default name as an explicit title, including in saved layouts.
-  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry") && instance.title === paneDef.name) return t(paneDef.name);
+  // ERN, EVTS, NI and a story opened by id store the default name as an explicit title, including in saved layouts.
+  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry" || instance.paneId === "news-story")
+    && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.title) return displayStoredTitle(instance.title);
 
   if (instance.paneId === "portfolio-list") {

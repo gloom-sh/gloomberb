@@ -7,6 +7,7 @@ import { readerStampParts } from "../../../../utils/datetime-format";
 import { readerZoneLabel } from "../../../../utils/utc-time";
 import { readableStatus } from "../../../../utils/reason-codes";
 import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
+import { localizedUiError } from "../../../../utils/ui-error-text";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
 import { formatDaysInText } from "../../../../utils/day-format";
@@ -608,8 +609,8 @@ function distinctSegments(info: PaneFooterSegment[]): PaneFooterSegment[] {
   return seen.size === info.length ? info : next;
 }
 
-/** A failure's words alone, so a body's sentence and a footer's clause of the same one read as equal. */
-const statusWords = (text: string) => readableStatus(text).trim().replace(/\.$/, "").toLowerCase();
+/** A failure's words alone, so a body's sentence and a footer's clause of the same one read as equal, whichever of them is already in Chinese. */
+const statusWords = (text: string) => localizedUiError(readableStatus(text).trim()).replace(/[.。]$/, "").toLowerCase();
 
 /** Skips `age` segments and blank text-only segments so empty separators are never drawn. */
 function drawn(segment: PaneFooterSegment): boolean {

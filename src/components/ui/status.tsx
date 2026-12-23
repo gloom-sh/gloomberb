@@ -10,6 +10,8 @@ import { blendForContrast, higherContrast } from "../../theme/color-utils";
 import { Button } from "./button";
 import { formatDaysInText } from "../../utils/day-format";
 import { usePaneFooter } from "../layout/pane/footer/registration";
+import { useAppLanguage } from "../../i18n/react";
+import { translatedUiError } from "../../utils/ui-error-text";
 
 /** Asking again from an empty or failed state. */
 export interface StatusRetry {
@@ -199,6 +201,7 @@ function EmptyStateBody({ title, message, hint, actions, example, retry, status 
     () => status === "error" ? { said: [title, ...(message ? [message] : [])] } : null,
     [message, status, title],
   );
+  useAppLanguage();
   const retryButton = retry ? (
     <Button
       label={retry.label ?? "Retry"}
@@ -217,9 +220,9 @@ function EmptyStateBody({ title, message, hint, actions, example, retry, status 
       data-gloom-ui="empty-state"
       style={inset ? NATIVE_STATE_INSET : undefined}
     >
-      <Box><Text fg={status === "error" ? colors.negative : colors.textDim} wrapText>{t(readableError(title))}</Text></Box>
-      {message && <Box><Text fg={colors.textMuted} wrapText>{t(readableError(message))}</Text></Box>}
-      {hint && <Box><Text fg={colors.textMuted} wrapText>{t(readableError(hint))}</Text></Box>}
+      <Box><Text fg={status === "error" ? colors.negative : colors.textDim} wrapText>{translatedUiError(readableError(title))}</Text></Box>
+      {message && <Box><Text fg={colors.textMuted} wrapText>{translatedUiError(readableError(message))}</Text></Box>}
+      {hint && <Box><Text fg={colors.textMuted} wrapText>{translatedUiError(readableError(hint))}</Text></Box>}
       {/* Wraps in a narrow pane rather than clipping the second action; a terminal wraps without a blank row. */}
       {(retryButton || actions) && (
         <Box flexDirection="row" flexWrap="wrap" gap={1} rowGap={nativePaneChrome ? undefined : 0} marginTop={1}>
@@ -331,6 +334,7 @@ export function PaneStatusBody({
   height,
   children,
 }: PaneStatusBodyProps) {
+  useAppLanguage();
   const { nativePaneChrome } = useUiCapabilities();
   const status = error ? "error" : loading ? "loading" : empty ? "empty" : null;
   // Here rather than in the state, so a retry that shows the spinner while it
