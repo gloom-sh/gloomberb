@@ -2804,6 +2804,118 @@ test("a crash immediately after a pull reopens the persisted tabs before sync hi
   expect({ reopened, cloud: cloudLayoutNames(cloud) }).toEqual({ reopened: expected, cloud: expected });
 });
 
+test("a list pulled just before a crash is not taken for one deleted here", async () => {
+  const { cloud, desktop, web } = await syncedDevices();
+  await flushPendingPersistence();
+  setCollections(desktop, "Watchlist");
+  desktop.dispatch({ type: "SET_CONFIG", config: { ...desktop.state.config, watchlists: [...desktop.state.config.watchlists, { id: "new", name: "New" }] } });
+  await desktop.sync("state-change");
+  // The app is gone before the pull reaches disk.
+  spyOn(configStore, "saveConfig").mockImplementationOnce(async () => { web.restartFromDisk(); });
+  await web.sync("poll");
+  expect(web.state.config.watchlists).toHaveLength(1);
+  await web.sync("startup");
+  for (const { watchlists } of [web.state.config, cloud.config()!]) expect(watchlists.map(({ id }) => id)).toEqual(["watchlist", "new"]);
+});
+
+describe("lists and portfolios two devices changed apart", () => {
+  const stores: AppPersistence[] = [];
+  afterEach(() => { for (const store of stores.splice(0)) store.close(); });
+
+  function collectionsDevice(cloud: ReturnType<typeof createSharedCloud>, name: string) {
+    const persistence = new AppPersistence(":memory:");
+    stores.push(persistence);
+    const device = createDevice(cloud, name, { repository: new TickerRepository(persistence.tickers) });
+    const change = <K extends "watchlists" | "portfolios">(key: K, next: (rows: AppState["config"][K]) => AppState["config"][K]) => {
+      device.dispatch({ type: "SET_CONFIG", config: { ...device.state.config, [key]: next(device.state.config[key]) } });
+    };
+    const file = (symbol: string, next: (metadata: TickerMetadata) => Partial<TickerMetadata>) => {
+      const ticker = device.state.tickers.get(symbol) ?? createTestTicker(symbol, symbol, {});
+      device.dispatch({ type: "UPDATE_TICKER", ticker: { ...ticker, metadata: { ...ticker.metadata, ...next(ticker.metadata) } } });
+    };
+    return Object.assign(device, {
+      change,
+      watch: (symbol: string, list: string) => file(symbol, ({ watchlists }) => ({ watchlists: [...watchlists, list] })),
+      unwatch: (symbol: string, list: string) => file(symbol, ({ watchlists }) => ({ watchlists: watchlists.filter((id) => id !== list) })),
+      buy: (symbol: string, portfolio: string, shares: number) => file(symbol, ({ portfolios, positions }) => ({
+        portfolios: [...new Set([...portfolios, portfolio])], positions: [...positions, { portfolio, broker: "manual", shares, avgCost: 1 }],
+      })),
+      ids: (key: "watchlists" | "portfolios") => device.state.config[key].map(({ id }) => id),
+      /** What a symbol is filed in, with its lots. */
+      filed: (symbol: string) => {
+        const { watchlists = [], positions = [] } = device.state.tickers.get(symbol)?.metadata ?? {};
+        return [...watchlists, ...positions.map(({ portfolio, shares }) => `${portfolio}:${shares}`)].sort();
+      },
+    });
+  }
+
+  test("a device back after weeks loses none of what either side made, renamed or filed", async () => {
+    const cloud = createSharedCloud();
+    const back = collectionsDevice(cloud, "back");
+    const other = collectionsDevice(cloud, "other");
+    other.change("watchlists", (rows) => [...rows, { id: "tech", name: "Tech" }, { id: "old", name: "Old" }, { id: "gone", name: "Gone" }]);
+    other.change("portfolios", (rows) => [...rows, { id: "growth", name: "Growth", currency: "USD" }]);
+    other.watch("AAPL", "tech");
+    other.watch("AAPL", "watchlist");
+    other.buy("AAPL", "main", 10);
+    for (const device of [other, back]) await device.sync("startup");
+
+    back.online = false;
+    back.change("watchlists", (rows) => [...rows.filter(({ id }) => id !== "old").map((row) => (row.id === "tech" ? { ...row, name: "Chips" } : row)), { id: "mine", name: "Mine" }]);
+    back.change("portfolios", (rows) => [...rows.map((row) => (row.id === "main" ? { ...row, cash: { amount: 500, currency: "USD" } } : row)), { id: "bench", name: "Bench", currency: "USD" }]);
+    back.watch("AAPL", "mine");
+    back.buy("NVDA", "bench", 3);
+    await back.sync("state-change");
+    other.change("watchlists", (rows) => [
+      ...rows.filter(({ id }) => id !== "gone").map((row) => (row.id === "tech" ? { ...row, groups: [{ name: "Big", symbols: ["AAPL"] }] } : row)),
+      { id: "theirs", name: "Theirs" },
+    ]);
+    other.change("portfolios", (rows) => [
+      ...rows.filter(({ id }) => id !== "growth").map((row) => ({ ...row, targetWeights: { AAPL: 40 } })),
+      { id: "income", name: "Income", currency: "USD" },
+    ]);
+    other.unwatch("AAPL", "watchlist");
+    other.watch("AAPL", "theirs");
+    other.buy("MSFT", "income", 4);
+    await other.sync("state-change");
+
+    back.online = true;
+    for (const device of [back, other]) await device.sync("poll");
+    const revision = cloud.revision();
+    for (const device of [back, other, back]) await device.sync("poll");
+    expect(cloud.revision()).toBe(revision);
+    for (const device of [back, other]) {
+      expect(device.ids("watchlists")).toEqual(["watchlist", "tech", "theirs", "mine"]);
+      expect(device.state.config.watchlists[1]).toEqual({ id: "tech", name: "Chips", groups: [{ name: "Big", symbols: ["AAPL"] }] });
+      expect(device.ids("portfolios")).toEqual(["main", "income", "bench"]);
+      expect(device.state.config.portfolios[0]).toMatchObject({ cash: { amount: 500, currency: "USD" }, targetWeights: { AAPL: 40 } });
+      expect(device.filed("AAPL")).toEqual(["main:10", "mine", "tech", "theirs"]);
+      expect(device.filed("NVDA")).toEqual(["bench:3"]);
+      expect(device.filed("MSFT")).toEqual(["income:4"]);
+    }
+  });
+
+  test("a device that never synced adds what it holds, and brings back no starter the account deleted", async () => {
+    const cloud = createSharedCloud();
+    const account = collectionsDevice(cloud, "account");
+    account.change("watchlists", () => [{ id: "tech", name: "Tech" }]);
+    account.change("portfolios", () => [{ id: "growth", name: "Growth", currency: "USD" }]);
+    account.watch("AAPL", "tech");
+    account.buy("AAPL", "growth", 10);
+    await account.sync("startup");
+    const local = collectionsDevice(cloud, "local");
+    local.change("watchlists", (rows) => [...rows, { id: "mine", name: "Mine" }]);
+    local.watch("AAPL", "mine");
+    local.buy("AAPL", "main", 3);
+    for (const device of [local, account]) await device.sync("startup");
+    for (const device of [local, account]) {
+      expect(device.ids("watchlists")).toEqual(["tech", "mine"]);
+      expect(device.ids("portfolios")).toEqual(["growth", "main"]);
+      expect(device.filed("AAPL")).toEqual(["growth:10", "main:3", "mine", "tech"]);
+    }
+  });
+});
+
 test.each(["disk", "browser"])("a failed %s layout save leaves the pull retryable without advancing the memo or baseline", async (host) => {
   const { cloud, desktop, web } = await syncedDevices();
   desktop.dispatch({ type: "NEW_LAYOUT", name: "B" });

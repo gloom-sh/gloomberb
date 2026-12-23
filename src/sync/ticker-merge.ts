@@ -13,6 +13,7 @@ import {
 } from "../brokers/broker-portfolio-sync";
 import { isLocalOnlyPortfolio, type LocalOnlyScope } from "./local-only";
 import { mergeLocalBrokerPositionIdentity } from "./broker-identity";
+import { mergeMemberships } from "./collection-merge";
 import { sanitizePosition } from "./sanitize";
 import { isSyncableTicker, sanitizeTickerMetadata } from "./ticker-payload";
 
@@ -34,9 +35,9 @@ export function sameAsStored(left: unknown, right: unknown): boolean {
   return stableStringify(asStoredJson(left)) === stableStringify(asStoredJson(right));
 }
 
-/** A ticker's own fields (excluding per-portfolio holdings and their migration receipts). */
+/** A ticker's own fields (excluding per-portfolio holdings and their migration receipts, and the lists it is in). */
 function tickerOwnFields(metadata: Record<string, unknown>): Record<string, unknown> {
-  const { quote: _quote, positions: _positions, portfolios: _portfolios, mergedLots: _mergedLots, ...rest } = metadata;
+  const { quote: _quote, positions: _positions, portfolios: _portfolios, mergedLots: _mergedLots, watchlists: _watchlists, ...rest } = metadata;
   return rest;
 }
 
@@ -1322,7 +1323,7 @@ export interface PulledTickersMerge {
   /** This device's live broker portfolios, each with the side holding its latest broker sync. */
   brokerPortfolios: ReadonlyMap<string, "local" | "pulled">;
   known: KnownBrokerHoldings;
-  /** Connections kept on this device: their portfolios' holdings here outlast any pull. */
+  /** Connections kept on this device, and portfolios a first sync finds here alone: the holdings here outlast the pull. */
   localOnly: LocalOnlyScope | null;
   /** Live manual lots supplied by suffixed alias rows in this same pull, keyed by alias ticker then lot fingerprint. */
   pulledAliasLots?: PulledAliasLots;
@@ -1492,6 +1493,7 @@ export function mergePulledTicker(
     metadata: hydrateTickerMetadata({
       ...(ownFieldsEdited ? local : { ...local, ...pulled }),
       currency,
+      ...(local ? { watchlists: mergeMemberships(local.watchlists, pulled.watchlists, baseline?.watchlists) } : {}),
       positions,
       portfolios,
       mergedLots,

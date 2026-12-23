@@ -104,15 +104,20 @@ export function withPulledPluginConfig(synced: Record<string, unknown>, pulled: 
   return known(next) === known(synced) && same(pluginEdits(next), pluginEdits(synced)) ? synced : next;
 }
 
-/** `payload` with the plugin settings `source` has, or none, and what it says of how they were merged. */
-export function withPluginConfigFrom(payload: Record<string, unknown>, source: unknown): Record<string, unknown> {
+/** `payload` with `keys` as `source` has them, or without those it has not. */
+export function withFieldsFrom(payload: Record<string, unknown>, source: unknown, keys: readonly string[]): Record<string, unknown> {
   const next = { ...payload };
-  for (const key of ["pluginConfig", PLUGIN_CONFIG_MERGED_BY_KEY]) {
+  for (const key of keys) {
     if (isRecord(source) && key in source) next[key] = source[key];
     else delete next[key];
   }
   return next;
 }
+
+/** `payload` with the plugin settings `source` has, or none, and what it says of how they were merged. */
+export const withPluginConfigFrom = (payload: Record<string, unknown>, source: unknown) => (
+  withFieldsFrom(payload, source, ["pluginConfig", PLUGIN_CONFIG_MERGED_BY_KEY])
+);
 
 /**
  * A synced config without what checking alerts writes into it. Two payloads equal without it hold the same

@@ -32,7 +32,10 @@ export function idsOf(entries: unknown[]): Set<string> {
   return new Set(entries.flatMap((entry) => (isRecord(entry) && typeof entry.id === "string" ? [entry.id] : [])));
 }
 
-/** Takes the pulled profiles when this device has not changed its own since it last synced. */
+/**
+ * Takes the pulled profiles when this device has not changed its own since it last synced. One that never synced
+ * (`synced` null) keeps every profile of both sides: nothing says any was removed.
+ */
 export function mergeBrokerInstances(
   local: BrokerInstanceConfig[],
   incoming: Array<Partial<BrokerInstanceConfig>>,
@@ -55,7 +58,11 @@ export function mergeBrokerInstances(
       config: current?.config ?? {},
     };
   };
-  if (localUnchanged) return incoming.map(fromIncoming);
+  const incomingIds = idsOf(incoming);
+  if (localUnchanged) {
+    const pulled = incoming.map(fromIncoming);
+    return synced ? pulled : [...pulled, ...local.filter((instance) => !incomingIds.has(instance.id))];
+  }
 
   const pulledById = new Map(incoming.flatMap((instance) => (
     typeof instance.id === "string" ? [[instance.id, instance] as const] : []
@@ -77,10 +84,7 @@ export function mergeBrokerInstances(
     return { ...instance, ...withExcludedAccounts(excludedAccounts) };
   });
   const current = choiceMerged ? merged : local;
-  if (!synced) return current;
-
-  const incomingIds = idsOf(incoming);
-  const kept = removalsCount
+  const kept = removalsCount && synced
     ? current.filter((instance) => incomingIds.has(instance.id) || !syncedById.has(instance.id))
     : current;
   const added = incoming.filter((instance) => (

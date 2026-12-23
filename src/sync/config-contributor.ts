@@ -8,9 +8,9 @@ import { isRecord, recordOrNull } from "../utils/guards";
 import type { SyncAttempt, SyncContributor } from "./types";
 import { reportTelemetryConfig } from "../telemetry/live-config";
 import { localOnlyScope, publicConfig } from "./local-only";
-import { removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
+import { idsOf, removedBrokerHoldings, withoutRemovedBrokerHoldings } from "./broker-instances";
 import { collectCoreConfigPayload, mergeConfigPayload, valuesEqual } from "./config-merge";
-import { configPayloadEdits, holdsPluginEdits, withPluginConfigFrom, withRuleLedger, withPulledPluginConfig } from "./plugin-config-merge";
+import { configPayloadEdits, holdsPluginEdits, withFieldsFrom, withPluginConfigFrom, withRuleLedger, withPulledPluginConfig } from "./plugin-config-merge";
 import {
   collectLayoutPayload,
   commitLayoutMemo,
@@ -29,14 +29,16 @@ export const CORE_CONFIG_CONTRIBUTOR_ID = "core.config";
 
 // A partial sync carries the cloud's tabs through unchanged and leaves the
 // layout baseline at its last successful save. Other fields sync as usual.
-function withWorkspaceFrom(payload: Record<string, unknown>, source: unknown) {
-  const next = { ...payload };
-  for (const key of ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"]) {
-    if (isRecord(source) && key in source) next[key] = source[key];
-    else delete next[key];
-  }
-  return next;
-}
+const withWorkspaceFrom = (payload: Record<string, unknown>, source: unknown) => (
+  withFieldsFrom(payload, source, ["layout", "layouts", "activeLayoutIndex", "layoutEditedAt", "layoutEditTimes", "layoutDeletions"])
+);
+
+// Merged one by one: a pull of them is merged for good once it is on disk, like the plugin settings.
+const LISTS = ["watchlists", "portfolios"];
+const listsOf = (payload: Record<string, unknown>) => withFieldsFrom({}, payload, LISTS.filter((key) => Array.isArray(payload[key])));
+const bringsEntry = (pulled: unknown, synced: unknown) => (
+  Array.isArray(pulled) && Array.isArray(synced) && [...idsOf(pulled)].some((id) => !idsOf(synced).has(id))
+);
 
 const collectedPayload = (config: AppConfig) => (
   collectCoreConfigPayload(publicConfig(config, localOnlyScope(config))) as Record<string, unknown>
@@ -106,8 +108,12 @@ export const coreConfigSyncContributor: SyncContributor = {
   }) => {
     const pushedAt = snapshot?.contributors[CORE_CONFIG_CONTRIBUTOR_ID]?.updatedAt;
     const layoutContext: LayoutMergeContext = { memo: memo?.get(), pushedAt };
+    // Only a device that never synced asks which of its lists hold something.
+    const filedIn = isRecord(baselinePayload) ? undefined : new Set([...state.tickers.values()].flatMap(({ metadata }) => (
+      [...metadata.watchlists, ...metadata.portfolios, ...metadata.positions.map(({ portfolio }) => portfolio)]
+    )));
     const merge = (config: AppConfig) => mergeConfigPayload(
-      config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config),
+      config, payload, baselineState.config, baselinePayload, layoutContext, localOnlyScope(config), filedIn,
     );
     let nextConfig = merge(state.config);
     if (!nextConfig) return;
@@ -168,6 +174,8 @@ export const coreConfigSyncContributor: SyncContributor = {
         const updated = { ...baselinePayload };
         for (const [key, value] of Object.entries(applied)) {
           const field = key as keyof AppConfig;
+          // A list missing from disk would look deleted at launch, so a pull that brings one counts once it is saved.
+          if (LISTS.includes(key) && bringsEntry(value, baselinePayload[key])) continue;
           if (!valuesEqual(state.config[field], nextConfig[field]) && valuesEqual(nextConfig[field], value)) updated[key] = value;
         }
         if (!valuesEqual(updated, baselinePayload)) commitApplied(syncedPayload = updated);
@@ -227,9 +235,12 @@ export const coreConfigSyncContributor: SyncContributor = {
     if (isRecord(payload)) {
       // What this pull brought is now on disk, so whatever still differs from it is this device's own edit. The
       // next pull is compared with it, even if nothing is pushed until then.
-      const merged = syncedPayload && !attempt?.retry ? withPulledPluginConfig(syncedPayload, payload) : null;
-      if (merged && merged !== syncedPayload) commitApplied?.(merged);
-      if (!holdsPluginEdits(payload, nextConfig.pluginConfig)) invalidateLastPush?.();
+      if (syncedPayload && !attempt?.retry) {
+        const lists = listsOf(payload);
+        const merged = withPulledPluginConfig(syncedPayload, payload);
+        if (merged !== syncedPayload || !valuesEqual(lists, withFieldsFrom({}, syncedPayload, Object.keys(lists)))) commitApplied?.({ ...merged, ...lists });
+      }
+      if (!holdsPluginEdits(payload, nextConfig.pluginConfig) || !valuesEqual(listsOf(payload), listsOf(collectedPayload(nextConfig)))) invalidateLastPush?.();
     }
     if (memo) rememberCloudLayout(layoutContext.merged, getState().config, memo);
   },
