@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { delimiter, join } from "node:path";
+
 const PROJECTS = [
   { name: "opentui", config: "tsconfig.opentui.json" },
   { name: "dom", config: "tsconfig.dom.json" },
@@ -6,16 +9,22 @@ const PROJECTS = [
   { name: "plugin-tests", config: "tsconfig.plugin-tests.json" },
 ] as const;
 
-function supportsBunCheck(version = Bun.version): boolean {
-  const match = version.match(/^(\d+)\.(\d+)/);
-  if (!match) return false;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  return major > 1 || (major === 1 && minor >= 4);
+// `bun check` came with Bun 1.4. A machine whose default Bun is older may have a
+// newer one further down its PATH; `tsc` takes minutes for what it does in seconds.
+function findCheckBun(): string | null {
+  const canCheck = (version: string) => Bun.semver.satisfies(version, ">=1.4.0");
+  if (canCheck(Bun.version)) return process.execPath;
+  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
+    const path = join(dir, process.platform === "win32" ? "bun.exe" : "bun");
+    if (!dir || !existsSync(path)) continue;
+    if (canCheck(Bun.spawnSync([path, "--version"]).stdout.toString().trim())) return path;
+  }
+  return null;
 }
 
-const useTscForAll = process.argv.includes("--tsc") || process.env.TYPECHECK_USE_TSC === "1" || !supportsBunCheck();
-const defaultWorkers = useTscForAll ? 4 : 2;
+// The nightly run in verify.yml passes --tsc, so what the two disagree on shows within a day.
+const checkBun = process.argv.includes("--tsc") || process.env.TYPECHECK_USE_TSC === "1" ? null : findCheckBun();
+const defaultWorkers = checkBun ? 2 : 4;
 const rawWorkers = Number.parseInt(process.env.TYPECHECK_CONCURRENCY ?? String(defaultWorkers), 10);
 const concurrency = Math.max(1, Math.min(PROJECTS.length, Number.isFinite(rawWorkers) && rawWorkers > 0 ? rawWorkers : defaultWorkers));
 
@@ -26,10 +35,10 @@ let next = 0;
 async function runProject(index: number): Promise<void> {
   const project = PROJECTS[index]!;
   const start = performance.now();
-  const tool = useTscForAll || project.name === "scripts" ? "tsc" : "bun check";
-  const cmd = tool === "tsc"
+  const tool = checkBun ? "bun check" : "tsc";
+  const cmd = !checkBun
     ? ["tsc", "--project", project.config]
-    : [process.execPath, "check", "--no-pretty", "--all", "--threads=4", "--project", project.config];
+    : [checkBun, "check", "--no-pretty", "--all", "--threads=4", "--project", project.config];
   const proc = Bun.spawn(cmd, {
     stdout: "pipe",
     stderr: "pipe",
