@@ -191,6 +191,8 @@ export interface DataTableProps<
   visibleRangeBuffer?: number;
   onRowMouseDown?: (item: T, index: number, event: any) => boolean | void;
   onRowContextMenu?: (item: T, index: number, event: any) => void;
+  /** The row under the pointer, or null once it leaves; section headers never report. */
+  onRowHover?: (item: T | null, index: number) => void;
   rowContextMenuSurface?: boolean;
   renderCell: (
     item: T,

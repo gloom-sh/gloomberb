@@ -37,7 +37,8 @@ import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news
 import { quoteMonitorRow } from "../plugins/builtin/equities/ticker-detail/quote-monitor/rows";
 import { gpuSameDay, gpuTime } from "../plugins/builtin/alt-data/gpu/model";
 import { gpuHeadless } from "../plugins/builtin/alt-data/gpu/headless";
-import { buildNewsColumns } from "../plugins/builtin/markets/news/wire/news/table";
+import { tickerNewsOrder } from "../plugins/builtin/markets/news";
+import { buildNewsColumns, newsTableRows, type NewsColumnId } from "../plugins/builtin/markets/news/wire/news/table";
 import { getTableWidth } from "../components/ui/table-layout";
 import { formatUpdatedAt } from "../plugins/builtin/markets/fear-greed/format";
 import { returnTimeHeader } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-model";
@@ -1894,6 +1895,52 @@ test("resolveDataTableClockColumns bounds cell renders on large seasonal lists w
   }
 });
 
+test("ticker news heads the reader's days in time order either way round, and never in another order", () => {
+  const story = (id: string, at: string, source: string, importance: number): MarketNewsItem => ({
+    id, title: `Story ${id}`, source, publishedAt: new Date(at), tickers: ["NVDA"], categories: ["Markets"], importance,
+  } as unknown as MarketNewsItem);
+  // The feed's own order, which is not by time. 03:30 UTC on the 22nd is the 21st in New York.
+  const feed = [
+    story("mon-late", "2026-12-22T03:30:00Z", "Wire B", 90),
+    story("tue", "2026-12-22T17:13:00Z", "Wire A", 40),
+    story("fri", "2026-12-18T21:49:00Z", "Wire C", 70),
+    story("mon", "2026-12-21T11:05:00Z", "Wire A", 60),
+  ];
+  const listed = (columnId: NewsColumnId, direction: "asc" | "desc", groupByDay = true) =>
+    newsTableRows(feed, { columnId, direction }, groupByDay).map((row) => row.kind === "item" ? row.key : row.kind === "section" ? `# ${row.label}` : "");
+  try {
+    setReaderClockZone("America/New_York");
+    expect(listed("time", "desc")).toEqual(["# Tue 22 Dec 2026", "tue", "# Mon 21 Dec 2026", "mon-late", "mon", "# Fri 18 Dec 2026", "fri"]);
+    expect(listed("time", "asc")).toEqual(["# Fri 18 Dec 2026", "fri", "# Mon 21 Dec 2026", "mon", "mon-late", "# Tue 22 Dec 2026", "tue"]);
+    // The reader's clock names the day, not the host's or the feed's.
+    setReaderClockZone("UTC");
+    expect(listed("time", "desc")).toEqual(["# Tue 22 Dec 2026", "tue", "mon-late", "# Mon 21 Dec 2026", "mon", "# Fri 18 Dec 2026", "fri"]);
+
+    for (const columnId of ["rank", "source", "title", "tickers", "categories", "sentiment", "score"] as const) {
+      for (const direction of ["asc", "desc"] as const) {
+        expect(listed(columnId, direction).filter((row) => row.startsWith("#"))).toEqual([]);
+        expect(listed(columnId, direction)).toHaveLength(feed.length);
+      }
+    }
+    // The other news tables sort by time with no day headers.
+    expect(listed("time", "desc", false)).toEqual(["tue", "mon-late", "mon", "fri"]);
+
+    // The control marks a choice only while the list is in that order.
+    expect(tickerNewsOrder({ columnId: "time", direction: "desc" })).toBe("latest");
+    expect(tickerNewsOrder({ columnId: "rank", direction: "desc" })).toBe("rank");
+    expect(tickerNewsOrder({ columnId: "time", direction: "asc" })).toBe("");
+    expect(tickerNewsOrder({ columnId: "source", direction: "desc" })).toBe("");
+  } finally {
+    setReaderClockZone(null);
+  }
+
+  // Under a day header a row gives its clock time alone, and the feed's own numbering has no place.
+  const columns = (byDay: boolean) => buildNewsColumns(96, ["rank", "time", "title"], "UTC", feed, { byDay });
+  expect(columns(false).map((column) => column.id)).toEqual(["rank", "time", "title"]);
+  expect(columns(true).map((column) => column.id)).toEqual(["time", "title"]);
+  expect(columns(true)[0]!.width).toBeLessThan(columns(false)[1]!.width);
+});
+
 test("buildNewsColumns reserves mixed-season time width so narrow news panes never clip the last column", () => {
   const dstNow = Date.parse("2026-10-27T09:00:00Z");
   const makeStory = (id: string, at: string): MarketNewsItem => ({
@@ -1918,7 +1965,7 @@ test("buildNewsColumns reserves mixed-season time width so narrow news panes nev
   try {
     setReaderClockZone("Europe/Berlin");
     for (const width of [72, 80, 96]) {
-      const builtMixed = buildNewsColumns(width, requested, "Europe/Berlin", mixedArticles, dstNow);
+      const builtMixed = buildNewsColumns(width, requested, "Europe/Berlin", mixedArticles, { now: dstNow });
       const resolvedMixed = resolveDataTableClockColumns(
         builtMixed,
         mixedArticles,
@@ -1932,7 +1979,7 @@ test("buildNewsColumns reserves mixed-season time width so narrow news panes nev
       expect(getTableWidth(resolvedMixed.headerColumns)).toBeLessThanOrEqual(width);
 
       // Single-season columns do not waste the 5 mixed-season cells.
-      const builtSingle = buildNewsColumns(width, requested, "Europe/Berlin", singleArticles, dstNow);
+      const builtSingle = buildNewsColumns(width, requested, "Europe/Berlin", singleArticles, { now: dstNow });
       const resolvedSingle = resolveDataTableClockColumns(
         builtSingle,
         singleArticles,

@@ -2,6 +2,7 @@ import {
   apiClient,
   type CloudCdsHistoryPointPayload,
   type CloudCdsHistoryResponse,
+  type CloudCdsLevelPayload,
   type CloudCdsLevelsResponse,
   type CloudCdsResponse,
 } from "../../../../api-client";
@@ -86,6 +87,11 @@ const cdsLevelsCache = createTtlCache<CloudCdsLevelsResponse>({ ttlMs: 5 * 60_00
 
 function fetchCachedCloudCdsLevels(): Promise<CloudCdsLevelsResponse> {
   return cdsLevelsCache.load("levels", () => apiClient.getCloudCdsLevels());
+}
+
+/** Every covered issuer with its latest 5Y level, from the one list all CDS views share. */
+export async function loadCdsLevels(): Promise<readonly CloudCdsLevelPayload[]> {
+  return (await fetchCachedCloudCdsLevels()).levels ?? [];
 }
 
 /** The covered issuers' names, from the same request as their levels. */
@@ -176,18 +182,18 @@ export async function loadCdsActivity(
   coveredIssuers: CoveredIssuers = defaultCoveredIssuers,
 ): Promise<CdsActivity> {
   const query = issuer?.trim() || null;
-  return readCdsActivity(query, query ? await resolveCdsIssuer(query, searchInstruments, coveredIssuers) : null, fetchCds);
+  return loadTape(query, query ? await resolveCdsIssuer(query, searchInstruments, coveredIssuers) : null, fetchCds);
 }
 
-/** The tape of an entity spelled as the tape spells it, which has nothing to look up. */
-export function loadCdsEntityActivity(
+/** The tape of a reference entity already named as the tape has it, so nothing is looked up first. */
+export function loadEntityCdsActivity(
   entity: string,
   fetchCds: CdsFetch = (params) => apiClient.getCloudCds(params),
 ): Promise<CdsActivity> {
-  return readCdsActivity(entity, { issuer: entity, unmatched: null }, fetchCds);
+  return loadTape(entity, { issuer: entity, unmatched: null }, fetchCds);
 }
 
-async function readCdsActivity(query: string | null, resolved: CdsIssuerResolution | null, fetchCds: CdsFetch): Promise<CdsActivity> {
+async function loadTape(query: string | null, resolved: CdsIssuerResolution | null, fetchCds: CdsFetch): Promise<CdsActivity> {
   const response = await fetchCds({
     ...(resolved ? { issuer: resolved.issuer } : {}),
     days: CDS_TRADE_DAYS,

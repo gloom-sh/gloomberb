@@ -1,4 +1,5 @@
 import type { PaneTemplateCreateOptions } from "../../../../types/plugin";
+import { lazyBuiltinComponent } from "../../lazy-component";
 import type { PluginModule } from "../../plugin-module";
 import { fixedIncomeShortcut } from "../fixed-income/shortcut";
 import { SINGLE_NAME_CDS_SERIES } from "./series";
@@ -13,6 +14,16 @@ function explicitSymbol(options?: PaneTemplateCreateOptions): string | null {
 }
 
 export const cdsModule: PluginModule = {
+  setup(ctx) {
+    ctx.registerTickerResearchTab({
+      id: CDS_PANE_ID,
+      name: "CDS",
+      order: 36,
+      ...lazyBuiltinComponent(() => import("./research-tab"), "CdsResearchTab"),
+      instruments: ["equity"],
+      isVisible: ({ hasCdsCoverage }) => !!hasCdsCoverage,
+    });
+  },
   series: SINGLE_NAME_CDS_SERIES,
   paneTemplates: [{
     ...fixedIncomeShortcut({

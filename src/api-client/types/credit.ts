@@ -85,7 +85,8 @@ export interface CloudCdsHistoryResponse extends CloudCdsUpfrontQuote {
 export interface CloudCdsLevelPayload extends CloudCdsUpfrontQuote {
   /** The reference entity as the history response names it. */
   issuer: string;
-  spreadBp: number;
+  /** Null where only the points upfront place the level. */
+  spreadBp: number | null;
   date: string;
   /** As the history response's last point. */
   kind?: CreditLevelKind;

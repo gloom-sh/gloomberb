@@ -32,9 +32,9 @@ import { deriveHeadlessFreshness, paneFooterLineVariants } from "../../../../cli
 import {
   CDS_TRADE_DAYS,
   loadCdsActivity,
-  loadCdsEntityActivity,
   loadCdsSpreadHistory,
   loadCdsSpreadLevels,
+  loadEntityCdsActivity,
   type CdsActivityLoader,
   type CdsSpreadHistory,
   type CdsSpreadHistoryLoader,
@@ -316,6 +316,8 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
 }
 
 interface CdsPaneProps extends PaneProps {
+  /** The one reference entity to show, already resolved for the pane's ticker (Ticker Research). */
+  entity?: string;
   /** Injected by tests so the pane renders without the cloud backend. */
   loadActivity?: CdsActivityLoader;
   loadHistory?: CdsSpreadHistoryLoader;
@@ -338,13 +340,15 @@ export function CdsPane({
   focused,
   width,
   height,
-  loadActivity = loadCdsActivity,
+  entity: givenEntity,
+  loadActivity,
   loadHistory = loadCdsSpreadHistory,
   loadLevels = loadCdsSpreadLevels,
 }: CdsPaneProps) {
   const { symbol, ticker } = usePaneTickerIdentity();
   const params = usePaneInstance()?.params;
-  const entity = params?.cdsEntity && params.cdsEntityOf === symbol ? params.cdsEntity : null;
+  // The entity a signal measured holds only while the pane stays on the ticker it was opened for.
+  const entity = givenEntity ?? (params?.cdsEntityOf === symbol ? params?.cdsEntity : undefined);
   const issuerQuery = useMemo(() => entity ?? resolveIssuerQuery(symbol, ticker), [entity, symbol, ticker]);
   const scope = useCloudDisplayScope();
 
@@ -363,7 +367,7 @@ export function CdsPane({
   loadActivityRef.current = loadActivity;
 
   const request = useCallback(
-    () => (entity ? loadCdsEntityActivity(entity) : loadActivityRef.current(issuerQuery)),
+    () => loadActivityRef.current?.(issuerQuery) ?? (entity ? loadEntityCdsActivity(entity) : loadCdsActivity(issuerQuery)),
     [entity, issuerQuery],
   );
   const { data: activity, status, error, updatedAt: fetchedAt, load } = useAsyncResource(request, {
@@ -402,10 +406,10 @@ export function CdsPane({
   const resolvedEntity = history.data?.issuer ?? activity?.issuer ?? null;
   const visibleTrades = useMemo(() => sortTrades(
     issuerQuery
-      ? tradesForEntity(trades, resolvedEntity, Boolean(history.data?.issuer))
+      ? tradesForEntity(trades, resolvedEntity, !!entity || Boolean(history.data?.issuer))
       : selectedIssuerKey ? tradesForIssuer(trades, selectedIssuerKey) : [],
     tradeSort,
-  ), [history.data?.issuer, issuerQuery, resolvedEntity, selectedIssuerKey, tradeSort, trades]);
+  ), [entity, history.data?.issuer, issuerQuery, resolvedEntity, selectedIssuerKey, tradeSort, trades]);
   const spreadLine = history.data ?? NO_LINE;
   const spreadPoints = spreadLine.points;
   // The band holds its rows while the first history loads, so the trades do not jump.

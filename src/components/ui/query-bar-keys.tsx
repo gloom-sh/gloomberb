@@ -194,5 +194,6 @@ export function queryBarFilterSummary(filter: QueryBarFilter): string {
   if (filter.kind === "toggle" || filter.kind === "text" || filter.kind === "multi") return t(filter.label);
   const current = filter.options.find((option) => option.value === filter.value);
   const label = current?.label ?? String(filter.value);
-  return `${t(filter.label)}: ${current?.translate === false ? label : t(label)}`;
+  // A list in an order the filter does not offer has no value to name.
+  return label ? `${t(filter.label)}: ${current?.translate === false ? label : t(label)}` : t(filter.label);
 }

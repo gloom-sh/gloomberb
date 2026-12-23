@@ -40,7 +40,7 @@ function groupsFor(fields: StatField[], trailingEnd: string | undefined, stateme
     if (OWNERSHIP.includes(label)) ownership.push(field);
     else if (FINANCIAL.includes(label)) financials.push(field);
     else if (EVENTS.includes(label)) events.push(field);
-    else if (/^(Market Cap|P\/E|Fwd P\/E|EPS|(?:TTM |Fwd )?Div Y)/.test(label)) valuation.push(field);
+    else if (/^(Market Cap|P\/E|Fwd P\/E|EPS|(?:TTM |Fwd )?Div Y|5Y CDS$)/.test(label)) valuation.push(field);
     else more.push(field);
   }
   ownership.sort((a, b) => OWNERSHIP.indexOf(a.label) - OWNERSHIP.indexOf(b.label));

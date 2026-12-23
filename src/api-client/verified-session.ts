@@ -31,3 +31,11 @@ update();
 export const getVerifiedCloudSession = (): VerifiedCloudSession | null => session;
 export const getVerifiedCloudSessionVersion = (): number => version;
 export const subscribeVerifiedCloudSession = listeners.subscribe;
+
+/**
+ * Whether it is settled that no verified session is in use: signed out, or an account whose email is not
+ * verified. Not while one is being restored, checked or changed, or could not be checked.
+ */
+export const isCloudSignedOut = (): boolean => !apiClient.getVerifiedSessionIdentity()
+  && !apiClient.isChangingSession() && !apiClient.isDisplayScopePending() && !apiClient.isCookieIdentityUnavailable()
+  && (!apiClient.getCurrentUser() || !!apiClient.getConfirmedDisplayUser());

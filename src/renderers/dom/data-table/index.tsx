@@ -135,6 +135,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   visibleRangeBuffer,
   onRowMouseDown,
   onRowContextMenu,
+  onRowHover,
   rowContextMenuSurface = false,
   renderCell,
   selectedTextOverridesCellColor = false,
@@ -642,6 +643,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
                     gridTemplateColumns={gridTemplateColumns}
                     onActivateRow={onActivate ? activateRow : undefined}
                     onRowContextMenu={onRowContextMenu}
+                    onRowHover={onRowHover}
                     onRowMouseDown={onRowMouseDown}
                     onSelectRow={selectRow}
                     getRowBackgroundColor={getRowBackgroundColor}
