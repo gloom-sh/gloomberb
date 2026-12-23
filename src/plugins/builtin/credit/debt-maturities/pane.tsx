@@ -33,7 +33,8 @@ import type {
 import { isAccessDenied } from "../../../../api-client/errors";
 import { formatCompactAxis } from "../../../../components/chart-table";
 import { staticSeries } from "../../../../components/chart/static/series";
-import type { PaneProps } from "../../../../types/plugin";
+import type { PaneProps, TickerResearchTabProps } from "../../../../types/plugin";
+import { useInResearchTab } from "../../equities/ticker-detail/research-tab-keys";
 import { MISSING_VALUE, formatPercentileRank } from "../../../../utils/format";
 import { useOpenFilingLink } from "../../shared/open-filing";
 import { usePaneResource } from "../../shared/pane-resource";
@@ -447,7 +448,7 @@ function HistoryDetail({
   );
 }
 
-export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
+export function DebtMaturitiesPane({ width, height, focused }: PaneProps | TickerResearchTabProps) {
   const { ticker } = usePaneTickerIdentity();
   const symbol = listingIdentity(ticker?.metadata.ticker)?.symbol ?? null;
   const listing = useIssuerListing(ticker);
@@ -563,9 +564,14 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
     tab === "maturities" ? !!openBucketRow : tab === "history" && !!openHistoryRow;
   const tabsFocused = focused && !detailOpen;
   const signInWall = !data && isCloudSessionRequired(resource.error);
+  // As a research tab, h/l move between research tabs.
+  const inResearchTab = useInResearchTab();
   const { strip: tabStrip, rows: tabRows } = usePaneTabs(
     symbol && !signInWall
-      ? { tabs, activeValue: tab, onSelect: setTab, focused: tabsFocused, dense: true }
+      ? {
+        tabs, activeValue: tab, onSelect: setTab, focused: tabsFocused, dense: true,
+        keyboardNavigation: !inResearchTab, queryBarWidth: inResearchTab ? width : undefined,
+      }
       : null,
   );
   // `height` is the pane body: the footer is chrome outside it on both targets.

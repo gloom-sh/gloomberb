@@ -1,6 +1,6 @@
 import { MISSING_VALUE } from "../../../../utils/format";
 import { describe, expect, test } from "bun:test";
-import type { CloudCdsHistoryPointPayload, CloudCdsTradePayload } from "../../../../api-client";
+import type { CloudCdsHistoryPointPayload, CloudCdsLevelPayload, CloudCdsTradePayload } from "../../../../api-client";
 import {
   cdsObservationOf,
   formatNotional,
@@ -30,6 +30,8 @@ import {
 import { debtIssuingEntity } from "../../shared/debt-issuers";
 import { cdxDay, levelKinds } from "../credit-boards/model";
 import { loadCdsSpreadHistory } from "./client";
+import { cdsCoverageOf } from "./coverage";
+import { buildOverviewCds } from "../../equities/ticker-detail/overview/model";
 import { cloudCdsHistoryPath, cloudCdsLevelsPath } from "../../../../api-client/paths";
 import { fetchBondTape, issuerFallbackText } from "../trace-bonds/client";
 import { setHttpFetchTransport } from "../../../../utils/http-transport";
@@ -413,6 +415,65 @@ describe("resolveIssuerQuery", () => {
     const optimum = { metadata: { ticker: "OPTU", name: "Optimum Communications, Inc." } } as never;
     expect(resolveIssuerQuery("OPTU", optimum)).toBe("OPTU");
     expect(debtIssuingEntity("OPTU")).toBe("CSC Holdings, LLC");
+  });
+});
+
+describe("CDS coverage of a listing", () => {
+  const level = (issuer: string, overrides: Partial<CloudCdsLevelPayload> = {}): CloudCdsLevelPayload => ({
+    issuer, spreadBp: 174.9, date: "2026-12-22", change1W: -0.1, change1M: 4.3, quote: "spread", ...overrides,
+  });
+  // As the covered list spelled them on 23 Dec 2026.
+  const levels = [
+    "Ford Motor Company", "Ford Motor Credit Co LLC", "T-Mobile USA Inc.", "CCO Holdings LLC", "Sirius XM Radio LLC", "General Electric Company",
+    "Block Financial LLC", "EIDP, Inc.", "Dell Inc.", "Linde GmbH", "Simon Property Group L.P.", "Pfizer Inc.", "Rio Tinto Limited", "CA, Inc.",
+    "Bayer Aktiengesellschaft", "SANOFI", "ENEL S.P.A.", "Hannover Rueck SE", "Telefonaktiebolaget L M Ericsson", "Nokia Oyj",
+    "Travelers Cos Inc", "Natl Aust Bk Ltd", "AMERICA MOVIL S A BURSATIL CAP VARIABLE",
+  ].map((issuer) => level(issuer));
+  const covered = (ticker: string, exchange: string, name: string, more: { type?: string; quoteName?: string; currency?: string } = {}) => cdsCoverageOf(
+    { metadata: { ticker, exchange, name, currency: more.currency ?? "USD", assetCategory: more.type ?? "STK", positions: [] } } as never,
+    more.quoteName ? { quote: { name: more.quoteName } } as never : null, levels)?.issuer ?? null;
+
+  test("names the entity a company's debt is issued by, else the company by its own name in any legal spelling", () => {
+    expect(covered("TMUS", "NASDAQ", "T-Mobile US, Inc.")).toBe("T-Mobile USA, Inc.");
+    expect(covered("CHTR", "NASDAQ", "Charter Communications, Inc.")).toBe("CCO Holdings, LLC");
+    expect(covered("GE", "NYSE", "GE Aerospace")).toBe("General Electric Company");
+    expect(covered("F", "NYSE", "Ford Motor Company")).toBe("Ford Motor Company");
+    expect(covered("F", "NYSE", "", { quoteName: "Ford Motor Co." })).toBe("Ford Motor Company");
+    for (const [name, issuer] of [
+      ["Bayer AG", "Bayer Aktiengesellschaft"], ["Sanofi SA", "SANOFI"], ["Enel SpA", "ENEL S.P.A."], ["Hannover Rück SE", "Hannover Rueck SE"],
+      ["Telefonaktiebolaget LM Ericsson (publ)", "Telefonaktiebolaget L M Ericsson"], ["Nokia Corporation ADR", "Nokia Oyj"],
+      ["The Travelers Companies, Inc.", "Travelers Cos Inc"], ["National Australia Bank Limited", "Natl Aust Bk Ltd"],
+      ["América Móvil, S.A.B. de C.V.", "AMERICA MOVIL S A BURSATIL CAP VARIABLE"],
+    ]) expect(covered("ABC", "XETRA", name!, { currency: "EUR" }), name).toBe(issuer!);
+  });
+
+  test("never takes a subsidiary, a namesake or another instrument for the company", () => {
+    for (const [ticker, name] of [
+      ["XYZ", "Block, Inc."], ["DD", "DuPont de Nemours, Inc."], ["DELL", "Dell Technologies Inc."], ["LIN", "Linde plc"], ["LIN", "Linde"],
+      ["SPG", "Simon Property Group, Inc."], ["SPG", "Simon Property Group"], ["CAE", "CAE Inc."], ["PLTR", "Palantir Technologies Inc."],
+    ]) expect(covered(ticker!, "NYSE", name!), name).toBeNull();
+    expect(covered("PFIZER", "NSE", "Pfizer Limited", { currency: "INR" })).toBeNull();
+    expect(covered("RIO", "LSE", "Rio Tinto plc", { currency: "GBP" })).toBeNull();
+    // Sansiri in Bangkok shares Sirius XM's symbol, and a mapped company the tape has no level for stays uncovered.
+    expect(covered("SIRI", "NASDAQ", "SiriusXM Holdings Inc.")).toBe("Sirius XM Radio LLC");
+    expect(covered("SIRI", "SET", "Sansiri Public Company Limited", { currency: "THB" })).toBeNull();
+    expect(covered("HTZ", "NASDAQ", "Hertz Global Holdings, Inc.")).toBeNull();
+    for (const type of ["ETF", "IND", "CASH", "CRYPTO", "FUT", "BOND", "OPT"]) expect(covered("F", "NYSE", "Ford Motor Company", { type }), type).toBeNull();
+    expect(cdsCoverageOf(null, null, levels)).toBeNull();
+  });
+
+  test("the Overview figure reads in bp, or in points for a name only an upfront places", () => {
+    const at = (payload: CloudCdsLevelPayload) => buildOverviewCds(cdsCoverageOf(
+      { metadata: { ticker: "CYH", exchange: "NYSE", name: "Community Health Systems, Inc.", currency: "USD", positions: [] } } as never, null, [payload]));
+    const issuer = "Community Health Systems, Inc.";
+    expect(at(level(issuer))).toEqual({
+      label: "5Y CDS", value: "175bp", detail: ["-0.1bp 1W · 22 Dec", "-0.1bp 1W", "22 Dec"], link: { name: "CDS", tabId: "cds", templateId: "cds-pane" },
+    });
+    expect(at(level(issuer, { spreadBp: null, change1W: null, change1M: null, quote: "upfront", couponBp: 500, upfrontPts: 40.19, change1WPts: -0.5 })))
+      .toMatchObject({ value: "40.2 pts", detail: ["-0.5 pts 1W · 22 Dec", "-0.5 pts 1W", "22 Dec"] });
+    expect(at(level(issuer, { change1W: null }))?.detail).toEqual(["22 Dec"]);
+    // No level at all is no coverage, as an uncovered company.
+    expect(at(level(issuer, { spreadBp: null }))).toBeNull();
   });
 });
 

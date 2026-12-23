@@ -9,7 +9,8 @@ import { usePaneResource, useSeededPaneState } from "../../shared/pane-resource"
 import { sortRowsBy } from "../../../../utils/sort-values";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 import { useThemeColors } from "../../../../theme/theme-context";
-import type { PaneProps } from "../../../../types/plugin";
+import type { PaneProps, TickerResearchTabProps } from "../../../../types/plugin";
+import { useInResearchTab } from "../../equities/ticker-detail/research-tab-keys";
 import { Box, Text, useUiCapabilities } from "../../../../ui";
 import { SignInWall, proUpgradeHints, useCloudUpgradeAction, Blurred, LockedOverlay, UpgradeLabel } from "../../../cloud-ui";
 import { useOpenDescription } from "../../shared/open-description";
@@ -27,13 +28,13 @@ const rowId = (row: Row) => row.id;
 /** Cells a footer hint takes: `[k]label` and the space before it. */
 const hintCells = (hint: PaneHint) => hint.key.length + hint.label.length + 3;
 
-export function CreditDocumentsPane(props: PaneProps) {
+export function CreditDocumentsPane({ width, height, focused }: PaneProps | TickerResearchTabProps) {
   const { symbol } = usePaneTickerIdentity();
   const session = useResearchCloudSession();
   const { accessKey } = session;
-  return <CreditView key={`${symbol}:${accessKey}`} {...props} symbol={symbol} accessKey={accessKey} needsVerification={session.needsVerification} />;
+  return <CreditView key={`${symbol}:${accessKey}`} width={width} height={height} focused={focused} symbol={symbol} accessKey={accessKey} needsVerification={session.needsVerification} />;
 }
-function CreditView({ symbol, width, height, focused, accessKey, needsVerification }: PaneProps & { symbol: string | null; accessKey: string; needsVerification: boolean }) {
+function CreditView({ symbol, width, height, focused, accessKey, needsVerification }: Pick<PaneProps, "width" | "height" | "focused"> & { symbol: string | null; accessKey: string; needsVerification: boolean }) {
   const colors = useThemeColors(), desktop = !!useUiCapabilities().nativePaneChrome;
   const { createPaneFromTemplate } = usePluginAppActions();
   const openDescription = useOpenDescription();
@@ -97,15 +98,19 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   const activeCovenant = tab === "covenants" ? data?.covenants.find((row) => row.id === selected?.id && row.instrumentId === openInstrument?.id) ?? null : null;
   const locked = tab === "screen" ? screenData?.lockedRows ?? 0 : data?.lockedRows ?? 0;
   const items = useMemo<Row[]>(() => [...rows, ...Array.from({ length: Math.min(3, locked) }, (_, index) => ({ id: `locked:${index}`, values: {}, locked: true }))], [rows, locked]);
-  const { strip, rows: tabRows } = usePaneTabs({ tabs: [...CREDIT_TABS], activeValue: tab, onSelect: (value) => { setTab(value); setOpen(null); }, focused: focused && !openInstrument, dense: true });
+  // As a research tab, h/l move between research tabs.
+  const inResearchTab = useInResearchTab();
+  const { strip, rows: tabRows } = usePaneTabs({ tabs: [...CREDIT_TABS], activeValue: tab, onSelect: (value) => { setTab(value); setOpen(null); }, focused: focused && !openInstrument, dense: true,
+    keyboardNavigation: !inResearchTab, queryBarWidth: inResearchTab ? width : undefined });
   const bodyHeight = Math.max(3, height - tabRows);
   const link = useChartTableSelection({ rows: rows.filter((row) => row.year !== undefined), getId: rowId, getDate: (row) => new Date(Date.UTC(row.year!, 0, 1)), selectedId: selected?.id ?? null, onSelect: setSelected, focused: focused && !openInstrument, enabled: tab === "maturities" });
   const currentError = tab === "screen" ? screen.error : resource.error;
   const available = tab === "screen" ? !!screenData : !!data;
   const loading = tab === "screen" ? screen.loading : resource.loading;
   const target = activeSymbol ?? symbol ?? "";
+  // Ticker Research has the company's own views as tabs; another company's, off the Screen, still open from here.
   const allHints: PaneHint[] = [
-    ...(symbol ? [
+    ...(symbol && !(inResearchTab && target === symbol) ? [
       { id: "credit:des", key: "d", label: "es", title: "Description (DES)", onPress: () => openDescription(target) },
       { id: "credit:fa", key: "f", label: "a", title: "Financial analysis (FA)", onPress: () => createPaneFromTemplate("financial-analysis-pane", { symbol: target }) },
       { id: "credit:graph", key: "g", label: "raph", title: "Price chart (G)", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: target }) },

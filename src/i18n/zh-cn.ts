@@ -1656,6 +1656,8 @@ export const zhCN: Record<string, string> = {
   "People": "人员",
   "Buzz": "热度",
   "Options": "期权",
+  "Credit": "信用",
+  "5Y CDS": "5年期 CDS",
   "Holders": "股东",
   "Insider": "内部人",
   "Insider Trading": "内部人交易",

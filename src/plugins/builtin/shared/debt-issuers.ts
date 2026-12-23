@@ -4,6 +4,8 @@
  */
 const DEBT_ISSUING_ENTITIES: Readonly<Record<string, string>> = {
   CHTR: "CCO Holdings, LLC",
+  // GE Aerospace is the name it trades under; its debt carries its legal one.
+  GE: "General Electric Company",
   GNW: "Genworth Holdings, Inc.",
   HLT: "Hilton Domestic Operating Company Inc.",
   HRB: "Block Financial LLC",
