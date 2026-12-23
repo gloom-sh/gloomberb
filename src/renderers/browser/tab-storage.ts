@@ -26,7 +26,7 @@ function mergePluginEntries(before: PluginEntries, after: PluginEntries, current
 /** The documents every tab writes whole, and how a save's change to one is made again on another copy of it. */
 const SHARED_DOCUMENTS: Record<string, (before: never, after: never, current: never) => unknown> = {
   [BROWSER_STORAGE_KEYS.config]: (before: ProfileJson, after: ProfileJson, current: ProfileJson) => (
-    diffSharedConfig(before, after, { ownView: true }).apply(current)
+    diffSharedConfig(before, after, { ownView: true, keepEdited: true }).apply(current)
   ),
   [BROWSER_STORAGE_KEYS.tickers]: mergeTickerRows,
   [BROWSER_STORAGE_KEYS.pluginState]: mergePluginEntries,

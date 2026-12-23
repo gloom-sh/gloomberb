@@ -241,6 +241,41 @@ describe("config.json shared with another program", () => {
     }
   });
 
+  test("an app open beside another keeps its open layout, focus and pane tabs, and takes in the other's edits", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-shared-view-"));
+    tempDirs.push(dataDir);
+    process.env.GLOOMBERB_HOME = dataDir;
+    const stack = (active: string): LayoutConfig => docked({ kind: "split", axis: "horizontal", ratio: 0.5, first: leaf("ticker-detail"), second: leaf("help"), tabs: { active } });
+    const viewed = (activeTabId: string, shown: string, open: number, extra: Partial<AppConfig> = {}) => ({
+      ...workspace([
+        { id: "home", name: "Home", layout: stack(shown), focusedPaneId: shown, paneState: { "ticker-detail": { activeTabId } } },
+        { id: "news", name: "News", layout: docked(leaf("news")) },
+      ], open),
+      ...extra,
+    });
+    const view = ({ activeLayoutIndex, layout, layouts }: AppConfig) =>
+      [activeLayoutIndex, layout.dockRoot, layouts[0]!.layout.dockRoot, layouts[0]!.focusedPaneId, layouts[0]!.paneState?.["ticker-detail"]?.activeTabId];
+    await saveConfig({ ...createDefaultConfig(dataDir), ...viewed("overview", "help", 1) });
+    let app = await initDataDir(dataDir);
+    let taken = 0;
+    const stop = watchExternalConfigChanges(dataDir, (change) => { app = change.apply(app); taken += 1; });
+    try {
+      app = { ...app, ...viewed("chart", "ticker-detail", 0) };
+      const own = view(app);
+      await saveConfig(app);
+      // The other app saves the view it has open, first alone and then with a setting changed.
+      for (const [theme, changes] of [[app.theme, 0], ["nord", 1]] as const) {
+        await writeFromAnotherProgram(dataDir, `(config) => ({ ...config, ...${JSON.stringify(viewed("overview", "help", 1, { theme }))} })`);
+        await saveConfig(app);
+        const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as AppConfig;
+        for (const config of [app, saved]) expect({ theme: config.theme, view: view(config) }).toEqual({ theme, view: own });
+        expect(taken).toBe(changes);
+      }
+    } finally {
+      stop();
+    }
+  });
+
   test("a lock a program left behind when it stopped is taken over, and the save takes and frees its own", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-shared-config-"));
     tempDirs.push(dataDir);

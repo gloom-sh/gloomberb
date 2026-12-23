@@ -227,10 +227,12 @@ export interface SharedConfigDiffOptions {
    * and pane state stay out of the change. Otherwise they are part of the config like the rest.
    */
   ownView?: boolean;
+  /** A layout deleted in one copy stays while another holds an edit to it that is not saved yet. */
+  keepEdited?: boolean;
 }
 
 /** Replay the same config delta on a stale save and on the live app before either normalizes away unreachable panes. */
-export function diffSharedConfig(before: ProfileJson, after: ProfileJson, { ownView = false }: SharedConfigDiffOptions = {}) {
+export function diffSharedConfig(before: ProfileJson, after: ProfileJson, { ownView = false, keepEdited = false }: SharedConfigDiffOptions = {}) {
   const baseTabs = legacyTabs(before);
   const original = new Map<WorkspaceKey, ProfileJson>();
   const trees = new Map<WorkspaceKey, TreeChange>();
@@ -260,7 +262,7 @@ export function diffSharedConfig(before: ProfileJson, after: ProfileJson, { ownV
       if (!workspaceEdit) return applyProfileEdits(config, edits, options);
       const projected = projectConfig(config, baseTabs, "local");
       const changed = applyProfileEdits(projected, edits, options);
-      const merged = ownView ? keepEditedTabs(base, projected, incoming, changed, trees) : changed;
+      const merged = keepEdited ? keepEditedTabs(base, projected, incoming, changed, trees) : changed;
       if (merged === projected && !trees.size) return config;
       const restored = restoreConfig(merged, trees, mirror && mirrorsSelectedTab(config), { ...options, ownView });
       return merged === projected && sameProfileJson(restored, config) ? config : restored as T;

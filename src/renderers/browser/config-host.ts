@@ -42,7 +42,7 @@ function createBrowserDefaultConfig(dataDir: string, search = "", screen?: Brows
 export function createBrowserConfigStore(browserStorage: StorageLike, search = "", screen?: () => BrowserScreen): ConfigStoreHost {
   const storage = browserStorage instanceof TabStorage ? browserStorage : new TabStorage(browserStorage);
   // The config is one blob that every open tab holds a copy of and saves.
-  const shared = new SharedConfigChanges({ ownView: true });
+  const shared = new SharedConfigChanges({ ownView: true, keepEdited: true });
   /**
    * The config as this tab last loaded or saved it, with the other tabs' changes since: what a save is compared
    * with to find what this tab changed. The saved blob differs from it by how other tabs looked at it last.
