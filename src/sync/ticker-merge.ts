@@ -1352,7 +1352,9 @@ export function latestBrokerPortfolioSyncs(
   }
   const sides = new Map<string, "local" | "pulled">();
   for (const portfolio of live.portfolios) {
-    if (!getBrokerInstance(live.brokerInstances, portfolio.brokerInstanceId)) continue;
+    // A pulled portfolio names its broker but no profile, and one another device handed to a profile it
+    // kept may name a profile that is gone: their stamps tell the later sync all the same.
+    if (!portfolio.brokerId && !getBrokerInstance(live.brokerInstances, portfolio.brokerInstanceId)) continue;
     const localSyncedAt = atPullStart.portfolios.find((entry) => entry.id === portfolio.id)?.lastSyncedAt;
     // Never synced here: its positions merge like a manual portfolio's.
     if (!isFiniteNumber(localSyncedAt)) continue;

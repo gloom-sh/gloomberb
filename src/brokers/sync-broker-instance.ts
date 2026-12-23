@@ -1,6 +1,7 @@
 import { getVerifiedCloudSession } from "../api-client/verified-session";
 import { logFailure } from "../utils/log-failure";
 import type { AppResourceStorePort, AppTickerRepositoryPort } from "../core/app-service-ports";
+import { t } from "../i18n";
 import { persistBrokerAccounts } from "./account-cache";
 import type { BrokerAdapter, BrokerPosition } from "../types/broker";
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
@@ -15,12 +16,18 @@ import {
   ensureBrokerPortfolio,
   excludedAccountPortfolioIds,
   findReusableBrokerPortfolioId,
+  findSignedInHolder,
+  handPortfolioTo,
+  hasBrokerPositions,
+  isFlexProfile,
   isHeldByOtherSignedInProfile,
+  keepsCloudPlace,
   knownBrokerHoldings,
   removeStaleBrokerPortfolios,
   resolvePortfolioBrokerId,
 } from "./broker-portfolio-sync";
-import { assertBrokerAccountOwner, isSignedInBrokerProfile } from "./signed-in/profile";
+import { endedSignInHeld, readEndedSignIn, type EndedSignIn } from "./signed-in/ended";
+import { assertBrokerAccountOwner, isSignedInBrokerProfile, signedInBrokerId } from "./signed-in/profile";
 import {
   loadTickerMap,
   upsertBrokerPositionTicker,
@@ -39,7 +46,12 @@ export interface SyncBrokerInstanceArgs {
   deferPersistence?: boolean;
   /** Cloud account owning a signed-in broker sync; defaults to the active verified session. */
   cloudAccountId?: string;
+  /** Whether a broker's sign-in is known to have ended, asked only when a Flex sync meets a portfolio one holds. */
+  readEndedSignIn?: (brokerId: string) => Promise<EndedSignIn | null>;
 }
+
+/** A sync that wrote nothing for a reason the user can act on; its message says which. */
+export class BrokerHoldingsKeptError extends Error {}
 
 /** The app as it is when a sync commits, which may be seconds after the sync read it. */
 interface BrokerSyncCommitTarget {
@@ -144,6 +156,63 @@ function rebaseEntriesById<T extends { id: string }>(live: T[], base: T[], synce
   return changed ? next : live;
 }
 
+/** Whether the account's own figures say it holds cash and nothing else. */
+function holdsOnlyCash(account: BrokerAccount | undefined): boolean {
+  if (!account) return false;
+  if (account.grossPositionValue === 0) return true;
+  const { netLiquidation, totalCashValue } = account;
+  return typeof netLiquidation === "number" && typeof totalCashValue === "number"
+    && Math.abs(netLiquidation - totalCashValue) <= Math.max(1, Math.abs(netLiquidation) * 0.001);
+}
+
+/**
+ * Sorts out the portfolios a Flex statement reports while a signed-in profile holds them: it takes one
+ * over once that sign-in has ended, and leaves the rest exactly as they are.
+ */
+async function resolveSignedInHoldings({
+  config, instance, portfolioBrokerId, tickers, accountIds, accounts, positions, readEnded,
+}: {
+  config: AppConfig;
+  instance: BrokerInstanceConfig;
+  portfolioBrokerId: string;
+  tickers: ReadonlyMap<string, TickerRecord>;
+  accountIds: ReadonlySet<string>;
+  accounts: readonly BrokerAccount[];
+  positions: readonly BrokerPosition[];
+  readEnded: (brokerId: string) => Promise<EndedSignIn | null>;
+}): Promise<{ held: Set<string>; handedOver: Set<string>; reason: string | null }> {
+  const held = new Set<string>();
+  const handedOver = new Set<string>();
+  let reason: string | null = null;
+  const reads = new Map<string, Promise<EndedSignIn | null>>();
+  for (const accountId of accountIds) {
+    const portfolioId = findReusableBrokerPortfolioId(config, instance, accountId, portfolioBrokerId);
+    const portfolio = config.portfolios.find((entry) => entry.id === portfolioId);
+    const holder = findSignedInHolder(config, tickers.values(), portfolioId, instance);
+    if (!portfolio || !holder) continue;
+    held.add(portfolioId);
+    const brokerId = signedInBrokerId(holder);
+    const read = reads.get(brokerId) ?? readEnded(brokerId);
+    reads.set(brokerId, read);
+    const ended = await read;
+    if (!ended || !endedSignInHeld(ended, portfolio, accountId)) continue;
+    if (!keepsCloudPlace(config, portfolio, instance)) {
+      reason ??= t("The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.");
+      continue;
+    }
+    // A query without its positions section reports the account and nothing in it.
+    if (!positions.some((position) => position.accountId === accountId)
+      && hasBrokerPositions(tickers.values(), portfolioId)
+      && !holdsOnlyCash(accounts.find((account) => account.accountId === accountId))) {
+      reason ??= t("The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.");
+      continue;
+    }
+    held.delete(portfolioId);
+    handedOver.add(portfolioId);
+  }
+  return { held, handedOver, reason };
+}
+
 /** A broker can take seconds to answer, and the app is usable meanwhile. */
 export function rebaseBrokerSyncConfig(
   live: AppConfig,
@@ -200,6 +269,7 @@ export async function syncBrokerInstance({
   signal,
   deferPersistence = false,
   cloudAccountId,
+  readEndedSignIn: readEnded = readEndedSignIn,
 }: SyncBrokerInstanceArgs): Promise<SyncBrokerInstanceResult> {
   const instance = getBrokerInstance(config.brokerInstances, instanceId);
   if (!instance) {
@@ -248,6 +318,11 @@ export async function syncBrokerInstance({
   }
 
   if (ownerAccountId) assertBrokerAccountOwner(brokerAccounts, ownerAccountId);
+  // A statement names its accounts even when they hold nothing: one without any is a failed read, not
+  // accounts that closed.
+  if (isFlexProfile(instance) && brokerAccounts.length === 0 && positions.length === 0) {
+    throw new BrokerHoldingsKeptError(t("The Flex statement lists no accounts, so nothing was changed. Check the query at your broker."));
+  }
 
   // An account the user left out of the profile gets no portfolio and no
   // positions, whatever the broker still reports for it.
@@ -290,12 +365,20 @@ export async function syncBrokerInstance({
     }
   }
 
+  const signedInHoldings = isFlexProfile(instance)
+    ? await resolveSignedInHoldings({
+      config, instance, portfolioBrokerId, tickers, accountIds, accounts: brokerAccounts, positions, readEnded,
+    })
+    : null;
+  throwIfBrokerImportCancelled(signal);
+
   const portfolioIds: string[] = [];
   // Portfolios a signed-in profile holds: this profile writes nothing there.
-  const heldElsewhere = new Set<string>();
+  const heldElsewhere = new Set<string>(signedInHoldings?.held);
   const claimPortfolio = (portfolioId: string, name: string, currency: string, accountId: string | undefined) => {
+    if (heldElsewhere.has(portfolioId)) return;
     const ensured = ensureBrokerPortfolio(
-      nextConfig,
+      signedInHoldings?.handedOver.has(portfolioId) ? handPortfolioTo(nextConfig, portfolioId, instance) : nextConfig,
       instance,
       portfolioId,
       name,
@@ -325,6 +408,10 @@ export async function syncBrokerInstance({
     claimPortfolio(portfolioId, fallbackName, defaultAccount?.currency || "USD", defaultAccount?.accountId);
   }
 
+  if (signedInHoldings?.reason && portfolioIds.length === 0) {
+    throw new BrokerHoldingsKeptError(signedInHoldings.reason);
+  }
+
   const currentPortfolioIds = new Set(portfolioIds);
   // The portfolios of the accounts left out, also once Brokers removed them
   // from the config: what any sync of those accounts put there goes.
@@ -338,7 +425,7 @@ export async function syncBrokerInstance({
   ]);
   const brokerPortfolioIds = new Set([
     ...config.portfolios
-      .filter((portfolio) => portfolio.brokerInstanceId === instance.id)
+      .filter((portfolio) => portfolio.brokerInstanceId === instance.id && !heldElsewhere.has(portfolio.id))
       .map((portfolio) => portfolio.id),
     ...portfolioIds,
     ...leftOutPortfolioIds,
@@ -348,9 +435,10 @@ export async function syncBrokerInstance({
     : currentPortfolioIds;
 
   // A portfolio a signed-in profile took from another (a Flex account now
-  // signed in) drops that profile's positions, so nothing it no longer reports
-  // lingers. Other take-overs, such as Gateway over Flex, keep them.
-  const takenOverPortfolioIds = new Set(isSignedInBrokerProfile(instance)
+  // signed in), or Flex took from a sign-in that ended, drops that profile's
+  // positions, so nothing it no longer reports lingers. Other take-overs, such
+  // as Gateway over Flex, keep them.
+  const takenOverPortfolioIds = signedInHoldings?.handedOver ?? new Set(isSignedInBrokerProfile(instance)
     ? portfolioIds.filter((portfolioId) => {
       const before = config.portfolios.find((portfolio) => portfolio.id === portfolioId)?.brokerInstanceId;
       const after = nextConfig.portfolios.find((portfolio) => portfolio.id === portfolioId)?.brokerInstanceId;
@@ -358,7 +446,7 @@ export async function syncBrokerInstance({
     })
     : []);
 
-  nextConfig = removeStaleBrokerPortfolios(nextConfig, instance.id, currentPortfolioIds);
+  nextConfig = removeStaleBrokerPortfolios(nextConfig, instance.id, new Set([...currentPortfolioIds, ...heldElsewhere]));
   nextConfig = await maybePersistResolvedBrokerConfig(nextConfig, instance, broker);
   throwIfBrokerImportCancelled(signal);
   nextConfig = markBrokerInstanceSynced(nextConfig, instance.id, syncedAt);

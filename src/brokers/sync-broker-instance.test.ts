@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,9 +22,13 @@ import type { PluginRegistry } from "../plugins/registry";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../state/app/context";
 import { loadPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
 import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./signed-in/adapter";
+import type { SignedInBrokerConnection } from "./signed-in/client";
+import { readEndedSignIn } from "./signed-in/ended";
 import { ApiRequestError } from "../api-client/errors";
 import { BrokerSyncCoordinator } from "./sync-coordinator";
 import {
+  BrokerHoldingsKeptError,
+  rebaseBrokerSyncConfig,
   restoreBrokerPortfoliosFromTickerPositions,
   syncBrokerInstance,
   syncBrokerInstances,
@@ -32,6 +36,10 @@ import {
 import { createTestTicker } from "../test-support/ticker";
 import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { createTestCliContext } from "../test-support/cli-context";
+import { captureConfigSaves } from "../test-support/config-store";
+import { createSharedCloud } from "../test-support/sync-cloud";
+import { CloudSyncController } from "../sync/controller";
+import { coreCollectionsSyncContributor, coreConfigSyncContributor } from "../sync/core-contributors";
 
 function createSignedInBrokerAdapter(deps: Partial<SignedInBrokerAdapterDeps> = {}) {
   const { signal } = new AbortController();
@@ -1044,6 +1052,323 @@ describe("switching an account to sign-in", () => {
       persistence.close();
       await rm(dataDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a Flex profile beside a sign-in that ends", () => {
+  type Holding = [ticker: string, shares: number];
+  type AccountFigures = Partial<BrokerAccount>;
+  /** What Gloom answers about the sign-in; an error is a request that failed. */
+  type SignInAnswer = Partial<SignedInBrokerConnection> | Error;
+
+  const signedIn: BrokerInstanceConfig = {
+    id: "signed-in-ibkr", brokerType: "signed-in", label: "Interactive Brokers", connectionMode: "ibkr", config: {}, enabled: true,
+  };
+  const flex: BrokerInstanceConfig = {
+    id: "ibkr-flex", brokerType: "ibkr", label: "IBKR Flex", connectionMode: "flex", config: { connectionMode: "flex", token: "t", queryId: "1" }, enabled: true,
+  };
+  const session = { accountId: "gloom-a", signal: new AbortController().signal };
+  const ended: SignInAnswer = { status: "reauth_required", accountIds: ["U1", "U2"] };
+  const live: SignInAnswer = { status: "connected", accountIds: ["U1", "U2"] };
+
+  const held = (portfolioId: string, shares: number, broker = "signed-in") => ({
+    portfolio: portfolioId, shares, avgCost: 100, currency: "USD", broker,
+    ...(broker === "manual" ? {} : { brokerInstanceId: broker === "signed-in" ? signedIn.id : flex.id, brokerAccountId: portfolioId.split(":")[2] }),
+  });
+  const position = ([ticker, shares]: Holding, accountId: string) => ({ ticker, exchange: "NASDAQ", shares, avgCost: 100, currency: "USD", accountId });
+
+  const readingSignIn = (answer: SignInAnswer, getSession: () => typeof session | null = () => session) => (brokerId: string) => readEndedSignIn(brokerId, {
+    getSession,
+    fetchConnection: async () => {
+      if (answer instanceof Error) throw answer;
+      return answer as SignedInBrokerConnection;
+    },
+  });
+
+  function adapters(accounts: Record<string, Holding[]>, figures: Record<string, AccountFigures> = {}) {
+    const positions = () => Object.entries(accounts).flatMap(([accountId, holdings]) => holdings.map((holding) => position(holding, accountId)));
+    const flexAdapter: BrokerAdapter = {
+      ...createDemoBroker(),
+      id: "ibkr",
+      listAccounts: async () => Object.keys(accounts).map((accountId) => ({ accountId, name: accountId, currency: "USD", ...figures[accountId] })),
+      importPositions: async () => positions(),
+    };
+    const signedInAdapter = createSignedInBrokerAdapter({
+      getSessionAccountId: () => session.accountId,
+      request: async <T,>() => ({
+        accounts: Object.keys(accounts).map((accountId) => ({ accountId, name: accountId, currency: "USD", source: "cloud" })),
+        positions: positions(),
+      }) as T,
+      findBroker: () => null,
+    });
+    return new Map<string, BrokerAdapter>([["ibkr", flexAdapter], ["signed-in", signedInAdapter]]);
+  }
+
+  /** The user's account as the sign-in last synced it: U1 named and annotated, open in a pane, and U2. */
+  function startingPoint(profiles: BrokerInstanceConfig[] = [signedIn, flex]) {
+    const base = createDefaultConfig("/tmp/gloomberb-flex-after-sign-in");
+    const pane = createPaneInstance("portfolio-list", { instanceId: "pf:retirement", binding: { kind: "none" }, params: { portfolioId: "broker:signed-in-ibkr:U1" } });
+    const layout = { ...base.layout, instances: [...base.layout.instances, pane] };
+    const portfolio = (accountId: string, more: Partial<Portfolio> = {}): Portfolio => ({
+      id: `broker:signed-in-ibkr:${accountId}`, name: accountId, currency: "USD", brokerId: "ibkr", brokerInstanceId: signedIn.id,
+      brokerAccountId: accountId, cloudAccountId: session.accountId, lastSyncedAt: 5, ...more,
+    });
+    const config: AppConfig = {
+      ...base,
+      layout,
+      layouts: [{ name: "Main", layout }],
+      portfolios: [
+        { id: "main", name: "Main", currency: "USD" },
+        portfolio("U1", { name: "Retirement", description: "Long term", cash: { amount: 250, currency: "USD" }, targetWeights: { AAPL: 50 } }),
+        portfolio("U2"),
+      ],
+      brokerInstances: profiles,
+    };
+    const tickers = [
+      createTestTicker("AAPL", "AAPL", { portfolios: [u1, u2], positions: [held(u1, 12), held(u1, 1, "manual"), held(u2, 7)] }),
+      createTestTicker("MSFT", "MSFT", { portfolios: [u1], positions: [held(u1, 5)] }),
+    ];
+    return { config, tickers: new Map(tickers.map((ticker) => [ticker.metadata.ticker, ticker])) };
+  }
+  const u1 = "broker:signed-in-ibkr:U1";
+  const u2 = "broker:signed-in-ibkr:U2";
+
+  /** Broker shares by ticker in one portfolio, every profile's counted; a ticker held twice adds up. */
+  const sharesIn = (tickers: ReadonlyMap<string, TickerRecord>, portfolioId: string) => Object.fromEntries([...tickers.values()].flatMap(({ metadata }) => {
+    const positions = metadata.positions.filter((entry) => entry.portfolio === portfolioId && entry.broker !== "manual");
+    return positions.length ? [[metadata.ticker, positions.reduce((total, entry) => total + entry.shares, 0)]] : [];
+  }));
+
+  function sync(
+    state: { config: AppConfig; tickers: Map<string, TickerRecord> },
+    profile: BrokerInstanceConfig,
+    accounts: Record<string, Holding[]>,
+    answer: SignInAnswer = ended,
+    { figures, ...args }: Partial<Parameters<typeof syncBrokerInstance>[0]> & { figures?: Record<string, AccountFigures> } = {},
+  ) {
+    return syncBrokerInstance({
+      config: state.config, existingTickers: state.tickers, instanceId: profile.id, brokers: adapters(accounts, figures),
+      tickerRepository: new JsonTickerRepository(undefined, [...state.tickers.values()]), cloudAccountId: session.accountId,
+      readEndedSignIn: readingSignIn(answer), ...args,
+    });
+  }
+
+  test("the ended sign-in's portfolio goes to Flex whole, back to a renewed one, and to Flex again", async () => {
+    const before = startingPoint();
+    const taken = await sync(before, flex, { U1: [["AAPL", 10], ["VTI", 3]], U2: [["AAPL", 7]] });
+
+    const [main, retirement, other] = before.config.portfolios as [Portfolio, Portfolio, Portfolio];
+    const { cloudAccountId: _owner, ...kept } = retirement;
+    expect(taken.config.portfolios).toEqual([
+      main,
+      { ...kept, brokerInstanceId: flex.id, lastSyncedAt: expect.any(Number) },
+      expect.objectContaining({ id: other.id, name: "U2", brokerInstanceId: flex.id }),
+    ]);
+    expect(taken.config.layouts).toBe(before.config.layouts);
+    expect(sharesIn(taken.tickers, u1)).toEqual({ AAPL: 10, VTI: 3 });
+    expect(sharesIn(taken.tickers, u2)).toEqual({ AAPL: 7 });
+    // MSFT was the sign-in's alone; the lot entered by hand is the user's.
+    expect(taken.tickers.get("MSFT")!.metadata).toMatchObject({ positions: [], portfolios: [] });
+    expect(taken.tickers.get("AAPL")!.metadata.positions).toContainEqual(held(u1, 1, "manual"));
+
+    const renewed = await sync(taken, signedIn, { U1: [["AAPL", 13]], U2: [["AAPL", 7]] }, live);
+    expect(renewed.config.portfolios[1]).toMatchObject({ id: u1, name: "Retirement", brokerInstanceId: signedIn.id, cloudAccountId: session.accountId });
+    expect(sharesIn(renewed.tickers, u1)).toEqual({ AAPL: 13 });
+    const flexAgain = { U1: [["AAPL", 10]], U2: [["AAPL", 7]] } satisfies Record<string, Holding[]>;
+    expect(sharesIn((await sync(renewed, flex, flexAgain, live)).tickers, u1)).toEqual({ AAPL: 13 });
+
+    const takenAgain = await sync(renewed, flex, flexAgain);
+    expect(takenAgain.config.portfolios[1]).toMatchObject({ id: u1, name: "Retirement", brokerInstanceId: flex.id });
+    expect(sharesIn(takenAgain.tickers, u1)).toEqual({ AAPL: 10 });
+  });
+
+  test("a sign-in that is live, or that nothing is known about, keeps its portfolio", async () => {
+    const offline = new ApiRequestError("Could not reach Gloom.", { status: 503 });
+    const cases: Record<string, ReturnType<typeof readingSignIn>> = {
+      live: readingSignIn(live),
+      "past its date but not refused": readingSignIn({ ...live, expiresAt: "2020-01-01T00:00:00.000Z", expiresSoon: true }),
+      "request failed": readingSignIn(offline),
+      "refused session": readingSignIn(new ApiRequestError("Unauthorized", { status: 401 })),
+      "signed out of Gloom": readingSignIn(ended, () => null),
+      "another Gloom account": readingSignIn(ended, () => ({ ...session, accountId: "gloom-b" })),
+    };
+    for (const [name, readEnded] of Object.entries(cases)) {
+      const before = startingPoint();
+      const result = await sync(before, flex, { U1: [["AAPL", 10], ["VTI", 3]] }, ended, { readEndedSignIn: readEnded });
+      expect({ name, portfolios: result.config.portfolios, tickers: [...result.tickers] })
+        .toEqual({ name, portfolios: before.config.portfolios, tickers: [...before.tickers] });
+    }
+  });
+
+  test("a statement that fails, is cancelled, or comes back empty changes nothing", async () => {
+    const cancelled = new AbortController();
+    const answering = adapters({ U1: [["AAPL", 10]] });
+    answering.set("ibkr", { ...answering.get("ibkr")!, importPositions: async () => { cancelled.abort(); return [position(["AAPL", 10], "U1")]; } });
+    const failing = adapters({});
+    failing.set("ibkr", { ...failing.get("ibkr")!, importPositions: async () => { throw new Error("Statement generation in progress."); } });
+
+    // Before the hand-over, and after it, when Flex holds the portfolio itself.
+    const handedOver = await sync(startingPoint(), flex, { U1: [["AAPL", 10]], U2: [["AAPL", 7]] });
+    for (const before of [startingPoint(), { config: handedOver.config, tickers: handedOver.tickers }]) {
+      const tickerRepository = new JsonTickerRepository(undefined, [...before.tickers.values()]);
+      const saved = JSON.stringify(await tickerRepository.loadAllTickers());
+      await expect(sync(before, flex, {}, ended, { brokers: failing, tickerRepository })).rejects.toThrow("Statement generation");
+      await expect(sync(before, flex, {}, ended, { brokers: answering, signal: cancelled.signal, tickerRepository })).rejects.toThrow("cancelled");
+      await expect(sync(before, flex, {}, ended, { tickerRepository })).rejects.toThrow(BrokerHoldingsKeptError);
+      expect(JSON.stringify(await tickerRepository.loadAllTickers())).toBe(saved);
+    }
+
+    // The account without positions: a query that leaves them out, unless its own figures say all is cash.
+    await expect(sync(startingPoint(), flex, { U1: [] })).rejects.toThrow("lists no positions");
+    await expect(sync(startingPoint(), flex, { U1: [] }, ended, { figures: { U1: { netLiquidation: 9_000, totalCashValue: 400 } } })).rejects.toThrow("lists no positions");
+    const soldOut = await sync(startingPoint(), flex, { U1: [] }, ended, { figures: { U1: { netLiquidation: 9_000, totalCashValue: 9_000 } } });
+    expect(soldOut.config.portfolios[1]).toMatchObject({ id: u1, brokerInstanceId: flex.id });
+    expect(sharesIn(soldOut.tickers, u1)).toEqual({});
+  });
+
+  test("only the account Flex reports moves", async () => {
+    const before = startingPoint();
+    const result = await sync(before, flex, { U1: [["AAPL", 10]] });
+    expect(result.config.portfolios[1]).toMatchObject({ id: u1, brokerInstanceId: flex.id });
+    expect(result.config.portfolios[2]).toEqual(before.config.portfolios[2]!);
+    expect(sharesIn(result.tickers, u1)).toEqual({ AAPL: 10 });
+    expect(sharesIn(result.tickers, u2)).toEqual({ AAPL: 7 });
+  });
+
+  test("a profile kept on this device takes over only what is kept here too", async () => {
+    const localFlex = { ...flex, localOnly: true };
+    const localSignIn = { ...signedIn, localOnly: true };
+    await expect(sync(startingPoint([signedIn, localFlex]), flex, { U1: [["AAPL", 10]] })).rejects.toThrow("Account data");
+    for (const profiles of [[localSignIn, localFlex], [localSignIn, flex]]) {
+      const taken = await sync(startingPoint(profiles), flex, { U1: [["AAPL", 10]] });
+      expect(taken.config.portfolios[1]).toMatchObject({ id: u1, brokerInstanceId: flex.id });
+    }
+  });
+
+  describe("on synced devices", () => {
+    captureConfigSaves();
+    let clock = Date.UTC(2026, 11, 1);
+    // Each step a minute after the last: the latest broker sync wins a merge.
+    const later = () => setSystemTime(new Date(clock += 60_000));
+    beforeEach(later);
+    afterEach(() => { setSystemTime(); });
+
+    function device(cloud: ReturnType<typeof createSharedCloud>, start: { config: AppConfig; tickers: Map<string, TickerRecord> }) {
+      let state: AppState = { ...createInitialState(start.config), tickers: start.tickers };
+      let baseline: Record<string, unknown> | null = null;
+      const tickerRepository = new JsonTickerRepository(undefined, [...start.tickers.values()]);
+      const dispatch = (action: AppAction) => { state = appReducer(state, action); };
+      const transport = cloud.transport({ online: true });
+      const controller = new CloudSyncController();
+      controller.setRuntime({
+        getState: () => state,
+        dispatch,
+        tickerRepository: tickerRepository as unknown as TickerRepository,
+        baselineStore: { load: () => baseline, save: (payloads) => { baseline = payloads; } },
+        getContributors: () => [coreConfigSyncContributor, coreCollectionsSyncContributor].map((contributor) => ({ pluginId: "test", contributor })),
+        getTransport: () => ({ pluginId: "test", transport }),
+      });
+      return {
+        dispatch,
+        get config() { return state.config; },
+        shares: (portfolioId: string) => sharesIn(state.tickers, portfolioId),
+        portfolios: () => state.config.portfolios.map((portfolio) => `${portfolio.id} ${portfolio.name}`),
+        cloudSync: async () => { later(); await controller.requestSync({ reason: "state-change" }); },
+        /** A broker sync, applied the way the app applies one. */
+        brokerSync: async (profile: BrokerInstanceConfig, accounts: Record<string, Holding[]>, answer?: SignInAnswer) => {
+          later();
+          const base = state.config;
+          const result = await sync({ config: base, tickers: new Map(state.tickers) }, profile, accounts, answer, { deferPersistence: true, tickerRepository });
+          result.rebase(state);
+          dispatch({ type: "SET_CONFIG", config: rebaseBrokerSyncConfig(state.config, base, result.config, profile.id) });
+          for (const ticker of [...result.addedTickers, ...result.updatedTickers]) dispatch({ type: "UPDATE_TICKER", ticker });
+          await result.commit();
+        },
+      };
+    }
+    const newDevice = (cloud: ReturnType<typeof createSharedCloud>) => device(cloud, {
+      config: createDefaultConfig("/tmp/gloomberb-flex-after-sign-in-second"), tickers: new Map(),
+    });
+    const names = ["main Main", `${u1} Retirement`, `${u2} U2`];
+
+    test("a hand-over on one reaches the others as the same portfolio, and none undoes it", async () => {
+      const cloud = createSharedCloud();
+      const laptop = device(cloud, startingPoint());
+      await laptop.cloudSync();
+      const phone = newDevice(cloud);
+      // One that synced the sign-in itself, with Flex details of its own.
+      const desktop = device(cloud, startingPoint());
+      await phone.cloudSync();
+      await desktop.cloudSync();
+
+      await laptop.brokerSync(flex, { U1: [["AAPL", 10], ["VTI", 3]] });
+      await laptop.cloudSync();
+      for (const other of [phone, desktop]) {
+        await other.cloudSync();
+        expect(other.portfolios()).toEqual(names);
+        expect(other.shares(u1)).toEqual({ AAPL: 10, VTI: 3 });
+        expect(other.shares(u2)).toEqual({ AAPL: 7 });
+      }
+      // One that cannot tell, as an older app never does, writes nothing over it.
+      await desktop.brokerSync(flex, { U1: [["AAPL", 1]] }, new Error("offline"));
+      await desktop.cloudSync();
+      await laptop.cloudSync();
+      expect(laptop.portfolios()).toEqual(names);
+      expect(laptop.shares(u1)).toEqual({ AAPL: 10, VTI: 3 });
+
+      // Renewed on the desktop: the laptop's Flex leaves the pulled holdings alone until it ends again.
+      await desktop.brokerSync(signedIn, { U1: [["AAPL", 14]], U2: [["AAPL", 7]] }, live);
+      await desktop.cloudSync();
+      await laptop.cloudSync();
+      await laptop.brokerSync(flex, { U1: [["AAPL", 10]] }, live);
+      expect(laptop.shares(u1)).toEqual({ AAPL: 14 });
+      expect(laptop.portfolios()).toEqual(names);
+      await laptop.brokerSync(flex, { U1: [["AAPL", 14], ["VTI", 1]] });
+      await laptop.cloudSync();
+      await desktop.cloudSync();
+      expect(desktop.shares(u1)).toEqual({ AAPL: 14, VTI: 1 });
+      expect(desktop.portfolios()).toEqual(names);
+    });
+
+    test("Flex details kept on a device that never synced the sign-in take over the pulled portfolio", async () => {
+      const cloud = createSharedCloud();
+      const laptop = device(cloud, startingPoint([signedIn]));
+      await laptop.cloudSync();
+      const desktop = newDevice(cloud);
+      await desktop.cloudSync();
+      const ownFlex = { ...flex, id: "ibkr-desktop" };
+      desktop.dispatch({ type: "SET_CONFIG", config: { ...desktop.config, brokerInstances: [...desktop.config.brokerInstances, ownFlex] } });
+
+      await desktop.brokerSync(ownFlex, { U1: [["AAPL", 9]] }, live);
+      expect(desktop.portfolios()).toEqual(names);
+      expect(desktop.shares(u1)).toEqual({ AAPL: 12, MSFT: 5 });
+      await desktop.brokerSync(ownFlex, { U1: [["AAPL", 10]] });
+      await desktop.cloudSync();
+      await laptop.cloudSync();
+      for (const each of [laptop, desktop]) {
+        expect(each.portfolios()).toEqual(names);
+        expect(each.shares(u1)).toEqual({ AAPL: 10 });
+      }
+    });
+
+    test("removing the ended profile after the hand-over leaves the holdings on a device that pulls both at once", async () => {
+      const cloud = createSharedCloud();
+      const laptop = device(cloud, startingPoint());
+      await laptop.cloudSync();
+      const desktop = device(cloud, startingPoint());
+      await desktop.cloudSync();
+
+      await laptop.brokerSync(flex, { U1: [["AAPL", 10]], U2: [["AAPL", 7]] });
+      laptop.dispatch({ type: "SET_CONFIG", config: { ...laptop.config, brokerInstances: laptop.config.brokerInstances.filter((instance) => instance.id !== signedIn.id) } });
+      await laptop.cloudSync();
+      await desktop.cloudSync();
+      await laptop.cloudSync();
+      for (const each of [laptop, desktop]) {
+        expect(each.portfolios()).toEqual(names);
+        expect(each.shares(u1)).toEqual({ AAPL: 10 });
+        expect(each.shares(u2)).toEqual({ AAPL: 7 });
+      }
+    });
   });
 });
 
