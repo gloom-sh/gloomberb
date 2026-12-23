@@ -1,6 +1,7 @@
-import { brokerMethodLabel, type BrokerDirectoryEntry } from "../../brokers/directory";
+import { brokerMethodLabel, brokerMethodTradeoff, type BrokerDirectoryEntry, type BrokerMethod } from "../../brokers/directory";
 import { brokerDirectoryLogo, type BrokerPluginLogo } from "../../brokers/logos";
 import type { SignedInBroker } from "../../brokers/signed-in/client";
+import { t } from "../../i18n";
 import type { BrokerAdapter, BrokerPosition } from "../../types/broker";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import type { Quote } from "../../types/financials";
@@ -99,6 +100,13 @@ export type BrokerOption = {
   | { signedIn: SignedInBroker; adapter?: undefined }
 );
 
+/** How a choice connects and what that costs. Its label names the broker already, so the room goes to the cost. */
+function describeMethod(entry: BrokerDirectoryEntry, method: BrokerMethod): string {
+  const tradeoff = brokerMethodTradeoff(method);
+  if (!tradeoff) return brokerMethodLabel(entry, method);
+  return `${method.kind === "device" ? t("On this device") : brokerMethodLabel(entry, method)} · ${tradeoff}`;
+}
+
 export function getConnectableBrokerOptions(
   directory: readonly BrokerDirectoryEntry[],
   pluginLogo: BrokerPluginLogo = () => null,
@@ -107,7 +115,7 @@ export function getConnectableBrokerOptions(
   for (const entry of directory) {
     const logo = brokerDirectoryLogo(entry, pluginLogo);
     for (const method of entry.methods) {
-      const methodLabel = entry.methods.length > 1 ? brokerMethodLabel(entry, method) : undefined;
+      const methodLabel = entry.methods.length > 1 ? describeMethod(entry, method) : undefined;
       options.push(method.kind === "signed-in"
         ? { id: `signed-in:${method.broker.id}`, name: entry.name, methodLabel, logo, signedIn: method.broker }
         : { id: method.adapter.id, name: method.adapter.name, methodLabel, logo, adapter: method.adapter });

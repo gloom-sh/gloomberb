@@ -9,6 +9,7 @@ import type { Portfolio, TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
 import { hydrateTickerMetadata } from "../tickers/metadata";
 import { accountsShownFor, withoutExcludedAccountPortfolios } from "./broker-portfolio-sync";
+import { brokerMethodTradeoff, buildBrokerDirectory } from "./directory";
 import { AppPersistence } from "../data/app-persistence";
 import { TickerRepository } from "../data/ticker-repository";
 import { mergeLocalBrokerPortfolioIdentity } from "../sync/broker-identity";
@@ -19,10 +20,11 @@ import { createTestDataProvider, createTestQuote } from "../test-support/data-pr
 import { bindPluginRegistryRuntimeAccess } from "../app/runtime/plugin-bindings";
 import { MemoryResourceStore } from "../data/memory-resource-store";
 import type { PluginRegistry } from "../plugins/registry";
+import { flexAlternative } from "../plugins/builtin/broker/broker-manager/sign-in-end";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../state/app/context";
 import { loadPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
 import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./signed-in/adapter";
-import type { SignedInBrokerConnection } from "./signed-in/client";
+import type { SignedInBroker, SignedInBrokerConnection } from "./signed-in/client";
 import { readEndedSignIn } from "./signed-in/ended";
 import { ApiRequestError } from "../api-client/errors";
 import { BrokerSyncCoordinator } from "./sync-coordinator";
@@ -1369,6 +1371,62 @@ describe("a Flex profile beside a sign-in that ends", () => {
         expect(each.shares(u2)).toEqual({ AAPL: 7 });
       }
     });
+  });
+});
+
+describe("choosing Flex or a sign-in", () => {
+  const ibkr: BrokerAdapter = {
+    ...createDemoBroker(),
+    id: "ibkr",
+    name: "Interactive Brokers",
+    configSchema: [{
+      key: "connectionMode", label: "Connection Mode", type: "select", required: true,
+      options: [{ label: "Gateway / TWS", value: "gateway" }, { label: "Flex (read-only)", value: "flex" }],
+    }],
+  };
+  const signIn = { ...createDemoBroker(), id: "signed-in", configSchema: [] };
+  const signInBroker = { id: "ibkr", name: "Interactive Brokers", capabilities: { singleConnection: false } } as SignedInBroker;
+  const tradeoffs = (broker: Partial<SignedInBroker>, adapters: BrokerAdapter[]) =>
+    buildBrokerDirectory({ signedIn: [{ ...signInBroker, ...broker }], adapters: [signIn, ...adapters] })[0]!.methods.map(brokerMethodTradeoff);
+
+  test("each method says what it costs, and nothing the server or the adapter did not say", () => {
+    expect(tradeoffs({ signInLifetimeMs: 7 * 86_400_000 }, [ibkr])).toEqual([
+      "Ends every 7 days",
+      "Flex (read-only): daily updates while its token lasts",
+    ]);
+    // An older server, and a broker whose sign-in or adapter has no such limit.
+    expect(tradeoffs({}, [ibkr])[0]).toBeNull();
+    expect(tradeoffs({}, [{ ...createDemoBroker(), id: "ibkr" }])).toEqual([null, null]);
+  });
+
+  test("Flex is offered beside a sign-in that ended or is about to, and only where it can be added", () => {
+    const profile: BrokerInstanceConfig = {
+      id: "signed-in-ibkr", brokerType: "signed-in", label: "Interactive Brokers", connectionMode: "ibkr", config: {}, enabled: true,
+    };
+    const flex: BrokerInstanceConfig = {
+      id: "ibkr-flex", brokerType: "ibkr", label: "Flex", connectionMode: "flex", config: { connectionMode: "flex" }, enabled: true,
+    };
+    const gateway = { ...flex, id: "ibkr-gateway", connectionMode: "gateway", config: { connectionMode: "gateway" } };
+    const over = { end: null, ended: true };
+    const offered = (
+      read: Parameters<typeof flexAlternative>[1],
+      others: BrokerInstanceConfig[] = [],
+      adapter: BrokerAdapter | null = ibkr,
+      selected = profile,
+    ) => flexAlternative(selected, read, [selected, ...others], (type) => (adapter?.id === type ? adapter : null)) !== null;
+
+    expect(offered(over)).toBe(true);
+    expect(offered({ end: { endsAt: 1, soon: true }, ended: false })).toBe(true);
+    expect(offered(over, [gateway, { ...flex, enabled: false }])).toBe(true);
+    // Time left, or Gloom has not said.
+    expect(offered({ end: { endsAt: 1, soon: false }, ended: false })).toBe(false);
+    expect(offered(undefined)).toBe(false);
+    // Flex is on already; the profile itself is off.
+    expect(offered(over, [flex])).toBe(false);
+    expect(offered(over, [], ibkr, { ...profile, enabled: false })).toBe(false);
+    // No plugin (missing, disabled, or the web), or one without Flex.
+    expect(offered(over, [], null)).toBe(false);
+    expect(offered(over, [], { ...createDemoBroker(), id: "ibkr" })).toBe(false);
   });
 });
 

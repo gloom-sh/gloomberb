@@ -3,7 +3,7 @@
  * the backend) or on this device through an installed adapter.
  */
 import { t, tf } from "../i18n";
-import type { BrokerAdapter } from "../types/broker";
+import type { BrokerAdapter, BrokerConfigFieldOption } from "../types/broker";
 import type { SignedInBroker } from "./signed-in/client";
 import { SIGNED_IN_BROKER_TYPE } from "./signed-in/profile";
 
@@ -63,6 +63,27 @@ export function brokerDirectorySummary(entry: BrokerDirectoryEntry): string {
   const described = entry.methods.find((method) => method.kind === "signed-in")?.broker.description?.trim();
   const summary = brokerMethodSummary(entry);
   return described ? `${summary} · ${described}` : summary;
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** The adapter's way to connect through the broker's end-of-day Flex statement, as it declares it. */
+export function brokerFlexMode(adapter: BrokerAdapter): BrokerConfigFieldOption | undefined {
+  return adapter.configSchema.find((field) => field.key === "connectionMode")?.options?.find((option) => option.value === "flex");
+}
+
+/**
+ * What connecting this way costs, in a few words beside its label: a sign-in the broker ends on a
+ * clock, or a statement that is read once a day. Null where there is nothing to say.
+ */
+export function brokerMethodTradeoff(method: BrokerMethod): string | null {
+  if (method.kind === "signed-in") {
+    const days = Math.round((method.broker.signInLifetimeMs ?? 0) / DAY_MS);
+    return days > 1 ? tf("Ends every {count} days", { count: days }) : null;
+  }
+  // Named, since the adapter may connect in other ways that this does not describe.
+  const flex = brokerFlexMode(method.adapter);
+  return flex ? tf("{mode}: daily updates while its token lasts", { mode: t(flex.label) }) : null;
 }
 
 export function brokerMethodLabel(entry: BrokerDirectoryEntry, method: BrokerMethod): string {
