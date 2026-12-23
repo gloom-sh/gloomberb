@@ -21,9 +21,9 @@ How to edit this file (update it in the release commit):
 
 - **Ask what drove sales.** The research updates from 0.20.33 through 0.20.36 put the sales breakdown, annual report and a question for Ask Gloom together in `Overview`. (0.21.0)
   ![Apple Overview showing sales growth by product](https://raw.githubusercontent.com/gloom-sh/gloomberb/489d52d7d74c6af163730c089eb050162c9b5cea/overview.png)
-- **Keep every portfolio lot.** Collection sync preserves saved lots when it retries or merges edits. Imports stop on ambiguous IBKR Flex files or holdings that changed after the preview, and keep holdings named in rows they cannot read. (0.21.4, 0.21.5)
-- **Workspaces that stay whole.** Layout tabs, alerts, watchlists, portfolios and plugin settings changed on two devices are merged, and ticker panes stay open when the list they follow closes. (0.21.5, 0.21.6)
-- **Monthly Asian economic data.** `CAT` and `G` cover 54 monthly indicators for China, Hong Kong, Singapore, Japan, South Korea and Taiwan. (0.21.2)
+- **Nothing you saved gets lost.** Collection sync keeps every portfolio lot, and imports stop on ambiguous or partly read files. Layout tabs, alerts, lists and plugin settings changed on two devices are merged, and a terminal and a desktop app open on one profile each keep their own tab. (0.21.4, 0.21.5, 0.21.6, 0.21.7)
+- **A calmer look, fewer steps.** Panes share one background, `TH` shows a drawing of each theme, closing a pane offers Undo, and one key copies a table row. (0.21.7)
+- **More series to chart.** `CAT` and `G` cover 54 monthly indicators for China, Hong Kong, Singapore, Japan, South Korea and Taiwan, and `GPU` has a daily rental price index per GPU back to March 2023. (0.21.2, 0.21.7)
 - **Gloom in Simplified Chinese.** `LANG zh-CN` covers research, charts, news, portfolios, settings and Ask Gloom; the command bar finds mainland companies, opens their financials, dividends or filings, and adds them to a watchlist or portfolio from a Chinese request. (0.21.3, 0.21.4, 0.21.5)
 
 ## 0.20: A faster desktop app, broker CSV imports, and safer workspaces
