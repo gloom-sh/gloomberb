@@ -670,7 +670,6 @@ export function QueryBar({ width, search, filters: rawFilters = [], view: rawVie
       onReset: () => { if (filter.defaultValue !== undefined) filter.onChange(filter.defaultValue); },
     };
     // textNodes is rebuilt from `filters` each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [filters]);
 
   // Pane shortcuts open a filter through its SelectControl ref on every host.

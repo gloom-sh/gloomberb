@@ -782,7 +782,7 @@ function MarketHeatPane({ width, height }: PaneProps) {
       clearInterval(timer);
     };
   }, []);
-  const layoutItems = useMemo(() => marketHeatItems(generation, moves), [generation]); // eslint-disable-line react-hooks/exhaustive-deps
+  const layoutItems = useMemo(() => marketHeatItems(generation, moves), [generation]);
   const paintItems = useMemo(() => marketHeatItems(generation, moves), [generation, moves]);
   const { scene, resizing } = useCountedScene(useFixtureHeatScene(layoutItems, width, height));
   return <HeatTreemapSurface scene={scene} resizing={resizing} items={paintItems} width={width} height={height} selectedId={null} onSelect={ignoreTile} />;

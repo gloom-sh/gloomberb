@@ -38,7 +38,6 @@ import {
   rebaseBrokerSyncConfig,
   restoreBrokerPortfoliosFromTickerPositions,
   syncBrokerInstance,
-  syncBrokerInstances,
 } from "./sync-broker-instance";
 import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
 import { verifiedUser } from "../test-support/cloud-api";
@@ -475,14 +474,13 @@ describe("syncBrokerInstance", () => {
     };
     const tickerRepository = new JsonTickerRepository();
 
-    const result = await syncBrokerInstances({
-      config,
-      brokers: new Map([["demo", createMultiAccountDemoBroker()]]),
-      tickerRepository,
-      existingTickers: new Map(),
+    const brokers = new Map([["demo", createMultiAccountDemoBroker()]]);
+
+    const work = await syncBrokerInstance({ config, instanceId: "demo-work", brokers, tickerRepository, existingTickers: new Map() });
+    const result = await syncBrokerInstance({
+      config: work.config, instanceId: "demo-personal", brokers, tickerRepository, existingTickers: work.tickers,
     });
 
-    expect(result.errors).toEqual([]);
     expect(result.config.portfolios.map((portfolio) => portfolio.id)).toEqual([
       "broker:demo-work:WORK",
       "broker:demo-personal:PERSONAL",
@@ -1409,26 +1407,6 @@ describe("a Flex profile beside a sign-in that ends", () => {
       const late = await sync(read, flex, statement, ended, { deferPersistence: true });
       late.rebase(renewed);
       expect(late.config.portfolios).toEqual(renewed.config.portfolios);
-    });
-
-    test("a sync of every profile returns what it committed", async () => {
-      const read = await handedOver();
-      const renewed = await renew(read);
-      const tickerRepository = new JsonTickerRepository(undefined, [...renewed.tickers.values()]);
-      const result = await syncBrokerInstances({
-        config: { ...read.config, brokerInstances: [flex] },
-        brokers: adapters(statement),
-        tickerRepository,
-        existingTickers: read.tickers,
-        deferPersistence: true,
-        onResult: async (late) => {
-          late.rebase(renewed);
-          await late.commit();
-        },
-      });
-      const saved = new Map((await tickerRepository.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker]));
-      expect([result.config.portfolios[1]!.brokerInstanceId, sharesIn(result.tickers, u1), sharesIn(saved, u1)])
-        .toEqual([signedIn.id, { AAPL: 14 }, { AAPL: 14 }]);
     });
 
     test("is not mistaken for an edit made meanwhile: the hand-over goes on", async () => {

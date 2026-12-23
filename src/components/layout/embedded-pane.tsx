@@ -56,7 +56,6 @@ export function EmbeddedPane({
     storeRef.current = { outer, id: instanceId, store: next };
     return next;
     // The instance and its state seed the store; a new id is a new pane.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hostPaneId, instanceId, outer]);
 
   const def = pluginRegistry.panes.get(instance.paneId);
