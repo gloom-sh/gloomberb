@@ -1,5 +1,6 @@
 import { beforeEach } from "bun:test";
 import { resetSeenPaneNoticesForTest } from "../components/pane-notice-seen";
+import { createTimerFrameDriver, installMarketDataFrameDriver } from "../market-data/frame-scheduler";
 import { resetListingIndexForTests } from "../tickers/search/listing-index";
 import { resetOpeningTickerPanesForTests } from "../state/opening-ticker-panes";
 import { resetCrashReporterForTests } from "../telemetry/crash-reports";
@@ -21,6 +22,8 @@ beforeEach(() => {
   resetSeenPaneNoticesForTest();
   resetListingIndexForTests();
   resetOpeningTickerPanesForTests();
+  // Drawing a terminal frame leaves its four-a-second clock installed; data tests expect every tick at once.
+  installMarketDataFrameDriver(createTimerFrameDriver(0));
   setCliAsciiLocaleOverride(null);
   setCliColorEnabledOverride(null);
   setCliPlainOverride(null);

@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { FinancialStatement, PricePoint, TickerFinancials } from "../../../../../types/financials";
+import type { FinancialStatement, PricePoint, SecEpsBasis, TickerFinancials } from "../../../../../types/financials";
 import type { AssetDataProvider } from "../../../../../types/data-provider";
 import { createTestFinancials, createTestQuote } from "../../../../../test-support/data-provider";
-import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { cashRunway } from "../../../../../utils/cash-runway";
 import { createValuationCurrencyContext } from "../../../../../time-series/valuation-currency";
 import { getLanguage, setLanguage } from "../../../../../i18n";
