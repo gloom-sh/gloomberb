@@ -1,3 +1,4 @@
+import { CloudOffError, isCloudOff } from "../../../api-client/cloud-switch";
 import { createContext } from "react";
 import type { apiClient, ScannerFeedEvent, ScannerKind } from "../../../api-client";
 import { venueSessionNow } from "../../../market-data/market/venue-session";
@@ -57,6 +58,7 @@ export function captureScannerEvent(
   { acceptStarting = false, closed = false }: { acceptStarting?: boolean; closed?: boolean } = {},
 ): Promise<ScannerFeedEvent> {
   const label = SCANNER_LABELS[scanner];
+  if (isCloudOff()) return Promise.reject(new CloudOffError());
   return new Promise((resolve, reject) => {
     let settled = false;
     let unsubscribe: (() => void) | null = null;

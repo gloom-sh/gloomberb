@@ -3,6 +3,7 @@ import { resetSeenPaneNoticesForTest } from "../components/pane-notice-seen";
 import { resetListingIndexForTests } from "../tickers/search/listing-index";
 import { resetOpeningTickerPanesForTests } from "../state/opening-ticker-panes";
 import { resetCrashReporterForTests } from "../telemetry/crash-reports";
+import { resetCloudSwitchForTests } from "../api-client/cloud-switch";
 import { resetCloudPromptsForTests } from "../plugins/cloud-prompts";
 import { resetCloudPromptUiForTests } from "../plugins/cloud-ui";
 import { setCliAsciiLocaleOverride, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
@@ -14,6 +15,7 @@ setClockHeaderCheckForTests(true);
 /** `bun test` runs every file in one process, so module state outlives the file that set it. */
 beforeEach(() => {
   resetCrashReporterForTests();
+  resetCloudSwitchForTests();
   resetCloudPromptsForTests();
   resetCloudPromptUiForTests();
   resetSeenPaneNoticesForTest();

@@ -13,7 +13,7 @@ Environment and browser opt-outs:
 
 - `GLOOMBERB_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns all telemetry off (crash reports, function counts, milestones, command-bar search logging, and first-run install experiments).
 - The browser app also respects Do Not Track and Global Privacy Control.
-- To turn off Gloom Cloud traffic altogether (market data, sync, sign-in, and upgrade prompts), run `gloom plugin disable gloomberb-cloud`.
+- To send Gloom Cloud nothing at all, run `gloom plugin disable gloomberb-cloud`, or switch Gloom Cloud off in the Plugins pane. While it is off, `api.gloom.sh` gets no request and no socket: market data, sync, sign-in, company logos, shares, crash reports and usage counts all stop, and an open app stops at once. Update checks (`api.github.com`) and the plugin directory (`plugins.gloom.sh`) are not Gloom Cloud and still work.
 
 ## What is never sent
 

@@ -1,3 +1,4 @@
+import { CloudOffError } from "../../../api-client/cloud-switch";
 import { apiClient } from "../../../api-client";
 import { isPermanentClientError } from "../../../api-client/errors";
 import { newsProvider, type NewsCapability } from "../../../capabilities";
@@ -137,7 +138,7 @@ export function createDesktopNewsSource(
     const backendFailed = backendResult.status === "rejected";
 
     if (cloudFailed && (backendFailed || !backendPage)) {
-      if (isPermanentClientError(cloudResult.reason)) throw cloudResult.reason;
+      if (isPermanentClientError(cloudResult.reason) || cloudResult.reason instanceof CloudOffError) throw cloudResult.reason;
       throw new Error("News sources unavailable.");
     }
 

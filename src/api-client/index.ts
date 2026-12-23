@@ -1,3 +1,4 @@
+import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connection-health";
 import { getLanguage } from "../i18n";
 import { logFailure } from "../utils/log-failure";
 import {
@@ -24,6 +25,7 @@ import { CloudChatApi } from "./chat";
 import { CloudDataApi } from "./data";
 import { ApiRequestError, nullOnNotFound } from "./errors";
 import { CloudApiRequestTransport, putWithRevision } from "./request";
+import { isCloudOff, onCloudSwitch } from "./cloud-switch";
 import { CloudApiSocket } from "./socket";
 import { CloudCollectionsApi } from "./collections";
 import { CloudFeedbackApi } from "./feedback";
@@ -1133,6 +1135,11 @@ class GloomApiClient {
     }
   }
 
+  /** Opens or closes the realtime connection to match what wants it now. */
+  syncSocket(): void {
+    this.socket.syncAuthState();
+  }
+
   dispose(): void {
     this.cancelSessionRevalidation();
     this.sessionInstallationGeneration += 1;
@@ -1188,3 +1195,14 @@ class GloomApiClient {
 }
 
 export const apiClient = new GloomApiClient();
+/** Time for the app, and the desktop's own process, to take the plugin's sources back before panes ask again. */
+const CLOUD_ON_RELOAD_DELAY_MS = 500;
+
+// Turned off, the open connection closes; turned on, what still listens gets one, and what failed meanwhile loads.
+onCloudSwitch(() => {
+  apiClient.syncSocket();
+  if (isCloudOff()) return;
+  setTimeout(() => {
+    if (!isCloudOff()) connectionHealth.reportRecovery(GLOOM_CLOUD_HTTP_CONNECTION_ID);
+  }, CLOUD_ON_RELOAD_DELAY_MS);
+});
