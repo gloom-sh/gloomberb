@@ -9,6 +9,11 @@ export function isPluginPackageName(name: string): boolean {
   return PLUGIN_PACKAGE_NAME.test(name);
 }
 
+/** `owner/name` under its current name: a checkout made before one of our repositories was renamed still has the old address. */
+export function currentPluginRepo(repo: string): string {
+  return repo.replace(/^(gloom-sh)\/gloomberb-/i, "$1/gloom-");
+}
+
 /** The directory names a plugin could be installed under, the given name first. */
 export function pluginDirectoryNames(name: string): string[] {
   for (const prefix of PLUGIN_NAME_PREFIXES) {
