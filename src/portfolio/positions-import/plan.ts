@@ -123,9 +123,13 @@ export interface ListingOption {
   detail: string;
 }
 
-/** A file symbol's listing, the listings to choose from (an ISIN that trades in several places), or why it has none. */
+/**
+ * A file symbol's listing, the listings to choose from (an ISIN that trades in several places), or why it has none.
+ * `isinFallback` marks a listing found by its symbol that search did not tie to the row's ISIN, `isinElsewhere` one
+ * whose ISIN search has on other venues only.
+ */
 export type ImportSymbolResolution =
-  | { ticker: TickerRecord; notes?: readonly string[]; isinFallback?: "symbol" | "confirmed" }
+  | { ticker: TickerRecord; notes?: readonly string[]; isinFallback?: "symbol" | "confirmed"; isinElsewhere?: boolean }
   | { error: string; evidence?: TickerRecord; unavailable?: readonly string[] }
   | { choices: readonly ListingOption[]; reason: string; unavailable?: readonly string[] };
 
@@ -611,6 +615,13 @@ function positionMismatch(
   return listingMismatch(position, ticker, exchange, currency || resolvedCurrency);
 }
 
+/** Whether two listings are, or could be, on one venue in one currency. */
+function sameVenueAndCurrency(left: TickerRecord, right: TickerRecord): boolean {
+  const currency = ({ metadata }: TickerRecord) => resolveCurrencyUnit(metadata.currency ?? "").currency;
+  return compatibleVenues(resolvedListingIdentity(left).exchange, resolvedListingIdentity(right).exchange)
+    && (!currency(left) || !currency(right) || currency(left) === currency(right));
+}
+
 /**
  * Why a row's CUSIP cannot be the listing its symbol went to: it is checked against the listing's own, else
  * against the listings search has for a CUSIP saved under another symbol, else against that saved listing.
@@ -863,7 +874,7 @@ export function buildPositionsImportPlan({
   }
   // An ISIN can trade on several venues. Without a live ISIN answer, only a
   // saved listing of that security can verify a symbol lookup automatically.
-  const savedListingsByIsin = new Map<string, Set<string>>();
+  const savedListingsByIsin = new Map<string, Map<string, TickerRecord>>();
   const savedByCusip = new Map<string, TickerRecord[]>();
   const malformedSaved: TickerRecord[] = [];
   for (const ticker of savedByKey.values()) {
@@ -875,8 +886,8 @@ export function buildPositionsImportPlan({
     if (cusip) savedByCusip.set(cusip, [...savedByCusip.get(cusip) ?? [], ticker]);
     const isin = ticker.metadata.isin?.toUpperCase();
     if (!isin) continue;
-    const listings = savedListingsByIsin.get(isin) ?? new Set<string>();
-    listings.add(listingGroupKey(ticker));
+    const listings = savedListingsByIsin.get(isin) ?? new Map<string, TickerRecord>();
+    listings.set(listingGroupKey(ticker), ticker);
     savedListingsByIsin.set(isin, listings);
   }
   interface PlanGroup {
@@ -923,10 +934,14 @@ export function buildPositionsImportPlan({
   for (const position of openFirst) {
     let resolution = resolutions.get(position.lookupSymbol);
     if (position.isin && resolution && "ticker" in resolution && resolution.isinFallback) {
-      const { ticker, isinFallback } = resolution;
-      const known = savedListingsByIsin.get(position.isin);
+      const { ticker, isinFallback, isinElsewhere } = resolution;
+      const saved = savedListingsByIsin.get(position.isin);
+      const known = saved?.has(listingGroupKey(ticker));
+      // One ISIN can have a listing on each venue, and on one venue a counter in each currency (0700 and 80700), so
+      // only another line of the venue and currency contradicts a listing that search leaves out.
+      const contradicts = (other: TickerRecord) => !isinElsewhere || sameVenueAndCurrency(other, ticker);
       const mismatch = positionMismatch(position, ticker)
-        ?? (known && !known.has(listingGroupKey(ticker)) ? `ISIN ${position.isin} is saved for a different listing` : null);
+        ?? (!known && saved?.values().some(contradicts) ? `ISIN ${position.isin} is saved for a different listing` : null);
       if (mismatch) {
         resolution = { error: `${ticker.metadata.ticker}: ${mismatch}`, evidence: ticker };
       } else if (!known && isinFallback === "symbol") {

@@ -5568,6 +5568,7 @@ export const zhCN: Record<string, string> = {
   // Position imports
   "\"{name}\" holds {held}. After the replace it holds the file's {count}.": "“{name}”目前有 {held}，替换后将包含文件中的 {count}。",
   "1 position trades in several places and the file does not say where: choose its listing, or skip it.": "有 1 项持仓在多个市场交易，文件未注明市场。请选择上市标的或跳过该项。",
+  "The listing found for 1 position needs checking: confirm it, or skip it.": "有 1 项持仓的上市标的需要核对。请确认或跳过该项。",
   "1 ticker": "1 个代码",
   "Adds {count} to \"{name}\".": "向“{name}”添加 {count}。",
   "Avg Cost": "平均成本",
@@ -5616,6 +5617,7 @@ export const zhCN: Record<string, string> = {
   "c choose listing": "c 选择上市标的",
   "skipped": "已跳过",
   "{count} positions trade in several places and the file does not say where: choose each one's listing, or skip it.": "有 {count} 项持仓在多个市场交易，文件未注明市场。请逐项选择上市标的或跳过。",
+  "The listings found for {count} positions need checking: confirm each one, or skip it.": "有 {count} 项持仓的上市标的需要核对。请逐项确认或跳过。",
   "{count} to choose": "{count} 个可选",
   "←→ target": "←→ 目标组合",
   "↑↓ scroll": "↑↓ 滚动",
