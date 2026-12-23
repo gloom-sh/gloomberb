@@ -99,12 +99,12 @@ describe("CLI watchlist commands", () => {
     await createCliFixture({ watchlists: [] });
     spyOn(apiClient, "geo").mockResolvedValue({ series: [] });
 
-    const own = await captureConsole(() => runCli(["fn", "BT", "--preset", "trend-200", "--help"]));
-    expect(own.stdout).toContain("--include-partial <boolean>");
-    expect(own.stdout).toContain("gloom fn BT <ticker> --csv --equity");
+    const own = await captureConsole(() => runCli(["fn", "SEAS", "--tab", "overlay", "--help"]));
+    expect(own.stdout).toContain("--lookback-years <integer>");
+    expect(own.stdout).toContain("gloom fn SEAS <ticker>");
     expect(own.stdout).not.toContain("Run a market function");
     // A pane id runs the function, so it is helped like one.
-    expect((await captureConsole(() => runCli(["fn", "backtest", "--help"]))).stdout).toContain("--include-partial <boolean>");
+    expect((await captureConsole(() => runCli(["fn", "seasonality", "--help"]))).stdout).toContain("--lookback-years <integer>");
     // Without a function, or with a word that names none, the command's own help stands.
     for (const args of [["fn", "--help"], ["fn", "NOTAFUNCTION", "--help"]]) {
       expect((await captureConsole(() => runCli(args))).stdout).toContain("Run a market function and print its report");

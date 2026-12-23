@@ -115,12 +115,12 @@ describe("selectTestsForChanges", () => {
     const root = resolve(import.meta.dir, "..");
     const graph = buildRepoImportGraph(root);
 
-    const backtest = selectTestsForChanges(["src/plugins/builtin/quant/backtest/engine.ts"], graph);
-    expect(backtest.mode).toBe("scoped");
-    expect(backtest.tests.length).toBeLessThan(35);
-    expect(backtest.tests).toContain("src/plugins/builtin/quant/backtest/engine.test.ts");
-    expect(backtest.tests).toContain("src/architecture/ui-literals.test.ts");
-    expect(backtest.tests).toContain("src/cli/pane-functions/catalog-snapshot.test.ts");
+    const peBand = selectTestsForChanges(["src/plugins/builtin/equities/pe-band/model.ts"], graph);
+    expect(peBand.mode).toBe("scoped");
+    expect(peBand.tests.length).toBeLessThan(35);
+    expect(peBand.tests).toContain("src/plugins/builtin/equities/pe-band/model.test.ts");
+    expect(peBand.tests).toContain("src/architecture/ui-literals.test.ts");
+    expect(peBand.tests).toContain("src/cli/pane-functions/catalog-snapshot.test.ts");
 
     // Cross-plugin imports still propagate across plugin boundaries.
     const binomial = selectTestsForChanges(["src/plugins/builtin/derivatives/options-calculator/binomial.ts"], graph);

@@ -45,6 +45,7 @@ const HOST_MODULES: Readonly<Record<string, HostModule>> = {
   // Modules below hold state or reach the host's services, so a bundled copy is worse than a missing one.
   "gloomberb/broker": { load: () => import("../public/broker") },
   "gloomberb/cloud": { load: () => import("../public/cloud") },
+  "gloomberb/fundamentals": { load: () => import("../public/fundamentals") },
   "gloomberb/map": { load: () => import("../public/map") },
   "gloomberb/dialog": { load: () => import("../ui/dialog") },
   "gloomberb/market-data": { load: () => import("../public/market-data") },
