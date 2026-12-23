@@ -2926,7 +2926,11 @@ class Run {
     let failed = 0;
     const pressThenType = async (button: "submit" | "other" | "reveal", field: "email" | "password", text: string, want = text) => {
       const press = (await accountOf(main.page))?.[button];
-      if (!press) throw new Error("the account form is gone");
+      if (!press) {
+        failed += 1;
+        lines.push(`the account form shows no "${button}" button to press`);
+        return;
+      }
       await win.click(this.centerOf(main, press.rect));
       await sleep(400);
       await win.typeText(text);
@@ -2943,6 +2947,11 @@ class Run {
     // Now it is the password, which switching forms clears and keeps as the field to fill.
     await win.pressKeys(win.VK.tab);
     await pressThenType("other", "password", "check1");
+    // "Show", then "hide", with the caret before the last character. Typed again first, so they do not hang on the press before.
+    const password = (await accountOf(main.page))?.password;
+    if (password) await win.click(this.centerOf(main, password.rect));
+    for (let left = 6; left > 0; left -= 1) await win.pressKeys(win.VK.backspace);
+    await win.typeText("check1");
     await win.pressKeys(win.VK.left);
     await pressThenType("reveal", "password", "2", "check21");
     await pressThenType("reveal", "password", "3", "check231");
