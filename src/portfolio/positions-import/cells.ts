@@ -1,6 +1,6 @@
 import { readCalendarDate } from "../../utils/calendar-date";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
-import { isCurrencyCode } from "../../utils/guards";
+import { isCurrencyCode } from "../../utils/currency-pair";
 
 /** Why the file cannot be imported. */
 export type PositionsFileProblem = "no-table" | "activity" | "too-many" | "empty" | "venues" | "scope";

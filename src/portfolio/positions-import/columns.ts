@@ -1,4 +1,4 @@
-import { isCurrencyCode } from "../../utils/guards";
+import { isCurrencyCode } from "../../utils/currency-pair";
 import { brokerLayoutFor, type BrokerLayoutId } from "./brokers";
 import { fold, readNumber } from "./cells";
 
