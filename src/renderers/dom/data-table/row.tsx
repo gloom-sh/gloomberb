@@ -69,11 +69,17 @@ function leadGapCss<C extends DataTableColumn>(columns: readonly C[], index: num
   return lead === 0 ? undefined : `calc(${lead} * var(--cell-w))`;
 }
 
+/**
+ * How far a cell's fill runs on under the next cell's. Where columns meet inside a device pixel (a display at 125% or
+ * 150%), two fills that only touch let a hairline of the row through.
+ */
+const FILL_OVERLAP_PX = 1;
+
 function inlinePaddingPx(horizontalPadding: number): number {
   return TABLE_INLINE_PADDING_PX * horizontalPadding;
 }
 
-/** A tinted header's fill past its column, a pixel of it under the next header, which draws over it. */
+/** A header's fill past its column. */
 function headerFillShadow(color: string, leftPx: number, rightPx: number): CSSProperties["boxShadow"] {
   return [leftPx > 0 ? `-${leftPx}px 0 0 ${color}` : null, rightPx > 0 ? `${rightPx}px 0 0 ${color}` : null]
     .filter(Boolean).join(", ") || undefined;
@@ -180,7 +186,7 @@ export function WebDataTableHeader<C extends DataTableColumn>({
               backgroundColor: fill,
               boxShadow: frozen ? headerFillShadow(fill, paddingPx, columnGap * WEB_CELL_WIDTH)
                 : tinted ? headerFillShadow(fill, columnIndex === 0 ? paddingPx : 0, columnIndex === columns.length - 1
-                  ? paddingPx : tableCellReach(columns, columnIndex, columnGap) * WEB_CELL_WIDTH + 1) : undefined,
+                  ? paddingPx : tableCellReach(columns, columnIndex, columnGap) * WEB_CELL_WIDTH + FILL_OVERLAP_PX) : undefined,
             }}
             onMouseDown={pressMovable ? (event) => {
               if (event.button !== 0) {
@@ -293,8 +299,10 @@ function WebDataTableRowInner<
   const reachOf = (columnIndex: number) => (
     freezeFirstColumn && columnIndex === 0 && scrollLeft > 0 ? columnGap : tableCellReach(columns, columnIndex, columnGap)
   );
+  // A frozen first cell draws over the second, which runs on under it instead.
+  const overlapOf = (columnIndex: number) => freezeFirstColumn && columnIndex === 0 ? 0 : FILL_OVERLAP_PX;
   const { ref, insets } = useFrozenColumnInsets(freezeFirstColumn === true, scrollLeft, viewportWidth, columns, columnGap * WEB_CELL_WIDTH,
-    (columnIndex) => columnIndex === columns.length - 1 ? paddingPx : reachOf(columnIndex) * WEB_CELL_WIDTH);
+    (columnIndex) => columnIndex === columns.length - 1 ? paddingPx : reachOf(columnIndex) * WEB_CELL_WIDTH + overlapOf(columnIndex));
   const colors = useThemeColors();
   const sectionHeader: DataTableSectionHeader | null =
     renderSectionHeader?.(item, index) ?? null;
@@ -453,6 +461,9 @@ function WebDataTableRowInner<
         const first = columnIndex === 0;
         const last = columnIndex === columns.length - 1;
         const reach = reachOf(columnIndex);
+        const overlap = overlapOf(columnIndex);
+        const underFrozen = freezeFirstColumn === true && columnIndex === 1;
+        const lead = leadGapCss(columns, columnIndex, columnGap);
         return (
           <div
             key={column.id}
@@ -473,10 +484,10 @@ function WebDataTableRowInner<
               position: freezeFirstColumn && first ? "sticky" : undefined,
               left: freezeFirstColumn && first ? 0 : undefined,
               zIndex: freezeFirstColumn && first ? 1 : undefined,
-              marginLeft: first ? -paddingPx : leadGapCss(columns, columnIndex, columnGap),
-              marginRight: spillsOn ? undefined : last ? -paddingPx : `calc(${-reach} * var(--cell-w))`,
-              paddingLeft: first ? paddingPx : insets[columnIndex],
-              paddingRight: spillsOn ? spillStopCss(cells[columnIndex + 1]!) : last ? paddingPx : `calc(${reach} * var(--cell-w))`,
+              marginLeft: first ? -paddingPx : underFrozen ? `calc(${lead ?? "0px"} - ${FILL_OVERLAP_PX}px)` : lead,
+              marginRight: spillsOn ? undefined : last ? -paddingPx : `calc(${-reach} * var(--cell-w) - ${overlap}px)`,
+              paddingLeft: first ? paddingPx : insets[columnIndex] || (underFrozen ? FILL_OVERLAP_PX : undefined),
+              paddingRight: spillsOn ? spillStopCss(cells[columnIndex + 1]!) : last ? paddingPx : `calc(${reach} * var(--cell-w) + ${overlap}px)`,
               boxSizing: "border-box",
               height: WEB_CELL_HEIGHT,
               overflow: "hidden",
