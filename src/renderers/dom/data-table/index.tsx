@@ -232,7 +232,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   });
   const scheduleVisibleRangeMeasure = useRafCallback(emitVisibleRange);
   const placedScrollRef = useRef<PlacedScrollRequest | null>(null);
-  const lastScrollTopRef = useRef(0);
+  /** Where the body last was in view. `hidden` while a tab that is not shown holds it. */
+  const lastScrollRef = useRef({ top: 0, left: 0, hidden: false });
   const controlledScrollOffsetRef = useRef<{ top: number; left: number } | null>(null);
 
   const headerPx = tableHeaderPx();
@@ -304,6 +305,14 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     const element = bodyElementRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const measure = () => {
+      const last = lastScrollRef.current;
+      const reopened = last.hidden && element.clientHeight > 0;
+      last.hidden = element.clientHeight === 0;
+      if (reopened && (element.scrollTop !== last.top || element.scrollLeft !== last.left)) {
+        // WebKit drops the offset of a body its tab hid: back on that tab, it is where the reader left it.
+        element.scrollTo(last.left, last.top);
+        controlledScrollOffsetRef.current = { top: element.scrollTop, left: element.scrollLeft };
+      }
       // Before this frame paints, so the row asked for never shows off its place.
       placeScrollRequestRef.current();
       scheduleViewportWidthMeasure();
@@ -342,7 +351,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   const rowPx = WEB_CELL_HEIGHT;
   const placeScrollRequest = useCallback(() => {
     const element = bodyElementRef.current;
-    if (!element || scrollToIndex == null || items.length === 0) return;
+    if (!element || lastScrollRef.current.hidden || scrollToIndex == null || items.length === 0) return;
     const viewportRows = Math.max(1, Math.floor((element.clientHeight - tableHeaderPx()) / rowPx));
     const key = `${scrollToIndex}:${scrollToIndexFrom ?? ""}:${scrollToIndexVersion}:${scrollToIndexAlign}`;
     // A row only brought into view keeps its place in a body that changes height.
@@ -358,7 +367,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
       // price before the user has touched the table. Remember the actual
       // (possibly clamped) offset to recognize the ensuing native scroll event.
       controlledScrollOffsetRef.current = { top: element.scrollTop, left: element.scrollLeft };
-      lastScrollTopRef.current = element.scrollTop;
+      lastScrollRef.current.top = element.scrollTop;
       scheduleControlledScrollActivity();
     }
     placedScrollRef.current = { key, viewportRows: placedRows, released: false };
@@ -579,12 +588,15 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
           if (columnsMayBeCut && event.currentTarget.scrollLeft !== measuredScrollLeftRef.current) measureCutColumns(true);
           const controlledOffset = controlledScrollOffsetRef.current;
           controlledScrollOffsetRef.current = null;
-          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-          const movedByLayout = isLayoutScroll(lastScrollTopRef.current, scrollTop, scrollHeight - clientHeight);
-          lastScrollTopRef.current = scrollTop;
+          const { scrollTop, scrollLeft, scrollHeight, clientHeight } = event.currentTarget;
+          // The reset of a hidden body is no scroll: it comes before the body is measured in view again.
+          if (clientHeight === 0 || lastScrollRef.current.hidden) return;
+          const movedByLayout = isLayoutScroll(lastScrollRef.current.top, scrollTop, scrollHeight - clientHeight);
+          lastScrollRef.current.top = scrollTop;
+          lastScrollRef.current.left = scrollLeft;
           if (controlledOffset
             && scrollTop === controlledOffset.top
-            && event.currentTarget.scrollLeft === controlledOffset.left) {
+            && scrollLeft === controlledOffset.left) {
             scheduleVisibleRangeMeasure();
             return;
           }
