@@ -1,4 +1,4 @@
-import { getVerifiedCloudSession, isCloudSignedOut, type VerifiedCloudSession } from "../../api-client/verified-session";
+import { cloudSessionGap, getVerifiedCloudSession, type VerifiedCloudSession } from "../../api-client/verified-session";
 import type { Portfolio } from "../../types/ticker";
 import { fetchSignedInBrokerConnection, type SignedInBrokerConnection } from "./client";
 
@@ -14,19 +14,20 @@ export interface SignInRead {
 /**
  * Asks Gloom Cloud about the broker sign-in of the account in use. Only its own answer says that one is
  * live or over, never the clock here. Null while nothing is known yet: a session still being checked,
- * offline, a failed request. Signed out of Gloom is not such a wait: nobody can be asked until the user acts.
+ * offline, a failed request. Without a verified Gloom account it is no such wait: nobody can be asked until
+ * the user signs in or verifies the email.
  */
 export async function readSignIn(
   brokerId: string,
   deps: {
     getSession?: () => VerifiedCloudSession | null;
-    isSignedOut?: () => boolean;
+    getSessionGap?: typeof cloudSessionGap;
     fetchConnection?: (brokerId: string) => Promise<SignedInBrokerConnection>;
   } = {},
-): Promise<SignInRead | "signed-out" | null> {
-  const { getSession = getVerifiedCloudSession, isSignedOut = isCloudSignedOut, fetchConnection = fetchSignedInBrokerConnection } = deps;
+): Promise<SignInRead | ReturnType<typeof cloudSessionGap>> {
+  const { getSession = getVerifiedCloudSession, getSessionGap = cloudSessionGap, fetchConnection = fetchSignedInBrokerConnection } = deps;
   const session = getSession();
-  if (!session) return isSignedOut() ? "signed-out" : null;
+  if (!session) return getSessionGap();
   if (!brokerId) return null;
   try {
     const { status, accountIds } = await fetchConnection(brokerId);
