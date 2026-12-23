@@ -7,7 +7,8 @@ import { needsAuditRegistry } from "./audit-scope";
 import { researchTabOwner } from "./research-tab-owner";
 import { terminalFallbackInstance, terminalRenderFailure } from "./terminal-reach-policy";
 import { checkTokens, type ResultLine, viewKey } from "./ui-tokens";
-import { resolveUiTokensScope, type BuiltinScopeIndex } from "./ui-tokens-scope";
+import { resolveUiTokensScope, sweepJobs, type BuiltinScopeIndex } from "./ui-tokens-scope";
+import { shardOf } from "./web-app";
 
 const emptyIndex: BuiltinScopeIndex = {
   sourceFiles: new Set(), reverseImports: new Map(), dirTokens: new Map(), fullSweepDirs: new Set(),
@@ -18,6 +19,15 @@ test("terminal renderer and harness changes cannot skip the UI workflow", () => 
     expect(resolveUiTokensScope([file], emptyIndex).mode).toBe("full");
   }
   expect(resolveUiTokensScope(["docs/pane-conventions.md"], emptyIndex).mode).toBe("skip");
+});
+
+test("the full sweep opens every function once a surface, from the snapshot's half that holds it", () => {
+  for (const token of ["TOP", "CAT", "OMON", "GEX", "PORT", "JOBS", "ibkr-trading"]) {
+    for (const sweep of ["web", "terminal"] as const) {
+      const jobs = sweepJobs("full").filter((job) => job[sweep] && shardOf(token, Number(job.shard.split("/")[1])) === Number(job.shard.split("/")[0]));
+      expect(jobs.map((job) => job.replay)).toEqual([String(shardOf(token, 2) + 1)]);
+    }
+  }
 });
 
 test("registry setup is only needed for a full sweep or nonlocal targets", () => {

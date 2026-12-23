@@ -29,10 +29,12 @@ name: UI tokens
 # On pull requests that only touch isolated built-in plugin directories, the
 # scope job resolves the affected function tokens and runs a single scoped
 # runner with `--only`. Shared UI/theme/kit/shell changes (including the terminal
-# renderer and its harness), pushes to main, and
-# manual dispatches run the full two-shard sweep (three concurrent headless
-# browsers per shard offline). One job, "UI tokens", passes only when every
-# required shard passed.
+# renderer and its harness), the nightly run on main and manual dispatches run
+# the full sweep: four jobs for the web and two for the terminal, each reading
+# one half of the snapshot (ui-tokens-scope.ts). A push to main, which its pull
+# request already swept, only records the week's snapshot when it is missing: one
+# job per half, the web and then the terminal, since both add to it. One job,
+# "UI tokens", passes only when every job it needs passed.
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
@@ -41,13 +43,16 @@ on:
   push:
     branches:
       - main
+  schedule:
+    # 02:20 UTC nightly, off-peak.
+    - cron: "20 2 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ui-tokens-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  group: ui-tokens-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.event_name) }}
   cancel-in-progress: true
 
 env:
@@ -62,49 +67,68 @@ jobs:
     timeout-minutes: 5
     outputs:
       relevant: ${{ steps.scope.outputs.relevant }}
-      mode: ${{ steps.scope.outputs.mode }}
+      record: ${{ steps.scope.outputs.record }}
       only: ${{ steps.scope.outputs.only }}
-      replay_shards: ${{ steps.scope.outputs.replay_shards }}
-      matrix_shards: ${{ steps.scope.outputs.matrix_shards }}
+      jobs: ${{ steps.scope.outputs.jobs }}
     steps:
-      - if: github.event_name == 'pull_request'
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - if: github.event_name == 'pull_request'
-        uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-bun
+
+      # Main records this week's snapshot when either half of it is missing.
+      - if: github.ref == 'refs/heads/main'
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - if: github.ref == 'refs/heads/main'
+        id: half1
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/gloomberb-pane-chrome/ui-replay
+          key: ui-replay-v2-1of2-${{ steps.week.outputs.week }}
+          lookup-only: true
+
+      - if: github.ref == 'refs/heads/main'
+        id: half2
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/gloomberb-pane-chrome/ui-replay
+          key: ui-replay-v2-2of2-${{ steps.week.outputs.week }}
+          lookup-only: true
 
       - id: scope
         name: Check which views the change can affect
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          RECORD: ${{ github.ref == 'refs/heads/main' && (steps.half1.outputs.cache-hit != 'true' || steps.half2.outputs.cache-hit != 'true') }}
         run: |
-          if [ "$EVENT" != pull_request ]; then
-            {
-              echo "relevant=true"
-              echo "mode=full"
-              echo "only="
-              echo "replay_shards=1,2"
-              echo "matrix_shards=[1,2]"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ "$EVENT" = pull_request ]; then
+            git fetch --depth=1 origin "$BASE_REF"
+            bun run scripts/pane-chrome/ui-tokens-scope.ts --base FETCH_HEAD
+          elif [ "$RECORD" = true ]; then
+            bun run scripts/pane-chrome/ui-tokens-scope.ts --mode record
+          elif [ "$EVENT" = push ]; then
+            echo "This week's snapshot is kept, and the pull request was swept: nothing to run."
+            echo "relevant=false" >> "$GITHUB_OUTPUT"
+            echo 'jobs=[{"name":"none"}]' >> "$GITHUB_OUTPUT"
+          else
+            bun run scripts/pane-chrome/ui-tokens-scope.ts --mode full
           fi
-          git fetch --depth=1 origin "$BASE_REF"
-          bun run scripts/pane-chrome/ui-tokens-scope.ts --base FETCH_HEAD
 
-  shard:
-    name: ${{ needs.scope.outputs.mode == 'scoped' && 'UI tokens, scoped' || format('UI tokens, shard {0} of 2', matrix.shard) }}
+  sweep:
+    name: UI tokens, ${{ matrix.job.name }}
     needs: scope
     if: github.event.action != 'closed' && needs.scope.outputs.relevant == 'true'
     runs-on: ubuntu-latest
     # Recording on main opens every view live, then again offline.
-    timeout-minutes: ${{ github.ref == 'refs/heads/main' && 120 || 45 }}
+    timeout-minutes: ${{ needs.scope.outputs.record == 'true' && 120 || 45 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.scope.outputs.matrix_shards) }}
+        job: ${{ fromJSON(needs.scope.outputs.jobs) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -118,48 +142,40 @@ jobs:
           echo "chrome=$(sed -n 's/^const CHROME_VERSION = "\(.*\)";$/\1/p' scripts/pane-chrome/browser.ts)" >> "$GITHUB_OUTPUT"
           echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - if: matrix.job.web
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/gloomberb-pane-chrome/chrome-headless-shell-${{ steps.keys.outputs.chrome }}
           key: chrome-headless-shell-${{ steps.keys.outputs.chrome }}-${{ runner.os }}-${{ runner.arch }}
 
       # Checkouts of the registry's plugins; which commit each builds is the snapshot's lock.
-      - if: needs.scope.outputs.mode != 'scoped'
+      - if: matrix.job.shard != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/gloomberb-pane-chrome/ui-audit-plugins
           key: ui-audit-plugins-${{ steps.keys.outputs.week }}
           restore-keys: ui-audit-plugins-
 
-      # Main takes only this week's snapshot and records it when it is missing;
-      # a pull request takes the newest kept.
+      # Recording takes only this week's half, and makes it when it is missing;
+      # any other run takes the newest kept.
       - id: snapshot
         name: Restore the data snapshot
-        if: needs.scope.outputs.mode != 'scoped' || needs.scope.outputs.replay_shards == '1' || needs.scope.outputs.replay_shards == '1,2'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/gloomberb-pane-chrome/ui-replay
-          key: ui-replay-v2-${{ matrix.shard }}of2-${{ steps.keys.outputs.week }}
-          restore-keys: ${{ github.ref != 'refs/heads/main' && format('ui-replay-v2-{0}of2-', matrix.shard) || '' }}
+          key: ui-replay-v2-${{ matrix.job.replay == '2' && '2' || '1' }}of2-${{ steps.keys.outputs.week }}
+          restore-keys: ${{ needs.scope.outputs.record != 'true' && format('ui-replay-v2-{0}of2-', matrix.job.replay == '2' && '2' || '1') || '' }}
 
-      - name: Restore shard 2 data snapshot for scoped run
-        if: needs.scope.outputs.mode == 'scoped' && needs.scope.outputs.replay_shards == '2'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.cache/gloomberb-pane-chrome/ui-replay
-          key: ui-replay-v2-2of2-${{ steps.keys.outputs.week }}
-          restore-keys: ui-replay-v2-2of2-
-
-      - name: Restore shard 2 data snapshot for cross-shard scoped run
-        if: needs.scope.outputs.mode == 'scoped' && needs.scope.outputs.replay_shards == '1,2'
+      - name: Restore the snapshot's second half for a scoped run that needs both
+        if: matrix.job.replay == '1,2'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/gloomberb-pane-chrome/ui-replay-2
           key: ui-replay-v2-2of2-${{ steps.keys.outputs.week }}
           restore-keys: ui-replay-v2-2of2-
 
-      - name: Merge shard 2 replay entries for cross-shard scoped run
-        if: needs.scope.outputs.mode == 'scoped' && needs.scope.outputs.replay_shards == '1,2'
+      - name: Merge the snapshot's halves
+        if: matrix.job.replay == '1,2'
         run: |
           mkdir -p "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
           if [ -d "$HOME/.cache/gloomberb-pane-chrome/ui-replay-2" ]; then
@@ -167,47 +183,46 @@ jobs:
           fi
 
       - name: Hold views to the tokens
+        if: matrix.job.web
         env:
-          MODE: ${{ needs.scope.outputs.mode }}
           ONLY: ${{ needs.scope.outputs.only }}
-          SHARD: ${{ matrix.shard }}
-          RECORD: ${{ github.ref == 'refs/heads/main' && steps.snapshot.outputs.cache-hit != 'true' && '--record' || '' }}
-          UI_TOKENS_CONCURRENCY: "3"
+          SHARD: ${{ matrix.job.shard }}
+          RECORD: ${{ needs.scope.outputs.record == 'true' && steps.snapshot.outputs.cache-hit != 'true' && '--record' || '' }}
+          UI_TOKENS_CONCURRENCY: "5"
         run: |
-          if [ "$MODE" = scoped ] && [ -n "$ONLY" ]; then
+          if [ -z "$SHARD" ]; then
             bun run check:ui-tokens --only "$ONLY" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
           else
-            bun run check:ui-tokens --shard "$((SHARD - 1))/2" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
+            bun run check:ui-tokens --shard "$SHARD" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
           fi
 
-      # Three apps at once on a third of the shard each. Recording, it reads live and keeps the
+      # Six apps at once on a sixth of the shard each. Recording, it reads live and keeps the
       # terminal's reads in the snapshot beside the web's.
       - name: Hold terminal views to their reach
-        if: ${{ !cancelled() && steps.keys.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.job.terminal && steps.keys.outcome == 'success' }}
         env:
-          MODE: ${{ needs.scope.outputs.mode }}
           ONLY: ${{ needs.scope.outputs.only }}
-          SHARD: ${{ matrix.shard }}
-          RECORD: ${{ github.ref == 'refs/heads/main' && steps.snapshot.outputs.cache-hit != 'true' && '--record' || '' }}
+          SHARD: ${{ matrix.job.shard }}
+          RECORD: ${{ needs.scope.outputs.record == 'true' && steps.snapshot.outputs.cache-hit != 'true' && '--record' || '' }}
         run: |
-          if [ "$MODE" = scoped ] && [ -n "$ONLY" ]; then
-            bun run check:terminal-reach --registry --jobs 3 --only "$ONLY" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
+          if [ -z "$SHARD" ]; then
+            bun run check:terminal-reach --registry --jobs 6 --only "$ONLY" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
           else
-            bun run check:terminal-reach --registry --jobs 3 --shard "$((SHARD - 1))/2" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
+            bun run check:terminal-reach --registry --jobs 6 --shard "$SHARD" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
           fi
 
       - name: Keep this week's snapshot
-        if: github.ref == 'refs/heads/main' && steps.snapshot.outputs.cache-hit != 'true'
+        if: needs.scope.outputs.record == 'true' && steps.snapshot.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/gloomberb-pane-chrome/ui-replay
-          key: ui-replay-v2-${{ matrix.shard }}of2-${{ steps.keys.outputs.week }}
+          key: ui-replay-v2-${{ matrix.job.replay }}of2-${{ steps.keys.outputs.week }}
 
       - name: Keep the measures
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ui-tokens-${{ needs.scope.outputs.mode == 'scoped' && 'scoped' || matrix.shard }}
+          name: ui-tokens-${{ matrix.job.name }}
           path: |
             ~/.cache/gloomberb-pane-chrome/ui-tokens/results.jsonl
             ~/.cache/gloomberb-pane-chrome/ui-tokens/views.jsonl
@@ -219,28 +234,24 @@ jobs:
     name: UI tokens
     needs:
       - scope
-      - shard
+      - sweep
     # always(), not the default: a required check that is skipped counts as
-    # passed, so this runs, and fails, when a shard failed or was cancelled.
+    # passed, so this runs, and fails, when a job failed or was cancelled.
     if: always() && github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every shard passed
+      - name: Every sweep passed
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           RELEVANT: ${{ needs.scope.outputs.relevant }}
-          MODE: ${{ needs.scope.outputs.mode }}
           ONLY: ${{ needs.scope.outputs.only }}
-          SHARDS: ${{ needs.shard.result }}
+          SWEEPS: ${{ needs.sweep.result }}
         run: |
-          echo "Scope: $SCOPE_RESULT (relevant=$RELEVANT, mode=$MODE); shards: $SHARDS"
+          echo "Scope: $SCOPE_RESULT (relevant=$RELEVANT, only=${ONLY:-every view}); sweeps: $SWEEPS"
           test "$SCOPE_RESULT" = success
           if [ "$RELEVANT" = false ]; then
-            echo "No UI files changed; skipped shards."
+            echo "No sweep was needed."
             exit 0
           fi
-          if [ "$MODE" = scoped ]; then
-            echo "Scoped UI tokens passed ($ONLY)."
-          fi
-          test "$SHARDS" = success
+          test "$SWEEPS" = success
