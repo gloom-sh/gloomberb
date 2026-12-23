@@ -48,16 +48,48 @@ on:
         description: Check only the steps whose id or title has this text ("responsiveness" runs only the timing)
         required: false
         default: ""
+  # Pull requests run it for what handles windows, menus, the installer and
+  # sign-in. On every screen change, as it was, two of 168 finished runs failed
+  # in December 2026.
+  # Everything else that could matter runs it on main, below, before a release.
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
       - ".github/actions/inno-setup/**"
       - ".github/workflows/windows-desktop-check.yml"
       - "scripts/windows-desktop-check/**"
-      - "src/account/**"
-      - "src/renderers/electrobun/**"
-      - "src/renderers/dom/**"
-      - "src/components/layout/**"
+      - "src/account/auth-*"
+      - "src/components/layout/shell/**"
+      - "src/components/layout/window-*"
+      - "src/components/layout/window-edit/**"
+      - "src/components/layout/titlebar-overlay.ts"
+      - "src/components/layout/floating-pane.tsx"
+      - "src/components/layout/detached-pane-shell.tsx"
+      - "src/components/layout/header.tsx"
+      - "src/renderers/dom/native-renderer.ts"
+      - "src/renderers/dom/input-host.tsx"
+      - "src/renderers/dom/boot-frame*"
+      - "src/renderers/dom/host/drag-shield.ts"
+      - "src/renderers/dom/host/mouse.ts"
+      - "src/renderers/dom/host/resize-rows.ts"
+      - "src/renderers/dom/host/top-surface.ts"
+      - "src/renderers/electrobun/native/**"
+      - "src/renderers/electrobun/bun/index.ts"
+      - "src/renderers/electrobun/bun/window/**"
+      - "src/renderers/electrobun/bun/context-menu/**"
+      - "src/renderers/electrobun/bun/application-menu/**"
+      - "src/renderers/electrobun/bun/desktop/workspace/**"
+      - "src/renderers/electrobun/bun/desktop/detached-windows.ts"
+      - "src/renderers/electrobun/bun/desktop/windows-*"
+      - "src/renderers/electrobun/bun/desktop/initialization.ts"
+      - "src/renderers/electrobun/bun/desktop/installer-folder.ts"
+      - "src/renderers/electrobun/bun/desktop/relaunch.ts"
+      - "src/renderers/electrobun/bun/desktop/update.ts"
+      - "src/renderers/electrobun/view/main.tsx"
+      - "src/renderers/electrobun/view/context-menu.ts"
+      - "src/renderers/electrobun/view/window-fullscreen.ts"
+      - "src/renderers/electrobun/view/desktop/**"
+      - "src/renderers/electrobun/view/host/**"
       - "electrobun.config.ts"
       - "patches/electrobun-devkit@*.patch"
       - "scripts/patch-electrobun-devkit.ts"
@@ -67,6 +99,8 @@ on:
       - "scripts/verify-windows-desktop.ps1"
       - "scripts/verify-windows-diagnostics.test.ps1"
       - "scripts/verify-windows-url.ps1"
+      - "!**/*.test.ts"
+      - "!**/*.test.tsx"
   push:
     branches:
       - main
