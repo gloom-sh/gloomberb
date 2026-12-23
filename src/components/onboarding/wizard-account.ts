@@ -17,6 +17,8 @@ export interface OnboardingAccountState {
   accountEmail: string;
   accountPassword: string;
   accountFieldIdx: number;
+  /** Goes up when a press leaves the keyboard to a field, which may be the current one already. */
+  accountFieldRequest: number;
   accountSubmitting: boolean;
   accountSubmitError: AccountSubmitError | null;
   accountValidationError: string | null;
@@ -35,9 +37,12 @@ export interface OnboardingAccountState {
 
 /** Owns the account step's sub-state machine; the email attempt itself is the one the cloud auth form runs. */
 export function useOnboardingAccount({
+  shown,
   nextStep,
   setEditingField,
 }: {
+  /** The account step is on screen: a refusal that arrives after it was left takes no keyboard. */
+  shown: boolean;
   nextStep: () => void;
   setEditingField: (editing: boolean) => void;
 }): OnboardingAccountState {
@@ -49,6 +54,7 @@ export function useOnboardingAccount({
   const [accountEmail, setAccountEmailValue] = useState("");
   const [accountPassword, setAccountPasswordValue] = useState("");
   const [accountFieldIdx, setAccountFieldIdx] = useState(0);
+  const [accountFieldRequest, setAccountFieldRequest] = useState(0);
   const [accountOutcome, setAccountOutcome] = useState<AccountOutcome | null>(null);
 
   const auth = useEmailAuthAttempt({
@@ -59,6 +65,7 @@ export function useOnboardingAccount({
     loginOnDuplicateEmail: true,
     onFocusField: (field) => {
       setAccountFieldIdx(field === "email" ? 0 : 1);
+      setAccountFieldRequest((count) => count + 1);
       setEditingField(true);
     },
     onSwitchToLogin: () => switchToAccountLogin(),
@@ -74,6 +81,7 @@ export function useOnboardingAccount({
     },
     onFailed: (error, mode) => {
       onboardingLog.error("Onboarding account step failed", { mode, error: error.message });
+      if (shown) setEditingField(true);
     },
   });
   const { cancel, clearErrors, submitField } = auth;
@@ -165,6 +173,7 @@ export function useOnboardingAccount({
     accountEmail,
     accountPassword,
     accountFieldIdx,
+    accountFieldRequest,
     accountSubmitting: auth.submitting,
     accountSubmitError: auth.submitError,
     accountValidationError: auth.validationError,

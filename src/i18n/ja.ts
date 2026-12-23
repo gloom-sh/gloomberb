@@ -1662,6 +1662,7 @@ export const ja: Record<string, string> = {
   "b: sign in with the browser instead": "b: ブラウザーでサインイン",
   "Esc, then b: sign in with the browser instead": "Esc のあと b: ブラウザーでサインイン",
   "Sign in with the browser instead": "ブラウザーでサインイン",
+  "Sign up with the browser instead": "ブラウザーで新規登録",
   "Real-time market data": "リアルタイム市場データ",
   // ── Onboarding desks ─────────────────────────────────────────
   "What do you trade most?": "主に何を取引しますか？",

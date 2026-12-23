@@ -48,8 +48,8 @@ function AuthDialog({
   offer?: PlanPreview;
   /** Opens on the confirmation step for this signed-in account, with a fresh link on its way. */
   confirm?: AuthUser;
-  /** Closes the form for the sign-in that goes through the browser, where the app has one. */
-  onBrowserSignIn?: () => void;
+  /** Opens the sign-in that goes through the browser, where the app has one. */
+  onBrowserSignIn?: () => Promise<AuthUser | undefined>;
   onCleanChange: (clean: boolean) => void;
   /** The account the form signed in or up, before its email is confirmed too. */
   onAccount: (user: AuthUser) => void;
@@ -125,7 +125,10 @@ function AuthDialog({
       <AuthForm
         reviewingPlan={plan}
         header={offersProviderSignIn(plan) ? <ProviderSignIn mode={mode} /> : undefined}
-        onBrowserSignIn={onBrowserSignIn}
+        onBrowserSignIn={onBrowserSignIn && (async () => {
+          const user = await onBrowserSignIn();
+          if (user) resolve(user);
+        })}
         initialMode={initialMode}
         onModeChange={(nextMode) => { setMode(nextMode); onModeChange(nextMode); }}
         onSubmit={onSubmit}
@@ -204,8 +207,6 @@ export function AuthDialogHost() {
       let mode = initialMode;
       let opened = false;
       let submitted = false;
-      // The form was left for the browser's sign-in, which takes over as the same request.
-      let throughBrowser = false;
       let signedIn = false;
       const record = request.confirm ? undefined : createAuthDialogActivity(request.placement);
       const onOpen = () => {
@@ -225,10 +226,8 @@ export function AuthDialogHost() {
               reason={request.reason}
               offer={request.offer}
               confirm={request.confirm}
-              onBrowserSignIn={request.confirm || !offersBrowserSignIn() ? undefined : () => {
-                throughBrowser = true;
-                (context as PromptContext<AuthUser | undefined>).dismiss();
-              }}
+              // Over the form, as the same request: cancelled, the form is still there.
+              onBrowserSignIn={request.confirm || !offersBrowserSignIn() ? undefined : () => promptDeviceSignIn(dialog)}
               onCleanChange={setClean}
               onOpen={onOpen}
               onModeChange={(nextMode) => { mode = nextMode; }}
@@ -243,8 +242,7 @@ export function AuthDialogHost() {
             />
           ),
         })
-        .then(async (formUser) => {
-          const user = formUser || !throughBrowser ? formUser : await promptDeviceSignIn(dialog);
+        .then((user) => {
           signedIn = !!user;
           return user;
         })

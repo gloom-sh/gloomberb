@@ -6115,6 +6115,7 @@ export const zhCN: Record<string, string> = {
   "b: sign in with the browser instead": "b：改用浏览器登录",
   "Esc, then b: sign in with the browser instead": "按 Esc 后按 b：改用浏览器登录",
   "Sign in with the browser instead": "改用浏览器登录",
+  "Sign up with the browser instead": "改用浏览器注册",
   "Real-time market data": "实时市场数据",
   // ── Onboarding desks ─────────────────────────────────────────
   "What do you trade most?": "你最常交易什么？",

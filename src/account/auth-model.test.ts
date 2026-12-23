@@ -4,8 +4,12 @@ import { apiClient, type AuthUser } from "../api-client";
 import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
-import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
+import { OnboardingWizard } from "../components/onboarding/onboarding-wizard";
+import { getSharedRegistry, PluginRegistry, setSharedRegistryForTests } from "../plugins/registry";
+import { createOpenTuiTestHarness, settleFrame, TestDialogProvider } from "../renderers/opentui/test-utils";
+import { AppContext, createInitialState } from "../state/app/context";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
+import { createDefaultConfig } from "../types/config";
 import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog, requestEmailConfirmation } from "./auth-dialog";
 import { CloudVerificationPanel } from "./verification-panel";
 import { HeardFromQuestionHost } from "./heard-from-question";
@@ -489,17 +493,120 @@ describe("the signup question after account dialogs", () => {
   });
 });
 
+describe("the account form's keyboard", () => {
+  const tui = createOpenTuiTestHarness();
+  const type = (text: string) => act(async () => { await tui.setup().mockInput.typeText(text); });
+  // In a browser or the desktop app a press on a button takes the focus off the field; a terminal's leaves it.
+  const press = async (label: string) => {
+    await act(async () => { tui.setup().renderer.currentFocusedRenderable?.blur(); });
+    await tui.clickFrameText(label);
+    await tui.renderFrames();
+  };
+
+  test("a press or a refusal gives it back to the field it belongs to, the current one too", async () => {
+    const { root } = await tui.createRoot();
+    await act(async () => { root.render(createElement(AuthDialogHost)); });
+    let refuse = (_reason: Error) => {};
+    const signin = spyOn(apiClient, "signIn").mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    const signup = spyOn(apiClient, "signUp").mockRejectedValue(new Error("fetch failed"));
+    const refused = async () => {
+      await tui.waitForFrameToContain("Signing you in...");
+      await act(async () => { refuse(new Error("Invalid email or password")); });
+      await tui.waitForFrameToContain("Email or password is incorrect.");
+    };
+    try {
+      await act(async () => { requestAuthDialog({ mode: "signup", placement: "command-bar" }); });
+      await tui.waitForFrameToContain("Log in instead");
+      await press("Log in instead");
+      await type("fixture@example.invalid");
+      // The password is missing: the first press moves to it, the second finds it current.
+      await press("Log In");
+      await press("Log In");
+      expect(signin).not.toHaveBeenCalled();
+      await type("first");
+      await press("Log In");
+      await refused();
+      await type("-again");
+      await press("Log In");
+      expect(signin.mock.calls).toEqual([["fixture@example.invalid", "first"], ["fixture@example.invalid", "first-again"]]);
+      await refused();
+      await press("Sign up instead");
+      await type("new-password");
+      await tui.emitKeypress({ name: "home" });
+      await press("show");
+      await type("a-");
+      await press("hide");
+      await type("very-");
+      await press("Create Account");
+      expect(signup.mock.calls.map(([email, , , password]) => [email, password])).toEqual([["fixture@example.invalid", "a-very-new-password"]]);
+    } finally {
+      signin.mockRestore();
+      signup.mockRestore();
+      await tui.destroy();
+    }
+  });
+
+  test("setup's account step gives it back too", async () => {
+    const config = createDefaultConfig("");
+    config.onboardingComplete = false;
+    config.onboardingProgress = { version: 1, stage: "account", rerun: true };
+    const state = createInitialState(config);
+    const store = { dispatch: () => {}, getState: () => state, subscribe: () => () => {} };
+    const registryBefore = getSharedRegistry();
+    // The step gives the field the keyboard a moment after the press.
+    const typeInField = async (text: string) => {
+      for (let wait = 0; wait < 40 && !tui.setup().renderer.currentFocusedRenderable; wait += 1) await settleFrame(tui.setup());
+      await type(text);
+    };
+    let refuse = (_reason: Error) => {};
+    const signup = spyOn(apiClient, "signUp").mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    const { root } = await tui.createRoot({ width: 100, height: 40 });
+    try {
+      await act(async () => {
+        root.render(createElement(AppContext.Provider, { value: store },
+          createElement(TestDialogProvider, null, createElement(OnboardingWizard, {
+            pluginRegistry: new PluginRegistry(),
+            importBrokerPositions: async () => ({ imported: 0, skipped: 0, errors: [], totalImported: 0 }),
+            onComplete: () => {},
+          }))));
+      });
+      // The first press starts on the empty email, the second finds it current.
+      await tui.waitForFrameToContain("Connect Gloom Cloud");
+      await press("Continue");
+      await press("Continue");
+      await tui.waitForFrameToContain("Enter your email address.");
+      await typeInField("fixture@example.invalid");
+      await press("Continue");
+      await press("Continue");
+      await tui.waitForFrameToContain("Enter your password.");
+      await typeInField("first-one");
+      await press("Continue");
+      await tui.waitForFrameToContain("Creating your account...");
+      await act(async () => { refuse(new Error("fetch failed")); });
+      await tui.waitForFrameToExclude("Creating your account...");
+      await typeInField("-again");
+      await press("Continue");
+      expect(signup.mock.calls.map(([email, , , password]) => [email, password]))
+        .toEqual([["fixture@example.invalid", "first-one"], ["fixture@example.invalid", "first-one-again"]]);
+    } finally {
+      signup.mockRestore();
+      await tui.destroy();
+      setSharedRegistryForTests(registryBefore);
+    }
+  });
+});
+
 describe("the account form's way in through the browser", () => {
   const tui = createOpenTuiTestHarness();
 
-  test("the terminal offers it, points an account without a password to it and hands the request over", async () => {
+  test("the terminal offers it, points an account without a password to it and is back when it is cancelled", async () => {
     const { setup, root } = await tui.createRoot();
     await act(async () => { root.render(createElement(AuthDialogHost)); });
     const signup = spyOn(apiClient, "signUp").mockRejectedValue(new Error("User already exists USER_ALREADY_EXISTS"));
     const start = spyOn(apiClient, "startDeviceSignIn").mockReturnValue(new Promise(() => {}));
     try {
       await act(async () => { expect(requestAuthDialog({ mode: "signup", placement: "command-bar" })).toBe(true); });
-      const form = await tui.waitForFrameToContain("Sign in with the browser instead");
+      const form = await tui.waitForFrameToContain("Sign up with the browser instead");
       // Google and GitHub are the browser app's buttons.
       expect(form).not.toContain("Continue with Google");
       expect(form).not.toContain("Signed up with Google or GitHub?");
@@ -510,12 +617,21 @@ describe("the account form's way in through the browser", () => {
       await tui.clickFrameText("Create Account");
       await tui.waitForFrameToContain("That email already has an account.");
       await tui.waitForFrameToContain("Signed up with Google or GitHub?");
+      expect(tui.frame()).toContain("Sign in with the browser instead");
 
       await tui.emitKeypress({ name: "g", ctrl: true });
       await tui.waitForFrameToContain("Continue in your browser or scan the code.");
       expect(start).toHaveBeenCalledTimes(1);
-      // One request from the first form to the end of the browser's sign-in.
+      // Its keys are its own: none of them lands in the form under it.
+      await act(async () => { await setup.mockInput.typeText("xyz"); });
+      await tui.emitKeypress({ name: "escape" }, { trackPropagation: true });
+      await tui.waitForFrameToExclude("Continue in your browser or scan the code.");
       expect(isAuthDialogOpen()).toBe(true);
+      signup.mockClear();
+      await act(async () => { await setup.mockInput.typeText("other-password"); });
+      await tui.clickFrameText("Create Account");
+      expect(signup.mock.calls.map(([email, , , password]) => [email, password])).toEqual([["fixture@example.invalid", "other-password"]]);
+      await tui.waitForFrameToContain("That email already has an account.");
       await tui.emitKeypress({ name: "escape" });
       expect(isAuthDialogOpen()).toBe(false);
     } finally {
@@ -524,6 +640,43 @@ describe("the account form's way in through the browser", () => {
       await tui.destroy();
     }
   });
+
+  for (const closing of ["by itself", "with Esc once it was approved"]) {
+    test(`a sign-in through the browser that closes ${closing} ends the form's request, once`, async () => {
+      const user: AuthUser = {
+        id: "browser-sign-in", email: "fixture@example.invalid", emailVerified: true, username: "fixture",
+        name: "Fixture", image: null, plan: "free", createdAt: "", updatedAt: "",
+      };
+      const previous = accountSession;
+      registerAccountSession({
+        adoptSession: () => {}, applyExternalSession: () => {},
+        refreshSession: async () => {}, refreshExternalSession: async () => {},
+      });
+      const start = spyOn(apiClient, "startDeviceSignIn").mockResolvedValue({
+        deviceCode: "device", userCode: "ABCD-EFGH", verificationUri: "https://example.invalid/link",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(), pollIntervalMs: 1_000,
+      });
+      const poll = spyOn(apiClient, "pollDeviceSignIn").mockResolvedValue({ status: "approved", sessionToken: "fixture-session", user });
+      const onSignedIn = mock(() => {});
+      const { root } = await tui.createRoot();
+      try {
+        await act(async () => { root.render(createElement(AuthDialogHost)); });
+        await act(async () => { requestAuthDialog({ mode: "signup", placement: "command-bar", onSignedIn }); });
+        await tui.waitForFrameToContain("Sign up with the browser instead");
+        await tui.emitKeypress({ name: "g", ctrl: true });
+        await tui.waitForFrameToContain(`Approved as ${user.email}`);
+        if (closing !== "by itself") await tui.emitKeypress({ name: "escape" }, { trackPropagation: true });
+        await tui.waitForFrameToExclude("Approved as");
+        expect(isAuthDialogOpen()).toBe(false);
+        expect(onSignedIn.mock.calls).toEqual([[user]] as never);
+      } finally {
+        poll.mockRestore();
+        start.mockRestore();
+        registerAccountSession(previous);
+        await tui.destroy();
+      }
+    });
+  }
 
   test("a refused password gets the same pointer, a failed request does not", () => {
     expect(classifyAccountError(new Error("Invalid email or password"), "login").passwordAsked).toBe(true);
@@ -543,7 +696,7 @@ describe("the account form's way in through the browser", () => {
       await act(async () => { root.render(createElement(AuthDialogHost)); });
       await act(async () => { expect(requestAuthDialog({ mode: "login", placement: "command-bar" })).toBe(true); });
       const form = await tui.waitForFrameToContain("Forgot password?");
-      expect(form).not.toContain("Sign in with the browser instead");
+      expect(form).not.toContain("with the browser instead");
       await tui.emitKeypress({ name: "escape" });
       expect(isAuthDialogOpen()).toBe(false);
     } finally {
