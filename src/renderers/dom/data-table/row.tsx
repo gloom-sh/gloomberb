@@ -226,6 +226,7 @@ function WebDataTableRowInner<
   onTableMouseDown,
   onActivateRow,
   onRowContextMenu,
+  onRowHover,
   onRowMouseDown,
   onSelectRow,
   index,
@@ -256,6 +257,7 @@ function WebDataTableRowInner<
   onTableMouseDown?: (event: any) => void;
   onActivateRow?: (item: T, index: number) => void;
   onRowContextMenu?: DataTableProps<T, C>["onRowContextMenu"];
+  onRowHover?: DataTableProps<T, C>["onRowHover"];
   onRowMouseDown?: DataTableProps<T, C>["onRowMouseDown"];
   onSelectRow: (item: T, index: number) => void;
   index: number;
@@ -414,6 +416,8 @@ function WebDataTableRowInner<
         focusPane();
         onRowContextMenu?.(item, index, eventWithCellCoordinates(event));
       }}
+      onMouseEnter={onRowHover && (() => onRowHover(item, index))}
+      onMouseLeave={onRowHover && (() => onRowHover(null, -1))}
       onDoubleClick={(event) => {
         focusPane();
         event.preventDefault();

@@ -2084,6 +2084,8 @@ export const zhCN: Record<string, string> = {
   "news:SENTIMENT": "情绪",
   "news:Sentiment": "新闻情绪",
   "news:SCORE": "评分",
+  "news:Top": "头条",
+  "news:Latest": "最新",
   "news:positive": "正面",
   "news:negative": "负面",
   "news:neutral": "中性",

@@ -135,6 +135,7 @@ function OpenTuiDataTableRowInner<
   item,
   itemKey,
   onRowContextMenu,
+  onRowHover,
   onRowMouseDown,
   onTableMouseDown,
   renderCell,
@@ -181,6 +182,7 @@ function OpenTuiDataTableRowInner<
   item: T;
   itemKey: string;
   onRowContextMenu?: DataTableProps<T, C>["onRowContextMenu"];
+  onRowHover?: DataTableProps<T, C>["onRowHover"];
   onRowMouseDown?: DataTableProps<T, C>["onRowMouseDown"];
   onTableMouseDown?: DataTableProps<T, C>["onTableMouseDown"];
   renderCell: DataTableProps<T, C>["renderCell"];
@@ -317,6 +319,8 @@ function OpenTuiDataTableRowInner<
         focusPane();
         onRowContextMenu?.(item, index, event);
       }}
+      onMouseOver={onRowHover && (() => onRowHover(item, index))}
+      onMouseOut={onRowHover && (() => onRowHover(null, -1))}
     >
       {displayColumns.map((column, columnIndex) => {
         const frozen = columnIndex === 0 && frozenColumnOffset !== undefined;
@@ -405,6 +409,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
   visibleRangeBuffer,
   onRowMouseDown,
   onRowContextMenu,
+  onRowHover,
   rowContextMenuSurface = false,
   renderCell,
   selectedTextOverridesCellColor = false,
@@ -1162,6 +1167,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
                     item={item}
                     itemKey={itemKey}
                     onRowContextMenu={onRowContextMenu}
+                    onRowHover={onRowHover}
                     onRowMouseDown={onRowMouseDown}
                     onTableMouseDown={onTableMouseDown}
                     renderCell={renderCell}

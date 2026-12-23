@@ -1,5 +1,5 @@
 import { getLanguage, tf } from "../../../../../../i18n";
-import { hasClockText, readerDate } from "../../../../../../utils/utc-time";
+import { formatReaderClock, hasClockText, readerDate } from "../../../../../../utils/utc-time";
 import { newsLabel } from "../news-labels";
 import { TextAttributes } from "../../../../../../ui";
 import type { MarketNewsItem } from "../../../../../../types/news-source";
@@ -15,6 +15,8 @@ import { listedHeadline, routineNoticeFields } from "../../../../../../news/news
 
 /** "Mon 09:10", or "Sep 18, 25" for a story from another year. */
 export const NEWS_TIME_WIDTH = 10;
+/** "09:10", in a list whose day headers name the day. */
+export const NEWS_CLOCK_WIDTH = 5;
 /** Publishers and X handles: "GlobeNewswire", "@unusual_whales". */
 export const NEWS_SOURCE_WIDTH = 15;
 /** Below this the headline takes room back from the other columns. */
@@ -41,6 +43,11 @@ export function newsListTime(publishedAt: Date, now: number): string {
 
 export function newsTimeCell(article: MarketNewsItem, now = Date.now()): NewsRowCell {
   return { text: newsListTime(article.publishedAt, now), color: colors.textDim };
+}
+
+/** A story's time under a header that names its day. */
+export function newsClockCell(article: MarketNewsItem): NewsRowCell {
+  return { text: formatReaderClock(article.publishedAt.getTime()) || MISSING_VALUE, color: colors.textDim };
 }
 
 /** The zone news times read in, as a header over them names it: `HKT`, `PT`, `UTC`. */
