@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { initDataDir, saveConfig, watchExternalConfigChanges } from "./index";
-import { createBlankLayout, createDefaultConfig, getPlacedPaneInstanceIds, type AppConfig, type DockLayoutNode, type LayoutConfig } from "../../../types/config";
+import { createBlankLayout, createDefaultConfig, getPlacedPaneInstanceIds, type AppConfig, type DockLayoutNode, type LayoutConfig, type SavedLayout } from "../../../types/config";
 import { buildSplitAroundNode, getDockedInstanceIds } from "../../../layout/pane-manager/dock-tree";
 
 const tempDirs: string[] = [];
@@ -269,6 +269,47 @@ describe("config.json shared with another program", () => {
         await saveConfig(app);
         const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as AppConfig;
         for (const config of [app, saved]) expect({ theme: config.theme, view: view(config) }).toEqual({ theme, view: own });
+        expect(taken).toBe(changes);
+      }
+    } finally {
+      stop();
+    }
+  });
+
+  const onChart = { "ticker-detail": { activeTabId: "chart" } };
+  test.each([
+    { kind: "missing from the other app's save", own: onChart, other: undefined },
+    { kind: "empty in the other app's save", own: onChart, other: {} },
+    { kind: "missing here", own: undefined, other: onChart },
+    { kind: "empty here", own: {}, other: onChart },
+    { kind: "here for another pane only", own: { help: { page: 2 } }, other: onChart },
+  ])("an open app keeps its view of a pane whose saved state is $kind", async ({ own, other }) => {
+    const dataDir = await mkdtemp(join(tmpdir(), "gloomberb-shared-view-"));
+    tempDirs.push(dataDir);
+    process.env.GLOOMBERB_HOME = dataDir;
+    const root = buildSplitAroundNode(leaf("ticker-detail"), "help", "right");
+    const home = (dockRoot: DockLayoutNode, paneState: SavedLayout["paneState"]) =>
+      workspace([{ id: "home", name: "Home", layout: docked(dockRoot), paneState }], 0);
+    await saveConfig({ ...createDefaultConfig(dataDir), ...home(root, own) });
+    let app = await initDataDir(dataDir);
+    let taken = 0;
+    const stop = watchExternalConfigChanges(dataDir, (change) => { app = change.apply(app); taken += 1; });
+    try {
+      // The other app saves its view alone, then opens a pane that starts on its second page, then closes it.
+      const steps = [
+        { dockRoot: root },
+        { dockRoot: buildSplitAroundNode(root, "news", "right"), opened: { news: { page: 2 } } },
+        { dockRoot: root },
+      ];
+      for (const [changes, { dockRoot, opened }] of steps.entries()) {
+        const theirs = home(dockRoot, opened ? { ...other, ...opened } : other);
+        await writeFromAnotherProgram(dataDir, `(config) => ({ ...config, ...${JSON.stringify(theirs)} })`);
+        await saveConfig(app);
+        const saved = JSON.parse(await readFile(join(dataDir, "config.json"), "utf-8")) as AppConfig;
+        for (const config of [app, saved]) {
+          expect(getPlacedPaneInstanceIds(config.layout).sort()).toEqual(getDockedInstanceIds(dockRoot).sort());
+          expect(config.layouts[0]!.paneState ?? {}).toEqual({ ...own, ...opened });
+        }
         expect(taken).toBe(changes);
       }
     } finally {
