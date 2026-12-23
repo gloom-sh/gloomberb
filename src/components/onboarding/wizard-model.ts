@@ -102,7 +102,7 @@ export type BrokerOption = {
 
 /** How a choice connects and what that costs. Its label names the broker already, so the room goes to the cost. */
 function describeMethod(entry: BrokerDirectoryEntry, method: BrokerMethod): string {
-  const tradeoff = brokerMethodTradeoff(method);
+  const tradeoff = brokerMethodTradeoff(entry, method);
   if (!tradeoff) return brokerMethodLabel(entry, method);
   return `${method.kind === "device" ? t("On this device") : brokerMethodLabel(entry, method)} · ${tradeoff}`;
 }

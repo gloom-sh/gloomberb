@@ -56,7 +56,7 @@ function BrokersPane({ focused, width, height }: PaneProps) {
   const paneId = usePaneInstanceId();
   const brokerAccounts = useAppSelector((state) => state.brokerAccounts);
   const brokerSyncErrors = useAppSelector((state) => state.brokerSyncErrors);
-  const { getBrokerAdapter, getBrokerLogo } = usePluginBrokerActions();
+  const { getBrokerAdapter, getBrokerLogo, getBrokerPluginId } = usePluginBrokerActions();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   // The profile is remembered by id so a reload lands on the same row.
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedId", null);
@@ -174,7 +174,10 @@ function BrokersPane({ focused, width, height }: PaneProps) {
   }, [setDetailOpen, startAddFlow]);
 
   const flexAdapter = selectedRow && !busy
-    ? flexAlternative(selectedRow.instance, signInReads.get(selectedRow.id), config.brokerInstances, getBrokerAdapter)
+    ? flexAlternative(selectedRow.instance, signInReads.get(selectedRow.id), config.brokerInstances, (brokerType) => (
+      // A plugin switched off keeps its adapter registered.
+      config.disabledPlugins.includes(getBrokerPluginId(brokerType) ?? "") ? null : getBrokerAdapter(brokerType)
+    ))
     : null;
   const { startFlex } = addFlow;
   const connectWithFlex = useCallback(() => {

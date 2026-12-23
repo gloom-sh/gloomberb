@@ -73,14 +73,15 @@ export function brokerFlexMode(adapter: BrokerAdapter): BrokerConfigFieldOption 
 }
 
 /**
- * What connecting this way costs, in a few words beside its label: a sign-in the broker ends on a
- * clock, or a statement that is read once a day. Null where there is nothing to say.
+ * What connecting this way costs, in a few words beside its label, for a broker that ends each sign-in
+ * on a clock: that, or a statement read once a day. Null where the sign-in lasts, as nothing sets the
+ * two apart then, and where the backend does not say.
  */
-export function brokerMethodTradeoff(method: BrokerMethod): string | null {
-  if (method.kind === "signed-in") {
-    const days = Math.round((method.broker.signInLifetimeMs ?? 0) / DAY_MS);
-    return days > 1 ? tf("Ends every {count} days", { count: days }) : null;
-  }
+export function brokerMethodTradeoff(entry: BrokerDirectoryEntry, method: BrokerMethod): string | null {
+  const signIn = entry.methods.find((candidate) => candidate.kind === "signed-in");
+  const days = Math.round((signIn?.broker.signInLifetimeMs ?? 0) / DAY_MS);
+  if (days < 2) return null;
+  if (method.kind === "signed-in") return tf("Ends every {count} days", { count: days });
   // Named, since the adapter may connect in other ways that this does not describe.
   const flex = brokerFlexMode(method.adapter);
   return flex ? tf("{mode}: daily updates while its token lasts", { mode: t(flex.label) }) : null;

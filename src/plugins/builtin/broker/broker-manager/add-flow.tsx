@@ -429,7 +429,7 @@ export function BrokerAddFlowContent({
   }
 
   if (step.kind === "method") {
-    const tradeoffs = step.entry.methods.map((method) => brokerMethodTradeoff(method) ?? undefined);
+    const tradeoffs = step.entry.methods.map((method) => brokerMethodTradeoff(step.entry, method) ?? undefined);
     return (
       <ChoiceList
         focused={focused}

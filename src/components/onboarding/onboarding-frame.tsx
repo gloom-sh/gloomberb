@@ -560,8 +560,8 @@ export function OnboardingChoiceList({
           return (
             <Box
               key={item.id}
-              height={item.description ? 2 : 1}
               flexDirection="column"
+              flexShrink={0}
               backgroundColor={rowBg}
               onMouseDown={() => {
                 if (item.disabled) return;
@@ -582,7 +582,8 @@ export function OnboardingChoiceList({
                 {item.detail ? <Text fg={colors.textMuted}>{item.detail}</Text> : null}
               </Box>
               {item.description ? (
-                <Box height={1} paddingLeft={2} overflow="hidden">
+                // Takes the lines it needs: a cut one would lose what the choice costs.
+                <Box paddingLeft={2} minWidth={0}>
                   <Text fg={selected ? colors.text : colors.textMuted}>{item.description}</Text>
                 </Box>
               ) : null}

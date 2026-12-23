@@ -1386,17 +1386,18 @@ describe("choosing Flex or a sign-in", () => {
   };
   const signIn = { ...createDemoBroker(), id: "signed-in", configSchema: [] };
   const signInBroker = { id: "ibkr", name: "Interactive Brokers", capabilities: { singleConnection: false } } as SignedInBroker;
-  const tradeoffs = (broker: Partial<SignedInBroker>, adapters: BrokerAdapter[]) =>
-    buildBrokerDirectory({ signedIn: [{ ...signInBroker, ...broker }], adapters: [signIn, ...adapters] })[0]!.methods.map(brokerMethodTradeoff);
+  const tradeoffs = (broker: Partial<SignedInBroker>, adapter: BrokerAdapter) => {
+    const [entry] = buildBrokerDirectory({ signedIn: [{ ...signInBroker, ...broker }], adapters: [signIn, adapter] });
+    return entry!.methods.map((method) => brokerMethodTradeoff(entry!, method));
+  };
 
-  test("each method says what it costs, and nothing the server or the adapter did not say", () => {
-    expect(tradeoffs({ signInLifetimeMs: 7 * 86_400_000 }, [ibkr])).toEqual([
-      "Ends every 7 days",
-      "Flex (read-only): daily updates while its token lasts",
-    ]);
-    // An older server, and a broker whose sign-in or adapter has no such limit.
-    expect(tradeoffs({}, [ibkr])[0]).toBeNull();
-    expect(tradeoffs({}, [{ ...createDemoBroker(), id: "ibkr" }])).toEqual([null, null]);
+  test("each method says what it costs once the server says how long a sign-in lasts, and nothing before", () => {
+    const week = { signInLifetimeMs: 7 * 86_400_000 };
+    expect(tradeoffs(week, ibkr)).toEqual(["Ends every 7 days", "Flex (read-only): daily updates while its token lasts"]);
+    // An older server, or a broker whose sign-in has no such limit.
+    expect(tradeoffs({}, ibkr)).toEqual([null, null]);
+    // An adapter that declares no Flex is not described as one.
+    expect(tradeoffs(week, { ...createDemoBroker(), id: "ibkr" })).toEqual(["Ends every 7 days", null]);
   });
 
   test("Flex is offered beside a sign-in that ended or is about to, and only where it can be added", () => {
