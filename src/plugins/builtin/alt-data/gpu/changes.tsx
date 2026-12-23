@@ -16,6 +16,11 @@ import { gpuAvailability, gpuBasisLabel, gpuChange, gpuEventDate, gpuEventSectio
 import { formatReaderClockLabel, parseInstant } from "../../../../utils/utc-time";
 import { useReaderClockZone } from "../../../../components/use-reader-clock-zone";
 
+/** What the tab lists. Capacity notes flip all day, so the price moves come first and apart. */
+const VIEWS = [{ value: "price", label: "Prices" }, { value: "availability", label: "Availability" }, { value: "all", label: "All" }];
+const viewKind = (view: string): GpuEvent["kind"] | undefined => view === "all" ? undefined : view === "availability" ? "availability" : "price";
+const EMPTY_TITLES: Record<string, string> = { price: "No price changes recorded yet.", availability: "No availability changes recorded yet." };
+
 type ChangeRow = SectionedRow<GpuEvent>;
 const rowKey = (row: ChangeRow) => row.key;
 const availabilityMove = (event: GpuEvent) => `${event.oldAvailability ?? MISSING_VALUE} → ${event.newAvailability ?? MISSING_VALUE}`;
@@ -65,10 +70,12 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
   models: readonly string[]; model: string; setModel: (value: string) => void; reloadBoard: () => void; width: number; height: number; focused: boolean;
 }) {
   const colors = useThemeColors();
-  const loader = useCallback((force: boolean) => loadGpuEvents(model || undefined, force), [model]);
+  const [view, setView] = usePluginPaneState<string>("changesView", "price");
+  const kind = viewKind(view);
+  const loader = useCallback((force: boolean) => loadGpuEvents(model || undefined, force, kind), [model, kind]);
   const resource = usePaneResource(loader, {
     focused,
-    initialData: () => getCachedGpuEvents(model || undefined),
+    initialData: () => getCachedGpuEvents(model || undefined, kind),
     clearOnError: isAccessDenied,
     refreshKey: { onReload: (reload) => { reloadBoard(); reload(); } },
   });
@@ -126,11 +133,11 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
 
   // A GPU picked from the filter loads under it; the filter stays.
   return <DataTableView<ChangeRow> columns={columns} columnDropOrder={CHANGE_COLUMN_DROP_ORDER} items={items} rootWidth={width} rootHeight={height} focused={focused}
-    rootBefore={<GpuModelQuery models={models} model={model} setModel={setModel} width={width} />}
+    rootBefore={<GpuModelQuery models={models} model={model} setModel={setModel} width={width} view={{ value: view, options: VIEWS, onChange: setView, label: "Changes" }} />}
     status={resource.data ? undefined : { loading: resource.loading, error: resource.error, subject: "GPU price changes" }}
     selection={{ kind: "id", selectedId: selected && items.some((item) => item.key === selected) ? selected : firstId, getId: rowKey,
       onChange: (id) => setSelected(String(id)) }}
     isNavigable={isSectionedItemRow} renderSectionHeader={renderSectionedRowHeader}
     getItemKey={rowKey} onActivate={(row) => setSelected(row.key)} sortColumnId={null} sortDirection="desc"
-    selectedTextOverridesCellColor renderCell={renderCell} emptyStateTitle={resource.data?.payload.access?.locked ? "Full change history is available with Pro." : "No price or availability changes recorded yet."} />;
+    selectedTextOverridesCellColor renderCell={renderCell} emptyStateTitle={resource.data?.payload.access?.locked ? "Full change history is available with Pro." : EMPTY_TITLES[view] ?? "No price or availability changes recorded yet."} />;
 }

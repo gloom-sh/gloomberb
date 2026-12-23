@@ -585,7 +585,22 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
   const shown = kept.some((hint) => !hint.besideOthers && !hint.disabled) ? kept : kept.filter((hint) => !hint.besideOthers);
 
   if (info.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
-  return { info: savedCopyFirst(info.map(readableFailure)), hints: shown, menu, keys };
+  return { info: distinctSegments(savedCopyFirst(info.map(readableFailure))), hints: shown, menu, keys };
+}
+
+/**
+ * Two parts of a pane can say the same thing under the same id. The row is keyed by id, and a repeated key leaves
+ * the second `loading` on screen after both have loaded: progress is said once, anything else keeps an id of its own.
+ */
+function distinctSegments(info: PaneFooterSegment[]): PaneFooterSegment[] {
+  const seen = new Map<string, number>();
+  const next = info.flatMap((segment) => {
+    const count = seen.get(segment.id) ?? 0;
+    seen.set(segment.id, count + 1);
+    if (!count) return [segment];
+    return segment.progress ? [] : [{ ...segment, id: `${segment.id}:${count + 1}` }];
+  });
+  return seen.size === info.length ? info : next;
 }
 
 /** Skips `age` segments and blank text-only segments so empty separators are never drawn. */

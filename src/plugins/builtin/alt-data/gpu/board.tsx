@@ -4,7 +4,7 @@ import type { GpuBoardRow, GpuSettle } from "../../../../api-client/gpu";
 import { isAccessDenied } from "../../../../api-client/errors";
 import {
   Badge, buildSectionedRows, ChartTableHeader, DataTableView, EMPTY_TABLE_CELL, getTableWidth, isSectionedItemRow, QueryBar,
-  renderSectionedRowHeader, type DataTableCell, type DataTableColumn, type SectionedRow,
+  renderSectionedRowHeader, type DataTableCell, type DataTableColumn, type QueryBarView, type SectionedRow,
 } from "../../../../components";
 import { PriceSparkline } from "../../../../components/price-sparkline/view";
 import { useAsyncResource } from "../../../../public/react";
@@ -18,6 +18,7 @@ import {
   GPU_SETTLE_SECTION, gpuAvailability, gpuBoardSections, gpuChange, gpuChangeColor, gpuChangesLocked, gpuChangeWindows, gpuHeadline, gpuPrice, gpuPriceLadder,
   gpuSettleRows, gpuShortSource, gpuSameDay, gpuSparklineSeries, gpuTime, gpuVariant, isGpuSettleRow, type GpuBoardItem, type GpuChangeKey,
 } from "./model";
+import { gpuTermText } from "./terms";
 import { formatReaderClock, parseInstant } from "../../../../utils/utc-time";
 
 type BoardRow = SectionedRow<GpuBoardItem>;
@@ -28,10 +29,10 @@ const CHANGE_LABELS: Record<GpuChangeKey, string> = { change1d: "1D", change7d: 
 const MIN_TREND_POINTS = 3;
 
 /** The GPU picker: the GPUs on the board, or on a free board every GPU, since each has its own free preview. */
-export function GpuModelQuery({ models, model, setModel, width, allowAll = true }: {
-  models: readonly string[]; model: string; setModel: (value: string) => void; width: number; allowAll?: boolean;
+export function GpuModelQuery({ models, model, setModel, width, allowAll = true, view }: {
+  models: readonly string[]; model: string; setModel: (value: string) => void; width: number; allowAll?: boolean; view?: QueryBarView<any>;
 }) {
-  return <QueryBar width={width} filters={[{ id: "gpu", label: "GPU", value: model, ...(allowAll ? { defaultValue: "" } : {}),
+  return <QueryBar width={width} view={view} filters={[{ id: "gpu", label: "GPU", value: model, ...(allowAll ? { defaultValue: "" } : {}),
     options: [...(allowAll ? [{ value: "", label: "All GPUs" }] : []), ...models.map((value) => ({ value, label: value }))], onChange: setModel }]} />;
 }
 
@@ -69,13 +70,15 @@ export function GpuVariantChips({ row, width, selected = false, plain = false }:
   </Box>;
 }
 
+const dailyReads = (ids: string) => ids.split("\n").map((id) => ({ id, daily: true }));
+
 /** Sparklines for the series `gpuSparklineSeries` picks, one bounded request each. */
 function useHeadlineHistory(rows: readonly GpuBoardRow[], model: string): Map<string, PricePoint[]> {
   const ids = useMemo(() => gpuSparklineSeries(rows, model).join("\n"), [rows, model]);
-  const loader = useCallback((force: boolean) => loadGpuHistoryGroup(ids.split("\n"), force), [ids]);
+  const loader = useCallback((force: boolean) => loadGpuHistoryGroup(dailyReads(ids), force), [ids]);
   const scope = useCloudDisplayScope();
   const resource = useAsyncResource(ids && scope ? loader : null, {
-    initialData: () => getCachedGpuHistoryGroup(ids.split("\n")), clearOnError: isAccessDenied, keepPreviousData: scope,
+    initialData: () => getCachedGpuHistoryGroup(dailyReads(ids)), clearOnError: isAccessDenied, keepPreviousData: scope,
   });
   return useMemo(() => resource.data ? new Map(ids.split("\n").map((id, index) => {
     const points = (resource.data!.histories[index]?.payload.points ?? [])
@@ -117,8 +120,9 @@ function boardColumns(width: number, options: {
 /** The name cell as wide as the column is drawn, which CSS may stretch past its set cells, with its first line on top. */
 const NAME_CELL_STYLE = { width: "100%", minWidth: 0, alignContent: "flex-start" };
 
-/** How many providers or offers a headline row's price is taken over, as the name column says after the name. */
+/** What follows a name: how many providers or offers a headline row's price is taken over, or what a reserved rate commits to. */
 function sourceSample(row: GpuBoardRow): string {
+  if (row.term) return gpuTermText(row);
   if (!gpuHeadline(row) || !row.stats) return "";
   const unit = row.providerClass === "aggregate" ? "provider" : "offer";
   return `${row.stats.n} ${unit}${row.stats.n === 1 ? "" : "s"}`;
