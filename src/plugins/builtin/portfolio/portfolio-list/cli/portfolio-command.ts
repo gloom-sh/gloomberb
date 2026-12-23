@@ -40,7 +40,7 @@ import {
   setPortfolioCash,
   setPortfolioTargetWeight,
 } from "../../../../../portfolio/mutations";
-import { findCollection, listingLabel, renderCollectionOverview, showCollection } from "./render";
+import { findCollection, renderCollectionOverview, showCollection } from "./render";
 import { resolvePortfolioTotalsCurrency } from "../summary/totals";
 import {
   CASH_SYMBOL,
@@ -89,6 +89,7 @@ import { readNameEntries } from "../../../../../cli/name-entries";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
 import { readPriceWindow, type PriceWindow } from "../../../../../utils/price-window";
 import { errorMessage } from "../../../../../utils/errors";
+import { listingLabel } from "./collection-quotes";
 
 const ADD_USAGE = "Usage: gloom portfolio add <portfolio> <symbols...> [--file <path>]";
 const CREATE_USAGE = "Usage: gloom portfolio create <name> [--currency <code>]";

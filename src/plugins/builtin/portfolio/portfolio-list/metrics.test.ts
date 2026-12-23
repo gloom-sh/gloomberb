@@ -17,7 +17,6 @@ import { parseWithholding } from "./income";
 import { fitPortfolioColumns } from "./table";
 import { allocationSummaryRows } from "./allocation-rows";
 import { buildPortfolioFxFooterSegment, buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
-import { costBasisFxLabel, costBasisFxNotes, costFxColumns, directFxFields, valuePortfolioPositions } from "./cli/render";
 import { collectionHoldingsHeadless } from "./headless";
 import { adoptHeldPortfolioCurrencies } from "../../../../portfolio/mutations";
 import {
@@ -42,6 +41,7 @@ import { positionsImportCost } from "../../../../portfolio/positions-import/desc
 import { ticketMoney, ticketOrderTotal, ticketPreviewCurrency } from "../../broker/broker-trading/ticket-parts";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 import { withBaseCurrency } from "../../../../utils/base-currency";
+import { costBasisFxLabel, costBasisFxNotes, costFxColumns, directFxFields, valuePortfolioPositions } from "./cli/valuation";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));
