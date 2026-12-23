@@ -23,10 +23,12 @@ import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { cpuMs } from "../../test-support/cpu-time";
 import { createTestTicker } from "../../test-support/ticker";
 import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
-import { MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS, parsePositionsFile, type SkipKind } from "./parse";
+import { parsePositionsFile, } from "./parse";
 import { MALFORMED_EXCHANGE_KEPT_REASON, malformedKeptLine, partitionKeptHoldings, positionsImportStatus } from "./describe";
 import { brokerVenueCodes, chooseIsinListing, conflictingIbkrVenues, type IsinListingHints } from "./listing";
 import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, StalePositionsImportError, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";
+import { MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS } from "./ibkr-rows";
+import type { SkipKind } from "./rows";
 
 const NOW = new Date("2025-02-01T12:00:00Z");
 const portfolio: Portfolio = { id: "main", name: "Main", currency: "USD" };

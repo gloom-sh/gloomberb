@@ -9,8 +9,9 @@ import type { TickerMetadata, TickerRecord } from "../../types/ticker";
 import { isUsEquityExchange, isUsOtcVenue, parsePublicTickerKey } from "../../utils/exchanges";
 import { compatibleVenues } from "../../utils/portfolio-venue";
 import { portfolioExchange } from "../display-ticker";
+import { readCusip, readIsin } from "./cells";
 import { importListingIdentity, importListingKey, listingMismatch, recognizedVenue } from "./listing";
-import { readCusip, readIsin, type FilePosition, type SkipKind, type SkippedFileRow } from "./parse";
+import type { FilePosition, SkipKind, SkippedFileRow } from "./rows";
 
 export function resolvedListingIdentity(ticker: TickerRecord): { symbol: string; exchange: string } {
   const saved = portfolioExchange(ticker.metadata);

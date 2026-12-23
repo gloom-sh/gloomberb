@@ -8,7 +8,7 @@ import type { TickerRecord } from "../../types/ticker";
 import { heldCurrencyUnit } from "../../utils/currency-units";
 import { portfolioExchange } from "../display-ticker";
 import { BROKER_LAYOUTS } from "./brokers";
-import { POSITIONS_LAYOUT_NAMES, type PositionsLayoutId } from "./parse";
+import { POSITIONS_LAYOUT_NAMES, type PositionsLayoutId } from "./columns";
 import { sameCost, type PositionsImportRow } from "./plan";
 
 /** The rows a preview lists of each kind; past this many, a line counts the rest. */

@@ -1,5 +1,5 @@
 import { isKnownExchangeCode } from "../../utils/exchanges";
-import type { PositionsColumn } from "./parse";
+import type { PositionsColumn } from "./columns";
 
 export type BrokerLayoutId = "ibkr" | "moomoo" | "tiger" | "longbridge" | "webull" | "saxo" | "bea";
 

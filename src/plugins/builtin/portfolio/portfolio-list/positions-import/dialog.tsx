@@ -26,7 +26,7 @@ import {
   positionsImportShowsCurrency,
   positionsImportStatus,
 } from "../../../../../portfolio/positions-import/describe";
-import type { PositionsFile, SkippedFileRow } from "../../../../../portfolio/positions-import/parse";
+import type { PositionsFile, } from "../../../../../portfolio/positions-import/parse";
 import {
   buildPositionsImportPlan,
   replaceRefusal,
@@ -48,6 +48,7 @@ import { portfolioExchange } from "../../../../../portfolio/display-ticker";
 import { isPlainKey } from "../../../../../utils/keyboard";
 import { wrapTextLines } from "../../../../../utils/text-wrap";
 import type { PositionSymbolLookup } from "./lookup";
+import type { SkippedFileRow } from "../../../../../portfolio/positions-import/rows";
 
 const chooseFailed = logFailure("portfolio-list.positions-import", "Choose listings failed");
 

@@ -9,8 +9,7 @@ import { defaultImportPortfolioName, partitionKeptHoldings, positionsImportSourc
 import {
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
-  PositionsFileError,
-} from "../../../../../portfolio/positions-import/parse";
+  } from "../../../../../portfolio/positions-import/parse";
 import { applyPositionsImportPlan, type PositionsImportChoice, type PositionsImportPlan } from "../../../../../portfolio/positions-import/plan";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { syncConfigActiveLayoutState, useAppDispatch, useAppStateRef } from "../../../../../state/app/context";
@@ -31,6 +30,7 @@ import {
 } from "./dialog";
 import { lookUpFilePositions, type PositionSymbolLookup } from "./lookup";
 import { readPositionsFilePath } from "./read-file";
+import { PositionsFileError } from "../../../../../portfolio/positions-import/cells";
 
 /** The terminal dialog's border and padding, around the preview's columns. */
 const TERMINAL_DIALOG_INSET = 6;
