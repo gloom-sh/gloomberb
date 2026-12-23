@@ -5,6 +5,7 @@ import {
   type UsageCountsPayload,
   type UsageCountsSurface,
 } from "../api-client";
+import { isCloudOff } from "../api-client/cloud-switch";
 import { isOfficialPluginRepo } from "../plugins/reviewed-pins";
 import { listExternalPlugins } from "../plugins/external-runtime";
 import type { PluginRegistry } from "../plugins/registry";
@@ -77,7 +78,7 @@ export function usageCountsEnabled(
   config: { telemetry?: TelemetryConfig } | null | undefined,
   env: Record<string, string | undefined> = {},
 ): boolean {
-  if (config?.telemetry?.usage === false) return false;
+  if (isCloudOff() || config?.telemetry?.usage === false) return false;
   return !telemetryOptedOut(env);
 }
 

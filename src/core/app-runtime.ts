@@ -4,6 +4,7 @@ import { followDataServiceHealth } from "../market-data/connection-follow";
 import { NewsService, type NewsServiceOptions } from "../news/aggregator";
 import { cloudNewsSession, cloudNewsSnapshotScope } from "../news/cloud-session";
 import { apiClient } from "../api-client";
+import { applyCloudSwitch } from "../api-client/cloud-switch";
 import { hasProAccess } from "../api-client/plan-rules";
 import { getSharedNewsService, setSharedNewsService } from "../news/hooks";
 import { PluginRegistry } from "../plugins/registry";
@@ -52,6 +53,7 @@ export function createAppRuntime({
   config, plugins, externalPlugins, persistence, tickerRepository, dataProvider,
   registryOptions, newsOptions, configure, onReady, onPluginError,
 }: AppRuntimeOptions): Runtime {
+  applyCloudSwitch(config);
   const pluginRegistry = new PluginRegistry(dataProvider, tickerRepository, persistence, registryOptions);
   // Usage counts keep a mnemonic for these; a plugin installed later is not one of them.
   rememberBuiltinPlugins(plugins.filter((plugin) => !externalPlugins?.some((entry) => entry.plugin === plugin)));

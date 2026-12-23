@@ -141,7 +141,7 @@ Expect `6251.25`, `snapshot`, `poll` and distinct trade/retrieval timestamps. Th
 
 ## Running without Gloom Cloud
 
-To run Gloom entirely on your own market-data or broker plugins with no Gloom Cloud data, sync, sign-in prompts, or upgrade banners, disable the built-in `gloomberb-cloud` plugin before reading quotes:
+To run Gloom entirely on your own market-data or broker plugins, disable the built-in `gloomberb-cloud` plugin. Nothing is sent to Gloom Cloud while it is off, including crash reports and usage counts:
 
 ```bash
 gloom plugin disable gloomberb-cloud
@@ -149,7 +149,11 @@ gloom plugin link ./licensed-feed-demo
 gloom quote ESZ26:CME --json
 ```
 
-Re-enable it anytime with `gloom plugin enable gloomberb-cloud`. Existing installable market-data and broker plugins (such as IBKR, Equibles, and FXMacroData) plug into the same router alongside direct client-side sources (SEC filings, FRED, Treasury daily, NY Fed primary dealers, Nasdaq halts).
+Most functions need Gloom Cloud and say "Gloom Cloud is off" until a plugin brings their data. Quotes, charts, options, news, financials, SEC filings and economic series are among them. IBKR, Equibles, FXMacroData and other market-data and broker plugins plug into the same router.
+
+These built-in functions read a public source directly and keep working: Treasury auctions (`AUCT`) and the daily statement (`DTS`), New York Fed primary dealers (`PDLR`), Nasdaq halts (`HALT`), FINRA bond trades (`TRACE`), SEC comment letters (`CLTR`), and Fear & Greed (`FNG`, from CNN). So do your own notes and the option calculator (`OVME`).
+
+Re-enable it anytime with `gloom plugin enable gloomberb-cloud`; an open app loads what was missing.
 
 In `quote --json`, check each row's `quote.providerId`, `dataSource`, `lastTradeTime` and `retrievedAt`. Restart running Gloom apps after linking or editing. Doctor checks compatibility/builds, not feed access.
 

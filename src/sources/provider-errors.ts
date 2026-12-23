@@ -1,5 +1,6 @@
 import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-failure";
 import { OperationTimeoutError } from "../utils/async-deadline";
+import { isCloudOff } from "../api-client/cloud-switch";
 import { ApiRequestError, isTransientFailure, wasAskedTwice } from "../api-client/errors";
 import type { PriceHistoryResult } from "../types/price-history";
 import { errorMessage } from "../utils/errors";
@@ -186,7 +187,7 @@ export function noProviderError(message: string, note: ProviderMissNote | undefi
   if (note?.failure instanceof ApiRequestError && note.failure.status === 429) {
     return new NoProviderError(rateLimitedMessage(symbol, note.failure.retryAfterMs), note.failure);
   }
-  return new NoProviderError(message, note?.failure);
+  return new NoProviderError(isCloudOff() ? `${message}: Gloom Cloud is off` : message, note?.failure);
 }
 
 /**

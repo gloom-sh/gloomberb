@@ -25,6 +25,7 @@ import { parsePublicTickerKey } from "../utils/exchanges";
 import { futuresListingVenue } from "../utils/futures-generic";
 
 import { DEFAULT_API_URL, getCloudApiBaseUrl } from "./base-url";
+import { assertCloudOn, isCloudOff } from "./cloud-switch";
 
 export { DEFAULT_API_URL, getCloudApiBaseUrl };
 
@@ -628,6 +629,7 @@ export class CloudApiRequestTransport {
    * nothing is buffered or JSON-parsed here, so the body stays a live stream.
    */
   async openStream(path: string, options: RequestInit = {}): Promise<Response> {
+    assertCloudOn();
     throwIfRequestAborted(options.signal);
     const streamFetch = this.fetchTransport ? null : getCloudApiStreamFetch();
     if (!streamFetch) {
@@ -728,6 +730,7 @@ export class CloudApiRequestTransport {
     callerSignal: AbortSignal | null | undefined,
     run: (signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
+    assertCloudOn();
     const controller = new AbortController();
     const abortFromCaller = () => controller.abort(callerSignal?.reason);
     if (callerSignal?.aborted) {
@@ -872,7 +875,7 @@ export class CloudApiRequestTransport {
 
   /** Asks `/health` now whether the unreachable service answers; the next check is scheduled once this one is done. */
   private runRecoveryCheck(): void {
-    if (!this.unreachable || this.recoveryProbe) return;
+    if (!this.unreachable || this.recoveryProbe || isCloudOff()) return;
     const generation = this.recoveryGeneration;
     this.lastRecoveryProbeAt = Date.now();
     this.recoveryDelayMs = Math.min(this.recoveryDelayMs * 2, RECOVERY_PROBE_MAX_MS);
@@ -909,7 +912,7 @@ export class CloudApiRequestTransport {
 
   /** Probes `/health` on a fresh connection to distinguish a slow server from a dead connection. */
   private checkServiceAnswers(): void {
-    if (this.probe && this.probe.expiresAt > Date.now()) return;
+    if (isCloudOff() || (this.probe && this.probe.expiresAt > Date.now())) return;
     this.probe?.controller.abort();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), SERVICE_PROBE_TIMEOUT_MS);

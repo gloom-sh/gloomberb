@@ -7,6 +7,7 @@ import {
 import { CloudApiSocket, SOCKET_CONNECT_TIMEOUT_MS, SOCKET_FIRST_RECONNECT_MAX_MS, SOCKET_PING_ANSWER_MS, SOCKET_QUIET_PING_MS } from "./socket";
 import { QUOTE_SUBSCRIPTION_FLUSH_MS } from "./socket-quotes";
 import { followDataServiceHealth, QUOTE_STREAM_DOWN_GRACE_MS } from "../market-data/connection-follow";
+import { applyCloudSwitch, GLOOM_CLOUD_PLUGIN_ID } from "./cloud-switch";
 import { createTestSocketDeps, TestWebSocket } from "../test-support/cloud-api";
 
 const originalWebSocket = globalThis.WebSocket;
@@ -209,6 +210,30 @@ describe("CloudApiSocket queued quote subscriptions", () => {
       socket.dispose();
     }
   });
+});
+
+test("turning the Gloom Cloud plugin off closes the connection and keeps it closed; turning it on brings it back", () => {
+  jest.useFakeTimers();
+  const sockets = installStrictWebSocket();
+  const socket = new CloudApiSocket(createTestSocketDeps(), healthWithSocketSource());
+  try {
+    socket.subscribeQuotes([{ symbol: "AAPL" }], () => {});
+    sockets[0]!.open();
+    applyCloudSwitch({ disabledPlugins: [GLOOM_CLOUD_PLUGIN_ID] });
+    socket.syncAuthState();
+    expect(sockets[0]!.closeCalls).toBe(1);
+
+    socket.subscribeQuotes([{ symbol: "MSFT" }], () => {});
+    socket.subscribeScanner("flow", () => {});
+    jest.advanceTimersByTime(10 * 60_000);
+    expect(sockets).toHaveLength(1);
+
+    applyCloudSwitch({ disabledPlugins: [] });
+    socket.syncAuthState();
+    expect(sockets).toHaveLength(2);
+  } finally {
+    socket.dispose();
+  }
 });
 
 // A half-open link (a laptop that slept, a network that changed) left prices

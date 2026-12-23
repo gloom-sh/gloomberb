@@ -1,6 +1,7 @@
 import Electrobun, { ApplicationMenu, BrowserView, Screen, Utils, type BrowserWindow } from "electrobun/bun";
 import { homedir } from "os";
 import { apiClient } from "../../../../api-client";
+import { applyCloudSwitch } from "../../../../api-client/cloud-switch";
 import { createAppServices, type AppServices } from "../../../../core/app-services";
 import {
   APP_SESSION_ID,
@@ -442,6 +443,7 @@ export class DesktopBackend {
     const previousNewsConfig = JSON.stringify(this.config?.pluginConfig?.news ?? null);
     const config = syncActiveLayout(nextConfig);
     this.config = config;
+    applyCloudSwitch(config);
     this.syncConfigAccessors();
     if (JSON.stringify(config.pluginConfig?.news ?? null) !== previousNewsConfig) {
       this.services?.newsService.reloadFeed("latest");
