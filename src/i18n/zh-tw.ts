@@ -1671,6 +1671,7 @@ export const zhTW: Record<string, string> = {
   "b: sign in with the browser instead": "b：改用瀏覽器登入",
   "Esc, then b: sign in with the browser instead": "按 Esc 後按 b：改用瀏覽器登入",
   "Sign in with the browser instead": "改用瀏覽器登入",
+  "Sign up with the browser instead": "改用瀏覽器註冊",
   "Real-time market data": "即時市場資料",
   // ── Onboarding desks ─────────────────────────────────────────
   "What do you trade most?": "你最常交易什麼？",

@@ -1662,6 +1662,7 @@ export const ko: Record<string, string> = {
   "b: sign in with the browser instead": "b: 브라우저로 로그인",
   "Esc, then b: sign in with the browser instead": "Esc 다음 b: 브라우저로 로그인",
   "Sign in with the browser instead": "브라우저로 로그인",
+  "Sign up with the browser instead": "브라우저로 가입",
   "Real-time market data": "실시간 시장 데이터",
   // ── Onboarding desks ─────────────────────────────────────────
   "What do you trade most?": "주로 무엇을 거래하나요?",

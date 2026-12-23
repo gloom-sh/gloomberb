@@ -8,6 +8,7 @@ import { useAppLanguage } from "../i18n/react";
 import { colors } from "../theme/colors";
 import { Box, Text, TextAttributes, useUiCapabilities, type InputRenderable } from "../ui";
 import { useDialogKeyboard } from "../ui/dialog";
+import { fireAndForget } from "../utils/fire-and-forget";
 import { isPlainKey } from "../utils/keyboard";
 import { forgotPasswordPlacement, validateAccountEmail, type AccountMode } from "./auth-model";
 import { useEmailAuthAttempt, type EmailAuthField } from "./email-auth-attempt";
@@ -50,10 +51,10 @@ export interface AuthFormProps {
   /** Extra actions below the buttons, e.g. the gate's QR alternative. */
   footer?: ReactNode;
   /**
-   * Leaves the form for the sign-in that goes through the browser, where the app has one. It is the way in
-   * for an account made with Google or GitHub, which has no password to type here.
+   * Opens the sign-in that goes through the browser over the form, where the app has one, and settles when
+   * it closes. It is the way in for an account made with Google or GitHub, which has no password to type here.
    */
-  onBrowserSignIn?: () => void;
+  onBrowserSignIn?: () => Promise<void>;
   reviewingPlan?: PaidCloudPlan;
   /** Whether anything is typed in it, so a dialog holding it closes on a stray click only while nothing would be lost. */
   onTypedChange?: (typed: boolean) => void;
@@ -86,6 +87,8 @@ export function AuthForm({
   const [resetState, setResetState] = useState<ResetState>("idle");
   const typed = email !== "" || password !== "";
   useEffect(() => onTypedChange?.(typed), [onTypedChange, typed]);
+  // The browser's sign-in is open over the form: what is typed now is for it, not for a field.
+  const [inBrowser, setInBrowser] = useState(false);
   const emailInputRef = useRef<InputRenderable>(null);
   const passwordInputRef = useRef<InputRenderable>(null);
   const {
@@ -102,7 +105,7 @@ export function AuthForm({
     mode,
     email,
     password,
-    onFocusField: setActiveField,
+    onFocusField: (field) => focusField(field),
     onSwitchToLogin: () => switchMode("login"),
     onAttemptStart: () => onSubmit?.(mode),
     onFailed: (_failure, attemptedMode, cause) => onRefused?.(attemptedMode, cause),
@@ -110,7 +113,10 @@ export function AuthForm({
     onSignedIn: (user) => onSignedIn?.(user),
   });
 
-  /** Moves the keyboard to a field. */
+  /**
+   * Moves the keyboard to a field, also when it is the current one already: a press on a button or a link
+   * takes the browser's focus off it without changing which field that is.
+   */
   const focusField = useCallback((field: EmailAuthField) => {
     setActiveField(field);
     if (!submitting) (field === "email" ? emailInputRef : passwordInputRef).current?.focus?.();
@@ -122,16 +128,28 @@ export function AuthForm({
     setPassword("");
     setShowPassword(false);
     setResetState("idle");
-    setActiveField(email.trim() ? "password" : "email");
+    focusField(email.trim() ? "password" : "email");
     onModeChange?.(nextMode);
-  }, [cancel, email, onModeChange]);
+  }, [cancel, email, focusField, onModeChange]);
+
+  /** Hands over to the browser's sign-in. Cancelled there, the form is back with its email, to type the password again. */
+  const signInWithBrowser = useCallback(() => {
+    if (!onBrowserSignIn) return;
+    cancel();
+    setPassword("");
+    setShowPassword(false);
+    setResetState("idle");
+    setActiveField(email.trim() ? "password" : "email");
+    setInBrowser(true);
+    fireAndForget(onBrowserSignIn().finally(() => setInBrowser(false)), "auth-form.browser-sign-in");
+  }, [cancel, email, onBrowserSignIn]);
 
   const requestReset = useCallback(() => {
     if (submitting || resetState === "sending") return;
     const trimmedEmail = email.trim();
     const emailError = validateAccountEmail(trimmedEmail);
     if (emailError) {
-      setActiveField("email");
+      focusField("email");
       setValidationError(emailError);
       return;
     }
@@ -143,7 +161,7 @@ export function AuthForm({
         setResetState("idle");
         setSubmitError({ message: t("Could not send the reset email."), kind: "retry" });
       });
-  }, [clearErrors, email, resetState, setSubmitError, setValidationError, submitting]);
+  }, [clearErrors, email, focusField, resetState, setSubmitError, setValidationError, submitting]);
 
   useDialogKeyboard((event) => {
     if (event.name === "escape") {
@@ -173,7 +191,7 @@ export function AuthForm({
     }
     if (onBrowserSignIn && matchesKeyChord(BROWSER_SIGN_IN_CHORD, event)) {
       consume();
-      if (!submitting) onBrowserSignIn();
+      if (!submitting) signInWithBrowser();
       return;
     }
     const shiftTab = event.name === "tab" && event.shift && !event.ctrl && !event.alt && !event.meta && !event.super;
@@ -241,18 +259,18 @@ export function AuthForm({
       onPress={requestReset}
     />
   );
+  // A password it does not have is what an account made with Google or GitHub gets asked for here.
+  const browserHint = onBrowserSignIn && !validationError && submitError?.passwordAsked;
   const browserAction = onBrowserSignIn && (
     <Button stopPropagation
-      label={t("Sign in with the browser instead")}
+      label={mode === "signup" && !browserHint ? t("Sign up with the browser instead") : t("Sign in with the browser instead")}
       variant={roomy ? "plain" : "ghost"}
       flush={roomy}
       disabled={submitting}
       shortcut={roomy ? undefined : BROWSER_SIGN_IN_KEY}
-      onPress={onBrowserSignIn}
+      onPress={signInWithBrowser}
     />
   );
-  // A password it does not have is what an account made with Google or GitHub gets asked for here.
-  const browserHint = browserAction && !validationError && submitError?.passwordAsked;
 
   return (
     <Box flexDirection="column" gap={1}
@@ -267,7 +285,7 @@ export function AuthForm({
         placeholder={roomy ? t("Email") : "email@example.com"}
         size={roomy ? "large" : undefined}
         inputRef={emailInputRef}
-        focused={activeField === "email" && !submitting}
+        focused={activeField === "email" && !submitting && !inBrowser}
         width={rowWidth}
         type="email"
         autoComplete="email"
@@ -297,7 +315,7 @@ export function AuthForm({
           inputRef={passwordInputRef}
           value={password}
           placeholder={roomy ? t("Password") : mode === "signup" ? t("At least 8 characters") : t("Your password")}
-          focused={activeField === "password" && !submitting}
+          focused={activeField === "password" && !submitting && !inBrowser}
           width={rowWidth}
           type={showPassword ? "text" : "password"}
           autoComplete={mode === "signup" ? "new-password" : "current-password"}
