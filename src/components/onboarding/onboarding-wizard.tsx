@@ -194,6 +194,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
 
   // Pro follows sign-in directly unless Gloom Cloud upgrades are suppressed (e.g. HN launch mode or Cloud plugin disabled).
   const account = useOnboardingAccount({
+    shown: stage === "account",
     nextStep: () => {
       if (!rerun) recordResearchActivity("onboarding_signed_in");
       saveProgressInBackground({
@@ -317,7 +318,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     if (!editingField) return;
     const timer = setTimeout(() => inputRef.current?.focus?.(), 10);
     return () => clearTimeout(timer);
-  }, [account.accountFieldIdx, account.accountSub, brokerFieldIdx, editingField, portfolioSub, positions.fieldIdx]);
+  }, [account.accountFieldIdx, account.accountFieldRequest, account.accountSub, brokerFieldIdx, editingField, portfolioSub, positions.fieldIdx]);
 
   // "Which tickers do you follow?" opens with the cursor in its search.
   useEffect(() => {

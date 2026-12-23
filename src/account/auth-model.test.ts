@@ -4,8 +4,12 @@ import { apiClient, type AuthUser } from "../api-client";
 import { ApiRequestError, parseApiErrorCode } from "../api-client/errors";
 import { ANONYMOUS_ID_STORAGE_KEY, createAuthDialogActivity, initializeDesktopResearchActivity } from "../api-client/research-activity";
 import { getCurrentPluginTarget, setCurrentPluginTarget } from "../plugins/current-target";
-import { createOpenTuiTestHarness } from "../renderers/opentui/test-utils";
+import { OnboardingWizard } from "../components/onboarding/onboarding-wizard";
+import { getSharedRegistry, PluginRegistry, setSharedRegistryForTests } from "../plugins/registry";
+import { createOpenTuiTestHarness, settleFrame, TestDialogProvider } from "../renderers/opentui/test-utils";
+import { AppContext, createInitialState } from "../state/app/context";
 import { allowTelemetryInTests } from "../test-support/telemetry-guard";
+import { createDefaultConfig } from "../types/config";
 import { AuthDialogHost, isAuthDialogOpen, offersBrowserSignIn, requestAuthDialog, requestEmailConfirmation } from "./auth-dialog";
 import { CloudVerificationPanel } from "./verification-panel";
 import { HeardFromQuestionHost } from "./heard-from-question";
@@ -491,20 +495,20 @@ describe("the signup question after account dialogs", () => {
 
 describe("the account form's keyboard", () => {
   const tui = createOpenTuiTestHarness();
+  const type = (text: string) => act(async () => { await tui.setup().mockInput.typeText(text); });
+  // In a browser or the desktop app a press on a button takes the focus off the field; a terminal's leaves it.
+  const press = async (label: string) => {
+    await act(async () => { tui.setup().renderer.currentFocusedRenderable?.blur(); });
+    await tui.clickFrameText(label);
+    await tui.renderFrames();
+  };
 
   test("a press or a refusal gives it back to the field it belongs to, the current one too", async () => {
-    const { setup, root } = await tui.createRoot();
+    const { root } = await tui.createRoot();
     await act(async () => { root.render(createElement(AuthDialogHost)); });
     let refuse = (_reason: Error) => {};
     const signin = spyOn(apiClient, "signIn").mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
     const signup = spyOn(apiClient, "signUp").mockRejectedValue(new Error("fetch failed"));
-    const type = (text: string) => act(async () => { await setup.mockInput.typeText(text); });
-    // In a browser or the desktop app a press on a button takes the focus off the field; a terminal's leaves it.
-    const press = async (label: string) => {
-      await act(async () => { setup.renderer.currentFocusedRenderable?.blur(); });
-      await tui.clickFrameText(label);
-      await tui.renderFrames();
-    };
     const refused = async () => {
       await tui.waitForFrameToContain("Signing you in...");
       await act(async () => { refuse(new Error("Invalid email or password")); });
@@ -528,12 +532,66 @@ describe("the account form's keyboard", () => {
       await refused();
       await press("Sign up instead");
       await type("new-password");
+      await tui.emitKeypress({ name: "home" });
+      await press("show");
+      await type("a-");
+      await press("hide");
+      await type("very-");
       await press("Create Account");
-      expect(signup.mock.calls.map(([email, , , password]) => [email, password])).toEqual([["fixture@example.invalid", "new-password"]]);
+      expect(signup.mock.calls.map(([email, , , password]) => [email, password])).toEqual([["fixture@example.invalid", "a-very-new-password"]]);
     } finally {
       signin.mockRestore();
       signup.mockRestore();
       await tui.destroy();
+    }
+  });
+
+  test("setup's account step gives it back too", async () => {
+    const config = createDefaultConfig("");
+    config.onboardingComplete = false;
+    config.onboardingProgress = { version: 1, stage: "account", rerun: true };
+    const state = createInitialState(config);
+    const store = { dispatch: () => {}, getState: () => state, subscribe: () => () => {} };
+    const registryBefore = getSharedRegistry();
+    // The step gives the field the keyboard a moment after the press.
+    const typeInField = async (text: string) => {
+      for (let wait = 0; wait < 40 && !tui.setup().renderer.currentFocusedRenderable; wait += 1) await settleFrame(tui.setup());
+      await type(text);
+    };
+    let refuse = (_reason: Error) => {};
+    const signup = spyOn(apiClient, "signUp").mockImplementation(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    const { root } = await tui.createRoot({ width: 100, height: 40 });
+    try {
+      await act(async () => {
+        root.render(createElement(AppContext.Provider, { value: store },
+          createElement(TestDialogProvider, null, createElement(OnboardingWizard, {
+            pluginRegistry: new PluginRegistry(),
+            importBrokerPositions: async () => ({ imported: 0, skipped: 0, errors: [], totalImported: 0 }),
+            onComplete: () => {},
+          }))));
+      });
+      // The first press starts on the empty email, the second finds it current.
+      await tui.waitForFrameToContain("Connect Gloom Cloud");
+      await press("Continue");
+      await press("Continue");
+      await tui.waitForFrameToContain("Enter your email address.");
+      await typeInField("fixture@example.invalid");
+      await press("Continue");
+      await press("Continue");
+      await tui.waitForFrameToContain("Enter your password.");
+      await typeInField("first-one");
+      await press("Continue");
+      await tui.waitForFrameToContain("Creating your account...");
+      await act(async () => { refuse(new Error("fetch failed")); });
+      await tui.waitForFrameToExclude("Creating your account...");
+      await typeInField("-again");
+      await press("Continue");
+      expect(signup.mock.calls.map(([email, , , password]) => [email, password]))
+        .toEqual([["fixture@example.invalid", "first-one"], ["fixture@example.invalid", "first-one-again"]]);
+    } finally {
+      signup.mockRestore();
+      await tui.destroy();
+      setSharedRegistryForTests(registryBefore);
     }
   });
 });

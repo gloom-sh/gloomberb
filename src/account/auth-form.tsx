@@ -8,6 +8,7 @@ import { useAppLanguage } from "../i18n/react";
 import { colors } from "../theme/colors";
 import { Box, Text, TextAttributes, useUiCapabilities, type InputRenderable } from "../ui";
 import { useDialogKeyboard } from "../ui/dialog";
+import { placeInputCaret } from "../ui/host";
 import { fireAndForget } from "../utils/fire-and-forget";
 import { isPlainKey } from "../utils/keyboard";
 import { forgotPasswordPlacement, validateAccountEmail, type AccountMode } from "./auth-model";
@@ -122,6 +123,15 @@ export function AuthForm({
     if (!submitting) (field === "email" ? emailInputRef : passwordInputRef).current?.focus?.();
   }, [submitting]);
 
+  /** The press takes the keyboard off the field, and Chromium then moves its caret to the start as the type changes. */
+  const pressReveal = () => {
+    const input = passwordInputRef.current;
+    const caret = input?.cursorOffset;
+    focusField("password");
+    setShowPassword((current) => !current);
+    if (input && caret !== undefined) placeInputCaret(input, caret);
+  };
+
   const switchMode = useCallback((nextMode: AccountMode) => {
     cancel();
     setMode(nextMode);
@@ -222,7 +232,7 @@ export function AuthForm({
       compact
       height={roomy ? 2 : 1}
       shortcut={roomy ? undefined : REVEAL_PASSWORD_KEY}
-      onPress={() => setShowPassword((current) => !current)}
+      onPress={pressReveal}
     />
   );
   const switchAction = (

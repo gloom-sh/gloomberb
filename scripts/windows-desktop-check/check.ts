@@ -479,6 +479,7 @@ const PAGE_HELPER = String.raw`(() => {
         password: field("input[autocomplete$=password]"),
         submit: button(["Create Account", "Log In"]),
         other: button(["Log in instead", "Sign up instead"]),
+        reveal: button(["Show password", "Hide password"]),
       };
     },
     /**
@@ -548,7 +549,7 @@ interface AccountButton { label: string; rect: CssRect; onTop: boolean }
 interface AccountDialog {
   said: string;
   email: AccountField | null; password: AccountField | null;
-  submit: AccountButton | null; other: AccountButton | null;
+  submit: AccountButton | null; other: AccountButton | null; reveal: AccountButton | null;
 }
 
 interface Page {
@@ -2819,7 +2820,7 @@ class Run {
       await this.start(null);
       await this.step("account-sign-up-mouse", "Account form: sign up with the mouse", (shots) => this.signUp(standIn, "mouse", shots));
       await this.start(null);
-      await this.step("account-keyboard", "Account form: its field keeps the keyboard after a press on its buttons", (shots) => this.accountKeyboard(shots));
+      await this.step("account-keyboard", "Account form: its field keeps the keyboard and its caret after a press on its buttons", (shots) => this.accountKeyboard(shots));
       await this.step("account-sign-up-enter", "Account form: sign up with Enter", (shots) => this.signUp(standIn, "enter", shots));
     } finally {
       await this.close();
@@ -2916,14 +2917,14 @@ class Run {
     return { status: ok ? "pass" : "fail", detail: lines.join("; ") };
   }
 
-  /** The presses that leave the form's current field the current one: the next keys typed have to land in it. */
+  /** The presses that leave the form's current field the current one: the next keys typed have to land in it, at its caret. */
   async accountKeyboard(shots: string[]): Promise<{ status: CheckStatus; detail: string }> {
     const main = this.main;
     const problem = await this.openSignUp();
     if (problem) return { status: "fail", detail: problem };
     const lines: string[] = [];
     let failed = 0;
-    const pressThenType = async (button: "submit" | "other", field: "email" | "password", text: string) => {
+    const pressThenType = async (button: "submit" | "other" | "reveal", field: "email" | "password", text: string, want = text) => {
       const press = (await accountOf(main.page))?.[button];
       if (!press) throw new Error("the account form is gone");
       await win.click(this.centerOf(main, press.rect));
@@ -2931,8 +2932,8 @@ class Run {
       await win.typeText(text);
       await sleep(500);
       const value = (await accountOf(main.page))?.[field]?.value ?? "";
-      if (value !== text) failed += 1;
-      lines.push(`after a press on ${press.label}, ${value === text ? `typing landed in the ${field}` : `the ${field} holds ${value.length} of the ${text.length} characters typed`}`);
+      if (value !== want) failed += 1;
+      lines.push(`after a press on ${press.label}, ${value === want ? `typing landed in the ${field}` : value.length === want.length ? `typing landed elsewhere in the ${field} than at its caret` : `the ${field} holds ${value.length} of the ${want.length} characters typed`}`);
     };
     // With the email empty that is the field to fill, before and after each press.
     await pressThenType("submit", "email", "check");
@@ -2942,6 +2943,9 @@ class Run {
     // Now it is the password, which switching forms clears and keeps as the field to fill.
     await win.pressKeys(win.VK.tab);
     await pressThenType("other", "password", "check1");
+    await win.pressKeys(win.VK.left);
+    await pressThenType("reveal", "password", "2", "check21");
+    await pressThenType("reveal", "password", "3", "check231");
     const shot = this.shots.take("account-keyboard", win.clientRect(main.hwnd));
     if (shot) shots.push(shot);
     await win.pressKeys(win.VK.escape);
