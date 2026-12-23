@@ -917,8 +917,11 @@ const MAXIMIZE_ROUNDS = 4;
 /** What the account steps type: an address no mail can go to, and a password for the stand-in alone. */
 const SIGN_UP = { email: "windows.check@example.invalid", password: "windowscheck1" };
 const ACCOUNT_STEPS = ["account-keyboard", "account-sign-up-mouse", "account-sign-up-enter"];
-/** Shows that the sign-up step can fail: its press reaches the page and does nothing. Only when asked for by name. */
-const DEAD_PRESS_STEP = "account-sign-up-dead-press";
+/**
+ * The sign-up step made to fail, to show that it can. Each runs only when --only names it, and its result has to
+ * be a failure: the press reaches the page and does nothing, or the page's requests do not end at the stand-in.
+ */
+const ACCOUNT_CONTROLS = ["account-sign-up-dead-press", "account-sign-up-no-stand-in"];
 
 class Run {
   readonly results: CheckResult[] = [];
@@ -2803,9 +2806,14 @@ class Run {
     const standIn = await startAccountStandIn(join(this.out, "..", `stand-in-${basename(this.out)}`));
     this.launchEnv = standIn.env;
     try {
-      if (this.only === DEAD_PRESS_STEP) {
+      const control = ACCOUNT_CONTROLS.find((id) => id === this.only);
+      if (control) {
+        const dead = control === "account-sign-up-dead-press";
+        // A port nothing listens on: the page then reaches no server at all.
+        if (!dead) this.launchEnv = { ...standIn.env, HTTPS_PROXY: "http://127.0.0.1:9" };
         await this.start(null);
-        await this.step(DEAD_PRESS_STEP, "Account form: a press on Create Account that does nothing", (shots) => this.signUp(standIn, "dead-press", shots));
+        await this.step(control, `Account form, made to fail: ${dead ? "a press on Create Account that does nothing" : "no stand-in"}`,
+          (shots) => this.signUp(standIn, dead ? "dead-press" : "mouse", shots));
         return;
       }
       await this.start(null);
@@ -3042,7 +3050,7 @@ async function run(): Promise<void> {
       await runner.newWindows();
       await runner.windowsComeBack();
     }
-    if (!runner.only || [...ACCOUNT_STEPS, DEAD_PRESS_STEP].some((id) => id.includes(runner.only!))) await runner.accountSteps();
+    if (!runner.only || [...ACCOUNT_STEPS, ...ACCOUNT_CONTROLS].some((id) => id.includes(runner.only!))) await runner.accountSteps();
   } catch (error) {
     fatal = error instanceof Error ? error.stack ?? error.message : String(error);
     console.error(fatal);
