@@ -61,6 +61,18 @@ export function tableColumnLeadGap(
   return previous?.align === "right" && (column?.align ?? "left") === "left" ? 1 : 0;
 }
 
+/**
+ * How many cells a row's cell runs on past its column: the gap after it, and the lead gap before a left-aligned next
+ * column. Its fill covers them, so neighbouring filled cells read as one band in both renderers.
+ */
+export function tableCellReach(
+  columns: readonly TableWidthColumn[],
+  index: number,
+  columnGap = TABLE_COLUMN_GAP,
+): number {
+  return columnGap + (index + 1 < columns.length ? tableColumnLeadGap(columns, index + 1, columnGap) : 0);
+}
+
 /** Effective column width: at least its header label plus `HEADER_RESERVED_WIDTH`. */
 export function tableColumnWidth(column: TableWidthColumn): number {
   const width = Math.max(1, Math.floor(column.width));

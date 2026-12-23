@@ -451,6 +451,9 @@ export function DataTableView<
       || previous.kind !== current.kind
       || previous.key !== current.key;
     const selectedRowAppeared = !previous?.resolved && current.resolved;
+    // A pane that asks for this very row has the table bring it in, on the pane's terms: a target of the selection's own
+    // would outlive that request, and pull the reader back to the row once their scroll has ended it.
+    if (scrollToIndex != null && scrollToIndex === defaultCursorIndex && !pendingCommitRef.current) return;
     if (selectionChanged || selectedRowAppeared) {
       // An external selection renders before the optimistic cursor's syncing
       // effect commits. Scroll to the new selection, retaining an immediate

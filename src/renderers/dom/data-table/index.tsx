@@ -24,7 +24,12 @@ import type {
   DataTableColumn,
   DataTableProps,
 } from "../../../components/ui/data-table";
-import { resolveDataTableScrollTop } from "../../../components/ui/data-table/visible-range";
+import {
+  isLayoutScroll,
+  resolveDataTableScrollTop,
+  scrollRequestDue,
+  type PlacedScrollRequest,
+} from "../../../components/ui/data-table/visible-range";
 import { useFocusOwningPane, useVisibleRangeEmitter } from "../../../components/ui/data-table/hooks";
 import { ObservedTableRow } from "../../../components/ui/data-table/observed-row";
 import {
@@ -226,7 +231,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     emitVisibleRange();
   });
   const scheduleVisibleRangeMeasure = useRafCallback(emitVisibleRange);
-  const lastAppliedScrollRequestRef = useRef<string | null>(null);
+  const placedScrollRef = useRef<PlacedScrollRequest | null>(null);
+  const lastScrollTopRef = useRef(0);
   const controlledScrollOffsetRef = useRef<{ top: number; left: number } | null>(null);
 
   const headerPx = tableHeaderPx();
@@ -285,6 +291,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     if (nextValue > 0) reportViewportWidthRef.current?.(nextValue);
   }, []);
   const scheduleViewportWidthMeasure = useRafCallback(measureViewportWidth);
+  // The pane's scroll request (below), placed again when the body shows another number of rows.
+  const placeScrollRequestRef = useRef<() => void>(() => {});
   // Which columns the body's edges cut (below), read again whenever the body changes size.
   const measureCutColumnsRef = useRef<(sync: boolean) => void>(() => {});
   // Measured before the first paint, so the table is never drawn with columns it is about to give up.
@@ -296,6 +304,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
     const element = bodyElementRef.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     const measure = () => {
+      // Before this frame paints, so the row asked for never shows off its place.
+      placeScrollRequestRef.current();
       scheduleViewportWidthMeasure();
       scheduleVisibleRangeMeasure();
       measureCutColumnsRef.current(false);
@@ -328,9 +338,45 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   // Rows sit on a whole-cell grid, so the offset is computed in rows and only
   // then converted to pixels. Letting the virtualizer scroll by pixels landed
   // mid-row and clipped the first and last visible rows into slivers.
+  // Its height too: a new text size shows another number of them in the same body.
+  const rowPx = WEB_CELL_HEIGHT;
+  const placeScrollRequest = useCallback(() => {
+    const element = bodyElementRef.current;
+    if (!element || scrollToIndex == null || items.length === 0) return;
+    const viewportRows = Math.max(1, Math.floor((element.clientHeight - tableHeaderPx()) / rowPx));
+    const key = `${scrollToIndex}:${scrollToIndexFrom ?? ""}:${scrollToIndexVersion}:${scrollToIndexAlign}`;
+    // A row only brought into view keeps its place in a body that changes height.
+    const placedRows = scrollToIndexAlign === "nearest" ? 0 : viewportRows;
+    if (!scrollRequestDue(placedScrollRef.current, key, placedRows)) return;
+    const targetIndex = Math.max(0, Math.min(scrollToIndex, items.length - 1));
+    const currentTop = toCellY(element.scrollTop);
+    const nextTop = resolveDataTableScrollTop(targetIndex, currentTop, viewportRows, items.length, scrollToIndexAlign, scrollToIndexFrom);
+    if (nextTop !== currentTop) {
+      element.scrollTop = nextTop * rowPx;
+      // A controlled scroll is navigation requested by the app. Reporting it
+      // as user activity makes panes such as options stop following the spot
+      // price before the user has touched the table. Remember the actual
+      // (possibly clamped) offset to recognize the ensuing native scroll event.
+      controlledScrollOffsetRef.current = { top: element.scrollTop, left: element.scrollLeft };
+      lastScrollTopRef.current = element.scrollTop;
+      scheduleControlledScrollActivity();
+    }
+    placedScrollRef.current = { key, viewportRows: placedRows, released: false };
+    scheduleVisibleRangeMeasure();
+  }, [
+    items.length,
+    rowPx,
+    scrollToIndex,
+    scrollToIndexAlign,
+    scrollToIndexFrom,
+    scrollToIndexVersion,
+    scheduleControlledScrollActivity,
+    scheduleVisibleRangeMeasure,
+  ]);
+  placeScrollRequestRef.current = placeScrollRequest;
   useEffect(() => {
     if (scrollToIndex == null || items.length === 0) {
-      lastAppliedScrollRequestRef.current = null;
+      placedScrollRef.current = null;
       if (items.length === 0 && bodyElementRef.current) {
         // Loading a different dataset removes the rows and the browser clamps
         // the old vertical offset to zero. Treat that ensuing scroll like our
@@ -342,34 +388,8 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
       }
       return;
     }
-    const scrollRequestKey = `${scrollToIndex}:${scrollToIndexFrom ?? ""}:${scrollToIndexVersion}:${scrollToIndexAlign}`;
-    if (lastAppliedScrollRequestRef.current === scrollRequestKey) return;
-    const targetIndex = Math.max(0, Math.min(scrollToIndex, items.length - 1));
-    const element = bodyElementRef.current;
-    if (!element) return;
-    const viewportRows = Math.max(1, Math.floor((element.clientHeight - tableHeaderPx()) / WEB_CELL_HEIGHT));
-    const currentTop = toCellY(element.scrollTop);
-    const nextTop = resolveDataTableScrollTop(targetIndex, currentTop, viewportRows, items.length, scrollToIndexAlign, scrollToIndexFrom);
-    if (nextTop !== currentTop) {
-      element.scrollTop = nextTop * WEB_CELL_HEIGHT;
-      // A controlled scroll is navigation requested by the app. Reporting it
-      // as user activity makes panes such as options stop following the spot
-      // price before the user has touched the table. Remember the actual
-      // (possibly clamped) offset to recognize the ensuing native scroll event.
-      controlledScrollOffsetRef.current = { top: element.scrollTop, left: element.scrollLeft };
-      scheduleControlledScrollActivity();
-    }
-    lastAppliedScrollRequestRef.current = scrollRequestKey;
-    scheduleVisibleRangeMeasure();
-  }, [
-    items.length,
-    scrollToIndex,
-    scrollToIndexAlign,
-    scrollToIndexFrom,
-    scrollToIndexVersion,
-    scheduleControlledScrollActivity,
-    scheduleVisibleRangeMeasure,
-  ]);
+    placeScrollRequest();
+  }, [items.length, placeScrollRequest, scrollToIndex]);
 
   useScrollBoxHandle(
     headerScrollRef,
@@ -559,12 +579,20 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
           if (columnsMayBeCut && event.currentTarget.scrollLeft !== measuredScrollLeftRef.current) measureCutColumns(true);
           const controlledOffset = controlledScrollOffsetRef.current;
           controlledScrollOffsetRef.current = null;
+          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+          const movedByLayout = isLayoutScroll(lastScrollTopRef.current, scrollTop, scrollHeight - clientHeight);
+          lastScrollTopRef.current = scrollTop;
           if (controlledOffset
-            && event.currentTarget.scrollTop === controlledOffset.top
+            && scrollTop === controlledOffset.top
             && event.currentTarget.scrollLeft === controlledOffset.left) {
             scheduleVisibleRangeMeasure();
             return;
           }
+          if (movedByLayout) {
+            scheduleControlledScrollActivity();
+            return;
+          }
+          if (placedScrollRef.current) placedScrollRef.current.released = true;
           scheduleBodyScrollActivity();
         }}
         onWheel={() => {

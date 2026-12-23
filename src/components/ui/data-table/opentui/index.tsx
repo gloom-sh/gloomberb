@@ -21,6 +21,7 @@ import {
   fitTableHeaderText,
   getTableWidth,
   hasMeaningfulTableHorizontalOverflow,
+  tableCellReach,
   tableColumnLeadGap,
   tableColumnStarts,
   tableContentWidthProps,
@@ -34,7 +35,7 @@ import type {
   DataTableColumn,
   DataTableProps,
 } from "../types";
-import { resolveDataTableScrollTop } from "../visible-range";
+import { isLayoutScroll, resolveDataTableScrollTop, scrollRequestDue, type PlacedScrollRequest } from "../visible-range";
 import { useFocusOwningPane, useVisibleRangeEmitter } from "../hooks";
 import { ObservedTableRow } from "../observed-row";
 import { useStableColumns } from "../stable-columns";
@@ -289,6 +290,16 @@ function OpenTuiDataTableRowInner<
     return cells > 0 ? Math.max(0, cells + 1 - columnGap) : 0;
   };
 
+  // The blank before a left-aligned column is the cell's before it, as the gap is, so filled cells side by side are
+  // one band. Not under a frozen column with others scrolled beneath it: their text shows right after its gap.
+  const leadAfter = (columnIndex: number) => (
+    columnIndex === 0 && frozenColumnOffset ? 0 : tableCellReach(displayColumns, columnIndex, columnGap) - columnGap
+  );
+  // A cell on a selected row that keeps a fill and colours of its own is not part of the selection (the half of an
+  // option chain's row that is not picked): past it, as the last cell, the selection does not start again.
+  const lastCell = madeCells[madeCells.length - 1];
+  const selectionEnds = selected && lastCell?.backgroundColor !== undefined && lastCell.keepColorWhenSelected === true;
+
   const handlePress = (event: any, stopBubble: boolean, cellMouseDown?: (event: any) => void) => {
     focusPane();
     onTableMouseDown?.(event);
@@ -328,8 +339,9 @@ function OpenTuiDataTableRowInner<
         const cellColumn = cellColumns[columnIndex] ?? column;
         const made = madeCells[columnIndex]!;
         widths[sourceIndexes?.[columnIndex] ?? columnIndex] = made.content === undefined ? displayWidth(made.text) : made.contentWidth ?? null;
-        const leadGap = tableColumnLeadGap(displayColumns, columnIndex, columnGap);
+        const leadGap = tableColumnLeadGap(displayColumns, columnIndex, columnGap) - (columnIndex > 0 ? leadAfter(columnIndex - 1) : 0);
         const inset = insetOf(columnIndex);
+        const lead = leadAfter(columnIndex);
         // The edge before this column moved right by what the name before it took; the one after it, by what its own text took.
         const given = columnIndex > 0 ? edgeMoved(columnIndex - 1) : 0;
         const taken = spill[columnIndex] ?? 0;
@@ -346,7 +358,8 @@ function OpenTuiDataTableRowInner<
         return (
           <Box
             key={column.id}
-            width={column.width + columnGap + (frozen ? horizontalPadding : 0) + edgeMoved(columnIndex) - given}
+            width={column.width + columnGap + lead + (frozen ? horizontalPadding : 0) + edgeMoved(columnIndex) - given}
+            paddingRight={lead}
             marginLeft={frozen ? -horizontalPadding : leadGap}
             position="relative"
             left={frozen ? frozenColumnOffset : undefined}
@@ -379,6 +392,7 @@ function OpenTuiDataTableRowInner<
           </Box>
         );
       })}
+      {selectionEnds ? <Box flexGrow={1} marginRight={-horizontalPadding} backgroundColor={rowBackgroundColor ?? colors.bg} /> : null}
     </Box>
   );
 }
@@ -451,8 +465,9 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
   useEffect(() => {
     setScrollLeft(scrollRef.current?.scrollLeft ?? 0);
   }, [scrollRef]);
-  const lastAppliedScrollRequestRef = useRef<string | null>(null);
+  const placedScrollRef = useRef<PlacedScrollRequest | null>(null);
   const controlledScrollTopRef = useRef<number | null>(null);
+  const lastScrollTopRef = useRef(0);
   const scrollTop = virtualize ? (scrollRef.current?.scrollTop ?? 0) : 0;
   const measuredViewportHeight = scrollRef.current?.viewport?.height;
   const tableWindow = useMemo(
@@ -667,6 +682,11 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
   const scrollContentWidth = contentWidth + (freezeFirstColumn && horizontalScrollbarVisible
     ? tableFarEdgePad({ columns: displayColumns, columnGap, horizontalPadding, contentWidth, viewportWidth: measuredViewportWidth })
     : 0);
+  // A tinted header's fill covers the blank before a left-aligned column after it, as its cells' fills do.
+  const headerLeadAfter = (columnIndex: number) => (
+    displayColumns[columnIndex]?.headerBackgroundColor === undefined || (columnIndex === 0 && freezeFirstColumn && frozenColumnOffset > 0)
+      ? 0 : tableCellReach(displayColumns, columnIndex, columnGap) - columnGap
+  );
   const lastColumn = displayColumns.length - 1;
   // The gap's own blank cell, before the column it would land in front of or after the last one; never under a
   // frozen first column, but in its trailing blank cell when the column it lands before is partly behind it, and
@@ -763,11 +783,15 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     if (virtualize) {
       setScrollVersion((current) => current + 1);
     }
+    const body = scrollRef.current;
     const controlledTop = controlledScrollTopRef.current;
     controlledScrollTopRef.current = null;
-    const source = controlledTop !== null && scrollRef.current?.scrollTop === controlledTop
+    const source = (controlledTop !== null && body?.scrollTop === controlledTop)
+      || (body?.viewport && isLayoutScroll(lastScrollTopRef.current, body.scrollTop, Math.max(0, body.scrollHeight - body.viewport.height)))
       ? "programmatic"
       : "user";
+    lastScrollTopRef.current = body?.scrollTop ?? 0;
+    if (source === "user" && placedScrollRef.current) placedScrollRef.current.released = true;
     onBodyScrollActivity(source);
     emitVisibleRange();
     nativeRenderer.requestRender();
@@ -875,6 +899,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
     if (nextTop === currentTop) return true;
     scrollBox.scrollTo(nextTop);
     controlledScrollTopRef.current = scrollBox.scrollTop;
+    lastScrollTopRef.current = scrollBox.scrollTop;
     return scrollBox.scrollTop === nextTop;
   }, [
     appViewport.height,
@@ -923,7 +948,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
 
   useEffect(() => {
     if (items.length === 0) {
-      lastAppliedScrollRequestRef.current = null;
+      placedScrollRef.current = null;
       const body = scrollRef.current;
       if (body && body.scrollTop !== 0) {
         // Removing a scrolled dataset is a layout reset, not user navigation.
@@ -934,7 +959,7 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       return;
     }
     if (scrollToIndex == null) {
-      lastAppliedScrollRequestRef.current = null;
+      placedScrollRef.current = null;
       return;
     }
 
@@ -943,12 +968,12 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
       scrollToIndexFrom ?? "",
       scrollToIndexVersion,
       scrollToIndexAlign,
-      measuredViewportHeight ?? "pending",
     ].join(":");
-    if (lastAppliedScrollRequestRef.current === scrollRequestKey) return;
+    const viewportRows = scrollRef.current?.viewport?.height ?? 0;
+    if (!scrollRequestDue(placedScrollRef.current, scrollRequestKey, viewportRows)) return;
 
     if (applyScrollToIndex()) {
-      lastAppliedScrollRequestRef.current = scrollRequestKey;
+      placedScrollRef.current = { key: scrollRequestKey, viewportRows, released: false };
       return;
     }
     // Body/content size events retry a pending request after measurement;
@@ -1036,8 +1061,10 @@ export function OpenTuiDataTable<T, C extends DataTableColumn = DataTableColumn>
             return (
               <Box
                 key={column.id}
-                width={column.width + columnGap + (frozen ? horizontalPadding : 0)}
-                marginLeft={frozen ? -horizontalPadding : tableColumnLeadGap(displayColumns, columnIndex, columnGap)}
+                width={column.width + columnGap + headerLeadAfter(columnIndex) + (frozen ? horizontalPadding : 0)}
+                paddingRight={headerLeadAfter(columnIndex)}
+                marginLeft={frozen ? -horizontalPadding
+                  : tableColumnLeadGap(displayColumns, columnIndex, columnGap) - (columnIndex > 0 ? headerLeadAfter(columnIndex - 1) : 0)}
                 position="relative"
                 left={frozen ? frozenColumnOffset : undefined}
                 zIndex={frozen ? 1 : undefined}
