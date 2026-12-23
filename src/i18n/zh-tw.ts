@@ -1799,7 +1799,7 @@ export const zhTW: Record<string, string> = {
   "No quote found for \"{symbol}\".": "找不到 \"{symbol}\" 的報價。",
   "Sign in (recommended)": "登入（建議）",
   "Ends every {count} days": "每 {count} 天到期",
-  "{mode}: daily updates while its token lasts": "{mode}：權杖有效期間每日更新",
+  "{mode}: daily data while its token lasts": "{mode}：權杖有效期間每日更新",
   "Connect with Flex": "透過 Flex 連線",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "此帳戶的投資組合與此設定檔的資料儲存在不同位置。如需接管，請編輯設定檔並變更「帳戶資料」。",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "Flex 報表未列出持倉，因此保留了你上次的持倉。請在查詢中加入 Open Positions。",

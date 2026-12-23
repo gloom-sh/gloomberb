@@ -6241,7 +6241,7 @@ export const zhCN: Record<string, string> = {
   "No quote found for \"{symbol}\".": "未找到 \"{symbol}\" 的报价。",
   "Sign in (recommended)": "登录（推荐）",
   "Ends every {count} days": "每 {count} 天到期",
-  "{mode}: daily updates while its token lasts": "{mode}：令牌有效期内每日更新",
+  "{mode}: daily data while its token lasts": "{mode}：令牌有效期内每日更新",
   "Connect with Flex": "通过 Flex 连接",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "该账户的投资组合与此资料的数据保存在不同位置。如需接管，请编辑资料并更改“账户数据”。",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "Flex 报表未列出持仓，因此保留了你上次的持仓。请在查询中添加 Open Positions。",

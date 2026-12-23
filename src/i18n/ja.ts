@@ -1790,7 +1790,7 @@ export const ja: Record<string, string> = {
   "No quote found for \"{symbol}\".": "\"{symbol}\" の相場が見つかりません。",
   "Sign in (recommended)": "サインイン (推奨)",
   "Ends every {count} days": "{count} 日ごとに終了",
-  "{mode}: daily updates while its token lasts": "{mode}：トークンの有効期間中、1日1回更新",
+  "{mode}: daily data while its token lasts": "{mode}：トークン有効期間中は毎日更新",
   "Connect with Flex": "Flex で接続",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "この口座のポートフォリオは、このプロフィールのデータとは別の場所に保存されています。引き継ぐには、プロフィールを編集して「口座データ」を変更してください。",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "Flex ステートメントにポジションがないため、最後の保有銘柄をそのまま残しました。クエリに Open Positions を追加してください。",

@@ -1790,7 +1790,7 @@ export const ko: Record<string, string> = {
   "No quote found for \"{symbol}\".": "\"{symbol}\"의 시세를 찾을 수 없습니다.",
   "Sign in (recommended)": "로그인 (권장)",
   "Ends every {count} days": "{count}일마다 종료",
-  "{mode}: daily updates while its token lasts": "{mode}: 토큰이 유효한 동안 하루 한 번 업데이트",
+  "{mode}: daily data while its token lasts": "{mode}: 토큰이 유효한 동안 하루 한 번 업데이트",
   "Connect with Flex": "Flex로 연결",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "이 계좌의 포트폴리오는 이 프로필의 데이터와 다른 곳에 저장되어 있습니다. 이어받으려면 프로필을 편집해 계좌 데이터를 변경하세요.",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "Flex 명세서에 포지션이 없어 마지막 보유종목을 그대로 두었습니다. 쿼리에 Open Positions를 추가하세요.",

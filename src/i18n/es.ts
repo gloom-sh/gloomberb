@@ -1791,7 +1791,7 @@ export const es: Record<string, string> = {
   "No quote found for \"{symbol}\".": "No se encontró cotización para \"{symbol}\".",
   "Sign in (recommended)": "Iniciar sesión (recomendado)",
   "Ends every {count} days": "Termina cada {count} días",
-  "{mode}: daily updates while its token lasts": "{mode}: actualización diaria mientras dure su token",
+  "{mode}: daily data while its token lasts": "{mode}: datos diarios mientras dure su token",
   "Connect with Flex": "Conectar con Flex",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "La cartera de la cuenta no se guarda donde este perfil guarda sus datos. Edita el perfil y cambia Datos de la cuenta para que la mantenga.",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "El extracto Flex no incluye posiciones, así que se conservaron las últimas. Añade Open Positions a la consulta.",

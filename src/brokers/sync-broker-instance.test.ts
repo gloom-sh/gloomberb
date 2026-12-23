@@ -1393,7 +1393,7 @@ describe("choosing Flex or a sign-in", () => {
 
   test("each method says what it costs once the server says how long a sign-in lasts, and nothing before", () => {
     const week = { signInLifetimeMs: 7 * 86_400_000 };
-    expect(tradeoffs(week, ibkr)).toEqual(["Ends every 7 days", "Flex (read-only): daily updates while its token lasts"]);
+    expect(tradeoffs(week, ibkr)).toEqual(["Ends every 7 days", "Flex (read-only): daily data while its token lasts"]);
     // An older server, or a broker whose sign-in has no such limit.
     expect(tradeoffs({}, ibkr)).toEqual([null, null]);
     // An adapter that declares no Flex is not described as one.

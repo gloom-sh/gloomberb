@@ -84,7 +84,7 @@ export function brokerMethodTradeoff(entry: BrokerDirectoryEntry, method: Broker
   if (method.kind === "signed-in") return tf("Ends every {count} days", { count: days });
   // Named, since the adapter may connect in other ways that this does not describe.
   const flex = brokerFlexMode(method.adapter);
-  return flex ? tf("{mode}: daily updates while its token lasts", { mode: t(flex.label) }) : null;
+  return flex ? tf("{mode}: daily data while its token lasts", { mode: t(flex.label) }) : null;
 }
 
 export function brokerMethodLabel(entry: BrokerDirectoryEntry, method: BrokerMethod): string {
