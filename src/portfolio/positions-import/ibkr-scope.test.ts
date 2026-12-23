@@ -330,6 +330,12 @@ test("picking a listing separates two venues under keys of their own, and leaves
   const elsewhere = (exchange: string) => createTestTicker("SAP", "SAP", { exchange, currency: "EUR", portfolios: ["other"], watchlists: ["watch-1"], tags: ["core"], custom: { note: "keep" }, positions: [other] });
 
   await expectImported([rows, options], { FWB2: 7, XETRA: 4 });
+  // A listing offered for an ISIN is saved with it, so the next import finds the holding again.
+  await withStore(async (store) => {
+    const { resolutions } = await lookUpFilePositions(parsePositionsFile(csvOf(rows, options), NOW).positions, { store, dataProvider: bothVenues });
+    const choice = resolutions.get("DE0007164600");
+    expect(choice && "choices" in choice ? choice.choices.map((option) => option.ticker.metadata.isin) : null).toEqual(["DE0007164600", "DE0007164600"]);
+  });
   await expectImported([["A,Core,,DE0007164600,,7,EUR,,SUMMARY", "A,Core,SAP,,,4,EUR,XETRA,LOT"], options], { FWB2: 7, XETRA: 4 });
   await expectRefused([["A,Core,,DE0007164600,,7,EUR,,SUMMARY", "A,Core,SAP,,,4,EUR,XETRA,LOT"], { ...options, listings: new Map([["DE0007164600", "SAP:XETRA"]]) }], OVERLAP);
 
