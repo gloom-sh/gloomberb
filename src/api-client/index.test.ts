@@ -8,6 +8,7 @@ import { GloomberbCloudProvider } from "../sources/gloomberb-cloud";
 import type { Quote } from "../types/financials";
 import { getActiveQuoteDisplay } from "../market-data/market/status";
 import { installTestWebSocket, verifiedUser } from "../test-support/cloud-api";
+import { isCloudSignedOut } from "./verified-session";
 import type { AssistCommandDescriptor } from "./types";
 import { SyncRevisionConflictError } from "../sync/types";
 import { getLanguage, setLanguage } from "../i18n";
@@ -530,6 +531,50 @@ describe("apiClient auth cookies", () => {
   // Sign-up, sign-in and sign-out are serialized so a late answer cannot pair
   // one account's user with another's cookie. The sub-API methods the client
   // forwards must not offer a way around that.
+  test("signed out is told apart from a session that is restored, checked or changed", async () => {
+    let answer: () => Response | Promise<Response> = () => Response.json({ user: null });
+    setCloudApiFetchTransport(mockFetch(() => answer()));
+    const heard: Array<[string, boolean]> = [["no session", isCloudSignedOut()]];
+    const note = (name: string) => heard.push([name, isCloudSignedOut()]);
+
+    apiClient.setSessionToken("saved-token");
+    note("a saved token without its user yet");
+    apiClient.restoreCachedUser(verifiedUser, false);
+    note("a remembered user not confirmed yet");
+    apiClient.restoreCachedUser(verifiedUser);
+    note("signed in");
+    const pending = Promise.withResolvers<Response>();
+    answer = () => pending.promise;
+    const signOut = apiClient.signOut();
+    note("signing out");
+    pending.resolve(Response.json({ success: true }));
+    await signOut;
+    note("signed out");
+
+    apiClient.setSessionToken("other-token");
+    apiClient.restoreCachedUser({ ...verifiedUser, emailVerified: false });
+    note("an account whose email is not verified");
+
+    apiClient.setCookieSessionMode(true);
+    apiClient.setSessionToken(null);
+    apiClient.waitForCookieIdentity();
+    note("a browser cookie being checked");
+    apiClient.finishCookieIdentityBoot();
+    note("a browser cookie that could not be checked");
+
+    expect(heard).toEqual([
+      ["no session", true],
+      ["a saved token without its user yet", false],
+      ["a remembered user not confirmed yet", false],
+      ["signed in", false],
+      ["signing out", false],
+      ["signed out", true],
+      ["an account whose email is not verified", true],
+      ["a browser cookie being checked", false],
+      ["a browser cookie that could not be checked", false],
+    ]);
+  });
+
   test("every session-changing auth call runs as a session transition, from the client or its prototype", async () => {
     apiClient.setCookieSessionMode(true);
     let answer = Promise.withResolvers<Response>();

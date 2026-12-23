@@ -25,7 +25,7 @@ import { appReducer, createInitialState, type AppAction, type AppState } from ".
 import { loadPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
 import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./signed-in/adapter";
 import type { SignedInBroker, SignedInBrokerConnection } from "./signed-in/client";
-import { readEndedSignIn } from "./signed-in/ended";
+import { readSignIn } from "./signed-in/ended";
 import { ApiRequestError } from "../api-client/errors";
 import { BrokerSyncCoordinator } from "./sync-coordinator";
 import {
@@ -897,6 +897,7 @@ describe("switching an account to sign-in", () => {
       instanceId: "ibkr-flex",
       brokers: new Map<string, BrokerAdapter>([["ibkr", flexBroker], ["signed-in", createSignedInBrokerAdapter()]]),
       tickerRepository,
+      readSignIn: async () => ({ cloudAccountId: "gloom-a", ended: false, accountIds: ["U123"] }),
     });
 
     expect(result.portfolioIds).toEqual([]);
@@ -1060,8 +1061,8 @@ describe("switching an account to sign-in", () => {
 describe("a Flex profile beside a sign-in that ends", () => {
   type Holding = [ticker: string, shares: number];
   type AccountFigures = Partial<BrokerAccount>;
-  /** What Gloom answers about the sign-in; an error is a request that failed. */
-  type SignInAnswer = Partial<SignedInBrokerConnection> | Error;
+  /** What Gloom answers about the sign-in, as which account. An error is a request that failed; without a session nobody asks. */
+  type SignInAnswer = Partial<SignedInBrokerConnection> & { askedBy?: string } | Error | "signed out" | "session not verified yet";
 
   const signedIn: BrokerInstanceConfig = {
     id: "signed-in-ibkr", brokerType: "signed-in", label: "Interactive Brokers", connectionMode: "ibkr", config: {}, enabled: true,
@@ -1072,6 +1073,7 @@ describe("a Flex profile beside a sign-in that ends", () => {
   const session = { accountId: "gloom-a", signal: new AbortController().signal };
   const ended: SignInAnswer = { status: "reauth_required", accountIds: ["U1", "U2"] };
   const live: SignInAnswer = { status: "connected", accountIds: ["U1", "U2"] };
+  const gone: SignInAnswer = { status: "not_connected", accountIds: [] };
 
   const held = (portfolioId: string, shares: number, broker = "signed-in") => ({
     portfolio: portfolioId, shares, avgCost: 100, currency: "USD", broker,
@@ -1079,13 +1081,18 @@ describe("a Flex profile beside a sign-in that ends", () => {
   });
   const position = ([ticker, shares]: Holding, accountId: string) => ({ ticker, exchange: "NASDAQ", shares, avgCost: 100, currency: "USD", accountId });
 
-  const readingSignIn = (answer: SignInAnswer, getSession: () => typeof session | null = () => session) => (brokerId: string) => readEndedSignIn(brokerId, {
-    getSession,
-    fetchConnection: async () => {
-      if (answer instanceof Error) throw answer;
-      return answer as SignedInBrokerConnection;
-    },
-  });
+  const readingSignIn = (answer: SignInAnswer) => {
+    const asking = typeof answer === "string" ? null
+      : { ...session, accountId: "askedBy" in answer && answer.askedBy ? answer.askedBy : session.accountId };
+    return (brokerId: string) => readSignIn(brokerId, {
+      getSession: () => asking,
+      isSignedOut: () => answer === "signed out",
+      fetchConnection: async () => {
+        if (answer instanceof Error) throw answer;
+        return answer as SignedInBrokerConnection;
+      },
+    });
+  };
 
   function adapters(accounts: Record<string, Holding[]>, figures: Record<string, AccountFigures> = {}) {
     const positions = () => Object.entries(accounts).flatMap(([accountId, holdings]) => holdings.map((holding) => position(holding, accountId)));
@@ -1151,7 +1158,7 @@ describe("a Flex profile beside a sign-in that ends", () => {
     return syncBrokerInstance({
       config: state.config, existingTickers: state.tickers, instanceId: profile.id, brokers: adapters(accounts, figures),
       tickerRepository: new JsonTickerRepository(undefined, [...state.tickers.values()]), cloudAccountId: session.accountId,
-      readEndedSignIn: readingSignIn(answer), ...args,
+      readSignIn: readingSignIn(answer), ...args,
     });
   }
 
@@ -1185,20 +1192,53 @@ describe("a Flex profile beside a sign-in that ends", () => {
   });
 
   test("a sign-in that is live, or that nothing is known about, keeps its portfolio", async () => {
-    const offline = new ApiRequestError("Could not reach Gloom.", { status: 503 });
-    const cases: Record<string, ReturnType<typeof readingSignIn>> = {
-      live: readingSignIn(live),
-      "past its date but not refused": readingSignIn({ ...live, expiresAt: "2020-01-01T00:00:00.000Z", expiresSoon: true }),
-      "request failed": readingSignIn(offline),
-      "refused session": readingSignIn(new ApiRequestError("Unauthorized", { status: 401 })),
-      "signed out of Gloom": readingSignIn(ended, () => null),
-      "another Gloom account": readingSignIn(ended, () => ({ ...session, accountId: "gloom-b" })),
+    const cases: Record<string, SignInAnswer> = {
+      live,
+      "past its date but not refused": { ...live, expiresAt: "2020-01-01T00:00:00.000Z", expiresSoon: true },
+      "request failed": new ApiRequestError("Could not reach Gloom.", { status: 503 }),
+      "refused session": new ApiRequestError("Unauthorized", { status: 401 }),
+      "session not verified yet": "session not verified yet",
     };
-    for (const [name, readEnded] of Object.entries(cases)) {
+    for (const [name, answer] of Object.entries(cases)) {
       const before = startingPoint();
-      const result = await sync(before, flex, { U1: [["AAPL", 10], ["VTI", 3]] }, ended, { readEndedSignIn: readEnded });
+      const result = await sync(before, flex, { U1: [["AAPL", 10], ["VTI", 3]] }, answer);
       expect({ name, portfolios: result.config.portfolios, tickers: [...result.tickers] })
         .toEqual({ name, portfolios: before.config.portfolios, tickers: [...before.tickers] });
+      expect({ name, keptReason: result.keptReason }).toEqual({ name, keptReason: null });
+    }
+  });
+
+  test("one only the user can settle keeps its portfolio too, and the sync says so", async () => {
+    const cases: Array<[answer: SignInAnswer, says: string]> = [
+      ["signed out", "Sign in to Gloom"],
+      // Another Gloom account's sign-in may be live, whatever this one is told of its own.
+      [{ ...ended, askedBy: "gloom-b" }, "not connected to this Gloom account"],
+      [{ ...live, askedBy: "gloom-b" }, "not connected to this Gloom account"],
+      [{ ...gone, askedBy: "gloom-b" }, "not connected to this Gloom account"],
+    ];
+    for (const [answer, says] of cases) {
+      const before = startingPoint();
+      const tickerRepository = new JsonTickerRepository(undefined, [...before.tickers.values()]);
+      const saved = JSON.stringify(await tickerRepository.loadAllTickers());
+      const failure = await sync(before, flex, { U1: [["AAPL", 10]] }, answer, { tickerRepository }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(BrokerHoldingsKeptError);
+      expect((failure as BrokerHoldingsKeptError).message).toContain(says);
+      // Known all the same, so the portfolio goes to Flex when the user removes the sign-in.
+      expect((failure as BrokerHoldingsKeptError).accounts.map((account) => account.accountId)).toEqual(["U1"]);
+      expect(JSON.stringify(await tickerRepository.loadAllTickers())).toBe(saved);
+    }
+  });
+
+  test("a statement of two accounts says which one it could not write", async () => {
+    // Flex holds both here; a sign-in on another device has since taken U1.
+    const { config, tickers } = await sync(startingPoint(), flex, { U1: [["AAPL", 12]], U2: [["AAPL", 7]] });
+    const { broker: _broker, brokerInstanceId: _profile, brokerAccountId: _account, ...pulledLot } = held(u1, 14);
+    const lots = tickers.get("AAPL")!.metadata.positions.filter((entry) => entry.portfolio !== u1);
+    const before = { config, tickers: new Map([["AAPL", createTestTicker("AAPL", "AAPL", { portfolios: [u1, u2], positions: [...lots, { ...pulledLot, broker: "signed-in" }] })]]) };
+    for (const [answer, says] of [["signed out", "Retirement: A broker sign-in"], [gone, "Retirement: The broker sign-in"]] as const) {
+      const result = await sync(before, flex, { U1: [["AAPL", 10]], U2: [["AAPL", 8]] }, answer);
+      expect([sharesIn(result.tickers, u1), sharesIn(result.tickers, u2)]).toEqual([{ AAPL: 14 }, { AAPL: 8 }]);
+      expect(result.keptReason).toStartWith(says);
     }
   });
 
@@ -1259,6 +1299,7 @@ describe("a Flex profile beside a sign-in that ends", () => {
       "made by this profile": { maker: second.id },
       "made by a profile that is gone": { maker: "ibkr-gone" },
       "still linked to another Flex profile here": { maker: flex.id, link: flex.id },
+      "still linked to this profile": { maker: second.id, link: second.id },
     };
     const pulled = ({ maker, link }: { maker: string; link?: string }) => {
       const id = `broker:${maker}:U1`;
@@ -1274,16 +1315,34 @@ describe("a Flex profile beside a sign-in that ends", () => {
     const older = { U1: [["AAPL", 10]] } satisfies Record<string, Holding[]>;
 
     for (const [name, shape] of Object.entries(shapes)) {
-      test(`${name}: a live or unknown sign-in keeps it`, async () => {
-        for (const answer of [live, new Error("offline")]) {
+      for (const [state, answer] of Object.entries({
+        live, "live, its accounts not named": { ...live, accountIds: [] }, "request failed": new Error("offline"), "session not verified yet": "session not verified yet" as const,
+      })) {
+        test(`${name}: kept without a word (${state})`, async () => {
           for (const statement of [older, { U1: [] }]) {
             const before = pulled(shape);
             const result = await sync(before, second, statement, answer);
             expect(result.config.portfolios).toEqual(before.config.portfolios);
             expect([...result.tickers]).toEqual([...before.tickers]);
+            expect(result.keptReason).toBeNull();
           }
-        }
-      });
+        });
+      }
+
+      for (const [state, answer, says] of [
+        ["signed out", "signed out", "Sign in to Gloom"],
+        ["not connected", gone, "not connected to this Gloom account"],
+        ["live for other accounts", { ...live, accountIds: ["U2"] }, "not connected to this Gloom account"],
+      ] as Array<[string, SignInAnswer, string]>) {
+        test(`${name}: kept, and says what to do (${state}); Flex writes it once the sign-in is removed`, async () => {
+          const before = pulled(shape);
+          await expect(sync(before, second, older, answer)).rejects.toThrow(says);
+          const without = { ...before, config: { ...before.config, brokerInstances: before.config.brokerInstances.filter((entry) => entry.id !== signedIn.id) } };
+          const result = await sync(without, second, older, answer);
+          expect(result.config.portfolios.map((portfolio) => [portfolio.id, portfolio.name])).toEqual([[before.id, "Retirement"]]);
+          expect(sharesIn(result.tickers, before.id)).toEqual({ AAPL: 10 });
+        });
+      }
 
       test(`${name}: an ended one hands it over, but not to a statement without positions`, async () => {
         const before = pulled(shape);
@@ -1332,6 +1391,36 @@ describe("a Flex profile beside a sign-in that ends", () => {
       const { portfolios, tickers } = await commitLate(read, now);
       expect(portfolios.find((entry) => entry.id === u1)).toEqual(now.config.portfolios[1]!);
       expect(sharesIn(tickers, u1)).toEqual({ AAPL: 14 });
+    });
+
+    test("keeps its place in the list, for a caller that takes the sync's own config", async () => {
+      const { config, tickers } = await handedOver();
+      const [main, ...accounts] = config.portfolios;
+      const read = { config: { ...config, portfolios: [...accounts, main!] }, tickers };
+      const renewed = await renew(read);
+      const late = await sync(read, flex, statement, ended, { deferPersistence: true });
+      late.rebase(renewed);
+      expect(late.config.portfolios).toEqual(renewed.config.portfolios);
+    });
+
+    test("a sync of every profile returns what it committed", async () => {
+      const read = await handedOver();
+      const renewed = await renew(read);
+      const tickerRepository = new JsonTickerRepository(undefined, [...renewed.tickers.values()]);
+      const result = await syncBrokerInstances({
+        config: { ...read.config, brokerInstances: [flex] },
+        brokers: adapters(statement),
+        tickerRepository,
+        existingTickers: read.tickers,
+        deferPersistence: true,
+        onResult: async (late) => {
+          late.rebase(renewed);
+          await late.commit();
+        },
+      });
+      const saved = new Map((await tickerRepository.loadAllTickers()).map((ticker) => [ticker.metadata.ticker, ticker]));
+      expect([result.config.portfolios[1]!.brokerInstanceId, sharesIn(result.tickers, u1), sharesIn(saved, u1)])
+        .toEqual([signedIn.id, { AAPL: 14 }, { AAPL: 14 }]);
     });
 
     test("is not mistaken for an edit made meanwhile: the hand-over goes on", async () => {

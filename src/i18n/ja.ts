@@ -1795,6 +1795,8 @@ export const ja: Record<string, string> = {
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "この口座のポートフォリオは、このプロフィールのデータとは別の場所に保存されています。引き継ぐには、プロフィールを編集して「口座データ」を変更してください。",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "Flex ステートメントにポジションがないため、最後の保有銘柄をそのまま残しました。クエリに Open Positions を追加してください。",
   "The Flex statement's positions name no account, so your last holdings were kept. Add Account ID to Open Positions in the query.": "Flex ステートメントのポジションに口座の記載がないため、最後の保有銘柄をそのまま残しました。クエリの Open Positions に Account ID を追加してください。",
+  "A broker sign-in still holds these positions, so Flex did not update them. Sign in to Gloom, or remove that sign-in in Brokers, then sync again.": "これらのポジションは証券会社へのサインインで管理されているため、Flex では更新していません。Gloom にサインインするか、「証券会社」でそのサインインを削除してから、もう一度同期してください。",
+  "The broker sign-in that holds these positions is not connected to this Gloom account, so Flex did not update them. Remove that sign-in in Brokers, or use the Gloom account it belongs to, then sync again.": "これらのポジションを管理している証券会社へのサインインは、この Gloom アカウントに接続されていないため、Flex では更新していません。「証券会社」でそのサインインを削除するか、接続元の Gloom アカウントに切り替えてから、もう一度同期してください。",
   "The Flex statement lists no accounts, so nothing was changed. Check the query at your broker.": "Flex ステートメントに口座がないため、何も変更していません。証券会社でクエリを確認してください。",
   "On this device ({broker})": "このデバイスで ({broker})",
   "Portfolio Source": "ポートフォリオの取得元",

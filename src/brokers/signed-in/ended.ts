@@ -1,42 +1,45 @@
-import { getVerifiedCloudSession, type VerifiedCloudSession } from "../../api-client/verified-session";
+import { getVerifiedCloudSession, isCloudSignedOut, type VerifiedCloudSession } from "../../api-client/verified-session";
 import type { Portfolio } from "../../types/ticker";
 import { fetchSignedInBrokerConnection, type SignedInBrokerConnection } from "./client";
 
-/** A broker sign-in Gloom Cloud says has ended, and the Gloom account it belonged to. */
-export interface EndedSignIn {
+/** A broker's sign-in as Gloom Cloud answers for the Gloom account in use. */
+export interface SignInRead {
   cloudAccountId: string;
-  /** The broker accounts it covered; empty once the connection itself is gone. */
+  /** The broker ended it, or the connection is gone. */
+  ended: boolean;
+  /** The broker accounts it covers; empty once the connection is gone, or when the broker named none. */
   accountIds: readonly string[];
 }
 
 /**
- * Asks Gloom Cloud whether the broker sign-in of the account in use has ended. Only its own answer
- * counts: offline, a failed request and signed out of Gloom say nothing about the broker, so they read
- * as null, like a live sign-in, and so does an end this device works out from the clock.
+ * Asks Gloom Cloud about the broker sign-in of the account in use. Only its own answer says that one is
+ * live or over, never the clock here. Null while nothing is known yet: a session still being checked,
+ * offline, a failed request. Signed out of Gloom is not such a wait: nobody can be asked until the user acts.
  */
-export async function readEndedSignIn(
+export async function readSignIn(
   brokerId: string,
   deps: {
     getSession?: () => VerifiedCloudSession | null;
+    isSignedOut?: () => boolean;
     fetchConnection?: (brokerId: string) => Promise<SignedInBrokerConnection>;
   } = {},
-): Promise<EndedSignIn | null> {
-  const { getSession = getVerifiedCloudSession, fetchConnection = fetchSignedInBrokerConnection } = deps;
+): Promise<SignInRead | "signed-out" | null> {
+  const { getSession = getVerifiedCloudSession, isSignedOut = isCloudSignedOut, fetchConnection = fetchSignedInBrokerConnection } = deps;
   const session = getSession();
-  if (!session || !brokerId) return null;
+  if (!session) return isSignedOut() ? "signed-out" : null;
+  if (!brokerId) return null;
   try {
     const { status, accountIds } = await fetchConnection(brokerId);
     if (session.signal.aborted || getSession() !== session) return null;
-    return status === "reauth_required" || status === "not_connected"
-      ? { cloudAccountId: session.accountId, accountIds }
-      : null;
+    return { cloudAccountId: session.accountId, ended: status === "reauth_required" || status === "not_connected", accountIds };
   } catch {
     return null;
   }
 }
 
-/** Whether the ended sign-in is the one that kept the portfolio, not another Gloom account's. */
-export function endedSignInHeld(ended: EndedSignIn, portfolio: Pick<Portfolio, "cloudAccountId">, accountId: string): boolean {
-  // One pulled from another device carries no owner: the connection lists the accounts it covered.
-  return portfolio.cloudAccountId ? portfolio.cloudAccountId === ended.cloudAccountId : ended.accountIds.includes(accountId);
+/** Whether the sign-in is the one that holds the portfolio, rather than another Gloom account's. */
+export function signInCovers(read: SignInRead, portfolio: Pick<Portfolio, "cloudAccountId">, accountId: string): boolean {
+  if (portfolio.cloudAccountId) return portfolio.cloudAccountId === read.cloudAccountId;
+  // One pulled from another device carries no owner: the connection lists the accounts it covers.
+  return read.accountIds.includes(accountId) || (!read.ended && read.accountIds.length === 0);
 }

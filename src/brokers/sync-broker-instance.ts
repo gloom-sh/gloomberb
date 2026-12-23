@@ -26,7 +26,7 @@ import {
   removeStaleBrokerPortfolios,
   resolvePortfolioBrokerId,
 } from "./broker-portfolio-sync";
-import { endedSignInHeld, readEndedSignIn, type EndedSignIn } from "./signed-in/ended";
+import { readSignIn as readCloudSignIn, signInCovers } from "./signed-in/ended";
 import { assertBrokerAccountOwner, isSignedInBrokerProfile, signedInBrokerId } from "./signed-in/profile";
 import {
   loadTickerMap,
@@ -46,12 +46,17 @@ export interface SyncBrokerInstanceArgs {
   deferPersistence?: boolean;
   /** Cloud account owning a signed-in broker sync; defaults to the active verified session. */
   cloudAccountId?: string;
-  /** Whether a broker's sign-in is known to have ended, asked only when a Flex sync meets a portfolio one holds. */
-  readEndedSignIn?: (brokerId: string) => Promise<EndedSignIn | null>;
+  /** What is known of a broker's sign-in, asked only when a Flex sync meets a portfolio one holds. */
+  readSignIn?: typeof readCloudSignIn;
 }
 
 /** A sync that wrote nothing for a reason the user can act on; its message says which. */
-export class BrokerHoldingsKeptError extends Error {}
+export class BrokerHoldingsKeptError extends Error {
+  /** `accounts` are those the broker reported: the profile covers them, though it wrote none. */
+  constructor(message: string, readonly accounts: BrokerAccount[] = []) {
+    super(message);
+  }
+}
 
 /** The app as it is when a sync commits, which may be seconds after the sync read it. */
 interface BrokerSyncCommitTarget {
@@ -65,6 +70,8 @@ export interface SyncBrokerInstanceResult {
   brokerAccounts: BrokerAccount[];
   positions: BrokerPosition[];
   portfolioIds: string[];
+  /** Why accounts it reported were left as they are, when only the user can change that. */
+  keptReason: string | null;
   addedTickers: TickerRecord[];
   updatedTickers: TickerRecord[];
   /**
@@ -171,7 +178,7 @@ function holdsOnlyCash(account: BrokerAccount | undefined): boolean {
  * over once that sign-in has ended, and leaves the rest exactly as they are.
  */
 async function resolveSignedInHoldings({
-  config, instance, portfolioBrokerId, tickers, accountIds, accounts, positions, readEnded,
+  config, instance, portfolioBrokerId, tickers, accountIds, accounts, positions, readSignIn,
 }: {
   config: AppConfig;
   instance: BrokerInstanceConfig;
@@ -180,25 +187,38 @@ async function resolveSignedInHoldings({
   accountIds: ReadonlySet<string>;
   accounts: readonly BrokerAccount[];
   positions: readonly BrokerPosition[];
-  readEnded: (brokerId: string) => Promise<EndedSignIn | null>;
+  readSignIn: typeof readCloudSignIn;
 }): Promise<{ held: Set<string>; handedOver: Set<string>; reason: string | null }> {
   const held = new Set<string>();
   const handedOver = new Set<string>();
-  let reason: string | null = null;
-  const reads = new Map<string, Promise<EndedSignIn | null>>();
+  /** The portfolios that stay as they are until the user acts, by what to do. */
+  const kept = new Map<string, string[]>();
+  const reads = new Map<string, ReturnType<typeof readCloudSignIn>>();
   for (const accountId of accountIds) {
     const portfolioId = findReusableBrokerPortfolioId(config, instance, accountId, portfolioBrokerId);
     const portfolio = config.portfolios.find((entry) => entry.id === portfolioId);
     const holder = findSignedInHolder(config, tickers.values(), portfolioId);
     if (!portfolio || !holder) continue;
     held.add(portfolioId);
+    const keep = (reason: string) => { kept.set(reason, [...kept.get(reason) ?? [], portfolio.name]); };
     const brokerId = signedInBrokerId(holder);
-    const read = reads.get(brokerId) ?? readEnded(brokerId);
-    reads.set(brokerId, read);
-    const ended = await read;
-    if (!ended || !endedSignInHeld(ended, portfolio, accountId)) continue;
+    const reading = reads.get(brokerId) ?? readSignIn(brokerId);
+    reads.set(brokerId, reading);
+    const read = await reading;
+    // Not known yet: the next sync may tell.
+    if (!read) continue;
+    if (read === "signed-out") {
+      keep(t("A broker sign-in still holds these positions, so Flex did not update them. Sign in to Gloom, or remove that sign-in in Brokers, then sync again."));
+      continue;
+    }
+    // It may be live for the Gloom account it belongs to, which this one cannot tell.
+    if (!signInCovers(read, portfolio, accountId)) {
+      keep(t("The broker sign-in that holds these positions is not connected to this Gloom account, so Flex did not update them. Remove that sign-in in Brokers, or use the Gloom account it belongs to, then sync again."));
+      continue;
+    }
+    if (!read.ended) continue;
     if (!keepsCloudPlace(config, portfolio, instance)) {
-      reason ??= t("The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.");
+      keep(t("The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over."));
       continue;
     }
     // A query without its positions section reports the account and nothing in it; one without the
@@ -207,15 +227,16 @@ async function resolveSignedInHoldings({
     if (!positions.some((position) => position.accountId === accountId)
       && hasBrokerPositions(tickers.values(), portfolioId)
       && (unnamed || !holdsOnlyCash(accounts.find((account) => account.accountId === accountId)))) {
-      reason ??= unnamed
+      keep(unnamed
         ? t("The Flex statement's positions name no account, so your last holdings were kept. Add Account ID to Open Positions in the query.")
-        : t("The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.");
+        : t("The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query."));
       continue;
     }
     held.delete(portfolioId);
     handedOver.add(portfolioId);
   }
-  return { held, handedOver, reason };
+  const reasons = [...kept].map(([reason, names]) => (accountIds.size > 1 ? `${names.join(", ")}: ${reason}` : reason));
+  return { held, handedOver, reason: reasons.join(" ") || null };
 }
 
 /**
@@ -287,7 +308,7 @@ export async function syncBrokerInstance({
   signal,
   deferPersistence = false,
   cloudAccountId,
-  readEndedSignIn: readEnded = readEndedSignIn,
+  readSignIn = readCloudSignIn,
 }: SyncBrokerInstanceArgs): Promise<SyncBrokerInstanceResult> {
   const instance = getBrokerInstance(config.brokerInstances, instanceId);
   if (!instance) {
@@ -385,7 +406,7 @@ export async function syncBrokerInstance({
 
   const signedInHoldings = isFlexProfile(instance)
     ? await resolveSignedInHoldings({
-      config, instance, portfolioBrokerId, tickers, accountIds, accounts: brokerAccounts, positions, readEnded,
+      config, instance, portfolioBrokerId, tickers, accountIds, accounts: brokerAccounts, positions, readSignIn,
     })
     : null;
   throwIfBrokerImportCancelled(signal);
@@ -427,7 +448,7 @@ export async function syncBrokerInstance({
   }
 
   if (signedInHoldings?.reason && portfolioIds.length === 0) {
-    throw new BrokerHoldingsKeptError(signedInHoldings.reason);
+    throw new BrokerHoldingsKeptError(signedInHoldings.reason, brokerAccounts);
   }
 
   const currentPortfolioIds = new Set(portfolioIds);
@@ -539,9 +560,12 @@ export async function syncBrokerInstance({
     if (committed) return;
     const kept = new Map((isFlexProfile(instance) ? signedInSince(config, onto) : []).map((portfolio) => [portfolio.id, portfolio]));
     written = writeTickers(onto.tickers, onto.config, new Set(kept.keys()));
+    const others = (portfolios: Portfolio[]) => portfolios.filter((portfolio) => !kept.has(portfolio.id));
     nextConfig = kept.size === 0 ? syncedConfig : {
       ...syncedConfig,
-      portfolios: [...syncedConfig.portfolios.filter((portfolio) => !kept.has(portfolio.id)), ...kept.values()],
+      portfolios: rebaseEntriesById(
+        config.portfolios.map((portfolio) => kept.get(portfolio.id) ?? portfolio), others(config.portfolios), others(syncedConfig.portfolios),
+      ),
     };
   };
   const commit = async () => {
@@ -566,6 +590,7 @@ export async function syncBrokerInstance({
     brokerAccounts,
     positions,
     portfolioIds,
+    keptReason: signedInHoldings?.reason ?? null,
     get addedTickers() { return written.addedTickers; },
     get updatedTickers() { return written.updatedTickers; },
     rebase,
@@ -602,10 +627,14 @@ export async function syncBrokerInstances({
         deferPersistence,
       });
 
-      nextConfig = result.config;
-      nextTickers = result.tickers;
       results.push(result);
-      await onResult?.(result, instance, previousConfig);
+      try {
+        await onResult?.(result, instance, previousConfig);
+      } finally {
+        // Read once it is through: committing may have rebased both.
+        nextConfig = result.config;
+        nextTickers = result.tickers;
+      }
     } catch (error) {
       errors.push({ instanceId: instance.id, error });
     }

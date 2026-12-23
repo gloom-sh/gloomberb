@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type Dispatch } from "react";
+import { persistBrokerAccounts } from "../../brokers/account-cache";
 import { isBrokerRateLimitedError } from "../../brokers/rate-limit";
 import {
   BrokerHoldingsKeptError,
@@ -184,12 +185,19 @@ export function useBrokerImportRuntime({
         });
         throwIfBrokerImportCancelled(options.signal);
 
-        report(null);
+        report(result.keptReason);
         return result;
       } finally {
         if (commitStarted) options.onCommitEnd?.();
       }
     } catch (error) {
+      const profile = getBrokerInstance(stateRef.current.config.brokerInstances, instanceId);
+      const broker = profile && pluginRegistry.brokers.get(profile.brokerType);
+      if (error instanceof BrokerHoldingsKeptError && error.accounts.length > 0 && broker) {
+        // Its portfolios go to this profile, not away, when the user removes the sign-in that holds them.
+        dispatch({ type: "SET_BROKER_ACCOUNTS", instanceId, accounts: error.accounts });
+        persistBrokerAccounts(pluginRegistry.persistence.resources, profile, broker, error.accounts);
+      }
       report(
         isBrokerRateLimitedError(error)
           ? rateLimitSyncMessage(error, false)
