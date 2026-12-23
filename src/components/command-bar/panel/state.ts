@@ -11,7 +11,7 @@ import {
 } from "./layout";
 import { useWindowFullscreen } from "../../layout/window-fullscreen";
 import { useLaidOutPromptWidth } from "./prompt-width";
-import { matchThemeOptions } from "../theme-picker";
+import { matchThemeOptions, themeCardsHeightRows } from "../theme-options";
 import type { CommandBarRoute } from "../workflow/types";
 
 type RefLike<T> = { current: T };
@@ -95,10 +95,12 @@ export function useCommandBarPanelState({
   }, [nativeListRows]);
 
   const hasRootFeedback = visibleListState?.kind === "root" && rootShortcutFeedback !== null;
-  // One row per matching theme, or the one row the empty message occupies.
+  // The desktop's cards, or one row per matching theme; one row for the empty message.
   const themePickerRowCount = useMemo(
-    () => (themePickerActive ? Math.max(1, matchThemeOptions(themePickerFilter).length) : 0),
-    [themePickerActive, themePickerFilter],
+    () => (!themePickerActive ? 0
+      : nativePaneChrome ? themeCardsHeightRows(themePickerFilter, true)
+        : Math.max(1, matchThemeOptions(themePickerFilter).length)),
+    [nativePaneChrome, themePickerActive, themePickerFilter],
   );
   const panelLayout = useMemo(() => resolveCommandBarPanelLayout({
     cellHeightPx,

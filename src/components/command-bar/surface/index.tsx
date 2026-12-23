@@ -22,7 +22,9 @@ import { useCommandBarRootRuntime } from "../routes/root/runtime";
 import { useRootPickPrefetch } from "../routes/root/pick-prefetch";
 import { createQuickLookTickerCandidates } from "../routes/ticker-search/results";
 import { useCommandSearchReport } from "../routes/root/search-report";
-import { useAppStateRef } from "../../../state/app/context";
+import { getChosenThemeId, useAppStateRef } from "../../../state/app/context";
+import { t } from "../../../i18n";
+import { pickTheme, themes } from "../../../theme/themes";
 import { listingChoiceQuery, parseExplicitVenueQuery } from "../../../tickers/search";
 import { commandPromptTicker } from "../../../layout/selected-ticker";
 import { leadingShortcutCode, parseRootShortcutIntent } from "../routes/root/shortcuts";
@@ -31,7 +33,7 @@ import type { ChineseReadOnlyActionTemplate } from "../routes/root/chinese-reque
 import { useRootPluginInstallItem } from "../routes/root/plugin-install";
 import { useRootPluginTurnOnItem } from "../routes/root/plugin-turn-on";
 import { useCommandBarThemePreview } from "../theme-preview";
-import { matchThemeOptions } from "../theme-picker";
+import { matchThemeOptions, themeSteps } from "../theme-options";
 import { CommandBarPanel } from "../panel";
 import { useCommandBarNavigationState } from "../routing/navigation-state";
 import { useCommandBarSelectionRuntime } from "../selection-runtime";
@@ -99,6 +101,7 @@ export function CommandBar({
     applyThemePreview,
     clearThemePreview,
     commitTheme,
+    matchSystemTheme,
     restoreThemePreview,
     rootThemeBaseIdRef,
   } = useCommandBarThemePreview({
@@ -446,19 +449,22 @@ export function CommandBar({
   // running, so the visit reports it as it closes.
   const commitRootTheme = useCallback((themeId: string) => {
     if (!currentRouteRef.current) {
-      const themes = matchThemeOptions(themePickerFilter);
-      const rank = themes.findIndex((theme) => theme.id === themeId);
+      const rank = themeSteps(matchThemeOptions(themePickerFilter)).indexOf(themeId);
       chooseSearchResult(rootQueryRef.current, {
         kind: "shortcut",
-        label: themes[rank]?.name ?? themeId,
+        label: themes[themeId]?.name ?? themeId,
         input: rootQueryRef.current.trim(),
         rank: Math.max(0, rank),
         category: "Themes",
         fromAssist: false,
       });
     }
+    const { config, systemAppearance } = stateRef.current;
     commitTheme(themeId);
-  }, [chooseSearchResult, commitTheme, currentRouteRef, rootQueryRef, themePickerFilter]);
+    if (config.systemThemes && !pickTheme(config, themeId, systemAppearance).systemThemes) {
+      pluginRegistry.notify({ body: t("No longer matching the system"), type: "info" });
+    }
+  }, [chooseSearchResult, commitTheme, currentRouteRef, pluginRegistry, rootQueryRef, stateRef, themePickerFilter]);
 
   const {
     acceptRootShortcutTab,
@@ -529,7 +535,7 @@ export function CommandBar({
   });
   useCommandBarRouteEffects({
     clearThemePreview,
-    committedThemeId: state.config.theme,
+    committedThemeId: getChosenThemeId(state),
     currentRoute,
     lastMainBrowseRef,
     rootModeKind: rootModeInfo.kind,
@@ -545,6 +551,7 @@ export function CommandBar({
     acceptSelectedShortcutTab,
     activateListSelection,
     applyThemePreview,
+    matchSystemTheme,
     closeAll: closeAfterRun,
     commitTheme: commitRootTheme,
     dismissOverlay,

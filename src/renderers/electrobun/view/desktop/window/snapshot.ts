@@ -28,6 +28,7 @@ function detachedSnapshotKey(snapshot: DesktopSharedStateSnapshot, paneId: strin
   const paneStateIds = collectPaneStateIds(snapshot, paneId);
   return JSON.stringify({
     theme: snapshot.config.theme,
+    systemThemes: snapshot.config.systemThemes ?? null,
     baseCurrency: snapshot.config.baseCurrency,
     portfolios: snapshot.config.portfolios,
     watchlists: snapshot.config.watchlists,

@@ -322,6 +322,8 @@ export interface AppConfig {
   disabledSources: string[];
   pluginConfig: Record<string, Record<string, unknown>>;
   theme: string;
+  /** The theme for each look of the system, while the app matches it. Kept on this machine only. */
+  systemThemes?: { dark: string; light: string };
   chartPreferences: ChartPreferences;
   valueFlashingEnabled: boolean;
   fontSize: number;

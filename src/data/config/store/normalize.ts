@@ -53,6 +53,12 @@ function sanitizeTheme(value: unknown, fallback: string): string {
   return value;
 }
 
+/** Both looks or none: half a pair could not follow the system. */
+function withSystemThemes(value: unknown): Pick<AppConfig, "systemThemes"> {
+  if (!isRecord(value) || typeof value.dark !== "string" || typeof value.light !== "string") return {};
+  return { systemThemes: { dark: sanitizeTheme(value.dark, DEFAULT_THEME), light: sanitizeTheme(value.light, DEFAULT_THEME) } };
+}
+
 export function normalizeLoadedConfig(
   saved: Record<string, unknown>,
   dataDir: string,
@@ -116,6 +122,7 @@ export function normalizeLoadedConfig(
     disabledSources: sanitizeUniqueStringList(candidate.disabledSources ?? defaults.disabledSources),
     pluginConfig: sanitizePluginConfig(candidate.pluginConfig),
     theme: sanitizeTheme(candidate.theme, defaults.theme),
+    ...withSystemThemes(candidate.systemThemes),
     chartPreferences: sanitizeChartPreferences(candidate.chartPreferences, defaults.chartPreferences),
     valueFlashingEnabled: typeof candidate.valueFlashingEnabled === "boolean" ? candidate.valueFlashingEnabled : defaults.valueFlashingEnabled,
     fontSize: sanitizeFontSize(candidate.fontSize, defaults.fontSize),
@@ -206,6 +213,8 @@ export function normalizeConfigForSave(config: AppConfig): AppConfig {
   // Only the right is saved; the left is the default.
   delete persisted.newestPeriod;
   if (config.newestPeriod === "right") persisted.newestPeriod = "right";
+  delete persisted.systemThemes;
+  Object.assign(persisted, withSystemThemes(config.systemThemes));
 
   return persisted;
 }

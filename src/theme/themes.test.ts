@@ -28,7 +28,7 @@ import {
   placeholderText,
   syncTheme,
 } from "./colors";
-import { getThemeIds } from "./themes";
+import { chosenThemeId, getThemeIds, matchSystemThemes, pickTheme, themeAppearance, themeForAppearance } from "./themes";
 import { ThemeProvider } from "./theme-context";
 import { filledButtonForeground, paneTitleTone } from "./tone-contrast";
 import { surfaceRaisedColour } from "./ui-tokens";
@@ -189,6 +189,24 @@ describe("theme accessibility contrast across all derived surfaces", () => {
         || level(p.textDim, p) < level(p.textMuted, p) * 1.15;
     });
     expect(flat).toEqual([]);
+  });
+
+  test("matching the system keeps one theme for each look, and picking one the system does not have ends it", () => {
+    const matching = matchSystemThemes({ theme: "gruvbox" }, true, "dark");
+    expect(matching.systemThemes).toEqual({ dark: "gruvbox", light: "gruvbox-light" });
+    expect(chosenThemeId(matching, "light")).toBe("gruvbox-light");
+    // Nothing says what the system looks like: the saved theme stands.
+    expect(chosenThemeId(matching, null)).toBe("gruvbox");
+    const night = pickTheme(matching, "tokyo", "dark");
+    expect(night.systemThemes).toEqual({ dark: "tokyo", light: "gruvbox-light" });
+    expect(pickTheme(night, "paper", "dark")).toEqual({ theme: "paper" });
+    // Turning it off keeps what is on screen.
+    expect(matchSystemThemes(night, false, "light")).toEqual({ theme: "gruvbox-light" });
+    for (const id of getThemeIds()) {
+      expect(themeForAppearance(id, themeAppearance(id))).toBe(id);
+      expect(themeAppearance(themeForAppearance(id, "light"))).toBe("light");
+      expect(themeAppearance(themeForAppearance(id, "dark"))).toBe("dark");
+    }
   });
 
   test("non-finite contrast ratios are caught rather than silently passing", () => {

@@ -10,11 +10,10 @@ import {
 import { exportConfig, importConfig, resetAllData } from "../../../../data/config/store";
 import type { PluginRegistry } from "../../../../plugins/registry";
 import {
-  applyTheme,
   clearTransientThemePreview,
 } from "../../../../theme/colors";
 import { clampFontSize, MIN_FONT_SIZE_PX } from "../../../../theme/font-scale";
-import type { AppAction, AppState } from "../../../../state/app/context";
+import { getChosenThemeId, type AppAction, type AppState } from "../../../../state/app/context";
 import { openBrokerAddFlow } from "../../../../plugins/builtin/broker/broker-manager/add-request";
 import { isManualPortfolio } from "../../../../portfolio/mutations";
 import { CHART_RENDERER_PREFERENCES } from "../../../chart/core/types";
@@ -310,9 +309,8 @@ export function runDirectCommandAction(options: {
             const imported = await importConfig(getState().config.dataDir, importPath);
             cancelThemePreview();
             clearTransientThemePreview();
+            dispatch({ type: "PREVIEW_THEME", theme: null });
             dispatch({ type: "SET_CONFIG", config: imported });
-            applyTheme(imported.theme);
-            dispatch({ type: "SET_THEME", theme: imported.theme });
             notify(`Imported config from ${importPath}.`, { type: "success" });
           } catch (error) {
             notify(error instanceof Error ? error.message : "Import failed.", { type: "error" });
@@ -499,7 +497,7 @@ export function runDirectCommandAction(options: {
       return;
     }
     case "theme":
-      setRootThemeBaseId(getState().config.theme);
+      setRootThemeBaseId(getChosenThemeId(getState()));
       setRootQuery(arg ? `TH ${arg}` : "TH ");
       return;
     case "security-description":

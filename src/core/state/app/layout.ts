@@ -15,6 +15,7 @@ import {
   type RecentCommand,
   type SavedLayout,
 } from "../../../types/config";
+import { chosenThemeId } from "../../../theme/themes";
 import type { DesktopSharedStateSnapshot } from "../../../types/desktop-window";
 import type { BrokerAccount } from "../../../types/trading";
 import { isBrokerPortfolioId } from "../../../utils/broker-instances";
@@ -263,8 +264,13 @@ export function getFocusedCollectionId(state: AppState): string | null {
   return state.focusedPaneId ? resolveCollectionForPane(state, state.focusedPaneId) : null;
 }
 
-export function getEffectiveThemeId(state: Pick<AppState, "config" | "themePreview">): string {
-  return state.themePreview ?? state.config.theme;
+/** The chosen theme: the system's look decides which while the app matches it. */
+export function getChosenThemeId(state: Pick<AppState, "config" | "systemAppearance">): string {
+  return chosenThemeId(state.config, state.systemAppearance);
+}
+
+export function getEffectiveThemeId(state: Pick<AppState, "config" | "themePreview" | "systemAppearance">): string {
+  return state.themePreview ?? getChosenThemeId(state);
 }
 
 export function clearTickerBindings(layout: LayoutConfig, symbol: string): LayoutConfig {
