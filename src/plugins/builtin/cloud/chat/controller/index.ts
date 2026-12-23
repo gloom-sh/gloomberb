@@ -74,6 +74,7 @@ import { ChatControllerMessageLoading } from "./message-loading";
 import { ChatMentionCandidates } from "./mention-candidates";
 import { ChatControllerStorage } from "./storage";
 import { listUnreadInboxItems } from "../unread-inbox";
+import { shownUnreadCount } from "../muted";
 import { ChatStatusPreview } from "../status-preview";
 import type { ChatConversationList } from "../conversations";
 import {
@@ -391,8 +392,10 @@ export class ChatController {
     return listUnreadInboxItems({
       channels: this.channelCatalog.getChannels(),
       user: this.session.user,
+      unreadPeople: this.unreadPeople.snapshot(),
       states: [...this.storage.channelStates.entries()].map(([channelId, channel]) => ({
         channelId,
+        notificationsEnabled: channel.notificationsEnabled,
         unreadCount: channel.unreadCount,
         lastViewedMessageId: channel.lastViewedMessageId,
         messages: channel.messages,
@@ -401,20 +404,21 @@ export class ChatController {
   }
 
   /**
-   * Every conversation the Chat sidebar lists, with its unread count and last activity, from what this
-   * device already holds; no request.
+   * Every conversation the Chat sidebar lists, with the unread count it shows and its last activity, from
+   * what this device already holds; no request.
    */
   listConversations(): ChatConversationList | null {
     const user = this.session.user;
     if (!user?.emailVerified) return null;
     const includeLocal = this.getComposerScope() !== null;
+    const unreadPeople = this.unreadPeople.snapshot();
     return {
       userId: user.id,
       states: this.channelCatalog.getChannels().map((channel) => {
         const state = this.storage.channelStates.get(channel.id);
         return {
           channel,
-          unreadCount: Math.max(0, state?.unreadCount ?? 0),
+          unreadCount: state ? shownUnreadCount(channel, state, unreadPeople[channel.id]) : 0,
           lastActivityAt: lastConversationActivity(channel, state, includeLocal),
         };
       }),
@@ -1103,7 +1107,8 @@ export class ChatController {
     for (const [id, state] of this.storage.channelStates) {
       if (state.openViewCount > 0) void this.mentionCandidates.load(id);
     }
-    const channelIds = getOpenConnectionChannelIds(this.storage.channelStates);
+    const conversations = new Set(this.channelCatalog.getChannels().filter(isPeopleConversation).map((channel) => channel.id));
+    const channelIds = getOpenConnectionChannelIds(this.storage.channelStates, (channelId) => conversations.has(channelId));
     closeInactiveChannelConnections(this.storage.channelStates, channelIds);
     for (const channelId of channelIds) {
       this.ensureConnection(channelId);

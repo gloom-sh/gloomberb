@@ -77,13 +77,13 @@ export interface ChannelUnreadPeople {
   /** The ones among them with an unread message that mentions you or replies to you. */
   mentioners: string[];
   /**
-   * The newest unread message for you: in a DM or group chat the newest unread message, elsewhere the
-   * newest that mentions or replies to you.
+   * The newest unread message for you: in a DM or group chat the newest unread message, elsewhere and
+   * in one you muted the newest that mentions or replies to you.
    */
   latestForYou: UnreadMessageForYou | null;
   /**
    * How many unread messages are for you: every one in a DM or group chat,
-   * the ones known to mention or reply to you elsewhere.
+   * the ones known to mention or reply to you elsewhere and in one you muted.
    */
   forYouCount: number;
 }
@@ -158,6 +158,8 @@ export interface ChannelRuntimeState {
   lastViewedMessageId: string | null;
   notificationsEnabled: boolean;
   unreadCount: number;
+  /** The server counted `unreadCount` after this session last read the channel: the page that catches it up adds nothing. */
+  unreadCountedByServer: boolean;
   wsConnection: ChatConnection | null;
   wsConnected: boolean;
   draftSyncTimer: ReturnType<typeof setTimeout> | null;
@@ -208,6 +210,7 @@ export function createEmptyChannelState(): ChannelRuntimeState {
     lastViewedMessageId: null,
     notificationsEnabled: false,
     unreadCount: 0,
+    unreadCountedByServer: false,
     wsConnection: null,
     wsConnected: false,
     draftSyncTimer: null,
