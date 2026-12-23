@@ -196,9 +196,9 @@ jobs:
             bun run check:ui-tokens --shard "$SHARD" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
           fi
 
-      # Four apps at once, one per core: a view counts once its screen is still, so with more
-      # of them a slow view is read before it is there. Recording, it reads live and keeps the
-      # terminal's reads in the snapshot beside the web's.
+      # Five apps at once on a fifth of the shard each. Which functions share an app decides
+      # whether SPLC still has a row to open on Enter: with five it does. Recording, it reads
+      # live and keeps the terminal's reads in the snapshot beside the web's.
       - name: Hold terminal views to their reach
         if: ${{ !cancelled() && matrix.job.terminal && steps.keys.outcome == 'success' }}
         env:
@@ -207,9 +207,9 @@ jobs:
           RECORD: ${{ needs.scope.outputs.record == 'true' && steps.snapshot.outputs.cache-hit != 'true' && '--record' || '' }}
         run: |
           if [ -z "$SHARD" ]; then
-            bun run check:terminal-reach --registry --jobs 4 --only "$ONLY" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
+            bun run check:terminal-reach --registry --jobs 5 --only "$ONLY" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
           else
-            bun run check:terminal-reach --registry --jobs 4 --shard "$SHARD" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
+            bun run check:terminal-reach --registry --jobs 5 --shard "$SHARD" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
           fi
 
       - name: Keep this week's snapshot
