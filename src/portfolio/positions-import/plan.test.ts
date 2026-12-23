@@ -4068,17 +4068,19 @@ describe("the listing of a position named by ISIN", () => {
     }
   });
 
-  // What live search answered for these ISINs on 2026-12-23: the German and Vienna lines, and none at home.
+  // What live search answered for an ISIN whose home line it missed on 2026-12-23: the German and Vienna lines only.
   const abroad = (symbol: string, name: string, vienna = symbol) => ["FWB2", "HANOVER", "MUNICH", "VIE", "XDUS", "XSTU"]
     .map((exchange) => listing(exchange === "VIE" ? vienna : symbol, exchange, "EUR", { name }));
   const tencentAbroad = abroad("NNND", "Tencent Holdings Limited");
   const appleAbroad = abroad("APC", "Apple Inc.");
+  const pingAn = "Ping An Insurance Group Co. of China Ltd.";
   const atHome = [
     { isin: tencent, venue: "HKEX", home: listing("80700", "HKEX", "CNY", { name: "Tencent Holdings Limited" }), lines: tencentAbroad },
     { isin: tencent, venue: "HKEX", home: listing("0700", "HKEX", "HKD", { name: "Tencent Holdings Limited" }), lines: tencentAbroad },
     { isin: "HK0000069689", venue: "SEHK", home: listing("1299", "HKEX", "HKD", { name: "AIA Group Limited" }), lines: abroad("7A2", "AIA Group Limited", "AIAG") },
-    { isin: "CNE1000003X6", venue: "SSE", home: listing("601318", "SSE", "CNY", { name: "Ping An Insurance (Group) Company of China, Ltd." }),
-      lines: abroad("PZX", "Ping An Insurance Group Co. of China Ltd.") },
+    // Ping An's Hong Kong and Shanghai shares are two securities, each with its own ISIN.
+    { isin: "CNE1000003X6", venue: "HKEX", home: listing("2318", "HKEX", "HKD", { name: pingAn }), lines: abroad("PZX", pingAn) },
+    { isin: "CNE000001R84", venue: "SSE", home: listing("601318", "SSE", "CNY", { name: pingAn }), lines: abroad("PZX", pingAn) },
   ];
   const homeRow = ({ isin, venue, home }: typeof atHome[number], shares = 8, price = home.currency) =>
     `${isin},${home.symbol},${venue},50,${price},35,USD,${shares}`;
