@@ -34,8 +34,10 @@ interface SpillMeasure {
   cell: number;
   name: Edge;
   last: Edge;
-  /** The first row's name: its cell, its text box, whether that text is cut, and the dash after it. */
-  nameCell: Edge;
+  /**
+   * The first row's name: its text box, whether that text is cut, and the dash after it. The text says how far the name
+   * runs on: its cell's fill covers the gap after the column either way.
+   */
   label: Edge;
   cut: boolean;
   text: string;
@@ -62,8 +64,7 @@ const MEASURE = `(() => {
   const last = headers[at("LAST")].getBoundingClientRect();
   const row = [...body.querySelectorAll("[data-gloom-role=data-table-row]")].find((each) => each.innerText.includes("NWB"));
   const cells = [...row.querySelectorAll(":scope > [data-gloom-role=data-table-cell]")];
-  const nameCell = cells[at("NAME")];
-  const label = nameCell.firstElementChild;
+  const label = cells[at("NAME")].firstElementChild;
   const dash = cells[at("LAST")].firstElementChild;
   const left = body.getBoundingClientRect().left + body.clientLeft;
   return {
@@ -73,7 +74,6 @@ const MEASURE = `(() => {
     cell: last.width / 10,
     name: edge(name),
     last: edge(last),
-    nameCell: edge(nameCell.getBoundingClientRect()),
     label: edge(label.getBoundingClientRect()),
     cut: label.scrollWidth > label.clientWidth + 0.5,
     text: label.textContent,
@@ -139,19 +139,19 @@ async function resizedTo(cdp: Cdp, cells: number): Promise<SpillMeasure> {
 
 /** NAME whole and the body's right edge inside LAST: the name keeps its cells and its ellipsis in view. */
 function checkClipped(measure: SpillMeasure, when: string): void {
-  const { view, name, last, nameCell, label } = measure;
+  const { view, name, last, label } = measure;
   if (!(last.left < view.right - 1 && view.right < last.right - 1)) fail(`${when}: the body's edge is not inside LAST, so this checks nothing`, measure);
   if (name.left < view.left - 0.5 || name.right > view.right + 0.5) fail(`${when}: NAME is not whole in view, so this checks nothing`, measure);
-  if (nameCell.right > name.right + 0.5) fail(`${when}: the name runs on into LAST, which the edge cuts`, measure);
+  if (label.right > name.right + 0.5) fail(`${when}: the name runs on into LAST, which the edge cuts`, measure);
   if (!measure.cut) fail(`${when}: the name is not cut, so it shows no ellipsis`, measure);
   if (label.right > view.right + 0.5) fail(`${when}: the name's ellipsis is past the body's edge`, measure);
 }
 
 /** NAME and LAST whole: the name reads on into LAST's blank, whole, a blank before the dash. */
 function checkWhole(measure: SpillMeasure, when: string): void {
-  const { view, name, last, nameCell, label, dash, cell } = measure;
+  const { view, name, last, label, dash, cell } = measure;
   if (name.left < view.left - 0.5 || last.right > view.right + 0.5) fail(`${when}: NAME and LAST are not both whole in view`, measure);
-  if (nameCell.right <= name.right + 0.5) fail(`${when}: the name keeps to its column beside a blank it could read on into`, measure);
+  if (label.right <= name.right + 0.5) fail(`${when}: the name keeps to its column beside a blank it could read on into`, measure);
   if (measure.cut || measure.text !== "Northwind Biologics Inc") fail(`${when}: the name is not whole`, measure);
   if (label.right > dash.left - cell + 0.5) fail(`${when}: the name runs closer to the dash than a blank`, measure);
 }
