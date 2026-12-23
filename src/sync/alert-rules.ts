@@ -21,7 +21,7 @@ const CHECK_FIELD = /^last[A-Z]/;
 const LOOKUP_FIELDS: readonly string[] = ["eventDate", "eventTime"];
 
 /** The rules a saved list holds, none for an absent one, or null when the value is not a list of rules. */
-export function readRuleList(value: unknown): SavedRule[] | null {
+function readRuleList(value: unknown): SavedRule[] | null {
   if (value == null || value === "") return [];
   if (typeof value !== "string" || !value.trimStart().startsWith("[")) return null;
   let parsed: unknown;

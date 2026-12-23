@@ -87,8 +87,7 @@ async function boot(): Promise<void> {
   // timers while localStorage is still available, including background tabs.
   // The last alert checks go to the cloud then too: a hidden page may be discarded without another word.
   const leave = () => {
-    void flushPendingPersistence();
-    void cloudSyncController.flush();
+    Promise.all([flushPendingPersistence(), cloudSyncController.flush()]).catch(logFailure("web", "Could not save as the page was left"));
   };
   window.addEventListener("pagehide", leave);
   document.addEventListener("visibilitychange", () => {

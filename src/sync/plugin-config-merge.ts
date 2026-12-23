@@ -17,7 +17,7 @@ export const PLUGIN_CONFIG_MERGED_BY_KEY = "pluginConfigMergedByKey";
 const same = (a: unknown, b: unknown) => a === b || stableStringify(a) === stableStringify(b);
 
 /** The plugin settings of a synced payload under the ids this version reads them by, or null when it carries none. */
-export function payloadPluginConfig(payload: unknown): PluginConfig | null {
+function payloadPluginConfig(payload: unknown): PluginConfig | null {
   const value = isRecord(payload) ? payload.pluginConfig : null;
   return isRecord(value) && Object.values(value).every(isRecord)
     ? normalizeBuiltinPluginStateMap(value as PluginConfig)

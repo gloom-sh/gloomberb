@@ -10,6 +10,10 @@ import { detectPlatform } from "../../../utils/platform";
 import { logFailure } from "../../../utils/log-failure";
 import { errorMessage } from "../../../utils/errors";
 
+async function sendBeforeClosing(): Promise<void> {
+  await Promise.all([flushUsageCounts({ timeoutMs: 1_000 }), cloudSyncController.flush({ timeoutMs: 1_000 })]);
+}
+
 export function createWebUiHost(desktopPlatform?: string): UiHost {
   return createDomUiHost(desktopPlatform, {
     nativeContextMenu: NATIVE_CONTEXT_MENU_SUPPORTED,
@@ -24,7 +28,7 @@ export const webRendererHost: RendererHost = {
   requestExit() {
     // The Bun process ends the app on `host.exit`, before `pagehide` could
     // send what was counted or last checked, so that goes first.
-    void Promise.all([flushUsageCounts({ timeoutMs: 1_000 }), cloudSyncController.flush({ timeoutMs: 1_000 })]).finally(() => {
+    sendBeforeClosing().catch(logFailure("desktop", "Could not send the last writes")).finally(() => {
       void backendRequest("host.exit").catch(() => window.close());
     });
   },
@@ -47,7 +51,7 @@ export const webRendererHost: RendererHost = {
   },
   async controlWindow(action) {
     // Closing the main window quits the app; send what was counted and last checked first.
-    if (action === "close") await Promise.all([flushUsageCounts({ timeoutMs: 1_000 }), cloudSyncController.flush({ timeoutMs: 1_000 })]);
+    if (action === "close") await sendBeforeClosing();
     await backendRequest("host.windowControl", { action });
   },
   startWindowResize(edge) {
