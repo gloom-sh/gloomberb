@@ -81,6 +81,7 @@ During the midday break in Shanghai and Shenzhen (11:30 to 13:00) and Hong Kong 
 
 - **Gloom Cloud (`ACM`):** optional account for cloud workspace sync, higher free rate limits, Plus (real-time quotes and news), and Pro (extended research datasets). See [Open source and Gloom Cloud](open-source.md).
 - **Chat (`CHAT`) and Teams (`TEAM`):** real-time rooms, direct messages, and team-shared layouts, watchlists, and research theses (`THESIS`).
+  - Mute a direct message or group chat with `m`, or with the speaker icon in the chat list. It then counts as unread and alerts you only when someone mentions or replies to you; its row in the chat list still turns bold for new messages. Public and team channels alert only for mentions and replies until you unmute them.
 - **Ask Gloom (`ASKG`):** research assistant backed by Gloom's function tools; or install `gloom-sh/gloom-byok-ai` to use your own OpenAI/Anthropic/Google API keys.
   - Press `Esc` to leave the composer. In the conversation, `j`/`k` select rows, `Home` jumps to the top, `End` jumps to the latest message, and `PageUp`/`PageDown` scroll a page. Switching layouts and back keeps your place.
   - Leaving a conversation while Ask Gloom is still answering (by starting a new conversation with `n` / `Cmd+N` or opening another) lets that answer finish in the background and save to your conversation list, where it shows as `answering` and then `done`. To ask questions side by side, open another Ask Gloom pane (`Shift+Enter` on `ASKG` in the command bar, or **Duplicate Pane**).
