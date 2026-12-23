@@ -26,7 +26,7 @@ import {
   positionsImportShowsCurrency,
   positionsImportStatus,
 } from "../../../../../portfolio/positions-import/describe";
-import type { PositionsFile, } from "../../../../../portfolio/positions-import/parse";
+import type { PositionsFile } from "../../../../../portfolio/positions-import/parse";
 import {
   buildPositionsImportPlan,
   replaceRefusal,

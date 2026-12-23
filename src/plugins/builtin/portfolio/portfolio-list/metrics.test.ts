@@ -41,7 +41,13 @@ import { positionsImportCost } from "../../../../portfolio/positions-import/desc
 import { ticketMoney, ticketOrderTotal, ticketPreviewCurrency } from "../../broker/broker-trading/ticket-parts";
 import { setReaderClockZone } from "../../../../utils/utc-time";
 import { withBaseCurrency } from "../../../../utils/base-currency";
-import { costBasisFxLabel, costBasisFxNotes, costFxColumns, directFxFields, valuePortfolioPositions } from "./cli/valuation";
+import {
+  costBasisFxLabel,
+  costBasisFxNotes,
+  costFxColumns,
+  directFxFields,
+  valuePortfolioPositions,
+} from "./cli/valuation";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));

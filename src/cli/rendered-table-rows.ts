@@ -1,4 +1,4 @@
-import type { DesktopPaneShotRenderedRow } from "./desktop-pane-shot";
+import type { DesktopPaneShotRenderedRow } from "./desktop-pane-shot-state";
 
 /** A column as the table's own node names it (`metadata.columns`), read loosely: it crosses the page boundary. */
 interface RenderedTableColumn {

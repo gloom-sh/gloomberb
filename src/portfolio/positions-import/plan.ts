@@ -37,11 +37,7 @@ import {
   type IbkrScopeEvidence,
 } from "./ibkr-scope";
 import { brokerVenueCodes, conflictingIbkrVenues, IBKR_VENUE_CONFLICT, importListingIdentity, listingChoiceDetail, listingMismatch, recognizedVenue, specificIbkrVenue } from "./listing";
-import {
-  isUsBrokerLayout,
-  positionTotals,
-  type PositionsFile,
-  } from "./parse";
+import { isUsBrokerLayout, positionTotals, type PositionsFile } from "./parse";
 import {
   codeListingsKey, couldBeOneOf, fileCusips, knownListing, listingGroupKey, matchLeftOutRows, resolvedListingIdentity,
   sameSecurityLine, savedCusip, squash, symbolKeys, type KnownListing, type LeftOutRow,

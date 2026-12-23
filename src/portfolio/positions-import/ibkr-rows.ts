@@ -2,7 +2,18 @@ import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { parsePublicTickerKey } from "../../utils/exchanges";
 import { PositionsFileError } from "./cells";
-import { compareIbkrScope, conflictingIbkrScopePair, contradictoryIbkrRollup, dedupeIbkrScopeEvidence, IbkrScopeIndex, ibkrScopeKey, ibkrScopeKeyWithoutSection, type IbkrRowScope, type IbkrScopeEvidence, type IbkrScopeWorkBudget } from "./ibkr-scope";
+import {
+  compareIbkrScope,
+  conflictingIbkrScopePair,
+  contradictoryIbkrRollup,
+  dedupeIbkrScopeEvidence,
+  IbkrScopeIndex,
+  ibkrScopeKey,
+  ibkrScopeKeyWithoutSection,
+  type IbkrRowScope,
+  type IbkrScopeEvidence,
+  type IbkrScopeWorkBudget,
+} from "./ibkr-scope";
 import { conflictingIbkrVenues, IBKR_VENUE_CONFLICT, ibkrVenue, ibkrVenueIdentity, specificIbkrVenue } from "./listing";
 import { isMarketWideIbkrVenue, type FilePosition, type IbkrRowInfo, type ReadRow, type Section } from "./rows";
 
@@ -105,11 +116,11 @@ export function filterIbkrDetailRows(section: Section): Section {
   return { ...section, records: records.filter(({ cells }) => /^(?:summary|lot|-+|n\/a)?$/i.test(cells[header.detailColumn] ?? "")) };
 }
 
-export function ibkrInstrumentKey(row: IbkrReadRow): string {
+function ibkrInstrumentKey(row: IbkrReadRow): string {
   return JSON.stringify([row.isin, row.ibkr.normSymbol, row.ibkr.primaryCurrency, row.listingCurrency]);
 }
 
-export function sameIbkrInstrument(a: IbkrReadRow, b: IbkrReadRow): boolean {
+function sameIbkrInstrument(a: IbkrReadRow, b: IbkrReadRow): boolean {
   if (a.ibkr.conid && b.ibkr.conid && a.ibkr.conid !== b.ibkr.conid) return false;
   if (a.isin !== b.isin) return false;
   if (a.ibkr.normSymbol !== b.ibkr.normSymbol) return false;
@@ -133,17 +144,17 @@ export function ibkrVenueSignature(venues: readonly string[]): string {
   return [...new Set(venues.map(ibkrVenueIdentity))].sort().join("\0");
 }
 
-export function pushToMapList<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+function pushToMapList<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
 }
 
-export function canRollupIbkrScope(scope: IbkrRowScope): boolean {
+function canRollupIbkrScope(scope: IbkrRowScope): boolean {
   return !scope.fieldConflict && (!!scope.accountId || !scope.accountColPresent);
 }
 
-export function sameScopeLotBucketKey(scope: IbkrRowScope): string {
+function sameScopeLotBucketKey(scope: IbkrRowScope): string {
   const implicitSingle = !scope.accountId && !scope.accountAlias && !scope.accountColPresent;
   return JSON.stringify([scope.accountId, implicitSingle, scope.model, scope.modelPresent]);
 }

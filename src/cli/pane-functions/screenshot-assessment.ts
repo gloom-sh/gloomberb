@@ -3,7 +3,7 @@ import { CLI_EXIT_CODES } from "../exit-codes";
 import { CHART_COMPOSER_PANE_ID } from "../../types/config";
 import { isRecord } from "../../utils/guards";
 import { parsePublicTickerKey } from "../../utils/exchanges";
-import type { DesktopPaneShotPayload, DesktopPaneShotRenderResult, DesktopPaneShotRenderedRow } from "../desktop-pane-shot";
+import type { DesktopPaneShotPayload } from "../desktop-pane-shot";
 import type { ResolvedPaneFunction } from "./resolver";
 import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import { accessGateSentence, accessGateStatus } from "./access-gate";
@@ -26,6 +26,7 @@ import {
   shotFinancialText,
 } from "./screenshot-data-evidence";
 import { shotExpectedChart, chartEvidenceMismatchesFor, intradayChartEvidenceMismatchesFor } from "./screenshot-chart-evidence";
+import type { DesktopPaneShotRenderedRow, DesktopPaneShotRenderResult } from "../desktop-pane-shot-state";
 
 /** Escapes `text` for use inside a regular expression. */
 function regexLiteral(text: string): string {

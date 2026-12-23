@@ -36,7 +36,7 @@ export type PositionsColumn =
 export type Role = PositionsColumn;
 
 /** Header names each column goes by, lower case, without accents, with units ($, #, ($)) and a currency (in EUR) taken off. */
-export const ENGLISH_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
+const ENGLISH_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
   symbol: [
     "symbol", "ticker", "ticker symbol", "symbol/cusip", "security symbol", "stock symbol", "trading symbol",
     // DEGIRO's, which holds an ISIN or a ticker.
@@ -83,7 +83,7 @@ export const ENGLISH_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
 };
 
 /** The same in French, German, Italian, Spanish and Dutch, read after the English. */
-export const LOCAL_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
+const LOCAL_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
   symbol: [
     "symbool/isin", "symbole/isin", "simbolo/isin", "symbole", "mnemo", "mnemonique", "code mnemonique",
     "kurzel", "kuerzel", "tickersymbol", "handelskurzel", "simbolo", "symbool",
@@ -172,17 +172,17 @@ export const LOCAL_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
   ],
 };
 
-export const ROLES = Object.keys(ENGLISH_ROLE_NAMES) as Role[];
+const ROLES = Object.keys(ENGLISH_ROLE_NAMES) as Role[];
 
-export const ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = Object.fromEntries(
+const ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = Object.fromEntries(
   ROLES.map((role) => [role, [...ENGLISH_ROLE_NAMES[role], ...LOCAL_ROLE_NAMES[role]]]),
 ) as unknown as Record<Role, readonly string[]>;
 
 /** The names a header in English goes by: one whose columns go by none of them is in another language. */
-export const ENGLISH: ReadonlySet<string> = new Set([...Object.values(ENGLISH_ROLE_NAMES).flat(), "date", "amount"]);
+const ENGLISH: ReadonlySet<string> = new Set([...Object.values(ENGLISH_ROLE_NAMES).flat(), "date", "amount"]);
 
 /** Columns of an activity export (trades, dividends, transfers): its rows are not holdings. */
-export const ACTIVITY_COLUMN = new RegExp([
+const ACTIVITY_COLUMN = new RegExp([
   "transacti", "^trans code$", "^action$", "^activity$", "^side$", "^buy\\/sell$", "^b\\/s$", "^trade type$", "^order type$",
   "^settlement date$", "^process date$", "^run date$", "^booking date$", "^value date$",
   "^buchungstag$", "^buchungsdatum$", "^geschaftstag$", "^ausfuhrungskurs$", "^ausfuhrungsdatum$", "^kauf\\/verkauf$",
@@ -196,17 +196,17 @@ export const ACTIVITY_COLUMN = new RegExp([
  * Columns a positions table can have too (a reference, an order number): an
  * activity export's only beside the time of day each row happened at.
  */
-export const WEAK_ACTIVITY_COLUMN = /^(?:reference|order ?id|order-id|orderid|referenz|referentie|riferimento)$/;
+const WEAK_ACTIVITY_COLUMN = /^(?:reference|order ?id|order-id|orderid|referenz|referentie|riferimento)$/;
 
-export const TIME_COLUMN = /^(?:time|tijd|zeit|uhrzeit|heure|ora|hora|datetime|timestamp)$/;
+const TIME_COLUMN = /^(?:time|tijd|zeit|uhrzeit|heure|ora|hora|datetime|timestamp)$/;
 
 /** A plain Type column is a trade's side in a trade history, and a holding's account type (Cash, Margin) in Fidelity's positions. */
-export const TYPE_COLUMN = new Set(["type", "kind", "typ", "tipo", "soort", "art"]);
+const TYPE_COLUMN = new Set(["type", "kind", "typ", "tipo", "soort", "art"]);
 
 /** The longest cell each reading looks at. */
-export const MAX_HEADER_CELL = 80;
+const MAX_HEADER_CELL = 80;
 
-export interface HeaderCell {
+interface HeaderCell {
   /** The names the cell goes by: as written, with its unit or currency taken off, a camel case split. */
   names: string[];
   /** The currency the column says its amounts are in (Kaufkurs in EUR, Valeur (€)). */
@@ -214,9 +214,9 @@ export interface HeaderCell {
 }
 
 /** A name and the currency after it: Kaufkurs in EUR, Valeur (€), Value EUR. */
-export const HEADER_CURRENCY = /^(.+?)(?:\s+(?:in|en|em|di|im)\s+|\s*[([]\s*|\s+)([a-z]{3}|€|£)\s*[)\]]?$/;
+const HEADER_CURRENCY = /^(.+?)(?:\s+(?:in|en|em|di|im)\s+|\s*[([]\s*|\s+)([a-z]{3}|€|£)\s*[)\]]?$/;
 
-export function readHeaderCell(cell: string): HeaderCell {
+function readHeaderCell(cell: string): HeaderCell {
   if (cell.length > MAX_HEADER_CELL) return { names: [], currency: null };
   // camelCase (BoursoBank's buyingPrice) and snake_case (transaction_id) read as words.
   const spaced = cell.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
@@ -282,7 +282,7 @@ export interface Header {
  * stands: Trade Date before Date, Average Cost before Cost. A column serves
  * one role.
  */
-export function assignRoles(cellNames: readonly (readonly string[])[], aliases?: Partial<Record<Role, readonly string[]>>): Partial<Record<Role, number>> {
+function assignRoles(cellNames: readonly (readonly string[])[], aliases?: Partial<Record<Role, readonly string[]>>): Partial<Record<Role, number>> {
   const columns: Partial<Record<Role, number>> = {};
   const taken = new Set<number>();
   for (const role of ROLES) {
@@ -308,13 +308,13 @@ export function assignRoles(cellNames: readonly (readonly string[])[], aliases?:
 }
 
 /** DEGIRO's local value column: its cells are the currency, the unnamed column after it the amount. */
-export const LOCAL_VALUE = new Set(["local value", "lokale waarde", "lokaler wert", "valeur locale", "valore locale", "valor local"]);
+const LOCAL_VALUE = new Set(["local value", "lokale waarde", "lokaler wert", "valeur locale", "valore locale", "valor local"]);
 
 /**
  * A layout a header's names belong to, beyond the US brokers' (`layoutOf`),
  * each by names no other export uses together.
  */
-export function europeanLayout(has: (name: string) => boolean, names: ReadonlySet<string>): PositionsLayoutId | null {
+function europeanLayout(has: (name: string) => boolean, names: ReadonlySet<string>): PositionsLayoutId | null {
   if ([...names].some((name) => /^symbo[a-z]*\/isin$/.test(name))) return "degiro";
   if (has("buyingprice") && has("lastprice") && has("isin")) return "boursobank";
   if (has("einheitskennzeichen") && has("wertpapiername")) return "ing";
@@ -408,7 +408,7 @@ export function readHeader(cells: readonly string[]): Header | null {
  * both. A cost whose column names its currency (Kaufkurs in EUR) is in that
  * currency whatever the others say.
  */
-export function readCurrencyColumns(
+function readCurrencyColumns(
   cells: readonly HeaderCell[],
   names: readonly (readonly string[])[],
   columns: Partial<Record<Role, number>>,

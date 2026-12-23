@@ -23,13 +23,13 @@ export function remainingQuestions(count: number): string {
 }
 
 /** What unlocks Ask Gloom: a free account with a verified email; a paid plan only changes the model. */
-export const ASKG_WALL_HINT = "Free with a verified Gloom account.";
+const ASKG_WALL_HINT = "Free with a verified Gloom account.";
 
 /** The AI that runs on the reader's own provider key instead: AGENT, from the BYOK AI plugin, which typing AGENT installs. */
-export const ASKG_WALL_OWN_KEY = "Or use your own AI provider key: AGENT, from the BYOK AI plugin.";
+const ASKG_WALL_OWN_KEY = "Or use your own AI provider key: AGENT, from the BYOK AI plugin.";
 
 /** Where a pane's rows go to a spreadsheet, for a question that asks for one. */
-export const ASKG_WALL_EXPORT = "To export, open the pane and pick Export CSV in its ... menu.";
+const ASKG_WALL_EXPORT = "To export, open the pane and pick Export CSV in its ... menu.";
 
 /**
  * The wall's hint, the routes `fn ASKG`'s note gives (`askgLockNote`): the account, the AI on the

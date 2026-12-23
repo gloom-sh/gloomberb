@@ -179,8 +179,25 @@ import {
 import { logFailure } from "../../../../utils/log-failure";
 import { errorMessage } from "../../../../utils/errors";
 import { confirmationPreviewRows, confirmationBlockHeight, ConfirmationPrompt } from "./confirmation-prompt";
-import { useWallQuestionFunctions, upgradeLiftsCap, UPGRADE_KEY, LOW_QUOTA, remainingQuestions, askgWallHint } from "./question-wall";
-import { answerStopId, NO_FOLLOW_UPS, onlyFeedbackChanged, NO_SOURCES, FEEDBACK_REASONS, SHARE_ANSWER_KEY, GOOD_ANSWER_KEY, BAD_ANSWER_KEY, TurnView } from "./turn-view";
+import {
+  useWallQuestionFunctions,
+  upgradeLiftsCap,
+  UPGRADE_KEY,
+  LOW_QUOTA,
+  remainingQuestions,
+  askgWallHint,
+} from "./question-wall";
+import {
+  answerStopId,
+  NO_FOLLOW_UPS,
+  onlyFeedbackChanged,
+  NO_SOURCES,
+  FEEDBACK_REASONS,
+  SHARE_ANSWER_KEY,
+  GOOD_ANSWER_KEY,
+  BAD_ANSWER_KEY,
+  TurnView,
+} from "./turn-view";
 import { useFirstLookClock, FIRST_LOOK_PRICES_EVERY_MS, useAskSignalFeed, ASKGWelcome } from "./welcome";
 
 export const ASKG_PANE_ID = "askg";

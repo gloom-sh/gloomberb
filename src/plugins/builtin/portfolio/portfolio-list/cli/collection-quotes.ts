@@ -7,7 +7,12 @@ import {
   colorBySign,
 } from "../../../../../utils/cli-output";
 import { formatPercentRaw } from "../../../../../utils/format";
-import { currencyPriceMinDigits, formatMarketPrice, formatMarketPriceWithCurrency, quoteFormatOptions } from "../../../../../market-data/market/format";
+import {
+  currencyPriceMinDigits,
+  formatMarketPrice,
+  formatMarketPriceWithCurrency,
+  quoteFormatOptions,
+} from "../../../../../market-data/market/format";
 import { resolvePriceBasis } from "../../../../../market-data/market/price-basis";
 import { changeBasisLabel, quoteChangeBasis } from "../../../../../market-data/market/change-basis";
 import {
@@ -28,7 +33,7 @@ import { instrumentFromTicker } from "../../../../../market-data/request-types";
 import { toMarketDataContext } from "../../../../../market-data/selectors";
 
 /** Money prices pad to the currency's minor unit ($337.90, not $337.9), as the ticker view does. */
-export function priceFormatOptions(quote: Parameters<typeof quoteFormatOptions>[0] & { currency?: string }, assetCategory?: string) {
+function priceFormatOptions(quote: Parameters<typeof quoteFormatOptions>[0] & { currency?: string }, assetCategory?: string) {
   const options = quoteFormatOptions(quote, assetCategory);
   return resolvePriceBasis(options.priceBasis, options.assetCategory) === "per-unit"
     ? { ...options, minimumFractionDigits: currencyPriceMinDigits(quote?.currency) }
@@ -102,7 +107,7 @@ export type CollectionMatch =
 export type CollectionQuote = Awaited<ReturnType<DataProvider["getQuote"]>>;
 
 /** Listings of a watchlist quoted in one request: as many as a signed-out caller's batch may read. */
-export const QUOTE_BATCH_SIZE = 100;
+const QUOTE_BATCH_SIZE = 100;
 
 /**
  * Current quotes for a collection's tickers, keyed by symbol. A portfolio

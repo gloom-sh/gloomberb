@@ -19,7 +19,7 @@ export const CUSIP = /^[0-9]{3}[0-9A-Z]{5}[0-9]$/;
 export const ISIN_LIKE = /^[A-Z]{2}[A-Z0-9]{8,10}\d$/;
 
 export const MAX_NUMBER_CELL = 40;
-export const MAX_LABEL = 60;
+const MAX_LABEL = 60;
 
 export function clip(text: string): string {
   return text.length > MAX_LABEL ? `${text.slice(0, MAX_LABEL - 1).trimEnd()}…` : text;
@@ -182,12 +182,12 @@ export function readNumber(text: string, decimalComma: boolean): number | null {
 }
 
 /** No date is longer: a longer cell is not one, and is not searched. */
-export const MAX_DATE_CELL = 40;
+const MAX_DATE_CELL = 40;
 
 /** 1/15/2025, 15/1/2025, and the day-first dashed 15-01-2025 and dotted 15.01.25 Europe writes. */
 export const SLASHED_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/;
 
-export const DAY_FIRST_DATE = /^(\d{1,2})([-.])(\d{1,2})\2(\d{2}|\d{4})$/;
+const DAY_FIRST_DATE = /^(\d{1,2})([-.])(\d{1,2})\2(\d{2}|\d{4})$/;
 
 /** A purchase date as YYYY-MM-DD. */
 export function readFileDate(text: string, now: Date, dayFirst: boolean): string | null {

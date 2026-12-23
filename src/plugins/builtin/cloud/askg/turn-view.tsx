@@ -79,7 +79,7 @@ export const FEEDBACK_REASONS: ReadonlyArray<{ reason: ASKGFeedbackReason; label
  * says about the person's holdings goes with it; the rows the tools returned
  * never do. A consent line must not promise less than what is sent.
  */
-export const SHARE_DISCLOSURE = "Sends your question, this answer as written (it can mention your holdings) and which tools ran, not the data they returned.";
+const SHARE_DISCLOSURE = "Sends your question, this answer as written (it can mention your holdings) and which tools ran, not the data they returned.";
 
 /** True when the only thing that changed between two transcripts is a rating. */
 export function onlyFeedbackChanged(previous: readonly ASKGTurn[], next: readonly ASKGTurn[]): boolean {
@@ -105,7 +105,7 @@ export function answerStopId(turnId: string): string {
  * says what goes and what never does. Keys show beside the thumbs on the
  * answer the keyboard would rate.
  */
-export function AnswerFeedback({
+function AnswerFeedback({
   feedback,
   width,
   keysShown,
@@ -191,17 +191,17 @@ export function AnswerFeedback({
 }
 
 /** The answer reads its citations as links, and only them: a link the model wrote stays text. */
-export function isSourceLink(href: string): boolean {
+function isSourceLink(href: string): boolean {
   return href.startsWith(SOURCE_LINK_SCHEME) || href.startsWith(CITED_LINK_SCHEME);
 }
 
 /** A citation is pressed when its source opens a pane. */
-export function opensSource(href: string): boolean {
+function opensSource(href: string): boolean {
   return href.startsWith(SOURCE_LINK_SCHEME);
 }
 
 /** A pane the answer placed, where this client draws panes and the words name one it has; nothing otherwise. */
-export function AnswerPaneBlock({
+function AnswerPaneBlock({
   words,
   blockId,
   width,

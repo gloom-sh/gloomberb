@@ -18,15 +18,15 @@ import { useCloudDisplayScope } from "../../../../api-client/plan-access";
 import { loadAskSignalFeed, type AskFeedCard } from "../../shared/signals/signal-feed";
 import { logFailure } from "../../../../utils/log-failure";
 
-export const NO_FEED: readonly AskFeedCard[] = [];
+const NO_FEED: readonly AskFeedCard[] = [];
 
 /** How long an answer of the signal feed stands before the first look asks again: the stories behind it change a few times a day. */
-export const SIGNAL_FEED_EVERY_MS = 30 * 60_000;
+const SIGNAL_FEED_EVERY_MS = 30 * 60_000;
 
 /** How soon the first look reads the prices again after it comes up (the app is still fetching them at launch), and how often after. */
-export const FIRST_LOOK_EARLY_MS = [2_000, 6_000, 15_000];
+const FIRST_LOOK_EARLY_MS = [2_000, 6_000, 15_000];
 
-export const FIRST_LOOK_EVERY_MS = 60_000;
+const FIRST_LOOK_EVERY_MS = 60_000;
 
 /** How often the tab's first look reads the prices of the person's names again. */
 export const FIRST_LOOK_PRICES_EVERY_MS = 5 * 60_000;

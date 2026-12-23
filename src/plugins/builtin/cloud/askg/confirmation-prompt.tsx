@@ -19,14 +19,14 @@ import type { JsonValue } from "./protocol";
 import { toolTitle } from "./tool-display";
 import { ClippedText } from "../../../../components/ui/display";
 
-export function changeLabel(row: ASKGToolRow): string {
+function changeLabel(row: ASKGToolRow): string {
   if (row.writeTier === "read") return t("changes data");
   if (row.writeTier === "ui-write") return t("changes layout");
   if (row.writeTier === "user-data") return t("changes your data");
   return t("changes broker");
 }
 
-export function previewLines(preview: JsonValue | undefined): string[] {
+function previewLines(preview: JsonValue | undefined): string[] {
   if (preview == null) return [];
   if (typeof preview === "string") return preview.split("\n");
   if (typeof preview === "number" || typeof preview === "boolean") return [String(preview)];
@@ -39,7 +39,7 @@ export function previewLines(preview: JsonValue | undefined): string[] {
  * while the conversation keeps its slice, so an order shows its size and
  * price, not only its symbol and side.
  */
-export const MIN_PREVIEW_LINES = 4;
+const MIN_PREVIEW_LINES = 4;
 
 export function confirmationPreviewRows(row: ASKGToolRow, room: number): number {
   return Math.min(previewLines(row.preview).length, Math.max(MIN_PREVIEW_LINES, room));

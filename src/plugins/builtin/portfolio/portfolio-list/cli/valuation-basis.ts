@@ -33,7 +33,7 @@ export function bookRowIdentity(asOfKey: string, unitOf?: (row: Record<string, u
  * The observations a portfolio's value is dated by, one per quote: when the
  * price it is valued at is from, with the quote's feed, delay and venue.
  */
-export function valuationObservations(positions: readonly PortfolioPositionValue[]): Record<string, unknown>[] {
+function valuationObservations(positions: readonly PortfolioPositionValue[]): Record<string, unknown>[] {
   const seen = new Set<string>();
   return positions.flatMap(({ ticker, quote, valuation }) => {
     if (!quote || seen.has(ticker.metadata.ticker)) return [];
@@ -97,7 +97,7 @@ export function valuationBasisText(
 }
 
 /** `US`, `US and BIST`, `US, LSE and BIST`. */
-export function joinWords(words: readonly string[]): string {
+function joinWords(words: readonly string[]): string {
   return words.length <= 1 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 }
 

@@ -14,7 +14,11 @@ import {
 import { formatCompact, formatPercentRaw } from "../../../../../utils/format";
 import { getLanguage } from "../../../../../i18n";
 import { formatMarketCostWithCurrency, formatMarketQuantity } from "../../../../../market-data/market/format";
-import { isOptionTicker, optionContractSizeLabel, positionContractMultiplier } from "../../../../../portfolio/position-metrics";
+import {
+  isOptionTicker,
+  optionContractSizeLabel,
+  positionContractMultiplier,
+} from "../../../../../portfolio/position-metrics";
 import {
   type PortfolioValuationBasis,
 } from "../../../../../portfolio/valuation-basis";
@@ -61,15 +65,50 @@ import {
 } from "../../../../../portfolio/allocation";
 import { findCachedPortfolioAccount } from "../cached-account";
 import { importedFromText } from "../imported-from";
-import { collectionsStartingWith, findNamedCollection, type CollectionNameOptions } from "../../../../../portfolio/collection-name";
+import {
+  collectionsStartingWith,
+  findNamedCollection,
+  type CollectionNameOptions,
+} from "../../../../../portfolio/collection-name";
 import { isoDateToday } from "../../../../../utils/calendar-date";
 import type { PriceWindow } from "../../../../../utils/price-window";
 import { showPeriodPnl } from "./period-report";
 import { sectionWatchlistItems, UNGROUPED_LABEL, watchlistGroups } from "../../../../../portfolio/watchlist-groups";
 import { DIVIDEND_READ_DEADLINE_MS, incomeGapNote, loadHoldingDividends, portfolioIncome, projectDrip, showsIncomeColumns, type DripYear, type HoldingDividend } from "../income";
-import { type CollectionMatch, loadCollectionQuotes, listingLabel, EXTENDED_TIME_APPENDED_KEYS, NOT_AVAILABLE, extendedSessionsOf, formatListPrice, extendedCells } from "./collection-quotes";
-import { valuePortfolioPositions, valuePortfolioAllocation, costFxColumns, portfolioDayMove, totalWeight, costBasisFxNotes, fxRateRecord, valuationChangePercent, dayMoveLine, exposureLine, fxRatesLine, weightBasisLine, unpricedCashNote, costAtTodaysRateNotes } from "./valuation";
-import { valuationBasisLine, marketsStillTrading, portfolioValuationFreshness, bookRowIdentity, valuationTimeText, holdsFutures } from "./valuation-basis";
+import {
+  type CollectionMatch,
+  loadCollectionQuotes,
+  listingLabel,
+  EXTENDED_TIME_APPENDED_KEYS,
+  NOT_AVAILABLE,
+  extendedSessionsOf,
+  formatListPrice,
+  extendedCells,
+} from "./collection-quotes";
+import {
+  valuePortfolioPositions,
+  valuePortfolioAllocation,
+  costFxColumns,
+  portfolioDayMove,
+  totalWeight,
+  costBasisFxNotes,
+  fxRateRecord,
+  valuationChangePercent,
+  dayMoveLine,
+  exposureLine,
+  fxRatesLine,
+  weightBasisLine,
+  unpricedCashNote,
+  costAtTodaysRateNotes,
+} from "./valuation";
+import {
+  valuationBasisLine,
+  marketsStillTrading,
+  portfolioValuationFreshness,
+  bookRowIdentity,
+  valuationTimeText,
+  holdsFutures,
+} from "./valuation-basis";
 import { valueWatchlistRows, marketCapNotes } from "./watchlist-rows";
 
 export function renderCollectionOverview(config: AppConfig, tickers: TickerRecord[]): string {

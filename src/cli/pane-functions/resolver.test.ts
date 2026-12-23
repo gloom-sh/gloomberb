@@ -56,7 +56,6 @@ import { getCollectionEntries } from "../../plugins/builtin/portfolio/portfolio-
 import { portfolioListModule } from "../../plugins/builtin/portfolio/portfolio-list";
 import { createTestTicker } from "../../test-support/ticker";
 import { buildDomPaneReportFromRender } from "./dom";
-import { paneStateMarkers } from "../desktop-pane-shot";
 import { CLI_EXIT_CODES } from "../exit-codes";
 import { themesHeadless } from "../../plugins/builtin/markets/themes/headless";
 import { marketMoversModule } from "../../plugins/builtin/markets/market-movers";
@@ -107,6 +106,7 @@ import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import { storyPageExtras } from "../../plugins/builtin/markets/news/wire/news/story-evidence";
 import type { SeriesSource } from "../series-search";
 import { setReaderClockZone } from "../../utils/utc-time";
+import { paneStateMarkers } from "../desktop-pane-shot-state";
 
 // The expected times are UTC's: every test reads them there, whatever the host's zone.
 beforeEach(() => setReaderClockZone("UTC"));

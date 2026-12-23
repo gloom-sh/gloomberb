@@ -1,6 +1,21 @@
 import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { asiaVenue, brokerListing, qualifiedSaxoSymbol } from "./brokers";
-import { checksAsCusip, clip, CUSIP, fold, ISIN_LIKE, readCurrency, readCusip, readDecimal, readFileDate, readIsin, readNumber, readWkn, tidy, type CsvRecord } from "./cells";
+import {
+  checksAsCusip,
+  clip,
+  CUSIP,
+  fold,
+  ISIN_LIKE,
+  readCurrency,
+  readCusip,
+  readDecimal,
+  readFileDate,
+  readIsin,
+  readNumber,
+  readWkn,
+  tidy,
+  type CsvRecord,
+} from "./cells";
 import type { Header, Role } from "./columns";
 import type { IbkrReadRow } from "./ibkr-rows";
 import type { IbkrDetailLevel, IbkrRowScope, IbkrScopeEvidence } from "./ibkr-scope";
@@ -119,41 +134,41 @@ export const TRADE_SIDE = new RegExp(`^(?:b|s)$|^(?:${[
   "achat", "vente", "versement", "retrait", "acquisto", "vendita", "dividendo", "compra", "venta", "aankoop", "verkoop", "koop",
 ].join("|")})\\b`, "i");
 
-export const TOTAL_ROW = /^(?:account|grand|positions|portfolio|overall)?\s*totals?\b|\btotals?:?$|^(?:summe|gesamtsumme|gesamt|depotsumme|totaal|totale|somme|suma)\b/i;
-export const PENDING_ROW = /^pending\b/i;
-export const CASH_SYMBOL = /^(?:cash|cash & cash investments|cash and cash investments|cash & money market|cash and money market|money market|money market funds?|core position|cash balance|sweep|bank sweep|fcash)$/i;
-export const CASH_TYPE = /^(?:cash|cash and money market|cash & money market|money market|sweep|liquidites|especes|liquiditat|liquidita|liquidez|efectivo|geld)\b/i;
-export const CASH_DESCRIPTION = /money market|cash reserves|held in money market|bank deposit|deposit program|deposit sweep|sweep program|insured deposit|^cash & cash fund|\bftx cash\b/i;
+const TOTAL_ROW = /^(?:account|grand|positions|portfolio|overall)?\s*totals?\b|\btotals?:?$|^(?:summe|gesamtsumme|gesamt|depotsumme|totaal|totale|somme|suma)\b/i;
+const PENDING_ROW = /^pending\b/i;
+const CASH_SYMBOL = /^(?:cash|cash & cash investments|cash and cash investments|cash & money market|cash and money market|money market|money market funds?|core position|cash balance|sweep|bank sweep|fcash)$/i;
+const CASH_TYPE = /^(?:cash|cash and money market|cash & money market|money market|sweep|liquidites|especes|liquiditat|liquidita|liquidez|efectivo|geld)\b/i;
+const CASH_DESCRIPTION = /money market|cash reserves|held in money market|bank deposit|deposit program|deposit sweep|sweep program|insured deposit|^cash & cash fund|\bftx cash\b/i;
 
 /** A row with no security code whose name is cash in one of the languages read: DEGIRO's CASH & CASH FUND, a solde espèces. */
-export const CASH_NAME = /^(?:cash\b|liquidites|especes|solde especes|verrechnungskonto|kontoguthaben|liquiditat|liquidita|liquidez|efectivo|saldo|contanten)/i;
+const CASH_NAME = /^(?:cash\b|liquidites|especes|solde especes|verrechnungskonto|kontoguthaben|liquiditat|liquidita|liquidez|efectivo|saldo|contanten)/i;
 
 /** Fidelity ` -AAPL250117C200`, the OCC `AAPL  250117C00200000`, Schwab `AAPL 01/17/2025 200.00 C`, E*TRADE `AAPL Jan 17 '25 $200 Call`. */
-export const OPTION_SYMBOLS = [
+const OPTION_SYMBOLS = [
   /^-?[A-Z]{1,6}\d{6}[CP]\d+(?:\.\d+)?$/,
   /^[A-Z]{1,6}\s*\d{6}[CP]\d{8}$/,
   /^[A-Z./]{1,8} \d{1,2}\/\d{1,2}\/\d{2,4} \$?\d+(?:\.\d+)? [CP]$/,
   /^[A-Z./]{1,8} [A-Z]{3} \d{1,2} '?\d{2,4} \$?\d+(?:\.\d+)? (?:CALL|PUT)$/,
 ];
 
-export const OPTION_TYPE = /\boptions?\b/i;
-export const BOND_TYPE = /^(?:fixed income|bonds?|treasur(?:y|ies)|cds?|certificates? of deposit|brokered cds?|municipal(?: bonds?)?|corporate bonds?|government bonds?|agency bonds?|obligations?|anleihen?|renten|obbligazion[ei]|bonos?|obligaties?)\b/i;
+const OPTION_TYPE = /\boptions?\b/i;
+const BOND_TYPE = /^(?:fixed income|bonds?|treasur(?:y|ies)|cds?|certificates? of deposit|brokered cds?|municipal(?: bonds?)?|corporate bonds?|government bonds?|agency bonds?|obligations?|anleihen?|renten|obbligazion[ei]|bonos?|obligaties?)\b/i;
 
 /** ING's unit for a bond: its face value (Nominale), not a count of shares. */
-export const BOND_UNIT = /^(?:nominale?|nom\.?|%|prozent)$/i;
+const BOND_UNIT = /^(?:nominale?|nom\.?|%|prozent)$/i;
 
-export const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^:]{0,19}$/;
+const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^:]{0,19}$/;
 
 /** A symbol cell with nothing else on its row, read as a ticker only when written as one: upper case and short, or a number with a suffix or venue (0700.HK, 5:HKG). */
-export const LONE_TICKER = /^(?:[A-Z][A-Z0-9.\-/]{0,9}|\d[A-Z0-9]{0,5}(?=[.:]))(?:\.[A-Z]{1,3})?(?::[A-Z][A-Z0-9]{1,7})?$/;
+const LONE_TICKER = /^(?:[A-Z][A-Z0-9.\-/]{0,9}|\d[A-Z0-9]{0,5}(?=[.:]))(?:\.[A-Z]{1,3})?(?::[A-Z][A-Z0-9]{1,7})?$/;
 
 /** Any other spelling could be a heading, a year or a page number: a ticker only where the row marks its share count as missing (--). */
-export const LONE_UNCOUNTED_TICKER = /^(?=.{1,15}$)(?:[a-z0-9][a-z0-9.\-/:]*|[A-Z0-9][A-Z0-9.\-/:]*)$/;
+const LONE_UNCOUNTED_TICKER = /^(?=.{1,15}$)(?:[a-z0-9][a-z0-9.\-/:]*|[A-Z0-9][A-Z0-9.\-/:]*)$/;
 
-export const MAX_SYMBOL_CELL = 40;
+const MAX_SYMBOL_CELL = 40;
 
 /** The symbol cleaned of the marks exports add, such as Fidelity's `**` core money market. */
-export function cleanSymbol(text: string): string {
+function cleanSymbol(text: string): string {
   // Too long for a ticker: kept as written, so it is skipped as not one.
   if (text.length > MAX_SYMBOL_CELL) return text.trim().toUpperCase();
   const symbol = text.trim().replace(/\*+$/, "").toUpperCase();
@@ -209,19 +224,19 @@ export interface RowOptions {
   now: Date;
 }
 
-export function readIbkrDetailLevel(raw: string): IbkrDetailLevel {
+function readIbkrDetailLevel(raw: string): IbkrDetailLevel {
   const value = raw.trim().toLowerCase();
   if (value === "summary") return "summary";
   if (value === "lot") return "lot";
   return null;
 }
 
-export function normalizeIbkrToken(raw: string | undefined): string | null {
+function normalizeIbkrToken(raw: string | undefined): string | null {
   const value = (raw ?? "").trim().replace(/\s+/g, " ").toUpperCase();
   return value || null;
 }
 
-export function readIbkrField(cells: readonly string[], columns: readonly number[]): { present: boolean; value: string | null; conflict: boolean } {
+function readIbkrField(cells: readonly string[], columns: readonly number[]): { present: boolean; value: string | null; conflict: boolean } {
   if (columns.length === 0) return { present: false, value: null, conflict: false };
   const values = new Set<string>();
   for (const index of columns) {
@@ -232,7 +247,7 @@ export function readIbkrField(cells: readonly string[], columns: readonly number
   return { present: true, value: [...values][0] ?? null, conflict: false };
 }
 
-export function parseIbkrSymbol(tickerCell: string, primaryCurrency: string | null): { normSymbol: string | null; symbolVenue: string | null } {
+function parseIbkrSymbol(tickerCell: string, primaryCurrency: string | null): { normSymbol: string | null; symbolVenue: string | null } {
   const cleaned = cleanSymbol(tickerCell);
   if (!cleaned) return { normSymbol: null, symbolVenue: null };
   // Preserve explicit Asian suffix/prefix venue qualifiers so distinct listings (e.g. ABC.HK vs ABC.SI) never collide.

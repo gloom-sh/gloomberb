@@ -19,9 +19,49 @@ import { conflictingIbkrVenues, ibkrVenue, ibkrVenueIdentity, specificIbkrVenue 
 import { readPositionsWorkbook } from "./xlsx";
 import { errorMessage } from "../../utils/errors";
 import { readHeader, type Header, type PositionsLayoutId, type Role } from "./columns";
-import { readRow, SKIP_REASONS, skippedFileRow, TRADE_SIDE, type FilePosition, type PositionAmounts, type ReadRow, type RowOptions, type Section, type SkipKind, type SkippedFileRow } from "./rows";
-import { filterIbkrDetailRows, hasCrossSectionIbkrScopeConflict, ibkrRowVenueConstraints, ibkrVenueSignature, ibkrZeroLookupKey, MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS, reconcileIbkrSection, rowToIbkrScopeEvidence, skippedGroupsByPositions, zeroSummariesByPositions, type IbkrLotVenues, type IbkrReadRow, type IbkrSkippedGroup, type IbkrZeroSummary } from "./ibkr-rows";
-import { DECIMAL_COMMA_ONLY, DECIMAL_POINT_ONLY, fold, MAX_NUMBER_CELL, numberBody, PositionsFileError, readCurrency, readRecords, SLASHED_DATE, tidy, type CsvRecord } from "./cells";
+import {
+  readRow,
+  SKIP_REASONS,
+  skippedFileRow,
+  TRADE_SIDE,
+  type FilePosition,
+  type PositionAmounts,
+  type ReadRow,
+  type RowOptions,
+  type Section,
+  type SkipKind,
+  type SkippedFileRow,
+} from "./rows";
+import {
+  filterIbkrDetailRows,
+  hasCrossSectionIbkrScopeConflict,
+  ibkrRowVenueConstraints,
+  ibkrVenueSignature,
+  ibkrZeroLookupKey,
+  MAX_IBKR_SCOPE_ROWS,
+  MAX_IBKR_ZERO_SUMMARY_LOOKUPS,
+  reconcileIbkrSection,
+  rowToIbkrScopeEvidence,
+  skippedGroupsByPositions,
+  zeroSummariesByPositions,
+  type IbkrLotVenues,
+  type IbkrReadRow,
+  type IbkrSkippedGroup,
+  type IbkrZeroSummary,
+} from "./ibkr-rows";
+import {
+  DECIMAL_COMMA_ONLY,
+  DECIMAL_POINT_ONLY,
+  fold,
+  MAX_NUMBER_CELL,
+  numberBody,
+  PositionsFileError,
+  readCurrency,
+  readRecords,
+  SLASHED_DATE,
+  tidy,
+  type CsvRecord,
+} from "./cells";
 
 /** The broker exports recognised by their columns, in the order the help names them. */
 export const POSITIONS_EXPORT_BROKERS = [

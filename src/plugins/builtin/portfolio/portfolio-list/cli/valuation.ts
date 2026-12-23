@@ -4,8 +4,19 @@ import { quotedFxPair } from "../../../../../utils/currency-pair";
 import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { formatFxRate } from "../../../../../cli/fx-pair";
 import { formatPercentRaw } from "../../../../../utils/format";
-import { dayMoveBasisLabel, futuresQuoteFromSettle, quoteChangeBasis, type QuoteChangeBasis } from "../../../../../market-data/market/change-basis";
-import { getPortfolioPositionMetrics, lotCostAtTodaysRate, lotCostFxRate, resolvePortfolioMarketValue, resolvePortfolioPositionPnl } from "../../../../../portfolio/position-metrics";
+import {
+  dayMoveBasisLabel,
+  futuresQuoteFromSettle,
+  quoteChangeBasis,
+  type QuoteChangeBasis,
+} from "../../../../../market-data/market/change-basis";
+import {
+  getPortfolioPositionMetrics,
+  lotCostAtTodaysRate,
+  lotCostFxRate,
+  resolvePortfolioMarketValue,
+  resolvePortfolioPositionPnl,
+} from "../../../../../portfolio/position-metrics";
 import {
   getPortfolioValuationDisplay,
   getPortfolioValuationTime,
@@ -20,7 +31,11 @@ import {
   withFuturesContractSize,
   type PortfolioFuturesTerms,
 } from "../../../../../portfolio/futures-positions";
-import { purchaseDateCostFxReading, withPurchaseDateCostFx, type PurchaseDateCostFx } from "../../../../../portfolio/cost-fx";
+import {
+  purchaseDateCostFxReading,
+  withPurchaseDateCostFx,
+  type PurchaseDateCostFx,
+} from "../../../../../portfolio/cost-fx";
 import { formatReaderMoment } from "../../../../../utils/utc-time";
 import {
   extendedPrintSession,
@@ -42,7 +57,14 @@ import {
   type AllocationHolding,
   type PortfolioAllocation,
 } from "../../../../../portfolio/allocation";
-import { type CollectionQuote, collectionQuoteHeadline, listingColumns, quoteMoveColumns, extendedQuoteFields, extendedTimeField } from "./collection-quotes";
+import {
+  type CollectionQuote,
+  collectionQuoteHeadline,
+  listingColumns,
+  quoteMoveColumns,
+  extendedQuoteFields,
+  extendedTimeField,
+} from "./collection-quotes";
 import { type PortfolioValuationPriceKind, quotePriceKindField } from "./valuation-basis";
 
 /** One ticker of a portfolio: a valued position, or the ticker alone when it holds none. */
@@ -87,7 +109,7 @@ export interface PortfolioPositionValue {
 }
 
 /** What a row's value is priced at: exported after every other field, so existing columns keep their places. */
-export interface PortfolioValuationFields {
+interface PortfolioValuationFields {
   valuationBasis: PortfolioValuationBasis;
   /** In the quote's currency. */
   valuationPrice: number | null;
@@ -136,7 +158,7 @@ export interface PortfolioExposure {
 }
 
 /** The exposure of lots at their signed market values; an unpriced lot (null) is left out, as the total leaves it. */
-export function portfolioExposure(values: Iterable<number | null | undefined>): PortfolioExposure {
+function portfolioExposure(values: Iterable<number | null | undefined>): PortfolioExposure {
   let long = 0;
   let short = 0;
   let net = 0;
@@ -199,7 +221,7 @@ export function costFxColumns(
  * with its observed FX close date when sourced from daily close history, or a
  * recorded marker when stored on the lot; null for same-currency or today's-rate lots.
  */
-export const COST_FX_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+const COST_FX_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
   year: "numeric",
@@ -419,7 +441,7 @@ export async function valuePortfolioPositions({
  * A future's contract value is no money held: the currency moves only its
  * P&L, the price's move at today's rate, never its notional.
  */
-export async function positionDayMove(
+async function positionDayMove(
   metrics: Pick<ReturnType<typeof getPortfolioPositionMetrics>, "totalPriceUnits" | "grossPriceUnits" | "isFuture">,
   price: number,
   change: number,
@@ -517,7 +539,7 @@ export function weightBasisLine(allocation: Pick<PortfolioAllocation, "weightBas
 }
 
 /** `47h old`, or `3 days old` past two days: how far behind a stale rate is. */
-export function rateAge(asOf: number, now: number): string {
+function rateAge(asOf: number, now: number): string {
   const hours = Math.max(0, Math.floor((now - asOf) / 3_600_000));
   return hours < 48 ? `${hours}h old` : `${Math.floor(hours / 24)} days old`;
 }
@@ -560,7 +582,7 @@ export function totalWeight(allocation: Pick<PortfolioAllocation, "weightBasis" 
 }
 
 /** One currency of a portfolio's cash, as `portfolio show` and `fn PF` report it. */
-export interface PortfolioCashBalanceReport {
+interface PortfolioCashBalanceReport {
   /** In `currency`. */
   amount: number;
   currency: string;

@@ -23,7 +23,7 @@ import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { cpuMs } from "../../test-support/cpu-time";
 import { createTestTicker } from "../../test-support/ticker";
 import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
-import { parsePositionsFile, } from "./parse";
+import { parsePositionsFile } from "./parse";
 import { MALFORMED_EXCHANGE_KEPT_REASON, malformedKeptLine, partitionKeptHoldings, positionsImportStatus } from "./describe";
 import { brokerVenueCodes, chooseIsinListing, conflictingIbkrVenues, type IsinListingHints } from "./listing";
 import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, StalePositionsImportError, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";

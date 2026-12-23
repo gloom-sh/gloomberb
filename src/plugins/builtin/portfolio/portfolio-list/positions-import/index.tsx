@@ -6,10 +6,7 @@ import { t, tf } from "../../../../../i18n";
 import { findNamedCollection } from "../../../../../portfolio/collection-name";
 import { createManualPortfolio, isManualPortfolio } from "../../../../../portfolio/mutations";
 import { defaultImportPortfolioName, partitionKeptHoldings, positionsImportSource } from "../../../../../portfolio/positions-import/describe";
-import {
-  MAX_POSITIONS_FILE_BYTES,
-  parsePositionsBytes,
-  } from "../../../../../portfolio/positions-import/parse";
+import { MAX_POSITIONS_FILE_BYTES, parsePositionsBytes } from "../../../../../portfolio/positions-import/parse";
 import { applyPositionsImportPlan, type PositionsImportChoice, type PositionsImportPlan } from "../../../../../portfolio/positions-import/plan";
 import { displayTickerKey } from "../../../../../utils/exchanges";
 import { syncConfigActiveLayoutState, useAppDispatch, useAppStateRef } from "../../../../../state/app/context";

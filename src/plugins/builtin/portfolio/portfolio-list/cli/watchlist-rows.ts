@@ -21,7 +21,15 @@ import { isYieldIndexSymbol } from "../../../../../tickers/index-roots";
 import { toBasisPoints } from "../../../../../utils/basis-points";
 import { watchlistMemberSymbol } from "../../../../../portfolio/collection-name";
 import { lastTradeDate } from "../../../../../tickers/listing-fate";
-import { type CollectionQuote, collectionQuoteHeadline, listingColumns, changeBasisText, extendedQuoteFields, extendedTimeField, listingLabel } from "./collection-quotes";
+import {
+  type CollectionQuote,
+  collectionQuoteHeadline,
+  listingColumns,
+  changeBasisText,
+  extendedQuoteFields,
+  extendedTimeField,
+  listingLabel,
+} from "./collection-quotes";
 import { quotePriceKindField } from "./valuation-basis";
 
 /** One watchlist row: the quote as the table shows it, the market cap in the base currency, and the `--json` and `--csv` row. */
@@ -44,7 +52,7 @@ export interface WatchlistRowValue {
 }
 
 /** Financials requested at once, the most the app asks for at a time. */
-export const FINANCIALS_BATCH_SIZE = 64;
+const FINANCIALS_BATCH_SIZE = 64;
 
 /**
  * The financials of the listings whose quote carries no market cap, and of
@@ -52,7 +60,7 @@ export const FINANCIALS_BATCH_SIZE = 64;
  * lightweight quote, as US listings are served, leaves the capitalization to
  * the fundamentals, and a share's share count prices it at its quote.
  */
-export async function loadMarketCapFinancials(
+async function loadMarketCapFinancials(
   tickers: readonly TickerRecord[],
   quotes: ReadonlyMap<string, CollectionQuote>,
   dataProvider: Pick<DataProvider, "getTickerFinancials" | "getTickerFinancialsBatch">,
@@ -84,13 +92,13 @@ export async function loadMarketCapFinancials(
 }
 
 /** Perpetual markets read at once, the most the app asks for at a time. */
-export const PERPETUAL_CONCURRENCY = 8;
+const PERPETUAL_CONCURRENCY = 8;
 
 /**
  * The funding per eight hours of each perpetual market in a list, by ticker, as `quote` reads it: null for a market
  * that cannot be read. A list without perpetual markets reads nothing.
  */
-export async function loadPerpetualFunding(tickers: readonly TickerRecord[]): Promise<Map<string, number | null>> {
+async function loadPerpetualFunding(tickers: readonly TickerRecord[]): Promise<Map<string, number | null>> {
   const markets = tickers.flatMap((ticker) => {
     const listing = perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
     return listing ? [{ symbol: ticker.metadata.ticker, listing }] : [];
@@ -187,7 +195,7 @@ export async function valueWatchlistRows({
 }
 
 /** Kinds of listing that have no market cap at all, as a note names them. */
-export const NO_MARKET_CAP: Partial<Record<TickerInstrumentKind, string>> = {
+const NO_MARKET_CAP: Partial<Record<TickerInstrumentKind, string>> = {
   fund: "funds",
   index: "indices",
   currency: "currencies",
@@ -198,9 +206,9 @@ export const NO_MARKET_CAP: Partial<Record<TickerInstrumentKind, string>> = {
   bond: "bonds",
 };
 
-export const NOTE_NAMES = 10;
+const NOTE_NAMES = 10;
 
-export function namedList(labels: readonly string[]): string {
+function namedList(labels: readonly string[]): string {
   const more = labels.length - NOTE_NAMES;
   return `${labels.slice(0, NOTE_NAMES).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
