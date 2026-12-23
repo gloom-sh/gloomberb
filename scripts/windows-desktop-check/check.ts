@@ -9,6 +9,7 @@ import { EXTRACTED_PLUGINS } from "../../src/plugins/extracted-plugins";
 import { DETACHED_WINDOW_MIN_SIZE, MAIN_WINDOW_MIN_SIZE } from "../../src/renderers/electrobun/bun/window/frame";
 import * as win from "./win32";
 import type { Bitmap, Point, Rect } from "./win32";
+import { startAccountStandIn, type AccountStandIn } from "./account-stand-in";
 import { cleanupPortLaunch, PortSampleError, portResults } from "./ports";
 import { launchForPorts } from "./ports-win32";
 import type { CheckResult, CheckRun, CheckStatus } from "./results";
@@ -19,7 +20,7 @@ import type { CheckResult, CheckRun, CheckStatus } from "./results";
  * from every edge and corner, maximized and restored, snapped, minimized and
  * restored, the dock dividers, a floating pane moved and resized, a pane
  * dragged onto another, a popped-out window, typing in the command bar, the
- * tooltip a title shows. Every step is pictured and checked from outside
+ * tooltip a title shows, a sign-up in the account form. Every step is pictured and checked from outside
  * (window rects, the cursor shape, Windows hit tests, screen pixels) and from
  * inside (the page's layout over the DevTools port CEF opens on Windows).
  *
@@ -453,6 +454,34 @@ const PAGE_HELPER = String.raw`(() => {
         .map(({ center, r }) => ({ center, x: r.left, y: r.top, width: r.width, height: r.height }));
     },
     /**
+     * The account dialog: its form's two fields, the button that sends it and
+     * its link to the other form, and what the dialog says. Null while none
+     * is open; no fields once the form has given way to the next step.
+     */
+    account() {
+      const form = q("[data-gloom-role=account-form]");
+      const dialog = form ? form.closest("[role=dialog]") : q("[role=dialog]");
+      if (!dialog) return null;
+      const field = (selector) => {
+        const el = form && form.querySelector(selector);
+        return el && { value: el.value, focused: document.activeElement === el, rect: rect(el) };
+      };
+      const button = (labels) => {
+        const el = form && [...form.querySelectorAll("button")].find((entry) => labels.includes(entry.getAttribute("aria-label")));
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return { label: el.getAttribute("aria-label"), rect: rect(el), onTop: !!hit && el.contains(hit) };
+      };
+      return {
+        said: dialog.innerText.replace(/\s+/g, " ").trim(),
+        email: field("input[type=email]"),
+        password: field("input[autocomplete$=password]"),
+        submit: button(["Create Account", "Log In"]),
+        other: button(["Log in instead", "Sign up instead"]),
+      };
+    },
+    /**
      * Elements of the main window that carry a title, where a person rests
      * the pointer: a table's cell and column label, and a pane's header
      * button. Each one's middle is on it with nothing over it, and the title
@@ -513,6 +542,15 @@ interface PageLayout {
   input: string | null; inputRole: string | null;
 }
 
+/** The account dialog, as `account` reads it. */
+interface AccountField { value: string; focused: boolean; rect: CssRect }
+interface AccountButton { label: string; rect: CssRect; onTop: boolean }
+interface AccountDialog {
+  said: string;
+  email: AccountField | null; password: AccountField | null;
+  submit: AccountButton | null; other: AccountButton | null;
+}
+
 interface Page {
   cdp: Cdp;
   targetId: string;
@@ -560,6 +598,7 @@ async function connectPage(target: { id: string; webSocketDebuggerUrl: string })
 }
 
 const layoutOf = (page: Page) => evaluate<PageLayout>(page.cdp, "window.__winCheck.layout()", 5_000);
+const accountOf = (page: Page) => evaluate<AccountDialog | null>(page.cdp, "window.__winCheck.account()", 5_000);
 
 /**
  * Waits for a page to draw the app: its top bar with the command prompt, and
@@ -803,14 +842,14 @@ async function waitForPaint(hwnd: number, timeoutMs = 20_000): Promise<{ drawn: 
 }
 
 /**
- * The New Window row of the open command bar, where a person clicks it: the
- * innermost element that reads exactly that, so a label split for match
- * highlighting still counts and "Move to New Window" does not.
+ * A row of the open command bar, where a person clicks it: the innermost
+ * element that reads exactly `name`, so a label split for match highlighting
+ * still counts and "Move to New Window" is no New Window.
  */
-const NEW_WINDOW_ROW = String.raw`(() => {
+const commandRow = (name: string) => String.raw`(() => {
   const panel = document.querySelector("[data-gloom-role=command-bar-panel]");
   if (!panel) return null;
-  const label = [...panel.querySelectorAll("*")].filter((el) => el.textContent.replace(/\s+/g, " ").trim() === "New Window").pop();
+  const label = [...panel.querySelectorAll("*")].filter((el) => el.textContent.replace(/\s+/g, " ").trim() === ${JSON.stringify(name)}).pop();
   if (!label) return null;
   const r = label.getBoundingClientRect();
   return r.width > 0 && r.height > 0 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
@@ -875,6 +914,12 @@ const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tol
 /** Rounds of maximizing and restoring a window each way, in the cycles step. */
 const MAXIMIZE_ROUNDS = 4;
 
+/** What the account steps type: an address no mail can go to, and a password for the stand-in alone. */
+const SIGN_UP = { email: "windows.check@example.invalid", password: "windowscheck1" };
+const ACCOUNT_STEPS = ["account-keyboard", "account-sign-up-mouse", "account-sign-up-enter"];
+/** Shows that the sign-up step can fail: its press reaches the page and does nothing. Only when asked for by name. */
+const DEAD_PRESS_STEP = "account-sign-up-dead-press";
+
 class Run {
   readonly results: CheckResult[] = [];
   readonly shots: Shots;
@@ -888,6 +933,9 @@ class Run {
   detachedRect!: Rect;
   profile = "";
   launches = 0;
+  launchedAt = 0;
+  /** Set for the launches whose app has to be kept from the real account service. */
+  launchEnv: Record<string, string> = {};
   /** Page errors from apps this run already closed. */
   pastErrors: string[] = [];
   /** Chromium GPU process exits already reported, by launch. */
@@ -1022,6 +1070,7 @@ class Run {
   }
 
   async launch(profile: string, timeoutMs = 120_000): Promise<void> {
+    this.launchedAt = Date.now();
     // A key left down by an earlier step or run would change what clicks do.
     for (const key of [win.VK.control, win.VK.shift, win.VK.alt, win.VK.win]) win.keyUp(key);
     for (const info of win.topLevelWindows()) this.knownWindows.add(info.hwnd);
@@ -1034,6 +1083,7 @@ class Run {
         ELECTROBUN_CONSOLE: "1",
         DO_NOT_TRACK: "1",
         GLOOMBERB_NO_TELEMETRY: "1",
+        ...this.launchEnv,
       },
       stdout: Bun.file(join(this.out, `app-stdout-${this.launches}.log`)),
       stderr: Bun.file(join(this.out, `app-stderr-${this.launches}.log`)),
@@ -2363,7 +2413,7 @@ class Run {
     await sleep(500);
     await win.typeText("new window");
     await sleep(1_200);
-    const row = await evaluate<CssRect | null>(from.page.cdp, NEW_WINDOW_ROW, 3_000).catch(() => null);
+    const row = await evaluate<CssRect | null>(from.page.cdp, commandRow("New Window"), 3_000).catch(() => null);
     const barShot = this.shots.take(`new-window-${index}-command-bar`, win.clientRect(from.hwnd));
     if (barShot) shots.push(barShot);
     if (!row) {
@@ -2743,6 +2793,158 @@ class Run {
     return errors;
   }
 
+  /**
+   * A new person's way to an account: Sign Up from the command bar, an email
+   * and a password typed, then Create Account pressed or Enter. The app runs
+   * against a local stand-in for the account service (account-stand-in.ts) on
+   * a fresh, signed-out profile.
+   */
+  async accountSteps(): Promise<void> {
+    const standIn = await startAccountStandIn(join(this.out, "..", `stand-in-${basename(this.out)}`));
+    this.launchEnv = standIn.env;
+    try {
+      if (this.only === DEAD_PRESS_STEP) {
+        await this.start(null);
+        await this.step(DEAD_PRESS_STEP, "Account form: a press on Create Account that does nothing", (shots) => this.signUp(standIn, "dead-press", shots));
+        return;
+      }
+      await this.start(null);
+      await this.step("account-sign-up-mouse", "Account form: sign up with the mouse", (shots) => this.signUp(standIn, "mouse", shots));
+      await this.start(null);
+      await this.step("account-keyboard", "Account form: its field keeps the keyboard after a press on its buttons", (shots) => this.accountKeyboard(shots));
+      await this.step("account-sign-up-enter", "Account form: sign up with Enter", (shots) => this.signUp(standIn, "enter", shots));
+    } finally {
+      await this.close();
+      this.launchEnv = {};
+      await standIn.close();
+    }
+  }
+
+  /** Opens Sign Up from the command bar and waits for its form; what went wrong when it does not come. */
+  async openSignUp(): Promise<string | null> {
+    const main = this.main;
+    await this.reset(main, this.baseRect);
+    const layout = await layoutOf(main.page);
+    if (!layout.prompt) return "no command prompt in the top bar";
+    await win.click(this.centerOf(main, layout.prompt));
+    await sleep(500);
+    await win.typeText("sign up");
+    await sleep(1_200);
+    const row = await evaluate<CssRect | null>(main.page.cdp, commandRow("Sign Up"), 3_000).catch(() => null);
+    if (!row) {
+      await win.pressKeys(win.VK.escape);
+      return "the command bar lists no Sign Up";
+    }
+    const pressedAt = Date.now();
+    await win.click(this.centerOf(main, row));
+    while (Date.now() - pressedAt < 10_000) {
+      await sleep(300);
+      const form = await accountOf(main.page).catch(() => null);
+      if (form?.email && form.password && form.submit) return null;
+    }
+    return `no account form within 10 s of clicking Sign Up; the page saw: ${describeInputs(await inputsSince(main.page, pressedAt), pressedAt)}`;
+  }
+
+  /**
+   * One sign-up. It passes when the request reached the stand-in with what was
+   * typed and the dialog then asks to confirm that address. Nothing is sent
+   * unless the page's own requests are seen to go to the stand-in.
+   */
+  async signUp(standIn: AccountStandIn, by: "mouse" | "enter" | "dead-press", shots: string[]): Promise<{ status: CheckStatus; detail: string }> {
+    const main = this.main;
+    const picture = (label: string) => {
+      const shot = this.shots.take(`${label}-${by}`, win.clientRect(main.hwnd));
+      if (shot) shots.push(shot);
+    };
+    const launchedAt = this.launchedAt;
+    const problem = await this.openSignUp();
+    if (problem) {
+      picture("account-no-form");
+      return { status: "fail", detail: problem };
+    }
+    await win.click(this.centerOf(main, (await accountOf(main.page))!.email!.rect));
+    await win.typeText(SIGN_UP.email);
+    await win.pressKeys(win.VK.tab);
+    await win.typeText(SIGN_UP.password);
+    await sleep(700);
+    picture("account-form");
+    const typed = await accountOf(main.page);
+    if (typed?.email?.value !== SIGN_UP.email || typed.password?.value !== SIGN_UP.password || !typed.password.focused || !typed.submit) {
+      return { status: "fail", detail: `after typing, the form holds the email ${JSON.stringify(typed?.email?.value)} and ${typed?.password?.value.length ?? "no"} of ${SIGN_UP.password.length} password characters, the password ${typed?.password?.focused ? "with" : "without"} the keyboard` };
+    }
+    // The one place it could reach a real account from, so it stops here unless the way is known to end on this machine.
+    const guarded = Date.now() + 20_000;
+    const fromPage = () => standIn.requests.filter((request) => request.fromPage && request.at >= launchedAt).length;
+    while (!fromPage() && Date.now() < guarded) await sleep(500);
+    if (!fromPage()) return { status: "fail", detail: "the stand-in is not in place: none of the page's requests reached it since the app started, so nothing was submitted" };
+
+    if (by === "dead-press") {
+      await evaluate(main.page.cdp, `addEventListener("click", (event) => { event.preventDefault(); event.stopImmediatePropagation(); }, true)`);
+    }
+    if (by !== "enter" && !typed.submit.onTop) return { status: "fail", detail: "Create Account is covered or outside the window, where a press does not reach it" };
+    const pressedAt = Date.now();
+    if (by === "enter") await win.pressKeys(win.VK.enter);
+    else await win.click(this.centerOf(main, typed.submit.rect));
+    const sent = () => standIn.requests.filter((request) => request.path === "/auth/sign-up/email" && request.at >= pressedAt);
+    let confirmedAt = 0;
+    while (Date.now() - pressedAt < 15_000 && !(confirmedAt && sent().length)) {
+      await sleep(200);
+      const dialog = await accountOf(main.page).catch(() => null);
+      if (!confirmedAt && dialog?.said.includes(`Confirm ${SIGN_UP.email}`)) confirmedAt = Date.now();
+    }
+    await sleep(700);
+    picture("account-after");
+    const [request, ...more] = sent();
+    const after = (at: number) => `${((at - pressedAt) / 1000).toFixed(1)} s`;
+    const right = request?.body?.email === SIGN_UP.email && request.body.password === SIGN_UP.password;
+    const lines = [
+      request ? `the sign-up request left the app after ${after(request.at)}, with ${right ? "what was typed" : "something else than was typed"}` : "no sign-up request left the app in 15 s",
+      ...more.length ? [`it was sent ${more.length + 1} times`] : [],
+      confirmedAt ? `the confirmation step showed after ${after(confirmedAt)}` : `no confirmation step; the dialog says ${JSON.stringify((await accountOf(main.page).catch(() => null))?.said.slice(0, 240) ?? null)}`,
+      `${standIn.requests.filter((entry) => entry.fromPage && entry.at >= launchedAt).length} of the page's requests went to the stand-in`,
+    ];
+    const ok = right && !more.length && !!confirmedAt;
+    if (!ok) lines.push(`the page saw: ${describeInputs(await inputsSince(main.page, pressedAt), pressedAt)}`);
+    return { status: ok ? "pass" : "fail", detail: lines.join("; ") };
+  }
+
+  /** The presses that leave the form's current field the current one: the next keys typed have to land in it. */
+  async accountKeyboard(shots: string[]): Promise<{ status: CheckStatus; detail: string }> {
+    const main = this.main;
+    const problem = await this.openSignUp();
+    if (problem) return { status: "fail", detail: problem };
+    const lines: string[] = [];
+    let failed = 0;
+    const pressThenType = async (button: "submit" | "other", field: "email" | "password", text: string) => {
+      const press = (await accountOf(main.page))?.[button];
+      if (!press) throw new Error("the account form is gone");
+      await win.click(this.centerOf(main, press.rect));
+      await sleep(400);
+      await win.typeText(text);
+      await sleep(500);
+      const value = (await accountOf(main.page))?.[field]?.value ?? "";
+      if (value !== text) failed += 1;
+      lines.push(`after a press on ${press.label}, ${value === text ? `typing landed in the ${field}` : `the ${field} holds ${value.length} of the ${text.length} characters typed`}`);
+    };
+    // With the email empty that is the field to fill, before and after each press.
+    await pressThenType("submit", "email", "check");
+    await win.click(this.centerOf(main, (await accountOf(main.page))!.email!.rect));
+    for (let left = 5; left > 0; left -= 1) await win.pressKeys(win.VK.backspace);
+    await pressThenType("other", "email", SIGN_UP.email);
+    // Now it is the password, which switching forms clears and keeps as the field to fill.
+    await win.pressKeys(win.VK.tab);
+    await pressThenType("other", "password", "check1");
+    const shot = this.shots.take("account-keyboard", win.clientRect(main.hwnd));
+    if (shot) shots.push(shot);
+    await win.pressKeys(win.VK.escape);
+    await sleep(500);
+    if (await accountOf(main.page)) {
+      failed += 1;
+      lines.push("Esc did not close the form");
+    }
+    return { status: failed ? "fail" : "pass", detail: lines.join("; ") };
+  }
+
   /** Stops the app this run started, if it is still running. */
   async close(): Promise<void> {
     if (!this.launcher) return;
@@ -2840,6 +3042,7 @@ async function run(): Promise<void> {
       await runner.newWindows();
       await runner.windowsComeBack();
     }
+    if (!runner.only || [...ACCOUNT_STEPS, DEAD_PRESS_STEP].some((id) => id.includes(runner.only!))) await runner.accountSteps();
   } catch (error) {
     fatal = error instanceof Error ? error.stack ?? error.message : String(error);
     console.error(fatal);
@@ -2863,6 +3066,7 @@ async function run(): Promise<void> {
   for (let launch = 1; launch <= runner.launches; launch += 1) {
     await rm(join(out, "..", `profile-${basename(out)}-${launch}`), { recursive: true, force: true }).catch(() => {});
   }
+  await rm(join(out, "..", `stand-in-${basename(out)}`), { recursive: true, force: true }).catch(() => {});
   console.log(`${runner.results.filter((entry) => entry.status === "fail").length} of ${runner.results.length} checks failed; results in ${out}`);
 }
 
