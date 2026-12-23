@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import type { RendererHost, UiHost } from "../../../ui/host";
+import { cloudSyncController } from "../../../sync/controller";
 import { flushUsageCounts } from "../../../telemetry/usage-counts";
 import { backendRequest } from "./backend-rpc";
 import { NATIVE_CONTEXT_MENU_SUPPORTED, showDesktopContextMenu } from "./host/native";
@@ -22,8 +23,8 @@ export const webRendererHost: RendererHost = {
   supportsNativeDesktopNotifications: true,
   requestExit() {
     // The Bun process ends the app on `host.exit`, before `pagehide` could
-    // send what was counted, so that goes first.
-    void flushUsageCounts({ timeoutMs: 1_000 }).finally(() => {
+    // send what was counted or last checked, so that goes first.
+    void Promise.all([flushUsageCounts({ timeoutMs: 1_000 }), cloudSyncController.flush({ timeoutMs: 1_000 })]).finally(() => {
       void backendRequest("host.exit").catch(() => window.close());
     });
   },
@@ -45,8 +46,8 @@ export const webRendererHost: RendererHost = {
     startElectrobunWindowDrag();
   },
   async controlWindow(action) {
-    // Closing the main window quits the app; send what was counted first.
-    if (action === "close") await flushUsageCounts({ timeoutMs: 1_000 });
+    // Closing the main window quits the app; send what was counted and last checked first.
+    if (action === "close") await Promise.all([flushUsageCounts({ timeoutMs: 1_000 }), cloudSyncController.flush({ timeoutMs: 1_000 })]);
     await backendRequest("host.windowControl", { action });
   },
   startWindowResize(edge) {

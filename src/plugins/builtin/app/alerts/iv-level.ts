@@ -11,6 +11,7 @@ import { firedAlertAction } from "./fired-open";
 import { formatIvLevel, IV_LEVEL_NAMES, researchAlertDescription } from "./research-builder";
 import { readResearchRule, type IvLevelMetric, type ResearchAlertConfig } from "./research-rules";
 import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
+import { nextArming } from "./arming";
 
 /** OVDV's 1M fixed tenor: the constant maturity an IV level rule reads. */
 const IV_LEVEL_TENOR = { label: "1M", years: 30 / 365 };
@@ -183,7 +184,7 @@ export function ivLevelCheckText(rule: Pick<EventAlertRule, "value">, check: IvL
 /** A rule that went off arms again; its last reading stays until the next check. */
 export function rearmIvLevelAlert(rule: EventAlertRule): EventAlertRule {
   const { triggeredAt: _triggered, ...rest } = rule;
-  return rest;
+  return { ...rest, armedAt: nextArming(rule) };
 }
 
 let checkNow: (() => void) | null = null;

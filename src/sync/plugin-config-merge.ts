@@ -102,10 +102,14 @@ export function withPulledPluginConfig(synced: Record<string, unknown>, pulled: 
     : synced;
 }
 
-/** `payload` with the plugin settings `source` has. */
+/** `payload` with the plugin settings `source` has, or none, and what it says of how they were merged. */
 export function withPluginConfigFrom(payload: Record<string, unknown>, source: unknown): Record<string, unknown> {
-  const { pluginConfig: _replaced, ...rest } = payload;
-  return isRecord(source) && "pluginConfig" in source ? { ...rest, pluginConfig: source.pluginConfig } : rest;
+  const next = { ...payload };
+  for (const key of ["pluginConfig", PLUGIN_CONFIG_MERGED_BY_KEY]) {
+    if (isRecord(source) && key in source) next[key] = source[key];
+    else delete next[key];
+  }
+  return next;
 }
 
 /**

@@ -38,6 +38,10 @@ function withWorkspaceFrom(payload: Record<string, unknown>, source: unknown) {
   return next;
 }
 
+const collectedPayload = (config: AppConfig) => (
+  collectCoreConfigPayload(publicConfig(config, localOnlyScope(config))) as Record<string, unknown>
+);
+
 async function saveForSync(config: AppConfig, attempt?: SyncAttempt): Promise<boolean> {
   try {
     await saveConfigImmediately(config, { requirePersistence: true });
@@ -59,6 +63,9 @@ export const coreConfigSyncContributor: SyncContributor = {
   // other fields still compare with the last completed sync, as they always have.
   retryBaseline: (started, latest) => isRecord(started) && isRecord(latest) ? withPluginConfigFrom(started, latest) : started,
   edits: configPayloadEdits,
+  flush: (payload, { state, baselinePayload }) => isRecord(payload)
+    ? withRuleLedger(withPluginConfigFrom(payload, collectedPayload(state.config)), baselinePayload, payload)
+    : payload,
   collect: async ({ state, baselinePayload, memo, dispatch, attempt }) => {
     let config = state.config;
     // A first upload or unchanged revision has no apply step. Migrate old
@@ -68,11 +75,7 @@ export const coreConfigSyncContributor: SyncContributor = {
       dispatch({ type: "SET_CONFIG", config });
     }
     const { payload, needsSave } = withLayoutProvenance(
-      withRuleLedger(
-        collectCoreConfigPayload(publicConfig(config, localOnlyScope(config))) as Record<string, unknown>,
-        baselinePayload,
-        attempt?.pulledPayload,
-      ),
+      withRuleLedger(collectedPayload(config), baselinePayload, attempt?.pulledPayload),
       baselinePayload,
       memo?.get(),
     );
