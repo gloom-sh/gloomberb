@@ -342,7 +342,6 @@ export function usePaneFooter(
         ))
         : undefined,
     } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [context, language, registrationId, ...deps]);
 }
 

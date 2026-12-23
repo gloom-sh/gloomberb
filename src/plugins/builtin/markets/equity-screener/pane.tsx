@@ -498,7 +498,7 @@ function EquityScreenView({
     () => mode === "results" && !openId && data && screenDefinitionKey(data.definition) === screenDefinitionKey(definition)
       ? screenWatchlistList({ definition, rows, matched: data.universe.matched, savedName: currentSaved?.name })
       : null,
-    [currentSaved?.name, data, definition, mode, openId, shownOrder], // eslint-disable-line react-hooks/exhaustive-deps
+    [currentSaved?.name, data, definition, mode, openId, shownOrder],
   );
   useMembersMenu("equity-screener:watchlist", watchlistList);
   // A watchlist's name typed for the symbol field reads as its symbols, as `fn EQS` reads it.
