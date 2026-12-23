@@ -33,7 +33,8 @@ import { reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import type { AppState } from "../state/app/context";
 import { appendPaneTicker, parseTickerListInput } from "../tickers/list";
 import { createPaneInstance } from "../types/config";
-import type { PaneDef, PaneSettingsContext } from "../types/plugin";
+import type { HeadlessPaneFreshness, PaneDef, PaneSettingsContext } from "../types/plugin";
+import { saysStale } from "../utils/stale-words";
 import { localizedUiError } from "../utils/ui-error-text";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
 import { financialTemplate, financialText } from "../plugins/builtin/equities/ticker-detail/financials/display";
@@ -134,7 +135,7 @@ test("scoped news, letters and earnings labels switch at runtime without leaking
       expect(tc("table-header", "NAME")).toBe("名称");
       expect(lettersText("Published")).toBe("发布日期");
       expect(lettersText("File updated")).toBe("文件更新日期");
-      expect(letterKindCell(SAMPLE_LETTER).text).toBe("信件");
+      expect(letterKindCell(SAMPLE_LETTER).text).toBe("股东信");
       expect(letterDateBasisCell(SAMPLE_LETTER).text).toBe("提交日期");
       expect(lettersErrorText(LETTERS_UNREADABLE_ERROR)).toBe("服务器返回的投资者信函数据无法读取");
       expect(lettersErrorText(LETTERS_UNAVAILABLE_ERROR)).toBe("投资者信函暂不可用。");
@@ -285,6 +286,35 @@ test("shared footer status and dates follow the display language", () => {
   } finally {
     setReaderClockZone(previousZone);
   }
+});
+
+test("a Chinese footer date is the day and time its English line states, on any reader's clock", () => {
+  const previousZone = readerClockSetting();
+  const dates = (asOf: string, freshness: HeadlessPaneFreshness = {}) => ["en", "zh-CN"].map((language) => {
+    setLanguage(language);
+    return reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf }, freshness }, { now: Date.parse("2026-12-24T09:00:00Z") })[0]?.parts[0]?.text;
+  });
+  try {
+    for (const zone of ["America/New_York", "Asia/Shanghai"]) {
+      setReaderClockZone(zone);
+      // Midnight UTC on a dataset is a calendar date, not an evening before or a time it never stated.
+      expect(dates("2026-12-18T00:00:00Z")).toEqual(["Fri 18 Dec 2026", "周五 2026年12月18日"]);
+    }
+    setReaderClockZone("America/New_York");
+    // A feed's midnight is an instant, on the reader's clock.
+    expect(dates("2026-12-18T00:00:00Z", { status: "delayed" })).toEqual(["Thu 17 Dec 2026 19:00 ET", "周四 2026年12月17日 19:00 ET"]);
+    // Several sources are dated by their newest day, and today's date is left out.
+    const sources = (asOf: string) => ({ sources: [{ source: "Binance", asOf }, { source: "Bybit", asOf: "2026-12-17T12:00:00Z" }] });
+    expect(dates("2026-12-18", sources("2026-12-18T12:00:00Z"))).toEqual(["Binance and Bybit · Fri 18 Dec 2026", "Binance and Bybit · 周五 2026年12月18日"]);
+    expect(dates("2026-12-24", sources("2026-12-24T08:00:00Z"))).toEqual(["Binance and Bybit", "Binance and Bybit"]);
+  } finally {
+    setReaderClockZone(previousZone);
+  }
+});
+
+test("a footer says its data is stale in either language, and an expired sign-in does not", () => {
+  expect(["stale (23 days old)", "过期", "DTCC · 报价过期", "已过期（23 天前）", "DTCC · 已过期"].map(saysStale)).toEqual([true, true, true, true, true]);
+  expect(["此次登录已过期。按 r 获取新链接。", "此总额已过期。请重新查看。", "real-time"].map(saysStale)).toEqual([false, false, false]);
 });
 
 test("a failure the pane's body already says is left out of its footer in either language", () => {

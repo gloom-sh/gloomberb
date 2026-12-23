@@ -6,6 +6,7 @@ import { useExternalLinkFooter } from "../../use-external-link-footer";
 import { loadingErrorFooterInfo } from "../../data-table/table-pane";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { getLanguage, t } from "../../../i18n";
+import { saysStale } from "../../../utils/stale-words";
 
 const EMPTY_STATUS_INFO: PaneFooterSegment[] = [];
 
@@ -36,8 +37,8 @@ export function buildPaneStatusInfo({
   info = EMPTY_STATUS_INFO,
 }: PaneStatusInfoOptions): PaneFooterSegment[] {
   // A source line that already says its data is stale (`stale (23 days old)`) is not followed by a second `stale`.
-  const saysStale = info.some((segment) => segment.asOf && /\bstale\b|过期/.test(segment.parts.map((part) => part.text).join("")));
-  return [...info, ...(stale && !saysStale ? [staleFooterSegment()] : []), ...loadingErrorFooterInfo(loading, error)];
+  const alreadySaid = info.some((segment) => segment.asOf && saysStale(segment.parts.map((part) => part.text).join("")));
+  return [...info, ...(stale && !alreadySaid ? [staleFooterSegment()] : []), ...loadingErrorFooterInfo(loading, error)];
 }
 
 /**

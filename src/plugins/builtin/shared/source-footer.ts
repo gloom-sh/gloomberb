@@ -1,5 +1,5 @@
 import { delayedFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { deriveHeadlessFreshness, footerDateText, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLineVariants, type FooterDate, type ReportFreshness } from "../../../cli/pane-functions/freshness";
 import { quotesFreshness } from "../../../cli/freshness";
 import type { BrokerNameOf } from "../../../market-data/quotes/export-identity";
 import type { Quote } from "../../../types/financials";
@@ -8,26 +8,16 @@ import { getSharedRegistry } from "../../registry";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { getLanguage } from "../../../i18n";
 import { formatDetailTime, formatWeekdayDay } from "../../../utils/datetime-format";
-import { parseReportTime } from "../../../utils/utc-time";
 
-/** The plain date or time the line states, in Chinese; null for one that is a session's, a period's or a label's own wording. */
-function chineseFooterDate(freshness: ReportFreshness): string | null {
-  if (freshness.sources?.length || freshness.periodicity || freshness.asOfClose || freshness.asOfLabel
-    || freshness.venueSessions?.length || freshness.observation || freshness.periodToDate || freshness.referencePeriod
-    || freshness.asOfLastPrint || freshness.barStampedAfterClose || freshness.barMinutes || freshness.asOfTradeDate) return null;
-  const parsed = parseReportTime(freshness.asOf);
-  if (!parsed) return null;
-  if (parsed.dateOnly) return formatWeekdayDay(parsed.time, { timeZone: "UTC", year: true });
-  return `${formatWeekdayDay(parsed.time, { year: true })} ${formatDetailTime(parsed.time)}`;
+/** `周五 2026年12月18日`, with ` 20:00 上海` where the data states a time. */
+function chineseFooterDate({ day, at }: FooterDate): string {
+  const text = formatWeekdayDay(`${day}T00:00:00Z`, { timeZone: "UTC", year: true });
+  return at === undefined ? text : `${text} ${formatDetailTime(at)}`;
 }
 
-/** A pane footer's lines, which follow the app's language; a report's and a capture's own lines stay English. */
+/** A pane footer's lines, their plain date in Chinese in zh-CN; a session's, a period's or a labelled date, and a report's and a capture's own lines, stay English. */
 function localizedFooterLines(freshness: ReportFreshness): string[] {
-  const lines = paneFooterLineVariants(freshness);
-  if (getLanguage() !== "zh-CN") return lines;
-  const english = footerDateText(freshness);
-  const chinese = english && chineseFooterDate(freshness);
-  return chinese ? lines.map((line) => line.replace(english, chinese)) : lines;
+  return paneFooterLineVariants(freshness, getLanguage() === "zh-CN" ? { dateText: chineseFooterDate } : {});
 }
 
 /**

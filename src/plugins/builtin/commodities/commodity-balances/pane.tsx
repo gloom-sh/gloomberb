@@ -10,6 +10,7 @@ import {
 } from "../../../../components";
 import { type PaneFooterSegment } from "../../../../components/layout/pane/footer";
 import { useUtcDay } from "../../../../react/auto-refresh";
+import { useAppLanguage } from "../../../../i18n/react";
 import { usePaneResource } from "../../shared/pane-resource";
 import { usePaneInstance } from "../../../../state/app/context";
 import { useThemeColors } from "../../../../theme/theme-context";
@@ -96,6 +97,7 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
     queryBarWidth: width,
   });
   const utcDay = useUtcDay();
+  const language = useAppLanguage();
   // Its source and the estimates' month, as `fn PSD` ends.
   const info = useMemo<PaneFooterSegment[]>(() => {
     if (!data) return [];
@@ -104,7 +106,7 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
       ...reportFooterInfo(commodityBalancesHeadless, { sections: [], ...(data.month ? { metadata: { asOf: `${data.month}-01` } } : {}) }),
       ...(year ? [{ id: "year", parts: [{ text: year, tone: "muted" as const }] }] : []),
     ];
-  }, [data, utcDay]);
+  }, [data, language, utcDay]);
 
   usePaneStatusFooter({
     registrationId: PANE_ID,

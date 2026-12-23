@@ -7155,7 +7155,7 @@ export const zhCN: Record<string, string> = {
   "lettersCommentary": "评论",
   "lettersAnnual reports": "年报",
   "lettersEverything": "全部",
-  "lettersLetter": "信件",
+  "lettersLetter": "股东信",
   "lettersMemo": "备忘录",
   "lettersAnnual report": "年报",
   "lettersPublished": "发布日期",
