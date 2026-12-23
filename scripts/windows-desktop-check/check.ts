@@ -496,10 +496,13 @@ const PAGE_HELPER = String.raw`(() => {
         const hit = document.elementFromPoint(x, y);
         return hit && hit.closest("[title]") === el ? { x, y } : null;
       };
+      const flat = (text) => (text || "").replace(/\\s+/g, " ").trim();
       const pick = (selector, what) => {
         for (const el of document.querySelectorAll(selector)) {
           const title = (el.getAttribute("title") || "").trim();
           if (!title || el.closest("[data-floating=true], [data-gloom-role=detached-pane-window]")) continue;
+          // A title that repeats the words in view shows nothing, and a ticker shows its card.
+          if (flat(el.textContent) === flat(title) || el.closest("[data-gloom-ticker]")) continue;
           const point = at(el);
           if (point) return { what, title, ...point, rect: rect(el) };
         }
@@ -528,7 +531,7 @@ const PAGE_HELPER = String.raw`(() => {
 interface PaneLayout { id: string; floating: boolean; rect: CssRect; title: CssRect | null; resize: CssRect | null }
 /** Something on the page with a title, as `titled` finds it: the point to rest the pointer on, in CSS pixels. */
 interface TitledTarget { what: string; title: string; x: number; y: number; rect: CssRect }
-/** A tooltip on screen: the window it shows in. */
+/** A tooltip on screen: the window it shows in, its own or, drawn in the page, the app's. */
 interface FoundTooltip { hwnd: number; rect: Rect; source: string }
 interface CssRect { x: number; y: number; width: number; height: number }
 interface PageLayout {
@@ -2476,10 +2479,11 @@ class Run {
 
   /**
    * Rests the pointer on things in the main window that carry a title, as a
-   * person waits for a tooltip, and reads the window the browser engine opens
-   * for it at the pointer. It has to show its text, readable: a box with
-   * nothing in it fails, as a blank window does. On a fresh app in the theme
-   * a new install opens with.
+   * person waits for a tooltip, and reads the one the app draws in its page,
+   * or the window the browser engine opens at the pointer in a build from
+   * before that. It has to show its text, readable: a box with nothing in it
+   * fails, as a blank window does. On a fresh app in the theme a new install
+   * opens with.
    */
   async tooltipSteps(): Promise<void> {
     const main = this.main;
@@ -2516,10 +2520,11 @@ class Run {
     await sleep(80);
     win.moveMouse(point);
     const hovered = Date.now();
-    let found = this.tooltipWindow(before, point);
+    const look = async () => await this.tooltipInPage(window) ?? this.tooltipWindow(before, point);
+    let found = await look();
     while (!found && Date.now() - hovered < 4_000) {
       await sleep(150);
-      found = this.tooltipWindow(before, point);
+      found = await look();
     }
     const targetTopLeft = this.toScreen(window, { x: target.rect.x, y: target.rect.y });
     const targetBottomRight = this.toScreen(window, { x: target.rect.x + target.rect.width, y: target.rect.y + target.rect.height });
@@ -2535,7 +2540,7 @@ class Run {
     const shown = Date.now();
     while ((ink.ink < TOOLTIP_MIN_INK || ink.contrast < TOOLTIP_MIN_CONTRAST) && Date.now() - shown < 1_500) {
       await sleep(250);
-      const now = this.tooltipWindow(before, point);
+      const now = await look();
       if (!now) break;
       tip = now;
       ink = tooltipInk(win.captureScreen(tip.rect));
@@ -2556,6 +2561,20 @@ class Run {
       ok: readable,
       detail: `${readable ? "text" : ink.ink < TOOLTIP_MIN_INK ? "an empty box" : "text too faint to read"}: ${tip.source} ${fmt(tip.rect)} up after ${(shownAfter / 1000).toFixed(1)} s, filled ${ink.fill}, ${(ink.ink * 100).toFixed(1)}% marked, contrast ${ink.contrast}, ${ink.colors} colors${windowDetail}`,
     };
+  }
+
+  /** The tooltip the app draws in its own page (`tooltips.ts`), where it stands on the screen. */
+  async tooltipInPage(window: AppWindow): Promise<FoundTooltip | null> {
+    const box = await evaluate<CssRect | null>(window.page.cdp, `(() => {
+      const tip = document.querySelector(".gloom-tooltip");
+      if (!tip) return null;
+      const { x, y, width, height } = tip.getBoundingClientRect();
+      return { x, y, width, height };
+    })()`, 3_000).catch(() => null);
+    if (!box || box.width < 8 || box.height < 8) return null;
+    const topLeft = this.toScreen(window, box);
+    const bottomRight = this.toScreen(window, { x: box.x + box.width, y: box.y + box.height });
+    return { hwnd: window.hwnd, rect: { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y }, source: "the app's own box" };
   }
 
   /**
