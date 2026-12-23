@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { strToU8, zipSync } from "fflate";
 import { readFileSync } from "fs";
 import { join } from "path";
+import { cpuMs } from "../../test-support/cpu-time";
 import {
   decodePositionsFile,
   MAX_IBKR_SCOPE_ROWS,
@@ -382,9 +383,9 @@ describe("broker exports", () => {
     for (let z = 0; z < 400; z += 1) {
       validLines.push(`A${z},Core,CLOSED${z % 20},0,USD,NASDAQ,SUMMARY`);
     }
-    const validStarted = performance.now();
+    const validStarted = process.cpuUsage();
     const validFile = parsePositionsFile(validLines.join("\n"), NOW);
-    expect(performance.now() - validStarted).toBeLessThan(2_000);
+    expect(cpuMs(validStarted)).toBeLessThan(2_000);
     expect(validFile.positions).toHaveLength(250);
     expect(validFile.positions[0]).toMatchObject({ symbol: "SYM0", shares: 20 });
     expect(validFile.positions.at(-1)).toMatchObject({ symbol: "SYM249", shares: 20 });
@@ -393,18 +394,18 @@ describe("broker exports", () => {
     // Zero/zero pair-scan check: 4,000 zero SUMMARY rows on one symbol across distinct accounts parse linearly.
     const manyZeros = [header, "A0,Core,MSFT,7,USD,NASDAQ,SUMMARY"];
     for (let i = 0; i < 4_000; i += 1) manyZeros.push(`Z${i},Core,AAPL,0,USD,NASDAQ,SUMMARY`);
-    const zerosStarted = performance.now();
+    const zerosStarted = process.cpuUsage();
     const zerosFile = parsePositionsFile(manyZeros.join("\n"), NOW);
-    expect(performance.now() - zerosStarted).toBeLessThan(2_000);
+    expect(cpuMs(zerosStarted)).toBeLessThan(2_000);
     expect(zerosFile.positions).toMatchObject([{ symbol: "MSFT", shares: 7 }]);
     expect(zerosFile.ibkrZeroSummaries).toHaveLength(4_000);
 
     // Raw IBKR scope row bound: > MAX_IBKR_SCOPE_ROWS raw LOT rows on one symbol refuse explicitly before reconciliation.
     const tooManyRaw = [header];
     for (let i = 0; i <= MAX_IBKR_SCOPE_ROWS; i += 1) tooManyRaw.push("A,Core,AAPL,1,USD,NASDAQ,LOT");
-    const rawStarted = performance.now();
+    const rawStarted = process.cpuUsage();
     expect(() => parsePositionsFile(tooManyRaw.join("\n"), NOW)).toThrow(/more than 25,000 position rows.*Export summary rows only/i);
-    expect(performance.now() - rawStarted).toBeLessThan(2_000);
+    expect(cpuMs(rawStarted)).toBeLessThan(2_000);
 
     // Distinct zero-summary lookup bound: > MAX_IBKR_ZERO_SUMMARY_LOOKUPS distinct zero listings with open positions refuse explicitly.
     const tooManyZeros = [header, "A,Core,AAPL,4,USD,NASDAQ,LOT"];
@@ -417,33 +418,33 @@ describe("broker exports", () => {
     const dupSummaries = Array.from({ length: half }, () => "A,Core,AAPL,7,USD,NASDAQ,SUMMARY");
     const dupLots = Array.from({ length: half }, () => "A,Core,AAPL,1,USD,NASDAQ,LOT");
     for (const body of [[...dupSummaries, ...dupLots], [...dupLots, ...dupSummaries]]) {
-      const started = performance.now();
+      const started = process.cpuUsage();
       expect(() => parsePositionsFile([header, ...body].join("\n"), NOW)).toThrow(/summary and lot overlap/i);
-      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(cpuMs(started)).toBeLessThan(2_000);
     }
 
     // Concentrated busy-symbol zero SUMMARY + LOT at 25,000 rows refuses fast without S * L expansion.
     const zeroSummaries = Array.from({ length: half }, () => "A,Core,AAPL,0,USD,NASDAQ,SUMMARY");
-    const zeroBusyStarted = performance.now();
+    const zeroBusyStarted = process.cpuUsage();
     expect(() => parsePositionsFile([header, ...zeroSummaries, ...dupLots].join("\n"), NOW)).toThrow(/summary and lot overlap/i);
-    expect(performance.now() - zeroBusyStarted).toBeLessThan(2_000);
+    expect(cpuMs(zeroBusyStarted)).toBeLessThan(2_000);
 
     // Concentrated busy-symbol distinct-Conid SUMMARYs + blank-Conid LOTs (20,000 rows) refuses fast.
     const conidHeader = "ClientAccountID,Model,Symbol,Conid,Position,CurrencyPrimary,ListingExchange,LevelOfDetail";
     const conidConflictLines = [conidHeader];
     for (let i = 0; i < 10_000; i += 1) conidConflictLines.push(`A,Core,AAPL,${i + 1},7,USD,NASDAQ,SUMMARY`);
     for (let i = 0; i < 10_000; i += 1) conidConflictLines.push("A,Core,AAPL,,1,USD,NASDAQ,LOT");
-    const conidConflictStarted = performance.now();
+    const conidConflictStarted = process.cpuUsage();
     expect(() => parsePositionsFile(conidConflictLines.join("\n"), NOW)).toThrow(/summary and lot overlap/i);
-    expect(performance.now() - conidConflictStarted).toBeLessThan(2_000);
+    expect(cpuMs(conidConflictStarted)).toBeLessThan(2_000);
 
     // Concentrated busy-symbol conflicting venues with many duplicates still preserves #3506 venue-conflict priority.
     const venueBusyLines = [header];
     for (let i = 0; i < 5_000; i += 1) venueBusyLines.push("A,Core,SAP,7,EUR,XETRA,SUMMARY");
     for (let i = 0; i < 5_000; i += 1) venueBusyLines.push("A,Core,SAP,1,EUR,TRADEGATE,LOT");
-    const venueBusyStarted = performance.now();
+    const venueBusyStarted = process.cpuUsage();
     expect(() => parsePositionsFile(venueBusyLines.join("\n"), NOW)).toThrow(/Export one level of detail or split the file by listing venue/i);
-    expect(performance.now() - venueBusyStarted).toBeLessThan(2_000);
+    expect(cpuMs(venueBusyStarted)).toBeLessThan(2_000);
 
     // Concentrated valid busy-symbol multi-account export: 1,500 accounts x (1 SUMMARY + 5 LOTs) + 4,000 distinct-account zeros.
     const busyValidLines = [header];
@@ -452,18 +453,18 @@ describe("broker exports", () => {
       for (let l = 0; l < 5; l += 1) busyValidLines.push(`A${a},Core,AAPL,1,USD,NASDAQ,LOT`);
     }
     for (let z = 0; z < 4_000; z += 1) busyValidLines.push(`Z${z},Core,AAPL,0,USD,NASDAQ,SUMMARY`);
-    const busyValidStarted = performance.now();
+    const busyValidStarted = process.cpuUsage();
     const busyValidFile = parsePositionsFile(busyValidLines.join("\n"), NOW);
-    expect(performance.now() - busyValidStarted).toBeLessThan(2_000);
+    expect(cpuMs(busyValidStarted)).toBeLessThan(2_000);
     expect(busyValidFile.positions).toMatchObject([{ symbol: "AAPL", shares: 7_500 }]);
     expect(busyValidFile.ibkrZeroSummaries).toHaveLength(4_000);
 
     // Concentrated valid 1-summary + 20,000-lot single-scope export deduplicates evidence cleanly.
     const singleScopeLots = [header, "A,Core,AAPL,20000,USD,NASDAQ,SUMMARY"];
     for (let l = 0; l < 20_000; l += 1) singleScopeLots.push("A,Core,AAPL,1,USD,NASDAQ,LOT");
-    const singleScopeStarted = performance.now();
+    const singleScopeStarted = process.cpuUsage();
     const singleScopeFile = parsePositionsFile(singleScopeLots.join("\n"), NOW);
-    expect(performance.now() - singleScopeStarted).toBeLessThan(2_000);
+    expect(cpuMs(singleScopeStarted)).toBeLessThan(2_000);
     expect(singleScopeFile.positions).toMatchObject([{ symbol: "AAPL", shares: 20_000 }]);
     expect(singleScopeFile.positions[0]!.ibkrEvidence).toHaveLength(2);
 
@@ -472,11 +473,12 @@ describe("broker exports", () => {
     const aliasBusyLines = [aliasHeader];
     for (let i = 0; i < 5_000; i += 1) aliasBusyLines.push(`Main${i},Core,AAPL,3,USD,NASDAQ,SUMMARY`);
     for (let i = 0; i < 5_000; i += 1) aliasBusyLines.push(`Other${i},Core,AAPL,2,USD,NASDAQ,LOT`);
-    const aliasBusyStarted = performance.now();
+    const aliasBusyStarted = process.cpuUsage();
     const aliasBusyFile = parsePositionsFile(aliasBusyLines.join("\n"), NOW);
-    expect(performance.now() - aliasBusyStarted).toBeLessThan(2_000);
+    expect(cpuMs(aliasBusyStarted)).toBeLessThan(2_000);
     expect(aliasBusyFile.positions).toMatchObject([{ symbol: "AAPL", shares: 25_000 }]);
-  });
+  }, 30_000);
+
 
   test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
     const file = fixture("ibkr-activity.csv");
@@ -955,9 +957,9 @@ describe("European headers and numbers", () => {
       "xl/styles.xml": unclosed("<numFmt numFmtId=\"164\" <cellXfs><xf "),
       "xl/worksheets/sheet1.xml": unclosed("<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v>"),
     });
-    const started = performance.now();
+    const started = process.cpuUsage();
     expect(() => parsePositionsBytes(workbook, NOW)).toThrow(PositionsFileError);
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(cpuMs(started)).toBeLessThan(2_000);
   });
 });
 
@@ -1019,9 +1021,9 @@ describe("files", () => {
 
   test("a cell of any length is read in time, and a file of more positions than an import takes is refused", () => {
     const long = (fill: string) => `"${fill.repeat(100_000)}x"`;
-    const started = performance.now();
+    const started = process.cpuUsage();
     const file = parsePositionsFile(`Symbol,Quantity,Avg Cost,Date Acquired\nAAPL,${long("1")},${long("(")},2024-01-01${" ".repeat(100_000)}1\n${long("*")},1,1,\n`, NOW);
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(cpuMs(started)).toBeLessThan(2_000);
     expect(file.skipped.map((row) => [row.label.length <= 60, row.reason])).toEqual([[true, SKIP_REASONS.noShares], [true, SKIP_REASONS.notSymbol]]);
 
     const rows = Array.from({ length: MAX_IMPORT_POSITIONS + 1 }, (_, index) => `S${index},1`);

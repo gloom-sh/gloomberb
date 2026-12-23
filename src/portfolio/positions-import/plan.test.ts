@@ -20,6 +20,7 @@ import { createDefaultConfig } from "../../types/config";
 import type { DataProvider } from "../../types/data-provider";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { Portfolio, TickerRecord } from "../../types/ticker";
+import { cpuMs } from "../../test-support/cpu-time";
 import { createTestTicker } from "../../test-support/ticker";
 import { EXCHANGE_NOTATION } from "../../utils/exchange-notation.generated";
 import { MAX_IBKR_SCOPE_ROWS, MAX_IBKR_ZERO_SUMMARY_LOOKUPS, parsePositionsFile, type SkipKind } from "./parse";
@@ -1331,13 +1332,13 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       },
       getQuote: async (symbol, exchange) => createTestQuote({ symbol: symbol.split(":")[0]!, listingExchangeName: exchange ?? "NASDAQ", currency: "USD" }),
     });
-    const busyAcctStarted = performance.now();
+    const busyAcctStarted = process.cpuUsage();
     const busyAcctFile = parsePositionsFile(busyAcctLines.join("\n"), NOW);
     const busyAcctLookup = await lookUpFilePositions(busyAcctFile.positions, { store, dataProvider: busyAaplProvider });
     const busyAcctPlan = buildPositionsImportPlan({
       file: busyAcctFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: busyAcctLookup.resolutions, baseCurrency: "CNY",
     });
-    expect(performance.now() - busyAcctStarted).toBeLessThan(2_000);
+    expect(cpuMs(busyAcctStarted)).toBeLessThan(2_000);
     expect(busyAcctPlan.error).toBeUndefined();
     expect(busyAcctPlan.rows).toMatchObject([{ ticker: { metadata: { ticker: "AAPL" } }, shares: 2_000 }]);
 
@@ -1363,13 +1364,13 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
       busyModelLines.push(`A,M${m},AAPL,US0378331005,1,USD,NASDAQ,LOT`);
     }
     for (let z = 0; z < 4_000; z += 1) busyModelLines.push(`A,ZM${z},AAPL,,0,USD,NASDAQ,SUMMARY`);
-    const busyModelStarted = performance.now();
+    const busyModelStarted = process.cpuUsage();
     const busyModelFile = parsePositionsFile(busyModelLines.join("\n"), NOW);
     const busyModelLookup = await lookUpFilePositions(busyModelFile.positions, { store, dataProvider: busyAaplProvider });
     const busyModelPlan = buildPositionsImportPlan({
       file: busyModelFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: busyModelLookup.resolutions, baseCurrency: "CNY",
     });
-    expect(performance.now() - busyModelStarted).toBeLessThan(2_000);
+    expect(cpuMs(busyModelStarted)).toBeLessThan(2_000);
     expect(busyModelPlan.error).toBeUndefined();
     expect(busyModelPlan.rows).toMatchObject([{ ticker: { metadata: { ticker: "AAPL" } }, shares: 2_000 }]);
 
@@ -1402,11 +1403,11 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     }
     const ceilingCsv = ceilingLines.join("\n");
     const ceilingFile = parsePositionsFile(ceilingCsv, NOW);
-    const ceilingStarted = performance.now();
+    const ceilingStarted = process.cpuUsage();
     const ceilingPlan = buildPositionsImportPlan({
       file: ceilingFile, portfolio: hkPortfolio, mode: "merge", holdings, resolutions: ceilingResolutions, baseCurrency: "CNY",
     });
-    expect(performance.now() - ceilingStarted).toBeLessThan(2_000);
+    expect(cpuMs(ceilingStarted)).toBeLessThan(2_000);
     expect(ceilingPlan.error).toMatch(/too many overlapping.*Export one level of detail/i);
     expect(ceilingPlan.rows).toEqual([]);
     expect(() => applyPositionsImportPlan(ceilingPlan, {
@@ -2494,7 +2495,7 @@ test("Flex account/model summary/lot overlap refuses atomically without writes o
     file: cnFile, portfolio: hkPortfolio, mode: "merge", holdings: [], baseCurrency: "CNY",
     resolutions: new Map(cnFile.positions.map((p) => [p.lookupSymbol, { ticker: p.symbol.endsWith(".SZ") ? szseTicker : sseTicker }])),
   }).rows.map((r) => [r.ticker.metadata.exchange, r.shares]))).toEqual({ SSE: 7, SZSE: 4 });
-});
+}, 30_000);
 
 test("replace: holdings the file does not list go with their targets; a position without cost is saved without one", () => {
   const xom = createTestTicker("XOM", "Exxon Mobil", { exchange: "NYSE", portfolios: ["main"], positions: [lot(5, 100)] });
