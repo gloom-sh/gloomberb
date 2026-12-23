@@ -24,7 +24,7 @@ export { formatDetailDate, formatFeedTime, formatRelativeAge, formatRelativeTime
 export { formatUtcDayTime } from "../utils/utc-time";
 export { clamp } from "../utils/math";
 export { formatDay, isoDay } from "../utils/day-format";
-export { DATE_OPTION_EXAMPLES } from "../utils/calendar-date";
+export { DATE_OPTION_EXAMPLES, isoDateOption } from "../utils/calendar-date";
 export { toTimestampMillis } from "../utils/timestamp";
 export {
   asRecord,
@@ -136,7 +136,8 @@ export { classifyInstrumentKind } from "../tickers/search/ranking";
 export { companyDataNotes } from "../types/company-from";
 export { isKnownNonUsListing } from "../utils/sec";
 export { notATickerSymbol } from "../sources/provider-errors";
-export { resolveHeadlessInstrument } from "../plugins/builtin/shared/headless-market-data";
+export { loadHeadlessContractPriceUnit, resolveHeadlessInstrument } from "../plugins/builtin/shared/headless-market-data";
+export { bundleReportCsv } from "../cli/pane-functions/report-csv";
 export { listingIdentity } from "../plugins/builtin/shared/ticker-request";
 
 // Exchange schedules are published as wall-clock times in a named zone.

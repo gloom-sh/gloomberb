@@ -84,13 +84,6 @@ Ranks `CSP` candidates across a ticker list or watchlist by annualized yield, do
 
 `VIX` displays the cash Cboe VIX tenor curve (`^VIX9D`, `^VIX`, `^VIX3M`, `^VIX6M`, `^VIX1Y` from 9D through 1Y), contango/backwardation state from the `3M/30D` ratio and spread in volatility points, historical `3M/30D` term ratio, and a cross-asset volatility board (ICE Data Indices `^MOVE`, Hang Seng Indexes `^VHSI`, and Cboe equity/commodity/dispersion indices `^VXN`, `^RVX`, `^VVIX`, `^SKEW`, `^OVX`, `^GVZ`). For VIX futures term structure and annualized roll yield across VX contract months, use `CTM VX`.
 
-## Reverse DCF
-
-`RDCF` solves for the implied multi-year free-cash-flow growth rate that equates the present value of projected cash flows plus terminal value to current enterprise value:
-
-- Starts from trailing 12-month or normalized free cash flow, discounts at user-adjustable WACC, and applies a terminal perpetuity growth rate (`g_terminal < WACC`).
-- Uses bisection to find the implied Stage-1 CAGR; reports unavailable when starting FCF is non-positive or no root exists in reasonable bounds.
-
 ## P/E band
 
 `PEB` plots historical price against constant valuation multiples (mean, +/-1 standard deviation, and +/-2 standard deviation of trailing or forward P/E over the selected lookback window), excluding periods with negative or extreme outlier earnings so bands reflect normal operating history.

@@ -35,9 +35,16 @@ function installedDirectory(directory: string, pluginsDir: string): string | nul
   return pluginDirectoryNames(directory).find((name) => existsSync(join(pluginsDir, name))) ?? null;
 }
 
+/** The pane types in any saved layout, the one on screen included. */
+function savedPaneIds(config: AppConfig): Set<string> {
+  return new Set([config.layout, ...config.layouts.map((saved) => saved.layout)]
+    .flatMap((layout) => layout.instances.map((instance) => instance.paneId)));
+}
+
 /**
  * The plugins left to install, each neither recorded as seeded, installed already, nor switched off
- * before the move, and the ids to record as seeded without installing them.
+ * before the move, and the ids to record as seeded without installing them. One that comes back only
+ * for its pane (`whenPaneIds`) is in neither list while no saved layout has it.
  */
 export function classifyExtractedPlugins(config: AppConfig, pluginsDir: string = getPluginsDir()): { pending: ExtractedPlugin[]; settled: string[] } {
   const alreadySeeded = new Set(config.seededPlugins ?? []);
@@ -47,6 +54,7 @@ export function classifyExtractedPlugins(config: AppConfig, pluginsDir: string =
     ...config.disabledPlugins ?? [],
     ...encodeBuiltinDisabledPluginIds(config.disabledPlugins ?? []),
   ]);
+  const paneIds = savedPaneIds(config);
   const pending: ExtractedPlugin[] = [];
   const settled: string[] = [];
   for (const entry of EXTRACTED_PLUGINS) {
@@ -61,6 +69,7 @@ export function classifyExtractedPlugins(config: AppConfig, pluginsDir: string =
       settled.push(entry.id);
       continue;
     }
+    if ("whenPaneIds" in entry && !entry.whenPaneIds.some((id) => paneIds.has(id))) continue;
     pending.push(entry);
   }
   return { pending, settled };

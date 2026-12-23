@@ -370,6 +370,26 @@ test("extracted bio, gov, alt-data-feeds, and power packs auto-migrate and respe
   expect(bothBioDisabled).not.toContain("gloom-sh/gloom-bio");
 });
 
+test("backtest and reverse-dcf come back only for a saved layout that has their pane, and not once their old group was off", async () => {
+  const dataDir = await createTempConfigDir();
+  const seededPlugins = EXTRACTED_PLUGINS.filter((plugin) => !["backtest", "reverse-dcf"].includes(plugin.id)).map((plugin) => plugin.id);
+  const layoutWith = (paneId: string) => ({ dockRoot: null, detached: [],
+    instances: [{ instanceId: `${paneId}:main`, paneId, binding: { kind: "fixed", symbol: "AAPL" } }],
+    floating: [{ instanceId: `${paneId}:main`, x: 0, y: 0, width: 80, height: 20 }] });
+  const seed = async (saved: Record<string, unknown>) => {
+    await writeConfigJson(dataDir, createSavedConfig({ seededPlugins, ...saved }));
+    const installed: string[] = [];
+    const { seeded } = await seedExtractedPlugins(await loadConfig(dataDir), async (ref) => { installed.push(ref); }, dataDir);
+    return { installed, seeded: seeded.filter((id) => !(seededPlugins as string[]).includes(id)) };
+  };
+  // Without the pane nothing is installed or settled, so a layout that gains it later still gets it.
+  expect(await seed({})).toEqual({ installed: [], seeded: [] });
+  // On screen or in a layout kept for later.
+  expect(await seed({ layouts: [{ name: "Desk", layout: layoutWith("backtest") }, { name: "Value", layout: layoutWith("reverse-dcf") }] }))
+    .toEqual({ installed: ["gloom-sh/gloom-backtest", "gloom-sh/gloom-reverse-dcf"], seeded: ["backtest", "reverse-dcf"] });
+  expect(await seed({ layout: layoutWith("backtest"), disabledPlugins: ["quant"] })).toEqual({ installed: [], seeded: ["backtest"] });
+});
+
 // The drop targets added nothing to how a layout is saved but the `stack` key
 // of floating windows stacked as tabs. A layout saved before opens and saves
 // back as it was, and a client that does not know the key keeps it.

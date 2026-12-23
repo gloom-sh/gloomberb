@@ -131,6 +131,7 @@ export { useRemoteUiNode } from "../remote/semantic-tree";
 export { useOpenDescription, useTickerJumpHints } from "../plugins/builtin/shared/open-description";
 export { useOpenFilingLink } from "../plugins/builtin/shared/open-filing";
 export { usePaneResource } from "../plugins/builtin/shared/pane-resource";
+export { useLookbackKey } from "../plugins/builtin/shared/lookback-key";
 export { useMineTickers } from "../plugins/builtin/shared/mine-tickers";
 export { COLUMN_GAP, fitColumnWidth, fitTickerColumn, sumColumnWidths, TABLE_PADDING, tickerCells, useTickerColumn } from "../plugins/builtin/shared/column-fit";
 export { createOptionalTickerPaneTemplate, createQueryPaneTemplate, createTickerSurfacePaneTemplate } from "../plugins/builtin/shared/ticker-surface";
