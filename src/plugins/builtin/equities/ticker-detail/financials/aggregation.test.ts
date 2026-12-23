@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
 import { getLanguage, setLanguage } from "../../../../../i18n";
 import { financialLineLabel } from "./display";
-import type { CorporateActionsData, FinancialStatement, Quote, TickerFinancials } from "../../../../../types/financials";
+import type { CorporateActionsData, FinancialStatement, Quote, SecEpsBasis, TickerFinancials } from "../../../../../types/financials";
 import type { HeadlessPaneContext } from "../../../../../types/headless";
 import { createTestDataProvider } from "../../../../../test-support/data-provider";
-import type { SecEpsBasis } from "../../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
 import type { RevenueBreakdownPayload } from "../../../../../api-client/revenue-breakdown";
 import { salesGrowth } from "../overview/sales-growth";
