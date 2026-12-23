@@ -49,7 +49,7 @@ export interface BrokerPosition {
   brokerContract?: BrokerContractRef;
 }
 
-interface BrokerConfigFieldOption {
+export interface BrokerConfigFieldOption {
   label: string;
   value: string;
   description?: string;
