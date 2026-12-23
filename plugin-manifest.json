@@ -53,7 +53,7 @@
           {
             "code": "GPU",
             "name": "GPU Rental Prices",
-            "description": "Pro GPU rental list prices, provider-declared spot and marketplace asks, with sourced price history and related equities. Free preview available.",
+            "description": "What every GPU rents for: Gloom's daily index on demand and on spot with years of history, and Pro list, spot, commitment and marketplace prices per provider. Free preview available.",
             "access": "preview"
           },
           {

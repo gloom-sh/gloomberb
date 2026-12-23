@@ -224,6 +224,10 @@
    "detail": "Tests a long-only rule on daily history against buy-and-hold: a preset like golden cross or RSI, or your own, like rsi(14) < 30. Equity and drawdown curves, CAGR, Sharpe, and every trade. BTST opens it too.",
    "category": "research",
    "arg": "AAPL",
+   "plugin": {
+    "id": "backtest",
+    "name": "Backtest"
+   },
    "shot": "https://gloom.sh/screenshots/fn/BT.png",
    "lesson": "/academy/company-and-price/history-and-returns/backtesting"
   },
@@ -948,6 +952,10 @@
    "detail": "The yearly free cash flow growth over ten years that makes a DCF equal today's enterprise value, next to the growth the company actually delivered.",
    "category": "research",
    "arg": "AAPL",
+   "plugin": {
+    "id": "reverse-dcf",
+    "name": "Reverse DCF"
+   },
    "shot": "https://gloom.sh/screenshots/fn/RDCF.png",
    "lesson": "/academy/fundamentals-and-earnings/the-statements/reverse-dcf"
   },
@@ -2470,7 +2478,7 @@
       ],
       [
        "Test a strategy",
-       "`BT` runs a rule against buy-and-hold"
+       "`BT` runs a rule against buy-and-hold. It is the [Backtest](/plugins/backtest) plugin from 0.21.7 on: typing `BT` offers to install it"
       ],
       [
        "Add a news feed",
@@ -4008,7 +4016,7 @@
     "compute",
     "rental"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-23",
    "blocks": [
     {
      "type": "heading",
@@ -4036,6 +4044,7 @@
     {
      "type": "list",
      "items": [
+      "**Index:** what each GPU rents for on average, on demand and on spot, with its move over a day, a week, a month and a year. Select a GPU for its chart.",
       "**Board:** one row per provider and variant, in USD per GPU-hour, with 1, 7 and 30-day change and availability. The Gloom settled row on top is the official daily price. The Hyperscaler and Neocloud rows are list indexes.",
       "**History:** the selected row's price over time.",
       "**Changes:** price and availability moves, newest first.",
@@ -4063,13 +4072,26 @@
       ],
       [
        "Reserved",
-       "A rate that needs a commitment"
+       "A rate that needs a commitment, from a dated block to five years"
       ],
       [
        "Reference",
        "An anonymised third-party index, for context"
       ]
      ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Gloom GPU index"
+    },
+    {
+     "type": "paragraph",
+     "text": "One price a day per GPU, on demand and on spot: the average across the providers that quote it. Moves and charts are like for like. Each provider is compared only with its own earlier prices, so a cheap one joining lowers the average without showing a fall. The GPU compute lines average the data center GPUs, one vote each, and start at 100."
+    },
+    {
+     "type": "paragraph",
+     "text": "History goes back to 2023 for the A100 and H100, and to 2025 for newer cards. Days before December 2026 were built afterwards from stored and archived price lists."
     },
     {
      "type": "heading",
@@ -4087,7 +4109,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Pro includes the full board, history and Changes. Free, signed in or not, shows a three-row sample led by H100, B200 and H200. Asks update hourly, other rates every 6 to 24 hours."
+     "text": "Pro includes the full board, all history and Changes. Free, signed in or not, shows the index with its last 30 days, and a three-row sample of the board led by H100, B200 and H200. Asks update hourly, other rates every 6 to 24 hours."
     },
     {
      "type": "paragraph",
@@ -5325,7 +5347,7 @@
       [
        "Free",
        "$0",
-       "Browser sign-in, tool discovery, ticker search, delayed quotes, price history, company financials, earnings calendar, SEC filings, macro basics and delayed news (100 calls a day, with a delayed-data notice), plus daily GPU settle and connected portfolio reads. No new bearer keys."
+       "Browser sign-in, tool discovery, ticker search, delayed quotes, price history, company financials, earnings calendar, SEC filings, macro basics and delayed news (50 calls a day, with a delayed-data notice), plus daily GPU settle and connected portfolio reads. No new bearer keys."
       ],
       [
        "Gloom Plus",
@@ -5342,10 +5364,10 @@
     {
      "type": "list",
      "items": [
-      "Paid tools need a verified email. On Free, up to 30 of your 100 daily calls can read news or filings; on Plus, up to 150 of your 500 daily calls can read news, X posts or filings. The allowance refills at 00:00 UTC.",
+      "Paid tools need a verified email. On Free, up to 25 of your 50 daily calls can read news or filings; on Plus, up to 150 of your 500 daily calls can read news, X posts or filings. The allowance refills at 00:00 UTC.",
       "Keys and OAuth allow up to 120 requests a minute. Request limits return `429` with `Retry-After`.",
       "Keys stay if a paid plan lapses, but calls follow the account's current plan.",
-      "Results are capped at 256 KB. Pass optional `fields` or `sections` on heavy tools to trim payloads."
+      "A script counts as one call, plus one for each tool call it makes. Each account can run two scripts at once."
      ]
     },
     {
@@ -5523,7 +5545,21 @@
     },
     {
      "type": "paragraph",
-     "text": "Each call returns text plus `structuredContent` with `status`, `rowCount`, `truncated`, `asOf` and `data`. Clients that send `_meta.progressToken` with `Accept: text/event-stream` receive periodic `notifications/progress` updates during long-running calls."
+     "text": "Each call returns text plus `structuredContent` with `status`, `rowCount`, `truncated`, `asOf`, `note` and `data`."
+    },
+    {
+     "type": "list",
+     "items": [
+      "An answer stops at about 45 KB, which is under the 25,000 tokens some clients allow. `note` says what was cut and how to read on: `offset`, `cursor` or a narrower request.",
+      "`fields` returns only the columns you name, and `sections` only those parts. `gloom.discover` with `tool` lists both for each tool.",
+      "`detail: \"full\"`, where a tool has it, adds the columns left out by default.",
+      "`gloom.run_script` reads whole answers, uncut, and returns what your script picks (up to 40 KB).",
+      "An option a read tool does not have is ignored and named in `note`."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Clients that send `_meta.progressToken` with `Accept: text/event-stream` receive periodic `notifications/progress` updates during long-running calls."
     }
    ]
   },

@@ -1,5 +1,7 @@
 export type GpuBasis = "list" | "spot" | "ask" | "reserved" | "index" | "reference";
 
+export const GPU_TERMS = ["flex", "block", "1m", "3m", "6m", "1y", "2y", "3y", "5y"] as const;
+export type GpuTerm = typeof GPU_TERMS[number];
 type GpuProvenance = "archive" | "official-history" | "live" | "reference";
 interface GpuAccess { tier: "pro" | "preview"; preview: boolean; locked: boolean }
 
@@ -14,6 +16,8 @@ export interface GpuObservation {
   formFactor: string | null;
   memoryGb: number | null;
   basis: GpuBasis;
+  /** What a reserved rate commits to: a length, a dated block, or a flexible start. Absent on rates without one. */
+  term?: GpuTerm;
   pricePerGpuHr: number;
   priceNodeHr: number | null;
   currency: "USD";
@@ -114,4 +118,52 @@ export interface GpuEvent {
 }
 
 export interface GpuEventsPayload { access?: GpuAccess; generatedAt: string; events: GpuEvent[] }
-export interface GpuHistoryQuery { gpuModel?: string; basis?: GpuBasis; seriesId?: string; from?: string; to?: string; limit?: number }
+export interface GpuEventsQuery { gpuModel?: string; kind?: GpuEvent["kind"] }
+/** `interval: "day"` keeps the last reading of each day. */
+export interface GpuHistoryQuery { gpuModel?: string; basis?: GpuBasis; seriesId?: string; from?: string; to?: string; interval?: "day"; limit?: number }
+
+type GpuIndexMarket = "on-demand" | "spot";
+
+/** One day of Gloom's GPU index. */
+export interface GpuIndexPoint {
+  seriesId: string;
+  /** The index day, YYYY-MM-DD, taken at 20:00 UTC. */
+  date: string;
+  /** The average rent across the providers quoting it that day; null on a composite, which has no single unit. */
+  pricePerGpuHr: number | null;
+  /** The like-for-like line, 100 on the series' first day: each provider is compared only with its own earlier prices. */
+  level: number;
+  providers: number;
+  /** Built afterwards from stored and archived prices, not as the day closed. */
+  reconstructed: boolean;
+  calculatedAt: string;
+}
+
+/** A series' newest day with its like-for-like moves in percent. */
+export interface GpuIndexLatest extends GpuIndexPoint {
+  kind: "gpu" | "composite";
+  gpuModel: string | null;
+  formFactor: string | null;
+  memoryGb: number | null;
+  market: GpuIndexMarket;
+  label: string;
+  historyStart: string;
+  low: number | null;
+  high: number | null;
+  change1d: number | null;
+  change7d: number | null;
+  change30d: number | null;
+  change90d: number | null;
+  change1y: number | null;
+  /** The newest levels, oldest first. */
+  trail: number[];
+}
+
+export interface GpuIndexPayload {
+  access?: GpuAccess;
+  generatedAt: string;
+  latest: GpuIndexLatest[];
+  /** The daily history, sent when one GPU or series is asked for. */
+  points: GpuIndexPoint[];
+}
+export interface GpuIndexQuery { gpuModel?: string; seriesId?: string; market?: GpuIndexMarket; from?: string; to?: string; limit?: number }

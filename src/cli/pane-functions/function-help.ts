@@ -818,10 +818,10 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     access: "preview",
   },
   GPU: {
-    summary: "Pro GPU rental list prices, provider-declared spot rates and marketplace asks in USD per GPU-hour. Compare clouds and hardware variants, inspect observations, anonymised third-party reference indices and dated price changes, and open related equities or TheBuildout.",
+    summary: "What GPUs rent for in USD per GPU-hour. Without a GPU: Gloom's daily index of every GPU, on demand and on spot, with like-for-like moves and years of history. With one: its Pro list, spot, reserved and marketplace prices by provider, commitment rates by length, dated price changes, hourly availability and related equities.",
     usage: ["GPU", "GPU H100", "GPU B200"],
     keys: [key("t", "BO")],
-    data: same("Hourly asks and AWS spot; other published prices every 6 or 24 hours"),
+    data: { free: "The index with its last 30 days; three board rows or the latest of one GPU", pro: "Hourly asks and AWS spot; other published prices every 6 or 24 hours; the index daily at 20:00 UTC" },
     access: "preview",
   },
   EPWR: {
