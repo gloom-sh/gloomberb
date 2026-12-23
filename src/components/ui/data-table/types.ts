@@ -265,6 +265,10 @@ export interface DataTableProps<
   reportEveryRow?: boolean;
   /** Hidden columns rendered via `renderCell` for CSV export and `reportEveryRow` JSON/CSV reports (omitted from text reports). */
   reportColumns?: readonly C[];
+  /**
+   * The row to bring into view. A centered or top row keeps its place when the body changes height, until the reader
+   * scrolls; a new `scrollToIndexVersion` asks again.
+   */
   scrollToIndex?: number | null;
   /** Secondary anchor row above `scrollToIndex` brought into view together if space permits (ignored when centered). */
   scrollToIndexFrom?: number | null;
