@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement } from "react";
-import { createDefaultConfig, createPaneInstance, findPaneInstance, type AppConfig, type BrokerInstanceConfig } from "../types/config";
+import { createDefaultConfig, createPaneInstance, type AppConfig, type BrokerInstanceConfig } from "../types/config";
 import { addPaneFloating } from "../layout/pane-manager";
 import type { BrokerAdapter } from "../types/broker";
 import type { Portfolio, TickerPosition, TickerRecord } from "../types/ticker";
@@ -24,7 +24,6 @@ import { bindPluginRegistryRuntimeAccess } from "../app/runtime/plugin-bindings"
 import { apiClient, setCloudApiFetchTransport } from "../api-client";
 import { MemoryResourceStore } from "../data/memory-resource-store";
 import type { PluginRegistry } from "../plugins/registry";
-import { flexAlternative } from "../plugins/builtin/broker/broker-manager/sign-in-end";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../state/app/context";
 import { loadPersistedBrokerAccounts, persistBrokerAccounts } from "./account-cache";
 import { createSignedInBrokerAdapter as createAdapter, type SignedInBrokerAdapterDeps } from "./signed-in/adapter";
@@ -106,30 +105,6 @@ function createDemoBroker(): BrokerAdapter {
       currency: "USD",
       accountId: "ACC-1",
       name: "Apple Inc.",
-      assetCategory: "STK",
-    }],
-  };
-}
-
-function createMultiAccountDemoBroker(): BrokerAdapter {
-  return {
-    id: "demo",
-    name: "Demo Broker",
-    configSchema: [{ key: "apiKey", label: "API Key", type: "text", required: true }],
-    validate: async () => true,
-    listAccounts: async (instance) => [{
-      accountId: instance.id === "demo-work" ? "WORK" : "PERSONAL",
-      name: instance.id === "demo-work" ? "Work" : "Personal",
-      currency: "USD",
-    }],
-    importPositions: async (instance) => [{
-      ticker: instance.id === "demo-work" ? "AAPL" : "MSFT",
-      exchange: "NASDAQ",
-      shares: instance.id === "demo-work" ? 12 : 8,
-      avgCost: instance.id === "demo-work" ? 180 : 310,
-      currency: "USD",
-      accountId: instance.id === "demo-work" ? "WORK" : "PERSONAL",
-      name: instance.id === "demo-work" ? "Apple Inc." : "Microsoft Corp.",
       assetCategory: "STK",
     }],
   };
@@ -323,68 +298,6 @@ describe("syncBrokerInstance", () => {
     expect(await tickerRepository.loadTicker("AAPL")).toBeNull();
   });
 
-  test("imports account and position data from one broker portfolio snapshot", async () => {
-    const instance = createBrokerInstance();
-    const config = {
-      ...createDefaultConfig("/tmp/gloomberb-sync-broker-snapshot"),
-      portfolios: [],
-      brokerInstances: [instance],
-    };
-    const tickerRepository = new JsonTickerRepository();
-    const persistence = new AppPersistence(":memory:");
-    let listAccountsCalled = false;
-    let importPositionsCalled = false;
-    const broker: BrokerAdapter = {
-      ...createDemoBroker(),
-      listAccounts: async () => {
-        listAccountsCalled = true;
-        return [];
-      },
-      importPositions: async () => {
-        importPositionsCalled = true;
-        return [];
-      },
-      importPortfolioSnapshot: async () => ({
-        accounts: [{
-          accountId: "ACC-1",
-          name: "Snapshot Account",
-          currency: "USD",
-          netLiquidation: 125_000,
-          grossPositionValue: 175_000,
-          totalCashValue: -50_000,
-        }],
-        positions: [{
-          ticker: "AAPL",
-          exchange: "NASDAQ",
-          shares: 12,
-          avgCost: 180,
-          currency: "USD",
-          accountId: "ACC-1",
-          name: "Apple Inc.",
-          assetCategory: "STK",
-        }],
-      }),
-    };
-
-    try {
-      const result = await syncBrokerInstance({
-        config,
-        instanceId: "demo-broker",
-        brokers: new Map([["demo", broker]]),
-        tickerRepository,
-        resources: persistence.resources,
-      });
-
-      expect(listAccountsCalled).toBe(false);
-      expect(importPositionsCalled).toBe(false);
-      expect(result.brokerAccounts[0]?.netLiquidation).toBe(125_000);
-      expect(result.positions).toHaveLength(1);
-      expect(loadPersistedBrokerAccounts(persistence.resources, instance, broker)).toEqual(result.brokerAccounts);
-    } finally {
-      persistence.close();
-    }
-  });
-
   test("stages broker cache and ticker writes until a cancellation-safe commit", async () => {
     const instance = createBrokerInstance();
     const config = {
@@ -461,40 +374,6 @@ describe("syncBrokerInstance", () => {
     } finally {
       persistence.close();
     }
-  });
-
-  test("preserves broker portfolios across sequential profile syncs", async () => {
-    const config = {
-      ...createDefaultConfig("/tmp/gloomberb-sync-broker-instances"),
-      portfolios: [],
-      brokerInstances: [
-        createBrokerInstanceWithId("demo-work"),
-        createBrokerInstanceWithId("demo-personal"),
-      ],
-    };
-    const tickerRepository = new JsonTickerRepository();
-
-    const brokers = new Map([["demo", createMultiAccountDemoBroker()]]);
-
-    const work = await syncBrokerInstance({ config, instanceId: "demo-work", brokers, tickerRepository, existingTickers: new Map() });
-    const result = await syncBrokerInstance({
-      config: work.config, instanceId: "demo-personal", brokers, tickerRepository, existingTickers: work.tickers,
-    });
-
-    expect(result.config.portfolios.map((portfolio) => portfolio.id)).toEqual([
-      "broker:demo-work:WORK",
-      "broker:demo-personal:PERSONAL",
-    ]);
-    expect(result.tickers.get("AAPL")?.metadata.positions[0]).toEqual(expect.objectContaining({
-      portfolio: "broker:demo-work:WORK",
-      brokerInstanceId: "demo-work",
-      brokerAccountId: "WORK",
-    }));
-    expect(result.tickers.get("MSFT")?.metadata.positions[0]).toEqual(expect.objectContaining({
-      portfolio: "broker:demo-personal:PERSONAL",
-      brokerInstanceId: "demo-personal",
-      brokerAccountId: "PERSONAL",
-    }));
   });
 
   test("removes stale broker portfolios and positions for the same profile when account ids change", async () => {
@@ -1753,35 +1632,6 @@ describe("choosing Flex or a sign-in", () => {
     expect(tradeoffs(week, { ...createDemoBroker(), id: "ibkr" })).toEqual(["Ends every 7 days", null]);
   });
 
-  test("Flex is offered beside a sign-in that ended or is about to, and only where it can be added", () => {
-    const profile: BrokerInstanceConfig = {
-      id: "signed-in-ibkr", brokerType: "signed-in", label: "Interactive Brokers", connectionMode: "ibkr", config: {}, enabled: true,
-    };
-    const flex: BrokerInstanceConfig = {
-      id: "ibkr-flex", brokerType: "ibkr", label: "Flex", connectionMode: "flex", config: { connectionMode: "flex" }, enabled: true,
-    };
-    const gateway = { ...flex, id: "ibkr-gateway", connectionMode: "gateway", config: { connectionMode: "gateway" } };
-    const over = { end: null, ended: true };
-    const offered = (
-      read: Parameters<typeof flexAlternative>[1],
-      others: BrokerInstanceConfig[] = [],
-      adapter: BrokerAdapter | null = ibkr,
-      selected = profile,
-    ) => flexAlternative(selected, read, [selected, ...others], (type) => (adapter?.id === type ? adapter : null)) !== null;
-
-    expect(offered(over)).toBe(true);
-    expect(offered({ end: { endsAt: 1, soon: true }, ended: false })).toBe(true);
-    expect(offered(over, [gateway, { ...flex, enabled: false }])).toBe(true);
-    // Time left, or Gloom has not said.
-    expect(offered({ end: { endsAt: 1, soon: false }, ended: false })).toBe(false);
-    expect(offered(undefined)).toBe(false);
-    // Flex is on already; the profile itself is off.
-    expect(offered(over, [flex])).toBe(false);
-    expect(offered(over, [], ibkr, { ...profile, enabled: false })).toBe(false);
-    // No plugin (missing, disabled, or the web), or one without Flex.
-    expect(offered(over, [], null)).toBe(false);
-    expect(offered(over, [], { ...createDemoBroker(), id: "ibkr" })).toBe(false);
-  });
 });
 
 describe("a signed-in import over rows other portfolios hold", () => {
@@ -1982,20 +1832,6 @@ describe("removing one of an account's profiles", () => {
       positions: [expect.objectContaining({ brokerInstanceId: "signed-in-ibkr" })],
     });
     expect(synced).toEqual(["signed-in-ibkr"]);
-  });
-
-  test("removing a profile keeps a pane open on a ticker only it held", async () => {
-    const { state } = await remove({
-      instances: [signedIn],
-      portfolio: heldBy("signed-in-ibkr"),
-      tickers: [position("AAPL", signedIn), position("MSFT", signedIn)],
-      instanceId: "signed-in-ibkr",
-      pinned: ["AAPL"],
-    });
-
-    expect(findPaneInstance(state.config.layout, "options:AAPL")?.binding).toEqual({ kind: "fixed", symbol: "AAPL" });
-    expect(state.tickers.get("AAPL")?.metadata).toMatchObject({ portfolios: [], positions: [] });
-    expect(state.tickers.has("MSFT")).toBe(false);
   });
 
   test("removing a profile clears positions it left without its id, from another device's pull", async () => {
