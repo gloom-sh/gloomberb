@@ -144,7 +144,7 @@ function sortNewsArticles(
 }
 
 /** Day headers sit only over a list in time order, either way round: in any other the days are mixed. */
-export function newsListedByDay(groupByDay: boolean, preference: NewsSortPreference): boolean {
+function newsListedByDay(groupByDay: boolean, preference: NewsSortPreference): boolean {
   return groupByDay && preference.columnId === "time";
 }
 
