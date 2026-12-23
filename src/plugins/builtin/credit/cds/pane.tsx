@@ -314,6 +314,8 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
 }
 
 interface CdsPaneProps extends PaneProps {
+  /** The one reference entity to show, already resolved for the pane's ticker (Ticker Research). */
+  entity?: string;
   /** Injected by tests so the pane renders without the cloud backend. */
   loadActivity?: CdsActivityLoader;
   loadHistory?: CdsSpreadHistoryLoader;
@@ -336,12 +338,13 @@ export function CdsPane({
   focused,
   width,
   height,
+  entity,
   loadActivity = loadCdsActivity,
   loadHistory = loadCdsSpreadHistory,
   loadLevels = loadCdsSpreadLevels,
 }: CdsPaneProps) {
   const { symbol, ticker } = usePaneTickerIdentity();
-  const issuerQuery = useMemo(() => resolveIssuerQuery(symbol, ticker), [symbol, ticker]);
+  const issuerQuery = useMemo(() => entity ?? resolveIssuerQuery(symbol, ticker), [entity, symbol, ticker]);
   const scope = useCloudDisplayScope();
 
   // `CDS --sort 1m` (and its shot) opens the list on that order; the headers re-sort it from there, and a reload keeps theirs.
@@ -395,10 +398,10 @@ export function CdsPane({
   const resolvedEntity = history.data?.issuer ?? activity?.issuer ?? null;
   const visibleTrades = useMemo(() => sortTrades(
     issuerQuery
-      ? tradesForEntity(trades, resolvedEntity, Boolean(history.data?.issuer))
+      ? tradesForEntity(trades, resolvedEntity, !!entity || Boolean(history.data?.issuer))
       : selectedIssuerKey ? tradesForIssuer(trades, selectedIssuerKey) : [],
     tradeSort,
-  ), [history.data?.issuer, issuerQuery, resolvedEntity, selectedIssuerKey, tradeSort, trades]);
+  ), [entity, history.data?.issuer, issuerQuery, resolvedEntity, selectedIssuerKey, tradeSort, trades]);
   const spreadLine = history.data ?? NO_LINE;
   const spreadPoints = spreadLine.points;
   // The band holds its rows while the first history loads, so the trades do not jump.

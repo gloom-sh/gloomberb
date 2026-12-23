@@ -35,7 +35,7 @@ import {
   resolveLockedTabId,
 } from "./settings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
-import { findTickerResearchGroup, groupTickerResearchTabs, researchTabNames, tickerResearchGroupView } from "./research-groups";
+import { findTickerResearchGroup, groupTickerResearchTabs, isCreditTab, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
 import { isRecord } from "../../../../utils/guards";
 import { useLiveStreamingSetting } from "../../../../state/hooks/live-streaming";
 import { useCloudAccessFooter } from "../../../cloud-ui";
@@ -60,6 +60,8 @@ import { ResearchTradeWorkspace } from "../../broker/broker-trading/dock";
 import { tickerAlertMenuItems } from "./alert-menu";
 import { useCrossListingTabPresence, useDirectoryDepositaryPair } from "./adr-pair/ah";
 import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
+import { useCdsCoverage } from "../../credit/cds/coverage";
+import { CDS_PANE_ID } from "../../credit/cds/model";
 
 const TICKER_RESEARCH_TAB_COMMIT_DELAY_MS = 120;
 /** A tab counts as viewed once it stays open this long, not when h/l passes over it. */
@@ -246,6 +248,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const indexChain = useOptionsChainAnswer(indexChainAsked && !optionsAbroad ? defaultOptionsChainRequest(optionsTarget!) : null);
   const optionsOffer = optionsTabOffer(optionsTarget, { abroad: optionsAbroad, answer: indexChain });
   const hasOptionsChain = optionsOffer === true;
+  const cds = useCdsCoverage(ticker, financials, tickerResearchTabs.some((tab) => tab.id === CDS_PANE_ID));
   // Index levels have no company feed. Keep explicit News and Buzz links
   // readable (including reports), without offering a permanently empty tab.
   const hideIndexNews = resolveTickerInstrumentKind(ticker, financials) === "index" && !/^(news|buzz)$/i.test(activeTabId);
@@ -253,6 +256,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     config,
     hasOptionsChain,
     hasCrossListing: crossListing.hasPair || !!directoryPair.pair,
+    hasCdsCoverage: !!cds.coverage,
   });
   const language = useAppLanguage();
   const tabItemsKey = allTabs.map((tab) => `${tab.id}:${tab.name}:${tab.order}`).join("\0");
@@ -282,10 +286,13 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     });
   // `gloom fn DES ARCC --tab x` opens on a tab the ticker has, or fails naming the ones it has: an id no tab has at
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
-  const registeredTab = matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name),
-    aliases: researchTabNames(tab.id, tab.name, Object.values(tab.instrumentNames ?? {})) })), committedActiveTabId);
-  const waitingForPair = registeredTab?.value === ADR_PAIR_TAB_ID && (crossListing.loading || directoryPair.loading);
-  const missingTab = !paneSettings.hideTabs && !!ticker && !waitingForPair && optionsOffer !== "pending"
+  const askedTab = matchOptionChoice(researchTabChoices(tickerResearchTabs.map((tab) => ({
+    id: tab.id, name: tab.name, otherNames: Object.values(tab.instrumentNames ?? {}) }))), committedActiveTabId)?.value;
+  const registeredTab = tickerResearchTabs.some((tab) => tab.id === askedTab);
+  const waitingForPair = askedTab === ADR_PAIR_TAB_ID && (crossListing.loading || directoryPair.loading);
+  // The covered company can be named by its quote alone, so the Credit group waits for both.
+  const waitingForCds = isCreditTab(askedTab) && (cds.loading || financials == null);
+  const missingTab = !paneSettings.hideTabs && !!ticker && !waitingForPair && !waitingForCds && optionsOffer !== "pending"
     && !matchOptionChoice(tabChoices, committedActiveTabId)
     && (financials != null || !registeredTab);
   useRemoteUiNode(missingTab ? {

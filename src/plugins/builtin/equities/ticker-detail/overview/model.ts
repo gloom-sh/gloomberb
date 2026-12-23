@@ -41,6 +41,8 @@ import { quoteVolumeCurrency, reportedQuoteVolume } from "../../../../../market-
 import { formatChartLegendValue } from "../../../../../components/chart/composite/format";
 import type { OverviewFunctionLink, PositionTableRow, StatField } from "./types";
 import type { OverviewDividendState } from "./dividend";
+import type { CdsCoverage } from "../../../credit/cds/coverage";
+import { formatQuoted, formatQuotedMove, quotedLevel } from "../../../credit/cds/model";
 import { forwardDividendNote, lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../../../../utils/forward-dividend";
 import { readDividendDeclarations, scheduledDividend, SCHEDULED_DIVIDEND } from "../../../../../utils/declared-dividends";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue, resolvePortfolioPositionPnl, portfolioPnlPercent, signedPositionDirection } from "../../../../../portfolio/position-metrics";
@@ -100,10 +102,21 @@ export const HOLDERS: OverviewFunctionLink = { name: "Holders", tabId: "holders"
 const SHORT_INTEREST: OverviewFunctionLink = { name: "Short Interest", tabId: "short-interest", templateId: "short-interest-pane" };
 const EARNINGS: OverviewFunctionLink = { name: "Earnings", templateId: "earnings-calendar-pane" };
 const DIVIDENDS: OverviewFunctionLink = { name: "Dividends", tabId: "dividend-yield", templateId: "dividend-yield-pane" };
+const CDS: OverviewFunctionLink = { name: "CDS", tabId: "cds", templateId: "cds-pane" };
 const FUND_FACTS: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
 /** The company's statements: Financials' first view in this pane, otherwise FA. */
 export const FINANCIALS: OverviewFunctionLink = { name: "Financials", tabId: "financials", templateId: "financial-analysis-pane" };
 const ADR_PAIR: OverviewFunctionLink = { name: "Cross-Listings", tabId: ADR_PAIR_TAB_ID, templateId: ADR_PAIR_TEMPLATE_ID };
+
+/** The latest 5Y CDS level as the CDS views quote it, in bp or points upfront, with its 1W move and its day. */
+export function buildOverviewCds(coverage: CdsCoverage | null): StatField | null {
+  if (!coverage) return null;
+  const { spreadBp, date, ...quote } = coverage.level;
+  const { unit, level, change1w } = quotedLevel({ ...quote, spread5yBp: spreadBp });
+  const day = formatDay(date, "no-year");
+  const move = change1w == null ? null : `${formatQuotedMove(unit, change1w)} 1W`;
+  return { label: "5Y CDS", value: formatQuoted(unit, level), detail: move ? [`${move} · ${day}`, move, day] : [day], link: CDS };
+}
 
 /** A bond fund's sponsor figures in a narrow grid: `SEC Yield 4.04% 2026-10-15`. */
 const BOND_STAT_LABELS = { secYield: "SEC Yield" } as const;
