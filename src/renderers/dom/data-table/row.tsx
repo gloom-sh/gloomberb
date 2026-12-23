@@ -8,7 +8,7 @@ import type {
   DataTableProps,
   DataTableSectionHeader,
 } from "../../../components/ui/data-table";
-import { tableColumnLeadGap } from "../../../components/ui/table-layout";
+import { tableCellReach, tableColumnLeadGap } from "../../../components/ui/table-layout";
 import { reportCellTime } from "../../../components/ui/data-table/render-cell";
 import { tableCellSpill } from "../../../components/ui/data-table/spill";
 import { displayWidth } from "../../../utils/format";
@@ -69,8 +69,20 @@ function leadGapCss<C extends DataTableColumn>(columns: readonly C[], index: num
   return lead === 0 ? undefined : `calc(${lead} * var(--cell-w))`;
 }
 
+/**
+ * How far a cell's fill runs on under the next cell's. Where columns meet inside a device pixel (a display at 125% or
+ * 150%), two fills that only touch let a hairline of the row through.
+ */
+const FILL_OVERLAP_PX = 1;
+
 function inlinePaddingPx(horizontalPadding: number): number {
   return TABLE_INLINE_PADDING_PX * horizontalPadding;
+}
+
+/** A header's fill past its column. */
+function headerFillShadow(color: string, leftPx: number, rightPx: number): CSSProperties["boxShadow"] {
+  return [leftPx > 0 ? `-${leftPx}px 0 0 ${color}` : null, rightPx > 0 ? `${rightPx}px 0 0 ${color}` : null]
+    .filter(Boolean).join(", ") || undefined;
 }
 
 export function WebDataTableHeader<C extends DataTableColumn>({
@@ -135,6 +147,10 @@ export function WebDataTableHeader<C extends DataTableColumn>({
         const color = isSorted ? CSS_TEXT : column.headerColor ?? CSS_TEXT_DIM;
         const pressMovable = columnIndex >= anchoredColumns ? onMovableHeaderPress : undefined;
         const movable = pressMovable !== undefined;
+        const frozen = freezeFirstColumn === true && columnIndex === 0;
+        const tinted = column.headerBackgroundColor !== undefined;
+        const fill = column.headerBackgroundColor ?? CSS_PANEL;
+        const paddingPx = inlinePaddingPx(horizontalPadding);
         const sortOnPress = onHeaderClick ? (event: ReactMouseEvent<HTMLElement>) => {
           focusPane();
           onTableMouseDown?.(event);
@@ -167,8 +183,10 @@ export function WebDataTableHeader<C extends DataTableColumn>({
               alignItems: "center",
               justifyContent: contentJustifyForAlign(column.align),
               gap: column.label ? LABEL_GAP_PX : 0,
-              backgroundColor: column.headerBackgroundColor ?? CSS_PANEL,
-              boxShadow: freezeFirstColumn && columnIndex === 0 ? `-${inlinePaddingPx(horizontalPadding)}px 0 0 ${column.headerBackgroundColor ?? CSS_PANEL}, ${columnGap * WEB_CELL_WIDTH}px 0 0 ${column.headerBackgroundColor ?? CSS_PANEL}` : undefined,
+              backgroundColor: fill,
+              boxShadow: frozen ? headerFillShadow(fill, paddingPx, columnGap * WEB_CELL_WIDTH)
+                : tinted ? headerFillShadow(fill, columnIndex === 0 ? paddingPx : 0, columnIndex === columns.length - 1
+                  ? paddingPx : tableCellReach(columns, columnIndex, columnGap) * WEB_CELL_WIDTH + FILL_OVERLAP_PX) : undefined,
             }}
             onMouseDown={pressMovable ? (event) => {
               if (event.button !== 0) {
@@ -274,7 +292,17 @@ function WebDataTableRowInner<
   selected: boolean;
   selectedTextOverridesCellColor: boolean;
 }) {
-  const { ref, insets } = useFrozenColumnInsets(freezeFirstColumn === true, scrollLeft, viewportWidth, columns, columnGap * WEB_CELL_WIDTH);
+  // Each cell's box runs on past its column to where the next cell starts, and the first and last out to the row's
+  // edges, its text kept to the column: filled cells side by side are one band, with no strip of the row between them.
+  // A frozen column with others under it keeps to its own gap: their text shows right after that.
+  const paddingPx = inlinePaddingPx(horizontalPadding);
+  const reachOf = (columnIndex: number) => (
+    freezeFirstColumn && columnIndex === 0 && scrollLeft > 0 ? columnGap : tableCellReach(columns, columnIndex, columnGap)
+  );
+  // A frozen first cell draws over the second, which runs on under it instead.
+  const overlapOf = (columnIndex: number) => freezeFirstColumn && columnIndex === 0 ? 0 : FILL_OVERLAP_PX;
+  const { ref, insets } = useFrozenColumnInsets(freezeFirstColumn === true, scrollLeft, viewportWidth, columns, columnGap * WEB_CELL_WIDTH,
+    (columnIndex) => columnIndex === columns.length - 1 ? paddingPx : reachOf(columnIndex) * WEB_CELL_WIDTH + overlapOf(columnIndex));
   const colors = useThemeColors();
   const sectionHeader: DataTableSectionHeader | null =
     renderSectionHeader?.(item, index) ?? null;
@@ -430,6 +458,12 @@ function WebDataTableRowInner<
         const time = reportCellTime(cell);
         const spillsOn = spills[columnIndex] === true;
         const spilledInto = columnIndex > 0 && spills[columnIndex - 1] === true;
+        const first = columnIndex === 0;
+        const last = columnIndex === columns.length - 1;
+        const reach = reachOf(columnIndex);
+        const overlap = overlapOf(columnIndex);
+        const underFrozen = freezeFirstColumn === true && columnIndex === 1;
+        const lead = leadGapCss(columns, columnIndex, columnGap);
         return (
           <div
             key={column.id}
@@ -447,18 +481,18 @@ function WebDataTableRowInner<
               minWidth: 0,
               // A row with a spill places each cell in its own column, the spilling one across the next too.
               ...spilled ? { gridRow: 1, gridColumn: spillsOn ? `${columnIndex + 1} / span 2` : `${columnIndex + 1}` } : {},
-              position: freezeFirstColumn && columnIndex === 0 ? "sticky" : undefined,
-              left: freezeFirstColumn && columnIndex === 0 ? inlinePaddingPx(horizontalPadding) : undefined,
-              zIndex: freezeFirstColumn && columnIndex === 0 ? 1 : undefined,
-              marginLeft: leadGapCss(columns, columnIndex, columnGap),
-              paddingLeft: columnIndex > 0 ? insets[columnIndex] : undefined,
-              paddingRight: spillsOn ? spillStopCss(cells[columnIndex + 1]!) : undefined,
+              position: freezeFirstColumn && first ? "sticky" : undefined,
+              left: freezeFirstColumn && first ? 0 : undefined,
+              zIndex: freezeFirstColumn && first ? 1 : undefined,
+              marginLeft: first ? -paddingPx : underFrozen ? `calc(${lead ?? "0px"} - ${FILL_OVERLAP_PX}px)` : lead,
+              marginRight: spillsOn ? undefined : last ? -paddingPx : `calc(${-reach} * var(--cell-w) - ${overlap}px)`,
+              paddingLeft: first ? paddingPx : insets[columnIndex] || (underFrozen ? FILL_OVERLAP_PX : undefined),
+              paddingRight: spillsOn ? spillStopCss(cells[columnIndex + 1]!) : last ? paddingPx : `calc(${reach} * var(--cell-w) + ${overlap}px)`,
               boxSizing: "border-box",
               height: WEB_CELL_HEIGHT,
               overflow: "hidden",
               cursor: cell.onMouseDown ? "pointer" : undefined,
               backgroundColor: spilledInto ? "transparent" : cell.backgroundColor ?? rowBg,
-              boxShadow: freezeFirstColumn && columnIndex === 0 ? `-${inlinePaddingPx(horizontalPadding)}px 0 0 ${cell.backgroundColor ?? rowBg}, ${columnGap * WEB_CELL_WIDTH}px 0 0 ${cell.backgroundColor ?? rowBg}` : undefined,
             }}
             onMouseDown={(event) => {
               focusPane();
