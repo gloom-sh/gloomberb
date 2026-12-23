@@ -90,7 +90,9 @@ export class SharedConfigChanges {
     const before = parseSharedConfig(known);
     const after = parseSharedConfig(contents);
     if (before === undefined || after === undefined) return;
-    const delta = diffSharedConfig(before, after, this.options);
+    // A program that listens is an app open beside the others: they do not move its open layout, focus or pane tabs.
+    // A command only passes through, and saves the view the app has on file.
+    const delta = diffSharedConfig(before, after, { ownView: this.listeners.size > 0, ...this.options });
     if (delta.count === 0) return;
     const change: SharedConfigChange = { index: this.changes.length, apply: delta.apply };
     this.changes.push(change);

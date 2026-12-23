@@ -139,14 +139,28 @@ function restoreConfig(config: ProfileJson, trees: Map<WorkspaceKey, TreeChange>
   return result;
 }
 
+function paneIds({ layout }: JsonObject): Set<ProfileJson | undefined> {
+  const instances = isObject(layout) && Array.isArray(layout.instances) ? layout.instances : [];
+  return new Set(instances.flatMap((entry) => isObject(entry) ? [entry.instanceId] : []));
+}
+
+/** The pane state `base` has, without the panes `next` closed and with the ones it opened. A pane without state is on its defaults. */
+function withPriorPaneState(base: JsonObject, next: JsonObject): ProfileJson | undefined {
+  const [before, after] = [paneIds(base), paneIds(next)];
+  const entries = (tab: JsonObject) => isObject(tab.paneState) ? Object.entries(tab.paneState) : [];
+  const states = [
+    ...entries(base).filter(([id]) => after.has(id) || !before.has(id)),
+    ...entries(next).filter(([id]) => after.has(id) && !before.has(id)),
+  ];
+  return states.length > 0 || isObject(base.paneState) ? Object.fromEntries(states) : undefined;
+}
+
 /** `next` with the focus, pane state and window order `base` has for each pane in both: only panes new to it bring theirs. */
 function withPriorView(base: JsonObject, next: JsonObject): JsonObject {
-  const { focusedPaneId: _focused, ...tab } = next;
+  const { focusedPaneId: _focused, paneState: _state, ...tab } = next;
   if (base.focusedPaneId !== undefined) tab.focusedPaneId = base.focusedPaneId;
-  const priorState = base.paneState;
-  if (isObject(priorState) && isObject(tab.paneState)) {
-    tab.paneState = Object.fromEntries(Object.entries(tab.paneState).map(([id, state]) => [id, priorState[id] ?? state]));
-  }
+  const paneState = withPriorPaneState(base, next);
+  if (paneState !== undefined) tab.paneState = paneState;
   const { layout } = tab;
   const prior = isObject(base.layout) ? base.layout.floating : undefined;
   if (isObject(layout) && Array.isArray(layout.floating) && Array.isArray(prior)) {
@@ -227,10 +241,12 @@ export interface SharedConfigDiffOptions {
    * and pane state stay out of the change. Otherwise they are part of the config like the rest.
    */
   ownView?: boolean;
+  /** A layout deleted in one copy stays while another holds an edit to it that is not saved yet. */
+  keepEdited?: boolean;
 }
 
 /** Replay the same config delta on a stale save and on the live app before either normalizes away unreachable panes. */
-export function diffSharedConfig(before: ProfileJson, after: ProfileJson, { ownView = false }: SharedConfigDiffOptions = {}) {
+export function diffSharedConfig(before: ProfileJson, after: ProfileJson, { ownView = false, keepEdited = false }: SharedConfigDiffOptions = {}) {
   const baseTabs = legacyTabs(before);
   const original = new Map<WorkspaceKey, ProfileJson>();
   const trees = new Map<WorkspaceKey, TreeChange>();
@@ -260,7 +276,7 @@ export function diffSharedConfig(before: ProfileJson, after: ProfileJson, { ownV
       if (!workspaceEdit) return applyProfileEdits(config, edits, options);
       const projected = projectConfig(config, baseTabs, "local");
       const changed = applyProfileEdits(projected, edits, options);
-      const merged = ownView ? keepEditedTabs(base, projected, incoming, changed, trees) : changed;
+      const merged = keepEdited ? keepEditedTabs(base, projected, incoming, changed, trees) : changed;
       if (merged === projected && !trees.size) return config;
       const restored = restoreConfig(merged, trees, mirror && mirrorsSelectedTab(config), { ...options, ownView });
       return merged === projected && sameProfileJson(restored, config) ? config : restored as T;
