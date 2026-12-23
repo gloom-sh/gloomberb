@@ -3252,8 +3252,9 @@ describe("the listing of a position named by ISIN", () => {
         const dataProvider = listingProvider(nintendo, [tokyo]);
         const merged = await run(store, csv, "merge", false, undefined, dataProvider);
         expect(merged.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
-        expect(merged.choices).toHaveLength(1);
-        expect(merged.choices[0].listings).toMatchObject([{ symbol: "7974", exchange: "JPX" }]);
+        // The row that names it can confirm it when no saved ISIN does. The bare one is only offered Tokyo.
+        expect(merged.choices.map(({ listings }: { listings: { listing: string }[] }) => listings.map((option) => option.listing)))
+          .toEqual([...savedIsin ? [] : [["NTDOF:OTC"]], ["7974:JPX"]]);
         await expect(run(store, csv, "replace", false, undefined, dataProvider)).rejects.toThrow(/Replace needs/);
         expect(await store.loadTicker("7974")).toBeNull();
         expect(await store.loadTicker("NTDOF")).toEqual(original);
@@ -3320,7 +3321,7 @@ describe("the listing of a position named by ISIN", () => {
       const partial = await run(store, csv, "merge", false, undefined, missing);
       expect(partial.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
       expect(partial.choices).toHaveLength(1);
-      expect(partial.choices[0].listings).toMatchObject([{ exchange: "LSE" }]);
+      expect(partial.choices[0].listings).toMatchObject([{ exchange: "LSE" }, { exchange: "AMS" }]);
       for (const ticker of before) expect(await store.loadTicker(ticker.metadata.ticker)).toEqual(ticker);
     } finally {
       persistence.close();
@@ -4064,6 +4065,170 @@ describe("the listing of a position named by ISIN", () => {
       }
     } finally {
       persistence.close();
+    }
+  });
+
+  // What live search answered for an ISIN whose home line it missed on 2026-12-23: the German and Vienna lines only.
+  const abroad = (symbol: string, name: string, vienna = symbol) => ["FWB2", "HANOVER", "MUNICH", "VIE", "XDUS", "XSTU"]
+    .map((exchange) => listing(exchange === "VIE" ? vienna : symbol, exchange, "EUR", { name }));
+  const tencentAbroad = abroad("NNND", "Tencent Holdings Limited");
+  const appleAbroad = abroad("APC", "Apple Inc.");
+  const pingAn = "Ping An Insurance Group Co. of China Ltd.";
+  const atHome = [
+    { isin: tencent, venue: "HKEX", home: listing("80700", "HKEX", "CNY", { name: "Tencent Holdings Limited" }), lines: tencentAbroad },
+    { isin: tencent, venue: "HKEX", home: listing("0700", "HKEX", "HKD", { name: "Tencent Holdings Limited" }), lines: tencentAbroad },
+    { isin: "HK0000069689", venue: "SEHK", home: listing("1299", "HKEX", "HKD", { name: "AIA Group Limited" }), lines: abroad("7A2", "AIA Group Limited", "AIAG") },
+    // Ping An's Hong Kong and Shanghai shares are two securities, each with its own ISIN.
+    { isin: "CNE1000003X6", venue: "HKEX", home: listing("2318", "HKEX", "HKD", { name: pingAn }), lines: abroad("PZX", pingAn) },
+    { isin: "CNE000001R84", venue: "SSE", home: listing("601318", "SSE", "CNY", { name: pingAn }), lines: abroad("PZX", pingAn) },
+  ];
+  const homeRow = ({ isin, venue, home }: typeof atHome[number], shares = 8, price = home.currency) =>
+    `${isin},${home.symbol},${venue},50,${price},35,USD,${shares}`;
+  /** Every home listing answers to its own symbol, and each ISIN only to the lines given for it. */
+  function homelessSearch(answers: Record<string, InstrumentSearchResult[]> = {}) {
+    const known = [...atHome.map(({ home }) => home), ...tencentAbroad, ...appleAbroad, aapl, msft, listing("KO", "NYSE", "USD")];
+    const byIsin: Record<string, InstrumentSearchResult[]> = { ...Object.fromEntries(atHome.map(({ isin, lines }) => [isin, lines])), ...answers };
+    return createTestDataProvider({
+      search: async (query) => byIsin[query] ?? known.filter((row) => row.symbol === query.split(":")[0]),
+      getQuote: async (symbol, exchange) => {
+        const row = known.find((item) => item.symbol === symbol && (!exchange || item.exchange === exchange));
+        if (!row) throw new Error(`No quote for ${symbol}:${exchange}`);
+        return createTestQuote({ symbol, listingExchangeName: row.exchange, currency: row.currency });
+      },
+    });
+  }
+  const heldHome = (home: InstrumentSearchResult, isin?: string) => createTestTicker(home.symbol, home.name, {
+    exchange: home.exchange, currency: home.currency, isin, portfolios: ["main"],
+    positions: [3, 5].map((shares, i) => ({ ...lot(shares, 35), costFxCurrency: "CNY", costFxRate: i ? 7.1 : 7.2, costFxSource: "manual" as const })),
+  });
+  async function withHoldings(saved: TickerRecord[], check: (store: TickerRepository, writes: () => unknown) => Promise<void>) {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTickers(saved);
+      await check(store, () => persistence.database.connection.query("SELECT total_changes()").get());
+    } finally {
+      persistence.close();
+    }
+  }
+
+  for (const row of atHome) {
+    const { isin, home } = row;
+    const key = `${home.symbol}:${home.exchange}`;
+    test(`an ISIN answer with no ${home.exchange} line offers ${key} to confirm, and --listing imports it`, async () => {
+      const dataProvider = homelessSearch();
+      const csv = `${header}\n${homeRow(row)}\n,MSFT,NASDAQ,300,USD,200,USD,2`;
+      const ko = createTestTicker("KO", "Coca-Cola", { exchange: "NYSE", currency: "USD", portfolios: ["main"], positions: [lot(4, 60)] });
+      for (const mode of ["merge", "replace"] as const) {
+        for (const held of [true, false]) {
+          await withHoldings([...held ? [heldHome(home)] : [], ko], async (store, writes) => {
+            const original = await store.loadTicker(home.symbol);
+            const initial = writes();
+            const preview = await run(store, csv, "merge", true, undefined, dataProvider);
+            expect(preview.positions).toMatchObject([{ symbol: "MSFT", shares: 2 }]);
+            expect(preview.skipped).toMatchObject([{ kind: "choose", reason: expect.stringContaining(`Could not verify ISIN ${isin}`) }]);
+            expect(preview.choices).toMatchObject([{ listings: [{ symbol: home.symbol, exchange: home.exchange }] }]);
+            if (mode === "replace") {
+              await expect(run(store, csv, mode, false, undefined, dataProvider)).rejects.toThrow(/Replace needs.*choose its listing/);
+            }
+
+            // The app confirms the same listing on the lookup it already has.
+            const file = parsePositionsFile(csv, NOW);
+            const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+            const holdings = await store.loadAllTickers();
+            const plan = (picks?: Map<string, TickerRecord | null>) => buildPositionsImportPlan({ file, portfolio, mode, holdings, resolutions, picks });
+            const [choice] = plan().choices;
+            expect(choice!.options.map(({ ticker, detail }) => [ticker.metadata.ticker, detail])).toEqual([[home.symbol, expect.stringContaining(home.currency!)]]);
+            expect(plan(new Map([[choice!.key, choice!.options[0]!.ticker]])).rows).toMatchObject([
+              { ticker: { metadata: { ticker: home.symbol, exchange: home.exchange } }, shares: 8, heldLots: held ? 2 : 0 }, { shares: 2 },
+            ]);
+            expect(plan(new Map([[choice!.key, null]])).rows).toHaveLength(1);
+
+            const pick: [string, string] = [isin, key];
+            const dry = await run(store, csv, mode, true, pick, dataProvider);
+            expect(writes()).toEqual(initial);
+            const done = await run(store, csv, mode, false, pick, dataProvider);
+            for (const { positions, skipped, choices } of [dry, done]) {
+              expect([skipped, choices]).toEqual([[], []]);
+              expect(positions).toMatchObject([
+                { symbol: home.symbol, exchange: home.exchange, shares: 8, avgCost: 35, currency: "USD", unchanged: held, costFxAction: held ? "keep" : null },
+                { symbol: "MSFT", shares: 2 },
+              ]);
+            }
+            const after = (await store.loadTicker(home.symbol))!;
+            if (held) expect(after).toEqual(original);
+            else expect(after.metadata.positions).toMatchObject([{ shares: 8, avgCost: 35, currency: "USD" }]);
+            expect((await store.loadTicker("KO"))!.metadata.portfolios).toEqual(mode === "merge" ? ["main"] : []);
+
+            // A new count at the same cost becomes one lot and keeps the purchase FX the two had, blended.
+            if (!held) return;
+            const changed = await run(store, csv.replace(homeRow(row), homeRow(row, 10)), mode, false, pick, dataProvider);
+            expect(changed.positions[0]).toMatchObject({ shares: 10, heldLots: 2, costFxAction: "blend", costFxCurrency: "CNY" });
+          });
+        }
+      }
+    });
+  }
+
+  test("an incomplete ISIN answer never excuses a listing the file, the saved listing or the answer contradicts", async () => {
+    const [rmbHome, hkdHome] = [atHome[0]!, atHome[1]!];
+    const kept = createTestTicker("AAPL", "Apple Inc.", { exchange: "NASDAQ", currency: "USD", isin: apple, portfolios: ["main"], positions: [lot(2, 30), lot(3, 40)] });
+    const appleRow = (symbol: string) => `${apple},${symbol},NASDAQ,300,USD,150,USD,5`;
+    const gone = { delisting: { status: "delisted" as const, lastTradeDate: "2024-12-31", historyStart: "2000-01-01" } };
+    for (const [reason, csv, pick, answers, saved] of [
+      ["the other counter", homeRow(rmbHome), "0700:HKEX", {}, heldHome(rmbHome.home)],
+      ["a line abroad", homeRow(rmbHome), "NNND:FWB2", {}, heldHome(rmbHome.home)],
+      ["another company", appleRow("AAPL"), "MSFT:NASDAQ", { [apple]: [aapl, ...appleAbroad] }, kept],
+      ["another company, with no US line", appleRow("AAPL"), "MSFT:NASDAQ", { [apple]: appleAbroad }, kept],
+      ["the price currency", homeRow(rmbHome, 8, "HKD"), "80700:HKEX", {}, heldHome(rmbHome.home)],
+      ["the exchange", homeRow(rmbHome).replace("HKEX", "NYSE"), "80700:HKEX", {}, heldHome(rmbHome.home)],
+      ["no exchange in the file", homeRow(rmbHome).replace("HKEX", ""), "80700:HKEX", {}, heldHome(rmbHome.home)],
+      ["the saved ISIN", homeRow(rmbHome), "80700:HKEX", {}, heldHome(rmbHome.home, apple)],
+      ["the saved price currency", homeRow(rmbHome), "80700:HKEX", {}, heldHome({ ...rmbHome.home, currency: "HKD" })],
+      ["a line of the ISIN there", homeRow(rmbHome), "80700:HKEX", { [tencent]: [...tencentAbroad, hkdHome.home] }, heldHome(rmbHome.home)],
+      ["an ended line of the ISIN there", homeRow(rmbHome), "80700:HKEX", { [tencent]: [...tencentAbroad, { ...hkdHome.home, ...gone }] }, heldHome(rmbHome.home)],
+      ["a holding of the ISIN there", appleRow("MSFT"), "MSFT:NASDAQ", { [apple]: appleAbroad }, kept],
+    ] as const) {
+      const isin = csv.split(",")[0]!;
+      const dataProvider = homelessSearch(answers);
+      await withHoldings([saved], async (store, writes) => {
+        const [before, initial] = [await store.loadAllTickers(), writes()];
+        for (const mode of ["merge", "replace"] as const) {
+          for (const dryRun of [true, false]) {
+            await expect(run(store, `${header}\n${csv}`, mode, dryRun, [isin, pick], dataProvider), reason).rejects.toThrow(/None of the positions/);
+            // Beside a position that imports, the contradiction still keeps Replace from writing anything.
+            if (mode === "replace") {
+              await expect(run(store, `${header}\n${csv}\n,KO,NYSE,60,USD,50,USD,1`, mode, dryRun, [isin, pick], dataProvider), reason).rejects.toThrow(/Replace needs/);
+            }
+          }
+        }
+        expect(writes(), reason).toEqual(initial);
+        expect(await store.loadAllTickers(), reason).toEqual(before);
+      });
+    }
+  });
+
+  test("two counters of an ISIN with no line at home are confirmed one at a time, whichever is already saved with it", async () => {
+    const [rmbHome, hkdHome] = [atHome[0]!, atHome[1]!];
+    const csv = `${header}\n${homeRow(rmbHome)}\n${homeRow(hkdHome, 9)}`;
+    const dataProvider = homelessSearch();
+    const german = heldHome(tencentAbroad[0]!, tencent);
+    for (const mode of ["merge", "replace"] as const) {
+      await withHoldings([german], async (store, writes) => {
+        const initial = writes();
+        // Neither is known, so the bare ISIN could mean either.
+        await expect(run(store, csv, mode, false, [tencent, "0700:HKEX"], dataProvider)).rejects.toThrow(/could be any of 2 positions waiting for a listing/);
+        expect(writes()).toEqual(initial);
+      });
+      await withHoldings([heldHome(rmbHome.home, tencent)], async (store) => {
+        const preview = await run(store, csv, "merge", true, undefined, dataProvider);
+        expect(preview.positions).toMatchObject([{ symbol: "80700", shares: 8, unchanged: true }]);
+        expect(preview.choices).toMatchObject([{ listings: [{ symbol: "0700", exchange: "HKEX" }] }]);
+        const original = await store.loadTicker("80700");
+        const done = await run(store, csv, mode, false, [tencent, "0700:HKEX"], dataProvider);
+        expect(done.positions).toMatchObject([{ symbol: "80700", unchanged: true }, { symbol: "0700", shares: 9, status: "new" }]);
+        expect(await store.loadTicker("80700")).toEqual(original);
+      });
     }
   });
 

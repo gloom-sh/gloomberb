@@ -171,6 +171,22 @@ function contradiction(csv: string, destination: Pick<Outcome["destinations"][nu
   return null;
 }
 
+// Search has the ISIN, but no line of it on the exchange a row names.
+function lacksVenue({ csv, found }: Sample) {
+  return found.length > 0 && csv.split("\n").slice(1, -1).some((line) => {
+    const [ticker, isin, exchange] = line.split(",");
+    return !!ticker && !!isin && !!exchange && !found.some((row) => row.exchange === exchange);
+  });
+}
+
+// Without a pick, a listing that search does not tie to a row's ISIN is only written when it is saved with that ISIN.
+function unconfirmed({ csv, isin, found, saved }: Sample, destination: Outcome["destinations"][number]) {
+  const [symbol, venue] = destination.listing.split(":");
+  return destination.lines.some((line) => csv.split("\n")[line - 1]!.split(",")[1] === isin)
+    && !found.some((row) => row.symbol === symbol && row.exchange === venue)
+    && !saved.some((item) => item.metadata.isin === isin && key(item) === destination.listing);
+}
+
 // The generated quantities have at most three decimal places. Check every
 // planned total independently in integer thousandths, including zero.
 const thousandths = (line: string) => Math.round(Number(line.split(",")[3]) * 1000);
@@ -638,8 +654,17 @@ test("generated listing groups protect partial totals and match main on resolved
       if (actual.destinations.some((row) => wrongTotal(sample.csv, row))) {
         failures.push({ sample, actual, reference, listing: "share total" });
       }
+      const elsewhere = lacksVenue(sample);
+      if (elsewhere && actual.destinations.some((row) => unconfirmed(sample, row))) {
+        failures.push({ sample, actual, reference, listing: "unconfirmed" });
+      }
       if (!base || !reference) continue;
-      if (actual.searches !== reference.searches) failures.push({ sample, actual, reference, listing: "searches" });
+      // Main refused these rows. Now their listing waits to be confirmed, or its saved ISIN confirms it.
+      if (elsewhere && reference.skips.includes("lookup")) {
+        differences.set("ISIN found elsewhere", (differences.get("ISIN found elsewhere") ?? 0) + 1);
+        continue;
+      }
+      if (!elsewhere && actual.searches !== reference.searches) failures.push({ sample, actual, reference, listing: "searches" });
       const { kinds, valid } = compare(sample, before, actual, reference);
       const cancellation = await checkCancellation(base, sample, actual, reference);
       if (cancellation) {
