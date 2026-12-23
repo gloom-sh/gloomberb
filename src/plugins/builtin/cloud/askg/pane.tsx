@@ -170,12 +170,12 @@ import {
   ASK_LIST_GAP,
   ASK_NEW_CONVERSATION,
   ASK_PROSE_STYLE,
-  ASK_RAIL_CELLS,
   ASK_RAIL_MIN_VIEW_CELLS,
   AskFullViewFrame,
   AskRail,
   AskSendControl,
   askFieldHeight,
+  askRailWidth,
   askTitleRepeatsQuestion,
   useAskFullView,
 } from "./full-view-layout";
@@ -1132,7 +1132,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
   const showSidebar = listRoom && sidebarFocused;
   const listCoversBody = !fullView && showSidebar && !listBeside;
   const sidebarWidth = fullView
-    ? (railShown ? ASK_RAIL_CELLS : 0)
+    ? (railShown ? askRailWidth(width, conversations.railWidth) : 0)
     : !showSidebar
       ? 0
       : listCoversBody
@@ -1324,6 +1324,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
         ...source,
         recordOf: (symbol) => appState.tickers.get(symbol),
         market: ASK_MARKET,
+        nextEarningsOf: (ticker) => appState.financials.get(ticker.metadata.ticker)?.nextEarnings ?? null,
+        names: askNames,
         taken: new Set(signals.map((signal) => signal.symbol.toUpperCase())),
       })
       : askgStarters(source).map((question) => ({ question }));
@@ -1766,8 +1768,9 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
     inputRef.current?.editBuffer.setText?.("");
     resetTimeline();
     settlePaneConsent();
-    ask(trimmed);
-  }, [ask, readDraft, resetTimeline, session, settlePaneConsent]);
+    // Only a suggested question's number is that question.
+    ask(followUpCompletionForDraft(trimmed, followUps, false)?.question ?? trimmed);
+  }, [ask, followUps, readDraft, resetTimeline, session, settlePaneConsent]);
 
   // The terminal textarea reports edits only through `onContentChange`, and
   // the composer grows with what it holds, so the pane binds whichever
@@ -2514,7 +2517,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
       list.push({
         id: "complete-follow-up",
         key: "Tab",
-        label: " complete",
+        label: " edit",
         title: tf("Fill: {question}", { question: followUpCompletion.question }),
         onPress: acceptFollowUpCompletion,
       });
@@ -2890,11 +2893,12 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
         />
       ) : null}
 
-      {followUpCompletion ? (
+      {/* The tab says it in the line under the field. */}
+      {followUpCompletion && !fullView ? (
         <FollowUpCompletionHint
           question={followUpCompletion.question}
           width={promptWidth}
-          onAccept={acceptFollowUpCompletion}
+          onAsk={submitInput}
         />
       ) : null}
     </>
@@ -2924,6 +2928,8 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
       <AskFullViewFrame
         rail={(
           <AskRail
+            width={sidebarWidth}
+            viewWidth={width}
             conversations={visibleConversations}
             openId={shownId}
             cursorId={showSidebar && !sidebarSearchFocused ? sidebarCursorId : null}
@@ -2949,6 +2955,10 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
             }}
             onPress={() => {
               if (inputFocused) blurInput();
+            }}
+            // The pointer took the keyboard to drag the edge: a question being written gets it back.
+            onResized={() => {
+              if (inputFocused) focusInput();
             }}
           />
         )}
@@ -2995,7 +3005,7 @@ function ASKGAccountPane({ paneId, focused, width, height, cloudSession, version
           ? [railFits ? t("↑↓ Browse") : "↑↓", t("Enter Ticker"), activeSignal.card?.research && t("E Evidence"),
             quota !== 0 && !activeSignal.locked && t("A Ask"), railFits ? t("Esc Back") : "Esc"].filter(Boolean).join(railFits ? "   " : " ")
           : followUpCompletion
-            ? t("Tab Complete follow-up · Enter Send")
+            ? tf("Enter asks: {question}   Tab edits it first", { question: followUpCompletion.question })
             : lowQuota
               ? remainingQuestions(quota)
               : null}
