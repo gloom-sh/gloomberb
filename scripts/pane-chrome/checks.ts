@@ -1894,9 +1894,15 @@ async function main(): Promise<void> {
     positiveInteger(takeOption(args, "--concurrency") ?? process.env.PANE_CHROME_CONCURRENCY, 1, "--concurrency"),
   );
   const root = resolve(takeOption(args, "--root") ?? join(import.meta.dir, "../.."));
-  const includeShare = !only || "global Share".includes(only);
-  const selected = steps.filter((step) => !only || step.name.includes(only));
-  if (selected.length === 0 && !includeShare) throw new Error(`No step matches "${only}"`);
+  // Every nth step from the ith, so CI can run the parts at once.
+  const shard = takeOption(args, "--shard") ?? "0/1";
+  const [shardIndex, shardCount] = shard.split("/").map(Number) as [number, number];
+  if (!(shardCount >= 1) || !(shardIndex >= 0 && shardIndex < shardCount)) throw new Error(`--shard takes i/n with 0 <= i < n, not ${shard}`);
+  const includeShare = shardIndex === 0 && (!only || "global Share".includes(only));
+  const selected = steps
+    .filter((step) => !only || step.name.includes(only))
+    .filter((_, index) => index % shardCount === shardIndex);
+  if (selected.length === 0 && !includeShare) throw new Error(`No step matches "${only ?? ""}" in shard ${shard}`);
 
   const page = await serveFixturePage(root, cacheDir("build", `checks-${process.pid}`));
   const failures: Array<{ name: string; message: string }> = [];
