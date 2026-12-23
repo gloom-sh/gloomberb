@@ -8,27 +8,15 @@ import type {
   CommandBarWorkflowField,
   CommandBarWorkflowRoute,
 } from "./types";
-import { getLanguage, t } from "../../../i18n";
-import { newsLabel } from "../../../plugins/builtin/markets/news/wire/news-labels";
 
 export function normalizeFieldOptions(
-  options: Array<{ label: string; value: string; description?: string; translation?: "news" }> | undefined,
+  options: Array<{ label: string; value: string; description?: string }> | undefined,
 ): CommandBarFieldOption[] {
   return (options ?? []).map((option) => ({
     label: option.label,
     value: option.value,
     description: option.description,
-    ...(option.translation ? { translation: option.translation } : {}),
   }));
-}
-
-/** The label a workflow option draws, with the news vocabulary available in Simplified Chinese. */
-export function translatedFieldOptionLabel(option: Pick<CommandBarFieldOption, "label" | "translation">): string {
-  if (option.translation === "news" && getLanguage() === "zh-CN") {
-    const translated = newsLabel(option.label);
-    if (translated !== option.label) return translated;
-  }
-  return t(option.label);
 }
 
 type FieldDependency = { key: string; value: string };
@@ -108,9 +96,7 @@ function fieldOptionLabel(field: CommandBarWorkflowField, value: string): string
   if (field.type !== "select" && field.type !== "multi-select" && field.type !== "ordered-multi-select") {
     return value;
   }
-  const option = field.options.find((entry) => entry.value === value);
-  if (!option) return value;
-  return option.translation === "news" && getLanguage() === "zh-CN" ? newsLabel(option.label) : option.label;
+  return field.options.find((option) => option.value === value)?.label ?? value;
 }
 
 export function summarizeWorkflowFieldValue(

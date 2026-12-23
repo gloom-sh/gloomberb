@@ -23,9 +23,9 @@ import {
   DEFAULT_KIND_VIEW,
   LETTER_KIND_VIEWS,
   letterColumns,
-  letterDateBasisLabel,
+  letterDateBasisCell,
   letterKindOptions,
-  letterKindLabel,
+  letterKindCell,
   letterKindView,
   lettersErrorText,
   lettersText,
@@ -72,7 +72,7 @@ export function LettersBody({ focused, width, height, codeFilter }: {
   const error = letters.error ? lettersErrorText(letters.error.message) : null;
   const moreError = letters.moreError ? lettersErrorText(letters.moreError.message) : null;
   // Too narrow for the Date basis column: the footer says what the selected row's date is.
-  const basisInFooter = width < BASIS_COLUMN_MIN_WIDTH && selected ? letterDateBasisLabel(selected).toLowerCase() : null;
+  const basisInFooter = width < BASIS_COLUMN_MIN_WIDTH && selected ? letterDateBasisCell(selected).text.toLowerCase() : null;
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(basisInFooter ? [{ id: "date-basis", parts: [{ text: basisInFooter, tone: "muted" as const }] }] : []),
     ...(letters.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: lettersText("loading more"), tone: "muted" as const }] }] : []),
@@ -109,13 +109,13 @@ export function LettersBody({ focused, width, height, codeFilter }: {
         // A file's last change is the weaker date: muted, as Distress mutes a first-seen date.
         return { text: letter.date, value: letter.date, color: letter.date_basis === "file_modified" ? colors.textMuted : colors.text };
       case "basis":
-        return { text: letterDateBasisLabel(letter), color: colors.textMuted };
+        return { ...letterDateBasisCell(letter), color: colors.textMuted };
       case "entity":
         return { text: letter.entity, color: colors.text };
       case "title":
         return { text: letter.title, color: colors.textBright };
       case "kind":
-        return { text: letterKindLabel(letter), color: colors.textDim };
+        return { ...letterKindCell(letter), color: colors.textDim };
     }
   }, [language]);
 

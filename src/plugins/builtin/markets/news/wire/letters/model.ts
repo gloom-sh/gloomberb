@@ -7,9 +7,15 @@ export const LETTERS_UNAVAILABLE_ERROR = "Letters are not available right now.";
 
 const KNOWN_LETTER_ERRORS = new Set([LETTERS_UNREADABLE_ERROR, LETTERS_UNAVAILABLE_ERROR]);
 
-/** Translate letters-only vocabulary in Simplified Chinese and leave every other language as it was. */
+/** Letters-only vocabulary, in Simplified Chinese alone: some of these words (Date, Title) are in other dictionaries. */
 export function lettersText(text: string): string {
   return getLanguage() === "zh-CN" ? tc("letters", text) : text;
+}
+
+/** A label cell in the reader's language; a report or CSV of the pane keeps the English label. */
+function lettersCell(label: string): { text: string; value?: string; reportText?: string } {
+  const text = lettersText(label);
+  return text === label ? { text } : { text, value: label, reportText: label };
 }
 
 /** Localize an error this pane raised. Unknown provider messages stay verbatim. */
@@ -82,5 +88,5 @@ export function letterColumns(width: number): LetterColumn[] {
   ];
 }
 
-export const letterKindLabel = (letter: Letter): string => lettersText(LETTER_KIND_LABELS[letter.kind]);
-export const letterDateBasisLabel = (letter: Letter): string => lettersText(DATE_BASIS_LABELS[letter.date_basis]);
+export const letterKindCell = (letter: Letter) => lettersCell(LETTER_KIND_LABELS[letter.kind]);
+export const letterDateBasisCell = (letter: Letter) => lettersCell(DATE_BASIS_LABELS[letter.date_basis]);

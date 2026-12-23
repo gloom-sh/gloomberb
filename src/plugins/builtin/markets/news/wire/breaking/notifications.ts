@@ -19,7 +19,8 @@ const BREAKING_TOAST_DURATION_MS = 20_000;
 const SNOOZE_DURATION_MS = 60 * 60_000;
 const SNOOZE_STATE_KEY = "breaking-news-snooze-until";
 
-function zhCnText(text: string): string {
+/** A toast draws its text as given. These words are already in other languages' dictionaries, whose toasts stay English. */
+function toastWord(text: string): string {
   return getLanguage() === "zh-CN" ? t(text) : text;
 }
 
@@ -67,7 +68,7 @@ function breakingNewsSnoozed(ctx: BreakingNewsContext): boolean {
 function snoozeBreakingNews(ctx: BreakingNewsContext): void {
   ctx.persistence.setState(SNOOZE_STATE_KEY, Date.now() + SNOOZE_DURATION_MS);
   ctx.notify({
-    body: zhCnText("Breaking news snoozed for 1 hour."),
+    body: t("Breaking news snoozed for 1 hour."),
     type: "info",
     desktop: "never",
   });
@@ -83,9 +84,7 @@ export function breakingNewsSnoozeCommand(ctx: BreakingNewsContext): CommandDef 
     label: "Snooze Breaking News for 1 Hour",
     keywords: ["breaking", "news", "snooze", "mute", "notifications", "first"],
     category: "config",
-    get description() {
-      return zhCnText("Pause breaking news notifications for an hour");
-    },
+    description: "Pause breaking news notifications for an hour",
     hidden: () => !breakingNewsEnabled(ctx) || breakingNewsSnoozed(ctx),
     execute: () => snoozeBreakingNews(ctx),
   };
@@ -128,22 +127,18 @@ export function setupBreakingNewsNotifications(ctx: GloomPluginContext): () => v
 
     const extraCount = articles.length - 1;
     ctx.notify({
-      title: zhCnText("Breaking News"),
+      title: toastWord("Breaking News"),
       subtitle: notificationSubtitle(latest),
-      body: extraCount > 0
-        ? getLanguage() === "zh-CN"
-          ? tf("{title} (+{count} more)", { title: latest.title, count: extraCount })
-          : `${latest.title} (+${extraCount} more)`
-        : latest.title,
+      body: extraCount > 0 ? tf("{title} (+{count} more)", { title: latest.title, count: extraCount }) : latest.title,
       type: "info",
       desktop: "always",
       duration: BREAKING_TOAST_DURATION_MS,
       action: {
-        label: zhCnText("Open"),
+        label: toastWord("Open"),
         onClick: () => ctx.showPane("news-breaking"),
       },
       secondaryAction: {
-        label: zhCnText("Snooze 1h"),
+        label: t("Snooze 1h"),
         onClick: snooze,
       },
     });

@@ -1,5 +1,5 @@
 import { earningsBasisCell, earningsCell, earningsColumn, earningsDate } from "./display";
-import { MISSING_VALUE } from "../../../../utils/format";
+import { displayWidth, MISSING_VALUE } from "../../../../utils/format";
 import type { DataTableCell, DataTableColumn } from "../../../../components";
 import { dropColumnsToFit, TABLE_COLUMN_GAP, tableColumnWidth } from "../../../../components/ui/table-layout";
 import { colors } from "../../../../theme/colors";
@@ -85,9 +85,11 @@ export function historyColumns(width: number, rows: readonly HistoryRow[], optio
     if (labelled && AMOUNT_COLUMNS.has(column.id)) return { ...column, width: column.width + CURRENCY_WIDTH };
     if (revenueActualLabelled && column.id === "revenueActual") return { ...column, width: column.width + CURRENCY_WIDTH };
     if (revenueEstimateLabelled && column.id === "revenueEstimate") return { ...column, width: column.width + CURRENCY_WIDTH };
-    // A half or a year is no quarter: the column names what it holds.
-    if (periods && column.id === "period") {
-      return { ...column, label: "PERIOD", width: Math.max(column.width, "PERIOD".length, ...rows.map((row) => displayPeriodText(row).length)) };
+    if (column.id === "period") {
+      // A Chinese month (2026年12月) is wider than a quarter's name.
+      const width = Math.max(column.width, ...rows.map((row) => displayWidth(displayPeriodText(row))));
+      // A half or a year is no quarter: the column names what it holds.
+      return periods ? { ...column, label: "PERIOD", width: Math.max(width, "PERIOD".length) } : { ...column, width };
     }
     return column;
   }).map(earningsColumn);

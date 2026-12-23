@@ -512,12 +512,8 @@ function ManageNewsFeedsDialog({
         title={t("Manage News Feeds")}
         subtitle={subtitle}
         footer={nativePaneChrome ? undefined : terminalFooter}
-        desktopFooter={feeds.length > 0 ? {
-          keys: [
-            { key: "Space", label: getLanguage() === "zh-CN" ? t("toggle") : "toggle" },
-            { key: "↑↓", label: getLanguage() === "zh-CN" ? t("choose") : "select" },
-          ],
-        } : undefined}
+        // The dialog translates these. Chinese "select" (选定) is what Enter does; the arrows only move, which is "choose" (选择).
+        desktopFooter={feeds.length > 0 ? { keys: [{ key: "Space", label: "toggle" }, { key: "↑↓", label: getLanguage() === "zh-CN" ? "choose" : "select" }] } : undefined}
         onClose={dismiss}
       >
         <Box flexDirection="column" gap={1}>

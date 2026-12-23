@@ -1,6 +1,6 @@
 import type { MarketNewsItem } from "../../../../../../types/news-source";
 import { SECTOR_NEWS_SECTORS, sectorNewsLabel } from "../../../../../../news/query-presets";
-import { getLanguage, t } from "../../../../../../i18n";
+import { getLanguage } from "../../../../../../i18n";
 import { newsLabel } from "../news-labels";
 
 export const BREAKING_NEWS_NOTIFICATIONS_ENABLED_KEY = "breakingNewsNotificationsEnabled";
@@ -18,11 +18,7 @@ export type BreakingScope = (typeof BREAKING_SCOPES)[number];
 
 const DEFAULT_BREAKING_SCOPE: BreakingScope = "watchlist-macro";
 
-const BREAKING_SCOPE_OPTIONS: ReadonlyArray<{
-  value: BreakingScope;
-  label: string;
-  description: string;
-}> = [
+export const BREAKING_SCOPE_OPTIONS = [
   {
     value: "watchlist-macro",
     label: "Watchlist + macro",
@@ -41,16 +37,7 @@ const BREAKING_SCOPE_OPTIONS: ReadonlyArray<{
   { value: "all", label: "Everything", description: "Every breaking story." },
 ];
 
-/** Breaking scope choices for the settings dialog; zh-CN is translated before the TUI draws raw option labels. */
-export function breakingScopeOptions(): Array<{ value: BreakingScope; label: string; description: string }> {
-  if (getLanguage() !== "zh-CN") return BREAKING_SCOPE_OPTIONS.map((option) => ({ ...option }));
-  return BREAKING_SCOPE_OPTIONS.map((option) => ({
-    ...option,
-    label: t(option.label),
-    description: t(option.description),
-  }));
-}
-
+/** Each sector in the news vocabulary, which the short labels (Tech, Cons disc) are not part of. */
 const MUTED_SECTOR_NEWS_LABELS: Record<(typeof SECTOR_NEWS_SECTORS)[number], string> = {
   information_technology: "Technology",
   energy: "Energy",
@@ -64,21 +51,12 @@ const MUTED_SECTOR_NEWS_LABELS: Record<(typeof SECTOR_NEWS_SECTORS)[number], str
   utilities: "Utilities",
 };
 
-export const BREAKING_MUTED_SECTOR_OPTIONS = SECTOR_NEWS_SECTORS.map((sector) => ({
-  value: sector,
-  label: sectorNewsLabel(sector),
-  /** Resolved on read so the static export never freezes a language at module load. */
-  get displayLabel(): string | undefined {
-    return getLanguage() === "zh-CN" ? newsLabel(MUTED_SECTOR_NEWS_LABELS[sector]) : undefined;
-  },
-}));
-
-/** Muted-sector choices as the settings dialog draws them; saved values stay the sector ids. */
+/** The muted-sector choices, named here because the multi-select dialog draws labels as given; saved values stay the sector ids. */
 export function breakingMutedSectorOptions(): { value: string; label: string }[] {
-  if (getLanguage() !== "zh-CN") return BREAKING_MUTED_SECTOR_OPTIONS;
-  return BREAKING_MUTED_SECTOR_OPTIONS.map((option) => ({
-    value: option.value,
-    label: option.displayLabel ?? option.label,
+  const chinese = getLanguage() === "zh-CN";
+  return SECTOR_NEWS_SECTORS.map((sector) => ({
+    value: sector,
+    label: chinese ? newsLabel(MUTED_SECTOR_NEWS_LABELS[sector]) : sectorNewsLabel(sector),
   }));
 }
 

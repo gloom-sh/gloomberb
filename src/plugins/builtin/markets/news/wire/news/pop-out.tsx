@@ -10,14 +10,13 @@ import { usePluginAppActions } from "../../../../../runtime";
 import { usePersistedStory } from "../persisted-articles";
 import { storyIdMatches } from "../../../../../../news/story-id";
 import { useRemoteUiNode } from "../../../../../../remote/semantic-tree";
-import { NewsDetailView } from "./detail-view";
+import { NewsDetailView, STORY_DETAIL_UNAVAILABLE } from "./detail-view";
 import { useNewsArticleFooter } from "./footer";
 import { storyPageExtras } from "./story-evidence";
 
 export const NEWS_STORY_PANE_ID = "news-story";
 const NEWS_STORY_TEMPLATE_ID = "news-story-pane";
 const NO_STORY: NewsArticle[] = [];
-const STORY_DETAIL_UNAVAILABLE = "Story detail unavailable.";
 
 /** Stories on their way from a list to the pane just opened for them. */
 const MAX_HANDED_OFF_STORIES = 20;
@@ -72,9 +71,8 @@ export function createNewsStoryPaneTemplate(): PaneTemplateDef {
     createInstance: (_context, options) => {
       const articleId = options?.arg?.trim() ?? "";
       if (!articleId) return null;
-      const title = options?.values?.title?.trim();
       return {
-        ...(title ? { title } : {}),
+        title: options?.values?.title?.trim() || "Story",
         params: { articleId },
         placement: "floating",
       };

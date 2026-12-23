@@ -1,5 +1,5 @@
 import { delayedFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, footerDateText, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
 import { quotesFreshness } from "../../../cli/freshness";
 import type { BrokerNameOf } from "../../../market-data/quotes/export-identity";
 import type { Quote } from "../../../types/financials";
@@ -9,12 +9,9 @@ import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { getLanguage } from "../../../i18n";
 import { formatDetailTime, formatWeekdayDay } from "../../../utils/datetime-format";
 import { parseReportTime } from "../../../utils/utc-time";
-import { footerDateText } from "../../../cli/pane-functions/freshness";
 
-function localizedFooterDate(freshness: ReportFreshness): string | null {
-  if (getLanguage() !== "zh-CN") return null;
-  const raw = footerDateText(freshness);
-  if (!raw) return null;
+/** The plain date or time the line states, in Chinese; null for one that is a session's, a period's or a label's own wording. */
+function chineseFooterDate(freshness: ReportFreshness): string | null {
   if (freshness.sources?.length || freshness.periodicity || freshness.asOfClose || freshness.asOfLabel
     || freshness.venueSessions?.length || freshness.observation || freshness.periodToDate || freshness.referencePeriod
     || freshness.asOfLastPrint || freshness.barStampedAfterClose || freshness.barMinutes || freshness.asOfTradeDate) return null;
@@ -24,22 +21,21 @@ function localizedFooterDate(freshness: ReportFreshness): string | null {
   return `${formatWeekdayDay(parsed.time, { year: true })} ${formatDetailTime(parsed.time)}`;
 }
 
-function footerLineVariants(freshness: ReportFreshness, localizeDate: boolean): string[] {
+/** A pane footer's lines, which follow the app's language; a report's and a capture's own lines stay English. */
+function localizedFooterLines(freshness: ReportFreshness): string[] {
   const lines = paneFooterLineVariants(freshness);
-  if (!localizeDate) return lines;
-  const rawDate = footerDateText(freshness);
-  const localizedDate = localizedFooterDate(freshness);
-  return rawDate && localizedDate
-    ? lines.map((line) => line.includes(rawDate) ? line.replace(rawDate, localizedDate) : line)
-    : lines;
+  if (getLanguage() !== "zh-CN") return lines;
+  const english = footerDateText(freshness);
+  const chinese = english && chineseFooterDate(freshness);
+  return chinese ? lines.map((line) => line.replace(english, chinese)) : lines;
 }
 
 /**
  * The footer's one form for a pane's data, the line paneFooterLineVariants builds: whose it is when it
  * is not Gloom Cloud's, its date when it is not today's and what is wrong with it (`DTCC · Mon 9 Nov`, `Fri 27 Nov close`).
  */
-function sourceFooterSegment(freshness: ReportFreshness, { id = "source", localizeDate = false }: { id?: string; localizeDate?: boolean } = {}): PaneFooterSegment {
-  const [line, ...shorter] = footerLineVariants(freshness, localizeDate).map((text) => [{ text, tone: "muted" as const }]);
+function sourceFooterSegment(freshness: ReportFreshness, { id = "source", lines = paneFooterLineVariants(freshness) }: { id?: string; lines?: string[] } = {}): PaneFooterSegment {
+  const [line, ...shorter] = lines.map((text) => [{ text, tone: "muted" as const }]);
   return { id, asOf: true, parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
 }
 
@@ -50,11 +46,11 @@ function sourceFooterSegment(freshness: ReportFreshness, { id = "source", locali
 export function reportFooterInfo(
   definition: Pick<HeadlessPaneDefinition, "shape" | "freshness">,
   result: HeadlessPaneResult,
-  { id = "source", now, localizeDate = true }: { id?: string; now?: number; localizeDate?: boolean } = {},
+  { id = "source", now }: { id?: string; now?: number } = {},
 ): PaneFooterSegment[] {
   const freshness = deriveHeadlessFreshness(definition, result, now);
   const delay = paneFooterDelay(freshness);
-  return [sourceFooterSegment(freshness, { id, localizeDate }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, quoteStatus: true, ...delay })] : [])];
+  return [sourceFooterSegment(freshness, { id, lines: localizedFooterLines(freshness) }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, quoteStatus: true, ...delay })] : [])];
 }
 
 const registeredBrokerName: BrokerNameOf = (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;

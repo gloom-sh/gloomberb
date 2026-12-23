@@ -14,6 +14,7 @@ const EMPTY_STATUS_INFO: PaneFooterSegment[] = [];
 /** The shared warning for data on screen older than it should be, for a pane composing its own footer. */
 export const STALE_SEGMENT: PaneFooterSegment = { id: "stale", parts: [{ text: "stale", tone: "warning" }] };
 
+/** {@link STALE_SEGMENT} as a pane's footer draws it: in Chinese in zh-CN, and in English elsewhere, though those dictionaries have a "stale" for other places. */
 export function staleFooterSegment(): PaneFooterSegment {
   return getLanguage() === "zh-CN"
     ? { id: "stale", parts: [{ text: t("stale"), tone: "warning" }] }

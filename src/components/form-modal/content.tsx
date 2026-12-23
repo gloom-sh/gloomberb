@@ -12,7 +12,6 @@ import {
   getVisibleWorkflowFields,
   getWorkflowSubmitLabel,
   isWorkflowTextField,
-  translatedFieldOptionLabel,
 } from "../command-bar/workflow/fields";
 import {
   submitCommandBarWorkflow,
@@ -115,7 +114,7 @@ function formRemoteMetadata(route: FormRoute, step: FormStep | null): Record<str
       required: field.required === true,
       visible: visible.has(field.id),
       value: route.values[field.id] ?? null,
-      ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: translatedFieldOptionLabel(option) })) } : {}),
+      ...("options" in field ? { options: field.options.map((option) => ({ value: option.value, label: t(option.label) })) } : {}),
     })),
     error: route.error ? t(route.error) : null,
     pending: route.pending,
@@ -159,7 +158,7 @@ export function FormModalContent({
   /** Dialog width in cells, the frame included. */
   width: number;
 }) {
-  const language = useAppLanguage();
+  useAppLanguage();
   const colors = useThemeColors();
   const dialog = useDialog();
   const isTopmost = useDialogIsTopmost();
@@ -380,7 +379,7 @@ export function FormModalContent({
     const options = "options" in field
       ? field.options.map((option) => ({
         value: option.value,
-        label: translatedFieldOptionLabel(option),
+        label: t(option.label),
         description: option.description ? t(option.description) : undefined,
       }))
       : [];
@@ -589,7 +588,6 @@ export function FormModalContent({
   }
 
   const visibleFields = getVisibleWorkflowFields(route.fields, route.values);
-  const routeTitle = language === "zh-CN" ? t(route.title) : route.title;
   const inputsFocusable = !route.pending && isTopmost;
   const fieldRows = visibleFields.map((field, index) => {
     const active = !onSubmitStop && field.id === route.activeFieldId;
@@ -664,7 +662,7 @@ export function FormModalContent({
         flexDirection="column"
         onMouseDown={requestInputFocus}
       >
-        <DialogFrame title={routeTitle} subtitle={route.subtitle ? t(route.subtitle) : undefined} onClose={dismiss} shrinkable>
+        <DialogFrame title={route.title} subtitle={route.subtitle ? t(route.subtitle) : undefined} onClose={dismiss} shrinkable>
           <ScrollBox ref={scrollRef} scrollY style={{ overflowX: "hidden", paddingRight: 4 }}>
             <Box flexDirection="column">
               {descriptionLines}
@@ -682,7 +680,7 @@ export function FormModalContent({
   }
 
   return (
-    <DialogFrame title={routeTitle} subtitle={route.subtitle ? t(route.subtitle) : undefined}>
+    <DialogFrame title={route.title} subtitle={route.subtitle ? t(route.subtitle) : undefined}>
       <Box flexDirection="column" width={contentWidth}>
         {/* A click in the body must not take the focus from the field being typed into. */}
         <ScrollBox ref={scrollRef} height={bodyRows} scrollY focusable={false}>

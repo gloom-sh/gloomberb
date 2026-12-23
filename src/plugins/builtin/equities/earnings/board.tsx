@@ -401,7 +401,7 @@ export function EarningsBoard({ focused, width, height, editable, scopedSymbols,
           : tf("No report date for {symbol}.", { symbol: highlight }),
       tone: "warning" as const,
     }] }] : []),
-    ...(data ? reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }, { localizeDate: true }) : []),
+    ...(data ? reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }) : []),
   ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, language, utcDay]);
   usePaneStatusFooter({
     registrationId: "earnings-board",

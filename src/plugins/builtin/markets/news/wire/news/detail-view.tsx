@@ -21,7 +21,7 @@ import { formatDetailDate, formatDetailTime, formatShortDate, readerClockZone } 
 import { zonedDateKey } from "../../../../../../utils/zoned-date-time";
 import { mergeNewsArticle, newsArticleRevision } from "../../../../../../news/news-model";
 import { usePluginAppActions, usePluginPaneState } from "../../../../../runtime";
-import { newsCategories, newsLabel } from "../news-labels";
+import { newsCategories } from "../news-labels";
 import { shareItemExcerpt } from "../../../../../../shares/item";
 import { usePaneShareItem } from "../../../../../../shares/pane-item";
 import type { NewsInsiderFiling } from "../../../../../../news/types";
@@ -36,7 +36,8 @@ import {
 
 /** INS opens on one insider's lines of a company: the rows a story's filings are. */
 const INSIDER_TEMPLATE_ID = "insider-pane";
-const STORY_DETAIL_UNAVAILABLE = "Story detail unavailable.";
+/** Said in English: the empty state and the footer that show it translate it. */
+export const STORY_DETAIL_UNAVAILABLE = "Story detail unavailable.";
 
 function hasStoryItems(article: MarketNewsItem | null): boolean {
   return (article?.items?.length ?? 0) > 0;
@@ -337,7 +338,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
   const timelineItems = useMemo(() => rankStoryCoverage(item.items, item), [item]);
   const filingGroups = useMemo(() => groupInsiderFilings(item.insiderFilings ?? []), [item.insiderFilings]);
   const language = useAppLanguage();
-  const filingsLabel = newsLabel("Filings");
+  const filingsLabel = tc("news:", "Filings");
   const categoryLabels = useMemo(
     () => newsCategories(item.categories).join(" \u00b7 "),
     [item.categories, language],

@@ -1,6 +1,6 @@
 import { collectionDisplayNameById } from "../../../i18n/workspace-names";
 import { resolveCollectionForPane, resolveTickerForPane, type AppState } from "../../../state/app/context";
-import { t, tc, tf } from "../../../i18n";
+import { t, tf } from "../../../i18n";
 import {
   findPaneInstance,
   TICKER_RESEARCH_PANE_ID,
@@ -104,10 +104,9 @@ export function getBasePaneDisplayTitle(
     return ticker ? `${mnemonic} ${titleTickerKey(ticker)}` : mnemonic;
   }
 
-  // ERN, EVTS and NI store the default name as an explicit title, including in saved layouts.
-  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry") && instance.title === paneDef.name) return t(paneDef.name);
-  // A news story opened by id has no article title to store, so its pane title follows the language.
-  if (instance.paneId === "news-story" && !instance.title) return tc("news", "Story");
+  // ERN, EVTS, NI and a story opened by id store the default name as an explicit title, including in saved layouts.
+  if ((instance.paneId === "earnings-calendar" || instance.paneId === "news-industry" || instance.paneId === "news-story")
+    && instance.title === paneDef.name) return t(paneDef.name);
   if (instance.title) return displayStoredTitle(instance.title);
 
   if (instance.paneId === "portfolio-list") {

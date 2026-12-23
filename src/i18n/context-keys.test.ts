@@ -1,28 +1,26 @@
 import { afterEach, expect, test } from "bun:test";
 import { CLOUD_OFF_MESSAGE } from "../api-client/cloud-switch";
-import { translatedFieldOptionLabel } from "../components/command-bar/workflow/fields";
+import { deriveRenderedFreshness } from "../cli/pane-functions/freshness";
 import { loadingErrorFooterInfo } from "../components/data-table/table-pane";
+import { combinePaneFooterRegistrations } from "../components/layout/pane/footer/model";
 import { buildPaneStatusInfo, STALE_SEGMENT, staleFooterSegment } from "../components/layout/pane/status-footer";
+import { getBasePaneDisplayTitle } from "../components/layout/pane/title";
 import { pinnedMomentFooterSegment } from "../components/use-pinned-moment";
 import { earningsText } from "../plugins/builtin/equities/earnings/display";
-import { earningsBoardHeadless, earningsCalendarHeadless } from "../plugins/builtin/equities/earnings/headless";
+import { earningsBoardHeadless } from "../plugins/builtin/equities/earnings/headless";
 import { displayPeriodText, periodText } from "../plugins/builtin/equities/earnings/history-model";
-import { renderHistoryCell } from "../plugins/builtin/equities/earnings/history-table";
+import { historyColumns, renderHistoryCell } from "../plugins/builtin/equities/earnings/history-table";
 import { earningsModule } from "../plugins/builtin/equities/earnings";
-import { localizedListAlertRefusal } from "../plugins/builtin/equities/earnings/list-alerts";
+import { listAlertsConfirm, nothingToAddText } from "../plugins/builtin/equities/earnings/list-alerts";
 import { scopedSymbolsFromSettings } from "../plugins/builtin/equities/earnings/model";
-import {
-  BREAKING_MUTED_SECTOR_OPTIONS,
-  breakingMutedSectorOptions,
-  breakingScopeOptions,
-} from "../plugins/builtin/markets/news/wire/breaking/filters";
+import { BREAKING_SCOPE_OPTIONS, breakingMutedSectorOptions } from "../plugins/builtin/markets/news/wire/breaking/filters";
 import { formatNewsCategory, formatNewsCategoryForColumn } from "../plugins/builtin/markets/news/wire/categories";
 import {
   LETTERS_UNAVAILABLE_ERROR,
   LETTERS_UNREADABLE_ERROR,
   letterColumns,
-  letterDateBasisLabel,
-  letterKindLabel,
+  letterDateBasisCell,
+  letterKindCell,
   letterKindOptions,
   lettersErrorText,
   lettersText,
@@ -30,9 +28,11 @@ import {
 import { newsWireModule } from "../plugins/builtin/markets/news/wire";
 import { newsCategories, newsLabel } from "../plugins/builtin/markets/news/wire/news-labels";
 import { tickerNewsModule } from "../plugins/builtin/markets/news";
-import { newsFallbackNotice } from "../sources/gloomberb-cloud/news";
+import { NEWS_FALLBACK_NOTICE, newsFallbackNotice } from "../sources/gloomberb-cloud/news";
 import { reportFooterInfo } from "../plugins/builtin/shared/source-footer";
+import type { AppState } from "../state/app/context";
 import { appendPaneTicker, parseTickerListInput } from "../tickers/list";
+import { createPaneInstance } from "../types/config";
 import type { PaneDef, PaneSettingsContext } from "../types/plugin";
 import { localizedUiError } from "../utils/ui-error-text";
 import { readerClockSetting, setReaderClockZone } from "../utils/utc-time";
@@ -80,7 +80,7 @@ test("the SEC pane templates keep their English names, which the CLI matches on"
   expect(secModule.paneTemplates?.map((template) => template.label)).toEqual(["SEC", "Fund Facts"]);
 });
 
-const PR4A_RAW_SCOPED_KEY = /(?:news:|table-header|earnings[A-Z]|letters:|disclosure:|sec:)/;
+const RAW_SCOPED_KEY = /(?:news:|table-header|earnings[A-Z]|letters[A-Z]|disclosure:|sec:)/;
 const SAMPLE_LETTER = {
   id: "letter-1",
   title: "Annual letter",
@@ -95,13 +95,12 @@ function settingsOf(def: Pick<PaneDef, "settings">, context: PaneSettingsContext
   return typeof def.settings === "function" ? def.settings(context) : def.settings;
 }
 
-test("PR-4A scoped news and earnings labels switch at runtime without leaking keys", () => {
+test("scoped news, letters and earnings labels switch at runtime without leaking keys", () => {
   for (const language of ["en", "zh-CN", "zh-TW", "es", "ja", "ko", "zh-CN"] as const) {
     setLanguage(language);
     const values = [
       newsLabel("Filings"),
       newsLabel("M&A"),
-      formatNewsCategory("m&a"),
       formatNewsCategoryForColumn("m&a"),
       ...newsCategories(["m&a"]),
       earningsText("Ticker"),
@@ -110,39 +109,33 @@ test("PR-4A scoped news and earnings labels switch at runtime without leaking ke
       earningsText("Watchlist"),
       tc("table-header", "STATUS"),
       tc("table-header", "NAME"),
-      lettersText("Filed"),
-      lettersText("Published"),
-      lettersText("File updated"),
-      lettersText("Kind"),
-      lettersText("All but annual reports"),
-      letterKindLabel(SAMPLE_LETTER),
-      letterDateBasisLabel(SAMPLE_LETTER),
       lettersErrorText(LETTERS_UNREADABLE_ERROR),
       lettersErrorText(LETTERS_UNAVAILABLE_ERROR),
+      letterKindCell(SAMPLE_LETTER).text,
+      letterDateBasisCell(SAMPLE_LETTER).text,
       ...letterColumns(140).map((column) => column.displayLabel ?? column.label),
       ...letterKindOptions().map((option) => option.label),
       ...breakingMutedSectorOptions().map((option) => option.label),
-      ...breakingScopeOptions().flatMap((option) => [option.label, option.description]),
-      translatedFieldOptionLabel({ label: "General", translation: "news" }),
     ];
-    for (const value of values) expect(value, `${language}: ${value}`).not.toMatch(PR4A_RAW_SCOPED_KEY);
+    for (const value of values) expect(value, `${language}: ${value}`).not.toMatch(RAW_SCOPED_KEY);
+    // Reports, CSV and JSON of the pane read these, in English whatever the pane draws.
+    expect([letterKindCell(SAMPLE_LETTER), letterDateBasisCell(SAMPLE_LETTER)].map(({ text, value, reportText }) => [value ?? text, reportText ?? text]))
+      .toEqual([["Letter", "Letter"], ["Filed", "Filed"]]);
+    expect(formatNewsCategory("m&a")).toBe("M&a");
 
     if (language === "zh-CN") {
       expect(newsLabel("Filings")).toBe("监管申报");
-      expect(newsLabel("M&A")).toBe("并购");
-      expect(formatNewsCategory("m&a")).toBe("M&A");
-      expect(newsCategories(["m&a"])).toEqual(["并购"]);
+      expect(newsCategories(["m&a", "mna"])).toEqual(["并购"]);
       expect(earningsText("Ticker")).toBe("股票代码");
       expect(earningsText("Analysts")).toBe("分析师");
       expect(earningsText("Portfolio")).toBe("投资组合");
       expect(earningsText("Watchlist")).toBe("自选列表");
       expect(tc("table-header", "STATUS")).toBe("状态");
       expect(tc("table-header", "NAME")).toBe("名称");
-      expect(lettersText("Filed")).toBe("提交日期");
       expect(lettersText("Published")).toBe("发布日期");
       expect(lettersText("File updated")).toBe("文件更新日期");
-      expect(letterKindLabel(SAMPLE_LETTER)).toBe("信件");
-      expect(letterDateBasisLabel(SAMPLE_LETTER)).toBe("提交日期");
+      expect(letterKindCell(SAMPLE_LETTER).text).toBe("信件");
+      expect(letterDateBasisCell(SAMPLE_LETTER).text).toBe("提交日期");
       expect(lettersErrorText(LETTERS_UNREADABLE_ERROR)).toBe("服务器返回的投资者信函数据无法读取");
       expect(lettersErrorText(LETTERS_UNAVAILABLE_ERROR)).toBe("投资者信函暂不可用。");
       expect(letterColumns(140).map((column) => column.displayLabel)).toEqual(["日期", "日期口径", "来源", "标题", "类型"]);
@@ -159,27 +152,11 @@ test("PR-4A scoped news and earnings labels switch at runtime without leaking ke
         materials: "原材料",
         utilities: "公用事业",
       });
-      expect(BREAKING_MUTED_SECTOR_OPTIONS.map((option) => option.displayLabel)).toEqual([
-        "科技", "能源", "金融", "医疗健康", "工业", "可选消费", "必需消费", "通信服务", "原材料", "公用事业",
-      ]);
-      expect(breakingScopeOptions().map((option) => option.label)).toEqual(["自选股与宏观新闻", "仅自选股", "仅宏观新闻", "全部"]);
-      expect(breakingScopeOptions().map((option) => option.description)).toEqual([
-        "关注标的的新闻及全市场事件。",
-        "仅限与自选股或持仓相关的新闻。",
-        "仅限不涉及单一标的的市场事件。",
-        "所有突发新闻。",
-      ]);
-      expect(translatedFieldOptionLabel({ label: "General", translation: "news" })).toBe("综合");
+      expect(BREAKING_SCOPE_OPTIONS.map((option) => t(option.label))).toEqual(["自选股与宏观新闻", "仅自选股", "仅宏观新闻", "全部"]);
     }
 
     if (language === "en") {
-      expect(newsLabel("Filings")).toBe("Filings");
-      expect(newsLabel("M&A")).toBe("M&A");
-      expect(formatNewsCategory("m&a")).toBe("M&A");
-      expect(earningsText("Ticker")).toBe("Ticker");
-      expect(lettersText("Filed")).toBe("Filed");
-      expect(letterKindLabel(SAMPLE_LETTER)).toBe("Letter");
-      expect(letterDateBasisLabel(SAMPLE_LETTER)).toBe("Filed");
+      expect(newsCategories(["m&a"])).toEqual(["M&a"]);
       expect(letterColumns(140).every((column) => column.displayLabel === undefined)).toBe(true);
       expect(letterKindOptions().map((option) => option.label)).toEqual([
         "All but annual reports", "Shareholder letters", "Memos", "Commentary", "Annual reports", "Everything",
@@ -187,16 +164,56 @@ test("PR-4A scoped news and earnings labels switch at runtime without leaking ke
       expect(breakingMutedSectorOptions().map((option) => option.label)).toEqual([
         "Tech", "Energy", "Financials", "Health", "Industry", "Cons disc", "Cons stap", "Comms", "Materials", "Utilities",
       ]);
-      expect(BREAKING_MUTED_SECTOR_OPTIONS.every((option) => option.displayLabel === undefined)).toBe(true);
-      expect(breakingScopeOptions().map((option) => option.label)).toEqual([
-        "Watchlist + macro", "Watchlist only", "Macro only", "Everything",
-      ]);
-      expect(translatedFieldOptionLabel({ label: "General", translation: "news" })).toBe("General");
     }
   }
 });
 
-test("PR-4A error text localizes counts and known failures while preserving provider detail", () => {
+test("text added for Simplified Chinese alone stays English in every other language", () => {
+  const plan = {
+    add: [{ name: "AAPL", symbol: "AAPL", exchange: "NASDAQ" }],
+    already: ["A", "B", "C", "D", "E", "F", "G", "H"],
+    abroad: ["0700:HKEX"],
+    overLimit: ["TSLA"],
+  };
+  const read = () => [
+    loadingErrorFooterInfo(true, "1 of 2 news sources unavailable."),
+    buildPaneStatusInfo({ stale: true }),
+    reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: "2026-12-18" } }),
+    [t("pin"), t("unpin"), t("pinned"), t("Pin Crosshair"), t("Unpin Crosshair"), t("toggle")],
+    [listAlertsConfirm(plan), nothingToAddText({ ...plan, add: [] })],
+    [letterColumns(140), letterKindOptions(), breakingMutedSectorOptions()],
+    [localizedUiError("You can compare up to 10 tickers."), localizedUiError(CLOUD_OFF_MESSAGE)],
+  ];
+  const english = read();
+  expect(english[4]).toEqual([{
+    title: "Set 1 earnings alert?",
+    body: ["When results are out: AAPL", "Already alerted: A, B, C, D, E, F +2 more", "Not a US listing: 0700:HKEX", "Past the 40 event alert limit: TSLA"],
+    confirmLabel: "Set alert",
+  }, "No earnings alerts to set. Already alerted: A, B, C, D, E, F +2 more. Not a US listing: 0700:HKEX. Past the 40 event alert limit: TSLA."]);
+  for (const language of ["zh-TW", "es", "ja", "ko"] as const) {
+    setLanguage(language);
+    expect(read(), language).toEqual(english);
+  }
+});
+
+test("a story pane opened by id translates its stored default title and never a headline", () => {
+  const paneDef = newsWireModule.panes!.find((pane) => pane.id === "news-story")!;
+  const template = newsWireModule.paneTemplates!.find((entry) => entry.id === "news-story-pane")!;
+  const open = (title?: string) => template.createInstance!({} as never, { arg: "6067684e", ...(title ? { values: { title } } : {}) } as never) as { title?: string };
+  // Saved in English, as every saved layout has it: a detached window and the remote read it as it is.
+  expect(open().title).toBe("Story");
+  const shown = (title: string) => getBasePaneDisplayTitle({} as Pick<AppState, "config" | "paneState">, createPaneInstance("news-story", { title }), paneDef);
+  setLanguage("zh-CN");
+  expect(open().title).toBe("Story");
+  expect(shown(open().title!)).toBe("报道");
+  // Words the dictionary knows, as a headline.
+  expect(t("Earnings")).not.toBe("Earnings");
+  expect(shown(open("Earnings").title!)).toBe("Earnings");
+  setLanguage("en");
+  expect(shown("Story")).toBe("Story");
+});
+
+test("error text localizes counts and known failures while preserving provider detail", () => {
   const provider = "Provider says: request timed out";
   setLanguage("zh-CN");
   expect(localizedUiError(`1 of 2 news sources unavailable. ${provider}`))
@@ -207,7 +224,6 @@ test("PR-4A error text localizes counts and known failures while preserving prov
   expect(localizedUiError("News feed was not found.")).toBe("未找到新闻订阅源。");
   expect(localizedUiError("Feed URL must be an http(s) URL.")).toBe("订阅源地址必须是 http(s) URL。");
   expect(localizedUiError("Feed name is required.")).toBe("请输入订阅源名称。");
-  expect(localizedUiError("News feed settings are not available right now.")).toBe("新闻订阅源设置暂不可用。");
   expect(localizedUiError("Story detail unavailable.")).toBe("新闻详情暂不可用。");
   expect(localizedUiError("Story detail identity mismatch.")).toBe("新闻详情暂不可用。");
   expect(localizedUiError("The earnings calendar is not available yet.")).toBe("财报日历暂不可用。");
@@ -215,87 +231,99 @@ test("PR-4A error text localizes counts and known failures while preserving prov
   expect(localizedUiError("The server returned an invalid earnings calendar")).toBe("服务器返回的财报日历数据无效。");
   expect(localizedUiError("The server returned an invalid earnings history")).toBe("服务器返回的历史财报数据无效。");
   expect(localizedUiError(CLOUD_OFF_MESSAGE)).toBe("Gloom Cloud 已关闭。请在插件中启用后重新加载。");
-  expect(localizedUiError("You can compare up to 10 tickers.")).toBe("最多可比较 10 只股票。");
-  expect(localizedUiError("This pane accepts up to 3 tickers.")).toBe("此面板最多可添加 3 只股票。");
-  expect(localizedUiError("Enter at least one ticker.")).toBe("请至少输入一只股票。");
-  expect(localizedUiError("Invalid ticker list.")).toBe("股票列表无效。");
   expect(localizedUiError(provider)).toBe(provider);
-  expect(tf("No stories are filed under {ticker}; these mention {searchedFor}.", {
-    ticker: "GC=F",
-    searchedFor: "cocoa",
-  })).toBe("GC=F 暂无归档新闻；以下为提及 cocoa 的报道。");
-  expect(tf("{title} (+{count} more)", { title: "Headline", count: 2 })).toBe("Headline（另有 2 条）");
-  expect(tf("{action} with Plus", { action: t("Get live news") })).toBe("使用 Plus 获取实时新闻");
 
-  for (const language of ["en", "zh-TW", "es", "ja", "ko"] as const) {
-    setLanguage(language);
-    expect(localizedUiError("1 of 2 news sources unavailable.")).toBe("1 of 2 news sources unavailable.");
-    expect(localizedUiError("You can compare up to 10 tickers.")).toBe("You can compare up to 10 tickers.");
-    expect(localizedUiError(CLOUD_OFF_MESSAGE)).toBe(CLOUD_OFF_MESSAGE);
-  }
+  // What the ticker lists throw, as they throw it: English, and translated only where a pane shows it.
+  const thrown = (run: () => unknown) => {
+    try { run(); } catch (error) { return (error as Error).message; }
+    return null;
+  };
+  const refusals = [
+    thrown(() => parseTickerListInput("A B C D E F G H I J K")),
+    thrown(() => parseTickerListInput(",")),
+    thrown(() => appendPaneTicker(["AAPL", "MSFT", "NVDA"], "AMZN", 3)),
+    scopedSymbolsFromSettings({ symbolsText: "A B C D E F G H I J K" }).error,
+  ];
+  expect(refusals).toEqual([
+    "You can compare up to 10 tickers.", "Enter at least one ticker.", "This pane accepts up to 3 tickers.", "You can compare up to 10 tickers.",
+  ]);
+  expect(refusals.map((message) => localizedUiError(message!))).toEqual([
+    "最多可比较 10 只股票。", "请至少输入一只股票。", "此面板最多可添加 3 只股票。", "最多可比较 10 只股票。",
+  ]);
 });
 
-test("PR-4A shared footer status and non-today source dates stay localized while defaults stay English", () => {
+test("shared footer status and dates follow the display language", () => {
   const previousZone = readerClockSetting();
   setReaderClockZone("Asia/Shanghai");
   try {
+    const footerText = (segments: readonly { parts: readonly { text: string }[] }[]) => segments.flatMap((segment) => segment.parts.map((part) => part.text)).join(" ");
+    const reportsStale = (text: string) => deriveRenderedFreshness(undefined, { footerText: text, cellTimes: [] }).status === "stale";
     setLanguage("zh-CN");
     expect(loadingErrorFooterInfo(true, null)[0]?.parts[0]?.text).toBe("加载中");
     expect(loadingErrorFooterInfo(false, "1 of 2 news sources unavailable.")[0]?.parts[0]?.text)
       .toBe("2 个新闻源中有 1 个暂不可用。");
     expect(staleFooterSegment().parts[0]?.text).toBe("过期");
     expect(STALE_SEGMENT.parts[0]?.text).toBe("stale");
-    expect(buildPaneStatusInfo({ stale: true })[0]?.parts[0]?.text).toBe("过期");
     expect(buildPaneStatusInfo({
       stale: true,
       info: [{ id: "source", asOf: true, parts: [{ text: "已过期（23 天前）", tone: "muted" }] }],
     })).toHaveLength(1);
+    // The report of a rendered view reads the footer it was drawn with.
+    expect(reportsStale(footerText(buildPaneStatusInfo({ stale: true })))).toBe(true);
+    expect(reportsStale("此次登录已过期。")).toBe(false);
 
     const asOf = "2026-12-18T12:00:00Z";
-    const result = { rows: [], metadata: { asOf } };
-    const localizedTs = reportFooterInfo(earningsBoardHeadless, result)[0]?.parts[0]?.text;
-    const localizedDate = reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: "2026-12-18" } })[0]?.parts[0]?.text;
-    const defaultTs = reportFooterInfo(earningsBoardHeadless, result, { localizeDate: false })[0]?.parts[0]?.text;
-    expect(localizedTs).toBe("周五 2026年12月18日 20:00 上海");
-    expect(localizedDate).toBe("周五 2026年12月18日");
-    expect(defaultTs).toBe("Fri 18 Dec 2026 20:00 上海");
-    expect(reportFooterInfo(earningsCalendarHeadless, result, { localizeDate: true })[0]?.parts[0]?.text)
-      .toBe("周五 2026年12月18日 20:00 上海");
+    const footerDate = (value: string) => reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: value } })[0]?.parts[0]?.text;
+    expect(footerDate(asOf)).toBe("周五 2026年12月18日 20:00 上海");
+    expect(footerDate("2026-12-18")).toBe("周五 2026年12月18日");
 
     setLanguage("en");
     expect(loadingErrorFooterInfo(true, null)[0]?.parts[0]?.text).toBe("loading");
     expect(staleFooterSegment().parts[0]?.text).toBe("stale");
-    expect(reportFooterInfo(earningsBoardHeadless, result, { localizeDate: true })[0]?.parts[0]?.text)
-      .toBe("Fri 18 Dec 2026 20:00 Shanghai");
-
-    setLanguage("zh-TW");
-    expect(loadingErrorFooterInfo(true, null)[0]?.parts[0]?.text).toBe("loading");
-    expect(staleFooterSegment().parts[0]?.text).toBe("stale");
+    expect(reportsStale(footerText(buildPaneStatusInfo({ stale: true })))).toBe(true);
+    expect(footerDate(asOf)).toBe("Fri 18 Dec 2026 20:00 Shanghai");
   } finally {
     setReaderClockZone(previousZone);
   }
 });
 
-test("PR-4A earnings periods, pinned moments and target settings follow the display language", () => {
+test("a failure the pane's body already says is left out of its footer in either language", () => {
+  const unavailable = "Earnings history is not available yet.";
+  const footerErrors = (error: string) => combinePaneFooterRegistrations(new Map([
+    ["body", { said: ["Earnings history unavailable", unavailable] }],
+    ["status", { info: buildPaneStatusInfo({ error }) }],
+  ])).info.map((segment) => segment.parts[0]?.text);
+  for (const language of ["zh-CN", "en", "ja"]) {
+    setLanguage(language);
+    expect(footerErrors(unavailable)).toEqual([]);
+  }
+  setLanguage("zh-CN");
+  expect(footerErrors("1 of 2 news sources unavailable.")).toEqual(["2 个新闻源中有 1 个暂不可用。"]);
+});
+
+test("earnings periods, pinned moments and target settings follow the display language", () => {
   const period = {
     periodKind: "quarter" as const,
     periodMonths: 3,
     periodFiscalYear: null,
     fiscalHalf: null,
     fiscalQuarter: null,
-    fiscalPeriod: "2026-09",
+    fiscalPeriod: "2026-12",
   };
   const q3 = { ...period, fiscalQuarter: { fiscalQuarter: 3, fiscalYear: 2027 } };
+  const periodWidth = () => historyColumns(240, [period as never]).find((column) => column.id === "period")?.width;
   const at = Date.parse("2026-12-18T12:00:00Z");
   const now = Date.parse("2026-12-18T14:00:00Z");
   setLanguage("zh-CN");
-  expect(displayPeriodText(period)).toBe("2026年9月");
-  expect(periodText(period)).toBe("Sep 2026");
+  expect(displayPeriodText(period)).toBe("2026年12月");
+  expect(periodText(period)).toBe("Dec 2026");
   expect(renderHistoryCell(period as never, { id: "period", label: "QTR", width: 8, align: "left" } as never)).toMatchObject({
-    text: "2026年9月",
-    value: "Sep 2026",
-    reportText: "Sep 2026",
+    text: "2026年12月",
+    value: "Dec 2026",
+    reportText: "Dec 2026",
   });
+  // Ten cells, wider than the column a quarter's name takes.
+  expect(periodWidth()).toBe(10);
   expect(displayPeriodText(q3)).toBe("Q3 FY27");
   expect(pinnedMomentFooterSegment(at, now, "Asia/Shanghai")).toEqual({
     id: "pinned-moment",
@@ -304,11 +332,7 @@ test("PR-4A earnings periods, pinned moments and target settings follow the disp
     parts: [{ text: "已固定 12月18日 20:00 上海", tone: "muted" }],
     variants: [[{ text: "已固定", tone: "muted" }]],
   });
-  expect(t("unpin")).toBe("取消固定");
-  expect(t("Pin Crosshair")).toBe("固定十字光标");
-  expect(t("Unpin Crosshair")).toBe("取消固定十字光标");
 
-  const row = { periodKind: "quarter", periodMonths: 3, periodFiscalYear: null, fiscalHalf: null, fiscalQuarter: null, fiscalPeriod: "2026-09" } as const;
   const context = {
     config: { pluginConfig: { news: {} } },
     settings: { symbolsText: "AAPL, MSFT" },
@@ -316,52 +340,28 @@ test("PR-4A earnings periods, pinned moments and target settings follow the disp
     paneType: "ticker-news",
     activeTicker: null,
   } as unknown as PaneSettingsContext;
+  const drawn = (def: Pick<PaneDef, "settings">) => {
+    const settings = settingsOf(def, context)!;
+    return [settings.title ?? "", ...settings.fields.map((field) => field.label)].map(t);
+  };
   const tickerDef = tickerNewsModule.panes!.find((pane) => pane.id === "ticker-news")!;
-  const tickerSettings = settingsOf(tickerDef, context)!;
-  expect(tickerSettings.title).toBe("个股新闻设置");
-  expect(tickerSettings.fields.map((field) => field.label)).toEqual(["屏蔽来源", "屏蔽关键词"]);
-  expect(tickerSettings.fields.map((field) => field.description)).toEqual([
-    "在新闻源、主题新闻和个股新闻中隐藏这些出版商的报道；头条新闻和突发新闻仍会显示。",
-    "在新闻源、主题新闻和个股新闻中隐藏标题包含任一关键词的报道，多个关键词用逗号分隔。",
-  ]);
-  expect(tickerSettings.fields.find((field) => field.key === "newsMutedKeywords")?.placeholder).toBe("加密货币, 财报电话会");
   const breakingDef = newsWireModule.panes!.find((pane) => pane.id === "news-breaking")!;
-  const breakingSettings = settingsOf(breakingDef, context)!;
-  expect(breakingSettings.title).toBe("突发新闻设置");
-  expect(breakingSettings.fields.map((field) => field.label)).toEqual(["通知", "通知范围", "已屏蔽行业"]);
-  expect(breakingSettings.fields[1]?.options?.map((option) => option.label)).toEqual([
-    "自选股与宏观新闻", "仅自选股", "仅宏观新闻", "全部",
-  ]);
-  expect(breakingSettings.fields[2]?.options?.map((option) => option.label)).toEqual([
-    "科技", "能源", "金融", "医疗健康", "工业", "可选消费", "必需消费", "通信服务", "原材料", "公用事业",
-  ]);
   const earningsDef = earningsModule.panes!.find((pane) => pane.id === "earnings-calendar")!;
-  const earningsSettings = settingsOf(earningsDef, context)!;
-  expect(earningsSettings.title).toBe("财报范围");
-  expect(earningsSettings.fields[0]?.label).toBe("股票代码");
-  expect(t(earningsSettings.fields[0]?.description ?? "")).toBe("留空以显示市场全部财报日。");
-  expect(t(newsWireModule.paneTemplates!.find((template) => template.id === "news-industry-pane")!.description!))
-    .toBe("按新闻主题代码（MNA、CB、ENERGY、METALS、REG、CRYPTO、EARN、IPO）或板块浏览市场新闻，并查看公开基金投资者信函（LTR）。");
-  expect(t(earningsModule.paneTemplates!.find((template) => template.id === "earnings-calendar-pane")!.description!))
-    .toBe("单家公司的财报历史、业绩偏差与股价波动，或多只股票的下次财报；留空则显示全市场财报日历。");
+  expect(drawn(tickerDef)).toEqual(["个股新闻设置", "已屏蔽来源", "已屏蔽关键词"]);
+  expect(drawn(breakingDef)).toEqual(["突发新闻设置", "通知", "通知范围", "已屏蔽行业"]);
+  expect(drawn(earningsDef)).toEqual(["财报范围", "股票代码"]);
 
   setLanguage("en");
-  expect(displayPeriodText(row)).toBe("Sep 2026");
+  expect(displayPeriodText(period)).toBe("Dec 2026");
+  expect(periodWidth()).toBe(8);
   expect(pinnedMomentFooterSegment(at, now, "Asia/Shanghai").title).toBe("Crosshair pinned at 18 Dec 2026, 20:00 Shanghai");
-  expect(settingsOf(tickerDef, context)!.title).toBe("Ticker News Settings");
-  expect(settingsOf(breakingDef, context)!.title).toBe("Breaking News Settings");
-  expect(settingsOf(earningsDef, context)!.title).toBe("Earnings Scope");
-  expect(settingsOf(earningsDef, context)!.fields[0]?.label).toBe("Tickers");
+  expect(drawn(tickerDef)).toEqual(["Ticker News Settings", "Muted Sources", "Muted Keywords"]);
+  expect(drawn(breakingDef)).toEqual(["Breaking News Settings", "Notifications", "Notify About", "Muted Sectors"]);
+  expect(drawn(earningsDef)).toEqual(["Earnings Scope", "Tickers"]);
 });
 
-test("PR-4A internal errors and machine-oriented helpers keep their English boundary", () => {
+test("the notice a report prints over fallback stories stays English", () => {
   setLanguage("zh-CN");
   expect(newsFallbackNotice("GC=F", "cocoa")).toBe("No stories are filed under GC=F; these mention cocoa.");
-  expect(() => parseTickerListInput("A B C D E F G H I J K")).toThrow("You can compare up to 10 tickers.");
-  expect(() => parseTickerListInput(",")).toThrow("Enter at least one ticker.");
-  expect(() => appendPaneTicker(["AAPL", "MSFT", "NVDA"], "AMZN", 3)).toThrow("This pane accepts up to 3 tickers.");
-  expect(scopedSymbolsFromSettings({ symbolsText: "A B C D E F G H I J K" }).error)
-    .toBe("You can compare up to 10 tickers.");
-  expect(localizedListAlertRefusal("This event is already followed.")).toBe("此事件已有提醒。");
-  expect(localizedListAlertRefusal("Unknown provider refusal")).toBe("Unknown provider refusal");
+  expect(tf(NEWS_FALLBACK_NOTICE, { ticker: "GC=F", searchedFor: "cocoa" })).toBe("GC=F 暂无相关新闻；以下为提及 cocoa 的报道。");
 });

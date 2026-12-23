@@ -671,7 +671,8 @@ export function deriveRenderedFreshness(
   } else if (/\bdelayed\b/i.test(footer)) {
     signals.delayed = true;
   }
-  if (/\bstale\b/i.test(footer)) signals.stale = true;
+  // The shared footer's "stale" is 过期 in Simplified Chinese; 已过期 is also said of a sign-in or an alert.
+  if (/\bstale\b|(?<!已)过期/i.test(footer)) signals.stale = true;
   if (/\breal-time\b/i.test(footer)) signals.live = true;
   const units = input.cellTimes
     .map((value) => parseReportTime(value))
