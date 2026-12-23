@@ -712,7 +712,6 @@ function CallsListView({
       setProducing(false);
     };
     // The call's identity is what matters; list refreshes must not restart this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailOpen, selectedCallId, selectedUpcoming, ticker, shelfTicker, access.emailVerified, access.hasProAccess]);
 
   const scrollTranscriptBy = useCallback((delta: number) => {

@@ -85,7 +85,6 @@ export function useScopedButtonAction(label: string, onPress: (() => void) | und
     if (!register || !active) return;
     return register({ id, label, disabled, press: pressStable });
     // Registration identity only; label and disabled flow through update().
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [register, active, id]);
   useLayoutEffect(() => {
     if (update && active) update({ id, label, disabled, press: pressStable });

@@ -1,5 +1,6 @@
 import { logFailure } from "../../../utils/log-failure";
 import type { AppConfig } from "../../../types/config";
+import { applyCloudSwitch } from "../../../api-client/cloud-switch";
 
 export { sanitizeLayout } from "../layout";
 
@@ -62,11 +63,18 @@ export async function getDataDir(): Promise<string | null> {
   return (await getHost()).getDataDir();
 }
 
+/** A config the process is about to run on: what reaches Gloom Cloud follows its plugin switch. */
+function followed(config: AppConfig): AppConfig {
+  applyCloudSwitch(config);
+  return config;
+}
+
 export async function loadConfig(dataDir: string): Promise<AppConfig> {
-  return (await getHost()).loadConfig(dataDir);
+  return followed(await (await getHost()).loadConfig(dataDir));
 }
 
 export async function saveConfig(config: AppConfig, options?: ConfigSaveOptions): Promise<void> {
+  applyCloudSwitch(config);
   return (await getHost()).saveConfig(config, options);
 }
 
@@ -93,7 +101,7 @@ export async function claimReleaseNotes(dataDir: string, version: string): Promi
 }
 
 export async function initDataDir(dataDir: string): Promise<AppConfig> {
-  return (await getHost()).initDataDir(dataDir);
+  return followed(await (await getHost()).initDataDir(dataDir));
 }
 
 export async function resetAllData(dataDir: string): Promise<void> {

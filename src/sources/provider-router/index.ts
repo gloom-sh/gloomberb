@@ -1,3 +1,4 @@
+import { noteCloudOffMiss } from "../../api-client/cloud-switch";
 import { logFailure } from "../../utils/log-failure";
 import type { PriceHistoryResult } from "../../types/price-history";
 import type { AppResourceStorePort } from "../../core/app-service-ports";
@@ -751,6 +752,7 @@ export class AssetDataRouter implements DataProvider {
     if (fallbackProvider && !providers.some((provider) => provider.id === fallbackProvider.id)) {
       providers.push(fallbackProvider);
     }
+    if (providers.length === 0) noteCloudOffMiss();
     if (!this.connectionHealth) return providers;
     return providers.map((provider) => {
       const existing = this.healthyProviders.get(provider);

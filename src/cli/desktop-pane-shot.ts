@@ -33,6 +33,7 @@ import {
   type ShotApiSocketReply,
   type ShotMarketSocketCall,
 } from "./desktop-pane-shot-routes";
+import { CLOUD_OFF_MESSAGE, isBlockedCloudUrl } from "../api-client/cloud-switch";
 import { ApiRequestError, SHOT_REQUEST_REFUSED } from "../api-client/errors";
 import {
   dataServiceAnswerCount, dataServiceReachEpoch, dataServiceUnreachable, isProxyRefusal, MARKET_REQUEST_TIMEOUT_MS, noteDataServiceReach,
@@ -678,6 +679,7 @@ async function proxyShotApiRequest(
   let path = requestUrl.pathname.slice(SHOT_API_PROXY_PREFIX.length) || "/";
   let method = request.method.toUpperCase();
   if (!isShotApiRequestAllowed(method, path)) return shotApiError(SHOT_REQUEST_REFUSED, 403);
+  if (isBlockedCloudUrl(baseUrl)) return shotApiError(CLOUD_OFF_MESSAGE, 403);
   const headers = new Headers();
   for (const name of SHOT_API_REQUEST_HEADERS) {
     const value = request.headers.get(name);

@@ -1,8 +1,8 @@
+import { GLOOM_CLOUD_PLUGIN_ID } from "../api-client/cloud-switch";
 import { describe, expect, spyOn, test } from "bun:test";
 import { act, createElement } from "react";
 import {
   cloudSiteModeUrl,
-  GLOOM_CLOUD_PLUGIN_ID,
   isCloudHnMode,
   isCloudPromptsActive,
   isOnboardingUpgradeEnabled,

@@ -85,24 +85,6 @@ export interface SyncBrokerInstanceResult {
   commit(): Promise<void>;
 }
 
-export interface SyncBrokerInstancesArgs {
-  config: AppConfig;
-  brokers: ReadonlyMap<string, BrokerAdapter>;
-  tickerRepository: AppTickerRepositoryPort;
-  existingTickers: Map<string, TickerRecord>;
-  resources?: AppResourceStorePort;
-  /** Leave each result's ticker writes to `onResult`, which calls `result.commit()`. */
-  deferPersistence?: boolean;
-  onResult?: (result: SyncBrokerInstanceResult, instance: BrokerInstanceConfig, previousConfig: AppConfig) => void | Promise<void>;
-}
-
-export interface SyncBrokerInstancesResult {
-  config: AppConfig;
-  tickers: Map<string, TickerRecord>;
-  results: SyncBrokerInstanceResult[];
-  errors: Array<{ instanceId: string; error: unknown }>;
-}
-
 function markBrokerInstanceSynced(
   config: AppConfig,
   instanceId: string,
@@ -604,55 +586,5 @@ export async function syncBrokerInstance({
     get updatedTickers() { return written.updatedTickers; },
     rebase,
     commit,
-  };
-}
-
-export async function syncBrokerInstances({
-  config,
-  brokers,
-  tickerRepository,
-  existingTickers,
-  resources,
-  deferPersistence = false,
-  onResult,
-}: SyncBrokerInstancesArgs): Promise<SyncBrokerInstancesResult> {
-  let nextConfig = config;
-  let nextTickers = new Map(existingTickers);
-  const results: SyncBrokerInstanceResult[] = [];
-  const errors: SyncBrokerInstancesResult["errors"] = [];
-
-  for (const instance of config.brokerInstances) {
-    if (instance.enabled === false) continue;
-
-    const previousConfig = nextConfig;
-    try {
-      const result = await syncBrokerInstance({
-        config: previousConfig,
-        instanceId: instance.id,
-        brokers,
-        tickerRepository,
-        existingTickers: nextTickers,
-        resources,
-        deferPersistence,
-      });
-
-      results.push(result);
-      try {
-        await onResult?.(result, instance, previousConfig);
-      } finally {
-        // Read once it is through: committing may have rebased both.
-        nextConfig = result.config;
-        nextTickers = result.tickers;
-      }
-    } catch (error) {
-      errors.push({ instanceId: instance.id, error });
-    }
-  }
-
-  return {
-    config: nextConfig,
-    tickers: nextTickers,
-    results,
-    errors,
   };
 }

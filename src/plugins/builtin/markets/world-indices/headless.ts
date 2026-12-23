@@ -11,7 +11,7 @@ import type { Quote } from "../../../../types/financials";
 import { quoteCalendarVenue } from "../../../../market-data/quotes/freshness";
 import { indexLevelMarketState } from "../../../../market-data/market/index-level";
 import { venueSessionNow, type VenueSessionPhase } from "../../../../market-data/market/venue-session";
-import { loadWorldIndexQuotes, NOT_IN_FEED, type WorldIndexQuoteResult } from "./client";
+import { loadWorldIndexQuotes, feedGapReason, type WorldIndexQuoteResult } from "./client";
 import {
   getIndicesByRegion,
   REGION_LABELS,
@@ -47,11 +47,11 @@ const COLUMNS = [
   }, { shrink: false }),
   textCol("lastUpdated", "Updated", (value, row) => {
     const time = value == null ? Number.NaN : Number(value);
-    return Number.isFinite(time) ? `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC` : isGap(row) ? NOT_IN_FEED : MISSING_VALUE;
+    return Number.isFinite(time) ? `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC` : isGap(row) ? feedGapReason() : MISSING_VALUE;
   }, { shrink: false, textFormat: (value, row) => {
     // The text on the reader's clock; an export keeps UTC.
     const time = value == null ? Number.NaN : Number(value);
-    return Number.isFinite(time) ? formatReaderTime(time) : isGap(row) ? NOT_IN_FEED : MISSING_VALUE;
+    return Number.isFinite(time) ? formatReaderTime(time) : isGap(row) ? feedGapReason() : MISSING_VALUE;
   } }),
 ];
 

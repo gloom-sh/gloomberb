@@ -4,11 +4,11 @@ import { createListenerSet } from "../utils/listeners";
 import { getSharedRegistry } from "./registry/shared";
 import { withDeadline } from "../utils/async-deadline";
 import { telemetryOptedOut } from "../telemetry/crash-reports";
+import { GLOOM_CLOUD_PLUGIN_ID, isCloudOff } from "../api-client/cloud-switch";
 import { getCloudApiBaseUrl, type CloudApiBaseUrlOptions } from "../api-client/base-url";
 
 /** Host extension point for Gloom Cloud sign-in walls, upgrade prompts, and onboarding cloud steps. */
 
-export const GLOOM_CLOUD_PLUGIN_ID = "gloomberb-cloud";
 /** The key for the Gloom Cloud upgrade call to action. */
 export const CLOUD_PLAN_KEY = "$";
 const SITE_MODE_PATH = "/site-mode";
@@ -57,7 +57,7 @@ export function isCloudHnMode(): boolean {
 export async function loadCloudSiteMode(
   fetcher?: (url: string, init?: RequestInit) => Promise<Response>,
 ): Promise<boolean> {
-  if (siteModeFetched) return hnMode;
+  if (siteModeFetched || isCloudOff()) return hnMode;
   if (!fetcher && typeof process !== "undefined" && (process.env.NODE_ENV === "test" || telemetryOptedOut(process.env))) {
     return hnMode;
   }
