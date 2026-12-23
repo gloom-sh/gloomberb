@@ -4,6 +4,7 @@ import type { HolderRecord } from "../../../../types/financials";
 import { clipToDisplayWidth, displayWidth, formatCompact, MISSING_VALUE } from "../../../../utils/format";
 import { compareSortValues, type SortDirection } from "../../../../utils/sort-values";
 import { matchFilerToHolder, type Holder13FMatch } from "./thirteenf-match";
+import { formatDay } from "../../../../utils/day-format";
 
 export type BeneficialColumnId =
   | "filer"
@@ -156,9 +157,9 @@ function stakeToday(
   return { percent, sharesOutstanding };
 }
 
-/** `about 49.4% on 35.26M sh today`, or `as of 2026-09-03` for a count dated by its filing. */
+/** `about 49.4% on 35.26M sh today`, or `as of 03 Sep 2026` for a count dated by its filing. */
 export function formatStakeToday(today: StakeToday, sharesOutstandingAsOf?: string | null): string {
-  return `about ${formatClassPercent(today.percent)} on ${formatCompact(today.sharesOutstanding)} sh ${sharesOutstandingAsOf ? `as of ${sharesOutstandingAsOf}` : "today"}`;
+  return `about ${formatClassPercent(today.percent)} on ${formatCompact(today.sharesOutstanding)} sh ${sharesOutstandingAsOf ? `as of ${formatDay(sharesOutstandingAsOf)}` : "today"}`;
 }
 
 function beneficialFormLabel(filing: Pick<BeneficialOwnerFiling, "kind" | "amendment">): string {

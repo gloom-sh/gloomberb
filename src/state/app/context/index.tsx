@@ -755,10 +755,10 @@ export function AppProvider({
 
   useLayoutEffect(() => {
     // The DOM renderer measures everything in grid cells, so resizing the cell is what actually scales panes and windows.
-    if (syncFontScale(state.config.fontSize) && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    if (syncFontScale(state.config.fontSize, state.config.rowHeight === "roomy") && typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
       window.dispatchEvent(new Event("resize"));
     }
-  }, [state.config.fontSize]);
+  }, [state.config.fontSize, state.config.rowHeight]);
 
   // Every CSV the app exports (a table's Export CSV, the quote board's) writes the decimal mark the reader set.
   useLayoutEffect(() => {

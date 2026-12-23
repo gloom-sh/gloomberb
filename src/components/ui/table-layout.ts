@@ -41,6 +41,25 @@ export function markHiddenTableColumns<C extends TableWidthColumn & { id: string
 ): C[] {
   return restorable ? shown : keepUnfittedTableColumns(shown, unfittedTableColumns(original));
 }
+/**
+ * The columns when every row counts in one unit: it heads the figures (`LEVEL M BBL`) and its own column, which would
+ * say it again on each row, goes (`omitWhenSame`; an export keeps both). Rows of several units keep the column as it is.
+ */
+export function unitInHeader<C extends TableWidthColumn & { id: string; label: string; omitWhenSame?: boolean }>(
+  columns: readonly C[],
+  units: readonly string[],
+  figureIds: readonly string[],
+  unitId = "unit",
+): C[] {
+  const unit = units.length >= 2 && units.every((value) => value === units[0]) ? units[0] : null;
+  if (!unit) return [...columns];
+  return columns.map((column) => {
+    if (column.id === unitId) return { ...column, omitWhenSame: true };
+    if (!figureIds.includes(column.id)) return column;
+    const label = `${column.label} ${unit}`;
+    return { ...column, label, width: Math.max(column.width, displayWidth(label)) };
+  });
+}
 const WEB_CELL_UNIT = "var(--cell-w)";
 
 /** Space the sort indicator (" \u25b2") needs on top of the header label. */

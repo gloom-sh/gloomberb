@@ -35,7 +35,7 @@ const STAT_COLUMNS: DataTableColumn[] = [
   { id: "high", label: "52w high", width: 9, align: "right" },
   { id: "rank", label: "Rank", width: 6, align: "right" },
   { id: "percentile", label: "Pctl", width: 6, align: "right" },
-  { id: "samples", label: "Sessions", width: 9, align: "right" },
+  { id: "samples", label: "Sessions", width: 9, align: "right", omitWhenSame: true },
 ];
 
 export function IvHistoryPane({ width, height, focused }: PaneProps) {

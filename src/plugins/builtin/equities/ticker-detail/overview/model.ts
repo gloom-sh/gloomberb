@@ -24,14 +24,13 @@ import type { BrokerAccount } from "../../../../../types/trading";
 import {
   MISSING_VALUE,
   formatCompact,
-  formatCompactCurrency,
   formatCurrency,
   formatNumber,
   formatLevelPercent,
   formatPercent,
   formatPercentRaw,
 } from "../../../../../utils/format";
-import {
+import { formatCompactMoney,
   formatMarketCostWithCurrency,
   formatMarketPriceWithCurrency,
   formatMarketQuantity,
@@ -315,7 +314,7 @@ export function buildOverviewStats({
   // Amounts no source names the currency of are bare; the first says so after it, once for all of them.
   let unsourcedSaid = false;
   const reported = (value: number, currency: string | undefined, perShare = false): Pick<StatField, "value" | "detail"> => {
-    const text = formatReportedMoney(value, currency, perShare);
+    const text = perShare ? formatReportedMoney(value, currency, true) : formatCompactMoney(value, currency, { locale: getLanguage() });
     if (currency?.trim() || unsourcedSaid || !Number.isFinite(value)) return { value: text };
     unsourcedSaid = true;
     return { value: text, detail: [REPORTING_CURRENCY_NOT_SOURCED, "currency not sourced"] };
@@ -337,7 +336,7 @@ export function buildOverviewStats({
   }
   // Price-derived statistics follow the quote; see live-valuation for when a stored figure is kept.
   // Market cap and EV read in the currency they are reported in, as the revenue and income beside them do, with
-  // the base currency's figure after them where it differs and a rate is held: 19.46T JPY 123.05B USD.
+  // the base currency's figure after them where it differs and a rate is held: ¥19.46T $123.05B.
   const inBase = (value: number, currency: string): StatField["conversion"] => {
     const from = heldCurrencyUnit(currency);
     if (!from.currency || (from.currency === baseCurrency && from.divisor === 1)) return undefined;
@@ -348,14 +347,14 @@ export function buildOverviewStats({
       fxTime: cross.asOf == null ? null : new Date(cross.asOf).toISOString() };
   };
   const convertedText = (conversion: StatField["conversion"]) => conversion
-    ? formatCompactCurrency(conversion.value, conversion.currency, { fixedDecimals: true, locale: getLanguage() }) : undefined;
+    ? formatCompactMoney(conversion.value, conversion.currency, { fixedDecimals: true, locale: getLanguage() }) : undefined;
   const capitalization = regularSessionMarketCapitalization({ quote, fundamentals })
     ?? (coin?.marketCap == null ? null : { value: coin.marketCap, currency: "USD" });
   if (capitalization) {
     const conversion = inBase(capitalization.value, capitalization.currency);
     stats.push({
       label: "Market Cap",
-      value: formatCompactCurrency(capitalization.value, capitalization.currency, { fixedDecimals: true, locale: getLanguage() }),
+      value: formatCompactMoney(capitalization.value, capitalization.currency, { fixedDecimals: true, locale: getLanguage() }),
       detail: convertedText(conversion),
       conversion,
     });
@@ -541,9 +540,10 @@ export function buildOverviewStats({
         ? conversion.rate : appCrossRate(from, incomeCurrency, (code) => valuationFxRates.get(code))?.rate)
       : undefined;
     const convert = rate != null && Number.isFinite(rate) && rate > 0;
-    const value = convert ? formatReportedMoney(cashFlow * rate, incomeCurrency) : formatReportedMoney(cashFlow, from);
+    const compactMoney = (amount: number, currency?: string) => formatCompactMoney(amount, currency, { locale: getLanguage() });
+    const value = convert ? compactMoney(cashFlow * rate, incomeCurrency) : compactMoney(cashFlow, from);
     const through = filed && [formatDay(filed.through), formatDay(filed.through, "no-year")];
-    const native = convert ? formatReportedMoney(cashFlow, from) : undefined;
+    const native = convert ? compactMoney(cashFlow, from) : undefined;
     const detail = !from ? ["currency unknown"] : through
       ? [`TTM to ${through[0]}${native ? ` · ${native}` : ""}`, ...through.map((day) => `to ${day}`)]
       : native ? [native] : undefined;
@@ -594,7 +594,7 @@ export function buildOverviewStats({
     const conversion = inBase(enterpriseValue.value, enterpriseValue.currency);
     const converted = convertedText(conversion);
     // The base currency's figure first, as Market Cap's beside it, then how it was reached: GOOGL for a EUR reader
-    // read "3.51T USD computed" with no EUR figure. Every form keeps the figure, so the rate note stays with it, and
+    // read "$3.51T computed" with no EUR figure. Every form keeps the figure, so the rate note stays with it, and
     // "calc." keeps both in a 1280 px report's column.
     const reachedForms = typeof reached === "string" ? [reached] : reached ?? [];
     const besideBase = reachedForms.at(-1) === "computed" ? [...reachedForms, "calc."] : reachedForms;
@@ -603,7 +603,7 @@ export function buildOverviewStats({
       : converted ?? reached;
     stats.push({
       label: "EV",
-      value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency, { locale: getLanguage() }),
+      value: formatCompactMoney(enterpriseValue.value, enterpriseValue.currency, { locale: getLanguage() }),
       detail,
       conversion,
     });

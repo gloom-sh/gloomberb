@@ -18,6 +18,7 @@ import {
 import { WebAudioPlayer } from "./desktop/audio-player";
 import { WebDialogActions, WebKeyHint, WebKeyHintsLine } from "./desktop/dialog-actions";
 import { WebPopover } from "./desktop/popover";
+import { TickerHoverCards } from "./ticker-hover-card";
 import { WebQueryBar } from "./desktop/query-bar";
 import { WebMenu } from "./desktop/menu";
 import { WebIcon, WebIconButton } from "./desktop/icons";
@@ -81,6 +82,7 @@ export function createDomUiHost(
     Button: WebButton,
     Checkbox: WebCheckbox,
     Popover: WebPopover,
+    TickerHoverCards,
     QueryBar: WebQueryBar,
     Menu: WebMenu,
     Icon: WebIcon,

@@ -125,7 +125,7 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
 
   const renderCell = useCallback((row: ShortWatchRow, column: WatchColumn): DataTableCell => {
     switch (column.id) {
-      case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+      case "symbol": return { text: row.symbol, listing: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "setup": return { text: rowSetup(row),
         color: row.error || row.return1M == null || row.setup === "crowded-rising" ? colors.warning : colors.textDim };
       case "percentFloat": return { text: row.percentFloat == null ? MISSING_VALUE : `${formatNumber(row.percentFloat, 1)}%`,

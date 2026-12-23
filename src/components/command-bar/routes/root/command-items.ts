@@ -192,6 +192,10 @@ export function createRootCommandItemBuilder({
         return state.config.newestPeriod === "right"
           ? "Currently newest on the right: periods run oldest to newest in FA and every table with a column per period"
           : "Currently newest on the left: periods run newest to oldest in FA and every table with a column per period";
+      case "toggle-row-height":
+        return state.config.rowHeight === "roomy"
+          ? "Currently roomy: switch back to fit more rows"
+          : "Currently compact: switch to give every row more room at the same text size";
       case "toggle-crash-reports":
         return state.config.telemetry?.crashReports === false ? "Currently off" : "Currently on";
       case "toggle-usage-counts":
@@ -217,6 +221,8 @@ export function createRootCommandItemBuilder({
       // The code typed after it, else the one set now.
       case "base-currency":
         return arg.trim().toUpperCase() || state.config.baseCurrency;
+      case "toggle-row-height":
+        return state.config.rowHeight === "roomy" ? "roomy" : "compact";
       case "toggle-crash-reports":
         return state.config.telemetry?.crashReports === false ? "off" : "on";
       case "toggle-usage-counts":
@@ -257,6 +263,8 @@ export function createRootCommandItemBuilder({
         return "settings return strip what changed moves alerts earnings reported since away recap welcome back";
       case "toggle-newest-period":
         return "settings newest oldest latest most recent period periods order reverse flip chronological left right columns fiscal years quarters financial statements ratios fa";
+      case "toggle-row-height":
+        return "settings density dense compact roomy comfortable spacing taller rows line height padding";
       case "open-in-desktop-app":
         return "desktop app continue hand off handoff native installed mac macos";
       case "quit":

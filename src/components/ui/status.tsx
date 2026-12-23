@@ -8,6 +8,8 @@ import { Spinner } from "./loading";
 import { ButtonActionScope } from "./action-scope";
 import { blendForContrast, higherContrast } from "../../theme/color-utils";
 import { Button } from "./button";
+import { formatDaysInText } from "../../utils/day-format";
+import { usePaneFooter } from "../layout/pane/footer/registration";
 
 /** Asking again from an empty or failed state. */
 export interface StatusRetry {
@@ -28,6 +30,8 @@ export interface EmptyStateProps {
   message?: string;
   hint?: string;
   actions?: ReactNode;
+  /** A faint sketch of the filled pane (TableExample), under everything else. */
+  example?: ReactNode;
   retry?: StatusRetry;
   status?: "empty" | "error";
 }
@@ -182,7 +186,7 @@ export function EmptyState(props: EmptyStateProps) {
   return <EmptyStateBody {...props} feedback={feedback} domId={id} inset={flush} />;
 }
 
-function EmptyStateBody({ title, message, hint, actions, retry, status = "empty", feedback, domId, inset = false }: EmptyStateProps & {
+function EmptyStateBody({ title, message, hint, actions, example, retry, status = "empty", feedback, domId, inset = false }: EmptyStateProps & {
   feedback: RetryFeedback;
   domId?: string;
   /** Desktop: take the pane's state inset (see useFlushInPane). */
@@ -190,6 +194,11 @@ function EmptyStateBody({ title, message, hint, actions, retry, status = "empty"
 }) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  usePaneFooter(
+    `status-body:${useId()}`,
+    () => status === "error" ? { said: [title, ...(message ? [message] : [])] } : null,
+    [message, status, title],
+  );
   const retryButton = retry ? (
     <Button
       label={retry.label ?? "Retry"}
@@ -220,6 +229,7 @@ function EmptyStateBody({ title, message, hint, actions, retry, status = "empty"
       {retry && feedback.checkedAt !== null && (
         <Box><Text fg={colors.textMuted} wrapText>{retryNote(retry, status, feedback.checkedAt)}</Text></Box>
       )}
+      {example}
     </Box>
   );
 }
@@ -237,7 +247,7 @@ export function Notice({ children, tone = "warning", variant = "inline" }: Notic
   const { id, flush } = useFlushInPane(native === true && variant === "inline");
   const color = tone === "muted" ? colors.textDim : colors[tone];
   const status = tone === "negative" ? "error" : "notice";
-  const body = typeof children === "string" ? readableError(children) : children;
+  const body = typeof children === "string" ? formatDaysInText(readableError(children)) : children;
   // Inline feedback keeps its original single-text shape: a flex row here collapses inside content-sized parents.
   if (variant !== "callout") {
     return (
@@ -272,7 +282,8 @@ export function loadingText(thing?: string): string {
 
 /** The one failure phrasing: "<Thing> unavailable." */
 export function unavailableText(thing: string): string {
-  return tf("{thing} unavailable.", { thing: tc("pane-subject", thing) });
+  const text = tf("{thing} unavailable.", { thing: tc("pane-subject", thing) });
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export interface PaneStatusBodyProps {
@@ -288,6 +299,8 @@ export interface PaneStatusBodyProps {
   /** One more line under the empty message, as `EmptyState`'s `hint`. */
   emptyHint?: string;
   actions?: ReactNode;
+  /** A faint sketch of the filled pane under the empty state, as `EmptyState`'s `example`. */
+  example?: ReactNode;
   /** Asking again from the error or empty state; see StatusRetry. */
   retry?: StatusRetry;
   align?: "start" | "center";
@@ -311,6 +324,7 @@ export function PaneStatusBody({
   emptyMessage,
   emptyHint,
   actions,
+  example,
   retry,
   align = "start",
   width,
@@ -348,6 +362,7 @@ export function PaneStatusBody({
             : emptyMessage}
           hint={status === "empty" ? emptyHint : undefined}
           actions={actions}
+          example={status === "empty" ? example : undefined}
           retry={retry}
           feedback={feedback}
         />

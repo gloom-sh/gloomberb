@@ -181,6 +181,8 @@ export interface TickerListTableViewProps {
   emptyHint?: string;
   /** Buttons under the empty table's title and hint, for what the reader can do about it (Import CSV). */
   emptyActions?: ReactNode;
+  /** A faint sketch of the filled list under the empty one (TableExample). */
+  emptyExample?: ReactNode;
   /** Rows after the tickers that add them up; shown only beside at least one ticker. */
   summaryRows?: readonly TickerTableSummaryRow[];
   /**
@@ -348,6 +350,7 @@ export function TickerListTableView({
   emptyTitle = t("No tickers."),
   emptyHint,
   emptyActions,
+  emptyExample,
   addTickerShortcut,
   summaryRows,
   groups,
@@ -415,15 +418,15 @@ export function TickerListTableView({
     }
 
     const { text, note, color, onPress, value, valueUnit, backgroundColor } = resolveCellRef.current.resolve(column, ticker, financials);
-    const shouldFlash = flashSymbolsRef.current.has(ticker.metadata.ticker)
-      && flashesOnQuoteTick(column.id, financials?.quote);
+    const tick = flashesOnQuoteTick(column.id, financials?.quote) ? flashSymbolsRef.current.get(ticker.metadata.ticker) : undefined;
     return {
       text,
       ...(note ? { note } : {}),
       ...(value !== undefined ? { value } : {}),
       ...(valueUnit ? { valueUnit } : {}),
       color: color || (rowState.selected ? colors.selectedText : undefined),
-      attributes: shouldFlash ? TextAttributes.DIM : TextAttributes.NONE,
+      ...(tick ? { tick } : {}),
+      ...(column.id === "ticker" ? { listing: ticker.metadata.ticker } : {}),
       ...(backgroundColor ? { backgroundColor } : {}),
       // Any other button falls through to the row, so a right click still opens its menu.
       onMouseDown: onPress ? (event: TableMouseEvent) => {
@@ -604,6 +607,7 @@ export function TickerListTableView({
       emptyStateTitle={emptyTitle}
       emptyStateHint={resolvedEmptyHint}
       emptyStateActions={emptyActions}
+      emptyStateExample={emptyExample}
       virtualize={virtualize}
       overscan={overscan}
       rootBefore={rootBefore}

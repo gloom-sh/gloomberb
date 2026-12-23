@@ -26,7 +26,7 @@ import { companyLabel } from "./ticker-first";
 import { commandShortcutQuery, shortcutArgument, type parseRootShortcutIntent } from "./shortcuts";
 import type { CommandBarRoute } from "../../workflow/types";
 import { createRootCommandItemBuilder } from "./command-items";
-import { buildRootShortcutItem, overviewResult, type OpenDescription } from "./shortcut-items";
+import { buildRootShortcutItem, lookupInstrument, overviewResult, type OpenDescription } from "./shortcut-items";
 import { buildHelpArgumentItems } from "./help-items";
 import { buildStartHereItems } from "./start-here";
 import { showsCommandBarIntro } from "../../../../app/command-bar-intro";
@@ -378,6 +378,7 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
         if (item.disabled) continue;
         const chart = rootShortcutIntent.prefix === "GP";
         item.lookup = chart ? "chart" : "function";
+        if (!comparison) item.prefetchInstrument = lookupInstrument(symbol);
         item.label = comparison ? `Compare ${symbol.split(",").map(companyLabel).join(" and ")}`
           : chart ? `Chart ${companyLabel(symbol)}` : `${item.label} for ${companyLabel(symbol)}`;
       }

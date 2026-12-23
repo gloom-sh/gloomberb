@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { Button, ExternalLinkText, PaneLinkMenu } from "../../../../../components";
 import { CompanyLogo } from "../../../../../components/company-logo";
+import { usePriceTick } from "../../../../../components/quote-flash";
+import { tickTextProps } from "../../../../../components/ui/tick";
 import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
 import { t, tf } from "../../../../../i18n";
 import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, type MarketFormatOptions } from "../../../../../market-data/market/format";
@@ -107,6 +109,7 @@ export function CompanyQuote(props: QuoteProps) {
   const { minute, eligible } = props.europe;
   const headline = minute ?? quote;
   const regular = getRegularSessionDisplay(headline)!;
+  const tick = usePriceTick(ticker.metadata.ticker, regular.price);
   const book = !minute && (quote.ask != null || quote.bid != null);
   const { askPrice, bidPrice, spreadText } = quoteBookPrices(quote, options);
   const price = (value: number | undefined) => formatMarketPriceWithCurrency(value, quote.currency, options);
@@ -175,7 +178,8 @@ export function CompanyQuote(props: QuoteProps) {
       </Box>
       <Box flexDirection="row" justifyContent="flex-end" width={priceCells}>
         <Text fg={ink} attributes={lead ? TextAttributes.BOLD : undefined}
-          style={native && lead ? { fontSize: width < 50 ? "var(--gloom-type-body)" : "var(--gloom-type-heading)", lineHeight: 1 } : undefined}>{value}</Text>
+          {...tickTextProps(lead ? tick : undefined, native === true, colors,
+            lead ? { fontSize: width < 50 ? "var(--gloom-type-body)" : "var(--gloom-type-heading)", lineHeight: 1 } : undefined)}>{value}</Text>
       </Box>
     </Box>
   );

@@ -144,6 +144,7 @@ export function renderWorldIndexCell(
     case "symbol":
       return {
         text: entry.shortName,
+        listing: entry.symbol,
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };

@@ -7,6 +7,7 @@ import { colors, priceColor } from "../../../../theme/colors";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../../market-data/market/format";
+import { formatDay } from "../../../../utils/day-format";
 import { getRegularSessionDisplay } from "../../../../market-data/market/status";
 import { reconcileUsDailyClose } from "../../../../time-series/session-bar";
 import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../../utils/options";
@@ -715,7 +716,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // volume is the last session's, which is not the day the counts are read on.
   const volumeSession = strikeChain ? optionQuoteSession(strikeChain, effectiveExchange || undefined) : null;
   const volumeSessionText = volumeSession ? volumeSessionLabel(volumeSession) : "";
-  const volumeSessionShortText = volumeSession ? `Vol ${volumeSession.slice(5)}` : "";
+  const volumeSessionShortText = volumeSession ? `Vol ${formatDay(volumeSession, "no-year")}` : "";
   useRemoteUiNode(volumeSessionText ? {
     role: "report-notice",
     label: "Volume session",
@@ -744,7 +745,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // stays, before the spot and the contract under the cursor give way, and a picture of the pane keeps it.
   const openInterestShown = shownFieldIds.includes("openInterest");
   const openInterestDateText = strikeChain && !listedOpenInterest.loading ? openInterestAsOfLabel(openInterestAsOf) : "";
-  const openInterestShortText = openInterestAsOf?.date ? `OI ${openInterestAsOf.date.slice(5)}` : "OI undated";
+  const openInterestShortText = openInterestAsOf?.date ? `OI ${formatDay(openInterestAsOf.date, "no-year")}` : "OI undated";
   // How IV was solved is said while the chain shows a figure that was not: a strike with no two-sided
   // out-of-the-money quote has its IV read off the neighbouring strikes, and its cell leads with "~".
   const ivFilledShown = shownFieldIds.includes("iv") && rows.some((row) => row.impliedVolatilityFilled && row.impliedVolatility != null);

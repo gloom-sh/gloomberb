@@ -10,6 +10,7 @@ import { type FiredAlertInput } from "./fired-log";
 import { firedAlertAction } from "./fired-open";
 import { formatIvLevel, IV_LEVEL_NAMES, researchAlertDescription } from "./research-builder";
 import { readResearchRule, type IvLevelMetric, type ResearchAlertConfig } from "./research-rules";
+import { formatDay } from "../../../../utils/day-format";
 import { formatReaderClockLabel, parseInstant, readerDate } from "../../../../utils/utc-time";
 import { nextArming } from "./arming";
 
@@ -169,7 +170,7 @@ function ivLevelMessage(config: ResearchAlertConfig, value: number): string {
 }
 
 /**
- * An IV level rule's last check, for its row: "52.31% · quotes 10-23 04:14 SGT, 15 min delayed" on the reader's clock, the reason
+ * An IV level rule's last check, for its row: "52.31% · quotes 23 Oct 04:14 SGT, 15 min delayed" on the reader's clock, the reason
  * there was no reading, or that the running app has not checked it yet.
  */
 export function ivLevelCheckText(rule: Pick<EventAlertRule, "value">, check: IvLevelCheck | undefined): string {
@@ -177,7 +178,7 @@ export function ivLevelCheckText(rule: Pick<EventAlertRule, "value">, check: IvL
   const metric = readResearchRule("iv_level", rule.value)?.metric as IvLevelMetric | undefined;
   if (check.value == null || !metric) return check.error ? `No usable reading: ${check.error}` : "No usable reading";
   const quoted = check.quoteAt ? parseInstant(check.quoteAt) : Number.NaN;
-  const when = Number.isFinite(quoted) ? `quotes ${readerDate(quoted).slice(5)} ${formatReaderClockLabel(quoted)}` : null;
+  const when = Number.isFinite(quoted) ? `quotes ${formatDay(readerDate(quoted), "no-year")} ${formatReaderClockLabel(quoted)}` : null;
   return [formatIvLevel(metric, check.value), [when, check.source].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
 }
 

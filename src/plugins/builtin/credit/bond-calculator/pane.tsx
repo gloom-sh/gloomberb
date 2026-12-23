@@ -1,4 +1,4 @@
-import { dayCell } from "../../../../components/ui/day-cell";
+import { dayCell, formatDay } from "../../../../components/ui/day-cell";
 import { MISSING_VALUE, signedFixed } from "../../../../utils/format";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Box, ScrollBox } from "../../../../ui";
@@ -141,7 +141,7 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
           <Section title="Per 100 face">
             {metricRows.map((row, index) => <Box key={index} flexDirection={paired ? "row" : "column"}>{row.map((metric) => <KeyValueRow key={metric.label} {...metric} width={metricWidth} color={index === 0 ? colors.textBright : undefined} />)}</Box>)}
           </Section>
-          <Section title={result.spread ? `Treasury · as of ${result.spread.asOf}` : "Treasury"}>
+          <Section title={result.spread ? `Treasury · as of ${formatDay(result.spread.asOf)}` : "Treasury"}>
             <KeyValueRow label="Spread" value={result.spread ? `${signedFixed(result.spread.spreadBps, 1)} bp` : "Unavailable"} width={availableWidth} color={result.spread ? colors.borderFocused : colors.textMuted} />
             {result.spread ? <KeyValueRow label="Par yield" value={`${fixed(result.spread.benchmarkPercent)}%`} width={availableWidth} /> : null}
           </Section>

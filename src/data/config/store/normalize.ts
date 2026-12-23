@@ -119,6 +119,7 @@ export function normalizeLoadedConfig(
     ...(candidate.csvDecimal === "comma" ? { csvDecimal: "comma" as const } : {}),
     // Only the right is saved; the left is the default.
     ...(candidate.newestPeriod === "right" ? { newestPeriod: "right" as const } : {}),
+    ...(candidate.rowHeight === "roomy" ? { rowHeight: "roomy" as const } : {}),
     disabledSources: sanitizeUniqueStringList(candidate.disabledSources ?? defaults.disabledSources),
     pluginConfig: sanitizePluginConfig(candidate.pluginConfig),
     theme: sanitizeTheme(candidate.theme, defaults.theme),
@@ -213,6 +214,7 @@ export function normalizeConfigForSave(config: AppConfig): AppConfig {
   // Only the right is saved; the left is the default.
   delete persisted.newestPeriod;
   if (config.newestPeriod === "right") persisted.newestPeriod = "right";
+  if (config.rowHeight !== "roomy") delete persisted.rowHeight;
   delete persisted.systemThemes;
   Object.assign(persisted, withSystemThemes(config.systemThemes));
 

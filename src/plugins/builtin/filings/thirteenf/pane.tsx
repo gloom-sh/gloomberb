@@ -269,7 +269,10 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
       }}
     />
   );
-  const rootBefore = renderQueryBar();
+  // Funds of one quarter have no Period column (`omitWhenSame`): the bar over them says which.
+  const firstPeriod = sortedRows[0]?.periodOfReport;
+  const sharedPeriod = firstPeriod && sortedRows.length >= 2 && sortedRows.every((row) => row.periodOfReport === firstPeriod) ? firstPeriod : null;
+  const rootBefore = renderQueryBar(sharedPeriod ? tf("holdings on {date}", { date: filingDayText(sharedPeriod) }) : undefined);
 
   const emptyTitle = loading
     ? ownershipText("Loading 13F funds...")

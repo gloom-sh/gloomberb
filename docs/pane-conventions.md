@@ -21,6 +21,7 @@ Desktop and web views adhere to a fixed token scale enforced by CI:
 - **One floor:** every pane body is the page colour (`paneBg()`), as tables and charts are. Focus shows in the title bar and frame, never in the body's tint.
 - **Text levels:** `textBright` for what a row is, `text` for figures and prose, `textDim` for labels and metadata, `textMuted` for hints. A theme keeps them four steps apart (`src/theme/themes.ts`), so pick by meaning, never to make something a little lighter.
 - **Tones mean one thing:** `warning` asks for attention (stale, delayed, a limit close by, a mixed-up figure), `positive` and `negative` say which way a figure went. A chart's only line takes the accent (`borderFocused`), a figure that matters `textBright`, and series told apart by name the palette (`SERIES_COLORS`).
+- **Motion:** state changes fade in about 110 ms and overlays in at most 180 ms, nothing loops at rest, and `prefers-reduced-motion` turns all of it off.
 - **Selection:** the focused pane's chosen row is the selection at full strength; every other pane's is the quiet one. Tables get both from `--gloom-selected`; anything else drawing a selection uses `useSelectionFill`.
 - **Literals check:** `src/architecture/ui-literals.test.ts` catches raw type/weight/radius/shadow/colour literals outside `src/architecture/ui-literals-allowlist.json`.
 
@@ -47,9 +48,29 @@ The pane footer is the pane's most valuable row. Show ONLY what the reader needs
 ## Lists, tables, charts, and tabs
 
 - **Tables:** use `DataTableView` with right-aligned numbers, `MISSING_VALUE` (`-`) for missing cells, keyboard + mouse selection, sortable headers, and `usePaneRefreshKey` for `r`.
+- **Columns that say nothing go:** `omitWhenSame` hides a column whose rows all read alike, `omitWhenEmpty` one with nothing in it; exports keep both. Say the shared fact once instead: a unit in the figures' header (`unitInHeader`), a date or a period in the footer.
+- **A listing in a cell:** set the cell's `listing` (`listingCell` does), so the desktop and the web show its price and year when the pointer rests on it. `TickerBadge` has it built in.
+- **Moving prices:** a cell takes `tick` (`useQuoteFlashMap`) for the brief wash when its figure moves. Never animate a figure any other way.
+- **Copy and menus:** on the desktop every table offers its cell and its row on a right click, and everywhere it copies its row on `Cmd+C` by itself. Add only what is the pane's own.
 - **Chart over table:** use `ChartTableHeader` + `useChartTableSelection` so selecting a row highlights the chart point and vice versa.
 - **Tabs:** use `usePaneTabs` (`dense: true` when compact). Keep tab state in `usePluginPaneState`.
+- **Empty panes:** say what is missing in one line, offer the one action that fills it, and pass `example` (`TableExample`) where a new reader would not know what the pane is for: three made-up rows, dimmed, never in a capture or an export. A table that never had a row hides its header by itself.
+- **Failures:** said once. When the body says why nothing loaded (`PaneStatusBody`, `EmptyState` with `status="error"`), a footer status with the same words is dropped by itself.
+- **Trees:** a name's place is its leading blanks, two a level; a group's chevron stands at its own level, so its lines read under its name.
+- **Names in a status:** the name the row shows (`DXY stale`), never the feed's symbol (`DX-Y.NYB`); see `quoteBoardStatus`.
+- **Boards with a list of their own** open on it when no ticker is typed (`argOptional` without `openWithoutArg`), never on a form with nothing to fill.
+- **Tooltips:** give a control `title`; the desktop and the web draw it in the app's own style. Never use the browser's.
 - **Forms:** use `FieldRow`, `Input`, `Select`, `Button`, and `openFormModal` / `choiceDialog` / `textPromptDialog`. Never intercept printable keys while an input is focused (`useAppInputCapture`).
+
+## One date format
+
+A calendar day reads `21 Aug 2026`, or `21 Aug` where the year is plain: `formatDay`, `dayCell` in a table, `formatDaysInText` for a day inside a sentence. Stat grids, key-value rows, query bars, notices and footers write a raw `2026-08-21` this way by themselves. Exports keep the ISO day, and a day cell carries it as its `value`.
+
+## Money
+
+- **Panes** put the currency's sign first, after a minus: `$3.22T`, `HK$4.87B`, `-€77.30M` (`formatCompactMoney`), and `formatMarketPriceWithCurrency` for a price. A minor unit (pence, cents) keeps its code after the figure.
+- **A column in one currency** names it in the header (`EPS USD`) and leaves the cells bare.
+- **The CLI and exports** write the code (`3.22T USD`), as their text leaves the screen that says which dollar.
 
 ## Times
 

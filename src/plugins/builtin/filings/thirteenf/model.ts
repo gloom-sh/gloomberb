@@ -1067,7 +1067,7 @@ export function buildBrowserColumns(
   return [
     { id: "fund", label: "FUND", width: 18, align: "left", flexGrow: 1 },
     { id: "cik", label: "CIK", width: cikWidth, align: "left" },
-    { id: "period", label: "PERIOD", width: periodWidth, align: "left" },
+    { id: "period", label: "PERIOD", width: periodWidth, align: "left", omitWhenSame: true },
     ...(retWidth > 0 ? [{ id: "estQuarterReturn" as const, label: "EST 13F", width: retWidth, align: "right" as const }] : []),
     { id: "value", label: rankedByReportedValue ? "REPORTED VALUE" : "VALUE", width: valueWidth, align: "right" },
     { id: "rows", label: "ROWS", width: rowsWidth, align: "right" },

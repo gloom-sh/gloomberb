@@ -24,7 +24,7 @@ const TRADES: DataTableColumn[] = [
   { id: "size", label: "SHARES", width: 12, align: "right" },
   { id: "venue", label: "VENUE", width: 9, align: "left" },
   { id: "conditions", label: "CONDITIONS", width: 12, align: "left", flexGrow: 1 },
-  { id: "tape", label: "TAPE", width: 4, align: "left" },
+  { id: "tape", label: "TAPE", width: 4, align: "left", omitWhenSame: true },
 ];
 const QUOTES: DataTableColumn[] = [
   { id: "time", label: "TIME ET", width: 13, align: "left" },

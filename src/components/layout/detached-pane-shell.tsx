@@ -240,7 +240,6 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
       label: locked ? "Unlock Pane" : "Lock Pane",
       onSelect: togglePaneLock,
     });
-    items.push({ id: "close-pane", label: "Close Pane", accelerator: accelerators.close, onSelect: closePane });
     // Windows draws its own window buttons here, and a popped-out window has no
     // command bar, so the menu is their keyboard path.
     if (showWindowControls && rendererHost.controlWindow) {
@@ -250,6 +249,10 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
         { id: "window-maximize", label: "Maximize Window", onSelect: () => { void rendererHost.controlWindow?.("toggle-maximize"); } },
       );
     }
+    items.push(
+      contextMenuDivider("detached:close-divider"),
+      { id: "close-pane", label: "Close Pane", accelerator: accelerators.close, onSelect: closePane },
+    );
     return items;
   };
 
@@ -451,6 +454,10 @@ export function DetachedPaneShell({ pluginRegistry, desktopWindowBridge }: Detac
               menuState={menuState}
               hoveredMenuItemId={null}
               onClose={() => setMenuState(null)}
+              onChoose={(entry) => {
+                setMenuState(null);
+                entry.action();
+              }}
               onHoverItem={() => {}}
             />
           </Box>

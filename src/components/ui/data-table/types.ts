@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from "react";
 import type { ScrollBoxRenderable } from "../../../ui";
 import type { ColumnConfig } from "../../../types/config";
+import type { PriceTick } from "../tick";
 
 export type DataTableColumn = Pick<
   ColumnConfig,
@@ -62,6 +63,10 @@ export interface DataTableCell {
   /** Keeps cell `color` on selected rows when `selectedTextOverridesCellColor` is set. */
   keepColorWhenSelected?: boolean;
   backgroundColor?: string;
+  /** The listing this cell names (`NVDA`, `7203:TSE`): the desktop and the web show its price and chart when the pointer rests on it. */
+  listing?: string;
+  /** The figure just moved this way: a brief wash in the direction's colour. */
+  tick?: PriceTick;
   attributes?: number;
   onMouseDown?: (event: any) => void;
 }
@@ -228,6 +233,8 @@ export interface DataTableProps<
   emptyStateHint?: string;
   /** Action buttons rendered under `emptyStateTitle` (e.g., Clear search). */
   emptyStateActions?: ReactNode;
+  /** A faint sketch of the filled table (TableExample) under the empty state on the desktop and the web. */
+  emptyStateExample?: ReactNode;
   virtualize?: boolean;
   /** Sizes the table to fit all rows inline without internal scrolling (e.g., shortcut tables). */
   fitRows?: boolean;

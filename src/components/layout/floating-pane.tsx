@@ -139,7 +139,7 @@ export function FloatingPaneWrapper({
           footer={footer}
           focused={focused}
           width={width}
-          reserveRight={2}
+          reserveRight={nativePaneChrome ? 3 : 2}
           showBorder={!nativePaneChrome && !focused}
         />
       )}

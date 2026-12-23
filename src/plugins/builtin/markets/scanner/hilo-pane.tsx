@@ -94,6 +94,7 @@ function renderCell(
     case "symbol":
       return {
         text: row.symbol,
+        listing: row.symbol,
         color: sideColor,
         attributes: TextAttributes.BOLD,
       };

@@ -8,6 +8,7 @@ import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../../util
 import { extendedSessionStateLabel, type ExtendedSession } from "../../../../market-data/market/status";
 import type { MarketMoverColumn, MarketMoverRow } from "./model";
 import { fiftyTwoWeekPositionPercent, formatMoverPrice, moverExtendedMove, moverReferencePrice } from "./model";
+import { publicTickerKey } from "../../../../utils/exchanges";
 
 export function formatVolRatio(ratio: number | null): string {
   if (ratio == null || !Number.isFinite(ratio) || ratio < 0) return MISSING_VALUE;
@@ -87,6 +88,7 @@ export function renderMarketMoverCell(
     case "symbol":
       return {
         text: row.symbol,
+        listing: publicTickerKey(row.symbol, row.exchange),
         color: colors.textBright,
         attributes: TextAttributes.BOLD,
       };

@@ -12,6 +12,8 @@ export interface ToastOptions {
   title?: string;
   subtitle?: string;
   duration?: number;
+  /** What the notice is about: a newer one with the same key takes its place instead of stacking under it. */
+  key?: string;
   action?: ToastAction;
   /** Rendered next to `action`. Use for a dismissing counterpart such as snooze. */
   secondaryAction?: ToastAction;
@@ -81,7 +83,8 @@ export function createToastStore(): ToastStore {
     const id = nextToastId++;
     // Only the newest MAX_VISIBLE_TOASTS render, so anything past the cap is
     // unreachable. Keeping it would let a dismissal resurface a stale toast.
-    const kept = [...toasts, { id, body, tone, options }].slice(-MAX_RETAINED_TOASTS);
+    const others = options?.key ? toasts.filter((toast) => toast.options?.key !== options.key) : toasts;
+    const kept = [...others, { id, body, tone, options }].slice(-MAX_RETAINED_TOASTS);
     for (const dropped of toasts) {
       if (!kept.some((toast) => toast.id === dropped.id)) clearTimer(dropped.id);
     }

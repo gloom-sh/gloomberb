@@ -12,6 +12,10 @@ Run `HELP` inside the app for a searchable index of every command and shortcut, 
 - Press `?` inside any pane to open its documentation; press `r` to refresh; press `,` for pane settings.
 - Use `Alt+Up` / `Alt+Down` instead of `[` / `]` for pane items (such as expiries or sort columns), `Ctrl+Alt+PageUp` / `Ctrl+Alt+PageDown` instead of `{` / `}` for nested views, and `Alt+PageUp` / `Alt+PageDown` instead of `(` / `)` for third-level views. Press `.` for the focused pane's menu, or rebind the pairs under **Help → Shortcuts → Navigation**.
 - Link panes by colour group from the pane header so picking a ticker in a watchlist or screener updates linked charts and research panes together.
+- Closing a pane shows **Undo** for a few seconds; it brings the pane back where it was.
+- `Cmd+C` (`Ctrl+C` on Windows, Linux and the web, `Ctrl+Shift+C` or `Alt+C` in a terminal) copies a table's selected row, ready to paste into a sheet. In the desktop app, right-click a cell to copy just that one.
+- The command bar shows a ticker's price, move and year beside the list as you walk it. On the desktop and the web, rest the pointer on a ticker in any table for the same card.
+- **Row Height** in the command bar (desktop and web) switches every table and pane between compact and roomy rows.
 - Run **Tidy Windows** from the command bar to tile floating panes cleanly, or `LAY` to save and switch named workspace layouts.
 - In tmux, or any terminal without the kitty keyboard protocol, `Ctrl+Shift` shortcuts arrive as plain `Ctrl`, so each also answers to `Alt` and the same letter (`Alt+G` tidies windows, `Alt+F` fills the window with the focused pane). The status bar and pane menus show that form there.
 

@@ -419,12 +419,17 @@ export function useListDelayFooter(delayMinutes: number | null, placement: strin
   const { hasLiveAccess } = usePlanAccess();
   const cloudPrompts = !!useCloudPromptUiProvider();
   const openUpgrade = useCloudUpgradeAction(placement, "plus");
-  return useMemo(() => delayMinutes == null ? null : delayedFooterSegment({
-    id: "list-delay",
-    detail: tf("{delay} delayed", { delay: tf("{count}m", { count: delayMinutes }) }),
-    showLabel: true,
-    onPress: !cloudPrompts || hasLiveAccess ? undefined : openUpgrade,
-  }), [cloudPrompts, delayMinutes, hasLiveAccess, language, openUpgrade]);
+  return useMemo(() => {
+    if (delayMinutes == null) return null;
+    const delay = tf("{count}m", { count: delayMinutes });
+    const upgrade = cloudPrompts && !hasLiveAccess;
+    return delayedFooterSegment({
+      id: "list-delay",
+      detail: upgrade ? tf("{delay} delayed · try Plus live", { delay }) : tf("{delay} delayed", { delay }),
+      delay,
+      onPress: upgrade ? openUpgrade : undefined,
+    });
+  }, [cloudPrompts, delayMinutes, hasLiveAccess, language, openUpgrade]);
 }
 
 export function useProFeatureWall(copy: ProFeatureWallCopy, size: { width: number; height: number }, options: { preview?: boolean } = {}): {

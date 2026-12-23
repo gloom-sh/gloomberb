@@ -87,7 +87,7 @@ export function GpuEquities({ board, index, models, locked, model, setModel, rel
     const lockedCell: DataTableCell = { text: "Pro", value: null, color: colors.textDim };
     const gapCell = row.gap === "pro" ? lockedCell : { text: "" };
     switch (column.id) {
-      case "symbol": return { text: row.symbol, color: colors.textBright, attributes: TextAttributes.BOLD };
+      case "symbol": return { text: row.symbol, listing: publicTickerKey(row.symbol, row.exchange), color: colors.textBright, attributes: TextAttributes.BOLD };
       case "source": {
         if (!gauge) return { text: gpuEquityGap(row) ?? "", color: colors.textDim };
         const name = gauge.source;

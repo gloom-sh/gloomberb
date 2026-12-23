@@ -26,7 +26,7 @@ import {
   buildInlineFilingContentTargets,
   useSecFilingContentCache,
 } from "../../filings/sec/filing-content";
-import { formatEventMetric, type EventRow } from "./event-model";
+import { eventMoney, type EventRow } from "./event-model";
 
 const SEC_EVENT_FILING_LIMIT = 50;
 const SEC_EVENT_MATCH_WINDOW_DAYS = 7;
@@ -111,10 +111,10 @@ function eventDetailTitle(row: EventRow): string {
 function eventSummaryLine(row: EventRow): string {
   return [
     row.period && row.period !== MISSING_VALUE ? row.period : null,
-    row.qEps != null ? `EPS ${formatEventMetric(row.qEps, row.epsCurrency, "eps")}` : null,
-    row.qRevenue != null ? `Rev ${formatEventMetric(row.qRevenue, row.revenueCurrency, "revenue")}` : null,
-    row.annualEps != null ? `Ann EPS ${formatEventMetric(row.annualEps, row.epsCurrency, "eps")}` : null,
-    row.annualRevenue != null ? `Ann Rev ${formatEventMetric(row.annualRevenue, row.revenueCurrency, "revenue")}` : null,
+    row.qEps != null ? `EPS ${eventMoney(row.qEps, row.epsCurrency, "eps")}` : null,
+    row.qRevenue != null ? `Rev ${eventMoney(row.qRevenue, row.revenueCurrency, "revenue")}` : null,
+    row.annualEps != null ? `Ann EPS ${eventMoney(row.annualEps, row.epsCurrency, "eps")}` : null,
+    row.annualRevenue != null ? `Ann Rev ${eventMoney(row.annualRevenue, row.revenueCurrency, "revenue")}` : null,
     row.value !== MISSING_VALUE ? row.value : null,
     row.detail || null,
   ].filter((line): line is string => !!line).join(" | ");

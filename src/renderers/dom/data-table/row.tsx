@@ -11,6 +11,7 @@ import type {
 import { tableCellReach, tableColumnLeadGap } from "../../../components/ui/table-layout";
 import { reportCellTime } from "../../../components/ui/data-table/render-cell";
 import { tableCellSpill } from "../../../components/ui/data-table/spill";
+import { tickStyle } from "../../../components/ui/tick";
 import { displayWidth } from "../../../utils/format";
 import { WebIcon } from "../desktop/icons";
 import { useFrozenColumnInsets } from "./frozen-column";
@@ -434,6 +435,8 @@ function WebDataTableRowInner<
       onMouseDown={(event) => {
         focusPane();
         onTableMouseDown?.(event);
+        // The right button asks for a menu (`onContextMenu` selects the row): it presses nothing.
+        if (event.button === 2) return;
         if (onRowMouseDown?.(item, index, eventWithCellCoordinates(event)) === true) {
           return;
         }
@@ -468,6 +471,7 @@ function WebDataTableRowInner<
           <div
             key={column.id}
             data-gloom-role="data-table-cell"
+            data-gloom-ticker={cell.listing}
             // The instant behind a shortened time ("Wed 11:27"), so a rendered-view report can print it whole.
             data-gloom-cell-instant={time?.instant}
             data-gloom-cell-date={time?.rawDate}
@@ -493,10 +497,15 @@ function WebDataTableRowInner<
               overflow: "hidden",
               cursor: cell.onMouseDown ? "pointer" : undefined,
               backgroundColor: spilledInto ? "transparent" : cell.backgroundColor ?? rowBg,
+              ...(cell.tick ? tickStyle(cell.tick, cell.backgroundColor ?? (selected ? colors.selected : rowBackgroundColor ?? colors.bg), colors) : {}),
             }}
             onMouseDown={(event) => {
               focusPane();
               onTableMouseDown?.(event);
+              if (event.button === 2) {
+                event.stopPropagation();
+                return;
+              }
               if (cell.onMouseDown) {
                 cell.onMouseDown(eventWithCellCoordinates(event));
                 return;
@@ -569,6 +578,8 @@ function CellText({ cell, column, color, spilledInto = false }: {
   spilledInto?: boolean;
 }) {
   const style = clippedCellTextStyle(column, color, cell.attributes ?? TextAttributes.NONE);
+  // The blanks that lead a name are its place in a tree: a figure's are only padding.
+  if (column.align !== "right" && cell.text.startsWith(" ")) style.whiteSpace = "pre";
   if (spilledInto) return <CellLabel cell={cell} column={column} style={{ ...style, width: "fit-content", marginLeft: "auto" }} />;
   if (cell.note) {
     const text = (
