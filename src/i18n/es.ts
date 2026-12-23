@@ -1795,6 +1795,7 @@ export const es: Record<string, string> = {
   "Connect with Flex": "Conectar con Flex",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "La cartera de la cuenta no se guarda donde este perfil guarda sus datos. Edita el perfil y cambia Datos de la cuenta para que la mantenga.",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "El extracto Flex no incluye posiciones, así que se conservaron las últimas. Añade Open Positions a la consulta.",
+  "The Flex statement's positions name no account, so your last holdings were kept. Add Account ID to Open Positions in the query.": "Las posiciones del extracto Flex no indican la cuenta, así que se conservaron las últimas. Añade Account ID a Open Positions en la consulta.",
   "The Flex statement lists no accounts, so nothing was changed. Check the query at your broker.": "El extracto Flex no incluye cuentas, así que no se cambió nada. Revisa la consulta en tu bróker.",
   "On this device ({broker})": "En este dispositivo ({broker})",
   "Portfolio Source": "Origen de la cartera",

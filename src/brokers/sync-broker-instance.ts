@@ -6,7 +6,7 @@ import { persistBrokerAccounts } from "./account-cache";
 import type { BrokerAdapter, BrokerPosition } from "../types/broker";
 import type { AppConfig, BrokerInstanceConfig } from "../types/config";
 import type { BrokerAccount } from "../types/trading";
-import type { TickerRecord } from "../types/ticker";
+import type { Portfolio, TickerRecord } from "../types/ticker";
 import { buildBrokerPortfolioId, getBrokerInstance } from "../utils/broker-instances";
 import { excludedAccountIds } from "./account-choice";
 import {
@@ -69,7 +69,8 @@ export interface SyncBrokerInstanceResult {
   updatedTickers: TickerRecord[];
   /**
    * Carries the sync onto the app as it is now, which may be seconds after the sync read it, so what
-   * changed while the broker answered (a pull from another device, an edit) stays; `tickers`, `addedTickers` and `updatedTickers` then hold the sync over it.
+   * changed while the broker answered (a pull from another device, an edit) stays; `tickers`, `addedTickers` and `updatedTickers`
+   * then hold the sync over it, and `config` has any portfolio a sign-in synced meanwhile as it is now.
    */
   rebase(onto: BrokerSyncCommitTarget): void;
   /** Writes the sync's tickers and broker accounts. */
@@ -188,7 +189,7 @@ async function resolveSignedInHoldings({
   for (const accountId of accountIds) {
     const portfolioId = findReusableBrokerPortfolioId(config, instance, accountId, portfolioBrokerId);
     const portfolio = config.portfolios.find((entry) => entry.id === portfolioId);
-    const holder = findSignedInHolder(config, tickers.values(), portfolioId, instance);
+    const holder = findSignedInHolder(config, tickers.values(), portfolioId);
     if (!portfolio || !holder) continue;
     held.add(portfolioId);
     const brokerId = signedInBrokerId(holder);
@@ -200,17 +201,34 @@ async function resolveSignedInHoldings({
       reason ??= t("The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.");
       continue;
     }
-    // A query without its positions section reports the account and nothing in it.
+    // A query without its positions section reports the account and nothing in it; one without the
+    // section's account field reports positions that could be any account's.
+    const unnamed = positions.some((position) => !position.accountId);
     if (!positions.some((position) => position.accountId === accountId)
       && hasBrokerPositions(tickers.values(), portfolioId)
-      && !holdsOnlyCash(accounts.find((account) => account.accountId === accountId))) {
-      reason ??= t("The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.");
+      && (unnamed || !holdsOnlyCash(accounts.find((account) => account.accountId === accountId)))) {
+      reason ??= unnamed
+        ? t("The Flex statement's positions name no account, so your last holdings were kept. Add Account ID to Open Positions in the query.")
+        : t("The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.");
       continue;
     }
     held.delete(portfolioId);
     handedOver.add(portfolioId);
   }
   return { held, handedOver, reason };
+}
+
+/**
+ * The portfolios a sign-in took or synced, here or in a pull, since a Flex sync read them in `base`:
+ * what it wrote is newer than the statement, and stays as it is.
+ */
+function signedInSince(base: AppConfig, live: BrokerSyncCommitTarget): Portfolio[] {
+  return live.config.portfolios.filter((portfolio) => {
+    const before = base.portfolios.find((entry) => entry.id === portfolio.id);
+    return !!before
+      && (before.lastSyncedAt !== portfolio.lastSyncedAt || before.brokerInstanceId !== portfolio.brokerInstanceId)
+      && !!findSignedInHolder(live.config, live.tickers.values(), portfolio.id);
+  });
 }
 
 /** A broker can take seconds to answer, and the app is usable meanwhile. */
@@ -454,14 +472,22 @@ export async function syncBrokerInstance({
 
   // What the sync does to the tickers, given them: it runs on the tickers it
   // read, and again on the live ones when it commits after the broker answered.
-  const writeTickers = (source: ReadonlyMap<string, TickerRecord>, liveConfig?: BrokerSyncCommitTarget["config"]) => {
+  const writeTickers = (
+    source: ReadonlyMap<string, TickerRecord>,
+    liveConfig?: BrokerSyncCommitTarget["config"],
+    keptLive: ReadonlySet<string> = new Set(),
+  ) => {
+    const notKept = (portfolioIds: ReadonlySet<string>) => new Set([...portfolioIds].filter((id) => !keptLive.has(id)));
+    const ownIds = notKept(brokerPortfolioIds);
+    const takenOverIds = notKept(takenOverPortfolioIds);
+    const clearedIds = notKept(clearedPortfolioIds);
     const tickers = new Map(source);
     // Only a portfolio and a profile gone everywhere this device knows of make a leftover.
     const known = knownBrokerHoldings(config, syncedConfig, ...(liveConfig ? [liveConfig] : []));
     const cleanedTickers = new Map<string, TickerRecord>();
     for (const ticker of tickers.values()) {
       const cleared = clearBrokerInstanceTickerData(
-        ticker, instance.id, brokerPortfolioIds, takenOverPortfolioIds, clearedPortfolioIds,
+        ticker, instance.id, ownIds, takenOverIds, clearedIds,
       );
       const cleanedTicker = clearLeftoverBrokerHoldings(cleared ?? ticker, known) ?? cleared;
       if (!cleanedTicker) continue;
@@ -475,7 +501,7 @@ export async function syncBrokerInstance({
     for (const position of positions) {
       throwIfBrokerImportCancelled(signal);
       const portfolioId = findReusableBrokerPortfolioId(syncedConfig, instance, position.accountId, portfolioBrokerId);
-      if (heldElsewhere.has(portfolioId)) continue;
+      if (heldElsewhere.has(portfolioId) || keptLive.has(portfolioId)) continue;
       const { ticker, created } = upsertBrokerPositionTicker({
         tickers,
         instance,
@@ -510,7 +536,13 @@ export async function syncBrokerInstance({
   let written = writeTickers(tickers);
   let committed = false;
   const rebase = (onto: BrokerSyncCommitTarget) => {
-    if (!committed) written = writeTickers(onto.tickers, onto.config);
+    if (committed) return;
+    const kept = new Map((isFlexProfile(instance) ? signedInSince(config, onto) : []).map((portfolio) => [portfolio.id, portfolio]));
+    written = writeTickers(onto.tickers, onto.config, new Set(kept.keys()));
+    nextConfig = kept.size === 0 ? syncedConfig : {
+      ...syncedConfig,
+      portfolios: [...syncedConfig.portfolios.filter((portfolio) => !kept.has(portfolio.id)), ...kept.values()],
+    };
   };
   const commit = async () => {
     if (committed) return;
@@ -529,7 +561,7 @@ export async function syncBrokerInstance({
   }
 
   return {
-    config: nextConfig,
+    get config() { return nextConfig; },
     get tickers() { return written.tickers; },
     brokerAccounts,
     positions,

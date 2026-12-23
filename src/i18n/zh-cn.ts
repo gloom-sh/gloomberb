@@ -6245,6 +6245,7 @@ export const zhCN: Record<string, string> = {
   "Connect with Flex": "通过 Flex 连接",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "该账户的投资组合与此资料的数据保存在不同位置。如需接管，请编辑资料并更改“账户数据”。",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "Flex 报表未列出持仓，因此保留了你上次的持仓。请在查询中添加 Open Positions。",
+  "The Flex statement's positions name no account, so your last holdings were kept. Add Account ID to Open Positions in the query.": "Flex 报表中的持仓未注明账户，因此保留了你上次的持仓。请在查询的 Open Positions 中添加 Account ID。",
   "The Flex statement lists no accounts, so nothing was changed. Check the query at your broker.": "Flex 报表未列出账户，因此未做任何更改。请在券商处检查该查询。",
   "On this device ({broker})": "在此设备上（{broker}）",
   "Portfolio Source": "投资组合来源",

@@ -1794,6 +1794,7 @@ export const ko: Record<string, string> = {
   "Connect with Flex": "Flex로 연결",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "이 계좌의 포트폴리오는 이 프로필의 데이터와 다른 곳에 저장되어 있습니다. 이어받으려면 프로필을 편집해 계좌 데이터를 변경하세요.",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "Flex 명세서에 포지션이 없어 마지막 보유종목을 그대로 두었습니다. 쿼리에 Open Positions를 추가하세요.",
+  "The Flex statement's positions name no account, so your last holdings were kept. Add Account ID to Open Positions in the query.": "Flex 명세서의 포지션에 계좌가 표시되지 않아 마지막 보유종목을 그대로 두었습니다. 쿼리의 Open Positions에 Account ID를 추가하세요.",
   "The Flex statement lists no accounts, so nothing was changed. Check the query at your broker.": "Flex 명세서에 계좌가 없어 아무것도 변경하지 않았습니다. 브로커에서 쿼리를 확인하세요.",
   "On this device ({broker})": "이 기기에서 ({broker})",
   "Portfolio Source": "포트폴리오 소스",

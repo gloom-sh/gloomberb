@@ -65,20 +65,21 @@ export function hasBrokerPositions(tickers: Iterable<TickerRecord>, portfolioId:
 }
 
 /**
- * The signed-in profile that holds the portfolio a Flex profile is about to write: the one linked to it
- * here, or named by the id of one pulled from another device. Otherwise its positions tell, as
- * another device may have renewed the sign-in since this one handed the portfolio to Flex.
+ * The signed-in profile that holds the portfolio a Flex profile is about to write. A link here to a
+ * sign-in or a Gateway settles it, and so does the id of a pulled one made for a sign-in. Flex linked
+ * here, or named by the id, may have lost it to a sign-in on another device since: its positions tell.
  */
 export function findSignedInHolder(
-  config: AppConfig,
+  config: Pick<AppConfig, "portfolios" | "brokerInstances">,
   tickers: Iterable<TickerRecord>,
   portfolioId: string,
-  flex: BrokerInstanceConfig,
 ): BrokerInstanceConfig | null {
   const portfolio = config.portfolios.find((entry) => entry.id === portfolioId);
   if (!portfolio) return null;
-  const owner = getBrokerInstance(config.brokerInstances, portfolio.brokerInstanceId ?? brokerInstanceIdOfPortfolio(portfolioId));
-  if (owner && owner.id !== flex.id) return isSignedInBrokerProfile(owner) ? owner : null;
+  const linked = getBrokerInstance(config.brokerInstances, portfolio.brokerInstanceId);
+  if (linked && !isFlexProfile(linked)) return isSignedInBrokerProfile(linked) ? linked : null;
+  const maker = portfolio.brokerInstanceId ? null : getBrokerInstance(config.brokerInstances, brokerInstanceIdOfPortfolio(portfolioId));
+  if (maker && isSignedInBrokerProfile(maker)) return maker;
   if (!hasBrokerPositions(tickers, portfolioId, SIGNED_IN_BROKER_TYPE)) return null;
   return config.brokerInstances.find((entry) => (
     isSignedInBrokerProfile(entry) && signedInBrokerId(entry) === portfolio.brokerId

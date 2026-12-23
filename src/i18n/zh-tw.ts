@@ -1803,6 +1803,7 @@ export const zhTW: Record<string, string> = {
   "Connect with Flex": "透過 Flex 連線",
   "The account's portfolio is not kept where this profile keeps its data. Edit the profile and change Account data to take it over.": "此帳戶的投資組合與此設定檔的資料儲存在不同位置。如需接管，請編輯設定檔並變更「帳戶資料」。",
   "The Flex statement lists no positions, so your last holdings were kept. Add Open Positions to the query.": "Flex 報表未列出持倉，因此保留了你上次的持倉。請在查詢中加入 Open Positions。",
+  "The Flex statement's positions name no account, so your last holdings were kept. Add Account ID to Open Positions in the query.": "Flex 報表中的持倉未註明帳戶，因此保留了你上次的持倉。請在查詢的 Open Positions 中加入 Account ID。",
   "The Flex statement lists no accounts, so nothing was changed. Check the query at your broker.": "Flex 報表未列出帳戶，因此未做任何變更。請在券商處檢查該查詢。",
   "On this device ({broker})": "在此裝置上（{broker}）",
   "Portfolio Source": "投資組合來源",
