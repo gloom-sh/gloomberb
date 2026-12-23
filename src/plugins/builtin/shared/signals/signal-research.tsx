@@ -27,10 +27,11 @@ const panes = new Map([
   ["kpis", "company-kpis-pane"], ["monthly", "company-kpis-pane"], ["calls", "earnings-calls-pane"],
   ["insider", "insider-pane"], ["social", "social-mentions-pane"], ["estimates", "earnings-estimates-pane"],
   ["options", "options-pane"], ["funds", "crypto-etf-flows-pane"], ["positioning", "cot-cot"], ["perps", "perps-pane"],
+  ["cds", "cds-pane"],
 ]);
 
 function track(surface: Surface, kind: string, event: "signal_viewed" | "signal_evidence" | "signal_asked" | "signal_upgrade" | "signal_research") {
-  const family = ["jobs", "calls", "kpis", "guidance", "insider", "series", "social"].includes(kind) ? kind : "other";
+  const family = ["jobs", "calls", "kpis", "guidance", "insider", "series", "social", "cds"].includes(kind) ? kind : "other";
   recordResearchActivity(event, undefined, undefined, { placement: surface + "-" + family });
 }
 

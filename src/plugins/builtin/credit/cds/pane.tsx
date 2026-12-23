@@ -34,6 +34,7 @@ import {
   loadCdsActivity,
   loadCdsSpreadHistory,
   loadCdsSpreadLevels,
+  loadEntityCdsActivity,
   type CdsActivityLoader,
   type CdsSpreadHistory,
   type CdsSpreadHistoryLoader,
@@ -85,6 +86,7 @@ import {
   type TradeColumnId,
   type TradeSortPreference,
 } from "./model";
+import { usePaneInstance } from "../../../../state/app/context";
 import { usePaneTickerIdentity } from "../../../../state/hooks/pane-ticker";
 
 function renderIssuerCell(
@@ -338,12 +340,15 @@ export function CdsPane({
   focused,
   width,
   height,
-  entity,
-  loadActivity = loadCdsActivity,
+  entity: givenEntity,
+  loadActivity,
   loadHistory = loadCdsSpreadHistory,
   loadLevels = loadCdsSpreadLevels,
 }: CdsPaneProps) {
   const { symbol, ticker } = usePaneTickerIdentity();
+  const params = usePaneInstance()?.params;
+  // The entity a signal measured holds only while the pane stays on the ticker it was opened for.
+  const entity = givenEntity ?? (params?.cdsEntityOf === symbol ? params?.cdsEntity : undefined);
   const issuerQuery = useMemo(() => entity ?? resolveIssuerQuery(symbol, ticker), [entity, symbol, ticker]);
   const scope = useCloudDisplayScope();
 
@@ -361,7 +366,10 @@ export function CdsPane({
   const loadActivityRef = useRef(loadActivity);
   loadActivityRef.current = loadActivity;
 
-  const request = useCallback(() => loadActivityRef.current(issuerQuery), [issuerQuery]);
+  const request = useCallback(
+    () => loadActivityRef.current?.(issuerQuery) ?? (entity ? loadEntityCdsActivity(entity) : loadCdsActivity(issuerQuery)),
+    [entity, issuerQuery],
+  );
   const { data: activity, status, error, updatedAt: fetchedAt, load } = useAsyncResource(request, {
     savedCopy: scope !== null ? { key: ["cds-activity", scope, issuerQuery, symbol, ticker?.metadata.exchange] } : null,
   });

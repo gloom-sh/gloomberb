@@ -36,11 +36,15 @@ export const cdsModule: PluginModule = {
       headless: cdsHeadless,
       createInstance: (_context, options) => {
         const symbol = explicitSymbol(options);
+        const entity = options?.values?.issuer?.trim();
         return symbol
           ? {
             instanceId: `${CDS_PANE_ID}:${symbol}`,
             title: `CDS ${symbol}`,
             binding: { kind: "fixed", symbol },
+            // The entity whose line a signal measured, for as long as the pane stays on that ticker.
+            // `issuer` is the bond tape's param in the same workspace.
+            ...(entity ? { params: { cdsEntity: entity, cdsEntityOf: symbol } } : {}),
             placement: "floating",
           }
           : { instanceId: `${CDS_PANE_ID}:market`, title: "CDS", placement: "floating" };

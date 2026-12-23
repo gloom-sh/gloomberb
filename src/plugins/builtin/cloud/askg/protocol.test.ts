@@ -316,6 +316,36 @@ test("a signal in the person's names is one a ticker, from a price of the sessio
     ...sales.research.evidence, { label: "Share price · 1 month to 2026-12-11", value: "down 17%" },
   ] } })).toMatchObject({ figure: "+39%", comparison: "Shares down 17% over 1 month to 11 Dec" });
   const graphic = (item: AskFeedCard) => signalGraphic(item, signalSummary(item));
+  // A CDS spread: the move or the level, in the server's own words, with the levels on one scale.
+  const cds = (moved: string, rarity: string, shares?: [move: string, day: string, said: string]): AskFeedCard => ({
+    ...dated, direction: "down",
+    line: `5Y CDS spread ${moved}, ${rarity}.` + (shares ? ` Shares were ${shares[0]} over 1 month to ${shares[2]}.` : ""),
+    research: { ...dated.research!, family: "Credit",
+      action: { plan: "free", kind: "cds", label: "Inspect 5Y CDS spread", params: { issuer: "CCO Holdings, LLC" } },
+      evidence: [{ label: "5Y CDS spread", value: moved }, { label: "History", value: rarity },
+        ...(shares ? [{ label: `Share price · 1 month to ${shares[1]}`, value: shares[0] }] : [])] },
+  });
+  const wider = cds("widened 42.3bp in 1 week to 210bp from 168bp", "the largest widening since 3 Mar 2026");
+  expect(isSignalCard(wider)).toBe(true);
+  expect(signalSummary(wider)).toEqual({
+    topic: "5Y CDS spread · 1 week", figure: "+42.3bp", comparison: "to 210bp, largest widening since 3 Mar 2026",
+  });
+  expect(graphic(wider)).toMatchObject({
+    kind: "bars", figure: "+42.3bp", caption: "largest widening since 3 Mar 2026",
+    prior: { value: "168bp", ratio: 0.8 }, latest: { value: "210bp", ratio: 1 },
+  });
+  const against = cds("tightened 8.8bp in 4 weeks to 53bp from 61.8bp", "the largest tightening in the 1.9 years on record",
+    ["down 17%", "2026-12-07", "7 Dec"]);
+  expect(signalSummary(against)).toMatchObject({ figure: "−8.8bp", comparison: "to 53bp. Shares down 17% over 1 month to 07 Dec" });
+  expect(graphic(against)).toMatchObject({ kind: "bars", caption: "Shares down 17% over 1 month to 07 Dec" });
+  const level = cds("stands at 239bp", "the tightest in the 16 months on record");
+  expect(signalSummary(level)).toEqual({ topic: "5Y CDS spread", figure: "239bp", comparison: "at its tightest in the 16 months on record" });
+  expect(graphic(level)).toBeUndefined();
+  // A line that says more, or other, than its evidence keeps its own words.
+  for (const line of [wider.line.replace("210bp", "211bp"), wider.line + " Shares were up 9% over 1 month to 7 Dec."]) {
+    expect(signalSummary({ ...wider, line })).toBeUndefined();
+  }
+  expect(signalSummary(cds("widened 42.3bp in 1 week to 210bp from 168bp", "the largest tightening since 3 Mar 2026"))).toBeUndefined();
   expect(graphic(series)).toMatchObject({
     kind: "bars", prior: { ratio: 0.4 }, latest: { ratio: 1 }, figure: "+21 pp",
   });

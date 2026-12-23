@@ -10,7 +10,7 @@ import { signalSummary } from "./signal-summary";
 
 const inks = currentThemeColorSet({
   insider: SERIES_COLORS[4], monthly: SERIES_COLORS[2], jobs: SERIES_COLORS[0], kpis: SERIES_COLORS[1], positioning: SERIES_COLORS[2],
-  guidance: SERIES_COLORS[3], series: SERIES_COLORS[5], calls: SERIES_COLORS[7], social: SERIES_COLORS[6],
+  guidance: SERIES_COLORS[3], series: SERIES_COLORS[5], calls: SERIES_COLORS[7], social: SERIES_COLORS[6], cds: SERIES_COLORS[9],
 });
 const face = { fontFamily: "var(--gloom-font-reading)" } as const;
 const mono = { fontFamily: "var(--gloom-font-mono)" } as const;
@@ -22,7 +22,7 @@ type Graphic = NonNullable<ReturnType<typeof signalGraphic>>;
 
 const symbols = new Map<string, IconName>([
   ["calls", "quote"], ["jobs", "user"], ["hiring", "user"], ["insider", "user"],
-  ["guidance", "marker"], ["social", "bell"], ["kpis", "chart"], ["series", "chart"],
+  ["guidance", "marker"], ["social", "bell"], ["kpis", "chart"], ["series", "chart"], ["cds", "chart"],
 ]);
 
 function signalInk(kind: string, fallback: string) {
