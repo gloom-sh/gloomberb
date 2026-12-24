@@ -945,6 +945,7 @@ describe("how a session ended", () => {
         server.session = null;
         await app.empty();
       },
+      forgetOwner: () => persistence.pluginState.delete("core.sync", "account"),
       async empty() {
         for (const symbol of state.tickers.keys()) await tickerRepository.deleteTicker(symbol);
         const blank = createDefaultConfig(":memory:");
@@ -1247,6 +1248,25 @@ describe("how a session ended", () => {
       await next();
       expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: "account-a", symbols: ["KO"], notice: null });
     }
+  });
+
+  test("by itself on an install from before workspaces had an owner: said once, and everything is back on signing in", async () => {
+    const app = await signedIn("native");
+    app.forgetOwner();
+    app.server.session = null;
+    await app.open();
+    expect({ owner: app.workspaces.owner(), symbols: app.symbols(), notice: app.notice() }).toEqual({ owner: null, symbols: visitorSymbols, notice: line });
+    await app.signIn(accountA);
+    expect({ owner: app.workspaces.owner(), symbols: app.symbols() }).toEqual({ owner: "account-a", symbols: ["KO"] });
+  });
+
+  test.each(surfaces)("with no workspace here known to be an account's, only a kept session was one that ended (%s)", (surface) => {
+    apiClient.setCookieSessionMode(surface === "browser");
+    const persistence = new AppPersistence(":memory:");
+    cleanups.push(() => persistence.close());
+    const ends = createSessionEndStore(persistence.pluginState, () => "ended");
+    ends.note();
+    expect({ due: ends.isDue(), hadAccount: ends.hadAccount() }).toEqual(surface === "native" ? { due: true, hadAccount: true } : { due: false, hadAccount: false });
   });
 
   test("a saved session that is missing, with no word from the server, is not one that ended", async () => {

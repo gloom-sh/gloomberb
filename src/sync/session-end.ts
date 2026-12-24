@@ -14,7 +14,7 @@ export type SessionEndStore = ReturnType<typeof createSessionEndStore>;
 /**
  * Remembers how the last session on this install ended until an account signs in again, so that a restart, another tab
  * and the sign-in walls can tell a session the server ended from one the person did. Only an end the server stated
- * itself, for an account whose workspace was open here, is one to tell them about.
+ * itself, for an account that was signed in here, is one to tell them about.
  */
 export function createSessionEndStore(
   pluginState: AppPluginStateStorePort,
@@ -30,8 +30,9 @@ export function createSessionEndStore(
     if (outcome === "signed-in") {
       if (last) records.save(null);
     } else if (outcome === "ended") {
-      // The server also says it to a visitor who never had an account.
-      if (last ? last.reason === "unknown" : typeof owner() === "string") records.save({ reason: outcome, told: false });
+      // A browser asks with or without a session, and hears the same as a visitor who never had an account.
+      const hadOne = typeof owner() === "string" || !apiClient.isCookieSessionMode();
+      if (last ? last.reason === "unknown" : hadOne) records.save({ reason: outcome, told: false });
     } else if (last?.reason !== outcome && last?.reason !== "account-deleted") {
       records.save({ reason: outcome, told: true });
     }

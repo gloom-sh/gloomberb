@@ -415,6 +415,11 @@ class GloomApiClient {
     return this.transport.hasSessionCredential();
   }
 
+  /** Whether the browser holds the session, so that only the server can say if there is one. */
+  isCookieSessionMode(): boolean {
+    return this.transport.isCookieSessionMode();
+  }
+
   /** What the server or the person last said about the session here; null until either has. */
   getSessionOutcome(): SessionOutcome | null {
     return this.sessionOutcome;
