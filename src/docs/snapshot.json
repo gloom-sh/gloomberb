@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-12-23",
+ "updatedAt": "2026-12-24",
  "categories": [
   {
    "id": "research",
@@ -1902,7 +1902,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Install the terminal interface. Ghostty, Kitty and WezTerm support charts."
+     "text": "Install the terminal interface. Ghostty, Kitty and WezTerm draw charts as images. Other terminals draw them as text."
     },
     {
      "type": "code",
@@ -1942,7 +1942,7 @@
     },
     {
      "type": "paragraph",
-     "text": "[Open Gloom in your browser](https://term.gloom.sh). Search, charts and most panes work without an account. Free quotes are delayed 15 minutes and news 12 hours. Sign in for filings, scanners and sync. Brokers and local plugins need the app."
+     "text": "[Open Gloom in your browser](https://term.gloom.sh). Search, charts, filings and most panes work without an account. Free quotes are delayed 15 minutes and news 12 hours. Sign in for sync and chat. Brokers and local plugins need the app."
     },
     {
      "type": "heading",
@@ -3028,7 +3028,7 @@
     "pricing",
     "privacy"
    ],
-   "updatedAt": "2026-12-16",
+   "updatedAt": "2026-12-24",
    "blocks": [
     {
      "type": "heading",
@@ -3141,7 +3141,7 @@
     },
     {
      "type": "paragraph",
-     "text": "The app reports crashes and counts function opens. These reports exclude tickers, portfolios and searches. Use **Crash Reports** and **Usage Counts** in the command bar to turn them off."
+     "text": "The app reports crashes and counts function opens. The desktop and terminal apps also count account form opens, sign-ups sent and browser sign-ins opened. The browser app also counts steps such as signing up, with a random visitor id and how you arrived. These reports exclude tickers, portfolios, searches and anything you type. Use **Crash Reports** and **Usage Counts** in the command bar to turn them off."
     },
     {
      "type": "paragraph",
@@ -3600,7 +3600,7 @@
      "items": [
       "`SPLC`: Free shows three relationships per role, Pro all.",
       "`SEG`: Free shows two lines, Pro all.",
-      "`RIPL`: free.",
+      "`RIPL`: Free checks three relationships per role, Pro all.",
       "`EXPO`: Free analyses the first holding. Pro covers 100 holdings and four hops."
      ]
     },
@@ -5226,7 +5226,11 @@
     },
     {
      "type": "code",
-     "code": "gloom alerts add <symbol> earnings [--days <n> | results]\ngloom alerts add <calendar event> [--country <code>] [--days <n>]\ngloom alerts add [symbol] news <keyword>\ngloom alerts add <symbol> filing [8-K|10-K|10-Q|S-1|13D|13G|6-K|20-F]\ngloom alerts add <symbol> insider [buy|sell]\ngloom alerts add <symbol> analyst [upgrade|downgrade]\ngloom alerts add <symbol> 52-week <high|low>\ngloom alerts add <symbol> unusual volume [<multiple>x]\ngloom alerts add <symbol> short interest [increase|decrease]\ngloom alerts add <symbol> hiring [accelerating|slowing]\ngloom alerts add perps <market> <funding|oi|premium|closed-premium> <above|below> <percent>\ngloom alerts add catalyst [type <type> | agency <agency> | country <code>]\ngloom alerts add congress [member name]\ngloom alerts add 13f <fund CIK>\ngloom alerts add ipo <company or keyword>"
+     "code": "gloom alerts add <symbol> earnings [--days <n> | results]\ngloom alerts add <calendar event> [--country <code>] [--days <n>]\ngloom alerts add [symbol] news <keyword>\ngloom alerts add <symbol> filing [8-K|10-K|10-Q|S-1|13D|13G|6-K|20-F]\ngloom alerts add <symbol> insider [buy|sell]\ngloom alerts add <symbol> analyst [upgrade|downgrade]\ngloom alerts add <symbol> 52-week <high|low>\ngloom alerts add <symbol> unusual volume [<multiple>x]\ngloom alerts add <symbol> short interest [increase|decrease]\ngloom alerts add <symbol> hiring [accelerating|slowing]\n# a perpetual by venue and market, such as binance:default:BTCUSDT\ngloom alerts add perps hyperliquid:default:BTC funding above 0.05%\ngloom alerts add catalyst [type <type> | agency <agency> | country <code>]\ngloom alerts add congress [member name]\ngloom alerts add 13f <fund CIK>\ngloom alerts add ipo <company or keyword>"
+    },
+    {
+     "type": "paragraph",
+     "text": "For perpetuals, `oi`, `premium` and `closed-premium` work like `funding`."
     },
     {
      "type": "paragraph",
@@ -5793,7 +5797,7 @@
   {
    "slug": "news-api",
    "title": "News API",
-   "lead": "Read and stream market news by ticker, topic or sector with one key.",
+   "lead": "Read and stream market news by ticker, event or topic with one key.",
    "category": "APIs and data",
    "tags": [
     "news api",
@@ -5801,7 +5805,7 @@
     "market news",
     "websocket"
    ],
-   "updatedAt": "2026-12-22",
+   "updatedAt": "2026-12-24",
    "blocks": [
     {
      "type": "code",
@@ -5883,6 +5887,11 @@
        "1 to 100 a page"
       ],
       [
+       "`events`",
+       "`guidance_raised,mna_announced`",
+       "What a story reports, from [more than 50 types](/datasets/docs/datasets/news). Stories from 23 December 2026 on."
+      ],
+      [
        "`topics`, `sectors`",
        "`earnings,mna`",
        "Values from `/v1/stories/facets`"
@@ -5920,11 +5929,53 @@
     },
     {
      "type": "paragraph",
-     "text": "The full story also includes topics, sectors, flags and breaking state."
+     "text": "The full story also includes key facts, topics, sectors, flags, breaking state and its ISINs."
     },
     {
      "type": "code",
-     "code": "{\n  \"data\": [\n    {\n      \"id\": \"story-id\",\n      \"headline\": \"Company reports earnings beat\",\n      \"summary\": \"...\",\n      \"sentiment\": \"positive\",\n      \"lastPublishedAt\": \"2026-05-07T12:00:00.000Z\",\n      \"sourceCount\": 5,\n      \"scores\": { \"importance\": 82, \"urgency\": 76 },\n      \"tickerLinks\": [\n        { \"canonicalTicker\": \"AAPL:XNAS\", \"relationType\": \"direct\", \"displayTier\": \"primary\" }\n      ]\n    }\n  ],\n  \"meta\": { \"page\": { \"hasMore\": true, \"nextCursor\": \"...\" } }\n}"
+     "code": "{\n  \"data\": [\n    {\n      \"id\": \"story-id\",\n      \"headline\": \"Company raises its full-year outlook\",\n      \"summary\": \"...\",\n      \"event\": { \"type\": \"guidance_raised\", \"status\": \"happened\", \"effect\": \"positive\", \"confidence\": 97 },\n      \"stage\": \"first_announcement\",\n      \"sentiment\": \"positive\",\n      \"lastPublishedAt\": \"2026-05-07T12:00:00.000Z\",\n      \"sourceCount\": 5,\n      \"scores\": { \"importance\": 82, \"urgency\": 76 },\n      \"tickerLinks\": [\n        { \"canonicalTicker\": \"AAPL:XNAS\", \"relationType\": \"direct\", \"displayTier\": \"primary\" }\n      ],\n      \"version\": 2,\n      \"revisedAt\": \"2026-05-07T12:01:10.000Z\"\n    }\n  ],\n  \"meta\": { \"page\": { \"hasMore\": true, \"nextCursor\": \"...\" } }\n}"
+    },
+    {
+     "type": "table",
+     "headers": [
+      "Field",
+      "Says"
+     ],
+     "rows": [
+      [
+       "`event`",
+       "What happened, whether it is done, planned or rumored, and its effect for holders. Null for the first second or two."
+      ],
+      [
+       "`stage`",
+       "Where the main report stands: a first announcement, a confirmation, an update"
+      ],
+      [
+       "`originalSource`",
+       "Who that report credits, such as Reuters"
+      ],
+      [
+       "`version`, `revisedAt`",
+       "The story's last revision"
+      ]
+     ]
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Follow every version"
+    },
+    {
+     "type": "paragraph",
+     "text": "A story is revised as reports join it. `GET /v1/stories/changes` lists each version as it was served, oldest first, with what `changed`: headline, event, tickers, scores. Use it to keep a store in step, or to read what was known at a given second."
+    },
+    {
+     "type": "code",
+     "code": "curl -s 'https://api.gloom.sh/v1/stories/changes?since=2026-12-24T00:00:00Z&events=mna_announced' \\\n  -H 'Authorization: Bearer gds_...'"
+    },
+    {
+     "type": "paragraph",
+     "text": "Send `meta.cursor` back as `cursor` to go on from the last read. A page costs 1 credit. Versions start on 23 December 2026."
     },
     {
      "type": "heading",
@@ -5937,7 +5988,7 @@
     },
     {
      "type": "code",
-     "code": "{\"type\": \"subscribe\", \"news\": {\"tickers\": [\"NVDA\", \"AAPL\"], \"breakingOnly\": true, \"minImportance\": 70}}"
+     "code": "{\"type\": \"subscribe\", \"news\": {\"tickers\": [\"NVDA\", \"AAPL\"], \"events\": [\"guidance_raised\", \"guidance_cut\"], \"minImportance\": 70}}"
     },
     {
      "type": "paragraph",
@@ -5949,7 +6000,7 @@
     },
     {
      "type": "paragraph",
-     "text": "[Streaming](/datasets/docs/streaming#news) covers updates, reconnects and errors."
+     "text": "Add `\"flash\": true` for company releases and filings the moment they arrive, about ten seconds before their stories. [Streaming](/datasets/docs/streaming#news) covers flashes, updates, reconnects and errors."
     },
     {
      "type": "heading",
