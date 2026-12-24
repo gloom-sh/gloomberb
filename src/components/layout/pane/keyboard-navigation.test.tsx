@@ -364,8 +364,9 @@ describe("periods with the newest on the right", () => {
     })),
     priceHistory: [],
   }) as TickerFinancials;
-  const financialsPane = (financials: TickerFinancials) => ({ focused, width }: { focused: boolean; width: number }) => (
-    <ResolvedFinancialsTab focused={focused} width={width} financials={financials} />
+  // 90 columns hold four of the six quarters the pane shows.
+  const financialsPane = (financials: TickerFinancials) => ({ focused }: { focused: boolean; width: number }) => (
+    <Box width={90} flexGrow={1}><ResolvedFinancialsTab focused={focused} width={90} financials={financials} /></Box>
   );
   const setSide = (store: AppContextStoreValue, side: "left" | "right") => {
     const { newestPeriod: _, ...config } = store.getState().config;

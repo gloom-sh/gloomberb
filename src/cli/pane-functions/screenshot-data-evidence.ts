@@ -9,6 +9,7 @@ import {
   buildFinancialTableModel,
   financialColumnName,
   financialColumnPeriod,
+  financialGrowthHeading,
   financialPeriodEnd,
 } from "../../plugins/builtin/equities/ticker-detail/financials/model";
 import { displayedPeriodEnd, financialLineLabel, financialText } from "../../plugins/builtin/equities/ticker-detail/financials/display";
@@ -320,7 +321,7 @@ export function shotFinancialText(resolved: ResolvedPaneFunction, payload: Deskt
   const annual = financials.annualStatements ?? [];
   const kind = financialColumnPeriod(statement, table.period, new Set(annual.map(({ date }) => date)));
   const end = financialPeriodEnd(statement);
-  const growthBasis = ratioTab ? null : table.growthBases[0];
+  const growthBasis = ratioTab ? null : financialGrowthHeading(table.growthBases).columns[0];
   return {
     firstLabel,
     statementLabel,
