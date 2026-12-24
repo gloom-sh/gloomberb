@@ -1351,7 +1351,8 @@ describe("two tabs of one browser", () => {
     tab.edit(watchlist("mine"));
     await tab.save();
     const next = await reopened(browser, null);
-    expect({ recent: next.config.recentTickers, ...await seen(next) }).toEqual({ recent: ["KO"], ...kept, ...(!inMemory && { lists: ["mine"] }) });
+    // A switch it finds under way may be from an account's workspace, so nothing of what is saved goes along.
+    expect({ recent: next.config.recentTickers, ...await seen(next) }).toEqual({ recent: inMemory ? [] : ["KO"], ...kept, ...(!inMemory && { lists: ["mine"] }) });
     expect(await seen(await reopened(browser, "a"))).toEqual(ann);
   });
 
@@ -1494,6 +1495,59 @@ describe("two tabs of one browser", () => {
       const back = await seen(await reopened(browser, "a"));
       // Unheard, the archive is gone with the plugin state written over: nothing of the other account takes its place.
       expect({ heard, ...back }).toEqual({ heard, ...ann, ...(!heard && { lists: [], symbols: [] }) });
+    }
+  });
+
+  test("a signed-out workspace takes no recent tickers, commands or plugin settings from one of an unknown owner, or an interrupted sign-in", async () => {
+    const use = { recentTickers: ["BOB"], recentCommands: [{ id: "portfolio", label: "Portfolio" }], pluginConfig: { osa: { theirs: 1 } } };
+    const useOf = ({ config }: Tab) => ({ recentTickers: config.recentTickers, recentCommands: config.recentCommands, pluginConfig: config.pluginConfig });
+    /** Signed out in a page, with room to sign in only in place of what is saved, and an account that has used the app. */
+    const signedOut = async () => {
+      const { browser, documents } = await wellFilled();
+      const theirs = await reopened(browser, "b");
+      theirs.edit(() => use);
+      await theirs.save();
+      const { config } = await reopened(browser, null);
+      expect(ids(config.watchlists)).toEqual(visitor.lists);
+      browser.closeAll();
+      browser.quota = browser.used + documents + 2_000;
+      return browser;
+    };
+    const none = { recentTickers: [], recentCommands: [], pluginConfig: {} };
+
+    // A page still signed out, of this release or an older one, saves its plugin state over that of a sign-in it did not hear of.
+    for (const release of ["this", "older"]) {
+      const browser = await signedOut();
+      const [first, second] = [await browser.open(), await browser.open()];
+      second.persistence.pluginState.get("osa", "saved");
+      browser.hold(1);
+      await first.switchTo("b");
+      browser.close(0);
+      second.persistence.pluginState.set("osa", "late", 1);
+      if (release === "older") {
+        const key = [...browser.values.keys()].find((name) => name.startsWith(BROWSER_STORAGE_KEYS.pluginState))!;
+        browser.values.set(key, browser.values.get(key)!.trimEnd());
+      }
+      browser.closeAll();
+      const next = await browser.open();
+      const pending = createAccountWorkspaceStore(next.persistence.pluginState).pending();
+      expect({ release, owner: next.owner, pending, ...useOf(next) }).toEqual({ release, owner: null, pending: { accountId: null }, ...use });
+      await next.switchTo(null, createSessionEndStore(next.persistence.pluginState, () => "ended"));
+      expect({ release, blocked: next.blocked, owner: next.owner, lists: ids(next.config.watchlists), ...useOf(next) })
+        .toEqual({ release, blocked: false, owner: null, lists: visitor.lists, ...none });
+      expect(useOf(await reopened(browser, "b"))).toEqual(use);
+    }
+
+    // A page that closed at any point of signing in, its documents written or not.
+    let closed = true;
+    for (let writes = 1; closed; writes += 1) {
+      const browser = await signedOut();
+      const tab = await browser.open();
+      browser.closesAfter = writes;
+      await tab.switchTo("b").catch(() => {});
+      closed = browser.closesAfter === Infinity;
+      browser.closesAfter = Infinity;
+      expect({ writes, ...useOf(await reopened(browser, null)) }).toEqual({ writes, ...none });
     }
   });
 

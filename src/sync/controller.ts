@@ -341,6 +341,7 @@ export class CloudSyncController {
     const identity = runtime.getSessionIdentity?.();
     let turn: Promise<void> | undefined;
     let earlierRelease = false;
+    let refilling = false;
     while (this.runtime === runtime && runtime.getSessionIdentity?.() === identity) {
       if (this.workspaceChange) {
         await this.workspaceChange;
@@ -361,6 +362,8 @@ export class CloudSyncController {
       }
       // Tried once: where storage has no room for it, what is there stays.
       earlierRelease = false;
+      // Until it settles, what is on screen is nobody's. A switch to nobody found under way may be from an account's workspace.
+      refilling = refill || (refilling && pending !== null);
       this.historyEpoch += 1;
       if (owner && incoming === null && signedOut) runtime.sessionEnds?.leaving();
       // Whether what is saved may not be the owner's any more: replaced here, or by a page that closed before it finished.
@@ -368,7 +371,7 @@ export class CloudSyncController {
       const open = async (accountId: string | null) => {
         const archive = accountId === null ? null : store.archive(accountId);
         const { config } = runtime.getState();
-        const opening = accountId === null ? signedOutWorkspace(config, runtime.getScreen?.(), owner === null) : archive;
+        const opening = accountId === null ? signedOutWorkspace(config, runtime.getScreen?.(), refilling) : archive;
         const workspace = await installAccountWorkspace(config, opening, runtime.tickerRepository);
         replaced = true;
         clearSyncedProfileAnalytics();
