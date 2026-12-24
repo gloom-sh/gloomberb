@@ -932,7 +932,7 @@ export function buildPositionsImportPlan({
       // only another line of the venue and currency contradicts a listing that search leaves out.
       const contradicts = (other: TickerRecord) => !isinElsewhere || sameVenueAndCurrency(other, ticker);
       const mismatch = positionMismatch(position, ticker)
-        ?? (!known && saved?.values().some(contradicts) ? `ISIN ${position.isin} is saved for a different listing` : null);
+        ?? (!known && saved && [...saved.values()].some(contradicts) ? `ISIN ${position.isin} is saved for a different listing` : null);
       if (mismatch) {
         resolution = { error: `${ticker.metadata.ticker}: ${mismatch}`, evidence: ticker };
       } else if (!known && isinFallback === "symbol") {
